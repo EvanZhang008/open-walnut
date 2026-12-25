@@ -15,6 +15,8 @@ import { DROP_ORDER } from './line-fit';
 import { FIELD_KINDS, FIELD_PLACES, ROUTES, TEXT_CLASSES } from './page-shape';
 import { KEY_CLASSES } from './input-latency-monitor';
 import { TOP_SCRIPT } from './frame-timing';
+import { API_ANSWER, WS_EVENT } from './frame-work';
+import { AFTER_TIMER } from './timer-origin';
 import { BUDGET_NAMES, CLICK_PARTS } from '../../../src/core/usage-watch/client-budgets';
 
 type Rule = ReadonlySet<string> | RegExp | 'number' | 'boolean' | 'null';
@@ -56,6 +58,7 @@ export const LINE_FIELDS: Readonly<Record<string, readonly Rule[]>> = {
   'loafs[].render': ['number'], 'loafs[].styleLayout': ['number'], 'loafs[].style': ['number'], 'loafs[].layout': ['number'],
   'loafs[].presentedAfter': ['number'], 'loafs[].scriptMs': ['number'], 'loafs[].forcedLayout': ['number'],
   'loafs[].scripts': ['number'], 'loafs[].topScript': [TOP_SCRIPT],
+  'wsEvents[]': [WS_EVENT], 'apiAnswers[]': [API_ANSWER], 'afterTimers[]': [AFTER_TIMER],
   'dropped[]': [set(...DROP_ORDER)], dropped: [set('all')],
 };
 

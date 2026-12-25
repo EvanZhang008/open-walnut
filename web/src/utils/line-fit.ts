@@ -19,7 +19,7 @@ const KEEP_ITEMS = 2;
  * Least telling first. `x+`: list x cut to its longest items (by `ms`, or the number in its text);
  * a small field that tells much (eventTiming) goes after a big one (loafs).
  */
-export const DROP_ORDER = ['endedPhases', 'domMutations', 'draws', 'activePhases+', 'slowCallbacks+', 'loafs+', 'activePhases', 'listWrite', 'loafs', 'eventTiming', 'page', 'slowCallbacks'] as const;
+export const DROP_ORDER = ['endedPhases', 'domMutations', 'draws', 'activePhases+', 'slowCallbacks+', 'loafs+', 'activePhases', 'listWrite', 'loafs', 'eventTiming', 'page', 'afterTimers', 'apiAnswers', 'wsEvents', 'slowCallbacks'] as const;
 
 const size = (v: unknown): number => JSON.stringify(v).length;
 

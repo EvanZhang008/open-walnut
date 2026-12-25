@@ -13,6 +13,8 @@ import { deadlineSignal } from '../utils/deadline-signal';
 import { errorBodyCode, isComingBackAnswer } from './coming-back-codes';
 import { noteComingBack, noteRouteAnswered } from './coming-back-repeats';
 import { fitsUtf8Bytes } from '../utils/utf8-bytes';
+import { noteWork } from '../utils/frame-work';
+import { ROUTE_HEADER } from '../../../src/lib/route-header';
 
 
 // ── Fetch admission control ────────────────────────────────────────────────
@@ -747,7 +749,10 @@ async function attemptRequest<T>(method: string, path: string, body?: unknown, e
     // Read text first so a parse failure can log WHAT arrived (empty vs
     // truncated) — res.json() destroys that evidence.
     const raw = await res.text();
+    const at = performance.now();
     data = JSON.parse(raw) as T;
+    // Named by the server's template, never by `path`: the steps that wait on this answer run next (frame-work.ts).
+    noteWork('api', `${method} ${res.headers.get(ROUTE_HEADER) ?? 'unnamed'}`, at, performance.now());
   } catch (jsonErr) {
     // An aborted body read is caller cleanup, not the 304 empty-body cache race
     // this retry exists for. Propagate it quietly without logging or retrying.

@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect, useMemo, type KeyboardEvent, type DragEvent, type ClipboardEvent, type RefObject, type CSSProperties, useLayoutEffect } from 'react';
+import { countRender } from '@/utils/render-count';
 import { RegionErrorBoundary } from '@/components/common/RegionErrorBoundary';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { ICON_AT, ICON_BOOKMARK, ICON_CHAT, ICON_HISTORY, ICON_NOTE, ICON_READ_SPLIT, ICON_SEND, ICON_SKILL, ICON_SLIDERS, ICON_LIGHTNING, ICON_CROSS, ICON_STOP_FULL } from '@/components/common/Icons';
@@ -507,6 +508,7 @@ function replaceBox(dictationRef: { current: ComposerDictation }, shownTextRef: 
 }
 
 function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSplit, onSaveForLater, savedSlot, overBoxSlot, disabled, sendBlocked, isStreaming, focusedTaskTitle, focusedTask, onClearFocus, sendOff, onShiftEnter, queueCount, placeholder, label, compact, light, showCommands = true, sessionCommands, searchSessionCommands, onRefreshSessionCommands, onSessionCommandsPaletteOpen, sessionCommandsStatus, onControlCommand, onDictationInsert, draftKey, draftKeptOnReload = true, onToggleMode, mentionCwd, mentionHost, enableEntityMention, sessionMentionSelfId, mentionSelfTaskId, prefillText, prefillNonce, prefillMode = 'replace', focusNonce, controlsSlot, sendSlot, voiceText, contextPill, noteSlot, addMenuControls, onValueChange, plusMenuToggles, plusMenuActions, plusMenuChoices, allowEmptySend, sendTitle: sendTitleProp, fileTarget, drawingTarget, promptRecallKey, inputTestId, sendTestId, namedPills }: ChatInputProps) {
+  countRender('ChatInput');
   // ONE read of the persisted draft, split once for both pieces of state below.
   const [initialDraft] = useState(() => readDraftSplit(draftKey));
   const [value, setValue] = useState(initialDraft.body);

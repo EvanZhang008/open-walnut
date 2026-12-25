@@ -17,6 +17,8 @@ import { runningBundleId } from '../utils/running-bundle';
 import { leaderErrorMessage, WS_LEADER_AWAY, WS_LEADER_BACK } from './leader-presence';
 import { demoPageGeneration, initDemoGeneration, isDemoOrigin } from '../utils/demo-generation';
 import { fitsUtf8Bytes, utf8ByteLength } from '../utils/utf8-bytes';
+import { noteWork } from '../utils/frame-work';
+import { RPC_METHODS } from './rpc-methods';
 
 /** WebSocket frame types matching the server protocol. */
 export interface WsEventFrame {
@@ -150,7 +152,7 @@ class WsClient {
   private connectionListeners = new Set<ConnectionCallback>();
   /** Told every close code (api/leader-presence.ts reads the replica's 4001/4002). */
   private closeListeners = new Set<(code: number) => void>();
-  private pendingRpc = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void; lowValue?: boolean }>();
+  private pendingRpc = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void; lowValue?: boolean; method?: string }>();
   // RPCs issued before the socket reaches OPEN (cold-load race: useChat/session
   // hooks fire RPCs in the first ~200-500ms while the lazy WS handshake is still
   // in flight). Instead of rejecting immediately ("RPC failed — not connected"),
@@ -303,9 +305,14 @@ class WsClient {
 
     ws.onmessage = (ev) => {
       this.lastFrameAt = Date.now();
+      // What this frame was, for a slow measure's line (frame-work.ts): names the page's code holds.
+      const at = performance.now();
+      let kind: 'event' | 'rpc' = 'event';
+      let name = 'other';
       try {
         const frame: WsFrame = JSON.parse(ev.data);
         if (frame.type === 'event') {
+          if (this.eventListeners.has(frame.name)) name = frame.name;
           if (ws !== this.ws) return; // a frame of a socket already replaced: its cache is gone
           const data = this.lean.rebuild(frame.name, frame.data);
           if (data === null && frame.data !== null) {
@@ -320,12 +327,17 @@ class WsClient {
           }
           this.dispatchEvent(data === frame.data ? (frame as WsEventFrame) : { ...(frame as WsEventFrame), data });
         } else if (frame.type === 'res') {
+          kind = 'rpc';
+          const method = this.pendingRpc.get(frame.id)?.method;
+          if (method && RPC_METHODS.has(method)) name = method;
           this.handleResponse(frame);
         } else {
           log.warn('ws', 'unknown frame type', { frame: frame as Record<string, unknown> });
         }
       } catch {
         log.warn('ws', 'malformed frame');
+      } finally {
+        noteWork(kind, name, at, performance.now());
       }
     };
 
@@ -463,7 +475,7 @@ class WsClient {
     // Remember whether this id's lines are low-value, so the response side can
     // match the request side without re-deriving it from the method name.
     const lowValue = LOW_VALUE_RPC_METHODS.has(method);
-    this.pendingRpc.set(id, { resolve, reject, lowValue });
+    this.pendingRpc.set(id, { resolve, reject, lowValue, method });
     // Extract IDs from payload for traceability
     const rpcLog: Record<string, unknown> = { rpcId: id, method };
     if (payload && typeof payload === 'object') {

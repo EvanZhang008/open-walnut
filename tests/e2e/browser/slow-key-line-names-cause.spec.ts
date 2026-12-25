@@ -20,13 +20,19 @@
  *    right after the key's events, outside any script, so its long frame's time is not script);
  *  - forced layout: a handler that reads layout after each write (`handlers` is the largest, and
  *    where the engine reports it, Chromium, the long frame's forced layout holds most of it).
+ * And work that comes after a callback has returned (the second test): after an API answer's parse, a
+ * socket event's handlers, a timer that only resolves a promise. The browser names each by where the
+ * script was entered; the line names the route's template, as the server's answer gave it, the event
+ * (frame-work.ts), and where the timer was set (timer-origin.ts).
  * Where the engine reports long frames (Chromium) the frame names the script by its entry, and
  * where it has Event Timing the key's own entry rides along; an engine without them has no such
  * field at all. Every line says which page it was on, and never holds a word that was typed.
  */
 import { test, expect, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
-import { REAL_PANEL } from './draft-helpers'
+import { loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
 import { census, USER_PAGE } from './heavy-page'
 import { openHeavyHome } from './typing-hold-page'
 
@@ -42,6 +48,7 @@ type Parts = { delay: number; handlers?: number; toFrame: number }
 type LongFrame = { ms: number; render: number; styleLayout: number; scriptMs: number; forcedLayout: number; topScript?: string }
 type KeyLine = {
   ms: number; key: string; parts: Parts; frame: number; slowCallbacks?: string[]
+  wsEvents?: string[]; apiAnswers?: string[]; afterTimers?: string[]
   page: { route: string; panels: number; nodes: string; field: string; fieldIn?: string; text?: string }
   eventTiming?: { delay: number; handlers: number; presented: number } | null
   loafs?: LongFrame[]
@@ -208,4 +215,64 @@ test('a slow key on the heavy Home names the kind of thing that held it', async 
 
   // Nothing typed reaches a line.
   for (const raw of seen.raw) expect(raw).not.toContain(WORD.slice(0, 6))
+})
+
+test('a key held by what comes after an API answer, a socket event or a timer names the route, the event and the timer', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'what runs after a callback is timed by the browser\'s report of long frames alone')
+  await serveProductionBundle(page)
+  // A bundle file of the app's own, as far as the page can tell: it waits a moment and then works.
+  await page.route('**/assets/pw-waits.js', (r) => r.fulfill({ contentType: 'text/javascript', body: `
+    window.__waitThenWork = async function waitThenWork() { await new Promise((r) => setTimeout(r, 1)); window.__work() }` }))
+  // The next answer or event asked for is followed by a long promise step, said on the console as it
+  // starts, so that a key is pressed while it runs.
+  await page.addInitScript((ms) => {
+    const w = window as unknown as { __hold?: 'api' | 'event'; __work: () => void }
+    w.__work = () => { console.log('[pw] holding'); const end = performance.now() + ms; while (performance.now() < end) { /* the step after it */ } }
+    const answers = new Set<string>()
+    const text = Response.prototype.text
+    Response.prototype.text = async function (this: Response) {
+      const t = await text.call(this)
+      if (w.__hold === 'api' && new URL(this.url).pathname.includes('/pw-heavy-home-')) answers.add(t)
+      return t
+    }
+    const parse = JSON.parse
+    JSON.parse = function (t: string, ...rest: []) {
+      const v = parse(t, ...rest) as { type?: string; name?: string } | null
+      if (w.__hold === 'api' ? answers.has(t) : w.__hold === 'event' && v?.type === 'event' && v.name === 'task:created') {
+        w.__hold = undefined
+        queueMicrotask(w.__work)
+      }
+      return v
+    } as typeof JSON.parse
+  }, HOLD_MS * 3)
+  const seen = keyLines(page)
+  await isolateUiPrefs(page)
+  await seedColumns(page, [HEAVY_HOME_SESSIONS[0]!])
+  await loadHome(page)
+  const box = page.locator(`${REAL_PANEL} textarea.chat-input-textarea`).first()
+  await box.click()
+  await page.keyboard.type(WORD, { delay: 20 })
+  const backspaces = () => seen.lines.filter((l) => l.key === 'backspace')
+  const held = async (what: string, cause: () => Promise<unknown>) => {
+    const before = backspaces().length
+    const holding = page.waitForEvent('console', { predicate: (m) => m.text() === '[pw] holding', timeout: 60_000 })
+    await cause()
+    await holding
+    await page.keyboard.press('Backspace')
+    await expect.poll(() => backspaces().length, { timeout: 20_000, message: `the key held after ${what}` }).toBeGreaterThan(before)
+    return backspaces()[before]!
+  }
+  const arm = (what: 'api' | 'event') => page.evaluate((k) => { (window as unknown as { __hold?: string }).__hold = k }, what)
+  const event = await held('a socket event', async () => { await arm('event'); await page.request.post('/api/tasks', { data: { title: `Quokka shelf ${Date.now()}` } }) })
+  // A chat reads its own state again every few seconds: one such answer comes by itself.
+  const api = await held('an API answer', () => arm('api'))
+  await page.addScriptTag({ url: '/assets/pw-waits.js' })
+  const timer = await held('a timer', () => page.evaluate(() => { void (window as unknown as { __waitThenWork: () => Promise<void> }).__waitThenWork() }))
+  console.log('HELD KEY LINES ' + JSON.stringify({ event, api, timer }))
+  const ms = (list: string[] | undefined, name: RegExp) => Number(/\((\d+)ms\)$/.exec(list?.find((x) => name.test(x)) ?? '')?.[1] ?? 0)
+  const all = HOLD_MS * 3 - 5
+  expect(ms(event.wsEvents, /^task:created x/), JSON.stringify(event)).toBeGreaterThanOrEqual(all)
+  expect(ms(api.apiAnswers, /^GET \/api\/sessions\/:\w+\/[a-z-]+ x/), JSON.stringify(api)).toBeGreaterThanOrEqual(all)
+  expect(ms(timer.afterTimers, /^timeout\(1\) @pw-waits\.js:2:\d+/), JSON.stringify(timer)).toBeGreaterThanOrEqual(all)
+  for (const raw of seen.raw) expect(raw).not.toMatch(/quokka|pw-heavy/i)
 })

@@ -102,4 +102,8 @@ describe('the speed budgets are wired', () => {
     expect(route.match(/writeBudgets\((data\.budgets|budgets), /g)?.length).toBe(2);
     expect(route).toMatch(/log\.browser\.info\('client budgets'/);
   });
+
+  it('the message box counts its draws: a key held in its handlers says whether the box or the panel drew', () => {
+    expect(read('components/chat/ChatInput.tsx')).toMatch(/^function ChatInputBody\([^\n]*\{\n\s*countRender\('ChatInput'\);/m);
+  });
 });

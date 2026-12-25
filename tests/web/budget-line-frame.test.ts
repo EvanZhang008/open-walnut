@@ -21,6 +21,7 @@ import { switchData } from '../../web/src/utils/page-switch-latency'
 import { initInputLatencyMonitor, keyClass, keyDetail, type KeyStart } from '../../web/src/utils/input-latency-monitor'
 import { nodesClass, pageShape, resetPageShapeForTests, routeOf, textClass } from '../../web/src/utils/page-shape'
 import { fitLine, LINE_MAX } from '../../web/src/utils/line-fit'
+import { noteWork, resetFrameWorkForTests } from '../../web/src/utils/frame-work'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -30,6 +31,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   setFrameTimingForTests({ event: false, loaf: false })
   resetPageShapeForTests()
+  resetFrameWorkForTests()
 })
 
 function harness(timing?: (span: FrameSpan, then: (f: Record<string, unknown>) => void) => void) {
@@ -364,6 +366,12 @@ describe('nothing typed reaches a line', () => {
     setFrameTimingForTests({ event: true, loaf: true },
       [{ name: 'keydown', start: 100, procStart: 102, procEnd: 120, duration: 96 }, { name: 'click', start: 100, procStart: 103, procEnd: 130, duration: 150 }],
       [loafRec(seeded({ scripts }) as PerformanceEntry), loafRec(seeded({ scripts: scripts.slice(3) }) as PerformanceEntry)])
+    // Handled in the same span: names that are his words, and one the code holds.
+    noteWork('event', 'app:Zebra plan', 110, 125)
+    noteWork('event', 'session:zebra-42', 126, 140)
+    noteWork('rpc', 'session:send', 141, 160)
+    noteWork('api', 'GET /api/notes/Zebra plan.md', 161, 175)
+    noteWork('api', 'GET /api/v1/tasks/:id', 176, 188)
     const { document } = parseHTML(`<!DOCTYPE html><html><head><title>Zebra</title></head><body>
       <div class="session-panel wnm-Zebra" data-session-id="Zebra"><textarea class="chat-input-textarea wnm-Zebra" id="Zebra" placeholder="Zebra"></textarea>
       <div class="session-panel-header-actions"><button class="session-panel-expand wnm-Zebra" id="Zebra" title="Zebra" aria-label="Zebra" data-testid="Zebra">Zebra</button></div></div></body></html>`)
@@ -429,6 +437,8 @@ describe('nothing typed reaches a line', () => {
     const line = h.notes[0]!.data
     expect(line).toMatchObject({ ownWords: expect.any(Number), steps: { rpc: 180 }, page: { route: 'tasks' } })
     expect((line.loafs as unknown[]).length).toBeGreaterThan(0)
+    expect(line.wsEvents).toEqual(expect.arrayContaining([expect.stringMatching(/^other x2 /), expect.stringMatching(/^rpc session:send x1 /)]))
+    expect(line.apiAnswers).toEqual(expect.arrayContaining([expect.stringMatching(/^GET unnamed x1 /), expect.stringMatching(/^GET \/api\/v1\/tasks\/:id x1 /)]))
     expectAllowed(line)
   })
 
@@ -575,6 +585,13 @@ describe('a line stays whole within what the log carries', () => {
     expect(tight.dropped).toEqual(['endedPhases', 'draws', 'loafs+'])
     expect((tight.loafs as Array<{ ms: number }>).map((f) => f.ms)).toEqual([60, 90])
     expect(fitLine(long, 700).dropped).toEqual(['endedPhases', 'draws', 'loafs+', 'loafs'])
+  })
+
+  it('the draws go before what the page handled', () => {
+    const line = { ms: 600, budget: 50, draws: 'SessionPanelBody:4 ChatInput:1', wsEvents: ['session:status-changed x3 (92ms)'], apiAnswers: ['GET /api/v1/tasks/:id x1 (152ms)'], page: { route: 'home', panels: 4, nodes: '15k' } }
+    const size = JSON.stringify(line).length
+    expect(fitLine(line, size - 1)).toMatchObject({ wsEvents: line.wsEvents, apiAnswers: line.apiAnswers, dropped: ['draws'] })
+    expect(fitLine(line, 200)).toMatchObject({ wsEvents: line.wsEvents, apiAnswers: line.apiAnswers, dropped: ['draws', 'page'] })
   })
 
   it('a long list of callbacks is cut to its longest, before any other field goes; a click cut short keeps its own `cut`', () => {

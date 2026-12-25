@@ -34,6 +34,8 @@
  *    /assets/, a .js name), `inline` for the document itself, else nothing; and a function name
  *    only from such a file.
  */
+import { workFields, type ScriptSpan } from './frame-work';
+import { afterTimerFields } from './timer-origin';
 
 /** Event Timing reports events at least this long (the API's own floor). */
 const DURATION_THRESHOLD_MS = 40;
@@ -43,6 +45,8 @@ const LOAF_RING = 24;
 export const SETTLE_MAX_MS = 1_000;
 /** The most long frames one line carries (the longest, in time order). */
 const MAX_LOAFS = 3;
+/** The most scripts of one long frame whose spans are kept. */
+const MAX_SPANS = 64;
 
 /** The events dispatched for one input before its frame, by the input's own event: their handlers are its handlers. */
 const DISPATCHED_FOR: Record<string, ReadonlySet<string>> = {
@@ -70,6 +74,8 @@ export interface LoafRec {
   forced: number;
   top?: string;
   topMs: number;
+  /** Each script's start and end (frame-work.ts). */
+  spans?: ScriptSpan[];
 }
 
 const events: EventRec[] = [];
@@ -134,7 +140,7 @@ export function fileName(raw: unknown, at: PageAt | undefined = pageAt()): strin
 
 interface ScriptLike {
   duration?: number; invoker?: string; invokerType?: string; sourceFunctionName?: string; sourceURL?: string;
-  sourceCharPosition?: number; forcedStyleAndLayoutDuration?: number;
+  startTime?: number; sourceCharPosition?: number; forcedStyleAndLayoutDuration?: number;
 }
 
 /**
@@ -191,6 +197,7 @@ export function loafRec(e: PerformanceEntry): LoafRec {
     forced,
     ...(top ? { top: describeScript(top) } : {}),
     topMs: top ? num(top.duration) ?? 0 : 0,
+    spans: scripts.slice(0, MAX_SPANS).map((s): ScriptSpan => { const at = num(s.startTime) ?? 0; return [at, at + (num(s.duration) ?? 0)]; }),
   };
 }
 
@@ -301,11 +308,17 @@ function loafFields(span: FrameSpan): Record<string, unknown> {
   return { loafs: kept.map((f) => loafSummary(f, span.t0)) };
 }
 
-/** What the browser reported of the span, now (with what it queued and not yet delivered). */
+/** What the page handled in the span (frame-work.ts) and the timers it went on from (timer-origin.ts), to the end of the scripts the browser reported. */
+function handled(span: FrameSpan): Record<string, unknown> {
+  const scripts = loafs.filter((f) => f.end >= span.t0 && f.start <= span.painted).flatMap((f) => f.spans ?? []);
+  return { ...workFields(span.t0, span.painted, scripts), ...afterTimerFields(span.t0, span.painted, scripts) };
+}
+
+/** What the browser reported of the span, now (with what it queued and not yet delivered), and what the page handled in it. */
 export function readFrameTiming(span: FrameSpan): Record<string, unknown> {
-  if (!support.event && !support.loaf) return {};
+  if (!support.event && !support.loaf) return handled(span);
   takePending();
-  return { ...eventFields(span), ...loafFields(span) };
+  return { ...eventFields(span), ...loafFields(span), ...handled(span) };
 }
 
 /**
@@ -317,7 +330,7 @@ export function readFrameTiming(span: FrameSpan): Record<string, unknown> {
  * later than SETTLE_MAX_MS: a key whose frame was short waits that long for nothing.
  */
 export function afterFrameTiming(span: FrameSpan, then: (fields: Record<string, unknown>) => void): void {
-  if (!support.event && !support.loaf) { then({}); return; }
+  if (!support.event && !support.loaf) { then(handled(span)); return; }
   let done = false;
   let framed = false;
   // The input's own fields, taken as soon as its entry is seen: later entries may push it out of the ring.

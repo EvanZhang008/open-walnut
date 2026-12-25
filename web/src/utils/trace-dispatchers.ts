@@ -17,6 +17,8 @@
  * time, so a later patch misses it.
  */
 
+import { isBareResolve, noteTimerRun } from './timer-origin';
+
 const SLOW_CB_THRESHOLD_MS = 100;
 const SLOW_CB_BUFFER = 8;
 /**
@@ -59,13 +61,17 @@ function describeFn(fn: unknown, kind: string): string {
   return `${kind} ${name}`;
 }
 
-function wrapCallback<T extends (...args: never[]) => unknown>(cb: T, kind: string): T {
+/** `timer`: also say which timer a script began in when its work comes after the callback (timer-origin.ts). */
+function wrapCallback<T extends (...args: never[]) => unknown>(cb: T, kind: string, timer = false): T {
+  const from = timer && isBareResolve(cb) ? new Error() : undefined;
   const wrapped = function (this: unknown, ...args: never[]): unknown {
     const t0 = performance.now();
+    const run = timer ? noteTimerRun(kind, cb, from, t0) : null;
     try {
       return cb.apply(this, args);
     } finally {
       const dur = performance.now() - t0;
+      if (run) run.own = dur;
       if (dur >= SHORT_CB_MS) {
         const slow = { name: describeFn(cb, kind), dur: Math.round(dur), endedAt: performance.now() };
         if (dur >= SLOW_CB_THRESHOLD_MS) keep(recentSlowCallbacks, slow, SLOW_CB_BUFFER);
@@ -81,18 +87,19 @@ let installed = false;
 export function installCallbackTracing(): void {
   if (installed || typeof window === 'undefined') return;
   installed = true;
+  const longFrames = typeof PerformanceObserver !== 'undefined' && (PerformanceObserver.supportedEntryTypes ?? []).includes('long-animation-frame');
   try {
     const origSetTimeout = window.setTimeout.bind(window);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (window as any).setTimeout = (cb: unknown, delay?: number, ...args: unknown[]) =>
       typeof cb === 'function'
-        ? origSetTimeout(wrapCallback(cb as () => void, `timeout(${delay ?? 0})`), delay, ...(args as []))
+        ? origSetTimeout(wrapCallback(cb as () => void, `timeout(${delay ?? 0})`, longFrames), delay, ...(args as []))
         : origSetTimeout(cb as TimerHandler, delay);
     const origSetInterval = window.setInterval.bind(window);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (window as any).setInterval = (cb: unknown, delay?: number, ...args: unknown[]) =>
       typeof cb === 'function'
-        ? origSetInterval(wrapCallback(cb as () => void, `interval(${delay ?? 0})`), delay, ...(args as []))
+        ? origSetInterval(wrapCallback(cb as () => void, `interval(${delay ?? 0})`, longFrames), delay, ...(args as []))
         : origSetInterval(cb as TimerHandler, delay);
     const origRaf = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = (cb) => origRaf(wrapCallback(cb, 'raf'));
