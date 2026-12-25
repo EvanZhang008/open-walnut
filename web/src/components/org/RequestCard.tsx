@@ -13,7 +13,6 @@ import type { Task } from '@open-walnut/core';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { EmptyState } from '@/components/common/EmptyState';
 import { DisclosureButton } from '@/components/controls/Disclosure';
-import { shownDraft } from '@/utils/drafts';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { fullTime } from '@/utils/time';
 import { boxGreyed } from './ack-stay';
@@ -30,7 +29,7 @@ import { besideOwn, ownWords } from './request-more-answers';
 import { acksOf } from './request-one-answer';
 import { AtPressRoot, BoxAloneContext, useBoxStay } from './stay-label';
 import { Bubble } from './thread-bubble';
-import { boxReplyDraftKey } from './thread-box-draft';
+import { repliesIn } from './thread-box-draft';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import { useBoxSeen } from './thread-box-seen';
 import { ackAnswersPatch } from './thread-card-ack';
@@ -117,7 +116,7 @@ interface RequestRowProps extends Omit<RequestCardProps, 'fold'> {
 export function RequestRow({ id, rests, done, ...card }: RequestRowProps) {
   const { run, heads, t, status } = card;
   const [open, setOpen] = useLine(`thread-request\n${t.id}\n${id}`, done, rests);
-  const wrote = run.some(({ b }) => !!shownDraft(boxReplyDraftKey(t.id, b.key)).trim());
+  const wrote = repliesIn(t, run.map(({ b }) => b)).length > 0;
   if (!done || open || wrote) return <RequestCard {...card} fold={done ? setOpen : null} />;
   const h = headOfBox(heads, run[0]!.b)!, last = run[run.length - 1]!.b;
   // Folded, it says what it says whole: a question nobody answered, never "Acknowledged" over it. One he put aside says until when.
@@ -155,7 +154,7 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
   const open = (last !== lead && !!last.live) || waitsIn(segs);
   const readThere = useAckStaysOf((all) => !!readWith && boxGreyed(all, t.id, readWith.id, readWith.at));
   const grey = isGrey || (readThere && !open);
-  const reply = useBoxReply(t, last, to, true);
+  const reply = useBoxReply(t, last, to, run.map(({ b }) => b), true);
   // His words always, the title's own too: they are what the Request is, and its head line stands over them.
   const bubbles = run.map(({ b }) => b.messages);
   const h = headOfBox(heads, run[0]!.b)!;

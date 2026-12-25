@@ -155,12 +155,12 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   // The reply to his message starts being written: it opens once, so his own fold in the turn holds.
   const [seen, setSeen] = useState(false);
   const opens = answersHim(t, live) && !seen;
-  const sticks = !!bound && bound !== sig && typedInCard(id);
+  const sticks = !!bound && bound !== sig && typedInCard(t);
   const held = !!id && byDefault && (opens || sticks || (holding ? !was : bound === '' || (bound !== undefined && bound === sig)));
   // His Acknowledge of the whole card, in its stay: greyed whole here; his Show, or the link that opened it, no longer holds it open once the stay ends.
   const read = useAckStaysOf((m) => readHeld(m, t.id)) && below && !!id && !line && !place?.approval;
   useEffect(() => { if (read) unshow(); }, [read]); // eslint-disable-line react-hooks/exhaustive-deps -- once, at his press
-  const wrote = below && !!id && folded && byDefault && typedInCard(id, boxKeys);
+  const wrote = below && !!id && folded && byDefault && typedInCard(t, boxKeys);
   const byRule = folded && !held && !wrote;
   // With threads_keys_below a card drawn open stays open whatever its word becomes: only he folds it (drawn-open.ts).
   const still = below && !!id && !treeRow && !place?.approval;

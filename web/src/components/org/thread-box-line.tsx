@@ -11,9 +11,8 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { useRowDisclosure } from '@/components/sessions/row-disclosure';
 import { STAY_LIVE } from '@/utils/stay-live';
-import { shownDraft } from '@/utils/drafts';
 import { firstWords } from './card-field-target';
-import { boxReplyDraftKey } from './thread-box-draft';
+import { repliesIn } from './thread-box-draft';
 import type { CardBox } from './thread-card-boxes-model';
 import { clock } from './thread-card-text';
 import { useStayHeld } from './ConversationStatus';
@@ -26,7 +25,7 @@ export function BoxLine({ b, t, now, quiet: isQuiet, status, children }: {
   /** The message whole; `fold`: its way back to the line, none on one that is never folded. */
   children: (fold: ReactNode) => ReactNode;
 }) {
-  const wrote = () => !!shownDraft(boxReplyDraftKey(t.id, b.key)).trim();
+  const wrote = () => repliesIn(t, [b]).length > 0;
   const quiet = useStayHeld(t.id, isQuiet);
   const [open, setOpen] = useRowDisclosure(`thread-box\n${t.id}\n${b.key}`, false);
   if (!quiet) return children(null);

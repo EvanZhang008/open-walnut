@@ -7,7 +7,8 @@
  * its own (decisionDraftKey, still the decision's field's with threads_box_input off). Words he left there are not lost: the card's field gathers them into its
  * key once, before its composer first reads it, when its own key holds none (gatherCardDraft).
  */
-import { clearDraft, draftKey, readDraft, readDraftJson, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
+import { clearDraft, draftHolds, draftKey, draftKeysWith, readDraft, readDraftJson, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
+import { begunOn } from './words-begun';
 import { lockOf, parsedLock, sameLock, type OpenDecision } from './card-field-target';
 import type { CardBoxes } from './thread-card-boxes-model';
 import type { OrgThread } from '@/api/org-threads';
@@ -27,9 +28,10 @@ export const cardMovedKey = (threadId: string): string => draftKey('thread-follo
 /** Where a box's own reply waits until sent: never the key of an older version's box field, which the card's field gathers. */
 export const boxReplyDraftKey = (threadId: string, key: string): string => draftKey('thread-follow', threadId, 'reply', key);
 
-/** Whether his words, not sent yet, wait in the card: in its reply field (or its decision's own), or in the Reply of one of its boxes (`boxKeys`). */
-export const typedInCard = (threadId: string, boxKeys: readonly string[] = []): boolean =>
-  !!shownDraft(cardDraftKey(threadId)) || !!shownDraft(decisionDraftKey(threadId)) || boxKeys.some((k) => !!shownDraft(boxReplyDraftKey(threadId, k)).trim());
+/** Whether his words, not sent yet, wait in the card: in its reply field (or its decision's own), or in the Reply of one of its boxes (`boxKeys`, and what he wrote on a message of it elsewhere: messageOf). */
+export const typedInCard = (t: DraftCard, boxKeys: readonly string[] = []): boolean =>
+  !!shownDraft(cardDraftKey(t.id)) || !!shownDraft(decisionDraftKey(t.id)) || boxKeys.some((k) => draftHolds(boxReplyDraftKey(t.id, k)))
+  || wroteAll().some((d) => d.thread !== t.id && messageOf(t, d) && draftHolds(d.key));
 
 /** A box's own field of an earlier version: the thread and the box's stable key (read only to gather it). */
 export const boxDraftKey = (threadId: string, key: string): string => draftKey('thread-follow', threadId, 'box', key);
@@ -85,30 +87,45 @@ export const boxKeysOf = (boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'
 
 const FOLLOW = draftKey('thread-follow', '');
 
-/** Whether a field of `key` is on the screen for him to type in: one of a card the merge took is off (stay-label.tsx replyOff), but not while he is in it. */
-const takesKeys = (key: string): boolean => Array.from(document.querySelectorAll(`[data-draft-key="${CSS.escape(key)}"]`))
-  .some((f) => f === document.activeElement || !f.closest('[data-ack-gone]'));
+/** A draft of a card's field or Reply: the thread he wrote it on, and the message (or the card's own words) it is a Reply to. */
+interface Wrote { key: string; thread: string; to?: string }
+const parsed = new WeakMap<readonly string[], Wrote[]>();
+/** Every draft of a thread's: its field's, a decision's own, and each Reply's. The records kept beside one, and a chat card's own, are none. */
+function wroteAll(): Wrote[] {
+  const keys = draftKeysWith(FOLLOW);
+  if (!parsed.has(keys)) parsed.set(keys, keys.flatMap((key) => {
+    const [thread = '', place, to, ...more] = key.slice(FOLLOW.length).split(':');
+    return more.length || (place && place !== 'decision' && !(place === 'reply' && to)) || (place !== 'reply' && to) ? [] : [{ key, thread, ...(to ? { to } : {}) }];
+  }));
+  return parsed.get(keys)!;
+}
 
 /**
- * His unsent words on a card the AI merged into another follow to that card, where he sees them and can send
- * them: a Reply under one of his messages to the Reply of that message there, one under the old card's own
- * words to the newest message there, the card's field to the card's field, after any words he has there
- * already. What they were begun for goes along, but never a decision of the other card's: alone they are a
- * reply. Not while the field he types them in is still on the screen and takes keys: sent from there they
- * reach the kept thread too.
+ * THE ONE RULE of where words he has not sent are drawn (2026-12-25): they belong to what he was writing on, and
+ * stay under the key they were begun with; the card that holds it now draws them. So a merge moves no words, his
+ * Undo of it gives none back, and a window with his caret in them loses none. This is the message of `t` the
+ * draft belongs to, or null when it is not this card's: the message he replied to, wherever it is now; for words
+ * on a whole thread the AI merged into this one (`was`), the message he had before him as he began, else that
+ * thread's newest. Pure but for what he had before him (words-begun.ts), kept beside the draft.
  */
-export function wordsFollowMerge(threads: readonly Pick<OrgThread, 'id' | 'mergedInto' | 'messages'>[]): void {
-  const into = new Map(threads.flatMap((t) => (t.mergedInto ? [[t.id, t.mergedInto.id] as const] : [])));
-  for (const from of Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '')) {
-    if (!from.startsWith(FOLLOW)) continue;
-    const [id, place, box = '', begun] = from.slice(FOLLOW.length).split(':');
-    const kept = into.get(id!);
-    if (!kept || begun || (place && place !== 'reply' && place !== 'decision') || !shownDraft(from).trim() || takesKeys(from)) continue;
-    const at = /^(opener|description)$/.test(box) ? threads.find((t) => t.id === kept)?.messages.at(-1)?.id : box;
-    const to = place === 'reply' && at ? boxReplyDraftKey(kept, at) : cardDraftKey(kept);
-    const had = shownDraft(to).trim(), was = readDraftJson<unknown>(`${from}:for`);
-    if (!had) writeDraftJson(place === 'reply' ? `${to}:for` : cardTargetKey(kept), place === 'reply' ? was : lockOf(null));
-    writeDraft(to, had ? `${had}\n\n${shownDraft(from)}` : shownDraft(from));
-    for (const k of [from, `${from}:for`, ...(place ? [] : [cardTargetKey(id!), cardMovedKey(id!)])]) clearDraft(k);
-  }
+function messageOf(t: DraftCard, d: Wrote): string | null {
+  const here = (id: string | undefined) => (id && t.messages.some((m) => m.id === id) ? id : null);
+  if (here(d.to)) return d.to!;
+  if (d.thread === t.id || !t.was?.includes(d.thread)) return null;
+  return here(begunOn(d.key)) ?? (t.messages.filter((m) => m.mergedFrom === d.thread).at(-1) ?? t.messages.at(-1))?.id ?? null;
+}
+type DraftCard = Pick<OrgThread, 'id' | 'messages' | 'was'>;
+type DraftBox = { key: string; messages: ReadonlyArray<{ id: string }> };
+
+/** The message of `t` the words under `key` go to, and its box among `run`; none when they are not there. */
+export function draftIn<B extends DraftBox>(t: DraftCard, run: readonly B[], key: string): { m: string; box: B } | null {
+  const d = wroteAll().find((x) => x.key === key), m = d ? messageOf(t, d) : null;
+  const box = m ? run.find((b) => b.messages.some((x) => x.id === m)) : undefined;
+  return m && box ? { m, box } : null;
+}
+
+/** The drafts the Reply under `run` (a box, or the boxes of one Request) draws, his own key's first: each holds words or a picture. */
+export function repliesIn(t: DraftCard, run: readonly DraftBox[]): string[] {
+  const own = run.map((b) => boxReplyDraftKey(t.id, b.key)).reverse();
+  return [...own, ...wroteAll().map((d) => d.key).filter((k) => !own.includes(k) && k !== cardDraftKey(t.id) && draftIn(t, run, k))].filter(draftHolds);
 }

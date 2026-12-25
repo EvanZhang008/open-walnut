@@ -27,8 +27,9 @@ vi.hoisted(() => {
 
 import { BOX_INPUT, BOX_KINDS, boxRefOf, cardBoxesOf, replyBoxOf, type CardBox, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 import { filesUnderOf, lockOf, parsedLock, sendTargetOf, targetLineOf, type OpenDecision } from '../../web/src/components/org/card-field-target'
-import { boxDraftKey, boxReplyDraftKey, cardDraftKey, cardTargetKey, cardMovedKey, decisionDraftKey, gatherCardDraft, wordsBackFrom, wordsFollowMerge } from '../../web/src/components/org/thread-box-draft'
+import { boxDraftKey, boxReplyDraftKey, cardDraftKey, cardTargetKey, cardMovedKey, decisionDraftKey, gatherCardDraft, chatCardDraftKey, draftIn, repliesIn, typedInCard, wordsBackFrom } from '../../web/src/components/org/thread-box-draft'
 import { boxReplyRef } from '../../web/src/components/org/thread-box-reply'
+import { asBegun, noteBegun } from '../../web/src/components/org/words-begun'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
 import { ACK_STAY_MS, NO_STAYS, boxFollowed, boxGreyed, cardGreyed, stayAcked, stayBoxes, stayFollowed, type AckStays } from '../../web/src/components/org/ack-stay'
 import { drawStays, releaseBoxes, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
@@ -299,53 +300,54 @@ describe('his words from the card\'s last unread box', () => {
   })
 })
 
-describe('his unsent words on a card the AI merged into another (wordsFollowMerge)', () => {
-  const doc = globalThis as unknown as { document?: unknown; CSS?: unknown }
-  const had = [doc.document, doc.CSS]
-  let onScreen: string | null = null, off = false
-  const field = { closest: () => (off ? {} : null) }
-  beforeEach(() => { onScreen = null; off = false; doc.CSS = { escape: (x: string) => x }; doc.document = { activeElement: null, querySelectorAll: (q: string) => (onScreen && q.includes(onScreen) ? [field] : []) } })
-  afterEach(() => { [doc.document, doc.CSS] = had })
-  const merged = [{ id: 'th-a', mergedInto: { id: 'th-b', title: 'Bread', at: iso(0), by: 'agent' }, messages: [] }, { id: 'th-b', messages: [{ id: 'tm-b1' }, { id: 'tm-a1' }] }] as unknown as OrgThread[]
+describe('where words he has not sent are drawn: on the card that holds what he wrote on (messageOf)', () => {
+  type T = OrgThread
+  const msgs = (...ids: Array<[string, string?]>) => ids.map(([id, mergedFrom]) => ({ id, at: iso(0), text: id, ...(mergedFrom ? { mergedFrom } : {}) }))
+  const kept = { id: 'th-b', was: ['th-a'], messages: msgs(['tm-b1'], ['tm-a1', 'th-a'], ['tm-a2', 'th-a'], ['tm-b2']) } as unknown as T
+  const undone = { id: 'th-b', messages: msgs(['tm-b1'], ['tm-b2']) } as unknown as T
+  const home = { id: 'th-a', messages: msgs(['tm-a1'], ['tm-a2']) } as unknown as T
+  const one = (t: T, id: string) => ({ key: id, messages: t.messages.filter((m) => m.id === id) })
+  const at = (t: T, id: string) => repliesIn(t, [one(t, id)])
+  const all = () => Object.fromEntries(Array.from({ length: localStorage.length }, (_, i) => [localStorage.key(i), localStorage.getItem(localStorage.key(i)!)]))
 
-  it('are in the kept card\'s field, as a reply, once', () => {
-    writeDraft(cardDraftKey('th-a'), 'Rye or wheat?')
-    wordsFollowMerge(merged)
-    wordsFollowMerge(merged)
-    expect([readDraft(cardDraftKey('th-a')), readDraft(cardDraftKey('th-b'))]).toEqual(['', 'Rye or wheat?'])
-    expect(parsedLock(readDraftJson(cardTargetKey('th-b')))).toEqual(lockOf(null))
+  it('a Reply: under its message on the card that holds it, and on its own card again after the Undo; nothing is written', () => {
+    const key = boxReplyDraftKey('th-a', 'tm-a1')
+    writeDraft(key, 'Rye or wheat?')
+    const before = all()
+    expect([at(home, 'tm-a1'), at(kept, 'tm-a1'), at(kept, 'tm-b2'), at(undone, 'tm-b2')]).toEqual([[key], [key], [], []])
+    expect(all()).toEqual(before)
   })
-  it('come after the words he has there, whose decision stays theirs', () => {
-    writeDraft(cardDraftKey('th-b'), 'Twelve hours.')
-    writeDraftJson(cardTargetKey('th-b'), lockOf({ id: 'ak-1', ask: 'How long?', question: 'How long?' }))
-    writeDraft(cardDraftKey('th-a'), 'Rye or wheat?')
-    wordsFollowMerge(merged)
-    expect(readDraft(cardDraftKey('th-b'))).toBe('Twelve hours.\n\nRye or wheat?')
-    expect(parsedLock(readDraftJson(cardTargetKey('th-b')))).toEqual(lockOf({ id: 'ak-1', ask: 'How long?', question: 'How long?' }))
+  it('a Reply to a message a box is not named by (two waiting questions, one box): in that box, for that message', () => {
+    const key = boxReplyDraftKey('th-a', 'tm-a1'), box = { key: 'tm-b2', messages: kept.messages.filter((m) => ['tm-a1', 'tm-b2'].includes(m.id)) }
+    writeDraft(key, 'Rye or wheat?')
+    expect(repliesIn(kept, [box])).toEqual([key])
+    expect(draftIn(kept, [box], key)).toEqual({ m: 'tm-a1', box })
   })
-  it('of a Reply go to the Reply of the same message there; one under the old card\'s own words to the newest message', () => {
-    writeDraft(boxReplyDraftKey('th-a', 'tm-a1'), 'Rye or wheat?')
-    writeDraftJson(`${boxReplyDraftKey('th-a', 'tm-a1')}:for`, lockOf(null))
-    writeDraft(boxReplyDraftKey('th-a', 'description'), 'And the salt?')
-    wordsFollowMerge(merged)
-    expect(readDraft(boxReplyDraftKey('th-b', 'tm-a1')).split('\n\n').sort()).toEqual(['And the salt?', 'Rye or wheat?'])
-    expect(readDraftJson(`${boxReplyDraftKey('th-b', 'tm-a1')}:for`)).toEqual(lockOf(null))
-    for (const key of ['tm-a1', 'description']) expect(readDraft(boxReplyDraftKey('th-a', key))).toBe('')
+  it('words in the merged card\'s field: under the message he had before him, else that thread\'s newest; never on a card it was not merged into', () => {
+    const key = cardDraftKey('th-a')
+    writeDraft(key, 'Rye or wheat?')
+    expect([at(kept, 'tm-a1'), at(kept, 'tm-a2')]).toEqual([[], [key]])
+    noteBegun(key, 'Rye or wheat?', { key: 'tm-a1', ack: null })
+    expect([at(kept, 'tm-a1'), at(kept, 'tm-a2'), at(undone, 'tm-b2')]).toEqual([[key], [], []])
+    expect([typedInCard(kept), typedInCard(undone)]).toEqual([true, false])
   })
-  it('stay while the field he types them in is still on the screen', () => {
-    onScreen = cardDraftKey('th-a')
-    writeDraft(cardDraftKey('th-a'), 'Rye or wheat?')
-    wordsFollowMerge(merged)
-    expect([readDraft(cardDraftKey('th-a')), readDraft(cardDraftKey('th-b'))]).toEqual(['Rye or wheat?', ''])
+  it('a picture with no words counts; what stands beside a draft, and a chat card\'s own words, do not', () => {
+    const key = boxReplyDraftKey('th-a', 'tm-a1')
+    localStorage.setItem(`walnut.attachments:${key}`, '[{}]')
+    writeDraft(chatCardDraftKey('th-a', 'row-1'), 'In the chat')
+    writeDraftJson(`${key}:for`, lockOf(null))
+    expect(['tm-b1', 'tm-a1', 'tm-a2', 'tm-b2'].map((m) => at(kept, m))).toEqual([[], [key], [], []])
   })
-  it('go while the merged card is still drawn, off, but never from under his caret', () => {
-    onScreen = cardDraftKey('th-a'); off = true
-    writeDraft(cardDraftKey('th-a'), 'Rye or wheat?');
-    (doc.document as { activeElement: unknown }).activeElement = field
-    wordsFollowMerge(merged)
-    expect(readDraft(cardDraftKey('th-b'))).toBe('');
-    (doc.document as { activeElement: unknown }).activeElement = null
-    wordsFollowMerge(merged)
-    expect([readDraft(cardDraftKey('th-a')), readDraft(cardDraftKey('th-b'))]).toEqual(['', 'Rye or wheat?'])
+  it('two drafts for one message are both there, the box\'s own first', () => {
+    const [mine, theirs] = [boxReplyDraftKey('th-b', 'tm-a1'), boxReplyDraftKey('th-a', 'tm-a1')]
+    writeDraft(theirs, 'Rye or wheat?'); writeDraft(mine, 'Twelve hours.')
+    expect(at(kept, 'tm-a1')).toEqual([mine, theirs])
+  })
+  it('a send of words he began on another card reads only what he had before him there', () => {
+    const key = cardDraftKey('th-a'), b = { key: 'tm-a1', ack: { id: 'tm-a1', at: iso(5) } }
+    expect(asBegun(key, b, true).ack).toBeNull()
+    noteBegun(key, 'Rye', { key: 'tm-a1', ack: { id: 'tm-a1', at: iso(3) } })
+    expect(asBegun(key, b, true).ack).toEqual({ id: 'tm-a1', at: iso(3) })
+    expect(asBegun(key, { ...b, key: 'tm-b1' }, true).ack).toBeNull()
   })
 })

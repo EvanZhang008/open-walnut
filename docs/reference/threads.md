@@ -1978,8 +1978,10 @@ change; a move or merge of his own from before reads the same, by "you".
   back, which closes if that was all it had for him (`thread-acked-since.ts`); no phone notice goes out for a thread that is back.
 - Each Undo is told once, with the next message: to the node whose session made the change, to the node that
   loses the thread and to the one it is back on.
-- His unsent words on a card the AI merged away follow to the kept card's field, after any words there
-  (`web/src/components/org/thread-box-draft.ts` `wordsFollowMerge`).
+- His unsent words and pictures belong to the message (or the thread) he was writing on, and stay under the
+  key they were begun with; the card that holds that message now draws them, in the Reply of its box. So a
+  merge, a split and their Undo move no words, and a Send goes to the message he wrote on and reads only
+  what he had before him (`web/src/components/org/thread-box-draft.ts` `messageOf`).
 
 A closed parent is kept while anything hangs under it, and for a week after the last one left
 (`parentsKept`; a question of the task that no reader sees while `ask_threads` is off counts too). **After

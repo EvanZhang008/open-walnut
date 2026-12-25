@@ -195,6 +195,9 @@ const KEY_BEFORE: Record<string, string> = {
   'styles/phone-fixes.css :: .app-shell-navigation .session-history .msg-more-btn::before': 'the same outset',
   'styles/phone-session.css :: .phone-topbar .phone-bar-slot .task-action-btn::before': 'the same outset',
   'styles/phone-session.css :: .app-shell-navigation :is(.session-panel, .main-page-chat, .draft-session-panel) :is( .msg-copy-btn, .chat-plus-btn, .mic-btn, .mode-toggle-pill, .composer-model-pill, .composer-direct-control )::before': 'the same outset',
+  // A link inside a wrapping line of small text (ThreadUndoLine.tsx): an outset of its own, the title's reaching up and Undo's down, so neither takes the other's press.
+  'styles/thread-layers.css :: .org-thread-parent-line .btn-link.btn-link-inline::before': 'its own outset',
+  'styles/thread-layers.css :: .org-thread-parent-line .btn-link.btn-link-inline[data-testid="org-thread-undo-change"]::before': 'its own outset',
 };
 
 describe('a key is a box its target can stand in', () => {

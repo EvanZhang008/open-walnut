@@ -81,7 +81,7 @@ export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, wor
   // Acknowledged while the card stays for him: greyed in place, with the greyed box's own word and Undo.
   const stay = useBoxStay(t.id, newest.ack?.id, newest.ack?.at);
   const n = fold.parts.length;
-  const reply = useBoxReply(t, newest, to);
+  const reply = useBoxReply(t, newest, to, fold.parts);
   const view = foldView(fold);
   return (
     <li className={`org-thread-box is-${newest.kind} is-combined`} data-testid="org-thread-entry" data-kind={newest.kind} data-combined={n} data-entry={fold.key} data-ack-id={newest.ackId} {...stay.attrs}>

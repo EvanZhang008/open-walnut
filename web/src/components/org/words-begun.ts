@@ -31,6 +31,9 @@ export function noteBegun(draft: string, value: string, box: SeenBox | null, car
   else if (!begunWith(draft)) writeDraftJson(seenKey(draft), { key: box?.key ?? '', at: box?.ack?.at ?? null, ...(card ? { card } : {}) });
 }
 
+/** The box he had before him when he began the words of `draft`, by its key; none: not kept. */
+export const begunOn = (draft: string): string | undefined => begunWith(draft)?.key || undefined;
+
 export function forgetBegun(draft: string): void {
   if (readDraftJson<unknown>(seenKey(draft)) !== undefined) clearDraft(seenKey(draft));
 }
@@ -43,10 +46,11 @@ export function moveBegun(from: string, to: string): void {
   forgetBegun(from);
 }
 
-/** Box `b` as he had it before him when he began: what his send from `draft` names and reads. */
-export function asBegun<B extends SeenBox>(draft: string, b: B): B {
+/** Box `b` as he had it before him when he began: what his send from `draft` names and reads. `strict`: words he began on another card, which read nothing when what he had before him is not kept. */
+export function asBegun<B extends SeenBox>(draft: string, b: B, strict = false): B {
   const was = begunWith(draft);
-  if (!was || !b.ack) return b;
+  if (!b.ack || (!was && !strict)) return b;
+  if (!was) return { ...b, ack: null };
   if (was.key !== b.key || was.at === null) return { ...b, ack: null };
   return was.at < b.ack.at ? { ...b, ack: { ...b.ack, at: was.at } } : b;
 }

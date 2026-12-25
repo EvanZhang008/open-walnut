@@ -19,16 +19,19 @@
  *
  * The words are kept under the box's own key until sent, and a card drawn again with words there shows
  * the field again; the decision gone meanwhile, they come into the card's own field (useDecisionWordsBack).
+ * Words he began on a card the AI merged into this one, or on a message this box has now, are drawn here too, in the
+ * field of their own key (thread-box-draft.ts messageOf): in this one while it holds nothing, else in one under it.
+ * They go to the message he wrote them on, and read only what he had before him there.
  * Escape or a second press closes an empty field. Sent, the words stay greyed in the field's place (threads_keys_below). As his Send goes the focus moves to the
  * box's Reply key, never to the card's resting field: his next words there would answer the decision.
  * Guard: tests/web/thread-box-reply.test.ts (every status and every kind of box has the key).
  */
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import type { ImageAttachment } from '@/api/chat';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
-import { clearDraft, readDraftJson, shownDraft, subscribeDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
+import { clearDraft, draftHolds, onDraftKeys, readDraftJson, shownDraft, subscribeDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { parkAfterSend } from '@/utils/composer-caret-keep';
 import { typingOutside } from '@/utils/focus-unless-typing';
@@ -38,7 +41,7 @@ import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-f
 import type { WordsSend } from './answer-fields';
 import { CardFieldSlotContext } from './card-field-slot';
 import { decisionOf, firstWords, lockOf, parsedLock, sameLock } from './card-field-target';
-import { boxReplyDraftKey, cardDraftKey, cardTargetKey } from './thread-box-draft';
+import { boxReplyDraftKey, cardDraftKey, cardTargetKey, draftIn, repliesIn } from './thread-box-draft';
 import { useKeysBelow } from './keys-below';
 import { MESSAGE_KEYS } from './message-keys';
 import { useAckStaysList, useAckStaysOf } from './ack-stay-store';
@@ -134,17 +137,38 @@ function takeCardWords(t: OrgThread, into: string, card: Element | null | undefi
   clearDraft(cardTargetKey(t.id));
 }
 
+/** One more field under a box: words he began elsewhere, while the box's own field has some. */
+function MoreReply({ t, b, to, run, draft }: { t: OrgThread; b: Box; to: BoxReplyTo; run: readonly Box[]; draft: string }) {
+  return <>{useBoxReply(t, b, to, run, false, draft).field}</>;
+}
+
 /** Box `b`'s Reply: its key, for the box's foot, and its field, under that foot while open. Neither with nothing to take the words, nor on new words alone of a box held above (`part`: that box has them).
- * `asMessage`: a Request, whose card draws what he sent as a message of his in its place by time (`sent`), in the room the field had. */
-export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefined, asMessage = false): { key: ReactNode; field: ReactNode; stands?: OrgThreadMessage; sent?: SentInPlace | null } {
-  const draft = boxReplyDraftKey(t.id, b.key);
-  const [open, setOpen] = useState(() => !!shownDraft(draft).trim());
+ * `run`: the boxes this one Reply stands for (a Request's). `asMessage`: a Request, whose card draws what he sent as a message of his in its place by time (`sent`), in the room the field had.
+ * `only`: that draft alone, one more field. */
+export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefined, run: readonly Box[] = [b], asMessage = false, only?: string): { key: ReactNode; field: ReactNode; stands?: OrgThreadMessage; sent?: SentInPlace | null } {
+  const own = boxReplyDraftKey(t.id, b.key);
+  // Drawn anew once words are saved here after it was drawn: the last ones typed on a card as it was merged away.
+  useSyncExternalStore(onDraftKeys, () => (only ? '' : repliesIn(t, run).join('\n')));
+  const waiting = only ? [only] : repliesIn(t, run);
+  const here = (k: string) => k === own || waiting.includes(k) || !!draftIn(t, run, k);
+  // The draft this field shows: the one it was opened with for as long as it is open, then the first that waits here.
+  const [draft, setDraft] = useState(waiting[0] ?? own);
+  const [open, setOpen] = useState(() => draftHolds(draft));
+  // Those with a field of their own under it: each keeps it while its message is here, sent or emptied too, so nothing under it moves.
+  const more = useRef<string[]>([]);
+  more.current = more.current.filter(here);
+  const next = open && here(draft) ? draft : waiting.find((k) => !more.current.includes(k)) ?? own;
+  if (next !== draft) { setDraft(next); setOpen(draftHolds(next)); }
+  for (const k of waiting) if (k !== next && !more.current.includes(k)) more.current.push(k);
+  // Words of another card, or of another message than this box is named by: they go to that one.
+  const wrote = draft === own ? null : draftIn(t, run, draft);
+  const at = wrote ? { ...wrote.box, ackId: wrote.m, ...(wrote.m === wrote.box.ackId ? {} : { ack: null }) } : b;
   // Each press that opens it puts the focus in it, once it is drawn; a card drawn with words kept takes no focus.
   const [presses, setPresses] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const keyRef = useRef<HTMLButtonElement>(null);
   const slot = useContext(CardFieldSlotContext);
-  const decides = b.kind === 'decision';
+  const decides = b.kind === 'decision' && !wrote;
   const begun = () => parsedLock(readDraftJson<unknown>(begunKey(draft)));
   const [gone, setGone] = useState(false);
   // A send on its way owns what his words were begun over until it settles (the composer empties as it sends).
@@ -162,7 +186,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     return () => slot.sent(sent, false);
   }, [slot, sent]);
   useEffect(() => { if (presses) goTo(fieldIn(root.current)); }, [presses]);
-  // Words that come from elsewhere (a merged card's, thread-box-draft.ts wordsFollowMerge) are in sight at once.
+  // Words written into this field elsewhere (another window) are in sight at once.
   useEffect(() => subscribeDraft(draft, (words) => { if (words.trim()) setOpen(true); }), [draft]);
   if (!to || b.part) return { key: null, field: null };
   // Words or a picture in it: kept, never closed away.
@@ -182,7 +206,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   };
   // What his words under the decision are for: the question asked as they began.
   const onWords = (value: string) => {
-    if (!onWay.current) noteBegun(draft, value, b, decides ? cardNow() : undefined);
+    if (!onWay.current) noteBegun(draft, value, at, decides ? cardNow() : undefined);
     if (!decides) return;
     const now = lockOf(decisionOf(t));
     const was = begun();
@@ -207,8 +231,8 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     const answers = !!answer && !answering.has(t.id) && answersIt();
     if (answers) answering.add(t.id);
     onWay.current = true;
-    const ok = await (answers ? answer(text, images, draft) : to.send(asBegun(draft, b), text, images)).catch((e: unknown) => { back(); throw e; }).finally(() => { onWay.current = false; if (answers) answering.delete(t.id); });
-    if (ok) { forgetBegun(draft); noteBegun(draft, fieldIn(root.current)?.value ?? '', b, decides ? cardNow() : undefined); }
+    const ok = await (answers ? answer(text, images, draft) : to.send(asBegun(draft, at, !!wrote), text, images)).catch((e: unknown) => { back(); throw e; }).finally(() => { onWay.current = false; if (answers) answering.delete(t.id); });
+    if (ok) { forgetBegun(draft); noteBegun(draft, fieldIn(root.current)?.value ?? '', at, decides ? cardNow() : undefined); }
     // Words he typed on since were begun for the question he answered: they keep its name, so they never answer the next one.
     if (ok && decides && !holds()) clearDraft(begunKey(draft));
     // Words he typed while it was on its way stay, in the open field; so does the field he went back into and typed nothing in yet.
@@ -222,14 +246,14 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     stands: sent && to.stays ? b.messages.find((m) => filedAs(sent, m)) : undefined,
     key: <button ref={keyRef} type="button" className={`${MESSAGE_KEYS.reply} org-thread-box-reply-key`} data-testid="org-thread-box-reply" aria-expanded={open} data-on={open ? 'true' : undefined} {...STAY_LIVE} onClick={press}>Reply</button>,
     ...(asMessage ? { sent: sent && !elsewhere ? sent : null } : {}),
-    field: open ? (
+    field: <>{open ? (
       <div ref={root} className="org-thread-box-reply" data-testid="org-thread-box-reply-field" data-sent={sent ? '' : undefined} hidden={asMessage && !!sent} style={sent && !asMessage ? { minHeight: sent.height } : undefined} {...STAY_LIVE}
         onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && !holds()) { e.preventDefault(); e.stopPropagation(); close(); } }}>
-        <div className="org-thread-box-field" inert={!!sent}><FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={'Reply\u2026'} box={{ key: b.key, name: firstWords(b.messages[0]?.text ?? b.text ?? '') }} draft={draft} stayLive onSend={send}
+        <div className="org-thread-box-field" inert={!!sent}><FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={'Reply\u2026'} box={{ key: b.key, name: firstWords(b.messages[0]?.text ?? b.text ?? '') }} draft={draft} movedHere={!!wrote} stayLive onSend={send}
           onWords={onWords} {...(decides ? { answers: answersIt, quietFailure: () => !!slot?.decision()?.saysFailure } : {})} />
         {gone && <span className="org-answer-note">{GONE}</span>}</div>
         {!asMessage && said}
       </div>
-    ) : asMessage ? null : said,
+    ) : asMessage ? null : said}{!only && more.current.map((k) => <MoreReply key={k} t={t} b={b} to={to} run={run} draft={k} />)}</>,
   };
 }
