@@ -308,6 +308,28 @@ async function settled(page: Page, id: string, ready: (p: Place) => boolean = ()
   return seen!
 }
 
+interface HeldSend { message: string; threadId?: string; threadRe?: string }
+/**
+ * His sends of `words`, each held on its way till the walk has looked. A send from a card goes over the page's socket
+ * (`session:send`, web/src/api/session-send.ts), so it is held there. The one HTTP request with his words in it is the
+ * draft's save, about a second after his last key while the field still has them: that is no send. Called before the page opens its socket.
+ */
+async function holdSends(page: Page, words: readonly string[]): Promise<{ sends: HeldSend[]; letGo: () => void }> {
+  const sends: HeldSend[] = []
+  let waiting: Array<() => void> = []
+  await page.routeWebSocket(/\/ws(?:\?|$)/, (socket) => {
+    const server = socket.connectToServer()
+    server.onMessage((m) => socket.send(m))
+    socket.onMessage((m) => {
+      const frame = typeof m === 'string' && m.includes('"session:send"') ? JSON.parse(m) as { method?: string; payload?: HeldSend } : null
+      if (frame?.method !== 'session:send' || !words.some((x) => frame.payload?.message.includes(x))) { server.send(m); return }
+      waiting.push(() => server.send(m))
+      sends.push(frame.payload!)
+    })
+  })
+  return { sends, letGo: () => { const go = waiting; waiting = []; for (const send of go) send() } }
+}
+
 for (const width of WIDTHS) test(`a Done card at ${width} px: his words from its foot field put WIP in its head at his send, drawn once, nothing moves`, async ({ page, request }) => {
   // NOT RUNNING YET: the seed below is served "Needs you" (its done reply is stored unread), so the walk has no Done card
   // to start from. It needs a reply stored as the node's done line stores it (src/core/org/thread-done-marks.ts: acted.how "done"),
@@ -315,6 +337,8 @@ for (const width of WIDTHS) test(`a Done card at ${width} px: his words from its
   test.fixme(true, "the seed is not a Done card yet: its done reply is served unread")
   const id = doneWalks.get(width)!
   const name = `done-${width}`
+  // His send is held on its way: what the page says before the server answered is what it says at his send.
+  const { sends, letGo } = await holdSends(page, [MORE])
   await preparePage(page, { width: Math.max(width, 800), height: 900, theme: 'light' }, FLAGS, OFF)
   await openLead(page, look!.project, T.pond)
   if (width < 800) await page.setViewportSize({ width, height: 844 })
@@ -335,15 +359,6 @@ for (const width of WIDTHS) test(`a Done card at ${width} px: his words from its
   await expect(field, 'the card has its foot field').toBeVisible()
   console.log(`[${name}] 0 the Done card: ${await card.getByTestId('org-thread-entry-ack').count()} Acknowledge key(s) on it, served ${JSON.stringify((await stored(request, id)).status5)}`)
   expect((await stored(request, id)).status5?.thread, 'the server says Done').toBe('done')
-  // His send is held on its way: what the page says before the server answered is what it says at his send.
-  let letGo = () => {}
-  const out = new Promise<void>((r) => { letGo = r })
-  let held = 0
-  await page.route((url) => url.pathname.includes('/api/'), async (route) => {
-    const r = route.request()
-    if (r.method() !== 'GET' && (r.postData() ?? '').includes(MORE)) { held += 1; await out }
-    await route.continue()
-  })
   const gate = await GATES.make(name)
   await field.fill(`${sayDirective(ANSWER, gate)} ${MORE}`)
   const before = await settled(page, id)
@@ -351,7 +366,7 @@ for (const width of WIDTHS) test(`a Done card at ${width} px: his words from its
   expect(before.state, 'its head says Done before his send').toMatch(/Done/)
   await page.screenshot({ path: `${OUT}/${name}-1-before.png` })
   await field.press('Enter')
-  await expect.poll(() => held, { message: 'his send is on its way', timeout: 15_000 }).toBeGreaterThan(0)
+  await expect.poll(() => sends.length, { message: 'his send is on its way', timeout: 15_000 }).toBe(1)
   const atSend = await settled(page, id)
   const once = () => card.evaluate((el, words) => (el as HTMLElement).innerText.split(words).length - 1, MORE)
   const wordsAtSend = await once()
@@ -377,6 +392,8 @@ for (const width of WIDTHS) test(`a Done card at ${width} px: his words from its
 for (const { view, width } of WALKS) test(`${view} at ${width} px: a line from the bottom field of a card with two unread answers moves nothing, at his send, on its way and filed, and so does his next one`, async ({ page, request }) => {
   const w = footWalks.get(`${view}@${width}`)!
   const name = `foot-${view}-${width}`
+  // Each send is held on its way till the walk has looked.
+  const { sends, letGo } = await holdSends(page, FOOT)
   await preparePage(page, { width: Math.max(width, 800), height: 900, theme: 'light' }, FLAGS, OFF)
   await openLead(page, look!.project, T.pond)
   if (view === 'time') {
@@ -391,15 +408,6 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: a line from t
   const field = card.getByTestId('org-thread-follow').getByTestId('org-thread-follow-input')
   await expect(field, 'the card has its bottom field').toBeVisible()
   await expect(card.getByTestId('org-thread-entry-ack'), 'two answers unread, each with its Acknowledge').toHaveCount(2)
-  // Each send is held on its way till the walk has looked.
-  let letGo = () => {}
-  let out: Promise<void> = Promise.resolve()
-  let held = 0
-  await page.route((url) => url.pathname.includes('/api/'), async (route) => {
-    const r = route.request()
-    if (r.method() !== 'GET' && FOOT.some((x) => (r.postData() ?? '').includes(x))) { held += 1; await out }
-    await route.continue()
-  })
   const gate = await GATES.make(name)
   const once = (words: string) => card.evaluate((el, x) => (el as HTMLElement).innerText.split(x).length - 1, words)
   const still = (a: Place, b: Place, when: string) => {
@@ -408,19 +416,18 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: a line from t
     expect.soft(Math.max(0, ...a.below.map((y, i) => Math.abs(y - b.below[i]!))), `${when}: the cards below stand where they stood`).toBeLessThanOrEqual(1)
   }
   for (const [i, line] of FOOT.entries()) {
-    out = new Promise<void>((r) => { letGo = r })
-    const had = held
     await field.click()
     await field.fill(`${sayDirective(ANSWER, gate)} ${line}`)
     const before = await settled(page, w.id)
     await field.press('Enter')
-    await expect.poll(() => held, { message: 'his send is on its way', timeout: 15_000 }).toBeGreaterThan(had)
+    await expect.poll(() => sends.length, { message: 'his send is on its way', timeout: 15_000 }).toBe(i + 1)
     const atSend = await settled(page, w.id)
     console.log(`[${name}] line ${i + 1}: before ${JSON.stringify(before)}, at his send ${JSON.stringify(atSend)}`)
     await page.screenshot({ path: `${OUT}/${name}-${i + 1}-at-send.png` })
     expect.soft(await once(line), 'his words are drawn at once, once').toBe(1)
     await expect.soft(field, 'the field is empty for his next words').toHaveValue('')
     still(atSend, before, `line ${i + 1} on its way`)
+    expect((await stored(request, w.id)).messages.some((m) => m.text.includes(line)), 'the server has not his words yet: the walk looked while they were on their way').toBe(false)
     letGo()
     await expect.poll(async () => (await stored(request, w.id)).messages.some((m) => m.text.includes(line)), { timeout: 30_000 }).toBe(true)
     const filed = await settled(page, w.id, (p) => p.boxStays > 0)
@@ -430,7 +437,13 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: a line from t
     still(filed, before, `line ${i + 1} filed`)
   }
   const after = await seen(card)
+  console.log(`[${name}] both filed: ${JSON.stringify(after)}, his sends ${JSON.stringify(sends.map(({ threadId, threadRe }) => ({ threadId, threadRe })))}`)
+  expect.soft(sends[0], 'his line went to the newest answer of this card').toMatchObject({ threadId: w.id, threadRe: w.second })
   expect.soft(after.greyed, 'never the card whole').toBe(false)
+  // That answer alone greys: its key's place says what he did (a check mark alone in a narrow list), its own status word that he acted on it.
+  expect.soft(after.boxStays, 'the answer his line followed greys, alone').toEqual([w.second])
+  expect.soft(after.labels, 'and says he replied').toEqual(['Replied'])
+  expect.soft(wordOf(after, w.second).status, 'and asks him nothing any more').toBe('acknowledged')
   expect.soft(after.acks, 'the other answer keeps its Acknowledge').toEqual([w.first])
   expect.soft(after.state, 'the head keeps its status word').toMatch(/Needs you/)
   // The answer is no longer words of his on their way: it comes as a message of the card, and each of his lines still stands once.
