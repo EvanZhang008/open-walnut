@@ -7,7 +7,7 @@
  * opened with an empty `To`. The provider also declares `replyAddressesSender`, because its reply
  * reaches the original sender even when no read could name that sender's address.
  *
- * Four rows, one per path the composer has to handle:
+ * One row per path the composer has to handle:
  *
  * - NAMES_FILLED: the body names everyone. Its read is SLOW (`PW_MAIL_NAMES_SLOW_MS`, default
  *   2500), so a reply clicked from the row menu, or from the reader before the body lands, opens
@@ -16,8 +16,11 @@
  *   says the provider addresses the reply, and Send still works.
  * - NAMES_CC: the body names the sender and two people in Cc, for Reply all.
  * - NAMES_MENU: an ordinary fast body, kept for the row menu's Reply, which must find it unread.
+ * - NAMES_OWN: a conversation whose newest mail is the account's own answer, so its sender is the
+ *   one address a reply leaves out (2026-12-24: Reply opened with an empty `To`). It went to one person
+ *   the body has an address for and one it only names.
  *
- * NAMES_FILLED and NAMES_MENU live in ARCHIVE: the base prefetches the newest Inbox bodies on every
+ * NAMES_FILLED, NAMES_MENU and NAMES_OWN live in ARCHIVE: the base prefetches the newest Inbox bodies on every
  * tick (which fills their addresses before anyone clicks, the common case), so only a folder the
  * prefetch never visits keeps a row whose body has not been read yet.
  *
@@ -29,6 +32,7 @@ export const NAMES_FILLED = 'Archive:11:1';
 export const NAMES_PATH = 'INBOX:11:2';
 export const NAMES_CC = 'INBOX:11:3';
 export const NAMES_MENU = 'Archive:11:4';
+export const NAMES_OWN = 'Archive:11:5';
 
 const SLOW_MS = Number(process.env.PW_MAIL_NAMES_SLOW_MS ?? '') || 2500;
 const ME = { name: 'Ctx Writer', address: '' };
@@ -92,6 +96,19 @@ export function namesOnlyMessages(now) {
         text: 'Could you check the invoice total?',
         from: { name: 'Elm Works', address: 'ledger@elm.example.invalid' },
         to: [{ name: 'Ctx Writer', address: 'ctx-writer@example.invalid' }],
+      },
+    }),
+    one(NAMES_OWN, 9, {
+      mailboxId: 'Archive',
+      from: ME,
+      to: [{ name: 'Hazel Print', address: '' }],
+      subject: 'Re: Print run for the leaflet',
+      body: {
+        format: 'text',
+        text: 'Two hundred copies, please.',
+        from: { name: 'Ctx Writer', address: 'ctx-writer@example.invalid' },
+        to: [{ name: 'Hazel Print', address: 'hazel@print.example.invalid' }, { name: 'Grove Team', address: '' }],
+        cc: [{ name: 'Juniper Press', address: 'juniper@print.example.invalid' }],
       },
     }),
   ];

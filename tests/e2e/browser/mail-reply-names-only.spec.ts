@@ -15,6 +15,8 @@
  *   3. FROM THE ROW MENU, on a message never opened: the sender is filled the same way.
  *   4. A SENDER WITH NO ADDRESS AT ALL (a directory path): `To` names them as addressed by the
  *      provider instead of standing blank, and Send works, with an empty To the provider answers.
+ *   5. THE NEWEST MAIL IS THE ACCOUNT'S OWN ANSWER: Reply goes to the person that answer went to,
+ *      Reply all adds its Cc, and never to nobody or to oneself.
  */
 import fs from 'node:fs/promises'
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -26,6 +28,7 @@ const FILLED = 'Archive:11:1'
 const PATH_ONLY = 'INBOX:11:2'
 const WITH_CC = 'INBOX:11:3'
 const MENU_ONLY = 'Archive:11:4'
+const OWN_NEWEST = 'Archive:11:5'
 
 test.describe.configure({ mode: 'default' })
 test.setTimeout(240_000)
@@ -228,5 +231,39 @@ test('a sender with no address anywhere: To names who it goes to, and Send works
   expect(sent.to).toEqual([])
   expect(sent.inReplyTo).toBe('conv-INBOX-11-2')
   expect(sent.subject).toBe('Re: Grove rota for next week')
+  await closeComposer(page)
+})
+
+test('the newest mail is the account\'s own answer: Reply goes to whoever it went to', async ({ page }) => {
+  await openArchive(page)
+  await row(page, OWN_NEWEST).click({ button: 'right' })
+  const menu = page.getByTestId('mail-row-ctx-menu')
+  await expect(menu).toHaveCount(1)
+  await menu.getByRole('menuitem', { name: 'Reply', exact: true }).click()
+  await expect(page.getByTestId('mail-composer')).toBeVisible({ timeout: 30_000 })
+  await expect.poll(() => addresses(toChips(page)), { timeout: 30_000 }).toEqual(['hazel@print.example.invalid'])
+  // The person nobody has an address for is still named, so `To` never reads as complete without them.
+  await expect(implied(page)).toContainText('Grove Team')
+  await expect(implied(page)).toContainText('no address')
+  await expect(ccChips(page)).toHaveCount(0)
+  console.log(`shot: ${await shoot(page.getByTestId('mail-composer'), shotDir, 'reply-to-own-answer')}`)
+  await closeComposer(page)
+
+  // And from the reader, where the row already holds the addresses.
+  await openMessage(page, OWN_NEWEST)
+  await expect(page.locator('.mail-reader-body')).toContainText('Two hundred copies', { timeout: 60_000 })
+  await page.getByTestId('mail-reply-all').click()
+  await expect.poll(() => addresses(toChips(page))).toEqual(['hazel@print.example.invalid'])
+  await expect.poll(() => addresses(ccChips(page))).toEqual(['juniper@print.example.invalid'])
+  await expect(implied(page)).toContainText('Grove Team')
+  const before = (await sends()).length
+  await page.getByTestId('mail-compose-body').fill('Make it three hundred.')
+  await expect(page.getByTestId('mail-compose-save')).toHaveText('Saved', { timeout: 30_000 })
+  await page.getByTestId('mail-compose-send').click()
+  await expect(page.getByTestId('mail-send-headline')).toContainText('Sent', { timeout: 60_000 })
+  await expect.poll(async () => (await sends()).length, { timeout: 30_000 }).toBe(before + 1)
+  const sent = (await sends()).at(-1)!
+  expect(sent.to.map((one) => one.address)).toEqual(['hazel@print.example.invalid'])
+  expect(sent.cc.map((one) => one.address)).toEqual(['juniper@print.example.invalid'])
   await closeComposer(page)
 })

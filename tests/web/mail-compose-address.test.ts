@@ -24,7 +24,7 @@ import {
   replyAddressGap,
   replyPrefill,
   replySubject,
-  unaddressedSender,
+  unaddressedReply,
 } from '../../web/src/apps/mail/compose/reply-draft';
 
 describe('one address', () => {
@@ -256,6 +256,8 @@ const FILLED = {
   cc: [{ address: 'cedar@example.test' }, { address: 'dogwood@example.test' }],
 };
 
+const BIRCH = 'birch@example.test';
+
 describe('a reply from a listing that names people only', () => {
   it('Reply puts the sender in To and Reply all the others in Cc, once the body filled them', () => {
     const reply = replyPrefill({ message: FILLED, accountAddress: 'birch@example.test', all: false });
@@ -270,21 +272,21 @@ describe('a reply from a listing that names people only', () => {
     const prefill = replyPrefill({ message: NAMES_ONLY, accountAddress: 'birch@example.test', all: true });
     expect(prefill.to).toEqual([]);
     expect(prefill.cc).toEqual([]);
-    expect(replyAddressGap(NAMES_ONLY, false)).toBe(true);
-    expect(replyAddressGap(NAMES_ONLY, true)).toBe(true);
-    expect(unaddressedSender(NAMES_ONLY)).toBe('Alder Desk');
+    expect(replyAddressGap(NAMES_ONLY, BIRCH, false)).toBe(true);
+    expect(replyAddressGap(NAMES_ONLY, BIRCH, true)).toBe(true);
+    expect(unaddressedReply(NAMES_ONLY, BIRCH)).toEqual({ name: 'Alder Desk' });
   });
 
   it('an addressed row has no gap, and reply all only has one when somebody else is unaddressed', () => {
-    expect(replyAddressGap(FILLED, false)).toBe(false);
-    expect(replyAddressGap(FILLED, true)).toBe(false);
+    expect(replyAddressGap(FILLED, BIRCH, false)).toBe(false);
+    expect(replyAddressGap(FILLED, BIRCH, true)).toBe(false);
     const partly = { ...FILLED, cc: [{ name: 'Elm Team', address: '' }] };
-    expect(replyAddressGap(partly, false)).toBe(false);
-    expect(replyAddressGap(partly, true)).toBe(true);
-    expect(unaddressedSender(FILLED)).toBeNull();
+    expect(replyAddressGap(partly, BIRCH, false)).toBe(false);
+    expect(replyAddressGap(partly, BIRCH, true)).toBe(true);
+    expect(unaddressedReply(FILLED, BIRCH)).toBeNull();
     // A Reply-To with an address answers the question even when From has none.
-    expect(unaddressedSender({ ...NAMES_ONLY, replyTo: [{ address: 'desk@example.test' }] })).toBeNull();
-    expect(unaddressedSender({ ...NAMES_ONLY, from: undefined })).toBe('the sender');
+    expect(unaddressedReply({ ...NAMES_ONLY, replyTo: [{ address: 'desk@example.test' }] }, BIRCH)).toBeNull();
+    expect(unaddressedReply({ ...NAMES_ONLY, from: undefined }, BIRCH)).toEqual({ name: 'the sender' });
   });
 
   it('learned recipients are additions: nothing typed is replaced, nobody is added twice', () => {
@@ -293,20 +295,47 @@ describe('a reply from a listing that names people only', () => {
       // The human already typed one of the Cc people, in another case, while the read was out.
       current: [{ address: 'DOGWOOD@example.test' }, { address: 'fir@example.test' }],
       learned,
-      accountAddress: 'birch@example.test',
     });
     expect(added.to.map((one) => one.address)).toEqual(['alder@example.test']);
     expect(added.cc.map((one) => one.address)).toEqual(['cedar@example.test']);
   });
 
-  it('never learns the account own address, even if the read named it as the sender', () => {
-    const own = { ...FILLED, from: { name: 'Birch, Sam', address: 'Birch@example.test' } };
-    const added = learnedRecipients({
-      current: [],
-      learned: replyPrefill({ message: own, accountAddress: 'birch@example.test', all: false }),
-      accountAddress: 'birch@example.test',
-    });
-    expect(added.to).toEqual([]);
+  it('a reply to the account\'s own mail goes to the people it went to, never to nobody', () => {
+    // REGRESSION (2026-12-24): the newest mail of a conversation was the user's own answer, and Reply
+    // opened with an empty `To`, because the sender is the one address a reply leaves out.
+    const own = {
+      ...FILLED,
+      from: { name: 'Birch, Sam', address: 'Birch@example.test' },
+      to: [{ name: 'Alder Desk', address: 'alder@example.test' }, { address: 'BIRCH@example.test' }, { address: 'ALDER@example.test' }],
+      cc: [{ address: 'cedar@example.test' }, { address: 'birch@example.test' }],
+    };
+    const reply = replyPrefill({ message: own, accountAddress: BIRCH, all: false });
+    expect(reply.to).toEqual([{ name: 'Alder Desk', address: 'alder@example.test' }]);
+    expect(reply.cc).toEqual([]);
+    expect(replyPrefill({ message: own, accountAddress: BIRCH, all: true }).cc).toEqual([{ address: 'cedar@example.test' }]);
+    expect(replyAddressGap(own, BIRCH, true)).toBe(false);
+    expect(unaddressedReply(own, BIRCH)).toBeNull();
+    // The same mail read while the composer was already open: what is learned is what a reply starts from.
+    expect(learnedRecipients({ current: [], learned: reply }).to.map((one) => one.address)).toEqual(['alder@example.test']);
+  });
+
+  it('the person the account wrote to may have no address yet, and no provider answers them by itself', () => {
+    const own = { ...FILLED, from: { name: 'Birch, Sam', address: BIRCH }, to: [{ name: 'Grove Team', address: '' }], cc: [] };
+    expect(replyPrefill({ message: own, accountAddress: BIRCH, all: false }).to).toEqual([]);
+    expect(replyAddressGap(own, BIRCH, false)).toBe(true);
+    expect(unaddressedReply(own, BIRCH)).toEqual({ name: 'Grove Team', own: true });
+    // One of them reachable: the other is still named, so `To` never reads as complete without them.
+    const both = { ...own, to: [{ address: 'alder@example.test' }, { name: 'Grove Team', address: '' }, { name: 'Hazel', address: '' }] };
+    expect(replyPrefill({ message: both, accountAddress: BIRCH, all: false }).to).toEqual([{ address: 'alder@example.test' }]);
+    expect(unaddressedReply(both, BIRCH)).toEqual({ name: 'Grove Team, Hazel', own: true });
+  });
+
+  it('a note to oneself is answered to oneself', () => {
+    const note = { ...FILLED, from: { address: BIRCH }, to: [{ address: BIRCH }], cc: [{ address: 'cedar@example.test' }] };
+    const reply = replyPrefill({ message: note, accountAddress: BIRCH, all: false });
+    expect(reply.to).toEqual([{ address: BIRCH }]);
+    expect(reply.cc).toEqual([]);
+    expect(learnedRecipients({ current: [], learned: reply }).to).toEqual([{ address: BIRCH }]);
+    expect(replyPrefill({ message: { ...note, to: [], cc: [] }, accountAddress: BIRCH, all: true }).to).toEqual([{ address: BIRCH }]);
   });
 });
-

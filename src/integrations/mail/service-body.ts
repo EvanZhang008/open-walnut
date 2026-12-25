@@ -91,7 +91,13 @@ export function fillAddressesFromBody(stored: StoredAddresses, body: MailBody): 
     const usable = usableList(offered)
     if (usable.length < offered.length) fill.dropped.push(field)
     if (usable.length === 0) continue
-    fill.payload = { ...fill.payload, [field]: usable }
+    // A person offered by name only stays on the list by name: a reply has to be able to say who it misses,
+    // and a list with them left out reads as complete (2026-12-24).
+    const named = field === 'replyTo' ? usable : offered.flatMap((one) => {
+      const name = (one?.name ?? '').trim()
+      return usableAddress(one) ?? (name ? { name, address: '' } : [])
+    })
+    fill.payload = { ...fill.payload, [field]: named }
     fill.filled.push(field)
   }
 

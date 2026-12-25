@@ -135,7 +135,7 @@ export function ComposerPanel({ composer, mailboxes, drafts, narrow, canSend, ca
   // Who addresses a reply when no read named the sender's address: a provider that declares its reply
   // tool answers the original sender itself. Its label, without a qualifier, is what the chip names.
   const replier = snapshot.providers.find((one) => one.id === providerIdOf(composer.accountId));
-  const senderAddressedBy = replier?.capabilities.replyAddressesSender
+  const senderAddressedBy = replier?.capabilities.replyAddressesSender && !composer.replySender?.own
     ? replier.label.replace(/\s*\([^)]*\)\s*$/, '') || replier.label
     : null;
 
@@ -527,10 +527,10 @@ function ReplySenderChip({ sender, addressedBy }: {
     ? 'finding address'
     : state === 'provider' ? `addressed by ${addressedBy}` : 'no address';
   const title = state === 'finding'
-    ? 'Reading the message for the sender\'s address'
+    ? `Reading the message for ${sender.name}'s address`
     : state === 'provider'
       ? `${addressedBy} sends a reply to the original sender itself; it gave Walnut no address for them`
-      : 'No address is known for the sender. Add one to send this reply'; // empty-state-ok: tooltip
+      : `No address is known for ${sender.name}, so this reply does not reach them. Add it in To`; // empty-state-ok: tooltip
   return (
     <span
       className={`mail-chip mail-chip-implied${state === 'missing' ? ' invalid' : ''}`}

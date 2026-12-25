@@ -131,6 +131,19 @@ describe('fillAddressesFromBody: a list of bare names is a gap', () => {
     expect(fill.payload.to).toEqual([{ address: 'fir@example.test' }, { name: 'Bare' }]);
   });
 
+  it('keeps a person the body names without an address, beside those it can address', () => {
+    const fill = fillAddressesFromBody({ fromAddr: '', payload: {} }, {
+      ...BODY,
+      to: [{ name: 'Grove Team', address: '' }, { name: 'Birch, Sam', address: MINE }, { address: '' }],
+      cc: [{ name: 'Hazel', address: '' }],
+      replyTo: [{ name: 'Grove Team', address: '' }, { address: 'alder@example.test' }],
+    });
+    expect(fill.payload.to).toEqual([{ name: 'Grove Team', address: '' }, { name: 'Birch, Sam', address: MINE }]);
+    // Names alone fill nothing, and a reply is never pointed at a name.
+    expect(fill.filled).not.toContain('cc');
+    expect(fill.payload.replyTo).toEqual([{ address: 'alder@example.test' }]);
+  });
+
   it('drops a directory path offered as an address, and fills nothing from it', () => {
     const fill = fillAddressesFromBody({ fromAddr: '', payload: {} }, {
       ...BODY,

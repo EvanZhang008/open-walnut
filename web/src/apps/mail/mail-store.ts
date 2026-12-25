@@ -228,9 +228,11 @@ export interface MailComposer {
    * `finding`: the message came from a listing that names people only (a conversation provider),
    * and the composer is re-reading it for the addresses its body carries. `unaddressed`: the read
    * still named none, so the reply relies on a provider that addresses the original sender itself
-   * (`replyAddressesSender`). Absent once a real address is in `To`, and for every other composer.
+   * (`replyAddressesSender`). Absent once their address is known, and for every other composer.
+   * `own`: the answered message is the account's own, so this names everybody it went to who has no
+   * address, beside the chips of those who have one; no provider's reply addresses them by itself.
    */
-  replySender?: { name: string; state: 'finding' | 'unaddressed' };
+  replySender?: { name: string; state: 'finding' | 'unaddressed'; own?: true };
 }
 
 export interface MailSnapshot {

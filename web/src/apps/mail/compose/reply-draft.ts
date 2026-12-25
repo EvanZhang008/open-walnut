@@ -72,25 +72,58 @@ export function forwardQuote(input: { message: ReplyTargetMessage; text?: string
   return body ? `${head.join('\n')}\n\n${body}` : head.join('\n');
 }
 
+const mineKey = (accountAddress: string): string => accountAddress.trim().toLowerCase();
+
+/**
+ * Whether the account itself wrote this message: a Sent row, or a conversation whose newest mail is
+ * the user's own answer. False while the sender is only a display name, which is no proof of anything.
+ */
+function sentByAccount(message: ReplyTargetMessage, accountAddress: string): boolean {
+  const mine = mineKey(accountAddress);
+  return !!mine && !!message.from?.address && addressKey(message.from) === mine;
+}
+
+/**
+ * The people a plain Reply answers, with or without an address for each.
+ *
+ * `Reply-To` when the sender asked for one (that header exists precisely to redirect an answer), the
+ * `From` otherwise. A message the account sent itself is answered to the people it went to, as every
+ * mail client does: 2026-12-24, a conversation whose newest mail was the user's own answer opened a
+ * reply with nobody in `To`, because its sender is the one address a reply leaves out. A note to
+ * oneself, which went to nobody else, is answered to oneself.
+ */
+function answered(message: ReplyTargetMessage, accountAddress: string): MailAddress[] {
+  if (sentByAccount(message, accountAddress)) {
+    const mine = mineKey(accountAddress);
+    const others = (message.to ?? []).filter((one) => !!one && (one.address ? addressKey(one) !== mine : !!one.name));
+    return others.length > 0 ? others : [message.from!];
+  }
+  const asked = (message.replyTo ?? []).filter((one) => !!one?.address);
+  return asked.length > 0 ? asked : message.from ? [message.from] : [];
+}
+
 /**
  * Who a reply goes to.
  *
- * `to` is `Reply-To` when the sender asked for one (that header exists precisely to redirect an
- * answer), the `From` otherwise. Reply-all adds everyone else the message was addressed to, minus
- * this account's own address, minus anybody already in `to`, deduped case-insensitively because a
- * mail server treats `Alice@x` and `alice@x` as one person.
+ * `to` is whoever `answered` names, as far as they have an address. Reply-all adds everyone else the
+ * message was addressed to, minus this account's own address, minus anybody already in `to`, deduped
+ * case-insensitively because a mail server treats `Alice@x` and `alice@x` as one person.
  */
 export function replyPrefill(input: {
   message: ReplyTargetMessage;
-  /** The address of the account replying, which must never end up in its own recipients. */
+  /** The address of the account replying, in its own recipients only when it wrote to itself alone. */
   accountAddress: string;
   all: boolean;
 }): ReplyPrefill {
   const { message } = input;
-  const mine = input.accountAddress.trim().toLowerCase();
-  const to = (message.replyTo?.length ? message.replyTo : message.from ? [message.from] : [])
-    .filter((one) => one.address);
-  const seen = new Set<string>([...(mine ? [mine] : []), ...to.map(addressKey)]);
+  const mine = mineKey(input.accountAddress);
+  const taken = new Set<string>();
+  const to = answered(message, input.accountAddress).filter((one) => {
+    if (!one.address || taken.has(addressKey(one))) return false;
+    taken.add(addressKey(one));
+    return true;
+  });
+  const seen = new Set<string>([...(mine ? [mine] : []), ...taken]);
   const cc: MailAddress[] = [];
   if (input.all) {
     for (const one of [...(message.to ?? []), ...(message.cc ?? [])]) {
@@ -111,24 +144,31 @@ export function replyPrefill(input: {
  * addresses arrive with the body read. A reply opened from a list row, or from the reader before the
  * body landed, holds names with no address; asking again is how the composer gets them.
  */
-export function replyAddressGap(message: ReplyTargetMessage, all: boolean): boolean {
-  const senderKnown = !!message.replyTo?.some((one) => !!one?.address) || !!message.from?.address;
-  if (!senderKnown) return true;
+export function replyAddressGap(message: ReplyTargetMessage, accountAddress: string, all: boolean): boolean {
+  const people = answered(message, accountAddress);
+  if (people.length === 0 || people.some((one) => !one.address)) return true;
   if (!all) return false;
   return [...(message.to ?? []), ...(message.cc ?? [])].some((one) => !!one?.name && !one.address);
 }
 
 /**
- * The sender's display name, when the message names a sender but no address for them.
+ * Who the reply does not reach yet, by name, because no address is known for them.
  *
- * What the composer shows in `To` instead of a blank field, because a provider whose reply tool
- * addresses the original sender itself (`replyAddressesSender`) still reaches that person.
+ * What the composer shows in `To` beside the real chips, or instead of a blank field. For somebody else's
+ * message that is its sender, whom a provider's own reply may still reach (`replyAddressesSender`). For the
+ * account's own (`own`) it is everybody it went to who has no address, whom no provider addresses by itself:
+ * left out silently, a `To` holding the others would read as complete.
  */
-export function unaddressedSender(message: ReplyTargetMessage): string | null {
-  if (message.replyTo?.some((one) => !!one?.address)) return null;
-  if (message.from?.address) return null;
-  const name = message.from?.name?.trim() ?? '';
-  return name || 'the sender';
+export function unaddressedReply(
+  message: ReplyTargetMessage, accountAddress: string,
+): { name: string; own?: true } | null {
+  const people = answered(message, accountAddress);
+  const missing = people.filter((one) => !one.address);
+  if (sentByAccount(message, accountAddress)) {
+    return missing.length > 0 ? { name: missing.map((one) => one.name!.trim()).join(', '), own: true } : null;
+  }
+  if (people.some((one) => !!one.address)) return null;
+  return { name: people[0]?.name?.trim() || 'the sender' };
 }
 
 /**
@@ -137,16 +177,15 @@ export function unaddressedSender(message: ReplyTargetMessage): string | null {
  * Additive only, and returned as ADDITIONS so the caller keeps the human's own chips untouched
  * (an invalid one included, in the words it was typed in). The learned sender goes to the front of
  * `To` and the learned others to the end of `Cc`, each only when nobody already holds that address
- * in any field, and never the account's own. Nothing the human removed can come back, because
- * before this read there was nothing with an address to remove.
+ * in any field; the account's own address is in `learned` only for a note to oneself (`replyPrefill`).
+ * Nothing the human removed can come back, because before this read there was nothing with an address
+ * to remove.
  */
 export function learnedRecipients(input: {
   current: Array<{ address: string }>;
   learned: ReplyPrefill;
-  accountAddress: string;
 }): { to: MailAddress[]; cc: MailAddress[] } {
-  const mine = input.accountAddress.trim().toLowerCase();
-  const seen = new Set<string>(mine ? [mine] : []);
+  const seen = new Set<string>();
   for (const one of input.current) {
     if (one.address) seen.add(addressKey(one));
   }
