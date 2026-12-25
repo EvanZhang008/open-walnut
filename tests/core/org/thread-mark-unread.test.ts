@@ -177,6 +177,23 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     }
   })
 
+  it('plain words in a box, naming no reply, were on the newest reply there as he wrote, and on no older one', async () => {
+    const q = await ask('How are the pears?', ago(60)), id = q.thread.id
+    await DOORS['the answer under his message']!(q, false, 50)
+    const first = await reply(id)
+    await store.patchThread(NODE, id, { ack_replies: [{ req: requestsOf(await read(id))[0]!.no!, name: first.name }] }, 'human')
+    // A later reply of the same box, his plain words in the box, and marks of before the record of what a reply was.
+    const later = { ...first, name: 'A9', id: 'rp-0000000000a9', at: ago(30), filedAt: ago(30), text: 'Two of them are ill.' }, wrote = ago(20)
+    await store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id !== id ? t : { ...t, messages: [
+      ...t.messages.map((m) => (m.id === q.message.id ? { ...m, replies: [first, later].map(({ acted: _a, ...r }) => ({ ...r, unread: { at: ago(5), by: by() } })) } : m)),
+      { id: 'tm-0000000000b1', at: wrote, text: 'Which ones?', via: 'follow-up', re: q.message.id, readsNothing: true, reactsTo: { req: requestsOf(t)[0]!.no } },
+    ] } as unknown as typeof t)) } }))
+    await expect(putBack(id, first.id!)).rejects.toMatchObject({ code: 'undo_gone', status: 409 })
+    await putBack(id, later.id)
+    expect((await reply(id, later.text)).acted).toEqual({ at: wrote, how: 'reply' })
+    expect((await reply(id)).acted).toBeUndefined()
+  })
+
   const say = (q: Asked, text: string, min: number) => store.setThreadAnswers(NODE, new Map([[q.message.id, { text, at: ago(min), part: true }]]), line(q.thread.id, false))
   const ack = async (id: string, r: { name: string }) => store.patchThread(NODE, id, { ack_replies: [{ req: requestsOf(await read(id)).find((x) => x.replies.some((y) => y.name === r.name))!.no!, name: r.name }] }, 'human')
 

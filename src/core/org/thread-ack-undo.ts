@@ -401,8 +401,8 @@ const endOf = (t: OrgThread): Record<string, unknown> => Object.fromEntries(END.
  * `t` with the unread mark of each reply `which` picks taken back: the reply is what it was (UnreadWas), and a thread
  * the mark opened ends again once nothing on it is his (stillHis) and nothing wrote on it since. By him, or by the one
  * that set it. One read since keeps what read it; one whose words are other words now stays his to read. A mark that
- * does not say what it was (set before 2026-12-26) gives back the act of his own words that name that very reply, and
- * nothing else. All of them or none. Pure.
+ * does not say what it was (set before 2026-12-26) gives back the act of his own words to that very reply (repliedAfter),
+ * and nothing else. All of them or none. Pure.
  */
 function markBack(t: OrgThread, which: (r: ThreadReply, name?: string) => boolean, by: ThreadWriter): Undone {
   let refused: Undone['refused'], already: true | undefined, ended: Record<string, unknown> | undefined;
@@ -437,9 +437,14 @@ function markBack(t: OrgThread, which: (r: ThreadReply, name?: string) => boolea
   return { thread: end ? { ...next, ...end } : next, undone: true, reopened: false, told: false };
 }
 
-/** The act of his own next words that name the reply `r` under his message `m` (`re` with `reReplies`); words that name no reply do not tell what they read. Pure. */
+/**
+ * The act of his own first words that read the reply `r` under his message `m`: words sent to that box (`re`) that name
+ * it (`reReplies`), or name none and it was the newest of the node's there as he wrote. Never an older one's. Pure.
+ */
 function repliedAfter(t: OrgThread, m: Holder, r: ThreadReply): ThreadReply['acted'] {
-  const w = t.messages.filter((x) => x.at > r.at && personsReply(x) && !!m.id && x.re === m.id && !!x.reReplies?.includes(r.name)).sort((a, b) => (a.at < b.at ? -1 : 1))[0];
+  const newest = (at: string): boolean => !m.replies!.some((x) => x.at > r.at && x.at <= at);
+  const w = t.messages.filter((x) => !!m.id && x.re === m.id && x.at > r.at && personsReply(x) && (x.reReplies?.length ? x.reReplies.includes(r.name) : newest(x.at)))
+    .sort((a, b) => (a.at < b.at ? -1 : 1))[0];
   return w && { at: w.at, how: 'reply' };
 }
 
