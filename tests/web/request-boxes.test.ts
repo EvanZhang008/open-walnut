@@ -9,7 +9,7 @@ import { inRuns } from '../../web/src/components/org/request-updates'
 import { newPartOf } from '../../web/src/components/org/thread-box-held-above'
 import { withStayPictures } from '../../web/src/components/org/thread-box-pictures'
 import { EARLIER_LABEL } from '../../src/core/org/thread-reply-view'
-import { readsWithOf } from '../../web/src/components/org/thread-card-boxes-model'
+import { boxRefOf, readsWithOf } from '../../web/src/components/org/thread-card-boxes-model'
 
 const box = (id: string, asked: string, text: string | null, at = '2026-01-01T12:00:00.000Z', read = false) => ({
   key: id, ackId: id, kind: text ? 'answer' : 'waiting', messages: [{ id, at: asked, text: `asks ${id}` }], asked, at: text ? at : asked,
@@ -390,9 +390,20 @@ describe('the boxes of a card drawn as Requests', () => {
     expect(said(requestBoxes(two, thread(msg('m1', 9), msg('m2', 10))))).toEqual([['m1', 'Done.'], ['m2', 'Done.']])
   })
 
-  it('of a question and his "ok, thanks" with one answer, the question shows it', () => {
+  it('of a question and his "ok, thanks" with one answer: the answer once, and his word in its box', () => {
     const t = thread(msg('m1', 9), { ...msg('m2', 10), reactsTo: { id: 'm1' } })
     const thanks = { ...box('m2', at(10), 'Ten.', at(12)), messages: [{ id: 'm2', at: at(10), text: 'ok', reactsTo: { id: 'm1' } }] }
-    expect(said(requestBoxes(boxes([box('m1', at(9), 'Ten.', at(12)), thanks]), t))).toEqual([['m1', 'Ten.'], ['m2', null]])
+    expect(said(requestBoxes(boxes([box('m1', at(9), 'Ten.', at(12)), thanks]), t))).toEqual([['m1+m2', 'Ten.']])
+  })
+
+  it('what he writes after his "ok, thanks" is still under the question, whichever name its box has', () => {
+    const t = thread({ ...msg('m1', 9), req: 1 }, { ...msg('m2', 13), reactsTo: { req: 1 } }) as unknown as { messages: Array<{ id: string }> }
+    for (const ackId of ['m1', 'description']) {
+      const first = { ...box('m1', at(9), 'Ten.', at(12), true), ackId, messages: [t.messages[0]!] }
+      const thanks = { ...box('m2', at(13), null, at(13), true), kind: 'waiting', messages: [t.messages[1]!] }
+      const [one, ...more] = requestBoxes(boxes([first, thanks]), t as never).open
+      expect([one!.messages.map((m) => m.id), more.length]).toEqual([['m1', 'm2'], 0])
+      expect(boxRefOf(one!, t.messages).re).toBe('m1')
+    }
   })
 })

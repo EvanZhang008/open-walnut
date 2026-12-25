@@ -131,4 +131,25 @@ describe.each([['every unread box has its own Acknowledge', true], ['only some d
     expect(part?.querySelectorAll('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]').length, host.textContent ?? '').toBe(1)
     expect(host.querySelectorAll('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]').length, 'one key on the card').toBe(1)
   })
+
+  // 2026-12-25: his short word on an answer is stored as an act on its Request, and stood apart from it once the page was opened anew.
+  it.each([
+    ['typed in its Request', { re: 'tm-0a1b2c3d4f01', reReplies: ['A1'], inBox: true, readsNothing: true }],
+    ['said in the chat, no box named', {}],
+  ])('"ok, thanks" %s: a message of his in that Request, once, and nothing waits for an answer to it', async (when, where) => {
+    // A thread of its own each time: one drawn before in this file is remembered as he left it.
+    const id = `th-0a1b2c3d4f${every ? 1 : 2}${when.length % 10}`
+    const raw = thread([reply(1, 40, 'answer', 'Two hours of it, at noon.')], { state: 'answered', reply: 'Six of them.', replyAt: at(20) })
+    const messages = [...raw.messages,
+      { id: 'tm-0a1b2c3d4f02', at: at(30), text: 'How many ferns are there?', via: 'chat', req: 2, round: 'A', readsNothing: true, replies: [{ ...reply(1, 20, 'answer', 'Six of them.'), id: 'rp-0a1b2c3d4e07' }] },
+      { id: 'tm-0a1b2c3d4f03', at: at(6), text: 'ok, thanks', via: 'follow-up', reactsTo: { req: 1 }, ...where }]
+    await draw({ ...raw, id, messages }, every)
+    const holds = (n: number) => host.querySelector(`[data-request][data-n="${n}"]`)?.textContent ?? ''
+    expect(host.querySelectorAll('[data-testid="org-thread-entry"]').length, host.textContent!).toBe(2)
+    expect(holds(2)).not.toContain('ok, thanks')
+    expect(host.textContent).not.toContain('No reply')
+    expect(head()).toBe(STATUS5_WORDS.read)
+    expect(holds(1), host.textContent!).toMatch(/Two hours of it, at noon\..*ok, thanks/)
+    expect(host.textContent!.split('ok, thanks').length - 1, host.textContent!).toBe(1)
+  })
 })

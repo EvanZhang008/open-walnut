@@ -12,6 +12,7 @@ import { sameEnd } from '../../../../src/core/org/one-reply';
 import { withDecidedQuestions, withoutPicks } from './request-decided';
 import type { ThreadConversations } from './conversation-status';
 import { withUnreadInView } from './request-unread-in-view';
+import { withHisWords } from './request-reactions';
 import { moreBox, withMoreAnswers } from './request-more-answers';
 import { ownPart, storedAlone, storedOwn, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
 import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
@@ -95,7 +96,7 @@ export function oneAnswerOnce<B extends CardBoxes<OrgThreadMessage>>(boxes: B): 
 
 /**
  * A card's boxes as its Requests draw them: each of his messages with the answer of its own, each update in the question it answers, each read question with the
- * answer the thread keeps under it, what else it keeps under them, then each answer whole in one place, and what the card asks him to read in view. A read question the node only said "on it" to shows that. In this order: an answer put in after
+ * answer the thread keeps under it, what else it keeps under them, then each answer whole in one place, and what the card asks him to read in view. A read question the node only said "on it" to shows that. His short word on an answer goes last, into the box it is about. In this order: an answer put in after
  * the look for twins stood there a second time, beside the update that said it (2026-12-24, QA on his threads).
  */
 export function requestBoxes(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, conv: ThreadConversations | null = null): CardBoxes<OrgThreadMessage> {
@@ -103,7 +104,7 @@ export function requestBoxes(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, c
   const alone = storedAlone(!!boxes.decision, true);
   const said = new Set(boxes.open.map((b) => flat(b.text ?? '')));
   const filled: typeof stored = (m) => { const r = stored(m) ?? alone(m); return r?.atWork && said.has(flat(r.text)) ? undefined : r; };
-  return withUnreadInView(withoutPicks(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, t, stored), t, { stored, requests: true, news: true }), t, filled), t, stored)), t), t), t, conv);
+  return withHisWords(withUnreadInView(withoutPicks(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, t, stored), t, { stored, requests: true, news: true }), t, filled), t, stored)), t), t), t, conv));
 }
 
 /** What a box's Acknowledge reads: its answer in every place it is filed. */

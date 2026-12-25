@@ -197,7 +197,8 @@ export interface TimeLine<B> { hidden: B[]; shown: Array<{ b: B; earlier: boolea
  */
 export function boxRefOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'ackId' | 'ack' | 'messages'>, all: ReadonlyArray<{ id: string }> = b.messages): { re: string; at?: string; replies?: string[] } {
   type Asked = { id: string; req?: number; reqNode?: string; replies?: ReadonlyArray<{ name: string; kind: string; at?: string }> };
-  const named = replyOfBox(b.ackId), his = b.messages[b.messages.length - 1];
+  // His short word on an answer stands in the box it is about, and is no question: what he writes next is under the question (request-reactions.ts).
+  const named = replyOfBox(b.ackId), his = [...b.messages].reverse().find((m) => !(m as { reactsTo?: unknown }).reactsTo) ?? b.messages[b.messages.length - 1];
   // A message of his not filed yet has no name on the server: the one before it in the box.
   if (isLocalWords({ id: b.ackId })) return { re: [...b.messages].reverse().find((m) => !isLocalWords(m))?.id ?? 'description' };
   if (b.ackId === 'description' && his) {
