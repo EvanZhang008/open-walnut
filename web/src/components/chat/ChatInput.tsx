@@ -53,7 +53,7 @@ import { MAX_FILES, type UploadTarget } from '@/api/file-upload';
 import { withAttachmentText } from '@/components/common/composer-clip';
 import { isOfficeClipboardHtml } from '@/utils/html-to-markdown';
 import { useFocusRequest } from '@/utils/focus-when-shown';
-import { caretBackOnMount } from '@/utils/composer-caret-keep';
+import { caretBackOnMount, sentFrom } from '@/utils/composer-caret-keep';
 import {
   arrive, boxReplaced, composingSaid, compositionEnded, compositionStarted, followEdit, landRefined, landWords, noDictation, takeSettled,
   waitsForComposition, wordsLeave, type Arrival, type BoxWrite, type ComposerDictation, type Leaving,
@@ -1278,6 +1278,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   // that send asynchronously pass keepDraft=true so the draft survives until the
   // send is confirmed successful (otherwise a failed send loses the user's text).
   const resetInput = (keepDraft = false) => {
+    sentFrom(textareaRef.current);
     setValue('');
     valueRef.current = '';
     replaceBox(dictationRef, shownTextRef, '', compositionEndRef);

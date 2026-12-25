@@ -139,7 +139,7 @@ describe('a send that leaves the focus on a key (parkAfterSend)', () => {
     const doc = new FakeDoc()
     let t = 0, opened = 0
     stop = initComposerCaretKeep({ doc: doc as unknown as Document, now: () => t })
-    const replyKey = { tagName: 'BUTTON', focus() { doc.activeElement = this } }
+    const replyKey = { tagName: 'BUTTON', matches: (q: string) => q.startsWith('button'), focus() { doc.activeElement = this } }
     const field = new FakeBox(doc, 'reply:a')
     parkAfterSend(replyKey as unknown as HTMLElement, () => { opened++; return field as unknown as HTMLTextAreaElement }, 0)
     expect(doc.activeElement).toBe(replyKey)
@@ -152,17 +152,17 @@ describe('a send that leaves the focus on a key (parkAfterSend)', () => {
   it('the next letter goes back into the field he sent from, once', () => {
     expect(typedOn({})).toEqual({ opened: 1, focused: true })
     expect(typedOn({ then: (doc) => { doc.activeElement = doc.body } }), 'its key drawn anew').toEqual({ opened: 1, focused: true })
+    expect(typedOn({ at: 60_000 }), 'after a pause').toEqual({ opened: 1, focused: true })
+    expect(typedOn({ then: (doc) => { doc.activeElement = { tagName: 'SPAN' } } }), 'the page put the focus on a label (2026-12-25)').toEqual({ opened: 1, focused: true })
   })
 
   it.each([
     ['Space presses the key', { key: ' ' }],
     ['Enter presses the key', { key: 'Enter' }],
     ['a shortcut', { mod: { metaKey: true } }],
-    ['later than he types on', { at: KEEP_MS + 1 }],
     ['a press of his since', { then: (doc: FakeDoc) => doc.fire('pointerdown', { tagName: 'DIV' }) }],
     ['Tab since', { then: (doc: FakeDoc) => doc.fire('keydown', doc.activeElement, { key: 'Tab' }) }],
     ['Escape since', { then: (doc: FakeDoc) => doc.fire('keydown', doc.activeElement, { key: 'Escape' }) }],
-    ['the focus on another key', { then: (doc: FakeDoc) => { doc.activeElement = { tagName: 'BUTTON' } } }],
   ] as const)('%s: the field stays closed', (_what, opts) => {
     expect(typedOn(opts as Parameters<typeof typedOn>[0])).toEqual({ opened: 0, focused: false })
   })
