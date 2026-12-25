@@ -34,10 +34,15 @@ export const optionOf = (text: string | undefined, labels: readonly string[]): s
   return optionNamedBy(said, options) ?? optionNamedBy(said.trim().split('\n', 1)[0]!, options);
 };
 
-/** What he picked on the decision `r`: his own newest message (never a task's, personsReply) that names this very decision, else the one he pressed as it was settled. One he took back before it went counts for nothing. Pure. */
+/** The message of his that settled `r`, by its time; none when he took it back, or it is not among `messages`. */
+const settledIt = (r: ThreadReply, messages: readonly Said[]): Said | undefined => messages.find((m) => m.at === r.acted?.at && !m.delivery?.withdrawn && personsReply(m));
+
+/** What he picked on the decision `r`: his own newest message (never a task's, personsReply) that names this very decision, else the one he pressed as it was settled. One he took back before it went counts for nothing. The message that settled it says it first: what he picked is kept there (`acted.pick`), and words of his own there are no pick, whatever he picked before. Pure. */
 export function pickOf(r: ThreadReply, messages: readonly Said[]): { label: string; by: Said } | undefined {
   if (!r.options?.length || (r.acted?.how !== 'choice' && r.acted?.how !== 'reply')) return undefined;
   const { acted, options } = r;
+  const by = settledIt(r, messages), said = by && (acted.pick?.label ?? optionOf(by.text, options));
+  if (by) return said ? { label: said, by } : undefined;
   const names = (m: Said): boolean => !!r.askId && [m.answers?.ask_id, m.took?.askId, m.repick?.askId].includes(r.askId);
   const near = (m: Said): boolean => acted.how === 'choice' && m.at >= r.at && Math.abs(Date.parse(m.at) - Date.parse(acted.at)) < 60_000;
   const picks = (of: (m: Said) => boolean) => messages.flatMap((m) => { const label = !m.delivery?.withdrawn && personsReply(m) && of(m) ? optionOf(m.text, options) : undefined; return label ? [{ label, by: m }] : []; });
@@ -77,11 +82,14 @@ export function repickOn(t: RepickThread, askId?: string): { re: string; replies
 
 export type PickNow = NonNullable<ReturnType<typeof pickOf>> & { options: string[]; decision?: string };
 
-/** The pick that stands on the decision `askId` of `t` (none: the newest he picked on), or stood by `until`. An ask of it that ended another way, asked again since, hides no pick. Pure. */
+/** The pick that stands on the decision `askId` of `t` (none: the newest he picked on), or stood by `until`. An ask of it that ended another way, asked again since, hides no pick; one he answered in words of his own does. Pure. */
 export function pickNow(t: RepickThread, askId?: string, until?: string): PickNow | undefined {
   const messages = until ? t.messages.filter((m) => m.at <= until) : t.messages;
+  const inWords = new Set<string>();
   for (const { r } of actedAsks(t, askId)) {
+    if (r.askId && inWords.has(r.askId)) continue;
     const pick = pickOf(r, messages);
+    if (!pick && r.askId && settledIt(r, messages)) inWords.add(r.askId);
     if (pick) return { ...pick, options: r.options!, ...(r.askId ? { decision: r.askId } : {}) };
   }
   return undefined;

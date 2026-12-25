@@ -188,7 +188,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   for (const e of live) if (acting(e)) fileHeldAsk(e, curThreads.get(e.t.id), o.at);
   let sharedNow: ReadonlySet<string> | undefined;
   const shared = () => (sharedNow ??= sharedAnswers(next.threads));
-  placeReactions(reactions, curMsgs, acting, shared);
+  placeReactions(reactions, curMsgs, acting, shared, (e, askId, since) => askedAgain(curThreads.get(e.t.id), askId, since));
   const refused: SaidRefusal[] = [];
   if (!o.move) {
     // Where the node's own numbers are now, read once, only when a line names one that is not on its thread.
@@ -323,6 +323,7 @@ function decideInWords(e: Edit, before: OrgThread): void {
  * the thread holds them: the first post, and a summary, that only say it again (repeatsDecision, the rule
  * his answer reads the card's entries by), and the answer its box is drawn from (decisionPick). Left
  * unread, the first post of a decision asked in the same words said "Need you to read" once he had chosen.
+ * The words the question was put on are that very message, so his answer is his act on it, in words of his own too.
  * Any other reply beside it stays his to read, and so does everything while the decision still stands.
  */
 function readWithDecision(e: Edit, before: OrgThread | undefined, cur: ThreadsFile): void {
@@ -334,6 +335,8 @@ function readWithDecision(e: Edit, before: OrgThread | undefined, cur: ThreadsFi
   // The answer under his message that the decision's box is drawn from.
   const own = decisionPick(before, card)?.entry;
   const ownKeys = own?.kind === 'exchange' && own.ackId ? exchangeKeys(e, own.ackId) : [];
+  // The message that asked it, with the words it was put on: a question no more, now that he answered (wasAsked).
+  const asked = askingOf(new Edit(before));
   // A letter's or a Board choice's own words, whatever they say.
   const item = heldAskSeen(before);
   const ofItem = (r: ThreadReply) => item.some((s) => s.at === r.at && s.id === (isOpenerCopy(r) ? 'opener' : r.from === 'summary' ? 'description' : ''));
@@ -342,10 +345,17 @@ function readWithDecision(e: Edit, before: OrgThread | undefined, cur: ThreadsFi
     const replies = head?.replies();
     if (!head || !replies?.length) continue;
     const mine = (r: ThreadReply) => !actedOn(r) && r.kind !== 'ask' && r.at <= acted.at &&
-      (ofItem(r) || (isOpenerCopy(r) ? repeats('opener', r.text) : r.from === 'summary' ? repeats('description', r.text) : ownKeys.includes(key) && flat(r.text) === flat(own!.text)));
+      ((asked?.key === key && asked.r.name === r.name) || ofItem(r) || (isOpenerCopy(r) ? repeats('opener', r.text) : r.from === 'summary' ? repeats('description', r.text) : ownKeys.includes(key) && flat(r.text) === flat(own!.text)));
     const { pick: _asked, ...read } = acted;
     if (replies.some(mine)) head.set({ replies: replies.map((r) => (mine(r) ? { ...r, acted: read } : r)) });
   }
+}
+
+/** The message that asks the decision the thread waits on: the standing one with its id, else the one filed last. */
+function askingOf(e: Edit): { key: string; r: ThreadReply } | null {
+  const stand = e.keys().flatMap((key) => (e.head(key)?.replies() ?? []).filter((r) => askStands(r, e.t)).map((r) => ({ key, r })));
+  const its = stand.filter(({ r }) => !!r.askId && r.askId === e.t.askId);
+  return (its.length ? its : stand).reduce<(typeof stand)[number] | null>((a, b) => (a && a.r.filedAt > b.r.filedAt ? a : b), null);
 }
 
 /**
@@ -358,9 +368,7 @@ function keepChoices(e: Edit, asks: OrgThread | undefined): void {
   const asked = !asks || asks.closed || isPointerThread(asks) ? null : choicesAsked(asks);
   if (!asked) return;
   const at = asks === e.t ? e : new Edit(asks!);
-  const stand = at.keys().flatMap((key) => (at.head(key)?.replies() ?? []).filter((r) => askStands(r, at.t)).map((r) => ({ key, r })));
-  const its = stand.filter(({ r }) => !!r.askId && r.askId === at.t.askId);
-  const one = (its.length ? its : stand).reduce<(typeof stand)[number] | null>((a, b) => (a && a.r.filedAt > b.r.filedAt ? a : b), null);
+  const one = askingOf(at);
   const head = one && e.head(one.key), replies = head?.replies() ?? [];
   const next = replies.map((r) => (r.name === one!.r.name ? withChoices(r, asked) : r));
   if (next.some((r, i) => r !== replies[i])) head!.set({ replies: next });
@@ -597,6 +605,10 @@ function reactionOf(m: Msg, spoke: boolean): Reaction['how'] | null {
   return spoke ? 'reaction' : null;
 }
 
+type AskedAgain = (e: Edit, askId: string, since: string) => boolean;
+/** The thread, as it was before the write, asked the decision `askId` after `since`: itself, or the task's own question it shows. */
+const askedAgain = (t: OrgThread | undefined, askId: string, since: string): boolean => (t?.state === 'needs' && t.askId === askId && (t.needsAt ?? '') > since) || (t?.reportAsk?.id === askId && t.reportAsk.at > since);
+
 /** The newest asking of the decision `askId` on the thread: the one his new pick is on, for one id may be asked with other choices. */
 function newestAsk(e: Edit, askId: string): { key: string; r: ThreadReply } | undefined {
   let out: { key: string; r: ThreadReply } | undefined;
@@ -629,7 +641,7 @@ function fileHeldAsk(e: Edit, before: OrgThread | undefined, at: string): void {
  * that holds a reply. A new one (`acting`) acts on that request's replies; one read from before the
  * switch, or brought by a move, only names it.
  */
-function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<string>, acting: (e: Edit) => boolean, shared: () => ReadonlySet<string>): void {
+function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<string>, acting: (e: Edit) => boolean, shared: () => ReadonlySet<string>, again: AskedAgain): void {
   const byEdit = new Map<Edit, Reaction[]>();
   for (const r of reactions) (byEdit.get(r.e) ?? byEdit.set(r.e, []).get(r.e)!).push(r);
   for (const [e, list] of byEdit) {
@@ -661,7 +673,7 @@ function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<str
       if (!acting(e) || curMsgs.has(m.id)) return;
       if (r.how === 'choice') {
         if (r.ask && 'key' in r.ask) actOnAskReply(e, r.ask.key, r.ask.name, m, !!r.again);
-        else actOnAsk(e, askId, m);
+        else actOnAsk(e, askId, m, again);
       }
       // His "ok, thanks" typed in that box reads what a reply there reads (actOn): what the box said when he began it, never
       // words that came since. One anywhere else never acts on holding words with real words, which only his own act on
@@ -711,9 +723,10 @@ function actOnAskReply(e: Edit, key: string, name: string, m: Msg, again = false
 
 /**
  * The decision `askId` his message `m` names is answered. One he answered before, asked again under the same id, holds the
- * pick that stands: his newest (as actOnAskReply `again`). A task's answer, or a stale one, never takes the place of his.
+ * pick that stands: his newest (as actOnAskReply `again`), or none when he answered it in words of his own. A task's answer,
+ * or a stale one, never takes the place of his, nor do words of his that name no choice when nothing was asked again.
  */
-function actOnAsk(e: Edit, askId: string | undefined, m: Msg): void {
+function actOnAsk(e: Edit, askId: string | undefined, m: Msg, again: AskedAgain): void {
   let done = false;
   if (askId) for (const key of e.keys()) {
     const head = e.head(key);
@@ -728,7 +741,7 @@ function actOnAsk(e: Edit, askId: string | undefined, m: Msg): void {
   if (done) return;
   if (askId && personsReply(m) && !m.answers?.stale) {
     const was = newestAsk(e, askId);
-    if (was && was.r.acted!.at < m.at) actOnAskReply(e, was.key, was.r.name, m, true);
+    if (was && was.r.acted!.at < m.at && (pickedIn(was.r, m) || again(e, askId, was.r.acted!.at))) actOnAskReply(e, was.key, was.r.name, m, true);
     if (was) return;
   }
   // A decision stored with no id: the newest one he has not answered.

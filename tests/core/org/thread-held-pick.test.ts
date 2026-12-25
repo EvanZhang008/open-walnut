@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { setOneCard } from '../../../src/core/org/one-card.js'
+import { pickNow } from '../../../src/core/org/thread-repick.js'
 import { withHeldAsk } from '../../../src/core/org/thread-report-ask.js'
 import { withRequests } from '../../../src/core/org/thread-requests-write.js'
 import { threadStatus } from '../../../src/core/org/thread-status5.js'
@@ -62,4 +63,22 @@ it('picked again on the same question asked again: its one message holds the pic
   // Asked a third time as at first: the newest asking had other choices, so it is one more message, and none loses its pick.
   const elm = pick(again(first, { options: ['Oak', 'Elm'] }), ID, 21, false, 'Elm')
   expect(asks(pick(again(elm, {}, 30), ID, 31, false, 'Ash').threads[0]).map((r) => [r.options[1], r.acted.pick.label])).toEqual([['Ash', 'Oak'], ['Elm', 'Elm'], ['Ash', 'Ash']])
+})
+
+it('answered the second time in words of his own: no pick stands, whether the choices were the same or others', () => {
+  const again = (f: Any, options: string[]): Any => ({ ...f, threads: f.threads.map((t: Any) => ({ ...t, state: 'working', reportAsk: { id: ID, at: at(20), ask: ASK, options } })) })
+  const first = pick(held())
+  expect(pickNow(first.threads[0], ID)).toMatchObject({ label: 'Oak', decision: ID })
+  for (const options of [['Oak', 'Ash'], ['Oak', 'Elm']]) {
+    const [t] = pick(again(first, options), ID, 21, false, 'Neither, leave the old gate in.').threads
+    expect([pickNow(t, ID), pickNow(t), asks(t).at(-1).acted]).toEqual([undefined, undefined, { at: at(21), how: 'choice' }])
+    // What stood before that answer is still told.
+    expect(pickNow(t, ID, at(15))?.label).toBe('Oak')
+  }
+})
+
+it('later words that still carry the id, with nothing asked again, take no pick off; another option does', () => {
+  const [t] = pick(pick(held()), ID, 12, false, 'And please before Friday.').threads
+  expect([asks(t).map((r) => r.acted), pickNow(t, ID)?.label]).toEqual([[{ at: at(10), how: 'choice', pick: { label: 'Oak' } }], 'Oak'])
+  expect(asks(pick(pick(held()), ID, 12, false, 'Ash').threads[0])[0].acted).toEqual({ at: at(12), how: 'choice', pick: { label: 'Ash' } })
 })
