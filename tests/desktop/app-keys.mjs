@@ -51,7 +51,7 @@ const server = http.createServer((q, s) => {
     s.end(pathname === '/api/drafts' ? '{"drafts":{}}' : '{}')
   })
 })
-await new Promise((r) => server.listen(0, 'localhost', r))
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
 const { port } = server.address()
 
 const results = []

@@ -38,9 +38,13 @@ case "target" where args.count > 2:
     app.run()
 case "chord" where args.count > 2:
     guard let code = CGKeyCode(args[2]) else { exit(2) }
-    let keys: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand]
-    post(code, true, keys)
-    post(code, false, keys)
+    // As a keyboard sends it: each modifier goes down and up by itself, so none stays held for what is typed next.
+    let mods: [(CGKeyCode, CGEventFlags)] = [(59, .maskControl), (58, .maskAlternate), (55, .maskCommand)]
+    var held: CGEventFlags = []
+    for (key, flag) in mods { held.insert(flag); post(key, true, held, change: true) }
+    post(code, true, held)
+    post(code, false, held)
+    for (key, flag) in mods.reversed() { held.remove(flag); post(key, false, held, change: true) }
 case "fn":
     for _ in 0..<2 {
         post(63, true, .maskSecondaryFn, change: true)
