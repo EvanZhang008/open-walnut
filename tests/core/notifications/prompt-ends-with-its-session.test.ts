@@ -346,6 +346,7 @@ const STOPPED_WRITES: Record<string, { count: number; why: string }> = {
   'src/core/sessions/folder-gone.ts': { count: 1, why: PATCH },
   'src/providers/daemon-connection.ts': { count: 1, why: PATCH },
   'src/providers/claude-code-session.ts': { count: 1, why: PATCH },
+  'src/providers/host-start-seed.ts': { count: 1, why: `${PATCH}; a start a person stopped before it was handed to its host: no CLI of the session ever ran, so it holds no prompt` },
   'src/core/session-db-migration.ts': { count: 1, why: 'a legacy row at migration, before boot; the boot heal drops its prompt' },
   'src/hooks/session-status-store.ts': { count: 1, why: "raw SQL from the hooks process, which cannot write the feed; the boot heal drops its prompt" },
 };

@@ -8,7 +8,8 @@
  *
  *   stop   terminateSession on the host: its stop coordinator, its cron check, its ACP stop
  *   mode   changeSessionModeOf on the host: its row's mode and the live apply; the task's
- *          plan and exec slots follow here, on the leader
+ *          plan and exec slots follow here, on the leader (host-judged-mode.ts: the changes of
+ *          one session go one at a time, each within its own time)
  *   checks readSessionSupervision, lineAlreadyRan, cancelPendingStart (host-lifecycle.ts): what the
  *          host's own daemon says of its own session, asked by the host (session-command-gate.ts)
  *   rewind rewindSessionInPlace on the host (session-rewind.ts): its files, its CLI's stop and
@@ -20,18 +21,18 @@
  *          its row and its live session; this server's copy is written first, as the host's
  *          writer, and taken back when the host did not confirm
  *
- * A stop, a mode change, a pick or a rewind of a session whose hand-over to its host is still
- * unanswered (a start or a resume on its way there) waits here for the hand-over first
- * (waitOutHandOver below): until then the host has no session of it to act on.
+ * A stop, a mode change, a pick or a rewind of a session whose hand-over to its host has not ended
+ * (a start or a resume on its way there, or one being taken back) waits here for its end first
+ * (waitOutHandOver below): until the host answered it holds no session of it to act on, and until a
+ * take-back wrote this server's row back that row takes no write of the session's own fields.
  */
-import type { InPlaceRewindCut, SessionEffort, SessionMode, SessionRecord } from '../types.js'
+import type { InPlaceRewindCut, SessionEffort, SessionRecord } from '../types.js'
 import type { EffortChangeResult, ModelChangeResult } from './session-controls.js'
 import type { ModelChoice } from './model-restore.js'
 import type { RewindResult } from './session-rewind.js'
 import type { TerminateResult } from './session-lifecycle.js'
 import type { HOST_CALL_ALLOWLIST } from '../session-channel/host-calls.js'
 import { hostTakesChecks } from './session-command-gate.js'
-import { clearModeUntold, modeIsUntold } from './untold-mode.js'
 import { log } from '../../logging/index.js'
 
 export type HostLifecycleMember = (typeof HOST_CALL_ALLOWLIST)['lifecycle'][number]
@@ -67,14 +68,15 @@ export async function onJudgingHost(sessionId: string, member: HostLifecycleMemb
 }
 
 /**
- * How long a step on a host-run session waits here for an unanswered hand-over of that session to
- * end (providers/host-handover.ts: a start or a resume on its way to the host) before its host is
- * asked. Until the host answered the hand-over it holds no session of it, and refused the step as
- * "not its own session" (2026-12-25: a mode picked in a host-run session's first moments). The wait
- * is this server's, so a host of any version is asked only once it can answer. Each limit is under
- * the wait of whoever asks, so the asker hears the host's word and never its own timeout:
- *   mode    10 s of the 15 the page waits (web/src/api/client.ts): the host answers a mode change
- *           from its row write, without waiting for its CLI (session-lifecycle.ts changeSessionMode)
+ * How long a step on a host-run session waits here for a hand-over of that session that has not
+ * ended (providers/host-handover.ts: a start or a resume on its way to the host, or one being taken
+ * back) before its host is asked. Until the host answered the hand-over it holds no session of it,
+ * and refused the step as "not its own session" (2026-12-25: a mode picked in a host-run session's
+ * first moments). The wait is this server's, so a host of any version is asked only once it can
+ * answer. Each limit is under the wait of whoever asks, so the asker hears the host's word and
+ * never its own timeout:
+ *   mode    10 s at most, out of the 12 s a mode change has all told (host-judged-mode.ts
+ *           MODE_CHANGE_WAIT_MS), which are under the 15 the page waits (web/src/api/client.ts)
  *   rewind  10 s on top of the link's 180 (REWIND_ON_HOST_TIMEOUT_MS), under the page's 200
  *   pick    a third of the wait the pick is given, 10 s at most: 10 of the link's 60 s
  *           (PICK_ON_HOST_TIMEOUT_MS), 5 of the 15 a pick that came through the companion has
@@ -88,17 +90,18 @@ export const HAND_OVER_WAIT_MS = 10_000
 export const STOP_HAND_OVER_WAIT_MS = 4_000
 
 /**
- * Wait out an unanswered hand-over of `sessionId`, `waitMs` at most (HAND_OVER_WAIT_MS). Answers
- * how long it waited and whether a host still runs the session after it: a hand-over its host
- * refused is taken back (host-handover.ts takeStartBack), and the session is this server's again.
+ * Wait out a hand-over of `sessionId` that has not ended, `waitMs` at most (HAND_OVER_WAIT_MS).
+ * Answers how long it waited and whether a host still runs the session after it: a hand-over its
+ * host refused is taken back (host-handover.ts takeStartBack), and the session is this server's
+ * again, its row included, by the time the wait ends.
  */
-async function waitOutHandOver(sessionId: string, member: HostLifecycleMember, waitMs: number): Promise<{ waitedMs: number; hosts: boolean }> {
-  const { handOverEnded, handOverPending } = await import('../../providers/host-handover.js')
-  if (!handOverPending(sessionId)) return { waitedMs: 0, hosts: true }
+export async function waitOutHandOver(sessionId: string, member: HostLifecycleMember, waitMs: number): Promise<{ waitedMs: number; hosts: boolean }> {
+  const { handOverEnded, handOverUnsettled } = await import('../../providers/host-handover.js')
+  const { hostJudgedSession } = await import('../../providers/host-judged-runner.js')
+  if (!handOverUnsettled(sessionId)) return { waitedMs: 0, hosts: !!hostJudgedSession(sessionId) }
   const from = Date.now()
   const ended = await handOverEnded(sessionId, waitMs)
   const waitedMs = Date.now() - from
-  const { hostJudgedSession } = await import('../../providers/host-judged-runner.js')
   const hosts = !!hostJudgedSession(sessionId)
   log.session.info(!ended ? 'host-run session: a step waited for its hand-over, which is still unanswered; its host is asked all the same'
     : hosts ? 'host-run session: a step waited for its hand-over to be answered, and goes to its host now'
@@ -114,7 +117,7 @@ async function waitOutHandOver(sessionId: string, member: HostLifecycleMember, w
 const HOST_NOT_READY = 'The host that runs this session is not ready to take the change yet, so nothing was changed. Pick again in a moment.'
 
 /** `err` as the refusal of a host that holds no session of it (HOST_NOT_READY), or null for any other failure. */
-async function hostNotReady(err: unknown, words = HOST_NOT_READY): Promise<Error | null> {
+export async function hostNotReady(err: unknown, words = HOST_NOT_READY): Promise<Error | null> {
   if (!(await import('../session-channel/host-api.js')).hostHoldsNoneErr(err)) return null
   const { SessionControlError } = await import('./session-controls.js')
   return new SessionControlError(words, 409, { code: 'host_not_ready' })
@@ -321,97 +324,4 @@ export async function olderHostPickRefusal(failure: unknown, s: { sessionId: str
   if (failure instanceof SessionControlError) return failure
   log.session.warn('pick: the running CLI on a host from before it kept picks did not confirm the change', { sessionId: s.sessionId, host: s.host, error: said })
   return new SessionControlError(UNCONFIRMED, 503, { code: 'host_pick_unconfirmed' })
-}
-
-/** The mode changes of host-run sessions, one at a time a session (inModeOrder). */
-const modeChains = new Map<string, Promise<unknown>>()
-
-/** Run `run` after every mode change of `sessionId` before it (a failure of one never stops the next). */
-function inModeOrder<T>(sessionId: string, run: () => Promise<T>): Promise<T> {
-  const next = (modeChains.get(sessionId) ?? Promise.resolve()).catch(() => {}).then(run)
-  modeChains.set(sessionId, next)
-  void next.catch(() => {}).finally(() => { if (modeChains.get(sessionId) === next) modeChains.delete(sessionId) })
-  return next
-}
-
-/** The mode each session's host took last from this server (askHostForMode): where its task's slots stand. */
-const hostTookMode = new Map<string, SessionMode>()
-const HOST_TOOK_MAX = 2_000
-
-/**
- * A mode saved on this server's row of a session before the session was its host's (untold-mode.ts
- * marks it), told to the host once it has the session (providers/host-saved-mode.ts). Only while it
- * is still the last pick: a mode changed since went to the host by itself, and took the mark with
- * it the moment it was asked (changeModeOnHost), so the saved mode is never told over a later one,
- * taken by the host or not. Null: not told.
- */
-export async function tellSavedModeOnHost(existing: SessionRecord, sessionId: string, mode: SessionMode): Promise<SessionRecord | null> {
-  return modeIsUntold(sessionId) ? changeModeOnHost(existing, sessionId, mode, {}) : null
-}
-
-/**
- * A mode change of a host-run session. The leader's own fields of the same patch (a title, a
- * note) are written here; the mode goes to the host, which keeps it on its row (its next row
- * record brings it back here) and applies it to its live session. Answers the leader's row with
- * the mode the host took. A host that does not hold the session yet changed nothing and is said so
- * (HOST_NOT_READY), with nothing written here.
- *
- * From the moment it is asked it is the session's last pick: a mode saved before the session was
- * its host's (untold-mode.ts) is no longer told to the host, whatever becomes of this one. Told
- * after a later pick the host refused or whose answer was lost, an older and looser saved mode
- * would be the mode the session runs in. The changes of one session go to its host one at a time,
- * in the order they were asked.
- */
-export async function changeModeOnHost(existing: SessionRecord, sessionId: string, mode: SessionMode, updates: Partial<SessionRecord>): Promise<SessionRecord> {
-  clearModeUntold(sessionId)
-  const taken = await inModeOrder(sessionId, () => askHostForMode(existing, sessionId, mode, updates))
-  if (taken) return taken
-  // Its hand-over was taken back while the change waited: the session is this server's again, and
-  // so is its row by now (host-handover.ts takeStartBack wakes the wait at its end), so the change
-  // goes this server's own way: saved there, and told to the CLI of its next start.
-  // Outside the session's order: that way may come back here for a session handed over again.
-  return (await import('./session-lifecycle.js')).changeSessionMode(existing, sessionId, mode, updates)
-}
-
-/**
- * One mode change, asked of the session's host once its turn came. Null: no host runs the session
- * by then (its hand-over was taken back while this change waited, for it or behind the change
- * before it), so it is this server's to make.
- */
-async function askHostForMode(existing: SessionRecord, sessionId: string, mode: SessionMode, updates: Partial<SessionRecord>): Promise<SessionRecord | null> {
-  await waitOutHandOver(sessionId, 'changeSessionModeOf', HAND_OVER_WAIT_MS)
-  const p = (await import('../../providers/host-judged-runner.js')).hostJudgedSession(sessionId)
-  if (!p) return null
-  let taken: Partial<SessionRecord> | null
-  try {
-    taken = await p.call('changeSessionModeOf', [mode], 'lifecycle') as Partial<SessionRecord> | null
-  } catch (err) {
-    throw (await hostNotReady(err)) ?? err
-  }
-  const now = (taken?.mode as SessionMode | undefined) ?? mode
-  // The slots move from the mode the host took last from this server when that is another one,
-  // else from the caller's read of this server's row. Either can be behind: the host's row record
-  // of a change comes later over the channel (a second change right after the first read the mode
-  // before both, and left the task in the first one's slot), and a session can change its mode by
-  // itself. reconcileModeSlots moves by what the task's slots hold, so a move judged from an older
-  // mode is still right; only "no change" would leave the slots where they are.
-  const last = hostTookMode.get(sessionId)
-  const from = last !== undefined && last !== now ? last : existing.mode
-  if (!hostTookMode.has(sessionId) && hostTookMode.size >= HOST_TOOK_MAX) hostTookMode.delete(hostTookMode.keys().next().value!)
-  hostTookMode.set(sessionId, now)
-  // After the start's own link of the session to its task (session-channel/leader-tasks.ts): a
-  // mode that waited for the hand-over is answered while that link is still being written, and a
-  // link written after this move put the session back in the slot of the mode it started in.
-  await (await import('../session-channel/leader-tasks.js')).hostSessionLinking(sessionId)
-  const { getSessionByClaudeId, updateSessionRecord } = await import('../session-tracker.js')
-  const row = Object.keys(updates).length > 0 ? await updateSessionRecord(sessionId, updates) : (await getSessionByClaudeId(sessionId)) ?? existing
-  const { reconcileModeSlots } = await import('./session-lifecycle.js')
-  await reconcileModeSlots(row, sessionId, from, now)
-  return { ...row, mode: now }
-}
-
-/** Tests: no mode change is in order and no host's last mode is remembered. */
-export function _resetHostJudgedControlsForTesting(): void {
-  modeChains.clear()
-  hostTookMode.clear()
 }

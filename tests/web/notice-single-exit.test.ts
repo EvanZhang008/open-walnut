@@ -46,6 +46,7 @@ const ERROR_CARD_SITES: Record<string, string> = {
   'components/layout/useAppUpdateActions.ts': 'the update button the person pressed',
   'components/sessions/ComposerModelPill.tsx': 'a model the person picked',
   'components/sessions/SessionPanel.tsx': 'Open in VS Code, clicked',
+  'components/sessions/session-mode-change.ts': 'a mode the person picked on a pill (the session panel, the side chat drawer), which the server refused',
   'components/tasks/NavigationSections.tsx': 'a sidebar section the person dragged',
   'components/tasks/TaskSyncMenuRows.tsx': 'a sync setting the person changed',
   'components/tasks/useHomeFilters.ts': 'a filter the person archived',

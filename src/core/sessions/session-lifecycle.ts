@@ -214,7 +214,7 @@ export async function putSessionModeBack(sessionId: string, picked: SessionMode,
 
 /**
  * A session's mode moved: its task's plan and exec slots follow (the leader's, for a session its
- * host runs too: sessions/host-judged-controls.ts).
+ * host runs too: sessions/host-judged-mode.ts).
  */
 export async function reconcileModeSlots(updated: SessionRecord, sessionId: string, fromMode: SessionMode | undefined, mode: SessionMode): Promise<void> {
   if (updated.taskId && fromMode !== mode) {
@@ -251,7 +251,23 @@ export async function reconcileModeSlots(updated: SessionRecord, sessionId: stri
 }
 
 /**
- * Persist + live-apply a mode change (the full flow the web PATCH uses).
+ * A mode change (the full flow the web PATCH uses): its host's to keep and apply for a session a
+ * host runs (host-judged-mode.ts), this server's own otherwise (changeSessionModeHere).
+ */
+export async function changeSessionMode(
+  existingRecord: SessionRecord,
+  sessionId: string,
+  mode: SessionMode,
+  updates: Partial<SessionRecord> = {},
+): Promise<SessionRecord> {
+  if (judgeOf(sessionId) === 'host') return (await import('./host-judged-mode.js')).changeModeOnHost(existingRecord, sessionId, mode, updates);
+  return changeSessionModeHere(existingRecord, sessionId, mode, updates);
+}
+
+/**
+ * Persist + live-apply a mode change of a session this server runs itself. Also what a change of a
+ * host-run session comes to when the session was taken back from its host while the change waited
+ * (host-judged-mode.ts changeModeHere), which is why it does not ask who judges the session.
  *
  * Order matters and is deliberately persist-FIRST, notify-CLI-in-background:
  *
@@ -274,14 +290,12 @@ export async function reconcileModeSlots(updated: SessionRecord, sessionId: stri
  * that did not take the mode keeps its own, and the runner puts the record
  * back to the mode that CLI runs in.
  */
-export async function changeSessionMode(
+export async function changeSessionModeHere(
   existingRecord: SessionRecord,
   sessionId: string,
   mode: SessionMode,
   updates: Partial<SessionRecord> = {},
 ): Promise<SessionRecord> {
-  // A session its host runs: its mode is its host's to keep and apply (host-judged-controls.ts).
-  if (judgeOf(sessionId) === 'host') return (await import('./host-judged-controls.js')).changeModeOnHost(existingRecord, sessionId, mode, updates);
   const acp = engineCaps(existingRecord.engine).modeControl === 'config-options';
   if (!acp) markModeUntold(sessionId);
   const updated = await persistSessionModeChange(existingRecord, sessionId, mode, updates);
@@ -303,7 +317,7 @@ export async function changeSessionMode(
 
 /**
  * A mode change named by the session alone: the host's side of a leader's mode change of a session
- * it runs (host-judged-controls.ts changeModeOnHost), on its own record. Answers the mode it kept.
+ * it runs (host-judged-mode.ts changeModeOnHost), on its own record. Answers the mode it kept.
  */
 export async function changeSessionModeOf(sessionId: string, mode: SessionMode): Promise<{ mode: SessionMode }> {
   if (!SESSION_MODE_IDS.includes(mode)) throw new SessionControlError(`mode must be one of ${SESSION_MODE_IDS.join(', ')}`, 400);
@@ -823,7 +837,12 @@ export async function patchSession(sessionId: string, input: SessionPatchInput):
     } catch { /* task may not exist */ }
   }
 
-  return await getSessionByClaudeId(sessionId) ?? updated;
+  const now = await getSessionByClaudeId(sessionId) ?? updated;
+  // A session its host runs: this server's row says the new mode once the host's row of it comes
+  // over the channel, a moment after the host's answer. The answer says the mode the host took:
+  // the page shows what it is answered, and showed the mode before for that moment (2026-12-25).
+  if (mode !== undefined && updated.mode && now.mode !== updated.mode && judgeOf(sessionId) === 'host') return { ...now, mode: updated.mode };
+  return now;
 }
 
 // ── Terminate ────────────────────────────────────────────────────────────────

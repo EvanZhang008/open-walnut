@@ -1,10 +1,9 @@
 /**
  * The controls a leader hands whole to the host that runs a session (host-judged-controls.ts):
- * a stop and a mode change go as one `lifecycle` call to that host; the leader writes only its own
- * fields and moves the task's slots. An in-place rewind goes the same way, and the cuts the host
- * answers are in the leader's row at once. A model or effort pick goes the same way too, and
- * nothing of it is written here. Each of them waits here first for an unanswered hand-over of the
- * session to its host, and the mode changes of one session go to its host one at a time.
+ * a stop goes as one `lifecycle` call to that host. An in-place rewind goes the same way, and the
+ * cuts the host answers are in the leader's row at once. A model or effort pick goes the same way
+ * too, and nothing of it is written here. Each of them waits here first for a hand-over of the
+ * session to its host that has not ended. The mode change: host-judged-mode.test.ts.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -12,17 +11,13 @@ const m = vi.hoisted(() => ({
   proxy: null as null | { host?: string; call: ReturnType<typeof vi.fn> },
   rows: new Map<string, Record<string, unknown>>(),
   updates: [] as Array<[string, Record<string, unknown>]>,
-  slots: [] as unknown[][],
   /** The row store refuses its next conditional write. */
   failWrite: false,
-  /** Sessions whose hand-over to their host is unanswered, with what the wait for it answers (true: it ended). */
+  /** Sessions whose hand-over to their host has not ended, with what the wait for it answers (true: it ended). */
   pending: new Map<string, () => Promise<boolean>>(),
   /** The waits for a hand-over that were asked: the session and the limit. */
   waits: [] as Array<[string, number]>,
-  /** The link of a session to its task that is still being written. */
-  linking: new Map<string, Promise<void>>(),
-  /** This server's own mode change and stop (session-lifecycle.ts), for a session no host runs any more. */
-  leaderMode: (..._args: unknown[]): unknown => { throw new Error('this server\'s own mode change was not expected') },
+  /** This server's own stop (session-lifecycle.ts), for a session no host runs any more. */
   leaderStop: (..._args: unknown[]): unknown => { throw new Error('this server\'s own stop was not expected') },
 }))
 
@@ -46,13 +41,11 @@ vi.mock('../../../src/core/session-tracker.js', () => ({
   },
 }))
 vi.mock('../../../src/core/sessions/session-lifecycle.js', () => ({
-  reconcileModeSlots: async (...args: unknown[]) => { m.slots.push(args) },
-  changeSessionMode: async (...args: unknown[]) => m.leaderMode(...args),
   terminateSession: async (...args: unknown[]) => m.leaderStop(...args),
 }))
-// The hand-over of a start or a resume to its host (providers/host-handover.ts): which sessions have one unanswered.
+// The hand-over of a start or a resume to its host (providers/host-handover.ts): which sessions have one that has not ended.
 vi.mock('../../../src/providers/host-handover.js', () => ({
-  handOverPending: (sid: string) => m.pending.has(sid),
+  handOverUnsettled: (sid: string) => m.pending.has(sid),
   handOverEnded: async (sid: string, waitMs: number) => {
     m.waits.push([sid, waitMs])
     const ended = await m.pending.get(sid)!()
@@ -60,20 +53,18 @@ vi.mock('../../../src/providers/host-handover.js', () => ({
     return ended
   },
 }))
-vi.mock('../../../src/core/session-channel/leader-tasks.js', () => ({ hostSessionLinking: (sid: string) => m.linking.get(sid) ?? Promise.resolve() }))
 // The sentence that names a host reads the hosts config: the host's key stands for its name here.
 vi.mock('../../../src/core/hosts/host-display-name.js', () => ({ hostDisplayNameFor: async (host: string) => host }))
 
 import {
-  HAND_OVER_WAIT_MS, HostNeedsUpdateError, PICK_VIA_COMPANION_WAIT_MS, STOP_HAND_OVER_WAIT_MS, _resetHostJudgedControlsForTesting, changeEffortOnHost, changeModeOnHost,
-  changeModelOnHost, olderHostPickRefusal, onJudgingHost, rewindInPlaceOnHost, tellSavedModeOnHost, terminateOnHost,
+  HAND_OVER_WAIT_MS, HostNeedsUpdateError, PICK_VIA_COMPANION_WAIT_MS, STOP_HAND_OVER_WAIT_MS, changeEffortOnHost,
+  changeModelOnHost, olderHostPickRefusal, onJudgingHost, rewindInPlaceOnHost, terminateOnHost,
 } from '../../../src/core/sessions/host-judged-controls.js'
 import { FORWARD_TARGET_TIMEOUT_MS } from '../../../src/web/v1-forward/policy.js'
 import { SessionControlError } from '../../../src/core/sessions/session-controls.js'
 import { HOST_SESSIONS_OFF, HostCallError, NOT_OWN_SESSION } from '../../../src/core/session-channel/host-api.js'
 import { markLinkFailure } from '../../../src/providers/link-failure.js'
 import { _resetSessionCommandGateForTesting, noteHostTakesChecks } from '../../../src/core/sessions/session-command-gate.js'
-import { markModeUntold, modeIsUntold, resetUntoldModesForTesting } from '../../../src/core/sessions/untold-mode.js'
 
 /** A promise and the hands that settle it. */
 function gate<T>() {
@@ -86,11 +77,7 @@ function gate<T>() {
 beforeEach(() => {
   m.pending.clear()
   m.waits = []
-  m.linking.clear()
-  m.leaderMode = () => { throw new Error('this server\'s own mode change was not expected') }
   m.leaderStop = () => { throw new Error('this server\'s own stop was not expected') }
-  _resetHostJudgedControlsForTesting()
-  resetUntoldModesForTesting()
 })
 
 describe('host-judged controls', () => {
@@ -98,7 +85,6 @@ describe('host-judged controls', () => {
     m.proxy = { call: vi.fn() }
     m.rows.clear()
     m.updates = []
-    m.slots = []
   })
 
   it('a stop is the host\'s answer, asked as a lifecycle call', async () => {
@@ -129,28 +115,13 @@ describe('host-judged controls', () => {
     expect(m.updates).toEqual([])
   })
 
-  it('a mode change goes to the host; the leader writes its own fields and moves the slots', async () => {
-    m.rows.set('s1', { claudeSessionId: 's1', mode: 'bypass', title: 'Old' })
-    m.proxy!.call.mockResolvedValue({ mode: 'plan' })
-    const row = await changeModeOnHost({ claudeSessionId: 's1', mode: 'bypass' } as never, 's1', 'plan', { title: 'New' })
-    expect(m.proxy!.call).toHaveBeenCalledWith('changeSessionModeOf', ['plan'], 'lifecycle')
-    // The mode is not written here: the host's row record brings it back.
-    expect(m.updates).toEqual([['s1', { title: 'New' }]])
-    expect(m.slots).toHaveLength(1)
-    expect(m.slots[0].slice(1)).toEqual(['s1', 'bypass', 'plan'])
-    expect(row).toMatchObject({ title: 'New', mode: 'plan' })
-  })
-
-  it('a mode change with no leader field writes nothing here', async () => {
-    m.rows.set('s1', { claudeSessionId: 's1', mode: 'bypass' })
-    m.proxy!.call.mockResolvedValue({ mode: 'plan' })
-    await changeModeOnHost({ claudeSessionId: 's1', mode: 'bypass' } as never, 's1', 'plan', {})
-    expect(m.updates).toEqual([])
-  })
-
-  it('a session no host runs is refused', async () => {
+  it('a session no host runs any more: a stop of it is this server\'s own, and a call named for its host is refused', async () => {
     m.proxy = null
-    await expect(terminateOnHost('s1', {})).rejects.toThrow(/not run by a host/)
+    const own = vi.fn(async () => ({ status: 'terminated', sessionId: 's1' }))
+    m.leaderStop = own
+    expect(await terminateOnHost('s1', { force: true })).toEqual({ status: 'terminated', sessionId: 's1' })
+    expect(own).toHaveBeenCalledWith('s1', { force: true })
+    await expect(onJudgingHost('s1', 'terminateSession', [{}])).rejects.toThrow(/not run by a host/)
   })
 
   it('a check (supervision, a line\'s fate, a pending start\'s cancel) goes only to a host that names the checks capability', async () => {
@@ -366,34 +337,11 @@ describe('a pick the live apply did not take, on a host from before it kept pick
   })
 })
 
-describe('a mode change whose host does not hold the session yet', () => {
+describe('a stop or a rewind whose host does not hold the session yet', () => {
   beforeEach(() => {
     m.proxy = { call: vi.fn() }
     m.rows.clear()
     m.updates = []
-    m.slots = []
-  })
-
-  it('changed nothing and says so in words a person reads: nothing is written here and no slot moves', async () => {
-    m.rows.set('s1', { claudeSessionId: 's1', mode: 'bypass', title: 'Old' })
-    for (const error of [NOT_OWN_SESSION, HOST_SESSIONS_OFF]) {
-      m.proxy!.call.mockRejectedValue(new HostCallError('changeSessionModeOf', 'devbox', error))
-      const err = await changeModeOnHost({ claudeSessionId: 's1', mode: 'bypass' } as never, 's1', 'plan', { title: 'New' }).catch((e: unknown) => e) as SessionControlError
-      expect(err).toBeInstanceOf(SessionControlError)
-      expect(err).toMatchObject({ statusCode: 409, extra: { code: 'host_not_ready' } })
-      expect(err.message).toMatch(/nothing was changed/)
-      // The call's own words stay out of the sentence.
-      expect(err.message).not.toMatch(/changeSessionModeOf|devbox|not_own_session|host_runs_sessions_off/)
-    }
-    expect(m.updates).toEqual([])
-    expect(m.slots).toEqual([])
-  })
-
-  it('any other failure there comes back as it is', async () => {
-    const failure = new HostCallError('changeSessionModeOf', 'devbox', 'the session store is locked')
-    m.proxy!.call.mockRejectedValue(failure)
-    await expect(changeModeOnHost({ claudeSessionId: 's1', mode: 'bypass' } as never, 's1', 'plan', {})).rejects.toBe(failure)
-    expect(m.slots).toEqual([])
   })
 
   it('a stop its host is not ready for stopped nothing, and says so; any other failure there comes back as it is', async () => {
@@ -423,80 +371,27 @@ describe('a mode change whose host does not hold the session yet', () => {
   })
 })
 
-describe('a step on a session whose hand-over to its host is unanswered', () => {
-  const row = { claudeSessionId: 's1', mode: 'bypass' } as never
-
+describe('a step on a session whose hand-over to its host has not ended', () => {
   beforeEach(() => {
     m.proxy = { host: 'devbox', call: vi.fn() }
     m.rows.clear()
     m.updates = []
-    m.slots = []
   })
 
   it('a session with no hand-over on its way is asked of its host at once', async () => {
-    m.proxy!.call.mockResolvedValue({ mode: 'plan' })
-    await changeModeOnHost(row, 's1', 'plan', {})
     m.proxy!.call.mockResolvedValue({ status: 'terminated', sessionId: 's1' })
     await terminateOnHost('s1', {})
+    m.proxy!.call.mockResolvedValue({ effort: 'low', appliedLive: false, overridden: false })
+    await changeEffortOnHost('s1', 'low')
     expect(m.waits).toEqual([])
     expect(m.proxy!.call).toHaveBeenCalledTimes(2)
   })
 
-  it('a mode change waits here for the hand-over to be answered, then goes to the host', async () => {
-    const answered = gate<boolean>()
-    m.pending.set('s1', () => answered.wait)
-    m.proxy!.call.mockResolvedValue({ mode: 'plan' })
-    const change = changeModeOnHost(row, 's1', 'plan', {})
-    await vi.waitFor(() => expect(m.waits).toEqual([['s1', HAND_OVER_WAIT_MS]]))
-    // Asked now, the host has no session of it and refuses.
-    expect(m.proxy!.call).not.toHaveBeenCalled()
-    answered.open(true)
-    expect(await change).toMatchObject({ mode: 'plan' })
-    expect(m.proxy!.call.mock.calls).toEqual([['changeSessionModeOf', ['plan'], 'lifecycle']])
-  })
-
   it('a hand-over still unanswered at the limit: the host is asked all the same, and one not ready is said so', async () => {
     m.pending.set('s1', async () => false)
-    m.proxy!.call.mockResolvedValueOnce({ mode: 'plan' })
-    expect(await changeModeOnHost(row, 's1', 'plan', {})).toMatchObject({ mode: 'plan' })
-    m.proxy!.call.mockRejectedValueOnce(new HostCallError('changeSessionModeOf', 'devbox', NOT_OWN_SESSION))
-    await expect(changeModeOnHost(row, 's1', 'default', {})).rejects.toMatchObject({ statusCode: 409, extra: { code: 'host_not_ready' } })
-    expect(m.proxy!.call).toHaveBeenCalledTimes(2)
-  })
-
-  it('a hand-over taken back while a mode change waited: the change goes this server\'s own way, never to the host', async () => {
-    const answered = gate<boolean>()
-    m.pending.set('s1', () => answered.wait)
-    const own = vi.fn(async () => ({ claudeSessionId: 's1', mode: 'plan', title: 'New' }))
-    m.leaderMode = own
-    const proxy = m.proxy!
-    const change = changeModeOnHost(row, 's1', 'plan', { title: 'New' })
-    await vi.waitFor(() => expect(m.waits).toHaveLength(1))
-    // The host refused the start: the session is this server's again.
-    m.proxy = null
-    answered.open(true)
-    expect(await change).toMatchObject({ mode: 'plan', title: 'New' })
-    expect(own).toHaveBeenCalledWith(row, 's1', 'plan', { title: 'New' })
-    expect(proxy.call).not.toHaveBeenCalled()
-    expect(m.slots).toEqual([])
-  })
-
-  it('a mode change asked right behind one whose hand-over was taken back goes this server\'s own way too', async () => {
-    const answered = gate<boolean>()
-    m.pending.set('s1', () => answered.wait)
-    const own = vi.fn(async (_row: unknown, _sid: unknown, mode: unknown) => ({ claudeSessionId: 's1', mode }))
-    m.leaderMode = own
-    const proxy = m.proxy!
-    const first = changeModeOnHost(row, 's1', 'plan', {})
-    const second = changeModeOnHost(row, 's1', 'default', {})
-    await vi.waitFor(() => expect(m.waits).toHaveLength(1))
-    m.proxy = null
-    answered.open(true)
-    expect(await first).toMatchObject({ mode: 'plan' })
-    // Its turn came with no hand-over left to wait for and no host to ask: never an error about the host.
-    expect(await second).toMatchObject({ mode: 'default' })
-    expect(own.mock.calls.map((c) => c[2]).sort()).toEqual(['default', 'plan'])
-    expect(proxy.call).not.toHaveBeenCalled()
+    m.proxy!.call.mockRejectedValueOnce(new HostCallError('terminateSession', 'devbox', NOT_OWN_SESSION))
+    await expect(terminateOnHost('s1', { force: true })).rejects.toMatchObject({ statusCode: 409, extra: { code: 'host_not_ready' } })
+    expect(m.proxy!.call).toHaveBeenCalledTimes(1)
   })
 
   it('a stop waits less than a mode change, so its host\'s own stop still answers inside the page\'s wait', async () => {
@@ -578,133 +473,5 @@ describe('a step on a session whose hand-over to its host is unanswered', () => 
     await rewindInPlaceOnHost('s1', { messageUuid: 'u3' })
     expect(m.waits).toEqual([['s1', HAND_OVER_WAIT_MS]])
     expect(m.proxy!.call).toHaveBeenCalledWith('rewindSessionInPlace', [{ messageUuid: 'u3' }], 'lifecycle', 180_000)
-  })
-})
-
-describe('the mode changes of one host-run session', () => {
-  /** The row as both callers read it, before either change. */
-  const before = { claudeSessionId: 's1', mode: 'bypass' } as never
-
-  beforeEach(() => {
-    m.proxy = { call: vi.fn() }
-    m.rows.clear()
-    m.updates = []
-    m.slots = []
-  })
-
-  it('go to the host one at a time, in the order they were asked', async () => {
-    const first = gate<unknown>()
-    m.proxy!.call.mockImplementationOnce(() => first.wait)
-    m.proxy!.call.mockResolvedValue({ mode: 'bypass' })
-    const a = changeModeOnHost(before, 's1', 'plan', {})
-    const b = changeModeOnHost(before, 's1', 'bypass', {})
-    await vi.waitFor(() => expect(m.proxy!.call).toHaveBeenCalledTimes(1))
-    // The second is not on its way while the first is unanswered: the host takes them in his order.
-    expect(m.proxy!.call.mock.calls.map((c) => c[1])).toEqual([['plan']])
-    first.open({ mode: 'plan' })
-    expect(await a).toMatchObject({ mode: 'plan' })
-    expect(await b).toMatchObject({ mode: 'bypass' })
-    expect(m.proxy!.call.mock.calls.map((c) => c[1])).toEqual([['plan'], ['bypass']])
-  })
-
-  it('a change the host refused does not hold the next one back', async () => {
-    m.proxy!.call.mockRejectedValueOnce(new HostCallError('changeSessionModeOf', 'devbox', NOT_OWN_SESSION))
-    m.proxy!.call.mockResolvedValue({ mode: 'default' })
-    const a = changeModeOnHost(before, 's1', 'plan', {}).catch((e: unknown) => e)
-    const b = changeModeOnHost(before, 's1', 'default', {})
-    expect(await a).toMatchObject({ statusCode: 409 })
-    expect(await b).toMatchObject({ mode: 'default' })
-  })
-
-  it('two changes right after each other move the slots from the mode the host took last, not from a row read before both', async () => {
-    // The host's row record of the first change is not here yet: both callers read `bypass`.
-    m.proxy!.call.mockResolvedValueOnce({ mode: 'plan' }).mockResolvedValueOnce({ mode: 'bypass' })
-    const a = changeModeOnHost(before, 's1', 'plan', {})
-    const b = changeModeOnHost(before, 's1', 'bypass', {})
-    await Promise.all([a, b])
-    // Judged from `bypass` twice, the second move was "no change" and left the task in the plan slot.
-    expect(m.slots.map((s) => s.slice(1))).toEqual([['s1', 'bypass', 'plan'], ['s1', 'plan', 'bypass']])
-  })
-
-  it('a change to the mode the host took last still moves the slots when this server\'s row says another one', async () => {
-    m.proxy!.call.mockResolvedValue({ mode: 'plan' })
-    await changeModeOnHost(before, 's1', 'plan', {})
-    // The session left Plan by itself since, and this server's row says so.
-    await changeModeOnHost({ claudeSessionId: 's1', mode: 'default' } as never, 's1', 'plan', {})
-    expect(m.slots.map((s) => s.slice(1))).toEqual([['s1', 'bypass', 'plan'], ['s1', 'default', 'plan']])
-  })
-
-  it('the slots move only after the session\'s link to its task was written', async () => {
-    const link = gate<void>()
-    m.linking.set('s1', link.wait)
-    m.proxy!.call.mockResolvedValue({ mode: 'plan' })
-    const change = changeModeOnHost(before, 's1', 'plan', {})
-    await vi.waitFor(() => expect(m.proxy!.call).toHaveBeenCalledTimes(1))
-    // A link written after the move put the session back in the slot of the mode it started in.
-    expect(m.slots).toEqual([])
-    link.open()
-    await change
-    expect(m.slots.map((s) => s.slice(1))).toEqual([['s1', 'bypass', 'plan']])
-  })
-})
-
-describe('a mode saved before the session was its host\'s, told to the host once it has the session', () => {
-  /** The session as it started on its host: in Plan. */
-  const started = { claudeSessionId: 's1', mode: 'plan' } as never
-
-  beforeEach(() => {
-    m.proxy = { call: vi.fn() }
-    m.rows.clear()
-    m.updates = []
-    m.slots = []
-  })
-
-  it('goes to the host while it is still the last pick, and the mark goes with it', async () => {
-    markModeUntold('s1')
-    m.proxy!.call.mockResolvedValue({ mode: 'bypass' })
-    expect(await tellSavedModeOnHost(started, 's1', 'bypass')).toMatchObject({ mode: 'bypass' })
-    expect(m.proxy!.call.mock.calls).toEqual([['changeSessionModeOf', ['bypass'], 'lifecycle']])
-    // The task's slots move from the mode the session started in.
-    expect(m.slots).toHaveLength(1)
-    expect(m.slots[0].slice(1)).toEqual(['s1', 'plan', 'bypass'])
-    expect(modeIsUntold('s1')).toBe(false)
-  })
-
-  it('is not told when no mode was saved', async () => {
-    expect(await tellSavedModeOnHost(started, 's1', 'bypass')).toBeNull()
-    expect(m.proxy!.call).not.toHaveBeenCalled()
-  })
-
-  it('a mode changed later is the last pick from the moment it is asked: the mark goes before its host answers', async () => {
-    markModeUntold('s1')
-    const answer = gate<unknown>()
-    m.proxy!.call.mockImplementationOnce(() => answer.wait)
-    const later = changeModeOnHost(started, 's1', 'default', {})
-    expect(modeIsUntold('s1')).toBe(false)
-    expect(await tellSavedModeOnHost(started, 's1', 'bypass')).toBeNull()
-    answer.open({ mode: 'default' })
-    expect(await later).toMatchObject({ mode: 'default' })
-    // Only the later pick reached the host: the person's last word stands.
-    expect(m.proxy!.call.mock.calls).toEqual([['changeSessionModeOf', ['default'], 'lifecycle']])
-  })
-
-  // 2026-12-25 (review): told after a later pick that failed, the saved Bypass became the mode of a
-  // session whose person had last asked for a stricter one.
-  it('is not told after a later pick the host refused: the session never runs in a looser mode than his last word', async () => {
-    markModeUntold('s1')
-    m.proxy!.call.mockRejectedValueOnce(new HostCallError('changeSessionModeOf', 'devbox', NOT_OWN_SESSION))
-    await expect(changeModeOnHost(started, 's1', 'default', {})).rejects.toMatchObject({ statusCode: 409, extra: { code: 'host_not_ready' } })
-    expect(await tellSavedModeOnHost(started, 's1', 'bypass')).toBeNull()
-    expect(m.proxy!.call.mock.calls.map((c) => c[1])).toEqual([['default']])
-    expect(modeIsUntold('s1')).toBe(false)
-  })
-
-  it('is not told after a later pick whose answer was lost: the host may have carried that one out', async () => {
-    markModeUntold('s1')
-    const lost = new Error('host call timed out after 60000ms')
-    m.proxy!.call.mockRejectedValueOnce(lost)
-    await expect(changeModeOnHost(started, 's1', 'default', {})).rejects.toBe(lost)
-    expect(await tellSavedModeOnHost(started, 's1', 'bypass')).toBeNull()
-    expect(m.proxy!.call.mock.calls.map((c) => c[1])).toEqual([['default']])
   })
 })

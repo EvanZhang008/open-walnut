@@ -19,12 +19,13 @@
  * undo the pick. In memory only: after a server restart the record is trusted as it is.
  *
  * A session handed to the host that runs it has no CLI here to answer: its start carries the saved
- * mode to that host (providers/host-saved-mode.ts), and the mark goes once the host has the
- * session, or the moment a mode changed later is asked of the host (host-judged-controls.ts
- * changeModeOnHost): that one is the last pick, whatever the host answers it.
+ * mode to that host (providers/host-saved-mode.ts), and the mark goes once the host took it or
+ * telling it was given up, or the moment a mode changed later is asked of the host
+ * (host-judged-mode.ts changeModeOnHost): that one is the last pick. Only when it surely
+ * changed nothing on the host does the mark stand again, for the saved mode to be told after all.
  *
  * It imports only the list of modes: the saver (session-lifecycle.ts) and the tellers
- * (claude-code-session.ts, host-saved-mode.ts, host-judged-controls.ts) all import it, and a
+ * (claude-code-session.ts, host-saved-mode.ts, host-judged-mode.ts) all import it, and a
  * test that replaces the provider module still marks.
  */
 import { SESSION_MODE_IDS, VALID_SESSION_MODE_IDS, type SessionMode } from '../types.js';

@@ -240,7 +240,9 @@ describe('every surface that changes a session\'s mode goes through the store (r
 
   it('finds the surfaces (the detector itself)', () => {
     const names = changers.map((f) => path.relative(WEB, f).split(path.sep).join('/')).sort();
-    expect(names).toEqual(['components/sessions/SessionPanel.tsx', 'components/sessions/SideQuestionDrawer.tsx']);
+    // One changer, called by every surface with a mode pill (the last test here): a change the
+    // server refused is taken back and said the same way on each.
+    expect(names).toEqual(['components/sessions/session-mode-change.ts']);
     expect(CHANGES_MODE.test("updateSession(sid, { mode: next }).catch(() => {})")).toBe(true);
     expect(CHANGES_MODE.test("updateSession(sid, { title })")).toBe(false);
   });
@@ -255,6 +257,17 @@ describe('every surface that changes a session\'s mode goes through the store (r
       expect(src).not.toMatch(/\bsetSession\(\s*\{[^}]*\bmode:/);
     });
   }
+
+  // 2026-12-25: a change the server refused was only logged by each surface, and its pill went back
+  // without a word (tests/web/session-mode-change.test.ts is the behaviour).
+  it('each surface with a mode pill changes the mode through the one changer, which says a refused change', () => {
+    for (const name of ['SessionPanel.tsx', 'SideQuestionDrawer.tsx']) {
+      const src = fs.readFileSync(path.join(WEB, 'components/sessions', name), 'utf8');
+      expect(src, name).toMatch(/\bchangeSessionMode\(\w+, \w+, notify, '[\w-]+'\)/);
+    }
+    const changer = fs.readFileSync(path.join(WEB, 'components/sessions/session-mode-change.ts'), 'utf8');
+    expect(changer).toMatch(/\bnotify\(\{[^}]*toastReason: 'failure'[^}]*body: message/);
+  });
 
   it('the drawer\'s pill reads the thread\'s live mode, before its own copy of the record', () => {
     const src = fs.readFileSync(path.join(WEB, 'components/sessions/SideQuestionDrawer.tsx'), 'utf8');

@@ -566,13 +566,16 @@ const JUDGED_CLEAN = new Map<string, string>([
   ['src/core/sessions/session-binding.ts > bindOnHost > onCopy', 'the same comparison on the leader\'s copy of a row its host judges; a null answer ends the bind before the host is asked, or leaves the copy as the host\'s next record says'],
   ['src/core/sessions/side-thread-manager.ts > SideThreadManager > retireSession', 'the patch is the archive mark alone; its predicate only compares who judges the row and where it runs with the row read before the stop, and a null answer leaves the record for the next sweep'],
   ['src/core/sessions/session-lifecycle.ts > putSessionModeBack', 'the patch is the mode alone (and auto\'s kept denial with it), no status; its predicate only compares the row\'s mode with the pick the CLI did not take, and a null answer means a newer pick stands, which its caller tells the CLI'],
+  ['src/providers/host-saved-mode.ts > savedModeNotKept', 'the patch is the mode alone, no status: the mode the session started in, once its host was told a saved one four times and surely took none; its predicate only compares who judges the row and its mode with the saved one, and a null answer means a newer mode stands'],
+  ['src/providers/host-start-seed.ts > seedStoppedBeforeHandOver', 'a start a person stopped before it was handed to its host: the patch is the person\'s end (and the mark of a start whose CLI never ran), written only while the row still waits for its spawn with no process known, as failUnspawnedStart writes a failure; the second write is that mark alone, for a row the stop\'s own confirmation ended first'],
   ['src/providers/claude-code-session.ts > ClaudeCodeSession > _handleStreamLine', 'the patch is the mode the CLI\'s line names, no status; its predicate only looks the session up in the set of records whose mode no CLI answered for (untold-mode.ts), and a null answer keeps the saved pick, which this CLI is told next'],
 ])
 
 /** Every function the guard reads at a conditional write in src/ today; one more or fewer changes it.
  *  92: applySnapshot's patch is a function since 2026-12-25 (the patch built before the write, with or without its
- *  time by what the row reads); its predicate is one of CHANGES_OUTSIDE. */
-const CHECKED = 92 + JUDGED_CLEAN.size
+ *  time by what the row reads); its predicate is one of CHANGES_OUTSIDE.
+ *  93: seedStoppedBeforeHandOver (host-start-seed.ts) makes two conditional writes, one site in JUDGED_CLEAN. */
+const CHECKED = 93 + JUDGED_CLEAN.size
 
 /** An argument as written, through `x as T`, `x satisfies T` and parentheses. */
 const unwrap = (e: ts.Expression): ts.Expression => {

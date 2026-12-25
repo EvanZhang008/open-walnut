@@ -260,6 +260,7 @@ import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { awakeBetween } from '../lib/sleep-ledger.js'
 import { armKept, armWait, keepRunning, keepStoreWork, keptWork, storeWork } from '../lib/kept-work.js'
 import { clearModeUntold, markModeUntold, modeIsUntold, savedModeToStartIn } from '../core/sessions/untold-mode.js'
+import { takeModelHeldForSpawn } from '../core/sessions/model-held-for-spawn.js'
 import type { RespawnOpts } from '../core/sessions/prompt-refresh-respawn.js'
 import { noteLiveSession } from './claude-code-session-census.js'
 
@@ -1979,6 +1980,9 @@ export class ClaudeCodeSession {
    *  kept for a model that takes none). A pick held for the spawn that differs
    *  from it is applied live once the spawn lands. */
   private _spawnEffort: import('../core/types.js').SessionEffort | undefined
+  /** The model this CLI process was spawned with (its --model, or none): a pick held for the spawn
+   *  that differs from it is told to the CLI once the spawn lands (adoptModelHeldForSpawn). */
+  private _spawnModel: string | undefined
   /** TRUE runtime effort last read back from the CLI via get_settings (applied.effort).
    *  Authoritative — reflects env override + model downgrade. Undefined until first read. */
   private _effectiveEffort: import('../core/types.js').SessionEffort | undefined
@@ -3741,6 +3745,7 @@ export class ClaudeCodeSession {
     // explicit picker selection is forwarded as --model.
     const cliModel = model ? (SESSION_MODEL_CLI_MAP[model] ?? model) : undefined
     this._cliModel = cliModel
+    this._spawnModel = cliModel
     if (cliModel) {
       sessionArgs.push('--model', cliModel)
     }
@@ -4468,6 +4473,7 @@ export class ClaudeCodeSession {
       // Before anything below persists the record: a pick made while this spawn
       // was on its way is the session's effort now, not the launch value.
       this.adoptEffortHeldForSpawn(preassignedId ?? (isResume ? resumeSessionId : null))
+      this.adoptModelHeldForSpawn(preassignedId ?? (isResume ? resumeSessionId : null))
       // Its CLI can be told from here on: a mode saved while this start was on its way goes to
       // it now. Only the start this instance still runs on: one a Restart replaced meanwhile
       // leaves it to the newer start's landing.
@@ -12219,6 +12225,22 @@ export class ClaudeCodeSession {
     this.sendFlagSettings(`eff-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`, { effortLevel: held }, 15_000)
       .catch((err) => log.session.warn('effort picked during the spawn: live apply failed, the record keeps it for the next spawn', {
         sessionId, effort: held, error: err instanceof Error ? err.message : String(err),
+      }))
+  }
+
+  /** Adopt the model held for this session's spawn (core/sessions/model-held-for-spawn.ts), as the
+   *  effort above: the record already carries it, so the instance agrees before it persists, and
+   *  the CLI, which was spawned with the launch model, is told. */
+  private adoptModelHeldForSpawn(sessionId: string | null | undefined): void {
+    const held = sessionId ? takeModelHeldForSpawn(sessionId) : undefined
+    if (!held || held === this._spawnModel) return
+    this._cliModel = held
+    log.session.info('model picked during the spawn adopted', {
+      sessionId, taskId: this.taskId, spawnModel: this._spawnModel, model: held,
+    })
+    this.sendFlagSettings(`mdl-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`, { model: held }, 15_000)
+      .catch((err) => log.session.warn('model picked during the spawn: live apply failed, the record keeps it for the next spawn', {
+        sessionId, model: held, error: err instanceof Error ? err.message : String(err),
       }))
   }
 

@@ -46,6 +46,18 @@ const ownHere = new Set<string>()
  */
 const takenBack = new Set<string>()
 /**
+ * Sessions being taken back from their host right now (providers/host-handover.ts takeStartBack,
+ * from its first step to its last), counted: two take-backs of one session can overlap. Until the
+ * take-back wrote this server's row back, that row still says the host's, and a write of the
+ * session's own fields here is left out as the host's (session-row-owner.ts ownedPartOf). So judgeOf
+ * keeps answering 'host' for it, and a step on the session waits for the take-back's end
+ * (sessions/host-judged-controls.ts waitOutHandOver) instead of going this server's own way on a
+ * row it cannot write yet (2026-12-25: a mode picked in that moment was answered as saved and was
+ * saved nowhere). judgingHostOf answers null from the first step on, as before: no host is asked
+ * for the session any more.
+ */
+const takingBack = new Map<string, number>()
+/**
  * ACP worker runtime id -> its host-judged session (the session command gate maps a runtime-keyed
  * command with it). Kept where host rows are learned and forgotten, never by a store scan on a send.
  */
@@ -210,9 +222,24 @@ export function hostJudgedRowsMayExist(): boolean {
   return anyCursor
 }
 
-/** Who judges this existing session. */
+/** A take-back of `sid` from its host begins (`underWay`) or has ended (see takingBack). */
+export function noteTakeBack(sid: string, underWay: boolean): void {
+  const n = (takingBack.get(sid) ?? 0) + (underWay ? 1 : -1)
+  if (n > 0) takingBack.set(sid, n)
+  else takingBack.delete(sid)
+}
+
+/** Is `sid` being taken back from its host, its row here not written back yet (noteTakeBack)? */
+export function takeBackUnderWay(sid: string): boolean {
+  return takingBack.has(sid)
+}
+
+/**
+ * Who judges this existing session. A session being taken back from its host still reads 'host'
+ * until its row here is this server's again (see takingBack).
+ */
 export function judgeOf(sid: string): Judge {
-  return judgingHostOf(sid) !== null ? 'host' : 'here'
+  return judgingHostOf(sid) !== null || takingBack.has(sid) ? 'host' : 'here'
 }
 
 /**
@@ -315,6 +342,7 @@ export function _resetJudgeOfForTesting(): void {
   hereRows.clear()
   ownHere.clear()
   takenBack.clear()
+  takingBack.clear()
   runtimeSessions.clear()
   runtimeOfSid.clear()
   seeding = null

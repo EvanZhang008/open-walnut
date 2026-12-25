@@ -7,6 +7,8 @@
  * "requesting" from "waiting for the host" from "host confirmed".
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { SessionSupervision } from '@/api/sessions';
 import { UNREACHABLE_READ_MESSAGE } from '@/utils/operation-error-words';
 
@@ -25,6 +27,7 @@ import {
   refreshSessionSupervisionSoon,
   changeSessionSupervision,
   stopSupervisedSession,
+  stopNeedsConfirm,
   holdSessionSupervision,
   READ_FAILURE_GRACE_MS,
 } from '@/stores/session-supervision-store';
@@ -821,5 +824,56 @@ describe('session-supervision store: a burst of session events is one read', () 
     expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(3);
     await vi.advanceTimersByTimeAsync(15_000);
     expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(4);
+  });
+});
+
+/**
+ * 2026-12-25: the panel took any 409 of a stop as "confirm, then stop with force". A stop refused
+ * because the machine that runs the session was still starting it (409 host_not_ready) opened the
+ * box "Stop session and automatic recovery?" over the panel, and its button sent the same stop
+ * again with force. Only the refusal that asks for it opens the box; the rest is said by the
+ * stop's own error line.
+ */
+describe('which refusal of a stop asks the person to confirm it', () => {
+  const refusal = (status: number, body: unknown) => Object.assign(new Error('refused'), { status, body });
+  const WEB = path.resolve(__dirname, '../../web/src');
+
+  it('only the refusal of a session that owns scheduled jobs, in either shape a route says it', () => {
+    expect(stopNeedsConfirm(refusal(409, { error: 'cron_owner', message: 'This session owns scheduled jobs', sessionId: 'sid' }))).toBe(true);
+    expect(stopNeedsConfirm(refusal(409, { error: { code: 'cron_owner', message: 'This session owns scheduled jobs' } }))).toBe(true);
+  });
+
+  it('never a stop refused because the session was still being started on its machine, nor any other failure', () => {
+    expect(stopNeedsConfirm(refusal(409, { error: 'The machine that runs this session is still starting it, so it was not stopped. Stop it again in a moment.' }))).toBe(false);
+    expect(stopNeedsConfirm(refusal(409, { error: { code: 'host_not_ready', message: 'not ready' } }))).toBe(false);
+    expect(stopNeedsConfirm(refusal(409, { error: { code: 'stop_refused', message: 'refused' } }))).toBe(false);
+    expect(stopNeedsConfirm(refusal(409, undefined))).toBe(false);
+    expect(stopNeedsConfirm(refusal(500, { error: 'cron_owner' }))).toBe(false);
+    expect(stopNeedsConfirm(new Error('Failed to fetch'))).toBe(false);
+    expect(stopNeedsConfirm(null)).toBe(false);
+  });
+
+  it('the panel opens its confirm box only for that refusal (source)', () => {
+    const src = fs.readFileSync(path.join(WEB, 'components/sessions/SessionPanel.tsx'), 'utf8');
+    const at = src.indexOf('const handleTerminate');
+    expect(at).toBeGreaterThan(0);
+    const body = src.slice(at, src.indexOf('}, [sessionId, confirmDialog]);', at));
+    expect(body).toMatch(/if \(stopNeedsConfirm\(err\)\) \{\s*const proceed = await confirmDialog\(/);
+    expect(body).not.toMatch(/status === 409/);
+  });
+
+  it('every surface that sends a forced stop judges the refusal that way first (ratchet)', () => {
+    const walk = (dir: string, out: string[] = []): string[] => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) walk(p, out);
+        else if (/\.tsx?$/.test(e.name)) out.push(p);
+      }
+      return out;
+    };
+    const FORCED = /\bstopSupervisedSession\([^)]*,\s*true\)/;
+    const forced = walk(WEB).filter((f) => FORCED.test(fs.readFileSync(f, 'utf8')));
+    expect(forced.map((f) => path.relative(WEB, f).split(path.sep).join('/'))).toEqual(['components/sessions/SessionPanel.tsx']);
+    for (const f of forced) expect(fs.readFileSync(f, 'utf8'), f).toMatch(/\bstopNeedsConfirm\(/);
   });
 });

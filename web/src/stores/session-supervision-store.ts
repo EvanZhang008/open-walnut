@@ -301,6 +301,24 @@ export async function changeSessionSupervision(sid: string, enabled: boolean): P
   }
 }
 
+/**
+ * Does this refusal of a stop ask the person to confirm it? Only the refusal of a session that
+ * owns scheduled jobs does (409 cron_owner): the stop goes again with force once they agree. Any
+ * other refusal is only said, in the words the stop's error line already shows: a confirm box for
+ * it would send the same stop again with force, which that refusal never asked for (2026-12-25: a
+ * stop refused because the machine that runs the session was still starting it opened the box
+ * "Stop session and automatic recovery?" over the panel).
+ */
+export function stopNeedsConfirm(error: unknown): boolean {
+  const refusal = error as { status?: unknown; body?: unknown } | null | undefined;
+  if (refusal?.status !== 409) return false;
+  const body = refusal.body as { error?: unknown; code?: unknown } | null | undefined;
+  const said = body?.error;
+  // The web route says `{ error: 'cron_owner' }`, the v1 route `{ error: { code: 'cron_owner' } }`.
+  return said === 'cron_owner' || body?.code === 'cron_owner'
+    || (typeof said === 'object' && said !== null && (said as { code?: unknown }).code === 'cron_owner');
+}
+
 export async function stopSupervisedSession(sid: string, force = false): Promise<void> {
   const entry = entryFor(sid);
   if (entry.snapshot.writing) return;

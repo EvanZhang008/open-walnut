@@ -51,7 +51,8 @@ import { ICON_ARROW_RIGHT, ICON_CHECK, ICON_COLLAPSE, ICON_EXPAND, ICON_PLUS, IC
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
 import { useLaunchBubble, useSessionSend } from '@/hooks/useSessionSend';
 import { useSessionSettings, useSessionStatus } from '@/hooks/useSessionStatus';
-import { applySessionSettings, clearSessionSettings } from '@/stores/session-status-store';
+import { changeSessionMode } from '@/components/sessions/session-mode-change';
+import { useNotificationActions } from '@/contexts/notifications';
 import { useEvent } from '@/hooks/useWebSocket';
 import { engineCaps } from '@/utils/engine-capabilities';
 import { log } from '@/utils/log';
@@ -59,7 +60,7 @@ import { useConfirm } from '@/hooks/useConfirm';
 import { PROCESS_COLORS, PROCESS_LABELS } from '@/utils/session-status';
 import type { ImageAttachment } from '@/api/chat';
 import { ApiError } from '@/api/client';
-import { fetchSession, fetchSessionHistory, updateSession } from '@/api/sessions';
+import { fetchSession, fetchSessionHistory } from '@/api/sessions';
 import { promoteSideQuestion, type SideQuestion } from '@/api/sideQuestions';
 import { requestSideThreadDigest, type SideThread } from '@/api/sideThreads';
 import { PlanContentContext } from '@/contexts/PlanContentContext';
@@ -535,6 +536,7 @@ function SideQuestionDrawerBody({
   // puts back, shows here too (2026-12-25: the pill kept a private copy of the pick and showed
   // Plan for a thread that ran in Default, also after a close and reopen).
   const threadSettings = useSessionSettings(activeThreadSid);
+  const { notify } = useNotificationActions();
   const threadMode = activeThreadStatus?.mode ?? threadSettings?.mode ?? threadRecord?.mode;
   const pillMode = ((activeThreadSid ? threadMode : newThreadMode)
     ?? parentMode ?? 'default') as SessionMode;
@@ -544,16 +546,9 @@ function SideQuestionDrawerBody({
 
   const pickMode = useCallback((next: SessionMode) => {
     if (!activeThreadSid) { setNewThreadMode(next); return; }
-    const sid = activeThreadSid;
-    applySessionSettings(sid, { mode: next });
-    updateSession(sid, { mode: next }).catch((err) => {
-      clearSessionSettings(sid, ['mode']);
-      log.warn('sideThreads', 'mode change failed', {
-        sessionId: sid, mode: next,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    });
-  }, [activeThreadSid]);
+    // Shown through the shared store, and a change the server refused is said (session-mode-change.ts).
+    changeSessionMode(activeThreadSid, next, notify, 'sideThreads');
+  }, [activeThreadSid, notify]);
   const cycleMode = useCallback(() => pickMode(nextPillMode), [pickMode, nextPillMode]);
 
   // Inject: flatten the thread's Q&A (TEXT parts only — no tool blocks, no

@@ -33,8 +33,9 @@ import { startOnHostCatchingUp } from '../core/session-channel/switch-catch-up.j
 import { CwdMissingError } from './cwd-check.js'
 import { prepareFolderForHost, prepareHostSessionFolder } from './session-folder-prep.js'
 import { newCopyRecord, shipForHostSession } from './outbound-attachments.js'
-import { _resetHostHandOverForTesting, armLostStartCheck, handOverAnswered, handOverPending, handStartToHost, startLostHooks, takeStartBack } from './host-handover.js'
+import { _resetHostHandOverForTesting, armLostStartCheck, handOverAnswered, handOverEnded, handOverPending, handOverUnsettled, handStartToHost, startLostHooks, takeStartBack } from './host-handover.js'
 import { savedModeOfSeed, tellHostSavedMode, tellingSavedMode } from './host-saved-mode.js'
+import { handSeedUnlessStopped, pickedSinceStartBegan, seedAsStartBegins, seedStoppedBeforeHandOver } from './host-start-seed.js'
 
 type AnyFn = (...args: any[]) => any
 type Proto = Record<string, unknown>
@@ -112,13 +113,7 @@ export function routeHostJudgedEvent(event: BusEvent): Promise<void> | null {
       if (!host) return null
       // The provenance rides the envelope (phase.ts reads it): it goes with the command.
       const body = { ...(event.data as Record<string, unknown>), busSource: event.source }
-      if (event.name === EventNames.SESSION_INTERRUPT) {
-        return inOrder(sid, async () => {
-          const a = await (await leaderSide()).interruptOnHost(host, body)
-          if (a.ok !== true && hostHoldsNone(a.error)) void confirmHostDisowns(sid, host)
-          if (a.ok !== true) throw new Error(`the host ${host} refused the interrupt: ${a.error ?? 'no reason given'}`)
-        })
-      }
+      if (event.name === EventNames.SESSION_INTERRUPT) return inOrder(sid, () => interruptOnItsHost(sid, body))
       const { endsWait, sentAt } = event.data as { endsWait?: unknown; sentAt?: number }
       return forwardSend(sid, host, body, event.source, endsWait === true, sentAt)
     }
@@ -131,6 +126,32 @@ export function routeHostJudgedEvent(event: BusEvent): Promise<void> | null {
     default:
       return null
   }
+}
+
+/**
+ * How long an interrupt of a host-run session waits for a hand-over of it that has not ended
+ * (host-handover.ts) before its host is asked. The person's Stop button is answered at once
+ * (web/routes/session-chat.ts) and nobody waits on this.
+ */
+const INTERRUPT_HAND_OVER_WAIT_MS = 10_000
+
+/**
+ * An interrupt of a host-run session, on its host. One whose hand-over has not ended waits for its
+ * end first: until the host answered it holds no session of it, and refused the interrupt as not
+ * its own, with the refusal only in the log (2026-12-25: a Stop pressed in a session's first
+ * moments did nothing). Taken back meanwhile, the session is this server's again and no turn of
+ * it runs anywhere: there is nothing to interrupt.
+ */
+async function interruptOnItsHost(sid: string, body: Record<string, unknown>): Promise<void> {
+  if (handOverUnsettled(sid)) await handOverEnded(sid, INTERRUPT_HAND_OVER_WAIT_MS)
+  const host = judgingHostOf(sid)
+  if (!host) {
+    log.session.info('host-run session: an interrupt waited for its hand-over, which was taken back; nothing runs to interrupt', { sessionId: sid })
+    return
+  }
+  const a = await (await leaderSide()).interruptOnHost(host, body)
+  if (a.ok !== true && hostHoldsNone(a.error)) void confirmHostDisowns(sid, host)
+  if (a.ok !== true) throw new Error(`the host ${host} refused the interrupt: ${a.error ?? 'no reason given'}`)
 }
 
 // The hand-over of a start (and its no-answer window): host-handover.ts.
@@ -221,6 +242,15 @@ export async function startOnJudgingHost<T extends StartData>(
     log.session.info('host start: another name of this machine; it starts on the name its service goes by', { taskId: data.taskId, asked, host })
     data = { ...data, host }
   }
+  // A row seeded for this start (task-start.ts makes one under the id it answers with), as the
+  // start begins: a stop, a model or an effort asked from here until the hand-over went this
+  // server's own way, and the start heeds it (host-start-seed.ts).
+  const seeded = (data as { preassignedSessionId?: unknown }).preassignedSessionId
+  const seededId = typeof seeded === 'string' && seeded ? seeded : null
+  const seed = seededId ? await seedAsStartBegins(seededId) : null
+  // A start of a new conversation, which continues no other session's transcript.
+  const fresh = !(data as { forkedFromSessionId?: unknown }).forkedFromSessionId && !(data as { resumeFile?: unknown }).resumeFile
+  if (seed === 'stopped') return seedStoppedBeforeHandOver(seededId!, host, data.taskId, fresh)
   // Its folder made ready here first, as a spawn here would (a released workspace made again): the
   // host's service cannot. Still gone: the start fails as the spawn's folder check fails it.
   const folder = await prepareFolderForHost(null, { taskId: data.taskId, cwd: data.cwd, host: asked })
@@ -228,8 +258,7 @@ export async function startOnJudgingHost<T extends StartData>(
   noteAttempt(host, (data as { transferAttemptId?: unknown }).transferAttemptId)
   // The first message's pictures and files are this machine's: copied to the host before the start
   // goes, and the message names the host's copies (outbound-attachments.ts), as every later line does.
-  const preassigned = (data as { preassignedSessionId?: unknown }).preassignedSessionId
-  const owner = { sessionId: typeof preassigned === 'string' && preassigned ? preassigned : null, taskId: data.taskId }
+  const owner = { sessionId: seededId, taskId: data.taskId }
   // One record for both: a picture in the spilled text and in the message that points at it crosses once.
   const record = newCopyRecord()
   const forHost = (words: string) => shipForHostSession(host, words, owner, asked, record)
@@ -247,24 +276,29 @@ export async function startOnJudgingHost<T extends StartData>(
   payload.startBundle = await startBundle(data, read)
   if (source) payload.busSource = source
   const side = await leaderSide()
-  // A row seeded for this start (task-start.ts makes one under the id it answers with) is the
-  // host's before the host speaks: its facts can beat the start's answer.
-  const seeded = (data as { preassignedSessionId?: unknown }).preassignedSessionId
-  const seededId = typeof seeded === 'string' && seeded ? seeded : null
+  // The seeded row is the host's before the host speaks: its facts can beat the start's answer.
   // The host may bring this start's session here, and no other (handed-sessions.ts): its hand is on
   // disk before the start goes, so a born row that beats the answer, or comes after a restart,
   // applies. A seeded start's hand is kept with its hand-over (host-handover.ts handStartToHost);
   // an unseeded one is an open hand the host echoes on that start's born row.
   const hands = await import('../core/session-channel/handed-sessions.js')
-  const handed = seededId ? await handStartToHost(seededId, host, 'start', { taskId: data.taskId }) : false
+  // Not begun when a stop was asked since the start began: the start is not sent (host-start-seed.ts).
+  const handed = seededId && seed
+    ? await handSeedUnlessStopped(seededId, seed, () => handStartToHost(seededId, host, 'start', { taskId: data.taskId }))
+    : false
+  if (handed === 'stopped') return seedStoppedBeforeHandOver(seededId!, host, data.taskId, fresh)
   const handId = seededId ? hands.handIdOf(host, seededId) : await hands.handStart(host, null, { taskId: data.taskId }).catch((err: unknown) => {
     log.session.warn('host start: the hand of this start was not kept; its born row is refused until its answer names it', { host, error: err instanceof Error ? err.message : String(err) })
     return ''
   })
   if (handId) payload.startHand = handId
-  // A mode saved on the seed's row before it became the host's goes with the start (host-saved-mode.ts).
+  // A mode saved on the seed's row before it became the host's goes with the start (host-saved-mode.ts),
+  // and so do a model and an effort picked since the start began (host-start-seed.ts).
   const saved = seededId ? await savedModeOfSeed(seededId, data.mode) : null
   if (saved?.goes === 'start') { data = { ...data, mode: saved.mode }; payload.mode = saved.mode }
+  const picked: { model?: string; effort?: StartBody['effort'] } = seededId && seed ? await pickedSinceStartBegan(seededId, seed) : {}
+  if (picked.model) { data = { ...data, model: picked.model }; payload.model = picked.model }
+  if (picked.effort) { data = { ...data, effort: picked.effort }; payload.effort = picked.effort }
   log.session.info('session routing', { taskId: data.taskId, type: 'host', host })
   let a: Awaited<ReturnType<typeof side.startOnHost>>
   try {
@@ -324,7 +358,7 @@ export async function startOnJudgingHost<T extends StartData>(
     log.session.warn('host start: the watch for a started session\'s row did not start', { host, sessionId: a.sessionId, error: err instanceof Error ? err.message : String(err) })
   }
   // The task is the leader's: its slot, link and phase are set here (leader-tasks.ts), once. Begun before the
-  // hand-over's window ends: a mode change that waited for it moves the slots after this link (host-judged-controls.ts).
+  // hand-over's window ends: a mode change that waited for it moves the slots after this link (host-judged-mode.ts).
   const linked = noteHostSessionStarted(a.sessionId, data.taskId, data.mode)
   if (typeof seeded === 'string' && seeded) handOverAnswered(seeded)
   kinds.set(a.sessionId, isAcpEngine(data.engine) ? 'acp' : 'native')

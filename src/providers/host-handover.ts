@@ -14,8 +14,9 @@
  *   ended     the host's yes (handOverAnswered) or its row of the session (noteHostStartBorn; the
  *             channel clears the mark with the row, in one transaction): what waited goes to the host
  *             then, once by its row ids
- *   back      a refusal, a request never sent, or the lost check (takeStartBack): the leader's again;
- *             a step that waited for the end goes on once its row is the leader's again too
+ *   back      a refusal, a request never sent, or the lost check (takeStartBack): the leader's again.
+ *             Until its row is the leader's again too the hand-over has not ended (handOverUnsettled):
+ *             a step on the session waits for that, whether it came before the take-back or during it
  *   lost      no answer: armLostStartCheck waits for the host's row up to the in-flight time, then
  *             asks the host (hostVerdict): it owns the session (taken: the window ends as with its
  *             row), it says it does not and its runtime runs no CLI of it (lost: the session is the
@@ -35,7 +36,7 @@ import { globalClock, type SettleClock } from '../lib/kept-work.js'
 import { log } from '../logging/index.js'
 import { sessionJudgeInStore, sessionTaskAndEngineInStore } from '../core/session-db.js'
 import { isAcpEngine } from '../core/agents/engine-registry.js'
-import { forgetHostJudged, noteHostJudged } from '../core/sessions/judge-of.js'
+import { forgetHostJudged, noteHostJudged, noteTakeBack, takeBackUnderWay } from '../core/sessions/judge-of.js'
 import {
   clearHandOverMark, handOverMarkStands, handOverMarks, handOverMarksOffLoop, writeHandOverMark, type HandOverKind, type HandOverMark,
 } from '../core/session-channel/handover-marks.js'
@@ -151,16 +152,27 @@ export function handOverPending(sid: string): boolean {
 }
 
 /**
+ * Has the hand-over of `sid` not ended: unanswered (handOverPending), or being taken back, this
+ * leader's row of it not written back yet (judge-of.ts takeBackUnderWay)? What a step on the
+ * session asks (core/sessions/host-judged-controls.ts). The sends, the runner's own delivery and
+ * the held lines ask handOverPending, as before: for them a session taken back is this leader's
+ * from the take-back's first step.
+ */
+export function handOverUnsettled(sid: string): boolean {
+  return handOverPending(sid) || takeBackUnderWay(sid)
+}
+
+/**
  * Resolves once the hand-over of `sid` has ended, `waitMs` at most: true when the host has the
  * session (its yes, its row of it), when the session was taken back and its row is this leader's
  * again (takeStartBack wakes at its end: what the waiter writes on that row then is kept, where a
- * write before it was left out as the host's), or when none stood; false when the mark still
- * stands at the limit. For a step on the session that its host carries out
+ * write before it was left out as the host's), or when none stood; false when it has not ended at
+ * the limit. For a step on the session that its host carries out
  * (core/sessions/host-judged-controls.ts): asked while the mark stands, the host has no session of
  * it yet to act on. Whether a host still runs the session after it is the caller's to ask.
  */
 export function handOverEnded(sid: string, waitMs: number): Promise<boolean> {
-  if (!handOverPending(sid)) return Promise.resolve(true)
+  if (!handOverUnsettled(sid)) return Promise.resolve(true)
   return new Promise<boolean>((resolve) => {
     const waiting = endWaiters.get(sid) ?? new Set<() => void>()
     endWaiters.set(sid, waiting)
@@ -222,6 +234,8 @@ export function handOverAnswered(sid: string): void {
 
 /** The host did not take the start (or the resume) of `sid`: it is the leader's again, and so is its row. */
 export async function takeStartBack(sid: string, host: string, handed: boolean): Promise<void> {
+  // Under way until its last step: a step on the session asked meanwhile waits for it (handOverUnsettled).
+  noteTakeBack(sid, true)
   try {
     inFlight.delete(sid)
     const lost = lostStarts.get(sid)
@@ -250,8 +264,9 @@ export async function takeStartBack(sid: string, host: string, handed: boolean):
     // A seed moved to the service's name goes back to the name it had (handStartToHost).
     await tracker.takeSeedBack(sid, host, from).catch(() => {})
   } finally {
+    noteTakeBack(sid, false)
     // Who waited for this hand-over's end goes on only now: the session is this leader's and so is its row.
-    wakeEndWaiters(sid)
+    if (!takeBackUnderWay(sid)) wakeEndWaiters(sid)
   }
 }
 

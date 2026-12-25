@@ -18,6 +18,7 @@
 import { log } from '../../logging/index.js'
 import { bus, EventNames, type BusEvent } from '../event-bus.js'
 import { judgingHostOf } from '../sessions/judge-of.js'
+import { hostTookModeOf } from '../sessions/host-took-mode.js'
 
 /** Sessions whose start effects ran here (a start answered, then its started fact). */
 const linked = new Set<string>()
@@ -76,7 +77,10 @@ async function linkToTask(sid: string, taskId: string, mode: string | undefined,
     const record = await getSessionByClaudeId(sid)
     // An archived session goes to the task's history only, as handleStart does.
     if (record?.archived) { await addSessionToHistory(taskId, sid); return }
-    await linkSessionSlot(taskId, sid, (mode ?? record?.mode) === 'plan' ? 'plan' : 'exec')
+    // By the mode its host took last from this server, when it took one already (a mode that waited
+    // for the hand-over and went to the host before this link: sessions/host-took-mode.ts); else by
+    // the mode the start named, else the row's.
+    await linkSessionSlot(taskId, sid, (hostTookModeOf(sid) ?? mode ?? record?.mode) === 'plan' ? 'plan' : 'exec')
     const { task } = await linkSession(taskId, sid)
     bus.emit(EventNames.TASK_UPDATED, { task }, ['web-ui'], { source: 'session-link' })
     if (o.phase !== false) await updateTask(taskId, { phase: 'IN_PROGRESS' }, { source: 'session-start' })

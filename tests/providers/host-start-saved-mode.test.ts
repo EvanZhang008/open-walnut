@@ -15,14 +15,13 @@
  * Before the hand-over the session is marked (src/core/sessions/untold-mode.ts), and the start
  * reads the mark (src/providers/host-saved-mode.ts): a stricter saved mode is the mode the start
  * names, so the first turn runs in it; a looser one is told to the host once it has the session,
- * never after a mode picked later, taken by the host or not; a start that failed leaves the mark
- * for the next start. In the hand-over the pick waits on this server for the host's answer to the
- * start and goes to the host then (src/core/sessions/host-judged-controls.ts changeModeOnHost),
- * in the order the picks were made, and the task's slots move after the start's own link.
+ * again when the host did not take it, and given up with a line in Walnut Health; never after a
+ * mode picked later that the host took or may have; a start that failed leaves the mark for the
+ * next start. In the hand-over the pick waits on this server for the host's answer to the start
+ * and goes to the host then (src/core/sessions/host-judged-mode.ts changeModeOnHost), in the
+ * order the picks were made, and the task's slots move after the start's own link.
  *
- * Real: SessionRunner, the session and task stores, the hands, the hand-over, changeSessionMode
- * (what the mode PATCH runs). Faked: the leader side's requests to the host (the start, and the
- * calls of a session it runs). Every wait is on the work itself, never on a clock.
+ * The harness: tests/helpers/host-start-harness.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -31,135 +30,24 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-host-start-s
 vi.mock('../../src/providers/daemon-connection.js', () => ({ disconnectAllDaemons: vi.fn(), probeDaemonSession: vi.fn(async () => ({ alive: false })) }))
 vi.mock('../../src/providers/cloud-session-link.js', () => ({ CloudSessionLink: vi.fn() }))
 
-import { harness, probeSetup, probeTeardown } from '../helpers/runner-probe-harness.js'
-import { _resetHostJudgedRunnerForTesting, hostStartWorkIdle, noteHostStartBorn } from '../../src/providers/host-judged-runner.js'
-import { _handOverWaitersForTesting } from '../../src/providers/host-handover.js'
-import { _resetJudgeOfForTesting, setHostJudgeProbe } from '../../src/core/sessions/judge-of.js'
-import { _setActiveLeaderSideForTesting } from '../../src/core/session-channel/leader-boot.js'
-import { _resetHostSessionTasksForTesting } from '../../src/core/session-channel/leader-tasks.js'
-import { _resetRemoteJudgedSessionsForTesting, setRemoteJudgedCaller, type HostCallBody } from '../../src/providers/remote-judged-session.js'
-import type { LeaderSide } from '../../src/core/session-channel/leader-side.js'
-import { createSessionRecord, getSessionByClaudeId } from '../../src/core/session-tracker.js'
-import { _resetOwedRowsForTesting } from '../../src/core/session-channel/answered-rows.js'
+import { HOST, TASK, WAIT, gate, host, hostStartSetup, hostStartTeardown, pick, pickInWindow, seed, start, startHeld, storeWorkDone, told } from '../helpers/host-start-harness.js'
+import { hostStartWorkIdle, noteHostStartBorn } from '../../src/providers/host-judged-runner.js'
+import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { changeSessionMode } from '../../src/core/sessions/session-lifecycle.js'
-import { _resetHostJudgedControlsForTesting } from '../../src/core/sessions/host-judged-controls.js'
-import { modeIsUntold, resetUntoldModesForTesting, savedModeToStartIn } from '../../src/core/sessions/untold-mode.js'
+import { modeIsUntold, savedModeToStartIn } from '../../src/core/sessions/untold-mode.js'
 import { HostCallError, NOT_OWN_SESSION } from '../../src/core/session-channel/host-api.js'
+import { findNotification } from '../../src/core/notifications/store.js'
 import { getTask } from '../../src/core/task-manager.js'
-import { keptWork } from '../../src/lib/kept-work.js'
-import { SESSION_MODE_IDS, type SessionMode } from '../../src/core/types.js'
-
-const HOST = 'devbox'
-const TASK = 'gate-task-b'
-
-/** The starts the host was handed, as the leader sent them. */
-let starts: Array<Record<string, unknown>>
-/** The calls the host got for sessions it runs, in order. */
-let calls: HostCallBody[]
-/** What the host answers a start with; the default takes it under the id the leader gave. */
-let answerStart: (body: Record<string, unknown>) => Promise<Record<string, unknown>>
-/** What the host answers a call with; the default takes a mode change. */
-let answerCall: (body: HostCallBody) => Promise<unknown>
-
-/** Everything a mode change set off and nobody awaited (its live apply) has ended. */
-async function storeWorkDone(): Promise<void> {
-  const w = keptWork('storeWork')
-  while (w.running.size > 0) await Promise.allSettled([...w.running])
-}
-
-/** A seed as a start makes it (task-start.ts): a row under the id the start will name, no CLI yet. */
-async function seed(sid: string, launch?: SessionMode): Promise<void> {
-  const { updateTask } = await import('../../src/core/task-manager.js')
-  await updateTask(TASK, { phase: 'TODO' })
-  await createSessionRecord(sid, TASK, 'p', '/w', { host: HOST, title: 'Seeded', ...(launch ? { mode: launch } : {}), initialProcessStatus: 'idle', initialStatusReason: 'awaiting_spawn' })
-}
-
-/** The mode PATCH's own change, made while this server still judges the session. */
-async function pick(sid: string, mode: SessionMode): Promise<void> {
-  await changeSessionMode((await getSessionByClaudeId(sid))!, sid, mode)
-  await storeWorkDone()
-}
-
-/** The leader hands the start of `sid` to its host, and everything it set off has ended. */
-async function start(sid: string, launch?: SessionMode): Promise<void> {
-  const r = await harness().runner.startSession({ taskId: TASK, message: 'go', host: HOST, preassignedSessionId: sid, ...(launch ? { mode: launch } : {}) } as never, 'test')
-  expect(r.claudeSessionId).toBe(sid)
-  await hostStartWorkIdle()
-}
-
-/** The modes the host was told for `sid` after its start, in order. */
-const told = (sid: string): unknown[] => calls.filter((c) => c.sid === sid && c.member === 'changeSessionModeOf').map((c) => c.args[0])
-
-/** How long a wait on the work may take on a busy machine; it ends the moment the work is there. */
-const WAIT = { timeout: 20_000, interval: 10 }
-
-/** A promise and the hand that lets it go. */
-function gate() {
-  let open!: () => void
-  const wait = new Promise<void>((resolve) => { open = resolve })
-  return { wait, open }
-}
-
-/**
- * The start of `sid` handed to its host, which answers only when the test lets it: until then the
- * hand-over is unanswered. `answer`: what the host says then (it takes the start by default).
- */
-async function startHeld(sid: string, launch: SessionMode, answer?: Record<string, unknown>) {
-  const held = gate()
-  /** What the host had been told for the session when it answered the start. */
-  let toldAtAnswer: unknown[] | null = null
-  answerStart = async (body) => {
-    await held.wait
-    toldAtAnswer = told(sid)
-    return answer ?? { ok: true, sessionId: body.preassignedSessionId, title: '' }
-  }
-  const going = harness().runner.startSession({ taskId: TASK, message: 'go', host: HOST, preassignedSessionId: sid, mode: launch } as never, 'test')
-  await vi.waitFor(() => expect(starts).toHaveLength(1), WAIT)
-  return { going, answer: held.open, toldAtAnswer: () => toldAtAnswer }
-}
-
-/**
- * A mode picked for `sid` while its start is out (the mode PATCH's own change): asked, and waiting
- * here for the hand-over to end. `answered`: what the pick answers; `failed`: what its asker saw
- * when it failed, null when it was taken.
- */
-async function pickInWindow(sid: string, mode: SessionMode) {
-  const before = _handOverWaitersForTesting(sid)
-  const answered = changeSessionMode((await getSessionByClaudeId(sid))!, sid, mode)
-  const failed = answered.then(() => null, (err: unknown) => err)
-  await vi.waitFor(() => expect(_handOverWaitersForTesting(sid)).toBe(before + 1), WAIT)
-  return { answered, failed }
-}
+import { SESSION_MODE_IDS } from '../../src/core/types.js'
 
 beforeEach(async () => {
-  await probeSetup()
-  _resetJudgeOfForTesting()
-  _resetRemoteJudgedSessionsForTesting()
-  _resetHostJudgedRunnerForTesting()
-  _resetHostSessionTasksForTesting()
-  _resetHostJudgedControlsForTesting()
-  _resetOwedRowsForTesting()
-  resetUntoldModesForTesting()
-  setHostJudgeProbe((host) => host === HOST)
-  starts = []
-  calls = []
-  answerStart = async (body) => ({ ok: true, sessionId: body.preassignedSessionId, title: 'Host title' })
-  answerCall = async (body) => (body.member === 'changeSessionModeOf' ? { mode: body.args[0] } : null)
-  _setActiveLeaderSideForTesting({
-    resyncNow: () => {},
-    startOnHost: async (_host: string, body: Record<string, unknown>) => { starts.push(body); return answerStart(body) },
-  } as unknown as LeaderSide)
-  setRemoteJudgedCaller(async (_host, body) => { calls.push(body); return answerCall(body) })
+  // The waits between the tries of telling a saved mode, shortened (host-saved-mode.ts).
+  process.env.WALNUT_HOST_SAVED_MODE_RETRY_MS = '1'
+  await hostStartSetup()
 })
 afterEach(async () => {
-  await hostStartWorkIdle()
-  await storeWorkDone()
-  _resetOwedRowsForTesting()
-  _setActiveLeaderSideForTesting(null)
-  _resetJudgeOfForTesting()
-  _resetRemoteJudgedSessionsForTesting()
-  resetUntoldModesForTesting()
-  await probeTeardown()
+  await hostStartTeardown()
+  delete process.env.WALNUT_HOST_SAVED_MODE_RETRY_MS
 })
 
 describe('a mode saved on a seed before its start went to the host', () => {
@@ -169,8 +57,8 @@ describe('a mode saved on a seed before its start went to the host', () => {
     await pick(sid, 'plan')
     expect(modeIsUntold(sid)).toBe(true)
     await start(sid, 'bypass')
-    expect(starts).toHaveLength(1)
-    expect(starts[0]!.mode).toBe('plan')
+    expect(host.starts).toHaveLength(1)
+    expect(host.starts[0]!.mode).toBe('plan')
     expect(told(sid)).toEqual([])
     // The session is the host's now: no CLI of it is left to tell here.
     expect(modeIsUntold(sid)).toBe(false)
@@ -184,11 +72,11 @@ describe('a mode saved on a seed before its start went to the host', () => {
     await pick(sid, 'bypass')
     /** What the host had been told when it answered the start. */
     let toldAtAnswer: unknown[] | null = null
-    answerStart = async (body) => { toldAtAnswer = told(sid); return { ok: true, sessionId: body.preassignedSessionId, title: '' } }
+    host.answerStart = async (body) => { toldAtAnswer = told(sid); return { ok: true, sessionId: body.preassignedSessionId, title: '' } }
     await start(sid, 'plan')
-    expect(starts[0]!.mode).toBe('plan')
+    expect(host.starts[0]!.mode).toBe('plan')
     expect(toldAtAnswer).toEqual([])
-    expect(calls.filter((c) => c.sid === sid && c.member === 'changeSessionModeOf')).toEqual([{ sid, target: 'lifecycle', member: 'changeSessionModeOf', args: ['bypass'] }])
+    expect(host.calls.filter((c) => c.sid === sid && c.member === 'changeSessionModeOf')).toEqual([{ sid, target: 'lifecycle', member: 'changeSessionModeOf', args: ['bypass'] }])
     expect(modeIsUntold(sid)).toBe(false)
     // The slots end where the pick says: the session left the plan slot it started in.
     const task = await getTask(TASK)
@@ -201,7 +89,7 @@ describe('a mode saved on a seed before its start went to the host', () => {
     await seed(sid, 'bypass')
     await pick(sid, 'auto')
     await start(sid, 'bypass')
-    expect(starts[0]!.mode).toBe('bypass')
+    expect(host.starts[0]!.mode).toBe('bypass')
     expect(told(sid)).toEqual(['auto'])
   })
 
@@ -211,7 +99,7 @@ describe('a mode saved on a seed before its start went to the host', () => {
     await pick(sid, 'plan')
     await pick(sid, 'bypass')
     await start(sid, 'bypass')
-    expect(starts[0]!.mode).toBe('bypass')
+    expect(host.starts[0]!.mode).toBe('bypass')
     expect(told(sid)).toEqual([])
     expect(modeIsUntold(sid)).toBe(false)
   })
@@ -220,7 +108,7 @@ describe('a mode saved on a seed before its start went to the host', () => {
     const sid = '50000000-0000-4000-8000-0000000000d5'
     await seed(sid, 'bypass')
     await start(sid, 'bypass')
-    expect(starts[0]!.mode).toBe('bypass')
+    expect(host.starts[0]!.mode).toBe('bypass')
     expect(told(sid)).toEqual([])
     expect(modeIsUntold(sid)).toBe(false)
   })
@@ -231,7 +119,7 @@ describe('a mode saved on a seed before its start went to the host', () => {
     await seed(sid)
     await pick(sid, 'plan')
     await start(sid)
-    expect(starts[0]!.mode).toBe('plan')
+    expect(host.starts[0]!.mode).toBe('plan')
     expect(told(sid)).toEqual([])
     expect(modeIsUntold(sid)).toBe(false)
   })
@@ -241,7 +129,7 @@ describe('a mode saved on a seed before its start went to the host', () => {
     await seed(sid)
     await pick(sid, 'accept')
     await start(sid)
-    expect(starts[0]!.mode).toBeUndefined()
+    expect(host.starts[0]!.mode).toBeUndefined()
     expect(told(sid)).toEqual(['accept'])
     expect(modeIsUntold(sid)).toBe(false)
   })
@@ -252,25 +140,81 @@ describe('a start the host did not take', () => {
     const sid = '50000000-0000-4000-8000-0000000000d8'
     await seed(sid, 'bypass')
     await pick(sid, 'plan')
-    answerStart = async () => ({ ok: false, error: 'no claude here', why: 'cli_missing' })
+    host.answerStart = async () => ({ ok: false, error: 'no claude here', why: 'cli_missing' })
     await expect(start(sid, 'bypass')).rejects.toThrow(/did not start the session/)
     await hostStartWorkIdle()
-    expect(starts[0]!.mode).toBe('plan')
+    expect(host.starts[0]!.mode).toBe('plan')
     expect(told(sid)).toEqual([])
     expect(modeIsUntold(sid)).toBe(true)
     expect((await getSessionByClaudeId(sid))?.mode).toBe('plan')
   })
 })
 
+// 2026-12-25 (review): told once, a tell the host did not take was dropped without a word: the
+// person had been answered that the mode was saved, and the session ran on in the one it started in.
 describe('a saved mode the host does not take after its answer', () => {
-  it('is not told again: the mark goes, and the host\'s row says what the session runs in', async () => {
+  it('is told again, and the next try that the host takes is the end of it', async () => {
     const sid = '50000000-0000-4000-8000-0000000000d9'
     await seed(sid, 'plan')
     await pick(sid, 'bypass')
-    answerCall = async (body) => { throw new HostCallError(body.member, HOST, NOT_OWN_SESSION) }
+    let tries = 0
+    host.answerCall = async (body) => {
+      if (body.member === 'changeSessionModeOf' && ++tries === 1) throw new HostCallError(body.member, HOST, NOT_OWN_SESSION)
+      return { mode: body.args[0] }
+    }
     await start(sid, 'plan')
-    expect(told(sid)).toEqual(['bypass'])
+    expect(told(sid)).toEqual(['bypass', 'bypass'])
     expect(modeIsUntold(sid)).toBe(false)
+    expect(await findNotification(`host-saved-mode-not-kept:${sid}`)).toBeNull()
+    // The slots end where the pick says.
+    expect((await getTask(TASK)).exec_session_id).toBe(sid)
+  })
+
+  it('try after try: given up, said once in words a person reads, and this server\'s row is back on the mode the session started in', async () => {
+    const sid = '50000000-0000-4000-8000-0000000000da'
+    await seed(sid, 'plan')
+    await pick(sid, 'bypass')
+    // The pick was answered as saved: this server's row says it.
+    expect((await getSessionByClaudeId(sid))?.mode).toBe('bypass')
+    host.answerCall = async (body) => { throw new HostCallError(body.member, HOST, NOT_OWN_SESSION) }
+    await start(sid, 'plan')
+    expect(told(sid)).toEqual(['bypass', 'bypass', 'bypass', 'bypass'])
+    expect(modeIsUntold(sid)).toBe(false)
+    // Every try surely changed nothing on the host: the session runs in the mode it started in, and the row says so.
+    expect((await getSessionByClaudeId(sid))?.mode).toBe('plan')
+    const notice = await findNotification(`host-saved-mode-not-kept:${sid}`)
+    expect(notice).toMatchObject({ kind: 'operation-error', severity: 'warning', sessionId: sid, host: HOST })
+    expect(notice!.body).toMatch(/^Bypass was picked for this session while it was still starting/)
+    expect(notice!.body).toMatch(/did not take the change in 4 tries, so the session runs in Plan, the mode it started in/)
+    // The call's own words stay out of the sentence.
+    expect(`${notice!.title} ${notice!.body}`).not.toMatch(/changeSessionModeOf|not_own_session/)
+  })
+
+  it('a try whose answer did not come may have been taken: the row is left to the host\'s own word, and the line says "may"', async () => {
+    const sid = '50000000-0000-4000-8000-0000000000db'
+    await seed(sid, 'plan')
+    await pick(sid, 'bypass')
+    host.answerCall = async () => { throw new Error('request timed out after 12000 ms') }
+    await start(sid, 'plan')
+    expect(told(sid)).toHaveLength(4)
+    expect(modeIsUntold(sid)).toBe(false)
+    // Not put back: the host may run Bypass, and its own row says which once it comes.
+    expect((await getSessionByClaudeId(sid))?.mode).toBe('bypass')
+    const notice = await findNotification(`host-saved-mode-not-kept:${sid}`)
+    expect(notice!.body).toMatch(/did not confirm the change in 4 tries, so the session may still run in Plan, the mode it started in/)
+  })
+
+  it('a host that cannot be reached is tried again too, and every try that never left this server changed nothing', async () => {
+    const sid = '50000000-0000-4000-8000-0000000000dc'
+    await seed(sid, 'bypass')
+    await pick(sid, 'auto')
+    const { HostRequestNotSent } = await import('../../src/core/session-channel/leader-side.js')
+    host.answerCall = async () => { throw new HostRequestNotSent(HOST, new Error('no link')) }
+    await start(sid, 'bypass')
+    expect(told(sid)).toHaveLength(4)
+    expect((await getSessionByClaudeId(sid))?.mode).toBe('bypass')
+    const notice = await findNotification(`host-saved-mode-not-kept:${sid}`)
+    expect(notice!.body).toMatch(/^Auto was picked .* so the session runs in Bypass, the mode it started in/)
   })
 })
 
@@ -290,7 +234,7 @@ describe('a mode picked while the start is on its way to the host', () => {
     expect(held.toldAtAnswer()).toEqual([])
     expect(told(sid)).toEqual(['plan'])
     // The start went as asked: the pick came after it, as a change of the running session.
-    expect(starts[0]!.mode).toBe('bypass')
+    expect(host.starts[0]!.mode).toBe('bypass')
     const task = await getTask(TASK)
     expect(task.plan_session_id).toBe(sid)
     expect(task.exec_session_id ?? null).toBeNull()
@@ -375,7 +319,7 @@ describe('a mode saved before the hand-over, and another picked while the start 
     await pick(sid, 'bypass')
     expect(modeIsUntold(sid)).toBe(true)
     // The host would take the saved Bypass; only the later pick is not answered as taken.
-    answerCall = async (body) => { if (body.args[0] === 'accept') throw failure; return { mode: body.args[0] } }
+    host.answerCall = async (body) => { if (body.args[0] === 'accept') throw failure; return { mode: body.args[0] } }
     const held = await startHeld(sid, 'plan')
     const later = await pickInWindow(sid, 'accept')
     // The last pick from the moment it was asked: the saved one lost its mark before the host said a word.
@@ -384,14 +328,15 @@ describe('a mode saved before the hand-over, and another picked while the start 
     const seen = await later.failed
     await held.going
     await hostStartWorkIdle()
-    // Bypass never reached the host: the session runs in no looser mode than the last pick.
+    // Bypass never reached the host: the session runs in no looser mode than it started in.
     expect(told(sid)).toEqual(['accept'])
     expect(modeIsUntold(sid)).toBe(false)
     return seen
   }
 
-  // 2026-12-25 (review): the mark stayed when the later pick failed, and the saved Bypass was told after it.
-  it('the saved one is never told after a later pick the host refused', async () => {
+  // 2026-12-25 (review): the mark stayed when the later pick failed, and the saved Bypass was told
+  // after it: a mode picked before the person's last word loosened the session.
+  it('a saved mode looser than the one the session started in is never told after a later pick the host refused', async () => {
     const seen = await laterPickFails('50000000-0000-4000-8000-0000000000e5', new HostCallError('changeSessionModeOf', HOST, NOT_OWN_SESSION))
     expect(seen).toMatchObject({ statusCode: 409, extra: { code: 'host_not_ready' } })
   })
@@ -400,11 +345,49 @@ describe('a mode saved before the hand-over, and another picked while the start 
     const lost = new Error('request timed out after 60000 ms')
     expect(await laterPickFails('50000000-0000-4000-8000-0000000000e6', lost)).toBe(lost)
   })
+
+  // 2026-12-25 (review 2): started in Bypass, Auto saved, then Plan picked in the hand-over and
+  // answered "nothing was changed": the refused pick took the saved Auto down with it, and the
+  // session ran on in Bypass.
+  it('a saved mode stricter than the one the session started in is told after a later pick that changed nothing', async () => {
+    const sid = '50000000-0000-4000-8000-0000000000e9'
+    await seed(sid, 'bypass')
+    await pick(sid, 'auto')
+    host.answerCall = async (body) => {
+      if (body.args[0] === 'plan') throw new HostCallError(body.member, HOST, NOT_OWN_SESSION)
+      return { mode: body.args[0] }
+    }
+    const held = await startHeld(sid, 'bypass')
+    const later = await pickInWindow(sid, 'plan')
+    expect(modeIsUntold(sid)).toBe(false)
+    held.answer()
+    expect(await later.failed).toMatchObject({ statusCode: 409, extra: { code: 'host_not_ready' } })
+    await held.going
+    await hostStartWorkIdle()
+    // The host refused Plan and then took the saved Auto: the session does not stay in Bypass.
+    expect(told(sid)).toEqual(['plan', 'auto'])
+    expect(modeIsUntold(sid)).toBe(false)
+    expect(await findNotification(`host-saved-mode-not-kept:${sid}`)).toBeNull()
+  })
+
+  it('and a later pick the host took ends the saved mode\'s claim for good', async () => {
+    const sid = '50000000-0000-4000-8000-0000000000ea'
+    await seed(sid, 'bypass')
+    await pick(sid, 'auto')
+    const held = await startHeld(sid, 'bypass')
+    const later = await pickInWindow(sid, 'plan')
+    held.answer()
+    expect((await later.answered).mode).toBe('plan')
+    await held.going
+    await hostStartWorkIdle()
+    expect(told(sid)).toEqual(['plan'])
+    expect(modeIsUntold(sid)).toBe(false)
+  })
 })
 
 describe('a start whose answer was lost', () => {
   beforeEach(() => {
-    answerStart = async () => { throw new Error('request timed out after 120000 ms') }
+    host.answerStart = async () => { throw new Error('request timed out after 120000 ms') }
   })
 
   // 2026-12-25 (review): only an answered start told a saved mode; one whose answer was lost and
@@ -432,7 +415,7 @@ describe('a start whose answer was lost', () => {
     await seed(sid, 'bypass')
     await pick(sid, 'plan')
     await start(sid, 'bypass')
-    expect(starts[0]!.mode).toBe('plan')
+    expect(host.starts[0]!.mode).toBe('plan')
     expect(modeIsUntold(sid)).toBe(true)
     noteHostStartBorn(sid)
     await hostStartWorkIdle()

@@ -29,7 +29,7 @@ import { TaskTagPills } from '@/components/tasks/TaskTagPills';
 import { LeaderPill } from '@/components/tasks/LeaderPill';
 import { PrPill } from '@/components/tasks/PrPill';
 import { CronJobsCard } from './CronJobsCard';
-import { stopSupervisedSession } from '@/stores/session-supervision-store';
+import { stopNeedsConfirm, stopSupervisedSession } from '@/stores/session-supervision-store';
 import { SessionNotesPill, SessionNotesBar, useSessionNote } from './SessionNotes';
 import { OutputModePill } from './OutputModePill';
 import { useSessionPins } from '@/hooks/useSessionPins';
@@ -118,7 +118,7 @@ import { observeSessionOpen } from '@/utils/session-open-latency';
 import type { ImageAttachment } from '@/api/chat';
 import { settleConfirmedDrafts, shownDraft, writeDraft, type DraftOrigin } from '@/utils/drafts';
 import { useEvent } from '@/hooks/useWebSocket';
-import { fetchSession, peekSessionRecord, keepSessionRecord, executePlanContinue, executePlanSession, updateSession, restartSession, recheckSession, investigateSession, type ContinueInNewFolderResult } from '@/api/sessions';
+import { fetchSession, peekSessionRecord, keepSessionRecord, executePlanContinue, executePlanSession, restartSession, recheckSession, investigateSession, type ContinueInNewFolderResult } from '@/api/sessions';
 import { FolderGoneBanner } from './FolderGoneBanner';
 import { SessionActionStrip } from '@/components/actions/SessionActionStrip';
 import { ChatUndelivered, noteThrown, useUndelivered } from '@/components/org/undelivered-answers';
@@ -194,7 +194,8 @@ import { useResolvedSessionRecord, useSessionSettings, useSessionStatus } from '
 import { ComposerThreadPill } from './ComposerThreadPill';
 import { useHostStatusOf } from '@/hooks/useHostStatus';
 import type { HostStatus } from '@/api/hosts';
-import { applySessionSettings, clearSessionSettings, sessionReplaced } from '@/stores/session-status-store';
+import { applySessionSettings, sessionReplaced } from '@/stores/session-status-store';
+import { changeSessionMode } from '@/components/sessions/session-mode-change';
 import { useSessionControls } from '@/hooks/useSessionControls';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
 import { useEngineSettingsEntry } from './useEngineSettingsEntry';
@@ -841,15 +842,10 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // `mode` from the status store, so `setSession({...session, mode})` never
   // showed) AND unshared, so the pill sat still until the PATCH — which also
   // reaches the live CLI — came back.
+  // A change the server refused goes back there and is said (session-mode-change.ts).
   const setModeOptimistic = useCallback((nextMode: SessionRecord['mode']) => {
-    applySessionSettings(settingsSessionId, { mode: nextMode });
-    updateSession(settingsSessionId, { mode: nextMode }).catch((err) => {
-      clearSessionSettings(settingsSessionId, ['mode']);
-      log.warn('session-panel', 'mode toggle failed', {
-        sessionId: settingsSessionId, mode: nextMode, error: String(err),
-      });
-    });
-  }, [settingsSessionId]);
+    changeSessionMode(settingsSessionId, nextMode, notify, 'session-panel');
+  }, [settingsSessionId, notify]);
 
   const openEngineRef = useRef(session?.engine);
   const measuredMountRef = useRef<string | null>(null);
@@ -2681,8 +2677,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     try {
       await stopSupervisedSession(sessionId);
     } catch (err) {
-      const status = (err as { status?: number })?.status;
-      if (status === 409) {
+      // Only a session that owns scheduled jobs asks before a forced stop; any other refusal is
+      // said by the stop's own error line (session-supervision-store.ts stopNeedsConfirm).
+      if (stopNeedsConfirm(err)) {
         const proceed = await confirmDialog({
           title: 'Stop session and automatic recovery?',
           message: 'This stops the CLI and disables automatic recovery. Session-only crons stop with it. Directory-shared durable crons may still run in another session; stopping this session does not delete those jobs.',
