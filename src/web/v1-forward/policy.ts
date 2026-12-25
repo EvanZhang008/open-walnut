@@ -457,6 +457,18 @@ function pick(input: unknown, keep: (name: string) => boolean): Record<string, s
   return out
 }
 
+/**
+ * How the phone takes an answer packed. It crosses on a stream only, whose answer is passed on as the bytes it
+ * is, its `content-encoding` with it: a server.http frame carries the body as text, so nothing on it is packed.
+ * Each side sends it only when it knows it, so an older Mac or companion talks plain, as before.
+ */
+export function acceptEncodingOf(headers: IncomingHttpHeaders): Record<string, string> {
+  return pick(headers, (n) => n === 'accept-encoding')
+}
+export function contentEncodingOf(headers: IncomingHttpHeaders): Record<string, string> {
+  return pick(headers, (n) => n === 'content-encoding')
+}
+
 /** Only the content and cache headers and the test-run marker: never a credential, a cookie, or a Walnut header a route decides by; a caller's name crosses as a label for the log. */
 export function forwardRequestHeaders(input: unknown): Record<string, string> {
   const out = pick(input, (n) => REQUEST_HEADERS.has(n))

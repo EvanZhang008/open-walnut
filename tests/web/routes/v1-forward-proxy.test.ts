@@ -315,6 +315,10 @@ import { createStreamEndpoint, type StreamEndpoint } from '../../../src/lib/link
 import { createCompanionDoor } from '../../../src/web/v1-forward/stream-door.js'
 import { forwardUpgrade } from '../../../src/host-server/proxy.js'
 import { afterAll } from 'vitest'
+import { responseCompression } from '../../../src/web/middleware/response-compression.js'
+
+/** A long list as a phone reads it: 1,500 threads, about 1.2 MB of JSON. */
+const THREADS = { threads: Array.from({ length: 1_500 }, (_, i) => ({ id: `th-${i}`, title: `Thread ${i}`, state: i % 3 ? 'done' : 'needs', tldr: `Where thread ${i} stands, in one line of plain words `.repeat(12) })) }
 
 type RelayLink = { name: 'bridge' | 'primary'; ep: StreamEndpoint | null; up: boolean }
 
@@ -322,11 +326,13 @@ type RelayLink = { name: 'bridge' | 'primary'; ep: StreamEndpoint | null; up: bo
 async function macRoutes(): Promise<{ port: number; seen: Array<Record<string, unknown>>; wss: WebSocketServer; close: () => Promise<void> }> {
   const seen: Array<Record<string, unknown>> = []
   const app = express()
+  app.use(responseCompression())
   app.use(express.json({ limit: '15mb' }))
   app.all('/api/v1/*rest', (req, res) => {
     const body = req.body && typeof req.body === 'object' ? JSON.stringify(req.body) : ''
     seen.push({ method: req.method, path: req.originalUrl, origin: req.headers['x-walnut-origin'], auth: req.headers.authorization ?? null, size: body.length })
     if (req.path === '/api/v1/big') { res.status(200).type('application/octet-stream').send(Buffer.alloc(3 * 1024 * 1024 + 5, 7)); return }
+    if (req.path === '/api/v1/tasks/lead/threads') { res.json(THREADS); return }
     if (req.path === '/api/v1/slow') { setTimeout(() => { if (!res.writableEnded && !res.destroyed) res.json({ from: 'mac', slow: true }) }, 1_500); return }
     res.status(req.method === 'GET' ? 200 : 201).setHeader('x-walnut-op', 'mac').json({ from: 'mac', size: body.length })
   })
@@ -343,8 +349,10 @@ async function macRoutes(): Promise<{ port: number; seen: Array<Record<string, u
 
 /** The bridge (companion) and the Mac's link on one in-memory daemon. */
 function streamHarness(macPort: () => number | null, opts: { macAccepts?: boolean; relayOrigin?: string; idleMs?: number; afterAnswerMs?: number } = {}) {
+  /** What the Mac's own link carried up to the companion. */
+  const up = { bytes: 0 }
   const relay = createStreamRelay<RelayLink>({
-    send: (link, ev, data) => { queueMicrotask(() => { if (link.up) link.ep?.handle({ ev, ...data }) }) },
+    send: (link, ev, data) => { if (link.name === 'bridge') up.bytes += JSON.stringify(data).length; queueMicrotask(() => { if (link.up) link.ep?.handle({ ev, ...data }) }) },
     log: () => {},
   })
   const bridge: RelayLink = { name: 'bridge', ep: null, up: true }
@@ -368,7 +376,7 @@ function streamHarness(macPort: () => number | null, opts: { macAccepts?: boolea
     send: daemonGets(primary), openTimeoutMs: 2_000,
     accept: (info) => (info.from === 'companion' && opts.macAccepts !== false ? (s) => door.accept(s, opts.relayOrigin) : null),
   })
-  return { relay, bridge, primary, door, opens }
+  return { relay, bridge, primary, door, opens, up }
 }
 
 function forwardOver(s: ReturnType<typeof streamHarness>, opts: { capable?: () => boolean; open?: () => Promise<import('node:stream').Duplex> } = {}) {
@@ -410,6 +418,26 @@ describe('the forward on a stream (bridge-stream-v1)', () => {
     expect(h.calls).toHaveLength(0)
     expect(h.fwd.status()).toMatchObject({ forwarded: 1, streamed: 1 })
     expect(s.opens).toEqual([{ to: 'primary' }])
+  })
+
+  it('a long list goes up the Mac\'s line packed, and reaches the phone as it was (2026-12-25: 250 MB of one list in ten minutes)', async () => {
+    const s = await setup()
+    const h = forwardOver(s)
+    const whole = JSON.stringify(THREADS).length
+    const packed = await request(h.app).get('/api/v1/tasks/lead/threads').set('Accept-Encoding', 'gzip, deflate, br')
+    expect(packed.body).toEqual(THREADS)
+    expect(packed.headers['content-encoding']).toMatch(/^(br|gzip)$/)
+    expect(s.up.bytes).toBeLessThan(whole / 4)
+    // A phone that takes none gets it plain (an older companion never says what its phone takes, the same).
+    s.up.bytes = 0
+    const plain = await request(h.app).get('/api/v1/tasks/lead/threads').set('Accept-Encoding', 'identity')
+    expect(plain.body).toEqual(THREADS)
+    expect(plain.headers['content-encoding']).toBeUndefined()
+    const head = await request(h.app).head('/api/v1/tasks/lead/threads').set('Accept-Encoding', 'gzip')
+    expect(head.status).toBe(200)
+    const again = await request(h.app).get('/api/v1/tasks/lead/threads').set('Accept-Encoding', 'gzip').set('If-None-Match', packed.headers.etag as string)
+    expect(again.status).toBe(304)
+    expect(s.up.bytes).toBeGreaterThan(whole)
   })
 
   it('no size cap: a 4 MB body goes to the Mac and a 3 MB reply comes back', async () => {

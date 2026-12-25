@@ -16,6 +16,10 @@
  * Host names another port than the one the request arrived on (`ssh -L 8080:localhost:3456`), or the
  * browser names another system than this server's (a Mac's browser on a Linux server).
  *
+ * A call the companion forwards comes in over loopback too (v1-forward/stream-door.ts), and its answer goes
+ * up the user's own home line: the door marks it, and it is packed (2026-12-25: a phone reading one list
+ * again and again took 250 MB up that line in ten minutes, all of it plain).
+ *
  * Limit: a forward that keeps the port number, between two machines of the same system, cannot be told
  * from a local browser and gets its answers plain. The README's command carries `-C` for it: ssh then
  * compresses the link itself.
@@ -23,6 +27,9 @@
 import compression from 'compression'
 import type { Request, RequestHandler, Response } from 'express'
 import { fromThisMachine, hostHeaderPort, type RequestLike } from './local-trust.js'
+
+/** Set by the companion's door on a call whose answer leaves this machine as the bytes it is. It decides packing only. */
+export const ANSWER_LEAVES_HEADER = 'x-walnut-answer-leaves'
 
 /** Answers under this many bytes go out plain to everyone: packing them saves nothing. */
 const THRESHOLD_BYTES = 1024
@@ -39,6 +46,7 @@ function platformOf(userAgent: string | undefined): NodeJS.Platform | undefined 
 export function staysOnThisMachine(req: RequestLike, platform: NodeJS.Platform = process.platform): boolean {
   const { host, 'user-agent': userAgent } = req.headers
   if (!host || !fromThisMachine(req)) return false
+  if (req.headers[ANSWER_LEAVES_HEADER] !== undefined) return false
   const addressed = hostHeaderPort(host)
   if (addressed === undefined || addressed !== req.socket?.localPort) return false
   return (platformOf(userAgent) ?? platform) === platform

@@ -244,14 +244,27 @@ the companion's own logs and the TLS terminator in front of it:
   the Mac only, git pushes over `/git/data` included, and 9 of 13 failed git
   pushes fell within 5 minutes of a bridge reset (10% would by chance). A
   record that fails its MAC check ends the whole TLS connection. The data was
-  damaged on the way, after the Mac encrypted it (the Mac's endpoint security
-  filters and every network hop to the companion sit on that path; which one
-  damages it is not yet known).
+  damaged on the way, after the Mac encrypted it: later traced to the home
+  router, which damages a few of the big TCP packets a home sends out.
 
 Pacing and chunking cannot fix damage in transit. What helps is fewer bytes on
 the one connection whose loss costs everything at once, so uploads moved to
 their own short requests: a damaged one costs one retry. The bridge keeps
 RPCs, stream relays and presence, which are small.
+
+Stream relays did not stay small. On 2026-12-25 a phone read one long list about
+530 times in ten minutes through its companion, 250MB up the home line, and the
+bridge broke 12 times. Two things hold that now:
+
+- **Small packets.** `scripts/cloud/small-packets.sh` (run by `setup.sh`) has the
+  companion ask every sender over IPv4 for TCP segments of 1000 bytes (IPv6 is
+  not covered: give a companion no AAAA record). 4MB uploads from
+  that home: 12 of 168 broke at the usual size, 5 of 96 at 1220, none of 252 at
+  1000. The script says how to undo it.
+- **Packed answers.** What the phone says it takes packed (`accept-encoding`)
+  crosses on a relayed stream, the Mac packs the answer
+  (`src/web/middleware/response-compression.ts`), and the companion passes the
+  bytes on as they are. A call that goes as one `server.http` frame stays plain.
 
 ### Bridge connection logs
 

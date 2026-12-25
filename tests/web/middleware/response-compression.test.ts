@@ -1,7 +1,7 @@
 /** Which answers stay on this machine, so go out plain (src/web/middleware/response-compression.ts). */
 import { afterEach, describe, expect, it } from 'vitest'
 import { _resetLoopbackTrustForTesting, markTunnelPort, refuseLoopbackTrust, unmarkTunnelPort } from '../../../src/web/middleware/local-trust.js'
-import { staysOnThisMachine } from '../../../src/web/middleware/response-compression.js'
+import { ANSWER_LEAVES_HEADER, staysOnThisMachine } from '../../../src/web/middleware/response-compression.js'
 
 const PORT = 3456
 const req = (headers: Record<string, string>, remoteAddress = '127.0.0.1') => ({ socket: { remoteAddress, localPort: PORT }, headers })
@@ -29,6 +29,13 @@ describe('staysOnThisMachine', () => {
     ['a Host whose port is no number, on a socket with no port', { socket: { remoteAddress: '127.0.0.1' }, headers: { host: 'localhost:x' } }],
   ])('is not %s', (_who, r) => {
     expect(staysOnThisMachine(r)).toBe(false)
+  })
+
+  it('is not a call the companion forwarded: it comes in over loopback, its answer goes up the home line', () => {
+    const headers = { host: `127.0.0.1:${PORT}`, 'x-walnut-origin': 'remote-http' }
+    expect(staysOnThisMachine(req({ ...headers, [ANSWER_LEAVES_HEADER]: '1' }))).toBe(false)
+    // This server's own call for one server.http frame reads the answer here as text: packing it is work for nothing.
+    expect(staysOnThisMachine(req(headers))).toBe(true)
   })
 
   it('is not a request with no Host, on port 80 either (the port a bare name means)', () => {

@@ -9,7 +9,7 @@
  * links through what it returns. The code is the runtime's as it was; deps carry its own names.
  */
 import net from 'node:net'
-import { bridgeRedialStep, armsBridgeFastWindow, envTimerMs, BRIDGE_WATCHDOG } from './daemon-core.js'
+import { bridgeErrorText, bridgeRedialStep, armsBridgeFastWindow, envTimerMs, BRIDGE_WATCHDOG } from './daemon-core.js'
 import { createBridgeUplink } from './bridge-uplink-core.js'
 import type { BridgeLink } from './daemon-cloud-bridge.js'
 import type { createWalnutScope } from './walnut-scope-core.js'
@@ -382,8 +382,7 @@ export function createDaemonCloudBridgeDial<W extends { data: WsData }>(deps: Da
     // close line reports.
     client.onerror = (e: Event) => {
       if (gen !== link.generation || link.client !== client) return
-      const m = (e as { message?: unknown }).message
-      link.lastError = typeof m === 'string' && m ? m.slice(0, 200) : e.type || 'error'
+      link.lastError = bridgeErrorText((e as { message?: unknown }).message, e.type)
     }
   }
 

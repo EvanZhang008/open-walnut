@@ -2650,6 +2650,14 @@ export interface BridgeRedialState {
 }
 
 /**
+ * What a bridge socket's error says, for the log. Bun's words name the whole dialed url, and the
+ * machine token rides in its query: the query is cut.
+ */
+export function bridgeErrorText(message: unknown, type?: string): string {
+  return typeof message === 'string' && message ? message.replace(/\?[^\s'"]*/g, '?(cut)').slice(0, 200) : type || 'error'
+}
+
+/**
  * The next bridge redial: how long to wait, and the backoff after it.
  *
  * Plain capped exponential backoff, except in the fast window after a healthy

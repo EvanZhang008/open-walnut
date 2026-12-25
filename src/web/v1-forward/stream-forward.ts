@@ -16,7 +16,7 @@
 import http from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { Request, Response } from 'express'
-import { forwardRequestHeaders, forwardResponseHeaders } from './policy.js'
+import { acceptEncodingOf, contentEncodingOf, forwardRequestHeaders, forwardResponseHeaders } from './policy.js'
 import { FORWARD_FAILED_HEADER, FORWARD_REFUSED_HEADER } from './stream-door.js'
 import { SERVER_PLATFORM_HEADER } from '../../core/own-machine.js'
 import { noteLeaderMachine } from '../../core/replication/needs-leader.js'
@@ -106,7 +106,7 @@ export function forwardOnStream(input: StreamForwardInput): Promise<StreamOutcom
     input.open().then((s) => {
       stream = s
       if (settled) { s.destroy(); return }
-      const headers: http.OutgoingHttpHeaders = { ...forwardRequestHeaders(req.headers), host: 'primary' }
+      const headers: http.OutgoingHttpHeaders = { ...forwardRequestHeaders(req.headers), ...acceptEncodingOf(req.headers), host: 'primary' }
       if (body) headers['content-length'] = String(body.byteLength)
       up = http.request({ method, path: req.originalUrl, headers, createConnection: () => s } as http.RequestOptions)
       up.on('response', (answer) => {
@@ -128,6 +128,7 @@ export function forwardOnStream(input: StreamForwardInput): Promise<StreamOutcom
         }
         res.status(code)
         passLeaderHeaders(req, res, forwardResponseHeaders(answer.headers), code)
+        for (const [k, v] of Object.entries(contentEncodingOf(answer.headers))) res.setHeader(k, v)
         const len = answer.headers['content-length']
         if (typeof len === 'string' && /^\d+$/.test(len)) res.setHeader('Content-Length', len)
         res.setHeader('X-Walnut-Answered-By', 'primary')

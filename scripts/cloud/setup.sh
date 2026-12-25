@@ -648,6 +648,12 @@ WantedBy=multi-user.target
 EOF
 # <<< walnut unit
 
+# Small TCP packets from every sender (small-packets.sh says why). Never fatal: without it
+# the box serves as before, and the next run of this script retries.
+if ! bash "$REPO_DIR/scripts/cloud/small-packets.sh"; then
+  echo "WARNING: this box does not ask for small packets (see above); big uploads from some home networks may break"
+fi
+
 # The host network's relay and address discovery (UDP 7842). Never fatal: without it
 # machines on the host network still connect directly when they can, and the next
 # run of this script retries.
