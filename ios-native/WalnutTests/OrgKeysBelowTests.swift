@@ -338,6 +338,14 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(OrgKeysBelow.firstWords("password: hunter2024"), "password: \(CredentialText.mask)")
         XCTAssertEqual(OrgKeysBelow.firstWords("482913"), CredentialText.standIn)
         XCTAssertEqual(OrgKeysBelow.firstWords(""), "")
+    }
+
+    func testALineThatNamesAMessageShowsNoMarkdownMarks() {
+        XCTAssertEqual(OrgKeysBelow.firstWords("**Two pots of the fern stand in the hall** now"), "Two pots of the fern stand\u{2026}", "bold cut in two")
+        XCTAssertEqual(OrgKeysBelow.firstWords("See [the plan](https://example.com/a) and `water`"), "See the plan and water")
+    }
+
+    func testAQuestionThatHoldsACodeNamesItHidden() {
         XCTAssertEqual(OrgKeysBelow.fieldLine(.decision, lock: OrgKeysBelow.decisionLock("q"), newest: nil, question: "code: 482913"),
                        "Answers: code: \(CredentialText.mask)")
     }

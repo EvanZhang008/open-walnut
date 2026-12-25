@@ -212,9 +212,11 @@ enum OrgKeysBelow {
         return firstWords(words)
     }
 
-    /// The first words of a message or a question, for a line that names it. Never a code or a password (CredentialText).
+    /// The first words of a message or a question as they read, for a line that names it: its Markdown marks go
+    /// before the cut, or `**a long phrase**` cut in two showed its stars. Never a code or a password (CredentialText).
     static func firstWords(_ text: String, _ n: Int = 6) -> String {
-        let words = CredentialText.credentialFreeHead(text).split(whereSeparator: \.isWhitespace), first = words.prefix(n).joined(separator: " ")
+        let read = String(MarkdownParser.inline(CredentialText.credentialFreeHead(text)).characters)
+        let words = read.split(whereSeparator: \.isWhitespace), first = words.prefix(n).joined(separator: " ")
         // Text with no spaces (Chinese) is one word: cut by length.
         return first.count > n * 8 ? "\(first.prefix(n * 7))\u{2026}" : first + (words.count > n ? "\u{2026}" : "")
     }

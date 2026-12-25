@@ -516,7 +516,7 @@ struct OrgThreadBoxRow: View {
 
     /// Its first words and its status on one line.
     private func lineBody(_ k: OrgBoxBelow) -> some View {
-        let words = String(MarkdownParser.inline(OrgKeysBelow.firstWords(box.messages.first?.text ?? box.text ?? "", 40)).characters)
+        let words = OrgKeysBelow.firstWords(box.messages.first?.text ?? box.text ?? "", 40)
         return OrgFoldedConversation(words: words.isEmpty ? label ?? "A picture" : words) {
             show(true)
         } status: {
@@ -564,8 +564,8 @@ struct OrgThreadBoxRow: View {
                     .accessibilityIdentifier("org.thread.box.time")
                     ForEach(box.messages) { m in
                         if let to = OrgKeysBelow.repliesTo(m, in: thread) {
-                            Text("Reply to: \(to)").font(.caption).foregroundStyle(Theme.secondaryOnCard).lineLimit(1)
-                                .accessibilityIdentifier("org.thread.box.replyTo")
+                            Text(MarkdownParser.inline("Reply to: \(to)")).font(.caption).foregroundStyle(Theme.secondaryOnCard).lineLimit(1)
+                                .handlingFilePathLinks().accessibilityIdentifier("org.thread.box.replyTo")
                         }
                         OrgHisWords(message: m)
                     }

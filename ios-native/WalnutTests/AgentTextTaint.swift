@@ -520,9 +520,56 @@ final class AgentTextTaint {
         return out as String
     }
 
-    /// What of the expression is its value: closure bodies and other calls' arguments are dropped.
-    private func visible(_ expr: String) -> String {
+    /// The expression with each string literal emptied but for what it interpolates: a fixed sentence
+    /// names nothing (`Text("One reply to this")` does not read a `to`), `"Reply to: \(to)"` does.
+    static func withoutLiteralWords(_ expr: String) -> String {
         let e = Array(expr.utf16)
+        let quote: UInt16 = 34, slash: UInt16 = 92, hash: UInt16 = 35
+        var out: [UInt16] = []
+        var i = 0
+        func at(_ j: Int, _ run: [UInt16]) -> Bool { j + run.count <= e.count && Array(e[j..<(j + run.count)]) == run }
+        /// From the opening quote at `i` to past its closing one; an unclosed one runs to the end.
+        func literal(hashes: Int) {
+            let pounds = [UInt16](repeating: hash, count: hashes)
+            let mark = at(i, [quote, quote, quote]) ? [quote, quote, quote] : [quote]
+            i += mark.count
+            out.append(quote)
+            while i < e.count, !at(i, mark + pounds) {
+                guard at(i, [slash] + pounds) else { i += 1; continue }
+                i += 1 + hashes
+                guard i < e.count, e[i] == 40 else { i += 1; continue }
+                out += [slash, 40]
+                i += 1
+                code(until: 41)
+                out.append(41)
+                i += 1
+            }
+            out.append(quote)
+            i += mark.count + hashes
+        }
+        func code(until close: UInt16?) {
+            var depth = 0
+            while i < e.count {
+                if e[i] == quote {
+                    var hashes = 0
+                    // A raw literal is written back as a plain one, so a second pass reads the same.
+                    while out.last == hash { out.removeLast(); hashes += 1 }
+                    literal(hashes: hashes)
+                    continue
+                }
+                if let close, e[i] == close, depth == 0 { return }
+                if e[i] == 40 { depth += 1 } else if e[i] == 41 { depth -= 1 }
+                out.append(e[i])
+                i += 1
+            }
+        }
+        code(until: nil)
+        return String(decoding: out, as: UTF16.self)
+    }
+
+    /// What of the expression is its value: closure bodies, other calls' arguments and fixed words are dropped.
+    private func visible(_ expr: String) -> String {
+        let e = Array(Self.withoutLiteralWords(expr).utf16)
         var out: [UInt16] = []
         var i = 0
         func isIdentifier(_ c: UInt16) -> Bool { (65...90).contains(c) || (97...122).contains(c) || (48...57).contains(c) || c == 95 }

@@ -347,6 +347,8 @@ final class LetterAgentTextTests: XCTestCase {
             "Talk/TalkSetupView.swift|text": "the user's own unsent voice words (talk.outbox entry.text)",
             "Views/Org/OrgThreadBoxViews.swift|foot":
                 "a box's time line (OrgThreadBoxes.foot): its times and Walnut's own words, never the box's text",
+            "Views/Org/OrgThreadBoxViews.swift|time":
+                "that same time line (OrgThreadBoxes.foot), under a message whose status the card's head says",
             "Views/Org/OrgKeysBelowViews.swift|time":
                 "that same time line beside a conversation's status, or Walnut's own \"Writing\"",
         ]
@@ -480,6 +482,19 @@ final class LetterAgentTextTests: XCTestCase {
                 }
             }
             """#),
+            // A fixed sentence reads no name, whatever words it holds; what it interpolates is read.
+            ("New/Literal.swift", #"""
+            struct NewLiteral: View {
+                let task: WalnutTask
+                var body: some View {
+                    if let to = task.userStatus?.ask {
+                        Text("One reply to this and another thread")
+                        Text("Reply to: \(to)")
+                        Text(task.isOn ? "Back to (it)" : "Goes \(task.id) to it, \"to\" all")
+                    }
+                }
+            }
+            """#),
             ("New/Rendered.swift", #"""
             struct NewRendered: View {
                 let task: WalnutTask
@@ -510,6 +525,7 @@ final class LetterAgentTextTests: XCTestCase {
             "New/TopLevel.swift|newTopLine:6", "New/Computed.swift|words:4", "New/Multiline.swift|ask:4",
             "New/Attributed.swift|ask:9", "New/Attributed.swift|next:10", "New/Attributed.swift|boldAsk:11",
             "New/Brief.swift|lines:17", "New/Controls.swift|ask:4", "New/Controls.swift|waitingOn:5",
+            "New/Literal.swift|to:6",
         ])
     }
 
