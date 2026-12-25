@@ -89,7 +89,6 @@ const RECEIPT_READERS: Record<string, string> = {
   'src/core/org/thread-view.ts > summaryUnreadNow': 'the summary is read when his receipt came after he could read it',
   'src/core/org/threads-model.ts > recordReaction': 'a new receipt never moves the stored one back',
   'src/core/org/thread-view.ts > supersededBySummary': 'a summary older than his receipt never covers an answer that came after it',
-  'src/core/org/thread-settle.ts > answerUnseen': 'the one check of every close Walnut makes: a summary he has not read, with proof not shown, keeps it',
   'src/core/org/thread-settle.ts > settleVerdict': 'the settled rule: a summary he has not read is seen only in a turn he saw and wrote after',
   'src/core/org/thread-subject-pairs.ts > seenThereAt': 'the related pairs: when he last showed he read the thread',
   'src/core/org/thread-agent-files.ts > reactionHomeClear': 'an answer he has not reacted to on its card since (nor node-wide, reactedSince), so his bare "ok" may be about it',

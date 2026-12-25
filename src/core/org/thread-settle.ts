@@ -31,8 +31,9 @@ import { awayAfterMs } from './away-after.js';
 import { heldWhy } from './thread-ended.js';
 import { asksQuestion } from './thread-question.js';
 import { exchangesOf, heldOpen, onSummarySince, readAfter, seenFrom, summaryAt, summaryReadText, waitsForAnswer, threadReactionAt, uncheckedJoin, type ThreadExchange } from './thread-view.js';
-import { actMarked, answerShareable, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
-import { doneDayPassed, proofsIn } from './thread-done-kind.js';
+import { actMarked, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
+import { doneDayPassed } from './thread-done-kind.js';
+import { holdsForHim, type Status5Thread } from './thread-status5.js';
 import { closedByHim, reopened, settledByWalnut } from './thread-closed-by.js';
 import { branchKeepsParentNow } from './thread-layers-switch.js';
 import { hasOpenSubCard, openSubCards, withOpenSubCards } from './thread-layers-view.js';
@@ -45,15 +46,9 @@ export const SUMMARY_TURN_MS = 2 * 60_000;
 /** Why a thread stays open, one per condition, for the log and the count. */
 export const SETTLE_STAYS = [
   'closed', 'node_opened', 'needs', 'not_answered', 'watched', 'acknowledged', 'decision', 'unanswered', 'running',
-  'shared_answer', 'proof_unseen', 'not_seen_on_card',
+  'unread', 'not_seen_on_card',
 ] as const;
 export type SettleStay = typeof SETTLE_STAYS[number];
-/**
- * The stays that only say what he read is not plainly this thread's answer (answerUnseen). They keep
- * a close that rests on him having seen the answer; a close that rests on nothing he saw may pass them.
- */
-export const UNSEEN_STAYS: ReadonlySet<SettleStay> = new Set<SettleStay>(['shared_answer', 'proof_unseen']);
-
 export type SettleVerdict = { closes: true; seenAt: string } | { closes: false; why: SettleStay };
 
 /** A message he typed into the node's chat (or its Follow up there): sent to a node session, never a card reply above or a letter's note. */
@@ -117,8 +112,9 @@ export function cardAsksHim(t: Pick<OrgThread, 'reply' | 'messages'>): boolean {
  * (the settled rule, a done thread's day; tests/core/org/thread-settle-ratchet.test.ts). He watches
  * or snoozed it, it is in Acknowledged, it holds a decision (a letter, an ask, a Board choice, one
  * asked in a task: `extras`), a word or reply of his is open, a task it lists still runs or asks
- * him, an open sub-card hangs under it (threads_branch_keeps_parent), or what he read is not plainly
- * its answer (answerUnseen). Pure but for that switch.
+ * him, an open sub-card hangs under it (threads_branch_keeps_parent), or a message on it is still his by
+ * the status each one has (thread-status5.ts holdsForHim, never the older read marks: 2026-12-25, a card whose newer
+ * result he had read could close over an older one he had not). Pure but for that switch.
  */
 export function waitsOnHim(stored: OrgThread, file: ThreadsFile, opts: Pick<SettleOpts, 'now' | 'tasks' | 'extras' | 'openBelow'>): SettleStay | null {
   const x = opts.extras?.get(stored.id);
@@ -139,37 +135,7 @@ export function waitsOnHim(stored: OrgThread, file: ThreadsFile, opts: Pick<Sett
   // runs (2026-12-12, r27: a card a session's sub-card opened again was settled in the same turn end;
   // review r27 M1: the day clock closed it too).
   if (branchKeepsParentNow() && (opts.openBelow ? opts.openBelow.has(t.id) : hasOpenSubCard(file.threads, t.id))) return 'running';
-  return answerUnseen(t, file);
-}
-
-/** Same answer: the same time and words (one chat reply Walnut filed under several of his messages). */
-const sameAnswer = (a: { at: string; text: string }, b: { at: string; text: string }): boolean => a.at === b.at && a.text.trim() === b.text.trim();
-
-/**
- * What he read is not plainly this thread's answer (2026-11-30, read on his data: three short
- * questions seconds apart, three threads, ONE chat reply filed under all three that answered none,
- * the answers only in the cards' summaries written at the turn end):
- *   shared_answer  an answer of it he has not reacted to is also filed under a message of his in
- *                  another thread of the node: the rule cannot tell which of them it answered;
- *   proof_unseen   its summary, unread, names a proof (a link or a path) no answer on it shows: he
- *                  never saw that proof in the chat.
- * Asked by waitsOnHim, so every close Walnut makes by itself asks it. Pure.
- */
-function answerUnseen(t: OrgThread, file: ThreadsFile): SettleStay | null {
-  const open = exchangesOf(t).filter((x) => x.answer && !x.known).map((x) => x.answer!);
-  if (open.length) {
-    // The record of a thread merged into this one, or one moved out, holds the same messages: not another subject.
-    const others = file.threads.filter((o) => o.id !== t.id && !o.mergedInto && !o.movedTo && !(t.was ?? []).includes(o.id));
-    // A reply's part is its own thread's words: never shared (threads-model.ts answerShareable).
-    if (others.some((o) => o.messages.some((m) => answerShareable(m.answer) && open.some((a) => answerShareable(a) && sameAnswer(a, m.answer!))))) return 'shared_answer';
-  }
-  const s = summaryAt(t);
-  const unread = !!s && !!t.reply?.trim() && !readAfter({ at: s, text: summaryReadText(t) }, onSummarySince(t, threadReactionAt(t))) && !(t.known?.by === 'human' && !!s && onSummarySince(t, t.known.at) >= s);
-  if (unread) {
-    const shown = t.messages.map((m) => m.answer?.text ?? '').join('\n');
-    if (proofsIn(t.reply).some((p) => !shown.includes(p))) return 'proof_unseen';
-  }
-  return null;
+  return holdsForHim(t as unknown as Status5Thread, opts.now) ? 'unread' : null;
 }
 
 /**

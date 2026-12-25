@@ -4,8 +4,8 @@
  * reacted to never closed; his "ok, thanks" on the card made it working and stayed open):
  *   - his words about the answer on the card and a bare done seen line: the seen mark alone does not close it;
  *   - his bare thanks on the card with a working line and words: it stays answered, and settles at that turn's end;
- *   - his bare thanks on the card with courtesy words only, which the Done check reads as no result: it settles
- *     (review r31 r2, M2); with words only that hold a result: it stays answered, the words wait for him (B3);
+ *   - his bare thanks on the card with courtesy words only, which the Done check reads as no result: it stays
+ *     answered, open while those words are unread; with words only that hold a result: it stays answered, the words wait for him (B3);
  *   - his "yes, thanks" to an offer: a request, the card working, the result under it waits for him (r2, M1);
  *   - his bare thanks, then a correction with an answered line: open (B3);
  *   - his bare "ok" on the card: a request, the card working (B2);
@@ -97,13 +97,14 @@ describe('his reaction on the card', () => {
 
   // Review r31 r2, M2: a reply with no line under his act is nothing new for him when the Done check reads it as no
   // result (a courtesy reply); words with no line that hold a result wait for his reaction as any answer does (r1, B3).
-  it('his bare thanks on the card, courtesy words only: it stays answered and settles', async () => {
+  it('his bare thanks on the card, courtesy words only: it stays answered, and open while those words are unread', async () => {
     const id = await ask('When do cherries ripen here?', 'Late June to mid July, by variety.')
     await onCard(id, THANKS, 'You are welcome, enjoy the cherries.')
     const t = await replyFiled(id)
     expect(t.state).toBe('answered')
     expect(t.messages[1]?.act).toBe(true)
-    expect(t.closed).toMatchObject({ by: 'agent', settled: 'chat' })
+    // The words are a message he has not read, so the card says so and stays (2026-12-25).
+    expect(t.closed).toBeUndefined()
   }, 120_000)
 
   it('his bare thanks on the card, words only that hold a result: it stays answered, and the words wait for him', async () => {

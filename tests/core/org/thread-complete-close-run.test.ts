@@ -33,13 +33,15 @@ const { COMPLETE_CLOSES_MAX } = await import('../../../src/core/org/thread-compl
 const { setExperimentConfigReader } = await import('../../../src/core/experimental-cache.js');
 const { _resetOrgEnabledForTesting } = await import('../../../src/core/org/org-enabled.js');
 
+const { numbered } = await import('../../helpers/numbered-threads.js');
+
 const DAY = 24 * 3600_000;
 const NOW = Date.UTC(2026, 11, 10, 9, 0, 0);
 const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();
 
 const task = (id: string, extra: Partial<Task> = {}): Task => ({ id, title: `Bed ${id}`, phase: 'COMPLETE', completed_at: iso(3 * DAY), ...extra }) as Task;
 
-/** `n` answered threads of node `node`, two days quiet, each its own answer. */
+/** `n` answered threads of node `node`, two days quiet, each its own answer, which he has read. */
 function fileOf(node: string, n: number): ThreadsFile {
   const threads: OrgThread[] = Array.from({ length: n }, (_, i) => {
     const id = `th-${node}-${String(i).padStart(3, '0')}`;
@@ -47,7 +49,7 @@ function fileOf(node: string, n: number): ThreadsFile {
     return { id, title: `Mulch ${id}`, state: 'answered', createdAt: iso(2 * DAY + 60_000), updatedAt: iso(2 * DAY), by: `task:${node}`,
       messages: [{ id: `tm-${id}`, at: iso(2 * DAY + 60_000), text: 'Should it get mulch?', via: 'chat', answer }] } as OrgThread;
   });
-  return { version: 1, taskId: node, threads };
+  return numbered({ version: 1, taskId: node, threads }, iso(2 * DAY), Object.fromEntries(threads.map((t) => [t.id, iso(DAY)])));
 }
 
 const closedIn = (node: string) => store.files.get(node)!.threads.filter((t) => t.closed).length;

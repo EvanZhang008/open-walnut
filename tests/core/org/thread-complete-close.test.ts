@@ -5,12 +5,13 @@
  * completion, and nothing of his marked read. Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest';
+import { numbered } from '../../helpers/numbered-threads.js';
 import * as model from '../../../src/core/org/threads-model.js';
 import {
   COMPLETE_CLOSE_AFTER_MS, COMPLETE_CLOSE_QUIET_MS, COMPLETE_CLOSES_MAX, COMPLETE_CLOSE_STAYS, completeCloseFile, completeCloseVerdict,
   COMPLETE_CLOSE_WHY, completeTaskStay, type CompleteTask,
 } from '../../../src/core/org/thread-complete-close.js';
-import { reopenSettled, settledByWalnut, SETTLE_STAYS, UNSEEN_STAYS, waitsOnHim, type SettleTask } from '../../../src/core/org/thread-settle.js';
+import { reopenSettled, settledByWalnut, type SettleTask } from '../../../src/core/org/thread-settle.js';
 import { ARCHIVE_AFTER_MS, closedAsFinished, drawDoneGroup, threadGroupOf } from '../../../src/core/org/thread-groups.js';
 import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental.js';
 
@@ -20,13 +21,14 @@ const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();
 const DONE_AT = iso(3 * DAY);
 const task = (extra: Partial<CompleteTask> = {}): CompleteTask => ({ id: 'bed', phase: 'COMPLETE', completed_at: DONE_AT, ...extra });
 
-/** One answered thread of task `bed`, its question and answer `ago` ms before NOW. */
-function thread(id: string, extra: Partial<model.OrgThread> = {}, ago = 2 * DAY): model.OrgThread {
-  return {
+/** One answered thread of task `bed`, its question and answer `ago` ms before NOW, as the store keeps it; he has read it, but with `unread`. */
+function thread(id: string, extra: Partial<model.OrgThread> = {}, ago = 2 * DAY, unread = false): model.OrgThread {
+  const t: model.OrgThread = {
     id, title: `Mulch for ${id}`, state: 'answered', createdAt: iso(ago + 60_000), updatedAt: iso(ago), by: 'task:bed', reply: 'Straw, five cm deep.', replyAt: iso(ago),
     messages: [{ id: `tm-${id}`, at: iso(ago + 60_000), text: 'Should the bed get mulch?', via: 'chat', answer: { text: 'Straw, five cm deep.', at: iso(ago) } }],
     ...extra,
   };
+  return numbered(fileOf(t), iso(ago), unread ? {} : { [id]: iso(ago) }).threads[0]!;
 }
 const fileOf = (...threads: model.OrgThread[]): model.ThreadsFile => ({ version: 1, taskId: 'bed', threads });
 const verdict = (t: model.OrgThread, k: CompleteTask = task(), extra: { tasks?: ReadonlyMap<string, SettleTask>; now?: number } = {}) =>
@@ -131,42 +133,22 @@ describe('a completed task\'s answered threads close into Done (threads_complete
     expect(verdict(thread('th-c', { tasks: ['gate'] }), task(), { tasks })).toEqual({ closes: true });
   });
 
-  it('what he read being unclear never keeps it: a proof only its summary names, an answer filed under two threads (UNSEEN_STAYS)', () => {
-    // One fixture per unseen stay: a new member of UNSEEN_STAYS fails here until it has one.
+  it('a message he has not read keeps the card open, whatever the rest; read, it closes (2026-12-25)', () => {
+    // Until then it went to Done with the message in it still asking him to read it.
+    expect(verdict(thread('th-sage', {}, 2 * DAY, true))).toEqual({ closes: false, why: 'waits', waits: 'unread' });
+    expect(completeCloseFile(fileOf(thread('th-sage', {}, 2 * DAY, true)), task(), { now: NOW }).closed).toEqual([]);
+    // Read by himself, a proof only the summary names or one answer under two threads leaves no doubt.
     const proof = thread('th-fern', { reply: 'Straw is down: /tmp/garden/straw.mp4' });
-    const twin = thread('th-moss');
-    const shared = fileOf(thread('th-reed'), { ...twin, messages: [{ ...twin.messages[0]!, text: 'And the path?' }] });
-    const cases: Record<string, { t: model.OrgThread; file: model.ThreadsFile }> = {
-      proof_unseen: { t: proof, file: fileOf(proof) },
-      shared_answer: { t: shared.threads[0]!, file: shared },
-    };
-    expect(Object.keys(cases).sort()).toEqual([...UNSEEN_STAYS].sort());
-    for (const [why, { t, file }] of Object.entries(cases)) {
-      // The settled rule and a done thread's day still stay on it: they rest on what he saw.
-      expect(waitsOnHim(t, file, { now: NOW }), why).toBe(why);
-      expect(completeCloseVerdict(t, file, task(), { now: NOW }), why).toEqual({ closes: true });
-      const c = completeCloseFile(file, task(), { now: NOW }).file.threads.find((x) => x.id === t.id)!;
-      expect(c.closed?.settled, why).toBe('complete');
-      // Unread still: kept in Done until he read it.
-      expect(model.closedKept(c), why).toBe(true);
-      expect(c.known, why).toBeUndefined();
-    }
-    for (const why of UNSEEN_STAYS) expect(SETTLE_STAYS).toContain(why);
+    expect(completeCloseFile(fileOf(proof, thread('th-moss'), thread('th-reed')), task(), { now: NOW }).closed).toEqual(['th-fern', 'th-moss', 'th-reed']);
   });
 
-  it('an unclear read never hides a real wait: watched, or a listed task still open, stays whatever its proof', () => {
-    // Passing the unseen stays is safe only while waitsOnHim asks them last: these pin that order.
-    const proof = { reply: 'Straw is down: /tmp/garden/straw.mp4' };
-    expect(verdict(thread('th-fern', { ...proof, watched: { at: iso(3 * DAY), by: 'human' } }))).toMatchObject({ closes: false, why: 'waits', waits: 'watched' });
+  it('a real wait keeps it too: watched, or a listed task still open', () => {
+    expect(verdict(thread('th-fern', { watched: { at: iso(3 * DAY), by: 'human' } }))).toMatchObject({ closes: false, why: 'waits', waits: 'watched' });
     const tasks = new Map<string, SettleTask>([['fence', { id: 'fence', phase: 'IN_PROGRESS' } as SettleTask]]);
-    expect(verdict(thread('th-fern', { ...proof, tasks: ['fence'] }), task(), { tasks })).toMatchObject({ closes: false, why: 'waits', waits: 'running' });
-    const twin = thread('th-moss', { watched: { at: iso(3 * DAY), by: 'human' } });
-    const shared = fileOf(twin, { ...thread('th-reed'), messages: [{ ...thread('th-reed').messages[0]!, text: 'And the path?', answer: twin.messages[0]!.answer }] });
-    expect(completeCloseVerdict(shared.threads[0]!, shared, task(), { now: NOW })).toMatchObject({ closes: false, why: 'waits', waits: 'watched' });
+    expect(verdict(thread('th-fern', { tasks: ['fence'] }), task(), { tasks })).toMatchObject({ closes: false, why: 'waits', waits: 'running' });
   });
 
   it('at most COMPLETE_CLOSES_MAX in one pass, the rest on the next; `max` lowers it', () => {
-    // Each its own answer: one answer filed under several threads is no plain answer of any (waitsOnHim shared_answer).
     const own = (id: string) => { const t = thread(id); return { ...t, messages: [{ ...t.messages[0]!, answer: { ...t.messages[0]!.answer!, text: `Straw for ${id}.` } }] }; };
     const many = fileOf(...Array.from({ length: COMPLETE_CLOSES_MAX + 10 }, (_, i) => own(`th-${String(i).padStart(3, '0')}`)));
     const first = completeCloseFile(many, task(), { now: NOW });

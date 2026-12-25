@@ -13,9 +13,8 @@
  *      node's own words, which no message carries (a summary, a first post): every piece of words
  *      the card's own Acknowledge named before (thread-sweep.ts sweepUnseen, the ONE rule for
  *      unseen) is still named after, on the card those words are on now.
- *   2. A thread with words he has not seen is never closed: what its card's own Acknowledge would
- *      read (thread-sweep.ts sweepUnseen, the ONE rule for unseen), or any exchange holding a reply
- *      for him he has not read (unreadReplyOf).
+ *   2. A thread with a message that is still his is never closed, by the status each one has
+ *      (thread-status5.ts holdsForHim, the one rule of every close Walnut makes by itself).
  *   3. A thread that waits on his decision is on neither side of a merge, as a proposal or applied:
  *      needs, options, a decision another task asks (askOwner), the task's own ask or one the node
  *      holds, a letter, a Board choice, a decision asked in a task (askedIn, what the node's view
@@ -27,6 +26,7 @@
  */
 import { sweepUnseen } from '../thread-sweep.js';
 import { waitsOnHim } from '../thread-settle.js';
+import { holdsForHim, type Status5Thread } from '../thread-status5.js';
 import { waitsOnHisDecision } from '../thread-one-matter.js';
 import { ackAsMarks } from '../thread-answer-ack.js';
 import { cardMessages, cardView, exchangesOf, inOneRead, sharedAnswers, unreadReplyOf } from '../thread-view.js';
@@ -69,12 +69,6 @@ export function titleSaid(t: { title?: string } | undefined): string {
 }
 
 type File = Pick<ThreadsFile, 'taskId' | 'threads'>;
-
-/** Rule 2's reading: words on `t` he has not seen (as an open card: a close hides nothing from this). Pure. */
-export function unseenOn(t: OrgThread, now: number, shared: ReadonlySet<string>): boolean {
-  const open = t.closed ? { ...t, closed: undefined } as OrgThread : t;
-  return inOneRead(() => sweepUnseen(open, now, shared).length > 0 || exchangesOf(open).some(unreadReplyOf));
-}
 
 /** Rule 3's reading: why `t` waits on his decision, or null. `file`: the file it is in. Pure. */
 export function decisionHold(t: OrgThread, file: File, ctx: GuardContext): string | null {
@@ -217,7 +211,7 @@ export function guardWrite(before: File, after: File, ctx: GuardContext): void {
       continue;
     }
     // Rule 2: a card closed by this write held nothing he had not seen.
-    if (!b.closed && t.closed && !t.movedTo && unseenOn(b, ctx.now, shared)) {
+    if (!b.closed && t.closed && !t.movedTo && holdsForHim(b as unknown as Status5Thread, ctx.now)) {
       throw new OrganizeGuardError('unseen_closed', `Not closed: the thread ${titleSaid(b)} holds words you have not seen. Organize never closes such a thread.`, { thread: b.id });
     }
   }

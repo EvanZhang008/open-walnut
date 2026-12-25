@@ -113,7 +113,7 @@ import { owedBefore } from './reply-part.js';
 import { lastReactionAt, reactedSince } from './thread-reacted.js';
 export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifiedSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 // A reply he wrote himself, and one still on its way: one rule each, kept with the answer facts (thread-answer-facts.ts personsReply, deliveryOpen).
-export { answerShareable, deliveryOpen, personsReply } from './thread-answer-facts.js';
+export { deliveryOpen, personsReply } from './thread-answer-facts.js';
 import { cardAsksHim, closeSettles, namingOpenSubCards, reopenSettled, settledByWalnut } from './thread-settle.js';
 import { endedInHisWords } from './held-thread-model.js';
 import { closedByHim, closeStillOpens, opensForLine, reopened, reopenedState, settledUpdate } from './thread-closed-by.js';
@@ -135,6 +135,7 @@ import { HIDDEN_STATES, THREAD_STATES, THREAD_TITLE_MAX, type ThreadState } from
 export { HIDDEN_STATES, THREAD_STATES, THREAD_TITLE_MAX, type ThreadState };
 /** Where a thread message came from (defined with the row match, thread-row-words.ts, which the web shares). */
 export type { ThreadVia };
+import { holdsForHim, type Status5Thread } from './thread-status5.js';
 import { validAckUndo } from './thread-ack-undo.js';
 import { carriedDecision, shareDecisionId, waitingOn, wayRefusal, type MergeRefusal } from './thread-merge-way.js';
 import { normalizeCompact } from './thread-compact.js';
@@ -1281,9 +1282,9 @@ function preserveReaction(t: OrgThread): OrgThread {
   return next;
 }
 
-/** A split source with no unanswered work and no unseen words is finished, not a fresh result. */
+/** A split source with no unanswered work and no message still his (holdsForHim) is finished, not a fresh result. */
 function ackReaction(t: OrgThread, by: ThreadWriter, at: string): OrgThread {
-  if (t.closed || t.state === 'needs' || t.watched || !t.reactedAt || hasThreadNews(t)) return t;
+  if (t.closed || t.state === 'needs' || t.watched || !t.reactedAt || hasThreadNews(t) || holdsForHim(t as unknown as Status5Thread, Date.parse(at))) return t;
   if (t.messages.some((m) => waitsForAnswer(t, m))) return t;
   return { ...t, closed: { how: 'acked', at, by, reacted: true } };
 }

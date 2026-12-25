@@ -17,24 +17,21 @@
  *      question of his on holding words or without its answer), and the one check every close Walnut
  *      makes by itself (thread-settle.ts waitsOnHim: watched or snoozed, Acknowledged, a held item,
  *      a reply of his on its way, a task it lists still open); no reply of his on its way
- *      (holdsHisWords). The two stays that only say what he read is not plainly its answer
- *      (UNSEEN_STAYS: an answer filed under several threads, a proof only its summary names) do not
- *      keep it: this close never rests on him having seen the answer (measured 2026-12-10 on a copy
- *      of real data: 36 of the 60 cards this rule left open on long-completed tasks stayed for those two);
+ *      (holdsHisWords). waitsOnHim says so of any message on it he has not read or answered too: until 2026-12-25
+ *      this close went over them, the card in Done and a result in it still asking him to read it;
  *   4. it was not closed this way for this same completion before (he reopened it, or wrote on it:
  *      `completeClosed` names the completion it was closed for; a later completion may close it).
  * The close is the existing one: `how: acked` (a value an older phone decodes), by Walnut (`agent`),
  * `settled: 'complete'` so his words on it open it again as any close Walnut made by itself
  * (thread-settle.ts settledByWalnut), and `why`, one sentence from a constant (no date: the closed row
  * shows when it closed), so his card follows the rule every close follows: Done for a day
- * (thread-groups.ts closedAsFinished), then the folded Archived group (archivedNow), kept while unread
- * (threads-model.ts closedKept), never deleted while it holds something he has not read. It marks
- * nothing as read, known or reacted and asks no model. Pure; the pass is thread-complete-close-run.ts.
+ * (thread-groups.ts closedAsFinished), then the folded Archived group (archivedNow). It marks
+ * nothing as read, known or reacted, for nothing on it is unread, and asks no model. Pure; the pass is thread-complete-close-run.ts.
  */
 import { finishedCloseRefusal } from './thread-node-close.js';
 import { hasOrgRole } from './thread-ended.js';
 import { sharedAnswers } from './thread-view.js';
-import { UNSEEN_STAYS, waitsOnHim, type SettleOpts, type SettleStay } from './thread-settle.js';
+import { waitsOnHim, type SettleOpts, type SettleStay } from './thread-settle.js';
 import { summaryAt } from './thread-reply-standing.js';
 import { holdsHisWords, type OrgThread, type ThreadsFile } from './threads-model.js';
 import type { Task } from '../types.js';
@@ -99,8 +96,7 @@ export function completeCloseVerdict(t: OrgThread, file: ThreadsFile, task: Comp
   const refused = finishedCloseRefusal(t);
   if (refused) return stay(refused.code === 'no_answer' ? 'owed' : 'decision');
   const waits = waitsOnHim(t, file, opts);
-  // This close rests on nothing he saw: the card goes to Done unread and is kept until he read it.
-  return waits && !UNSEEN_STAYS.has(waits) ? stay('waits', waits) : { closes: true };
+  return waits ? stay('waits', waits) : { closes: true };
 }
 
 /** `t` closed by this rule at `at`: nothing of his marked, its options and snooze gone as every close does. Pure. */

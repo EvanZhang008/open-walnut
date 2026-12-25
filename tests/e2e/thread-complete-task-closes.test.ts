@@ -2,11 +2,12 @@
  * A completed task's answered threads close into Done on a real server (experiment
  * threads_complete_task_closes, src/core/org/thread-complete-close.ts):
  *
- *   A task completed three days ago keeps an answered card he never acknowledged.
+ *   A task completed three days ago keeps an answered card whose answer he has read, never closed.
  *   1. off: the thread follow pass closes nothing, as before;
  *   2. on: the pass closes it by Walnut with "Its task was completed.", drawn in Done, and
  *      nothing of his marked read; on the same pass a card with his decision asked, one with his
- *      question unanswered, one he watches, and a card of a task completed two hours ago all stay;
+ *      question unanswered, one he watches, one with an answer he has not read, and a card of a task
+ *      completed two hours ago all stay;
  *   3. his Reopen opens it, and the next pass leaves it open;
  *   4. the switch turned on closes the cards already standing, with no pass of its own.
  *
@@ -29,6 +30,7 @@ import { runThreadFollowPass } from '../../src/core/org/thread-follow.js'
 import { completeClosesNow } from '../../src/core/org/thread-complete-close-run.js'
 import { closedAsFinished } from '../../src/core/org/thread-groups.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { readUpTo } from '../helpers/numbered-threads.js'
 
 const DAY = 24 * 3600_000
 let server: Server
@@ -66,8 +68,11 @@ function card(n: number, extra: Partial<OrgThread> = {}, more: OrgThread['messag
   } as OrgThread
 }
 
-async function seed(taskId: string, threads: OrgThread[]): Promise<void> {
+/** The cards as the store keeps them, their answers read by his reaction but on those in `unread`. */
+async function seed(taskId: string, threads: OrgThread[], unread: string[] = []): Promise<void> {
   await writeThreadsFor(taskId, (cur) => ({ file: { ...cur, threads: [...cur.threads, ...threads] }, out: null }))
+  const read = Object.fromEntries(threads.filter((t) => !unread.includes(t.id)).map((t) => [t.id, ago(0)]))
+  await writeThreadsFor(taskId, (cur) => ({ file: readUpTo(cur, read), out: null }))
 }
 const stored = async (taskId: string, id: string) => (await readThreads(taskId)).threads.find((t) => t.id === id)!
 
@@ -102,9 +107,9 @@ describe('a completed task\'s answered threads close into Done', () => {
       card(2, { state: 'needs', options: [{ id: 'o1', label: 'Straw' }, { id: 'o2', label: 'Bark' }] } as Partial<OrgThread>),
       card(3, {}, [{ id: 'tm-cc00000003b', at: ago(2 * DAY - 60_000), text: 'And how deep should the straw go?', via: 'chat' }]),
       card(4, { watched: { at: ago(3 * DAY), by: 'human' } }),
-      // Its summary names a proof no answer of it shows: what he read is unclear, which never keeps this close.
-      card(6, { reply: 'Bed 6 gets straw: /tmp/garden/bed-6-straw.mp4' }),
-    ])
+      // Its answer is one he has not read: an answer never leaves his list unread.
+      card(6),
+    ], [card(6).id])
     await seed(fresh, [card(5)])
     const before = await stored(bed, card(1).id)
     await vi.waitFor(async () => {
@@ -122,14 +127,13 @@ describe('a completed task\'s answered threads close into Done', () => {
     expect(done.messages.every((m) => m.readAt === undefined)).toBe(true)
     expect(done.known).toBeUndefined()
     expect(done.reactedAt).toBeUndefined()
-    // His decision, his open question, his watch, and a task completed two hours ago: all stay.
-    for (const n of [2, 3, 4]) expect((await stored(bed, card(n).id)).closed, `card ${n}`).toBeUndefined()
+    // His decision, his open question, his watch, an answer he has not read, and a task completed two hours ago: all stay.
+    for (const n of [2, 3, 4, 6]) expect((await stored(bed, card(n).id)).closed, `card ${n}`).toBeUndefined()
     expect((await stored(fresh, card(5).id)).closed).toBeUndefined()
-    // The one with a proof only its summary names closed the same way, unread still.
-    const proof = await stored(bed, card(6).id)
-    expect(proof.closed).toMatchObject({ how: 'acked', by: 'agent', settled: 'complete' })
-    expect(proof.known).toBeUndefined()
-    expect(proof.messages.every((m) => m.readAt === undefined)).toBe(true)
+    // Read, that one closes at the next pass.
+    await writeThreadsFor(bed, (cur) => ({ file: readUpTo(cur, { [card(6).id]: ago(0) }), out: null }))
+    await runThreadFollowPass()
+    expect((await stored(bed, card(6).id)).closed).toMatchObject({ how: 'acked', by: 'agent', settled: 'complete' })
   }, 90_000)
 
   it('his Reopen opens it, and the next pass leaves it open', async () => {

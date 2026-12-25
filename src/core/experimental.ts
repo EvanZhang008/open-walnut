@@ -1065,8 +1065,8 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_complete_task_closes',
     name: 'A completed task\'s answered threads go to Done',
-    description: 'A thread on the Threads of a task that has been complete for a day, answered, with nothing written on it for a day, closes by itself, saying "Closed by Walnut: Its task was completed." Like every close it shows in your Done group for a day, then in the folded Archived group; it is not marked as read for you and is kept while you have not read it. A thread that waits on your decision, holds a question of yours without its answer or a reply of yours on its way, that you watch or snoozed, or that lists a task still open stays. Main, the VPs and other org nodes are never such a task. Reopen it, or write on it, and it does not close this way again for the same completion. Off: these cards wait for your Acknowledge, as before.',
-    summary: 'A completed task\'s answered threads close a day after: Done for a day, then Archived, kept while unread.',
+    description: 'A thread on the Threads of a task that has been complete for a day, answered, with nothing written on it for a day, closes by itself, saying "Closed by Walnut: Its task was completed." Like every close it shows in your Done group for a day, then in the folded Archived group. A thread with a message you have not read stays open, and so does one that waits on your decision, holds a question of yours without its answer or a reply of yours on its way, that you watch or snoozed, or that lists a task still open. Main, the VPs and other org nodes are never such a task. Reopen it, or write on it, and it does not close this way again for the same completion. Off: these cards wait for your Acknowledge, as before.',
+    summary: 'A completed task\'s answered threads with nothing unread close a day after: Done for a day, then Archived.',
     default: false,
     inThreadsSet: true,
   },

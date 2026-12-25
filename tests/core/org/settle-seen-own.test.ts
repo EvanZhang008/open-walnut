@@ -5,6 +5,7 @@
  * open. A done card still closes a day on.
  */
 import { afterEach, describe, expect, it } from 'vitest'
+import { numbered, readUpTo } from '../../helpers/numbered-threads.js'
 import { emptyThreads, fileMessage, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { drawDoneGroup } from '../../../src/core/org/thread-done-kind.js'
 import { closeSettles, doneDayFile, settleFile, settleVerdict } from '../../../src/core/org/thread-settle.js'
@@ -31,7 +32,7 @@ function asked(then: 'other_card' | 'ok_on_card' | 'seen_mark' | 'nothing', thre
   // The node's seen mark, through the one write a card line's seen="yes" and thread_update's seen make
   // (status-thread-line.ts planThreadWrites: patch known 'all' by the node), at the end of the turn his words started.
   if (then === 'seen_mark') file = updateThread(file, answered.id, { known: 'all' }, 'agent', at(11)).file
-  return { file, id: answered.id }
+  return { file: numbered(file, at(31), then === 'ok_on_card' ? { [answered.id]: at(10) } : then === 'seen_mark' ? { [answered.id]: at(11) } : {}), id: answered.id }
 }
 
 const verdict = (f: { file: ThreadsFile; id: string }) => settleVerdict(f.file.threads.find((t) => t.id === f.id)!, f.file, { now: NOW })
@@ -42,7 +43,7 @@ afterEach(() => { drawDoneGroup(false) })
 describe('only his words on or about this card read its answer', () => {
   it('his words on another card in the same chat leave this card open', () => {
     const f = asked('other_card')
-    expect(stays(f)).toBe('not_seen_on_card')
+    expect(stays(f)).toBe('unread')
     expect(settleFile(f.file, { now: NOW }).closed).toEqual([])
   })
 
@@ -61,7 +62,7 @@ describe('only his words on or about this card read its answer', () => {
     expect(t.messages[0].readAt).toBe(at(10))
     expect(t.known).toMatchObject({ by: 'agent', at: at(11) })
     expect(stays(marked)).toBe('closes')
-    expect(stays(asked('other_card'))).toBe('not_seen_on_card')
+    expect(stays(asked('other_card'))).toBe('unread')
   })
 
   // 2026-12-23: a holding answer and a question to him, each under an answered line, were closed by his next question on another subject.
@@ -74,18 +75,19 @@ describe('only his words on or about this card read its answer', () => {
     const f = asked('other_card', { reply: words })
     const t = f.file.threads.find((x) => x.id === f.id)!
     t.messages[0] = { ...t.messages[0], answer: { text: words, at: at(1), sid: SID } }
-    expect(stays(f)).toBe('not_seen_on_card')
+    expect(stays(f)).toBe('unread')
   })
 
   it('an unread summary written after his reaction on the card keeps it open', () => {
     const f = asked('ok_on_card', { reply: 'Prune in late winter; and the pear needs it too.', replyAt: at(30), lineReplyAt: at(30) })
-    expect(stays(f)).toBe('not_seen_on_card')
+    expect(stays(f)).toBe('unread')
   })
 
-  it('a done card still closes by itself a day after its newest answer', () => {
+  it('a done card still closes by itself a day after its newest answer, once nothing on it is unread', () => {
     drawDoneGroup(false)
     const f = asked('nothing', { doneAt: at(2) })
-    expect(doneDayFile(f.file, { now: T0 + 30 * 3600_000 }).closed).toEqual([f.id])
+    expect(doneDayFile(f.file, { now: T0 + 30 * 3600_000 }).closed).toEqual([])
+    expect(doneDayFile(readUpTo(f.file, { [f.id]: at(2) }), { now: T0 + 30 * 3600_000 }).closed).toEqual([f.id])
   })
 
   it('a node\'s own close is let through only when the card settles by the same rule', () => {

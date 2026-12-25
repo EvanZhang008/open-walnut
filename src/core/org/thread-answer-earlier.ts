@@ -27,7 +27,7 @@
  * a turn's part at its end (reply-part.ts owedBefore, reply-part-answers.ts), the live card while it
  * streams (web card-live-thread.ts liveAnswers, the same rule) and the node's own summary
  * (threads-model.ts updateThread). A whole reply read from the chat may be "one reply to this and
- * another thread" (thread-answer-facts.ts answerShareable): it covers only the messages it was read
+ * another thread" (thread-view.ts sharedAnswers): it covers only the messages it was read
  * for. Every write still goes through fileAnswer (thread-answer-write.ts), so an answer taken off
  * never comes back and a reply written before his message never answers it.
  *

@@ -28,7 +28,7 @@ import { STALE_PROMPT_DEFAULT, notAskedYet, runIdOf, staleCardsOf, staleMessage,
 import { STALE_ASKED_MAX, STALE_KEEP_MS, STALE_RUNS_MAX, askedByNode, askedKey, askedNow, prunedStale, runOf, validStale, withStaleRun, type StaleRecord } from '../../../src/core/org/organize/stale-record.js'
 import { ORGANIZE_PROMPT_MAX, OrganizePromptError, promptOf, promptToStore, storedPrompt } from '../../../src/core/org/organize/prompts.js'
 import { OUTDATED_WHY_MAX, outdatedHolds, outdatedWhyOf } from '../../../src/core/org/organize/outdated.js'
-import { decisionHold, readMarks, titleSaid, unseenOn } from '../../../src/core/org/organize/guards.js'
+import { decisionHold, readMarks, titleSaid } from '../../../src/core/org/organize/guards.js'
 
 const NODE = 'node-garden'
 const MOMENT = '2026-12-01T00:00:00.000Z'
@@ -634,12 +634,6 @@ describe('the Outdated flag', () => {
 })
 
 describe('the guards, as plain readings', () => {
-  it('unseenOn: a reply he has not read is unseen, closed or not; a read one is not', () => {
-    const [done, fresh] = [seen('Compost bins turned'), unread('Compost report')]
-    const shared = sharedAnswers([done, fresh])
-    expect([unseenOn(done, NOW, shared), unseenOn(fresh, NOW, shared), unseenOn({ ...fresh, ...CLOSED } as OrgThread, NOW, shared)]).toEqual([false, true, true])
-  })
-
   it('decisionHold names why each kind of decision waits on him, what the node view adds too, and null for a plain thread', () => {
     for (const [kind, t, why] of decisions('Seed order')) expect(decisionHold(t, fileOf([t]), CTX), kind).toBe(why)
     const [plain, other, working] = [seen('Compost bins turned'), unread('Compost report'), thread('Compost working', 'working', [q(90, 'Is it turned?')])]

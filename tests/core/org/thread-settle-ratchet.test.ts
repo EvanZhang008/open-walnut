@@ -107,7 +107,7 @@ describe('every way a thread closes or reads as known without his reaction', () 
     for (const rel of sources('src')) if (rel !== 'src/core/org/thread-complete-close.ts') expect(fs.readFileSync(path.join(ROOT, rel), 'utf8'), rel).not.toMatch(/\bcompleteClosedThread\(/)
     // The Organize key's close (organize/close.action.ts): its one writer closes only what closeStay lets through, which asks it.
     const organize = fs.readFileSync(path.join(ROOT, 'src/core/org/organize/close.action.ts'), 'utf8')
-    expect(organize).toMatch(/export function closeStay[\s\S]*?if \(unseenOn\(t, ctx\.now, shared\)\) return 'unseen';[\s\S]*?if \(waitsOnHim\(t, file/)
+    expect(organize).toMatch(/export function closeStay[\s\S]*?const waits = waitsOnHim\(t, file[^\n]*\n\s*if \(waits\) return waits === 'unread' \? 'unseen' : 'waits';/)
     expect(organize).toMatch(/export function closeFile[\s\S]*?closeStay\(t, file, ctx, shared\) !== null\) return t;[\s\S]*?organizeClosed\(/)
     for (const rel of sources('src')) if (rel !== 'src/core/org/organize/close.action.ts') expect(fs.readFileSync(path.join(ROOT, rel), 'utf8'), rel).not.toMatch(/\borganizeClosed\(/)
   })

@@ -5,6 +5,7 @@
  * a result he has read in Done) is the second switch's.
  */
 import { afterEach, describe, expect, it } from 'vitest'
+import { numbered } from '../../helpers/numbered-threads.js'
 import { emptyThreads, fileMessage, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { DONE_DAY_MS, doneDayPassed, doneKind, drawDoneGroup } from '../../../src/core/org/thread-done-kind.js'
 import { rememberDoneRead, resetDoneReads } from '../../../src/core/org/done-has-result.js'
@@ -107,8 +108,13 @@ describe('it counts for nothing, in a group of its own', () => {
 })
 
 describe('its clock', () => {
+  /** The done card as the store keeps it, nothing on it unread. */
+  const over = (more: Partial<OrgThread> = {}) => { const d = done(more), file = numbered(d.file, at(3), { [d.t.id]: at(3) }); return { file, t: file.threads[0]! } }
+
   it('23 hours after its newest answer it stays, 25 hours it closes, "Done, a day passed", answers known', () => {
-    const { file, t } = done()
+    const { file, t } = over()
+    // With a message on it unread it stays, however long.
+    expect(doneDayFile(numbered(done().file, at(3)), { now: T0 + 90 * 24 * HOUR }).closed).toEqual([])
     const newest = Date.parse(at(2))
     expect(doneDayFile(file, { now: newest + 23 * HOUR }).closed).toEqual([])
     const r = doneDayFile(file, { now: newest + 25 * HOUR })
@@ -121,7 +127,7 @@ describe('its clock', () => {
   })
 
   it('a new message of his resets it: the thread is his again', () => {
-    const { file, t } = done()
+    const { file, t } = over()
     const his = { ...t, state: 'working' as const, messages: [...t.messages, { id: 'tm-dddddd', at: at(60), text: 'Can they come sooner?', via: 'chat' as const }] }
     expect(doneDayFile({ ...file, threads: [his] }, { now: T0 + 30 * HOUR }).closed).toEqual([])
     // Done again after its new answer: the day counts from that answer.
@@ -131,7 +137,7 @@ describe('its clock', () => {
   })
 
   it('the day closes nothing that still waits on him: a decision asked in a task, a linked task running or asking him', () => {
-    const { file, t } = done({ tasks: ['task-shed'] })
+    const { file, t } = over({ tasks: ['task-shed'] })
     const day = T0 + 30 * HOUR
     const running = new Map([['task-shed', { id: 'task-shed', phase: 'IN_PROGRESS' as const }]])
     expect(doneDayFile(file, { now: day, tasks: running }).closed).toEqual([])
@@ -143,18 +149,17 @@ describe('its clock', () => {
     expect(doneDayFile(file, { now: day, tasks: ended, extras }).closed).toEqual([])
   })
 
-  it('the day asks the same: a summary with a proof the answer never showed, or an answer shared with another thread, keeps it', () => {
+  it('a summary with a proof the answer never showed keeps it while he has not read it, and no longer', () => {
     const day = T0 + 30 * HOUR
-    expect(doneDayFile(done({ reply: 'Ordered: twelve trays, receipt at /tmp/garden/trays.pdf' }).file, { now: day }).closed).toEqual([])
-    const { file, t } = done()
-    const other = fileMessage({ ...file, threads: [] }, { text: 'And the pots?', via: 'chat', sid: 'sess-1', at: at(0.5) }).thread
-    const shared = { ...file, threads: [t, { ...other, state: 'answered' as const, messages: other.messages.map((m) => ({ ...m, answer: t.messages[0].answer! })) }] }
-    expect(doneDayFile(shared, { now: day }).closed).toEqual([])
+    const proof = { reply: 'Ordered: twelve trays, receipt at /tmp/garden/trays.pdf' }
+    expect(doneDayFile(numbered(done(proof).file, at(3)), { now: day }).closed).toEqual([])
+    const { file, t } = over(proof)
+    expect(doneDayFile(file, { now: day }).closed).toEqual([t.id])
   })
 
   it('an answered thread never closes by the clock; nor one he watches or snoozed', () => {
-    expect(doneDayFile(done({ doneAt: undefined }).file, { now: T0 + 90 * 24 * HOUR }).closed).toEqual([])
-    expect(doneDayFile(done({ watched: { at: at(3), by: 'human' } }).file, { now: T0 + 30 * HOUR }).closed).toEqual([])
-    expect(doneDayFile(done({ snoozed: { until: at(60 * 48), at: at(3), by: 'human' } }).file, { now: T0 + 30 * HOUR }).closed).toEqual([])
+    expect(doneDayFile(over({ doneAt: undefined }).file, { now: T0 + 90 * 24 * HOUR }).closed).toEqual([])
+    expect(doneDayFile(over({ watched: { at: at(3), by: 'human' } }).file, { now: T0 + 30 * HOUR }).closed).toEqual([])
+    expect(doneDayFile(over({ snoozed: { until: at(60 * 48), at: at(3), by: 'human' } }).file, { now: T0 + 30 * HOUR }).closed).toEqual([])
   })
 })

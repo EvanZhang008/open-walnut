@@ -7,7 +7,7 @@
  *     with it on, only his words on or about the card count);
  *   - nothing on it for him ('done'): it asks the one "nothing waits on him" check (waitsOnHim);
  *   - both, at his press ('both', the Organize key's close): it asks closeStay, which asks that no reply
- *     on it is unseen (organize/guards.ts unseenOn), waitsOnHim, and owesHim.
+ *     on it is unread (waitsOnHim, by thread-status5.ts holdsForHim), and owesHim.
  * A new reason, or a new function writing such a close (a declaration or an arrow, its reason a literal
  * or a variable), fails until it is listed and goes through its check; so does a new caller of
  * settleVerdict that lets a node's own close through (DOORS: closeSettles).
@@ -96,9 +96,9 @@ describe('every close Walnut makes by itself goes through its check', () => {
     }
     // A completed task's cards: its verdict asks waitsOnHim (thread-settle-ratchet.test.ts reads the same).
     expect(read('src/core/org/thread-complete-close.ts')).toMatch(/export function completeCloseVerdict[\s\S]*?const waits = waitsOnHim\(t, file, opts\)/)
-    // The Organize key's close: its verdict asks that nothing on the card is unseen, waitsOnHim, and owesHim.
+    // The Organize key's close: its verdict asks waitsOnHim (which says `unread` of a message that is still his), and owesHim.
     const stay = functions(code(read('src/core/org/organize/close.action.ts'))).find((f) => f.name === 'closeStay')!.body
-    for (const check of [/\bunseenOn\(/, /\bwaitsOnHim\(/, /\bowesHim\(/]) expect(stay, 'closeStay').toMatch(check)
+    for (const check of [/waits === 'unread' \? 'unseen'/, /\bwaitsOnHim\(/, /\bowesHim\(/]) expect(stay, 'closeStay').toMatch(check)
     // Only these writers build such a close.
     for (const rel of sources('src')) {
       for (const f of functions(code(read(rel)))) {

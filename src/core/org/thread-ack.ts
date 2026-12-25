@@ -26,6 +26,7 @@ import { ACK_PLACES, ackHoldsResult, isKnown, KNOWN_CLOSE_MS, knownStep, placedS
 import { cardView, hasThreadNews, PLACE_WHY_MAX, sharedAnswers, snoozedNow, watchedNow } from './thread-view.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { owesHim } from './thread-answer-ack.js';
+import { holdsForHim, type Status5Thread } from './thread-status5.js';
 
 export type { AckWaits } from './thread-known.js';
 
@@ -278,11 +279,13 @@ function owedNow(t: OrgThread, shared: ReadonlySet<string>): boolean {
 function settleOf(t: OrgThread, step: ReturnType<typeof knownStep>, openTasks: ReadonlyMap<string, AckTask>, now: number, shared: ReadonlySet<string>): Settle | null {
   if (step === 'none' || step === 'wait') return null;
   const owed = (): boolean => owedNow(t, shared);
-  if (step === 'close' || step === 'tell') return owed() ? null : { step };
+  // Something new, or any message on it that still waits on him by its own status: no close goes over it (thread-settle.ts waitsOnHim).
+  const news = (): boolean => hasThreadNews(t, shared) || holdsForHim(t as unknown as Status5Thread, now);
+  if (step === 'close' || step === 'tell') return owed() ? null : { step: step === 'close' && news() ? 'show' : step };
   if (step !== 'place') return { step };
   const r = ackOutcome(t, openTasks);
   if (r.outcome !== 'closed') return { step: 'place', to: r.outcome, why: ackWhy(r) };
-  if (hasThreadNews(t, shared)) return { step: 'show' };
+  if (news()) return { step: 'show' };
   // He watches or snoozed it: it stays in his hands, waiting, and settles as Walnut's waiting one does.
   if (watchedNow(t)) return { step: 'place', to: 'waiting', why: 'nothing on it is open; you watch it' };
   if (snoozedNow(t, now)) return { step: 'place', to: 'waiting', why: 'nothing on it is open; you snoozed it' };

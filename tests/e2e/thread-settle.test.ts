@@ -95,15 +95,16 @@ async function seed(threads: OrgThread[]): Promise<void> {
 /**
  * A thread he asked, read and thanked on an hour ago, as the walk above leaves one: it settles
  * (`th-5e7100b1` below), so each other one stays for what `over` or `replySid` changes alone. Each its own
- * answer: one chat reply filed under several of his threads settles none of them (shared_answer).
+ * answer: one chat reply filed under several of his threads settles none of them he has not read it on.
+ * His thanks is over an hour old: one with no reply yet holds its card while its turn may still run (OPEN_WORD_MS).
  */
 function standing(id: string, over: Partial<OrgThread> = {}, replySid = SID): OrgThread {
   const n = id.slice(3)
   return {
-    id, title: `Standing ${id}`, titled: true, state: 'answered', createdAt: ago(60), updatedAt: ago(54), by: `task:${flow.taskId}`,
+    id, title: `Standing ${id}`, titled: true, state: 'answered', createdAt: ago(90), updatedAt: ago(74), by: `task:${flow.taskId}`,
     messages: [
-      { id: `tm-${n}`, at: ago(60), text: 'Which mulch suits the rose bed?', via: 'chat', sid: SID, answer: { text: `Bark mulch, two inches deep (${id.slice(-2)}).`, at: ago(59), sid: SID } },
-      { id: `tm-${n}2`, at: ago(55), text: THANKS, via: 'follow-up', sid: SID, act: true, answer: { text: `You are welcome (${id.slice(-2)}).`, at: ago(54), sid: replySid, part: true, forAct: true } },
+      { id: `tm-${n}`, at: ago(90), text: 'Which mulch suits the rose bed?', via: 'chat', sid: SID, answer: { text: `Bark mulch, two inches deep (${id.slice(-2)}).`, at: ago(89), sid: SID } },
+      { id: `tm-${n}2`, at: ago(75), text: THANKS, via: 'follow-up', sid: SID, act: true, ...(replySid === SID ? {} : { answer: { text: `You are welcome (${id.slice(-2)}).`, at: ago(74), sid: replySid, part: true, forAct: true } }) },
     ],
     ...over,
   }
@@ -122,7 +123,7 @@ describe('a thread with nothing left for him closes by itself', () => {
       // In needs: a decision of his.
       standing('th-5e7100a2', { state: 'needs', needsAt: ago(53) }),
       // The node opened it.
-      standing('th-5e7100a3', { opener: { text: 'A mail about the seed order came in.', at: ago(61), from: 'mail', by: `task:${flow.taskId}` } }),
+      standing('th-5e7100a3', { opener: { text: 'A mail about the seed order came in.', at: ago(91), from: 'mail', by: `task:${flow.taskId}` } }),
     ])
     await threads(false)
     await allOpen(['th-5e7100a0', ...STAY])

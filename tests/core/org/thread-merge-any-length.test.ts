@@ -327,7 +327,7 @@ describe('what the merge does not touch (review of 2026-12-24)', () => {
     const m = mergeThreads(fileOf(from, into), FROM, INTO, BY, JOINED, {})
     expect([m.thread.state, summaryUnread(m.thread)]).toEqual(['answered', true])
     const verdict = settleVerdict(m.thread, m.file, { now: Date.parse('2026-12-28T09:00:00.000Z') } as Parameters<typeof settleVerdict>[2])
-    expect(verdict).toEqual({ closes: false, why: 'not_seen_on_card' })
+    expect(verdict).toEqual({ closes: false, why: 'unread' })
     // His Acknowledge from before holds no result that came after it: the node's done line may not close it.
     const acked = { ...m.thread, known: undefined, reactedAt: at(12), ackedAt: at(12), messages: m.thread.messages.filter((x) => x.id !== 'tm-0000000c9e25') } as OrgThread
     expect([ackHoldsResult(acked), saidMoreSinceAck(acked)]).toEqual([false, true])

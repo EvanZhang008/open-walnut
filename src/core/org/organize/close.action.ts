@@ -5,7 +5,7 @@
  * opened again only while the close that stands is this one, never against a close he made since.
  *
  *   eligible  open, not moved away, not watched, not snoozed, nothing on it he has not seen (rule 2,
- *             guards.ts unseenOn), nothing on it waiting on him (thread-settle.ts waitsOnHim, with
+ *             thread-status5.ts holdsForHim), nothing on it waiting on him (thread-settle.ts waitsOnHim, with
  *             what the node's view adds) or on his decision, no question of his still owed an answer
  *             (thread-answer-ack.ts owesHim), and its state answered (a finished thread is answered);
  *   the read  when a model is reachable it reads the eligible cards with the prompt in force, in
@@ -57,7 +57,7 @@ import { splitEarlier } from '../thread-reply-view.js';
 import { cardView, sharedAnswers, snoozedNow, watchedNow } from '../thread-view.js';
 import { lineEndedAsk, type OrgThread, type ThreadsFile, type ThreadWriter } from '../threads-model.js';
 import { CLOSE_WHY } from './closed-words.js';
-import { decisionHold, guardedWrite, unseenOn, type GuardContext } from './guards.js';
+import { decisionHold, guardedWrite, type GuardContext } from './guards.js';
 import { outdatedOf } from './outdated.js';
 import { NEVER_ALWAYS, type OrganizeAction } from './types.js';
 
@@ -109,9 +109,9 @@ export function closeStay(t: OrgThread, file: Pick<ThreadsFile, 'taskId' | 'thre
   if (t.movedTo) return 'moved';
   if (watchedNow(t)) return 'watched';
   if (snoozedNow(t, ctx.now)) return 'snoozed';
-  if (unseenOn(t, ctx.now, shared)) return 'unseen';
   if (decisionHold(t, file, ctx)) return 'decision';
-  if (waitsOnHim(t, file as ThreadsFile, { now: ctx.now, ...(ctx.tasks ? { tasks: ctx.tasks } : {}), ...(ctx.extras ? { extras: ctx.extras } : {}) })) return 'waits';
+  const waits = waitsOnHim(t, file as ThreadsFile, { now: ctx.now, ...(ctx.tasks ? { tasks: ctx.tasks } : {}), ...(ctx.extras ? { extras: ctx.extras } : {}) });
+  if (waits) return waits === 'unread' ? 'unseen' : 'waits';
   if (owesHim(cardView(t, shared, { reply: true }))) return 'owed';
   // A finished thread (thread-done-kind.ts) stands answered too: the state is the one check.
   if (t.state !== 'answered' && !doneKind(t)) return 'state';

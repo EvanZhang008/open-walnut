@@ -68,15 +68,6 @@ export const DONE_KINDS_CLAUSE = {
   nothing: 'finished and nothing for him to look at: what he picked, carried out as he picked, a link to it or not, or a result he acknowledged; he expects it done, so a card to read makes him acknowledge his own choice. Never so: an answer to his question, only started, failed, other than he picked, or news he does not have',
 } as const;
 
-/** A link, or an absolute or home path: a proof he may open. */
-const PROOF = /https?:\/\/[^\s"'<>)]{1,300}|(?:^|[^\w/.~-])~?\/[^\s"'<>)]{1,300}/;
-/** The proofs `text` names (links, absolute or home paths), trimmed of trailing marks. Pure. */
-export function proofsIn(text: string | undefined): string[] {
-  if (!text) return [];
-  const g = new RegExp(PROOF.source, 'g');
-  return [...text.matchAll(g)].map((m) => m[0].replace(/^[^~/h]+/, '').replace(/[.,;:!?`*_]+$/, '')).filter(Boolean);
-}
-
 /** A done thread whose newest answer is DONE_DAY_MS old. Pure. */
 export function doneDayPassed(t: DoneShape, now: number): boolean {
   return doneKind(t) && now - Date.parse(newestAnswerOf(t)) >= DONE_DAY_MS;

@@ -22,6 +22,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { readAfter, seenFrom } from '../../../src/core/org/thread-view.js'
+import { numbered } from '../../helpers/numbered-threads.js'
 import { emptyThreads, fileMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { settleVerdict } from '../../../src/core/org/thread-settle.js'
 
@@ -88,7 +89,8 @@ describe('seen and reacted are judged from when he could first see the answer', 
       const t: OrgThread = { ...one.thread, state: 'answered', reply: 'About three months.', replyAt: at(5), lineReplyAt: at(5), reply_by: 'task:garden-lead',
         messages: [{ ...one.thread.messages[0]!, answer: { text: 'About three months in warm weather.', at: at(5), sid: SID, ...(filedAt ? { filedAt } : {}) } },
           { id: 'tm-cccc03', at: at(10), text: 'ok thanks', via: 'chat', sid: SID, act: true }] }
-      return { ...one.file, threads: [t] }
+      // Each message marked read: when he could first see the answer is what is asked here.
+      return numbered({ ...one.file, threads: [t] }, at(18), { [t.id]: at(18) })
     }
     const verdict = (f: ThreadsFile) => settleVerdict(f.threads[0]!, f, { now: T0 + 3 * 3_600_000 })
     // Heard live (filed when it ended): his 01:40 message comes after it, so he saw it.

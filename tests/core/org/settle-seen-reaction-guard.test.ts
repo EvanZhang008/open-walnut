@@ -10,6 +10,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { numbered, readUpTo } from '../../helpers/numbered-threads.js'
 import { emptyThreads, fileMessage, updateThread, type OrgThread, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { actsOnly, OPEN_WORD_MS, reactedOnCard, settleVerdict, standsAfterAct, waitsOnHim } from '../../../src/core/org/thread-settle.js'
 import { exchangesOf } from '../../../src/core/org/thread-view.js'
@@ -84,9 +85,11 @@ describe('a reaction of his on the card makes the exchange before it known', () 
     expect(r.thread.messages[1]!.act).toBe(true)
     expect(reactedOnCard(ex[1]!)).toBe(true)
     expect(standsAfterAct(r.thread)).toBe(true)
-    // The node's reply to his act, as a working line's part files it (forAct), in his session: still nothing for him.
-    const replied = withReply(r.file, { text: 'You are welcome.', at: at(10.1), sid: SID, part: true, forAct: true })
-    expect(settleVerdict(replied.threads[0]!, replied, { now: T0 + 60 * 60_000 }).closes).toBe(true)
+    // The node's reply to his act, as a working line's part files it (forAct), in his session: nothing for him by
+    // itself, so the card closes once no message on it is unread, that reply too (2026-12-25).
+    const replied = numbered(withReply(r.file, { text: 'You are welcome.', at: at(10.1), sid: SID, part: true, forAct: true }), at(11), { [r.thread.id]: at(10) })
+    expect(verdictOf(replied)).toEqual({ closes: false, why: 'unread' })
+    expect(verdictOf(readUpTo(replied, { [r.thread.id]: at(11) })).closes).toBe(true)
   })
 
   it('his words with news of their own on the card: the answer before them known, a request of his', () => {

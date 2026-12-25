@@ -1,6 +1,6 @@
 /**
  * Every question keeps its own answer (threads_reply_is_card, phase 2; src/core/org/reply-part-answers.ts,
- * threads-model.ts setAnswers and answerShareable): a line's part is filed as the answer under each
+ * threads-model.ts setAnswers): a line's part is filed as the answer under each
  * message of his in its thread the turn answered, the whole reply read from the chat never goes over
  * it (in either order), and a part is never "one reply to this and another thread". With no part
  * written (the switch off, a reply with no line) every answer is filed as before. Invented garden data.
@@ -10,7 +10,7 @@ import { byMessage, heldBackAnswers, partAnswers } from '../../../src/core/org/r
 import { queueFateOf, type QueuedLine, type QueuedLines } from '../../../src/core/org/reply-queued.js'
 import { cardOpenLine, cardTagLine, readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
 import { linesByMessage } from '../../../src/core/org/turn-words.js'
-import { answerShareable, emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread, THREAD_ANSWER_MAX, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread, THREAD_ANSWER_MAX, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { beforeOwnReply, SHORT_ANSWER, type TurnOwn } from '../../../src/core/org/thread-answer-write.js'
 import { waitsOnHim } from '../../../src/core/org/thread-settle.js'
 import { ackAnswerOn } from '../../../src/core/org/thread-answer-ack.js'
@@ -270,24 +270,6 @@ describe('a later turn\'s part never replaces an earlier turn\'s answer', () => 
     const { f, id, q1 } = oneQuestion()
     const held = setAnswers(f, new Map([[q1, { text: 'Looking into the fence now.', at: at(2), part: true, interim: true }]])).file
     expect(msgs(filed(held, line(id, FENCE), { ids: ['msg-turn2'], texts: [line(id, FENCE)] }), id)[0].answer).toMatchObject({ text: FENCE, part: true })
-  })
-})
-
-describe('a part is never shared with another thread', () => {
-  it('answerShareable: a whole reply may be, a part never', () => {
-    expect(answerShareable({})).toBe(true)
-    expect(answerShareable({ part: true })).toBe(false)
-    expect(answerShareable(undefined)).toBe(false)
-  })
-
-  it('the settle rule: one whole reply under two threads stays shared_answer; one part two lines shared is not', () => {
-    const { f, fence, seeds } = twoThreads()
-    const answered = (x: ThreadsFile) => [fence, seeds].reduce((g, id) => updateThread(g, id, { state: 'answered' }, BY, at(11), undefined, { line: true }).file, x)
-    const ids = [msgs(f, fence)[1].id, msgs(f, seeds)[0].id]
-    const wholeBoth = answered(setAnswers(f, new Map(ids.map((id) => [id, { text: WHOLE, at: at(10) }]))).file)
-    expect(waitsOnHim(wholeBoth.threads.find((t) => t.id === seeds)!, wholeBoth, { now: Date.parse(at(12)) })).toBe('shared_answer')
-    const partBoth = answered(setAnswers(f, new Map(ids.map((id) => [id, { text: WHOLE, at: at(10), part: true }]))).file)
-    expect(waitsOnHim(partBoth.threads.find((t) => t.id === seeds)!, partBoth, { now: Date.parse(at(12)) })).not.toBe('shared_answer')
   })
 })
 

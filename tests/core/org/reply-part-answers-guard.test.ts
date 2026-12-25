@@ -310,9 +310,4 @@ describe('every answer filed under a message goes through the rule that keeps a 
   it('every write of a thread\'s task list is listed, and says whether it hands work on', () => {
     expect(taskListWrites()).toEqual(Object.keys(TASK_LIST_WRITES).sort())
   })
-
-  it('a part is never "shared with another thread" where the shared notion is read outside the view', () => {
-    // The view's sharedAnswers (thread-view.ts) is the other reader; the settle rule asks the same.
-    expect(code('src/core/org/thread-settle.ts')).toMatch(/answerShareable\(m\.answer\) && open\.some\(\(a\) => answerShareable\(a\) && sameAnswer\(a, m\.answer!\)\)/)
-  })
 })
