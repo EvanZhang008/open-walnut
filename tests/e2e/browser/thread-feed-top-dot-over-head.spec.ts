@@ -130,6 +130,15 @@ for (const { name, view, phone } of VIEWS) {
     // The middle of the list, a card cut by the top edge: its name is pinned there.
     await page.locator(BOX).evaluate((el) => { el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) / 2) })
     await settled(page, BOX)
+    // The last 200 px of that card in his view, its name still pinned, and the next card under it. Since 2026-12-24 each
+    // message of a Request has its own Acknowledge, so a card is taller than a phone's list: in the middle he saw one alone.
+    await page.locator(BOX).evaluate((el) => {
+      const bar = el.querySelector('[data-testid="org-threads"] > [data-thread-list-bar]')?.getBoundingClientRect()
+      const edge = Math.max(el.getBoundingClientRect().top, bar?.bottom ?? 0)
+      const cut = Array.from(el.querySelectorAll('[data-testid="org-thread"]:not([data-copy])')).map((c) => c.getBoundingClientRect()).find((r) => r.top < edge && r.bottom > edge)!
+      el.scrollTop += Math.round(cut.bottom - edge - 200)
+    })
+    await settled(page, BOX)
     expect(await page.locator(BOX).evaluate((el) => el.scrollTop)).toBeGreaterThan(100)
     await page.mouse.move(5, 5)
     await expect.poll(() => Date.now() - wrote, { timeout: 60_000, intervals: [500], message: 'the page wrote nothing to the list for 8 s' }).toBeGreaterThan(8_500)
