@@ -134,7 +134,7 @@ const CASES: Record<string, Case> = {
   // Progress with something for him to read: opens it, out of his sight while the work goes on.
   working_news: { reply: (p, f) => `${own(f)}\n${NEWS}\n<walnut-card thread="${p}" state="working"/>`, walnut: () => ({ opens: 'open', view: { state: 'working', group: 'working' }, words: /bucket of lime/ }) },
   answered: { reply: (p, f) => `${own(f)}\nThe soil test came back: the bed needs lime before sowing.\n<walnut-card thread="${p}" state="answered"/>`, walnut: () => ({ opens: 'open', view: { state: 'answered', group: 'read', news: true }, words: /lime/ }) },
-  done: { reply: (p, f) => `${own(f)}\n<walnut-card thread="${p}" state="done"/>`, walnut: () => ({ opens: 'shut' }) },
+  done: { reply: (p, f) => `${own(f)}\n<walnut-card thread="${p}" state="done" needs="nothing"/>`, walnut: () => ({ opens: 'shut' }) },
   needs: {
     reply: (p, f) => `${own(f)}\n${withAfterPick('The shop has two seed mixes left.')}\n<walnut-card thread="${p}" state="needs" ask="Which seed mix for the bed?" options="Early mix;Late mix" kind="user_own" why="his own garden and his own choice of crop"/>`,
     walnut: () => ({ opens: 'open', view: { state: 'needs', group: 'needs' } }),

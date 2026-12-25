@@ -78,6 +78,15 @@ async function typeIntoChat(text: string, threadId?: string): Promise<string> {
   return rows[0].message
 }
 
+/** The note Walnut sends the session for a decision line it did not write (reply-card-told.ts decisionNote), taken off the queue as the session's next turn takes it. */
+async function takeRefusedNote(thread: string): Promise<void> {
+  await vi.waitFor(async () => { expect(await getQueue(LEAD_SID)).toHaveLength(1) }, { timeout: 20_000, interval: 300 })
+  const rows = await markNextProcessing(LEAD_SID)
+  expect(rows[0].message).toContain('outcome="card-line-late"')
+  expect(rows[0].message).toContain(`the decision on ${thread} was not put to him`)
+  await removeProcessed(LEAD_SID, rows.map((r) => r.id))
+}
+
 let seq = 0
 /** The chat as its CLI writes it: his line as it reached the model (hints and all), then the answer. */
 async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string }>): Promise<void> {
@@ -214,6 +223,7 @@ describe('a reply is its thread\'s reply', () => {
     await new Promise((r) => setTimeout(r, 1500))
     // Not put to him: what the thread says is its earlier result, not this decision's background. Nothing changed.
     expect(await threadOf(butt)).toMatchObject({ state: 'answered', reply: full })
+    await takeRefusedNote(butt)
     // The same decision with what it is about: put to him, its summary under the question.
     const SUMMARY = 'The oak butt lasts longer and costs 40 more than the plastic one; both fit by the shed door.'
     const again = await typeIntoChat('So which one do I pick?')
@@ -232,6 +242,7 @@ describe('a reply is its thread\'s reply', () => {
     const after = await threadOf(lid)
     expect(after.state).not.toBe('needs')
     expect(after.reply ?? '').not.toContain('A hinged lid or a loose one?')
+    await takeRefusedNote(lid)
   }, 90_000)
 
   it('the session\'s merge call joins his new message to the thread it belongs to', async () => {
