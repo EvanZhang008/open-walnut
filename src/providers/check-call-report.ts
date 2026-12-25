@@ -37,10 +37,11 @@ export const CLIENT_REFUSAL_CODES: ReadonlySet<string> = new Set([
 
 /**
  * The API's 403 codes that refuse a caller for what it is, the same at every run: only a person, or
- * only the user at that computer, may do it (a script never is one), or only on its own host.
+ * only the user at that computer, may do it (a script never is one), or only on its own host; or a
+ * private task's card, which the check's task may not read (core/org/card-read-brake.ts).
  */
 export const PERMANENT_REFUSAL_CODES: ReadonlySet<string> = new Set([
-  'local_only', 'human_only', 'person_at_this_machine', 'owner_only', 'mode_above_caller',
+  'local_only', 'human_only', 'person_at_this_machine', 'owner_only', 'mode_above_caller', 'private_card',
 ])
 
 /**

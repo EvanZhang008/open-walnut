@@ -3,7 +3,7 @@
  * too"; 2026-10-27, the user: "all human action can be done by agent also"). A route or op that
  * refuses a session caller for being one is a door only a person has. The refusals left are the
  * team charter's approval rules (outward sends, spending, credentials, permissions, deleting cloud
- * resources or data) and two brakes, each listed here with its reason.
+ * resources or data) and the brakes, each listed here with its reason.
  *
  * A new refusal fails this test. Let the agent through and record who did it (`by`), or, for a
  * new approval rule, list it here with its charter category.
@@ -16,7 +16,7 @@ const ROOT = path.resolve(__dirname, '../..');
 const SRC = path.join(ROOT, 'src');
 
 /** A refusal's code or its message ("Only the user ...", "... is the user's to change"), as a string literal. */
-const MARKER = /['"`](?:human_only|person_at_this_machine|human-approval-required|own_session|out_of_reach|person_words_kept)['"`]|['"`]Only (?:the user|a human|a person|you, at this computer)\b|user\\?'s to change/g;
+const MARKER = /['"`](?:human_only|person_at_this_machine|human-approval-required|own_session|out_of_reach|person_words_kept|private_card)['"`]|['"`]Only (?:the user|a human|a person|you, at this computer)\b|user\\?'s to change/g;
 
 /** A file's code without its comments: a comment that names a refusal refuses nothing. */
 function code(file: string): string {
@@ -68,6 +68,7 @@ const APPROVAL_RULES: Record<string, { markers: number; rule: string }> = {
   'src/web/routes/topics-v1.ts': { markers: 2, rule: 'outward: confirming a person an agent added to a topic, after which Walnut mails them outside Walnut, and choosing the mailbox a topic emails from, which sends in the user\'s name; a session may add the person and read the choice, only the user\'s own yes confirms them or picks the mailbox (core/topics/topic-post.ts confirmMember, chooseTopicMail). One refusal (personOnly) serves both, and the user\'s own words: a caller with no session that is not a person (a script, a browser under automation on his install, routes/person-caller.ts) is never the topic\'s "user" author, since his words are mailed out and acted on; a session always posts as its own task' },
   'src/core/sessions/person-row-guard.ts': { markers: 1, rule: 'deleting data: words the user typed that still wait in a session\'s queue are removed or rewritten only by him (2026-12-02 audit of a lost card reply); every caller still removes or edits an agent\'s and Walnut\'s rows, and his row stays and goes to the session as his message' },
   'src/core/sessions/session-control-guard.ts': { markers: 2, rule: 'brake: a session stopping or restarting itself would cut off its own turn' },
+  'src/core/org/card-read-brake.ts': { markers: 1, rule: 'brake: a private task\'s card is read by the user, its holder, the tasks above the holder and the tasks it lists; any other caller is told which task to ask (2026-12-25, the lead\'s decision for the user). It depends on which task asks, never on the caller being a session' },
   'src/web/routes/vault-notes-v1.ts': { markers: 2, rule: 'credentials: a locked note is sealed with the Passwords master password, so reading, saving, locking or unlocking one, and restoring its key, needs the person\'s vault session (2026-11-24, the user: "only huamn can edit it, or ai can also do it wiht my password"); an agent reads or edits one through its ask, which the person approves with the master password' },
   'src/web/routes/hidden-notes-v1.ts': { markers: 2, rule: 'permissions: hiding a note from every agent tool, or unhiding it, is the person\'s own choice of what agents may read (2026-11-25, the user: a hidden note is plain text that no tool may use)' },
 };
@@ -77,7 +78,8 @@ const APPROVAL_RULES: Record<string, { markers: number; rule: string }> = {
  * how many markers each holds, and what it reads them for.
  */
 const CODE_READERS: Record<string, { markers: number; why: string }> = {
-  'src/providers/check-call-report.ts': { markers: 2, why: 'a trigger check\'s call refused for what a script is (only a person may do it) never runs at any later run: its task is told to fix the check' },
+  'src/providers/check-call-report.ts': { markers: 3, why: 'a trigger check\'s call refused for what a script is (only a person may do it), or for a private card its task may not read, never runs at any later run: its task is told to fix the check' },
+  'src/core/org/threads-model.ts': { markers: 1, why: 'the error codes\' type: names private_card, refuses nothing (card-read-brake.ts does)' },
 };
 
 function sourceFiles(dir: string): string[] {
