@@ -44,6 +44,7 @@ const NOT_A_MESSAGE_COPY: Record<string, string> = {
   'ios-native/Walnut/Views/Settings/RoutineGroups.swift#oneLine': "a routine's run error or delivery summary, not a chat message",
   'ios-native/Walnut/Views/Tasks/GlobalSearchSection.swift#normalizedSnippetText': "only compares the server's search snippet (search.ts extractSnippet masks it) with the title",
   'ios-native/Walnut/Stores/SessionSentRuns.swift#thinkingLine': "a thinking step's first line, in its own turn (the web exempts the same)",
+  'ios-native/Walnut/Views/Org/OrgThreadRequestTitle.swift#head': "finds the \"You asked:\" that opens an answer: the line is drawn as that answer's title in its own box, the rest whole under it",
   'ios-native/Walnut/Views/Org/OrgCardTurnFeed.swift#head': 'a comparison key for a live turn, never drawn',
   'ios-native/Walnut/Stores/SessionConversationStore.swift#clipProvisional': 'the live reply itself in its own bubble, cut where the server cuts it',
   'ios-native/Walnut/Core/PeerMessagePresentation.swift#shortLine': "an envelope's sender and the title its sender wrote, not cut from the message",

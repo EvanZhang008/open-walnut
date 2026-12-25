@@ -55,6 +55,7 @@ const NOT_A_NOTICE: Record<string, string> = {
   'Views/Chat/ComposerFileCard.swift:ComposerFileCard': 'an attached file in the composer: its cross removes the file, it is not a notice',
   'Views/Chat/MessageRow.swift:NotificationCard': 'a message of the transcript, folded by its own chevron',
   'Views/Inbox/EmailItemCard.swift:EmailItemCard': 'a letter\'s content (an email item), not a notice over the page',
+  'Views/Org/OrgThreadMergedIn.swift:OrgThreadMergedInLine': 'a line of a thread\'s card that names a thread merged into it: the card\'s content, kept with it',
   'Views/Org/OrgThreadsView.swift:OrgThreadCard': 'a thread of the Threads list: the list\'s content, moved by its own actions',
   'Views/Sessions/ThreadsOnlyFlights.swift:ThreadsOnlyPendingCard': 'his message on its way to its thread, in Pending triage: the list\'s content, replaced by its thread\'s card',
   'Views/Sessions/Changes/SessionFileDiffView.swift:DiffCommentCard': 'a review comment on a line of a diff: its cross deletes the comment',
