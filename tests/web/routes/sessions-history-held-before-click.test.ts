@@ -106,6 +106,8 @@ const connection = {
   },
 }
 const times = { checkEvery: 3_600_000, afterChange: 30, afterStart: 0, pace: 1 }
+/** For an open that must come before the fetch a change brings, however slow the machine. */
+const FETCH_LATER = { times: { ...times, afterChange: 500 } }
 let held: HeldBeforeClick
 const start = async (deps: Partial<HeldDeps> = {}) => {
   held = await startHeldBeforeClick({
@@ -234,6 +236,7 @@ describe('the open of a chat whose page is held', () => {
 
 describe('a held page stands only while both proofs do', () => {
   it('an event of the chat: the next open asks the host; after its turn ends the page is held again, with the turn', async () => {
+    await start(FETCH_LATER)
     const sid = await opened(await chat())
     status(sid, 'running')
     await write(sid, 5)
@@ -241,7 +244,7 @@ describe('a held page stands only while both proofs do', () => {
     expect(during.line).toMatchObject({ held: 'running' })
     expect(during.texts).toContain(`question 5 of ${sid}`)
     link.reset()
-    await sleep(100)
+    await sleep(FETCH_LATER.times.afterChange + 100)
     // Nothing is fetched while the turn runs.
     expect(link.asks()).toEqual([])
     status(sid, 'idle')
@@ -288,7 +291,7 @@ describe('a held page stands only while both proofs do', () => {
 
   it('a change while the page is fetched leaves no proof', async () => {
     // The chat's own next fetch comes well after what is looked at here.
-    await start({ times: { ...times, afterChange: 400 } })
+    await start(FETCH_LATER)
     for (const change of [(sid: string) => write(sid, 6), async (sid: string) => { result(sid) }]) {
       const sid = await chat()
       await get(sid)
@@ -343,6 +346,7 @@ describe('a held page stands only while both proofs do', () => {
       expect(heldProofOf(sid)).toBeUndefined()
     }
     // Rewound after its page was held: not shown from that moment on, and let go.
+    await start(FETCH_LATER)
     const sid = await opened(await chat())
     rowSays.set(sid, { inPlaceRewinds: [cut] })
     noteSessionHistoryRewound(sid)
