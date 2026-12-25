@@ -232,7 +232,7 @@ export function ConversationList({ threads, root, handle, from, name, waiting, .
   }, [threads, shared, now, facts, made, keepsAnswered, staysNow, holds, stood]); // eslint-disable-line react-hooks/exhaustive-deps -- `holds`: the part of staysNow() it reads
   // What is for him, and the rest under one line at the end. What he sent from an item stays above as it becomes one.
   // One his press greyed is under it from the next visit on, though the list still holds the press.
-  const greys = useAckStaysOf((m) => (m.stays.size ? list.filter((c) => greyedIn(m, c)).map((c) => c.id).join('\n') : ''));
+  const greys = useAckStaysOf((m) => (m.stays.size ? list.filter((c) => (c.b ? greyedIn(m, c) : cardGreyed(m, c.t.id))).map((c) => c.id).join('\n') : ''));
   const greyed = useMemo(() => new Set(greys.split('\n')), [greys]);
   const sentHere = sent.current.order === order ? sent.current.from : NONE;
   const { top, rest, open: restOpen, setOpen: openRest } = useForHim(name, turn, list, itemId, (c) => (!greyed.has(c.id) && (!c.b || !(c.read || c.his))) || sentHere.some((x) => x.thread === c.t.id && c.b!.messages.some((m) => filedAs(x.s, m))), from);

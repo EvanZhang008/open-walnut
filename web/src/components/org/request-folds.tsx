@@ -125,19 +125,21 @@ const busy = (card: Element): boolean => (!!document.activeElement?.matches(FIEL
   || [...card.querySelectorAll<HTMLTextAreaElement>('textarea')].some((x) => !!x.value.trim()) || !!card.querySelector('[aria-pressed="true"][data-testid*="mic"], [data-recording]');
 
 /**
- * What stands still in `card` as rows over it fold: the first row he sees that is no line and none that folds, else a line,
- * else its name. Never its name first: pinned, it is at the top of his view wherever the rows under it go (2026-12-25: a
- * Request folded over the decision he read threw it 425 px up).
+ * What can stand still in `card` as others of it fold, best first: the rows he sees that ask him or are not done with, then
+ * the other whole ones, then the lines. A row that folds is drawn as another element, so the first of these still there
+ * after it is the one held. Never the card's name: pinned, it is at the top of his view wherever the rows under it go
+ * (2026-12-25: a Request folded over the decision he read threw it 425 px up). `folding`: the rows that fold now.
  */
-function heldRow(card: Element, view: DOMRect): Element {
-  const head = card.querySelector('.org-thread-head'), pin = head ? head.getBoundingClientRect() : null;
-  const from = Math.max(view.top, pin && pin.top <= view.top + 1 ? pin.bottom : view.top);
-  const rows = [...card.querySelectorAll<HTMLElement>('.org-thread-boxes > li')].filter((x) => { const r = x.getBoundingClientRect(); return r.bottom > from + 1 && r.top < view.bottom; });
-  return rows.find((x) => !x.dataset.late && !x.matches('.org-request-fold, .is-line')) ?? rows.find((x) => !x.dataset.late) ?? head ?? card;
+function heldRows(card: Element, view: DOMRect, folding: readonly Element[] = []): HTMLElement[] {
+  const pin = card.querySelector('.org-thread-head')?.getBoundingClientRect();
+  const from = pin && pin.top <= view.top + 1 ? Math.max(view.top, pin.bottom) : view.top;
+  const rows = [...card.querySelectorAll<HTMLElement>('.org-thread-boxes > li')].filter((x) => { const r = x.getBoundingClientRect(); return r.bottom > from + 1 && r.top < view.bottom && !folding.includes(x); });
+  const rank = (x: HTMLElement) => (x.matches('.org-request-fold, .is-line') ? 2 : x.matches('.is-decision') || !!x.querySelector('[data-needs-him]') || !x.matches('[data-grey], [data-late]') ? 0 : 1);
+  return rows.sort((a, b) => rank(a) - rank(b));
 }
 
-/** Folds what `how` says of a card (none: all he is done with), what stands at `el` held where it is. */
-type Fold = (el: Element | null, how?: () => () => void) => void;
+/** Folds what `how` says of a card (none: all he is done with); the first of `rows` still there after it is held where it is. `must`: with none left, or none that holds, nothing folds. */
+type Fold = (rows: readonly Element[], how?: () => () => void, must?: boolean) => void;
 
 /**
  * Folds the card of `ground` again once he does not see it. `rests`: how many of its messages a fold would take now that
@@ -146,19 +148,21 @@ type Fold = (el: Element | null, how?: () => () => void) => void;
  */
 export function useFoldAway(id: string, ground: RefObject<HTMLElement | null>, on: boolean): Fold {
   const [turn, redraw] = useState(0);
-  const held = useRef<{ el: Element; at: Place; top: number; undo: () => void } | null>(null);
-  const fold = useLeanCallback((el: Element | null, how: () => () => void = () => drawAnew(id)) => {
+  const held = useRef<{ rows: { el: Element; at: Place; top: number }[]; undo: () => void; must: boolean } | null>(null);
+  const fold = useLeanCallback((rows: readonly Element[], how: () => () => void = () => drawAnew(id), must = false) => {
     const undo = how();
-    held.current = el && { el, at: placeInList(el), top: el.getBoundingClientRect().top, undo };
+    held.current = rows.length ? { rows: rows.map((el) => ({ el, at: placeInList(el), top: el.getBoundingClientRect().top })), undo, must } : null;
     redraw((n) => n + 1);
   }, [id]);
   useLayoutEffect(() => {
     const h = held.current;
     held.current = null;
     if (!h) return;
-    if (h.el.isConnected) {
-      keepAt(h.el, h.at);
-      if (Math.abs(h.el.getBoundingClientRect().top - h.top) <= 1) return;
+    const stands = h.rows.find((x) => x.el.isConnected);
+    if (!stands && !h.must) return;
+    if (stands) {
+      keepAt(stands.el, stands.at);
+      if (Math.abs(stands.el.getBoundingClientRect().top - stands.top) <= 1) return;
     }
     h.undo();
     redraw((n) => n + 1);
@@ -175,8 +179,8 @@ export function useFoldAway(id: string, ground: RefObject<HTMLElement | null>, o
       const seenIn = (x: Element) => { const r = x.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom; };
       // The list's first card in view, never this one's own when it is below: every card in view folds now, and each asks for one hold.
       const top = [...document.querySelectorAll('.org-thread')].find((x) => scrollerOf(x) === box && seenIn(x)) ?? card;
-      const held = [...top.querySelectorAll<HTMLElement>('[data-needs-him], .org-request-title')].find(seenIn) ?? top.querySelector('.org-thread-head');
-      if (held && box) holdInBox(box, { el: held });
+      const held = heldRows(top, view);
+      if (held[0] && box) holdInBox(box, { el: held[0] });
       fold(held);
     };
     const look = new IntersectionObserver((entries) => {
@@ -192,11 +196,11 @@ export function useFoldAway(id: string, ground: RefObject<HTMLElement | null>, o
       if (busy(card)) return;
       // Under what he reads it moves nothing; over it, the list's keeper holds the card he reads.
       const view = (box ?? document.documentElement).getBoundingClientRect();
-      if (card.getBoundingClientRect().top >= view.bottom) { fold(null); return; }
+      if (card.getBoundingClientRect().top >= view.bottom) { fold([]); return; }
       const next = [...document.querySelectorAll('.org-thread')].find((x) => x !== card && scrollerOf(x) === box && x.getBoundingClientRect().bottom > view.top && x.getBoundingClientRect().top < view.bottom);
       if (!next || !box) return;
-      const inner = heldRow(next, view);
-      holdInBox(box, { el: inner });
+      const inner = [...heldRows(next, view), next];
+      holdInBox(box, { el: inner[0]! });
       fold(inner);
     }, { root: box, threshold: 0 });
     look.observe(card);
@@ -230,9 +234,10 @@ export function FoldLate({ id, ground, late, fold }: { id: string; ground: RefOb
       const view = (box ?? document.documentElement).getBoundingClientRect();
       const inView = (x: Element) => { const r = x.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom; };
       const top = [...document.querySelectorAll('.org-thread')].find((x) => scrollerOf(x) === box && inView(x));
-      const held = top && heldRow(top, view);
-      if (held && box) holdInBox(box, { el: held });
-      fold(held ?? null, () => foldBoxes(id, out.flatMap((x) => (x.dataset.late ?? '').split('\n'))));
+      const held = top ? heldRows(top, view, out) : [];
+      const seen = new Set([...card.querySelectorAll<HTMLElement>('[data-request]')].filter((x) => inView(x) && !out.includes(x)).map((x) => x.dataset.request!));
+      if (held[0] && box) holdInBox(box, { el: held[0] });
+      fold(held, () => foldBoxes(id, out.flatMap((x) => (x.dataset.late ?? '').split('\n')), seen), true);
     }, { root: box, threshold: 0 });
     card.querySelectorAll('[data-late]').forEach((x) => look.observe(x));
     return () => look.disconnect();

@@ -16,7 +16,7 @@ import { mergesWithLine, type MergedIn } from './thread-merged-in-model';
 /** A card's messages as first drawn: the ones that started as a line, those behind Load earlier, and the Request each stands in (request-runs.ts). */
 export interface FirstDrawn { lines: Set<string>; past: Set<string>; runs: Map<string, string>; /** The merges the card says on a line (thread-merged-in.tsx): one made later has its line the next time. */ merges?: readonly MergedIn[] }
 /** `folds`: the line each Request he is done with stands behind, by its key; `foldsOf`: the drawing they were made for (null: made anew with the next). */
-interface Drawn { cards: number; open: boolean; first: FirstDrawn | null; folds: Map<string, string>; foldsOf: FirstDrawn | null }
+interface Drawn { cards: number; open: boolean; first: FirstDrawn | null; folds: Map<string, string>; foldsOf: FirstDrawn | null; /** Requests in his view as those were asked to be made anew: each stays by itself. */ apart?: ReadonlySet<string> | undefined }
 
 /** Marks the run of a box that stands apart from its Request while he looks. */
 const APART = 'apart:';
@@ -60,11 +60,12 @@ export function drawAnew(id: string): () => void {
   return () => { Object.assign(d, { first, folds, foldsOf }); };
 }
 
-/** Boxes `keys` of card `id`, done with by no press of his while he looks (the agent, his phone), are lines from now. Only where he does not see them. Returns the way back. */
-export function foldBoxes(id: string, keys: readonly string[]): () => void {
+/** Boxes `keys` of card `id`, done with by no press of his while he looks (the agent, his phone), are lines from now. Only where he does not see them; the Requests he does see (`seen`) stay as they are drawn. Returns the way back. */
+export function foldBoxes(id: string, keys: readonly string[], seen: ReadonlySet<string> = new Set()): () => void {
   const d = of(id), { first, folds, foldsOf } = d, added = keys.filter((k) => first && !first.lines.has(k));
   for (const k of added) first!.lines.add(k);
   d.foldsOf = null;
+  d.apart = seen;
   return () => { for (const k of added) first!.lines.delete(k); Object.assign(d, { folds, foldsOf }); };
 }
 
@@ -79,7 +80,7 @@ export function foldsOf(id: string, runs: readonly { key: string; rests: boolean
   const d = of(id), anew = d.foldsOf !== d.first, was = d.folds, next = new Map<string, string>(), used = new Set<string>();
   const keep = (key: string): string | undefined => { const line = was.get(key); return line !== undefined && isOpen(line) ? line : undefined; };
   for (const { key } of runs) { const line = keep(key); if (line !== undefined) { next.set(key, line); used.add(line); } }
-  const joins = ({ key, rests }: { key: string; rests: boolean }): boolean => rests && !next.has(key) && (anew ? !reads(key) : was.has(key));
+  const joins = ({ key, rests }: { key: string; rests: boolean }): boolean => rests && !next.has(key) && (anew ? !reads(key) && (!d.apart?.has(key) || was.has(key)) : was.has(key));
   for (let i = 0; i < runs.length;) {
     let end = i;
     while (end < runs.length && joins(runs[end]!) && (anew || was.get(runs[end]!.key) === was.get(runs[i]!.key))) end++;
@@ -92,6 +93,7 @@ export function foldsOf(id: string, runs: readonly { key: string; rests: boolean
     i = Math.max(end, i + 1);
   }
   d.folds = next;
+  d.apart = undefined;
   d.foldsOf = d.first;
   return next;
 }

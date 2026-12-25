@@ -134,7 +134,8 @@ it('one done with elsewhere while the card is open stays as he sees it, and is a
   expect(host.textContent).toContain('Bed 2 is planted.')
   for (const s of seen) await s(true)
   expect(host.textContent, 'out of his sight').not.toContain('Bed 2 is planted.')
-  expect(lines()).toEqual(['Requests 1 to 2Acknowledged'])
+  // The line he sees over it stays as it is drawn: they are one line as the card is drawn anew.
+  expect(host.querySelectorAll('[data-folded]').length).toBe(2)
   end()
 })
 
@@ -176,6 +177,14 @@ it('the Request his open decision was asked in is in no line and never says Ackn
   expect(lines()).toEqual(['Requests 1 to 2Acknowledged'])
   expect(card(3).textContent).not.toContain('Acknowledged')
   expect(card(3).hasAttribute('data-folded')).toBe(false)
+  // Answered while the card is open: it stays whole in front of him.
+  const done = structuredClone(t) as unknown as typeof t
+  done.messages[2]!.replies = [{ ...done.messages[2]!.replies[0]!, acted: { how: 'choice', at: at(1) } }]
+  Object.assign(done, { state: 'working', askId: undefined, ask: undefined, options: undefined })
+  delete done.status5
+  done.status5 = status5Of(done as never, NOW)
+  await draw(done)
+  expect(card(3)?.hasAttribute('data-folded'), lines().join()).toBe(false)
 })
 
 it('an answer he has not read stands over the decision it was given before, outside what his choice greys', async () => {
@@ -215,6 +224,78 @@ it('news in an open line leaves the others as they are; shut, it stands between 
   expect(said(foldsOf('th-one', runs('c'), no, no))).toBe('aa-dd')
   expect(said(foldsOf('th-one', runs(), no, no)), 'done with again while he looks: by itself').toBe('aa-dd')
   expect(said(foldsOf('th-two', runs(), no, (k) => k === 'b')), 'one he has open').toBe('-bccc'.replace('b', '-'))
+})
+
+let scroll = 0, away = false
+const H = (li: Element) => (li.matches('.org-request-fold, .is-line') ? 40 : 400)
+/** A list 600 px high; the card's pinned name 40 px; a line 40 px, a whole Request 400 px. */
+function layout() {
+  const g = globalThis as any, obs: any[] = [], was = { style: g.getComputedStyle, IO: g.IntersectionObserver }
+  g.IntersectionObserver = class { els: Element[] = []; constructor(public cb: any) { obs.push(this) } observe(x: Element) { this.els.push(x) } disconnect() { this.els = [] } }
+  g.getComputedStyle = (el: Element) => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : k === 'overflowY' ? (el === host ? 'auto' : 'visible') : '') })
+  const P: any = document.body.constructor.prototype
+  const box = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 500, width: 500 })
+  const rect = function (this: Element) {
+    if (this === host) return box(0, 600)
+    const card = this.closest('.org-thread')
+    if (!card) return box(0, 600)
+    const lis = [...card.querySelectorAll('.org-thread-boxes > li')]
+    const topOf = (li: Element) => 40 - scroll + lis.slice(0, lis.indexOf(li)).reduce((n, x) => n + H(x), 0)
+    if (this === card) return box(-scroll, 40 + lis.reduce((n, x) => n + H(x), 0))
+    if (this.closest('.org-thread-head')) return box(Math.max(0, -scroll), 40)
+    const li = lis.find((x) => x === this || x.contains(this))
+    if (!li) return box(-scroll, 0)
+    return this === li ? box(topOf(li), H(li)) : box(topOf(li), 30)
+  }
+  for (const p of new Set([P, (window as any).Element?.prototype, (window as any).HTMLElement?.prototype].filter(Boolean))) {
+    Object.defineProperty(p, 'getBoundingClientRect', { value: rect, configurable: true, writable: true })
+    Object.defineProperty(p, 'getClientRects', { value: () => (away ? [] : [1]), configurable: true, writable: true })
+  }
+  Object.defineProperty(host, 'scrollHeight', { value: 5000, configurable: true })
+  Object.defineProperty(host, 'clientHeight', { value: 600, configurable: true })
+  Object.defineProperty(host, 'scrollTop', { get: () => scroll, set: (v) => { scroll = v }, configurable: true })
+  return { obs, end: () => { g.getComputedStyle = was.style; if (was.IO) g.IntersectionObserver = was.IO; else delete g.IntersectionObserver } }
+}
+/** `n` Requests, those of `open` with `acted` on their answer (none: unread), the others acknowledged. */
+const some = (n: number, open: number[], acted?: object) => {
+  const t = row(n) as any
+  t.messages.forEach((m: any, i: number) => { m.replies = [reply(`${i + 1}`, 99 - i * 5, `Bed ${i + 1} is planted.`, open.includes(i + 1) ? acted : ACK(50))] })
+  t.status5 = status5Of({ ...t, status5: undefined } as never, NOW)
+  return t as { id: string }
+}
+const ELSEWHERE = { how: 'legacy', at: at(1) }
+const said = (o: any, el: Element, isIntersecting: boolean) => act(async () => { o.cb([{ target: el, isIntersecting }]) })
+
+for (const [name, n, open, from] of [['its title the first in view', 1, [1], 0], ['a line over it', 2, [2], 0], ['an unread one under it', 3, [2], 100]] as const) {
+  it(`back from another page, what he is done with is one line: ${name}`, async () => {
+    scroll = 0; away = false
+    const { obs, end } = layout()
+    await draw(some(n, [...open]))
+    await draw(some(n, [...open], ELSEWHERE))
+    scroll = from
+    const list = host.querySelector('.org-thread')!, o = obs.filter((x) => x.els.includes(list)).pop()
+    await said(o, list, true)
+    away = true
+    await said(o, list, false)
+    away = false
+    expect(host.querySelectorAll('[data-late]').length, 'whole while he was here').toBe(1)
+    await said(o, list, true)
+    expect(host.querySelectorAll('[data-late]').length).toBe(0)
+    end()
+  })
+}
+
+it('the finished Request he reads stays where it is as another finished one over it folds', async () => {
+  scroll = 0; away = false
+  const { obs, end } = layout()
+  await draw(some(3, [2, 3]))
+  await draw(some(3, [2, 3], ELSEWHERE))
+  scroll = 580
+  const top = card(3).getBoundingClientRect().top, out = card(2)
+  await said(obs.filter((x) => x.els.includes(out)).pop(), out, false)
+  expect(card(2)?.matches('.is-line') ?? true, 'it folded').toBe(true)
+  expect(card(3).getBoundingClientRect().top).toBe(top)
+  end()
 })
 
 it('Time: what is not for him is under the line, what he had in front of him or opened there stays where it is', () => {

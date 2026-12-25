@@ -502,10 +502,11 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // One his press greyed in this visit is drawn as at the press, key and all: he is done with it all the same, once no other
   // answer in it is his to read (2026-12-25: "Acknowledged" stood at the name of a Request with two unread).
   const pressed = (b: Box): boolean => inPlace && !!b.ack && !!stayGreys && acksOf(b).every(stayGreys) && !holdsUnread(t, b, stayGreys);
-  const quiet = (b: Box, earlier: boolean): boolean => (conv ? quietBox(conv, boxes, b, earlier) || pressed(b) || (inPlace && restsBox(conv, boxes, b, earlier)) : earlier);
   // The Request the decision was asked in is not done with while it waits (2026-12-25: it said "Acknowledged" over the open choices).
   const asking = heads && conv && !stayGreys?.({ id: DECISION_BOX, at: '' }) ? askingIn(t, conv) : null;
   const asksIn = (run: Line[]): boolean => !!asking?.size && run.some((x) => x.b.messages.some((m) => asking.has(m.id)));
+  // One of a Request that asks him is none: his answer to it folds nothing under his eyes.
+  const quiet = (b: Box, earlier: boolean): boolean => !asksIn([{ b, earlier }]) && (conv ? quietBox(conv, boxes, b, earlier) || pressed(b) || (inPlace && restsBox(conv, boxes, b, earlier)) : earlier);
   const drawnQuiet = (b: Box): boolean => !!first?.lines.has(b.key);
   const throughWith = ({ b, earlier }: Line): boolean => (conv ? doneBox(conv, boxes, b, earlier) : earlier);
   const greyOf = (b: Box, earlier: boolean): boolean => {
