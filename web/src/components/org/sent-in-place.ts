@@ -11,9 +11,9 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { CardBox, CardBoxes } from './thread-card-boxes-model';
 
 /** The words, and the messages the thread had as he sent them: the same words of his from before are another message. */
-export interface SentInPlace { words: string; had: ReadonlySet<string>; height: number; pictures: boolean }
+export interface SentInPlace { words: string; had: ReadonlySet<string>; height: number; pictures: boolean; /** When he sent them. */ at: string }
 
-export const sentNow = (t: OrgThread, words: string, height: number, pictures: boolean): SentInPlace => ({ words, had: new Set(t.messages.map((m) => m.id)), height, pictures });
+export const sentNow = (t: OrgThread, words: string, height: number, pictures: boolean): SentInPlace => ({ words, had: new Set(t.messages.map((m) => m.id)), height, pictures, at: new Date().toISOString() });
 
 /** The server keeps very long words clipped: their start tells them. */
 const startOf = (words: string) => words.trim().slice(0, 1000);

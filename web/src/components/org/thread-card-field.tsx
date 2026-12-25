@@ -180,7 +180,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot }: {
         try {
           ok = await (d ? d.send(text, images, key)
             : to.to === 'box' ? (() => {
-              const box = asBegun(key, to.box), ref = boxRefOf(box);
+              const box = asBegun(key, to.box), ref = boxRefOf(box, t.messages);
               return leave.boxWords({ re: ref.re, seen: box.ack, key: box.key }, text, () => onFollowUp(t.id, text, images, ref));
             })()
             : leave.words('follow-up', text, () => onFollowUp(t.id, text, images)));

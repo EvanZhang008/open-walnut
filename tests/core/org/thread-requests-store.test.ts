@@ -27,6 +27,7 @@ import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-
 import * as store from '../../../src/core/org/threads-store.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks, readNumberMarks, threadNumbersPath } from '../../../src/core/org/thread-numbers.js'
+import { headsOf } from '../../../src/core/org/same-question.js'
 import { answerMark, requestsOf } from '../../../src/core/org/thread-requests.js'
 import { setThreadsPopUp } from '../../../src/core/org/thread-popup-rules.js'
 import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
@@ -158,6 +159,44 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(t.messages[1]!.readAt).toBeUndefined()
     setExperimentConfigReader(async () => ({ experimental: {} }))
     forgetBoxInput()
+  })
+
+  describe('what he typed in a Request is part of it (2026-12-25: his Reply came back as an untitled "Request 6" at the end)', () => {
+    const said = (id: string, req: number, min: number, text: string, answer: string | null) => ({
+      id, at: ago(min), text, via: 'chat', readsNothing: true, req, round: 'A',
+      ...(answer ? { answer: { text: answer, at: ago(min - 1) }, answerFiled: answerMark({ text: answer, at: ago(min - 1) }), replies: [{ name: 'A1', at: ago(min - 1), filedAt: ago(min - 1), kind: 'answer', text: answer, from: 'answer' }] } : {}),
+    })
+    beforeEach(() => { setExperimentConfigReader(async () => ({ experimental: { threads_box_input: true } })); forgetBoxInput() })
+    afterAll(() => { setExperimentConfigReader(async () => ({ experimental: {} })); forgetBoxInput() })
+    const bed = 'tm-a1b2c401', edge = 'tm-a1b2c402', late = 'tm-a1b2c403'
+    const send = async (id: string, message: string, box: { threadRe: string; threadReplies?: string }) => {
+      const cap = await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message, inChat: true, threadId: id, box: boxOfWire(box)! })
+      await cap!.commit({ told: false })
+      const t = await read(id)
+      return { t, m: t.messages.find((x) => x.text === message)! as (typeof t.messages)[number] & { req?: number; sameAs?: string } }
+    }
+    const roses = async (id: string) => store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: [...cur.threads, {
+      id, title: 'Rose bed', titled: true, state: 'answered', tno: 1, createdAt: ago(60), updatedAt: ago(20), by: 'agent',
+      messages: [said(bed, 1, 60, 'Which roses survive clay soil?', 'Morden Blush takes clay.'), said(edge, 2, 40, 'How far apart do they stand?', 'Plant them 60 cm apart.'), said(late, 3, 5, 'Who prunes them in March?', null)],
+    } as never] }, out: null }))
+
+    it('under an answer of the first: in that Request, its answer alone read', async () => {
+      await roses('th-a1b2c3d4e501')
+      const { t, m } = await send('th-a1b2c3d4e501', 'And in wet clay?', { threadRe: bed, threadReplies: 'A1' })
+      expect(headsOf(t.messages as never).get(m.id)).toBe(bed)
+      expect(m).toMatchObject({ re: bed, reReplies: ['A1'] })
+      expect(m.req, 'its number is its own, so he can take it out again').toBe(4)
+      expect(requestsOf(t).find((r) => r.no === 1)!.replies[0]!.acted?.how).toBe('reply')
+      expect(requestsOf(t).find((r) => r.no === 2)!.replies[0]!.acted ?? null).toBeNull()
+    })
+    it('under a question with no answer yet, another unanswered one standing last: never that one', async () => {
+      await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: [...cur.threads, { id: 'th-a1b2c3d4e502', title: 'Rose bed', titled: true, state: 'answered', tno: 1, createdAt: ago(60), updatedAt: ago(20), by: 'agent',
+        messages: [said(bed, 1, 60, 'Which roses survive clay soil?', null), said(edge, 2, 40, 'How far apart do they stand?', 'Plant them 60 cm apart.'), said(late, 3, 5, 'Who prunes them in March?', null)] } as never] }, out: null }))
+      const { t, m } = await send('th-a1b2c3d4e502', 'The clay is wet too.', { threadRe: bed })
+      expect(m.reReplies).toBeUndefined()
+      expect(headsOf(t.messages as never).get(m.id)).toBe(bed)
+      expect(headsOf(t.messages as never).get(late)).toBeUndefined()
+    })
   })
 
   it('a split keeps the request\'s number and its reply', async () => {

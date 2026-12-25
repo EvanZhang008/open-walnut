@@ -31,7 +31,9 @@
 /* --- messages */
 .org-request-asked { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 4px var(--request-edge) 6px; }
 /* Clear of the shade over the pinned last row. */
-.org-request-asked:has(+ .org-thread-box-last) { padding-bottom: 16px; }
+.org-request-asked:has(+ :is(.org-thread-box-last, .org-request-sent)) { padding-bottom: 16px; }
+/* What he sent from here, in the room its field had. */
+.org-request-asked.org-request-sent { box-sizing: border-box; padding-block: 0 10px; }
 .org-request-top { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 /* His words: grey, as wide as the card, on every card that draws them as boxes (the one above a chat and a decision's too). */
 .org-thread-boxes-ground.is-stacked .org-thread-box .session-msg-user { width: 100%; max-width: 100%; margin: 0; border-radius: var(--radius-sm); } /* shape: his words as one block, not a key */
@@ -72,7 +74,8 @@
 /* The card has no padding of its own, so the pinned row's room (thread-keys-below.css) is given back whole, and its last words' own space with it. */
 .org-thread.is-keys-below .org-thread-box.is-request > .org-thread-box-last { margin: 0 0 calc(-10px - var(--foot-under)); }
 .org-thread.is-keys-below .org-thread-box.is-request > .org-thread-entry-meta { margin-inline: 0; padding: 0 10px 0 var(--request-edge); }
-.org-thread-box.is-request > .org-thread-box-reply, .org-thread-box.is-request > .org-thread-box-sent { margin: 0 var(--request-edge) 6px; }
+/* Under the field, the room his words take more as a message with their time: sending them moves nothing below. */
+.org-thread.is-keys-below .org-thread-box.is-request > .org-thread-box-reply { margin: 2px var(--request-edge) 26px; }
 
 /* --- done with: one line where it stands. A Request: its name, its status, a chevron. Messages: three dots and how many. */
 .org-thread.is-keys-below .org-thread-box.is-request.is-line { padding: 0; border-color: transparent; background: transparent; }

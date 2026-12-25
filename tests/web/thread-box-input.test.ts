@@ -28,6 +28,7 @@ vi.hoisted(() => {
 import { BOX_INPUT, BOX_KINDS, boxRefOf, cardBoxesOf, replyBoxOf, type CardBox, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 import { filesUnderOf, lockOf, parsedLock, sendTargetOf, targetLineOf, type OpenDecision } from '../../web/src/components/org/card-field-target'
 import { boxDraftKey, cardDraftKey, cardTargetKey, cardMovedKey, decisionDraftKey, gatherCardDraft, wordsBackFrom } from '../../web/src/components/org/thread-box-draft'
+import { boxReplyRef } from '../../web/src/components/org/thread-box-reply'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
 import { ACK_STAY_MS, NO_STAYS, boxFollowed, boxGreyed, cardGreyed, stayAcked, stayBoxes, stayFollowed, type AckStays } from '../../web/src/components/org/ack-stay'
 import { drawStays, releaseBoxes, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
@@ -92,6 +93,18 @@ describe('what a send from the card\'s field names for its box', () => {
     const [first] = boxesOf(BREAD).open
     expect(boxRefOf(first!)).toEqual({ re: 'tm-aaaaaaaaaaa1', at: iso(-10) })
     expect(boxRefOf(box('waiting', { ackId: 'tm-aaaaaaaaaaa9' }))).toEqual({ re: 'tm-aaaaaaaaaaa9' })
+  })
+  const said = (kind: string) => [{ id: 'tm-aaaaaaaaaaa1', req: 4, replies: [{ name: 'A3', kind }] }, { id: 'tm-aaaaaaaaaaa2', req: 4 }, { id: 'tm-aaaaaaaaaaa3', req: 5 }] as never
+  it('a key that names one reply: the last message of its Request and that reply; a decision made there by no name, or it would be answered again', () => {
+    expect(boxRefOf(box('answer', { ackId: '#4 A3' }), said('answer'))).toEqual({ re: 'tm-aaaaaaaaaaa2', replies: ['A3'] })
+    expect(boxRefOf(box('answer', { ackId: '#4 A3' }), said('ask'))).toEqual({ re: 'tm-aaaaaaaaaaa2' })
+  })
+  it('his Reply names the message it is typed under and the reply he saw there; under the first post, the first post', () => {
+    const t = { id: 'th-aaaaaaaaaaa1', state: 'answered', opener: { text: 'x' }, messages: said('answer') } as unknown as OrgThread
+    expect(boxReplyRef(t, box('answer', { ackId: '#4 A3' }))).toEqual({ re: 'tm-aaaaaaaaaaa2', replies: ['A3'] })
+    expect(boxReplyRef(t, box('waiting', { ackId: 'tm-aaaaaaaaaaa3' }))).toEqual({ re: 'tm-aaaaaaaaaaa3' })
+    expect(boxReplyRef(t, box('answer', { ackId: 'opener' }))).toEqual({ re: 'opener' })
+    expect(boxReplyRef(t, box('decision', { ackId: 'tm-aaaaaaaaaaa3' }))).toEqual({ re: 'tm-aaaaaaaaaaa3' })
   })
 })
 

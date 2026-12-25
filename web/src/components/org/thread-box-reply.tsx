@@ -68,21 +68,25 @@ export interface BoxReplyTo {
 /**
  * What a reply from box `b` names: the box, and the time its Acknowledge drew when it has one. A box with
  * no id of its own on the thread (a decision drawn apart) names the summary, so the words still go as a
- * box's, which the server never takes for the decision's answer. None on a closed thread. Pure.
+ * box's, which the server never takes for the decision's answer. Typed under words of his, they are part of the
+ * Request those are in (thread-requests-write.ts askedIn). None on a closed thread. Pure.
  */
-export function boxReplyRef(t: OrgThread, b: Pick<Box, 'ackId' | 'ack'>): ThreadBox | undefined {
+export function boxReplyRef(t: OrgThread, b: Pick<Box, 'ackId' | 'ack' | 'messages'>): ThreadBox | undefined {
   if (!takesBoxInput(t)) return undefined;
-  return namesBoxOf(t, b.ackId) ? boxRefOf(b) : { re: 'description' };
+  const ref: ThreadBox = boxRefOf(b, t.messages);
+  return namesBoxOf(t, ref.re) ? ref : { re: 'description' };
 }
 
 /** His words from box `b`, through the card's one leave path; `send` gets what they name. */
 export function replyFromBox(leave: CardLeave, t: OrgThread, b: Box, text: string, send: (box?: ThreadBox) => Promise<boolean>): Promise<boolean> {
   const ref = boxReplyRef(t, b);
   return ref
-    ? leave.boxWords({ re: ref.re, seen: ref.at === undefined ? null : b.ack, key: b.key }, text, () => send(ref))
+    ? leave.boxWords({ re: ref.re, seen: ref.at === undefined && !ref.replies?.length ? null : b.ack, key: b.key }, text, () => send(ref))
     : leave.words('follow-up', text, () => send());
 }
 
+/** All the height `el` takes in a column, its margins too. */
+const roomOf = (el: HTMLElement): number => { const s = getComputedStyle(el); return el.getBoundingClientRect().height + parseFloat(s.marginTop) + parseFloat(s.marginBottom); };
 const fieldIn = (el: Element | null | undefined) => el?.querySelector<HTMLTextAreaElement>('textarea') ?? null;
 /** The focus into `field`, brought into view the way every jump of a Threads list is (the list's keepers told first). */
 const goTo = (field: HTMLTextAreaElement | null) => { if (!field) return; field.focus({ preventScroll: true }); jumpTo(field, { block: 'nearest' }); };
@@ -130,8 +134,9 @@ function takeCardWords(t: OrgThread, into: string, card: Element | null | undefi
   clearDraft(cardTargetKey(t.id));
 }
 
-/** Box `b`'s Reply: its key, for the box's foot, and its field, under that foot while open. Neither with nothing to take the words, nor on new words alone of a box held above (`part`: that box has them). */
-export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefined): { key: ReactNode; field: ReactNode; stands?: OrgThreadMessage } {
+/** Box `b`'s Reply: its key, for the box's foot, and its field, under that foot while open. Neither with nothing to take the words, nor on new words alone of a box held above (`part`: that box has them).
+ * `asMessage`: a Request, whose card draws what he sent as a message of his in its place by time (`sent`), in the room the field had. */
+export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefined, asMessage = false): { key: ReactNode; field: ReactNode; stands?: OrgThreadMessage; sent?: SentInPlace | null } {
   const draft = boxReplyDraftKey(t.id, b.key);
   const [open, setOpen] = useState(() => !!shownDraft(draft).trim());
   // Each press that opens it puts the focus in it, once it is drawn; a card drawn with words kept takes no focus.
@@ -187,7 +192,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const answersIt = () => { const was = begun(); return !was || sameLock(was, lockOf(decisionOf(t))); };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
     // Its exact height: a rounded one moved what is under it by a pixel (390 px wide).
-    if ((below || to.stays) && root.current) setSent(sentNow(t, text, root.current.getBoundingClientRect().height, !!images?.length));
+    if ((below || to.stays) && root.current) setSent(sentNow(t, text, asMessage ? roomOf(root.current) : root.current.getBoundingClientRect().height, !!images?.length));
     // What he types on at once is a new Reply to this box: its field again, opened if it has closed since.
     parkAfterSend(keyRef.current, () => {
       flushSync(() => { setSent(null); setOpen(true); });
@@ -214,14 +219,15 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     // His message this box has now, whose words stand under it where he wrote them: drawn once.
     stands: sent && to.stays ? b.messages.find((m) => filedAs(sent, m)) : undefined,
     key: <button ref={keyRef} type="button" className={`${MESSAGE_KEYS.reply} org-thread-box-reply-key`} data-testid="org-thread-box-reply" aria-expanded={open} data-on={open ? 'true' : undefined} {...STAY_LIVE} onClick={press}>Reply</button>,
+    ...(asMessage ? { sent: sent && !elsewhere ? sent : null } : {}),
     field: open ? (
-      <div ref={root} className="org-thread-box-reply" data-testid="org-thread-box-reply-field" data-sent={sent ? '' : undefined} style={sent ? { minHeight: sent.height } : undefined} {...STAY_LIVE}
+      <div ref={root} className="org-thread-box-reply" data-testid="org-thread-box-reply-field" data-sent={sent ? '' : undefined} hidden={asMessage && !!sent} style={sent && !asMessage ? { minHeight: sent.height } : undefined} {...STAY_LIVE}
         onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && !holds()) { e.preventDefault(); e.stopPropagation(); close(); } }}>
         <div className="org-thread-box-field" inert={!!sent}><FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={'Reply\u2026'} box={{ key: b.key, name: firstWords(b.messages[0]?.text ?? b.text ?? '') }} draft={draft} stayLive onSend={send}
           onWords={onWords} {...(decides ? { answers: answersIt, quietFailure: () => !!slot?.decision()?.saysFailure } : {})} />
         {gone && <span className="org-answer-note">{GONE}</span>}</div>
-        {said}
+        {!asMessage && said}
       </div>
-    ) : said,
+    ) : asMessage ? null : said,
   };
 }

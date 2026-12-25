@@ -151,7 +151,7 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
   const open = (last !== lead && !!last.live) || waitsIn(segs);
   const readThere = useAckStaysOf((all) => !!readWith && boxGreyed(all, t.id, readWith.id, readWith.at));
   const grey = isGrey || (readThere && !open);
-  const reply = useBoxReply(t, last, to);
+  const reply = useBoxReply(t, last, to, true);
   // His words always, the title's own too: they are what the Request is, and its head line stands over them.
   const bubbles = run.map(({ b }) => b.messages);
   const splits = (t.messages.length > 1 || !!t.opener) && !t.closed
@@ -205,6 +205,10 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
               : <Responses key={x.pieces[0]!.key} b={g.b} pieces={x.pieces} t={t} now={now} tasks={tasks} words={words} title={h.title} leave={leave} read={greyed(g.b)} folded={folded} only={(y) => (y.key === lone.current ? ackKey : null)} />))}
           </Asked>
         ))}
+        {/* What he sent from here, a message of his like the others, in the room its field had: nothing under this Request moves. */}
+        {reply.sent && <div className="org-request-asked org-request-sent" data-testid="org-thread-box-reply-sent" style={{ minHeight: reply.sent.height }}>
+          <RequestAsked bubbles={[{ id: `sent-${reply.sent.at}`, at: reply.sent.at, via: 'follow-up', text: reply.sent.words || 'Picture sent' }]} heads={heads} t={t} now={now} onShow={null} />
+        </div>}
         <BoxLast />
         <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
           {/* Always drawn: narrow, it keeps the status's line as his press takes the status away (thread-keys-below.css). */}

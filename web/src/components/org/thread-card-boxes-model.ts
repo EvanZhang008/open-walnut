@@ -35,6 +35,7 @@ import type { ViewMessage } from '@open-walnut/thread-view';
 import { hasNodeWords, holdingAckRead } from '@open-walnut/thread-view';
 import { askedAfterSummary } from '../../../../src/core/org/choice-reads';
 import { NO_ANSWER_YET, STILL_WAITING, STILL_WORKING } from '../../../../src/core/org/thread-card-words';
+import { replyOfBox } from '../../../../src/core/org/thread-requests';
 import { flat, type BoxKind, type CardBox, type CardBoxes } from '../../../../src/core/org/thread-card-boxes';
 
 // Which boxes a card has is one rule for the page and the server (core/org/thread-card-boxes.ts):
@@ -191,8 +192,20 @@ export const carriedShown = <M extends ViewMessage>(b: Pick<CardBoxes<M>, 'open'
 /** A card's boxes as drawn: the ones behind its fold, the rest in order. */
 export interface TimeLine<B> { hidden: B[]; shown: Array<{ b: B; earlier: boolean }> }
 
-/** What a send from box `b` names (core/org/thread-box-follow-up.ts BoxRef): its ack id, and its Acknowledge's time when it draws one. Pure. */
-export function boxRefOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'ackId' | 'ack'>): { re: string; at?: string } {
+/**
+ * What a send from box `b` names (core/org/thread-box-follow-up.ts BoxRef): its ack id, and its Acknowledge's time when it
+ * draws one. A key that names one reply ("#5 A3", request-unread-in-view.ts) is no id a send carries: the last message of
+ * his in that Request, and the reply, which his words read alone. A decision is never named so: it would take them as its
+ * answer. Pure.
+ */
+export function boxRefOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'ackId' | 'ack' | 'messages'>, all: ReadonlyArray<{ id: string }> = b.messages): { re: string; at?: string; replies?: string[] } {
+  const named = replyOfBox(b.ackId);
+  if (named) {
+    const mine = (all as ReadonlyArray<{ id: string; req?: number; reqNode?: string; replies?: ReadonlyArray<{ name: string; kind: string }> }>).filter((m) => m.req === named.req && m.reqNode === named.node);
+    const asks = mine.some((m) => m.replies?.some((r) => r.name === named.name && r.kind === 'ask'));
+    const re = mine[mine.length - 1]?.id ?? b.messages[b.messages.length - 1]?.id;
+    return re ? { re, ...(asks ? {} : { replies: [named.name] }) } : { re: 'description' };
+  }
   return { re: b.ackId, ...(b.ack ? { at: b.ack.at } : {}) };
 }
 
