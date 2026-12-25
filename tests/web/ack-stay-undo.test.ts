@@ -274,4 +274,17 @@ describe('two answers of one question, each acknowledged by its own press', () =
     const m = undoStay(pressFiled(stayBoxes(both(), ASK, [B], T0 + 3000), ID, { at: iso(3), boxes: [B] }), ID, FIRST)
     expect(greyed(m)).toEqual(['#1 A2', B])
   })
+
+  it('the next answer comes: what each press named by its answer stays greyed with its Undo, a box named by his message does not', () => {
+    const later = { ...ASK, updatedAt: iso(5), replyAt: iso(5), reply: 'A new filter is in.', messages: [{ ...ASK.messages[0], answer: { text: 'A new filter is in.', at: iso(5) } }, ASK.messages[1]] } as unknown as OrgThread
+    const m = settleStays(both(), [later], new Set([ID]), true)
+    expect(cardGreyed(m, ID)).toBe(false)
+    expect(greyed(m)).toEqual(['#1 A1', '#1 A2'])
+    expect([undoOf(m, ID, '#1 A1'), undoOf(m, ID, '#1 A2')]).toEqual([FIRST, LAST])
+    // Read again with nothing more on it, and once more with one: as it is.
+    expect(settleStays(m, [later], new Set([ID]), true)).toBe(m)
+    const last = { ...later, updatedAt: iso(9), replyAt: iso(9), messages: [{ ...later.messages[0], answer: { text: 'It hums.', at: iso(9) } }, later.messages[1]] } as unknown as OrgThread
+    expect(greyed(settleStays(m, [last], new Set([ID]), true))).toEqual(['#1 A1', '#1 A2'])
+    expect(greyed(undoStay(m, ID, FIRST))).toEqual(['#1 A2'])
+  })
 })

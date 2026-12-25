@@ -105,7 +105,8 @@ describe('unread words under a Request', () => {
     // The List and the Tree place a card by this one badge.
     const badge = threadBadge(t as never, listedForHim([t as never], NOW).length > 0, NOW)
     expect([headOf(badge.group), badge.label]).toEqual(['needs', 'Needs you'])
-    expect(inTime(t).filter((x) => x.b?.text === WARM).map((x) => [x.read, !!x.b?.ack])).toEqual([[false, true]])
+    // There it stands in the item of the question it is news to.
+    expect(inTime(t).filter((x) => [x.b?.text, ...(x.b?.more ?? []).map((r) => r.text)].includes(WARM)).map((x) => [x.read, !!x.b?.ack])).toEqual([[false, true]])
   })
 
   it('no box he is through with has a key, and none has one without saying Needs you', () => {

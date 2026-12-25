@@ -31,11 +31,11 @@ import type { OrgThreadsState } from './useOrgThreads';
  * would come, go or change under his hand and move or resize the card he pressed (2026-12-18: 16 to
  * 47 px on five stay walks). The stay ends: drawn from the row again, as every other part of the card.
  * `grey`: held only while the card is drawn as at his press, not once news made it live again with
- * just its place held (ack-stay-place.ts placeOnly): a status word is about what the card draws now.
+ * just its place held (ack-stay-place.ts placeOnly), or what he read before it greyed (placeWithReads): a status word is about what the card draws now.
  * After his Undo it is held as before (`undone`): the card stands as it was, and nothing on it moves.
  */
 export function useStayHeld<T>(id: string, value: T, { grey = false }: { grey?: boolean } = {}): T {
-  const held = useAckStaysOf((m) => { const s = id ? m.stays.get(id) : undefined; return !!s && !(grey && placeOnly(s) && !s.undone); });
+  const held = useAckStaysOf((m) => { const s = id ? m.stays.get(id) : undefined; return !!s && !(grey && (placeOnly(s) || (!!s.news && !s.whole)) && !s.undone); });
   // Derived from the last render (React's "information from previous renders"), as CardHeadName's line.
   const [was, setWas] = useState(value);
   const drawn = held ? was : value;

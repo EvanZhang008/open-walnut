@@ -72,8 +72,8 @@
 /* The card has no padding of its own, so the pinned row's room (thread-keys-below.css) is given back whole, and its last words' own space with it. */
 .org-thread.is-keys-below .org-thread-box.is-request > .org-thread-box-last { margin: 0 0 calc(-10px - var(--foot-under)); }
 .org-thread.is-keys-below .org-thread-box.is-request > .org-thread-entry-meta { margin-inline: 0; padding: 0 10px 0 var(--request-edge); }
-/* Under the field, the room his words take more as a message with their time: sending them moves nothing below. */
-.org-thread.is-keys-below .org-thread-box.is-request > .org-thread-box-reply { margin: 2px var(--request-edge) 26px; }
+/* Under the field, the room his words take more as a message with their time: sending them moves nothing below, on a card and in an item of its own (Time by conversation: 2026-12-25, 26 px). */
+:is(.org-thread.is-keys-below, .thread-time-item) .org-thread-box.is-request > .org-thread-box-reply { margin: 2px var(--request-edge, 0px) 26px; }
 
 /* --- done with: one line where it stands. A Request: its name, its status, a chevron. Messages: three dots and how many. */
 .org-thread.is-keys-below .org-thread-box.is-request.is-line { padding: 0; border-color: transparent; background: transparent; }

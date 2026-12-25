@@ -55,9 +55,10 @@ import type { StaySent } from './stay-sent';
 import { pressSaid } from './option-words';
 import { leftOnPress, type Press } from './thread-pressed';
 import { boxesOver } from './stay-reply-names';
+import { replyOfBox } from '../../../../src/core/org/thread-requests';
 
 // The stays that hold a press without a grey of their own, or the card's place alone: ack-stay-place.ts.
-export { answersDecision, approvalNews, approvalRow, foldHeld, greyedAgain, greysSome, pressWordsOn, keepHeldFolds, placeAfterUndo, placeOf, placeOnly, pressFinal, readHeld, snoozeHeld, snoozeUndoOf, stayAside, stayFolded, staySnoozed, undoAnswered, undoAtOnce, undoRefused } from './ack-stay-place';
+export { answersDecision, approvalNews, approvalRow, foldHeld, greyedAgain, greysSome, pressWordsOn, keepHeldFolds, placeAfterUndo, placeOf, placeOnly, placeWithReads, pressFinal, readHeld, snoozeHeld, snoozeUndoOf, stayAside, stayFolded, staySnoozed, undoAnswered, undoAtOnce, undoRefused } from './ack-stay-place';
 
 /** How long greyed cards stay after his last Acknowledge in the list (ms). */
 export const ACK_STAY_MS = 300_000;
@@ -184,6 +185,25 @@ export function lastPress(m: Pick<AckStays, 'stays' | 'presses'>): { id: string;
   }
   return last;
 }
+
+/** The answers among what a press named: a Request's key names the box around its answers too, which is no answer more. Pure. */
+const answersOf = (boxes: readonly string[]): string[] => boxes.filter((b) => !!replyOfBox(b));
+/** How many messages a press of `boxes` read, as its keys count them. Pure. */
+export const readBy = (boxes: readonly string[]): number => answersOf(boxes).length || boxes.length;
+
+/** What the last press of his that named the box `ackId` of `id` named; none where none did (the card's own press). Pure. */
+export function pressNaming(m: Pick<AckStays, 'presses'>, id: string, ackId: string): readonly string[] {
+  let named: readonly string[] = [], end = -Infinity;
+  for (const [key, at] of m.presses) {
+    const [of, ...boxes] = key.split('\n');
+    if (of !== id || at < end || !boxes.includes(ackId)) continue;
+    named = boxes;
+    end = at;
+  }
+  return named;
+}
+/** The last answer that press named: where its keys stand once the card has something new under it. Pure. */
+export const endsAt = (m: Pick<AckStays, 'presses'>, id: string, ackId: string): string | undefined => answersOf(pressNaming(m, id, ackId)).at(-1);
 
 export const NO_BOXES: ReadonlySet<string> = new Set();
 const held = (row: OrgThread, whole: boolean, boxes: ReadonlySet<string>): Stay => ({ row, base: readBase(row), filed: false, done: false, whole, boxes });
@@ -398,13 +418,15 @@ export function newerForHim(row: OrgThread, was: OrgThread, base: string): boole
  */
 export function stayBoxes(m: AckStays, row: OrgThread, ackIds: readonly string[], now: number, followed = false, at?: Readonly<Record<string, string>>): AckStays {
   const stays = new Map(m.stays);
-  const was = stays.get(row.id);
+  // News came on it since (settleStays): this press is of the card as it is now.
+  const { news, ...had } = stays.get(row.id) ?? ({} as Partial<Stay>);
+  const was = stays.has(row.id) ? had as Stay : undefined;
   const boxes = new Set([...(was?.boxes ?? []), ...ackIds]);
   const said = followed ? new Set([...(was?.followed ?? []), ...ackIds]) : was?.followed;
   const seen = at ? new Map([...(was?.seen ?? []), ...ackIds.filter((id) => at[id] !== undefined).map((id) => [id, at[id]!] as const)]) : was?.seen;
   // Its place alone was held (ack-stay-place.ts placeOnly), from before the words he has in front of him now: this press is told from what
   // comes after them (2026-12-25: read as news, they took the grey off at once, and his Undo with it).
-  const fromNow = was?.place && !was.whole && !was.said && !was.pending && !was.boxes.size ? { row, base: readBase(row) } : {};
+  const fromNow = was && !was.whole && !was.said && !was.pending && (news || (was.place && !was.boxes.size)) ? { row, base: readBase(row) } : {};
   const next: Stay = was ? { ...was, ...fromNow, boxes } : held(row, false, boxes);
   stays.set(row.id, { ...next, ...(said?.size ? { followed: said } : {}), ...(seen?.size ? { seen } : {}) });
   return recordPress(m, stays, row.id, pressKey(row.id, ackIds), now + ACK_STAY_MS);
@@ -505,8 +527,8 @@ export function stayFollowedCard(m: AckStays, row: OrgThread, now: number, words
 export const cardGreyed = (m: AckStays, id: string): boolean => !!m.stays.get(id)?.whole;
 
 /**
- * An earlier press of his read that box of the card his last press greyed whole: its label, with its own Undo, stays at it, and the
- * card's says the last one (2026-12-25: with the last, the way to take an earlier one back was gone). Pure.
+ * An earlier press of his read that box of the card his last press greyed whole: its label stays at it, and the card's says the last
+ * one, whose Undo gives the keys back to it (stay-label.tsx useLastHere; by conversation it has its own Undo all along). Pure.
  */
 export function readBefore(m: AckStays, id: string, ackId: string | undefined): boolean {
   const s = m.stays.get(id);

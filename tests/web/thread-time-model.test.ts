@@ -73,12 +73,12 @@ describe('an answer the node wrote on the thread', () => {
       return byConversation([order], NONE, NOW, { ...FACTS, once: true, status: true, decision: (x) => ({ stored: x, decides: true }) });
     };
     const drawn = (list: Conversation[]) => list.filter((c) => c.b?.kind !== 'decision').map((c) => [c.b!.messages.map((m) => m.id), c.b!.text, c.b!.ack?.id ?? null, c.read]);
-    expect(drawn(items(false))).toEqual([[['tm-9'], first, 'tm-9', false]]);
+    expect(drawn(items(false))).toEqual([[['tm-9'], first, '#1 rp-0000000001', false]]);
     expect(drawn(items(true))).toEqual([[['tm-9'], first, null, true]]);
     // One more after the question: the items keep the names they had.
     const later = items(true, [reply('rp-0000000003', 2, 'The van is full.')]);
     expect(later.map((c) => c.id).sort()).toEqual(items(true).map((c) => c.id).sort());
-    expect(later.find((c) => c.b?.kind !== 'decision')).toMatchObject({ read: false, b: { ack: { id: 'tm-9' } } });
+    expect(later.find((c) => c.b?.kind !== 'decision')).toMatchObject({ read: false, b: { ack: { id: '#1 rp-0000000003' } } });
   });
 
   it('what he asked after it waits in an item of its own, whether he has read the answer or not', () => {

@@ -62,6 +62,7 @@ vi.mock('../../web/src/api/test-run', async (orig) => ({ ...(await orig<Record<s
 const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
+const { eachOf, eachWord } = await import('../../web/src/components/org/request-each')
 const { status5Of } = await import('../../src/core/org/thread-status5')
 const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
 const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
@@ -161,5 +162,15 @@ describe('each Response of a Request', () => {
     const key = host.querySelector('[data-testid="org-thread-entry-ack"]')!
     expect(words(key.closest('[data-testid="org-request-response"]')!)).toContain('The pump now starts')
     expect(words(key)).toBe('Acknowledge')
+  })
+
+  it('one he wrote back on says "Replied", one he acknowledged "Acknowledged"', () => {
+    const how = (act: string) => {
+      const row = { ...ELEVEN, messages: [{ ...his, replies: replies.map((r) => (r.name === 'E10' ? { ...r, acted: { how: act, at: at(20) } } : r)) }, yes] }
+      const t = { ...row, status5: status5Of(row as never, NOW) } as never
+      const e = eachOf(t, { messages: [his] as never }, { text: SAID[9]![2], at: at(60) } as never)
+      return eachWord(e.status!, e.replied)
+    }
+    expect([how('reply'), how('ack')]).toEqual(['Replied', 'Acknowledged'])
   })
 })

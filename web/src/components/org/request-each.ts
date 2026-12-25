@@ -14,6 +14,7 @@ import { STATUS5_WORDS, type MessageStatus5, type Status5 } from '../../../../sr
 import { asksNow, endedOf, endedWord, type Ended } from './decision-ended';
 import { within } from './request-more-answers';
 import { ownPart } from './request-runs';
+import { REPLIED_WORD } from './stay-words';
 import { flat, type CardBox } from './thread-card-boxes-model';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -28,9 +29,12 @@ export interface Each {
   acks: Array<{ id: string; at: string; words: string }>;
   /** Its own name for a press, read or not: his Undo finds the press by it. */
   own?: { id: string; at: string; words: string };
+  /** What he did with it was write back: it says so, not "Acknowledged". */
+  replied?: true;
 }
 
-export const eachWord = (s: MessageStatus5, ended?: Ended): string => (ended && s === 'acknowledged' ? endedWord(ended) : STATUS5_WORDS[s]);
+export const eachWord = (s: MessageStatus5, ended?: Ended, replied = false): string =>
+  (s !== 'acknowledged' ? STATUS5_WORDS[s] : ended ? endedWord(ended) : replied ? REPLIED_WORD : STATUS5_WORDS[s]);
 
 /** The piece `p` of box `b` (its own words, or one beside them) as the thread's replies have it. */
 export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'at' | 'live'>): Each {
@@ -67,5 +71,6 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const acks = [...unread.filter((x) => x === own), ...unread.filter((x) => x !== own)].map(name);
   const ends = status === 'acknowledged' ? base.flatMap(({ r }) => (r.kind === 'ask' ? endedOf(t, idOf(r), r) ?? [] : [])) : [];
   const ended = ends.find((e) => e.how === 'replied') ?? ends[0];
-  return { ...(status ? { status } : {}), ...(ended ? { ended } : {}), acks, ...(own ? { own: name(own) } : {}) };
+  const replied = status === 'acknowledged' && base.length > 0 && base.every(({ r }) => r.acted?.how === 'reply');
+  return { ...(status ? { status } : {}), ...(ended ? { ended } : {}), acks, ...(own ? { own: name(own) } : {}), ...(replied ? { replied } : {}) };
 }

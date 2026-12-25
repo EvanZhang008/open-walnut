@@ -7,10 +7,11 @@
  */
 import { summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
+import { replyOfBox } from '../../../../src/core/org/thread-requests';
 import type { StayHold } from './thread-moves';
 import { REPLIED_WORD } from './stay-words';
 import { leftOnPress } from './thread-pressed';
-import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, greyedAgain, greyedOn, greysSome, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, readBase, refuseChoice, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, greyedAgain, greyedOn, greysSome, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, placeWithReads, readBase, refuseChoice, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
 
 /** `id` is no longer greyed, its card and its boxes: news on it. The timer goes on for the others, and ends with the last. Pure. */
 export function dropStay(m: AckStays, id: string): AckStays {
@@ -89,7 +90,7 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     const gone = () => {
       if (!every) edit().delete(id);
       else if (!needs) edit().set(id, placeOf(row, s));
-      else if (needs(row)) edit().set(id, { ...placeOf(row, s), news: true });
+      else if (needs(row)) edit().set(id, { ...placeWithReads(row, s), news: true });
       else edit().set(id, s.whole ? readOn(row, s, listed.has(id)) : greyedAgain(row, s));
     };
     // A card with greyed boxes is drawn live: only news on a greyed box's own question takes that box out.
@@ -211,6 +212,8 @@ function boxNews(ack: string, was: OrgThread, now: OrgThread): boolean {
   if (ack === DECISION_BOX) return false;
   // An approval's box: the approvals store holds its news, never the thread (ThreadApprovals.tsx).
   if (ack.startsWith('approval:')) return false;
+  // One answer by its own name: what comes after it has another.
+  if (replyOfBox(ack)) return false;
   if (ack === 'opener') return now.opener?.at !== was.opener?.at || now.opener?.text !== was.opener?.text;
   if (ack === 'description') return summaryAt(now) !== summaryAt(was);
   const a = was.messages.find((x) => x.id === ack);

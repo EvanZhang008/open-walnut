@@ -99,6 +99,13 @@ describe('what a send from the card\'s field names for its box', () => {
   it('a key that names one reply: the last message of its Request and that reply; a decision made there by no name, or it would be answered again', () => {
     expect(boxRefOf(box('answer', { ackId: '#4 A3' }), said('answer'))).toEqual({ re: 'tm-aaaaaaaaaaa2', replies: ['A3'] })
     expect(boxRefOf(box('answer', { ackId: '#4 A3' }), said('ask'))).toEqual({ re: 'tm-aaaaaaaaaaa2' })
+    // Its key is the thread's newest words: still a box under his question, and what he types there is part of it.
+    const his = { id: 'tm-aaaaaaaaaaa1', at: iso(-20), text: 'Is it on?' }, held = [{ ...his, req: 4, replies: [{ name: 'A3', kind: 'answer', at: iso(-10) }] }] as never
+    const under = (more: object) => ({ ...box('answer', { ackId: 'description' }), messages: [his], ...more }) as never
+    expect(boxRefOf(under({ ack: { id: 'description', at: iso(-10) } }), held)).toEqual({ re: his.id, replies: ['A3'] })
+    expect(boxRefOf(under({ ack: null }), held)).toEqual({ re: his.id })
+    // Words no reply records, or a thread from before numbers: by the summary, as they are read.
+    expect(boxRefOf(under({ ack: { id: 'description', at: iso(-1) } }), held)).toEqual({ re: 'description', at: iso(-1) })
   })
   it('his Reply names the message it is typed under and the reply he saw there; under the first post, the first post', () => {
     const t = { id: 'th-aaaaaaaaaaa1', state: 'answered', opener: { text: 'x' }, messages: said('answer') } as unknown as OrgThread

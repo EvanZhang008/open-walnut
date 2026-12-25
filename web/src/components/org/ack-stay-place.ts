@@ -9,6 +9,7 @@
  * Pure: the hook (useAckStay.tsx) holds the model and its clock.
  */
 import type { OrgThread } from '@/api/org-threads';
+import { replyOfBox } from '../../../../src/core/org/thread-requests';
 import { ACK_STAY_MS, DECISION_BOX, NO_BOXES, localPress, readBase, stayChose, type AckStays, type FiledPress, type Stay } from './ack-stay';
 import { FOLDED_WORD, SNOOZED_WORD } from './stay-words';
 
@@ -125,6 +126,21 @@ const decidedOn = (s: Stay): { decided?: true } => (s.decided || answersDecision
 export function placeOf(row: OrgThread, s: Stay): Stay {
   // His press filed it off his view (`filed`): a drop of its row from the list is that press's (ownClose).
   return { row, base: readBase(row), filed: s.filed, done: false, whole: false, boxes: NO_BOXES, kept: true, place: true, ...decidedOn(s), ...(s.folded ? { folded: true } : {}), ...(s.snoozed ? { snoozed: s.snoozed } : {}), ...(s.word ? { word: s.word } : {}), ...wordsOwed(row, s), ...(s.filed || s.ownClose ? { ownClose: true as const } : {}) };
+}
+
+/**
+ * The stay of `s` as news comes on its card (`row`): its place alone (placeOf), and each answer his presses named by its own
+ * name (thread-requests.ts replyBox) still greyed with that press's Undo. What came is another answer, which has a name of its
+ * own; a box named by his message or by the thread holds what came, so its grey ends (2026-12-25: the answer he had acknowledged
+ * lost its Undo as the next one to the same question came). Pure.
+ */
+export function placeWithReads(row: OrgThread, s: Stay): Stay {
+  const names = new Set([...s.boxes].filter((b) => !!replyOfBox(b)));
+  const place = placeOf(row, s), taken = s.taken?.filter((p) => p.boxes.some((b) => names.has(b)));
+  if (!names.size) return place;
+  const of = <T,>(all: Iterable<T>, name: (x: T) => string): T[] => [...all].filter((x) => names.has(name(x)));
+  const seen = of(s.seen ?? [], ([b]) => b), followed = of(s.followed ?? [], (b) => b);
+  return { ...place, boxes: names, ...(seen.length ? { seen: new Map(seen) } : {}), ...(followed.length ? { followed: new Set(followed) } : {}), ...(taken?.length ? { taken } : {}) };
 }
 
 /**

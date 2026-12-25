@@ -498,7 +498,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const quietOf = (b: Box, earlier: boolean): boolean => folds && quietBox(conv, boxes, b, earlier) && !!first?.lines.has(b.key);
   // One his press greyed in this visit is drawn as at the press, key and all: he is done with it all the same, once no other
   // answer in it is his to read (2026-12-25: "Acknowledged" stood at the name of a Request with two unread).
-  const pressed = (b: Box): boolean => inPlace && !!b.ack && !!stayGreys?.(b.ack) && !holdsUnread(t, b, stayGreys);
+  const pressed = (b: Box): boolean => inPlace && !!b.ack && !!stayGreys && acksOf(b).every(stayGreys) && !holdsUnread(t, b, stayGreys);
   const quiet = (b: Box, earlier: boolean): boolean => (conv ? quietBox(conv, boxes, b, earlier) || pressed(b) || (inPlace && restsBox(conv, boxes, b, earlier)) : earlier);
   const drawnQuiet = (b: Box): boolean => !!first?.lines.has(b.key);
   const throughWith = ({ b, earlier }: Line): boolean => (conv ? doneBox(conv, boxes, b, earlier) : earlier);

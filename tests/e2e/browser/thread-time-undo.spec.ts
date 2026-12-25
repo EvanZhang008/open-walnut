@@ -1,6 +1,6 @@
 /**
  * What he pressed in the Time view is his to take back and to clear, and nothing he looks at moves (2026-12-25):
- * the Undo of one Acknowledge takes back that one alone, on the page and on the server, in the List too; a Clear all
+ * the Undo of one Acknowledge takes back that one alone, on the page and on the server, in the List too, where the press before it has the keys then; a Clear all
  * is never lost, however soon he presses it, and its key stays while anything is greyed; List and back orders anew;
  * what an answer adds to an item grows away from the one he is on. At the widths of daily use, made-up threads only.
  */
@@ -77,7 +77,8 @@ const read = async (request: APIRequestContext, id: string) => ((await (await re
 
 for (const width of WIDTHS) {
   for (const where of ['time', 'list'] as const) {
-    for (const undone of [0, 1] as const) {
+    // In the List his last press alone has the keys: only that one can be taken back first.
+    for (const undone of where === 'time' ? [0, 1] as const : [1] as const) {
       test(`${width}, ${where}: two answers of one item acknowledged each by its own press, the Undo of the ${undone ? 'last' : 'first'} takes back that one alone`, async ({ page, request }) => {
         const id = ID(UNDO[where], width), words = GATE(where, width)
         if ((await read(request, id)).length < 2) await nodeSays(request, look!.lead, id, { reply: words[1], state: 'answered' })
@@ -87,13 +88,13 @@ for (const width of WIDTHS) {
         const answer = words.map((w) => gate.getByTestId('org-request-response').filter({ hasText: w }))
         await expect(button(gate, 'Acknowledge')).toHaveCount(2)
         const tall = (await gate.boundingBox())!.height
-        // The last press on a card greys it whole: its label and its Undo are the card's then, the first keeps its own.
+        // The last press on a card greys it whole: its label and its Undo are the card's then.
         const last = where === 'time' ? answer[1]! : gate
         await button(answer[0]!, 'Acknowledge').click()
         await expect(button(answer[0]!, 'Undo')).toBeVisible()
         await button(answer[1]!, 'Acknowledge').click()
-        await expect(button(gate, 'Undo')).toHaveCount(2)
-        await expect(button(answer[0]!, 'Undo'), 'the first keeps its own').toBeVisible()
+        await expect(button(gate, 'Undo')).toHaveCount(where === 'time' ? 2 : 1)
+        if (where === 'time') await expect(button(answer[0]!, 'Undo'), 'the first keeps its own').toBeVisible()
         await expect.poll(() => read(request, id)).toEqual([true, true])
         await framesDrawn(page, 10)
         await shot(page, at(page, 'org-threads').first(), `undo-${where}-${width}-${undone}-pressed`)

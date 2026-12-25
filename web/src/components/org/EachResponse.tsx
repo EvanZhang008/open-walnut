@@ -21,11 +21,13 @@ interface EachProps {
   read: boolean;
   /** The Request's one key, where this is the only Response he has not read: it stands here (and what his press on it left). */
   only: ReactNode;
+  /** The Request holds others he has not read: what one press on several left stands in the row of the last of them, not at the Request's end. */
+  apart: boolean;
   when: ReactNode;
   children: ReactNode;
 }
 
-export function EachResponse({ t, each, leave, read, only, when, children }: EachProps) {
+export function EachResponse({ t, each, leave, read, only, apart, when, children }: EachProps) {
   // The name his press was made by: once the server says it is read, nothing is left to name.
   const pressed = useRef(each.acks);
   if (each.acks.length) pressed.current = each.acks;
@@ -39,7 +41,8 @@ export function EachResponse({ t, each, leave, read, only, when, children }: Eac
   const done = stay.on || read;
   const status = done && each.status === 'read' ? 'acknowledged' : each.status;
   // Its own press, his last one: Undo and Clear all stand here. Read by an earlier one, or with others by one key, it says its word in its row.
-  const label = stay.on && stay.last > 0 && stay.last <= Math.max(1, pressed.current.length) ? stay.label : null;
+  const ends = apart && !!stay.end && (stay.end === own?.id || pressed.current.some((a) => a.id === stay.end));
+  const label = stay.on && stay.last > 0 && (ends || stay.last <= Math.max(1, pressed.current.length)) ? stay.label : null;
   const end = only ?? (stay.on ? label : each.acks.length > 0 && !done ? (
     <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-response-ack" onClick={() => void leave.patch(ackAnswersPatch(each.acks), own!.id)}>Acknowledge</button>
   ) : null);
@@ -47,7 +50,7 @@ export function EachResponse({ t, each, leave, read, only, when, children }: Eac
     <div className="org-request-response" data-testid="org-request-response" data-each={status} data-needs-him={status === 'read' ? '' : undefined} data-reply={own?.id} {...(status === 'acknowledged' ? { 'data-read': '' } : {})}>
       {children}
       <div className="org-request-foot">
-        <span className="org-request-when">{when}{status && !label && !(only && done) && <> {'\u00b7'} <span className="org-request-says" data-needs={status === 'read' ? '' : undefined}>{eachWord(status, each.ended)}</span></>}</span>
+        <span className="org-request-when">{when}{status && !label && !(only && done) && <> {'\u00b7'} <span className="org-request-says" data-needs={status === 'read' ? '' : undefined}>{eachWord(status, each.ended, stay.followed || each.replied)}</span></>}</span>
         {own && !only && <CardWriteFailure failure={leave.failure} box={own.id} />}
         <span className="org-request-foot-end">{end}</span>
       </div>

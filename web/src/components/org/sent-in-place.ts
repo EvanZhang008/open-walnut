@@ -19,6 +19,9 @@ export const sentNow = (t: OrgThread, words: string, height: number, pictures: b
 const startOf = (words: string) => words.trim().slice(0, 1000);
 /** `m` is what `s` was filed as. Pure. */
 export const filedAs = (s: SentInPlace, m: OrgThreadMessage): boolean => !s.had.has(m.id) && startOf(m.text) === startOf(s.words);
+/** `s` has no answer among `messages` yet: not filed, or filed with nothing on it. Pure. */
+export const unansweredYet = (s: SentInPlace, messages: readonly OrgThreadMessage[]): boolean =>
+  !messages.some((m) => filedAs(s, m) && (m.answer || (m as { replies?: readonly unknown[] }).replies?.length));
 
 /** Nothing but his words in it, waiting. */
 const onlyWords = (b: CardBox<OrgThreadMessage>) => !b.text && !b.live && !b.handedTo?.length && b.waits !== false;

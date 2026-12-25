@@ -26,6 +26,7 @@ import { RunFold, runName, useLine } from './request-folds';
 import type { RequestHead } from './request-runs';
 import { besideOwn, ownWords } from './request-more-answers';
 import { acksOf } from './request-one-answer';
+import { unansweredYet } from './sent-in-place';
 import { AtPressRoot, BoxAloneContext, useBoxStay } from './stay-label';
 import { Bubble } from './thread-bubble';
 import { repliesIn } from './thread-box-draft';
@@ -169,17 +170,21 @@ export function RequestCard({ run, heads, h, t, now, state, leave, tasks, status
   const key = lead && !live && (done || !served || unread.length > 0 || all.some((x) => x.each.status === 'wait')) ? lead : null;
   const needs = left.length > 0 || (!!key && !served && !done);
   // All he can read is read and a question of his has no answer: "No reply yet" says it, never "Acknowledged" at its head. One he put aside says until when.
-  const says = open && !needs && !all.some((x) => x.each.status === 'wait') ? null : status;
+  // What he sent from here waits too, from his press on: its place in the box is the field's, so its row is not there to say it.
+  const asks = !!reply.sent && unansweredYet(reply.sent, t.messages);
+  const says = (open || asks) && !needs && !all.some((x) => x.each.status === 'wait') ? (open ? null : NO_REPLY) : status;
   // `lead`, the newest of them, is what the press is named by; one he greyed before is read already. Every Response drawn unread is
   // named too: a box's own mark knows one of its answers, and five drawn were two read (2026-12-24, QA).
-  const acks = [...new Map([...left.flatMap((x) => x.each.acks), ...reads.filter((b) => b === lead || (!b.live && !greyed(b))).flatMap(acksOf)].map((a) => [`${a.id} ${a.at}`, a])).values()];
+  // One he is through with is none of this press: his Undo of it would stand for that one too, and take its keys (2026-12-25).
+  const through = new Set(all.flatMap((x) => (x.each.own && !left.includes(x) ? [x.each.own.id] : [])));
+  const acks = [...new Map([...left.flatMap((x) => x.each.acks), ...reads.filter((b) => b === lead || (!b.live && !greyed(b))).flatMap(acksOf)].filter((a) => !through.has(a.id)).map((a) => [`${a.id} ${a.at}`, a])).values()];
   // Only one left: the Request's key is that message's, and stands in its row, before his press and after it.
   const lone = useRef<string | null>(null);
   if (left.length) lone.current = key && left.length === 1 ? left[0]!.key : null;
   const { b: his } = run[run.length - 1]!;
   // What his press left: here when it read several of them, in the row of the one it read otherwise; an earlier press's words are in their rows.
   const one = lead ? all.find((x) => x.each.own?.id === lead.ack!.id)?.each.acks.length || 1 : 1;
-  const label = stay.last > (cardRead || !served || (lone.current && !left.length) ? 0 : one) ? stay.label : null;
+  const label = !left.length && stay.last > (cardRead || !served || (lone.current && !left.length) ? 0 : one) ? stay.label : null;
   const readAs = (x: Piece) => cardRead || (greyed(x.b) && !x.each.acks.length);
   const inRow = (x: { key: string }) => x.key === lone.current && !(left.length && done);
   const ackKey = (key || (cardRead && mark)) && (label || !done) ? <>
@@ -199,7 +204,7 @@ export function RequestCard({ run, heads, h, t, now, state, leave, tasks, status
           <Asked key={g.key} b={g.b} earlier={g.earlier} last={g.last} t={t} state={state} read={open && greyed(g.b)}>
             {g.items.map((x) => ('m' in x
               ? <RequestAsked key={x.m.id} bubbles={[x.m]} heads={heads} shown={h.id} t={t} now={now} onShow={beside ? (m) => onShow(m, g.b) : null} />
-              : <Responses key={x.pieces[0]!.key} b={g.b} pieces={x.pieces} t={t} now={now} tasks={tasks} words={words} title={h.title} leave={leave} read={readAs} folded={folded} only={(y) => (inRow(y) ? ackKey : null)} />))}
+              : <Responses key={x.pieces[0]!.key} b={g.b} pieces={x.pieces} t={t} now={now} tasks={tasks} words={words} title={h.title} leave={leave} read={readAs} folded={folded} only={(y) => (inRow(y) ? ackKey : null)} apart={left.length > 0} />))}
           </Asked>
         ))}
         {/* What he sent from here, a message of his like the others, in the room its field had: nothing under this Request moves. */}
@@ -272,7 +277,7 @@ function inTime(run: ReadonlyArray<{ b: Box; earlier: boolean }>, parts: Readonl
 }
 
 /** What was answered that time, each Response with its status and its Acknowledge (EachResponse); "No reply yet" while it waits for them, and where a later result went past it, that it has none of its own. */
-function Responses({ b, pieces, t, now, tasks, words: draw, title, leave, read, folded, only }: { b: Box; pieces: readonly Piece[]; t: OrgThread; now: number; tasks: readonly Task[]; words: (b: Box) => ReactNode; title?: string; leave: CardLeave; read: (x: Piece) => boolean; folded: (x: Piece) => boolean; only: (x: Piece) => ReactNode }) {
+function Responses({ b, pieces, t, now, tasks, words: draw, title, leave, read, folded, only, apart }: { b: Box; pieces: readonly Piece[]; t: OrgThread; now: number; tasks: readonly Task[]; words: (b: Box) => ReactNode; title?: string; leave: CardLeave; read: (x: Piece) => boolean; folded: (x: Piece) => boolean; only: (x: Piece) => ReactNode; apart: boolean }) {
   // An answer opens with his question in one line; under a Request that is named by it, it is said once.
   const words = (x: Box): ReactNode => draw(x.text ? { ...x, text: bodyWithoutTitle(x.text, title) || x.text } : x);
   const handed = b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>;
@@ -284,7 +289,7 @@ function Responses({ b, pieces, t, now, tasks, words: draw, title, leave, read, 
       </div>
     </div>
   ) : (
-    <EachResponse key={key} t={t} each={each} leave={leave} read={read({ key, b, p, own, each })} only={only({ key, b, p, own, each })}
+    <EachResponse key={key} t={t} each={each} leave={leave} read={read({ key, b, p, own, each })} only={only({ key, b, p, own, each })} apart={apart}
       when={<><span title={p.at ? fullTime(p.at) : undefined}>{own ? <LiveWhen t={t} live={!!b.live}>{p.at ? clock(p.at, now) : ''}</LiveWhen> : clock(p.at, now)}</span></>}>
       <div className="org-request-words">{words(p)}{own && handed}</div>
     </EachResponse>
@@ -305,7 +310,7 @@ function Responses({ b, pieces, t, now, tasks, words: draw, title, leave, read, 
 export function MessagesOver({ b, t, now, tasks, words, leave }: { b: Box; t: OrgThread; now: number; tasks: readonly Task[]; words: (b: Box) => ReactNode; leave: CardLeave }) {
   const pieces = piecesOf(t, b).filter((x) => !x.own);
   const folded = useReadAsDrawn(pieces, true);
-  return <Responses b={b} pieces={pieces} t={t} now={now} tasks={tasks} words={words} leave={leave} read={NOT_READ} folded={folded} only={NOWHERE} />;
+  return <Responses b={b} pieces={pieces} t={t} now={now} tasks={tasks} words={words} leave={leave} read={NOT_READ} folded={folded} only={NOWHERE} apart />;
 }
 const NOWHERE = () => null;
 const NOT_READ = () => false;

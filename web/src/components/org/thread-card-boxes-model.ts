@@ -188,12 +188,19 @@ export interface TimeLine<B> { hidden: B[]; shown: Array<{ b: B; earlier: boolea
  * What a send from box `b` names (core/org/thread-box-follow-up.ts BoxRef): its ack id, and its Acknowledge's time when it
  * draws one. A key that names one reply ("#5 A3", request-unread-in-view.ts) is no id a send carries: the last message of
  * his in that Request, and the reply, which his words read alone. A decision is never named so: it would take them as its
- * answer. Pure.
+ * answer. A box under his words whose key is the thread's newest words ("description") names those words of his, and the reply
+ * they are: named by the summary, what he typed there was a Request of its own (2026-12-25). Pure.
  */
 export function boxRefOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'ackId' | 'ack' | 'messages'>, all: ReadonlyArray<{ id: string }> = b.messages): { re: string; at?: string; replies?: string[] } {
-  const named = replyOfBox(b.ackId);
+  type Asked = { id: string; req?: number; reqNode?: string; replies?: ReadonlyArray<{ name: string; kind: string; at?: string }> };
+  const named = replyOfBox(b.ackId), his = b.messages[b.messages.length - 1];
+  if (b.ackId === 'description' && his) {
+    const asked = (all as readonly Asked[]).find((m) => m.id === his.id);
+    const said = asked?.req === undefined ? undefined : asked.replies?.find((r) => r.kind !== 'ask' && r.at === b.ack?.at);
+    if (said || (asked?.req !== undefined && !b.ack)) return { re: his.id, ...(said ? { replies: [said.name] } : {}) };
+  }
   if (named) {
-    const mine = (all as ReadonlyArray<{ id: string; req?: number; reqNode?: string; replies?: ReadonlyArray<{ name: string; kind: string }> }>).filter((m) => m.req === named.req && m.reqNode === named.node);
+    const mine = (all as readonly Asked[]).filter((m) => m.req === named.req && m.reqNode === named.node);
     const asks = mine.some((m) => m.replies?.some((r) => r.name === named.name && r.kind === 'ask'));
     const re = mine[mine.length - 1]?.id ?? b.messages[b.messages.length - 1]?.id;
     return re ? { re, ...(asks ? {} : { replies: [named.name] }) } : { re: 'description' };
