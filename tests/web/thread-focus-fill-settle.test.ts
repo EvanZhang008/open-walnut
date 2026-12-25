@@ -31,7 +31,7 @@ beforeAll(async () => {
     ResizeObserver: class { cb: () => void; constructor(cb: () => void) { this.cb = cb; resized.push(cb) } observe() {} unobserve() {} disconnect() { resized = resized.filter((c) => c !== this.cb) } },
     requestAnimationFrame: (cb: () => void) => { frames.push(cb); return frames.length },
     cancelAnimationFrame: () => {},
-    getComputedStyle: () => ({ overflowY: 'visible', scrollPaddingTop: '0px', scrollMarginTop: '0px' }),
+    getComputedStyle: () => ({ overflowY: 'visible', scrollPaddingTop: '0px', scrollMarginTop: '0px', getPropertyValue: () => '' }),
     CSS: { escape: (v: string) => v },
   })
   doc = document as unknown as Document

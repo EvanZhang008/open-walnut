@@ -68,7 +68,7 @@ beforeAll(async () => {
   for (const [k, v] of [['DOCUMENT_POSITION_PRECEDING', 2], ['DOCUMENT_POSITION_FOLLOWING', 4]] as const) {
     if ((g.Node as Record<string, unknown>)[k] === undefined) Object.defineProperty(g.Node, k, { value: v })
   }
-  g.getComputedStyle = () => ({ paddingTop: '0px', paddingBottom: '0px', scrollPaddingTop: '0px', translate: 'none', overflowY: 'auto' })
+  g.getComputedStyle = () => ({ paddingTop: '0px', paddingBottom: '0px', scrollPaddingTop: '0px', translate: 'none', overflowY: 'auto', getPropertyValue: () => '' })
   g.ResizeObserver = class { cb: () => void; constructor(cb: () => void) { this.cb = cb; observers.push(cb) } observe() {} unobserve() {} disconnect() { const i = observers.indexOf(this.cb); if (i >= 0) observers.splice(i, 1) } }
   g.requestAnimationFrame = (cb: FrameRequestCallback) => { queued.set(++frameId, cb); return frameId }
   g.cancelAnimationFrame = (id: number) => { queued.delete(id) }

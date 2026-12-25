@@ -27,7 +27,7 @@ Object.assign(g, {
     ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
     requestAnimationFrame: () => 0,
     cancelAnimationFrame: () => {},
-    getComputedStyle: () => ({ overflowY: 'visible', scrollPaddingTop: '0px', scrollMarginTop: '0px' }),
+    getComputedStyle: () => ({ overflowY: 'visible', scrollPaddingTop: '0px', scrollMarginTop: '0px', getPropertyValue: () => '' }),
     CSS: { escape: (v: string) => v },
 })
 const doc = document as unknown as Document
