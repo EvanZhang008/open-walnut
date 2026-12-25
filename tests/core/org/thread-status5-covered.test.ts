@@ -75,6 +75,14 @@ describe('a full answer elsewhere on the thread covers it', () => {
     expect(boxes(asked(read), 'working'), 'still at work').toMatchObject({ a: 'unanswered', b: 'unanswered' })
   })
 
+  it('words that put a question to him are no answer to an older message while the question waits', () => {
+    const asked = (acted?: [ReplyAct, number]) => [his('a', 1, 0, [reply('working', 1)]), his('b', 2, 2, [reply('ask', 10, acted)])]
+    expect(boxes(asked(), 'needs')).toMatchObject({ a: 'unanswered' })
+    expect(status5Of(thread(asked(), 'needs'), NOW).unanswered).toEqual(['tm-a'])
+    expect(boxes(asked(['choice', 30]), 'needs'), 'he answered it: what was said then').toMatchObject({ a: 'acknowledged' })
+    expect(boxes([...asked(), his('c', 3, 11, [reply('answer', 12, read)])], 'needs'), 'a real answer beside it').toMatchObject({ a: 'acknowledged' })
+  })
+
   it('an earlier question\'s answer, an answer before it came in, and an update cover nothing', () => {
     expect(boxes([his('a', 1, 0, [reply('answer', 10, read)]), his('b', 2, 5)])).toMatchObject({ b: 'wait' })
     expect(boxes([his('a', 1, 0, [], { arrivedAt: at(20) } as Partial<ThreadMessage>), his('b', 2, 5, [reply('answer', 10, read)])])).toMatchObject({ a: 'wait' })

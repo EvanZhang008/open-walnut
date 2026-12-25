@@ -173,7 +173,8 @@ interface Covered { also: ReadonlyMap<ThreadReply, readonly string[]>; heard: Re
  * - he acted (Acknowledge, a choice, a reply) on the newest words under it: he has heard it, and what the node says later is new to read;
  * - the node handed the thread back (answered, or pending since) and its first full answer after those words, to a
  *   message he sent no earlier, stands for this one too. A question it asks him hands it back too (2026-12-25: six
- *   messages it had gone on from read as open for days beside its question). While it is still at work one "on it" answers nothing.
+ *   messages it had gone on from read as open for days beside its question); the question that waits on him is itself no
+ *   such answer: it stands for no older message. While it is still at work one "on it" answers nothing.
  * One covered by an answer says what that answer says, so an answer he has not read never makes it Acknowledged. A
  * message still on its way is covered by nothing. Pure.
  */
@@ -186,7 +187,7 @@ function coveredIn(t: Status5Thread, requests: readonly RequestView[], onItsWay:
     naming.set(key, [...(naming.get(key) ?? []), r]);
   }
   const back = t.state === 'answered' || t.state === 'pending' || t.state === 'needs';
-  const fullAnswers = back ? t.messages.flatMap((m) => validReplies((m as { replies?: unknown }).replies).filter((r) => r.kind === 'answer' || carriesWords(r)).map((r) => ({ r, asked: m.at }))).sort((a, b) => a.r.at.localeCompare(b.r.at)) : [];
+  const fullAnswers = back ? t.messages.flatMap((m) => validReplies((m as { replies?: unknown }).replies).filter((r) => r.kind === 'answer' || (carriesWords(r) && (t.state !== 'needs' || !!r.acted))).map((r) => ({ r, asked: m.at }))).sort((a, b) => a.r.at.localeCompare(b.r.at)) : [];
   const under = (r: ThreadReply, id: string) => also.set(r, [...(also.get(r) ?? []), id]);
   for (const v of requests) {
     if (!v.messageIds.length) continue;
