@@ -142,6 +142,15 @@ describe('a thread of Requests', () => {
     expect(words(request(5))).toContain('ok and what about the hose')
   })
 
+  it('a Request he read, with a question in it nobody answered, says so on its line too, never Acknowledged', async () => {
+    await draw({ ...CARD, id: 'th-0b1c2d3e5d09', messages: [
+      { ...answered(1, 60, 'can I turn the old alarm off now', 'Not yet, wait for one more night.', { asks: 'Can the old alarm go off?', readAt: at(3) }), replies: [reply(55, 'Not yet, wait for one more night.', { ...read, placed: true })] },
+      { ...asked(2, 5, 'ok and who hears the bell', { asks: 'Can the old alarm go off?' }), req: 1 },
+    ] })
+    expect(request(1).hasAttribute('data-folded')).toBe(true)
+    expect(words(request(1))).toBe('Request 1 Can the old alarm go off?No reply yet')
+  })
+
   it('inside an open Request the messages he handled are one line, and a press shows them', async () => {
     await draw(ROWS.mixed!)
     const fold = request(3).querySelector('[data-testid="org-request-fold"]')!

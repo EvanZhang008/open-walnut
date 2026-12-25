@@ -120,7 +120,9 @@ export function RequestRow({ id, rests, done, ...card }: RequestRowProps) {
   const wrote = run.some(({ b }) => !!shownDraft(boxReplyDraftKey(t.id, b.key)).trim());
   if (!done || open || wrote) return <RequestCard {...card} fold={done ? setOpen : null} />;
   const h = headOfBox(heads, run[0]!.b)!, last = run[run.length - 1]!.b;
-  const says = status ?? (last.kind === 'waiting' && last.waits !== false ? NO_REPLY : null);
+  // Folded, it says what it says whole: a question nobody answered, never "Acknowledged" over it. One he put aside says until when.
+  const parts = run.map(({ b }) => piecesOf(t, b));
+  const says = waitsIn(inTime(run, parts)) && !parts.some((ps) => ps.some((x) => x.each.status === 'wait')) ? NO_REPLY : status ?? (last.kind === 'waiting' && last.waits !== false ? NO_REPLY : null);
   return (
     <li className="org-thread-box is-request is-line" data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n} data-entry={last.key} data-ack-id={last.ackId} data-folded="">
       <div className="org-request-title">
@@ -146,7 +148,7 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
   const parts = run.map(({ b }) => piecesOf(t, b));
   const segs = inTime(run, parts);
   // Something he asked here has no answer yet: still being written, or said so on the card ("No reply yet"), under words he has read too.
-  const open = (last !== lead && !!last.live) || segs.some((g) => g.items.some((x) => 'pieces' in x && x.pieces.some(noReplyYet)));
+  const open = (last !== lead && !!last.live) || waitsIn(segs);
   const readThere = useAckStaysOf((all) => !!readWith && boxGreyed(all, t.id, readWith.id, readWith.at));
   const grey = isGrey || (readThere && !open);
   const reply = useBoxReply(t, last, to);
@@ -237,6 +239,8 @@ const noReplyYet = ({ b, own }: Piece): boolean => own && !b.text && !b.live && 
 
 type Item = { m: OrgThreadMessage } | { pieces: Piece[] };
 interface Seg { key: string; b: Box; earlier: boolean; last: boolean; items: Item[] }
+/** Something he asked in the Request drawn as `segs` has no answer yet. Pure. */
+const waitsIn = (segs: readonly Seg[]): boolean => segs.some((g) => g.items.some((x) => 'pieces' in x && x.pieces.some(noReplyYet)));
 
 /**
  * A Request is one conversation, his words and the answers by their time alone (2026-12-24, the user: "I ask 1, 2, 3, answer
