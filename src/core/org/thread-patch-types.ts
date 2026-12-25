@@ -55,6 +55,8 @@ export interface ThreadPatch {
   unack?: AckUndoTarget;
   /** Put it aside until this time: an ISO datetime or a duration from now ("4h", "3d"); "" takes the snooze off. */
   snooze?: string;
+  /** With `snooze`, from his page: this is his Undo of his Snooze, not an Unsnooze. The card is as it was before it (threads-model.ts undoneSnooze), read where he had read it. */
+  snooze_undo?: boolean;
   /** true lists it in his Watching group (it stays in its own group too), false ends the watch (a node never ends one of his). */
   watch?: boolean;
   /** Its place in Watching (an ISO time; Watching lists the oldest first): where he dragged it. Only on a watched thread. */

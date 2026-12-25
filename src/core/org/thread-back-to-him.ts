@@ -8,12 +8,12 @@ import { hisOpenWords } from './thread-ended.js';
 import { stillHis, validReplies } from './thread-requests.js';
 import type { OrgThread } from './threads-model.js';
 
-/** `t` of `node` as it stands then. `since` (ISO): a reply brought back after it was brought back already, whatever he did with it. */
+/** `t` of `node` as it stands then. `since` (ISO): a reply brought back or acted on after it stays as it is, for he has had it before him since. */
 export async function backToHim(node: string, t: OrgThread, since?: string): Promise<OrgThread> {
   if (stillHis(t)) return t;
   const heads = [t.opener, ...t.messages] as Array<{ replies?: unknown } | undefined>;
   const newest = heads.flatMap((h) => validReplies(h?.replies)).filter((r) => r.id && (r.kind === 'answer' || r.kind === 'update')).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
-  if (!newest || (since && newest.unread && newest.unread.at >= since)) return t;
+  if (!newest || (since && [newest.unread?.at, newest.acted?.at].some((at) => !!at && at >= since))) return t;
   const { patchThread, readThreads } = await import('./threads-store.js');
   try { await patchThread(node, t.id, { unack: { boxes: [newest.id!] } }, 'agent'); } catch (err) {
     log.task.warn('org threads: a card he had put aside not back in his sight', { taskId: node, threadId: t.id, error: err instanceof Error ? err.message : String(err) });

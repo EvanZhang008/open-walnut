@@ -2785,7 +2785,7 @@ unread stayed under Waiting with nobody told.
   ends a snooze early).
 - **His own snooze** brings the card back to Needs you: he set the time to see it again, so its newest reply is
   unread again (`backToHim`, the door of his "Mark unread"). Nothing is added where something is his already; with no
-  reply on it, its session answers. His Unsnooze does the same at once. The session is woken too, and where the card is back the note asks it only to check
+  reply on it, its session answers. His Unsnooze does the same at once; his Undo of a Snooze (`snooze_undo`) puts back what stood before it instead: the snooze that ran then (`snoozed.over`), and a reply he had read stays read. The session is woken too, and where the card is back the note asks it only to check
   that what the card says still holds, and to leave it if so: writing it again would repeat it to him.
 - **Once**: `snoozed.ended` is written on the snooze before the note goes (`pending` until it went, tried
   again after 10 minutes, with the same note and id: the queue takes an id once); a new snooze has none.
@@ -2810,7 +2810,7 @@ unread stayed under Waiting with nobody told.
 - **A session's wait always has a time** (`thread-wait-time.ts`): a thread a session writes as snoozed (`pending`),
   by whatever door, keeps the time that runs, else ends in 4 hours, and the receipt says so (a card line's once a
   session). Such a time is a default (`snoozed.byDefault`, how many in a row). It goes on: its wake leaves the next
-  one on the thread, 12 hours, then 24 each, so a session with nothing new writes nothing, and one that said nothing
+  one on the thread, 12 hours, then 24, 3 days and a week each, so a session with nothing new writes nothing, and one that said nothing
   of the thread forgets nothing. The wake of a time a session chose leaves the first one (4 hours) on a thread
   that still waits; the end of his own snooze leaves none, for the card is his then. It is 4 again once he wrote or there are words for him. Whatever else leaves a thread waiting with none (one from before this rule, his Acknowledge of the news on it), the step
   of the snoozes finds and gives 4 hours (`waitsUntimed`), and each pass looks again at one whose session could not be woken.

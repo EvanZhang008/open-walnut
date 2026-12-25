@@ -575,6 +575,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.quoteKept !== undefined && !(next.quoteKept && typeof next.quoteKept === 'object' && isStr(next.quoteKept.owners) && isStr(next.quoteKept.at))) delete next.quoteKept;
   normalizeReplySource(next);
   if (next.snoozed && !(typeof next.snoozed === 'object' && isStr(next.snoozed.until) && isStr(next.snoozed.at) && Number.isFinite(Date.parse(next.snoozed.until)))) delete next.snoozed;
+  if (next.snoozed?.over && !(typeof next.snoozed.over === 'object' && isStr(next.snoozed.over.until) && isStr(next.snoozed.over.at))) { const { over: _over, ...s } = next.snoozed; next.snoozed = s; }
   if (next.replyAt !== undefined && !(isStr(next.replyAt) && next.reply)) delete next.replyAt;
   if (next.recheck && !(typeof next.recheck === 'object' && isStr(next.recheck.since) && isStr(next.recheck.at))) delete next.recheck;
   if (next.unseenTold !== undefined && !(next.unseenTold && typeof next.unseenTold === 'object' && isStr(next.unseenTold.batch) && isStr(next.unseenTold.at))) delete next.unseenTold;
@@ -1843,12 +1844,13 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // Real news takes a snooze off: the thread now waits on him (needs) or its result is in (answered).
   if (next.snoozed && next.state !== cur.state && (next.state === 'needs' || next.state === 'answered')) delete next.snoozed;
   // One he set and that still runs is his: only he moves it or ends it (news took it off above).
-  if (patch.snooze !== undefined && (by === 'human' || !hisSnoozeRuns(next, at))) {
+  if (patch.snooze_undo && by === 'human') undoneSnooze(next, at);
+  else if (patch.snooze !== undefined && (by === 'human' || !hisSnoozeRuns(next, at))) {
     if (!patch.snooze.trim()) delete next.snoozed;
     else {
       if (cur.closed && !patch.reopen) throw new ThreadError('thread_closed', 409, `Thread ${id} is closed: there is nothing to snooze.`);
       const until = parseSnoozeUntil(patch.snooze, at);
-      next.snoozed = { until: by === 'human' ? until : new Date(Math.max(Date.parse(until), Date.parse(at) + SNOOZE_MIN_MS)).toISOString(), at, by };
+      next.snoozed = { until: by === 'human' ? until : new Date(Math.max(Date.parse(until), Date.parse(at) + SNOOZE_MIN_MS)).toISOString(), at, by, ...(by === 'human' ? snoozeOver(cur, at) : {}) };
     }
   }
   if (patch.options !== undefined) {
@@ -2578,6 +2580,20 @@ export function markUnseenTold(file: ThreadsFile, marks: ReadonlyMap<string, Thr
     const prev = t.unseenTold;
     return { ...t, unseenTold: prev && prev.batch === m.batch ? { ...m, at: prev.at } : m };
   }) };
+}
+
+/** What his Snooze of `t` at `at` keeps for its Undo: the snooze that still runs then. Pure. */
+function snoozeOver(t: OrgThread, at: string): Pick<ThreadSnoozed, 'over'> {
+  if (!t.snoozed || t.snoozed.ended || t.snoozed.until <= at || newsSince(t, t.snoozed.at)) return {};
+  const { over: _over, ...s } = t.snoozed;
+  return { over: s };
+}
+
+/** `next` with his Snooze taken back: the one before it where its time is still to come, else none. One that is not his any more stays. */
+function undoneSnooze(next: OrgThread, at: string): void {
+  if (next.snoozed?.by !== 'human') return;
+  const { over } = next.snoozed;
+  if (over && over.until > at) next.snoozed = over; else delete next.snoozed;
 }
 
 /** A snooze he set on `t` still runs at `at`. Pure. */

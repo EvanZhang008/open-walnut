@@ -1021,6 +1021,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     // His box's own press from a page that reads `skipped` (thread-answer-ack.ts ownBoxPress).
     if (b.ack_skip_stale === true) patch.ack_skip_stale = true
   }
+  if (b.snooze_undo === true && patch.snooze !== undefined) patch.snooze_undo = true
   // His Undo of one Acknowledge (core/org/thread-ack-undo.ts): checked by the store, which takes it alone.
   if (b.unack !== undefined) patch.unack = b.unack as ThreadPatch['unack']
   // Replies he acknowledged by name (core/org/thread-requests-write.ts actOnNamed).

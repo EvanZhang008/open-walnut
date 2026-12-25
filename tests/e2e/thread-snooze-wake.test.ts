@@ -413,6 +413,40 @@ it('when his snooze ends the card is his to read again, once: its newest reply i
   expect(await wakesOf(bare.sid)).toHaveLength(1)
 })
 
+it('his Undo of his Snooze puts back what stood before it, a reply he had read stays read; an Unsnooze brings it back unread', async () => {
+  await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true, threads_conversation_status: true })
+  onTestFinished(() => experiments({ threads_requests: false, threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
+  const { task, sid, id, thread } = await newTask(58)
+  const his = async (body: Record<string, unknown>) => {
+    const res = await fetch(`${root}/api/v1/tasks/${task}/threads/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    expect(res.status).toBe(200)
+  }
+  const replies = async () => (await thread()).messages.map((m) => (m as { replies?: unknown }).replies)
+  await turnEnds(task, sid, `The first coat is on, in the green you chose.\n\n<walnut-card thread="${id}" state="snoozed" until="2d" needs="you" latest="The first coat is on"/>`)
+  await patchThread(task, id, { known: 'all' }, 'human')
+  const was = (await thread()).snoozed, read = await replies()
+  expect(was).toMatchObject({ by: `task:${task}` })
+  // Over a snooze of the session's: that one runs again, still the session's. The time the page sends is not asked.
+  await his({ snooze: '5d' })
+  expect((await thread()).snoozed).toMatchObject({ by: 'human' })
+  await his({ snooze: was!.until, snooze_undo: true })
+  expect((await thread()).snoozed).toEqual(was)
+  expect(await replies()).toEqual(read)
+  // Over none: none again.
+  await his({ snooze: '' })
+  await patchThread(task, id, { known: 'all' }, 'human')
+  const readAgain = await replies()
+  await his({ snooze: '5d' })
+  await his({ snooze: '', snooze_undo: true })
+  expect(await replies()).toEqual(readAgain)
+  expect((await thread()).snoozed).toBeUndefined()
+  expect(shownToHim(await thread())).toBe(false)
+  // The same card, his Unsnooze.
+  await his({ snooze: '5d' })
+  await his({ snooze: '' })
+  expect(shownToHim(await thread())).toBe(true)
+})
+
 it('his Unsnooze brings the card to him, never back to Snoozed; with no reply on it, it is its session\'s to answer', async () => {
   await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true, threads_conversation_status: true })
   onTestFinished(() => experiments({ threads_requests: false, threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))

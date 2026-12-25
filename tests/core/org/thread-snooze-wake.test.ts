@@ -52,6 +52,8 @@ import { fileThreadMessage, mergeThread, openNodeThread, patchThread, readThread
 import { REPLY_DUE_MS, shownToHim, threadOverdue } from '../../../src/core/org/thread-view.js'
 import { runThreadRecheck, startThreadRecheck, THREAD_RECHECK_SCAN_MS } from '../../../src/core/org/thread-recheck.js'
 import { moveThreadIn, SNOOZE_MIN_MS } from '../../../src/core/org/threads-model.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+import { setConversationStatus } from '../../../src/core/org/conversation-status-switch.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _resetSnoozesForTesting, nextSnoozeEnd, SNOOZE_RETRY_MS, snoozeRaisedNote, unsettle, untimedNodes } from '../../../src/core/org/thread-snooze-times.js'
 import { _resetWakesBeganForTesting, readAllSnoozes, runSnoozeWakes, SNOOZE_LATE_MS, WAKE_GAP_MS, WAKES_PER_STEP, wakesBeganPath } from '../../../src/core/org/thread-snooze-wake.js'
@@ -214,6 +216,32 @@ describe('a snooze that ends', () => {
     expect((await thread(node, id)).messages).toHaveLength(count)
   })
 
+  it.each([['is in a turn', 1], ['could not be told', SNOOZE_RETRY_MS / MIN]] as const)('a card he read after his snooze ended stays read, when its session %s at the end and is told later', async (why, later) => {
+    const rules = async (on: boolean) => { await fs.mkdir(WALNUT_HOME, { recursive: true }); await updateConfig({ experimental: { threads_requests: on, threads_conversation_status: on } }); setThreadsRequests(on); setConversationStatus(on) }
+    await rules(true)
+    try {
+      const id = await working('garden', 'roses')
+      await patchThread('garden', id, { state: 'pending', reply: 'The front bed is watered, the back bed waits for the pump.' }, 'task:garden')
+      const m = (await thread('garden', id)).messages[0] as { req?: number; replies?: Array<{ id: string }> }
+      const read = () => patchThread('garden', id, { ack_replies: [{ req: m.req!, name: 'A1' }] }, 'human')
+      // Unread already when he puts it aside: its end has nothing to mark.
+      now(0.4); await read()
+      now(0.8); await patchThread('garden', id, { unack: { boxes: [m.replies![0]!.id] } }, 'human')
+      now(1)
+      await snooze('garden', id, 30, 'human')
+      const sight = async (min: number) => shownToHim(await thread('garden', id), undefined, T0 + min * MIN)
+      if (why === 'is in a turn') failed.set('garden', { process_status: 'running' }); else sendFails = true
+      expect(await run(30)).toEqual([])
+      expect(await sight(30)).toBe(true)
+      now(30.5)
+      await read()
+      expect(await sight(30.5)).toBe(false)
+      failed.clear(); sendFails = false
+      expect(await run(30 + later)).toEqual(['garden'])
+      expect(await sight(30 + later)).toBe(false)
+    } finally { await rules(false) }
+  })
+
   it('a note that could not be sent is sent again later, not on every pass', async () => {
     const id = await working('garden', 'roses')
     now(1)
@@ -319,11 +347,11 @@ describe('a snooze that ends', () => {
     const id = (await fileThreadMessage('garden', { text: 'please water the roses', via: 'chat', at: new Date().toISOString() })).thread.id
     await patchThread('garden', id, { state: 'pending' }, 'task:garden', undefined, { author: true })
     const woken: number[] = []
-    for (let h = 1; h <= 66; h++) if ((await run(h * 60)).length) woken.push(h)
-    expect(woken).toEqual([4, 16, 40, 64])
+    for (let h = 1; h <= 290; h++) if ((await run(h * 60)).length) woken.push(h)
+    expect(woken).toEqual([4, 16, 40, 112, 280])
     expect(sends[0].text).toContain('Nothing new: leave it, and you are woken again in at most 12 h')
     await patchThread('garden', id, { state: 'answered', reply: 'The roses are watered.' }, 'task:garden', undefined, { author: true })
-    for (let h = 67; h <= 100; h++) expect(await run(h * 60)).toEqual([])
+    for (let h = 291; h <= 300; h++) expect(await run(h * 60)).toEqual([])
   })
 
   it('a time it chose, whose wake brought no word: the thread waits on with the first time nobody chose; his snooze leaves none', async () => {

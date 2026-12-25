@@ -14,7 +14,7 @@ import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { shownToHim, snoozedNow } from '../../../src/core/org/thread-view.js'
-import { defaultWaitHours, nextWait, waitNote, waitsUntimed } from '../../../src/core/org/thread-wait-time.js'
+import { defaultWaitHours, defaultWaitWords, nextWait, waitNote, waitsUntimed } from '../../../src/core/org/thread-wait-time.js'
 import { settledWaits } from '../../../src/core/org/thread-wait-settle.js'
 import { mergeThreads, type OrgThread, type ThreadPatch, type ThreadSnoozed } from '../../../src/core/org/threads-model.js'
 
@@ -25,6 +25,11 @@ const ME = `task:${NODE}` as const
 const T0 = Date.UTC(2026, 11, 24, 8, 0)
 const HOUR = 3_600_000
 const FIRST = defaultWaitHours(1)
+
+it('a wait of which nothing comes is looked at more and more rarely, once a week in the end', () => {
+  expect([1, 2, 3, 4, 5, 6, 99].map(defaultWaitHours)).toEqual([4, 12, 24, 72, 168, 168, 168])
+  expect([1, 3, 4, 5].map(defaultWaitWords)).toEqual(['at most 4 h', 'at most 24 h', 'at most 3 days', 'at most 7 days'])
+})
 const at = (h: number) => vi.setSystemTime(T0 + h * HOUR)
 const iso = (h: number) => new Date(T0 + h * HOUR).toISOString()
 const thread = async (id: string) => (await readThreads(NODE)).threads.find((t) => t.id === id)!
@@ -125,7 +130,7 @@ describe('a time nobody chose is longer each time nothing came of it', () => {
     for (const h of [5, 20, 50]) { at(h); await woken(id); await mine(id, { state: 'pending', latest: `Still drying at ${h}` }); got.push(await hours(id)) }
     return { id, got }
   }
-  it('4, 12, 24 and 24 hours', async () => { expect((await waited()).got).toEqual([4, 12, 24, 24]) })
+  it('4, 12, 24 and 72 hours', async () => { expect((await waited()).got).toEqual([4, 12, 24, 72]) })
 
   it.each<[string, (id: string) => Promise<unknown>]>([
     ['his message', async (id) => fileThreadMessage(NODE, { text: 'and the door too', via: 'chat', at: new Date().toISOString(), threadId: id })],

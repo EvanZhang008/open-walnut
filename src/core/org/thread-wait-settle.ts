@@ -13,9 +13,11 @@
 import type { SessionRecord, Task } from '../types.js';
 import type { OrgThread, ThreadSnoozed, ThreadWriter } from './threads-model.js';
 import { defaultNodes, unsettle } from './thread-snooze-times.js';
-import { defaultWaitMs, defaultWaitOf, firstWait, WAIT_STEPS, waitsUntimed } from './thread-wait-time.js';
+import { defaultWaitMs, defaultWaitOf, firstWait, waitsUntimed } from './thread-wait-time.js';
 
 const AGAIN_MS = 60_000;
+/** A default that is due while its task is parked with no clock is looked at again after this. */
+const PARKED_AGAIN_MS = 24 * 60 * 60_000;
 
 /** The clock a parked task comes back by, null for a park with none (a trigger), undefined for a task that is not parked. Pure. */
 export function parkClock(task: Pick<Task, 'phase' | 'wait_until'>): string | null | undefined {
@@ -38,7 +40,7 @@ export function settledWaits(waits: ReadonlyArray<{ id: string; s: ThreadSnoozed
   if (!live.length) return out;
   const own = (w: { s: ThreadSnoozed }): number => (w.s.clock ? nowMs + defaultWaitMs(w.s.byDefault ?? 1) : Date.parse(w.s.until));
   const first = Math.min(...live.map(own));
-  const until = park === null && first <= nowMs ? nowMs + defaultWaitMs(WAIT_STEPS.length) : first;
+  const until = park === null && first <= nowMs ? nowMs + PARKED_AGAIN_MS : first;
   for (const w of live) put(w, new Date(until).toISOString(), false);
   return out;
 }

@@ -30,14 +30,14 @@ import { threadStatus, type Status5Thread } from './thread-status5.js';
 import { newsSince } from './thread-view.js';
 import type { OrgThread, ThreadPatch, ThreadSnoozed, ThreadWriter } from './threads-model.js';
 
-/** How many hours a default lasts: the first, and each one after a wake of which nothing came. */
-export const WAIT_STEPS = [4, 12, 24] as const;
+/** How many hours a default lasts: the first, and each one after a wake of which nothing came. It ends at a week, for one woken every day for ever costs a turn a day and says nothing. */
+export const WAIT_STEPS = [4, 12, 24, 72, 168] as const;
 const HOUR_MS = 60 * 60_000;
 /** How long the `n`th default in a row lasts. */
 export const defaultWaitHours = (n: number): number => WAIT_STEPS[Math.min(Math.max(n, 1), WAIT_STEPS.length) - 1]!;
 export const defaultWaitMs = (n: number): number => defaultWaitHours(n) * HOUR_MS;
 /** The same as the session is told it: the wake of an earlier one looks at this one too. */
-export const defaultWaitWords = (n: number): string => `at most ${defaultWaitHours(n)} h`;
+export const defaultWaitWords = (n: number): string => { const h = defaultWaitHours(n); return `at most ${h > 24 ? `${h / 24} days` : `${h} h`}`; };
 
 /** The time `t`'s snooze still has to run at `nowMs`, or null: none, over, or ended by news. Pure. */
 export function waitRuns(t: OrgThread, nowMs: number): string | null {
