@@ -32,6 +32,8 @@ import { decisionPick } from './choice-reads.js';
 import { heldAskSeen } from './held-marks.js';
 import { choicesAsked, withChoices } from './thread-ask-choices.js';
 import { choseOn, pickedIn } from './thread-picked.js';
+import { personsReply } from './thread-answer-facts.js';
+import { sameQuestion } from './thread-said-twice.js';
 import { repeatsDecision } from './thread-card-boxes.js';
 import { isOpenerCopy, type ItemStamps } from './thread-message-fields.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
@@ -599,13 +601,17 @@ function reactionOf(m: Msg, spoke: boolean): Reaction['how'] | null {
  * His pick, new in this write, on the task's own question the thread only showed (`reportAsk`: a read puts it on the card,
  * no reply holds it): the question and its choices are filed as the message they were, which his pick then answers. The
  * place goes once the task stops asking, and his pick stood alone under nothing (2026-12-25: 78 of them on one store).
+ * Asked again under its id after he answered: the same question with the same choices is that message, which takes his new
+ * pick (actOnAsk); in other words or with other choices it is a message of its own, for what he picked from stays as it was.
  */
 function fileHeldAsk(e: Edit, before: OrgThread | undefined, at: string): void {
   const held = before?.reportAsk;
   if (!held?.ask || before!.state === 'needs') return;
   const known = new Set(before!.messages.map((m) => m.id));
   if (!e.msgs.some((m) => !known.has(m.id) && m.answers?.ask_id === held.id && !m.answers.stale)) return;
-  if (e.keys().some((k) => e.head(k)?.replies().some((r) => r.askId === held.id))) return;
+  const now = { text: held.ask, ask: held.ask }, choices = JSON.stringify(held.options ?? []);
+  const holds = (r: ThreadReply): boolean => r.askId === held.id && (!actSettlesDecision(r.acted?.how) || (sameQuestion(r, now) && JSON.stringify(r.options ?? []) === choices));
+  if (e.keys().some((k) => e.head(k)?.replies().some(holds))) return;
   const key = e.latestRead() ?? e.latest(), head = key ? e.head(key) : null;
   if (key && head) fileCarried(head, e.round(key, FIRST_ROUND), { at: held.at, filedAt: at, kind: 'ask', text: held.ask, from: 'ask', ask: held.ask, askId: held.id, ...(held.options?.length ? { options: [...held.options] } : {}), placed: true });
 }
@@ -696,6 +702,10 @@ function actOnAskReply(e: Edit, key: string, name: string, m: Msg, again = false
   if (head && hit >= 0) { replies[hit] = settledBy(replies[hit]!, m); head.set({ replies }); }
 }
 
+/**
+ * The decision `askId` his message `m` names is answered. One he answered before, asked again under the same id, holds the
+ * pick that stands: his newest (as actOnAskReply `again`). A task's answer, or a stale one, never takes the place of his.
+ */
 function actOnAsk(e: Edit, askId: string | undefined, m: Msg): void {
   let done = false;
   if (askId) for (const key of e.keys()) {
@@ -709,6 +719,11 @@ function actOnAsk(e: Edit, askId: string | undefined, m: Msg): void {
     done = true;
   }
   if (done) return;
+  if (askId && personsReply(m) && !m.answers?.stale) {
+    const was = e.keys().flatMap((key) => (e.head(key)?.replies() ?? []).filter((r) => r.kind === 'ask' && r.askId === askId).map((r) => ({ key, r }))).reduce<{ key: string; r: ThreadReply } | undefined>((a, b) => (!a || b.r.at >= a.r.at ? b : a), undefined);
+    if (was && was.r.acted!.at < m.at) actOnAskReply(e, was.key, was.r.name, m, true);
+    if (was) return;
+  }
   // A decision stored with no id: the newest one he has not answered.
   const key = e.latestRead();
   const head = key ? e.head(key) : null;

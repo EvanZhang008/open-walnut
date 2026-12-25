@@ -19,7 +19,7 @@ const held = (more: object = {}): Any => {
   const f = { version: 1, taskId: 'garden', threads: [{ id: T, title: 'Gate', state: 'working', by: 'agent', createdAt: at(0), updatedAt: at(5), messages: [{ id: 'tm-00000000000a', at: at(1), text: 'How is the gate?', via: 'chat' }], reportAsk: { id: ID, at: at(5), ask: ASK, options: ['Oak', 'Ash'] }, ...more }] }
   return write(f, f, 6)
 }
-const pick = (f: Any, id = ID, min = 10, stale = false): Any => write(f, fileMessage(f, { text: 'Oak', via: 'follow-up', threadId: T, at: at(min), key: `k${min}`, delivery: { state: 'pending', at: at(min), via: 'garden' }, answers: { ask_id: id, ...(stale ? { stale: true } : {}) } } as Any).file, min)
+const pick = (f: Any, id = ID, min = 10, stale = false, text = 'Oak'): Any => write(f, fileMessage(f, { text, via: 'follow-up', threadId: T, at: at(min), key: `k${min}`, delivery: { state: 'pending', at: at(min), via: 'garden' }, answers: { ask_id: id, ...(stale ? { stale: true } : {}) } } as Any).file, min)
 const asks = (t: Any): Any[] => t.messages.flatMap((m: Any) => m.replies ?? []).filter((r: Any) => r.askId)
 
 beforeEach(() => setOneCard(true))
@@ -48,4 +48,15 @@ it('the task asks again under the same id: the thread needs him again, and his n
   const f = pick(held())
   expect([word(held(), 5), word(f, 5), word(f, 20)]).toEqual([['shown', 'decide'], ['not shown', 'wip'], ['shown', 'decide']])
   expect(word(pick(f, ID, 21), 20)).toEqual(['not shown', 'wip'])
+})
+
+it('picked again on the same question asked again: its one message holds the pick that stands', () => {
+  const again = (f: Any, more: object = {}): Any => ({ ...f, threads: f.threads.map((t: Any) => ({ ...t, state: 'working', reportAsk: { id: ID, at: at(20), ask: ASK, options: ['Oak', 'Ash'], ...more } })) })
+  const first = pick(held()), both = pick(again(first), ID, 21, false, 'Ash')
+  expect(asks(first.threads[0]).map((r) => r.acted)).toEqual([{ at: at(10), how: 'choice', pick: { label: 'Oak' } }])
+  expect(asks(both.threads[0]).map((r) => [r.at, r.acted])).toEqual([[at(5), { at: at(21), how: 'choice', pick: { label: 'Ash' } }]])
+  // A stale answer to the first asking changes nothing.
+  expect(asks(pick(again(first), ID, 21, true, 'Ash').threads[0])[0].acted.pick).toEqual({ label: 'Oak' })
+  // Other choices are another question: each message keeps what he picked from it.
+  expect(asks(pick(again(first, { options: ['Oak', 'Elm'] }), ID, 21, false, 'Elm').threads[0]).map((r) => [r.options[1], r.acted.pick.label])).toEqual([['Ash', 'Oak'], ['Elm', 'Elm']])
 })
