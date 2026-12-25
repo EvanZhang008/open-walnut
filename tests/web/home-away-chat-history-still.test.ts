@@ -48,7 +48,9 @@ vi.mock('@/utils/session-open-latency', () => ({
   sessionOpenCurrentRecorder: () => Object.assign(() => {}, { drop: () => {} }),
   sessionOpenStageRecorder: () => () => {},
 }))
-vi.mock('../../web/src/components/sessions/line-anchor', () => ({
+// The rest of the module as it is: a new export its hook reads needs no line here.
+vi.mock('../../web/src/components/sessions/line-anchor', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../web/src/components/sessions/line-anchor')>()),
   readLineAnchor: () => { fake.anchorReads++; return { node: null, offset: 0, top: 0 } },
   lineAnchorDrift: () => null,
   applyLineAnchor: () => {},
