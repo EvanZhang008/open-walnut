@@ -70,7 +70,8 @@ const RAW_READS: Record<string, Record<string, { calls: number; why: Why }>> = {
   'components/tasks/TasksPageTable.tsx': { sentKey: { calls: 1, why: 'seed' } },
   // gatherCardDraft: words an earlier version left under a box's or the decision's key, into the card's only while it holds none.
   // wordsBackFrom: what the card's words were begun for, a JSON record, before they go back to the decision's own field.
-  'components/org/thread-box-draft.ts': { into: { calls: 1, why: 'seed' }, 'cardTargetKey(threadId)': { calls: 1, why: 'form' } },
+  // wordsFollowMerge: what a merged card's Reply was begun for, the same record, before both go to the kept card.
+  'components/org/thread-box-draft.ts': { into: { calls: 1, why: 'seed' }, 'cardTargetKey(threadId)': { calls: 1, why: 'form' }, '`${from}:for`': { calls: 1, why: 'form' } },
   // The card field's lock beside its draft (card-field-target.ts FieldLock): a JSON record, never his words, read
   // at one place (`stored`); and the mark of the decision whose Inbox words moved in once (thread-box-draft.ts cardMovedKey).
   'components/org/thread-card-field.tsx': { toKey: { calls: 1, why: 'form' }, 'cardMovedKey(t.id)': { calls: 1, why: 'record' } },

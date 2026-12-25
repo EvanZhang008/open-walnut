@@ -107,7 +107,7 @@ import { CardDecisionBoxes, decisionKindOf, type DecisionKind } from './thread-c
 import { CardBoxFootAck, useCardBoxes } from './thread-card-boxes';
 import { KeepReading } from './keep-reading';
 import { cardAckKept, storedOfHeld } from './thread-card-boxes-model';
-import { boxKeysOf } from './thread-box-draft';
+import { boxKeysOf, wordsFollowMerge } from './thread-box-draft';
 import { CardField } from './thread-card-field';
 import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
 import { ConversationList, type TimeListHandle } from './ThreadTimeList';
@@ -801,6 +801,10 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const drawnRows = useRef<OrgThread[] | null>(null);
   const all = useMemo(() => replyRows(heldRows(state.threads, edited, drawnRows.current), replying, drawnRows.current), [state.threads, edited, replying]);
   useLayoutEffect(() => { drawnRows.current = all; }, [all]);
+  // After every draw, as the last one may have taken the merged card's field off the screen. By the rows as they
+  // came (`given`): the stay and `all` keep a merged card's row as it was drawn.
+  const came = given.threads, merged = useMemo(() => !!came?.some((t) => t.mergedInto), [came]);
+  useEffect(() => { if (merged) wordsFollowMerge(came!); });
   // Every card a stay holds, greyed or live after news: kept in the group and at the place it was drawn in, whatever its row says (turn-groups.ts).
   const placedKey = heldIds(greyed).join('\n');
   const placed = useMemo(() => new Set(placedKey ? placedKey.split('\n') : []), [placedKey]);

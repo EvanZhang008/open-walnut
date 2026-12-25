@@ -27,7 +27,7 @@ vi.hoisted(() => {
 
 import { BOX_INPUT, BOX_KINDS, boxRefOf, cardBoxesOf, replyBoxOf, type CardBox, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 import { filesUnderOf, lockOf, parsedLock, sendTargetOf, targetLineOf, type OpenDecision } from '../../web/src/components/org/card-field-target'
-import { boxDraftKey, cardDraftKey, cardTargetKey, cardMovedKey, decisionDraftKey, gatherCardDraft, wordsBackFrom } from '../../web/src/components/org/thread-box-draft'
+import { boxDraftKey, boxReplyDraftKey, cardDraftKey, cardTargetKey, cardMovedKey, decisionDraftKey, gatherCardDraft, wordsBackFrom, wordsFollowMerge } from '../../web/src/components/org/thread-box-draft'
 import { boxReplyRef } from '../../web/src/components/org/thread-box-reply'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
 import { ACK_STAY_MS, NO_STAYS, boxFollowed, boxGreyed, cardGreyed, stayAcked, stayBoxes, stayFollowed, type AckStays } from '../../web/src/components/org/ack-stay'
@@ -296,5 +296,56 @@ describe('his words from the card\'s last unread box', () => {
   })
   it('a later Acknowledge of the card (its button) greys it whole as before', () => {
     expect(cardGreyed(stayAcked(kept(), drawnOf(kept(), filed), T0 + 1_000), BREAD.id)).toBe(true)
+  })
+})
+
+describe('his unsent words on a card the AI merged into another (wordsFollowMerge)', () => {
+  const doc = globalThis as unknown as { document?: unknown; CSS?: unknown }
+  const had = [doc.document, doc.CSS]
+  let onScreen: string | null = null, off = false
+  const field = { closest: () => (off ? {} : null) }
+  beforeEach(() => { onScreen = null; off = false; doc.CSS = { escape: (x: string) => x }; doc.document = { activeElement: null, querySelectorAll: (q: string) => (onScreen && q.includes(onScreen) ? [field] : []) } })
+  afterEach(() => { [doc.document, doc.CSS] = had })
+  const merged = [{ id: 'th-a', mergedInto: { id: 'th-b', title: 'Bread', at: iso(0), by: 'agent' }, messages: [] }, { id: 'th-b', messages: [{ id: 'tm-b1' }, { id: 'tm-a1' }] }] as unknown as OrgThread[]
+
+  it('are in the kept card\'s field, as a reply, once', () => {
+    writeDraft(cardDraftKey('th-a'), 'Rye or wheat?')
+    wordsFollowMerge(merged)
+    wordsFollowMerge(merged)
+    expect([readDraft(cardDraftKey('th-a')), readDraft(cardDraftKey('th-b'))]).toEqual(['', 'Rye or wheat?'])
+    expect(parsedLock(readDraftJson(cardTargetKey('th-b')))).toEqual(lockOf(null))
+  })
+  it('come after the words he has there, whose decision stays theirs', () => {
+    writeDraft(cardDraftKey('th-b'), 'Twelve hours.')
+    writeDraftJson(cardTargetKey('th-b'), lockOf({ id: 'ak-1', ask: 'How long?', question: 'How long?' }))
+    writeDraft(cardDraftKey('th-a'), 'Rye or wheat?')
+    wordsFollowMerge(merged)
+    expect(readDraft(cardDraftKey('th-b'))).toBe('Twelve hours.\n\nRye or wheat?')
+    expect(parsedLock(readDraftJson(cardTargetKey('th-b')))).toEqual(lockOf({ id: 'ak-1', ask: 'How long?', question: 'How long?' }))
+  })
+  it('of a Reply go to the Reply of the same message there; one under the old card\'s own words to the newest message', () => {
+    writeDraft(boxReplyDraftKey('th-a', 'tm-a1'), 'Rye or wheat?')
+    writeDraftJson(`${boxReplyDraftKey('th-a', 'tm-a1')}:for`, lockOf(null))
+    writeDraft(boxReplyDraftKey('th-a', 'description'), 'And the salt?')
+    wordsFollowMerge(merged)
+    expect(readDraft(boxReplyDraftKey('th-b', 'tm-a1')).split('\n\n').sort()).toEqual(['And the salt?', 'Rye or wheat?'])
+    expect(readDraftJson(`${boxReplyDraftKey('th-b', 'tm-a1')}:for`)).toEqual(lockOf(null))
+    for (const key of ['tm-a1', 'description']) expect(readDraft(boxReplyDraftKey('th-a', key))).toBe('')
+  })
+  it('stay while the field he types them in is still on the screen', () => {
+    onScreen = cardDraftKey('th-a')
+    writeDraft(cardDraftKey('th-a'), 'Rye or wheat?')
+    wordsFollowMerge(merged)
+    expect([readDraft(cardDraftKey('th-a')), readDraft(cardDraftKey('th-b'))]).toEqual(['Rye or wheat?', ''])
+  })
+  it('go while the merged card is still drawn, off, but never from under his caret', () => {
+    onScreen = cardDraftKey('th-a'); off = true
+    writeDraft(cardDraftKey('th-a'), 'Rye or wheat?');
+    (doc.document as { activeElement: unknown }).activeElement = field
+    wordsFollowMerge(merged)
+    expect(readDraft(cardDraftKey('th-b'))).toBe('');
+    (doc.document as { activeElement: unknown }).activeElement = null
+    wordsFollowMerge(merged)
+    expect([readDraft(cardDraftKey('th-a')), readDraft(cardDraftKey('th-b'))]).toEqual(['', 'Rye or wheat?'])
   })
 })

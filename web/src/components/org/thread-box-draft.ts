@@ -10,6 +10,7 @@
 import { clearDraft, draftKey, readDraft, readDraftJson, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
 import { lockOf, parsedLock, sameLock, type OpenDecision } from './card-field-target';
 import type { CardBoxes } from './thread-card-boxes-model';
+import type { OrgThread } from '@/api/org-threads';
 
 /** The card's one reply field (thread-card-field.tsx CardField, thread-card-answer.tsx FollowUp). */
 export const cardDraftKey = (threadId: string): string => draftKey('thread-follow', threadId);
@@ -81,3 +82,33 @@ export function wordsBackFrom(threadId: string, decision: OpenDecision, into: st
 /** The keys of every box a card holds, its decision's among them: where a Reply of it may keep his words (typedInCard). Pure. */
 export const boxKeysOf = (boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'> | null): readonly string[] =>
   (boxes ? [...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier].map((b) => b.key) : []);
+
+const FOLLOW = draftKey('thread-follow', '');
+
+/** Whether a field of `key` is on the screen for him to type in: one of a card the merge took is off (stay-label.tsx replyOff), but not while he is in it. */
+const takesKeys = (key: string): boolean => Array.from(document.querySelectorAll(`[data-draft-key="${CSS.escape(key)}"]`))
+  .some((f) => f === document.activeElement || !f.closest('[data-ack-gone]'));
+
+/**
+ * His unsent words on a card the AI merged into another follow to that card, where he sees them and can send
+ * them: a Reply under one of his messages to the Reply of that message there, one under the old card's own
+ * words to the newest message there, the card's field to the card's field, after any words he has there
+ * already. What they were begun for goes along, but never a decision of the other card's: alone they are a
+ * reply. Not while the field he types them in is still on the screen and takes keys: sent from there they
+ * reach the kept thread too.
+ */
+export function wordsFollowMerge(threads: readonly Pick<OrgThread, 'id' | 'mergedInto' | 'messages'>[]): void {
+  const into = new Map(threads.flatMap((t) => (t.mergedInto ? [[t.id, t.mergedInto.id] as const] : [])));
+  for (const from of Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '')) {
+    if (!from.startsWith(FOLLOW)) continue;
+    const [id, place, box = '', begun] = from.slice(FOLLOW.length).split(':');
+    const kept = into.get(id!);
+    if (!kept || begun || (place && place !== 'reply' && place !== 'decision') || !shownDraft(from).trim() || takesKeys(from)) continue;
+    const at = /^(opener|description)$/.test(box) ? threads.find((t) => t.id === kept)?.messages.at(-1)?.id : box;
+    const to = place === 'reply' && at ? boxReplyDraftKey(kept, at) : cardDraftKey(kept);
+    const had = shownDraft(to).trim(), was = readDraftJson<unknown>(`${from}:for`);
+    if (!had) writeDraftJson(place === 'reply' ? `${to}:for` : cardTargetKey(kept), place === 'reply' ? was : lockOf(null));
+    writeDraft(to, had ? `${had}\n\n${shownDraft(from)}` : shownDraft(from));
+    for (const k of [from, `${from}:for`, ...(place ? [] : [cardTargetKey(id!), cardMovedKey(id!)])]) clearDraft(k);
+  }
+}

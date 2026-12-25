@@ -28,7 +28,7 @@ import { flushSync } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import type { ImageAttachment } from '@/api/chat';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
-import { clearDraft, readDraftJson, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
+import { clearDraft, readDraftJson, shownDraft, subscribeDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { parkAfterSend } from '@/utils/composer-caret-keep';
 import { typingOutside } from '@/utils/focus-unless-typing';
@@ -162,6 +162,8 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     return () => slot.sent(sent, false);
   }, [slot, sent]);
   useEffect(() => { if (presses) goTo(fieldIn(root.current)); }, [presses]);
+  // Words that come from elsewhere (a merged card's, thread-box-draft.ts wordsFollowMerge) are in sight at once.
+  useEffect(() => subscribeDraft(draft, (words) => { if (words.trim()) setOpen(true); }), [draft]);
   if (!to || b.part) return { key: null, field: null };
   // Words or a picture in it: kept, never closed away.
   const holds = () => !!fieldIn(root.current)?.value.trim() || !!root.current?.querySelector('img');
