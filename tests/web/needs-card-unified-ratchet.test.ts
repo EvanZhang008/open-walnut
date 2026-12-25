@@ -1,6 +1,6 @@
 /**
  * Ratchet: everything that waits on the user is drawn in ONE card (actions/AskCard.tsx AskCardFrame,
- * or AskCard built on it), with its choices as ONE kind of button (org/OrgInlineAnswer.tsx AskOptions).
+ * or AskCard built on it), with its choices as ONE kind of button (org/ask-options.tsx AskOptions).
  *
  * 2026-11-20, the user, on a lead's thread whose summary listed "A (recommended)" and "B" while its
  * card offered only Acknowledge: "why not give me some options ... if you recommend this, why can I
@@ -51,10 +51,10 @@ const THE_CARD = /<(AskCardFrame|AskCard|OneCardFrame)\b|\buseAskCardParts\(/;
 /** Not a card of the Needs you set, each with why. Only shrinks. */
 const NOT_A_CARD: Record<string, string> = {
   // The parts themselves, drawn inside the card by its users.
-  'web/src/components/org/OrgInlineAnswer.tsx': 'the answer parts (AskOptions, the words box, a Board prompt), drawn inside the card',
+  'web/src/components/org/OrgInlineAnswer.tsx': 'the answer parts (its options, the words box, a Board prompt), drawn inside the card',
   'web/src/components/common/PermissionPromptControls.tsx': 'a live prompt\'s answer form, a part the toast and the bell panel draw',
   'web/src/components/org/ThreadLetterAnswer.tsx': 'a decision letter\'s answer on its thread, a part the thread card draws inside the card',
-  'web/src/components/org/card-live-words.tsx': 'a decision he made already: what it offered, the one he picked marked, no key to press (threads_request_response)',
+  'web/src/components/org/decided-parts.tsx': 'a decision he made already: what it offered, the one he picked marked, no key to press (threads_request_response)',
   'web/src/components/org/ThreadChoiceAnswer.tsx': 'a Board choice\'s answer on its thread (brief_off), a part the thread card draws inside the card',
   'web/src/components/board/kanban/KanbanCardPrompt.tsx': 'a Board card\'s live prompt, a part the Board card draws inside the card',
   // Its own surfaces, not a card in a list of what waits on him.
@@ -113,8 +113,8 @@ describe('one card for everything that waits on him', () => {
 
   it('one kind of choice button: only AskOptions draws org-answer-option', () => {
     const drawn = walk(WEB).map((p) => relative(ROOT, p).split('\\').join('/')).filter((rel) => /data-testid="org-answer-option"/.test(read(rel)));
-    expect(drawn).toEqual(['web/src/components/org/OrgInlineAnswer.tsx']);
-    const src = read('web/src/components/org/OrgInlineAnswer.tsx');
+    expect(drawn).toEqual(['web/src/components/org/ask-options.tsx']);
+    const src = read('web/src/components/org/ask-options.tsx');
     expect(src.match(/data-testid="org-answer-option"/g)).toHaveLength(1);
   });
 });

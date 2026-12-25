@@ -73,10 +73,15 @@ function inPicture(d: Decided, b: Box): boolean {
 /** Words without the marks of their look: the question is bold in the words the node wrote, plain on the card. */
 const bare = (s: string): string => s.replace(/[*_`]+/g, '');
 
+/** The question of the picture `d`, as the thread kept it at his press. */
+const askedThen = (d: Decided): ThreadReply[] => [d.row.opener, ...(d.row.messages ?? [])].flatMap((m) => ((m as { replies?: ThreadReply[] } | undefined)?.replies ?? []).filter((r) => r.kind === 'ask' && !r.acted));
+/** The ids the server says its status by. */
+export const asksOf = (d: Decided): string[] => askedThen(d).flatMap((r) => r.id ?? []);
+
 /** `text` says what the picture `d` of the decision says: its question and what stands with it, or the words the thread keeps it in. */
 function saysIt(d: Decided, text: string): boolean {
   const { question } = d.parts, said = bare(text);
-  const kept = [d.row.opener, ...(d.row.messages ?? [])].flatMap((m) => ((m as { replies?: ThreadReply[] } | undefined)?.replies ?? []).flatMap((r) => (r.kind === 'ask' && !r.acted ? [r.text] : [])));
+  const kept = askedThen(d).map((r) => r.text);
   const words = [d.row.title, d.row.ask, typeof question === 'string' ? question : '', d.parts.description, d.box.text].filter((w): w is string => !!w?.trim()).map(bare);
   return [...words, ...kept.map(bare)].some((w) => standsIn(said, w)) || standsIn(said, words.join('\n'));
 }

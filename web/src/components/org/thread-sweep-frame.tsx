@@ -182,7 +182,7 @@ export const SWEEP_BOX_KEYS = ['org-thread-entry-ack', 'org-thread-compact-ack']
 export const SWEEP_NOT_KEYS: Readonly<Record<string, string>> = { 'org-thread-ack-all-off': 'drawn off in its place once every box is greyed: nothing to press' };
 
 /**
- * The options of a decision as AskOptions draws them (OrgInlineAnswer.tsx): the keys of its row. Each
+ * The options of a decision as AskOptions draws them (ask-options.tsx): the keys of its row. Each
  * holds the room of its number, and the numbers are counted over those rooms inside this same selector
  * (styles/thread-sweep.css), so the number a key shows is the number that presses it.
  */

@@ -108,7 +108,7 @@ import { useThreadCompact } from './useThreadCompact';
 import { ConversationWord, ConversationWordKept, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
 import { askingIn, STATUS_LOOK, boxSnoozeOf, boxSnoozeSoon, cardBoxStatus, doneBox, greyBox, onMessage, quietBox, restsBox } from './conversation-status';
 import { besideDecided } from './beside-decided';
-import { isPast, besidePictures, placeDecided, type Decided, type LastDrawn, type Placed } from './thread-decided';
+import { asksOf, isPast, besidePictures, placeDecided, type Decided, type LastDrawn, type Placed } from './thread-decided';
 import { STAY_GREYED } from '@/utils/stay-live';
 import { keepsTitle } from './thread-message-rows';
 import { ownDescriptionOf, withDescription, type ThreadDescription } from './thread-description';
@@ -479,7 +479,12 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const stayGreys = useMemo(() => (stay && !placeOnly(stay) ? greyedBy(stay) : null), [stay]);
   // `kept`: with no word left, the room of the one it had at his press (ConversationWordKept).
   const wordOf = (b: Box, earlier = false, kept = !!stay && b.kind !== 'decision', asks = false): ReactNode => {
-    const own = onMessage(conv && cardBoxStatus(conv, boxes, b, { earlier, below, ...(stayGreys ? { greyed: stayGreys } : {}) }));
+    // The picture of the decision he answered says that he did, whatever came beside it since (2026-12-25: the result's own "Needs you" stood at the foot of the choice he had made).
+    // Words of his that settled nothing leave the question his to read or to decide, as the server says of it: then that word stands.
+    const past = b.kind === 'decision' ? placed?.find((x) => x.b === b)?.decided : undefined;
+    const did = !!past && asksOf(past).every((id) => (conv?.of?.status5.messages?.[id] ?? 'acknowledged') === 'acknowledged');
+    const greys = did ? (k: { id: string; at: string }) => k.id === DECISION_BOX || !!stayGreys?.(k) : stayGreys;
+    const own = onMessage(conv && cardBoxStatus(conv, boxes, b, { earlier, below, ...(greys ? { greyed: greys } : {}) }));
     const s = asks && own?.status === 'acknowledged' ? { status: 'decide' as const } : own;
     const said = s && (s.until || STATUS_LOOK[s.status].word !== headSays) ? s : null;
     if (below && (said || (conv && kept))) return <ConversationWordKept id={t.id} s={said} now={now} />;

@@ -121,6 +121,10 @@ describe('what a send from the card\'s field names for its box', () => {
     expect(boxReplyRef(on({}), its('It is on.'))).toEqual({ re: his.id, at: iso(-12), reply: 'rp-aaaaaaaaaa03' })
     expect(boxReplyRef(on({ kind: 'ask' }), its('It is on.'))).toEqual({ re: his.id, at: iso(-10) })
     expect(boxReplyRef(on({}), its('It was off all week.', iso(-3)))).toEqual({ re: his.id, at: iso(-10) })
+    // Two under one message: the one his Reply key stands under, the last drawn.
+    const next = { name: 'A4', id: 'rp-aaaaaaaaaa04', kind: 'update', text: 'It is off again.', at: iso(-5) }
+    const two = { ...on({}), messages: [{ ...his, req: 4, replies: [reply, next] }] } as unknown as OrgThread
+    expect(boxReplyRef(two, { ...its('It is on.'), more: [{ text: next.text, at: next.at }] } as never)).toEqual({ re: his.id, at: next.at, reply: next.id })
   })
 })
 

@@ -1,0 +1,98 @@
+/**
+ * The card's own key counts what is left on two Requests or more (web/src/components/org/CardAckAll.tsx): one left has its own
+ * Acknowledge, and a second key for the same press was one too many (2026-12-25, the user: "I do not want these extra
+ * things"). Real React on a DOM; invented garden words.
+ */
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { createElement, act } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
+
+const flags: Record<string, boolean> = {}
+vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
+vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
+vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => flags, useExperimental: (k: string) => !!flags[k], experimentalOn: (k: string) => !!flags[k] }))
+const plain = (text: string) => `<p>${String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`
+vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+
+const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
+const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
+const { status5Of } = await import('../../src/core/org/thread-status5')
+const { useAckStay } = await import('../../web/src/components/org/useAckStay')
+const { requestSwitches } = await import('../helpers/request-page')
+
+const NOW = Date.parse('2026-12-10T12:00:00.000Z')
+const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
+const ON = ['threads_ack_stays', 'threads_ack_clear', 'threads_ack_every_card', 'threads_box_input', 'threads_card_boxes', 'threads_one_card', 'threads_one_matter', 'threads_reply_is_card', 'threads_reply_tag', 'threads_conversation_status', 'threads_requests', 'threads_keys_below', 'threads_choice_reads_box', 'threads_request_response', 'threads_done_group', 'threads_holding_ack']
+
+let root: { render: (n: unknown) => void; unmount: () => void } | null = null
+let host: HTMLElement
+beforeAll(() => {
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window
+  g.document = dom.document
+  g.Element = dom.window.Element
+  g.IS_REACT_ACT_ENVIRONMENT = true
+  g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
+  g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+})
+beforeEach(() => {
+  requestSwitches(true)
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+})
+afterEach(async () => {
+  if (root) { await act(async () => { root!.unmount() }); root = null }
+  document.body.innerHTML = ''
+  requestSwitches(false)
+  for (const k of Object.keys(flags)) delete flags[k]
+})
+
+
+const BEDS = [1, 2, 3]
+/** Three Requests with one answer each; `read`: those he acknowledged. */
+const row = (read: readonly number[]) => {
+  const t = { id: 'th-0a1b2c3d4f07', title: 'Beds', titled: true, state: 'answered', createdAt: at(60), updatedAt: at(5), messages: BEDS.map((n) => ({ id: `tm-0a1b2c3d4f0${n}`, at: at(60 - n * 10), text: `Dig bed ${n}.`, title: `Bed ${n}`, via: 'chat', by: 'human', req: n, round: 'A',
+    replies: [{ name: `A${n}`, id: `rp-0a1b2c3d4e0${n}`, at: at(58 - n * 10), filedAt: at(58 - n * 10), kind: 'answer', text: `Bed ${n} is dug.`, from: 'summary', placed: true, ...(read.includes(n) ? { acted: { how: 'ack', at: at(1) } } : {}) }] })) }
+  return { ...t, status5: status5Of(t as never, NOW) } as never as { id: string }
+}
+
+let server = row([])
+let list: ReturnType<typeof useAckStay>
+function List({ t }: { t: object }) {
+  list = useAckStay({ threads: [t], error: null, update: async (_id: string, _p: object, _c?: string, o?: { saved?: (t: object) => void }) => { o?.saved?.(server); return true }, split: async () => true, heard: () => {} } as never, 'node-beds', { every: true } as never)
+  const all = list.state.threads!
+  return list.provide(createElement('ul', { className: 'org-threads is-keys-below-list' }, all.map((x) => createElement(ThreadItem, { key: x.id, t: x, all, shared: new Set(), tasks: [], state: list.state, onFollowUp: async () => true, name: 'Garden', now: NOW, snoozed: false, owner: undefined, foldable: false, inList: true } as never)))) as never
+}
+const draw = (t: object) => act(async () => { root!.render(createElement(MemoryRouter, null, createElement(List, { t }))) })
+const press = async (n: number, read: readonly number[]) => {
+  server = row(read)
+  const ack = host.querySelector(`[data-request="tm-0a1b2c3d4f0${n}"] :is([data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"])`)!
+  await act(async () => { ack.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+  await draw(server)
+}
+const key = () => host.querySelector('[data-testid="org-thread-ack-all"]')?.textContent ?? null
+const room = () => host.querySelectorAll('.org-thread-ack-all-room').length
+const own = () => host.querySelectorAll('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]').length
+
+it('counts two left, gives way to the last one\'s own key with its room kept, and is not there when he comes back', async () => {
+  Object.assign(flags, Object.fromEntries(ON.map((k) => [k, true])))
+  await draw(row([]))
+  expect(key(), host.textContent!).toContain('Acknowledge 3 requests')
+  await press(3, [3])
+  expect(key()).toContain('Acknowledge 2 requests')
+  await press(2, [2, 3])
+  expect(key(), 'one left').toBeNull()
+  expect(room(), 'nothing beside it moves').toBe(1)
+  expect(own()).toBeGreaterThan(0)
+  await act(async () => { root!.unmount() })
+  root = createRoot(host)
+  await draw(server)
+  expect([key(), room()], 'he comes back').toEqual([null, 0])
+  expect(host.textContent).toContain('Bed 1 is dug.')
+})

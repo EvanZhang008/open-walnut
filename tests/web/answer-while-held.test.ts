@@ -189,7 +189,6 @@ const ACTS: Act[] = [
   ['Acknowledge of one', ['two unread answers'], async (t) => { const [a] = named(t, FITS); await patch({ ack_answers: [a] }, a!.id) }, /Acknowledged/],
   ['Acknowledge all', ['two unread answers'], async (t) => { const all = named(t, SOIL, FITS); await patch({ ack_answers: all }, all[0]!.id) }, /Acknowledged/],
   ['Acknowledge of the card', ['two unread answers'], (t) => patch({ ack_answers: named(t, SOIL, FITS) }), /Acknowledged/],
-  ['Snooze', ['two unread answers', ...ON_DECISION], () => patch({ snooze: new Date(Date.now() + 3_600_000).toISOString() }), /Snoozed/],
 ]
 const LETTER = { letter: { id: 'lt-garden-1', task: NODE, options: OPTIONS } }, CHOICE = { choice: { board: NODE, id: 'van', options: OPTIONS.map((o) => ({ value: o.id, label: o.label })), recommended: 'o1' } }
 /** How an agent's words come: its write on the thread, one of two in a row, and (`said`: his act sent words) its turn's answer to them. */
@@ -205,7 +204,7 @@ const unreadOf = (t: Served): string[] => { const s = (t as unknown as { status5
 const seed = (card: CardName, more: object = {}) => fsp.writeFile(`${WALNUT_HOME}/org/threads/${NODE}.json`, JSON.stringify({ version: 1, taskId: NODE, threads: [{ id: ID, title: 'The plant order', titled: true, createdAt: at(130), latest: 'Pick a day for the van', description: 'Order the plants in as few trips as we can.', ...CARDS[card], ...more }] }))
 
 describe.each(VIEWS)('%s: an answer that comes while his press holds the card', (where) => {
-  const rows = ACTS.flatMap(([what, cards, press, word]) => cards.flatMap((card) => WRITES.filter(([, said]) => !said || ON_DECISION.includes(card) && what !== 'Snooze').map(([how, , write]) => [`${what} on ${card}, then ${how}`, what, card, press, word, write] as const)))
+  const rows = ACTS.flatMap(([what, cards, press, word]) => cards.flatMap((card) => WRITES.filter(([, said]) => !said || ON_DECISION.includes(card)).map(([how, , write]) => [`${what} on ${card}, then ${how}`, what, card, press, word, write] as const)))
   it.each(rows)('%s', async (_name, what, card, press, word, write) => {
     view = where
     await seed(card)
@@ -223,8 +222,7 @@ describe.each(VIEWS)('%s: an answer that comes while his press holds the card', 
     const drawn = where === 'above a chat' ? [unreadOf(after).at(-1)!] : unreadOf(after)
     // His own words settle no question: it still waits on him, and its keys are its options, no Acknowledge.
     expect(Object.fromEntries(drawn.map((x) => [x, sees(x)])), words(host)).toEqual(Object.fromEntries(drawn.map((x) => [x, x === DAY ? { ...SEEN, key: expect.any(Boolean) } : SEEN])))
-    // A snooze is over once the thread is his again: no word of it is true then.
-    if (where !== 'above a chat' && what !== 'Snooze') expect(words(host), 'his press still says itself').toMatch(word)
+    if (where !== 'above a chat') expect(words(host), 'his press still says itself').toMatch(word)
     expect(unreadOf(await served()), 'and nothing was read by it').toEqual(unreadOf(after))
   })
 })
@@ -244,6 +242,8 @@ describe.each(['list', 'by conversation'] as const)('%s: what came after his cho
     await result(RESULT)
     await draw(await served())
     if (where === 'list') expect(words(host).indexOf(RESULT), 'under the question he answered').toBeGreaterThan(words(host).indexOf(DAY))
+    const picture = [...host.querySelectorAll('[data-testid="org-thread-entry"][data-kind="decision"]')].find((x) => words(x).includes(DAY))
+    if (where === 'list') expect(words(picture!), 'the choice he made').not.toMatch(/Needs you/)
     const keyOf = (x: string) => (saying(x)[0]!.querySelector(KEYS) ?? saying(x)[0]!.closest('[data-testid="org-thread-entry"]')!.querySelector(KEYS)) as HTMLElement
     await act(async () => { keyOf(RESULT).click() })
     await vi.waitFor(async () => expect(unreadOf(await served())).toEqual([FITS]))

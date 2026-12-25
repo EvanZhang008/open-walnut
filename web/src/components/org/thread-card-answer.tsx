@@ -268,7 +268,7 @@ export function ChoiceStatus({ c }: { c: Pick<ThreadChoice, 'failed' | 'sent'> }
 
 /**
  * A thread waiting on him, answered in the one ask card's row (actions/AskCard.tsx): its choices
- * as buttons (OrgInlineAnswer AskOptions, the recommended one first), the box, always shown, then
+ * as buttons (ask-options.tsx AskOptions, the recommended one first), the box, always shown, then
  * Snooze. A click is his answer in words (the label), filed under the thread like a typed reply.
  * `options` false: the card draws its choices in its decision box instead (threads_card_boxes).
  */

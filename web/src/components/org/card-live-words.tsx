@@ -14,17 +14,13 @@
  */
 import { HisOwnWords } from './card-id-words';
 import type { ReactNode } from 'react';
-import { useCardIds } from './card-ids';
-import { AskOptions } from './OrgInlineAnswer';
+import { DecidedOptions, DecidedQuestion } from './decided-parts';
 import type { OrgThread } from '@/api/org-threads';
 import type { Chose } from '../../../../src/core/org/thread-repick';
 import { useCardStreamSession, useLiveWords, useLiveWriting } from './card-stream';
 import { liveWordsOf } from './card-live-thread';
 import { ThreadReplyDescription } from './thread-reply-card';
 import { threadAnswerSource } from './thread-text-source';
-
-/** A choice he made is made: these take no press. */
-const NO_PICK = async () => false;
 
 type Source = Parameters<typeof ThreadReplyDescription>[0]['source'];
 
@@ -35,21 +31,6 @@ export function RowWords({ t, text, source, live, whole = false, his = false, de
   // `his`: words he wrote (an opener of his), drawn as he wrote them, an id he pasted included.
   if (decided || chose) return <>{decided && <DecidedQuestion text={decided} />}{words}{chose && <DecidedOptions chose={chose} />}</>;
   return his ? <HisOwnWords>{words}</HisOwnWords> : words;
-}
-
-/** What it offered, drawn as the options it had while it waited (AskOptions, actions/ask-card.css), greyed: each with its detail, the recommended one and the one he picked marked. */
-export function DecidedOptions({ chose }: { chose: Chose }) {
-  const recommended = chose.options.find((c) => c.recommended)?.label;
-  return (
-    <div className="org-decided-options">
-      <AskOptions testId="org-thread-decided-options" options={chose.options.map(({ label, detail }) => ({ value: label, label, ...(detail ? { title: detail } : {}) }))} {...(recommended ? { recommended } : {})} chosen={chose.pick ?? ''} disabled onPick={NO_PICK} />
-    </div>
-  );
-}
-
-export function DecidedQuestion({ text }: { text: string }) {
-  const said = useCardIds()(text).trim();
-  return said ? <p className="org-thread-decided-question" data-testid="org-thread-decided-question">{said}</p> : null;
 }
 
 function StreamWords({ t }: { t: OrgThread }) {

@@ -271,7 +271,7 @@ describe('every decision is one box: its question, description, choices and own 
       OrgInlineAnswer: [read(`${ORG_DIR}/OrgInlineAnswer.tsx`).match(/<div className="([\w-]+)" data-testid="org-answer-inline"/)?.[1] ?? '(none)'],
       // Its options (ThreadOptions draws AskOptions) and its field (FollowUp).
       DecisionChoices: [
-        read(`${ORG_DIR}/OrgInlineAnswer.tsx`).match(/<div className="([\w-]+)" data-testid=\{testId\}>/)?.[1] ?? '(none)',
+        read(`${ORG_DIR}/ask-options.tsx`).match(/<div className="([\w-]+)" data-testid=\{testId\}>/)?.[1] ?? '(none)',
         fnBody(answer, 'FollowUp').match(/<div className=\{`([\w-]+)\$\{/)?.[1] ?? '(none)',
       ],
       ThreadLetterAnswer: [read(`${ORG_DIR}/ThreadLetterAnswer.tsx`).match(/<div className="([\w-]+)" data-testid="org-thread-letter"/)?.[1] ?? '(none)'],

@@ -5,7 +5,7 @@
  * reload the options were gone and the card said "Chose 15 November" alone, or only "Read" over an answer he had typed.
  */
 import type { OrgThread } from '@/api/org-threads';
-import { DecidedOptions, DecidedQuestion } from '@/components/org/card-live-words';
+import { DecidedOptions, DecidedQuestion } from '@/components/org/decided-parts';
 import type { Decided } from '@/components/org/request-decided';
 import { sameWords } from '@/components/org/thread-tldr';
 import { Bubble } from '@/components/org/thread-bubble';

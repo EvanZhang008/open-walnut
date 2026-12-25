@@ -46,7 +46,7 @@ describe('the sweep jumps in its own list only', () => {
 
 describe('the numbers beside the options', () => {
   const css = code(readFileSync(join(STYLES, 'thread-sweep.css'), 'utf8'))
-  const row = readFileSync(join(ORG, 'OrgInlineAnswer.tsx'), 'utf8')
+  const row = readFileSync(join(ORG, 'ask-options.tsx'), 'utf8')
 
   it('are counted over the options the number keys press', () => {
     expect(SWEEP_OPTION).toBe('.org-answer-options > .btn')

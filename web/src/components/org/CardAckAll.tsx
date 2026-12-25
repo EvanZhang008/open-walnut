@@ -3,7 +3,7 @@
  * yes to both): "Acknowledge n replies" (thread-card-ack.ts boxesAckAll, ackRepliesLabel), the card's
  * primary button in its actions row, where a card without boxes draws its Acknowledge. Its press is the
  * card's own (no box): one write reading every open box drawn with an Acknowledge, so a list greys the
- * card whole in place for the stay (useAckStay.tsx `whole`). The count follows the boxes he greyed one by
+ * card whole in place for the stay (useAckStay.tsx `whole`). Where it counts Requests it needs two still unread. The count follows the boxes he greyed one by
  * one, saying how many are still unread, and the key stays live while one is (2026-12-11 picture review:
  * one box of two greyed, it still read "Acknowledge 2 replies", off). With none left it is off, drawn in
  * its place in the family's off look (buttons.css), so the card and the rows below never move and no blank
@@ -11,6 +11,7 @@
  * (card-live-words.tsx LiveRoom). Drawn by OrgThreads.tsx
  * ThreadCard and PoppedThreadCard.tsx (tests/web/card-ack-all-guard.test.ts).
  */
+import { useRef } from 'react';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import { answersDecision, boxGreyed, cardGreyed } from './ack-stay';
 import { ACK_ALL_MIN, ackAllNow, ackAnswersPatch, boxesAckAll, ackRepliesLabel, ackRequestsLabel } from './thread-card-ack';
@@ -65,6 +66,10 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
     const read = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].filter((b) => b.ack && !(left && greyed(b.ack)) && !(written && b.live));
     return { n: new Set(read.map((b) => drawnRun(t.id, b.key) ?? runOfBox(heads, b))).size, requests: read.every((b) => !!headOfBox(heads, b)) };
   };
+  // One left has its own Acknowledge, and a second key for the same press is one too many (2026-12-25, the user: "I don't want
+  // extra things like this"). Where this key stood while he looked its room stays, so nothing beside it moves; drawn anew, not even that.
+  const shown = useRef(false), spent = useRef(false);
+  const several = !heads || keys({ left: true }).n >= ACK_ALL_MIN;
   if (heads && keys({ left: false }).n < ACK_ALL_MIN) return null;
   // The card has the button: two or more boxes with their own Acknowledge, before his presses.
   if (!boxesAckAll(t, boxes, opts)) return null;
@@ -74,6 +79,10 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   const whole = keys({ left: false });
   const room = (whole.requests && heads ? ackRequestsLabel : ackRepliesLabel)(heads ? whole.n : boxesAckAll(t, boxes, opts)!.n + (below ? carriedShown(boxes, () => false) : 0));
   const inRoom = (word: string) => wordInRoom(word, { was: below ? room : undefined, own: true });
+  if (several) { shown.current = true; spent.current = false; }
+  else if (left) spent.current = true;
+  if (!several && !shown.current) return null;
+  if (spent.current) return <LiveRoom primary all>{room}</LiveRoom>;
   // Nothing left to read but what he put aside: its room alone.
   if (!left && away.some((a) => !pressed(a))) return <LiveRoom primary all>{room}</LiveRoom>;
   // Every box greyed by his presses: the button is off in its place, and counts none.
