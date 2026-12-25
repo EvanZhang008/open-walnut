@@ -133,9 +133,10 @@
 /* What he did stands in the row's own flow, where the keys were. A greyed message keeps its own status word where it stood,
    left of its time, greyed with it: the server's word of that message with his press counted (conversation-status.ts
    cardBoxStatus `greyed`), never a word of the page in its place. A decision drawn by itself says what he chose there
-   instead: its status was the question. */
+   instead: its status was the question. A card another's write took keeps none: he can answer nothing there, and its head and its
+   label say what happened. */
 .thread-decision-only .org-thread-entry-meta:not(.org-thread-box:not(.is-decision) > .org-thread-entry-meta):has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
-:is(.org-thread.is-keys-below, .thread-decision-only, .thread-time-item) :is([data-ack-stay-box], [data-ack-stay] .org-thread-box):not(.is-decision) > .org-thread-entry-meta > .org-conversation-status { visibility: visible; }
+:is(.org-thread.is-keys-below, .thread-decision-only, .thread-time-item) :is([data-ack-stay-box], [data-ack-stay]:not([data-ack-gone]) .org-thread-box):not(.is-decision) > .org-thread-entry-meta > .org-conversation-status { visibility: visible; }
 /* One word, once: beside a status that reads "Acknowledged" the key's place keeps the Undo alone, the label only read
    aloud: its check mark stood alone on the label's round ground beside the row's keys and read as one more key, which
    pressed did nothing (2026-12-25). The slot keeps the label's height, so the row is as tall as it was. With no key

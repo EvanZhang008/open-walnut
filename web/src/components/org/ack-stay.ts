@@ -58,7 +58,7 @@ import { boxesOver } from './stay-reply-names';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
 
 // The stays that hold a press without a grey of their own, or the card's place alone: ack-stay-place.ts.
-export { answersDecision, approvalNews, approvalRow, foldHeld, greyedAgain, greysSome, pressWordsOn, keepHeldFolds, placeAfterUndo, placeOf, placeOnly, placeWithReads, pressFinal, readHeld, snoozeHeld, snoozeUndoOf, stayAside, stayFolded, staySnoozed, undoAnswered, undoAtOnce, undoRefused } from './ack-stay-place';
+export { answersDecision, approvalNews, approvalRow, foldHeld, greyedAgain, greysSome, pressWordsOn, keepHeldFolds, placeAfterUndo, placeOf, placeOnly, placeWithReads, pressFinal, pressTook, readHeld, snoozeHeld, snoozeUndoOf, stayAside, stayFolded, staySnoozed, undoAnswered, undoAtOnce, undoRefused } from './ack-stay-place';
 
 /** How long greyed cards stay after his last Acknowledge in the list (ms). */
 export const ACK_STAY_MS = 300_000;

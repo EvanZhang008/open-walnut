@@ -55,6 +55,16 @@ export function keepHeldFolds(opens: Map<string, () => void>, m: AckStays): void
 /** The card `id` stands greyed by his Snooze (staySnoozed): its Undo puts back the snooze it had before. Pure. */
 /** His Acknowledge greyed the card whole: he read it, and wrote, chose, snoozed or folded nothing. Such a card is one line once its stay is over (thread-fold.tsx). Pure. */
 export const readHeld = (m: AckStays, id: string): boolean => { const s = m.stays.get(id); return !!s?.whole && !s.word && !s.sent && !s.snoozed && !s.folded && !s.gone; };
+/**
+ * Whether his presses held in `stay` are done with the message or decision `a` of the card. A card greyed whole by his Snooze, his
+ * × or another's write (`gone`) read none of its messages: only those he pressed himself are done with (2026-12-25: an answer he had
+ * never read said "Acknowledged" on a card another task moved away). Pure.
+ */
+export const pressTook = (stay: Stay) => (a: { id: string; at: string }): boolean => {
+  const all = stay.whole && !stay.gone && !stay.snoozed && !stay.folded;
+  if (a.id === DECISION_BOX) return !!stay.said && (all || stay.boxes.has(DECISION_BOX));
+  return all || (stay.boxes.has(a.id) && (stay.seen?.get(a.id) ?? a.at) === a.at);
+};
 export const snoozeHeld = (m: AckStays, id: string): boolean => { const s = m.stays.get(id); return !!s?.whole && !!s.snoozed; };
 
 /**

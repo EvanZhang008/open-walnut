@@ -81,7 +81,7 @@ import { AckStayDrawnContext, useStayClear } from './useAckStay';
 import { useAckStaysList, useAckStaysOf } from './ack-stay-store';
 import { AtPressRoot, BoxAloneContext, DecisionStayLabel, StayLabel, useBoxStay } from './stay-label';
 import { ENTRY_ROWS } from './leave-motion-names';
-import { DECISION_BOX, placeOnly, type Stay } from './ack-stay';
+import { DECISION_BOX, placeOnly, pressTook, type Stay } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { repliesIn } from './thread-box-draft';
@@ -358,9 +358,6 @@ function picturedBoxes(open: CardBox<OrgThreadMessage>[], stay: Stay | undefined
   });
 }
 
-/** Whether the answer or decision `a` is greyed by his press `stay`. Built here, so it holds the stay alone, never a render of the card. */
-const greyedBy = (stay: Stay) => (a: { id: string; at: string }): boolean => (a.id === DECISION_BOX ? !!stay.said && (stay.whole || stay.boxes.has(DECISION_BOX)) : stay.whole || (stay.boxes.has(a.id) && (stay.seen?.get(a.id) ?? a.at) === a.at));
-
 interface CardBoxesProps {
   t: OrgThread;
   /** The card's boxes (useCardBoxes). */
@@ -476,7 +473,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const headSays = useContext(CardHeadStatus);
   // A message his press greyed (its box, or the card whole) keeps its own status word: the server's of it now, its greyed key no longer one to read it by.
   // The decision's box only by his own answer to it (`said`): a card greyed whole by another press leaves its decision standing.
-  const stayGreys = useMemo(() => (stay && !placeOnly(stay) ? greyedBy(stay) : null), [stay]);
+  const stayGreys = useMemo(() => (stay && !placeOnly(stay) ? pressTook(stay) : null), [stay]);
   // `kept`: with no word left, the room of the one it had at his press (ConversationWordKept).
   const wordOf = (b: Box, earlier = false, kept = !!stay && b.kind !== 'decision', asks = false): ReactNode => {
     // The picture of the decision he answered says that he did, whatever came beside it since (2026-12-25: the result's own "Needs you" stood at the foot of the choice he had made).
