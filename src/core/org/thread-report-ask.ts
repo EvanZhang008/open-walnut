@@ -397,9 +397,10 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
     const reported = on && threads.some((t) => !!t.reportAsk) ? reportAskOf(task?.status_report) : null;
     if (!reported) return [...threads];
     return threads.map((t) => {
-      if (!openNotWaiting(t) || snoozed(t) || !t.reportAsk || repliedSinceAsk(t, askedSince(task, t, reported))) return t;
+      const at = t.reportAsk && askedSince(task, t, reported);
+      if (!openNotWaiting(t) || snoozed(t) || !t.reportAsk || repliedSinceAsk(t, at)) return t;
       const kept = askHeldThroughBox(task, t, reported);
-      return kept ? heldOn(t, kept) : t;
+      return kept ? heldOn(t, kept, at) : t;
     });
   }
   // A standing ask is placed under its report's decision (standingAskId); its card keeps the item's id.
@@ -407,18 +408,18 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
   return threads.map((t) => {
     // Put aside by him (its Snoozed section), it reads as stored: the task's own ask still shows where it lives.
     if (!openNotWaiting(t) || t.reportAsk?.id !== placedId || snoozed(t)) return t;
-    if (repliedSinceAsk(t, task?.user_status?.at ?? t.reportAsk?.at)) return t;
-    return heldOn(t, ask);
+    const at = task?.user_status?.at ?? t.reportAsk?.at;
+    return repliedSinceAsk(t, at) ? t : heldOn(t, ask, at);
   });
 }
 
-/** `t` reading as it holds `ask`: needs, the ask's id and words, its summary leading with the question, and `heldAsk`. Pure. */
-function heldOn<T extends OrgThread>(t: T, ask: TaskAsk): T & { heldAsk: ThreadHeldAsk } {
+/** `t` reading as it holds `ask`: needs, the ask's id and words, its summary leading with the question, and `heldAsk` (`at`: when it was asked). Pure. */
+function heldOn<T extends OrgThread>(t: T, ask: TaskAsk, at: string | undefined): T & { heldAsk: ThreadHeldAsk } {
   const reply = t.reply?.trim() ? t.reply : undefined;
   // What the task's own card says under the question (the ask's detail) comes with it: the card that
   // takes the ask's place reads question, detail, then the thread's summary (2026-11-29: one showed its question and nothing else).
   const more = ask.more?.trim() ? ask.more : undefined;
-  const heldAsk: ThreadHeldAsk = { id: ask.id, ask: ask.ask, ...(more ? { more } : {}), ...(reply ? { reply } : {}), was: t.state };
+  const heldAsk: ThreadHeldAsk = { id: ask.id, ask: ask.ask, ...(more ? { more } : {}), ...(reply ? { reply } : {}), was: t.state, ...(at ? { at } : {}) };
   return { ...t, state: 'needs' as const, askId: ask.id, ask: ask.ask, reply: [ask.ask, more, reply].filter(Boolean).join('\n\n'), heldAsk, ...(ask.options ? { options: ask.options } : {}) };
 }
 

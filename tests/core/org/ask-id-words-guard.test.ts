@@ -30,6 +30,7 @@ const NOT_CARD: Readonly<Record<string, string>> = {
   'reflection/inputs.ts#threadsFromRecords': 'the reflection\'s read of a card, never written back',
   'thread-requests-write.ts#openAsks': 'a request\'s open ask names the card\'s id',
   'thread-requests-write.ts#numberRequests': 'a reaction names the ask it answers',
+  'thread-requests-write.ts#fileHeldAsk': 'the reply that keeps the question his pick answered names it, as its place did',
   'thread-repick.ts#validRepick': 'a pick he changed names the decision it was made on, as stored',
   'thread-repick.ts#repickBy': 'a pick he changed names the decision it was made on',
   'core/approvals/led-state.ts#journalLedAskState': 'an approval\'s journal row',

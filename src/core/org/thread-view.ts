@@ -240,6 +240,8 @@ export interface ThreadHeldAsk {
   more?: string;
   reply?: string;
   was: string;
+  /** When the task asked it: an answer of his from before is to an earlier asking. */
+  at?: string;
 }
 
 /**

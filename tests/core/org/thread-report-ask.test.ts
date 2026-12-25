@@ -196,7 +196,7 @@ describe('the read: needs while the task asks it', () => {
   it('reads needs with the ask id, its summary leading with the question', () => {
     const [t] = withHeldAsk(asking('ask-aaaa01'), placed)
     expect(t).toMatchObject({ state: 'needs', askId: 'ask-aaaa01', reply: 'Pick the seed tray size\n\nThe plan is written.' })
-    expect(t.heldAsk).toEqual({ id: 'ask-aaaa01', ask: 'Pick the seed tray size', reply: 'The plan is written.', was: 'answered' })
+    expect(t.heldAsk).toEqual({ id: 'ask-aaaa01', ask: 'Pick the seed tray size', reply: 'The plan is written.', was: 'answered', at: T(10) })
     // The task's status counts it: the thread's needs count leaves it out, and it keeps no overdue clock of its own.
     expect(threadCounts([t], NOW)).toMatchObject({ shown: 1, needs: 0 })
     expect(threadOverdue(t, NOW + 3 * 24 * 3600_000)).toBeNull()
@@ -211,12 +211,12 @@ describe('the read: needs while the task asks it', () => {
     const withMore = asking('ask-aaaa01', 'Pick the seed tray size', { actions: [{ kind: 'ask', id: 'ask-aaaa01', summary: 'Pick the seed tray size', detail: more }] })
     expect(taskAskNow(withMore)).toMatchObject({ ask: 'Pick the seed tray size', more })
     const [t] = withHeldAsk(withMore, placed)
-    expect(t.heldAsk).toEqual({ id: 'ask-aaaa01', ask: 'Pick the seed tray size', more, reply: 'The plan is written.', was: 'answered' })
+    expect(t.heldAsk).toEqual({ id: 'ask-aaaa01', ask: 'Pick the seed tray size', more, reply: 'The plan is written.', was: 'answered', at: T(10) })
     expect(t.reply).toBe(`Pick the seed tray size\n\n${more}\n\nThe plan is written.`)
     // On a thread with no summary of its own the detail is all that stands under it.
     const bare = placeAsk(file(thread('th-aaaaaa01', {})), { id: 'ask-aaaa01', ask: 'Pick the seed tray size' }, T(10)).threads
     const [alone] = withHeldAsk(withMore, bare)
-    expect(alone.heldAsk).toEqual({ id: 'ask-aaaa01', ask: 'Pick the seed tray size', more, was: alone.heldAsk!.was })
+    expect(alone.heldAsk).toEqual({ id: 'ask-aaaa01', ask: 'Pick the seed tray size', more, was: alone.heldAsk!.was, at: T(10) })
     expect(alone.reply).toBe(`Pick the seed tray size\n\n${more}`)
     const [none] = withHeldAsk(asking('ask-aaaa01'), bare)
     expect(none.heldAsk).not.toHaveProperty('reply')

@@ -1,0 +1,51 @@
+/**
+ * His pick on the task's own question, which the card only shows (`reportAsk`; src/core/org/thread-report-ask.ts
+ * withHeldAsk): the question and its choices are filed as the message his pick answers (thread-requests-write.ts
+ * fileHeldAsk). 2026-12-25: such a pick stood on the thread under nothing. Invented garden data.
+ */
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { setOneCard } from '../../../src/core/org/one-card.js'
+import { withHeldAsk } from '../../../src/core/org/thread-report-ask.js'
+import { withRequests } from '../../../src/core/org/thread-requests-write.js'
+import { threadStatus } from '../../../src/core/org/thread-status5.js'
+import { decisionBack } from '../../../src/core/org/thread-take-back.js'
+import { fileMessage } from '../../../src/core/org/threads-model.js'
+
+const T0 = Date.parse('2026-12-24T18:00:00.000Z'), at = (min: number) => new Date(T0 + min * 60_000).toISOString()
+const ID = 'ak-1234567890', T = 'th-00000000000a', ASK = 'Oak or ash for the gate?'
+type Any = any
+const write = (cur: Any, next: Any, min: number): Any => withRequests(cur, next, { node: 'garden', marks: { req: 9, thread: 9 }, at: at(min) }).file
+const held = (more: object = {}): Any => {
+  const f = { version: 1, taskId: 'garden', threads: [{ id: T, title: 'Gate', state: 'working', by: 'agent', createdAt: at(0), updatedAt: at(5), messages: [{ id: 'tm-00000000000a', at: at(1), text: 'How is the gate?', via: 'chat' }], reportAsk: { id: ID, at: at(5), ask: ASK, options: ['Oak', 'Ash'] }, ...more }] }
+  return write(f, f, 6)
+}
+const pick = (f: Any, id = ID, min = 10, stale = false): Any => write(f, fileMessage(f, { text: 'Oak', via: 'follow-up', threadId: T, at: at(min), key: `k${min}`, delivery: { state: 'pending', at: at(min), via: 'garden' }, answers: { ask_id: id, ...(stale ? { stale: true } : {}) } } as Any).file, min)
+const asks = (t: Any): Any[] => t.messages.flatMap((m: Any) => m.replies ?? []).filter((r: Any) => r.askId)
+
+beforeEach(() => setOneCard(true))
+afterEach(() => setOneCard(false))
+
+it('is kept with that question and its choices, answered by the pick, once', () => {
+  const [t] = pick(held()).threads
+  expect(asks(t)).toMatchObject([{ kind: 'ask', at: at(5), text: ASK, ask: ASK, options: ['Oak', 'Ash'], askId: ID, acted: { at: at(10), how: 'choice' } }])
+  expect(t.messages.at(-1).reactsTo).toEqual({ req: t.messages[0].req })
+  expect(asks(pick(pick(held()), ID, 11).threads[0])).toHaveLength(1)
+})
+
+it('taken back before anything read it, the question is there once, not answered', () => {
+  const [t] = pick(held()).threads, last = t.messages.at(-1)
+  last.delivery = { ...last.delivery, withdrawn: true }
+  expect(asks(decisionBack(t)).map((r) => r.acted)).toEqual([undefined])
+})
+
+it('a pick on another question, a stale one, or a place with no words files nothing', () => {
+  for (const f of [pick(held(), 'ak-0000000009'), pick(held(), ID, 10, true), pick(held({ reportAsk: { id: ID, at: at(5) } }))]) expect(asks(f.threads[0])).toEqual([])
+})
+
+it('the task asks again under the same id: the thread needs him again, and his new pick ends it', () => {
+  const asking = (min: number): Any => ({ id: 'garden', phase: 'AGENT_COMPLETE', status: 'in_progress', threads_on: true, user_status: { state: 'needs', source: 'session', at: at(min), ask: ASK, decision: { id: ID, key: ID }, actions: [{ kind: 'ask', id: ID, summary: ASK }] } })
+  const word = (f: Any, min: number): string[] => { const [t] = withHeldAsk(asking(min), f.threads) as Any[]; return [t.heldAsk ? 'shown' : 'not shown', threadStatus(t, Date.parse(at(60)))] }
+  const f = pick(held())
+  expect([word(held(), 5), word(f, 5), word(f, 20)]).toEqual([['shown', 'decide'], ['not shown', 'wip'], ['shown', 'decide']])
+  expect(word(pick(f, ID, 21), 20)).toEqual(['not shown', 'wip'])
+})

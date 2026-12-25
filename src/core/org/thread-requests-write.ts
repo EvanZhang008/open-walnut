@@ -37,10 +37,10 @@ import { isOpenerCopy, type ItemStamps } from './thread-message-fields.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { decidesInWords } from './thread-decision-words.js';
 import { optionNamedBy } from '../ask-options.js';
-import { isTold, answerMark, answerReply, actSettlesDecision, askStands, carriesWords, isPointerThread, normalizeRequestFields, openerReply, requestKey, requestsOf, roundLetter, standingAsk, validTno, actedOn, type ReplyAct, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { FIRST_ROUND, isTold, answerMark, answerReply, actSettlesDecision, askStands, carriesWords, isPointerThread, normalizeRequestFields, openerReply, requestKey, requestsOf, roundLetter, standingAsk, validTno, actedOn, type ReplyAct, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
-import { fileReplies, wasAsked, type AskedBy } from './thread-requests-replies.js';
+import { fileCarried, fileReplies, wasAsked, type AskedBy } from './thread-requests-replies.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { saidFor, type SaidLine } from './reply-said.js';
@@ -183,6 +183,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   // Before his pick is read below: the choice he picked is one of them, with its id.
   if (!o.move) for (const e of live) if (acting(e)) keepChoices(e, curThreads.get(e.t.id));
   const reactions = numberRequests(live, marks, curThreads, heldBefore);
+  for (const e of live) if (acting(e)) fileHeldAsk(e, curThreads.get(e.t.id), o.at);
   let sharedNow: ReadonlySet<string> | undefined;
   const shared = () => (sharedNow ??= sharedAnswers(next.threads));
   placeReactions(reactions, curMsgs, acting, shared);
@@ -592,6 +593,21 @@ function reactionOf(m: Msg, spoke: boolean): Reaction['how'] | null {
   if (m.answers?.ask_id) return 'choice';
   if (m.images?.length || !readsAsPlainReaction(m.text)) return null;
   return spoke ? 'reaction' : null;
+}
+
+/**
+ * His pick, new in this write, on the task's own question the thread only showed (`reportAsk`: a read puts it on the card,
+ * no reply holds it): the question and its choices are filed as the message they were, which his pick then answers. The
+ * place goes once the task stops asking, and his pick stood alone under nothing (2026-12-25: 78 of them on one store).
+ */
+function fileHeldAsk(e: Edit, before: OrgThread | undefined, at: string): void {
+  const held = before?.reportAsk;
+  if (!held?.ask || before!.state === 'needs') return;
+  const known = new Set(before!.messages.map((m) => m.id));
+  if (!e.msgs.some((m) => !known.has(m.id) && m.answers?.ask_id === held.id && !m.answers.stale)) return;
+  if (e.keys().some((k) => e.head(k)?.replies().some((r) => r.askId === held.id))) return;
+  const key = e.latestRead() ?? e.latest(), head = key ? e.head(key) : null;
+  if (key && head) fileCarried(head, e.round(key, FIRST_ROUND), { at: held.at, filedAt: at, kind: 'ask', text: held.ask, from: 'ask', ask: held.ask, askId: held.id, ...(held.options?.length ? { options: [...held.options] } : {}), placed: true });
 }
 
 /**

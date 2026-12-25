@@ -234,8 +234,9 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
   // writer's choices): the node waits on his answer. One asked in a task is answered there.
   if (!standing && !t.closed && t.state === 'needs' && !(t.askedIn && !t.askedIn.answered)) {
     // His until he acts on that very question, whatever the stored state still says: a choice he made leaves the thread at work at
-    // once. One with no choices, or no record, on the thread is his just the same.
-    const over = requests.some((v) => v.replies.some((r) => r.kind === 'ask' && r.askId === t.askId && (hisOwnAct(r.acted?.how) || actSettlesDecision(r.acted?.how)) && r.acted!.at >= ((t as { needsAt?: string }).needsAt ?? '')));
+    // once. A task's own question asked again under its id is newer than his pick on it. One with no choices, or no record, on the thread is his just the same.
+    const { heldAsk, needsAt } = t as { heldAsk?: { at?: string }; needsAt?: string }, asked = heldAsk?.at ?? needsAt ?? '';
+    const over = requests.some((v) => v.replies.some((r) => r.kind === 'ask' && r.askId === t.askId && (hisOwnAct(r.acted?.how) || actSettlesDecision(r.acted?.how)) && r.acted!.at >= asked));
     if (!over) out.push({ key: DECISION_KEY, item: { author: 'node', kind: 'ask', decision: true }, boxes: [DECISION_KEY] });
   }
   // A summary no reply records has no act to go by: the old marks say whether he read it, as its box on the card does.
