@@ -427,14 +427,23 @@ for (const by of ['Enter', 'a click on Send'] as const) {
     const rest = [await create(request, `${tag} two`), await create(request, `${tag} three`), await create(request, `${tag} four`), await create(request, `${tag} five`)];
     const states = async () => Promise.all(rest.map(async (id) => { const t = await read(request, id); return `${t.phase} ${tierOf(t)} ${t.snoozed_until ?? ''}`; }));
     const before = await states();
-    await page.route(`**/api/v1/tasks/${first}/start`, async route => { await route.fulfill({ status: 202, json: { taskId: first, started: true } }); });
+    // By a click the server takes its time, longer than words typed on are waited for.
+    const taken = Promise.withResolvers<void>();
+    if (by === 'Enter') taken.resolve();
+    await page.route(`**/api/v1/tasks/${first}/start`, async route => { await taken.promise; await route.fulfill({ status: 202, json: { taskId: first, started: true } }); });
     await open(page, tag, []);
     const tally = page.getByTestId('quick-sort-tally');
     await sortCard(page, first).locator('[data-sort-action="reply"]').click();
     await expect(sortCard(page, first).getByRole('textbox')).toBeFocused();
     await page.keyboard.type('Please wrap this up');
     if (by === 'Enter') await page.keyboard.press('Enter');
-    else await sortCard(page, first).locator('[data-sort-reply-send]').click();
+    else {
+      await sortCard(page, first).locator('[data-sort-reply-send]').click();
+      await expect(sortCard(page, first).locator('[data-sending]')).toBeVisible();
+      const at = Date.now();
+      await expect.poll(() => Date.now() - at, { timeout: 10_000 }).toBeGreaterThan(3_500);
+      taken.resolve();
+    }
     await expect(sortCard(page, first)).toHaveCount(0);
     // The box is gone and the next card moved up: he is still typing.
     await page.keyboard.type('and dig 1 sx', { delay: 60 });

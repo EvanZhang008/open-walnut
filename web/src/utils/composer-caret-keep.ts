@@ -140,7 +140,7 @@ export const isSendKey = (target: Element | null): boolean => sendKeyAt(target) 
  * In a frame its words; a Send outside one (under its box, beside a one-line field) sends the one box it stands
  * beside (sendsFrom's reading), and names none where there are several.
  */
-function boxOfSend(target: Element | null): TextBox | null {
+export function boxOfSend(target: Element | null): TextBox | null {
   const key = sendKeyAt(target);
   if (!key) return null;
   const framed = key.closest(FRAME)?.querySelector('textarea');

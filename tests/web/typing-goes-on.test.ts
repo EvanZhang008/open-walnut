@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const heard: Record<string, Array<(e: unknown) => void>> = {}
 const on = { addEventListener: (type: string, fn: (e: unknown) => void) => { (heard[type] ??= []).push(fn) } }
 const body = { tagName: 'BODY', closest: () => null }
-const box = { tagName: 'TEXTAREA', closest: () => null }
+const box = { tagName: 'TEXTAREA', closest: () => null, isConnected: true, readOnly: false, disabled: false }
 const send = { tagName: 'BUTTON', closest: (sel: string) => (sel.includes('.wn-input-send') ? send : null), matches: () => false }
 const stop = { ...send, closest: () => stop, matches: () => true }
 const other = { tagName: 'BUTTON', closest: () => null }
@@ -31,7 +31,7 @@ const click = (target: unknown) => tell('pointerdown', { target, timeStamp: perf
 const wait = (ms: number) => vi.advanceTimersByTime(ms)
 const type = (words: string) => [...words].map((k) => { wait(80); return press(k) })
 
-beforeEach(() => { page.active = body; click(other); wait(5_000) })
+beforeEach(() => { Object.assign(box, { isConnected: true, readOnly: false }); page.active = body; click(other); wait(5_000) })
 
 describe('words typed on', () => {
   it.each(['Enter', 'a click on Send'])('sent by %s, the box goes a moment later: every letter is still a word', (by) => {
@@ -50,6 +50,62 @@ describe('words typed on', () => {
     type('and dig one more time through the numbers, then')
     page.active = body
     expect(type(' d 1').every(Boolean)).toBe(true)
+  })
+  describe('a slow send that locks its box and then closes it', () => {
+    /** He sends; the box is locked for `ms`, then gone with its card. */
+    const slow = (ms: number, meanwhile: () => void = () => {}, after = 150) => {
+      page.active = box
+      type('please wrap up')
+      press('Enter')
+      box.readOnly = true
+      meanwhile()
+      wait(ms)
+      Object.assign(box, { isConnected: false })
+      page.active = body
+      wait(after)
+    }
+    it('the first key comes the moment the box goes', () => {
+      slow(6_030, undefined, 0)
+      expect(press('d')).toBe(true)
+    })
+    it('the caret is in no box while the send is on its way', () => {
+      slow(6_000, () => { page.active = body; wait(4_000); expect(press('d')).toBe(true) })
+      expect(press('1')).toBe(true)
+    })
+    it('he waits for it, then goes on', () => {
+      slow(6_000)
+      wait(1_500)
+      expect(type('dig 1 seed').every(Boolean)).toBe(true)
+      wait(rule.GOES_ON_MS + 1)
+      expect(press('d')).toBe(false)
+    })
+    it('he types and presses Enter meanwhile, stops, and goes on when it is gone', () => {
+      slow(6_000, () => { type('and dig'); press('Enter') })
+      wait(2_000)
+      expect(press('d')).toBe(true)
+    })
+    it('he clicked elsewhere while he waited: the keys are shortcuts', () => {
+      slow(2_000, () => click(other))
+      expect(press('d')).toBe(false)
+    })
+    it('a send that failed and gave the box back is not waited for', () => {
+      page.active = box
+      press('Enter')
+      box.readOnly = true
+      wait(500)
+      box.readOnly = false
+      wait(5_000)
+      Object.assign(box, { isConnected: false })
+      page.active = body
+      wait(150)
+      expect(press('d')).toBe(false)
+    })
+  })
+  it('a composer that stays open after its send is looked at for a second, no longer', () => {
+    page.active = box
+    press('Enter')
+    wait(1_300)
+    expect(vi.getTimerCount()).toBe(0)
   })
   it('Send reached by Tab and pressed by the keyboard', () => {
     page.active = box
