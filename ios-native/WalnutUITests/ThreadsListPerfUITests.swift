@@ -404,9 +404,11 @@ final class ThreadsListPerfUITests: XCTestCase {
     private func inTheMiddle(_ app: XCUIApplication) throws -> (id: String, top: CGFloat) {
         let root = try app.snapshot()
         let middle = root.frame.midY
-        let card = try XCTUnwrap(root.allNodes.first {
-            $0.identifier.hasPrefix("org.thread.th-") && $0.frame.minY <= middle && $0.frame.maxY >= middle
-        }, "no card in the middle of the screen")
+        // The one nearest it: a fling may rest with the space between two cards right there
+        // (2026-12-25, a CI run: the space ran from 426 to 438, the middle is 437).
+        let away = { (node: XCUIElementSnapshot) in max(node.frame.minY - middle, middle - node.frame.maxY, 0) }
+        let card = try XCTUnwrap(root.allNodes.filter { $0.identifier.hasPrefix("org.thread.th-") && away($0) < 60 }
+            .min { away($0) < away($1) }, "no card in the middle of the screen")
         // A space that stands for a far card has its name too, and no words.
         XCTAssertTrue(root.allNodes.contains { $0.elementType == .staticText && !$0.label.isEmpty && abs($0.frame.midY - middle) < 200 },
                       "\(card.identifier) is an empty space where he looks")
