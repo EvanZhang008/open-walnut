@@ -615,6 +615,81 @@ for (const { how, bring } of BROUGHT_IN) {
   })
 }
 
+/**
+ * The view's observer tells `ms` late from here on, as it does on a busy page (under a key held down,
+ * seconds): what he sees may not wait for it. 0: at once again.
+ */
+const LATE_MS = 2_000
+const observerLate = (page: Page, ms: number) => page.evaluate((ms) => { (window as unknown as { __observerLate: number }).__observerLate = ms }, ms)
+const observerThatCanBeLate = (page: Page) => page.addInitScript(() => {
+  const w = window as unknown as { __observerLate?: number }
+  window.IntersectionObserver = class extends IntersectionObserver {
+    constructor(fn: IntersectionObserverCallback, init?: IntersectionObserverInit) {
+      const view = !!init && 'scrollMargin' in init
+      super((entries, io) => { if (view && w.__observerLate) setTimeout(() => fn(entries, io), w.__observerLate); else fn(entries, io) }, init)
+    }
+  }
+})
+
+/** Ways of scrolling by many small steps: each goes far, and no step of it does. */
+const BY_STEPS: Array<{ how: string; scroll: (page: Page, down: boolean) => Promise<void> }> = [
+  { how: 'an arrow key held down', scroll: (page, down) => heldDown(page, down ? 'ArrowDown' : 'ArrowUp', 140) },
+  { how: 'PageDown and PageUp held down', scroll: (page, down) => heldDown(page, down ? 'PageDown' : 'PageUp', 15) },
+  // No scrollbar is drawn here: the pointer is dragged, and each of its moves scrolls the chat by what a scrollbar would.
+  { how: 'a scrollbar dragged', scroll: async (page, down) => {
+    const box = (await page.locator(CHAT).boundingBox())!
+    const x = box.x + box.width - 4, y = box.y + box.height / 2
+    await page.evaluate((sel) => {
+      const chat = document.querySelector<HTMLElement>(sel)!
+      let at = 0
+      const move = (e: PointerEvent) => { chat.scrollTop += (e.clientY - at) * 120; at = e.clientY }
+      window.addEventListener('pointerdown', (e) => {
+        at = e.clientY
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', () => window.removeEventListener('pointermove', move), { once: true })
+      }, { once: true, capture: true })
+      // Nor is a word selected by it, to be dragged away the next time.
+      window.addEventListener('mousedown', (e) => e.preventDefault(), { once: true, capture: true })
+    }, CHAT)
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    for (let i = 1; i <= 60; i++) { await page.mouse.move(x, y + (down ? i : -i)); await page.waitForTimeout(30) }
+    await page.mouse.up()
+  } },
+]
+/** A key held down repeats, about 30 times a second. */
+async function heldDown(page: Page, key: string, times: number): Promise<void> {
+  for (let i = 0; i < times; i++) { await page.keyboard.down(key); await page.waitForTimeout(30) }
+  await page.keyboard.up(key)
+}
+for (const { how, scroll } of BY_STEPS) {
+  test(`none he can see stands still in a long scroll by small steps while the observer tells late: ${how}`, async ({ page }) => {
+    await observerThatCanBeLate(page)
+    const chat = await chatOfDots(page)
+    if (!chat) return
+    await chat.turn(-120, 5)
+    await dotAt(page, 14, 300)
+    await chat.settled('dots about the middle of the chat')
+    // The keys go to what was pressed last: the chat, on no words and no key of it.
+    const box = (await page.locator(CHAT).boundingBox())!
+    await page.mouse.click(box.x + 3, box.y + box.height / 2)
+    await observerLate(page, LATE_MS)
+    await countAnew(page)
+    for (const down of [false, true, true, false]) {
+      const top = () => page.evaluate((sel) => document.querySelector(sel)!.scrollTop, CHAT)
+      const from = await top()
+      await scroll(page, down)
+      const went = (await top()) - from
+      expect(down ? went : -went, `px scrolled ${down ? 'down' : 'up'}`).toBeGreaterThan(2_500)
+    }
+    await observerLate(page, 0)
+    await chat.settled('the observer in time again')
+    await chat.ended()
+    // The case has members: held ones came in.
+    expect(await startsPutBack(page), 'held dots let go').toBeGreaterThan(0)
+  })
+}
+
 test('an animation whose start time was put back is still the style\'s: the mark holds it again, and it ends with its rule', async ({ page }) => {
   const chat = await chatOfDots(page)
   if (!chat) return

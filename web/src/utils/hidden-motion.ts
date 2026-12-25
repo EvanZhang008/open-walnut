@@ -294,10 +294,8 @@ function boxesAround(el: Element, cache: ClipFactsCache): Element[] {
 }
 
 /** `el` is out of view from here on: what could bring it in with no scroll is watched. */
-function goOut(el: Element, cache: ClipFactsCache): void {
+function goOut(el: Element, boxes: Element[]): void {
   outOfView.add(el);
-  if (around.has(el)) return;
-  const boxes = boxesAround(el, cache);
   around.set(el, boxes);
   for (const box of boxes) {
     const its = outIn.get(box);
@@ -483,24 +481,36 @@ function startsLater(el: Element): boolean {
   return (endlessOf.get(el) ?? []).some((a) => a.startTime === null && a.playState === 'running');
 }
 
+/**
+ * Whether the answer that `el` is out of view, given when it stood at `then`, is too old to hold it by:
+ * told late, what was far out may be in sight by now. It has to be out by what its scrollers may still
+ * go before they are looked at again, back past where they were looked at too.
+ */
+function answerIsOld(el: Element, then: DOMRectReadOnly, boxes: Element[]): boolean {
+  const now = el.getBoundingClientRect();
+  const moved = Math.max(Math.abs(now.top - then.top), Math.abs(now.left - then.left));
+  return moved + Math.max(0, ...boxes.map((box) => looked.get(box)?.off ?? 0)) >= LOOK_AGAIN_PX;
+}
+
 function onView(entries: IntersectionObserverEntry[]): void {
   const told = new Set<Element>();
   const cache: ClipFactsCache = new Map();
-  for (const { target: el, isIntersecting } of entries) {
+  for (const { target: el, isIntersecting, boundingClientRect } of entries) {
     if (!watched.has(el)) continue;
     if (!el.isConnected) { drop(el); continue; }
     // In a hidden box, out of view says nothing of the element's own place: asked again when the box shows (release).
     if (isIntersecting || insideHidden(el)) {
       comeIn(el);
       view?.unobserve(el);
-    } else if (!outOfView.has(el) && startsLater(el)) {
-      view?.unobserve(el);
-      askRunningSoon();
-    } else {
-      goOut(el, cache);
-      // Watched for as long as it is held, also when an older answer had let it go.
-      view?.observe(el);
+    } else if (!outOfView.has(el)) {
+      const boxes = boxesAround(el, cache);
+      if (startsLater(el) || answerIsOld(el, boundingClientRect, boxes)) {
+        view?.unobserve(el);
+        askRunningSoon();
+      } else goOut(el, boxes);
     }
+    // Watched for as long as it is held, also when an older answer had let it go.
+    if (outOfView.has(el)) view?.observe(el);
     told.add(el);
   }
   settle(told);

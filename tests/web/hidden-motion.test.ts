@@ -259,9 +259,12 @@ class FakeViewObserver {
   observe(el: FakeElement): void { this.watching.add(el); this.asked.push(el); }
   unobserve(el: FakeElement): void { this.watching.delete(el); }
   disconnect(): void { this.watching.clear(); }
-  say(isIntersecting: boolean, ...els: FakeElement[]): void { this.tell(els.filter((el) => this.watching.has(el)).map((target) => ({ target, isIntersecting }))); }
+  say(isIntersecting: boolean, ...els: FakeElement[]): void { this.tell(els.filter((el) => this.watching.has(el)).map((el) => this.look(el, isIntersecting))); }
+  /** What one look at `el` finds, told whenever the test tells it. */
+  look(el: FakeElement, isIntersecting: boolean) { return { target: el, isIntersecting, boundingClientRect: { top: el.at[0], left: 0 } }; }
+  sayLate(...looks: Array<ReturnType<FakeViewObserver['look']>>): void { this.tell(looks); }
   /** Two looks at one element told together, the older first. */
-  sayBoth(el: FakeElement, older: boolean, newer: boolean): void { this.tell([older, newer].map((isIntersecting) => ({ target: el, isIntersecting }))); }
+  sayBoth(el: FakeElement, older: boolean, newer: boolean): void { this.tell([older, newer].map((isIntersecting) => this.look(el, isIntersecting))); }
 }
 Object.defineProperty(FakeViewObserver.prototype, 'scrollMargin', { value: '', writable: true });
 
@@ -457,23 +460,57 @@ describe('endless motion out of view is held', () => {
     // Where the dot stands on the page: what he sees of the chat is 800 px high.
     chat.at = [0, 800];
     let reads = 0;
-    dot.getBoundingClientRect = () => { reads++; return { top: 3_000 - chat.scrollTop, bottom: 3_010 - chat.scrollTop, left: 0, right: 100 }; };
-    const inSight = () => 3_010 - chat.scrollTop > 0 && 3_000 - chat.scrollTop < 800;
+    const read = dot.getBoundingClientRect.bind(dot);
+    dot.getBoundingClientRect = () => { reads++; return read(); };
+    const to = (top: number) => { chat.scrollTop = top; dot.at = [3_000 - top, 3_010 - top]; send('scroll', chat); };
+    const inSight = () => dot.at[1] > 0 && dot.at[0] < 800;
     for (const [from, by] of [[0, 40], [6_000, -40]] as const) {
-      chat.scrollTop = from;
-      send('scroll', chat);
+      to(from);
       io.say(false, dot);
       expect(pulse.playState).toBe('paused');
       reads = 0;
       let steps = 0;
       for (; pulse.playState === 'paused' && steps < 100; steps++) {
-        chat.scrollTop += by;
-        send('scroll', chat);
+        to(chat.scrollTop + by);
         if (inSight()) expect(pulse.playState, `in sight, scrolled to ${chat.scrollTop}`).toBe('running');
       }
       expect(pulse.playState).toBe('running');
       expect(reads, `looks in ${steps} steps`).toBeLessThan(steps / 4);
     }
+  });
+
+  it('an answer the observer gives late holds nothing that has come near since, and is asked for again', () => {
+    const { chat, dot } = page();
+    const far = chat.add(new FakeElement());
+    const io = watching();
+    const pulse = dot.start();
+    far.start();
+    frame();
+    chat.at = [0, 800];
+    const to = (top: number) => { chat.scrollTop = top; dot.at = [2_000 - top, 2_010 - top]; far.at = [90_000 - top, 90_010 - top]; send('scroll', chat); };
+    to(0);
+    io.say(false, far);
+    vi.runAllTimers();
+    // It was well out as the observer looked, and is in sight as it tells.
+    const old = io.look(dot, false);
+    to(1_500);
+    const before = io.asked.length;
+    io.sayLate(old);
+    expect(pulse.playState, 'in sight').toBe('running');
+    vi.runAllTimers();
+    expect(io.asked.slice(before)).toEqual([dot]);
+    // Told at once, but the scroller may still go back past where it was looked at, and as far again.
+    to(1_500 + 280);
+    dot.at = [-700, -690];
+    const near = io.look(dot, false);
+    dot.at = [-650, -640];
+    io.sayLate(near);
+    expect(pulse.playState, 'not far enough out for that').toBe('running');
+    vi.runAllTimers();
+    to(1_500);
+    dot.at = [-700, -690];
+    io.say(false, dot);
+    expect(pulse.playState, 'back where it was looked at').toBe('paused');
   });
 
   it('a jump reads every place before it takes any mark off', () => {
