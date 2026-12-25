@@ -1,11 +1,10 @@
 import { useRef, useState, type FormEvent } from 'react';
 import type { Task, TaskPriority } from '@open-walnut/core';
-import { BoxMic, type BoxMicHandle } from '../common/BoxMic';
+import { MicField, MicInput, type BoxMicHandle } from '@/components/common/BoxMic';
 import { useShowPriority } from '@/hooks/useShowPriority';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
 import { useDraftValue } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
-import { MicInput } from '@/components/common/BoxMic';
 import { ICON_CLOSE } from '@/components/common/Icons';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
 
@@ -98,7 +97,8 @@ export function TaskForm({ initial, projects, onSubmit, onCancel }: TaskFormProp
 
         <div className="form-group">
           <label htmlFor="task-title">Title</label>
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          {/* The mic stands inside the field, as in the Project field below and in every form. */}
+          <MicField inline boxRef={titleBox} text={title} setText={setTitle} handleRef={titleMic}>
             <input
               ref={titleBox}
               id="task-title"
@@ -110,10 +110,8 @@ export function TaskForm({ initial, projects, onSubmit, onCancel }: TaskFormProp
               // Not required while dictated words are on their way, so Save can wait for them.
               required={!wordsComing}
               autoFocus
-              style={{ flex: 1 }}
             />
-            <BoxMic boxRef={titleBox} text={title} setText={setTitle} handleRef={titleMic} />
-          </div>
+          </MicField>
         </div>
 
         <div className="form-row">
@@ -160,7 +158,7 @@ export function TaskForm({ initial, projects, onSubmit, onCancel }: TaskFormProp
         {!editing && (
           <div className="form-group">
             <label htmlFor="task-description">Description</label>
-            <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
+            <MicField boxRef={descBox} text={description} setText={setDescription} handleRef={descMic}>
               <textarea
                 ref={descBox}
                 id="task-description"
@@ -169,10 +167,8 @@ export function TaskForm({ initial, projects, onSubmit, onCancel }: TaskFormProp
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Optional: what and why…"
                 rows={3}
-                style={{ flex: 1 }}
               />
-              <BoxMic boxRef={descBox} text={description} setText={setDescription} handleRef={descMic} />
-            </div>
+            </MicField>
           </div>
         )}
 

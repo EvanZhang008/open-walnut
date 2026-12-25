@@ -13064,20 +13064,6 @@ html .task-kebab-section-label.wn-menu-heading {
 }
 
 
-/* Cron form */
-
-.cron-form {
-  margin-bottom: 16px;
-}
-
-.cron-form-title {
-  font-size: var(--font-size-xl);
-  font-weight: 700;
-  letter-spacing: -0.3px;
-  color: var(--fg);
-  margin-bottom: 16px;
-}
-
 /* A form or dialog that could not save says why in one box, the same in every form: red words on
    the state's faint ground (--error-subtle, standard.md "State"), no edge of its own. A place adds
    only its gap. Guard: tests/web/form-error-family.test.ts. */
@@ -13364,12 +13350,14 @@ html .task-kebab-section-label.wn-menu-heading {
   padding: 16px;
 }
 
-.agent-form-title {
+/* The title of a form that stands in its page as a card (a new agent, a new command): one type,
+   and no tracking of its own. */
+.agent-form-title,
+.cmd-form-title {
+  margin: 0 0 16px;
   font-size: var(--font-size-xl);
   font-weight: 700;
-  letter-spacing: -0.3px;
   color: var(--fg);
-  margin-bottom: 16px;
 }
 
 .agent-form-error { margin-bottom: 12px; }
@@ -15416,12 +15404,6 @@ html .model-picker-col-title.wn-menu-heading {
 .cmd-form {
   max-width: 640px;
   padding: 16px;
-}
-.cmd-form-title {
-  font-size: var(--font-size-xl);
-  font-weight: 700;
-  color: var(--fg);
-  margin: 0 0 16px;
 }
 .cmd-form-error { margin-bottom: 12px; }
 .cmd-form-section {
