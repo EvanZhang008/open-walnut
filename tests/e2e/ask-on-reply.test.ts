@@ -130,7 +130,7 @@ describe('the question a turn\'s report asks', () => {
     const next = await cliTakes()
     cliStarts(next)
     await questionAfter(await turnEnds(next, answered(id, state)))
-    await vi.waitFor(async () => { expect((await card(id)).state).not.toBe('needs') }, { timeout: 15_000, interval: 300 })
+    await vi.waitFor(async () => { expect((await card(id)).state).toBe(state === 'wip' ? 'working' : 'answered') }, { timeout: 15_000, interval: 300 })
     expect((await replies(id)).map((r) => r.text)).toContainEqual(expect.stringContaining('Good, by hand it is.'))
     expect((await shown(id)).status5.thread).not.toBe('decide')
     expect(await toldNext()).not.toContain('still waits')

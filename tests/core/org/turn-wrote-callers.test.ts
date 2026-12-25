@@ -38,6 +38,8 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/web/routes/org-threads-v1.ts mergeThread': [1, MERGE],
   'src/core/org/thread-elsewhere.ts mergeThread': [1, MERGE],
   'src/core/org/request-asks-fill.ts writeThreadsFor': [1, 'quiet: the one plain line of an older question, put on it by whoever read it: no summary or state'],
+  'src/core/org/thread-covered.ts writeThreadsFor': [1, 'quiet: a reply the question after it says again is marked as held by that question: no words, summary or state'],
+  'src/core/org/reply-card-op.ts patchThread': [1, 'quiet: the latest line alone of a card whose decision stays up: no summary or state'],
   'src/core/sessions/status-threads.ts writeOwnThreads': [1, 'quiet: a status answer\'s lines, not a turn\'s chat reply'],
   'src/core/sessions/owed-waits.ts patchThread': [1, PENDING],
   'src/core/org/reply-card-apart.ts splitApartOut': [1, 'quiet: his messages a line marks apart move to a new card before the turn\'s lines; that line\'s own write, inside writtenByTurn, links it'],
