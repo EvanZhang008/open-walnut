@@ -16,6 +16,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { choiceOptions } from '../helpers/choice-card.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-status5'))
@@ -169,23 +170,35 @@ describe('the snooze route', () => {
     expect(r.json.thread.status5!.messages[rid]).toBe('wait')
   })
 
-  it('his Acknowledge reads the node\'s question in words: Acknowledged', async () => {
-    const posted = await api<{ thread: OrgThread; message: { id: string } }>('POST', `/api/v1/tasks/${lead}/threads`, { text: 'Can the hedge be cut this week?' })
+  /** A question the node puts to him on a thread of his, and the one that stands on it. */
+  const asks = async (text: string, question: string, more: Record<string, unknown> = {}) => {
+    const posted = await api<{ thread: OrgThread }>('POST', `/api/v1/tasks/${lead}/threads`, { text })
     const id = posted.json.thread.id
-    // The question in words is set up without the node's session: the node's own rules on what it may hand
-    // him (its kind, a card whole enough to decide on) are not what this case is about, his Acknowledge is.
-    const asked = await patch(id, { state: 'needs', ask: 'Which day suits the hedge cutting?', reply: 'Which day suits the hedge cutting?' })
+    const asked = await patch(id, { state: 'needs', ask: question, reply: question, user_kind: 'user_own', user_kind_why: 'He picks the day himself, for it is his garden.', ...more }, asLead)
     expect(asked.status, JSON.stringify(asked.json)).toBe(200)
     const t = await getThread(id)
     const head = t.messages[0]!
-    // The standing one (the newest ask; a summary filed as an ask beside it is history).
     const ask = head.replies!.filter((x) => x.kind === 'ask').find((x) => t.status5!.messages[x.id!] === 'decide')
     expect(ask, JSON.stringify({ replies: head.replies, status5: t.status5 })).toBeDefined()
-    const acked = await patch(id, { ack_replies: [{ req: head.req, name: ask!.name }] })
+    const now = async () => { const a = await getThread(id); return { acted: a.messages[0]!.replies!.find((x) => x.id === ask!.id)!.acted?.how, status: a.status5!.messages[ask!.id!] } }
+    return { id, ask: { req: head.req, name: ask!.name }, now }
+  }
+
+  it('his Acknowledge reads the node\'s question in words: Acknowledged', async () => {
+    // Only a question for a fact he knows goes to him with no choices (needs_options).
+    const { id, ask, now } = await asks('Can the hedge be cut this week?', 'How tall is the hedge at the gate now?', { user_kind: 'user_info', user_kind_why: 'Only he stands at the gate and can measure it.' })
+    const acked = await patch(id, { ack_replies: [ask] })
     expect(acked.status, JSON.stringify(acked.json)).toBe(200)
-    const after = await getThread(id)
-    expect(after.messages[0]!.replies!.find((x) => x.id === ask!.id)!.acted?.how).toBe('ack')
-    expect(after.status5!.messages[ask!.id!]).toBe('acknowledged')
+    expect(await now()).toEqual({ acted: 'ack', status: 'acknowledged' })
+  })
+
+  it('a question with choices is settled by his choice alone: an Acknowledge does not settle it', async () => {
+    const { id, ask, now } = await asks('Who paints the fence this spring?', 'Which colour for the fence, green or white?', { options: choiceOptions('Green', 'White') })
+    await patch(id, { ack_replies: [ask] })
+    expect(await now()).toEqual({ acted: undefined, status: 'decide' })
+    const chosen = await api('POST', `/api/v1/tasks/${lead}/threads`, { text: 'Green', thread: id, ask_id: (await getThread(id)).askId })
+    expect(chosen.status, JSON.stringify(chosen.json)).toBe(200)
+    expect(await now()).toEqual({ acted: 'choice', status: 'acknowledged' })
   })
 
   it('rides with an Acknowledge in one call: both are written', async () => {
