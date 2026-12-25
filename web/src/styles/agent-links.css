@@ -15,6 +15,9 @@ a.letter-link:hover {
 [data-agent-text] > :last-child { margin-bottom: 0; }
 
 .open-agent-ref { color: var(--fg); background: var(--bg); overflow-wrap: anywhere; }
+/* The hand-off card with no icon tile above its title: the title starts at the card's padding
+   (the card's own 14 px above a title is its distance from the tile). */
+.pw-ext-card .open-agent-ref-title { margin-top: 0; }
 .file-viewer-panel .sfe-notice[role="alert"] {
   padding: 16px;
   color: var(--fg);

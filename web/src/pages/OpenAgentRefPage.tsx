@@ -4,6 +4,9 @@ import { AGENT_REF_CHANNEL, openAgentRef, parseAgentRef } from '@/utils/agent-re
 import { randomId } from '@/utils/random-id';
 import { openFileAnywhere } from '@/utils/open-anywhere';
 import { markUrlValueTaken, takeFromUrl } from '@/utils/url-taken';
+// The hand-off card (pw-ext-page, pw-ext-card): the extension's connect page draws the same one.
+import '@/styles/passwords.css';
+import '@/styles/agent-links.css';
 
 export const OPEN_REF_PATIENCE_MS = 2500;
 
@@ -66,17 +69,21 @@ export function OpenAgentRefPage() {
     queueMicrotask(() => { if (live) channel.postMessage({ ask, href: `${window.location.origin}/open-ref#${params}` }); });
     return () => { live = false; channel.close(); };
   }, [parsed]);
-  return <main className="open-agent-ref" style={{ padding: 24 }}>
-    <h1>{opened ? 'Opened in Walnut' : 'Open in Walnut'}</h1>
-    {!parsed ? <p>This reference is not valid.</p> : <>
-      <p>{parsed.ref.kind === 'file' ? parsed.ref.path : parsed.ref.id}</p>
-      {!opened && expiredFile && <p role="status">{waitedLong
-        ? 'The source document did not answer. Open looks for this file on every machine.'
-        : 'Opening in Walnut…'}</p>}
-      {/* One Open: confirms a plain reference, or, once the source document did not answer, looks the file up everywhere. */}
-      {!opened && (!expiredFile || waitedLong) && (
-        <button type="button" className="btn btn-primary" onClick={expiredFile ? openAnywhere : () => setConfirmed(true)}>Open</button>
-      )}
-    </>}
+  // One card centred on an empty page, as every hand-off page is: it stood as bare lines in the
+  // page's top left corner under a 28 px title of its own.
+  return <main className="open-agent-ref pw-ext-page">
+    <div className="pw-ext-card">
+      <h1 className="open-agent-ref-title">{opened ? 'Opened in Walnut' : 'Open in Walnut'}</h1>
+      {!parsed ? <p>This reference is not valid.</p> : <>
+        <p>{parsed.ref.kind === 'file' ? parsed.ref.path : parsed.ref.id}</p>
+        {!opened && expiredFile && <p role="status">{waitedLong
+          ? 'The source document did not answer. Open looks for this file on every machine.'
+          : 'Opening in Walnut…'}</p>}
+        {/* One Open: confirms a plain reference, or, once the source document did not answer, looks the file up everywhere. */}
+        {!opened && (!expiredFile || waitedLong) && (
+          <button type="button" className="btn btn-primary pw-ext-go" onClick={expiredFile ? openAnywhere : () => setConfirmed(true)}>Open</button>
+        )}
+      </>}
+    </div>
   </main>;
 }
