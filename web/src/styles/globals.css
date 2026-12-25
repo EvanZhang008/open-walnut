@@ -25767,36 +25767,19 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
 /* A plugin's app entries are plain indented SettingsRows of the plugin's
    group (settings-sections-addons.css); no box of their own (N05). */
 
-/* "Build a plugin" — the one simple way in (Plugins section + /plugins/new) */
-
-.build-plugin-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 14px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-secondary);
-}
+/* "Build a plugin": the describe box of /plugins/new, a Settings group outside Settings. Its field
+   and its key stay on one line at every width, as the Apps page's Make card keeps them: stacked
+   on a phone, the row's centring left the field 242 px wide in the middle of a 325 px row. */
 
 .build-plugin-form {
   display: flex;
-  gap: 8px;
+  flex-wrap: nowrap;
 }
 
-.build-plugin-manual {
-  margin: 0;
-}
-
-.build-plugin-manual code {
-  font-size: var(--font-size-xs);
-}
-
-@media (max-width: 700px) {
-  .build-plugin-form {
-    flex-direction: column;
-  }
+/* The group's heading stands clear of the page's opening words: a group in a Settings pane gets
+   this distance from the group above it, and here nothing gave it one. */
+.create-plugin-hero {
+  margin-bottom: 24px;
 }
 
 /* /plugins/new — the plugin-author onboarding page */

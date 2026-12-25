@@ -4,9 +4,8 @@
  * runs `plugin-cli new --dev` itself, and the watcher links the plugin into
  * this running Walnut so it appears live while the session works.
  *
- * Shared by the Plugins section (Settings) and /plugins/new. The manual path
- * stays one line below (the command itself), per the house rule that every
- * AI flow keeps a direct manual route. On a replica answering without the Mac
+ * The describe box of /plugins/new, whose steps below it are the manual route
+ * (the house rule: every AI flow keeps one). On a replica answering without the Mac
  * the action hides: the build is the Mac's work, so "Build it" there would mint
  * a task plus a session that can never run.
  */
@@ -28,10 +27,7 @@ import '@/styles/settings-mic.css'
 
 export { PLUGIN_CREATE_COMMAND }
 
-export function BuildPluginCard({ showGuideLink = true, showManual = true }: {
-  showGuideLink?: boolean
-  showManual?: boolean
-} = {}) {
+export function BuildPluginCard() {
   const navigate = useNavigate()
   // The description typed and not built yet survives leaving the page; a started session ends it.
   const draft = useDraft(draftKey('build-plugin', 'new'))
@@ -70,22 +66,8 @@ export function BuildPluginCard({ showGuideLink = true, showManual = true }: {
   // Build it (or Enter) while the mic records waits for the final words, then starts.
   const gate = useSendAfterDictation([mic], () => void start())
 
-  const manual = showManual ? (
-    <span className="build-plugin-manual">
-      To do it yourself, run <code>{PLUGIN_CREATE_COMMAND}</code> in a clone of open-walnut
-      {showGuideLink && (
-        <>
-          , or read the{' '}
-          <button type="button" className="btn btn-link btn-link-inline" data-testid="build-plugin-guide" onClick={() => navigate('/plugins/new')}>
-            step-by-step guide
-          </button>
-        </>
-      )}.
-    </span>
-  ) : undefined
-
   return (
-    <SettingsGroup heading="Build a plugin" footer={manual} data-testid="build-plugin-card" className="build-plugin-card">
+    <SettingsGroup heading="Build a plugin" data-testid="build-plugin-card">
       <SettingsRow
         label="Describe it"
         htmlFor="build-plugin-request"

@@ -182,7 +182,6 @@
     ".agent-search-skeleton span:nth-child(1)",
     ".agent-search-skeleton span:nth-child(2)",
     ".agent-search-skeleton span:nth-child(3)",
-    ".build-plugin-manual code",
     ".chat-plus-menu-item > span:not(.chat-plus-menu-key)",
     ".chat-plus-menu-item svg",
     ".chat-plus-menu-key > svg",

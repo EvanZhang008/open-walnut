@@ -72,8 +72,8 @@ export function CreatePluginPage() {
         </p>
       </header>
 
-      {/* The steps below ARE the manual path, so the card drops its own manual line. */}
-      <BuildPluginCard showManual={false} />
+      {/* The steps below are the manual path. */}
+      <BuildPluginCard />
 
       <h2 className="create-plugin-diy">Build it yourself</h2>
       <ol className="create-plugin-steps">
