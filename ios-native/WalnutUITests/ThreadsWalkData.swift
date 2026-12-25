@@ -10,6 +10,8 @@ final class WalkData: @unchecked Sendable {
     /// nine at work or done, and another that needs him.
     static let long = "th-7e0000a1", counter = "th-7e0000a2", table = "th-7e0000a3", chinese = "th-7e0000a4"
     static let boat = "th-7e0000a5", bike = "th-7e0000af"
+    /// Merged into the long card.
+    static let felt = "th-7e0000c1"
     static let resultWords = "The oak top is ordered"
     static let lateWords = "The shop also has brass hinges"
 
@@ -212,6 +214,13 @@ final class WalkData: @unchecked Sendable {
         if let ask = c.asked.flatMap(\.replies).first(where: \.decides) {
             t.merge(["one_card": true, "options": c.options, "ask": ask.text, "reply": ask.text, "replyAt": ask.at]) { $1 }
         }
+        // Two threads were merged into the long card: his eighth and ninth requests came with one, nothing with the other.
+        if c.id == Self.long {
+            let felt = Self.iso(340 - 30 * 6.5), hinges = Self.iso(20)
+            t["wasBy"] = [Self.felt: ["by": "task:\(Self.taskID)", "at": felt, "title": "Which roof felt and which door for the shed"],
+                          "th-7e0000c2": ["by": "task:\(Self.taskID)", "at": hinges, "title": "Hinges"]]
+            t["undoable"] = [["kind": "merge", "at": felt, "by": "task:\(Self.taskID)", "thread": Self.felt, "title": "Which roof felt and which door for the shed"]]
+        }
         if let at = c.doneAt { t["doneAt"] = at }
         if let at = c.closed { t["closed"] = ["how": "acked", "at": at, "by": "human"] }
         return t
@@ -220,6 +229,7 @@ final class WalkData: @unchecked Sendable {
     private func json(_ m: Asked) -> [String: Any] {
         var out: [String: Any] = ["id": m.id, "at": m.at, "text": m.text, "via": m.re == nil && m.req != nil ? "chat" : "follow-up", "readsNothing": true]
         if let req = m.req { out["req"] = req } else { out["reactsTo"] = ["req": 1] }
+        if m.req == 8 || m.req == 9 { out["mergedFrom"] = Self.felt }
         if let re = m.re { out["re"] = re; out["inBox"] = true }
         if let last = m.replies.last {
             out["answer"] = ["text": last.text, "at": last.at]

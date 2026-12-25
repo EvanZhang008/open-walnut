@@ -76,6 +76,15 @@ final class ThreadsWalkUITests: XCTestCase {
         }
         guard toCard(D.long) else { return }
         shot("long-card-top")
+        let merged = card(D.long).buttons["org.thread.mergedIn.show"].firstMatch
+        if bring(merged, "merged-in-line") {
+            shot("merged-in-line")
+            merged.tap()
+            rest(1)
+            shot("merged-in-shown")
+            toTop()
+            _ = toCard(D.long)
+        }
         pageDown("long-card", most: 6) { [self] in (readOnce(card(D.long))?.frame.maxY ?? 0) <= band.upperBound }
     }
 

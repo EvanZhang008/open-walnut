@@ -112,7 +112,7 @@ struct OrgThreadsView: View {
     @State private var conversationOpener = OrgThreadConversationOpener()
     @State private var keepingEnd: Task<Void, Never>?
     /// What he took back on this page, by thread: said on its card until the page is opened anew.
-    @State private var changesUndone: [String: OrgThread.Undoable] = [:]
+    @State private var changesUndone: [String: [OrgThread.Undoable]] = [:]
     /// Threads with parents (experiment threads_layers): a branch's card names its parent in one line.
     private var layersOn: Bool { ServerClientSettings.shared.isOn(OrgThreadLayers.experimentID) }
     private var layersAutoOn: Bool { ServerClientSettings.shared.isOn(OrgThreadLayers.autoExperimentID) }
@@ -460,7 +460,7 @@ struct OrgThreadsView: View {
         }
         .onChange(of: hides, initial: true) { _, hidden in
             if !hidden { cardsShown = true }
-            if hidden { ackStays.clear(); drawnOpen.startOver(); ackFading = []; ackFadingBoxes = [] }
+            if hidden { ackStays.clear(); drawnOpen.startOver(); changesUndone = [:]; ackFading = []; ackFadingBoxes = [] }
         }
     }
 
@@ -553,7 +553,7 @@ struct OrgThreadsView: View {
             parent: parent,
             onOpenParent: parent.flatMap { p in OrgThreadLayers.target(p, click: 0) == nil ? nil : { openParent(t, p) } },
             onUndoChange: { undoChange(t, $0) },
-            undoneChange: changesUndone[t.id],
+            undoneChanges: changesUndone[t.id] ?? [],
             ackStayed: stayed,
             ackStayedBoxes: ackStaysOn ? ackStays.greyedBoxes(t.id) : [],
             ackFadingBoxes: ackStaysOn ? boxIDs(ackFadingBoxes) : [],
@@ -1256,7 +1256,7 @@ struct OrgThreadsView: View {
     private func undoChange(_ t: OrgThread, _ c: OrgThread.Undoable) {
         Task {
             let outcome = await store.undoChange(t, c) {
-                changesUndone[t.id] = c
+                changesUndone[t.id, default: []].append(c)
                 feed.acted(t.id)
             }
             // The key he pressed is gone: the reader's focus goes to the card's head.
@@ -1480,7 +1480,8 @@ struct OrgThreadCard: View {
     /// His Undo of what an agent or Walnut did to it (`OrgThreadUndoable`).
     var onUndoChange: (OrgThread.Undoable) -> Void = { _ in }
     /// The one he took back here: its line stays and says what the thread is now.
-    var undoneChange: OrgThread.Undoable? = nil
+    var undoneChanges: [OrgThread.Undoable] = []
+    private var undoneChange: OrgThread.Undoable? { undoneChanges.last }
     /// He acknowledged it and it stays greyed in place until the list's timer (`OrgAckStay`): its
     /// words still read, its controls hidden with their room kept, "Acknowledged" where they were.
     var ackStayed = false
@@ -1801,7 +1802,8 @@ struct OrgThreadCard: View {
                                   taskOf: handedTask, onEdit: onEdit, onWhole: onWhole,
                                   choices: b.decision != nil ? AnyView(optionButtons) : nil, live: live,
                                   stayedBoxes: ackStayedBoxes, fadingBoxes: ackFadingBoxes,
-                                  followedBoxes: ackFollowedBoxes, choseWord: choseWhereChoices, below: boxBelow)
+                                  followedBoxes: ackFollowedBoxes, choseWord: choseWhereChoices, below: boxBelow,
+                                  merges: mergesDrawn.map { .init(lines: $0, undone: undoneChanges, busy: busy, onUndo: onUndoChange) })
             } else if let b = boxes ?? (live != nil ? OrgThreadBoxes.Boxes() : nil) {
                 // Its follow-ups as boxes, each answer whole with its own Acknowledge (OrgThreadBoxViews.swift);
                 // a decision's choices in its own box.
@@ -2099,10 +2101,16 @@ struct OrgThreadCard: View {
             .accessibilityIdentifier("org.thread.parent")
     }
 
+    /// The merges this card says on a line among its messages; nil while it draws none of them.
+    private var mergesDrawn: [OrgThreadMergedIn]? {
+        guard keysBelow, boxes != nil || live != nil else { return nil }
+        return drawnOpen.mergesDrawn(t.id, OrgThreadMergedIn.lines(t))
+    }
+
     /// Where it hangs, and what an agent or Walnut did to it, each with its Undo (`OrgThreadUndoable`).
     @ViewBuilder
     private var changeLines: some View {
-        let l = OrgThreadUndoable.lines(t, parent: parent != nil, undone: undoneChange)
+        let l = OrgThreadUndoable.lines(t, parent: parent != nil, undone: undoneChange, merges: mergesDrawn ?? [])
         if let parent, l.parent { parentLine(parent, l.onParent) }
         if l.undone != nil || l.change != nil {
             OrgThreadChangeSaid(change: l.change, undone: l.undone, nodeTaskId: nodeTaskId, busy: busy, underParent: l.parent, onUndo: onUndoChange)

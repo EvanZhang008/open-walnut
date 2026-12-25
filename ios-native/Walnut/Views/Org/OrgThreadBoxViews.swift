@@ -41,6 +41,11 @@ struct OrgThreadBoxStack: View {
 
     /// The keys of each conversation at its bottom (threads_keys_below, `OrgKeysBelow`). Nil: as before.
     var below: OrgBoxBelow? = nil
+    /// The threads merged into the card, each on a line among its messages.
+    var merges: OrgThreadMergedIn.Drawn? = nil
+    /// What came from one of them is shown: its boxes ringed a moment, the first brought into view.
+    @State private var came: (from: String, ask: Int)?
+    @State private var cameFirst: String?
 
     @Environment(\.orgDrawnOpen) private var drawnOpen
     @Environment(\.orgCardWindow) private var cardWindow
@@ -97,6 +102,7 @@ struct OrgThreadBoxStack: View {
             switch r {
             case .one(let b, _): return [b]
             case .run(let run): return openRuns.contains(run[0].key) ? run : []
+            case .merged: return []
             }
         }
     }
@@ -225,7 +231,21 @@ struct OrgThreadBoxStack: View {
                 .modifier(OrgAckStayBoxLook(on: stayedBoxes.contains(OrgAckStay.stayKey(b)), fading: fadingBoxes.contains(OrgAckStay.stayKey(b)),
                                             followed: followedBoxes.contains(OrgAckStay.stayKey(b))))
         }
+        .overlay {
+            if let came, !came.from.isEmpty, OrgThreadMergedIn.came(b, from: came.from) {
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).strokeBorder(Theme.tint, lineWidth: 2).allowsHitTesting(false)
+            }
+        }
+        .background { if let came, cameFirst == b.key { OrgShowBox(ask: came.ask, hold: list) } }
         if below == nil, let c = choicesOf(b) { c }
+    }
+
+    /// The boxes whose words came with the merge of `thread`: a folded line that holds one opens, the first
+    /// comes into view, and each is ringed a moment.
+    private func showCame(_ thread: String, _ rows: [OrgBoxRow]) {
+        for case .run(let run) in rows where run.contains(where: { OrgThreadMergedIn.came($0, from: thread) }) { openRuns.insert(run[0].key) }
+        came = (thread, (came?.ask ?? 0) + 1)
+        cameFirst = openList.first { OrgThreadMergedIn.came($0, from: thread) }?.key
     }
 
     /// Messages he is done with, side by side: "··· Acknowledged · 2", opened and folded where it stands.
@@ -261,8 +281,14 @@ struct OrgThreadBoxStack: View {
         let slot = liveSlot
         let inPlace = inPlace
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(rows(slot, inPlace)) { r in
+            let rows = OrgThreadMergedIn.placed(merges?.lines ?? [], in: rows(slot, inPlace))
+            ForEach(rows) { r in
                 switch r {
+                case .merged(let m):
+                    if let merges {
+                        OrgThreadMergedInLine(line: m, thread: thread, drawn: merges, now: now,
+                                              onShow: openList.contains { OrgThreadMergedIn.came($0, from: m.id) } ? { showCame(m.id, rows) } : nil)
+                    }
                 case .one(let b, let read):
                     conversation(b, read: read, line: inPlace?.lines.contains(b.key) ?? true, slot: slot)
                 case .run(let run):
@@ -308,6 +334,11 @@ struct OrgThreadBoxStack: View {
         .background(stayed || below != nil ? Color.clear : Color(uiColor: .systemGroupedBackground),
                     in: RoundedRectangle(cornerRadius: Theme.Radius.md + 2, style: .continuous))
         .onChange(of: drawnOpen.cleared) { openRuns = [] }
+        .task(id: came?.ask) {
+            guard came != nil else { return }
+            try? await Task.sleep(for: .seconds(NoticeTiming.seconds(2)))
+            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.3)) { came?.from = ""; cameFirst = nil } }
+        }
         .onChange(of: inputKeys) { _, _ in placeFieldFocus() }
         .onChange(of: afterSendCount) { _, _ in placeFieldFocus() }
         // His Undo put a box of this card back live: the focus goes to its Acknowledge.

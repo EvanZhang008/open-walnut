@@ -18,6 +18,7 @@ final class OrgDrawnOpen {
     @ObservationIgnored private(set) var putAway: Set<String> = []
     @ObservationIgnored private var open: Set<String> = []
     @ObservationIgnored private var boxes: [String: Boxes] = [:]
+    @ObservationIgnored private var merges: [String: [OrgThreadMergedIn]] = [:]
 
     /// Whether card `id` is one line now. `folds`: it asks nothing of him; `own`: he opened (true) or
     /// folded it; `asked`: a push or a link brought him to it. His own Show is kept by the card, not here.
@@ -40,20 +41,31 @@ final class OrgDrawnOpen {
         return b
     }
 
+    /// The merges card `id` says on a line: those it was first drawn with, for one made while he looks at it
+    /// moves nothing (the line under its title says that one).
+    func mergesDrawn(_ id: String, _ now: @autoclosure () -> [OrgThreadMergedIn]) -> [OrgThreadMergedIn] {
+        _ = cleared
+        if let had = merges[id] { return had }
+        let first = now()
+        merges[id] = first
+        return first
+    }
+
     /// His Clear all put `ids` away.
     func clear(_ ids: Set<String>) {
         putAway = ids
         open.subtract(ids)
-        for id in ids { boxes[id] = nil }
+        for id in ids { boxes[id] = nil; merges[id] = nil }
         cleared += 1
     }
 
     /// The page is drawn anew, but for the cards he acts on now (`keeping`).
     func startOver(keeping: Set<String> = []) {
-        guard !open.isSubset(of: keeping) || !boxes.keys.allSatisfy(keeping.contains) else { return }
+        guard !open.isSubset(of: keeping) || !boxes.keys.allSatisfy(keeping.contains) || !merges.keys.allSatisfy(keeping.contains) else { return }
         putAway = []
         open.formIntersection(keeping)
         boxes = boxes.filter { keeping.contains($0.key) }
+        merges = merges.filter { keeping.contains($0.key) }
         cleared += 1
     }
 }
@@ -63,11 +75,24 @@ final class OrgDrawnOpen {
 enum OrgBoxRow: Identifiable, Equatable {
     case one(OrgThreadBoxes.Box, read: Bool)
     case run([OrgThreadBoxes.Box])
+    /// A thread merged into the card: no message.
+    case merged(OrgThreadMergedIn)
 
     var id: String {
         switch self {
         case .one(let b, _): return b.key
         case .run(let run): return "run\n\(run[0].key)"
+        case .merged(let m): return "merged\n\(m.id)"
+        }
+    }
+
+    /// When it came, for a merge's line to find its place; nil for one with no time of its own, and for the
+    /// decision, which stands over the rest whenever it was asked.
+    var at: String? {
+        switch self {
+        case .one(let b, _): return b.at.isEmpty || b.kind == .decision ? nil : b.at
+        case .run(let run): return run.first { !$0.at.isEmpty }?.at
+        case .merged(let m): return m.at
         }
     }
 
