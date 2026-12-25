@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useCallback, useRef } from 'react
 import { afterPhoneOverlayBacks } from './usePhoneOverlayHistory';
 import { registerModalOrder } from './useOverlayLayer';
 import { afterPaint } from '@/utils/after-paint';
-import { isTabKey, keepTabInside, MODAL_PANEL } from '@/utils/dialog-tab';
+import { focusPanel, isTabKey, keepTabInside, MODAL_PANEL, releasePanelFocus } from '@/utils/dialog-tab';
 
 /**
  * Ref-counted body scroll lock — multiple overlapping modals
@@ -106,8 +106,8 @@ export function modalFocusBack<T extends { isConnected: boolean }>(active: { isC
  * it goes into the dialog when the dialog opens and back to what had it when the dialog closes
  * (modalFocusTarget, modalFocusBack), and Tab stays in the dialog (keepTabInside in utils/dialog-tab.ts,
  * the walk useDialogFocus has): every Tab goes to the dialog's next stop, round its ends. All of it only for
- * a dialog that marks its panel `aria-modal="true"`: a caller that marks none keeps Escape and the
- * scroll lock alone (tests/web/modal-keyboard-guard.test.ts lists them).
+ * a dialog that marks its panel `aria-modal="true"`: a caller that marked none would keep Escape and
+ * the scroll lock alone, so tests/web/modal-keyboard-guard.test.ts fails on one.
  *
  * An overlay MUST stop propagation on Escape. That is what makes nested modals
  * close one at a time, and it is the only thing that keeps the outer Escape
@@ -179,13 +179,19 @@ export function useModalOverlay(onClose: () => void) {
       if (closed || typeof document === 'undefined') return;
       const panels = panelsOnScreen();
       ownPanel.current = openedPanel(panels, atOpen.current?.before ?? new Set());
+      // What opened the dialog may be gone by this frame: a menu's row leaves with its menu, which
+      // hands the keyboard to its own key. What holds it now, outside the dialog, gets it back on
+      // close (2026-12-25: the raw view, opened from a session's menu, closed with it on nothing).
+      const at = atOpen.current;
+      const holder = document.activeElement as HTMLElement | null;
+      if (at && (!at.opener?.isConnected || at.opener === document.body) && holder && holder !== document.body
+        && typeof holder.focus === 'function' && !ownPanel.current?.contains(holder)) at.opener = holder;
       const panel = modalFocusTarget(document.activeElement, panels, atOpen.current?.before ?? new Set());
       if (!panel) return;
-      if (!panel.hasAttribute('tabindex')) panel.setAttribute('tabindex', '-1');
       // No ring on a panel the script focused (overlay-family.css). An attribute, not a class: React
       // rewrites className when a class of the panel changes.
       panel.setAttribute('data-modal-focus', '');
-      panel.focus({ preventScroll: true });
+      focusPanel(panel);
     });
     return () => {
       closed = true;
@@ -209,9 +215,18 @@ export function useModalOverlay(onClose: () => void) {
 
   useEffect(() => {
     activeModalCount++;
+    // A press in the dialog: the panel stops being a place a click can focus (releasePanelFocus),
+    // so a click on its words leaves the scroll keys with the body that was clicked.
+    const onPress = (e: MouseEvent): void => {
+      const panel = ownPanel.current;
+      const at = e.target as { nodeType?: number } | null;
+      if (panel && at && typeof at.nodeType === 'number' && panel.contains(at as Node)) releasePanelFocus(panel);
+    };
+    document.addEventListener('mousedown', onPress, true);
     document.addEventListener('keydown', handleKeyDown);
     lockScroll();
     return () => {
+      document.removeEventListener('mousedown', onPress, true);
       document.removeEventListener('keydown', handleKeyDown);
       activeModalCount--;
       unlockScroll();

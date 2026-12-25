@@ -95,6 +95,7 @@ export function isTabKey(e: KeyboardEvent): boolean {
 function markScrollStops(panel: HTMLElement): void {
   if (typeof getComputedStyle !== 'function') return;
   const stops = tabStops(panel);
+  const found: HTMLElement[] = [];
   for (const el of Array.from(panel.querySelectorAll<HTMLElement>('*'))) {
     // Not in an editor: an attribute written into its content is an edit to it.
     if (el.hasAttribute('tabindex') || el.closest('[contenteditable]:not([contenteditable="false"])')) continue;
@@ -103,8 +104,34 @@ function markScrollStops(panel: HTMLElement): void {
     if (!tall && !wide) continue;
     const style = getComputedStyle(el);
     const scrolls = (tall && /^(?:auto|scroll)$/.test(style.overflowY)) || (wide && /^(?:auto|scroll)$/.test(style.overflowX));
-    if (scrolls && !stops.some((stop) => el.contains(stop))) el.setAttribute('tabindex', '0');
+    if (scrolls && !stops.some((stop) => el.contains(stop))) found.push(el);
   }
+  // Written after the last read: a write between two reads lays a long transcript out once more
+  // for every scrolling block in it.
+  for (const el of found) el.setAttribute('tabindex', '0');
+}
+
+/** Panels whose tabindex was written here, so the script could focus them (not the component's own). */
+const scriptFocusable = new WeakSet<HTMLElement>();
+
+/** The panel itself takes the focus: it gets a tabindex for that when it has none. */
+export function focusPanel(panel: HTMLElement): void {
+  if (!panel.hasAttribute('tabindex')) {
+    panel.setAttribute('tabindex', '-1');
+    scriptFocusable.add(panel);
+  }
+  panel.focus({ preventScroll: true });
+}
+
+/**
+ * A press inside the panel: the tabindex written by focusPanel goes, before the press picks what it
+ * focuses. With it, a click on plain words focused the panel, and the scroll keys (PageDown, Space,
+ * the arrows) then started from the panel, which is outside the body that scrolls: 2026-12-25,
+ * measured in a session's raw view in Chromium and WebKit, scrollTop stayed 0 after five keys.
+ * Without it the click focuses nothing, and the engine scrolls the body last clicked in.
+ */
+export function releasePanelFocus(panel: HTMLElement): void {
+  if (scriptFocusable.delete(panel)) panel.removeAttribute('tabindex');
 }
 
 /** A field whose parts Tab steps through (hour, minute, day): the step inside it is the browser's. */
@@ -136,7 +163,7 @@ export function keepTabInside(panel: HTMLElement, e: KeyboardEvent, opts: { behi
   // From that stop on, the one walk: a stop that cannot take the focus is passed over.
   const step = (): void => {
     if (target) focusStopFrom(stops, stops.indexOf(target), back);
-    else panel.focus({ preventScroll: true });
+    else focusPanel(panel);
   };
   if (inside && active.tagName === 'INPUT' && FIELD_WITH_PARTS.test((active as HTMLInputElement).type)) {
     // The stops were read with the key: the timer only moves the focus, and reads no layout.

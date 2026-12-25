@@ -15,6 +15,7 @@ vi.mock('@/hooks/useOverlayLayer', () => ({ registerModalOrder: () => () => {} }
 
 import { useModalOverlay } from '../../web/src/hooks/useModalOverlay'
 import { useDialogFocus } from '../../web/src/hooks/useDialogFocus'
+import { focusPanel, releasePanelFocus } from '../../web/src/utils/dialog-tab'
 
 let host: HTMLElement
 let root: ReturnType<typeof createRoot>
@@ -143,6 +144,44 @@ describe('a dialog and the keyboard, mounted', () => {
     document.body.focus()
     await act(async () => { vi.runAllTimers() })
     expect(document.activeElement).toBe(el('[data-opener]'))
+  })
+
+  it('a menu row that opened it is gone by the first frame: the keyboard goes back to the key that held it then', async () => {
+    const row = document.createElement('button'); host.append(row)
+    row.focus()
+    await act(async () => { show(['a']) })
+    // The menu closes: its row leaves, and the menu's own key takes the keyboard, before the dialog's first frame.
+    row.remove(); el('[data-opener]').focus()
+    await act(async () => { vi.runAllTimers() })
+    expect(document.activeElement).toBe(el('[data-dialog="a"]'))
+    await open([])
+    expect(document.activeElement).toBe(el('[data-opener]'))
+  })
+
+  it('a press on the dialog\'s words takes back the tabindex the hook wrote, so a click there focuses nothing', async () => {
+    el('[data-opener]').focus()
+    await open(['a'])
+    const panel = el('[data-dialog="a"]')
+    expect(panel.getAttribute('tabindex')).toBe('-1')
+    put('a', '<p data-words>words</p>')
+    const press = () => new window.Event('mousedown', { bubbles: true, cancelable: true })
+    // A press on the page behind is not one in the dialog.
+    await act(async () => { el('[data-opener]').dispatchEvent(press()) })
+    expect(panel.getAttribute('tabindex')).toBe('-1')
+    await act(async () => { el('[data-words]').dispatchEvent(press()) })
+    expect(panel.hasAttribute('tabindex')).toBe(false)
+  })
+
+  it('a tabindex the panel had of its own is never taken', () => {
+    const own = document.createElement('div'); own.setAttribute('tabindex', '0'); document.body.append(own)
+    focusPanel(own); releasePanelFocus(own)
+    expect(own.getAttribute('tabindex')).toBe('0')
+    const bare = document.createElement('div'); document.body.append(bare)
+    focusPanel(bare)
+    expect(bare.getAttribute('tabindex')).toBe('-1')
+    releasePanelFocus(bare)
+    expect(bare.hasAttribute('tabindex')).toBe(false)
+    own.remove(); bare.remove()
   })
 
   it('does not take the keyboard back from where the close put it', async () => {
