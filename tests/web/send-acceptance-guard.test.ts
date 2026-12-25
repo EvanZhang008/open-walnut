@@ -32,7 +32,10 @@ describe('one rule decides that a send was accepted', () => {
     const sites = FILES.filter((f) => /sendRpc\s*(<[^>]*>)?\s*\(\s*['"]session:send['"]/.test(read(f))).map(rel)
     expect(sites, 'send through sendSessionMessage (api/session-send.ts), which reads a lost answer from the server\'s record').toEqual([RULE])
     // Nor by a method name kept in a variable.
-    const named = FILES.filter((f) => rel(f) !== RULE && /['"]session:send['"]/.test(read(f).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ''))).map(rel)
+    // The list of method names a slow line may say (api/rpc-methods.ts) holds it too, and sends nothing.
+    const NAMES = 'web/src/api/rpc-methods.ts'
+    expect(read(NAMES)).not.toMatch(/wsClient|sendRpc|import /)
+    const named = FILES.filter((f) => rel(f) !== RULE && rel(f) !== NAMES && /['"]session:send['"]/.test(read(f).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ''))).map(rel)
     expect(named).toEqual([])
   })
 
