@@ -240,6 +240,23 @@ describe('he puts the last message of a card aside, from its own menu', () => {
     expect(await draw([ASKS, CHIVES, PEAS]), 'back').toEqual(SAME)
   })
 
+  it('put aside on a card live again after his Acknowledge, it greys no card, and the card asks him again as the snooze ends', async () => {
+    const READ = { ...PEAS, status5: { thread: 'done', messages: {}, boxes: {} } } as unknown as Thread
+    const NEWS = { ...PEAS, updatedAt: iso(4), replyAt: iso(4), reply: 'The net is up.', status5: { thread: 'read', messages: { 'rp-peas00000011': 'read' }, boxes: {} } } as unknown as Thread
+    const waiting = { ...NEWS, updatedAt: iso(5), status5: { thread: 'wait', messages: {}, boxes: {} } } as unknown as Thread
+    await draw([ASKS, CHIVES, PEAS])
+    await act(async () => { await out!.state.update(PEAS.id, { ack: true } as never) })
+    await draw([ASKS, CHIVES, READ])
+    await draw([ASKS, CHIVES, NEWS])
+    expect(cardGreyed(out!.greyed, PEAS.id), 'a new reply: live again in its place').toBe(false)
+    await put('10m')
+    await draw([ASKS, CHIVES, waiting])
+    expect(cardGreyed(out!.greyed, PEAS.id), 'one message is aside, not the card').toBe(false)
+    await draw([ASKS, CHIVES, { ...NEWS, updatedAt: iso(15) } as unknown as Thread])
+    expect(cardGreyed(out!.greyed, PEAS.id), 'the snooze is over').toBe(false)
+    expect(shown).toEqual(SAME)
+  })
+
   it('goes where its state puts it at his next input elsewhere, without the Clear all key', async () => {
     const keys = cardsOf(ASKS.id, CHIVES.id, PEAS.id)
     await draw([ASKS, CHIVES, PEAS])

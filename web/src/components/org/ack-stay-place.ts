@@ -123,10 +123,17 @@ export function placeOf(row: OrgThread, s: Stay): Stay {
 /**
  * He put one message of the card aside for a while, or brought it back (thread-card-boxes.tsx snoozeOf): with the last one
  * aside its thread waits, and the card went to that group from under his hand (2026-12-25, a card of two messages). It
- * keeps its place, drawn live, as after news; one a press of his holds already is held. Pure.
+ * keeps its place, drawn live, as after news; one a press of his holds already is held. One live again for news on it
+ * (`news`) is held for its place alone from here: the news he put aside is no press on the card, which would grey whole as
+ * it asks him nothing now and say Done past the end of the snooze (2026-12-25). Pure.
  */
 export function stayAside(m: AckStays, row: OrgThread, now: number): AckStays {
-  if (m.stays.has(row.id)) return m;
+  const held = m.stays.get(row.id);
+  if (held) {
+    if (!placeOnly(held) || !held.news) return m;
+    const { news: _n, ...rest } = held;
+    return { ...m, stays: new Map(m.stays).set(row.id, { ...rest, row }) };
+  }
   const place = placeOf(row, { row, base: readBase(row), filed: false, done: false, whole: false, boxes: NO_BOXES });
   return { ...m, stays: new Map(m.stays).set(row.id, place), deadline: m.deadline ?? now + ACK_STAY_MS };
 }
