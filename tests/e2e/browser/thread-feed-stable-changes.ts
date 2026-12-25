@@ -200,8 +200,10 @@ async function linesFor300(c: Ctx, id: string, group: string | null): Promise<nu
   await sleep(c.page, 400)
   return Math.max(4, Math.round(300 / Math.max(per, 10)))
 }
-const grownTo = (c: Ctx, id: string, tag: string) => async () => (await replyIn(c, id).textContent({ timeout: 2_000 }).catch(() => ''))?.includes(tag) ?? false
-const putBack = (c: Ctx, id: string, group: string | null) => async () => { await patchThread(c, id, { reply: shortReply(group), ...keepOf(group) }); await sleep(c.page, 900) }
+/** Its new words are drawn, beside the reply before them: one he has not read stays on the card (2026-12-25, a message is drawn once). */
+const grownTo = (c: Ctx, id: string, tag: string) => async () => (await replyIn(c, id).filter({ hasText: tag }).count()) > 0
+/** A short card in place of one that grew: he reads it, and another of its kind comes, so the next cells read a list of the same density. */
+const putBack = (c: Ctx, id: string, group: string | null) => async () => { await clearAll(c); await ackHim(c, id); await nodeThread(c.request, c.node, group === 'needs' ? 'needs' : 'answered'); await releaseHeld(c.page, c.box); await sleep(c.page, 900) }
 
 let lastNeed = 8
 let lastSplit = { from: '', message: '' }
@@ -350,7 +352,7 @@ export const CHANGES: Change[] = [
         done: async () => (await arrived(c, fresh)()) && (await grownTo(c, open, tag)()) && (!left || (await left())),
         cleanup: async () => {
           await ackHim(c, fresh)
-          await patchThread(c, open, { reply: shortReply(p.openGroup ?? c.targetGroup), ...keepOf(p.openGroup ?? c.targetGroup) })
+          await putBack(c, open, p.openGroup ?? c.targetGroup)()
           if (second && second !== open) await restoreIn(c, second, p.aboveGroup)
           await sleep(c.page, 900)
         },
@@ -370,7 +372,7 @@ export const CHANGES: Change[] = [
       await sleep(c.page, 800)
       await c.page.unroute(route)
       await c.page.evaluate(() => (window as Window & { holdTestSocket?: WebSocket }).holdTestSocket?.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'event', name: '_ws:reconnected', data: {} }) })))
-      return { done: arrived(c, fresh), cleanup: async () => { await ackHim(c, fresh); await patchThread(c, grow, { reply: shortReply(p.openGroup ?? c.targetGroup), ...keepOf(p.openGroup ?? c.targetGroup) }); await sleep(c.page, 900) } }
+      return { done: arrived(c, fresh), cleanup: async () => { await ackHim(c, fresh); await putBack(c, grow, p.openGroup ?? c.targetGroup)() } }
     },
   },
   {

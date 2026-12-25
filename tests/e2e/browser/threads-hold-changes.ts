@@ -86,6 +86,13 @@ export const restore = async (c: Ctx, id: string) => {
   await expect.poll(async () => (await back.count()) === 1 && (await back.evaluate((el) => (el.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? 'needs') === 'needs')), { timeout: 15_000 }).toBe(true)
 }
 
+/** `c.target` grew by a message: he reads it and a short card comes for it, so the next cells read a list of the same density. */
+const shortAgain = async (c: Ctx) => {
+  await ack(c, c.target!)
+  const id = await nodeThread(c.request, c.node, c.targetGroup === 'needs' ? 'needs' : 'answered')
+  await expect.poll(present(c, id), { timeout: 15_000 }).toBe(true)
+}
+
 /** Where a card stands in the box: in view or not, and the box's scroll. */
 export const placeIn = (c: Ctx, id: string) => c.page.evaluate(({ box, s }) => {
   const b = document.querySelector<HTMLElement>(box)!
@@ -172,12 +179,9 @@ export const CHANGES: Change[] = [
       const keep = c.targetGroup === 'needs' ? NEEDS : { state: 'answered' }
       await patchThread(c, c.target!, { reply: `${words}\n${longReply(n, 6)}`, ...keep })
       return {
-        done: async () => (await c.page.locator(`${sel(c.box, c.target!)} [data-testid="org-thread-reply"]`).textContent({ timeout: 2_000 }).catch(() => ''))?.includes(words) ?? false,
-        // Short again, so the next cells read a list of the same density; done once it is drawn short.
-        cleanup: async () => {
-          await patchThread(c, c.target!, { reply: c.targetGroup === 'needs' ? NET_ASK : longReply(n), ...keep })
-          await expect.poll(async () => (await c.page.locator(`${sel(c.box, c.target!)} [data-testid="org-thread-reply"]`).textContent({ timeout: 2_000 }).catch(() => words))?.includes(words) ?? true, { timeout: 15_000 }).toBe(false)
-        },
+        // Its new words, beside the reply before them: one he has not read stays on the card (2026-12-25, a message is drawn once).
+        done: async () => (await c.page.locator(`${sel(c.box, c.target!)} [data-testid="org-thread-reply"]`).filter({ hasText: words }).count()) > 0,
+        cleanup: () => shortAgain(c),
       }
     },
   },
@@ -232,7 +236,7 @@ export const CHANGES: Change[] = [
         const s = (window as Window & { holdTestSocket?: WebSocket }).holdTestSocket
         s?.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'event', name: '_ws:reconnected', data: {} }) }))
       })
-      return { done: async () => (await present(c, id)()) && (await present(c, fresh)()), cleanup: () => ack(c, id) }
+      return { done: async () => (await present(c, id)()) && (await present(c, fresh)()), /** The grown card goes, the short one that came stands in for it. */ cleanup: async () => { await ack(c, id); await ack(c, c.target!) } }
     },
   },
 ]

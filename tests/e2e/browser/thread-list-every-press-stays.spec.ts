@@ -113,6 +113,9 @@ test.beforeAll(async ({ request }) => {
       const project = `Orchard ${seed.replace('/', ' ')} ${width} ${STAMP}`
       const below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Orchard work ${i} ${STAMP}`, project, source: 'local' })).task.id
       made.push(below)
+      // An open task on every card he follows up on: one with nothing left for him and no task at work closes by itself (2026-12-25, 9c999d019d).
+      const ladder = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Orchard ladder ${i} ${STAMP}`, project, source: 'local' })).task.id
+      made.push(ladder)
       const lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
       made.push(lead)
       const id = (n: number) => `th-${`0f${i}a${n}`.padStart(12, '0')}`
@@ -124,7 +127,7 @@ test.beforeAll(async ({ request }) => {
       const until = (h: number) => new Date(now + h * 3600_000).toISOString()
       const threads = trees.map((tree, n) => FOLLOWS.has(how)
         ? { id: id(n), title: `The ${tree} ${STAMP}`, titled: true, state: 'answered', createdAt: at(90 - n), updatedAt: at(30 + n), ackedAt: at(20),
-            ...(how === 'approval' && n === 1 ? { tasks: [below] } : {}),
+            tasks: [how === 'approval' && n === 1 ? below : ladder],
             messages: how === 'resort'
               // Each card two answers he has not read, the newest change on the apple's, then the pear's, then the plum's.
               ? [{ id: tm(n), at: at(60), text: `Is the ${tree} pruned?`, via: 'chat', readAt: at(20), answer: { text: `The ${tree} is pruned; the cuts are sealed.`, at: at(15 + n) } },
