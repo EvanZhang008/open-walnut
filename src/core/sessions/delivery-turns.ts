@@ -28,7 +28,7 @@ export interface TurnEnd {
 /** An ACP turn that ended before the model did: cancelled, or its worker went away. Its result reads as no error. */
 export const turnCutShort = (d: { stopReason?: string }): boolean => d.stopReason === 'cancelled' || d.stopReason === 'interrupted';
 
-const SAYS_NO_NEW_PLACE: ReadonlySet<string> = new Set(['sent', 'told', 'untold', 'read', 'written']);
+const SAYS_NO_NEW_PLACE: ReadonlySet<string> = new Set(['sent', 'told', 'untold', 'marked', 'read', 'written']);
 
 /** The CLI lines of one session by uuid, each with the message ids it carried. */
 type Lines = Map<string, readonly string[]>;

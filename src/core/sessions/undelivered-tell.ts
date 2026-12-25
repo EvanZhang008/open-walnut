@@ -45,7 +45,7 @@ export const STEP_MEANING: Readonly<Record<DeliveryStep, 'on-its-way' | 'deliver
   dropped: 'voided', removed: 'voided', cancelled: 'voided',
   // The turn that took it failed or not: it is in the conversation either way, so its sender is not told "not delivered".
   turn_ok: 'bookkeeping', turn_failed: 'bookkeeping',
-  told: 'bookkeeping', untold: 'bookkeeping', server_start: 'bookkeeping',
+  told: 'bookkeeping', untold: 'bookkeeping', marked: 'bookkeeping', server_start: 'bookkeeping',
 };
 
 /** A hold that goes by itself, or a gone folder's park, still set aside this long later tells its sender. */
@@ -115,7 +115,7 @@ function index(l: DeliveryLine): void {
       if (l.via === 'request' && /not delivered yet/.test(l.why ?? '')) k.requestYet = true;
       continue;
     }
-    if (l.step === 'untold') continue;
+    if (l.step === 'untold' || l.step === 'marked') continue;
     if (STEP_MEANING[l.step] === 'delivered') k.delivered = true;
     // `sent` names who sent it, never where it is (as the ledger's own state reads it).
     if (l.step !== 'sent' && (!k.last || k.last.at <= l.at)) k.last = l;

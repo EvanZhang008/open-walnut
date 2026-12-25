@@ -14,7 +14,8 @@
  * `removed` (a row that left the queue unsent, with what it was: session-queue-exits.ts), `told`
  * (a notice to its sender that it was set aside, still waits, or was voided unsent was queued:
  * held-notices-store.ts queueTell), `untold` (that notice was taken back before it reached the
- * sender, as the message went meanwhile), and
+ * sender, as the message went meanwhile), `marked` (a message recorded as the user's that a test run
+ * sent: delivery-ledger-mark.ts), and
  * `server_start` (where the server restarted, for reading a trail).
  *
  * Every way into a session is recorded where it cannot be skipped (2026-11-24 audit: a person's words
@@ -45,8 +46,8 @@ import { noteStartHasIt } from './voice-ack-hold.js';
 export const DELIVERY_LEDGER_DIR = (): string => path.join(WALNUT_HOME, 'cache', 'delivery-ledger');
 export const DELIVERY_KEEP_DAYS = 14;
 
-/** `told`: the sender of a message set aside or voided unsent was told so (undelivered-tell.ts); `untold`: that tell was taken back. Never a state. */
-export type DeliveryStep = 'sent' | 'held' | 'carried' | 'dropped' | 'queued' | 'parked' | 'written' | 'read' | 'turn_ok' | 'turn_failed' | 'failed' | 'cancelled' | 'removed' | 'told' | 'untold' | 'server_start';
+/** `told`: the sender of a message set aside or voided unsent was told so (undelivered-tell.ts); `untold`: that tell was taken back; `marked`: who sent it was put right later (delivery-ledger-mark.ts). Never a state. */
+export type DeliveryStep = 'sent' | 'held' | 'carried' | 'dropped' | 'queued' | 'parked' | 'written' | 'read' | 'turn_ok' | 'turn_failed' | 'failed' | 'cancelled' | 'removed' | 'told' | 'untold' | 'marked' | 'server_start';
 
 export interface DeliveryLine {
   at: string;
@@ -78,6 +79,9 @@ export interface DeliveryLine {
   requestId?: string;
   /** told: the session told (the message's sender). */
   told?: string;
+  /** marked: the test run that sent it, and who marked it (`via` is `test`). */
+  run?: string;
+  by?: string;
 }
 
 /** The id a session's first line (carried by its start, never a queue row) is kept under. */
@@ -379,6 +383,8 @@ export interface DeliveryTrail {
   /** Still held: why it waits and whether its sender was told (held-notices.ts heldNoteState), read from the hold. */
   why?: string;
   senderTold?: string;
+  /** The test run that sent it, when its recorded sender was put right later (delivery-ledger-mark.ts): not the user's words. */
+  test?: string;
   steps: DeliveryLine[];
 }
 
@@ -387,7 +393,7 @@ export interface DeliveryTrail {
  * A turn that failed takes its read back, until a clean turn or another step of the message. Pure.
  */
 function stateOf(steps: readonly DeliveryLine[]): DeliveryState {
-  let own = steps.filter((s) => s.step !== 'sent' && s.step !== 'told' && s.step !== 'untold');
+  let own = steps.filter((s) => s.step !== 'sent' && s.step !== 'told' && s.step !== 'untold' && s.step !== 'marked');
   const failedAt = own.map((s) => s.step).lastIndexOf('turn_failed');
   if (failedAt >= 0) {
     // Late reports of the very line that failed are no new read: `cli` (the row left the queue as the CLI
@@ -446,8 +452,10 @@ export function trailsOf(lines: readonly DeliveryLine[], nowMs?: number): Delive
     if (l.id) add(l.id, l);
   }
   const own = new Map([...by.entries()].map(([id, steps]) => [id, stateOf(steps)]));
-  return [...by.entries()].map(([id, steps]) => {
+  // A mark alone (its message's own steps are older than the days read) is no message.
+  return [...by.entries()].filter(([, steps]) => steps.some((s) => s.step !== 'marked')).map(([id, steps]) => {
     const first = steps.find((s) => s.step === 'sent') ?? steps[0];
+    const test = [...steps].reverse().find((s) => s.step === 'marked')?.run;
     const carriedBy = carrierOf.get(id);
     // A carrier with no steps of its own here (a row the ledger missed) reads as carried.
     const state = carriedBy ? own.get(carriedBy) ?? 'carried' : own.get(id)!;
@@ -457,7 +465,7 @@ export function trailsOf(lines: readonly DeliveryLine[], nowMs?: number): Delive
     const waitingMin = nowMs !== undefined && waitsAt ? Math.max(0, Math.round((nowMs - Date.parse(waitsAt)) / 60_000)) : undefined;
     return {
       id, state, ...(waitingMin !== undefined ? { waitingMin } : {}), ...(sessionId ? { sessionId } : {}), ...(taskId ? { taskId } : {}), ...(first.from ? { from: first.from } : {}),
-      ...(first.title ? { title: first.title } : {}), ...(carriedBy ? { carriedBy } : {}), steps,
+      ...(first.title ? { title: first.title } : {}), ...(carriedBy ? { carriedBy } : {}), ...(test ? { test } : {}), steps,
     };
   });
 }
