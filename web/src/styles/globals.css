@@ -13547,6 +13547,10 @@ html .task-kebab-section-label.wn-menu-heading {
   white-space: nowrap;
 }
 
+/* The AUTO label stands clear of the source's name: written right after it, it was drawn flush
+   against the last letter. */
+.context-source-auto-badge { margin-left: 6px; }
+
 
 .context-source-budget {
   width: 70px;
