@@ -2,14 +2,15 @@
  * When a message of his stops waiting with no answer of its own under it (thread-status5.ts coveredIn;
  * 2026-12-24: 57 messages he had handled still said WIP on two lists of his): he acted on the newest
  * words under it, or a full answer elsewhere on the thread covers it. Each case is a shape read on his
- * threads. An answer he has not read never makes the message it covers Acknowledged, and no case moves
+ * threads. An answer he has not read asks him in the box it is kept in, never in the one it covers too, and no case moves
  * the status of any message of the node, so what is unread stays unread. Invented garden data.
  */
 import { boxWords } from '../../helpers/box-words.js'
 import { describe, expect, it } from 'vitest'
 import type { OrgThread, ThreadMessage } from '../../../src/core/org/threads-model.js'
 import type { ReplyAct, ReplyKind, ThreadReply } from '../../../src/core/org/thread-requests.js'
-import { status5Of } from '../../../src/core/org/thread-status5.js'
+import { messageStatus, status5Of, statusItemsOf, threadStatus } from '../../../src/core/org/thread-status5.js'
+import { MADE_UP_NOW, madeUpThread, seeded } from '../../helpers/made-up-threads.js'
 
 const T0 = Date.parse('2026-12-21T08:00:00.000Z')
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
@@ -58,21 +59,57 @@ describe('he acted on the newest words under it', () => {
 describe('a full answer elsewhere on the thread covers it', () => {
   const read: [ReplyAct, number] = ['ack', 30]
 
-  it('an answer that names its number: Acknowledged with that answer, to read until then, in any state', () => {
+  it('an answer that names its number: Acknowledged, read or not, for it is read where it is kept, in any state', () => {
     for (const state of ['working', 'pending', 'answered'] as const) {
       expect(boxes([his('a', 1, 0, [reply('working', 1)]), his('b', 2, 2, [reply('answer', 10, read, { for: [1] })])], state), state).toMatchObject({ a: 'acknowledged' })
-      expect(boxes([his('a', 1, 0, [reply('working', 1)]), his('b', 2, 2, [reply('answer', 10, undefined, { for: [1] })])], state), state).toEqual({ a: 'read', b: 'read' })
+      expect(boxes([his('a', 1, 0, [reply('working', 1)]), his('b', 2, 2, [reply('answer', 10, undefined, { for: [1] })])], state), state).toEqual({ a: 'acknowledged', b: 'read' })
     }
   })
 
   it('the first full answer after it, to a message sent no earlier, once the node handed the thread back', () => {
     const asked = (acted?: [ReplyAct, number]) => [his('a', 1, 0, [reply('working', 1)]), his('b', 2, 2), his('c', 3, 4, [reply('answer', 10, acted)])]
     expect(boxes(asked(read))).toEqual({ a: 'acknowledged', b: 'acknowledged', c: 'acknowledged' })
-    expect(boxes(asked()), 'not read yet').toEqual({ a: 'read', b: 'read', c: 'read' })
+    expect(boxes(asked()), 'not read yet: said once, where it is kept').toEqual({ a: 'acknowledged', b: 'acknowledged', c: 'read' })
     // 2026-12-25: beside a question of its own, six messages it had gone on from read as open for days.
     expect(boxes(asked(read), 'needs'), 'it asks him: his turn').toEqual({ a: 'acknowledged', b: 'acknowledged', c: 'acknowledged' })
     expect(boxes([his('a', 1, 0, [reply('working', 1)])], 'needs'), 'nothing answered it').toEqual({ a: 'unanswered' })
     expect(boxes(asked(read), 'working'), 'still at work').toMatchObject({ a: 'unanswered', b: 'unanswered' })
+  })
+
+  it('an unread answer kept elsewhere asks him in one box, and the thread still asks him', () => {
+    const covers = { 'by its number': { for: [1] }, 'as the first full answer after it': {} }
+    for (const [how, extra] of Object.entries(covers)) for (const state of ['pending', 'answered', 'needs'] as const) {
+      const t = thread([his('a', 1, 0, [reply('working', 1)]), his('b', 2, 2, [reply('answer', 10, undefined, extra)])], state), s = status5Of(t, NOW)
+      expect([s.boxes['tm-a'], s.boxes['tm-b'], s.unanswered, s.thread], `${how}, ${state}`).toEqual(['acknowledged', 'read', undefined, state === 'needs' ? 'decide' : 'read'])
+    }
+    // Put aside: the wait is said where the answer is too.
+    const aside = status5Of(thread([his('a', 1, 0), his('b', 2, 2, [reply('answer', 10, undefined, { for: [1], snoozed: { at: at(11), until: new Date(NOW + 3_600_000).toISOString() } } as Partial<ThreadReply>)])]), NOW)
+    expect([aside.boxes['tm-a'], aside.boxes['tm-b']]).toEqual(['acknowledged', 'wait'])
+    // Something of its own to read, or his own number again: its box says so as before.
+    expect(boxes([his('a', 1, 0, [reply('answer', 3)]), his('b', 2, 2, [reply('answer', 10, undefined, { for: [1] })])])).toEqual({ a: 'read', b: 'read' })
+  })
+
+  it('made-up threads: each message and the thread say what they said, every one he has to read is said by a box, and only boxes with their answer elsewhere went down', () => {
+    const random = seeded(31)
+    let unread = 0, elsewhere = 0
+    for (let i = 0; i < 1500; i++) {
+      const t = madeUpThread(random, i, i % 2 === 0) as unknown as OrgThread
+      if (t.closed) continue
+      const s = status5Of(t as never, MADE_UP_NOW)
+      // The statuses with no box in the reckoning, as every list reads them.
+      const own = statusItemsOf(t as never, { boxes: false }).filter((x) => x.item.author === 'node' && x.key).map((x) => [x.key, messageStatus(x.item, MADE_UP_NOW)])
+      expect([s.thread, own.map(([k]) => [k, s.messages[k!]])], String(i)).toEqual([threadStatus(t as never, MADE_UP_NOW), own])
+      const asksHere = new Set(statusItemsOf(t as never).filter((x) => messageStatus(x.item, MADE_UP_NOW) === 'read').flatMap((x) => (x.boxes ?? []).filter((b) => !x.elsewhere?.includes(b))))
+      for (const [b, says] of Object.entries(s.boxes)) if (says === 'read') expect(asksHere.has(b), `${i} ${b}`).toBe(true)
+      for (const x of statusItemsOf(t as never)) {
+        elsewhere += x.elsewhere?.length ?? 0
+        if (x.item.author !== 'node' || messageStatus(x.item, MADE_UP_NOW) !== 'read') continue
+        unread++
+        expect((x.boxes ?? []).filter((b) => !x.elsewhere?.includes(b)).some((b) => ['read', 'decide'].includes(s.boxes[b]!)), `${i} ${x.key}`).toBe(true)
+        expect(['read', 'decide', 'wait'], String(i)).toContain(s.thread)
+      }
+    }
+    expect([unread > 200, elsewhere > 20], `${unread} ${elsewhere}`).toEqual([true, true])
   })
 
   it('words that put a question to him are no answer to an older message while the question waits', () => {

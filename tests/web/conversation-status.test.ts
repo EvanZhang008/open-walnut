@@ -224,7 +224,13 @@ describe('a box reads its message\'s served status', () => {
       return conversationsOf({ ...t, status5: status5Of(t as never, NOW) } as OrgThread)!;
     };
     expect(boxStatusOf(two(read), his('tm-1'))).toEqual({ status: 'acknowledged' });
-    expect(boxStatusOf(two({}), his('tm-1')), 'the answer is not read: neither greyed nor folded').toEqual({ status: 'wip' });
+    // 2026-12-25: with nothing in it to read or press it asked him all the same. The answer asks in the box it is kept in, alone or drawn with this one.
+    expect(boxStatusOf(two({}), his('tm-1')), 'the answer elsewhere is not read').toEqual({ status: 'acknowledged' });
+    const answer = { key: 'tm-2', kind: 'answer', text: 'Both are netted.', messages: [{ id: 'tm-2' }], ack: {} };
+    for (const b of [answer, { ...answer, key: 'tm-1', messages: [{ id: 'tm-1' }, { id: 'tm-2' }] }]) {
+      expect(boxStatusOf(two({}), b as never), JSON.stringify(b)).toMatchObject({ status: 'read' });
+      expect(quietBox(two({}), { decision: null, open: [] } as never, { ...box, ...b } as never), 'its answer stays in the open').toBe(false);
+    }
     expect(boxStatusOf(one([], { state: 'answered' }), { ...his('tm-1'), kind: 'waiting' }), 'a finished thread, and nobody said a word to it').toEqual({ status: 'wip' });
   });
 
