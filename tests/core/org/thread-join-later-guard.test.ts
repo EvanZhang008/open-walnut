@@ -59,6 +59,7 @@ const MERGE_THREADS: Record<string, Array<[Way, string]>> = {
   'src/core/org/thread-tree-merge.ts': [['trial', 'a trial on a copy of another task\'s Threads: the target is on another node, so nothing is kept and today\'s words stand']],
   'src/core/org/thread-merge-left.ts': [['trial', 'leftUnsaidRefusal: a dry run that only asks whether the merge goes, before the session is asked what it leaves open; the write after it keeps the join']],
   'src/core/org/thread-audit-merge.ts': [['trial', 'losesNothing: a dry run on a two-card copy, merges nothing']],
+  'src/core/org/thread-change-undo.ts': [['write', 'unsplit: the Undo of a split, uncaught in its one write; a refusal is said to him on the card (joined), so nothing is kept for later']],
   'src/core/org/organize/merge.action.ts': [['trial', 'applyMerge: a dry run inside the store\'s merge write, read by the three rules (guardWrite) and dropped; a pair that waits on his decision was refused before it (mergeRefusal), so no join is kept']],
   'src/core/org/thread-audit-rules.ts': [['trial', 'mergeTakes: a dry run that only asks whether the merge takes a pair']],
   // thread_create {from:"chat"}: into's dry run of every join before any is written (its refusal goes back to the session, nothing

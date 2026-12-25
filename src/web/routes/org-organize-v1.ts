@@ -36,8 +36,8 @@
  * `merges/apply` takes ANY pair of the node's threads, a stored proposal or not: a session may ask
  * for a merge by itself. What holds it is the same check a proposal passes and the three rules
  * below, on the file as it is under the node's lock, never the list of proposals. `merged` lists
- * the merges applied here that `merges/split-back` still undoes (the kept thread is open and holds
- * a message the merge brought in), newest first, so the page offers Split back after a reload.
+ * the node's merges an Undo still takes back (core/org/thread-undoable.ts, the card's own rule), newest
+ * first; each is also taken back by the card's door (POST /tasks/:id/threads/:thread/undo).
  *
  * A refusal's `message` is a sentence for a person: it names a thread by its title, never by id.
  * The id is in the error body's `thread` (and `rule`, which rule refused).
@@ -57,7 +57,8 @@ import { inItsTree } from '../../core/org/thread-layers-served.js'
 import { OrganizeGuardError } from '../../core/org/organize/guards.js'
 import { actionList, isOrganizeActionId, ORGANIZE_ACTIONS, organizeAction } from '../../core/org/organize/registry.js'
 import { effectivePrompt, OrganizePromptError, resetPrompt, savePrompt } from '../../core/org/organize/prompts.js'
-import { applyMerge, listMerges, skipMerge, splitBack } from '../../core/org/organize/merge.action.js'
+import { applyMerge, listMerges, skipMerge } from '../../core/org/organize/merge.action.js'
+import { splitBack } from '../../core/org/thread-merge-back.js'
 import { describeJob, startDescribe, undescribeNode } from '../../core/org/thread-describe.js'
 import { MODEL_CATALOG } from '../../model/providers/model-catalog.js'
 import { organizePreview } from '../../core/org/organize/preview.js'
@@ -245,7 +246,7 @@ orgOrganizeV1Router.post('/org/organize/merges/split-back', route(async (req, re
   const { by } = await callerOf(req)
   const out = await refusals(() => splitBack(task.id, into, from, by))
   if (!out.thread) throw new RouteError(409, 'not_merged', 'That thread holds no message a merge of the other brought in: there is nothing to split back.', { thread: into, from })
-  res.json({ thread: await inItsTree(task.id, out.thread), messages: out.messages })
+  res.json({ thread: await inItsTree(out.node, out.thread), messages: out.messages })
 }))
 
 orgOrganizeV1Router.post('/org/organize/reopen', route(async (req, res) => {

@@ -18,6 +18,7 @@ import type { ReplyItemFields } from './thread-message-fields.js';
 import type { ThreadMessage, ThreadWriter } from './thread-message-types.js';
 import type { ReplyCardThreadFields } from './thread-reply-fields.js';
 import type { RequestFields, RequestThreadFields } from './thread-requests.js';
+import type { BranchBefore, TakenFrom } from './thread-undoable.js';
 import type { AckPlaced } from './thread-view.js';
 import type { ThreadWordsOver } from './thread-words-over.js';
 import type { ThreadState } from './threads-model-facts.js';
@@ -171,13 +172,20 @@ export interface KeptField { was?: unknown; left: string }
  *  - `into`: per field of the kept thread the merge changed, its value before and a signature of
  *    what the merge left. Taking the merge back gives a field its old value only while it still
  *    reads as the merge left it: anything written to the kept thread since stays;
- *  - `branches`: the threads that hung under the merged one (the merge hung them under the kept one).
+ *  - `branches`: the threads that hung under the merged one (the merge hung them under the kept one);
+ *  - `home`: the node it came from to be merged here (thread-tree-merge.ts): it goes back there;
+ *  - `asked`: both waited on his decision, one for the two: the id the kept thread asks it by ('': none);
+ *  - `note`: what the merge leaves open, written on the kept thread with it (thread-merge-left.ts): when,
+ *    the replies it filed there and what it changed of that thread's fields, so it goes with the merge.
  */
 export interface MergeKept {
   from: Omit<OrgThread, 'messages'>;
   marks?: Record<string, { mergedFrom?: string; mergedAt?: string; arrivedAt?: string }>;
   into: Record<string, KeptField>;
   branches?: string[];
+  home?: string;
+  asked?: string;
+  note?: { at: string; replies: string[]; into: Record<string, KeptField> };
 }
 
 export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, RequestThreadFields, CompleteCloseFields {
@@ -262,6 +270,12 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
    * another (thread-one-reply.ts).
    */
   splitOut?: string;
+  /** With splitOut: the thread its words were taken out of, by whom, and which (thread-undoable.ts): what an Undo puts back. */
+  splitFrom?: TakenFrom;
+  /** Messages an agent moved here straight out of other threads (thread_split with merge_into), newest first. */
+  tookIn?: TakenFrom[];
+  /** The parent it had before this one, or before it was taken out (thread-undoable.ts): what an Undo puts back. */
+  branchBefore?: BranchBefore;
   /**
    * When Walnut opened it for his chat message and it is still unplaced (experiment
    * threads_one_matter, thread-for-now.ts): the turn that answers it places it (joins it to the

@@ -64,6 +64,7 @@ const HELD_READERS: Record<string, string> = {
   'src/core/org/threads-model.ts': 'ackReaction: a split source with a word still owed is not finished',
   'src/core/org/organize/merge.action.ts': 'applyMerge: the kept card gets its state back (keepState) only when every moved message has its answer; a word still owed is no finished one',
   'src/core/org/thread-audit-merge.ts': 'losesNothing and keepState: a card with a word still owed is no finished one',
+  'src/core/org/thread-unmerge.ts': 'settledSince: a thread a merge taken back brings back is answered only when none of his messages on it waits, holding words read as waiting',
   'src/core/org/thread-question.ts': 'mergedState: his question with only holding words still waits',
   'src/ops/org-answer-shapes.ts': 'thread_get says `interim` while the answer is still owed (whatever the state)',
   'src/core/org/still-waits.ts': 'stillWaits and toldWaits: what he is told still waits starts from what the record still owes',

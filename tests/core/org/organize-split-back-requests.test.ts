@@ -34,7 +34,7 @@ import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch
 import { _forgetNumberMarks, readNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { _resetAuditWritesForTesting } from '../../../src/core/org/thread-audit-store.js'
-import { splitBack } from '../../../src/core/org/organize/merge.action.js'
+import { splitBack } from '../../../src/core/org/thread-merge-back.js'
 
 const BY_ORGANIZE = 'node-split-back-organize'
 const BY_STORE = 'node-split-back-store'
@@ -135,11 +135,12 @@ describe('a merge taken back: Organize\'s split back and the store\'s own split 
     expect(cameBack(organize).messages.map((m) => m.id).sort()).toEqual([F1, F2].sort())
     expect(cameBack(own).messages.map((m) => m.id).sort()).toEqual([F1, F2].sort())
 
-    // The thread that came back: its number aside (each door's new thread takes the node's next), the same requests, replies and marks.
+    // The thread that came back: its number aside, the same requests, replies and marks.
     const { tno: noA, ...shapeA } = requestsShape(cameBack(organize))
     const { tno: noB, ...shapeB } = requestsShape(cameBack(own))
     expect(shapeA).toEqual(shapeB)
-    expect(noA).toEqual(noB)
+    // Organize's comes back as the thread it was, its own number with it; the split door makes a new thread, which takes the node's next.
+    expect([noA, noB]).toEqual([1, 3])
     // What the messages carried before the split is what they carry after it, by both doors: no new reply, no new act.
     for (const id of [F1, F2]) {
       const was = before.messages.find((m) => m.id === id)!
@@ -148,8 +149,9 @@ describe('a merge taken back: Organize\'s split back and the store\'s own split 
     // The thread they left.
     expect(requestsShape(left(organize))).toEqual(requestsShape(left(own)))
     expect(requestsShape(left(organize)).messages.find((m) => m.id === I1)).toEqual(before.messages.find((m) => m.id === I1))
-    // And the node's own counters.
-    expect(await readNumberMarks(BY_ORGANIZE)).toEqual(await readNumberMarks(BY_STORE))
+    // And the node's own counters: the same requests, and one thread number more where the split door made a new thread.
+    const [mine, its] = [await readNumberMarks(BY_ORGANIZE), await readNumberMarks(BY_STORE)]
+    expect({ ...mine, thread: mine!.thread + 1 }).toEqual(its)
   }, 60_000)
 })
 

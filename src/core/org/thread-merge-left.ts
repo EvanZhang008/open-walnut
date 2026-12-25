@@ -23,7 +23,7 @@ import { descriptionOf, flat, noteSeen, splitEarlier } from './thread-reply-view
 import { summaryParts } from './thread-merge-carry.js';
 import { shownOnlyAnswered, summaryUnread } from './thread-view.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
-import { mergedAway } from './thread-merged-record.js';
+import { mergedAway, withMergeNote } from './thread-merged-record.js';
 import { standingAsk, validReplies } from './thread-requests.js';
 import { mergeThreads, movedAway, THREAD_ANSWER_MAX, ThreadError, threadIdNow, type MergeOptions, type NoteMade, type OrgThread, type ThreadPatch, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { joinLaterNow } from './thread-one-matter.js';
@@ -141,7 +141,8 @@ export function leftWrite(t: OrgThread, from: LeftFrom, left: string, kept = tru
 }
 
 /**
- * Write it on the kept thread, right after the merge. Returns the thread as it stands then, and when
+ * Write it on the kept thread, right after the merge, as part of it: that merge's Undo takes it off again
+ * (thread-merged-record.ts withMergeNote). Returns the thread as it stands then, and when
  * the write was refused why: the merge is made, so the caller tells the session to write it itself.
  * `turn`: the session's turn that said it, linked to the kept thread as any reply of it is (turn-wrote.ts);
  * none when Walnut makes a join that waited (threads-store.ts sayLeft): that turn is long over.
@@ -152,7 +153,8 @@ export async function noteLeft(x: { node: string; into: string; from: LeftFrom; 
     const kept = (await store.readThreads(x.node)).threads.find((t) => t.id === x.into);
     const write = kept && leftWrite(kept, x.from, x.left, threadsRequestsNow());
     if (!write) return {};
-    const thread = await writtenByTurn(x.turn, () => store.patchThread(x.node, x.into, write.patch, x.by, x.source, { noteMade: write.note, ...(write.said ? { said: write.said } : {}) }));
+    const at = new Date().toISOString();
+    const thread = await writtenByTurn(x.turn, () => store.patchThread(x.node, x.into, write.patch, x.by, x.source, { noteMade: write.note, last: (read, made) => withMergeNote(read, made, x.from.id, x.into, at), ...(write.said ? { said: write.said } : {}) }));
     // The task that holds the kept thread has that work to do now: it hears what is left (thread-holder-told.ts).
     if (x.by.startsWith('task:') && x.by !== `task:${x.node}`) await (await import('./thread-holder-told.js')).tellHolder(x.node, x.by.slice('task:'.length), kept, thread);
     return { thread };

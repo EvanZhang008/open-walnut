@@ -204,7 +204,7 @@ describe('thread write fields', () => {
   // `reply_is` and `latest` (threads_reply_is_card) are written only from a session's reply: its card
   // line or its status answer (reply-part.ts), never from a route's body or an op's input.
   const LINE_ONLY = new Set(['line_done', 'words_over', 'reply_is', 'latest'])
-  // `branch_was` is the Undo toast's own (web useThreadLayerMove.ts: who hung it there, put back), read by the route, never an op's.
+  // `branch_was` is the Undo toast's own (an older page's: who hung it there, put back), read by the route, never an op's.
   // snooze_undo: the page's Undo of his Snooze, read only for him (threads-model.ts undoesSnooze).
   const UNDO_ONLY = new Set(['branch_was', 'snooze_undo'])
   // What the card drew (threads_reply_is_card: the answer times of `ack_answer_at`, the entries of

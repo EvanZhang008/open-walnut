@@ -69,6 +69,7 @@ import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popu
 import { giveOwnCardsDecisions } from './card-decision.js';
 import { replyTagNow } from './reply-card-switch.js';
 import type { ReplyTurn } from './thread-question.js';
+import { takenOut, withBranchBefore } from './thread-branch-before.js';
 import { chatOnlyAfterWrite } from './thread-chat-only-write.js';
 import { readReplyIsCardOwn, replyIsCardNow } from './reply-is-card-switch.js';
 import { choiceReadsOn } from './choice-reads-switch.js';
@@ -361,6 +362,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const latestKept = mutate;
   const titleLang = await letterLang();
   mutate = (cur) => { const r = latestKept(cur); return { ...r, file: credentialFreeTitles(r.file, titleLang) }; };
+  // Whoever put a thread under another parent, the parent it had is kept for the Undo (thread-branch-before.ts).
+  const placed = mutate;
+  mutate = (cur) => { const r = placed(cur); return { ...r, file: withBranchBefore(cur, r.file) }; };
   // reply_turn_threads: a session turn's door (turn-wrote.ts writtenByTurn) marks each thread it changed for him.
   const turn = await turnWritingNow();
   if (turn) {
@@ -772,6 +776,8 @@ export interface ThreadDoor {
    * refused call stores nothing of the patch either.
    */
   items?: ItemStamps;
+  /** Run last on the file (WriteOpts.last): what a merge leaves open is kept on that merge's record (thread-merge-left.ts). */
+  last?: WriteOpts['last'];
 }
 
 /**
@@ -1180,11 +1186,13 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     const placedUnder = laid.threads.find((t) => t.id === id && t.forNow && t.branchOf);
     if (placedUnder) branched.push(placedUnder.branchOf!.id);
     const placed = placedUnder ? { ...laid, threads: laid.threads.map((t) => (t === placedUnder ? withoutForNow(t) : t)) } : laid;
-    const out = door.apartWhy ? withApartWhy(placed, id, door.apartWhy, by, at) : placed;
+    const why = door.apartWhy ? withApartWhy(placed, id, door.apartWhy, by, at) : placed;
+    // An agent took it out from under its parent: he can put it back (thread-undoable.ts `out`).
+    const out = by !== 'human' && now?.branchOf ? takenOut(why, id, now.branchOf, by, at) : why;
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
   }, {
     ...(coverMod ? { covers: (file: ThreadsFile, now: string) => coveredMod!.withCovered(file, { thread: id, upTo: rest.covers! }, now) } : {}),
-    ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : {}), ...(said ? { said, ...(door.saidOut ? { saidOut: door.saidOut } : {}) } : {}), ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(door.items ? { items: door.items } : {}),
+    ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said, ...(door.saidOut ? { saidOut: door.saidOut } : {}) } : {}), ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(door.items ? { items: door.items } : {}),
     // Walnut's own write never makes his held chat a card: only the agent's or his (review 2026-12-20 C14).
     ...(by === 'agent' ? { keepsChatOnly: true as const } : {}),
   });
@@ -1435,7 +1443,7 @@ export class ThreadChangedError extends ThreadError {
  * `when`: read inside the lock before the merge; false leaves the file as it is and throws
  * ThreadChangedError (a merge decided on an earlier read, thread-for-now.ts).
  */
-export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'lineToCome' | 'record' | 'carry' | 'sameDecision' | 'undo' | 'leftOpen'> & { when?: (cur: ThreadsFile) => boolean; hisWords?: ThreadDoor['hisWords'] } = {}): Promise<OrgThread> {
+export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'lineToCome' | 'record' | 'carry' | 'sameDecision' | 'home' | 'leftOpen'> & { when?: (cur: ThreadsFile) => boolean; hisWords?: ThreadDoor['hisWords'] } = {}): Promise<OrgThread> {
   const at = new Date().toISOString();
   const lang = opts.userWords ? await letterLang() : undefined;
   let joined = false;
@@ -1445,7 +1453,7 @@ export async function mergeThread(taskId: string, fromId: string, intoId: string
     if (opts.hisWords && opts.userWords) cur = withHisWordsFrom(cur, fromId, opts.userWords, opts.hisWords);
     // The thread Walnut opened for his message, joined by a session's or his own merge (Walnut's own judge logs its join itself, thread-for-now.ts).
     joined = by !== 'agent' && !!cur.threads.find((t) => t.id === fromId)?.forNow;
-    const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}), ...(opts.lineToCome ? { lineToCome: true } : {}), ...(opts.record === false ? { record: false } : {}), ...(opts.carry ? { carry: true } : {}), ...(opts.sameDecision ? { sameDecision: true } : {}), ...(opts.undo ? { undo: true } : {}), ...(opts.leftOpen ? { leftOpen: opts.leftOpen } : {}) });
+    const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}), ...(opts.lineToCome ? { lineToCome: true } : {}), ...(opts.record === false ? { record: false } : {}), ...(opts.carry ? { carry: true } : {}), ...(opts.sameDecision ? { sameDecision: true } : {}), ...(opts.home ? { home: opts.home } : {}), ...(opts.leftOpen ? { leftOpen: opts.leftOpen } : {}) });
     // His words asking to combine them, filed on a third thread, go under the one that keeps (carryHisWords).
     const file = opts.userWords ? carryHisWords(r.file, intoId, opts.userWords, by, at, lang, undefined, opts.replyTurn) : r.file;
     return { file, out: file.threads.find((t) => t.id === intoId) ?? r.thread };
@@ -1572,6 +1580,10 @@ export interface MoveThreadInput {
   why?: string;
   /** `work`: the follow rule moved it after its tasks; `hand`: a node or the user handed it on. */
   kind?: ThreadMoveKind;
+  /** The thread goes back where it came from (thread-change-undo.ts): it says nothing there of the way it had, and leaves only a pointer here, never a second whole copy. */
+  back?: true;
+  /** A step of the source's own write before the thread leaves, on the file as it is then: a merge taken back there (thread-merge-back.ts). A throw leaves both nodes as they were. */
+  after?: (from: ThreadsFile) => ThreadsFile;
 }
 
 /** Moves run one at a time on this server: two movers of one thread never interleave their steps. */
@@ -1597,7 +1609,8 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
   const { from, to, threadId, by, why } = input;
   const kind = input.kind ?? 'work';
   if (from.task === to.task) throw new ThreadError('same_node', 409, `Thread ${threadId} is already on ${to.title}'s Threads.`);
-  const cur = (await readThreads(from.task)).threads.find((t) => t.id === threadId);
+  const step = input.after ?? ((f: ThreadsFile) => f);
+  const cur = step(await readThreads(from.task)).threads.find((t) => t.id === threadId);
   if (!cur) throw new ThreadError('no_thread', 404, `No thread ${threadId} on this node.`);
   checkMovable(cur);
   const at = new Date().toISOString();
@@ -1605,18 +1618,20 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
   let moved = await mutateThreads(to.task, (f) => {
     const r = moveThreadIn(f, cur, from, by, at, why, kind);
     prior = r.prior;
-    return { file: r.file, out: r.thread };
+    if (!input.back) return { file: r.file, out: r.thread };
+    const { movedFrom: _way, ...thread } = r.thread;
+    return { file: { ...r.file, threads: r.file.threads.map((t) => (t === r.thread ? thread : t)) }, out: thread as OrgThread };
   }, { move: { from: from.task }, identityTold: true });
   let left: OrgThread;
   // threads_pop_up: the move changes the owner; only a pointer stays behind (threadHolder follows it).
-  const relocate = threadsPopUpNow();
+  const relocate = !!input.back || threadsPopUpNow();
   try {
     // `left` is the thread as it left (the messages he filed in between, his replies on their way),
     // kept from inside the write: the write's answer is the record stored, a pointer or closed copy
     // (review round 2, N1; round 3, R3-7).
     let leaving: OrgThread | undefined;
     await mutateThreads(from.task, (f) => {
-      const r = (relocate ? relocateThreadOut : moveThreadOut)(f, threadId, to, by, at, why, kind);
+      const r = (relocate ? relocateThreadOut : moveThreadOut)(step(f), threadId, to, by, at, why, kind);
       leaving = r.thread;
       return { file: r.file, out: r.thread };
     }, { move: {}, identityTold: true });

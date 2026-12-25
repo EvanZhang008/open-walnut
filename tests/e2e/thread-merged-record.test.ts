@@ -9,7 +9,8 @@
  *      with merged_into; both answers stay under their caps;
  *   2. he merges two threads from the Threads view (a PATCH with no session): the record says he did;
  *   3. a merge across the task tree: the caller's pointer says it was merged into the thread on the
- *      other task, with that task; the task there keeps no second record;
+ *      other task, with that task; the task there keeps the merge's record, as for any merge there, with
+ *      the task it came from, so an Undo gives the thread back whole;
  *   4. after a restart every record reads back the same, and his follow-up to the old id joins the
  *      thread it went into.
  *
@@ -154,7 +155,7 @@ describe('a merged thread stays as a closed record', () => {
     expect(String(got.result.outcome)).toContain('th-e00004 was merged into th-e00003 "paint the shed green" by the user')
   })
 
-  it('across the task tree: the caller\'s pointer names the thread and the task it went into; the task there keeps no second record', async () => {
+  it('across the task tree: the caller\'s pointer names the thread and the task it went into; the task there keeps the record its Undo needs', async () => {
     const r = await api<{ merged_on?: { task: string } }>('PATCH', `/tasks/${parent.id}/threads/th-e00005`, { merge_into: 'th-e00006' }, parent.sid)
     expect(r.status).toBe(200)
     expect(r.json.merged_on?.task).toBe(child.id)
@@ -163,7 +164,7 @@ describe('a merged thread stays as a closed record', () => {
       movedTo: { task: child.id, merged: 'th-e00006' },
       mergedInto: { id: 'th-e00006', title: 'fix the roof gutter on the north side', task: child.id, taskTitle: 'Roof work', by: `task:${parent.id}` },
     })
-    expect(await stored(child.id, 'th-e00005')).toBeUndefined()
+    expect(await stored(child.id, 'th-e00005')).toMatchObject({ closed: { how: 'dropped' }, mergedInto: { id: 'th-e00006' }, mergeKept: { home: parent.id, from: { title: 'the roof gutter came loose' } }, messages: [] })
     expect((await stored(child.id, 'th-e00006'))?.was).toEqual(['th-e00005'])
     // The caller's list shows the pointer with where it went, as a record of its own merge would.
     const all = await api<{ threads: OrgThread[] }>('GET', `/tasks/${parent.id}/threads`)

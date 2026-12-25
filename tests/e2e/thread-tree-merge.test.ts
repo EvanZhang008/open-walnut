@@ -123,7 +123,8 @@ describe('merge_into a thread on another task of the same tree', () => {
     expect(r.json).toMatchObject({ merged: 'th-c00001', merged_on: { task: child }, thread: { id: 'th-c00003' } })
     const there = await stored(child, 'th-c00003')
     expect(there?.messages.map((m) => m.text).sort()).toEqual(['image build red on main', 'the image build is red again'])
-    expect(await stored(child, 'th-c00001')).toBeUndefined()
+    // There it is the merge's closed record, as for any merge on that task, never a thread.
+    expect(await stored(child, 'th-c00001')).toMatchObject({ mergedInto: { id: 'th-c00003' }, messages: [] })
     // The caller's copy closed as moved, pointing where it went and at the thread it joined.
     expect((await stored(parent, 'th-c00001'))?.movedTo).toMatchObject({ task: child, merged: 'th-c00003' })
     // His follow-up from a card of the old thread joins the merged one, never a new thread.
@@ -142,7 +143,7 @@ describe('merge_into a thread on another task of the same tree', () => {
     expect(put.status).toBe(200)
     expect(put.json.thread).toMatchObject({ id: 'th-c00003', ask: 'Image build green again' })
     await refusedTitle('th-c00001', 'th-c00003')
-    expect(await stored(child, 'th-c00001')).toBeUndefined()
+    expect(await stored(child, 'th-c00001')).toMatchObject({ mergedInto: { id: 'th-c00003' }, messages: [] })
     // His words sent to the old id on that task join the thread, never a new one.
     const filed = await fileThreadMessage(child, { text: 'is it green now?', via: 'follow-up', threadId: 'th-c00001', at: new Date().toISOString() })
     expect(filed).toMatchObject({ node: child, thread: { id: 'th-c00003' }, created: false })

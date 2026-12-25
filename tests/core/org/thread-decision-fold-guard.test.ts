@@ -98,6 +98,7 @@ const STORE_READS: Table = {
 }
 /** Every call of mergeThreads, by call site: each meets the folded-card refusal before it moves anything. */
 const MERGE_THREADS: Table = {
+  'src/core/org/thread-change-undo.ts#unsplit': [['none', 'the Undo of a split: a thread the split made goes back into the one it left, through the merge rule and its refusals; no node opens anything']],
   'src/core/org/threads-store.ts#mergeThread': [['merge', 'the node\'s merge line, thread_update merge_into, Walnut\'s merges through the store']],
   'src/core/org/thread-join-due.ts#joinsDue': [['join', 'the remembered join: a folded card\'s own join into its decision card goes']],
   'src/core/org/thread-merge-left.ts#leftUnsaidRefusal': [['merge', 'the dry run before a merge that does not say what it leaves open: one the merge refuses anyway, a folded card too, gets that refusal']],

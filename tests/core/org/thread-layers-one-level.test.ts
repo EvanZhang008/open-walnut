@@ -351,6 +351,7 @@ describe('his no is final, and Walnut writes its parents in one place', () => {
   const KEY_HOLDERS: Record<string, string> = {
     'src/core/org/thread-layers.ts': 'the key itself, and withBranch and nameParent, which ask for it',
     'src/core/org/thread-layers-auto-rules.ts': 'applyAutoPlans: Walnut\'s one writer of its own parents',
+    'src/core/org/thread-change-undo.ts': 'regrouped: his Undo of a move puts back the parent Walnut had given the thread before it, as Walnut\'s (by him alone)',
     'src/core/org/threads-store.ts': 'patchThread: the Undo of a take-out puts Walnut\'s placement back as it was (the route takes via walnut only with by Walnut)',
   }
   it('only the listed holders use Walnut\'s key', () => {

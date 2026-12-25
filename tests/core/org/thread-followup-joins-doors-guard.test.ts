@@ -103,6 +103,8 @@ describe('only the session\'s own word joins his message\'s thread', () => {
       'src/core/org/threads-model.ts': 1,
       // markMergedThere (the pointer a merge across the tree leaves, after its mergeThread), and a split's answer naming the thread it went into.
       'src/core/org/threads-store.ts': 4,
+      // The Undo of a split: a record that named the split thread names the one it all went back to (settledBack).
+      'src/core/org/thread-change-undo.ts': 1,
       // A task merged into another task (TaskMergedInto): no thread.
       'src/core/task-manager.ts': 1,
       // The list's answer names where a merged thread's words went (mergedEnd): a read, nothing written.
@@ -131,8 +133,9 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     'src/core/org/threads-store.ts': { calls: 1, word: 'the store\'s locked mergeThread, every caller\'s writer passed through' },
     'src/core/org/thread-tree-merge.ts': { calls: 3, word: 'a merge across the tree: a trial, the store\'s merge and its pointer, the caller\'s writer passed through' },
     'src/core/org/thread-merged-record.ts': { calls: 1, word: 'threadsAfterMerge builds the record' },
-    // Organize (threads_organize): Walnut only proposes a pair; nothing merges until he presses Apply on it.
-    'src/core/org/organize/merge.action.ts': { calls: 2, word: 'his press on Apply of a pair the Organize key proposed, under his writer: a trial inside the store\'s merge write for Organize\'s three rules, and that store merge' },
+    'src/core/org/thread-change-undo.ts': { calls: 1, word: 'an Undo of a split, his press or a session\'s call: the thread the split made goes back into the one it left' },
+    // Organize (threads_organize): his press on the key; the run merges the pairs its read is sure of, each with an Undo, and a session may merge one it was not sure of.
+    'src/core/org/organize/merge.action.ts': { calls: 2, word: 'a merge of the Organize run he pressed, or a session\'s of a pair that run left apart: a trial inside the store\'s merge write for Organize\'s three rules, and that store merge' },
     // His chat-only messages: the one thread the node's own lines write takes those of that turn (placeTurn, checked below).
     'src/core/org/thread-chat-first.ts': { calls: 1, word: 'the turn end, on the node\'s one thread line of that turn (placeTurn)', before: /async function joinTurn\(input: ForNowTurn, t: OrgThread, into: string, lineToCome = false\)/ },
     // His chat-only messages of this turn: the session's own thread_create naming `into` (an open thread after the list it was answered) takes them there.
@@ -242,6 +245,7 @@ describe('only the agent files his messages', () => {
 
   // Every placement under a parent written as Walnut's own writer (withBranch, nameParent), by file.
   const WALNUT_PLACINGS: Record<string, { calls: number; word: string }> = {
+    'src/core/org/thread-change-undo.ts': { calls: 1, word: 'regrouped: his own Undo puts back the parent Walnut had given the thread; by him alone, so no placement of Walnut\'s' },
     'src/core/org/thread-layers-auto-rules.ts': { calls: 2, word: 'applyAutoPlans: every thread through placeable, so mayAutoPlace, which leaves a thread of his to the agent (holdsHisWords)' },
   }
   it('every placement Walnut writes as its own writer passes the one gate', () => {

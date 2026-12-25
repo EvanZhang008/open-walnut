@@ -34,7 +34,8 @@ import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { _resetAuditWritesForTesting } from '../../../src/core/org/thread-audit-store.js'
 import { unseenWordsOf } from '../../../src/core/org/organize/guards.js'
-import { applyMerge, splitBack } from '../../../src/core/org/organize/merge.action.js'
+import { applyMerge } from '../../../src/core/org/organize/merge.action.js'
+import { splitBack } from '../../../src/core/org/thread-merge-back.js'
 
 const MOMENT = '2026-12-01T00:00:00.000Z'
 const NOW = Date.now()

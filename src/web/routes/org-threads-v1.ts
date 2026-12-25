@@ -38,6 +38,10 @@
  *                                                          was left open on it), which keep_open: true prevents
  *   POST  /api/v1/tasks/:id/threads/:thread/move           { to, why? } -> it goes to another node's Threads with its work
  *                                                          (core/org/thread-follow.ts): `to` a node, a task in its team, a project or a VP's name
+ *   POST  /api/v1/tasks/:id/threads/:thread/undo           { kind, at, thread? } -> one change an agent or Walnut made to it taken back
+ *                                                          (core/org/thread-change-undo.ts): `kind` merge, split, take, move, group or out, and
+ *                                                          `at` (with `thread`, the other thread) as the list's `undoable` names it; 409 undo_gone
+ *                                                          when it is not one of those now, in a sentence for a person
  *   PUT   /api/v1/tasks/:id/threads/:thread/follow-ups/:messageId -> the message with that id, relayed
  *                                                          by the companion, is his Follow up in this thread
  *
@@ -78,6 +82,7 @@ import { beforeMerge, leftSaid, noteLeft, type LeftFrom } from '../../core/org/t
 import { movedAway, replyUnread, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
 import { boxRefOf } from '../../core/org/box-ref.js'
 import { mergedAway, mergedEnd, mergedWords } from '../../core/org/thread-merged-record.js'
+import { CHANGE_KINDS, type UndoableChange } from '../../core/org/thread-undoable.js'
 import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
 import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, threadHolder, type AckSkipped, splitThread } from '../../core/org/threads-store.js'
 import { keepWent, lastWentFor, wentWordsFor, wordlessRecord, type WentWords } from '../../core/org/thread-went-words.js'
@@ -482,9 +487,11 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   const entries = feed ? await readEntries(task.id, now, { below: belowRead }) : null
   // A merged record's link goes to where its thread lives now, through every merge since (thread-merged-record.ts mergedEnd).
   const byId = new Map([...all, ...below].map((t) => [t.id, t] as const))
+  // What an agent or Walnut did to a thread that he can take back (core/org/thread-undoable.ts), by row: a task's below is read with its own records.
+  const undoable = await undoableRows(f.threads, all, below, now)
   const fieldsOf = (t: OrgThread, isBelow = false) => {
     // `changedAt`: when its content last changed for him (thread-view.ts changedForHimAt), the key every list orders by, newest first. Additive.
-    const fields = { ...(groupOf ? groupOf(t, listedSet!.has(t), shared) : {}), changedAt: changedForHimAt(t), ...(t.mergedInto ? { mergedInto: mergedEnd(t, byId) } : {}) }
+    const fields = { ...(groupOf ? groupOf(t, listedSet!.has(t), shared) : {}), changedAt: changedForHimAt(t), ...(t.mergedInto ? { mergedInto: mergedEnd(t, byId) } : {}), ...(undoable.has(t) ? { undoable: undoable.get(t) } : {}) }
     // The lists' records (enteredOn) stay on the server. Off: a stamp stored while it was on is not sent either.
     // Nor what a merged record keeps for a split back (thread-merged-record.ts MergeKept: the merged thread's own words).
     const kept = { ...('enteredOn' in t ? { enteredOn: undefined } : {}), ...('mergeKept' in t ? { mergeKept: undefined } : {}) }
@@ -536,6 +543,21 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   }
   res.json(asked ? threadsPage(answer, asked) : answer)
 }))
+
+/** Each listed thread's changes he can take back, by the records as stored (`stored`: this node's own), as the Undo reads them; none on most, so most rows carry no field. */
+async function undoableRows(stored: readonly OrgThread[], all: readonly OrgThread[], below: ReadonlyArray<OrgThread & { owner?: { task_id: string } }>, now: number): Promise<Map<OrgThread, UndoableChange[]>> {
+  const { undoableOf } = await import('../../core/org/thread-change-undo.js')
+  const out = new Map<OrgThread, UndoableChange[]>()
+  const add = async (records: readonly OrgThread[], rows: readonly OrgThread[]) => {
+    const found = await undoableOf(records, rows, now)
+    for (const t of rows) { const c = found.get(t.id); if (c) out.set(t, c) }
+  }
+  await add(stored, all)
+  const byOwner = new Map<string, OrgThread[]>()
+  for (const t of below) if (t.owner && (t.was?.length || t.splitFrom || t.tookIn || t.movedFrom || t.branchOf || t.branchBefore)) byOwner.set(t.owner.task_id, [...(byOwner.get(t.owner.task_id) ?? []), t])
+  for (const [node, rows] of byOwner) await add((await readThreads(node)).threads, rows)
+  return out
+}
 
 /**
  * An answer's text cut to about `max` characters for a list read: by code point (a cut inside an
@@ -999,7 +1021,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   if ((patch.state as string | undefined) === 'done') { patch.state = 'answered'; if (by !== 'human') patch.done = true }
   // A merged id names the thread it is under now (threadIdNow), as every other id here does.
   if (patch.branch_of && THREAD_ID_RE.test(patch.branch_of)) patch.branch_of = await threadIdNowOrBelow(task.id, patch.branch_of)
-  // An Undo of a move puts back who hung it there and how (web useThreadLayerMove.ts), never his move.
+  // An Undo of a move puts back who hung it there and how (a page from before the card's one Undo route still sends it), never his move.
   const branchWas = branchWasOf(b.branch_was)
   if (branchWas && patch.branch_of !== undefined) patch.branch_was = branchWas
   // threads_followup_joins: a session's branch_of on the thread his message opened this turn joins that thread, as merge_into would (core/org/thread-followup-joins.ts).
@@ -1207,6 +1229,23 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/move', route(async (req, res
   const from = node === task.id ? task : (await (await import('../../core/task-manager.js')).listTasksByIds([node]))[0] ?? task
   const out = await moveThreadTo({ from, threadId: id, to, by, ...(str(b, 'why') ? { why: str(b, 'why') } : {}) })
   res.json({ task_id: task.id, thread: await inItsTree(out.to.task, out.thread), moved_to: out.to })
+}))
+
+orgThreadsV1Router.post('/tasks/:id/threads/:thread/undo', route(async (req, res) => {
+  const task = await nodeTask(req)
+  const b = body(req)
+  // The thread as the card names it, never followed through a merge: a merged thread's own record has an Undo too.
+  const id = threadIdOf(req)
+  const named = await namedPlace(task.id, id, ownerOf(req, b))
+  const kind = CHANGE_KINDS.find((k) => k === b.kind)
+  if (!kind) throw new RouteError(400, 'bad_request', `kind must be one of ${CHANGE_KINDS.join(', ')}.`)
+  const at = str(b, 'at') ?? ''
+  if (!Number.isFinite(Date.parse(at))) throw new RouteError(400, 'bad_request', 'at must be the time of the change, as the thread list gives it (undoable).')
+  const other = str(b, 'thread')
+  const { undoThreadChange } = await import('../../core/org/thread-change-undo.js')
+  const out = await undoThreadChange(named?.node ?? task.id, id, { kind, at, ...(other ? { thread: other } : {}) }, await writerOf(req))
+  const thread = out.thread ? await inItsTree(out.node, out.thread) : null
+  res.json({ task_id: out.node, thread })
 }))
 
 /**

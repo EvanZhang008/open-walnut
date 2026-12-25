@@ -72,8 +72,13 @@ const heaterFan = () => thread(A2, 'Greenhouse heater fan rattles', [q(A2_1, 40,
 const file = (...threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: NODE, threads })
 /** Through the store's own reader, as a write would leave it and the next read find it. */
 const roundTrip = (f: ThreadsFile): ThreadsFile => normalizeThreads(JSON.parse(JSON.stringify(f)), NODE)
-const merge = (f: ThreadsFile, from: string, into: string, min: number, undo = true): ThreadsFile =>
-  roundTrip(mergeThreads(f, from, into, 'human', at(min), { carry: true, ...(undo ? { undo: true } : {}) }).file)
+const merge = (f: ThreadsFile, from: string, into: string, min: number): ThreadsFile =>
+  roundTrip(mergeThreads(f, from, into, 'human', at(min), { carry: true, undo: true }).file)
+/** The same merge as a version that kept no way back stored it: its record holds the messages alone. */
+const mergeOld = (f: ThreadsFile, from: string, into: string, min: number): ThreadsFile => {
+  const merged = merge(f, from, into, min)
+  return roundTrip({ ...merged, threads: merged.threads.map((t) => { const { mergeKept: _k, ...rest } = t; return rest }) })
+}
 const of = (f: ThreadsFile, id: string): OrgThread => f.threads.find((t) => t.id === id)!
 /** A thread without the two fields every write sets, and the mark of a thread someone took out. */
 const still = (t: OrgThread) => { const { updatedAt: _u, by: _b, splitOut: _s, ...rest } = t; return rest }
@@ -143,7 +148,7 @@ describe('a merge taken back: the merged thread is a thread again under its own 
 
   it('a merge made before the record kept anything: the id, title, state and messages come back; the summary is left to the next write', () => {
     const before = roundTrip(file(heaterAgain(), heaterNight()))
-    const merged = merge(before, A, B, 100, false)
+    const merged = mergeOld(before, A, B, 100)
     expect(of(merged, A).mergeKept).toBeUndefined()
     const r = unmergeThread(merged, B, A, 'human', at(110))!
     const back = roundTrip(r.file)
@@ -163,16 +168,16 @@ describe('a merge taken back: the merged thread is a thread again under its own 
   it('a merge made before the record kept anything, of a thread answered by its summary alone: back with nothing to read, it is not answered', () => {
     // No answer under his message: the summary was all there was to read, and it stays in the kept thread's words.
     const bare = thread(A, 'Greenhouse heater trips again', [{ id: A_1, at: at(10), text: 'Does the greenhouse heater still trip?', via: 'chat', readsNothing: true }], { reply: 'It tripped once more on Tuesday night.', replyAt: at(31), reply_by: BY })
-    const merged = merge(roundTrip(file(bare, heaterNight())), A, B, 100, false)
+    const merged = mergeOld(roundTrip(file(bare, heaterNight())), A, B, 100)
     const back = roundTrip(unmergeThread(merged, B, A, 'human', at(110))!.file)
     expect([of(back, A).reply, of(back, A).state]).toEqual([undefined, 'working'])
     expect(of(back, A).messages.map((m) => m.id)).toEqual([A_1])
   })
 
-  it('with no record left (swept after its week) the thread is made under the same id, titled as the Organize record names it', () => {
+  it('with no record left (swept after its week) the thread is made under the same id, titled as the kept thread remembers it', () => {
     const merged = merge(roundTrip(file(heaterAgain(), heaterNight())), A, B, 100)
     const swept = { ...merged, threads: merged.threads.filter((t) => t.id !== A) }
-    const back = roundTrip(unmergeThread(swept, B, A, 'human', at(110), { title: 'Greenhouse heater trips again' })!.file)
+    const back = roundTrip(unmergeThread(swept, B, A, 'human', at(110))!.file)
     expect(of(back, A)).toMatchObject({ id: A, title: 'Greenhouse heater trips again' })
     expect(of(back, A).messages.map((m) => m.id)).toEqual([A_1, A_2])
     expect(threadIdNow(back, A)).toBe(A)

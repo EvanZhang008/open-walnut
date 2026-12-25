@@ -13,22 +13,20 @@
  *             the merge loses nothing of his (losesNothing); never a pair he kept apart while both
  *             cards read as they did then;
  *   the read  the model, with the prompt in force, answers per pair SURE, UNSURE or DIFFERENT, why
- *             they are one subject and what he keeps. DIFFERENT is not proposed. With no answer
- *             (a test run, background AI off, a failed call) each pair is proposed as not sure, with
- *             what the finder saw;
+ *             they are one subject and what he keeps. A pair is sure only when every one of the
+ *             unanimous reads says so, the rule Walnut's own grouping goes by
+ *             (thread-audit-call.ts unanimousRead). DIFFERENT is not proposed. With no answer (a test
+ *             run, background AI off, a failed call) each pair is proposed as not sure, with what the
+ *             finder saw;
  *   stored    in the thread check's store, for the node (merge-record.ts).
  *
- * applyMerge merges one pair, by the store's own merge with the moving card's summary carried, under
- * the node's lock: the file as it is THEN is held to mergeRefusal again, and the merge is run dry and
- * held to the three rules (guards.ts guardWrite) before it is made, so replies of the moving card he
- * has not seen arrive on the kept card still unseen, with the same marks. Apply takes any pair the
- * guards allow, a stored proposal or not (a session may ask for a merge by itself): what holds it
- * is mergeRefusal and the three rules, never the list. skipMerge records a pair kept apart.
- * splitBack undoes an applied merge: the merged thread is a thread again under its own id, with
- * every message the merge brought in and what its record kept of it (its summary, its state, its
- * marks), and the kept thread is as it was but for what was written since (thread-unmerge.ts), in
- * ONE write under the node's lock, held to rule 1 on the file as it is then; a failure in the middle
- * writes nothing.
+ * applyMerge merges one pair (POST merges/apply), by the store's
+ * own merge with the moving card's summary carried, under the node's lock: the file as it is THEN is
+ * held to mergeRefusal again, and the merge is run dry and held to the three rules (guards.ts
+ * guardWrite) before it is made, so replies of the moving card he has not seen arrive on the kept card
+ * still unseen, with the same marks. It takes any pair the guards allow, a stored proposal or not:
+ * what holds it is mergeRefusal and the three rules, never the list. skipMerge records a pair kept apart.
+ * A merge made here is taken back as any other (thread-merge-back.ts).
  *
  * Only pairs on the node's own threads: a pair across two nodes moves a thread to the other node
  * before the merge (thread-tree-merge.ts), which is two files under two locks, so the three rules
@@ -36,7 +34,7 @@
  */
 import { log } from '../../../logging/index.js';
 import { homeWritesStopped } from '../../../lib/leader-clocks.js';
-import { auditRead, newMarker } from '../thread-audit-call.js';
+import { unanimousRead } from '../thread-audit-call.js';
 import { keepState, losesNothing, pairRefusal, sightRefusal } from '../thread-audit-merge.js';
 import { pairKey, pairRows, pairSigEitherHash, readNumbered, repeatCandidates, repeatFinding, type RepeatCandidate } from '../thread-audit-rules.js';
 import { keptApart, type JudgedPair } from '../thread-audit-store.js';
@@ -46,11 +44,11 @@ import { oneLayer } from '../thread-under.js';
 import type { MeaningProposal, MeaningResult } from '../thread-audit-meaning.js';
 import type { TreeThreads } from '../thread-same-subject.js';
 import { mergeThreads, ThreadError, threadIdNow, type OrgThread, type ThreadsFile, type ThreadWriter } from '../threads-model.js';
-import { unmergeThread, type Unmerged, type UnmergeOptions } from '../thread-unmerge.js';
+import { changeRecords, undoableChanges } from '../thread-undoable.js';
 import { decisionHold, guardWrite, OrganizeGuardError, titleSaid, type GuardContext } from './guards.js';
 import { closeContext } from './close.action.js';
 import {
-  readPairLine, shownProposal, skippedStands, validMerges, withApplied, withoutApplied, withProposals, withSkipped,
+  readPairLine, shownProposal, skippedStands, validMerges, withoutProposal, withProposals, withSkipped,
   type MergeProposal, type OrganizeMerges, type StoredProposal,
 } from './merge-record.js';
 import { NEVER_ALWAYS, type OrganizeAction } from './types.js';
@@ -166,13 +164,20 @@ export function mergeInput(pairs: readonly MergePair[], marker: string): string 
   return `${marker} pairs\n${pairRows(pairs.map((p) => p.c), marker)}\n${marker} end\n${MERGE_ANSWER_RULES}`;
 }
 
+type PairRead = ReturnType<typeof readPairLine> | null;
+
 /** How sure, why and what he keeps for each of `n` pairs, null where the answer gave none. Pure. */
-export function readMergePairs(answer: string, n: number): Array<ReturnType<typeof readPairLine> | null> {
+export function readMergePairs(answer: string, n: number): PairRead[] {
   return readNumbered(answer, n, ['SURE', 'UNSURE', 'DIFFERENT'] as const).map((r) => (r ? readPairLine(r.word, r.reason) : null));
 }
 
+/** Two reads of the same pairs as one: a pair is sure, or different, only where both say so. Pure. */
+export function surelyBoth(a: readonly PairRead[], b: readonly PairRead[]): PairRead[] {
+  return a.map((x, i) => { const y = b[i]; return !x || !y ? null : x.verdict === y.verdict ? x : { ...x, verdict: 'unsure' }; });
+}
+
 /** The proposals of the pairs the read did not call different: a pair with no answer is proposed as not sure, with what the finder saw. Pure. */
-export function proposalsOf(node: string, pairs: readonly MergePair[], reads: ReadonlyArray<ReturnType<typeof readPairLine> | null>, at: string): StoredProposal[] {
+export function proposalsOf(node: string, pairs: readonly MergePair[], reads: readonly PairRead[], at: string): StoredProposal[] {
   const out: StoredProposal[] = [];
   pairs.forEach((p, i) => {
     const v = reads[i];
@@ -230,24 +235,23 @@ async function updateMerges(node: string, change: (m: OrganizeMerges | undefined
   });
 }
 
-/** A merge he applied here that can still be split back: `from` went into `into`; `title` is the moved thread's, `intoTitle` the kept one's. */
+/** A merge as the panel lists it: `from` went into `into` at `at`; `title` is the moved thread's, `intoTitle` the kept one's. */
 export interface MergedPair { from: string; into: string; title: string; intoTitle: string; at: string }
 
-/** How many applied merges a list answers. */
+/** How many merges a list answers. */
 export const MERGED_LIST_MAX = 20;
 
-/** The applied merges of the record that a split back still undoes on `file`: the kept thread is open here and holds a message the merge brought in, or the merged thread's record kept its first post. Newest first. Pure. */
-export function mergedPairs(merges: OrganizeMerges | undefined, file: Pick<ThreadsFile, 'threads'>): MergedPair[] {
-  const out: MergedPair[] = [];
-  for (const a of [...(merges?.applied ?? [])].sort((x, y) => y.at.localeCompare(x.at))) {
-    const into = file.threads.find((t) => t.id === a.into);
-    // What a split back gives back: a message the merge brought in, or the first post its record kept (a thread that held nothing else).
-    const firstPost = file.threads.some((t) => t.id === a.from && t.mergedInto?.id === a.into && !!t.mergeKept?.from.opener);
-    if (!into || into.closed || into.movedTo || !(firstPost || into.messages.some((m) => m.mergedFrom === a.from))) continue;
-    out.push({ from: a.from, into: a.into, title: a.title, intoTitle: into.title, at: a.at });
-    if (out.length >= MERGED_LIST_MAX) break;
-  }
-  return out;
+/**
+ * The merges of the node's threads an Undo still takes back, newest first, whoever made them: the closed
+ * records whose own `undoable` names the merge (thread-undoable.ts), so this list, the card and the Undo
+ * read one rule. A chat message placed on a card is no merge of two cards, so it is not listed. Pure.
+ */
+export function mergedPairs(file: Pick<ThreadsFile, 'threads'>, now: number): MergedPair[] {
+  const records = changeRecords(file.threads);
+  return file.threads.flatMap((t): MergedPair[] => {
+    if (!t.mergedInto || t.mergeKept?.from.forNow || t.mergeKept?.from.chatOnly) return [];
+    return undoableChanges(t, records, { now, layers: false }).map((c) => ({ from: t.id, into: t.mergedInto!.id, title: c.title, intoTitle: records.byId.get(t.mergedInto!.id)!.title, at: c.at }));
+  }).sort((x, y) => y.at.localeCompare(x.at)).slice(0, MERGED_LIST_MAX);
 }
 
 export interface MergeList { proposals: MergeProposal[]; merged: MergedPair[] }
@@ -255,13 +259,13 @@ export interface MergeList { proposals: MergeProposal[]; merged: MergedPair[] }
 /**
  * What the node's merge list shows now: the stored proposals that still hold on its threads as they
  * are (both cards open, mergeRefusal null, not kept apart: a proposal one of whose threads has since
- * closed is left out), and the merges applied here that can still be split back.
+ * closed is left out), and the merges on this node an Undo still takes back (mergedPairs).
  */
 export async function listMerges(node: string, now = Date.now()): Promise<MergeList> {
   const { readThreads } = await import('../threads-store.js');
   const [file, record] = await Promise.all([readThreads(node), nodeRecord(node)]);
   const merges = validMerges(record.organize);
-  const merged = mergedPairs(merges, file);
+  const merged = mergedPairs(file, now);
   if (!merges?.proposals.length) return { proposals: [], merged };
   const ctx = await closeContext(node, now);
   const byId = new Map(file.threads.map((t) => [t.id, t] as const));
@@ -272,14 +276,14 @@ export async function listMerges(node: string, now = Date.now()): Promise<MergeL
   return { proposals, merged };
 }
 
-/** A merge Organize would not make: said to whoever pressed Apply, the thread it is about by its title. */
+/** A merge Organize would not make: said to whoever asked for it, the thread it is about by its title. */
 function refused(r: MergeRefusal): Error {
   if (r.rule === 'decision') return new OrganizeGuardError('decision_merged', `Not merged. ${r.why}`, r.thread ? { thread: r.thread } : {});
   return new ThreadError(r.rule === 'closed' ? 'thread_closed' : 'bad_input', 409, `Not merged. ${r.why}`);
 }
 
 /**
- * Merge `from` into `into` on the node's threads (his Apply). Under the node's lock the pair is held
+ * Merge `from` into `into` on the node's threads. Under the node's lock the pair is held
  * to mergeRefusal again on the file as it is then, and the merge, run dry, to the three rules; a
  * refusal throws and nothing is written. Returns the kept thread.
  */
@@ -289,10 +293,9 @@ export async function applyMerge(node: string, fromRaw: string, intoRaw: string,
   const [fromId, intoId] = [threadIdNow(read, fromRaw), threadIdNow(read, intoRaw)];
   const ctx = await closeContext(node, now);
   let kept: { state: OrgThread['state']; answered: boolean } | undefined;
-  let title = '';
   const thread = await store.mergeThread(node, fromId, intoId, by, {
-    // The record keeps what Split back needs (thread-merged-record.ts MergeKept).
-    carry: true, undo: true,
+    // The moving card's summary is carried, whoever asked.
+    carry: true,
     when: (cur) => {
       const from = cur.threads.find((t) => t.id === fromId);
       const into = cur.threads.find((t) => t.id === intoId);
@@ -300,16 +303,14 @@ export async function applyMerge(node: string, fromRaw: string, intoRaw: string,
       const r = mergeRefusal(from, into, cur, ctx);
       if (r) throw refused(r);
       // The merge as the store will make it, run dry: no read mark moves, nothing unseen reads as seen.
-      guardWrite(cur, mergeThreads(cur, fromId, intoId, by, new Date(now).toISOString(), { carry: true, undo: true }).file, ctx);
+      guardWrite(cur, mergeThreads(cur, fromId, intoId, by, new Date(now).toISOString(), { carry: true }).file, ctx);
       kept = { state: into.state, answered: from.messages.every((m) => !waitsForAnswer(from, m)) };
-      title = from.title;
       return true;
     },
   });
   // The kept card keeps the state it had when every moved message already has its answer (thread-audit-merge.ts keepState).
   if (kept) await keepState(node, intoId, kept);
-  // Kept so the page can offer Split back after a reload (mergedPairs).
-  await updateMerges(node, (m) => withApplied(m, pairKey(fromId, intoId), { from: fromId, into: intoId, title, at: new Date(now).toISOString(), by }));
+  await updateMerges(node, (m) => withoutProposal(m, pairKey(fromId, intoId)));
   log.task.info('organize: a merge applied', { taskId: node, by, from: fromId, into: intoId });
   return (await store.readThreads(node)).threads.find((t) => t.id === intoId) ?? thread;
 }
@@ -331,48 +332,6 @@ export async function skipMerge(node: string, fromRaw: string, intoRaw: string, 
   });
   log.task.info('organize: a proposed merge skipped', { taskId: node, by, from: fromId, into: intoId });
   return true;
-}
-
-export interface SplitBack { thread: OrgThread | null; messages: string[] }
-
-/**
- * `cur` with an applied merge undone (thread-unmerge.ts unmergeThread): the thread `from` is a thread
- * again under its own id, with every message the merge brought into `into`, and `into` is as it was
- * but for what was written to it since. `title`: the merged thread's, for a merge whose record is
- * gone. Null: `into` holds no message of that merge. Throws ThreadError for a thread that is not on
- * the file: then nothing of it stands. Pure.
- */
-export function splitBackFile(cur: ThreadsFile, intoRaw: string, fromRaw: string, by: ThreadWriter, at: string, lang: UnmergeOptions['lang'], title?: string): Unmerged | null {
-  return unmergeThread(cur, intoRaw, fromRaw, by, at, { lang, ...(title ? { title } : {}) });
-}
-
-/**
- * Undo an applied merge (splitBackFile), in one write under the node's lock: the file is read there,
- * and the write is held to rule 1 on it before it is made (guards.ts guardWrite; the two threads
- * change shape on purpose: `into` gives messages back, `from` is a card again). A refusal or a
- * failure throws and nothing is written. `thread`: the thread that came back, under its own id;
- * null: `into` holds no message of that merge.
- */
-export async function splitBack(node: string, intoRaw: string, fromRaw: string, by: ThreadWriter, now = Date.now()): Promise<SplitBack> {
-  const [{ writeThreadsFor }, { walnutLetterLanguage }] = await Promise.all([import('../threads-store.js'), import('../../human-inbox/walnut-letters/languages.js')]);
-  const [lang, record] = await Promise.all([walnutLetterLanguage(), nodeRecord(node)]);
-  const at = new Date(now).toISOString();
-  let intoId = intoRaw;
-  const out = await writeThreadsFor(node, (cur): { file: ThreadsFile; out: SplitBack; changed?: { kind: 'opened'; threadId: string } } => {
-    const title = validMerges(record.organize)?.applied?.find((a) => a.from === fromRaw && a.into === threadIdNow(cur, intoRaw))?.title;
-    const r = splitBackFile(cur, intoRaw, fromRaw, by, at, lang, title);
-    if (!r) return { file: cur, out: { thread: null, messages: [] } };
-    intoId = r.into;
-    guardWrite(cur, r.file, { now, reshaped: new Set([r.into, r.thread.id]), ...(r.taken.length ? { taken: new Set(r.taken) } : {}) });
-    return { file: r.file, out: { thread: r.thread, messages: r.messages }, changed: { kind: 'opened', threadId: r.thread.id } };
-  // It only moves what the threads hold: a summary given back is no new reply (thread-requests-write.ts).
-  }, { move: true });
-  if (!out.thread) return out;
-  await updateMerges(node, (m) => withoutApplied(m, fromRaw, intoId));
-  log.task.info('organize: an applied merge split back', { taskId: node, by, into: intoId, from: fromRaw, messages: out.messages.length });
-  // As stored: the write's own layers (its numbers, a title cleaned) are on it.
-  const { readThreads } = await import('../threads-store.js');
-  return { thread: (await readThreads(node)).threads.find((t) => t.id === out.thread!.id) ?? out.thread, messages: out.messages };
 }
 
 export const mergeAction: OrganizeAction = {
@@ -397,10 +356,10 @@ export const mergeAction: OrganizeAction = {
     const ctx = await closeContext(node, now);
     const meaning = await meaningPairs(node, [{ task: { id: node, title: '' }, threads: file.threads }], record.proposal, now);
     const { pairs } = await mergePairsInTurns(node, file, { ctx, meaning: meaning.pairs, merges: validMerges(record.organize), judged: record.judged, max: MERGE_PAIRS_MAX });
-    let reads: Array<ReturnType<typeof readPairLine> | null> = [];
+    let reads: PairRead[] = [];
     if (pairs.length) {
-      const r = await auditRead('organize-merge', { system: input.prompt, input: mergeInput(pairs, newMarker()), taskId: node, capMs: MERGE_READ_MS });
-      reads = r.text === null ? [] : readMergePairs(r.text, pairs.length);
+      const r = await unanimousRead('organize-merge', (marker) => mergeInput(pairs, marker), (text) => (text === null ? null : readMergePairs(text, pairs.length)), surelyBoth, (a) => !a.some((v) => v?.verdict === 'sure'), { system: input.prompt, taskId: node, capMs: MERGE_READ_MS });
+      reads = r.agreed ?? [];
     }
     const at = new Date(now).toISOString();
     const stored = proposalsOf(node, pairs, reads, at);

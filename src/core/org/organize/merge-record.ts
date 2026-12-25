@@ -6,11 +6,11 @@
  *              into which, how sure the read was, why they are one subject, what he keeps;
  *   skipped    the pairs he kept apart, by what both cards read as then (thread-audit-rules.ts
  *              pairSigEitherHash): such a pair is not proposed again while both cards are unchanged;
- *   applied    the merges he applied here, newest first: which thread went into which, the moved
- *              thread's title and when, so the page can offer Split back after a reload;
  *   stale      what the stale action sent (stale-record.ts): kept here so one store holds all of it.
  *
- * Nothing here merges: a proposal becomes a merge only on his Apply. Pure, no node-only import.
+ * The merges made are not kept here: each is on its own thread's record, with its Undo (thread-undoable.ts);
+ * a list of them an earlier release wrote (`applied`) is left out at the next write.
+ * Nothing here merges: a proposal becomes a merge only on an Apply. Pure, no node-only import.
  */
 import { validStale, type StaleRecord } from './stale-record.js';
 
@@ -35,20 +35,15 @@ export interface StoredProposal extends MergeProposal { key: string; sig: string
 /** A pair he kept apart: what both cards read as then, when, and who said so. */
 export interface SkippedPair { sig: string; at: string; by: string }
 
-/** A merge he applied: `from` went into `into`. `title`: the moved thread's, which a split back gives it again. */
-export interface AppliedMerge { from: string; into: string; title: string; at: string; by: string }
-
 export interface OrganizeMerges {
   at: string;
   proposals: StoredProposal[];
   skipped?: Record<string, SkippedPair>;
-  applied?: AppliedMerge[];
   stale?: StaleRecord;
 }
 
 export const PROPOSALS_MAX = 20;
 export const SKIPPED_MAX = 200;
-export const APPLIED_MAX = 30;
 const LINE_MAX = 200;
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
@@ -71,14 +66,11 @@ export function validMerges(raw: unknown): OrganizeMerges | undefined {
   const skipped: Record<string, SkippedPair> = {};
   const rows = r.skipped && typeof r.skipped === 'object' && !Array.isArray(r.skipped) ? r.skipped as Record<string, Partial<SkippedPair>> : {};
   for (const [key, s] of Object.entries(rows)) if (s && isStr(s.sig) && isStr(s.at) && isStr(s.by)) skipped[key] = { sig: s.sig, at: s.at, by: s.by };
-  const applied = (Array.isArray(r.applied) ? r.applied as Array<Partial<AppliedMerge>> : [])
-    .filter((a): a is AppliedMerge => !!a && isStr(a.from) && isStr(a.into) && isStr(a.title) && isStr(a.at) && isStr(a.by))
-    .map((a) => ({ from: a.from, into: a.into, title: a.title, at: a.at, by: a.by }));
   const stale = validStale(r.stale);
-  if (!proposals.length && !Object.keys(skipped).length && !applied.length && !stale) return undefined;
+  if (!proposals.length && !Object.keys(skipped).length && !stale) return undefined;
   return {
     at: isStr(r.at) ? r.at : '', proposals: proposals.slice(0, PROPOSALS_MAX),
-    ...(Object.keys(skipped).length ? { skipped } : {}), ...(applied.length ? { applied: applied.slice(0, APPLIED_MAX) } : {}), ...(stale ? { stale } : {}),
+    ...(Object.keys(skipped).length ? { skipped } : {}), ...(stale ? { stale } : {}),
   };
 }
 
@@ -102,20 +94,6 @@ export function withoutProposal(m: OrganizeMerges | undefined, key: string): Org
 export function withSkipped(m: OrganizeMerges | undefined, key: string, skip: SkippedPair): OrganizeMerges {
   const rows = Object.entries({ ...(m?.skipped ?? {}), [key]: skip }).sort(([, a], [, b]) => b.at.localeCompare(a.at)).slice(0, SKIPPED_MAX);
   return { ...m, at: m?.at ?? skip.at, proposals: (m?.proposals ?? []).filter((p) => p.key !== key), skipped: Object.fromEntries(rows) };
-}
-
-/** The record with this merge applied, newest first, its proposal gone; the oldest past APPLIED_MAX are dropped. Pure. */
-export function withApplied(m: OrganizeMerges | undefined, key: string, merge: AppliedMerge): OrganizeMerges {
-  const applied = [merge, ...(m?.applied ?? []).filter((a) => !(a.from === merge.from && a.into === merge.into))].slice(0, APPLIED_MAX);
-  return { ...m, at: m?.at ?? merge.at, proposals: (m?.proposals ?? []).filter((p) => p.key !== key), applied };
-}
-
-/** The record without this applied merge (it was split back). Pure. */
-export function withoutApplied(m: OrganizeMerges | undefined, from: string, into: string): OrganizeMerges | undefined {
-  if (!m?.applied) return m;
-  const { applied: _a, ...rest } = m;
-  const left = m.applied.filter((a) => !(a.from === from && a.into === into));
-  return left.length ? { ...rest, applied: left } : rest;
 }
 
 /** The record with the stale action's record changed; everything else it keeps stays. Pure. */

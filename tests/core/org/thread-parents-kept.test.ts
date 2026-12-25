@@ -19,7 +19,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-pa
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { addTasksBulk } from '../../../src/core/task-manager.js'
-import { splitBack } from '../../../src/core/org/organize/merge.action.js'
+import { splitBack } from '../../../src/core/org/thread-merge-back.js'
 import { setAskThreads } from '../../../src/core/org/keeps-threads.js'
 import { setThreadsLayers } from '../../../src/core/org/thread-layers-switch.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
@@ -227,8 +227,8 @@ describe.each([['the JSON files', false, 'json'], ['the database', true, 'db']] 
             await store.patchThread(node, t.id, undoOf(before.get(t.id)!), 'human')
             const now = await check(`undo ${t.id}`)
             const say = `seed ${s}: ${log.join('; ')}: as it was`
-            // The thread itself, but for its own hold: what was under it may have gone by its own week since.
-            const bare = (x: OrgThread) => { const { holds: _h, heldUntil: _u, ...rest } = x; return rest }
+            // The thread itself, but for its own hold (what was under it may have gone by its own week since) and the parent before this last move, which every move keeps.
+            const bare = (x: OrgThread) => { const { holds: _h, heldUntil: _u, branchBefore: _b, ...rest } = x; return rest }
             expect(bare(now.get(t.id)!), say).toEqual(bare(before.get(t.id)!))
             const parent = before.get(t.id)!.branchOf?.id
             if (parent) expect(now.get(parent), say).toEqual(before.get(parent))

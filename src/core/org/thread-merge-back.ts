@@ -1,0 +1,80 @@
+/**
+ * A merge taken back, as it is written (thread-unmerge.ts is the pure step): the one way every Undo of
+ * a merge goes, the card's and the Organize panel's (thread-change-undo.ts), and a session's
+ * (POST /org/organize/merges/split-back).
+ *
+ * All or nothing. On one node it is one write under the node's lock: the file is read there, and the
+ * write is held to rule 1 on it (organize/guards.ts guardWrite; the two threads change shape on
+ * purpose). A thread that came from another node to be merged here goes back there: that node is asked
+ * first whether it takes it, its copy goes in there, and the merge is taken back here in the same write
+ * that lets the thread go (threads-store.ts moveThread `after`), so a failure leaves both nodes as they
+ * were. A refusal or a failure throws and nothing is written.
+ */
+import { log } from '../../logging/index.js';
+import { guardWrite, OrganizeGuardError } from './organize/guards.js';
+import { unmergeThread, type Unmerged } from './thread-unmerge.js';
+import { ThreadError, type MoveEnd, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
+
+/** `thread`: the thread that came back, under its own id, and `node`, where it is now; null: the kept thread holds nothing of that merge. */
+export interface SplitBack { thread: OrgThread | null; messages: string[]; node: string }
+
+/** An Undo that cannot be made, in a sentence for a person. */
+export const noUndo = (words: string): ThreadError => new ThreadError('undo_gone', 409, words);
+export const CHANGE_GONE = 'This can no longer be undone: it was undone already, or the thread changed since.';
+
+/** A title as a sentence names it. */
+export const said = (title: string | undefined): string => {
+  const words = (title ?? '').replace(/\s+/g, ' ').trim();
+  return words ? `"${words.length > 60 ? `${words.slice(0, 59).trimEnd()}\u2026` : words}"` : 'that thread';
+};
+
+/** Why such a thread left, on the pointer it leaves. */
+const MERGE_UNDONE = 'the merge was undone';
+
+/** The two ends of a thread's way back from `node` to `home`. Throws, in words for him, when `home` keeps no open Threads now. */
+export async function wayHome(node: string, home: string): Promise<{ from: MoveEnd; to: MoveEnd }> {
+  const [{ listTasksByIds }, { orgDisplayTitle }, { keepsThreads }] = await Promise.all([import('../task-manager.js'), import('./org-tree.js'), import('./keeps-threads.js')]);
+  const tasks = await listTasksByIds([node, home]);
+  const [from, to] = [tasks.find((t) => t.id === node), tasks.find((t) => t.id === home)];
+  if (!from || !to || !keepsThreads(to) || to.phase === 'COMPLETE') throw noUndo(`${to ? said(orgDisplayTitle(to)) : 'The task it came from'} keeps no open Threads now, so the thread stays here.`);
+  return { from: { task: node, title: orgDisplayTitle(from) }, to: { task: home, title: orgDisplayTitle(to) } };
+}
+
+/** Take the merge of `fromId` into `intoRaw` on `node` back (the header). */
+export async function splitBack(node: string, intoRaw: string, fromId: string, by: ThreadWriter, now = Date.now()): Promise<SplitBack> {
+  const [store, { walnutLetterLanguage }] = await Promise.all([import('./threads-store.js'), import('../human-inbox/walnut-letters/languages.js')]);
+  const lang = await walnutLetterLanguage();
+  const at = new Date(now).toISOString();
+  let done: Unmerged | null = null;
+  const file = await store.readThreads(node);
+  // What an earlier one of these sent home from here: the kept card may still hold its words beside others'.
+  const elsewhere = (await Promise.all(file.threads.filter((t) => t.movedTo?.why === MERGE_UNDONE)
+    .map(async (t) => (await store.readThreads(t.movedTo!.task)).threads.find((x) => x.id === t.id)))).filter((t): t is OrgThread => !!t);
+  const undone = (cur: ThreadsFile): Unmerged | null => {
+    done = unmergeThread(cur, intoRaw, fromId, by, at, { lang });
+    if (done) guardWrite(done.noted, done.file, { now, reshaped: new Set([done.into, fromId]), ...(done.taken.length ? { taken: new Set(done.taken) } : {}), ...(elsewhere.length ? { elsewhere } : {}) });
+    return done;
+  };
+  const read = undone(file);
+  if (!read) return { thread: null, messages: [], node };
+  let where = node;
+  if (read.home) {
+    const ends = await wayHome(node, read.home);
+    await store.moveThread({ ...ends, threadId: fromId, by, kind: 'hand', why: MERGE_UNDONE, back: true, after: (cur) => { const r = undone(cur); if (!r) throw noUndo(CHANGE_GONE); return r.file; } });
+    where = read.home;
+  } else {
+    await store.writeThreadsFor(node, (cur) => {
+      const r = undone(cur);
+      return r ? { file: r.file, out: null, changed: { kind: 'opened', threadId: fromId } } : { file: cur, out: null };
+    // It only moves what the threads hold: a summary given back is no new reply (thread-requests-write.ts).
+    }, { move: true });
+  }
+  const r = done as Unmerged | null;
+  if (!r) return { thread: null, messages: [], node };
+  log.task.info('org threads: a merge taken back', { taskId: node, by, into: r.into, from: fromId, messages: r.messages.length, ...(read.home ? { home: read.home } : {}) });
+  // As stored: the write's own layers (its numbers, a title cleaned) are on it.
+  return { thread: (await store.readThreads(where)).threads.find((t) => t.id === fromId) ?? r.thread, messages: r.messages, node: where };
+}
+
+/** The sentence of a rule that refused, as the threads routes say it. */
+export const undoRefusal = (err: unknown): unknown => (err instanceof OrganizeGuardError ? noUndo(err.message) : err);

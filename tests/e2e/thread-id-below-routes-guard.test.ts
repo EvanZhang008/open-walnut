@@ -251,6 +251,25 @@ const CASES: Record<string, () => Promise<void>> = {
       expect((await api('POST', `/tasks/${ids.vp}/threads/${two.x}/split`, { message: two.messages[0]!.id })).status).toBeLessThan(300)
     })
   },
+  'POST /tasks/:id/threads/:thread/undo': async () => {
+    // A split of a thread below, taken back from the VP's list: undone where the thread lives.
+    const f = await fixture()
+    await yUntouched(f, async () => {
+      const made = (await api<{ thread: { id: string } }>('POST', `/tasks/${ids.vp}/threads/${f.x}/split`, { message: f.messages[0]!.id })).json.thread.id
+      const at = (await threadOn(ids.trays, made))!.splitFrom!.at
+      const r = await api('POST', `/tasks/${ids.vp}/threads/${made}/undo`, { kind: 'split', at, owner: ids.trays })
+      expect(r.status, JSON.stringify(r.json)).toBe(200)
+      expect(await threadOn(ids.trays, made)).toBeUndefined()
+      expect((await threadOn(ids.trays, f.x))?.messages.map((m) => m.id)).toContain(f.messages[0]!.id)
+    })
+    // The VP's own record of a merge, whose id a thread below has too: named as the VP's, it alone comes back.
+    const g = await fixture()
+    const change = (await api<{ threads: Array<Row & { undoable?: Array<{ kind: string; at: string }> }> }>('GET', `/tasks/${ids.vp}/threads`)).json.threads.find((t) => t.id === g.y)!.undoable!.find((c) => c.kind === 'merge')!
+    await belowUntouched(g.x, async () => {
+      expect((await api('POST', `/tasks/${ids.vp}/threads/${g.y}/undo`, { kind: 'merge', at: change.at })).status).toBe(200)
+      expect((await threadOn(ids.vp, g.x))?.closed).toBeUndefined()
+    })
+  },
   'POST /tasks/:id/threads/:thread/move': async () => {
     // 2026-12-21: a thread below is moved from where it lives.
     const f = await fixture()

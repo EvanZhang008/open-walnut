@@ -37,6 +37,7 @@ const KNOWN: Record<string, 'checked' | string> = {
   'src/core/org/held-his-words.ts settleHeldInWords fileMessage': 'his own words on a held item, filed on the thread of that item',
   'src/core/org/threads-store.ts fileThreadMessage fileMessage': 'his own message (the store\'s filing)',
   'src/core/org/threads-store.ts fileThreadMessage fileThreadMessage': 'his own message, filed where its thread moved',
+  'src/core/org/thread-change-undo.ts untake splitMessageInto': 'the Undo of messages moved here: they go back into the thread they came from, which exists, so no thread is made',
   'src/core/org/threads-store.ts splitThread splitMessageInto': 'a split: he, the node or a check took a message out as its own matter',
   'src/core/org/threads-store.ts splitThread splitThreadMessage': 'a split: he, the node or a check took a message out as its own matter',
   'src/core/org/thread-branch-out.ts branchOutRequest splitThreadMessage': 'a branch out: he or the node moves one request of a thread into a sub-thread under it, a question of the same matter kept under its parent',

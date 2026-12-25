@@ -40,6 +40,8 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
     expect(routes.length).toBeGreaterThanOrEqual(5)
     for (const r of routes) {
       const name = r.slice(0, r.indexOf('\n'))
+      // The Undo of a merge is pressed on the merged thread's own row too: its id is that record's, never the thread it is under.
+      if (name.includes("/threads/:thread/undo'")) { expect(r).toMatch(/const id = threadIdOf\(req\)/); continue }
       expect(r, name).toContain('threadNowOf(req, ')
       // The id as the URL wrote it is never the route's id.
       expect(r, name).not.toMatch(/const id = threadIdOf\(req\)/)

@@ -58,6 +58,8 @@ export function stampAskIds(before: ThreadsFile, after: ThreadsFile): ThreadsFil
     // The decision id of a report this write put on it (threads_reply_tag, thread-report-ask.ts
     // markThreadDecision) is the decision it carries: kept.
     if (isDecisionId(t.askId) && t.askId !== prev?.askId) return t;
+    // Its thread is back (a merge or a move taken back): the same decision, by the id his answer names.
+    if (t.askId && (prev?.mergedInto || prev?.movedTo)) return t;
     // A thread that came in with its record (a move) keeps the id it carries.
     const entered = prev ? !!prev.closed || prev.state !== 'needs' || (t.askId === prev.askId && !isDecisionId(t.askId) && asksAnother(prev, t)) : !t.askId;
     const id = (entered ? undefined : prev?.askId ?? t.askId) ?? `ak-${crypto.randomBytes(5).toString('hex')}`;

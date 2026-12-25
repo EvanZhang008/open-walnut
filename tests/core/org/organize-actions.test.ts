@@ -23,7 +23,7 @@ import { NEVER_ALWAYS, ORGANIZE_ACTION_IDS, ORGANIZE_ID } from '../../../src/cor
 import { closeEligible, closeFile, closeInput, closeStay, organizeClosed, readCloseRead } from '../../../src/core/org/organize/close.action.js'
 import { CLOSE_WHY, organizeClosedReason } from '../../../src/core/org/organize/closed-words.js'
 import { FOUND_WORDS, KEEPS_WORDS, mergedPairs, mergePairs, mergeRefusal, proposalsOf, readMergePairs, type MergePair } from '../../../src/core/org/organize/merge.action.js'
-import { APPLIED_MAX, PROPOSALS_MAX, SKIPPED_MAX, readPairLine, shownProposal, skippedStands, validMerges, withApplied, withoutApplied, withoutProposal, withProposals, withSkipped, type OrganizeMerges, type StoredProposal } from '../../../src/core/org/organize/merge-record.js'
+import { PROPOSALS_MAX, SKIPPED_MAX, readPairLine, shownProposal, skippedStands, validMerges, withoutProposal, withProposals, withSkipped, type OrganizeMerges, type StoredProposal } from '../../../src/core/org/organize/merge-record.js'
 import { STALE_PROMPT_DEFAULT, notAskedYet, runIdOf, staleCardsOf, staleMessage, staleRows, type StaleRow, type Target } from '../../../src/core/org/organize/stale.action.js'
 import { STALE_ASKED_MAX, STALE_KEEP_MS, STALE_RUNS_MAX, askedByNode, askedKey, askedNow, prunedStale, runOf, validStale, withStaleRun, type StaleRecord } from '../../../src/core/org/organize/stale-record.js'
 import { ORGANIZE_PROMPT_MAX, OrganizePromptError, promptOf, promptToStore, storedPrompt } from '../../../src/core/org/organize/prompts.js'
@@ -327,10 +327,12 @@ describe('the merge record', () => {
 
   it('a new run replaces the proposals and keeps what he skipped; an applied pair leaves; a shown proposal has no key, signature or time', () => {
     expect(withProposals(M, [proposal('new')], ago(0))).toEqual({ at: ago(0), proposals: [proposal('new')], skipped: { k4: skip(30) } })
-    // What the node keeps beside its proposals stays through a new run: the merges he applied, what the stale action sent.
-    const more: OrganizeMerges = { ...M, applied: [{ from: 'th-0000aa01', into: 'th-0000aa02', title: 'Seed trays', at: ago(5), by: 'human' }], stale: { asked: { 'task-a\nth-0000aa09': ago(5) }, runs: {} } }
+    // What the node keeps beside its proposals stays through a new run: what the stale action sent.
+    const more: OrganizeMerges = { ...M, stale: { asked: { 'task-a\nth-0000aa09': ago(5) }, runs: {} } }
     expect(withProposals(more, [], ago(0))).toEqual({ ...more, at: ago(0), proposals: [] })
     expect(validMerges(JSON.parse(JSON.stringify(more)))).toEqual(more)
+    // The list of merges an earlier release kept here: each merge is on its own thread's record.
+    expect(validMerges({ ...JSON.parse(JSON.stringify(more)), applied: [{ from: 'th-0000aa01', into: 'th-0000aa02', title: 'Seed trays', at: ago(5), by: 'human' }] })).toEqual(more)
     expect(withProposals(undefined, [], ago(0))).toEqual({ at: ago(0), proposals: [] })
     expect(withoutProposal(M, 'k1')).toEqual({ ...M, proposals: [proposal('k2')] })
     expect(withoutProposal(undefined, 'k1')).toBeUndefined()
@@ -347,33 +349,23 @@ describe('the merge record', () => {
   })
 })
 
-describe('the merges he applied', () => {
-  const row = (n: number, min: number) => ({ from: `th-0000cc0${n}`, into: 'th-0000cc09', title: `Seed tray ${n}`, at: ago(min), by: 'human' })
+describe('the merges the panel lists', () => {
+  const rec = (n: number, min: number, over: Record<string, unknown> = {}) => ({ id: `th-0000cc0${n}`, title: `Seed tray ${n}`, state: 'answered', messages: [], createdAt: ago(99), updatedAt: ago(min), closed: { how: 'dropped', at: ago(min), by: 'agent', told: true }, mergedInto: { id: 'th-0000cc09', title: 'Seed trays washed', at: ago(min), by: 'agent' }, ...over }) as unknown as OrgThread
 
-  it('an applied merge is kept newest first with its proposal gone, once per pair, at most APPLIED_MAX', () => {
-    const m = withApplied({ at: ago(60), proposals: [{ key: 'k1' } as StoredProposal, { key: 'k2' } as StoredProposal], applied: [row(1, 30)] }, 'k1', row(2, 0))
-    expect(m.proposals.map((p) => p.key)).toEqual(['k2'])
-    expect(m.applied).toEqual([row(2, 0), row(1, 30)])
-    expect(withApplied(m, 'k9', row(1, 0)).applied).toEqual([row(1, 0), row(2, 0)])
-    let full: OrganizeMerges | undefined
-    for (let i = 0; i < APPLIED_MAX + 5; i++) full = withApplied(full, 'k', { ...row(1, 0), from: `th-${String(i).padStart(8, '0')}` })
-    expect(full!.applied!.length).toBe(APPLIED_MAX)
-    expect(withoutApplied(m, row(2, 0).from, row(2, 0).into)!.applied).toEqual([row(1, 30)])
-    expect(withoutApplied({ at: '', proposals: [], applied: [row(1, 0)] }, row(1, 0).from, row(1, 0).into)).toEqual({ at: '', proposals: [] })
-  })
-
-  it('mergedPairs lists what a split back still undoes: the kept thread open here and holding a message the merge brought in, newest first', () => {
-    const moved = (from: string) => q(50, 'And this?', 'Also done.', { ...read(50), mergedFrom: from })
-    const kept = { ...seen('Seed trays washed'), id: 'th-0000cc09', messages: [q(90, 'Washed?', 'Washed.', read(90)), moved('th-0000cc01'), moved('th-0000cc02')] } as unknown as OrgThread
-    const merges: OrganizeMerges = { at: '', proposals: [], applied: [row(1, 30), row(2, 5), row(3, 1)] }
-    expect(mergedPairs(merges, fileOf([kept]))).toEqual([
+  it('are the ones an Undo still takes back, newest first, by the card\'s own rule: also out of a kept thread he closed since', () => {
+    const moved = (n: number) => q(50, 'And this?', 'Also done.', { ...read(50), mergedFrom: `th-0000cc0${n}` })
+    const kept = { ...seen('Seed trays washed'), id: 'th-0000cc09', messages: [q(90, 'Washed?', 'Washed.', read(90)), moved(1), moved(2), moved(4)] } as unknown as OrgThread
+    // The third brought nothing that is left; the fourth is his chat message placed on the card.
+    const records = [rec(1, 30), rec(2, 5), rec(3, 1), rec(4, 2, { mergeKept: { from: { id: 'th-0000cc04', forNow: ago(3) }, into: {} } })]
+    const both = [
       { from: 'th-0000cc02', into: 'th-0000cc09', title: 'Seed tray 2', intoTitle: 'Seed trays washed', at: ago(5) },
       { from: 'th-0000cc01', into: 'th-0000cc09', title: 'Seed tray 1', intoTitle: 'Seed trays washed', at: ago(30) },
-    ])
-    // The kept thread closed, or gone from the node: nothing to split back out of.
-    expect(mergedPairs(merges, fileOf([{ ...kept, ...CLOSED } as unknown as OrgThread]))).toEqual([])
-    expect(mergedPairs(merges, fileOf([]))).toEqual([])
-    expect(mergedPairs(undefined, fileOf([kept]))).toEqual([])
+    ]
+    expect(mergedPairs(fileOf([kept, ...records]), Date.now())).toEqual(both)
+    expect(mergedPairs(fileOf([{ ...kept, ...CLOSED } as unknown as OrgThread, ...records]), Date.now())).toEqual(both)
+    // It went on to another thread, or is gone from the node: nothing to take it back out of.
+    expect(mergedPairs(fileOf([{ ...kept, ...CLOSED, mergedInto: { id: 'th-0000cc08', title: 'Trays', at: ago(1), by: 'agent' } } as unknown as OrgThread, ...records]), Date.now())).toEqual([])
+    expect(mergedPairs(fileOf(records), Date.now())).toEqual([])
   })
 })
 

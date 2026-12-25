@@ -53,7 +53,8 @@ import { ORGANIZE_ACTIONS } from '../../../src/core/org/organize/registry.js'
 import { CLOSE_READ_MAX, CLOSE_READS_MAX, type CloseResult } from '../../../src/core/org/organize/close.action.js'
 import { CLOSE_WHY } from '../../../src/core/org/organize/closed-words.js'
 import { unseenWordsOf } from '../../../src/core/org/organize/guards.js'
-import { applyMerge, listMerges, mergePairs, mergePairsInTurns, splitBack } from '../../../src/core/org/organize/merge.action.js'
+import { applyMerge, listMerges, mergePairs, mergePairsInTurns } from '../../../src/core/org/organize/merge.action.js'
+import { splitBack } from '../../../src/core/org/thread-merge-back.js'
 import { organizePreview, previewShared } from '../../../src/core/org/organize/preview.js'
 import type { OrganizeAction, OrganizeActionId } from '../../../src/core/org/organize/types.js'
 
@@ -312,6 +313,21 @@ describe('merge', () => {
     expect((await listMerges(NODE)).merged).toEqual([])
   }, 60_000)
 
+  it('a run is sure only of a pair every one of three reads is sure of, and merges none', async () => {
+    const run = async (answers: string[]) => {
+      const [from, into] = pair()
+      await seed([from, into])
+      let asked = 0
+      setAuditReadOverride('organize-merge', async (input) => { const word = answers[asked++]!; return numbers(input).map((k) => `${k} ${word}: one heater told twice | both`).join('\n') })
+      const r = await action('merge').run(NODE, { by: 'human', prompt: 'Are these one subject?' }) as { proposals: Array<{ sure: boolean }> }
+      return { asked, merged: (await listMerges(NODE)).merged.length, proposed: r.proposals.map((p) => p.sure) }
+    }
+    expect(await run(['SURE', 'UNSURE'])).toEqual({ asked: 2, merged: 0, proposed: [false] })
+    expect(await run(['SURE', 'SURE', 'DIFFERENT'])).toEqual({ asked: 3, merged: 0, proposed: [false] })
+    expect(await run(['DIFFERENT', 'DIFFERENT'])).toEqual({ asked: 2, merged: 0, proposed: [] })
+    expect(await run(['SURE', 'SURE', 'SURE'])).toEqual({ asked: 3, merged: 0, proposed: [true] })
+  }, 60_000)
+
   it('mergePairsInTurns answers the pairs mergePairs does, and stops at `max`', async () => {
     const [from, into] = pair()
     const file = await seed([from, into, seen('Compost bins turning schedule'), seen('Compost bins turning by hand')])
@@ -349,7 +365,7 @@ describe('merge', () => {
       expect((await stored(into.id)).messages.map((m) => m.id)).toEqual(into.messages.map((m) => m.id))
       expect(marksOf(after)).toEqual(marksOf(file))
       // Nothing left to take back.
-      expect(await splitBack(NODE, into.id, from.id, 'human')).toEqual({ thread: null, messages: [] })
+      expect(await splitBack(NODE, into.id, from.id, 'human')).toEqual({ thread: null, messages: [], node: NODE })
     }, 60_000)
 
     it('the pair he split back is not proposed again, and Apply refuses it: the thread that came back is its own matter by his word', async () => {

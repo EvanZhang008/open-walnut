@@ -50,6 +50,7 @@ const PERFORMERS: Record<string, string> = {
   'src/core/org/threads-model.ts carryHisWords mergeThreads': 'his own words that close a thread, carried into it: no matter is read',
   'src/core/org/threads-model.ts mergeThreads mergeThreads': 'the merge\'s own try of the other way, on the same file, only so a refusal names a call that goes (thread-merge-way.ts): nothing of it is written',
   'src/core/org/threads-model.ts mergeThreads mergeThreads #2': 'the merge\'s own try of the merge that states one decision, on the same file, only so the join refusal names it when it goes: nothing of it is written',
+  'src/core/org/thread-change-undo.ts unsplit mergeThreads': 'the Undo of a split: the thread it made goes back into the one it came out of, no new placement',
   'src/core/org/threads-model.ts splitMessageInto mergeThreads': 'a split straight into another thread: the one made in the same write only carries the message on',
   'src/core/org/threads-store.ts mergeThread mergeThreads': 'the store\'s one write of every merge its callers decided (it logs a session\'s join of the thread his message opened)',
   'src/core/sessions/status-thread-title.ts settleHeldTitles mergeThreads': 'the node\'s own merge word in its status answer (a held title asked only for the same subject); its branch is thread_update branch_of, named in the branch paragraph of its prompt',

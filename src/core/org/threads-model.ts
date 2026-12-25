@@ -64,6 +64,7 @@ import type { AskOption } from '../user-status.js';
 import { AskOptionsError, lacksOptions, NEEDS_OPTIONS_MESSAGE, threadOptionsOf } from './thread-options.js';
 import { tookOf, validTook } from './thread-take-back.js';
 import { repickBy, validRepick, type RepickThread } from './thread-repick.js';
+import { mergeMarks, validTaken, type BranchBefore, type TakenFrom } from './thread-undoable.js';
 import { storedOptions } from '../ask-options.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { maskedView } from '../credential-originals.js';
@@ -551,6 +552,9 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (opener) next.opener = normalizeRequestFields(opener); else delete next.opener;
   if (next.tno !== undefined && !validTno(next.tno)) delete next.tno;
   if (next.splitOut !== undefined && !isStr(next.splitOut)) delete next.splitOut;
+  if (next.splitFrom !== undefined && !validTaken(next.splitFrom)) delete next.splitFrom;
+  if (next.tookIn !== undefined) { const kept = Array.isArray(next.tookIn) ? next.tookIn.flatMap((x) => validTaken(x) ?? []) : []; if (kept.length) next.tookIn = kept; else delete next.tookIn; }
+  if (next.branchBefore !== undefined) { const b = next.branchBefore as BranchBefore | null; const was = normalizeBranchOf(b?.was, next.id); if (was && isStr(b?.to)) next.branchBefore = { ...b!, was }; else delete next.branchBefore; }
   if (next.forNow !== undefined && !isStr(next.forNow)) delete next.forNow;
   if (next.description !== undefined && (!isStr(next.description) || !next.description.trim())) delete next.description;
   if (next.chatOpenedBy !== undefined && (!isStr(next.chatOpenedBy) || !next.chatOpenedBy)) delete next.chatOpenedBy;
@@ -2054,12 +2058,8 @@ export interface MergeOptions {
    * (their words are the node's own posts, never his).
    */
   carry?: boolean;
-  /**
-   * The merge can be taken back whole (Organize's Apply): the record keeps what that needs and the
-   * record does not hold, the merged thread's own fields and the kept thread's as they were
-   * (thread-merged-record.ts MergeKept; thread-unmerge.ts).
-   */
-  undo?: boolean;
+  /** The node whose Threads it came from to be merged here (thread-tree-merge.ts), for its Undo. */
+  home?: string;
   /** A try of the merge the other way, so a refusal names it only when it goes (thread-merge-way.ts): it tries no further way. */
   trial?: boolean;
   /**
@@ -2194,11 +2194,13 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // Its branches hang under the thread it went into (thread-layers.ts).
   let threads = branchesAfterMerge(threadsAfterMerge(file.threads, from, next, by, at, opts.record !== false), from, intoId);
   const kept = threads.find((t) => t.id === intoId) ?? next;
-  if (opts.undo && opts.record !== false) {
+  // Every merge can be taken back whole (thread-change-undo.ts): its record keeps what that needs and no other
+  // field holds, the merged thread's own fields and the kept thread's as they were (thread-merged-record.ts MergeKept).
+  if (!opts.trial && opts.record !== false) {
     // The merged thread with his reading made marks (preserveReaction: its messages carry them on), and the kept
     // thread as the file held it: a reaction this merge writes on it, read off messages another merge brought in,
     // goes back with the merge (a summary of its own he had not read stays unread).
-    const mergeKept = mergeKeptOf(from, intoFound, kept, file.threads.filter((t) => t.branchOf?.id === fromId).map((t) => t.id));
+    const mergeKept = mergeKeptOf(from, intoFound, kept, file.threads.filter((t) => t.branchOf?.id === fromId).map((t) => t.id), opts.home);
     threads = threads.map((t) => (t.id === fromId && t.mergedInto ? { ...t, mergeKept } : t));
   }
   return { file: { ...file, threads }, thread: kept };
@@ -2398,6 +2400,8 @@ export interface SplitOptions {
    * other messages and its follow-ups: thread-branch-out.ts). The first message names the new thread.
    */
   along?: readonly string[];
+  /** It takes such a change back (thread-change-undo.ts): nothing is recorded to undo. */
+  undoes?: true;
 }
 
 /** The message with its join mark off, and the rule that placed it (`home`) with it: every door that takes the mark off (a split, the line kept apart, the status answer). Pure. */
@@ -2449,9 +2453,13 @@ export function splitThreadMessage(file: ThreadsFile, threadId: string, messageI
   const ids = wasSplit(from, origins);
   const thread: OrgThread = { ...first, ...ids.out, ...(rest.length ? { messages: [first.messages[0]!, ...rest].sort((a, b) => a.at.localeCompare(b.at)) } : {}) };
   const settled = opts.keepOpen ? ids.kept : ackReaction(ids.kept, by, at);
+  // What an Undo puts back (thread-undoable.ts): the thread the words came from, by its title as he knew it.
+  const marks = Object.fromEntries(Object.entries(mergeMarks(cur.messages.filter((m) => going.has(m.id)))).filter(([, m]) => Object.keys(m).length));
+  const splitFrom: TakenFrom = { id: threadId, title: cur.title, at, by, messages: [...going], ...(!cur.closed && settled.closed ? { closed: true } : {}), ...(Object.keys(marks).length ? { marks } : {}) };
+  const out: OrgThread = opts.undoes ? thread : { ...thread, splitFrom };
   return {
-    file: { ...file, threads: [...file.threads.map((t) => (t.id === threadId ? settled : t)), thread] },
-    thread, from: settled, closedFrom: !cur.closed && !!settled.closed,
+    file: { ...file, threads: [...file.threads.map((t) => (t.id === threadId ? settled : t)), out] },
+    thread: out, from: settled, closedFrom: !cur.closed && !!settled.closed,
     // A message a merge brought in, taken back out alone: the merge is undone (ThreadMessage.mergedFrom).
     undo: !!mergedFrom && going.size === 1,
   };
@@ -2479,8 +2487,12 @@ export function splitMessageInto(file: ThreadsFile, threadId: string, messageId:
   const split = splitThreadMessage(file, threadId, messageId, by, at, undefined, lang, opts);
   // The thread the split made in this write leaves no record: it never stood on its own.
   const merged = mergeThreads(split.file, split.thread.id, intoId, by, at, { record: false, ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}) });
-  return { file: merged.file, thread: merged.thread, from: split.from, closedFrom: split.closedFrom };
+  if (opts.undoes) return { file: merged.file, thread: merged.thread, from: split.from, closedFrom: split.closedFrom };
+  const thread: OrgThread = { ...merged.thread, tookIn: [split.thread.splitFrom!, ...(merged.thread.tookIn ?? [])].slice(0, TOOK_IN_MAX) };
+  return { file: { ...merged.file, threads: merged.file.threads.map((t) => (t.id === intoId ? thread : t)) }, thread, from: split.from, closedFrom: split.closedFrom };
 }
+/** How many of the messages' moves into one thread it remembers for their Undo. */
+const TOOK_IN_MAX = 5;
 
 export interface OpenThreadInput {
   title: string;
@@ -2653,8 +2665,10 @@ export function enteredNeeds(before: ThreadsFile, after: ThreadsFile): OrgThread
   return after.threads.filter((t) => {
     if (t.closed || t.state !== 'needs' || !t.by || t.by === 'human') return false;
     const prev = was.get(t.id);
+    // Nor one that came back (a merge or a move taken back): he was asked before it went.
+    if (prev && (prev.mergedInto || prev.movedTo)) return false;
     // A thread that moved in with its work is no new entry: its buzz, if any, came with it.
-    if (t.movedFrom && (!prev || !!prev.movedTo) && t.updatedAt === t.movedFrom.at) return false;
+    if (t.movedFrom && !prev && t.updatedAt === t.movedFrom.at) return false;
     return !prev || !!prev.closed || prev.state !== 'needs';
   });
 }

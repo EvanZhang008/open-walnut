@@ -284,7 +284,7 @@ function unseenWordsKept(before: File, after: File, ctx: GuardContext, gone: Rea
       }
       const own = oneLine(withoutEarlier(u.words));
       if (!own) continue;
-      if (dest && ctx.reshaped?.has(b.id) ? !keptAmong(u, after.threads, reshapedPairs(), namedOn) : !dest || !namedOn(dest).some((a) => a.words.includes(own))) {
+      if (dest && ctx.reshaped?.has(b.id) ? !keptAmong(u, after.threads, reshapedPairs(), namedOn, ctx.elsewhere) : !dest || !namedOn(dest).some((a) => a.words.includes(own))) {
         throw new OrganizeGuardError('seen', `Not written: words of the thread ${titleSaid(b)} you have not seen would read as seen, or be gone. Organize marks nothing as seen.`, { thread: b.id });
       }
     }
@@ -303,16 +303,16 @@ const ownMarks = (t: OrgThread): string => JSON.stringify([t.entriesRead ?? null
  * as unseen on a card of the node, paragraph for paragraph, or held by one of the reshaped cards as
  * its own words under the read marks that card had (the kept card's before the write, the returning
  * card's as its record kept them): words he had read before the merge read as read again, by the
- * marks he left himself, and no part is gone.
+ * marks he left himself, and no part is gone. `elsewhere`: cards of another node that hold words of it (GuardContext).
  */
-function keptAmong(u: UnseenWords, cards: readonly OrgThread[], reshaped: ReadonlyArray<{ before: OrgThread; after: OrgThread }>, namedOn: (t: OrgThread) => UnseenWords[]): boolean {
+function keptAmong(u: UnseenWords, cards: readonly OrgThread[], reshaped: ReadonlyArray<{ before: OrgThread; after: OrgThread }>, namedOn: (t: OrgThread) => UnseenWords[], elsewhere: readonly OrgThread[] = []): boolean {
   // Any card of the node: after an earlier split back the box may still hold, as its note, words whose own card is back already.
   const homes = cards.filter((t) => !t.closed && !t.movedTo && !t.mergedInto);
   const named = homes.flatMap((t) => namedOn(t).flatMap((a) => a.parts ?? [a.words]));
   // A reshaped card's own words, under the read marks it had: the kept card's as it stood before the write, the
   // returning card's as its record kept them at the merge (he read them on that card, before they were one box).
-  const texts = reshaped.filter(({ before, after }) => !after.closed && ownMarks((before.mergeKept?.from ?? before) as OrgThread) === ownMarks(after))
-    .flatMap(({ after }) => [after.reply, descriptionOf(after), earlierNoteOf(after), after.opener?.text]);
+  const texts = [...reshaped.filter(({ before, after }) => !after.closed && ownMarks((before.mergeKept?.from ?? before) as OrgThread) === ownMarks(after)).map(({ after }) => after), ...elsewhere]
+    .flatMap((after) => [after.reply, descriptionOf(after), earlierNoteOf(after), after.opener?.text]);
   const held = texts.flatMap(paragraphs);
   // A paragraph the box cut at its limit is the beginning of the words it was cut from, with a mark or with none:
   // by the limit itself (UnseenWords.cutAt), never by a beginning two cards happen to share.

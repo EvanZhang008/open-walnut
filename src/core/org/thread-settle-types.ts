@@ -4,6 +4,7 @@
  */
 import type { Task } from '../types.js';
 import type { ViewThread } from './thread-view.js';
+import type { OrgThread } from './thread-types.js';
 
 export type EndedTask = Pick<Task, 'id' | 'phase'> & Partial<Pick<Task, 'completed_at' | 'updated_at' | 'org_role'>>;
 
@@ -47,4 +48,9 @@ export interface GuardContext extends Pick<SettleOpts, 'now' | 'tasks'> {
    * the write; the rules then read the file before the write without them.
    */
   taken?: ReadonlySet<string>;
+  /**
+   * Threads an earlier taking back sent home to another node (thread-merge-back.ts): words of theirs a
+   * reshaped card still holds are on their own card there, under its own marks.
+   */
+  elsewhere?: readonly OrgThread[];
 }
