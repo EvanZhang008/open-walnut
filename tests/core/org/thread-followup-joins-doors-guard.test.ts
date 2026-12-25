@@ -134,7 +134,7 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     // Organize (threads_organize): Walnut only proposes a pair; nothing merges until he presses Apply on it.
     'src/core/org/organize/merge.action.ts': { calls: 2, word: 'his press on Apply of a pair the Organize key proposed, under his writer: a trial inside the store\'s merge write for Organize\'s three rules, and that store merge' },
     // His chat-only messages: the one thread the node's own lines write takes those of that turn (placeTurn, checked below).
-    'src/core/org/thread-chat-first.ts': { calls: 1, word: 'the turn end, on the node\'s one thread line of that turn (placeTurn)', before: /async function joinTurn\(input: ForNowTurn, t: OrgThread, into: string\)/ },
+    'src/core/org/thread-chat-first.ts': { calls: 1, word: 'the turn end, on the node\'s one thread line of that turn (placeTurn)', before: /async function joinTurn\(input: ForNowTurn, t: OrgThread, into: string, lineToCome = false\)/ },
     // His chat-only messages of this turn: the session's own thread_create naming `into` (an open thread after the list it was answered) takes them there.
     // Each takes only his held messages of this turn the call named or left unnamed (chatTakes over takenByOpen): a dry run of
     // every into's join before any is written, that join, and the open's own join of all it takes onto the one thread.
@@ -349,7 +349,7 @@ describe('his chat message is chat until the node tracks it', () => {
     // Its merge is made only on placeTurn's join, the turn's own lines.
     expect(chat.match(/\bjoinTurn\(/g), 'its declaration, the join before the lines are written, the join at the settle').toHaveLength(3)
     expect(chat).toMatch(/const places = placeTurn\(threads, lines, marked\);/)
-    expect(chat).toMatch(/if \(place\?\.how !== 'join' \|\| unreadByTurn\(t, input\.turn\) \|\| [^\n]*\) continue;\n\s*if \(!\(await joinTurn\(input, t, place\.into\)\)\) continue;/)
+    expect(chat).toMatch(/if \(place\?\.how !== 'join' \|\| unreadByTurn\(t, input\.turn\) \|\| [^\n]*\) continue;\n\s*if \(!\(await joinTurn\(input, t, place\.into, !decided\)\)\) continue;/)
     expect(chat).toMatch(/const places = placeTurn\(threads, placementLines\(\{ threads: \[\.\.\.threads\] \}, reads\), marked\);/)
     // A turn end with no reply words places and removes nothing (thread-chat-first.ts hadWords).
     expect(chat).toMatch(/if \(!hadWords\(input\)\) \{ for \(const t of marked\) row\(t\.id, \{ by: 'none', how: 'next_end', kept: t\.id \}\); return; \}/)

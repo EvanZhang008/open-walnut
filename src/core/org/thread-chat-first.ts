@@ -160,7 +160,7 @@ export async function joinBeforeLines(input: ForNowTurn, threads: readonly OrgTh
     for (const t of marked) {
       const place = places.get(t.id);
       if (place?.how !== 'join' || unreadByTurn(t, input.turn) || (!decided && lines.some((c) => writtenBy(c) === place.into && (c.state === 'needs' || closesNow(c))))) continue;
-      if (!(await joinTurn(input, t, place.into))) continue;
+      if (!(await joinTurn(input, t, place.into, !decided))) continue;
       any = true;
       put.set(place.into, [...(put.get(place.into) ?? []), ...saidIn(t)]);
       log.task.info('one matter: placed', { taskId: input.taskId, provisional: t.id, stopRan: input.stopRan, chatFirst: true, by: 'session', how: 'turn', first: true, kept: place.into });
@@ -226,14 +226,18 @@ export async function settleChatFirst(input: ForNowTurn, threads: readonly OrgTh
  * turned working and stayed so, review 2026-12-17 N1). The reminder names them, so the node can
  * reopen one it did not finish. Checked inside the write: `t` still chat only with the messages read,
  * `into` still joinable, so the store never refuses it (a refused join would be kept as a join for
- * later: thread-join-due.ts). Answers whether it joined.
+ * later: thread-join-due.ts). `lineToCome`: the turn's line for `into` is written after this join
+ * (joinBeforeLines) and alone says answered: its words may be held by the Done check, which left his
+ * new message on a card called answered with only "handed to another task" under it (2026-12-25).
+ * Answers whether it joined.
  */
-async function joinTurn(input: ForNowTurn, t: OrgThread, into: string): Promise<boolean> {
+async function joinTurn(input: ForNowTurn, t: OrgThread, into: string, lineToCome = false): Promise<boolean> {
   const ids = t.messages.map((m) => m.id);
   try {
     const store = await import('./threads-store.js');
     await store.mergeThread(input.taskId, t.id, into, `task:${input.taskId}`, {
       replyTurn: input.turn,
+      ...(lineToCome ? { lineToCome } : {}),
       // It was never a card he saw: it leaves no closed "Merged into" row behind (2026-12-17 QA: one row per follow-up in Closed).
       record: false,
       when: (cur) => {

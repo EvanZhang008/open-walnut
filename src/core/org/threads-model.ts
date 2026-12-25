@@ -2038,6 +2038,8 @@ export interface MergeOptions {
   userWords?: string;
   /** The reply that carries this merge as it ends its turn (a card line): it answers his question there when that came in its turn (thread-question.ts ReplyTurn). */
   replyTurn?: ReplyTurn;
+  /** The turn's line for the kept card is written after this merge and says where the card stands: until then his words wait for their answer (mergeThreads `turn`). */
+  lineToCome?: boolean;
   /** False: the merged thread leaves no record (a thread made in the same write only to carry one message on). */
   record?: boolean;
   /**
@@ -2140,7 +2142,8 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // A keep either thread had goes with the kept one, the older when both (review 2026-12-04): a kept
   // thread merged into one that is not would follow again.
   const quoteKept = [into.quoteKept, from.quoteKept].filter((k): k is QuoteKept => !!k).sort((a, b) => a.at.localeCompare(b.at))[0];
-  const turn = mergedState(from, into, opts.replyTurn);
+  // With the turn's line still to come, only that line says answered: words the Done check held ("handed to another task") are no answer to him.
+  const turn = mergedState(from, into, opts.lineToCome ? undefined : opts.replyTurn);
   // The turns that wrote `from` wrote this thread from now on: their replies list it (turn-wrote.ts).
   const turnWrites = mergedTurnWrites(into.turnWrites, from.turnWrites);
   const next: OrgThread = {
