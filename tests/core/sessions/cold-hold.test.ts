@@ -164,7 +164,9 @@ describe('one classifier: only an FYI waits', () => {
     const peerSenders = new Set<string>();
     for (const p of srcFiles(path.join(ROOT, 'src'))) {
       const s = fs.readFileSync(p, 'utf8');
-      if (/source: [^,\n]*'peer'|const \w*[sS]ource = [^\n]*'peer'/.test(s)) peerSenders.add(path.relative(ROOT, p));
+      // Named inline, or through the rule a Retry and a Send now read (send-sent-by.ts resendSource: a
+      // session's nudge and an unnamed caller's go on as a peer's), by its callers.
+      if (/source: [^,\n]*'peer'|const \w*[sS]ource = [^\n]*'peer'|(?<!function )\bresendSource\(/.test(s)) peerSenders.add(path.relative(ROOT, p));
     }
     expect([...peerSenders].sort()).toEqual(Object.keys(PEER_SENDERS).sort());
   });
