@@ -29,7 +29,7 @@ type Role = 'keeper' | 'own box' | 'down only' | 'his input'
 /** `file: the line as written (trimmed)` → what it is. Every line that calls jumpTo is a jump and needs no entry. */
 const WRITERS: Record<string, { role: Role; why: string }> = {
   'web/src/components/org/stay-said.tsx: useLayoutEffect(() => { if (said.current && place?.scrolled !== undefined) said.current.scrollTop = place.scrolled; }, [place]);': { role: 'own box', why: 'the held reply\'s words in a box of their own (stay-said.tsx HeldField): scrolled as his textarea was at his press, so the same lines show; no list or card scroll moves' },
-  'web/src/components/org/thread-news.tsx: if (box) { markProgrammaticScroll(box); box.scrollTop = 0; }': { role: 'his input', why: 'the Time view\'s red dot pressed: the list goes to its very top, where what waited is drawn, its keeper told on the line above' },
+  'web/src/components/org/thread-news.tsx: box.scrollTop = 0;': { role: 'his input', why: 'the Time view\'s red dot pressed: the list goes to its very top, where what waited is drawn, its keeper told just above' },
   'web/src/hooks/useScrollAnchor.ts: box.scrollTop = to;': { role: 'keeper', why: 'the reading hold itself (write)' },
   'web/src/hooks/useHeldInWindow.ts: const scrollTo = (top: number) => { markProgrammaticScroll(box); box.scrollTop = top; };': { role: 'keeper', why: 'a list hidden and shown again put back where it stood (its keeper still holds that place), and a notice above a list with nothing held, its keeper told first' },
   'web/src/hooks/scroll-jump.ts: el.scrollIntoView?.(how);': { role: 'keeper', why: 'jumpTo: the jump, after the keeper was told' },

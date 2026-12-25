@@ -94,8 +94,8 @@ export function useNews(name: string, list: readonly NewsItem[], root: RefObject
 /** The list at its very top, its keeper told: his press on the dot. Where the list's own first rows (its older cards' line) leave the first card no room to show whole, as on a phone, that card under the bar. */
 export function listToTop(root: HTMLElement | null): void {
   const box = scrollBoxOf(root);
-  if (box) tellKeeperOf(box);
   if (!box) return;
+  tellKeeperOf(box);
   markProgrammaticScroll(box);
   box.scrollTop = 0;
   // Once the new order is drawn, in the frame that shows it.

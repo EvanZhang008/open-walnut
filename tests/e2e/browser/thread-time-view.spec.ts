@@ -711,8 +711,7 @@ test('Clear all right under one he replied in: what he pressed it on stands wher
   for (const l of [upper, lower]) { await l.getByRole('button', { name: 'Acknowledge', exact: true }).click(); await expect(l).toHaveClass(/is-greyed/) }
   await framesDrawn(page, 8)
   const two = (await lower.boundingBox())!.y
-  await lower.getByRole('button', { name: /^Clear all/ }).click()
-  await expect(lower).toHaveClass(/is-line/)
+  await clearAll(lower)
   await framesDrawn(page, 40)
   expect(Math.abs((await lower.boundingBox())!.y - two), 'the lower of two stands where he pressed').toBeLessThan(2)
 })
