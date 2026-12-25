@@ -104,6 +104,7 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/thread-handed-settle.ts > versionOf': 'the version key of the threads with a hand-off row, read again only when it moved: never his sight',
   'src/core/org/thread-handed-result.ts > heldAsks': 'the writer: which request records a result filed on the node is checked against',
   'src/core/org/thread-handed-result.ts > withResultOf': 'the writer: which held requests a result filed in this turn is the result of',
+  'src/core/org/thread-wip-left.ts > wipLeftDue': 'whether the node is told that nobody works on it: what he has not read there is no wip by the status it asks first (status5Of)',
   'src/core/org/thread-recheck.ts > threadRecheckBody': 'the reminder quotes the held words to the node: its clock runs as before',
   'src/core/org/thread-owed.ts > owedQuestions': 'a held question is owed: the read counts it and every close that names his question is refused while it waits, so its unread words stay',
   'src/core/org/thread-settle.ts > waitsOnHim': 'a held question is owed: the settle rule never closes the card, so its unread words stay',
@@ -241,7 +242,7 @@ const NOT_DECIDING: Record<string, string> = {
 /** Readers of the Acknowledged gate that rightly do not ask it, each with why. */
 const NOT_GATE: Record<string, string> = {
   'src/core/org/thread-known.ts > isKnown': 'the Acknowledged fact itself',
-  'src/core/org/thread-wait-time.ts > itsWait': 'whether a wait of the session gets a time, not what a card draws: words he has not read keep it his, asked of threadStatus by its reader (waitsUntimed)',
+  'src/core/org/thread-wait-time.ts > workGoesOn': 'whether a wait of the session gets a time, or ends, not what a card draws: words he has not read keep it his, asked of threadStatus by its reader (waitsUntimed)',
   'src/core/org/thread-requests.ts > openThreadStatus': 'a request status by where the thread stands: his Acknowledge read it (Done) unless the node placed it in Waiting or Working; no card is drawn from it',
   'src/core/org/thread-known.ts > inAcknowledged': 'the Acknowledged fact itself: not placed yet',
   'src/core/org/thread-known.ts > knownStep': 'the step his Acknowledge moves a card along: the writer',

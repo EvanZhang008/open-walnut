@@ -77,6 +77,7 @@ const HELD_READERS: Record<string, string> = {
   'web/src/components/org/thread-fold-default.ts': 'inTurn and nodeChanged: a card stays open and keeps its room while a message of his is still owed its answer in the record (holding words are no answer); they move no card and tell him nothing',
   'src/core/org/thread-handed-result.ts': 'heldAsks and withResultOf: only the requests of holding words still owed are read and linked',
   'src/core/org/thread-recheck.ts': 'threadRecheckBody and threadsDueRecheck: the reminder quotes only the held questions still owed (heldOwed), and names no thread answered after his last message (owesNothingSince)',
+  'src/core/org/thread-wip-left.ts': 'wipLeftDue: the same reminder names a request on "on it" words still owed (heldOwed) once nobody works on it',
   'src/core/org/answered-since.ts': 'heldOwed, owedAnswer and owesNothingSince: holding words still owed, less those the node answered past after his last message',
   'src/core/sessions/user-asks-threads.ts': 'threadWordsOf: an ask whose message on a thread holds only holding words is still owed to the lead\'s note, the Stop hook and the wake, until the node answered the thread after his last message (owedAnswer)',
   'src/core/sessions/status-thread-pick.ts': 'resultDue: a question on a hand-off\'s holding words whose tasks all stopped is owed its result now, so the status question ranks it with his words after a summary',

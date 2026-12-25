@@ -14,6 +14,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { settleUserStatusSync, stopUserStatusSync } from '../../src/core/user-status-sync.js'
 import { executeOp } from '../../src/ops/index.js'
 import { fileThreadMessage, patchThread, readThreads } from '../../src/core/org/threads-store.js'
 import { runThreadRecheck, THREAD_RECHECK_SOURCE } from '../../src/core/org/thread-recheck.js'
@@ -486,6 +487,8 @@ it('his Unsnooze brings the card to him, never back to Snoozed; with no reply on
 })
 
 it('a wip nobody works on is told to its session once, with why; again only when he wrote or its state changed', async () => {
+  // The statuses are written by hand here: the status pass must not write over them.
+  await settleUserStatusSync(); stopUserStatusSync()
   await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true, threads_conversation_status: true })
   onTestFinished(() => experiments({ threads_requests: false, threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
   const { task, sid, id } = await newTask(60)
@@ -527,6 +530,8 @@ it('a wip nobody works on is told to its session once, with why; again only when
 }, 60_000)
 
 it('a wip is worked on while its task, or one below it, asks him but has something of its own going on', async () => {
+  // The statuses are written by hand here: the status pass must not write over them.
+  await settleUserStatusSync(); stopUserStatusSync()
   await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true, threads_conversation_status: true })
   onTestFinished(() => experiments({ threads_requests: false, threads_card_boxes: false, threads_holding_ack: false, threads_conversation_status: false }))
   const ask = { id: 'status:needs', kind: 'ask', state: 'needs', what: 'Which colour?' }

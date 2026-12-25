@@ -17,6 +17,7 @@ import { status5Of, type Status5Thread } from './thread-status5.js';
 import type { ThreadWipTold } from './thread-types.js';
 import type { OrgThread } from './threads-model.js';
 import { threadOverdue } from './thread-view.js';
+import { tasksByIdOf } from '../tasks-by-id.js';
 import type { Task } from '../types.js';
 
 type WorkTask = Pick<Task, 'id' | 'parent_task_id' | 'phase' | 'user_status'>;
@@ -34,11 +35,11 @@ const goesOn = (t: WorkTask, woken: ReadonlySet<string>): boolean => {
 
 /** The tasks at work now, and every task above one: a lead whose worker works has its threads worked on. `woken`: the tasks a trigger will wake. Pure. */
 export function atWorkOrAbove(tasks: readonly WorkTask[], woken: ReadonlySet<string>): WorkingTasks {
-  const up = new Map(tasks.map((t) => [t.id, t.parent_task_id]));
+  const byId = tasksByIdOf(tasks);
   const out = new Set<string>();
   for (const t of tasks) {
     if (!goesOn(t, woken)) continue;
-    for (let id: string | undefined = t.id; id && !out.has(id); id = up.get(id)) out.add(id);
+    for (let id: string | undefined = t.id; id && !out.has(id); id = byId.get(id)?.parent_task_id) out.add(id);
   }
   return out;
 }

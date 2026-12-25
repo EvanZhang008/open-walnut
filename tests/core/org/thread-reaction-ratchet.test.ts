@@ -105,6 +105,10 @@ describe('a reaction is durable news provenance, not a state', () => {
     const asked = model.markUnseenTold(marked, new Map([['th-aaaaaa', { batch: 'tm-aaaaaa@x#y', at: at(6) }]]));
     expect(shownToHim(asked.threads[0], new Set(), Date.parse(at(7)))).toBe(false);
     expect(asked.threads[0].updatedAt).toBe(marked.threads[0].updatedAt);
+    // Nor the mark of a wip nobody works on (thread-wip-left.ts).
+    const wip = model.markWipTold(marked, new Map([['th-aaaaaa', { on: 'tm-aaaaaa', at: at(6) }]]));
+    expect(shownToHim(wip.threads[0], new Set(), Date.parse(at(7)))).toBe(false);
+    expect(wip.threads[0].updatedAt).toBe(marked.threads[0].updatedAt);
     const flipped = model.updateThread(marked, 'th-aaaaaa', { state: 'answered' }, by, at(7));
     expect(shownToHim(flipped.thread)).toBe(false);
   });
@@ -253,11 +257,12 @@ describe('a reaction is durable news provenance, not a state', () => {
       // sentToSession writes a message's sid alone (the session his relayed reply went to).
       // closeQuoteOf writes nothing: where the words a close quoted are, for the close updateThread writes (ThreadClosed.quoted).
       // markUnseenTold writes `unseenTold` alone (Walnut asked the node about his unread replies: no clock moves, checked above).
+      // markWipTold writes `wipTold` alone (its node was told that nobody works on it: no clock moves, checked above).
       // markSnoozesEnded writes `snoozed.ended` alone (Walnut dealt with a snooze whose time came: no clock, word or read mark moves).
       // putSnoozes writes `snoozed` alone (a wait with no time gets one: no word, state or read mark moves).
       // withHisWordsFrom files a copy of his message, at the time he wrote it, under the thread his words close or combine (another node's write): as carryHisWords.
       'addMovedMessages', 'carryHisWords', 'closeQuoteOf', 'credentialFreeTitles', 'emptyThreads', 'enteredNeeds', 'fileMessage', 'keepMergedIds', 'lastReactionAt', 'lastUserAt', 'linesNow', 'markClosesTold',
-      'markRechecked', 'markSnoozesEnded', 'markUnseenTold', 'mergeThreads', 'moveThreadIn', 'moveThreadOut', 'normalizeThreads', 'openThread', 'putSnoozes',
+      'markRechecked', 'markSnoozesEnded', 'markUnseenTold', 'markWipTold', 'mergeThreads', 'moveThreadIn', 'moveThreadOut', 'normalizeThreads', 'openThread', 'putSnoozes',
       'reactedSince', 'relocateThreadOut', 'sentToSession', 'setAnswers', 'sortedThreads', 'splitMessageInto', 'splitThreadMessage',
       'stampLegacyReplyAt', 'sweepClosed', 'threadIdNow', 'updateThread', 'withHisWordsFrom',
     ].sort());
