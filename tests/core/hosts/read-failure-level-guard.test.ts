@@ -90,6 +90,7 @@ const REVIEWED: Record<string, string> = {
   'sessions/fork-prefix.ts': 'the head of a fork\'s source and its part at the fork point, asked by a history route that answers a host outage itself: a failed read of the head counts as not known and is logged at debug, a failed read at the fork point is thrown to that route, which picks its level and writes a failure that repeats at info (forkSourcesUnread); its warn is for a rewind point not found',
   'sessions/host-history-answer.ts': 'runs on the host, reading its own files',
   'sessions/host-history-probe-keep.ts': 'one info line a round, at most six after a page; no round asks while the host is away',
+  'sessions/open-history-read.ts': 'a reader its callers wrap (a failed read is thrown to them): its one line is for a slow read that came',
   'sessions/session-lifecycle.ts': 'answers routes, which answer a host outage as 503 (remote-read-bound.ts)',
   'sessions/turn-end-transcript.ts': 'a reader its callers wrap (it rejects as the builder does); no log of its own',
 }
