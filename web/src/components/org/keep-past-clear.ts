@@ -16,16 +16,16 @@ const MESSAGES = '[data-testid="org-thread-entry"]';
 /** A head cut by the bar this much is still read (px): over its name there is the item's own edge. */
 const CUT = 16;
 
-/** A thread's card, or an item of the Time view. */
-const ROWS = `${CARD_ROWS}, .thread-time-item`;
+/** What his key stands on: a thread's card, or an item of the Time view. */
+export const CLEAR_ROWS = `${CARD_ROWS}, .thread-time-item`;
 
 /** The first card or item of `list` with its top in view, or message with any of it in view, that is not greyed. */
 function firstLeftInView(list: Element, leaving: ReadonlySet<string>): Element | undefined {
   const view = list.getBoundingClientRect();
-  return [...list.querySelectorAll<HTMLElement>(`${ROWS}, ${MESSAGES}`)].find((el) => {
+  return [...list.querySelectorAll<HTMLElement>(`${CLEAR_ROWS}, ${MESSAGES}`)].find((el) => {
     if (el.closest(GREYED) || leaving.has(el.closest<HTMLElement>(CARD_ROWS)?.dataset.threadId ?? '')) return false;
     const { top, bottom, height } = el.getBoundingClientRect();
-    return height > 0 && (el.matches(ROWS) ? top >= view.top : bottom > view.top) && top < view.bottom;
+    return height > 0 && (el.matches(CLEAR_ROWS) ? top >= view.top : bottom > view.top) && top < view.bottom;
   });
 }
 

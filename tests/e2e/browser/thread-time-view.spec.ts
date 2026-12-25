@@ -286,7 +286,7 @@ test('two conversations of one thread acknowledged: each has its own Undo, which
   }
 })
 
-/** His Clear all on `el`, once his Acknowledge of it is on the server (before that it stays: stay-clear-all.ts). */
+/** His Clear all on `el`; it goes once his Acknowledge of it is on the server (stay-clear-all.ts). */
 async function clearAll(el: Locator): Promise<void> {
   await expect(async () => {
     const key = el.getByRole('button', { name: /^Clear all/ }).first()
@@ -947,7 +947,15 @@ for (const [name, width, way, id] of LONG_WALKS) {
     await pick.scrollIntoViewIfNeeded()
     // What he picked is a line of its own once the decision is let go: the one he pressed goes by its own name.
     const line = way === 'thread' ? long : items(page).and(page.locator(`[data-group="${await long.getAttribute('data-group')}"]`))
+    // His Clear all comes before the server has his press: it goes at the answer, and its line is where he looks then too.
+    let answer = () => {}
+    const slow = new Promise<void>((done) => { answer = done })
+    await page.route(`**/${id}*/**`, async (route) => { if (route.request().method() !== 'GET') await slow; await route.fallback() })
+    await page.route(`**/${id}*`, async (route) => { if (route.request().method() !== 'GET') await slow; await route.fallback() })
     await pick.click()
+    await line.getByRole('button', { name: /^Clear all/ }).first().click()
+    await framesDrawn(page, 6)
+    answer()
     await clearAll(line)
     await framesDrawn(page, 12)
     await shot(page, at(page, 'org-threads').first(), `long-cleared-${way}-${width}`)

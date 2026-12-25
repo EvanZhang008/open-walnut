@@ -57,7 +57,7 @@ import { leftOnPress, type Press } from './thread-pressed';
 import { boxesOver } from './stay-reply-names';
 
 // The stays that hold a press without a grey of their own, or the card's place alone: ack-stay-place.ts.
-export { approvalNews, approvalRow, foldHeld, greyedAgain, pressWordsOn, keepHeldFolds, placeAfterUndo, placeOf, placeOnly, pressFinal, readHeld, snoozeHeld, snoozeUndoOf, stayAside, stayFolded, staySnoozed, undoAnswered, undoAtOnce, undoRefused } from './ack-stay-place';
+export { answersDecision, approvalNews, approvalRow, foldHeld, greyedAgain, greysSome, pressWordsOn, keepHeldFolds, placeAfterUndo, placeOf, placeOnly, pressFinal, readHeld, snoozeHeld, snoozeUndoOf, stayAside, stayFolded, staySnoozed, undoAnswered, undoAtOnce, undoRefused } from './ack-stay-place';
 
 /** How long greyed cards stay after his last Acknowledge in the list (ms). */
 export const ACK_STAY_MS = 300_000;
@@ -100,9 +100,10 @@ export const ACK_STAY_MS = 300_000;
  * settleStays): once it needs him no more it greys again where it stands (ack-stay-place.ts greyedAgain).
  * `drawn`: the words that greyed it whole went from a box's own field (stayFollowedCard): no field of the card
  * shows them, so they are drawn as the thread files them, a new box at the card's end (ack-stay-draw.ts greyedLive).
+ * `decided`: a decision he answered is drawn greyed on the card for as long as any stay holds it (thread-decided.ts), news or not.
  * `back`: his Undo of a Clear all brought it back, so it stands where it stood before (turn-groups.ts placesLeft).
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; choseReads?: readonly string[]; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; folded?: true; place?: true; answered?: ReadonlyMap<string, string>; gone?: OrgThread; sent?: StaySent; pressWords?: readonly string[]; ownClose?: true; undone?: true; undoOut?: true; undoing?: true; news?: true; drawn?: true; back?: true }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; choseReads?: readonly string[]; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; folded?: true; place?: true; answered?: ReadonlyMap<string, string>; gone?: OrgThread; sent?: StaySent; pressWords?: readonly string[]; ownClose?: true; undone?: true; undoOut?: true; undoing?: true; news?: true; drawn?: true; decided?: true; back?: true }
 
 /**
  * One press of his as the server filed it (OrgThread.ackUndo): its time and the boxes it named.

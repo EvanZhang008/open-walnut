@@ -1,6 +1,6 @@
 /**
- * His Clear all never lets go a card whose write is still on its way to the server (experiment
- * threads_ack_clear: web/src/components/org/ack-stay-draw.ts clearPast, useAckStay.tsx `out`), and
+ * His Clear all lets go a card whose write is still on its way to the server only once it is answered (experiment
+ * threads_ack_clear: web/src/components/org/ack-stay-draw.ts clearPast, stay-clear-all.ts `sending`), and
  * the focus after it never lands on a card that leaves in it (ack-stay-focus.ts clearFocusOf):
  *  - the model: with nothing out, a clear is the timer's release; a card named out and a press on a
  *    last box not answered (`pending`) keep their stays, the list's timer and their presses' ends;
@@ -28,10 +28,12 @@ const { ACK_STAY_MS, NO_STAYS, cardGreyed, pressKey, stayAcked, stayBoxes, stayL
 const { clearPast, releaseAll } = await import('../../web/src/components/org/ack-stay-draw')
 const { releasedAt } = await import('../../web/src/components/org/ack-stay-release')
 const { AckUndoContext, useAckStay, useStayClear } = await import('../../web/src/components/org/useAckStay')
+const { useListClear } = await import('../../web/src/components/org/stay-clear-all')
 const { clearFocusOf } = await import('../../web/src/components/org/ack-stay-focus')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
 type Thread = import('../../web/src/api/org-threads').OrgThread
 type Clear = import('../../web/src/components/org/ack-stay-release').StayClear
+type All = import('../../web/src/components/org/stay-clear-all').ListClear
 type Stays = import('../../web/src/components/org/ack-stay').AckStays
 type AckStayOpts = import('../../web/src/components/org/useAckStay').AckStayOpts
 
@@ -109,9 +111,10 @@ describe('the hook: Clear all while a write is out', () => {
   })
   const rows = [BEANS, SHED, GATE, PEAS, HEDGE, MOSS]
   const given = { threads: rows, error: null, update, split: async () => true, heard: vi.fn() } as unknown as State
-  let list: { state: State; greyed: Stays; clear: Clear | null; undo: ((id: string) => void) | null } = { state: given, greyed: NO_STAYS, clear: null, undo: null }
+  let list: { state: State; greyed: Stays; clear: Clear | null; all: All | null; undo: ((id: string) => void) | null } = { state: given, greyed: NO_STAYS, clear: null, all: null, undo: null }
   function Probe() {
     list.clear = useStayClear()
+    list.all = useListClear()
     list.undo = useContext(AckUndoContext)
     return null
   }
@@ -119,7 +122,7 @@ describe('the hook: Clear all while a write is out', () => {
   let opts: AckStayOpts | undefined
   function One() {
     const l = useAckStay(given, 'node-beds', opts)
-    list = { state: l.state, greyed: l.greyed, clear: null, undo: null }
+    list = { state: l.state, greyed: l.greyed, clear: null, all: null, undo: null }
     return l.provide(createElement(Probe)) as never
   }
   const ACK = { close: 'acked' as const }
@@ -203,6 +206,45 @@ describe('the hook: Clear all while a write is out', () => {
     expect(list.greyed.stays.has(GATE.id), 'refused: the card is back live, as today').toBe(false)
     expect(releasedAt([GATE.id])).toBeNull()
     expect(list.greyed).toBe(NO_STAYS)
+  })
+
+  it('a press in flight that is then taken: it goes the moment it is answered, and one Undo puts back all of that clear', async () => {
+    await draw()
+    await ack(HEDGE.id)
+    holdWrites = (patch) => patch.close === 'acked'
+    let wrote: Promise<boolean> | undefined
+    await act(async () => { wrote = list.state.update(GATE.id, ACK, 'card-1') })
+    await act(async () => { list.clear!.run() })
+    expect(cardGreyed(list.greyed, GATE.id), 'not before the answer').toBe(true)
+    await act(async () => { held[0]!.answer(true); await wrote })
+    expect(releasedAt([GATE.id]), 'told to the close motion').not.toBeNull()
+    expect(list.greyed, 'his press was not lost').toBe(NO_STAYS)
+    expect(list.all!.back!.n).toBe(2)
+    await act(async () => { list.all!.back!.run() })
+    expect([HEDGE.id, GATE.id].every((id) => cardGreyed(list.greyed, id))).toBe(true)
+  })
+
+  it('pressed while the only greyed card is on its way: the same, with nothing let go at the press', async () => {
+    await draw()
+    holdWrites = (patch) => patch.close === 'acked'
+    let wrote: Promise<boolean> | undefined
+    await act(async () => { wrote = list.state.update(BEANS.id, ACK, 'card-1') })
+    expect(list.all!.ready(), 'the menu says a press takes it').toBe(1)
+    await act(async () => { list.clear!.run() })
+    expect(cardGreyed(list.greyed, BEANS.id)).toBe(true)
+    await act(async () => { held[0]!.answer(true); await wrote })
+    expect(list.greyed).toBe(NO_STAYS)
+  })
+
+  it('a newer press of his on the card that waits keeps it', async () => {
+    await draw()
+    holdWrites = (patch) => patch.close === 'acked' || 'unack' in patch
+    let wrote: Promise<boolean> | undefined
+    await act(async () => { wrote = list.state.update(MOSS.id, ACK, 'card-1') })
+    await act(async () => { list.clear!.run() })
+    await act(async () => { void list.state.update(MOSS.id, { snooze: '' } as never, 'card-1') })
+    await act(async () => { held[0]!.answer(true); await wrote })
+    expect(cardGreyed(list.greyed, MOSS.id)).toBe(true)
   })
 
   it('a press made in the same frame as the click stays greyed, its write answered', async () => {

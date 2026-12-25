@@ -1,0 +1,163 @@
+/**
+ * What he pressed in the Time view is his to take back and to clear, and nothing he looks at moves (2026-12-25):
+ * the Undo of one Acknowledge takes back that one alone, on the page and on the server, in the List too; a Clear all
+ * is never lost, however soon he presses it, and its key stays while anything is greyed; List and back orders anew;
+ * what an answer adds to an item grows away from the one he is on. At the widths of daily use, made-up threads only.
+ */
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { framesDrawn } from './thread-close-motion-helpers'
+import { openLead, preparePage } from './thread-leave-stay-helpers'
+import { nodeSays, startNode } from './thread-reply-card-helpers'
+import { T, cleanLook, scroller, seedLook, setScroll, shot, type Look } from './thread-look-helpers'
+import { TIME_FLAGS, TIME_SERVER_ON, at, items } from './thread-time-helpers'
+
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const FLAGS = [...TIME_FLAGS, 'threads_request_response', 'threads_conversation_status', 'threads_time_view']
+const WIDTHS = [2504, 390] as const
+type Width = (typeof WIDTHS)[number]
+/** Threads of its own for each walk, by width: one walk leaves nothing for another. */
+const ID = (kind: number, w: Width) => `th-0f7${kind}${w === 390 ? 2 : 1}0000000`
+const UNDO = { time: 1, list: 2 } as const
+/** Its two answers, words no other thread has: one reply to two threads is read in both. */
+const GATE = (where: string, w: Width) => [`The latch of ${where} ${w} is worn, a new one is ordered.`, `The new latch of ${where} ${w} is on and the gate shuts.`] as const
+/** One to acknowledge, one that asks him, one of hours ago; then two next to each other, the upper one to grow, and two more. */
+const KIND = { clear: 3, pick: 4, old: 5, up: 6, low: 7, up2: 8, low2: 9 } as const
+const VAN = 'Which day does the van come?', SAID = 'One line of words that says how it went. '
+let look: Look | undefined
+let release: RestoreServerFlags | undefined
+test.setTimeout(240_000)
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(240_000)
+  const now = Date.now(), ago = (min: number) => new Date(now - min * 60_000).toISOString()
+  look = await seedLook(request, 'Time undo', STAMP, ({ thread }) => WIDTHS.flatMap((w) => Object.entries(UNDO).map(([where, k]) => ({
+    ...thread(ID(k, w), `Garden gate ${where} ${w}`, [{ id: `tm-0f7${k}${w === 390 ? 2 : 1}000a1`, at: ago(50), text: 'Why does the gate not shut?', via: 'chat', readsNothing: true, req: 1, round: 'A', answer: { text: GATE(where, w)[0], at: ago(40) },
+      replies: [{ id: `rp-0f7${k}${w === 390 ? 2 : 1}00001`, name: 'A1', at: ago(40), filedAt: ago(40), kind: 'answer', text: GATE(where, w)[0], from: 'answer', placed: true }] }], 40), reply: GATE(where, w)[0], replyAt: ago(40) }))).concat(WIDTHS.flatMap((w, i) => {
+    const asked = (k: number, name: string, min: number, said: string) => ({
+      ...thread(ID(k, w), `${name} ${w}`, [{ id: `tm-0f7${k}${w === 390 ? 2 : 1}000a1`, at: ago(min + 5), text: `How is the ${name.toLowerCase()}?`, via: 'chat', readsNothing: true, req: 1, round: 'A', answer: { text: said, at: ago(min) },
+        replies: [{ id: `rp-0f7${k}${w === 390 ? 2 : 1}00001`, name: 'A1', at: ago(min), filedAt: ago(min), kind: 'answer', text: said, from: 'answer', placed: true }] }], min), reply: said, replyAt: ago(min) })
+    return [
+      asked(KIND.clear, 'Water butt', 30 + i, 'The butt is full.'),
+      asked(KIND.pick, 'Plant order', 32 + i, `Two vans can bring the plants ${w}.`),
+      asked(KIND.old, 'Compost heap', 900 + i, 'It is warm in the middle.'),
+      asked(KIND.up, 'Bean poles', 20 + 4 * i, SAID), asked(KIND.low, 'Pea netting', 21 + 4 * i, SAID.repeat(3)),
+      asked(KIND.up2, 'Path edging', 22 + 4 * i, SAID), asked(KIND.low2, 'Bird bath', 23 + 4 * i, SAID.repeat(3)),
+    ]
+  })) as never)
+  release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { ...TIME_SERVER_ON, threads_request_response: true, threads_ack_clear: true })
+  await startNode(request, look.lead)
+})
+test.afterAll(async ({ request }) => { await release?.(request); await cleanLook(request, look) })
+
+async function open(page: Page, width: Width, view: 'list' | 'time' = 'time'): Promise<void> {
+  await preparePage(page, width < 500 ? { width: 1256, height: 775, theme: 'light' } : { width, height: 1363, theme: 'light' }, FLAGS)
+  await openLead(page, look!.project, T.beds[38]!)
+  if (width < 500) await page.setViewportSize({ width, height: 844 })
+  if (view === 'time') { await at(page, 'org-threads-view-time').click(); await at(page, 'org-threads-time-conversation').click() }
+  await framesDrawn(page, 8)
+}
+const ofThread = (page: Page, id: string) => items(page).and(page.locator(`[data-thread-id="${id}"]`))
+/** Lets go of the pointer: over nothing of the list. */
+const pointerAway = (page: Page) => page.mouse.move(2, 2)
+/** `el`'s top on every frame until `until` holds and it is drawn: the most it was off where it stood. */
+async function heldThrough(page: Page, el: Locator, until: () => Promise<void>): Promise<number> {
+  await framesDrawn(page, 10)
+  const h = await el.elementHandle()
+  await h!.evaluate((x) => { const w = window as Window & { tops?: number[] | null }; w.tops = []; const read = () => { if (!w.tops) return; w.tops.push(x.isConnected ? x.getBoundingClientRect().top : 1e4); requestAnimationFrame(read) }; read() })
+  await until()
+  await framesDrawn(page, 20)
+  const tops = await page.evaluate(() => { const w = window as Window & { tops?: number[] | null }, t = w.tops!; w.tops = null; return t })
+  console.log(`MEASURE tops ${tops.filter((y, i) => y !== tops[i - 1]).map((y) => y.toFixed(2)).join(' ')} over ${tops.length} frames`)
+  return Math.max(...tops.map((y) => Math.abs(y - tops[0]!)))
+}
+const button = (el: Locator, name: string) => el.getByRole('button', { name, exact: true })
+type Stored = { threads: Array<{ id: string; closed?: unknown; messages: Array<{ replies?: Array<{ text: string; acted?: unknown }> }> }> }
+const read = async (request: APIRequestContext, id: string) => ((await (await request.get(`/api/v1/tasks/${look!.lead}/threads`)).json()) as Stored).threads.find((t) => t.id === id)!.messages[0]!.replies!.map((r) => !!r.acted)
+
+for (const width of WIDTHS) {
+  for (const where of ['time', 'list'] as const) {
+    for (const undone of [0, 1] as const) {
+      test(`${width}, ${where}: two answers of one item acknowledged each by its own press, the Undo of the ${undone ? 'last' : 'first'} takes back that one alone`, async ({ page, request }) => {
+        const id = ID(UNDO[where], width), words = GATE(where, width)
+        if ((await read(request, id)).length < 2) await nodeSays(request, look!.lead, id, { reply: words[1], state: 'answered' })
+        await open(page, width, where)
+        const gate = (where === 'time' ? items(page) : at(page, 'org-thread')).and(page.locator(`[data-thread-id="${id}"]`)).first()
+        await gate.scrollIntoViewIfNeeded()
+        const answer = words.map((w) => gate.getByTestId('org-request-response').filter({ hasText: w }))
+        await expect(button(gate, 'Acknowledge')).toHaveCount(2)
+        const tall = (await gate.boundingBox())!.height
+        // The last press on a card greys it whole: its label and its Undo are the card's then, the first keeps its own.
+        const last = where === 'time' ? answer[1]! : gate
+        await button(answer[0]!, 'Acknowledge').click()
+        await expect(button(answer[0]!, 'Undo')).toBeVisible()
+        await button(answer[1]!, 'Acknowledge').click()
+        await expect(button(gate, 'Undo')).toHaveCount(2)
+        await expect(button(answer[0]!, 'Undo'), 'the first keeps its own').toBeVisible()
+        await expect.poll(() => read(request, id)).toEqual([true, true])
+        await framesDrawn(page, 10)
+        await shot(page, at(page, 'org-threads').first(), `undo-${where}-${width}-${undone}-pressed`)
+        await button(undone ? last : answer[0]!, 'Undo').last().click()
+        await expect.poll(() => read(request, id), { message: 'on the server that one alone is unread' }).toEqual(undone ? [true, false] : [false, true])
+        await expect(button(answer[undone]!, 'Acknowledge'), 'its Acknowledge is back').toBeVisible()
+        await framesDrawn(page, 20)
+        await shot(page, at(page, 'org-threads').first(), `undo-${where}-${width}-${undone}-undone`)
+        await expect(button(gate, 'Acknowledge')).toHaveCount(1)
+        await expect(button(gate, 'Undo'), 'the other keeps its own').toHaveCount(1)
+        await expect(button(answer[1 - undone]!, 'Undo')).toBeVisible()
+        expect(Math.abs((await gate.boundingBox())!.height - tall), 'as tall as it was').toBeLessThan(2)
+        await button(answer[1 - undone]!, 'Undo').click()
+        await expect.poll(() => read(request, id)).toEqual([false, false])
+        await expect(button(gate, 'Acknowledge')).toHaveCount(2)
+        await expect(button(gate, 'Undo')).toHaveCount(0)
+      })
+    }
+  }
+}
+
+for (const width of WIDTHS) {
+  test(`${width}: Clear all pressed the moment its key is there, his Acknowledge still on its way: it clears once that is answered`, async ({ page }) => {
+    await open(page, width)
+    const butt = ofThread(page, ID(KIND.clear, width))
+    await butt.scrollIntoViewIfNeeded()
+    let answer = () => {}
+    const held = new Promise<void>((r) => { answer = r })
+    await page.route(`**/threads/${ID(KIND.clear, width)}*`, async (route) => { if (route.request().method() === 'PATCH') await held; await route.continue() })
+    await button(butt, 'Acknowledge').click()
+    await butt.getByTestId('thread-ack-stay-clear').click()
+    await framesDrawn(page, 10)
+    await expect(butt, 'greyed till the server has it').toHaveClass(/is-greyed/)
+    answer()
+    await expect(butt, 'then it is the one line it is once cleared').toHaveClass(/is-line/)
+    await expect(page.getByTestId('thread-ack-stay-clear')).toHaveCount(0)
+  })
+
+  test(`${width}: he picks, and an answer comes: his Clear all is still there, and clears the decision alone`, async ({ page, request }) => {
+    await nodeSays(request, look!.lead, ID(KIND.pick, width), { reply: 'The van is free on two days. My pick is Monday.', state: 'needs', ask: VAN, options: [{ id: 'o1', label: 'On Monday', recommended: true }, { id: 'o2', label: 'On Friday' }], user_kind: 'user_own', user_kind_why: 'It is his order.' })
+    await open(page, width)
+    const order = ofThread(page, ID(KIND.pick, width))
+    const asks = order.and(page.locator('[data-kind="decision"]'))
+    await asks.scrollIntoViewIfNeeded()
+    await shot(page, at(page, 'org-threads').first(), `pick-${width}-asks`)
+    await asks.getByRole('button', { name: /On Monday/ }).first().click()
+    await expect(asks).toHaveClass(/is-greyed/)
+    const clear = asks.getByTestId('thread-ack-stay-clear')
+    await expect(clear).toBeVisible()
+    await pointerAway(page)
+    const said = 'The van is booked for Monday at nine.'
+    const moved = await heldThrough(page, asks, async () => {
+      await nodeSays(request, look!.lead, ID(KIND.pick, width), { reply: said, state: 'answered' })
+      await expect(order.filter({ hasText: said })).toHaveCount(1, { timeout: 30_000 })
+    })
+    await shot(page, at(page, 'org-threads').first(), `pick-${width}-news`)
+    await expect(clear, 'as long as it is grey').toBeVisible()
+    expect(moved, 'the one he pressed on stays where it is').toBeLessThan(1.5)
+    const decided = page.locator(`[data-testid="thread-time-item"][data-group="${await asks.getAttribute('data-group')}"]`)
+    await clear.click()
+    await expect(decided.and(page.locator(':not(.is-line)')), 'one line, or gone').toHaveCount(0)
+    await expect(page.getByTestId('thread-ack-stay-clear')).toHaveCount(0)
+    const news = order.filter({ hasText: said })
+    await expect(news.getByTestId('thread-time-unread')).toBeVisible()
+    await expect(button(news, 'Acknowledge').first()).toBeVisible()
+  })
+}

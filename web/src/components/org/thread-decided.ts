@@ -16,16 +16,13 @@
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { standsIn } from '../../../../src/core/org/thread-text-stands';
-import { DECISION_BOX, type Stay } from './ack-stay';
+import { DECISION_BOX, answersDecision, type Stay } from './ack-stay';
 import type { AckStaysStore } from './ack-stay-store';
 import { typedIn, type StaySent } from './stay-sent';
 import type { CardBox } from './thread-card-boxes-model';
 import type { DecisionParts } from './thread-decision-box';
 
 type Box = CardBox<OrgThreadMessage>;
-
-/** The stay is his answer to the card's decision: his Snooze and his × hold a card the same way, and answer nothing. Pure. */
-export const answersDecision = (s: Stay | undefined): boolean => !!s?.said && s.row.state === 'needs' && !s.snoozed && !s.folded && !s.gone;
 
 /** One decision he answered on a card: its box and parts as drawn at his press, from the row then. */
 export interface Decided {

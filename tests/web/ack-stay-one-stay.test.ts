@@ -7,7 +7,7 @@
  * were no press at all. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { NO_STAYS, cardGreyed, placeOnly, pressWordsOn, stayChose, stayFollowedCard, type AckStays } from '../../web/src/components/org/ack-stay'
+import { NO_STAYS, cardGreyed, placeOnly, pressWordsOn, stayAcked, stayChose, stayFollowedCard, type AckStays } from '../../web/src/components/org/ack-stay'
 import { clearPast, drawStays, greyedCount, heldIds, hisActSince, settleStays, stayedIn } from '../../web/src/components/org/ack-stay-draw'
 import { REPLIED_WORD } from '../../web/src/components/org/stay-words'
 import { heldBy, pageSweep } from '../../web/src/components/org/thread-sweep-page-model'
@@ -48,6 +48,18 @@ describe('news from its node on a card his press holds', () => {
     expect(placeOnly(m.stays.get(ASKS.id)!), 'its place alone held').toBe(true)
     expect(heldIds(m), 'still held where it was drawn').toEqual([ASKS.id])
     expect(drawStays([ANSWERED], m)![0], 'drawn live').toBe(ANSWERED)
+  })
+
+  it('the decision he answered is greyed on it all the while: his Clear all names it till it is cleared or taken back', () => {
+    const live = read(read(replied(), WORKING, false), ANSWERED, true)
+    expect(greyedCount(live), 'news on it').toBe(1)
+    const read2 = read(live, READ, false)
+    expect(greyedCount(read(read2, { ...ANSWERED, updatedAt: iso(9), messages: [...ANSWERED.messages, { ...NEXT, answer: { text: 'It drains.', at: iso(9) } }] } as unknown as OrgThread, true)), 'and news after that').toBe(1)
+    expect(clearPast(live, new Set()).next).toBe(NO_STAYS)
+    // An Acknowledge answers no decision: with news the card is live, nothing on it grey.
+    const acked = read(stayAcked(NO_STAYS, ANSWERED, T0), { ...ANSWERED, updatedAt: iso(9), messages: [...ANSWERED.messages, { ...NEXT, answer: { text: 'It drains.', at: iso(9) } }] } as unknown as OrgThread, true)
+    expect(placeOnly(acked.stays.get(ASKS.id)!)).toBe(true)
+    expect(greyedCount(acked)).toBe(0)
   })
 
   it('does not need him: stays greyed in place, the new words drawn on it', () => {
@@ -157,7 +169,7 @@ describe('where he has no Clear all key (threads_ack_clear off), a held card kee
   it('a card held for its place that needs him no more is not greyed again', () => {
     const m = noKey(noKey(noKey(replied(), WORKING), ANSWERED), READ)
     expect(endsWithoutKey(m)).toBe(true)
-    expect(greyedCount(m)).toBe(0)
+    expect(cardGreyed(m, ASKS.id)).toBe(false)
   })
 
   it('his act from elsewhere ends the stay, as before the one stay', () => {

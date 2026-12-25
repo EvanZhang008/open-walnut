@@ -110,6 +110,13 @@ export function approvalRow(live: OrgThread | undefined, s: Stay | undefined): {
  */
 export const placeOnly = (s: Stay): boolean => !!s.place && !s.whole && !s.said && !s.pending && !s.boxes.size;
 
+/** The stay is his answer to the card's decision: his Snooze and his × hold a card the same way, and answer nothing. Pure. */
+export const answersDecision = (s: Stay | undefined): boolean => !!s?.said && s.row.state === 'needs' && !s.snoozed && !s.folded && !s.gone;
+/** Something of what the stay holds is drawn greyed: his press on the card, or, with news on it, the decision he answered (thread-decided.ts). Pure. */
+export const greysSome = (s: Stay): boolean => !placeOnly(s) || !!s.decided;
+/** The decision he answered under `s` stays greyed whatever the stay turns into. Pure. */
+const decidedOn = (s: Stay): { decided?: true } => (s.decided || answersDecision(s) ? { decided: true } : {});
+
 /**
  * The stay of `s` holding its card's place alone from `row` on, what his press still owes kept (`folded`, `snoozed`,
  * the `word` of his last act for when it greys again: greyedAgain, and the `pressWords` that `row` does not hold yet:
@@ -117,7 +124,7 @@ export const placeOnly = (s: Stay): boolean => !!s.place && !s.whole && !s.said 
  */
 export function placeOf(row: OrgThread, s: Stay): Stay {
   // His press filed it off his view (`filed`): a drop of its row from the list is that press's (ownClose).
-  return { row, base: readBase(row), filed: s.filed, done: false, whole: false, boxes: NO_BOXES, kept: true, place: true, ...(s.folded ? { folded: true } : {}), ...(s.snoozed ? { snoozed: s.snoozed } : {}), ...(s.word ? { word: s.word } : {}), ...wordsOwed(row, s), ...(s.filed || s.ownClose ? { ownClose: true as const } : {}) };
+  return { row, base: readBase(row), filed: s.filed, done: false, whole: false, boxes: NO_BOXES, kept: true, place: true, ...decidedOn(s), ...(s.folded ? { folded: true } : {}), ...(s.snoozed ? { snoozed: s.snoozed } : {}), ...(s.word ? { word: s.word } : {}), ...wordsOwed(row, s), ...(s.filed || s.ownClose ? { ownClose: true as const } : {}) };
 }
 
 /**
@@ -152,7 +159,7 @@ function wordsOwed(row: OrgThread, s: Stay): { pressWords?: readonly string[] } 
  * clicked is clicked, grey it out"). Pure.
  */
 export function greyedAgain(row: OrgThread, s: Stay, word: string | undefined = s.word): Stay {
-  return { row, base: readBase(row), filed: s.filed, done: false, whole: true, boxes: NO_BOXES, kept: true, ...(word ? { word } : {}), ...(s.folded ? { folded: true } : {}), ...(s.snoozed ? { snoozed: s.snoozed } : {}), ...wordsOwed(row, s), ...(s.ownClose ? { ownClose: true as const } : {}) };
+  return { row, base: readBase(row), filed: s.filed, done: false, whole: true, boxes: NO_BOXES, kept: true, ...decidedOn(s), ...(word ? { word } : {}), ...(s.folded ? { folded: true } : {}), ...(s.snoozed ? { snoozed: s.snoozed } : {}), ...wordsOwed(row, s), ...(s.ownClose ? { ownClose: true as const } : {}) };
 }
 
 /** His words sent from the card `id` while a stay holds it, with no grey of their own (something else on it still waits for him): they are that stay's press, no act that ends it. Pure. */

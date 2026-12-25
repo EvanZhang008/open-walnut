@@ -12,8 +12,7 @@
  * ThreadCard and PoppedThreadCard.tsx (tests/web/card-ack-all-guard.test.ts).
  */
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
-import { boxGreyed, cardGreyed } from './ack-stay';
-import { answersDecision } from './thread-decided';
+import { answersDecision, boxGreyed, cardGreyed } from './ack-stay';
 import { ACK_ALL_MIN, ackAllNow, ackAnswersPatch, boxesAckAll, ackRepliesLabel, ackRequestsLabel } from './thread-card-ack';
 import type { CardLeave } from './useLeaveCard';
 import type { CardBoxes } from './thread-card-boxes-model';

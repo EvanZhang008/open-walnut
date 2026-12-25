@@ -22,7 +22,7 @@ import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { ONE_FRAME_MS, startSpread, stopCopies, watchCopies } from './thread-close-copies'
 import { PROD, RAIL, cardSel, openCard, openLead, preparePage, type View } from './thread-leave-stay-helpers'
-import { acknowledge, card, cardClear, focusNow, greyed, hx, noBarClear, placeAfter, plainOf, rail, scroller, shotOf, threadsOf } from './thread-clear-all-top-helpers'
+import { acknowledge, card, cardClear, focusNow, hx, noBarClear, placeAfter, plainOf, rail, scroller, shotOf, threadsOf } from './thread-clear-all-top-helpers'
 import { CLEAR_ALL_WORD, clearAllName } from '../../../web/src/components/org/stay-words'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 
@@ -205,7 +205,7 @@ test('two cards acknowledged: each offers Clear all, a press on one lets both go
   expect([one, two], 'the focus is on a card that stays').not.toContain(at.card)
   await shot(page, rail(page), 'clear-two-1440-light-after')
 
-  // A press still on its way to the server keeps its card through the clear.
+  // A press still on its way to the server keeps its card at the clear, till it is answered.
   // (A box's own Acknowledge greys the box at the press; the card greys whole once the server has answered: useAckStay.tsx.)
   const [sent, held] = [A.p[5]!, A.p[6]!]
   await acknowledge(page, sent)
@@ -230,12 +230,10 @@ test('two cards acknowledged: each offers Clear all, a press on one lets both go
   await cardClear(page, sent).click()
   await expect(card(page, sent)).toHaveCount(0, { timeout: 30_000 })
   await expect(heldGrey.or(heldCard.and(page.locator('[data-ack-stay]'))).first(), 'the press on its way keeps its grey through the clear').toBeVisible()
-  // Its write answered: the card greys whole, offers its own Clear all, and a press on it lets it go.
+  // Its write answered: the clear he pressed lets it go too, with no second press.
   letGo()
   expect((await answered).status()).toBe(200)
   await page.unroute(new RegExp(held), holdWrite)
-  await greyed(heldCard)
-  await cardClear(page, held).click()
   await expect(card(page, held)).toHaveCount(0, { timeout: 30_000 })
   await noBarClear(page)
 })
