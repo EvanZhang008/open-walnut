@@ -40,8 +40,9 @@ const standing = (t: OrgThread, pressed: readonly Press[]): readonly Press[] => 
 export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread | null {
   const card = pressed === 'card';
   const items = statusItemsOf(t as unknown as Status5Thread);
-  // His Acknowledge of the whole card reads every box that has words to read; with none the list names, what it leaves is not known.
-  const toRead = pressed === 'acks' ? new Set(items.flatMap((x) => (x.item.author === 'node' && !x.item.acted && !x.item.decision ? x.boxes ?? [] : []))) : null;
+  // His Acknowledge of the whole card reads every box that has words to read (one put aside is not one: the server leaves its snooze); with none the list names, what it leaves is not known.
+  const now = Date.parse(at);
+  const toRead = pressed === 'acks' ? new Set(items.flatMap((x) => (messageStatus(x.item, now) === 'read' ? x.boxes ?? [] : []))) : null;
   if (toRead && !toRead.size) return null;
   const on = card ? [] : toRead ? [...toRead].map((id): Press => ({ id })) : standing(t, pressed as readonly Press[]);
   const ids = new Set(on.map((p) => p.id));

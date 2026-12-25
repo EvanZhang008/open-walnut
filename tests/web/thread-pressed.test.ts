@@ -63,6 +63,18 @@ describe('what his presses leave on a card', () => {
     expect(leftOnPress(STORED, [{ id: PRUNED }, { id: WATERED }], T0)).toEqual({ status: 'decide', his: true })
   })
 
+  // 2026-12-25: a card greyed whole said Done over a message he had put aside, once it was drawn anew (Tree, then List).
+  it('his Acknowledge of the whole card leaves a message he put aside where it is, before and after the server has it', () => {
+    const put = (acted?: unknown) => ({
+      ...STORED, state: 'answered', options: undefined,
+      messages: STORED.messages.map((m, i) => ({ ...m, replies: [{ ...(m as unknown as { replies: object[] }).replies[0]!, ...(i ? { snoozed: { until: iso(300), at: iso(-1), by: 'human' } } : acted ? { acted } : {}) }] })),
+    }) as unknown as OrgThread
+    expect(leftOnPress(put(), 'acks', T0)).toEqual({ status: 'wait', his: false })
+    const filed = put({ at: iso(0), how: 'ack', by: 'human' })
+    expect(statusOf(filed)).toBe('wait')
+    expect(heldHeadStatus('wait', 'wait', leftOnPress(filed, 'acks', T0).status)).toBe('wait')
+  })
+
   it('marks only what is drawn in the pressed box, and the thread as given is not changed', () => {
     const before = JSON.stringify(STORED)
     const after = pressedOn(STORED, [{ id: PRUNED }], iso(1))!
