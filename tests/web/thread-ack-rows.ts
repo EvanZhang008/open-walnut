@@ -209,6 +209,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-entry': card('a Request he is done with, one line in its place (request-folds.tsx): folded only as the card is drawn anew out of his sight, never by his press'),
     FoldName: card('that line, and the name that folds an opened one again: his own click'),
     RunFold: card('messages of an open Request he is done with, one line where they stand: folded only out of his sight, never by his press'),
+    'org-thread-box-reply-sent': card('what he just sent from its Reply, as a message of his in the room the field had: by his send, never by an acknowledge'),
   },
   // One message to him in a Request, with its own status and its own Acknowledge.
   'web/src/components/org/EachResponse.tsx': {
