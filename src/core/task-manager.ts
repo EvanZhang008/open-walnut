@@ -10918,6 +10918,8 @@ function prepareRawUpdate(
     safeUpdates.completed_by_person = true;
     safeUpdates.person_closed_at = opts.closedAt ?? new Date().toISOString();
   }
+  // Their own park (applyPhase's twin), gone with the wait.
+  if (opts?.writer?.person && incomingPhase === 'WAITING') safeUpdates.person_parked_at = opts.closedAt ?? new Date().toISOString();
   // Held-phase guard (raw twin of updateTask's heldPhaseBlocks): a pull may
   // close a WAITING task, never wake it. The session machine passes leaveHeld:
   // a new turn or a prompt for the human is exactly the wait's exit.
@@ -10944,6 +10946,9 @@ function prepareRawUpdate(
     delete (safeUpdates as Record<string, unknown>).unread;
     if (userAskPark === 'NEED_ACTION') safeUpdates.phase = 'NEED_ACTION';
     else delete safeUpdates.phase;
+  }
+  if (task.person_parked_at && typeof safeUpdates.phase === 'string' && safeUpdates.phase !== 'WAITING') {
+    (safeUpdates as Record<string, unknown>).person_parked_at = null;
   }
   // wait_until belongs to WAITING alone (applyPhase does this on the other path),
   // and a task entering WAITING with no clock named gets the default one.
@@ -11150,7 +11155,7 @@ function rawPrepareOptions(opts: TaskRawWriteOptions | undefined): Parameters<ty
     // Who writes: a park of a task that asks the user (user-ask-park.ts) is judged by it, for every raw
     // write of this server's own, and a close is kept as the person's own.
     writer: { person: opts?.byPerson === true && !opts.actorSid, asksUser: opts?.asksUser },
-    // A replayed close's own time.
+    // A replayed close's or park's own time.
     closedAt: opts?.fieldTimes?.fields?.phase ?? opts?.fieldTimes?.at,
   };
 }

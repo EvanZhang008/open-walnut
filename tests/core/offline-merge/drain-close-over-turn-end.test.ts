@@ -1,12 +1,13 @@
 /**
  * What he closed while no leader answered stays closed when the leader first hears the session: the
  * end of the turn he closed it in, its report, a wait's clock (core/task-field-times.ts phaseAskedAt,
- * offline-merge/apply-fields.ts closeOver). A session is attached when its host links and the
+ * offline-merge/apply-fields.ts phaseOver). A session is attached when its host links and the
  * companion's journal drains when its bridge does or on its 60 s sweep, so either may come first.
  *
  * 2026-12-25: heard first, a turn's end stamped the phase with the time it was heard, a close he had
  * made 45 minutes before lost to it as the older write, and the task he had closed was his to read.
- * What would reopen a complete task online still does: his later message, his later pick.
+ * What would reopen a complete task online still does: his later message, his later pick. His own park
+ * (WAITING), which the end of a turn leaves alone online too, is kept by the same rule.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -23,7 +24,7 @@ import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackof
 
 const MIN = 60_000
 /** Replayed: made that many minutes ago. The rest reach the leader as they happen, wherever the order puts them. */
-const AWAY = { wrote: 60, hisClose: 45, agentClose: 40, wroteAgain: 30 } as const
+const AWAY = { wrote: 60, hisClose: 45, hisPark: 45, agentClose: 40, wroteAgain: 30 } as const
 type Away = keyof typeof AWAY
 type Event = Away | 'turnEnd' | 'report' | 'clock' | 'said' | 'asked' | 'pick' | 'late50' | 'late30'
 
@@ -38,6 +39,10 @@ const MIXES: Event[][] = [
   ['late50', 'agentClose'], ['late50', 'agentClose', 'turnEnd'], ['late50', 'agentClose', 'hisClose'],
   // An older message delivered later never makes a newer ask older.
   ['pick', 'late50', 'hisClose'], ['asked', 'late50', 'hisClose'],
+  // His own park.
+  ['hisPark', 'turnEnd'], ['wrote', 'hisPark', 'turnEnd'], ['hisPark', 'wroteAgain', 'turnEnd'], ['hisPark', 'said'],
+  ['hisPark', 'turnEnd', 'said'], ['hisPark', 'turnEnd', 'asked'], ['hisPark', 'turnEnd', 'agentClose'],
+  ['late50', 'hisPark'], ['late50', 'hisPark', 'turnEnd'], ['hisPark', 'late30'], ['hisPark', 'late30', 'turnEnd'],
 ]
 
 function orders<T>(xs: T[]): T[][] {
@@ -72,6 +77,9 @@ const message = (t: { id: string; sid: string; hex: string }, e: string, at: num
   ? { seq: ++seq, at, kind: 'resume', sid: t.sid, taskId: t.id, messageId: `qm-${t.hex}-${e}`, person: true }
   : { seq: ++seq, at, kind: 'delivery', fromSessionId: '', toSessionId: t.sid, messageId: `qm-${t.hex}-${e}`, person: true })
 
+const LATER = new Date(Date.now() + 1440 * MIN).toISOString()
+const parkRecord = (t: { id: string; hex: string }, at: number, base = 'IN_PROGRESS') => ({ seq: ++seq, at, v: 2, kind: 'task-fields', op: 'task_update', opId: `op-${t.hex}-park`, rev: 1, taskId: t.id, person: true, fields: { phase: { base, value: 'WAITING' }, wait_until: { base: null, value: LATER } } })
+
 async function run(mix: Event[], o: { program: boolean; stopped: boolean }) {
   const t = await start(o)
   const now = Date.now()
@@ -87,13 +95,18 @@ async function run(mix: Event[], o: { program: boolean; stopped: boolean }) {
     } else {
       const at = now - AWAY[e] * MIN
       await drainOne(e === 'wrote' || e === 'wroteAgain' ? message(t, e, at, o.stopped)
+        : e === 'hisPark' ? parkRecord(t, at)
         : { seq: ++seq, at, v: 2, kind: 'task-fields', op: 'task_update', opId: `op-${t.hex}-${e}`, rev: 1, taskId: t.id, ...(e === 'hisClose' ? { person: true } : { actor: { kind: 'session', sid: t.sid } }), fields: { phase: { base: 'IN_PROGRESS', value: 'COMPLETE' } } })
     }
   }
   return getTask(t.id)
 }
 
+/** His park stands unless he or another task asked for the task after it, or it was closed since. */
+const parked = (mix: Event[]) => mix.includes('hisPark') && !mix.some((e) => ['said', 'asked', 'pick', 'late30', 'wroteAgain', 'agentClose'].includes(e))
+
 function expected(mix: Event[], program: boolean): boolean {
+  if (mix.includes('hisPark')) return mix.includes('agentClose')
   if (mix.some((e) => e === 'said' || e === 'asked' || e === 'pick' || e === 'late30')) return false
   if (mix.includes('late50')) return mix.includes('hisClose')
   const last = mix.includes('wroteAgain') ? -AWAY.wroteAgain : mix.includes('wrote') ? -AWAY.wrote : -Infinity
@@ -135,6 +148,31 @@ describe('a message that waited for the leader', () => {
   })
 })
 
+describe('his own park against what the leader heard since', () => {
+  const at = () => Date.now() - AWAY.hisPark * MIN
+
+  it('an older wait\'s clock that ran out leaves it, with its own clock', async () => {
+    const t = await start({ program: false, stopped: true })
+    await updateTaskRaw(t.id, { phase: 'WAITING', wait_until: new Date(Date.now() - 10 * MIN).toISOString() }, { fieldTimes: { at: new Date(Date.now() - 90 * MIN).toISOString() } })
+    await updateTaskRaw(t.id, { phase: 'NEED_ACTION' }, { source: 'wait-until', leaveHeld: true })
+    await drainOne(parkRecord(t, at(), 'WAITING'))
+    expect(await getTask(t.id)).toMatchObject({ phase: 'WAITING', wait_until: LATER })
+  })
+
+  it('what the task asked him since is not hidden: a prompt that waits, its report\'s ask', async () => {
+    for (const what of ['prompt', 'report'] as const) for (const min of [20, 50]) {
+      const t = await start({ program: false, stopped: false })
+      const when = new Date(Date.now() - min * MIN).toISOString()
+      await applySessionPhase(t.id, 'session:awaiting-human', 'test', { sessionId: t.sid })
+      if (what === 'prompt') await updateSessionRecord(t.sid, { pendingPermission: { requestId: `rq-${t.hex}`, toolName: 'Bash', receivedAt: when } } as never)
+      else await updateTaskRaw(t.id, { status_report: { state: 'needs', ask: 'Which hedge first?', turn_ended_at: when } } as never)
+      await drainOne(parkRecord(t, at(), 'NEED_ACTION'))
+      // Asked before he parked it: he knew, and parked it all the same.
+      expect((await getTask(t.id)).phase, `${what}, ${min} minutes ago`).toBe(min < AWAY.hisPark ? 'NEED_ACTION' : 'WAITING')
+    }
+  })
+})
+
 describe('the phase he picked on the phone while it already was that', () => {
   it('counts as asked for then, so a session\'s earlier close does not end it', async () => {
     const t = await start({ program: false, stopped: false })
@@ -153,6 +191,9 @@ describe('a close made while no leader answered, and what the leader heard of th
         const t = await run(order, { program, stopped })
         const says = `${what}: ${order.join(', then ')}`
         expect(t.phase === 'COMPLETE', `${says}: ${t.phase}`).toBe(expected(mix, program))
+        expect(t.phase === 'WAITING', `${says}: ${t.phase}`).toBe(parked(mix))
+        if (t.phase === 'WAITING') expect(t.wait_until, says).toBe(LATER)
+        expect(!!t.person_parked_at, says).toBe(t.phase === 'WAITING')
         if (t.phase === 'COMPLETE') expect(t.completed_by_person ?? false, says).toBe(mix.includes('hisClose'))
       }
     }, 120_000)

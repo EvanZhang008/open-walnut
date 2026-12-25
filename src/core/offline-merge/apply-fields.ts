@@ -25,7 +25,7 @@ import { premergeTexts, resolveTaskFields, type FieldWrite } from './task-fields
 import { RefusedWrite, checkResolvedPatch, normalizeQueuedFields } from './patch-check.js';
 import { lookupRemap } from './ledger.js';
 import { frozenFieldTimes, laterFieldTimes, phaseAskedAt } from '../task-field-times.js';
-import { closeStands } from '../sessions/person-delivery.js';
+import { closeStands, hisParkMeets } from '../sessions/person-delivery.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 import { actorRules, type JournalActorLike } from './journal-actor.js';
 import { COMPANION_HOST_KEY } from './companion-op.js';
@@ -245,6 +245,7 @@ async function applyFieldsOnce(
   const byPerson = record.actor?.kind === 'device' || record.person === true;
   const closeAt = closeTimeOf(fields, fieldAt);
   const close = closeAt === null ? null : { at: closeAt };
+  const park = byPerson && fields.phase?.value === 'WAITING' ? { at: fieldAt(fields.phase), promptAt: await openPromptAt(taskId) } : null;
   const brake = record.actor?.kind === 'session' ? await import('../sessions/task-title-brake.js') : null;
 
   // Set inside the lock callback (an object: a closure write does not narrow a local).
@@ -260,7 +261,9 @@ async function applyFieldsOnce(
       if (opKey && cur.applied_ops?.includes(opKey)) { st.outcome = 'skipped'; return null; }
       // A close the person's later message undid, whichever drained first (sessions/person-delivery.ts).
       const closing = close && closeStands(cur, close.at, byPerson) ? close : null;
-      const taken = close && !closing ? withoutPhase(fields) : closing && cur.phase !== 'COMPLETE' && phaseAskedAt(cur) ? closeOver(fields, cur as Task) : fields;
+      const parking = park && hisParkMeets(cur, park.at, park.promptAt);
+      const taken = (close && !closing) || parking === 'drop' ? withoutPhase(fields)
+        : parking === 'over' || (closing && cur.phase !== 'COMPLETE' && phaseAskedAt(cur)) ? phaseOver(fields, cur as Task) : fields;
       st.undone = !!close && !closing;
       const res = resolveTaskFields({ mac: cur as never, fields: taken, at: ctx.at, offset: ctx.offset, pairValid, textMerges });
       // A Mac edit since the read moved a text this write merges: never a diff in the lock.
@@ -396,22 +399,30 @@ export function closeTimeOf(fields: Record<string, FieldWrite>, timeOf: (w: Fiel
 }
 
 /**
- * A close that stands, made after anybody last asked for the task (task-field-times.ts phaseAskedAt): whatever moved it since (the end of the
- * turn he closed it in, heard first when the leader is back) leaves a complete task alone online, so
- * the close is written as the only change of the phase it finds. 2026-12-25: every such close lost to
+ * A close that stands, or his park that does (sessions/person-delivery.ts), made after anybody last asked
+ * for the task (task-field-times.ts phaseAskedAt): whatever moved it since (the end of the turn he made it
+ * in, heard first when the leader is back) leaves a complete or parked task alone online, so it is written
+ * as the only change of the phase it finds. 2026-12-25: every such close lost to
  * the drain's own "newer wins", and what he had closed by phone was back on him.
  */
-function closeOver(fields: Record<string, FieldWrite>, cur: Readonly<Task>): Record<string, FieldWrite> {
+function phaseOver(fields: Record<string, FieldWrite>, cur: Readonly<Task>): Record<string, FieldWrite> {
   return {
     ...fields,
     ...(fields.phase ? { phase: { ...fields.phase, base: cur.phase } } : {}),
     ...(fields.status ? { status: { ...fields.status, base: cur.status } } : {}),
+    ...(fields.wait_until ? { wait_until: { ...fields.wait_until, base: cur.wait_until ?? null } } : {}),
   };
 }
 
-/** A record's fields without its phase: the other fields of a close that does not stand land as they are. */
+/** When a prompt of the task's sessions that still waits on the person came in (ms), 0 with none. */
+async function openPromptAt(taskId: string): Promise<number> {
+  const { getSessionsForTask } = await import('../session-tracker.js');
+  return Math.max(0, ...(await getSessionsForTask(taskId)).flatMap((s) => (s.pendingPermission ? [Date.parse(s.pendingPermission.receivedAt ?? '') || Date.now()] : [])));
+}
+
+/** A record's fields without its phase (and its wait's clock): the other fields of a close or a park that does not stand land as they are. */
 function withoutPhase(fields: Record<string, FieldWrite>): Record<string, FieldWrite> {
-  const { phase: _phase, status: _status, ...rest } = fields;
+  const { phase: _phase, status: _status, wait_until: _clock, ...rest } = fields;
   return rest;
 }
 

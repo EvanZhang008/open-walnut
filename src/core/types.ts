@@ -1106,6 +1106,9 @@ export interface Task {
   /** When they closed it (ISO), set and cleared with it: a close another writer made since moves the
    *  phase's own time (`field_at.phase`), never this one (sessions/person-delivery.ts). */
   person_closed_at?: string;
+  /** When they parked it themself (ISO), kept while it stays WAITING: a message they sent before that and
+   *  delivered after it does not wake it (sessions/person-delivery.ts hisChoiceStands). */
+  person_parked_at?: string;
   /**
    * The person's newest message that reached its session while no leader answered (`at`, when they sent
    * it), so a close of an earlier time that drains after it reopens nothing they wrote

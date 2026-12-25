@@ -104,7 +104,7 @@ import { taskSideOnLeader } from './sessions/judge-of.js'
 import { queueSentBy } from './sessions/send-sent-by.js'
 import { isMainAgentTask } from './org/main-stays-active.js'
 import { askedFieldTimes } from './task-field-times.js'
-import { hisCloseStands, wroteLate } from './sessions/person-delivery.js'
+import { hisChoiceStands, wroteLate } from './sessions/person-delivery.js'
 import { reportAfterReopen } from './org/ask-taken-report.js'
 import {
   consumeInterruptedWait, dropInterruptedWait, hasInterruptedWait, interruptedWaitLeftAt, markInterruptedByMessage,
@@ -226,10 +226,11 @@ export function applyPhase(task: Task, phase: TaskPhase, closer?: { person?: boo
     if (closer?.person) { task.completed_by_person = true; task.person_closed_at = task.phase_changed_at }
     else { delete task.completed_by_person; delete task.person_closed_at }
   }
+  if (phase === 'WAITING' && closer?.person) task.person_parked_at = new Date().toISOString()
 }
 
 /** The fields a phase clears (completed_at and a Done user_status off COMPLETE; the session slots on it). */
-export type PhaseClearedField = 'completed_at' | 'completed_by_person' | 'person_closed_at' | 'session_id' | 'plan_session_id' | 'exec_session_id' | 'user_status';
+export type PhaseClearedField = 'completed_at' | 'completed_by_person' | 'person_closed_at' | 'person_parked_at' | 'session_id' | 'plan_session_id' | 'exec_session_id' | 'user_status';
 
 /**
  * What a phase write derives besides phase and status, THE one rule both write paths
@@ -270,7 +271,7 @@ export function phaseDerivedFields(
     // ("waits on the user to install the build"). A reopen derives it again (user-status-sync).
     set.user_status = { state: 'done' };
     // A new close is nobody's until its writer says (applyPhase's closer): a mark of an earlier close never carries over.
-    return { set, clear: [...(task.completed_at ? [] : ['completed_by_person' as const, 'person_closed_at' as const]), 'session_id', 'plan_session_id', 'exec_session_id'] };
+    return { set, clear: [...(task.completed_at ? [] : ['completed_by_person' as const, 'person_closed_at' as const]), 'person_parked_at', 'session_id', 'plan_session_id', 'exec_session_id'] };
   }
   // Reopened: the first completion is kept before completed_at goes (a task completed before
   // first_completed_at existed has only completed_at; without this a reopen would lose it).
@@ -279,7 +280,7 @@ export function phaseDerivedFields(
   const report = reportAfterReopen(task.status_report, task.completed_at, nowIso);
   if (report) set.status_report = report;
   // Reopened: Done is no longer true; readers fall back to the phase until the sync derives it.
-  return { set, clear: task.user_status?.state === 'done' ? ['completed_at', 'completed_by_person', 'person_closed_at', 'user_status'] : ['completed_at', 'completed_by_person', 'person_closed_at'] };
+  return { set, clear: ['completed_at', 'completed_by_person', 'person_closed_at', ...(phase === 'WAITING' ? [] : ['person_parked_at' as const]), ...(task.user_status?.state === 'done' ? ['user_status' as const] : [])] };
 }
 
 // ── Phase migration (legacy data) ──
@@ -572,8 +573,8 @@ interface ApplySessionPhaseOpts {
    *  (task-field-times.ts), so what a person did after it and drains later still wins. */
   at?: number
   /** For 'session:input': when a person sent a message that waited for this server (a letter answered or a
-   *  line sent on the companion while it was away). It counts from then: a close they made after it stands,
-   *  nobody else's does (sessions/person-delivery.ts wroteLate). The words are delivered either way. */
+   *  line sent on the companion while it was away). It counts from then: a close or a park they made after it
+   *  stands, nobody else's does (sessions/person-delivery.ts wroteLate). The words are delivered either way. */
   sentAt?: number
 }
 
@@ -641,7 +642,7 @@ export async function applySessionPhase(
       .catch((err: unknown) => log.session.warn('a message that waited for this server: its time was not kept', { taskId, source, error: err instanceof Error ? err.message : String(err) }))
     // Nor does it reopen a lead that handed its project over since (org/retired-lead.ts).
     const retired = !!(await (await import('./org/retired-lead.js')).retiredLead(taskId))
-    opts = { ...opts, at, shouldApply: (cur) => cur.phase !== 'COMPLETE' || !(retired || hisCloseStands(cur, at)) }
+    opts = { ...opts, at, shouldApply: (cur) => !hisChoiceStands(cur, at) && !(retired && cur.phase === 'COMPLETE') }
   }
   const result = await movePhase(taskId, trigger, source, opts, (task) => { seen = task })
   // A message that would reopen a complete task, into one at work: no phase moves, so its time is kept

@@ -19,6 +19,7 @@
  */
 import { phaseAskedAt, phaseTimeOf } from '../task-field-times.js'
 import { isProgramRunTask, type Task } from '../types.js'
+import { reportAsksOwn } from '../user-ask-park.js'
 
 /** The source such a delivery is the task's input with: the one the leader's route gives a person (routeIsPerson). */
 export const PERSON_DELIVERY_SOURCE = 'mobile'
@@ -55,6 +56,27 @@ export function closeStands(task: Pick<Task, 'person_wrote' | 'field_at'>, close
 /** Whether the close the person themselves made of a task that reads complete was made after `at`, when they wrote. */
 export function hisCloseStands(task: Pick<Task, 'completed_by_person' | 'person_closed_at' | 'field_at' | 'phase_changed_at' | 'completed_at' | 'updated_at' | 'created_at'>, at: number): boolean {
   return !!task.completed_by_person && (Date.parse(task.person_closed_at ?? '') || phaseTimeOf(task)) > at
+}
+
+/** Whether what they made of the task themselves, a close or a park, came after `at`, when they wrote. */
+export function hisChoiceStands(task: Parameters<typeof hisCloseStands>[0] & Pick<Task, 'phase' | 'person_parked_at'>, at: number): boolean {
+  return task.phase === 'COMPLETE' ? hisCloseStands(task, at) : task.phase === 'WAITING' && (Date.parse(task.person_parked_at ?? '') || 0) > at
+}
+
+/**
+ * What becomes of their own park made at `parkAt` while no leader answered, against the row it drains
+ * into, as online: the end of a turn, a failure, an older wait's clock leave a parked task alone
+ * ('over'); their later message, a later ask for the task, and what the task has asked them since (a
+ * prompt: `promptAt`, its report) take it out ('drop'). 'merge': no such clock is kept, or the task is
+ * parked or complete already: the newer write wins (offline-merge/task-fields.ts).
+ */
+export function hisParkMeets(task: Pick<Task, 'phase' | 'person_wrote' | 'field_at' | 'status_report'>, parkAt: number, promptAt: number): 'over' | 'drop' | 'merge' {
+  const asked = phaseAskedAt(task)
+  if (parkAt <= asked || parkAt <= (Date.parse(task.person_wrote?.at ?? '') || 0)) return 'drop'
+  if (!asked || task.phase === 'WAITING' || task.phase === 'COMPLETE') return 'merge'
+  const report = task.status_report
+  const reportAt = reportAsksOwn(report) ? Date.parse(report?.turn_ended_at ?? '') || 0 : 0
+  return Math.max(promptAt, reportAt) > parkAt ? 'drop' : 'over'
 }
 
 /**
@@ -130,7 +152,9 @@ export async function personMessageDelivered(input: { sessionId: string; taskId?
   const reopens = complete && !closeStands(wrote, phaseAt, false) && !hisCloseStands(task, at)
   // A try before this one that stopped between the two phase writes left it at work at `at`.
   const halfDone = ended && task.phase === 'IN_PROGRESS' && phaseAt === at
-  if (reopens || halfDone || (!complete && ended && !movedSince)) {
+  // Parked before he wrote: his message ends the wait, as online.
+  const unparks = task.phase === 'WAITING' && phaseAt < at
+  if (reopens || halfDone || unparks || (!complete && ended && !movedSince)) {
     landed(await applySessionPhase(taskId, 'session:input', via, { sessionId, sendSource: source, reopenTerminal: true, at }))
     // No session is named: a retry of another turn of it holds nothing back here.
     if (ended || heardEnd) landed(await applySessionPhase(taskId, 'reconciler', via, { newPhase: 'NEED_ACTION', at }))

@@ -38,7 +38,7 @@ export const UNCOMPARED_TASK_FIELDS: Readonly<Record<string, string>> = {
   reopens: 'not drawn (Usage & Costs)', first_completed_at: 'not drawn (Usage & Costs)', completions: 'not drawn (Usage & Costs)',
   review_score: 'not drawn (Usage & Costs)',
   completed_by_person: 'not drawn (the health monitor reads it on the server)',
-  person_closed_at: 'not drawn (the away drain reads it on the server)', person_wrote: 'not drawn (the away drain)',
+  person_closed_at: 'not drawn (the away drain reads it on the server)', person_wrote: 'not drawn (the away drain)', person_parked_at: 'not drawn (the away drain)',
   needs_marked_at: 'drawn through user_status (a person\'s own Needs you)',
   ask_answered: 'drawn through user_status (an ask answered above leaves Needs you)',
   asks_answered: 'drawn through user_status, as ask_answered',

@@ -8,7 +8,7 @@
  *   companion's journal on another, in no promised order.
  *
  * The run is his and stays closed, by him. 2026-12-25: the end of the turn, heard first, was the newer
- * write, and what he had closed was his to read again (core/offline-merge/apply-fields.ts closeOver).
+ * write, and what he had closed was his to read again (core/offline-merge/apply-fields.ts phaseOver).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -23,7 +23,7 @@ const FIRST_BOOT = `
 `
 const WORDS = 'Also check the harbour gate'
 
-type Row = { phase: string; status: string; tags?: string[]; completed_by_person?: boolean }
+type Row = { phase: string; status: string; tags?: string[]; completed_by_person?: boolean; wait_until?: string }
 const onMac = async (): Promise<Row> => (await api(world.primary, `/api/tasks/${world.primary.out.taskId}`)).json.task
 const onCompanion = async (): Promise<Row | undefined> => (await phone(`/api/tasks/${world.primary.out.taskId}`)).json.task
 
@@ -45,24 +45,23 @@ function macLog(): string[] {
   return walk(world.primary.daemonDir).flatMap((f) => fs.readFileSync(f, 'utf8').split('\n'))
 }
 
-describe.skipIf(!liveWallsAvailable())('a program run he wrote to and closed on the companion while the Mac slept', () => {
+describe.skipIf(!liveWallsAvailable())('a program run he wrote to and closed, or parked, on the companion while the Mac slept', () => {
   beforeAll(() => setupTwinMac('wpc-', FIRST_BOOT), 400_000)
   afterAll(() => teardownTwinMac(), 600_000)
 
-  it('is his, and stays closed by him once the Mac is back', async () => {
-    await macIsUp()
-    await linkBothAliases()
-    await waitFor(async () => (await onCompanion())?.phase === 'IN_PROGRESS', 120_000, 'the run on the companion')
+  /** He writes to S and then edits the task (`edit`), both on the companion with the Mac asleep; the Mac returns and hears it all. */
+  async function writesThenEdits(words: string, edit: Record<string, unknown>, there: Record<string, unknown>): Promise<{ row: Row; heard: string }> {
+    await waitFor(async () => (await onCompanion())?.phase === 'IN_PROGRESS' || (await onCompanion())?.phase === 'NEED_ACTION', 120_000, 'the run on the companion')
     await macGoes('asleep')
     await waitFor(async () => !(await companionHearsMac()), 120_000, 'the companion to know the Mac does not answer')
 
-    await waitFor(async () => { const r = await phone(`/api/v1/sessions/${S}/messages`, { method: 'POST', body: JSON.stringify({ text: WORDS }) }); return r.status === 202 ? r : null }, 120_000, 'the companion to deliver his message')
-    await waitFor(() => inboxOf(world.devbox, S).some((m) => m.includes(WORDS)), 60_000, 'S to have his message')
+    await waitFor(async () => { const r = await phone(`/api/v1/sessions/${S}/messages`, { method: 'POST', body: JSON.stringify({ text: words }) }); return r.status === 202 ? r : null }, 120_000, 'his message to be taken')
+    await waitFor(() => inboxOf(world.devbox, S).some((m) => m.includes(words)), 60_000, 'S to have his message')
     await sleep(1_000)
-    const closed = await phone(`/api/v1/tasks/${world.primary.out.taskId}`, { method: 'PATCH', body: JSON.stringify({ status: 'done' }) })
-    expect(closed.status, closed.text).toBe(200)
-    expect(await onCompanion()).toMatchObject({ phase: 'COMPLETE' })
-    await waitFor(() => waiting('task-fields').length > 0, 40_000, 'the close in the companion\'s journal')
+    const edited = await phone(`/api/v1/tasks/${world.primary.out.taskId}`, { method: 'PATCH', body: JSON.stringify(edit) })
+    expect(edited.status, edited.text).toBe(200)
+    expect(await onCompanion()).toMatchObject(there)
+    await waitFor(() => waiting('task-fields').length > 0, 40_000, 'the edit in the companion\'s journal')
     expect(waiting('session-send-direct')).toMatchObject([{ sessionId: S, person: true }])
 
     await macReturns('asleep')
@@ -70,11 +69,27 @@ describe.skipIf(!liveWallsAvailable())('a program run he wrote to and closed on 
     await waitFor(() => waiting('task-fields').length + waiting('session-send-direct').length === 0, 180_000, 'the Mac to take the companion\'s records')
     // Long enough for the end of S's turn to be heard late too.
     await sleep(2 * T)
-    const heard = macLog().filter((l) => (l.includes(world.primary.out.taskId) || l.includes(S)) && /phase transition|queued fields|does not stand|companion fields|session-send|person/.test(l)).map((l) => l.slice(0, 330))
-    process.stdout.write(`person-close-mac-away: the Mac's order\n${heard.join('\n')}\n`)
-    const t = await onMac()
-    expect(t, heard.join('\n')).toMatchObject({ phase: 'COMPLETE', status: 'done', completed_by_person: true })
-    expect(t.tags ?? []).toEqual([])
+    const heard = macLog().filter((l) => (l.includes(world.primary.out.taskId) || l.includes(S)) && /phase transition|queued fields|does not stand|companion fields|session-send|person/.test(l)).join('\n')
+    process.stdout.write(`person-close-mac-away: the Mac's order\n${heard}\n`)
+    return { row: await onMac(), heard }
+  }
+
+  it('is his, and stays closed by him once the Mac is back', async () => {
+    await macIsUp()
+    await linkBothAliases()
+    const { row, heard } = await writesThenEdits(WORDS, { status: 'done' }, { phase: 'COMPLETE' })
+    expect(row, heard).toMatchObject({ phase: 'COMPLETE', status: 'done', completed_by_person: true })
+    expect(row.tags ?? []).toEqual([])
     expect(inboxOf(world.devbox, S).filter((m) => m.includes(WORDS))).toHaveLength(1)
+  }, 900_000)
+
+  it('and one he parked instead stays parked until his time', async () => {
+    // His message with the Mac up reopens it; its answer hands it back to him.
+    const again = await phone(`/api/v1/sessions/${S}/messages`, { method: 'POST', body: JSON.stringify({ text: 'And the harbour lights' }) })
+    expect(again.status, again.text).toBe(202)
+    await waitFor(async () => (await onMac()).phase === 'NEED_ACTION', 120_000, 'the answer to hand it back')
+    const until = new Date(Date.now() + 24 * 3_600_000).toISOString()
+    const { row, heard } = await writesThenEdits('Leave the lights for tomorrow', { phase: 'WAITING', wait_until: until }, { phase: 'WAITING' })
+    expect(row, heard).toMatchObject({ phase: 'WAITING', wait_until: until })
   }, 900_000)
 })
