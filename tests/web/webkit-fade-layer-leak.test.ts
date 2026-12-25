@@ -98,7 +98,6 @@ const KNOWN_FADES = new Map<string, Reason>([
   ["styles/keyboard-shortcuts.css .session-jump-badge animation", 'leaf'],
   ["styles/keyboard-shortcuts.css .shortcut-hint animation", 'leaf'],
   ["styles/notice-card.css .wn-notice animation", 'leaf'],
-  ["styles/org-threads.css .org-thread-split transition", 'leaf'],
   ["styles/org-threads.css .org-thread-move-note animation", 'leaf'],
   ["styles/overlay-family.css html .wn-overlay transition", 'overlay'],
   ["styles/overlay-family.css html .wn-dialog transition", 'overlay'],

@@ -43,7 +43,7 @@ export function changeWords(c: UndoableChange): { did: string; undone: string } 
     case 'split': return { did: `Split out of ${name}`, undone: `Back in ${name}` };
     case 'take': return { did: `${many ? `${c.count} messages` : '1 message'} moved here from ${name}`, undone: `${many ? 'Those messages are' : 'That message is'} back in ${name}` };
     case 'move': return { did: `Moved here from ${c.title}`, undone: `Back on ${c.title}` };
-    case 'group': return { did: 'grouped', undone: `No longer under ${name}` };
+    case 'group': return { did: 'grouped', undone: `No longer under ${name}` }; // empty-state-ok: what his Undo did
     case 'out': return { did: `Taken out from under ${name}`, undone: `Back under ${name}` };
   }
 }

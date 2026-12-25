@@ -74,7 +74,7 @@ describe('a box whose replies have no id yet', () => {
 });
 
 describe('the menu key', () => {
-  const draw = (more: Record<string, unknown>) => renderToStaticMarkup(createElement(CardBoxMenu, { label: 'More for this message', onShow: null, splits: [], ...more } as Parameters<typeof CardBoxMenu>[0]));
+  const draw = (more: Record<string, unknown>) => renderToStaticMarkup(createElement(CardBoxMenu, { label: 'More for this message', onShow: null, ...more } as Parameters<typeof CardBoxMenu>[0]));
   const NOT_YET = { waits: false, soon: true, onSelect: () => {} };
   it('is a place alone while there is nothing in it yet: unseen, unnamed, out of the tab order', () => {
     for (const html of [draw({ snooze: NOT_YET }), draw({ off: 'room' })]) {
@@ -87,9 +87,9 @@ describe('the menu key', () => {
     }
   });
   it('is drawn while something else is in it, and stays drawn, off, once his Snooze left it empty', () => {
-    const split = draw({ snooze: NOT_YET, splits: [{ key: 'a', label: 'Split out', onSelect: () => {} }] });
-    expect(split).toContain('aria-label="More for this message"');
-    expect(split).not.toMatch(/disabled|visibility/);
+    const filled = draw({ snooze: NOT_YET, regroups: [{ key: 'a', label: 'Keep apart', onSelect: () => {} }] });
+    expect(filled).toContain('aria-label="More for this message"');
+    expect(filled).not.toMatch(/disabled|visibility/);
     const off = draw({ off: 'key' });
     expect(off).toContain('disabled=""');
     expect(off).toContain('aria-label="More for this message"');
