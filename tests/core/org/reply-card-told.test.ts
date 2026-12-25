@@ -11,7 +11,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-card-told'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { LINE_TOLD_TEXTS, lostResultText, readRefusals, refusal, refusalText, resetToldRefusals, tellRefusals, threadIn, yieldedQuestionText, yieldedText } from '../../../src/core/org/reply-card-told.js'
+import { lineAnswers, LINE_TOLD_TEXTS, lostResultText, readRefusals, refusal, refusalText, resetToldRefusals, tellRefusals, threadIn, yieldedQuestionText, yieldedText } from '../../../src/core/org/reply-card-told.js'
 import { readCardTurn } from '../../../src/lib/card-turn.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { clearRiding, pendingRiding, ridingKeys } from '../../../src/core/sessions/status-riding.js'
@@ -125,6 +125,18 @@ describe('told once', () => {
     await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: END, refusals: [refusal.gone(card({ summary: 'Two metres.' }), why, true), refusal.unnamed('none')] })
     expect(ridingKeys(SID).sort()).toEqual([`card-line:${FENCE}:gone`, 'card-line:unnamed:none:unnamed'])
     expect(refusedRowsFor(TASK, SID).size).toBe(0)
+  })
+
+  it('a line that was written, with something to tell of it, only rides: never "not written" on its thread\'s row, never answered as refused', async () => {
+    const notices = [refusal.noUntil(card({ state: 'waiting' }), 'at most 4 h'), refusal.shortUntil(card({ thread: SHED, state: 'waiting', until: '1m' }), 'at least 5 minutes')]
+    const wrong = refusal.until(card({ state: 'waiting', until: 'soon' }), new Error('not a time'))
+    const told = await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: END, refusals: notices })
+    expect(told.map((r) => r.told)).toContain(true)
+    expect(pendingRiding(SID)?.text).toContain('you are woken in at most 4 h')
+    expect(refusedRowsFor(TASK, SID).size).toBe(0)
+    const answers = lineAnswers([...notices, wrong])
+    expect(answers.refused.map((r) => r.reason)).toEqual([wrong.reason])
+    expect(answers.notes.map((r) => r.reason)).toEqual(notices.map((r) => r.reason))
   })
 
   it('the same turn end announced again tells nothing; the same mistake at a later turn end is told again', async () => {

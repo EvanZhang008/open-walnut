@@ -188,10 +188,11 @@ it('a snoozed line with no time, or one already passed, waits four hours; no tim
   const first = await turnEnds(task, sid, line(''))
   expect((await thread()).state).toBe('pending')
   expect(await hours()).toBeCloseTo(4, 1)
-  expect(first.refused).toContainEqual(expect.objectContaining({ thread: id, reason: expect.stringContaining('you are woken in at most 4 h') }))
+  expect(first.notes).toContainEqual(expect.objectContaining({ thread: id, reason: expect.stringContaining('you are woken in at most 4 h') }))
+  expect(first.refused).toEqual([])
   const until = (await thread()).snoozed!.until
   // The time it has stands, and nothing is said again.
-  expect((await turnEnds(task, sid, line(''))).refused ?? []).toEqual([])
+  expect(await turnEnds(task, sid, line(''))).toMatchObject({ refused: [], notes: [] })
   expect((await thread()).snoozed!.until).toBe(until)
   const wrong = await turnEnds(task, sid, line(' until="2026-01-01T10:00:00Z"'))
   expect(await hours()).toBeCloseTo(4, 1)

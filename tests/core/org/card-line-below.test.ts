@@ -25,6 +25,7 @@ import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { cardsWithWords, turnLines } from '../../../src/core/org/turn-words.js'
 import { closedWhy } from '../../../src/core/org/reply-card-decision.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import { lineAnswers, type LineRefusal } from '../../../src/core/org/reply-card-told.js'
 
 const LEAD = 'lead-garden'
 const CHILD = 'child-pond'
@@ -86,13 +87,14 @@ describe('a line for a thread another node holds', () => {
     it('a working or waiting line is no news: the holder\'s words stay, only the TL;DR moves; an update or a result is written', async () => {
       const id = await childThread({ state: 'answered', reply: table })
       for (const state of ['working', 'waiting']) {
-        const told: unknown[] = []
+        const told: LineRefusal[] = []
         // No reply is written, so no word of its place is judged or told; a wait with no time hears when it is woken.
         await write([{ thread: id, part: step, latest: `Pond pumps: two of four checked (${state})`, state, continues: [57] }], told)
         const t = await threadOf(CHILD, id)
         expect(t.reply, state).toBe(table)
         expect(t.latest).toBe(`Pond pumps: two of four checked (${state})`)
-        expect(told, state).toEqual(state === 'waiting' ? [expect.objectContaining({ kind: 'until', key: 'until:none', thread: id })] : [])
+        expect(lineAnswers(told).refused, state).toEqual([])
+        expect(told, state).toEqual(state === 'waiting' ? [expect.objectContaining({ kind: 'until', key: 'until:none', thread: id, notice: true })] : [])
       }
       // A progress line with only a summary says it as the TL;DR.
       await write([{ thread: id, state: 'working', summary: 'Pond pumps: three of four checked' }])

@@ -47,7 +47,7 @@ import { LINE_TOLD, LINE_TOLD_ALWAYS, lineWordsCurrentNow, toldReason, type Line
 
 export type RefusalKind = 'until' | 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'newer' | 'turnunread' | 'said' | 'notapplied';
 
-/** A card line that was not written. */
+/** A card line that was not written, or (`notice`) one that was and whose session is told something of it. */
 export interface LineRefusal {
   kind: RefusalKind;
   /** The thread the line named, when it named one. */
@@ -71,6 +71,8 @@ export interface LineRefusal {
   question?: string;
   /** One of several refusals of one kind on one thread that each ride on their own (said: continues and replaces). */
   rideApart?: string;
+  /** The line was taken as given: this only tells what came of it. It is answered in `notes`, never as refused, and never marks the thread's row "not written". */
+  notice?: true;
   /** Its line put a decision to him, which he does not see now: told at once, as a note of its own. */
   decision?: true;
   /** Its reason stands whatever the turn (a thread he closed himself): told once by its key, not once per turn end (saidKey). */
@@ -80,8 +82,11 @@ export interface LineRefusal {
 /** A line that was not written, and why (one line, for the session or the log). */
 export interface CardRefusal { thread: string; reason: string }
 
-/** What applyReplyCards answers for its refusals. Pure. */
-export const refusalsAnswered = (rs: readonly LineRefusal[]): CardRefusal[] => rs.map((r) => ({ thread: r.thread ?? '', reason: r.reason }));
+/** What applyReplyCards answers: the lines that were not written, and beside them what it tells of the ones that were. Pure. */
+export const lineAnswers = (rs: readonly LineRefusal[]): { refused: CardRefusal[]; notes: CardRefusal[] } => {
+  const of = (notice: boolean) => rs.filter((r) => !!r.notice === notice).map((r) => ({ thread: r.thread ?? '', reason: r.reason }));
+  return { refused: of(false), notes: of(true) };
+};
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 const errorText = (err: unknown) => oneLine(err instanceof Error ? err.message : String(err));
@@ -108,11 +113,11 @@ export const refusal = {
   /** A snoozed line whose until the store refused: its state is written, and it waits until `runs`. */
   until: (c: CardTag, err: unknown, runs?: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: `until:${c.thread}:${c.until ?? ''}`, reason: `${c.thread}: the time you gave (until="${c.until ?? ''}") is not set: ${errorText(err)} ${runs ? `You are woken at ${runs} instead` : 'Nothing wakes you for it'}; give its snoozed line again with until="4h" or a time still to come to change that.` }),
   /** A snoozed line whose time is shorter than a session's snooze may be: the store made it longer (snoozeRaisedNote). */
-  shortUntil: (c: CardTag, words: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: 'until:short', reason: `${c.thread}: ${words}`, standing: true }),
+  shortUntil: (c: CardTag, words: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: 'until:short', reason: `${c.thread}: ${words}`, standing: true, notice: true }),
   /** A snoozed line with a time on a thread he put aside himself (hisSnoozeNote): his time stands. */
   hisSnooze: (c: CardTag, words: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: `until:his:${c.thread}`, reason: `${c.thread}: ${words}`, standing: true }),
   /** A snoozed line with no time: said once per session (`standing`), its thread is only the first it happened on. */
-  noUntil: (c: CardTag, hours: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: 'until:none', reason: `${c.thread} is snoozed with no time given: you are woken in ${hours} to look at it again (a parked task: when its own wait ends), so nothing waits forgotten; each time nothing new came the next wait is longer. Say until="2d" on the line to choose.`, standing: true }),
+  noUntil: (c: CardTag, hours: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: 'until:none', reason: `${c.thread} is snoozed with no time given: you are woken in ${hours} to look at it again (a parked task: when its own wait ends), so nothing waits forgotten; each time nothing new came the next wait is longer. Say until="2d" on the line to choose.`, standing: true, notice: true }),
   /** `standing`: as gone's (a thread he closed himself): told once, not every turn the line comes again. */
   close: (c: CardTag, err: unknown, standing = false): LineRefusal => ({ kind: 'close', thread: c.thread, key: `close:${closeKey(c)}`, reason: errorText(err), ...(standing ? { standing: true as const } : {}) }),
   /** `standing`: as gone's (a thread he closed himself): told once, not every turn the line comes again. */
@@ -346,8 +351,8 @@ export async function tellRefusals(input: { taskId: string; sessionId: string; r
       const ride = rideKey(r);
       if (!rideLine(sessionId, ride, rideText(text, input.via), now)) continue;
       r.told = true;
-      // A thread the question lists says it on its row instead (a closed or moved one is never listed).
-      const row = r.thread && r.kind !== 'gone' && r.kind !== 'unnamed' ? r.thread : undefined;
+      // A thread the question lists says it on its row instead (a closed or moved one is never listed; the row says "not written", so never a notice).
+      const row = r.thread && !r.notice && r.kind !== 'gone' && r.kind !== 'unnamed' ? r.thread : undefined;
       if (r.decision && r.thread) decisions.push({ thread: r.thread, text, ride, ...(row ? { row } : {}) });
       else if (row) noteRefusedRow(taskId, row, sessionId, { ride, text }, now);
     }
@@ -356,7 +361,7 @@ export async function tellRefusals(input: { taskId: string; sessionId: string; r
   } catch (err) {
     log.task.warn('reply card lines: refused lines not told', { taskId, sessionId, error: errorText(err) });
   }
-  log.task.info('reply card lines: refused', { taskId, sessionId, ...(input.via ? { via: input.via } : {}), refused: out.map((r) => ({ thread: r.thread, kind: r.kind, reason: r.reason, told: r.told ? 'now' : 'before' })) });
+  log.task.info('reply card lines: refused', { taskId, sessionId, ...(input.via ? { via: input.via } : {}), refused: out.map((r) => ({ thread: r.thread, kind: r.kind, reason: r.reason, ...(r.notice ? { notice: true } : {}), told: r.told ? 'now' : 'before' })) });
   return out;
 }
 
