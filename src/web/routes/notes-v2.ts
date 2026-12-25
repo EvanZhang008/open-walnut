@@ -51,7 +51,7 @@ import {
   normalizeTag,
   rebuildIndex,
   isRebuilding,
-  notesIndexBuilding,
+  notesIndexUnfinished,
   notesIndexBuilt,
   stopNotesIndexer,
   resetNotesIndexer,
@@ -121,17 +121,27 @@ export class NotesOpError extends Error {
 // notes-watcher.ts). interest-filtered so we don't wake on unrelated events.
 let indexBootstrapped = false
 let bootstrapWork: Promise<void> | null = null
+/** Why the index could not be started (its file cannot be opened), and when that was found. */
+let bootstrapFailure: { error: Error; at: number } | null = null
+/** An open can hold the event loop while the file is locked: a failed one is tried again at most this often. */
+const BOOTSTRAP_RETRY_MS = 10_000
+
+function startIndex(): void {
+  bootstrapFailure = null
+  bootstrapWork = import('../../core/notes-indexer.js')
+    .then(({ initNotesIndex }) => initNotesIndex())
+    .catch((err) => {
+      const error = err instanceof Error ? err : new Error(String(err))
+      bootstrapFailure = { error, at: Date.now() }
+      log.memory.warn('notes-index bootstrap failed', { error: error.message })
+    })
+}
+
 export function ensureIndexBootstrap(): void {
   if (indexBootstrapped) return
   indexBootstrapped = true
   resetNotesIndexer() // re-arm if a prior lifecycle stopped the reconciler
-  bootstrapWork = import('../../core/notes-indexer.js')
-    .then(({ initNotesIndex }) => initNotesIndex())
-    .catch((err) => {
-      log.memory.warn('notes-index bootstrap failed', {
-        error: err instanceof Error ? err.message : String(err),
-      })
-    })
+  startIndex()
   bus.subscribe(
     'notes-index-reconcile',
     (event) => {
@@ -154,11 +164,14 @@ export function ensureIndexBootstrap(): void {
  * The index started, open and holding every note. Everything that answers from the index waits here
  * first: its first use after a start that found it empty starts the build, and a rebuild clears it,
  * so a read that did not wait gave "no notes" with a 200 (2026-12-25, the "@" picker's Notes, which
- * then kept that answer for a minute). Throws when the index could not be built.
+ * then kept that answer for a minute). Throws when the index could not be opened or built; a later
+ * read tries again.
  */
 export async function notesIndexReady(): Promise<void> {
   ensureIndexBootstrap()
+  if (bootstrapFailure && Date.now() - bootstrapFailure.at >= BOOTSTRAP_RETRY_MS) startIndex()
   await bootstrapWork
+  if (bootstrapFailure) throw bootstrapFailure.error
   await notesIndexBuilt()
 }
 
@@ -1813,12 +1826,13 @@ export async function listNotesFlat(): Promise<{ notes: Array<{ id: string; titl
   ensureIndexBootstrap()
   await bootstrapWork
   await ensureNotesDir()
-  // While a build runs the index holds none of the notes, or some: every note comes from the files.
-  const building = notesIndexBuilding()
-  const rows = building ? [] : await listNotes()
+  // While a build runs, or after one failed, the index holds none of the notes, or some: every
+  // note comes from the files.
+  const unfinished = notesIndexUnfinished()
+  const rows = unfinished ? [] : await listNotes()
   // The one tree's map: a client that resolves path-form links itself follows an old path with it.
   const moves = noteMoves()
-  if (rows.length > 0 && !notesIndexBuilding()) {
+  if (rows.length > 0 && !notesIndexUnfinished()) {
     return {
       moves,
       notes: rows.map((r) => ({

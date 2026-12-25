@@ -8,7 +8,8 @@
  *  - each reader waits for the build and gives the rows of the whole vault, or (the flat list) gives
  *    every note from the vault's files; the status route says it is rebuilding;
  *  - a read after a build that failed builds again, and fails when it cannot, never "nothing";
- *  - a build a restart cut short runs again at the next start.
+ *  - a build a restart cut short runs again at the next start;
+ *  - an index that cannot be opened is a failure too.
  * The last test reads the source: a module that reads the index has to be named here, and a route
  * that reads it has to wait (notesIndexReady).
  */
@@ -189,6 +190,31 @@ describe('reads while the notes index is being built', () => {
     const found = await getJson('/api/notes-v2/search?q=garden&mode=string')
     expect(paths(found.body.results)).toContain('garden.md')
     expect(ni.getIndexMeta(ni.REBUILD_UNFINISHED_META)).toBe('0')
+  })
+
+  it('an index that cannot be opened is said as a failure, and is opened again later, not built again', async () => {
+    await getJson('/api/notes-v2/tags')
+    const built = ni.getIndexMeta('last_full_rebuild')
+    expect(built).toBeTruthy()
+    await settleIndexBootstrap()
+    __resetMentionSourceCaches()
+    await fs.rename(ni.NOTES_INDEX_PATH, `${ni.NOTES_INDEX_PATH}.aside`)
+    await fs.mkdir(ni.NOTES_INDEX_PATH) // a folder in its place: SQLite cannot open it
+
+    for (const url of ['/api/notes-v2/search?q=garden&mode=string', '/api/notes-v2/tags', '/api/v1/notes/tags/plants/notes', '/api/notes-v2/backlinks/garden.md']) {
+      expect((await getJson(url)).status, url).toBe(500)
+    }
+    expect((await getJson('/api/mention-sources/notes/search?q=garden&limit=6')).body).toMatchObject({ items: [], error: 'failed' })
+    expect(paths((await getJson('/api/notes-v2/list')).body.notes)).toEqual(['garden.md', 'shed.md'])
+    await expect(rebuildIndex(), 'a rebuild with no index to write').rejects.toThrow('could not be opened')
+    resetNotesIndexer()
+
+    await fs.rmdir(ni.NOTES_INDEX_PATH)
+    await fs.rename(`${ni.NOTES_INDEX_PATH}.aside`, ni.NOTES_INDEX_PATH)
+    const now = Date.now.bind(Date)
+    vi.spyOn(Date, 'now').mockImplementation(() => now() + 60_000) // past the wait between two tries
+    expect((await getJson('/api/notes-v2/tags')).body.tags).toEqual([{ tag: 'plants', count: 1 }])
+    expect(ni.getIndexMeta('last_full_rebuild')).toBe(built)
   })
 })
 

@@ -202,6 +202,17 @@ export function getNotesIndexDb(): DatabaseType | null {
 }
 
 /**
+ * The index, open. One that could not be opened is tried again here: getNotesIndexDb tries once and
+ * answers null from then on, which its callers read as an index with no rows. Throws when it cannot be.
+ */
+export function openNotesIndexOrThrow(): DatabaseType {
+  if (!db) initAttempted = false
+  const d = getNotesIndexDb()
+  if (!d) throw new Error('The notes index could not be opened')
+  return d
+}
+
+/**
  * The update triggers of an index made before they named their columns: `AFTER UPDATE ON notes`
  * ran for every update, so one that changed only a row's stat took the note's whole body out of
  * the full-text index and put it back, each in its own transaction.

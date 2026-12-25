@@ -36,6 +36,7 @@ import {
   resolveLinkTargets,
   reresolveAllEdges,
   setIndexMeta,
+  openNotesIndexOrThrow,
   REBUILD_UNFINISHED_META,
   clearAll,
   listNoteSyncMeta,
@@ -489,9 +490,12 @@ export function isRebuilding(): boolean {
 let structureBuild: Promise<void> | null = null
 let buildFailure: Error | null = null
 
-/** Whether a build runs that has yet to write every note and link: the index holds none of them, or some. */
-export function notesIndexBuilding(): boolean {
-  return structureBuild !== null
+/**
+ * Whether the index holds none of the notes, or some: a build runs that has yet to write every note
+ * and link, or the last one failed.
+ */
+export function notesIndexUnfinished(): boolean {
+  return structureBuild !== null || buildFailure !== null
 }
 
 /**
@@ -640,6 +644,8 @@ async function performRebuild(options: RebuildIndexOptions): Promise<void> {
   }
   try {
     if (stopped) return
+    // With no index every write below does nothing, and the build would end as if it had written the notes.
+    if (bootPolicy('notes-indexer')) openNotesIndexOrThrow()
     await withFileLock(NOTES_INDEX_PATH, async () => {
       setIndexMeta(REBUILD_UNFINISHED_META, '1')
       clearAll()
@@ -830,12 +836,13 @@ export async function initNotesIndex(): Promise<void> {
   // A host replica keeps no notes index: its notes live in the daemon's copy (WP6).
   if (!bootPolicy('notes-indexer')) return
   log.memory.info('notes-index: started')
-  const { getNotesIndexDb, readSchemaVersion, NOTES_INDEX_SCHEMA_VERSION, hasNotes, getIndexMeta } =
+  const { openNotesIndexOrThrow, readSchemaVersion, NOTES_INDEX_SCHEMA_VERSION, hasNotes, getIndexMeta } =
     await import('./notes-index.js')
   if (stopped) return // stopped while loading: never open (and create) the index in a torn-down dir
   const persisted = readSchemaVersion()
-  // Open (creates tables + records current schema_version).
-  getNotesIndexDb()
+  // Open (creates tables + records current schema_version). One that cannot be opened is a failed
+  // start, which its readers are told (notesIndexReady), never an index with no notes.
+  openNotesIndexOrThrow()
   const stale = persisted !== null && persisted < NOTES_INDEX_SCHEMA_VERSION
   // A build the last process did not finish left some of the notes: built again, not taken as whole.
   const unfinished = getIndexMeta(REBUILD_UNFINISHED_META) === '1'
