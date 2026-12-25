@@ -69,7 +69,7 @@ export const quoted = (s: string, max: number): string => {
 };
 const taskName = (node: string, all: readonly Task[]): string => `"${quoted(all.find((t) => t.id === node)?.title ?? node, 80)}" (${node})`;
 
-/** The call that reads the card `threadId` of `node` as written: without its task the op looks on the reader's own Threads. It opens the card to any session, so it is named only to a task that may be told it (mayBeTold). */
+/** The call that reads the card `threadId` of `node` as written: without its task the op looks on the reader's own Threads. It answers any session, also one a note tells nothing of the card but its ids (mayBeTold). */
 export const readCard = (threadId: string, node: string): string => `thread_get {"id":"${threadId}","task":"${node}"}`;
 
 /** The card by its id, its title when known, and its task. */
@@ -225,6 +225,6 @@ export async function pointerEndLine(task: Task | null | undefined): Promise<str
   const what = other ? `${end.how === 'changed' ? 'has asked him in other words since' : `${endWords(end)}. It had asked him in other words`}, he replied there, and nobody read whether that was to your decision`
     : `${endWords(end)}, and ${lost ? 'what he may have written there to it could not be read' : 'he wrote nothing there to it'}`;
   const went = end.how === 'merged' || end.how === 'moved';
-  const first = !lost && !other ? '' : went ? (end.to ? 'read the card it went into first, ' : '') : told ? `read it first (${readCard(read.card.id, ref.taskId)}), ` : '';
+  const first = !lost && !other ? '' : went ? (end.to ? 'read the card it went into first, ' : '') : end.how !== 'gone' ? `read it first (${readCard(read.card.id, ref.taskId)}), ` : '';
   return `You had left this decision to ${cardFor(read.card, ref.taskId, all, told)}. That card ${what}, so your own ask is before him again: ${first}keep it only if you still need it, and do not point at that card.`;
 }

@@ -490,7 +490,7 @@ export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnsw
   return over({ how: 'gone' });
 }
 
-/** The note that the place a task left its decision to ended. `tell`: its words now may be told (the privacy rule); else no call that reads it is named either, since such a call answers any session. `why`: what happened to its card, and `signIn`: that was the sign-in card, whose letters say this (letter-pointer.ts signInCardOver). Pure. */
+/** The note that the place a task left its decision to ended. `tell`: its words now may be told (card-end.ts mayBeToldIn); else it is named by ids alone, with the call that reads it in place of its words. `why`: what happened to its card, and `signIn`: that was the sign-in card, whose letters say this (letter-pointer.ts signInCardOver). Pure. */
 export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tell: boolean, why?: CardEnd | null, signIn?: Awaited<ReturnType<typeof signInCardOver>>): string {
   // The place's title of now is its words too: told only when they may be.
   const whose = tell ? `${flat(keeperTitle, 40)} (${m.node})` : `the task ${m.node}`;
@@ -502,14 +502,14 @@ export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tel
     const chose = flat(ended.chose, 80);
     return [
       first,
-      tell ? `${who} at ${ended.at.slice(5, 16).replace('T', ' ')} UTC: ${ended.pressed ? pressedThere(chose) : `"${chose}"`}.` : `${who}. Ask that task what was chosen (task_send).`,
+      tell ? `${who} at ${ended.at.slice(5, 16).replace('T', ' ')} UTC: ${ended.pressed ? pressedThere(chose) : `"${chose}"`}.` : `${who} (${read}).`,
       'Act on that choice, only for what that place asked, and do not ask him again. If your work needs another decision, ask that one.',
     ].join('\n');
   }
   if (ended.how === 'spoke') {
     return [
       first,
-      `That place no longer asks him that, and he wrote ${ended.chat ? "in that task's chat" : 'on that card'} at ${ended.at.slice(5, 16).replace('T', ' ')} UTC, after you were told. ${tell ? `Read what he wrote first (${ended.chat ? `task_history ${m.node}` : read})` : 'Ask that task what he wrote (task_send)'}.`,
+      `That place no longer asks him that, and he wrote ${ended.chat ? "in that task's chat" : 'on that card'} at ${ended.at.slice(5, 16).replace('T', ' ')} UTC, after you were told. Read what he wrote first (${ended.chat ? `task_history ${m.node}` : read}).`,
       'If it answers that decision, act on it, only for what that place asked, and do not ask him again. If a card, a status or a reply of yours still waits for his answer to it, correct that in this turn.',
       'Ask him yourself only for what his words there leave open.',
     ].join('\n');
@@ -518,13 +518,12 @@ export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tel
     return [
       first,
       `That place asks him in other words now, and it could not be read whether that is still the decision you left to it${tell && ended.now ? `: "${flat(ended.now, ASK_MAX)}"` : ''}.`,
-      `${tell ? `Read it there (${read}). If it still asks your decision, take your own ask off him and ask that task for his answer (task_send)`
-        : 'Ask that task whether it still asks your decision (task_send). If so, take your own ask off him and ask that task for his answer'}; else ask yours yourself. You are told this once.`,
+      `Read it there (${read}). If it still asks your decision, take your own ask off him and ask that task for his answer (task_send); else ask yours yourself. You are told this once.`,
     ].join('\n');
   }
   const closed = why ? `that card ${endWords(why)}` : 'the place was closed or taken back';
   // A card that is gone is found by no call.
-  const more = [...(tell && why?.how !== 'gone' ? [`${read} says why`] : []), ...(m.threadId ? [] : ["he may have answered in that task's chat"])].join('; ');
+  const more = [...(why?.how !== 'gone' ? [`${read} says why`] : []), ...(m.threadId ? [] : ["he may have answered in that task's chat"])].join('; ');
   const noAnswer = `${closed}, and no answer of his is recorded there${more ? ` (${more})` : ''}`;
   if (signIn) {
     const over = signIn === 'signed_in' ? 'he signed in on your machine' : why?.how === 'closed' && why.byHim ? closed : signIn === 'none_asks' ? 'no letter on that card asks for a sign-in any more' : noAnswer;

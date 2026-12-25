@@ -494,7 +494,7 @@ describe('what the review of 2026-12-23 found: the mark outlives the first note,
   })
 
   for (const wrote of [false, true]) {
-    it(`the card lists a private task by the time it ends${wrote ? ', and he wrote there' : ''}: the note names no call that reads it, and none of its words`, async () => {
+    it(`the card lists a private task by the time it ends${wrote ? ', and he wrote there' : ''}: the note names it by ids, with none of its words and the call that reads it`, async () => {
       const [card, askId] = wrote ? ['th-c0090001', 'ak-herb0001'] : ['th-c0090002', 'ak-herb0002']
       const k = await taskWithSession(wrote ? 'Herb spiral' : 'Herb box', 'Orchard', orchardLead)
       const p = await taskWithSession('Family matter', 'Orchard', orchardLead)
@@ -509,11 +509,13 @@ describe('what the review of 2026-12-23 found: the mark outlives the first note,
       await changeCard(k.id, card!, { state: 'answered', options: undefined, title: 'Birthday surprise', reply: 'Settled.', tasks: [p.id] })
       expect(await pass()).toEqual([w.id])
       const note = sent[0]!.text
-      expect(note).not.toMatch(READS)
       expect(note).not.toMatch(/irthday|Herb|bricks|terrace/)
       expect(note).toContain(`on the card ${card} of the task ${k.id}, and to leave that decision to it.`)
-      expect(note).toMatch(wrote ? /he wrote on that card at \d\d-\d\d \d\d:\d\d UTC, after you were told\. Ask that task what he wrote \(task_send\)\.\n/
-        : /It no longer waits on him there: that card asks him nothing any more: its task settled it or put it aside, and no answer of his is recorded there\.\n/)
+      expect(note).toMatch(wrote ? /he wrote on that card at \d\d-\d\d \d\d:\d\d UTC, after you were told\. Read what he wrote first \(thread_get \{[^}]*\}\)\.\n/
+        : /It no longer waits on him there: that card asks him nothing any more: its task settled it or put it aside, and no answer of his is recorded there \(thread_get \{[^}]*\} says why\)\.\n/)
+      const read = await runRead(note, w.sid)
+      expect(read).toMatchObject({ ok: true, id: card })
+      expect(read.text).toContain(wrote ? 'The bricks are for the birthday.' : 'Settled.')
     })
   }
 
@@ -535,22 +537,24 @@ describe('what the review of 2026-12-23 found: the mark outlives the first note,
     expect(told[0]).toBe(told[1])
   })
 
-  it('every end of a place whose words may not be told: no call that reads it, and what to do instead', () => {
+  it('every end of a place whose words may not be told: the call that reads it, and none of its words', () => {
     const at = '2026-12-22T10:00:00.000Z'
     for (const where of [{ threadId: 'th-0a0a0a0a' }, {}]) {
       const m = { ask: '', with: 'n1', at, node: 'n1', said: 'Restart the greenhouse computer tonight?', ...where }
+      const read = 'threadId' in where ? 'thread_get {"id":"th-0a0a0a0a","task":"n1"}' : 'task_get n1'
       const quiet = (over: object, ended: object) => endedBody({ ...m, ...over }, ended as never, 'Greenhouse heating', false)
       const answered = quiet({}, { how: 'answered', chose: 'Tonight', at })
-      expect(answered).toContain('\nHe answered it there. Ask that task what was chosen (task_send).\nAct on that choice, ')
+      expect(answered).toContain(`\nHe answered it there (${read}).\nAct on that choice, `)
       const byLead = quiet({}, { how: 'answered', chose: 'Tonight', at, by: 'Orchard lead' })
-      expect(byLead).toContain('\nOrchard lead answered it there in his place. Ask that task what was chosen (task_send).\n')
+      expect(byLead).toContain(`\nOrchard lead answered it there in his place (${read}).\n`)
       const chat = quiet({}, { how: 'spoke', at, chat: true })
-      expect(chat).toContain("he wrote in that task's chat at 12-22 10:00 UTC, after you were told. Ask that task what he wrote (task_send).\n")
+      expect(chat).toContain("he wrote in that task's chat at 12-22 10:00 UTC, after you were told. Read what he wrote first (task_history n1).\n")
       const unread = quiet({ apart: 'unread' }, { how: 'changed', now: 'Order a second heater?' })
-      expect(unread).toContain('\nAsk that task whether it still asks your decision (task_send). If so, take your own ask off him and ask that task for his answer; else ask yours yourself. You are told this once.')
+      expect(unread).toContain(`\nRead it there (${read}). If it still asks your decision, take your own ask off him and ask that task for his answer (task_send); else ask yours yourself. You are told this once.`)
       const gone = quiet({}, { how: 'gone' })
-      expect(gone).toContain(`no answer of his is recorded there${'threadId' in where ? '' : " (he may have answered in that task's chat)"}.\n`)
-      for (const note of [answered, byLead, chat, unread, gone, quiet({}, { how: 'changed', now: 'Order a second heater?' })]) expect(note).not.toMatch(/thread_get|task_get|task_history|Tonight|heater|Greenhouse/)
+      expect(gone).toContain(`no answer of his is recorded there (${read} says why${'threadId' in where ? '' : "; he may have answered in that task's chat"}).\n`)
+      expect(endedBody(m, { how: 'gone' }, 'Greenhouse heating', false, { how: 'gone' })).not.toMatch(READS)
+      for (const note of [answered, byLead, chat, unread, gone, quiet({}, { how: 'changed', now: 'Order a second heater?' })]) expect(note).not.toMatch(/Tonight|heater|Greenhouse/)
     }
   })
 

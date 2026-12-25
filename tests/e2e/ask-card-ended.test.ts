@@ -14,8 +14,8 @@
  * no ask back on him.
  *
  *   READERS  the card listed another task and took another title after the subtask pointed at it. A subtask
- *            of another project, with a private task on the card: every note and line names it by ids alone
- *            and hands no call that reads it. One of the holder's own project: today's words, and the very
+ *            of another project, with a private task on the card: every note and line names it by ids alone,
+ *            with the call that reads it in place of its words. One of the holder's own project: today's words, and the very
  *            same ones whether the holder and that task carry the private mark or not
  *
  * What's real: server, task store, threads store, the report route, the status sync. Mocked:
@@ -51,6 +51,7 @@ import { completeClosedThread } from '../../src/core/org/thread-complete-close.j
 import { replyOnThread } from '../../src/core/org/thread-reply.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
+import { executeOp } from '../../src/ops/index.js'
 import { SessionHealthMonitor } from '../../src/core/session-health-monitor.js'
 import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
@@ -471,9 +472,25 @@ async function lists(c: Case, who: Reader, over: Partial<OrgThread> = {}): Promi
 }
 const byIds = (c: Case) => `ard ${c.th} of the task ${c.holder}`
 const byName = (c: Case, title = TITLE) => `ard ${c.th} "${title}" of "Planner of bed ${c.th.slice(-4)}" (${c.holder})`
-/** Nothing of the card, its task or his words there, and no call that opens it. */
+/** Nothing of the card, its task or his words there. */
 const tellsNothing = (text: string) => {
-  for (const w of ['urprise', 'swing', 'Planner of bed', 'Plant bed', 'What would each cost', 'thread_get', 'task_history', 'task_get']) expect(text).not.toContain(w)
+  for (const w of ['urprise', 'swing', 'Planner of bed', 'Plant bed', 'What would each cost']) expect(text).not.toContain(w)
+}
+const CALL = (c: Case) => `thread_get {"id":"${c.th}","task":"${c.holder}"}`
+/** The one call `text` names, run as it is written by the subtask's session: the card it reads, whole. */
+async function runs(c: Case, text: string): Promise<string> {
+  const calls = [...text.matchAll(/thread_get (\{.*?\})/g)].map((m) => m[1]!)
+  expect(calls, text).toHaveLength(1)
+  const got = await executeOp('thread_get', JSON.parse(calls[0]!), { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: c.s.sid })
+  expect(got.ok, JSON.stringify(got)).toBe(true)
+  return JSON.stringify(got)
+}
+/** The same for a card that ended as `how`: one that left only a pointer is read where it is now while the switch that made it one is on; off since, the read still says which task has the card. */
+async function runsAfter(how: string, c: Case, text: string): Promise<string> {
+  if (!/leaving a pointer|of another area/.test(how)) return runs(c, text)
+  expect(await runs(c, text)).toMatch(/"movedTo":\{"task":"[^"]+"/)
+  await popUp(true)
+  try { return await runs(c, text) } finally { await popUp(false) }
 }
 const lineOf = async (c: Case) => (await sameAskQuestionFor(c.s.id)).split('\n').find((l) => l.startsWith('You had left this decision to')) ?? ''
 /** Gone from the list, nothing is known of the card any more: its task alone is asked about. */
@@ -504,8 +521,15 @@ describe('a card that lists another task and has another title since', () => {
     }
     if (unknown(how)) return
     expect(notes(hidden)[1]).toContain(`The c${byIds(hidden)}, which you said asks your decision, `)
-    expect(notes(hidden)[1]).toContain('He wrote nothing there to your decision after what you were told.')
     tellsNothing(notes(hidden)[1]!)
+    // Its task is gone, and the card with it: nothing would be found.
+    if (/is no longer there/.test(notes(hidden)[1]!)) {
+      expect(notes(hidden)[1]).toContain('He wrote nothing there to your decision after what you were told.\n')
+      expect(notes(hidden)[1]).not.toContain('thread_get')
+      return
+    }
+    expect(notes(hidden)[1]).toContain(`He wrote nothing there to your decision after what you were told (${CALL(hidden)} reads that card).\n`)
+    expect(await runsAfter(how, hidden, notes(hidden)[1]!)).toContain('What would each cost?')
   })
 
   it.each(ENDINGS)('$how: the line that says why its own ask is back', async ({ how, end, says }) => {
@@ -518,6 +542,7 @@ describe('a card that lists another task and has another title since', () => {
     if (!/is no longer there/.test(why)) expect(why).toContain(`You had left this decision to c${byName(shown)}. That card `)
     if (unknown(how)) return
     expect(byId).toContain(`You had left this decision to c${byIds(hidden)}. That card `)
+    expect(byId).not.toContain('thread_get')
     tellsNothing(byId)
   })
 
@@ -551,9 +576,9 @@ describe('a card that lists another task and has another title since', () => {
     expect(notes(c)).toHaveLength(1)
     const note = notes(c)[0]!
     expect(note).toContain('That card was closed by him: if you still need him, ask it as a new decision.')
-    if (!hides) return expect(note).toContain(`(the start is cut: thread_get {"id":"${c.th}","task":"${c.holder}"} reads the whole)`)
-    expect(note).toContain('(the start is cut: ask that task for the whole (task_send))')
-    tellsNothing(note)
+    expect(note).toContain(`(the start is cut: ${CALL(c)} reads the whole)`)
+    expect(await runs(c, note)).toContain('Garlic. Water it well.')
+    if (hides) tellsNothing(note)
   })
 
   // Settled with no question of its own: a Follow up there names no decision, and nothing says it is still about this one.
@@ -566,8 +591,9 @@ describe('a card that lists another task and has another title since', () => {
     await vi.waitFor(() => expect(notes(c)).toHaveLength(2), { timeout: 5000 })
     const note = notes(c)[1]!
     if (!hides) return expect(note).toContain(`He wrote again on c${byName(c)}, which you said asks your decision.\nOnly his new words: "${SECRET}"\nIf they decide yours`)
-    expect(note).toContain(`He wrote again on c${byIds(c)}, which you said asks your decision.\nAsk that task what he wrote (task_send).\nIf they decide yours`)
+    expect(note).toContain(`He wrote again on c${byIds(c)}, which you said asks your decision.\nRead what he wrote there (${CALL(c)}).\nIf they decide yours`)
     tellsNothing(note)
+    expect(await runs(c, note)).toContain(SECRET)
   })
 
   it.each(READERS)('his answer to the decision, then words on what the card is about by now: a subtask $which is told both', async ({ who, hides }) => {
@@ -581,8 +607,30 @@ describe('a card that lists another task and has another title since', () => {
     expect(notes(c)).toHaveLength(1)
     const note = notes(c)[0]!
     if (!hides) return expect(note).toContain(`He wrote there: "Garlic, all of it. / ${SECRET}"\n`)
-    expect(note).toContain('He wrote there: "Garlic, all of it." He wrote more there: ask that task what (task_send).\n')
+    expect(note).toContain(`He wrote there: "Garlic, all of it." He wrote more there: read it (${CALL(c)}).\n`)
     tellsNothing(note)
+    expect(await runs(c, note)).toContain(SECRET)
+  })
+
+  const LEAVES = ENDINGS.filter((e) => /^(closed by him|merged into another|merged into a card of|moved to|handed to|on a task that was deleted)/.test(e.how))
+  it.each(LEAVES)('he wrote there on what the card is about by then, and it is $how before a subtask of another project could be told: the call reads his words, and none is named once the card is gone', async ({ how, end }) => {
+    const c = await told()
+    await away(c)
+    await lists(c, 'stranger', settled)
+    await tick()
+    await fileThreadMessage(c.holder, { text: SECRET, images: [], via: 'follow-up', threadId: c.th, at: now(), key: `left-${c.th}` })
+    await tick()
+    await end(c)
+    await hears(c)
+    expect(notes(c)).toHaveLength(2)
+    const note = notes(c)[1]!
+    tellsNothing(note)
+    if (how.startsWith('on a task that was deleted')) {
+      expect(note).not.toContain('thread_get')
+      return
+    }
+    expect(note).toContain(`He wrote again on c${byIds(c)}, which you said asks your decision.\nRead what he wrote there (${CALL(c)}).\nIf they decide yours`)
+    expect(await runsAfter(how, c, note)).toContain(SECRET)
   })
 
   it('a private card was merged into it, with his words on that: only what he wrote on the card itself is quoted', async () => {
@@ -597,8 +645,9 @@ describe('a card that lists another task and has another title since', () => {
     await fileThreadMessage(c.holder, { text: 'Garlic, all of it.', images: [], via: 'follow-up', threadId: c.th, at: now(), key: `own-${c.th}` })
     await hears(c)
     expect(notes(c)).toHaveLength(1)
-    expect(notes(c)[0]).toContain(`He replied on c${byIds(c)}, which you said asks your decision.\nHe wrote there: "Garlic, all of it." He wrote more there: ask that task what (task_send).\n`)
+    expect(notes(c)[0]).toContain(`He replied on c${byIds(c)}, which you said asks your decision.\nHe wrote there: "Garlic, all of it." He wrote more there: read it (${CALL(c)}).\n`)
     tellsNothing(notes(c)[0]!)
+    expect(await runs(c, notes(c)[0]!)).toContain(SECRET)
   })
 
   for (const left of ['closed', 'open'] as const) {
@@ -615,10 +664,11 @@ describe('a card that lists another task and has another title since', () => {
         `You had left this decision to c${hides ? byIds(c) : byName(c)}. That card `,
         left === 'closed' ? 'was closed. It had asked him in other words' : 'has asked him in other words since',
         ', he replied there, and nobody read whether that was to your decision, so your own ask is before him again: ',
-        hides ? '' : `read it first (thread_get {"id":"${c.th}","task":"${c.holder}"}), `,
+        `read it first (${CALL(c)}), `,
         'keep it only if you still need it, and do not point at that card.',
       ].join(''))
       expect(why).not.toContain('Buy the swing')
+      expect(await runs(c, why)).toContain(SECRET)
       if (hides) tellsNothing(why)
     })
   }

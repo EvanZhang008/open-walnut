@@ -373,7 +373,7 @@ describe('a lead files its card again, and nothing links the new one to the old'
     ['lists a task under the private mark, the follower of the lead\'s own', true, false],
     ['lists another task it may be told of', false, false],
   ] as const) {
-    it(`the card asks another matter in the end and ${what}, he answers that and it closes: the note ${hides ? 'names no call, no title and no word of it' : 'has the call that reads it, and the call works'}`, async () => {
+    it(`the card asks another matter in the end and ${what}, he answers that and it closes: the note has the call that reads it, and the call works${hides ? ', with no title and no word of it' : ''}`, async () => {
       const { th, follower } = await pair('Told, then another matter')
       await fileThreadMessage(lead, { text: 'What does it cost?', images: [], via: 'follow-up', threadId: th, at: new Date().toISOString(), key: `typed-${th}` })
       await settle()
@@ -396,18 +396,12 @@ describe('a lead files its card again, and nothing links the new one to the old'
       expect(note).not.toMatch(/Signed this morning|What does it cost/)
       expect(note).not.toContain(AGAIN)
       const read = /thread_get (\{.*?\})/.exec(note)
-      if (hides) {
-        expect(read).toBeNull()
-        expect(note).not.toContain('Read it first')
-        expect(note).not.toMatch(/Surprise bed|_get|task_history/)
-        expect(note).toContain([
-          `The card ${th} of the task ${lead}, which you said asks your decision, was closed.`,
-          'It had asked him in other words, he replied there after you were told, and nobody read whether that was to your decision.',
-          'If you still need your decision, ask him yourself, as a new one: nothing on that card will wake you for it.',
-        ].join('\n'))
-        return
-      }
-      expect(note).toContain(`The card ${th} "Surprise bed plan" of `)
+      if (hides) expect(note).not.toMatch(/Surprise bed|Allotment VP/)
+      expect(note).toContain([
+        `The card ${th} ${hides ? `of the task ${lead}` : `"Surprise bed plan" of "${PROJECT} VP" (${lead})`}, which you said asks your decision, was closed.`,
+        'It had asked him in other words, he replied there after you were told, and nobody read whether that was to your decision.',
+        '',
+      ].join('\n'))
       expect(note).toContain(`Read it first (thread_get {"id":"${th}","task":"${lead}"}). If that decides yours`)
       const got = await executeOp('thread_get', JSON.parse(read![1]!), { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: follower.sid })
       expect(got).toMatchObject({ ok: true, result: { thread: { id: th } } })

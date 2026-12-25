@@ -72,7 +72,7 @@ export function wordsOf(replies: readonly Pick<ThreadMessage, 'at' | 'text'>[]):
   return { words: cut ? `\u2026${said.slice(1 - WORDS_MAX).join('')}` : said.join(''), cut };
 }
 
-/** What the task does about a card that ended with no new words of his it could be told. `readIt`: the call that reads the card, none where it may not be told it. */
+/** What the task does about a card that ended with no new words of his it could be told. `readIt`: the call that reads the card, none for one that is gone. */
 function whatNow(end: CardEnd, unread: boolean, readIt: string | undefined): string {
   if ('own' in end) return 'It is yours now, and what he writes there reaches you: read it, act on what he wrote, and ask him there if you still need your decision.';
   const first = end.how === 'merged' || end.how === 'moved' ? (end.to ? 'Read the card it went into first. ' : '') : readIt ? `Read it first (${readIt}). ` : '';
@@ -84,16 +84,16 @@ function whatNow(end: CardEnd, unread: boolean, readIt: string | undefined): str
 }
 
 /**
- * The note. `told`: the task may be told that card now (mayBeTold); else it names the card by ids alone,
- * hands no call that reads it and quotes nothing of it, but for his words that are to its own decision for
- * certain (repliesToPointed): what it waits for, and all a task gets from the card of a lead whose project
- * syncs, which is itself kept from that service. Pure.
+ * The note. `told`: the task may be told that card now (mayBeTold); else it names the card by ids alone
+ * and, in place of its words, the call that reads it, which answers any session. Quoted then are only his
+ * words that are to its own decision for certain (repliesToPointed): what it waits for. Pure.
  */
 function noteOf(card: OrgThread, node: string, all: readonly Task[], { ref, replies, again, end, before, unread }: CardNews, told: boolean): { from: string; note: string; body: string } {
   const place = cardFor(card, node, all, told);
-  const readIt = told ? readCard(card.id, node) : undefined;
+  // A card that is gone is found by no call.
+  const readIt = end?.how === 'gone' ? undefined : readCard(card.id, node);
   if (!replies.length && end) {
-    const wrote = told && before?.length ? `: "${wordsOf(before).words}"` : '';
+    const wrote = !before?.length ? '' : told ? `: "${wordsOf(before).words}"` : readIt ? ` (${readIt} reads that card)` : '';
     const other = unread === 'other_words';
     const changed = end.how === 'changed';
     return {
@@ -119,8 +119,8 @@ function noteOf(card: OrgThread, node: string, all: readonly Task[], { ref, repl
     body: [
       `He ${again ? 'wrote again' : 'replied'} on ${place}, which you said asks your decision.`,
       his.length
-        ? `${again ? 'Only his new words' : 'He wrote there'}: "${words}"${cut ? ` (the start is cut${!readable ? '' : readIt ? `: ${readIt} reads the whole` : ': ask that task for the whole (task_send)'})` : ''}${his.length < replies.length ? ' He wrote more there: ask that task what (task_send).' : ''}`
-        : 'Ask that task what he wrote (task_send).',
+        ? `${again ? 'Only his new words' : 'He wrote there'}: "${words}"${cut ? ` (the start is cut${readable ? `: ${readIt} reads the whole` : ''})` : ''}${his.length === replies.length ? '' : readIt ? ` He wrote more there: read it (${readIt}).` : ' He wrote more there, and that card is no longer there to read.'}`
+        : readIt ? `Read what he wrote there (${readIt}).` : 'It may be about something else, and that card is no longer there to read.',
       ...(pick ? [`His pick there is "${quoted(pick, 80)}" now.`] : []),
       // Why a new ask: any reply of his ends the decision a card asked (his words, 2026-12-23).
       end
