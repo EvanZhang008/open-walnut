@@ -127,7 +127,7 @@
 .is-by-time .org-thread-folded > .top-thread-line > .thread-time-when { order: 1; }
 /* By thread a narrow card's time stands before its fold (✕), so a line's ends at that edge too. */
 @container thread-cards (max-width: 640px) {
-  .is-by-time:not(:has(.thread-time-list)) .org-thread-folded > .top-thread-line { padding-inline-end: 36px; }
+  .is-by-time .org-thread-list:not(.thread-time-list) > .org-thread-folded > .top-thread-line { padding-inline-end: 36px; }
 }
 /* One he has read is a plain grey line, as a read conversation is: the dot and the white ground are for what waits on him. */
 .is-by-time .org-thread-folded:not([data-unread], [data-group='needs'], [data-group='read'], [data-ack-stay-box]) > .top-thread-line { border-color: transparent; background: none; color: var(--fg-muted); }
