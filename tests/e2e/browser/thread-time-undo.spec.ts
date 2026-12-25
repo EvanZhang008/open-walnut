@@ -181,4 +181,29 @@ for (const width of WIDTHS) {
     await expect(first).toHaveAttribute('data-thread-id', ID(KIND.old, width))
     await expect(heap.getByTestId('thread-time-unread')).toBeInViewport()
   })
+
+  test(`${width}: an answer makes an item taller: the one he is on stays where it is on the screen`, async ({ page, request }) => {
+    await open(page, width)
+    const up = ofThread(page, ID(KIND.up, width)), low = ofThread(page, ID(KIND.low, width)), up2 = ofThread(page, ID(KIND.up2, width)), low2 = ofThread(page, ID(KIND.low2, width))
+    const grows = async (id: string, el: Locator, words: string) => { const tall = (await el.boundingBox())!.height; await nodeSays(request, look!.lead, id, { reply: words, state: 'answered' }); await expect(el.getByText(words)).toHaveCount(1, { timeout: 30_000 }); await expect.poll(async () => (await el.boundingBox())!.height - tall, { message: 'taller' }).toBeGreaterThan(30) }
+    // The one he pressed on last, with the pointer gone from the list (a phone has none).
+    await up.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    await scroller(page).evaluate((el) => { el.scrollTop -= 150 })
+    await framesDrawn(page, 10)
+    await button(low, 'Acknowledge').click()
+    await expect(low).toHaveClass(/is-greyed/)
+    await pointerAway(page)
+    expect(await heldThrough(page, low, () => grows(ID(KIND.up, width), up, 'The poles are in, all twelve of them.')), 'the item he last pressed on').toBeLessThan(1.5)
+    // What he points at now, whatever he pressed before.
+    await low2.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+    await framesDrawn(page, 10)
+    await low2.getByText(SAID.trim()).first().hover()
+    expect(await heldThrough(page, low2, () => grows(ID(KIND.up2, width), up2, 'The edging is laid along the whole path.')), 'the item under his pointer').toBeLessThan(1.5)
+    // Neither: the first item that is whole in his view, one cut by the top growing up out of sight.
+    await page.mouse.wheel(0, 40)
+    await pointerAway(page)
+    await up2.evaluate((el) => { const box = el.closest('.org-rail-body') ?? document.scrollingElement!; box.scrollTop += el.getBoundingClientRect().bottom - (box.querySelector('[data-thread-list-bar]')!.getBoundingClientRect().bottom + 50) })
+    await framesDrawn(page, 10)
+    expect(await heldThrough(page, low2, () => grows(ID(KIND.up2, width), up2, 'Two stones were cut to fit the bend.')), 'the first whole one').toBeLessThan(1.5)
+  })
 }

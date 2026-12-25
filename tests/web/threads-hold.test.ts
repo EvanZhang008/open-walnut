@@ -141,6 +141,19 @@ describe('the card he reads', () => {
     const f = fakeDom([{ id: 'folded', top: 0, bottom: 0, box: false }])
     expect(readCard(f.root, { x: 5, y: 50 }, f.doc(f.body, () => f.head))).toBe(f.root)
   })
+  // 2026-12-25: he acknowledged one, the pointer left the list, and an answer in the card above moved it 72 px.
+  it('is the card he last pressed on while the pointer is on none of them; the one he points at or types in comes first', () => {
+    const [a, , c] = d.els as unknown as Element[]
+    const id = (el: Element | null) => (el as unknown as { id: string } | null)?.id
+    expect(id(readCard(d.root, null, d.doc(d.body, under), false, c))).toBe('c')
+    expect(id(readCard(d.root, { x: 5, y: 105 }, d.doc(d.body, under), false, a)), 'between cards').toBe('a')
+    expect(id(readCard(d.root, { x: 5, y: 150 }, d.doc(d.body, under), false, c)), 'under the pointer').toBe('b')
+    expect(id(readCard(d.root, null, d.doc(d.inner, under), false, c)), 'typed in').toBe('b')
+    // The bar row says nothing of the rows: with nothing pressed, the first one whole in view holds (useScrollAnchor `still`).
+    const bar = () => d.barKey
+    expect(readCard({ ...d.root, contains: () => true } as never, { x: 5, y: 5 }, d.doc(d.body, bar))).toBeNull()
+    expect(id(readCard({ ...d.root, contains: () => true } as never, { x: 5, y: 5 }, d.doc(d.body, bar), false, c))).toBe('c')
+  })
   it('is nothing when he is at neither: the list holds the top of the view, and nothing at the very top', () => {
     expect(readCard(d.root, null, d.doc(d.body, under))).toBeNull()
     expect(readCard(null, { x: 5, y: 5 }, d.doc(d.body, under))).toBeNull()
@@ -454,7 +467,7 @@ describe('the hold-still matrix covers everything that can stand above a card', 
 
   it('the Threads list tells the anchor which card he reads, and that a card drawn again under its thread id is the same card', () => {
     const src = fs.readFileSync(`${root}/web/src/components/org/useThreadsHold.ts`, 'utf8')
-    expect(src).toContain("useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current, document, moved.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree, stable ? THREAD_GROUP_HEADS : undefined, () => viewOf(rootRef.current!))")
+    expect(src).toContain("useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current, document, moved.current, press.card()), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree, stable ? THREAD_GROUP_HEADS : undefined, () => viewOf(rootRef.current!))")
     // Both forms of a card (open, and folded to its line by its ×) carry the key.
     const fold = fs.readFileSync(`${root}/web/src/components/org/thread-fold.tsx`, 'utf8')
     expect(fold).toContain('data-thread-id={t.id}')

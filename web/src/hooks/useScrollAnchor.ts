@@ -343,7 +343,9 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         room.top.set(box, step.slack);
         roomFor(box, step.scrollTop, roomBelow(step.scrollTop, end));
         write(box, step.scrollTop);
-        if (seen && !own && held.read) glideDue.current += due - (place.el.getBoundingClientRect().top - box.getBoundingClientRect().top);
+        // Under a pixel is what a whole-pixel scroll leaves (carriedTop keeps it in the mark): owed again at every keep, the rows slid 2 px (2026-12-25).
+        const owed = due - (place.el.getBoundingClientRect().top - box.getBoundingClientRect().top);
+        if (seen && !own && held.read && Math.abs(owed) >= 1) glideDue.current += owed;
       } else {
         write(box, anchoredScrollTop(mark, top, box.scrollTop, max));
       }
