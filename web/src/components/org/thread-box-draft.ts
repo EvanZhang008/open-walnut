@@ -31,7 +31,7 @@ export const boxReplyDraftKey = (threadId: string, key: string): string => draft
 /** Whether his words, not sent yet, wait in the card: in its reply field (or its decision's own), or in the Reply of one of its boxes (`boxKeys`, and what he wrote on a message of it elsewhere: messageOf). */
 export const typedInCard = (t: DraftCard, boxKeys: readonly string[] = []): boolean =>
   !!shownDraft(cardDraftKey(t.id)) || !!shownDraft(decisionDraftKey(t.id)) || boxKeys.some((k) => draftHolds(boxReplyDraftKey(t.id, k)))
-  || wroteAll().some((d) => d.thread !== t.id && messageOf(t, d) && draftHolds(d.key));
+  || wroteAll().some((d) => d.thread !== t.id && (messageOf(t, d) || broughtTo(t, d.key)) && draftHolds(d.key));
 
 /** A box's own field of an earlier version: the thread and the box's stable key (read only to gather it). */
 export const boxDraftKey = (threadId: string, key: string): string => draftKey('thread-follow', threadId, 'box', key);
@@ -104,15 +104,19 @@ function wroteAll(): Wrote[] {
  * THE ONE RULE of where words he has not sent are drawn (2026-12-25): they belong to what he was writing on, and
  * stay under the key they were begun with; the card that holds it now draws them. So a merge moves no words, his
  * Undo of it gives none back, and a window with his caret in them loses none. This is the message of `t` the
- * draft belongs to, or null when it is not this card's: the message he replied to, wherever it is now; for words
- * on a whole thread the AI merged into this one (`was`), the message he had before him as he began, else that
- * thread's newest. Pure but for what he had before him (words-begun.ts), kept beside the draft.
+ * draft belongs to, or null when none is: the message he replied to, wherever it is now; for words on a whole
+ * thread the AI merged into this one (`was`), the message he had before him as he began, else that thread's
+ * newest. With none of his there (a thread its agent opened), or the one he began on gone to another thread, no
+ * other message stands in for it: they are drawn at the card's end (endsIn). Pure but for what he had before
+ * him (words-begun.ts), kept beside the draft.
  */
 function messageOf(t: DraftCard, d: Wrote): string | null {
   const here = (id: string | undefined) => (id && t.messages.some((m) => m.id === id) ? id : null);
   if (here(d.to)) return d.to!;
   if (d.thread === t.id || !t.was?.includes(d.thread)) return null;
-  return here(begunOn(d.key)) ?? (t.messages.filter((m) => m.mergedFrom === d.thread).at(-1) ?? t.messages.at(-1))?.id ?? null;
+  const began = begunOn(d.key) ?? d.to;
+  // `opener`, `description`: the agent's own post there, which is no message.
+  return began && /^tm-/.test(began) ? here(began) : t.messages.filter((m) => m.mergedFrom === d.thread).at(-1)?.id ?? null;
 }
 type DraftCard = Pick<OrgThread, 'id' | 'messages' | 'was'>;
 type DraftBox = { key: string; messages: ReadonlyArray<{ id: string }> };
@@ -129,3 +133,10 @@ export function repliesIn(t: DraftCard, run: readonly DraftBox[]): string[] {
   const own = run.map((b) => boxReplyDraftKey(t.id, b.key)).reverse();
   return [...own, ...wroteAll().map((d) => d.key).filter((k) => !own.includes(k) && k !== cardDraftKey(t.id) && draftIn(t, run, k))].filter(draftHolds);
 }
+
+/** Whether the words under `key` were begun on a thread the AI merged into `t`. */
+export const broughtTo = (t: DraftCard, key: string): boolean => !!t.was?.includes(key.slice(FOLLOW.length).split(':')[0]!);
+
+/** The drafts of threads merged into `t` that no box of it draws (`boxes`: all it has): the card's end draws them, so none is kept and never seen. */
+export const endsIn = (t: DraftCard, boxes: readonly DraftBox[]): string[] =>
+  wroteAll().filter((d) => d.thread !== t.id && broughtTo(t, d.key) && !draftIn(t, boxes, d.key) && draftHolds(d.key)).map((d) => d.key);

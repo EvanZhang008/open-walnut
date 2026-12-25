@@ -18,6 +18,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, startNode } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { call } from './threads-hold-changes'
+import { pastePicture } from './paste-picture'
 import { pinPageFlags } from './page-flags'
 import { PROD, cardSel, openCard, openLead, preparePage, type View } from './thread-leave-stay-helpers'
 
@@ -107,6 +108,11 @@ async function typeOnCard(page: Page, x: string, words: string): Promise<Locator
   return field
 }
 
+/** A thread the agent opens itself (thread_create): no message of his is on it. */
+async function opened(r: APIRequestContext, title: string, reply: string): Promise<string> {
+  return (await call<{ thread: { id: string } }>(r, 'post', `/api/v1/tasks/${lead}/threads/open`, { title, text: `${title}: he asked to hear about it.`, from: 'node', reply, separate_reason: 'Its own matter.', state: 'answered' }, sid)).thread.id
+}
+
 test('1. a Reply under a question that still waits is in that question\'s box after the merge', async ({ page, request }) => {
   await open(page, id('a1'))
   const card = await openCard(page, id('a1'))
@@ -150,14 +156,7 @@ test('2. words from the merged card\'s field go to the message he had before him
 test('3 and 4. a picture goes with the words; after the Undo both are on their own card again', async ({ page, request }) => {
   await open(page, id('c1'))
   const field = await typeOnCard(page, id('c1'), 'Label the jars')
-  await field.evaluate(async (el) => {
-    const canvas = Object.assign(document.createElement('canvas'), { width: 240, height: 120 })
-    canvas.getContext('2d')!.fillRect(0, 0, 240, 120)
-    const blob = await new Promise<Blob>((done) => canvas.toBlob((b) => done(b!), 'image/png'))
-    const data = new DataTransfer()
-    data.items.add(new File([blob], 'Jar.png', { type: 'image/png' }))
-    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
-  })
+  await pastePicture(field)
   const picture = (x: string) => page.locator(cardSel(x)).locator('.org-thread-follow img')
   await expect(picture(id('c1'))).toHaveCount(1)
   await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('walnut.attachments:draft:thread-follow:')))).toBe(true)
@@ -220,4 +219,65 @@ test('6. his Undo moves nothing under its line', async ({ page, request }) => {
   await expect(line).toHaveAttribute('data-undone', '')
   await framesDrawn(page, 10)
   expect(Math.abs((await under()) - before)).toBeLessThanOrEqual(1)
+})
+
+test('7. threads the agent opened: his words, a Reply and a picture alone are all on the kept card, and on their own again after the Undo', async ({ page, request }) => {
+  const a = await opened(request, 'Barrel level', 'The barrel is half full.'), b = await opened(request, 'Barrel lid', 'The lid is tight.')
+  const c = await opened(request, 'Barrel tap', 'The tap drips.')
+  await open(page, a)
+  const card = await openCard(page, a)
+  await typeOnCard(page, a, 'Fill it on Sunday')
+  await card.getByTestId('org-thread-box-reply').first().click()
+  await card.getByTestId('org-thread-box-reply-field').locator('textarea').fill('Paint the shed')
+  await saved(page, 'Paint the shed')
+  await card.getByTestId('org-thread-box-reply-field').locator('textarea').blur()
+  const tap = (await openCard(page, c)).locator('textarea').last()
+  await pastePicture(tap)
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('walnut.attachments:draft:thread-follow:')).length)).toBe(1)
+  await tap.blur()
+  await merge(request, a, b)
+  await merge(request, c, b)
+  const all = async () => (await shows(page, b)).sort()
+  const picture = page.locator(cardSel(b)).locator('.org-thread-follow img')
+  await openCard(page, b)
+  await expect.poll(all, { timeout: 30_000 }).toEqual(['Fill it on Sunday', 'Paint the shed'])
+  await expect(picture).toHaveCount(1)
+  await page.reload()
+  await openCard(page, b)
+  await expect.poll(all, { timeout: 30_000 }).toEqual(['Fill it on Sunday', 'Paint the shed'])
+  await expect(picture).toHaveCount(1)
+  await shot(page, b, 'agent-opened')
+  // One sent: it is filed here, reads nothing, and the other stays where it was.
+  const field = page.locator(cardSel(b)).getByTestId('org-thread-box-reply-field').filter({ has: page.locator('textarea') })
+  const at = (words: string) => field.evaluateAll((els, w) => els.findIndex((e) => e.querySelector('textarea')!.value === w), words)
+  await field.nth(await at('Fill it on Sunday')).getByTestId('org-thread-box-follow-send').click()
+  await expect.poll(async () => (await row(request, b)).messages.map((m) => m.text), { timeout: 30_000 }).toEqual(['Fill it on Sunday'])
+  await expect.poll(all).toEqual(['Paint the shed'])
+  await framesDrawn(page, 10)
+  await shot(page, b, 'agent-opened-sent')
+  // The Undo of the last merge: the picture is on its own card, the words of the other one are still here.
+  await page.locator(cardSel(b)).getByTestId('org-thread-undo-change').first().click()
+  await expect(page.locator(cardSel(c))).toBeVisible({ timeout: 30_000 })
+  await openCard(page, c)
+  await expect(page.locator(cardSel(c)).locator('.org-thread-follow img')).toHaveCount(1)
+  await expect(picture).toHaveCount(0)
+  expect(await all()).toEqual(['Paint the shed'])
+})
+
+test('8. two threads the agent opened, merged and undone: his words are back on their own card, after a reload too', async ({ page, request }) => {
+  const a = await opened(request, 'Well level', 'The well is half full.'), b = await opened(request, 'Well lid', 'The well lid is tight.')
+  await open(page, a)
+  await (await typeOnCard(page, a, 'Lower the bucket')).blur()
+  await merge(request, a, b)
+  await openCard(page, b)
+  await expect.poll(() => shows(page, b), { timeout: 30_000 }).toEqual(['Lower the bucket'])
+  await page.locator(cardSel(b)).getByTestId('org-thread-undo-change').first().click()
+  await expect(page.locator(cardSel(a))).toBeVisible({ timeout: 30_000 })
+  await openCard(page, a)
+  await expect.poll(() => shows(page, a), { timeout: 30_000 }).toEqual(['Lower the bucket'])
+  expect(await shows(page, b)).toEqual([])
+  await page.reload()
+  await openCard(page, a)
+  await expect.poll(() => shows(page, a), { timeout: 30_000 }).toEqual(['Lower the bucket'])
+  await shot(page, a, 'agent-opened-undone')
 })

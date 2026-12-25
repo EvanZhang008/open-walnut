@@ -41,14 +41,14 @@ import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-f
 import type { WordsSend } from './answer-fields';
 import { CardFieldSlotContext } from './card-field-slot';
 import { decisionOf, firstWords, lockOf, parsedLock, sameLock } from './card-field-target';
-import { boxReplyDraftKey, cardDraftKey, cardTargetKey, draftIn, repliesIn } from './thread-box-draft';
+import { boxReplyDraftKey, broughtTo, cardDraftKey, cardTargetKey, draftIn, endsIn, repliesIn } from './thread-box-draft';
 import { useKeysBelow } from './keys-below';
 import { MESSAGE_KEYS } from './message-keys';
 import { useAckStaysList, useAckStaysOf } from './ack-stay-store';
 import { decidedStands } from './thread-decided';
 import { filedAs, sentNow, type SentInPlace } from './sent-in-place';
 import { FollowUp } from './thread-card-answer';
-import { boxRefOf, type CardBox } from './thread-card-boxes-model';
+import { boxRefOf, replyBoxOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import type { ThreadBox } from './thread-follow-up-send';
 import { ThreadCardId, type CardLeave } from './useLeaveCard';
 import { useSeenAtPress } from './stay-seen';
@@ -140,6 +140,20 @@ function takeCardWords(t: OrgThread, into: string, card: Element | null | undefi
 /** One more field under a box: words he began elsewhere, while the box's own field has some. */
 function MoreReply({ t, b, to, run, draft }: { t: OrgThread; b: Box; to: BoxReplyTo; run: readonly Box[]; draft: string }) {
   return <>{useBoxReply(t, b, to, run, false, draft).field}</>;
+}
+
+/**
+ * Over the card's own field: words he began on a thread merged into this one, with no message of his here they are for
+ * (endsIn). Each in a field of its own key, for as long as the card is drawn. They go where the card's own field's
+ * would, and read nothing: what he had before him was the other thread.
+ */
+export function WordsAtEnd({ t, boxes, to }: { t: OrgThread; boxes: CardBoxes<OrgThreadMessage>; to: BoxReplyTo }) {
+  const all = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier];
+  useSyncExternalStore(onDraftKeys, () => endsIn(t, all).join('\n'));
+  const drawn = useRef<string[]>([]);
+  drawn.current = [...new Set([...drawn.current.filter((k) => broughtTo(t, k) && !draftIn(t, all, k)), ...endsIn(t, all)])];
+  const b: Box = { key: '', ackId: replyBoxOf(boxes)?.ackId ?? 'description', kind: 'update', messages: [], text: t.title, at: '', ack: null };
+  return <>{drawn.current.map((k) => <MoreReply key={k} t={t} b={b} to={to} run={[b]} draft={k} />)}</>;
 }
 
 /** Box `b`'s Reply: its key, for the box's foot, and its field, under that foot while open. Neither with nothing to take the words, nor on new words alone of a box held above (`part`: that box has them).
@@ -249,7 +263,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     field: <>{open ? (
       <div ref={root} className="org-thread-box-reply" data-testid="org-thread-box-reply-field" data-sent={sent ? '' : undefined} hidden={asMessage && !!sent} style={sent && !asMessage ? { minHeight: sent.height } : undefined} {...STAY_LIVE}
         onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && !holds()) { e.preventDefault(); e.stopPropagation(); close(); } }}>
-        <div className="org-thread-box-field" inert={!!sent}><FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={'Reply\u2026'} box={{ key: b.key, name: firstWords(b.messages[0]?.text ?? b.text ?? '') }} draft={draft} movedHere={!!wrote} stayLive onSend={send}
+        <div className="org-thread-box-field" inert={!!sent}><FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={'Reply\u2026'} box={{ key: b.key, name: firstWords(b.messages[0]?.text ?? b.text ?? '') }} draft={draft} stayLive onSend={send}
           onWords={onWords} {...(decides ? { answers: answersIt, quietFailure: () => !!slot?.decision()?.saysFailure } : {})} />
         {gone && <span className="org-answer-note">{GONE}</span>}</div>
         {!asMessage && said}

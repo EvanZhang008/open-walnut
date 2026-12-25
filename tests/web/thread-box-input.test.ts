@@ -27,7 +27,7 @@ vi.hoisted(() => {
 
 import { BOX_INPUT, BOX_KINDS, boxRefOf, cardBoxesOf, replyBoxOf, type CardBox, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 import { filesUnderOf, lockOf, parsedLock, sendTargetOf, targetLineOf, type OpenDecision } from '../../web/src/components/org/card-field-target'
-import { boxDraftKey, boxReplyDraftKey, cardDraftKey, cardTargetKey, cardMovedKey, decisionDraftKey, gatherCardDraft, chatCardDraftKey, draftIn, repliesIn, typedInCard, wordsBackFrom } from '../../web/src/components/org/thread-box-draft'
+import { boxDraftKey, boxReplyDraftKey, cardDraftKey, cardTargetKey, cardMovedKey, decisionDraftKey, gatherCardDraft, chatCardDraftKey, draftIn, endsIn, repliesIn, typedInCard, wordsBackFrom } from '../../web/src/components/org/thread-box-draft'
 import { boxReplyRef } from '../../web/src/components/org/thread-box-reply'
 import { asBegun, noteBegun } from '../../web/src/components/org/words-begun'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
@@ -342,6 +342,26 @@ describe('where words he has not sent are drawn: on the card that holds what he 
     const [mine, theirs] = [boxReplyDraftKey('th-b', 'tm-a1'), boxReplyDraftKey('th-a', 'tm-a1')]
     writeDraft(theirs, 'Rye or wheat?'); writeDraft(mine, 'Twelve hours.')
     expect(at(kept, 'tm-a1')).toEqual([mine, theirs])
+  })
+  it('no message of his to be under (a thread its agent opened, or the one he began on split away since): at the card\'s end, whatever he wrote, never under another question and never kept unseen', () => {
+    const opened = { id: 'th-b', was: ['th-a'], messages: [] } as unknown as T
+    const post = { key: 'opener', messages: [] }
+    const field = cardDraftKey('th-a'), reply = boxReplyDraftKey('th-a', 'opener'), picture = boxReplyDraftKey('th-a', 'description')
+    writeDraft(field, 'Rye or wheat?'); writeDraft(reply, 'Rye.')
+    noteBegun(field, 'Rye or wheat?', { key: 'opener', ack: null })
+    localStorage.setItem(`walnut.attachments:${picture}`, '[{}]')
+    expect(repliesIn(opened, [post])).toEqual([])
+    expect(endsIn(opened, [post]).sort()).toEqual([field, reply, picture].sort())
+    expect(typedInCard(opened)).toBe(true)
+    // His own message comes later: they stay where they are.
+    const wrote = { ...opened, messages: msgs(['tm-b9']) } as unknown as T
+    expect([at(wrote, 'tm-b9'), endsIn(wrote, [one(wrote, 'tm-b9')]).length]).toEqual([[], 3])
+    // Undone: on their own card again.
+    expect(endsIn({ ...opened, was: undefined } as unknown as T, [post])).toEqual([])
+    localStorage.clear()
+    writeDraft(field, 'Rye or wheat?')
+    noteBegun(field, 'Rye or wheat?', { key: 'tm-a9', ack: null })
+    expect([at(kept, 'tm-a2'), endsIn(kept, kept.messages.map((m) => one(kept, m.id)))]).toEqual([[], [field]])
   })
   it('a send of words he began on another card reads only what he had before him there', () => {
     const key = cardDraftKey('th-a'), b = { key: 'tm-a1', ack: { id: 'tm-a1', at: iso(5) } }
