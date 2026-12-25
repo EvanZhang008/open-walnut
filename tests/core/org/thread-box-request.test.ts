@@ -121,6 +121,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const t = await read(id)
     const say = (x: typeof t) => withRequestWords(x, { follows: [first] } as never, () => true, () => requestHomes([x]))
     expect(say(t)).toEqual({ t, refused: [] })
+    // Two lines in a row there are one request, and the box stands on the first of them.
+    await write(id, 'It rains tonight.', one)
+    const two = await read(id)
+    expect(two.messages.at(-1)).toMatchObject({ text: 'It rains tonight.', req: (two.messages.at(-2) as { req?: number }).req })
+    expect(say(two)).toEqual({ t: two, refused: [] })
     // Words typed in no box, more of that question by the agent's own word: still told.
     const typedInNone = { ...t, messages: t.messages.map(({ re: _re, ...m }) => m) } as typeof t
     expect(say(typedInNone).refused).toMatchObject([{ what: 'follows', code: 'own' }])

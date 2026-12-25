@@ -75,7 +75,7 @@ function withFollows(t: OrgThread, nos: readonly number[], saw: Saw, homes: Home
     if (!e.msgs.some((m) => keyIn(m) === key)) return { code: 'opener', why: `#${nos[0]} is the first post of ${t.id}, not a message of his` };
     const own = keyIn(newest)!;
     // Read there already by the box he typed it in: the line says what stands (thread-requests-write.ts askedIn).
-    if (rootOf(e, key) === rootOf(e, own) && newest.sameAs && newest.sameAs === newest.re) return t;
+    if (rootOf(e, key) === rootOf(e, own) && e.msgs.some((m) => keyIn(m) === own && m.sameAs && m.sameAs === m.re)) return t;
     if (rootOf(e, key) === rootOf(e, own)) return { code: 'own', why: `#${nos[0]} is that same question: name the earlier one it goes on from` };
     followsTo = firstOf(e, key).id;
   }
