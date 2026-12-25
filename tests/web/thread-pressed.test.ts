@@ -117,6 +117,16 @@ describe('his answer reads the words the decision was said with, and nothing els
     expect(left.his).toBe(his)
     expect(left.status).toBe(his ? 'read' : 'wip')
   })
+  // An answer the card draws as read is no message left, by whichever mark: only its own read time was asked (2026-12-25).
+  const under = (more: object) => asks({ messages: [{ ...OLD.messages[0], readAt: undefined }], ...more })
+  it.each([
+    ['the known mark', under({ known: { through: PRUNED, at: iso(-20) } }), false],
+    ['a later message of his', under({ messages: [OLD.messages[0], { id: 'tm-0a0000000009', at: iso(-20), text: 'Good.', via: 'chat' }] }), false],
+    ['the card\'s Acknowledge time alone, which his press on another box moves too', under({ ackedAt: iso(-20) }), true],
+    ['nothing', under({}), true],
+  ] as Array<[string, OrgThread, boolean]>)('an earlier answer read by %s', (_what, t, his) => {
+    expect(leftOnPress(t, [{ id: DECISION }], T0).his).toBe(his)
+  })
   it('what the node says after he answered is his to read, never the decision he answered', () => {
     const after = asks({ state: 'working', options: undefined, reply: 'The net is torn.', replyAt: iso(1) })
     expect(leftOnPress(after, [{ id: DECISION }], T0 + 120_000).his).toBe(true)

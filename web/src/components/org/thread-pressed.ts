@@ -6,7 +6,7 @@
  * one list's (src/core/org/thread-status5.ts status5Of, statusItemsOf).
  */
 import type { OrgThread } from '@/api/org-threads';
-import { summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
+import { exchangesOf, summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import { decisionBoxSeen } from '../../../../src/core/org/choice-reads';
 import { repeatsSeen } from '../../../../src/core/org/choice-reads-seen';
 import { DECISION_KEY, messageStatus, status5Of, statusItemsOf, type Status5Thread, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
@@ -92,12 +92,16 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
 }
 
 /**
- * An answer under a message with no request number is unread by its own mark, `but` (the boxes pressed) left out. The status
- * list derives such a reply's act from the thread's old marks, and his Acknowledge of one box moves those past the others
- * he has not read (2026-12-08, a card in Waiting). Holding words alone are no answer (waitsForAnswer). Pure.
+ * An answer under a message with no request number is unread as the card itself reads it (thread-view.ts exchangesOf: its
+ * own mark, the known mark through it, a later message of his), `but` (the boxes pressed) left out. All but the card's
+ * Acknowledge time: his Acknowledge of one box moves that past the others he has not read (2026-12-08, a card in Waiting),
+ * and the status list derives such a reply's act from it. Holding words alone are no answer (waitsForAnswer). Pure.
  */
-const unreadBeforeNumbers = (t: OrgThread, but: ReadonlySet<string>): boolean =>
-  t.messages.some((m) => (m as { req?: number }).req === undefined && !but.has(m.id) && !waitsForAnswer(t, m) && !m.readAt);
+function unreadBeforeNumbers(t: OrgThread, but: ReadonlySet<string>): boolean {
+  if (!t.messages.some((m) => (m as { req?: number }).req === undefined && !!m.answer && !m.readAt)) return false;
+  const { ackedAt: _a, ...rest } = t;
+  return exchangesOf(rest).some((x) => !x.known && x.messages.some((m) => (m as { req?: number }).req === undefined && !but.has(m.id) && !waitsForAnswer(t, m)));
+}
 
 /**
  * What his presses leave on the card `t`: the status of the thread as it will be once they are written

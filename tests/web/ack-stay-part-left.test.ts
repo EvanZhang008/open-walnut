@@ -5,11 +5,16 @@
  * not know as its own press (filed from his chat with the node, or twice) greyed the whole card "Replied" though
  * another answer on it was unread: its Acknowledge was gone and its head said nothing. Invented orchard data.
  */
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { NO_STAYS, boxGreyed, cardGreyed, stayBoxes, stayChose, stayFollowed } from '../../web/src/components/org/ack-stay'
 import { hisActSince, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { leftOnPress } from '../../web/src/components/org/thread-pressed'
+import { setReadsNothingRead } from '../../src/core/org/thread-view'
 import type { OrgThread } from '../../web/src/api/org-threads'
+
+// Words typed on the card read nothing before them, as the page has it (reads-nothing-switch.ts).
+beforeAll(() => setReadsNothingRead(() => true))
+afterAll(() => setReadsNothingRead(() => false))
 
 const T0 = Date.parse('2026-12-24T09:00:00.000Z')
 const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
@@ -22,7 +27,8 @@ const ROW = {
     { id: WATERED, at: iso(-20), text: 'And is it watered?', via: 'chat', answer: { text: 'Watered, the butt is half empty.', at: iso(-15) } },
   ],
 } as unknown as OrgThread
-const his = (id: string, text: string, min: number) => ({ id, at: iso(min), text, via: 'follow-up', readsNothing: true })
+/** His words as the server files them from his chat with the node, or from one box: they read nothing before them. */
+const his = (id: string, text: string, min: number) => ({ id, at: iso(min), text, via: 'chat', readsNothing: true })
 /** The row once the server filed his words `more`, the answers in `read` read. */
 const filed = (read: readonly string[], ...more: ReturnType<typeof his>[]): OrgThread =>
   ({ ...ROW, updatedAt: iso(1), messages: [...ROW.messages.map((m) => (read.includes(m.id) ? { ...m, readAt: iso(1) } : m)), ...more] }) as unknown as OrgThread
