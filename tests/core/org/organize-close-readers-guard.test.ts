@@ -73,6 +73,7 @@ const READERS: Record<string, { n: number; how: Array<'his' | 'not-his' | 'agent
   'src/core/org/ask-threads.ts': { n: 1, how: ['agent'], note: 'an ask thread Walnut dropped (how dropped): never an acked close' },
   'src/core/org/thread-merged-record.ts': { n: 1, how: ['copy'], note: 'the merged record keeps the writer it had' },
   'src/core/org/threads-held.ts': { n: 1, how: ['copy'], note: 'the inventory says who ended a thread' },
+  'src/core/sessions/settled-asks.ts': { n: 1, how: ['his'], note: 'putAwayByHim: only his own close makes his words on it over by itself; under Organize\'s, by agent, they are over only by his Acknowledge there' },
   'src/core/org/thread-capture.ts': { n: 1, how: ['copy'], note: 'a capture lists who closed it' },
   'web/src/components/org/ack-stay.ts': { n: 1, how: ['his', 'not-his'], note: 'takenBy: a card that left by his own close elsewhere is no news of a task\'s; Organize\'s is one he did not write' },
   'web/src/components/org/closed-reason.ts': { n: 4, how: ['his', 'not-his'], note: 'the Closed row: Organize\'s close is answered first, by its own words (organizeClosedReason)' },

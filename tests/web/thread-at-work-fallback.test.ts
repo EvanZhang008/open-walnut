@@ -20,7 +20,8 @@ vi.mock('../../web/src/contexts/TasksContext', () => ({
 }))
 
 const NOW = Date.parse('2026-12-03T12:00:00.000Z')
-const handed = { id: 'th-bbbbbbbbbbbb', title: 'Water the beds', state: 'pending', createdAt: new Date(NOW - 9e6).toISOString(), updatedAt: new Date(NOW - 1e6).toISOString(), messages: [], tasks: ['t-1'] } as unknown as OrgThread
+// His words are on it: a record with none and no first post is a pointer another thread left, which reads Done (thread-requests.ts isPointerThread).
+const handed = { id: 'th-bbbbbbbbbbbb', title: 'Water the beds', state: 'pending', createdAt: new Date(NOW - 9e6).toISOString(), updatedAt: new Date(NOW - 1e6).toISOString(), messages: [{ id: 'tm-bbbbbbbbbbbb', at: new Date(NOW - 9e6).toISOString(), text: 'Please water the beds.', via: 'chat' }], tasks: ['t-1'] } as unknown as OrgThread
 
 async function badgeLabel(provider?: { value: Set<string> | undefined }): Promise<string> {
   const { AtWorkProvider, useAtWork } = await import('../../web/src/components/org/at-work-hooks')
@@ -33,13 +34,13 @@ beforeEach(() => { store.on = true; store.reads = 0; store.tasks = [{ id: 't-1',
 afterEach(() => setWorkingByTaskRead(() => false))
 
 describe('the badge of a card drawn with no list above it', () => {
-  it('reads the live tasks: Working while the task works, Waiting once it parks', async () => {
+  it('reads the live tasks: WIP while the task works, Snoozed once it parks', async () => {
     expect(await badgeLabel()).toContain('WIP')
     store.tasks = [{ id: 't-1', phase: 'WAITING', user_status: { state: 'waiting' } }]
     expect(await badgeLabel()).toContain('Snoozed')
   })
 
-  it('reads Waiting with the switch off', async () => {
+  it('reads Snoozed with the switch off', async () => {
     store.on = false
     expect(await badgeLabel()).toContain('Snoozed')
   })

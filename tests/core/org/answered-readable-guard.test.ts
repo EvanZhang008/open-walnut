@@ -316,7 +316,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-merge-left.ts': [1, 'what a merge leaves open, on a card that stays answered over a result he has not read: handed to patchThread with its words, so updateThread\'s rule'],
   'src/core/org/thread-audit-merge.ts': [1, 'the state a thread held before a merge, put back with the words it had (keepState)'],
   'src/core/org/thread-audit-rules.ts': [1, 'a finding\'s copy of the thread, never stored'],
-  'src/core/org/thread-capture.ts': [5, 'a capture of the threads for a report, never stored'],
+  'src/core/org/thread-capture.ts': [4, 'a capture of the threads for a report, never stored'],
   'src/core/org/thread-one-record-count.ts': [1, 'a count of the look: whether the thread is open or closed, never the state of a thread; the file writes none'],
   'src/core/org/thread-unfinished.ts': [2, 'the model\'s verdict on a merged or closed thread (finished, tracked, lost): its type and its value in the count, never the state of a thread'],
   'src/core/org/thread-closed-by.ts': [2, 'a reopen\'s state from the state it had (its words kept), and a patch with its state left out'],
@@ -337,7 +337,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/sessions/status-threads.ts': [4, 'the status question\'s rows and words, never stored; the status answer\'s parsed lines, written through the line plan (their state alone); and a task\'s report state'],
   'src/core/user-status-sync.ts': [1, 'a task\'s user state, not a thread'],
   'src/ops/org-answer-shapes.ts': [1, 'an op answer\'s row, never stored'],
-  'src/ops/org-threads.ts': [1, 'prose in an op description, no write'],
+  'src/ops/org-threads.ts': [6, 'prose in an op description; the state words the two write ops take; and the word an agent wrote read as the one the store takes (lib/card-line-words.ts olderState), sent to the route, where updateThread and openThread check it'],
   'src/web/routes/org-threads-v1.ts': [3, 'the open body\'s state, opened as given, and the PATCH body\'s (its done read as answered), checked by updateThread; and a task\'s report state in an answer'],
 }
 
