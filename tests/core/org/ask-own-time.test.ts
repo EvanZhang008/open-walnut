@@ -20,6 +20,7 @@ import { runOneShape, takeOneShapeBack } from '../../../src/core/org/thread-one-
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { fileThreadMessage, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
+import { withRequests } from '../../../src/core/org/thread-requests-write.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 
 type Any = any
@@ -69,6 +70,53 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await ask(60, 'Oak or ash for the gate?', ['Ash', 'Oak'])
     expect(await times()).toEqual([[at(2), undefined]])
     expect([(await thread()).needsAt, questionAt(await thread())]).toEqual([at(2), at(2)])
+  })
+})
+
+describe('words he has not read, under a question that is put otherwise', () => {
+  const T = 'th-abababab0001', NODE = 'node-garden', Q = 'The hose leaks at its joint and the shed is wet. A washer, or a new hose?', MORE = `Both looked at.\n\n${Q}`
+  const write = (f: Any, change: (t: Any) => Any, min: number, turn: Any = {}): Any =>
+    withRequests(f, { ...f, threads: [change(f.threads[0])] }, { node: NODE, marks: { req: 9, thread: 9 }, at: at(min), turn: { sid: 's-1', at: at(min), op: 'thread_update', call: `op-${min}`, ...turn } } as Any).file
+  const start = () => withRequests({ version: 1, taskId: NODE, threads: [] }, { version: 1, taskId: NODE, threads: [{ id: T, title: 'Hose', state: 'working', messages: [{ id: 'tm-a00001', at: at(1), text: 'How is the hose?', via: 'chat' }], createdAt: at(1), updatedAt: at(1) }] } as Any, { node: NODE, marks: { req: 9, thread: 9 }, at: at(1) } as Any).file
+  const says = (reply: string, min: number) => (t: Any) => ({ ...t, state: 'answered', reply, replyAt: at(min), reply_sid: 's-1' })
+  const asks = (min: number, labels: string[], more: Any = {}) => (t: Any) => ({ ...t, state: 'needs', ask: 'Washer or new hose?', askId: 'ask-hose01', needsAt: t.state === 'needs' ? t.needsAt : at(min), options: labels.map((label) => ({ label })), ...more })
+  const goesOn = ({ ask: _a, options: _o, askId: _i, ...t }: Any) => ({ ...t, state: 'working' })
+  const other = (min: number) => asks(min, ['Buy one'], { ask: 'Buy a hose?', askId: 'ask-hose03', reply: 'Buy a hose today?', replyAt: at(min) })
+  /** The messages with these words in them that are his to read or to decide. */
+  const open = (f: Any): Any[] => asksOf(f.threads[0]).filter((r) => r.text.includes('hose leaks') && !r.acted)
+
+  it.each([
+    ['other choices alone', {}],
+    ['more words round them', { reply: MORE, replyAt: at(30) }],
+    ['another id', { askId: 'ask-hose02' }],
+    ['another id and more words', { askId: 'ask-hose02', reply: MORE, replyAt: at(30) }],
+  ])('%s: they come back once, however that question ends without him', (_what, then) => {
+    const first = write(write(start(), says(Q, 5), 5), asks(6, ['Washer', 'New hose']), 6)
+    const again = write(first, asks(30, ['Washer', 'Tape it'], then), 30)
+    expect(open(again).map((r) => [r.kind, r.at, r.options])).toEqual([['ask', at(30), ['Washer', 'Tape it']]])
+    for (const over of [write(again, goesOn, 40), write(again, other(40), 40)]) expect(open(over).map((r) => r.kind)).toEqual(['answer'])
+    // Put a third time, too.
+    const third = write(again, asks(35, ['Tape it'], then), 35)
+    expect(open(write(third, goesOn, 40)).map((r) => [r.kind, r.at])).toEqual([['answer', at(35)]])
+  })
+
+  it('said to his message first and asked again in the same turn: never hidden, now or after', () => {
+    const first = write(write(start(), says(Q, 5), 5), asks(6, ['Washer', 'New hose']), 6), row = { msgId: 'row-30' }
+    const answered = write(first, (t) => ({ ...t, messages: t.messages.map((m: Any) => ({ ...m, answer: { text: MORE, at: at(30), sid: 's-1', ...row } })) }), 30, row)
+    const again = write(answered, asks(30, ['Washer', 'Tape it'], { reply: MORE, replyAt: at(30), reply_msgId: 'row-30' }), 30, row)
+    const newest = (f: Any) => open(f).filter((r) => r.text === MORE).map((r) => [r.kind, r.from])
+    expect([newest(again), newest(write(again, goesOn, 40))]).toEqual([[['ask', 'answer']], [['answer', 'answer']]])
+  })
+
+  it('a changed detail under a choice is a new message, the older one keeps what it said; the recommended mark alone is not', () => {
+    const oak = (detail: string, more: Any = {}) => ({ options: [{ label: 'Oak', detail, ...more }, { label: 'Ash', detail: 'From the barn' }] })
+    const first = write(start(), asks(6, [], { reply: 'Oak or ash?', replyAt: at(6), ...oak('I order it on Friday') }), 6)
+    const marked = write(first, (t) => ({ ...t, ...oak('I order it on Friday', { recommended: true }) }), 20)
+    expect(asksOf(marked.threads[0]).map((r) => [r.at, r.choices[0].recommended])).toEqual([[at(6), true]])
+    const turned = write(marked, (t) => ({ ...t, options: [...t.options].reverse() }), 22)
+    expect(asksOf(turned.threads[0]).map((r) => r.at)).toEqual([at(6)])
+    const changed = write(turned, (t) => ({ ...t, ...oak('I cut down the old oak') }), 30)
+    expect(asksOf(changed.threads[0]).map((r) => [r.at, r.choices.find((c: Any) => c.label === 'Oak').detail, r.acted?.how])).toEqual([[at(6), 'I order it on Friday', 'legacy'], [at(30), 'I cut down the old oak', undefined]])
   })
 })
 
