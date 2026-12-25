@@ -1,0 +1,198 @@
+import XCTest
+
+/// What he does each day on the phone's Threads page, with the Mac gone for a moment (2026-12-25: "I press
+/// Acknowledge and it springs back"; "what I handled does not fold"). While the Mac is away the companion turns
+/// the write down and its own copy still says unread, so each list read says so too: his press stays greyed all
+/// through, goes again by itself, and is kept once the Mac is back. Handled replies in a row are one line.
+///
+/// On `WalkData` (invented threads, a loopback server this runner hosts).
+final class ThreadsPressMacAwayUITests: XCTestCase {
+    private typealias D = WalkData
+
+    private var fixture: ChatPlaceFixtureServer?
+    private let data = WalkData()
+    private var app: XCUIApplication!
+    private var band: ClosedRange<CGFloat> = 100...700
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        continueAfterFailure = false
+    }
+
+    override func tearDown() {
+        fixture?.stop()
+        fixture = nil
+        super.tearDown()
+    }
+
+    /// One card at one moment, from one snapshot.
+    private struct Moment {
+        let card: XCUIElementSnapshot
+        private func ids(_ id: String) -> [XCUIElementSnapshot] { card.allNodes.filter { $0.identifier == id && !$0.frame.isEmpty } }
+        var acks: Int { ids("org.thread.box.ack").count }
+        var pills: [String] { ids("org.thread.acked").map(\.label) }
+        var refused: Bool { !ids("org.thread.refused").isEmpty }
+        var lines: [String] { ids("org.thread.boxes.earlier").map(\.label) }
+        func says(_ words: String) -> Bool { card.allNodes.contains { $0.label.contains(words) } }
+    }
+
+    private func moment(_ id: String) -> Moment? {
+        ((try? app.snapshot())?.first(id: "org.thread.\(id)")).map(Moment.init)
+    }
+
+    func testAPressWhileTheMacIsAwayStaysGreyedAndIsKeptAndHandledRepliesFold() throws {
+        try open()
+        let delivery = "The timber yard moved the delivery"
+
+        // 1. What he handled stands as one line on each side of the one reply he has not read.
+        try toCard(D.long)
+        XCTAssertTrue(pollUntil(timeout: 10) { self.moment(D.long)?.acks == 2 }, "the long card has not its two Acknowledges")
+        let before = try XCTUnwrap(moment(D.long))
+        XCTAssertEqual(before.lines.count, 2, "the handled replies are not one line on each side: \(before.lines)")
+        XCTAssertTrue(before.lines.allSatisfy { $0.contains("Acknowledged") }, "\(before.lines)")
+        XCTAssertTrue(before.says(delivery), "the unread reply was folded away")
+        XCTAssertFalse(before.says("The slab is level and dry"), "a handled reply stands open")
+        shot("1-handled-replies-are-one-line")
+
+        // 2. The Mac goes away, and he acknowledges the unread reply.
+        data.macIsAway(true)
+        let ack = card(D.long).buttons.matching(identifier: "org.thread.box.ack").firstMatch
+        try bring(ack, "the reply's Acknowledge")
+        ack.tap()
+        XCTAssertTrue(pollUntil(timeout: 3) { self.moment(D.long)?.acks == 1 }, "the press did not grey the reply")
+        shot("2-pressed-with-the-mac-away")
+        try staysPressed(D.long, acks: 1, turnedAway: 2)
+        XCTAssertEqual(data.presses(D.long), 0, "the Mac was away, and holds a press")
+        shot("3-still-greyed-while-the-mac-is-away")
+
+        // 3. The Mac is back: the press goes by itself, once, and nothing on the card moves back.
+        data.macIsAway(false)
+        XCTAssertTrue(pollUntil(timeout: 40) { self.data.presses(D.long) == 1 }, "the press never went again")
+        XCTAssertEqual(data.unread(D.long), 1, "the press read another reply than his")
+        changed()
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        let kept = try XCTUnwrap(moment(D.long))
+        XCTAssertEqual(kept.acks, 1, "the reply came back unread after the Mac took the press")
+        XCTAssertFalse(kept.refused)
+        XCTAssertEqual(data.presses(D.long), 1, "the press was sent twice")
+        shot("4-kept-with-the-mac-back")
+
+        // 4. Away from the page and back: the reply he handled is in the line, the unread one is in sight.
+        leaveAndComeBack()
+        try toCard(D.long)
+        XCTAssertTrue(pollUntil(timeout: 10) { (self.moment(D.long)?.lines.count ?? 0) == 1 },
+                      "what he handled is not one line: \(moment(D.long)?.lines ?? [])")
+        let after = try XCTUnwrap(moment(D.long))
+        XCTAssertFalse(after.says(delivery), "the reply he handled still stands open")
+        XCTAssertTrue(after.says("Two hold the weight"), "the unread reply is out of sight")
+        XCTAssertEqual(after.acks, 1)
+        shot("5-back-on-the-page-one-line")
+        let line = card(D.long).buttons["org.thread.boxes.earlier"].firstMatch
+        try bring(line, "the line of handled replies")
+        line.tap()
+        XCTAssertTrue(pollUntil(timeout: 5) { self.moment(D.long)?.says(delivery) == true }, "the line does not open on his tap")
+        shot("6-the-line-open")
+    }
+
+    /// The card's own Acknowledge, which reads both its replies in one press, through the same gap.
+    func testAWholeCardAcknowledgedWhileTheMacIsAwayStaysGreyedAndIsKept() throws {
+        try open()
+        try toCard(D.boat)
+        let all = card(D.boat).buttons["org.thread.ackAll"].firstMatch
+        try bring(all, "the card's Acknowledge")
+        XCTAssertGreaterThan(data.unread(D.boat), 0)
+        data.macIsAway(true)
+        all.tap()
+        XCTAssertTrue(pollUntil(timeout: 3) { !all.exists && self.moment(D.boat)?.acks == 0 }, "the press did not grey the card")
+        try staysPressed(D.boat, acks: 0, turnedAway: 2)
+        XCTAssertFalse(all.exists, "the card's Acknowledge came back while the Mac was away")
+        shot("whole-1-still-greyed-while-the-mac-is-away")
+        data.macIsAway(false)
+        XCTAssertTrue(pollUntil(timeout: 40) { self.data.presses(D.boat) == 1 }, "the press never went again")
+        XCTAssertEqual(data.unread(D.boat), 0)
+        changed()
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        XCTAssertFalse(all.exists, "the card came back unread after the Mac took the press")
+        XCTAssertEqual(data.presses(D.boat), 1, "the press was sent twice")
+        shot("whole-2-kept-with-the-mac-back")
+    }
+
+    // MARK: - Steps
+
+    /// Until the phone was turned away `turnedAway` times, with the list read again all the while: the press
+    /// shows at every look, and no failure is said.
+    private func staysPressed(_ id: String, acks: Int, turnedAway: Int) throws {
+        let start = Date()
+        var looks = 0
+        while data.turnedAway < turnedAway || Date().timeIntervalSince(start) < 6 {
+            XCTAssertLessThan(Date().timeIntervalSince(start), 30, "turned away \(data.turnedAway) times only: the press is not sent again")
+            changed()
+            let now = try XCTUnwrap(moment(id), "the card is gone \(Date().timeIntervalSince(start)) s after his press")
+            XCTAssertEqual(now.acks, acks, "his press sprang back after \(Date().timeIntervalSince(start)) s")
+            XCTAssertFalse(now.refused, "the card says a failure while the press is still on its way")
+            looks += 1
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        }
+        XCTAssertGreaterThan(looks, 3, "too few looks to call it steady")
+    }
+
+    private func open() throws {
+        fixture = try data.serve()
+        let token = "chat-place-fixture"
+        app = UITestLaunch.launch(["-walnut.serverUrl", try XCTUnwrap(fixture).url, "-walnut.deviceToken", token,
+                                   "-walnut.debugThreadPush", "\(D.taskID) \(D.long)"])
+        let field = app.secureTextFields["setup.token"]
+        if field.waitForExistence(timeout: 5) {
+            field.tap()
+            field.typeText(token)
+            app.buttons["setup.connect"].tap()
+        }
+        XCTAssertTrue(card(D.long).waitForExistence(timeout: 45), "the Threads page did not open")
+        // The push that opened the page marks its card for a moment.
+        RunLoop.current.run(until: Date().addingTimeInterval(4))
+        band = listBand(app)
+    }
+
+    /// The server says the threads changed, so the page reads the list again.
+    private func changed() { _ = fixture?.publishEvent("threads-changed", data: ["task_id": D.taskID]) }
+
+    private func leaveAndComeBack() {
+        element("session.menu").tap()
+        let chat = app.buttons["session.onlyChat"].firstMatch
+        XCTAssertTrue(chat.waitForExistence(timeout: 8), "no Show Chat in the page's menu")
+        chat.tap()
+        let back = element("threadsOnly.chatBack")
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "the chat did not open")
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        back.tap()
+        XCTAssertTrue(card(D.long).waitForExistence(timeout: 10), "the threads are not back")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        band = listBand(app)
+    }
+
+    /// Card `id`'s head just under the bar.
+    private func toCard(_ id: String) throws {
+        let el = card(id)
+        XCTAssertTrue(el.waitForExistence(timeout: 8), "no card \(id)")
+        scrollList(app, el, tries: 12, searches: 3, band: { self.band }) { frame in
+            let off = self.band.lowerBound + 12 - frame.minY
+            return abs(off) <= 28 ? 0 : off
+        }
+    }
+
+    private func bring(_ el: XCUIElement, _ what: String) throws {
+        XCTAssertTrue(el.waitForExistence(timeout: 6), "\(what) is not there")
+        scrollList(app, el, tries: 10, searches: 3, band: { self.band }) { distanceIntoBand($0, self.band) }
+        XCTAssertTrue(el.isHittable, "\(what) is not in sight")
+    }
+
+    private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+    private func card(_ id: String) -> XCUIElement { element("org.thread.\(id)") }
+
+    private func shot(_ what: String) {
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = what
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+}
