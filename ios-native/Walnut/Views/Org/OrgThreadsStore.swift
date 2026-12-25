@@ -354,7 +354,7 @@ final class OrgThreadsStore {
             let read: OrgThreadsRead
             do {
                 read = try await self.read()
-            } catch let first as APIError where first.isLeaderUnreachableForNow {
+            } catch let first as APIError where macAway(first) {
                 // A refresh needs the same reconnect window as a first read, even with threads on screen.
                 read = try await retryUnavailable(gen: gen)
             }
@@ -390,12 +390,18 @@ final class OrgThreadsStore {
         }
     }
 
+    /// The Mac could not be asked just now. A cloud companion before 2026-12-25 says it for the Mac in words
+    /// that sound final: that a task whose threads are on this page keeps none (its own settings, not the Mac's).
+    private func macAway(_ e: APIError) -> Bool {
+        e.isLeaderUnreachableForNow || (e.code == "not_org_node" && readThreads?.isEmpty == false)
+    }
+
     private func retryUnavailable(gen: Int) async throws -> OrgThreadsRead {
         var lastError: Error = APIError.cancelled
         for wait in [2_000, 8_000, 8_000] {
             try await Task.sleep(for: .milliseconds(wait))
             guard gen == generation else { throw CancellationError() }
-            do { return try await read() } catch let e as APIError where e.isLeaderUnreachableForNow {
+            do { return try await read() } catch let e as APIError where macAway(e) {
                 lastError = e
             }
         }
@@ -554,7 +560,7 @@ final class OrgThreadsStore {
                 let api = error as? APIError
                 // An earlier try, whose answer never came, read them.
                 if mayBeDone, api?.code == "already_read" { return nil }
-                let untouched = api?.isLeaderUnreachableForNow == true
+                let untouched = api.map(macAway) == true
                 if !untouched { mayBeDone = true }
                 let isUndo = if case .unack = edit { true } else { false }
                 guard untouched || (!isUndo && (SendRetryPolicy.isRetryable(error) || api?.code == "primary_timeout")),

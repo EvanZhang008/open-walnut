@@ -258,6 +258,9 @@ final class OrgAckStayUndoTests: XCTestCase {
         var r = await go([away, away], press)
         XCTAssertTrue(r.ok); XCTAssertEqual(r.sent, 3); XCTAssertEqual(waits, [2, 4])
         XCTAssertNil(store.refusedThreadId, "it said a failure for a press that went through")
+        // An older companion speaks for the Mac: "not a task that keeps Threads", of threads on his page.
+        r = await go([APIError.server(status: 409, code: "not_org_node", message: "x", serverHash: nil, serverContent: nil)], press)
+        XCTAssertTrue(r.ok); XCTAssertEqual(r.sent, 2)
         r = await go([lost, read], press)
         XCTAssertTrue(r.ok, "the try whose answer was lost had read them")
         r = await go([read], press)
