@@ -126,8 +126,14 @@
    instead: its status was the question. */
 .thread-decision-only .org-thread-entry-meta:not(.org-thread-box:not(.is-decision) > .org-thread-entry-meta):has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
 :is(.org-thread.is-keys-below, .thread-decision-only, .thread-time-item) :is([data-ack-stay-box], [data-ack-stay] .org-thread-box):not(.is-decision) > .org-thread-entry-meta > .org-conversation-status { visibility: visible; }
-/* One word, once: beside a status that reads "Acknowledged" the key's place keeps the check mark and Undo, its word only read aloud. */
+/* One word, once: beside a status that reads "Acknowledged" the key's place keeps the Undo alone, the label only read
+   aloud: its check mark stood alone on the label's round ground beside the row's keys and read as one more key, which
+   pressed did nothing (2026-12-25). The slot keeps the label's height, so the row is as tall as it was. With no key
+   beside it the check mark stays, bare. */
 :is(.org-thread.is-keys-below, .thread-decision-only, .thread-time-item) .org-thread-entry-meta:has(> .org-conversation-status[data-status='acknowledged']) .thread-ack-stay-label[data-stay-ack] .thread-ack-stay-said { position: absolute; width: 1px; height: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
+:is(.org-thread.is-keys-below, .thread-decision-only, .thread-time-item) .org-thread-entry-meta:has(> .org-conversation-status[data-status='acknowledged']) .thread-ack-stay-label[data-stay-ack].is-slot { min-height: 28px; }
+:is(.org-thread.is-keys-below, .thread-decision-only, .thread-time-item) .org-thread-entry-meta:has(> .org-conversation-status[data-status='acknowledged']) .thread-ack-stay-label[data-stay-ack].is-slot > .thread-ack-stay-label { position: absolute; width: 1px; height: 1px; min-height: 0; margin: -1px; padding: 0; overflow: clip; clip-path: inset(50%); }
+:is(.org-thread.is-keys-below, .thread-decision-only, .thread-time-item) .org-thread-entry-meta:has(> .org-conversation-status[data-status='acknowledged']) .thread-ack-stay-label[data-stay-ack]:not(.is-slot) { padding-inline: 0; background-color: transparent !important; }
 /* A decision he answered: all of its row stands where it was, what he did said in the free middle of it, before its Reply. */
 .org-thread.is-keys-below .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label { order: -1; }
 .org-thread.is-keys-below .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-end > .org-thread-box-menu { display: inline-flex; }

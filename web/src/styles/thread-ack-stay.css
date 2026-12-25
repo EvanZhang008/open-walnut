@@ -327,7 +327,7 @@
    the foot's flow, at its end, where the Acknowledge and the menu it stands for were; those two take no
    room meanwhile, and the foot keeps its height (one small key tall, as before). So the label is never
    drawn over the box's time: the row lays them side by side at every width, and no key is ever cut or
-   pushed to a second line. In a foot under 380 px the label's word gives way to its check mark (the word
+   pushed to a second line. In a foot under 380 px the label's word gives way to its check mark, bare (the word
    is still said to a screen reader). 380 px: the widest label ("Acknowledged", Undo, Clear all: 243 px)
    beside a time and sender of 125 px. The time line is laid out as on the live box. A label drawn at his
    press ([data-at-press]) keeps its own place: its inline style wins. Only a list's card (.org-thread):
@@ -357,6 +357,8 @@
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
   }
+  /* The check mark alone has no round ground: on one, beside the row's keys, it read as one more key (2026-12-25). */
+  .org-thread .thread-ack-stay-label.is-slot.is-end:not(.is-went) > .thread-ack-stay-label { padding-inline: 0; background-color: transparent !important; }
 }
 /* A foot that also holds the box's Reply key (thread-box-reply.tsx; the row says so: [data-replies]) has
    53 px less. Under 280 px the check mark gives way as its word did, still said to a screen reader: the
