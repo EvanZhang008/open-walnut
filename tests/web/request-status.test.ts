@@ -247,6 +247,8 @@ describe('any thread', () => {
     return [...all.filter((r) => of.messages[r.id] === 'read').map((r) => r.text), ...(of.boxes.description === 'read' ? [(t as { reply?: string }).reply!] : [])]
   }
   const repliesOf = (t: ReturnType<typeof anyThread>) => t.messages.flatMap((m) => m.replies.map((r) => ({ ...r, req: (m as { req?: number }).req })))
+  /** The first post's replies among them. */
+  const everyReply = (t: ReturnType<typeof anyThread>) => { const post = (t as { opener?: { req?: number; replies?: Said[] } }).opener; return [...repliesOf(t), ...(post?.replies ?? []).map((r) => ({ ...r, req: post!.req }))] }
   const wordsOf = (b: { text?: string; more?: Array<{ text: string }> } | null) => [b?.text, ...(b?.more ?? []).map((y) => y.text)].filter((x): x is string => !!x)
 
   it('its head says the word of its group, and exactly the messages the server says ask him have a key, each in view, in the List and in Time', () => {
@@ -279,8 +281,8 @@ describe('any thread', () => {
         // The Acknowledge of one box reads nothing that stands in another.
         for (const { b } of boxes) {
           const press = b?.ack && pressedReplies(t as never, [b.ack, ...(b.also ?? [])]).replies
-          const beyond = press && [...repliesOf(t)].filter((r) => press.some((x) => x.name === r.name && x.req === r.req) && asking.includes(r.text) && !wordsOf(b!).some((w) => w.includes(r.text)) && boxes.some((y) => y.b !== b && wordsOf(y.b).some((w) => w.includes(r.text))))
-          if (beyond?.length) wrong.set(`${where}: the key of ${b!.kind} reads words of another box`, t)
+          const beyond = press && everyReply(t).filter((r) => press.some((x) => x.name === r.name && x.req === r.req) && asking.includes(r.text) && !wordsOf(b!).some((w) => w.includes(r.text)))
+          if (beyond?.length) wrong.set(`${where}: the key of ${b!.kind} reads words it does not draw`, t)
         }
         // Each message stands in one place.
         for (const x of asking) if (repliesOf(t).filter((r) => r.text === x).length === 1 && [...over, ...boxes.filter((y) => y.b?.kind !== 'decision').flatMap((y) => wordsOf(y.b))].filter((w) => w === x).length > 1) wrong.set(`${where}: a message drawn twice`, t)

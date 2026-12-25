@@ -210,7 +210,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       const before = curThreads.get(o.acts.thread), pressAt = o.acts.at ?? o.at;
       if (e && acting(e) && o.acts.replies?.length) actOnNamed(e, o.acts.replies, pressAt, !!o.acts.pressed);
       if (e && acting(e) && o.acts.known) actOnKnown(e, !!o.acts.agent, shared);
-      if (e && acting(e) && before) actOnPress(e, before, o.acts.seen, pressAt, !!o.acts.agent, shared, !!o.acts.pressed);
+      if (e && acting(e) && before) actOnPress(e, before, o.acts.seen, pressAt, !!o.acts.agent, shared, !!o.acts.pressed, !!o.acts.replies?.length);
     }
     for (const e of live) if (acting(e)) keepDecisions(e, curThreads.get(e.t.id), o.at);
     for (const e of live) if (acting(e)) readWithDecision(e, curThreads.get(e.t.id), cur);
@@ -772,9 +772,9 @@ function pressWritten(before: OrgThread, after: OrgThread): boolean {
  * and its close reads as an Acknowledge. The ONE rule for a press the store names (`acts.seen`,
  * withRequests) and for one a write of Walnut's own makes on his word (pressActsOn).
  */
-function actOnPress(e: Edit, before: OrgThread, seen: RequestActs['seen'], at: string, agent: boolean, shared: () => ReadonlySet<string>, pressed = false): void {
+function actOnPress(e: Edit, before: OrgThread, seen: RequestActs['seen'], at: string, agent: boolean, shared: () => ReadonlySet<string>, pressed = false, named = false): void {
   if (!pressWritten(before, e.t)) return;
-  actOn(e, seen, at, e.t.closed && !agent ? 'close' : 'ack', shared, agent ? (r) => !heldReply(r) && !askInWords(r, e.t) : undefined, pressed);
+  actOn(e, seen, at, e.t.closed && !agent ? 'close' : 'ack', shared, agent ? (r) => !heldReply(r) && !askInWords(r, e.t) : undefined, pressed, named);
 }
 
 /**
@@ -820,16 +820,18 @@ export function numbersDue(t: OrgThread): boolean {
  * Mark the replies he acted on: `all` (the whole card), or each box he named: a message of his, `opener`
  * (the first post), `description` (the summary's replies); only replies said by the time he saw (`at`).
  * A message's box reads the words it shows, not all its request holds (saidIn; 2026-12-24, the user's card: his reply
- * to one answer marked the update beside it, which then said Acknowledged with no press of his).
+ * to one answer marked the update beside it, which then said Acknowledged with no press of his). `named`: the press names its
+ * replies too, so a box beside them reads what was said at that very time and nothing older: his Acknowledge of the newest
+ * update read one he had not seen, on another item (2026-12-25).
  */
-function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, shared: () => ReadonlySet<string>, only?: (r: ThreadReply) => boolean, pressed = false): void {
+function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, shared: () => ReadonlySet<string>, only?: (r: ThreadReply) => boolean, pressed = false, named = false): void {
   if (seen === 'all') { for (const key of e.keys()) stampRequest(e, key, undefined, at, how, only, pressed); return; }
   for (const s of seen) {
     const upTo = s.at || undefined;
     const said = saidIn(e.t, s.id, shared);
     // The very words he saw there, filed a moment later than the turn that said them ended: a time alone would leave them his to read.
     const seenWords = upTo && e.t.messages.find((m) => m.id === s.id && m.answer?.at === upTo)?.answer?.text.trim();
-    const upToSeen = (r: ThreadReply): boolean => !upTo || r.at <= upTo || (!!seenWords && r.text.trim() === seenWords);
+    const upToSeen = (r: ThreadReply): boolean => !upTo || (named ? r.at === upTo : r.at <= upTo) || (!!seenWords && r.text.trim() === seenWords);
     for (const key of s.id === 'description' ? e.keys() : exchangeKeys(e, s.id)) stampRequest(e, key, undefined, at, how, (r) => said(r) && upToSeen(r) && (!only || only(r)), pressed);
   }
 }
