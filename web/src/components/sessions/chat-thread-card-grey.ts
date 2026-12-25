@@ -24,6 +24,9 @@ import { READ_WORD } from './chat-thread-card-model';
 import type { SentReply } from './chat-card-reply-model';
 import { CHOSE_WORD, REPLIED_WORD, choseWord } from '@/components/org/stay-words';
 import { STATUS_LOOK } from '@/components/org/conversation-status';
+import { leftOnPress, type Press } from '@/components/org/thread-pressed';
+import type { OrgThread } from '@/api/org-threads';
+import { DECISION_KEY } from '../../../../src/core/org/thread-status5';
 import { hisOwnMessage } from '../../../../src/core/org/thread-answer-facts';
 import { cardSeen, replySeen, type Seen } from '../../../../src/core/org/card-seen';
 
@@ -155,7 +158,7 @@ export function cardGreyOf(kind: ChatCardKind | null, s: CardGreyState): CardGre
 }
 
 /** How far before its row's time a choice made while that row was still written may stand. */
-const CHOSE_BEFORE_MS = 2 * 60_000;
+export const CHOSE_BEFORE_MS = 2 * 60_000;
 
 /**
  * What he chose on the card of a reply that asked him with `options`, as his thread keeps it, so a card
@@ -168,12 +171,27 @@ export function chosenOn(options: readonly string[] | undefined, messages: reado
   return m && choseWord(m.text);
 }
 
+/** What he answered, in the words his answer has on this page's cards at his press: "Chose ..." or, in words of his own, "Replied". Pure. */
+export const answeredWord = (ended: { pick?: string }): string => (ended.pick ? choseWord(ended.pick) : REPLIED_WORD);
+
 /**
- * The head of a greyed card never asks for what he has done on it. The thread may hold another message he
- * has not read, and says so on that message's own card (2026-12-23). A decision still on it (its group) stands. Pure.
+ * The head of the greyed card of thread `t`, which says the thread's status as the Threads page does: it no longer asks
+ * for what he did on this card (`done`: the answers his press or his Reply on it is of), and goes on saying "Needs you"
+ * while any other answer of the thread is unread, by the one reading that page's heads ask (thread-pressed.ts
+ * leftOnPress). 2026-12-25: his Acknowledge on the newest of three unread answers made the head say Done. A decision
+ * still on it (its group) stands. Pure but for the clock.
  */
-export function greyedHead<B extends { label: string; dot: string; group: string }>(badge: B, grey: Pick<CardGrey, 'replied' | 'labelled'> | null): B {
+export function greyedHead<B extends { label: string; dot: string; group: string }>(badge: B, grey: Pick<CardGrey, 'replied' | 'labelled'> | null, t: OrgThread, done: readonly Press[], now: number): B {
   if (!grey?.labelled || badge.label !== STATUS_LOOK.read.word || badge.group === 'needs') return badge;
-  const { word, dot } = STATUS_LOOK[grey.replied ? 'wip' : 'done'];
+  const left = leftOnPress(t, done, now);
+  if (left.his) return badge;
+  const { word, dot } = STATUS_LOOK[grey.replied ? 'wip' : left.status ?? 'done'];
+  return { ...badge, label: word, dot };
+}
+
+/** What a card he chose on says at its head in place of his choice: "Needs you" while an answer of its thread is still unread. Null: his choice. Pure but for the clock. */
+export function headOverChoice<B extends { label: string; dot: string }>(badge: B | null, t: OrgThread | undefined, now: number): B | null {
+  if (!badge || !t || !leftOnPress(t, [{ id: DECISION_KEY }], now).his) return null;
+  const { word, dot } = STATUS_LOOK.read;
   return { ...badge, label: word, dot };
 }

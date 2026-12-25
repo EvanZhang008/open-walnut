@@ -18,7 +18,7 @@ import { sameEnd } from '../../../../src/core/org/one-reply';
 import { choicesOf, type AskChoice } from '../../../../src/core/org/thread-ask-choices';
 import type { Chose } from '../../../../src/core/org/thread-repick';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
-import { asksNow, endedOf, sameQuestion, type EndedHow } from './decision-ended';
+import { asksNow, endedOf, sameQuestion, type Ended, type EndedHow } from './decision-ended';
 import { ownPart } from './request-runs';
 import { standsIn } from '../../../../src/core/org/thread-text-stands';
 import { flat, type CardBoxes } from './thread-card-boxes-model';
@@ -53,6 +53,37 @@ function choseOn(r: ThreadReply, beside: readonly ThreadReply[], messages: reado
   };
   const pick = kept ? options.find((c) => !!c.id && c.id === kept.id) ?? options.find((c) => c.label === kept.label) : item ? undefined : byWords();
   return { options, ...(pick ? { pick: pick.label } : {}) };
+}
+
+/** How long before a reply's row its question may stand on the thread. */
+const ASKS_BEFORE_MS = 2 * 60_000;
+
+/** What he decided on one question: its words, its choices with his pick marked, how it ended, and his own words when he answered in them. */
+export interface Decided { ask: string; ended: Ended; chose?: Chose; said?: OrgThreadMessage }
+
+/**
+ * What he decided on the question `ask`, for the one message that put it (a card in the chat, whose reply was the thread's
+ * newest until `until`, ms): what the Threads page draws under those words. The last one put so before `until`. A card whose
+ * reply asked nothing (no `ask`) has the question put on its thread while it was the newest, from `from` on. Undefined
+ * while it waits on him, when he answered nothing (it was withdrawn or replaced), and with none kept. Pure.
+ */
+export function decidedOn(t: OrgThread, ask: string | undefined, { from, until = Number.POSITIVE_INFINITY }: { from: number; until?: number | undefined }): Decided | undefined {
+  const words = flat(ask ?? '');
+  // The question of the next card can be on the thread a little before that card's reply (a thread_update asks first).
+  const to = words ? until : until - ASKS_BEFORE_MS;
+  const put = [t.opener as Keeps | undefined, ...(t.messages as Keeps[])].flatMap((m) => (m?.replies ?? [])
+    .filter((r) => { const at = Date.parse(r.at); return r.kind === 'ask' && !!r.ask?.trim() && at < to && (words ? flat(r.ask) === words : at >= from); })
+    .map((r) => ({ r, m: m!, beside: m!.replies! })));
+  const last = put.reduce<(typeof put)[number] | undefined>((a, b) => (!a || b.r.at >= a.r.at ? b : a), undefined);
+  if (!last || asksNow(last.r, last.beside, t)) return undefined;
+  const { r, m, beside } = last, end = endedOf(t, r.id ?? (r.from === 'opener' ? m.id : undefined), r);
+  const chose = choseOn(r, beside, t.messages as readonly Said[], end?.how);
+  // A server from before says no end: what the question keeps of his act does.
+  if (end ? end.how !== 'replied' : !chose) return undefined;
+  const pick = chose?.pick ?? end?.pick;
+  const his = (x: OrgThreadMessage & Said): boolean => !x.delivery?.withdrawn && (x.at === r.acted?.at || (!!r.askId && (x.answers?.ask_id === r.askId || x.took?.askId === r.askId)));
+  const said = (t.messages as Array<OrgThreadMessage & Said>).filter(his).at(-1);
+  return { ask: flat(r.ask ?? ''), ended: { how: 'replied', ...(pick ? { pick } : {}) }, ...(chose ? { chose } : {}), ...(said && flat(said.text) !== flat(pick ?? '') ? { said } : {}) };
 }
 
 /** Words without the marks of their look: the question is bold where its background follows it. */

@@ -16,6 +16,8 @@ import { decidesHere } from '@open-walnut/thread-view';
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { installHoverTip } from '@/components/common/hover-tip';
 import type { OrgThread } from '@/api/org-threads';
+import { needsHim5 } from '../../../../src/core/org/thread-status5';
+import type { ServedStatus5 } from './conversation-status';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { FLOAT_GAP, ThreadFloat } from './ThreadFloat';
 import { ROW_LEVELS, rowLevel } from './top-row-fit';
@@ -28,7 +30,7 @@ const COMPOSER = '.session-panel-input .chat-input-row';
 const ROOM_ENOUGH = 0.6;
 
 interface TopThreadRowProps {
-  t: OrgThread;
+  t: OrgThread & ServedStatus5;
   /** TopPager: the arrows and "1 / N", the bar's own; short where the row has no room for "1 / N" (top-row-fit.ts no-pos). */
   pager: (short: boolean) => ReactNode;
   /** TopLeft: "N more, M working" (nothing when there is none). */
@@ -68,7 +70,7 @@ export function TopThreadRow({ t, pager, counts, elsewhere, note, fit, onShowAll
             aria-haspopup: that is a menu key's mark, whose open look is the accent pill. */}
         <DisclosureButton ref={titleRef} expanded={open} className="top-row-title" data-testid="top-thread-row-title"
           {...(open ? { 'aria-controls': floatId } : {})} {...(wordless ? { 'aria-label': named, 'data-hover-tip': named } : {})} onClick={() => onOpen(!open)}>
-          <i className={`top-thread-dot${decidesHere(t) || note?.refused ? ' is-needs' : ''}`} aria-hidden="true" />
+          <i className={`top-thread-dot${decidesHere(t) || needsHim5(t.status5?.thread) || note?.refused ? ' is-needs' : ''}`} aria-hidden="true" />
           <span className="top-row-title-words">{t.title}</span>
         </DisclosureButton>
         {note && <span className="top-row-note">{note.key}</span>}

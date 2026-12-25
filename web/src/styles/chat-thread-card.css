@@ -23,6 +23,8 @@
   row-gap: 2px;
   min-width: 0;
 }
+/* Greyed by what he did on it, while another answer of its thread is unread: the head's dot is no part of the grey (thread-ack-stay.css). */
+.chat-thread-card[data-ack-stay-box][data-head-asks] > .chat-thread-card-head .org-thread-state i { background-color: var(--error) !important; }
 /* The title is the card's (org-threads.css .org-thread-title): its words' size and weight on the line
    that holds the link, which inherits them (buttons.css .btn-link-inline); it wraps, never cuts. */
 .chat-thread-card-title {
@@ -53,6 +55,10 @@
 .chat-thread-card-reply-row > .btn { flex: none; margin-left: auto; }
 .chat-thread-card-sent { display: grid; gap: 4px; justify-items: end; min-width: 0; }
 .chat-thread-card-sent > .org-thread-q { max-width: 100%; }
+/* What he answered on it (chat-card-decided.tsx): the question, its options greyed, his own words at the end as in the chat. */
+.chat-thread-card-decided { display: grid; gap: 6px; min-width: 0; }
+.chat-thread-card-decided > :is(.org-decided-options, .org-thread-decided-question) { margin: 0; }
+.chat-thread-card-decided > .org-thread-q { justify-self: end; max-width: 100%; }
 .chat-thread-card-waits { margin: 0; font-size: var(--font-size-xs); color: var(--fg-muted); }
 /* A light card (chat-thread-card-light.tsx, chat-thread-card-model.ts lightPartOf): the same frame, its
    block padding compact and its inline padding the full card's (so its badge, title and Reply key line

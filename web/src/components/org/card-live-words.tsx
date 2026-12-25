@@ -38,7 +38,7 @@ export function RowWords({ t, text, source, live, whole = false, his = false, de
 }
 
 /** What it offered, drawn as the options it had while it waited (AskOptions, actions/ask-card.css), greyed: each with its detail, the recommended one and the one he picked marked. */
-function DecidedOptions({ chose }: { chose: Chose }) {
+export function DecidedOptions({ chose }: { chose: Chose }) {
   const recommended = chose.options.find((c) => c.recommended)?.label;
   return (
     <div className="org-decided-options">
@@ -47,7 +47,7 @@ function DecidedOptions({ chose }: { chose: Chose }) {
   );
 }
 
-function DecidedQuestion({ text }: { text: string }) {
+export function DecidedQuestion({ text }: { text: string }) {
   const said = useCardIds()(text).trim();
   return said ? <p className="org-thread-decided-question" data-testid="org-thread-decided-question">{said}</p> : null;
 }
