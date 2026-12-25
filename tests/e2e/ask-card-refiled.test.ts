@@ -325,6 +325,41 @@ describe('a lead files its card again, and nothing links the new one to the old'
     })
   }
 
+  for (const [how, names, closes] of [['the follower says nothing more', false, false], ['the follower names the card again', true, false], ['the card is closed after it', false, true]] as const) {
+    it(`he asked back and the follower was told, then he answers the card\'s other words before anybody read them (${how}): the note says so, and never that he wrote nothing to its decision`, async () => {
+      const { th, follower } = await pair('Told, then unjudged')
+      await fileThreadMessage(lead, { text: 'What does it cost?', images: [], via: 'follow-up', threadId: th, at: new Date().toISOString(), key: `typed-${th}` })
+      await settle()
+      await vi.waitFor(() => expect(sentTo(follower)).toHaveLength(1), { timeout: 5000 })
+      await vi.waitFor(async () => expect((await getTask(follower.id)).card_follows).toHaveLength(1), { timeout: 5000 })
+      const askId = `ask-${th.slice(3)}9`
+      await putCard(lead, { ...(await rowOf(lead, th))!, state: 'needs', ask: AGAIN, askId, needsAt: at(0) } as OrgThread)
+      await settle()
+      if (names) await turnEnd(follower, MINE, th)
+      await behind(follower, lead)
+      // In a turn it is not told yet: by then the card is closed.
+      if (closes) await updateSessionRecord(follower.sid, { process_status: 'running' } as never)
+      await answers(lead, th, 'Signed this morning', askId)
+      if (closes) {
+        await settle()
+        await closeCard(lead, th)
+        await updateSessionRecord(follower.sid, { process_status: 'idle' } as never)
+      }
+      await settle()
+      await tick()
+      await tick()
+      await onHim(follower)
+      expect(sentTo(follower)).toHaveLength(2)
+      const note = sentTo(follower)[1]!
+      expect(note).not.toContain('He wrote nothing there')
+      expect(note).not.toMatch(/Signed this morning|your decision was answered/)
+      expect(note).toContain(closes ? 'was closed.\nIt had asked him in other words, he replied there after you were told, and nobody read whether that was to your decision.'
+        : 'has asked him in other words since.\nHe replied there after you were told, and nobody read whether that was to your decision.')
+      expect(note).toContain(`Read it first (thread_get {"id":"${th}","task":"${lead}"}). If that decides yours`)
+      expect((await pointerOf(follower))?.decisionId).not.toBe(askId)
+    })
+  }
+
   it('of several cards written since, the one read as the same is followed; one open from before is never read', async () => {
     const old = cardId()
     await putCard(lead, card(lead, old, 'Who feeds the hens on Sunday?', { needsAt: at(-90), createdAt: at(-90) }))

@@ -19,7 +19,7 @@ import { log } from '../../logging/index.js';
 import { withoutCredentials } from '../credential-text.js';
 import { asksHim } from '../org/ask-alike.js';
 import { goneOn, hisRepliesSince, pointerNow, pointsAtCard, type DecisionPointer } from '../org/card-pointer.js';
-import { decisionNamedIn } from '../org/thread-answer-facts.js';
+import { decisionNamedIn, decisionReply } from '../org/thread-answer-facts.js';
 import { optionOf, pickNow, type RepickThread } from '../org/thread-repick.js';
 import type { OrgThread, ThreadMessage } from '../org/threads-model.js';
 import type { Task } from '../types.js';
@@ -50,6 +50,12 @@ const wentOn = (card: OrgThread, f: CardFollow): boolean => goneOn(card, pointer
 /** His words on a followed card the task was not told, to the decision it follows. */
 const untold = (card: OrgThread, f: CardFollow): ThreadMessage[] => hisRepliesSince(card, pointerOf(f)).filter((m) => m.at > f.at && !m.repick);
 
+/** He replied there since the task was told, to none of what it follows: the card asked in other words, and no pass read whether that was its decision (2026-12-25, a review: such a task was told that he wrote nothing to it). */
+function repliedUnread(card: OrgThread, f: CardFollow, held: DecisionPointer | undefined): boolean {
+  const its = untold(card, f);
+  return held?.apart !== 'other' && card.messages.some((m) => decisionReply(m) && m.at > f.at && !m.repick && !its.includes(m));
+}
+
 /** The session a note to `task` goes into, or null: none yet, a team he stopped (team_stop), an Org node while the org is off. */
 export async function sessionToTell(task: Task, all: readonly Task[]): Promise<{ sid: string; inTurn: boolean } | null> {
   if (all.some((t) => t.team_stop?.members?.some((m) => m.id === task.id))) return null;
@@ -62,8 +68,8 @@ export async function sessionToTell(task: Task, all: readonly Task[]): Promise<{
   return session?.claudeSessionId ? { sid: session.claudeSessionId, inTurn: session.process_status === 'running' } : null;
 }
 
-/** What a note about a card says: his words there (`again`: later ones than it was told), and how the card ended. With no new words, `before`: what it was told he wrote there, and `unread`: he may have written more, which cannot be told from other words where the card went. */
-interface CardNews { replies: readonly ThreadMessage[]; again?: boolean; end?: CardEnd | null; before?: readonly ThreadMessage[]; unread?: boolean }
+/** What a note about a card says: his words there (`again`: later ones than it was told), and how the card ended. With no new words, `before`: what it was told he wrote there, and `unread`: he may have written more, which cannot be told from other words where the card went (`lost`), or he replied to other words of the card (`other_words`, repliedUnread). */
+interface CardNews { replies: readonly ThreadMessage[]; again?: boolean; end?: CardEnd | null; before?: readonly ThreadMessage[]; unread?: 'lost' | 'other_words' }
 
 /** His words in one line, masked before the cut so no part of a value survives it, the newest end kept. */
 export function wordsOf(replies: readonly Pick<ThreadMessage, 'at' | 'text'>[]): { words: string; cut: boolean } {
@@ -73,27 +79,31 @@ export function wordsOf(replies: readonly Pick<ThreadMessage, 'at' | 'text'>[]):
 }
 
 /** What the task does about a card that ended with no new words of his it could be told. */
-function whatNow(end: CardEnd, unread: boolean): string {
+function whatNow(end: CardEnd, unread: boolean, readIt: string): string {
   if ('own' in end) return 'It is yours now, and what he writes there reaches you: read it, act on what he wrote, and ask him there if you still need your decision.';
-  const readable = 'to' in end && !!end.to;
+  const first = end.how !== 'merged' && end.how !== 'moved' ? `Read it first (${readIt}). ` : end.to ? 'Read the card it went into first. ' : '';
   // A place it may not be told is never one to go and read: only the ask is left to it.
-  const ask = unread && !readable ? 'If you still need your decision, ask him yourself, as a new one'
-    : `${unread ? 'Read the card it went into first. ' : ''}If that decides yours, act on it and do not ask him again. If it does not and you still need your decision, ask him yourself, as a new one`;
+  const ask = unread && !first ? 'If you still need your decision, ask him yourself, as a new one'
+    : `${unread ? first : ''}If that decides yours, act on it and do not ask him again. If it does not and you still need your decision, ask him yourself, as a new one`;
   // Still open: the task goes on following it (tellFollowed).
   return endsForGood(end) ? `${ask}: nothing on that card will wake you for it.` : `${ask}. What he writes on that card later still reaches you.`;
 }
 
 function noteOf(card: OrgThread, node: string, all: readonly Task[], { replies, again, end, before, unread }: CardNews): { from: string; note: string; body: string } {
   const place = cardName(card, node, all);
+  const readIt = `thread_get {"id":"${card.id}","task":"${node}"}`;
   if (!replies.length && end) {
     const told = before?.length ? `: "${wordsOf(before).words}"` : '';
+    const other = unread === 'other_words';
+    const changed = end.how === 'changed';
     return {
-      from: 'Walnut: the card you pointed at has ended', note: 'it no longer asks your decision',
+      from: 'Walnut: the card you pointed at has ended', note: other ? 'it asked him in other words, and he replied' : 'it no longer asks your decision',
       body: [
-        `The ${place}, which you said asks your decision, ${endWords(end)}.`,
-        unread ? 'What he may have written there to your decision after what you were told could not be read: it cannot be told from the other words where that card went.'
+        `The ${place}, which you said asks your decision, ${other && changed ? 'has asked him in other words since' : endWords(end)}.`,
+        other ? `${changed ? 'He' : 'It had asked him in other words, he'} replied there after you were told, and nobody read whether that was to your decision.`
+          : unread ? 'What he may have written there to your decision after what you were told could not be read: it cannot be told from the other words where that card went.'
           : `He wrote nothing there to your decision after what you were told${told}.`,
-        whatNow(end, !!unread),
+        whatNow(end, !!unread, readIt),
       ].join('\n'),
     };
   }
@@ -107,7 +117,7 @@ function noteOf(card: OrgThread, node: string, all: readonly Task[], { replies, 
     from: 'Walnut: your decision was answered', note: `he ${again ? 'wrote again' : 'answered'} on the card you pointed at`,
     body: [
       `He ${again ? 'wrote again' : 'replied'} on ${place}, which you said asks your decision.`,
-      `${again ? 'Only his new words' : 'He wrote there'}: "${words}"${cut ? ` (the start is cut${readable ? `: thread_get {"id":"${card.id}","task":"${node}"} reads the whole` : ''})` : ''}`,
+      `${again ? 'Only his new words' : 'He wrote there'}: "${words}"${cut ? ` (the start is cut${readable ? `: ${readIt} reads the whole` : ''})` : ''}`,
       ...(pick ? [`His pick there is "${quoted(pick, 80)}" now.`] : []),
       // Why a new ask: any reply of his ends the decision a card asked (his words, 2026-12-23).
       end
@@ -246,7 +256,7 @@ async function tellFollowed(task: Task, f: CardFollow, all: readonly Task[], thr
   // Marked first: two passes never send two notes.
   if (!(await swapFollow(task.id, f.node, f.threadId, f.at, next))) return false;
   const news: CardNews = replies.length ? { replies, again: true, ...(over ? { end } : {}) }
-    : { replies, end, before: held && !task.pick_follows?.some((p) => p.node === f.node && p.threadId === f.threadId) ? hisRepliesSince(card, held) : [], unread: untold({ ...card, messages: [...lost] }, f).length > 0 };
+    : { replies, end, before: held && !task.pick_follows?.some((p) => p.node === f.node && p.threadId === f.threadId) ? hisRepliesSince(card, held) : [], ...(untold({ ...card, messages: [...lost] }, f).length ? { unread: 'lost' } : repliedUnread(card, f, held) ? { unread: 'other_words' } : {}) };
   if (await sendNews(task, to.sid, card, f.node, all, news)) return true;
   await swapFollow(task.id, f.node, f.threadId, next?.at, f);
   return false;
