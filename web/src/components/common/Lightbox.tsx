@@ -15,12 +15,12 @@ interface LightboxProps {
 export function Lightbox({ src, alt, onClose }: LightboxProps) {
   useModalOverlay(onClose);
   const overlay = useRef<HTMLDivElement>(null);
-  const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+  const [overlayEl, setOverlayEl] = useState<HTMLDivElement | null>(null);
   const close = useCommittedRef(onClose);
   // The keyboard is in the picture while it is open: Tab stays on its close key, and the close
   // gives the keyboard back (2026-12-25: Tab walked the chat under the picture).
-  useEffect(() => { setPanel(overlay.current); }, []);
-  useDialogFocus(panel, 'Image preview');
+  useEffect(() => { setOverlayEl(overlay.current); }, []);
+  useDialogFocus(overlayEl, 'Image preview');
 
   // It is always the top layer, so it takes its presses and Escape first (window, capture). A card
   // under it (a thread's, a Board's) closes on a press outside itself or on Escape, and it would go
