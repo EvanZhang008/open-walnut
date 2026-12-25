@@ -41,10 +41,28 @@ export interface Anchor extends AnchorMark {
 /** What a row is known by across draws: its key (RowKey), else the element itself. */
 export type RowId = string | Element;
 
+/**
+ * The rows of a box, asked of the page once per look of its keeper (`fn`: it moves the scroll and adds no row): one look read
+ * them up to three times, and a press on a list of 60 long cards holds four looks (2026-12-25: 200 ms of a slowed press).
+ */
+let lookedAt: Map<Element, { rows: string; list: Element[] }> | null = null;
+export function inOneLook<T>(fn: () => T): T {
+  const outer = lookedAt;
+  lookedAt ??= new Map();
+  try { return fn(); } finally { lookedAt = outer; }
+}
+function rowsIn(box: Element, rows: string): Element[] {
+  const had = lookedAt?.get(box);
+  if (had && had.rows === rows) return had.list;
+  const list = Array.from(box.querySelectorAll(rows));
+  lookedAt?.set(box, { rows, list });
+  return list;
+}
+
 /** The rows of `box` drawn before `el`, in their order, each by what it is known by. */
 export function rowsAbove(box: HTMLElement, rows: string, el: Element, key?: (row: Element) => string | null, line = false): RowId[] {
   const out: RowId[] = [];
-  for (const r of box.querySelectorAll(rows)) {
+  for (const r of rowsIn(box, rows)) {
     // A held line (pickLine) is no row: the rows above it end at the first that stands after it.
     if (r === el || (line && r.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING)) break;
     out.push(key?.(r) ?? r);
@@ -127,7 +145,7 @@ export function pickAnchor(box: HTMLElement, rows: string, hint: Element | null,
   let found: { el: Element; top: number; prev: Element | null; next: Element | null } | null = null;
   let scope: Element = box;
   for (;;) {
-    const list = Array.from(scope.querySelectorAll(rows));
+    const list = rowsIn(scope, rows);
     let i = firstReaching(list, edge, scope === box && hint ? Math.max(0, list.indexOf(hint)) : 0);
     if (i < 0) break;
     // `still`: a row cut by the top edge is no row he sees whole; the next one starting in view is held,
@@ -168,7 +186,7 @@ export function readAnchor(box: HTMLElement, rows: string, el: Element, look?: P
   const edge = box.getBoundingClientRect().top;
   const r = el.getBoundingClientRect();
   if (r.bottom <= edge || r.top - edge >= box.clientHeight) return null;
-  const list = Array.from(box.querySelectorAll(rows));
+  const list = rowsIn(box, rows);
   const i = list.indexOf(el);
   const prev = i > 0 ? list[i - 1] : null;
   const next = i >= 0 ? list[i + 1] ?? null : null;
@@ -368,7 +386,7 @@ export function followRedrawn(held: Pick<Anchor, 'el' | 'prev' | 'next'>, box: H
   if (!key || held.el.isConnected) return;
   const k = key(held.el);
   if (!k) return;
-  const list = Array.from(box.querySelectorAll(rows));
+  const list = rowsIn(box, rows);
   // The same neighbour on each side; none then means none now (the first row stays the first). Only a
   // neighbour itself drawn again (gone from the page) is not asked. Every row under the key is tried: a
   // watched thread's copy (Watching, above the groups) carries the same key and is not it.

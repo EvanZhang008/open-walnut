@@ -29,7 +29,7 @@ import { isTypingField } from '@/utils/focus-unless-typing';
 import { markProgrammaticScroll, programmaticScrollCount, programmaticScrollsIn } from '@/utils/programmatic-scroll';
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
 import { jumpHoldOf, jumpInput } from './scroll-jump';
-import { aboveChanged, drawn, edgeRoom, followRedrawn, partSeen, pickAnchor, pickLine, pressedParts, readAnchor, rowsAbove, stillInOrder, type Anchor, type PartLook, type RowKey } from './scroll-anchor-rows';
+import { aboveChanged, drawn, edgeRoom, followRedrawn, inOneLook, partSeen, pickAnchor, pickLine, pressedParts, readAnchor, rowsAbove, stillInOrder, type Anchor, type PartLook, type RowKey } from './scroll-anchor-rows';
 import { caretHold, fieldMoved, fieldOf, hasWords, type CaretHold } from './scroll-anchor-field';
 import { hisActKeep, watchHisAct, watchRowChanges, watchScrollInput } from './scroll-anchor-changes';
 
@@ -255,7 +255,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // from where the rows are drawn (glideOn: a glide still playing carries its offset into it).
   const keep = useRef((box: HTMLElement, from: 'commit' | 'mark' | 'repick' | 'putback' | null = null, his = false) => {
     if (away()) return;
-    atRest(glides.current, () => keepAt(box, from, his));
+    atRest(glides.current, () => inOneLook(() => keepAt(box, from, his)));
     const shift = glideDue.current;
     glideDue.current = 0;
     if (Math.abs(shift) >= 0.5) glides.current = glideOn(glides.current, box, shift);
