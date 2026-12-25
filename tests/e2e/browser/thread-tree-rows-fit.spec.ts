@@ -14,9 +14,8 @@
  *     title, and where the row has room for neither it is not drawn;
  *  4. a row has one key named Show, its own: a moved or merged row says where the thread went in words;
  *     a key of another name (Reopen, Unsnooze) stays on the row;
- *  5. a row has one dot, its state mark's: red when it asks him to decide, or a reply waits unread on it
- *     beside a word that does not say so (Wait); quiet beside Need you to read, as on the card's head, and
- *     on every other row; no second dot beside it.
+ *  5. a row has one dot, its state mark's: red when its word is Needs you, quiet on every other row, one
+ *     he put aside with a reply unread too; no second dot beside it.
  * Stills go to TREE_FIT_SHOTS when set.
  */
 import fs from 'node:fs'
@@ -71,6 +70,15 @@ function readCard(id: string, title: string, min: number) {
   }
 }
 
+/**
+ * A decision with nothing on it left to read. Since 2026-12-24 (a session's wait is a snooze with a time) a task's own
+ * snooze puts away only what he has read (thread-view.ts snoozedNow), so this is what another task's snooze can take.
+ */
+function decideCard(id: string, title: string, min: number) {
+  const c = readCard(id, title, min)
+  return { ...c, state: 'needs', needsAt: at(min), askId: `ask-${id.slice(3)}`, ask: 'Which day do we start?', messages: c.messages.map((m) => ({ ...m, readAt: at(min - 1) })) }
+}
+
 // One worker, in order, and a test that fails leaves the next to run.
 test.describe.configure({ mode: 'default' })
 test.setTimeout(300_000)
@@ -103,9 +111,9 @@ test.beforeAll(async ({ request }) => {
       id: T.waitUnread, title: `Book the chipper ${STAMP}`, titled: true, state: 'pending', createdAt: at(125), updatedAt: at(72), latest: 'The hire shop holds one for Saturday', latest_at: at(72),
       messages: [{ id: `tm-${T.waitUnread.slice(3)}1`, at: at(125), text: 'Can we hire a chipper for Saturday?', via: 'chat', answer: { at: at(72), text: 'The hire shop holds one for Saturday, they confirm the price tomorrow.', part: true } }],
     },
-    // An answer he has not read, on a card he put aside: its row says Wait.
+    // An answer he has not read, on a card he put aside: its row says Snoozed.
     { ...readCard(T.asideUnread, `Sharpen the shears ${STAMP}`, 76), snoozed: { until: new Date(now + 3 * 86_400_000).toISOString(), at: at(75) } },
-    ...WALKS.flatMap((w, n) => [...GONE, 'into' as const].map((g, i) => readCard(goneId(w, g), TITLES[g], 30 + n * 6 + i))),
+    ...WALKS.flatMap((w, n) => [...GONE, 'into' as const].map((g, i) => (g === 'snooze' ? decideCard : readCard)(goneId(w, g), TITLES[g], 30 + n * 6 + i))),
     ...T.under.map((id, i) => readCard(id, `${['Mend the gate', 'Sow the peas', 'Tie up the vines', 'Stack the pots'][i]} ${STAMP}`, 50 + i * 2)),
     // His question answered with words for him under a waiting line: drawn for him, reading Waiting, a reply unread.
     {
@@ -356,15 +364,18 @@ test('a row of a task below gives its title the room, and every row has one dot,
     await openTreeGroups(page)
     const dotsOf = async (id: string) => (await fitOf(page, id)).dots
     for (const id of T.below) expect(await dotsOf(id), `a row that asks him to decide at ${w.width} px`).toEqual({ state: 1, red: true, other: 0 })
-    for (const [ids, word] of [[[T.first, ...T.under, T.waitUnread], 'Needs you'], [[T.asideUnread], 'Snoozed']] as const) for (const id of ids) {
+    for (const id of [T.first, ...T.under, T.waitUnread]) {
       await expect(rowOf(page, id), 'the fixture row holds a reply he has not read').toHaveAttribute('data-unread', 'true')
-      await expect(rowOf(page, id).getByTestId('org-thread-state')).toHaveText(word)
-      expect(await dotsOf(id), `the row of ${id} at ${w.width} px, a reply unread, "${word}": one red dot`).toEqual({ state: 1, red: true, other: 0 })
+      await expect(rowOf(page, id).getByTestId('org-thread-state')).toHaveText('Needs you')
+      expect(await dotsOf(id), `the row of ${id} at ${w.width} px, a reply unread: one red dot`).toEqual({ state: 1, red: true, other: 0 })
       await expect(rowOf(page, id).getByTestId('org-thread-folded-unread'), 'said once for a screen reader').toHaveText('A reply you have not read')
     }
-    for (const id of [T.seen, T.wait]) {
-      await expect(rowOf(page, id), 'the fixture row holds nothing unread').not.toHaveAttribute('data-unread', 'true')
-      expect(await dotsOf(id), `the row of ${id} at ${w.width} px, nothing unread: one quiet dot`).toEqual({ state: 1, red: false, other: 0 })
+    // He put this one aside himself: its row says Snoozed and nothing beside that word, its unread reply too (672c2372bd, 2026-12-25).
+    await expect(rowOf(page, T.asideUnread).getByTestId('org-thread-state')).toHaveText('Snoozed')
+    await expect(rowOf(page, T.asideUnread).getByTestId('org-thread-folded-unread')).toHaveCount(0)
+    for (const id of [T.seen, T.wait, T.asideUnread]) {
+      await expect(rowOf(page, id), 'the row asks him to read nothing').not.toHaveAttribute('data-unread', 'true')
+      expect(await dotsOf(id), `the row of ${id} at ${w.width} px, nothing asked of him: one quiet dot`).toEqual({ state: 1, red: false, other: 0 })
     }
     await rowOf(page, T.below[0]!).first().evaluate((el) => el.scrollIntoView({ block: 'start' }))
     await still(page, `from-${w.width}`)
