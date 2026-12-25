@@ -376,8 +376,9 @@
   color: var(--error);
 }
 
-/* On a phone every control takes a finger (phone-fixes-r2.css N2-19 sizes them);
-   the switch keeps its own shape and its larger hit area (choice-controls.css). */
+/* On a phone every control takes a finger: a key and a field by the family's own rules, the
+   rows that are no family key by phone-fixes-r2.css N2-19; the switch keeps its own shape and
+   its larger hit area (choice-controls.css). */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .app-shell-navigation .routines-view :is(.routine-row-timing, .routine-group-failing, .routine-row-error) {
     font-size: var(--font-size-md);

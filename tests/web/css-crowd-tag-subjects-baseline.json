@@ -419,7 +419,6 @@
     ".fv-pdf-text span"
   ],
   "styles/phone-fixes-r2.css": [
-    ".app-shell-navigation .routines-view button:is(*, ._):not(.toggle-switch)",
     ".app-shell-navigation .session-panel.is-phone-layer .session-panel-input .session-mode-bar button",
     ".notification-panel li.hpb-row button:is(*, ._)"
   ],

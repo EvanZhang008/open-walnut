@@ -285,12 +285,28 @@
 
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   /* N2-19: Routines on a phone. The bar already names the page, so the page's
-     own title goes (routines-groups.css); every control takes a finger; badges read 12 px. */
-  /* A box or a radio keeps its 16 px; its whole row is the finger's target (.cron-form-radio). */
-  .app-shell-navigation .routines-view :is(button, [role='button'], [role='switch'], input:not([type='hidden'], .wn-check, .wn-seg-input), select):not(.toggle-switch) {
+     own title goes (routines-groups.css); badges read 12 px. */
+  /* A key and a field here are the family's, never sized by this screen (standard "A finger on a
+     phone"): a key keeps its drawing and takes its centred 44 px target (buttons.css), a field is
+     the phone's 46 px. Only what is no family key takes its 44 px here, each by its name: a group's
+     header, a row's face, the "failing" count, a trigger pill. A box or a radio keeps its 16 px; its
+     whole row is the target (.cron-form-radio). */
+  .app-shell-navigation .routines-view .routine-group-header,
+  .app-shell-navigation .routines-view .routine-row-main,
+  .app-shell-navigation .routines-view .routines-summary-failing,
+  .app-shell-navigation .routines-view .task-trigger-pill {
     min-height: 44px;
     min-width: 44px;
     box-sizing: border-box;
+  }
+  /* Keys that wrap to a second line stand 44 px apart, so their targets do not meet (a small key
+     is 28 px). */
+  .app-shell-navigation .routines-view :is(.routine-composer-templates, .routine-actions) {
+    row-gap: 16px;
+  }
+  /* The composer's own two keys stand 44 px under its last line of chips (its gap is 8 px). */
+  .app-shell-navigation .routines-view .routine-composer-actions {
+    margin-top: 8px;
   }
   .app-shell-navigation .routines-view :is(.routine-executor-badge, .cron-form-error, .routine-error) {
     font-size: var(--font-size-sm);
