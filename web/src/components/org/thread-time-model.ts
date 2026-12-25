@@ -19,7 +19,7 @@ import { withUnreadInView } from './request-unread-in-view';
 import { oneAnswerOnce } from './request-one-answer';
 import { everyBoxAck } from './thread-card-ack';
 import { storedAlone, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
-import { boxesOfCard, readsWithOf, type CardBox } from './thread-card-boxes-model';
+import { boxesOfCard, readsWithOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 export type TimeWay = 'thread' | 'conversation';
 export const isTimeWay = (v: unknown): v is TimeWay => v === 'thread' || v === 'conversation';

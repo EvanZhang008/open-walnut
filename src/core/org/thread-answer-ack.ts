@@ -31,8 +31,7 @@ export type AckRefusal = 'no_message' | 'no_answer' | 'already_read' | 'thread_c
  * ack with no time read an answer filed in its place since); a node's own ack_answer may leave it
  * out, being held to his reaction since instead (threads-model.ts updateThread).
  */
-/** One entry his press names; `words`: the reply as his card drew it, where the entry names one reply (thread-requests.ts replyBox). */
-export interface AckSeen { id: string; at?: string; words?: string }
+export interface AckSeen { id: string; at?: string }
 
 /** At most this many answers in one ack_answers. */
 export const ACK_ANSWERS_MAX = 50;

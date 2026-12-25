@@ -197,7 +197,7 @@ export interface CompactKey { n: number; acks: CompactPartRef[] }
  * that key is then the combined box's one key. Else its own, for its parts alone (the card's key then
  * reads more, or there is none).
  */
-export function compactOwnKey(parts: readonly CompactPartRef[], cardReads: readonly CompactPartRef[] | null, greyed: (a: CompactPartRef) => boolean = () => false): CompactKey | null {
+export function compactOwnKey(parts: ReadonlyArray<CompactPartRef & { words?: string }>, cardReads: readonly CompactPartRef[] | null, greyed: (a: CompactPartRef) => boolean = () => false): CompactKey | null {
   const left = parts.filter((a) => !greyed(a));
   if (!left.length) return null;
   if (cardReads && cardReads.length === left.length && new Set(cardReads.map(refKey)).size === left.length && left.every((a) => cardReads.some((c) => refKey(c) === refKey(a)))) return null;
