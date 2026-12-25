@@ -12279,12 +12279,6 @@ body.walnut-dragging {
   color: var(--error);
 }
 
-.task-kebab-item-danger:hover {
-  /* --error-subtle is not defined anywhere; derive the tint from the themed
-     --error so it tracks light/dark themes instead of a hardcoded literal. */
-  background: color-mix(in srgb, var(--error) 12%, transparent);
-}
-
 .task-kebab-info {
   cursor: default;
   color: var(--fg-secondary);
@@ -15392,9 +15386,6 @@ html .model-picker-col-title.wn-menu-heading {
 }
 .cmd-menu-danger {
   color: var(--error);
-}
-.cmd-menu-danger:hover {
-  background: rgba(255, 59, 48, 0.08);
 }
 
 .cmd-confirm-popover {
@@ -18736,10 +18727,6 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
 
 .notes-context-menu button.danger {
   color: var(--error);
-}
-
-.notes-context-menu button.danger:hover {
-  background: color-mix(in srgb, var(--error) 10%, transparent);
 }
 
 .notes-context-menu-divider {
@@ -26873,12 +26860,8 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   border-radius: var(--radius-xs);
 }
 
+/* Under the pointer and the keyboard a row that deletes is the family's red tint (overlay-family.css). */
 .wn-context-menu-item.danger:not(:disabled) { color: var(--error); }
-
-.wn-context-menu-item.danger:hover:not(:disabled),
-.wn-context-menu-item.danger.focused:not(:disabled) {
-  background: color-mix(in srgb, var(--error) 12%, transparent);
-}
 
 .wn-context-menu-icon {
   display: inline-flex;

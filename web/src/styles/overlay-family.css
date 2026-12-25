@@ -213,6 +213,18 @@ html :is(
   outline-offset: -2px;
 }
 
+/* A row that deletes answers in the red tint, the same in every menu: the error's 10 % fill
+   (--error-subtle, standard.md "State") under the pointer and under the keyboard, whose ring stays
+   the family's. 2026-12-25, the UI audit: the task menu and the shared context menu answered in a
+   12 % red, the notes and file tree menus in 10 %, the command card's menu in a literal 8 % red,
+   and the agent card's, the send, the board lane's, the thread and the calendar's menus in the
+   plain grey. Every danger row of a menu is named here (tests/web/menu-row-family.test.ts). */
+html .wn-menu :is(.wn-context-menu-item.danger, .task-kebab-item-danger, .cmd-menu-danger, .agent-menu-danger, .chat-send-menu-item.danger, .kanban-menu-row.is-danger, .thread-menu-item--danger, .cal-ctx-danger):is(:hover, :focus-visible, .focused):not(:disabled, [aria-disabled='true']),
+html .wn-menu.notes-context-menu > button.danger:hover,
+html .wn-menu.notes-context-menu > button.danger:focus-visible {
+  background: var(--error-subtle);
+}
+
 /* A plain action menu (a list of things to do, no pickers or trees) also has one side padding, so its
    words start at the same place in every such menu (the 2026-11-23 review: the agent and command
    card menus sat 14 px in, the passwords New menu 10 px, the task menu 12 px). */

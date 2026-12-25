@@ -26,6 +26,11 @@
  *      thin dark ring in 24 menus, the grey alone in three, an accent ring with no grey in four (two of
  *      them outside the row, where a menu clips it) and the text colour's ring in the model and mode
  *      menus. No sheet draws a focused row another way.
+ *   7. A row that deletes answers the pointer and the keyboard in one red tint (--error-subtle, the
+ *      error's 10 % fill), by one rule of the family that names every danger row of a menu.
+ *      2026-12-25, the UI audit: the task menu and the shared context menu answered in a 12 % red,
+ *      the notes and file tree menus in 10 %, the command card's menu in a literal 8 % red, and the
+ *      agent card's, the send, the board lane's, the thread and the calendar's menus in the grey.
  * The drawn height of the big menus' rows is checked in tests/e2e/browser/big-menu-shape.spec.ts.
  */
 import { describe, expect, it } from 'vitest';
@@ -143,11 +148,17 @@ const POINTER_STATE = /:hover|:focus-visible|\[aria-selected=|\[data-active=|\.f
 /** The menus' one grey, or no fill at all (a row that is off). */
 const POINTER_FILLS = new Set(['var(--bg-hover)', 'none', 'transparent']);
 /** Fills under the pointer that are not the grey, each with why. `file | selector`. */
-const OWN_POINTER_FILL: Record<string, string> = {
-  'styles/globals.css | .wn-context-menu-item.danger:hover:not(:disabled)': 'a row that deletes answers in the red tint',
-  'styles/globals.css | .wn-context-menu-item.danger.focused:not(:disabled)': 'a row that deletes answers in the red tint',
-  'styles/globals.css | .notes-context-menu button.danger:hover': 'a row that deletes answers in the red tint',
-};
+const OWN_POINTER_FILL: Record<string, string> = {};
+
+/** The red tint of a row that deletes (the error's 10 % fill, standard.md "State"). */
+const DANGER_TINT = 'var(--error-subtle)';
+/** The selectors of the family's one rule for a row that deletes (overlay-family.css). */
+function dangerRowSelectors(): string[] {
+  const decls = scanCss('styles/overlay-family.css', FAMILY_CSS).filter((d) => /^background(-color)?$/.test(d.prop) && d.value === DANGER_TINT);
+  return [...new Set(decls.flatMap((d) => d.selectors))];
+}
+/** `file | selector` of the family's danger rule: a fill of its own that every menu shares. */
+const familyDanger = () => new Set(dangerRowSelectors().map((s) => `styles/overlay-family.css | ${s}`));
 
 /** The last compound of a selector: the element the rule paints. */
 function lastCompound(selector: string): string {
@@ -197,7 +208,8 @@ describe('one fill under the pointer for every menu row', () => {
   it('no stylesheet fills a menu row under the pointer with a fill of its own', () => {
     const sheets = walk(WEB_SRC, ['.css']).sort().map((f) => [rel(f), fs.readFileSync(f, 'utf8')] as [string, string]);
     const found = ownPointerFills(sheets, new Set([...familyRows(), ...MORE_MENU_ROWS]));
-    expect(found.filter((g) => !(g in OWN_POINTER_FILL)), 'A menu row under the pointer (or the keyboard) is `background: var(--bg-hover)` in every menu; blue is the current value. Write the grey, or list the rule in OWN_POINTER_FILL with why').toEqual([]);
+    const danger = familyDanger();
+    expect(found.filter((g) => !(g in OWN_POINTER_FILL) && !danger.has(g)), 'A menu row under the pointer (or the keyboard) is `background: var(--bg-hover)` in every menu; blue is the current value. Write the grey, or list the rule in OWN_POINTER_FILL with why').toEqual([]);
     expect(Object.keys(OWN_POINTER_FILL).filter((k) => !found.includes(k)), 'a listed fill no longer exists: remove its line').toEqual([]);
   });
 });
@@ -347,8 +359,112 @@ describe('one keyboard row for every menu', () => {
   it('no stylesheet draws a focused menu row another way', () => {
     const sheets = walk(WEB_SRC, ['.css']).sort().map((f) => [rel(f), fs.readFileSync(f, 'utf8')] as [string, string]);
     const found = ownKeyboardRows(sheets, focusRows());
-    expect(found.filter((g) => !(g in OWN_KEYBOARD_ROW)), 'A menu row that holds the focus is drawn by the family (overlay-family.css): the grey with the 2 px accent ring inside. Remove the rule, write the same values, or list it in OWN_KEYBOARD_ROW with why.').toEqual([]);
+    const danger = familyDanger();
+    expect(found.filter((g) => !(g in OWN_KEYBOARD_ROW) && !danger.has(g)), 'A menu row that holds the focus is drawn by the family (overlay-family.css): the grey with the 2 px accent ring inside. Remove the rule, write the same values, or list it in OWN_KEYBOARD_ROW with why.').toEqual([]);
     expect(Object.keys(OWN_KEYBOARD_ROW).filter((k) => !found.includes(k)), 'a listed rule no longer exists: remove its line').toEqual([]);
+  });
+});
+
+/** A class that marks a row as one that deletes: `danger`, `is-danger`, or a name that ends in it. */
+const DANGER_CLASS = /(?:^|-)danger$/;
+const GENERIC_DANGER = new Set(['danger', 'is-danger']);
+/** The class names a className attribute can write: its plain string, or, of an expression, the fixed
+ *  words of its templates and the strings it quotes (never a name of the code: `item.danger ? ... : ...`). */
+function writtenClasses(plain: string | undefined, expr: string | undefined): string[] {
+  if (plain !== undefined) return [...new Set(plain.split(/\s+/).filter(Boolean))];
+  const text = expr ?? '';
+  const templates = [...text.matchAll(/`((?:[^`$]|\$(?!\{)|\$\{(?:[^{}]|\{[^{}]*\})*\})*)`/g)].map((m) => m[1].replace(/\$\{(?:[^{}]|\{[^{}]*\})*\}/g, ' '));
+  const quoted = [...text.matchAll(/'([^']*)'|"([^"]*)"/g)].map((m) => m[1] ?? m[2]);
+  return [...new Set([...templates, ...quoted].join(' ').split(/[^\w-]+/).filter(Boolean))];
+}
+/** What the family's danger rule must name for each danger row the components write: `.row.danger` for a
+ *  plain `danger` beside a row class, the class itself when it carries the row's name. */
+export function dangerRowsWritten(sources: [string, string][], rows: Set<string>): Array<{ at: string; needs: string }> {
+  const out: Array<{ at: string; needs: string }> = [];
+  const rowList = [...rows];
+  for (const [file, src] of sources) {
+    for (const m of src.matchAll(/className=(?:"([^"]*)"|\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\})/g)) {
+      const classes = writtenClasses(m[1], m[2]);
+      const marks = classes.filter((c) => DANGER_CLASS.test(c));
+      if (!marks.length) continue;
+      const row = classes.find((c) => rows.has(c));
+      const at = `${file}:${src.slice(0, m.index).split('\n').length}`;
+      for (const mark of marks) {
+        if (GENERIC_DANGER.has(mark)) { if (row) out.push({ at, needs: `.${row}.${mark}` }); }
+        else if (row || rowList.some((r) => mark.startsWith(`${r}-`))) out.push({ at, needs: `.${mark}` });
+      }
+    }
+  }
+  return out;
+}
+/** `file | selector` of every rule outside the family's that fills a danger row under the pointer or the keyboard. */
+export function ownDangerFills(sheets: [string, string][], rows: Set<string>, named: Set<string>): string[] {
+  const out: string[] = [];
+  const withoutNot = (s: string) => s.replace(/:not\([^()]*\)/g, '');
+  for (const [file, text] of sheets) {
+    for (const d of scanCss(file, text)) {
+      if (!/^background(-color)?$/.test(d.prop)) continue;
+      for (const sel of d.selectors) {
+        const last = withoutNot(lastCompound(sel));
+        if (!POINTER_STATE.test(last)) continue;
+        const classes = [...last.matchAll(/\.([\w-]+)/g)].map((m) => m[1]);
+        const marks = classes.filter((c) => DANGER_CLASS.test(c));
+        if (!marks.length) continue;
+        const menuRow = classes.some((c) => rows.has(c)) || BARE_ROW.test(withoutNot(sel)) || marks.some((c) => named.has(c) && !GENERIC_DANGER.has(c));
+        if (menuRow) out.push(`${file} | ${sel}`);
+      }
+    }
+  }
+  return out;
+}
+
+describe('one answer for a row that deletes', () => {
+  const selectors = dangerRowSelectors();
+  const ruleText = selectors.join(', ');
+  /** Every class the family's danger rule names. */
+  const named = new Set([...ruleText.matchAll(/\.([\w-]+)/g)].map((m) => m[1]));
+
+  it('the family draws it once: the red tint under the pointer and under the keyboard', () => {
+    expect(selectors.length, 'overlay-family.css has no rule that fills a danger row with --error-subtle').toBeGreaterThan(0);
+    expect(ruleText).toMatch(/:hover/);
+    expect(ruleText).toMatch(/:focus-visible/);
+    // A row that is off never lights up.
+    expect(ruleText).toMatch(/:not\(:disabled, \[aria-disabled='true'\]\)/);
+  });
+
+  it('reads a plain danger beside a row class, a class that carries the row\'s name, and leaves a key alone', () => {
+    const rows = new Set(['menu-row']);
+    expect(dangerRowsWritten([['a.tsx', '<button className="menu-row danger">']], rows)).toEqual([{ at: 'a.tsx:1', needs: '.menu-row.danger' }]);
+    expect(dangerRowsWritten([['a.tsx', "<button className={`menu-row${danger ? ' is-danger' : ''}`}>"]], rows)).toEqual([{ at: 'a.tsx:1', needs: '.menu-row.is-danger' }]);
+    expect(dangerRowsWritten([['a.tsx', "<Item className=\"menu-row-danger\" />\n<button className={x ? 'menu-row box-danger' : 'menu-row'}>"]], rows)).toEqual([{ at: 'a.tsx:1', needs: '.menu-row-danger' }, { at: 'a.tsx:2', needs: '.box-danger' }]);
+    // A name of the code is no class: `item.danger` beside a row writes only what it quotes.
+    expect(dangerRowsWritten([['a.tsx', "<button className={item.danger ? 'menu-row menu-row--danger' : 'menu-row'}>"]], rows)).toEqual([{ at: 'a.tsx:1', needs: '.menu-row--danger' }]);
+    expect(dangerRowsWritten([['a.tsx', '<button className="btn btn-danger">\n<button className="danger">']], rows)).toEqual([]);
+  });
+
+  it('every danger row a component writes is named in the family\'s rule', () => {
+    const sources = tsx.map((f) => [rel(f), fs.readFileSync(f, 'utf8')] as [string, string]);
+    const written = dangerRowsWritten(sources, familyRows());
+    expect(written.length).toBeGreaterThan(5);
+    expect(written.filter((w) => !ruleText.includes(w.needs)).map((w) => `${w.at} ${w.needs}`), 'A row that deletes answers in the red tint in every menu: name it in the danger rule of overlay-family.css').toEqual([]);
+    // The bare rows of the notes and calendar menus.
+    expect(ruleText).toContain('.notes-context-menu > button.danger');
+    expect(ruleText).toContain('.cal-ctx-danger');
+  });
+
+  it('finds a tint of its own on a danger row, and passes a key and a row at rest', () => {
+    const rows = new Set(['menu-row']);
+    const names = new Set(['box-danger']);
+    expect(ownDangerFills([['a.css', '.menu-row.danger:hover { background: color-mix(in srgb, var(--error) 12%, transparent); }']], rows, names)).toEqual(['a.css | .menu-row.danger:hover']);
+    expect(ownDangerFills([['a.css', '.box-danger:hover:not(:disabled), .box-danger.focused { background: rgba(255, 59, 48, 0.08); }']], rows, names)).toEqual(['a.css | .box-danger:hover:not(:disabled)', 'a.css | .box-danger.focused']);
+    expect(ownDangerFills([['a.css', '.notes-context-menu button.danger:hover { background: var(--error-subtle); }']], rows, names)).toEqual(['a.css | .notes-context-menu button.danger:hover']);
+    expect(ownDangerFills([['a.css', '.btn-danger:hover { background: var(--error-subtle); }\n.menu-row.danger { background: none; }\n.menu-row:hover { background: var(--bg-hover); }']], rows, names)).toEqual([]);
+  });
+
+  it('no other stylesheet fills a danger row under the pointer or the keyboard', () => {
+    const sheets = walk(WEB_SRC, ['.css']).sort().map((f) => [rel(f), fs.readFileSync(f, 'utf8')] as [string, string]);
+    const family = familyDanger();
+    expect(ownDangerFills(sheets, familyRows(), named).filter((g) => !family.has(g)), 'A row that deletes is filled under the pointer by the family alone (overlay-family.css, --error-subtle): remove the rule').toEqual([]);
   });
 });
 
