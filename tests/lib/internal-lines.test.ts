@@ -300,6 +300,8 @@ describe('no text Walnut gives a session tells it to write the report in a reply
     'src/core/same-ask-tree.ts',
     // Its part of the status side question: the asks the task handed the nodes above it (2026-12-01).
     'src/core/handed-asks.ts',
+    // Its part of the status side question: the wait its lead was told, after its own trigger's turn (sameWaitQuestion).
+    'src/core/org/own-turns.ts',
     'src/core/sessions/user-asks-model.ts',
     // The ACP side question's frame: "do not write FOR_USER_ lines" there.
     'src/providers/acp-session.ts',
