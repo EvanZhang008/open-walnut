@@ -12,6 +12,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, startNode } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { call } from './threads-hold-changes'
+import { pinPageFlags } from './page-flags'
 import { PROD, openCard, openLead, preparePage, type View } from './thread-leave-stay-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -19,8 +20,9 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Allotment undo ${STAMP}`
 const SHOTS = process.env.THREAD_UNDO_SHOTS ?? 'test-results/thread-undo-line'
 const V: View = { width: 1440, height: 900, theme: 'light' }
-const FLAGS = [...PROD, 'threads_compact', 'threads_organize']
-const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_layers: true, threads_compact: true, threads_organize: true }
+/** The card as he has it: its keys at the bottom, his questions as Requests, the list as a tree. */
+const FLAGS = [...PROD, 'threads_compact', 'threads_organize', 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_time_view', 'threads_choice_reads_box', 'threads_request_response']
+const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_layers: true, threads_compact: true, threads_organize: true, threads_kept_by_walnut: true, threads_card_stream: true, threads_box_input: true, threads_conversation_status: true, threads_requests: true, threads_holding_ack: true, threads_ack_stays: true, threads_reply_said: true, threads_request_response: true }
 
 /** One set of cards a width, so each run starts from what the session did. */
 const WIDTHS = [{ width: 1440, height: 900, key: 'a', no: 1 }, { width: 390, height: 844, key: 'b', no: 2 }] as const
@@ -79,6 +81,8 @@ test.afterAll(async ({ request }) => {
 /** Opened wide (the sidebar leads to the node), then narrowed with the list full screen, as he reads it on a phone. */
 async function openAt(page: Page, w: (typeof WIDTHS)[number]): Promise<void> {
   await preparePage(page, V, FLAGS)
+  // As he reads a card: no internal id on it (the developer switch, on for a source checkout).
+  await pinPageFlags(page, FLAGS, [], { show_hidden_lines: false })
   await openLead(page, PROJECT, tid(w.key, '1'))
   if (w.width === V.width) return
   await page.setViewportSize({ width: w.width, height: w.height })
@@ -93,14 +97,44 @@ for (const w of WIDTHS) test(`${w.width} px wide: Undo on what the lead's sessio
   const shot = async (card: Locator, name: string) => {
     await page.mouse.move(0, 0)
     await framesDrawn(page, 6)
-    await card.screenshot({ path: `${SHOTS}/${name}-${w.width}.png` })
+    // The card as it stands in the window: an element's own picture would scroll it.
+    const b = (await card.boundingBox())!
+    const y = Math.max(0, b.y)
+    await page.screenshot({ path: `${SHOTS}/${name}-${w.width}.png`, clip: { x: Math.max(0, b.x), y, width: Math.min(b.width, w.width - Math.max(0, b.x)), height: Math.min(b.y + b.height, w.height) - y } })
+  }
+  /** The card's top in view under the list's bar, its pinned name where it rests. */
+  const atTop = async (card: Locator) => {
+    await card.evaluate((el) => {
+      el.scrollIntoView({ block: 'start' })
+      let s = el.parentElement
+      while (s && !/auto|scroll/.test(getComputedStyle(s).overflowY)) s = s.parentElement
+      if (s) s.scrollTop -= 90
+    })
+    await framesDrawn(page, 6)
+  }
+  /** The rows of a wrapped line follow each other, with no blank between, and each link takes the press on its own words. */
+  const tight = async (line: Locator) => {
+    const at = await line.evaluate((el) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      const rows = [...new Set(Array.from(range.getClientRects()).filter((r) => r.width > 1).map((r) => Math.round((r.top + r.height / 2) / 6)))].length
+      const links = Array.from(el.querySelectorAll('button')).map((b) => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b })
+      return { rows, height: el.getBoundingClientRect().height, links }
+    })
+    expect(at.height, `${at.rows} rows of small text`).toBeLessThanOrEqual(at.rows * 26 + 2)
+    expect(at.links.every(Boolean), 'each link takes the press on its own words').toBe(true)
   }
   /** Presses the line's Undo: it says what the thread is now, on the same spot, and the server says so too. */
   const undo = async (card: Locator, line: Locator, name: string, said: string) => {
     await expect(line).toBeVisible({ timeout: 30_000 })
+    await atTop(card)
     const c = (await card.boundingBox())!
     const l = (await line.boundingBox())!
     expect(l.x + l.width, 'the line stays inside the card').toBeLessThanOrEqual(c.x + c.width + 1)
+    const head = (await card.getByTestId('org-thread-head').boundingBox())!
+    expect(l.y, 'under the title, never over it').toBeGreaterThanOrEqual(head.y + head.height - 1)
+    await expect(line, 'no internal id').not.toContainText(/t[hpm]-[0-9a-f]{6}/)
+    await tight(line)
     await shot(card, `${name}-before`)
     const top = (await line.boundingBox())!.y
     const answered = page.waitForResponse((r) => r.request().method() === 'POST' && /\/threads\/[^/]+\/undo$/.test(new URL(r.url()).pathname))
@@ -109,6 +143,7 @@ for (const w of WIDTHS) test(`${w.width} px wide: Undo on what the lead's sessio
     await expect(line).toHaveAttribute('data-undone', '')
     await expect(line).toHaveText(said)
     await framesDrawn(page, 10)
+    await page.screenshot({ path: `${SHOTS}/${name}-view-${w.width}.png` })
     expect(Math.abs((await line.boundingBox())!.y - top), 'the line stays where he pressed').toBeLessThanOrEqual(1)
     await shot(card, `${name}-undone`)
   }
@@ -139,6 +174,8 @@ for (const w of WIDTHS) test(`${w.width} px wide: Undo on what the lead's sessio
 
   const out = await openCard(page, splitOut[w.key]!)
   await expect(out.getByTestId('org-thread-parent-line')).toContainText('split out by ')
+  await atTop(out)
+  await tight(out.getByTestId('org-thread-parent-line'))
   await shot(out, 'split-before')
   await out.getByTestId('org-thread-undo-change').click()
   // The thread the split made is gone, and its card with it: both questions are on the one they came from.
@@ -146,6 +183,7 @@ for (const w of WIDTHS) test(`${w.width} px wide: Undo on what the lead's sessio
   const home = await openCard(page, tid(w.key, '5'))
   await expect(home.getByTestId('org-thread-entry-ack')).toHaveCount(2)
   await expect(home).toContainText('Who has the shed key?')
+  await atTop(home)
   await shot(home, 'split-undone')
   expect((await row(request, tid(w.key, '5')))?.messages).toHaveLength(2)
 })

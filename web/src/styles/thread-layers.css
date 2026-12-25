@@ -14,5 +14,15 @@
    were grey). A variable on the line, never a restyled key. */
 .org-thread-parent-line { --accent-text: var(--chat-hue-accent-text); }
 
+/* On a phone the line keeps its text's height when it wraps, where a link's 44 px (buttons.css) would put a blank between
+   its rows: the 44 px a finger needs lie around the link's words, the title's above and Undo's below, so where the two
+   stand one under the other neither takes the other's press. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .org-thread-parent-line { line-height: 24px; }
+  .org-thread-parent-line .btn-link.btn-link-inline { position: relative; min-width: 0; min-height: 0; vertical-align: baseline; }
+  .org-thread-parent-line .btn-link.btn-link-inline::before { content: ''; position: absolute; z-index: 1; inset: -20px -6px 0; }
+  .org-thread-parent-line .btn-link.btn-link-inline[data-testid="org-thread-undo-change"]::before { inset: 0 -6px -20px; }
+}
+
 /* The card's ⋯ menu (ThreadCardMenu.tsx), at the end of its tools. */
 .org-thread-menu-anchor { display: inline-flex; align-items: center; gap: 2px; }
