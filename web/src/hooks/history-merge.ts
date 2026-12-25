@@ -470,15 +470,16 @@ type FullAnswer = {
  * join showed below the copy until it was delivered, and the answer brings as the message it became.
  *   - No row of the answer is held (a fork that ran no turn has none; one whose first send still
  *     waits has that line alone): a reader that holds where the fork begins keeps what it holds
- *     above that place, and the whole answer is the fork's part below it.
+ *     above that place, and the answer, when it is the fork's whole part, is that part below it.
  *   - A reader told that the fork's earlier part is in its source, and holding nothing inherited,
  *     holds the fork's own rows as this answer does: it takes them, and keeps that line.
- *   - For a reader that cannot place the answer it is a read that failed, and its rows stay: one
- *     that takes the answer for the whole list (`whole`: "Load earlier" of a lazy tail), and one
- *     that shares no row with it and holds no place where the fork begins, or was given a later
- *     stretch of the fork's rows only.
- * A reader that holds no such answer takes the rows as they are, under the line that says why
- * nothing earlier is there.
+ *   - An answer that shares no row with a reader which holds no such place, or that brings only
+ *     the end of the fork's part (a tail slice: what lies between is not known), stands as it is:
+ *     the fork's rows under the line that says why nothing earlier is there, asked again by itself.
+ *   - A read that failed, the reader's rows as they are: an answer with no row for a reader that
+ *     holds no place where the fork begins, and any for the reader that takes it for the whole
+ *     list (`whole`: "Load earlier" of a lazy tail).
+ * A reader that holds no such answer takes the rows as they are, under that line.
  * 2026-12-24: such an answer replaced the rows held, so an open fork lost what it inherited and
  * its divider while its source's host was away. The first rule against that kept the rows held
  * and took nothing: a fork showed no new turn until its sources could be read again. The second
@@ -506,7 +507,9 @@ export function keptOverUnreadSources<R extends FullAnswer>(result: R, held: Hel
   let stretch = from >= 0 ? result.messages.slice(from) : [];
   if (from < 0) {
     const top = inherits ? boundary! - 1 : -1;
-    if (top < 0 || result.windowed || !rowKey(rows[top]!)) return failed;
+    // The fork's whole part, not the end of it (a tail slice counts more rows than it brings).
+    const complete = !result.windowed && (result.cursor ?? result.messages.length) <= result.messages.length;
+    if (top < 0 || !complete || !rowKey(rows[top]!)) return result.messages.length > 0 ? result : failed;
     at = top;
     stretch = [rows[top]!, ...result.messages];
   }

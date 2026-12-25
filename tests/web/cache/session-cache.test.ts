@@ -926,11 +926,11 @@ describe('WS: session:batch-completed', () => {
     await vi.waitFor(() => expect(ids('sid')).toEqual(['p-1', 'p-2', 'f-1', 'f-2']));
     expect(getHistoryCache('sid')).toMatchObject({ forkBoundaryIndex: 2, msgCount: 4, initialUserText: 'p-1' });
 
-    // A copy of a later stretch of the fork alone holds no place where the fork begins. An answer that
-    // shares no row with it cannot be placed: a read that failed, and the copy stays as it is.
+    // A copy of a later stretch of the fork alone holds no place where the fork begins. An answer with
+    // no row cannot be placed in it: a read that failed, and the copy stays as it is.
     trackSession('tail');
     setHistoryCache('tail', { messages: [row('f-8'), row('f-9')], msgCount: 40, baseOffset: 38, initialUserText: 'p-1' });
-    mockFetchHistory.mockResolvedValueOnce(unread('f-20'));
+    mockFetchHistory.mockResolvedValueOnce(unread());
     fireEvent('session:batch-completed', { sessionId: 'tail' });
     await vi.waitFor(() => expect(mockFetchHistory).toHaveBeenCalledTimes(3));
     // The next ask starts only once that one is over: it brings nothing new.

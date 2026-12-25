@@ -397,16 +397,32 @@ describe('keptOverUnreadSources', () => {
     expect(folded({ messages: [p1, p2, f10], forkBoundaryIndex: 2 }, unread())).toMatchObject({ ids: ['p1', 'p2'], forkAt: 2 })
   })
 
-  it('a reader that cannot place such an answer gets a read that failed: its rows stay, and it asks again', () => {
-    const failed = { messages: [], stale: true, staleReason: AWAY, earlierNotReadable: undefined }
-    // No place where the fork begins is held (a tail from below it), and no row is shared.
-    expect(keptOverUnreadSources(unread(f11, f12), { messages: [f10], initialUserText: 'the first message' })).toMatchObject(failed)
-    expect(keptOverUnreadSources(unread(), { messages: [f10], initialUserText: 'the first message' })).toMatchObject(failed)
-    // The answer is a later stretch of the fork's rows only: what lies between is not known.
-    expect(keptOverUnreadSources({ ...unread(f11, f12), windowed: true }, { messages: [p1, p2, f10], forkBoundaryIndex: 2 })).toMatchObject(failed)
-    // The row above the fork's place has no id to lay the answer after.
+  it('an answer that shares no row with a reader which holds no place where the fork begins, or that brings only the end of the fork\'s part, stands as it is', () => {
     const bare = { role: 'assistant', text: 'no id', timestamp: p2.timestamp } as Row
-    expect(keptOverUnreadSources(unread(f11), { messages: [p1, bare], forkBoundaryIndex: 2 })).toMatchObject(failed)
+    // A tail held from below the fork's start: nothing it holds is inherited, and the fork's new rows show.
+    const tail = { messages: [f10], initialUserText: 'the first message' }
+    const fresh = unread(f11, f12)
+    expect(keptOverUnreadSources(fresh, tail)).toBe(fresh)
+    // 400 rows and more were written since: the answer is their end, 800 counted.
+    const far = { ...unread(f11, f12), cursor: 800 }
+    expect(keptOverUnreadSources(far, tail)).toBe(far)
+    // The same for a reader that holds where the fork begins: laid below what it inherited, the rows
+    // between would be missing with nothing to say so (2026-12-24, the rule's first form asked only
+    // for `windowed`, which no answer of this kind carries).
+    const slice = { ...unread(f11, f12), cursor: 900 }
+    expect(keptOverUnreadSources(slice, { messages: [p1, p2], forkBoundaryIndex: 2 })).toBe(slice)
+    const windowed = { ...unread(f11, f12), windowed: true }
+    expect(keptOverUnreadSources(windowed, { messages: [p1, p2, f10], forkBoundaryIndex: 2 })).toBe(windowed)
+    // The row above the fork's place has no id to lay the answer after.
+    const one = unread(f11)
+    expect(keptOverUnreadSources(one, { messages: [p1, bare], forkBoundaryIndex: 2 })).toBe(one)
+  })
+
+  it('an answer with no row, for a reader that holds no place to keep its rows above, is a read that failed: its rows stay, and it asks again', () => {
+    const bare = { role: 'assistant', text: 'no id', timestamp: p2.timestamp } as Row
+    const failed = { messages: [], stale: true, staleReason: AWAY, earlierNotReadable: undefined }
+    expect(keptOverUnreadSources(unread(), { messages: [f10], initialUserText: 'the first message' })).toMatchObject(failed)
+    expect(keptOverUnreadSources(unread(), { messages: [p1, bare], forkBoundaryIndex: 2 })).toMatchObject(failed)
   })
 
   it('a line the fork queued above its copy, held below the copy, gives way to the answer: it comes as the message it became', () => {
