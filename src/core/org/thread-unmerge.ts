@@ -36,7 +36,7 @@ import { branchesAfterUnmerge } from './thread-layers.js';
 import { answeredEmpty } from './thread-answered-readable.js';
 import { filedOf, isFiled, type FiledReply as Reply, type FirstPost } from './thread-first-post-filed.js';
 import { fallbackTitle, ThreadError, threadIdNow, withoutMessages, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
-import { actedOn, type ThreadReply } from './thread-requests.js';
+import { actedOn, hisOwnAct, type ThreadReply } from './thread-requests.js';
 
 /** `taken`: ids of replies this step took off on purpose (the merged thread's first post and the replies under it as the merge filed them on the kept thread, still with their words). */
 export interface Unmerged { file: ThreadsFile; thread: OrgThread; messages: string[]; into: string; taken: string[] }
@@ -198,15 +198,10 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
   // it takes a new one at this write (thread-message-numbers.ts), never two items one id.
   const stays = new Set([...held.messages, held.opener].flatMap((x) => ((x as unknown as WithReplies | undefined)?.replies ?? []).flatMap(idOf)));
   const idFree = <X extends { id?: string }>(x: X): X => (x.id && stays.has(x.id) ? (({ id: _id, ...rest }) => rest)(x) as X : x);
-  // His act on the first post while it was a reply there (he read it, acknowledged it) is on the first post's own copy; a
-  // reply comes home as it is now, under the name and number it had.
-  const acted = took.size ? actedOn((took.get(filed[0]!) ?? {}) as Pick<ThreadReply, 'acted'>) : undefined;
+  // His act on one while it was a reply there (he read it, acknowledged it) comes home with it, on the first post's own copy too.
   const atHome = (r: Reply): Reply => {
-    if (r.from === 'opener') return acted !== undefined && !actedOn(r as Pick<ThreadReply, 'acted'>) ? { ...r, acted } : r;
-    const now = took.get(r);
-    if (!now) return idFree(r);
-    const { name: _n, n: _k, was: _w, replaces: _r, ...rest } = now as Reply & Fields, { name, n, was, replaces } = r as Reply & Fields;
-    return { ...rest, ...Object.fromEntries(Object.entries({ name, n, was, replaces }).filter(([, v]) => v !== undefined)) };
+    const acted = actedOn((took.get(r.from === 'opener' ? filed[0]! : r) ?? {}) as Pick<ThreadReply, 'acted'>), is = r.from === 'opener' ? r : idFree(r);
+    return acted && !actedOn(r as Pick<ThreadReply, 'acted'>) && (r.from === 'opener' || hisOwnAct(acted.how)) ? { ...is, acted } : is;
   };
   const openerHome = opener ? { ...idFree(opener as WithReplies & { id?: string }), ...(opener.replies ? { replies: opener.replies.map(atHome) } : {}) } : undefined;
   const firstBack = openerHome ? { opener: openerHome as OrgThread['opener'] } : {};

@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest'
 import { mergeThreads, moveThreadIn, moveThreadOut, type OrgThread, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { FIRST_MARKS, withRequests, type NumberMarks } from '../../../src/core/org/thread-requests-write.js'
-import { requestsOf } from '../../../src/core/org/thread-requests.js'
+import { requestsOf, standingAsk } from '../../../src/core/org/thread-requests.js'
 
 const NODE = 'node-garden'
 const T0 = Date.parse('2026-12-08T18:00:00.000Z')
@@ -114,6 +114,19 @@ describe('the replies under a first post the merge ends', () => {
     const pressed = file(cur.threads.map((t) => (t.id === OLD ? { ...t, opener: { ...opener, replies: opener.replies.map((r) => (r === one ? { ...r, acted: ack } : r === two ? { ...r, replaces: one!.name } : r)) } } as unknown as OrgThread : t)))
     const now = all(get(merged(pressed, marks), OPENED)), by = (text: string) => now.find((r) => r.text === text)!
     expect([by(ONE).acted, by(TWO).acted, by(TWO).replaces]).toEqual([ack, undefined, by(ONE).name])
+  })
+
+  it('a decision that waits on the kept thread waits as before, whatever came with the merge; the same one asked on both is asked once', () => {
+    for (const both of [false, true]) {
+      const { file: cur, marks } = opened(), asks = (id: string) => ({ state: 'needs', needsAt: at(12), ask: 'Wire or twine?', askId: `ask-${id}`, options: [{ label: 'Wire' }, { label: 'Twine' }], reply: 'Both hold a tree.', replyAt: at(12), updatedAt: at(12) })
+      const next = file(cur.threads.map((t) => (t.id === OPENED ? { ...t, ...asks('0000garden01'), createdAt: at(0) } : both ? { ...t, ...asks('0000garden02') } : t) as unknown as OrgThread))
+      const r = withRequests(cur, next, { node: NODE, marks, at: at(12), said: [{ thread: OPENED, kind: 'ask' }, ...(both ? [{ thread: OLD, kind: 'ask' }] : [])] as never, turn: { row: 'row-12' } as never })
+      const kept = get(withRequests(r.file, mergeThreads(r.file, OLD, OPENED, 'agent', at(20), { sameDecision: true }).file, { node: NODE, marks: r.marks, at: at(20), move: {} }).file, OPENED)
+      const waits = requestsOf(kept).map((q) => standingAsk(q.replies, kept as never)).filter((x) => !!x)
+      expect(waits.map((x) => [x!.askId, x!.options, x!.acted])).toEqual([['ask-0000garden01', ['Wire', 'Twine'], undefined]])
+      expect(all(kept).filter((x) => x.kind === 'ask' && !x.acted).length, 'asked once').toBe(1)
+      expect(all(kept).filter((x) => !x.acted && [ONE, TWO].includes(x.text)).map((x) => x.text)).toEqual([ONE, TWO])
+    }
   })
 })
 

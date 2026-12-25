@@ -31,8 +31,8 @@
  * A malformed field (a hand edit, a bad sync) is dropped, never thrown on. Pure but for the ids.
  */
 import { newReplyId, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
-import { FIRST_ROUND, actedOn, saysAsKept, type ThreadReply } from './thread-requests.js';
-import { fileCarried } from './thread-requests-replies.js';
+import { FIRST_ROUND, actedOn, actSettlesDecision, askStands, saysAsKept, standingAsk, type ThreadReply } from './thread-requests.js';
+import { fileCarried, wasAsked } from './thread-requests-replies.js';
 import { oneMessage } from './thread-one-body.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import type { Edit, Msg } from './thread-requests-edit.js';
@@ -207,7 +207,8 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
     if (!kept || !key || !head) { for (const { id } of [first, ...kids]) if (typeof id === 'string') repoint.set(id, null); continue; }
     const id = first.id && REPLY_ID_RE.test(first.id) ? first.id : newId(`${o.node}|${kept.t.id}|${o.at}|carried|${e.t.id}`);
     const copy = (first.replies ?? []).find((r) => isOpenerCopy(r) || oneMessage(first, r));
-    const read = copy && actedOn(copy);
+    const read = copy && actedOn(copy), stands = standingAsk(head.replies(), kept.t);
+    const names = new Map<string, string>();
     fileCarried(head, kept.round(key, FIRST_ROUND), {
       at: first.at, filedAt: o.at, kind: 'update', from: 'summary', text: first.text.slice(0, THREAD_ANSWER_MAX), id,
       ...(validN(first.n) ? { was: { thread: e.t.id, n: first.n } } : {}),
@@ -217,11 +218,13 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
       ...(read ? { acted: read } : {}),
     });
     if (typeof first.id === 'string') repoint.set(first.id, { thread: kept.t.id, id });
-    // The replies under it are messages of their own: each as it is, read or not, under the name it gets there.
-    const names = new Map<string, string>();
+    // The replies under it are messages of their own: each as it is, read or not, under the name it gets there. A question
+    // this thread does not ask is over, as one a newer question took over: its words stay his to read (wasAsked). Beside a
+    // decision that waits here each is news: a result filed after it would read as what settled it (standingAsk).
     for (const { name, n, replaces, was: before, ...r } of kids as Array<ThreadReply & Rec>) {
       const now = replaces === undefined ? undefined : names.get(replaces);
-      const filed = fileCarried(head, kept.round(key, FIRST_ROUND), { ...r, ...(now ? { replaces: now } : {}), ...(validN(n) ? { was: { thread: e.t.id, n, ...hopBefore(before) } } : before ? { was: before } : {}) });
+      const asked = r.kind === 'ask' && !actSettlesDecision(r.acted?.how) && (!!stands || !askStands({ ...r, name }, kept.t));
+      const filed = fileCarried(head, kept.round(key, FIRST_ROUND), { ...(asked ? wasAsked({ ...r, name }, o.at) : r), ...(stands ? { kind: 'update' as const } : {}), ...(now ? { replaces: now } : {}), ...(validN(n) ? { was: { thread: e.t.id, n, ...hopBefore(before) } } : before ? { was: before } : {}) });
       names.set(name, filed.name);
       if (typeof r.id === 'string') repoint.set(r.id, { thread: kept.t.id, id: r.id });
     }
