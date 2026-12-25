@@ -24,6 +24,8 @@ final class TimelineWarmLayouts {
         let copy: SessionPageCopy
         /// What its rows were laid out with; nil = not yet.
         var drawn: Facts?
+        /// The rows that layout made.
+        var ready: Ready?
 
         /// The titles now, and for a chat with task pills their states: a state moves every turn
         /// and only a pill draws it (the layout then builds only the replies that have one).
@@ -36,6 +38,21 @@ final class TimelineWarmLayouts {
     private struct Facts: Equatable {
         let titles: Int
         let states: Int
+    }
+
+    /// Rows laid out ahead, and the input they were made from.
+    struct Ready {
+        let input: TimelineInput
+        let made: TimelineSnapshot
+        /// `RichHTMLHeightCache.generation` when they were.
+        let heights: Int
+
+        /// The rows for a page whose input is exactly theirs, else nil: that page is built.
+        @MainActor func snapshot(for input: TimelineInput) -> TimelineSnapshot? {
+            guard input == self.input else { return nil }
+            guard heights != RichHTMLHeightCache.shared.generation else { return made }
+            return TimelineLayoutActor.atMeasuredHeights(made)
+        }
     }
 
     /// By timeline scope; `order` newest first, at most `SessionPageCopy.heldCount`.
@@ -64,9 +81,12 @@ final class TimelineWarmLayouts {
     }
 
     /// The layout made ahead for the page that opens now; it is that page's from here on.
-    func take(scope: String) -> TimelineLayoutActor? {
+    /// `ready`: its rows, when nothing they draw has moved since; else `found` says why not.
+    func take(scope: String) -> (engine: TimelineLayoutActor, ready: Ready?, found: String)? {
         order.removeAll { $0 == scope }
-        return pages.removeValue(forKey: scope)?.engine
+        guard let page = pages.removeValue(forKey: scope) else { return nil }
+        guard let ready = page.ready else { return (page.engine, nil, "unmade") }
+        return page.drawn == page.facts ? (page.engine, ready, "ready") : (page.engine, nil, "titles")
     }
 
     /// An open session page measures at this width: the next ones will too.
@@ -100,8 +120,12 @@ final class TimelineWarmLayouts {
         worker = Task(priority: .utility) {
             while let (scope, page, input) = next() {
                 let facts = page.facts
-                await page.engine.layOutAhead(input)
-                if pages[scope]?.engine === page.engine { pages[scope]?.drawn = facts }
+                let heights = RichHTMLHeightCache.shared.generation
+                let made = await page.engine.layOutAhead(input)
+                if pages[scope]?.engine === page.engine {
+                    pages[scope]?.drawn = facts
+                    pages[scope]?.ready = Ready(input: input, made: made, heights: heights)
+                }
             }
             worker = nil
         }
@@ -113,8 +137,8 @@ final class TimelineWarmLayouts {
         return (scope, page, input)
     }
 
-    /// The input the page's first build will have (`SessionTimelineBody`), as far as the memo
-    /// depends on it.
+    /// The input the page's first build will have (`SessionTimelineBody`): one that differs in
+    /// anything keeps the page from drawing these rows in its first frame (`Ready`).
     private func input(for copy: SessionPageCopy, scope: String) -> TimelineInput? {
         let window = UIApplication.shared.connectedScenes
             .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
@@ -122,7 +146,8 @@ final class TimelineWarmLayouts {
         let settings = ServerClientSettings.shared
         var input = TimelineInput(
             messages: copy.messages, streaming: false, liveText: "", liveTextTruncated: false,
-            activity: nil, showLoadEarlier: copy.olderExists, fromStart: !copy.olderExists,
+            // Load earlier waits for the server to say it pages (`canPage`).
+            activity: nil, showLoadEarlier: false, fromStart: !copy.olderExists,
             width: width, expandedRowIDs: [], scope: scope,
             showWalnutAdditions: settings.showAll, showMessageAbout: copy.showsAbout ?? false,
             showHiddenLines: settings.showHiddenLines, listHidden: settings.listHidden)

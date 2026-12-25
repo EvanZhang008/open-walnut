@@ -52,6 +52,8 @@ final class SessionOpenClock {
 
     private var lastLift: TimeInterval?
     private var opens: [String: Open] = [:]
+    /// What each page found laid out ahead (`laidOut`), for the line its open leaves.
+    private var layouts: [String: String] = [:]
     /// Rows drawn before their page's onAppear (`rowsDrawn`): when, and how many.
     private var drawnBeforePage: [String: (time: TimeInterval, count: Int)] = [:]
     /// With no tap, how long before its onAppear a page's first rows may have drawn.
@@ -99,10 +101,17 @@ final class SessionOpenClock {
         }
     }
 
+    /// What the page found laid out ahead (`TimelineWarmLayouts`) as its list got its width:
+    /// `ready` its rows, drawn in that same frame; `input` rows made from another input than the
+    /// page's; `titles` rows whose task titles moved since; `unmade` a layout not finished yet;
+    /// `none` nothing.
+    func laidOut(_ session: String, _ found: String) { layouts[session] = found }
+
     /// The page went away: an open it had not finished ends with it, unreported (a page that
     /// comes back starts a new open).
     func pageLeft(_ session: String) {
         opens[session] = nil
+        layouts[session] = nil
         drawnBeforePage[session] = nil
     }
 
@@ -110,6 +119,7 @@ final class SessionOpenClock {
     /// before it opens nothing after it.
     func appEnteredBackground() {
         opens.removeAll()
+        layouts.removeAll()
         drawnBeforePage.removeAll()
         lastLift = nil
     }
@@ -148,7 +158,8 @@ final class SessionOpenClock {
     private func report(_ session: String, start: TimeInterval) {
         guard let open = opens[session], open.start == start else { return }
         opens[session] = nil
-        let meta = Self.meta(session: session, open)
+        var meta = Self.meta(session: session, open)
+        meta["layout"] = layouts.removeValue(forKey: session) ?? "-"
         AppLog.info("perf", "session open", meta)
         onReport?(meta)
     }

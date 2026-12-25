@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import UIKit
 @testable import Walnut
 
@@ -80,7 +81,7 @@ final class TimelineWarmLayoutsTests: XCTestCase {
                                             clock: ManualStreamClock(), resumeIDs: SessionStreamResumeIDs(defaults: nil))
         page.close()
         await warm.finished()
-        let engine = try XCTUnwrap(warm.take(scope: id))
+        let engine = try XCTUnwrap(warm.take(scope: id)).engine
         let built = await engine.rowBuilds
         XCTAssertEqual(built, 20)
     }
@@ -99,7 +100,7 @@ final class TimelineWarmLayoutsTests: XCTestCase {
         // The task's state moves while the page waits: only the reply with its pill is built again.
         resolver.update(["mt-a-1": "A"], states: ["mt-a-1": "needs"])
         await waitForBuilds(copy.messages.count + 1, scope: id)
-        let engine = try XCTUnwrap(warm.take(scope: id))
+        let engine = try XCTUnwrap(warm.take(scope: id)).engine
         let before = await engine.rowBuilds
         let opened = await engine.buildSnapshot(input(copy, scope: id, about: true))
         let after = await engine.rowBuilds
@@ -121,7 +122,7 @@ final class TimelineWarmLayoutsTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
         await warm.finished()
-        let engine = try XCTUnwrap(warm.take(scope: id), "a copy from disk was held and not laid out")
+        let engine = try XCTUnwrap(warm.take(scope: id), "a copy from disk was held and not laid out").engine
         let built = await engine.rowBuilds
         XCTAssertEqual(built, 20)
         SessionPageCopy.remove(server: server, sessionId: id)
@@ -131,7 +132,7 @@ final class TimelineWarmLayoutsTests: XCTestCase {
         let id = "warm-\(UUID().uuidString)", copy = pageCopy()
         warm.warm(copy, sessionId: id, newest: true)
         await warm.finished()
-        let engine = try XCTUnwrap(warm.take(scope: id))
+        let engine = try XCTUnwrap(warm.take(scope: id)).engine
         let wide = await engine.buildSnapshot(input(copy, scope: id, width: 700))
         let plain = await TimelineLayoutActor().buildSnapshot(input(copy, scope: id, width: 700))
         let narrow = await TimelineLayoutActor().buildSnapshot(input(copy, scope: id))
@@ -143,7 +144,7 @@ final class TimelineWarmLayoutsTests: XCTestCase {
         let id = "warm-\(UUID().uuidString)", copy = pageCopy()
         warm.warm(copy, sessionId: id, newest: true)
         await warm.finished()
-        let engine = try XCTUnwrap(warm.take(scope: id))
+        let engine = try XCTUnwrap(warm.take(scope: id)).engine
         var large = input(copy, scope: id)
         large.sizeCategory = .accessibilityExtraExtraLarge
         let opened = await engine.buildSnapshot(large)
@@ -207,5 +208,188 @@ final class TimelineWarmLayoutsTests: XCTestCase {
         XCTAssertNil(warm.engineForTesting(scope: ids[1]))
         SessionPageCopy.forgetAll()
         XCTAssertTrue(ids.allSatisfy { warm.engineForTesting(scope: $0) == nil })
+    }
+
+    // MARK: - The first frame
+
+    /// The page's own body and store, laid out once and never waited on: the rows are there.
+    /// 2026-12-24, build 347 on the phone: rows in memory and laid out came 226 ms after the
+    /// page appeared, waiting twice for a main thread that was building the rest of the page.
+    func testAPageLaidOutAheadHasItsRowsInItsFirstLayoutPass() async throws {
+        let id = "warm-\(UUID().uuidString)", server = AppConfig.serverURL?.absoluteString ?? ""
+        try XCTSkipIf(server.isEmpty, "a held copy belongs to a server")
+        var copy = pageCopy(150)
+        copy.olderExists = true
+        copy.messages = SessionConversationStore.assignStableIDs(copy.messages)
+        SessionPageCopy.hold(copy, server: server, sessionId: id)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        warm.warm(copy, sessionId: id, newest: true)
+        await warm.finished()
+
+        let store = SessionConversationStore(session: ScriptedSSE.session(id: id), transport: MockSessionSendTransport(),
+                                             clock: ManualStreamClock(), resumeIDs: SessionStreamResumeIDs(defaults: nil))
+        let host = UIHostingController(rootView: SessionTimelineBody(
+            store: store, previewSessionID: id, queue: SessionQueueModel(sessionId: id)))
+        // The width the layout was made for, whatever simulator this runs on.
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        MainWork.resetForTesting()
+        window.layoutIfNeeded()
+        XCTAssertFalse(MainWork.recent().contains { $0.label == "timeline.apply" }, "the first rows came in slices")
+        let list = try XCTUnwrap(Self.timeline(in: host), "no timeline in the page")
+        XCTAssertGreaterThanOrEqual(list.rows.count, copy.messages.count, "the page's first layout pass drew no rows")
+        let end = IndexPath(item: list.rows.count - 1, section: 0)
+        XCTAssertNotNil(list.collectionView.cellForItem(at: end), "the first frame shows another part of the conversation than its end")
+    }
+
+    private static func timeline(in controller: UIViewController) -> TimelineCollectionController? {
+        if let found = controller as? TimelineCollectionController { return found }
+        return controller.children.lazy.compactMap { timeline(in: $0) }.first
+    }
+
+    /// Rows made from another input are not this page's: it builds its own.
+    func testRowsMadeFromAnotherInputAreNotDrawn() async throws {
+        let id = "warm-\(UUID().uuidString)", copy = pageCopy()
+        warm.warm(copy, sessionId: id, newest: true)
+        await warm.finished()
+        let ready = try XCTUnwrap(warm.take(scope: id)?.ready)
+        XCTAssertNotNil(ready.snapshot(for: ready.input))
+        var other = ready.input
+        other.width += 1
+        XCTAssertNil(ready.snapshot(for: other))
+        other = ready.input
+        other.messages[3].text += " and more"
+        XCTAssertNil(ready.snapshot(for: other))
+    }
+
+    /// Titles that moved since are not drawn from the old rows, and a card is drawn at the
+    /// height measured since.
+    func testReadyRowsAreTheOnesTheirPageWouldBuildNow() async throws {
+        let id = "warm-\(UUID().uuidString)"
+        warm.warm(pageCopy(), sessionId: id, newest: true)
+        await warm.finished()
+        TaskMentionResolver.shared.resetForTesting()
+        let moved = try XCTUnwrap(warm.take(scope: id))
+        XCTAssertNil(moved.ready)
+        XCTAssertEqual(moved.found, "titles")
+
+        let cache = RichHTMLHeightCache.shared
+        let card = "<div style=\"padding:8px\"><b>Card \(UUID().uuidString)</b></div>"
+        warm.warm(pageCopy(2, last: card), sessionId: id, newest: true)
+        await warm.finished()
+        let ready = try XCTUnwrap(warm.take(scope: id)?.ready)
+        let row = try XCTUnwrap(ready.made.rows.first { if case .richHTML = $0.content { return true }; return false })
+        guard case .richHTML(_, let key, _) = row.content else { return XCTFail("no card") }
+        cache.recordMeasurement(key: key, width: TimelineMetrics.richContentWidth(ready.input.width), rowID: row.id, height: row.height + 300)
+        let drawn = try XCTUnwrap(ready.snapshot(for: ready.input))
+        XCTAssertNotEqual(drawn.rows.first { $0.id == row.id }?.height, row.height)
+    }
+
+    // MARK: - A page with nothing laid out ahead
+
+    private final class Handed: @unchecked Sendable { var snapshots: [TimelineSnapshot] = [] }
+
+    private func handed(_ copy: SessionPageCopy, height: CGFloat, after: SessionPageCopy? = nil) async -> (snapshots: [TimelineSnapshot], builds: Int) {
+        let engine = TimelineLayoutActor(), handed = Handed()
+        if let after { await engine.submit(input(after, scope: "end"), emptyHeight: height) { _ in } }
+        await engine.submit(input(copy, scope: "end"), emptyHeight: height) { handed.snapshots.append($0) }
+        return (handed.snapshots, await engine.rowBuilds)
+    }
+
+    /// A session other tasks write to: deliveries, the calls they led to, and answers, so the
+    /// page folds by turn (`TimelineTurnFold`).
+    private func receivedCopy(_ turns: Int) -> SessionPageCopy {
+        let rows = (0..<turns).flatMap { t -> [ChatMessage] in
+            var sent = ChatMessage(id: "s\(t)", role: "user", text: "Delivery \(t) from another task.", createdAt: "2026-12-23T00:00:00.000Z", kind: nil)
+            sent.sentBy = t == 0 ? "person" : "agent"
+            let calls = (0..<(t % 4)).map { ChatMessage(id: "t\(t)-\($0)", role: "assistant", text: "Read", createdAt: "2026-12-23T00:00:01.000Z", kind: .tool) }
+            // Every third delivery was handled with no answer: its fold spans turns.
+            let answer = t % 3 == 1 ? [] : [ChatMessage(id: "a\(t)", role: "assistant", text: "Answer \(t) with words that run long enough to wrap on a phone, more than once when the page is this narrow.", createdAt: "2026-12-23T00:00:02.000Z", kind: nil)]
+            return [sent] + calls + answer
+        }
+        return SessionPageCopy(messages: rows, olderExists: false)
+    }
+
+    /// The end of a long page is handed over first, then the whole page, no message built twice.
+    func testALongPageHandsOverItsEndFirst() async throws {
+        let (snapshots, builds) = await handed(pageCopy(200), height: 800)
+        XCTAssertEqual(snapshots.count, 2)
+        let end = try XCTUnwrap(snapshots.first), whole = try XCTUnwrap(snapshots.last)
+        XCTAssertLessThan(end.rows.count * 4, whole.rows.count, "the first rows waited for most of the page")
+        XCTAssertEqual(whole.rows.suffix(end.rows.count).map(\.id), end.rows.map(\.id))
+        XCTAssertEqual(whole.rows.suffix(end.rows.count).map(\.height), end.rows.map(\.height))
+        XCTAssertEqual(builds, 200)
+        let plain = await TimelineLayoutActor().buildSnapshot(input(pageCopy(200), scope: "end"))
+        XCTAssertEqual(whole.rows.map(\.id), plain.rows.map(\.id))
+    }
+
+    /// The page's messages are read after its list is up: an empty build first, then them.
+    /// A layout that counted the empty one as the first build measured the whole page again.
+    func testThePageReadAfterItsListIsUpHandsOverItsEndFirstToo() async {
+        let empty = SessionPageCopy(messages: [], olderExists: false)
+        let (snapshots, _) = await handed(pageCopy(200), height: 800, after: empty)
+        XCTAssertEqual(snapshots.count, 2)
+    }
+
+    /// Folds span turns: the end's rows are the whole page's, wherever it is cut.
+    func testTheEndOfAPageFoldedByTurnIsTheWholePagesEnd() async throws {
+        let copy = receivedCopy(120)
+        XCTAssertTrue(TimelineTurnShape.knowsSenders(copy.messages), "the sample is not folded by turn")
+        let (snapshots, _) = await handed(copy, height: 600)
+        XCTAssertEqual(snapshots.count, 2)
+        let end = try XCTUnwrap(snapshots.first), whole = try XCTUnwrap(snapshots.last)
+        XCTAssertLessThan(end.rows.count, whole.rows.count)
+        XCTAssertEqual(whole.rows.suffix(end.rows.count).map(\.id), end.rows.map(\.id))
+        XCTAssertEqual(whole.rows.suffix(end.rows.count).map(\.contentKey), end.rows.map(\.contentKey))
+        let plain = await TimelineLayoutActor().buildSnapshot(input(copy, scope: "end"))
+        XCTAssertEqual(whole.rows.map(\.id), plain.rows.map(\.id))
+    }
+
+    /// An end that would leave the screen part empty is not shown, nor one of a page that has
+    /// rows already (it would take rows away).
+    func testAnEndThatFillsNoScreenIsNotShown() async {
+        let tall = await handed(pageCopy(200), height: 100_000)
+        XCTAssertEqual(tall.snapshots.count, 1)
+        let shown = await handed(pageCopy(200), height: 0)
+        XCTAssertEqual(shown.snapshots.count, 1)
+        let short = await handed(pageCopy(20), height: 10)
+        XCTAssertEqual(short.snapshots.count, 1)
+    }
+
+    /// The rest of the page lands above the end in one step: never in slices, which start at the
+    /// top and would leave the screen empty until the last one.
+    func testTheRestLandsAboveTheEndInOneStep() async throws {
+        let (snapshots, _) = await handed(pageCopy(400), height: 800)
+        let controller = TimelineCollectionController()
+        controller.openClockSession = "end"
+        controller.view.frame = CGRect(x: 0, y: 0, width: 390, height: 800)
+        controller.view.layoutIfNeeded()
+        controller.apply(try XCTUnwrap(snapshots.first))
+        let last = try XCTUnwrap(controller.rows.last?.id)
+        MainWork.resetForTesting()
+        controller.apply(try XCTUnwrap(snapshots.last))
+        XCTAssertFalse(MainWork.recent().contains { $0.label == "timeline.apply" }, "the page came in slices")
+        XCTAssertEqual(controller.rows.count, snapshots.last?.rows.count, "the page came in slices")
+        let bottom = IndexPath(item: controller.rows.count - 1, section: 0)
+        XCTAssertEqual(controller.rows.last?.id, last)
+        XCTAssertNotNil(controller.collectionView.cellForItem(at: bottom), "the list left its end")
+    }
+
+    /// A finger resting at the end as the older rows land above is still at the end.
+    func testTheRestLandingUnderARestingFingerKeepsThePagePinned() async throws {
+        let (snapshots, _) = await handed(pageCopy(400), height: 800)
+        let controller = TimelineCollectionController()
+        var pinned = true
+        controller.isPinned = { pinned }
+        controller.setPinned = { pinned = $0 }
+        controller.openClockSession = "end"
+        controller.view.frame = CGRect(x: 0, y: 0, width: 390, height: 800)
+        controller.view.layoutIfNeeded()
+        controller.apply(try XCTUnwrap(snapshots.first))
+        controller.scrollActiveForTesting = true
+        controller.apply(try XCTUnwrap(snapshots.last))
+        XCTAssertTrue(pinned, "the page let go of its end")
     }
 }

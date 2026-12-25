@@ -25,6 +25,13 @@ actor TimelineLayoutActor {
 
     private var pendingInput: TimelineInput?
     private var building = false
+    /// The page's messages were laid out here: only the first time is split.
+    private var began = false
+    /// A page of fewer messages is laid out whole at once.
+    static let splitFrom = 40
+    /// How many of a long page's last parts (a reply, a fold) its first build starts with: more
+    /// when they do not fill the list.
+    static let endParts = [12, 40]
 
     /// Memoized rows per message. The key is the BUCKET; the message stored
     /// beside the rows is the AUTHORITY — see `cacheKey`.
@@ -98,12 +105,29 @@ actor TimelineLayoutActor {
 
     /// Submit the newest input. `onSnapshot` is invoked (on the actor) for
     /// every COMPLETED build — the caller hops to the main queue itself.
-    func submit(_ input: TimelineInput, onSnapshot: @escaping @Sendable (TimelineSnapshot) -> Void) {
+    ///
+    /// `emptyHeight`: the height of a list that has no rows yet; 0 = it has some. A long page's
+    /// first build then hands over the end of the conversation first, once that fills the list:
+    /// it is all a page opens on, and the rows above it follow with the whole page.
+    /// 2026-12-24, build 347 on the phone: a page read from disk had its messages 85 ms after it
+    /// appeared and its rows at 360 ms, every message of the page measured before the first row.
+    func submit(_ input: TimelineInput, emptyHeight: CGFloat = 0,
+                onSnapshot: @escaping @Sendable (TimelineSnapshot) -> Void) {
         pendingInput = input
         guard !building else { return } // the running loop picks it up
         building = true
         while let next = pendingInput {
             pendingInput = nil
+            if !began, emptyHeight > 0, next.messages.count >= Self.splitFrom {
+                for parts in Self.endParts {
+                    let end = build(next, lastParts: parts)
+                    guard end.rows.reduce(0, { $0 + $1.height }) >= emptyHeight else { continue }
+                    onSnapshot(end)
+                    break
+                }
+            }
+            // A page opens empty when its messages are still being read: those are its first.
+            if !next.messages.isEmpty { began = true }
             let snapshot = build(next)
             onSnapshot(snapshot)
         }
@@ -114,9 +138,20 @@ actor TimelineLayoutActor {
     /// measured since are left for the page on screen: `drainChanges` hands each change out
     /// once, so taking them here would leave that page's cards at their guesses. This actor
     /// reads every card's height again in its own first build instead.
-    func layOutAhead(_ input: TimelineInput) {
-        _ = build(input, ahead: true)
+    @discardableResult
+    func layOutAhead(_ input: TimelineInput) -> TimelineSnapshot {
+        let snapshot = build(input, ahead: true)
         heightsMayHaveMoved = true
+        return snapshot
+    }
+
+    /// `snapshot` with its cards at the heights measured since it was made: a lookup per card,
+    /// nothing measured, so the main thread can ask.
+    nonisolated static func atMeasuredHeights(_ snapshot: TimelineSnapshot) -> TimelineSnapshot {
+        let cards = TimelineRowBuilder.richIdentities(in: snapshot.rows)
+        guard !cards.isEmpty else { return snapshot }
+        let rows = TimelineRowBuilder().rebankRichHeights(snapshot.rows, width: snapshot.width, changed: cards)
+        return TimelineSnapshot(rows: rows, width: snapshot.width, generation: snapshot.generation)
     }
 
     /// Synchronous build — actor-serialized. Exposed for tests (deterministic
@@ -130,7 +165,9 @@ actor TimelineLayoutActor {
         TaskMentionResolver.shared.version &* 31 &+ ThreadLinkFacts.shared.version
     }
 
-    private func build(_ input: TimelineInput, ahead: Bool = false) -> TimelineSnapshot {
+    /// `lastParts`: only that many parts from the end, the rest of the page left out. The whole
+    /// page is still folded into its parts, so these are exactly the whole build's last rows.
+    private func build(_ input: TimelineInput, ahead: Bool = false, lastParts: Int? = nil) -> TimelineSnapshot {
         generation += 1
         // Fonts are resolved for the CURRENT text size rather than frozen at first
         // access, so a live Dynamic Type change has to reach the styler before any
@@ -183,7 +220,7 @@ actor TimelineLayoutActor {
         if !ahead { applyRichHeightChanges() }
         var rows: [TimelineRow] = []
         rows.reserveCapacity(input.messages.count * 2 + 4)
-        if input.showLoadEarlier {
+        if input.showLoadEarlier, lastParts == nil {
             rows.append(builder.loadEarlierRow(scope: input.scope, state: input.loadEarlierState))
         }
         func memoizedRows(for message: ChatMessage,
@@ -422,7 +459,7 @@ actor TimelineLayoutActor {
             if let planned, input.streaming || (planned.tail != nil && planned.tail?.key == liveTailKey) {
                 // The live turn a received message started: that message and the
                 // calls it is making are ONE row, keyed as its answered fold will be.
-                appendPlan(planned.parts)
+                appendPlan(Array(planned.parts.suffix(lastParts ?? planned.parts.count)))
                 if let tail = planned.tail {
                     runFoldedElsewhere = true
                     // A painted ack is the turn's last step: it reads after the calls,
@@ -438,11 +475,13 @@ actor TimelineLayoutActor {
                                                      additions: additions))
                 }
             } else {
-                appendPlan(TimelineTurnFold.plan(inline, turns: turns, additions: additions,
-                                                 fromStart: input.fromStart))
+                let parts = TimelineTurnFold.plan(inline, turns: turns, additions: additions,
+                                                  fromStart: input.fromStart)
+                appendPlan(Array(parts.suffix(lastParts ?? parts.count)))
             }
         } else {
-            for part in TimelineToolRunFold.fold(inline) {
+            let parts = TimelineToolRunFold.fold(inline)
+            for part in parts.suffix(lastParts ?? parts.count) {
                 switch part {
                 case .message(let message):
                     rows.append(contentsOf: standaloneRows(for: message,

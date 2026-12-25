@@ -231,7 +231,12 @@ final class TimelineCollectionController: UIViewController {
         // Never in slices while the reader scrolls: an older page landing mid-flick would
         // first leave only its own rows on screen (the reader's rows come in a later
         // slice), and the offset clamps to that short list. One batch is O(visible) too.
-        if rows.isEmpty || (diff.changeCount > TimelineApplyBudgeter.sliceRows && !userScrollActive) {
+        // Nor a session page's first rows, nor rows that only came above the ones shown (the
+        // page's end was drawn first): slices start at the top, and a frame drawn between two
+        // would show the middle of the conversation, not its end.
+        let onlyAbove = diff.deletes.isEmpty && diff.inserts.last?.0 == diff.inserts.count - 1
+        let atOnce = rows.isEmpty ? openClockSession != nil : onlyAbove
+        if !atOnce, rows.isEmpty || (diff.changeCount > TimelineApplyBudgeter.sliceRows && !userScrollActive) {
             // Progressive fill: budgeted slices, reloadData per batch (cheap:
             // prefix sums + visible attach; off-screen rows cost nothing).
             budgeter.apply(snapshot: snapshot) { [weak self] slice, isFinal in
@@ -248,11 +253,7 @@ final class TimelineCollectionController: UIViewController {
                 self.collectionView.reloadData()
                 self.layout.invalidateLayout()
                 self.followOrRestore(anchor: anchor, holdsRow: holdsRow, gestureRow: gestureRow)
-                // The list's first rows only: an open ends with them, and a later fill is no open.
-                if isFinal, !self.toldOpenClock, !self.rows.isEmpty, let session = self.openClockSession {
-                    self.toldOpenClock = true
-                    SessionOpenClock.shared.rowsApplied(session, count: self.rows.count)
-                }
+                if isFinal { self.tellOpenClock() }
             }
         } else {
             // Targeted update — one tracked batch, touched cells only.
@@ -290,7 +291,15 @@ final class TimelineCollectionController: UIViewController {
                 }
                 followOrRestore(anchor: anchor, holdsRow: holdsRow, gestureRow: gestureRow)
             }
+            tellOpenClock()
         }
+    }
+
+    /// The list's first rows only: an open ends with them, and a later fill is no open.
+    private func tellOpenClock() {
+        guard !toldOpenClock, !rows.isEmpty, let session = openClockSession else { return }
+        toldOpenClock = true
+        SessionOpenClock.shared.rowsApplied(session, count: rows.count)
     }
 
     /// Post-mutation scroll policy — the ONE place a snapshot apply may move
@@ -319,7 +328,8 @@ final class TimelineCollectionController: UIViewController {
                let minY = layout.rowMinY(i), abs(minY - gestureRow.minY) > 0.5 {
                 let cv = collectionView!
                 cv.contentOffset = CGPoint(x: cv.contentOffset.x, y: cv.contentOffset.y + minY - gestureRow.minY)
-                if isPinned() && minY > gestureRow.minY { setPinned(false) }
+                // Still at the end (the page's older rows landed under a resting finger): pinned.
+                if isPinned() && minY > gestureRow.minY && distanceFromBottom() > Self.repinThreshold { setPinned(false) }
             }
             return
         }

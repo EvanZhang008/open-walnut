@@ -517,7 +517,7 @@ extension TimelineRowContent {
 /// Everything the layout actor needs to build a full snapshot — a plain value
 /// snapshot of the store's observable state, taken on the MainActor in
 /// TimelineHost.updateUIViewController and shipped to the actor.
-struct TimelineInput {
+struct TimelineInput: Equatable {
     var messages: [ChatMessage]
     var streaming: Bool
     var liveText: String

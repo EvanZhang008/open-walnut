@@ -86,7 +86,7 @@ struct TimelineHost: UIViewControllerRepresentable {
             coordinator?.handle(action)
         }
         controller.onWidthChange = { [weak coordinator] _ in
-            coordinator?.resubmit()
+            coordinator?.laidOut()
         }
         // A Dynamic Type change moves every measured height and changes NO width,
         // so the layout pass never fires for it and nothing else would ever ask for
@@ -147,6 +147,10 @@ struct TimelineHost: UIViewControllerRepresentable {
         var onAction: (TimelineRowAction) -> Void = { _ in }
         /// Chosen at the first build: a session page takes the layout made ahead for it.
         private(set) var actor: TimelineLayoutActor?
+        /// The rows that layout made, until the page's first layout pass draws them.
+        private var ready: TimelineWarmLayouts.Ready?
+        /// What it found laid out ahead, for the open's log line (`SessionOpenClock.laidOut`).
+        private var found = "none"
         private var islandObserver: NSObjectProtocol?
         private var mentionsObserver: NSObjectProtocol?
         /// Each code block's own Wrap lives in `CodeWrapMemory`, by this timeline's
@@ -198,22 +202,35 @@ struct TimelineHost: UIViewControllerRepresentable {
             if let mentionsObserver { NotificationCenter.default.removeObserver(mentionsObserver) }
         }
 
+        /// The list has its width: a page laid out ahead draws its rows in this same layout pass,
+        /// its first frame, with no trip to the actor and back.
+        /// 2026-12-24, build 347 on the phone: the rows were in memory and laid out, and still
+        /// came 226 ms after the page appeared: each way of the trip waited for the main thread,
+        /// which was building the rest of the page.
+        func laidOut() {
+            if actor == nil, let input = stampedInput() {
+                _ = layoutActor(for: input, session: controller?.openClockSession)
+                let snapshot = ready?.snapshot(for: input)
+                if let snapshot { controller?.apply(snapshot) }
+                if let session = controller?.openClockSession {
+                    SessionOpenClock.shared.laidOut(session, ready != nil && snapshot == nil ? "input" : found)
+                }
+            }
+            ready = nil
+            resubmit()
+        }
+
         /// Ship the latest input to the actor (latest-wins there) and apply
         /// completed snapshots back on the main queue.
         func resubmit() {
-            guard var input = latestInput, let controller else { return }
-            let width = controller.contentWidth
-            guard width > 0 else { return } // pre-layout; onWidthChange re-fires
-            input.width = width
-            expandedRowIDs = TimelineRowBuilder.forgettingEndedLiveRun(
-                expandedRowIDs, liveTools: input.liveTools, liveThinking: input.liveThinking,
-                scope: input.scope)
-            input.expandedRowIDs = expandedRowIDs
-            input.sizeCategory = controller.traitCollection.preferredContentSizeCategory
-            input.wrappedCodeKeys = wrappedCodeKeys(scope: input.scope)
-            let actor = layoutActor(for: input, session: controller.openClockSession)
+            guard let input = stampedInput(), let controller else { return }
+            let session = controller.openClockSession
+            let actor = layoutActor(for: input, session: session)
+            // Behind the page copies' experiment, as the layouts made ahead are.
+            let emptyHeight = session != nil && SessionPageCopy.isOn && controller.rows.isEmpty
+                ? controller.view.bounds.height : 0
             Task {
-                await actor.submit(input) { snapshot in
+                await actor.submit(input, emptyHeight: emptyHeight) { snapshot in
                     Task { @MainActor [weak self] in
                         self?.controller?.apply(snapshot)
                     }
@@ -221,11 +238,28 @@ struct TimelineHost: UIViewControllerRepresentable {
             }
         }
 
+        /// The latest input with what only the laid-out list knows; nil before it has a width.
+        private func stampedInput() -> TimelineInput? {
+            guard var input = latestInput, let controller else { return nil }
+            let width = controller.contentWidth
+            guard width > 0 else { return nil } // pre-layout; onWidthChange re-fires
+            input.width = width
+            expandedRowIDs = TimelineRowBuilder.forgettingEndedLiveRun(
+                expandedRowIDs, liveTools: input.liveTools, liveThinking: input.liveThinking,
+                scope: input.scope)
+            input.expandedRowIDs = expandedRowIDs
+            input.sizeCategory = controller.traitCollection.preferredContentSizeCategory
+            input.wrappedCodeKeys = wrappedCodeKeys(scope: input.scope)
+            return input
+        }
+
         private func layoutActor(for input: TimelineInput, session: String?) -> TimelineLayoutActor {
             if session != nil { TimelineWarmLayouts.shared.measured(width: input.width) }
             if let actor { return actor }
             let made = session == nil ? nil : TimelineWarmLayouts.shared.take(scope: input.scope)
-            let chosen = made ?? TimelineLayoutActor()
+            ready = made?.ready
+            found = made?.found ?? "none"
+            let chosen = made?.engine ?? TimelineLayoutActor()
             actor = chosen
             return chosen
         }
