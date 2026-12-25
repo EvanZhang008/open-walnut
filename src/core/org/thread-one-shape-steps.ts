@@ -4,8 +4,9 @@
  */
 import { countThread, COUNTED, faultsOf, same, shaped, takenBack, type Joined, type Raw, type ShapeCounts, type ShapeFault } from './thread-one-shape.js';
 import { namedOn, textsStand, wordsJoined, type ReadBy, type WordsJoined } from './thread-one-shape-join.js';
+import { copiesStand, saidOnce } from './thread-one-shape-once.js';
 
-export const SHAPE_STEPS = ['told', 'words_and_decision'] as const;
+export const SHAPE_STEPS = ['told', 'words_and_decision', 'said_once'] as const;
 export type ShapeStep = (typeof SHAPE_STEPS)[number];
 
 /** One stored thread in today's shape (`made`), what it was in numbers and is, and what of it does not add up. */
@@ -32,16 +33,17 @@ export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly st
     const { made, changes } = shaped(kept);
     if (changes) took(made, (after) => faultsOf(kept, made, before, after));
   }
-  if (steps.includes('words_and_decision')) {
-    const from = out.made, was = out.after, w = wordsJoined(from, read, now, named);
-    out.two = w.two;
-    if (w.joined.length) {
-      out.joined = w.joined; out.twice = w.twice;
-      const want = { ...was, messages: was.messages - w.joined.length, characters: was.characters - w.twice, unread: was.unread - w.joined.filter((j) => j.unread && !t?.closed).length };
-      // The Request view that is no longer drawn counts a decision he made as work in hand, words before it or not.
-      took(w.made, (after) => [...unlike(want, after, ['requests_wip']), ...(textsStand(from, w.made, w.joined) ? [] : [{ what: 'a text of a message' }])], w.joined);
-    }
-  }
+  const joins = (w: WordsJoined, stand: (from: Raw) => boolean): void => {
+    out.two.push(...w.two);
+    if (!w.joined.length) return;
+    const from = out.made, was = out.after;
+    out.joined.push(...w.joined); out.twice += w.twice;
+    const want = { ...was, messages: was.messages - w.joined.length, characters: was.characters - w.twice, unread: was.unread - w.joined.filter((x) => x.unread && !t?.closed).length };
+    // The Request view that is no longer drawn counts a decision he made as work in hand, words before it or not.
+    took(w.made, (after) => [...unlike(want, after, ['requests_wip']), ...(stand(from) ? [] : [{ what: 'a text of a message' }])], w.joined);
+  };
+  if (steps.includes('words_and_decision')) { const w = wordsJoined(out.made, read, now, named); joins(w, (from) => textsStand(from, w.made, w.joined)); }
+  if (steps.includes('said_once')) { const w = saidOnce(out.made, read, now, named); joins(w, (from) => copiesStand(from, w.made, w.joined)); }
   return out;
 }
 

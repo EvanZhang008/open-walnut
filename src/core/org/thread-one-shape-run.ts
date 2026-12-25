@@ -293,10 +293,11 @@ export const takeOneShapeBack = (which: readonly string[] | 'all', o: { dryRun?:
       if (!off.length) continue;
       const stored = await readJsonFile<unknown>(path.join(dir(), name), null, { readErrors: 'throw' });
       if (!threadsIn(stored).length) throw new Error(`The copy ${name} cannot be read: ${n} is as it was.`);
-      const each = new Map<string, { was: Raw; is: InShape }>(), named = namedOn(threadsIn(stored));
+      // Step by step, the last first: what one step joined, a later one may have taken out.
+      const each = off.map(() => new Map<string, { was: Raw; is: InShape }>()), named = namedOn(threadsIn(stored));
       const shape = (t: Raw, of: readonly string[]): InShape => inShape(t, (x) => readBy(read, x), Date.parse(madeAt), of, named);
-      await sliced(keyed(threadsIn(stored)), ([key, t]) => { if (!isRaw(t)) return; const was = stay.length ? shape(t, stay).made : t; each.set(key, { was, is: shape(was, off) }); });
-      steps.push(each);
+      await sliced(keyed(threadsIn(stored)), ([key, t]) => { if (!isRaw(t)) return; let was = stay.length ? shape(t, stay).made : t; off.forEach((s, i) => { const is = shape(was, [s]); each[i]!.set(key, { was, is }); was = is.made; }); });
+      steps.push(...each.reverse());
     }
     let moved = { back: 0, kept: 0 }, gone = 0, counts = { before: NO_COUNTS, after: NO_COUNTS };
     const undo = (stored: unknown): Rewritten | null => {
