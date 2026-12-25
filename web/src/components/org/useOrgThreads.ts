@@ -30,6 +30,7 @@ import { FADE_MS, SETTLE_MAX_MS } from './close-motion';
 import { threadsWorkBegin } from './threads-work';
 import type { UndoableChange } from '../../../../src/core/org/thread-undoable';
 import { CHANGED_WORDS, ELSEWHERE_WORDS, failureOfPatch, failureWords, takeBackWords, UNDO_LINE, wroteElsewhere } from './thread-write-failure';
+import { withRecord } from './thread-row-merge';
 import type { LeaveSettle, LeftFailure, OrgThreadsState, WriteOpts } from './org-threads-state';
 import { marksOnly } from '../../../../src/lib/threads-change';
 
@@ -555,14 +556,18 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       // His Undo of a press (an unack, or a write marked `undo`): the row is the server's as it answered, every
       // field the press had set taken back (ack-stay.ts undoStay), never the patch over the row the press left.
       const undone = (patch.unack || opts?.undo) && saved && saved.id === threadId ? saved : null;
+      // His Acknowledge that closed it: the server's record over the page's guess (its times are the server's), so the read after it brings nothing new and draws nothing.
+      const shut = (patch.close || patch.ack_answers) && saved?.closed && saved.id === threadId ? saved : null;
       if (skipped) opts?.skipped?.(skipped);
       opts?.saved?.(saved);
       // Nothing it named was read (filed anew since he saw it): the card is his again, the reason on its box.
       const readNone = !!skipped?.length && skipped.length >= (patch.ack_answers?.length ?? 1);
-      if (opts?.held && predicted && !readNone && !kept) mark = markLeft(taskId, threadId, predicted, view, card);
+      if (opts?.held && predicted && !readNone && !kept && !shut) mark = markLeft(taskId, threadId, predicted, view, card);
       if (mark && readNone) dropLeft(node, threadId, mark);
       if (mark && readNone && !opts?.quiet) { node.failures.set(threadId, failureOfPatch(patch, CHANGED_WORDS, opts?.box)); notifyLeft(); }
-      if (mine() && node.read) node.read = node.read.map((t) => (t.id === threadId ? (undone ?? (kept ? keptOpen(t, kept) : optimistic(t, patch, node.read!))) : t));
+      if (mine() && node.read) node.read = node.read.map((t) => (t.id === threadId ? (undone ?? (kept ? keptOpen(t, kept) : shut ? withRecord(optimistic(t, patch, node.read!), shut) : optimistic(t, patch, node.read!))) : t));
+      // The record itself shows his action: the page's mark over it ends here, never by one more draw at the read after it.
+      if (mark && shut && node.read && overtaken(new Map([[threadId, mark]]), node.read).length) dropLeft(node, threadId, mark);
       done();
       redraw(taskId);
       void load('write');

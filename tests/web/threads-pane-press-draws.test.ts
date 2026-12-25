@@ -397,6 +397,27 @@ function stepIt(stepName: StepName, title: string, run: () => Promise<{ drawn: B
   })
 }
 
+// 2026-12-25: his Acknowledge took a median of 235 ms to show in his browser, the counts, the groups and the other cards
+// being drawn before the frame that shows it. The list and the write come once that frame is painted (ack-stay-store.tsx press).
+describe('the frame after a press on a card', () => {
+  const presses: Array<[string, string, () => string, string]> = [
+    ['Acknowledge on its last box', BOX_KEY, () => PRESSED, 'a box'],
+    ['Acknowledge all', ALL_KEY, () => MADE.three[7]!, 'the card'],
+  ]
+  it.each(presses)('%s: draws the pressed card and nothing else of the page', async (_name, key, card) => {
+    await open()
+    const id = card()
+    bodies.take()
+    await act(async () => { click(keyOf(id, key)) })
+    const first = bodies.take().commits.find((c) => c.length)!
+    expect(first.filter((name) => !name.endsWith(`@${id}`)), 'drawn before his press shows').toEqual([])
+    expect(first.length, 'the card itself is drawn').toBeGreaterThan(0)
+    expect(api.patches.length, 'the write waits for that frame').toBe(0)
+    await act(async () => { await vi.advanceTimersByTimeAsync(300) })
+    expect(api.patches.length, 'and goes right after it').toBeGreaterThan(0)
+  })
+})
+
 describe('a press in the Threads pane beside a chat, 80 threads', () => {
   stepIt('acknowledge a card\'s last box', 'an Acknowledge of a card\'s last answer', async () => {
     await open()

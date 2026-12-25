@@ -39,7 +39,8 @@ export function writingIn(card: Element, active: Element | null): boolean {
 export function useWritingHold(deadline: number | null, latest: { readonly current: AckStays }, setModel: (f: (m: AckStays) => AckStays) => void): (ids: readonly string[]) => void {
   const [held, setHeld] = useState<ReadonlySet<string>>(NONE);
   const go = useLeanCallback((ids: readonly string[]) => {
-    if (!ids.length) return;
+    // A press since runs a timer of its own, which ends this hold: the list hears of it a frame later (ack-stay-store.tsx press).
+    if (!ids.length || latest.current.deadline !== null) return;
     // Told to the close motion first, as the timer's own release is (ack-stay-release.ts).
     const gone: AckStays = { ...latest.current, stays: new Map([...latest.current.stays].filter(([id]) => ids.includes(id))) };
     if (gone.stays.size) {

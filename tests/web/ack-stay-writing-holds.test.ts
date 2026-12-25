@@ -49,7 +49,11 @@ let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 const given = stateOf([PEAR, PLUM])
 const draw = () => act(async () => { root!.render(h(List, { given })) })
 /** His Follow up on the card: on a list that holds every press it greys whole in place (useAckStay hold). */
-const followUp = (id: string) => act(async () => { out!.state.hold!(id, 'follow-up', 'Did the frost get the buds?')?.(true) })
+const followUp = async (id: string) => {
+  await act(async () => { out!.state.hold!(id, 'follow-up', 'Did the frost get the buds?')?.(true) })
+  // The list hears of it once the frame of his press is painted (ack-stay-store.tsx press).
+  await run(() => { flush(); vi.advanceTimersByTime(0) })
+}
 const timerEnds = () => act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 1_000) })
 
 /** A Threads list with a card element per id, each with its reply field and a key. */

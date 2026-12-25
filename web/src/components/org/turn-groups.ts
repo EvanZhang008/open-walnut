@@ -111,7 +111,10 @@ export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly Or
   // Every card in a turn since his last input in a list: one whose turn ended stays held until then,
   // or until the node changes it.
   const [past, setPast] = useState<Past>(NO_PAST);
-  const [was, setWas] = useState<ReadonlyMap<string, DrawnAt>>(() => new Map());
+  // Where each card was last drawn: noted after each commit for the next draw to read, and no draw of its own (the groups made
+  // from it are the ones just drawn; as a state it drew the whole list once more after every move: 2026-12-25).
+  const [places] = useState<{ was: ReadonlyMap<string, DrawnAt> }>(() => ({ was: new Map() }));
+  const was = places.was;
   // The cards a message of his waits on, as last drawn: one not among them is one he just wrote on.
   const [asked, setAsked] = useState('');
   const asks = useMemo(() => (all ?? []).filter((t) => inTurn(t, false, true)).map((t) => t.id).join(' '), [all]);
@@ -129,7 +132,7 @@ export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly Or
   if (stays.freed !== freed || stays.seen.size !== placed.size || [...placed].some((id) => !stays.seen.has(id))) {
     const next = placesLeft(stays, placed, back, was);
     setStays({ seen: placed, freed, left: next.left });
-    if (next.was !== was) setWas(next.was);
+    if (next.was !== was) places.was = next.was;
   }
   const held = useMemo(() => heldBut(wanted, freed, past), [wanted, freed, past]);
   useEffect(() => { if (held !== past) setPast(held); }, [held, past]);
@@ -141,8 +144,8 @@ export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly Or
     if (!kept) return;
     const next = new Map([...drawnAt(kept)].filter(([id]) => !turn.has(id)));
     for (const id of turn) { const at = was.get(id); if (at) next.set(id, at); }
-    if (!sameDrawn(next, was)) setWas(next);
-  }, [kept, turn, was]);
+    if (!sameDrawn(next, was)) places.was = next;
+  }, [kept, turn, was, places]);
   return kept;
 }
 

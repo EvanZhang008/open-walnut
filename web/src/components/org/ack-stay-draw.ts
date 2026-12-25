@@ -8,6 +8,7 @@
 import { summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
+import { keepEqual } from '@/utils/keep-equal';
 import type { StayHold } from './thread-moves';
 import { REPLIED_WORD } from './stay-words';
 import { leftOnPress } from './thread-pressed';
@@ -317,13 +318,21 @@ export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | 
   return drawn;
 }
 
-/** What a stay's card draws of its live row, kept while both are the same objects: another card's press draws nothing in it (thread-item-same.ts). */
+/**
+ * What a stay's card draws of its live row, kept while both are the same objects: another card's press draws nothing in it
+ * (thread-item-same.ts). And where the row draws as at his press, it is that very row: his press going out, and the server's
+ * answer that it took it, change nothing he sees on the card and draw it no second time.
+ */
 const drawnRows = new WeakMap<Stay, { live: OrgThread; row: OrgThread }>();
+/** The row last drawn for a press, by the row it was made on: a stay is a new object at each step of the server's answer, the card the same. */
+const lastRows = new WeakMap<OrgThread, OrgThread>();
 function drawnRow(t: OrgThread, s: Stay): OrgThread {
   const kept = drawnRows.get(s);
   if (kept?.live === t) return kept.row;
-  const row = rowDrawn(t, s);
+  const was = kept?.row ?? lastRows.get(s.row) ?? s.row, now = rowDrawn(t, s);
+  const row = keepEqual(was, now) === was ? was : now;
   drawnRows.set(s, { live: t, row });
+  lastRows.set(s.row, row);
   return row;
 }
 function rowDrawn(t: OrgThread, s: Stay): OrgThread {

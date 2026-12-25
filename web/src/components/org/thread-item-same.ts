@@ -14,6 +14,8 @@
  *   now     the list's clock (Date.now() at each update): the card's time words read minutes, so the
  *           same minute is the same clock (the list's own minute clock redraws them at the minute)
  *   shared  the answers shared by several threads: by its members
+ *   t       the thread's row by identity, less the list's own mark on it (`left`, thread-left.ts: he acted on it): which list
+ *           it stands in reads the mark, no card draws it, and it comes and goes around every press of his
  *   foldPlace  two booleans made anew per draw: by their values
  *   owner   the node's task, replaced on every status write of it (its thread counts move with every
  *           reply): by its fields, its status by the actions a held ask reads; a card holding its
@@ -79,9 +81,16 @@ function sameOwner(a: Task | undefined, b: Task | undefined, _prev: ItemProps, n
 const sameFold = (a: ItemProps['foldPlace'], b: ItemProps['foldPlace']): boolean =>
   a === b || (!!a && !!b && a.triage === b.triage && a.approval === b.approval && a.stay === b.stay);
 
+/** The same row, or the same but for the list's mark that he acted on it (every other part by identity: ack-stay-draw.ts drawnRow keeps them). */
+function sameRow(a: OrgThread, b: OrgThread): boolean {
+  if (a === b) return true;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof OrgThread>) if (k !== 'left' && !Object.is(a[k], b[k])) return false;
+  return true;
+}
+
 /** Each prop's rule: a prop added to ThreadItem without one fails to compile here. */
 export const ITEM_PROPS: { [K in keyof Required<ItemProps>]: Same<K> } = {
-  t: same, all: sameReads, shared: sameSet, tasks: same, state: same, onFollowUp: same, name: same, now: sameMinute,
+  t: sameRow, all: sameReads, shared: sameSet, tasks: same, state: same, onFollowUp: same, name: same, now: sameMinute,
   snoozed: same, owner: sameOwner, focused: same, listed: same, onReadWhole: same, copy: same, foldable: same,
   askSlot: same, compact: same, foldPlace: sameFold, inList: same,
 };

@@ -127,7 +127,7 @@ describe('his press on a card\'s last box greys that box, never the card on a gu
     const src = blankComments(fs.readFileSync('web/src/components/org/useAckStay.tsx', 'utf8'))
     expect(src).toMatch(/const whole = how === 'ack' && box === undefined;/)
     expect(src).toMatch(/last \? stayLastBox\(/)
-    expect(src).toMatch(/else if \(last\) setHeld\(\(h\) => \(\{ key: h\.key, m: boxPressAnswered\(h\.m, threadId, !none, Date\.now\(\), owed\) \}\)\);/)
+    expect(src).toMatch(/last \? boxPressAnswered\(h\.m, threadId, !none, since, owed\) :/)
     // That press is held by its stay (`held`): the store takes the card only once the server read it.
     expect(src).toMatch(/last \? \{ \.\.\.opts, held: true, skipped:/)
   })
@@ -135,7 +135,7 @@ describe('his press on a card\'s last box greys that box, never the card on a gu
   it('the store: a press a stay draws leaves only on the server\'s word; any other leaves at once and comes back with the reason when nothing was read', () => {
     const src = blankComments(fs.readFileSync('web/src/components/org/useOrgThreads.ts', 'utf8'))
     expect(src).toMatch(/let mark = predicted && !opts\?\.held \? markLeft\(/)
-    expect(src).toMatch(/if \(opts\?\.held && predicted && !readNone && !kept\) mark = markLeft\(/)
+    expect(src).toMatch(/if \(opts\?\.held && predicted && !readNone && !kept && !shut\) mark = markLeft\(/)
     expect(src).toMatch(/if \(mark && readNone\) dropLeft\(node, threadId, mark\);/)
     expect(src).toMatch(/node\.failures\.set\(threadId, failureOfPatch\(patch, CHANGED_WORDS, opts\?\.box\)\)/)
   })

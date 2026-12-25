@@ -6,8 +6,10 @@
  * timer while it has one, and its own presses), kept the same object till that part changes. No door
  * hands a card the whole set (2026-12-17 review: the whole-set door drew every reader at any press).
  *
- * The list (useAckStay.tsx) puts its set in one store per list, in the layout phase of the commit that
- * made it. EVERY part of a card that reads the set reads it from this store: its row attributes
+ * The list (useAckStay.tsx) keeps its set here, one store per list and the only copy of it (staysModel): the
+ * list draws its rows from it and the cards read their part of it. His press is told to the cards first, so the
+ * frame after it draws the card he pressed and nothing else; the list (its counts, its groups, the write) comes
+ * once that frame is painted (2026-12-25: the whole list drew before the card did). EVERY part of a card that reads the set reads it from this store: its row attributes
  * (useAckStayAttrs), its labels, keys, fold and boxes (useAckStaysFor, useAckStaysOf). One source, so no
  * commit draws one part of a card's grey without the others (2026-12-17: the stay label read the
  * list's context, new one commit before the card's data-ack-stay; in that commit the label's 42 px
@@ -17,7 +19,9 @@
  * drawn with, and no prop carries that set into a card (tests/web/ack-stay-one-source.test.ts).
  * Outside a list: none greyed.
  */
-import { createContext, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useMemo, useRef, useSyncExternalStore } from 'react';
+import type { OrgThread } from '@/api/org-threads';
+import { afterPaintOrSoon } from '@/utils/after-paint';
 import { NO_STAYS, cardGreyed, type AckStays, type Stay } from './ack-stay';
 
 export interface AckStaysStore { get: () => AckStays; subscribe: (fn: () => void) => () => void }
@@ -25,25 +29,84 @@ export interface AckStaysStore { get: () => AckStays; subscribe: (fn: () => void
 const NONE: AckStaysStore = { get: () => NO_STAYS, subscribe: () => () => {} };
 export const AckStaysStoreContext = createContext<AckStaysStore>(NONE);
 
-/** The list's store of its greyed set `m`, told each new set in the layout phase of its commit. */
-export function useAckStaysStore(m: AckStays): AckStaysStore {
-  const [box] = useState(() => {
-    let now = m;
-    const subs = new Set<() => void>();
-    return {
-      store: { get: () => now, subscribe: (fn: () => void) => { subs.add(fn); return () => { subs.delete(fn); }; } } as AckStaysStore,
-      set: (next: AckStays) => { if (next === now) return; now = next; for (const fn of [...subs]) fn(); },
-    };
-  });
-  useLayoutEffect(() => { box.set(m); }, [box, m]);
-  return box.store;
+/** A list's greyed set with what it is of: the node it shows, and the read whose taken cards it greyed (`left`: useAckStay.tsx). */
+export interface StaysHeld { key: string; m: AckStays; left?: OrgThread[] | null }
+
+/** Where one list keeps its greyed set. Every reader of it, the list and its cards, reads this. */
+export interface StaysModel {
+  /** What the list draws from. */
+  held: { get: () => StaysHeld; subscribe: (fn: () => void) => () => void };
+  /** What the cards read their part of. */
+  cards: AckStaysStore;
+  /** The set as it is now, for a handler. */
+  latest: { readonly current: AckStays };
+  /** Any change but his press: the cards and the list draw it in one commit. */
+  set: (change: (h: StaysHeld) => StaysHeld) => void;
+  /** His press: its card draws it in the frame after it, the list once that frame is painted. */
+  press: (change: (h: StaysHeld) => StaysHeld) => void;
+  /** Runs `act` (the write of that press) once its frame is painted, in the same turn as the list hears of the press. */
+  afterPress: <T>(act: () => Promise<T>) => Promise<T>;
+  /** What the list's render made of `from` (news ended a grey, another node is shown): kept, the cards told, the list asked to draw again only with `again`. */
+  settled: (from: StaysHeld, to: StaysHeld, again: boolean) => void;
 }
 
-/** What one card reads of its list's greyed set: `select` returns a primitive, or the card's own record (one object till it changes), so the card draws again only when it changed: never as another card's press moves the list's timer. */
+/** A frame is drawn after his press: none in a hidden tab, where nothing waits for one. */
+const frameComes = (): boolean => typeof requestAnimationFrame === 'function' && document.visibilityState !== 'hidden';
+
+/** A list's model, `first` its set at the start. Built here, so it holds no render of the list (useLeanCallback.ts). */
+export function staysModel(first: StaysHeld): StaysModel {
+  let now = first;
+  const cards = new Set<() => void>(), lists = new Set<() => void>();
+  const tell = (whom: Set<() => void>) => { for (const fn of [...whom]) fn(); };
+  const change = (f: (h: StaysHeld) => StaysHeld): boolean => {
+    const next = f(now);
+    if (next.key === now.key && next.m === now.m && next.left === now.left) return false;
+    now = next;
+    tell(cards);
+    return true;
+  };
+  let acts: Array<() => void> | null = null;
+  const soon = (act?: () => void) => {
+    if (!acts && !frameComes()) { act?.(); tell(lists); return; }
+    if (acts) { if (act) acts.push(act); return; }
+    acts = act ? [act] : [];
+    afterPaintOrSoon(() => { const due = acts ?? []; acts = null; for (const fn of due) fn(); tell(lists); });
+  };
+  const listen = (whom: Set<() => void>) => (fn: () => void) => { whom.add(fn); return () => { whom.delete(fn); }; };
+  return {
+    held: { get: () => now, subscribe: listen(lists) },
+    cards: { get: () => now.m, subscribe: listen(cards) },
+    latest: { get current() { return now.m; } },
+    set: (f) => { if (change(f)) tell(lists); },
+    press: (f) => { if (change(f)) soon(); },
+    afterPress: (act) => new Promise((done) => soon(() => done(act()))),
+    settled: (from, to, again) => {
+      if (now !== from) return;
+      const news = now.m !== to.m;
+      now = to;
+      if (news) tell(cards);
+      if (again) tell(lists);
+    },
+  };
+}
+
+/** What one card reads of its list's greyed set: `select` returns a primitive, or the card's own record (one object till what a card draws of it changes), so the card draws again only when it changed: never as another card's press moves the list's timer. */
 export function useAckStaysOf<T extends string | number | boolean | Stay | null | undefined>(select: (m: AckStays) => T): T {
   const store = useContext(AckStaysStoreContext);
-  const read = () => select(store.get());
+  const kept = useRef<T | undefined>(undefined);
+  const read = (): T => { const next = select(store.get()), last = kept.current; return (kept.current = isStay(last) && isStay(next) && sameStay(last, next) ? last : next); };
   return useSyncExternalStore(store.subscribe, read, read);
+}
+
+/** What of a card's record the list alone reads (ack-stay-draw.ts settleStays): that its press was filed, and shown read. No part of a card draws them. */
+const LIST_MARKS: ReadonlySet<string> = new Set<keyof Stay>(['filed', 'done']);
+const isStay = (x: unknown): x is Stay => typeof x === 'object' && x !== null;
+/** Two records of one card draw the same: they differ in the list's own marks at most. Pure. */
+export function sameStay(a: Stay | undefined, b: Stay | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof Stay>) if (!LIST_MARKS.has(k) && !Object.is(a[k], b[k])) return false;
+  return true;
 }
 
 /** The list's greyed set as it is when called, for an effect of what draws the list itself (ThreadTimeList.tsx): a card reads its own part (above, below), and this draws nothing when it changes. */
@@ -72,7 +135,7 @@ export function cardPartOf(m: AckStays, id: string): AckStays {
 /** Two parts of card `id` read the same. Pure. */
 function samePart(a: AckStays, b: AckStays, id: string): boolean {
   if (a === b) return true;
-  if (a.stays.get(id) !== b.stays.get(id) || a.deadline !== b.deadline || a.presses.size !== b.presses.size) return false;
+  if (!sameStay(a.stays.get(id), b.stays.get(id)) || a.deadline !== b.deadline || a.presses.size !== b.presses.size) return false;
   for (const [k, v] of b.presses) if (a.presses.get(k) !== v) return false;
   return true;
 }

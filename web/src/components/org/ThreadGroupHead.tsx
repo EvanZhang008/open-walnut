@@ -17,7 +17,7 @@
  * the relatives are said after it in quiet words, never a second badge or dot: "26 + 16 related"
  * (`related`). Their rows are drawn as every other row: each says its own state. With none (the List, the Time views, a group with no relative) nothing is added.
  */
-import { useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
+import { memo, useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { DisclosureButton } from '@/components/controls';
 import { ACK_STAY_MS, type AckStays } from './ack-stay';
 import { stayedIn } from './ack-stay-draw';
@@ -122,9 +122,9 @@ export const ringSteps = (left: number): number => Math.max(0, Math.min(RING_STE
 /**
  * "N acknowledged" (and "N handled", "N closed", "N moved": stayedWords) after a middle dot, and the ring of the time left, moving a step at a time: one
  * timeout to the next step, never per frame. With less motion (Reduce Motion, styles/motion.css's
- * data-motion) the ring is not drawn (thread-ack-stay.css) and nothing is timed.
+ * data-motion) the ring is not drawn (thread-ack-stay.css) and nothing is timed. Kept while what it says is the same.
  */
-function AckStayRing({ words, title, deadline }: { words: string; title: string; deadline: number | null }) {
+const AckStayRing = memo(function AckStayRing({ words, title, deadline }: { words: string; title: string; deadline: number | null }) {
   const left = useRef<SVGCircleElement>(null);
   useLayoutEffect(() => {
     const c = left.current;
@@ -149,4 +149,4 @@ function AckStayRing({ words, title, deadline }: { words: string; title: string;
       </svg>
     </span>
   );
-}
+});
