@@ -2844,6 +2844,12 @@ unread stayed under Waiting with nobody told.
   unread again (`backToHim`, the door of his "Mark unread"). Nothing is added where something is his already; with no
   reply on it, its session answers. His Unsnooze does the same at once; his Undo of a Snooze (`snooze_undo`: the `until` of the snooze it takes back, so one sent twice changes nothing) puts back what stood before it instead: the snooze that ran then (`snoozed.over`), and a reply he had read stays read. The session is woken too, and where the card is back the note asks it only to check
   that what the card says still holds, and to leave it if so: writing it again would repeat it to him.
+  A reply he acknowledged while it was put aside stays acknowledged.
+- **News ends his snooze at once** (`news-ends-snooze.ts`, 2026-12-26): in the store's one write step, so every door is held to
+  it: a thread_update, a card line, a decision, the report's question. News is a reply that write filed that is his to
+  act on. Words that only tell him (wip, snoozed), a reply that grew in place, one brought from another card and his own Mark
+  unread are none, nor is a letter or Board choice another task answered for him. The snooze is taken off the card, so nothing is due at its old time. A wait the node set stays on the card,
+  which shows him what he has to read over it.
 - **Once**: `snoozed.ended` is written on the snooze before the note goes (`pending` until it went, tried
   again after 10 minutes, with the same note and id: the queue takes an id once); a new snooze has none.
   Several due for one session are one note. It wakes a parked task for one turn: when that turn changed nothing on

@@ -72,7 +72,7 @@ export function defaultWaitOf(t: OrgThread, by?: ThreadWriter): ThreadSnoozed | 
  */
 export function nextWait(t: OrgThread, by: ThreadWriter, nowMs: number): ThreadSnoozed | undefined {
   const s = t.snoozed;
-  if (!s || s.by === 'human' || !itsWait(t) || newsSince(t, s.at)) return undefined;
+  if (!s || s.by === 'human' || !itsWait(t) || newsSince(t, s)) return undefined;
   const n = Math.min((s.byDefault ?? 0) + 1, WAIT_STEPS.length);
   return { until: new Date(nowMs + defaultWaitMs(n)).toISOString(), at: new Date(nowMs).toISOString(), by, byDefault: n };
 }
@@ -98,7 +98,7 @@ export function withWaitTime(t: OrgThread, by: ThreadWriter, at: string, { was, 
   // One that runs stays, but a long default with words for him now is a short one again.
   if (running && !(fresh && t.snoozed!.by === by && (t.snoozed!.byDefault ?? 0) > 1)) return t;
   const s = t.snoozed;
-  const n = !fresh && s?.byDefault && s.by === by && !newsSince(t, s.at) ? s.byDefault : 1;
+  const n = !fresh && s?.byDefault && s.by === by && !newsSince(t, s) ? s.byDefault : 1;
   return { ...t, snoozed: { until: new Date(Date.parse(at) + defaultWaitMs(n)).toISOString(), at, by, byDefault: n } };
 }
 

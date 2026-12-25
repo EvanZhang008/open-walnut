@@ -2642,7 +2642,7 @@ export function markUnseenTold(file: ThreadsFile, marks: ReadonlyMap<string, Thr
 
 /** What his Snooze of `t` at `at` keeps for its Undo: the snooze that still runs then. Pure. */
 function snoozeOver(t: OrgThread, at: string): Pick<ThreadSnoozed, 'over'> {
-  if (!t.snoozed || t.snoozed.ended || t.snoozed.until <= at || newsSince(t, t.snoozed.at)) return {};
+  if (!t.snoozed || t.snoozed.ended || t.snoozed.until <= at || newsSince(t, t.snoozed)) return {};
   const { over: _over, ...s } = t.snoozed;
   return { over: s };
 }
@@ -2664,12 +2664,12 @@ export function markWipTold(file: ThreadsFile, marks: ReadonlyMap<string, Thread
 /** A snooze he set on `t` still runs at `at`. Pure. */
 export function hisSnoozeRuns(t: OrgThread, at: string): boolean {
   const s = t.snoozed;
-  return s?.by === 'human' && !s.ended && s.until > at && !newsSince(t, s.at);
+  return s?.by === 'human' && !s.ended && s.until > at && !newsSince(t, s);
 }
 
 /** The snooze of a merged thread: of the two that still run at `at`, his own first, else the nearer, set anew by the merge so what it brought in is no news that ends it. Pure. */
 function mergedSnooze(into: OrgThread, from: OrgThread, at: string): ThreadSnoozed | undefined {
-  const s = [into, from].filter((t) => t.snoozed && !t.snoozed.ended && t.snoozed.until > at && !newsSince(t, t.snoozed.at)).map((t) => t.snoozed!)
+  const s = [into, from].filter((t) => t.snoozed && !t.snoozed.ended && t.snoozed.until > at && !newsSince(t, t.snoozed)).map((t) => t.snoozed!)
     .sort((a, b) => Number(b.by === 'human') - Number(a.by === 'human') || a.until.localeCompare(b.until))[0];
   return s && { ...s, at };
 }

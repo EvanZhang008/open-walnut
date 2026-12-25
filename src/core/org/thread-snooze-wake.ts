@@ -213,8 +213,8 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
         const dueAt = snoozeDueAt(was);
         if (dueAt === null || dueAt > nowMs) continue;
         if (Date.parse(was.snoozed!.until) < tooOld) { done.push(was); continue; }
-        // His own snooze is over: he set the time to see the card again.
-        const t = was.snoozed!.by !== 'human' || shownToHim(was, shared, nowMs) ? was : await backToHim(node, was, was.snoozed!.until);
+        // His own snooze is over: he set the time to see the card again. What he acknowledged since he set it stays acknowledged.
+        const t = was.snoozed!.by !== 'human' || shownToHim(was, shared, nowMs) ? was : await backToHim(node, was, was.snoozed!.at);
         const { taskId, found } = await wokenFor(node, t, all, stoppedTeams);
         // Its task's own clock wakes the session at this time: this one goes on after it, with no wake of its own.
         if (t.snoozed!.clock && !('why' in found)) onward.set(taskId, [...(onward.get(taskId) ?? []), t]);

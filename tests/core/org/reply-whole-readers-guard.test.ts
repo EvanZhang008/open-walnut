@@ -88,6 +88,7 @@ describe('a reply whole is read only through descriptionOf', () => {
  */
 const CALLERS: Record<string, [number, string]> = {
   'src/core/org/thread-keep-one.ts descriptionOf': [1, 'the summary box of a card matched to the stored reply it is, word for word: the cut text of a long one would match none, and the reply he keeps would be read with the rest; compared only, never handed on'],
+  'src/core/org/news-ends-snooze.ts descriptionOf': [1, 'whether a reply filed now says words the card showed before the write, so an older summary filed late is no news that ends his snooze: compared on the server and never handed on'],
   'src/core/org/thread-one-body.ts descriptionOf': [3, 'the opening write\'s one message, and whether a later write asks it in other words: compared on the server and never handed on'],
   'src/core/org/thread-answered-readable.ts descriptionOf': [1, 'whether a card holds something to read: never answered with nothing to read (its description whole, or an answer)'],
   'src/core/human-inbox/sign-in-card.ts descriptionOf': [1, 'the sign-in card: whether it says today\'s sign-ins already, so a list longer than `reply` holds is not written again at each look'],

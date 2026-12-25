@@ -842,7 +842,7 @@ export function sharedAnswers(threads: ReadonlyArray<{ id: string; messages: rea
 export function snoozedNow(t: ViewThread, now: number = Date.now()): boolean {
   const s = t.snoozed;
   if (!s || t.closed || !(Date.parse(s.until) > now)) return false;
-  if (newsSince(t, s.at)) return false;
+  if (newsSince(t, s)) return false;
   return !s.by || s.by === 'human' || !staysToRead(t, now);
 }
 /** Holds something he has not read that keeps the card in his sight whatever its state, over a node's own wait too. */
@@ -876,9 +876,19 @@ export function watchingOf<T extends Pick<ViewThread, 'watched' | 'closed'> & { 
   return threads.filter(watchedNow).sort((a, b) => a.watched!.at.localeCompare(b.watched!.at) || a.id.localeCompare(b.id));
 }
 
-/** A message of his or an answer of the node's came after `at` (a holding part is no answer: isInterim; nor are words under his thanks that add nothing new: forAct). */
-export function newsSince(t: ViewThread, at: string): boolean {
-  return t.messages.some((m) => m.at > at || (!!m.answer && !isInterim(m) && !m.answer.forAct && m.answer.at > at));
+/**
+ * A message of his or an answer of the node's came after the snooze `s` was set (a holding part is no answer: isInterim; nor are
+ * words under his thanks that add nothing new: forAct). Words that only tell him (wip, snoozed) and a reply that
+ * grew in place are no news to a snooze of his own (news-ends-snooze.ts, which takes it off when news is filed); they end a wait the node set.
+ */
+export function newsSince(t: ViewThread, s: { at: string; by?: string }): boolean {
+  const his = !s.by || s.by === 'human';
+  return t.messages.some((m) => m.at > s.at || (!!m.answer && !isInterim(m) && !m.answer.forAct && m.answer.at > s.at && !(his && noNewReply(m, s.at))));
+}
+/** The replies under his message `m` hold none filed since `at` that is more than told him: only told words, or a reply that grew in place. False with no replies kept there. */
+function noNewReply(m: unknown, at: string): boolean {
+  const all = (m as { replies?: ReadonlyArray<{ filedAt: string; told?: boolean }> }).replies ?? [];
+  return all.length > 0 && !all.some((r) => r.filedAt > at && r.told !== true);
 }
 
 let hisByActs: (t: ViewThread & { state: string }, now: number) => boolean | undefined = () => undefined;
@@ -1265,7 +1275,7 @@ export function newsAt<M extends ViewMessage>(threads: ReadonlyArray<ViewThread<
     let at = t.updatedAt;
     // Only a snooze that ran its course: one news ended early was news then, not again at its date.
     const s = t.snoozed;
-    if (s && !t.closed && Date.parse(s.until) <= now && s.until > at && !newsSince(t, s.at)) at = s.until;
+    if (s && !t.closed && Date.parse(s.until) <= now && s.until > at && !newsSince(t, s)) at = s.until;
     if (t.opener && t.opener.at > at) at = t.opener.at;
     for (const m of t.messages) if (m.answer && m.answer.at > at) at = m.answer.at;
     if (!last || at > last) last = at;

@@ -242,6 +242,21 @@ describe('a snooze that ends', () => {
     } finally { await rules(false) }
   })
 
+  it('what he acknowledged while it was put aside stays acknowledged at its time', async () => {
+    const rules = async (on: boolean) => { await fs.mkdir(WALNUT_HOME, { recursive: true }); await updateConfig({ experimental: { threads_requests: on, threads_conversation_status: on } }); setThreadsRequests(on); setConversationStatus(on) }
+    await rules(true)
+    try {
+      const id = await working('garden', 'roses')
+      await patchThread('garden', id, { state: 'answered', reply: 'The front bed is watered, the back bed waits for the pump.' }, 'task:garden')
+      const m = (await thread('garden', id)).messages[0] as { req?: number }
+      now(1); await snooze('garden', id, 30, 'human')
+      now(5); await patchThread('garden', id, { ack_replies: [{ req: m.req!, name: 'A1' }] }, 'human')
+      await run(30)
+      const reply = ((await thread('garden', id)).messages[0] as unknown as { replies: Array<{ acted?: { how: string } }> }).replies[0]!
+      expect(reply.acted).toMatchObject({ how: 'ack' })
+    } finally { await rules(false) }
+  })
+
   it('a note that could not be sent is sent again later, not on every pass', async () => {
     const id = await working('garden', 'roses')
     now(1)

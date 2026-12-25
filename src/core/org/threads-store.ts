@@ -71,6 +71,7 @@ import { forgetPointerThreads } from './node-view-compute.js';
 import { askPlaceOf, placeOnThreads, type TaskAsk } from './thread-report-ask.js';
 import { fileAfterHisMessage, standingAskOf } from './one-decision-answered.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
+import { withNewsEndingSnooze } from './news-ends-snooze.js';
 import { askThreadsView, askThreadsWriteView, type AskScope } from './ask-threads.js';
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
 import { giveOwnCardsDecisions } from './card-decision.js';
@@ -380,7 +381,10 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   };
   const stepAll = (read: ThreadsFile): ThreadsFile => {
     // A record of his press out of reach is dropped from what is stored, whichever thread the write changed (thread-ack-undo.ts).
-    const made = withoutStaleRecords(stepRequests(read));
+    const filed = withoutStaleRecords(stepRequests(read));
+    // News for him ends his Snooze, whichever door filed it (news-ends-snooze.ts); a write that only moves what is there brings none.
+    const made = opts.move ? filed : withNewsEndingSnooze(read, filed, reqAt);
+    if (made !== filed) out = freshOut(out, made);
     if (hear) heard = hisNewWords(read, made, opts.heard === 'posted');
     // The answer may hold a dropped record: no reader is sent one out of reach (shownOut).
     if (!opts.last) return made;

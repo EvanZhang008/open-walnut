@@ -60,6 +60,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-take-back.ts > decisionBack': 'the same as wordsTakenBack: any answer under his words means they were read, so nothing is put back',
   'src/core/org/thread-take-back.ts > wordsTakenBack': 'whether anything was written under his words: any answer, holding or not, means they were read, so they are never marked taken back',
   'src/core/org/thread-describe.ts > finished': 'looks for a link in every word of the thread, holding words too: one he can still reach there is not said again; it decides nothing about his being answered',
+  'src/core/org/news-ends-snooze.ts > stoodBefore': 'whether a reply filed now says words the card showed already, holding words too, so older words filed late do not end his snooze; it decides nothing about his being owed one',
   'src/core/org/ask-on-reply.ts > replyAskedOn': 'how many messages of his the turn\'s one reply was filed under, holding words too, so a reply that answers several stays a message of its own; it decides nothing about his being owed one',
   'src/core/org/thread-goes-on.ts > goesOnFrom': 'the last words before his chat message, holding words too: they are what he went on from; the ones he must read himself are refused by heldNamedOf',
   'src/core/org/thread-done-marks.ts > markOne': 'the card\'s older read marks of words the node said are not for him to read (a done, or handed on), holding words too: it reads those words alone and decides nothing about what is owed',

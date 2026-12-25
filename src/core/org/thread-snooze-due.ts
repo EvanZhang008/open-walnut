@@ -9,7 +9,7 @@ export const SNOOZE_RETRY_MS = 10 * 60_000;
 /** When there is something to do for the snooze on `t` (ms), or null: none set, ended early, or dealt with. Pure. */
 export function snoozeDueAt(t: OrgThread): number | null {
   const s = t.snoozed;
-  if (!s || t.closed || movedAway(t) || mergedAway(t) || newsSince(t, s.at)) return null;
+  if (!s || t.closed || movedAway(t) || mergedAway(t) || newsSince(t, s)) return null;
   const until = Date.parse(s.until);
   if (!Number.isFinite(until)) return null;
   if (!s.ended) return until;
