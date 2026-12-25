@@ -90,7 +90,7 @@ const markKey = (node: string, h: Raw, r: Raw): string => JSON.stringify([node, 
 interface Version { source: LostSource; at: string; thread: Raw }
 /** A named repository's own config never runs a program here (a signature check), nor fetches what it lacks. */
 const git = async (cwd: string, args: string[], maxBuffer: number): Promise<string | null> => {
-  try { return String((await run('git', ['-c', 'log.showSignature=false', ...args], { cwd, timeout: GIT_MS, maxBuffer, encoding: 'utf-8', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1' } })).stdout); } catch { return null; }
+  try { return String((await run('git', args, { cwd, timeout: GIT_MS, maxBuffer, encoding: 'utf-8', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'log.showSignature', GIT_CONFIG_VALUE_0: 'false' } })).stdout); } catch { return null; }
 };
 /** Only a repository of its own, bare or not: one the folder merely stands in holds nobody's threads. */
 async function hasHistory(folder: string): Promise<boolean> {

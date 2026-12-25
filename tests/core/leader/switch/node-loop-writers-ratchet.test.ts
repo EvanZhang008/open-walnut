@@ -64,12 +64,6 @@ const LOOPS: Record<string, Array<[Kind, string]>> = {
   ],
   'src/core/org/card-owed-doors.ts': [['short', 'the thread door\'s standing cards: reads the threads of the nodes whose status has one waiting on him, at most LIST_MAX']],
   'src/web/routes/org-threads-sweep-v1.ts': [['short', 'allOlder: reads each node\'s threads for the sweep\'s older cards, reads only (the write that follows, a loop of its own over the nodes found, asks the gate before each node)']],
-  'src/core/org/thread-one-shape-run.ts': [
-    ['short', 'the dry run\'s numbers counted again before a write, reads only'],
-    ['short', 'the change: one store write a node, and each node asks the stop first (notStopping)'],
-    ['short', 'what differs from the change today, by node: in memory'],
-    ['short', 'the way back: one store write a node, and each node asks the stop first (notStopping)'],
-  ],
   'src/core/org/thread-merged-ids.ts': [['short', 'keepOldMergedIds\' read of every node (its writes, a loop of their own, ask the gate before each task)']],
 }
 
