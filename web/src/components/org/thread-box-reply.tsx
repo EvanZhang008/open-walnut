@@ -100,6 +100,8 @@ const begunKey = (draft: string): string => `${draft}:for`;
 const answering = new Set<string>();
 /** In the place of words he sent, once a message of the card says them. */
 const SENT_BELOW = 'Sent, see below';
+/** The same at a card's end (useWordsAtEnd): the message stands over the field. */
+const SENT_ABOVE = 'Sent, see above';
 const GONE = 'That question is no longer open: this goes as a reply here';
 
 /** The decision left the card while his words waited in its Reply: into the card's own field, with what they were begun for, when that is empty. */
@@ -152,7 +154,8 @@ export function useWordsAtEnd(t: OrgThread, boxes: CardBoxes<OrgThreadMessage>, 
   useSyncExternalStore(onDraftKeys, () => endsIn(t, all).join('\n'));
   const drawn = useRef<string[]>([]);
   drawn.current = [...new Set([...drawn.current.filter((k) => broughtTo(t, k) && !draftIn(t, all, k)), ...endsIn(t, all)])];
-  const b: Box = { key: '', ackId: replyBoxOf(boxes)?.ackId ?? 'description', kind: 'update', messages: [], text: t.title, at: '', ack: null };
+  const near = replyBoxOf(boxes);
+  const b: Box = { key: '', ackId: near ? boxRefOf(near, t.messages).re : 'description', kind: 'update', messages: [], text: t.title, at: '', ack: null };
   return to && drawn.current.map((k) => <MoreReply key={k} t={t} b={b} to={to} run={[b]} draft={k} />);
 }
 
@@ -176,7 +179,8 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   for (const k of waiting) if (k !== next && !more.current.includes(k)) more.current.push(k);
   // Words of another card, or of another message than this box is named by: they go to that one.
   const wrote = draft === own ? null : draftIn(t, run, draft);
-  const at = wrote ? { ...wrote.box, ackId: wrote.m, ...(wrote.m === wrote.box.ackId ? {} : { ack: null }) } : b;
+  // That box as it is where its send names that message; else the message alone, which reads nothing.
+  const at = !wrote ? b : boxRefOf(wrote.box, t.messages).re === wrote.m ? wrote.box : { ...wrote.box, ackId: wrote.m, ack: null };
   // Each press that opens it puts the focus in it, once it is drawn; a card drawn with words kept takes no focus.
   const [presses, setPresses] = useState(0);
   const root = useRef<HTMLDivElement>(null);
@@ -254,7 +258,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     return ok;
   };
   // Over the field from his Send on, while the server is asked (it keeps the field, for his words if they do not go), then in its place.
-  const said = sent && <div className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" data-said={elsewhere ? 'below' : undefined} style={open ? undefined : { height: sent.height }}><div className="org-thread-box-sent-words">{elsewhere ? SENT_BELOW : sent.words || (open ? 'Sending picture' : 'Picture sent')}</div></div>;
+  const said = sent && <div className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" data-said={elsewhere ? 'below' : undefined} style={open ? undefined : { height: sent.height }}><div className="org-thread-box-sent-words">{elsewhere ? (b.key ? SENT_BELOW : SENT_ABOVE) : sent.words || (open ? 'Sending picture' : 'Picture sent')}</div></div>;
   return {
     // His message this box has now, whose words stand under it where he wrote them: drawn once.
     stands: sent && to.stays ? b.messages.find((m) => filedAs(sent, m)) : undefined,

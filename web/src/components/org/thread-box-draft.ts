@@ -89,13 +89,19 @@ const FOLLOW = draftKey('thread-follow', '');
 
 /** A draft of a card's field or Reply: the thread he wrote it on, and the message (or the card's own words) it is a Reply to. */
 interface Wrote { key: string; thread: string; to?: string }
+/** The records kept beside a Reply's draft: what it was begun for, what he had before him. */
+const BESIDE: ReadonlySet<string> = new Set(['for', 'seen']);
+/** The message a box's key starts with. */
+const messageIn = (key: string | undefined): string | undefined => key?.split(':')[0];
 const parsed = new WeakMap<readonly string[], Wrote[]>();
 /** Every draft of a thread's: its field's, a decision's own, and each Reply's. The records kept beside one, and a chat card's own, are none. */
 function wroteAll(): Wrote[] {
   const keys = draftKeysWith(FOLLOW);
   if (!parsed.has(keys)) parsed.set(keys, keys.flatMap((key) => {
     const [thread = '', place, to, ...more] = key.slice(FOLLOW.length).split(':');
-    return more.length || (place && place !== 'decision' && !(place === 'reply' && to)) || (place !== 'reply' && to) ? [] : [{ key, thread, ...(to ? { to } : {}) }];
+    // A box of one older reply is named by its message and that reply's time, colons and all (request-unread-in-view.ts).
+    const beside = BESIDE.has(more.at(-1) ?? '') || (place !== 'reply' && !!to);
+    return beside || (place && place !== 'decision' && !(place === 'reply' && to)) ? [] : [{ key, thread, ...(to ? { to } : {}) }];
   }));
   return parsed.get(keys)!;
 }
@@ -114,7 +120,7 @@ function messageOf(t: DraftCard, d: Wrote): string | null {
   const here = (id: string | undefined) => (id && t.messages.some((m) => m.id === id) ? id : null);
   if (here(d.to)) return d.to!;
   if (d.thread === t.id || !t.was?.includes(d.thread)) return null;
-  const began = begunOn(d.key) ?? d.to;
+  const began = messageIn(begunOn(d.key)) ?? d.to;
   // `opener`, `description`: the agent's own post there, which is no message.
   return began && /^tm-/.test(began) ? here(began) : t.messages.filter((m) => m.mergedFrom === d.thread).at(-1)?.id ?? null;
 }

@@ -16,19 +16,21 @@ export interface FilesBox {
   onFree: () => void;
   /** Lets the attachments go to another box; false keeps them, 'later' until an upload ends. `used`: he is in that other box now. */
   give: (used: boolean) => boolean | 'later';
+  /** It holds none of its own, so it can show those of another box. */
+  empty: () => boolean;
 }
 
 const keepers = new Map<string, FilesBox>();
 const waiting = new Map<string, Map<symbol, FilesBox>>();
 /** The last box that asked for a key while its keeper's upload ran. */
-const asked = new Map<string, { box: FilesBox; used: boolean }>();
+const asked = new Map<string, FilesBox>();
 
 const wait = (key: string, box: FilesBox): void => { waiting.set(key, (waiting.get(key) ?? new Map<symbol, FilesBox>()).set(box.id, box)); };
 function stopWaiting(key: string, id: symbol): void {
   const boxes = waiting.get(key);
   boxes?.delete(id);
   if (boxes?.size === 0) waiting.delete(key);
-  if (asked.get(key)?.box.id === id) asked.delete(key);
+  if (asked.get(key)?.id === id) asked.delete(key);
 }
 function keep(key: string, box: FilesBox): true {
   stopWaiting(key, box.id);
@@ -51,7 +53,7 @@ export function takeKeptKey(key: string | null | undefined, box: FilesBox, used:
   const keeper = keepers.get(key);
   if (keeper && keeper.id !== box.id) {
     const gave = keeper.give(used);
-    if (gave === 'later') asked.set(key, { box, used });
+    if (gave === 'later') asked.set(key, box);
     if (gave !== true) return false;
     asked.delete(key);
     wait(key, keeper);
@@ -59,12 +61,12 @@ export function takeKeptKey(key: string | null | undefined, box: FilesBox, used:
   return keep(key, box);
 }
 
-/** The keeper `id` has every attachment of `key` whole: they go to the box that asked meanwhile. */
+/** The keeper `id` has every attachment of `key` whole: they go to the box that asked meanwhile, by where he is now, never by where he was then. */
 export function offerKept(key: string | null | undefined, id: symbol): void {
   const next = key ? asked.get(key) : undefined;
   if (!key || !next || keepers.get(key)?.id !== id) return;
   asked.delete(key);
-  if (takeKeptKey(key, next.box, next.used)) next.box.onFree();
+  if (next.empty() && takeKeptKey(key, next, false)) next.onFree();
 }
 
 export function releaseKeptKey(key: string | null | undefined, id: symbol): void {

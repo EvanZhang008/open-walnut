@@ -8,6 +8,7 @@
  * which read the whole card (stay-seen.ts).
  */
 import { clearDraft, readDraftJson, writeDraftJson } from '@/utils/drafts';
+import { replyOfBox } from '../../../../src/core/org/thread-requests';
 
 interface Ack { id: string; at: string }
 interface Seen { key: string; ack: Ack | null }
@@ -47,10 +48,13 @@ export function moveBegun(from: string, to: string): void {
 }
 
 /** Box `b` as he had it before him when he began: what his send from `draft` names and reads. `strict`: words he began on another card, which read nothing when what he had before him is not kept. */
-export function asBegun<B extends SeenBox>(draft: string, b: B, strict = false): B {
+export function asBegun<B extends SeenBox & { ackId?: string; messages?: ReadonlyArray<{ id: string }> }>(draft: string, b: B, strict = false): B {
   const was = begunWith(draft);
   if (!b.ack || (!was && !strict)) return b;
-  if (!was) return { ...b, ack: null };
-  if (was.key !== b.key || was.at === null) return { ...b, ack: null };
-  return was.at < b.ack.at ? { ...b, ack: { ...b.ack, at: was.at } } : b;
+  // A box known by one reply's name would still name it, and the server reads what a send names: his message there instead.
+  const none = (): B => ({ ...b, ack: null, ...(b.ackId && replyOfBox(b.ackId) ? { ackId: b.messages?.at(-1)?.id ?? 'description' } : {}) });
+  if (!was || was.key !== b.key || was.at === null) return none();
+  if (was.at >= b.ack.at) return b;
+  // A key that names one reply reads that one, whatever time it is given: it came after he began.
+  return replyOfBox(b.ack.id) ? none() : { ...b, ack: { ...b.ack, at: was.at } };
 }

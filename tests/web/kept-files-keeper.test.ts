@@ -5,8 +5,8 @@ import { claimKeptKey, offerKept, releaseKeptKey, takeKeptKey, type FilesBox } f
 let n = 0
 /** A box that claims the key when told it is free, and gives it up when `lets` says so. */
 function box(key: string, lets: (used: boolean) => boolean | 'later' = () => true) {
-  const b: FilesBox & { keeps: boolean } = {
-    id: Symbol(`box ${n++}`), keeps: false,
+  const b: FilesBox & { keeps: boolean; own: boolean } = {
+    id: Symbol(`box ${n++}`), keeps: false, own: false, empty: () => !b.own,
     onFree: () => { b.keeps = claimKeptKey(key, b) },
     give: (used) => { const gives = lets(used); if (gives === true) b.keeps = false; return gives },
   }
@@ -57,5 +57,20 @@ describe('one box keeps the attachments of a draft', () => {
     up = false
     offerKept('k4', a.id)
     expect([a.keeps, c.keeps]).toEqual([true, false])
+  })
+
+  it('as the upload ends they go by where he is now: not from under his caret, whatever box he looked into, nor to one with a picture of its own', () => {
+    let up = true, caret = false
+    const [a, b] = [box('k5', (used) => (!used && caret ? false : up ? 'later' : true)), box('k5')]
+    a.keeps = claimKeptKey('k5', a)
+    expect(takeKeptKey('k5', b, true)).toBe(false)
+    up = false; caret = true
+    offerKept('k5', a.id)
+    expect([a.keeps, b.keeps]).toEqual([true, false])
+    up = true; caret = false
+    expect(takeKeptKey('k5', b, true)).toBe(false)
+    up = false; b.own = true
+    offerKept('k5', a.id)
+    expect([a.keeps, b.keeps]).toEqual([true, false])
   })
 })

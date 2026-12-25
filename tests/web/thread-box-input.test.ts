@@ -29,7 +29,7 @@ import { BOX_INPUT, BOX_KINDS, boxRefOf, cardBoxesOf, replyBoxOf, type CardBox, 
 import { filesUnderOf, lockOf, parsedLock, sendTargetOf, targetLineOf, type OpenDecision } from '../../web/src/components/org/card-field-target'
 import { boxDraftKey, boxReplyDraftKey, cardDraftKey, cardTargetKey, cardMovedKey, decisionDraftKey, gatherCardDraft, chatCardDraftKey, draftIn, endsIn, repliesIn, typedInCard, wordsBackFrom } from '../../web/src/components/org/thread-box-draft'
 import { boxReplyRef } from '../../web/src/components/org/thread-box-reply'
-import { asBegun, noteBegun } from '../../web/src/components/org/words-begun'
+import { asBegun, forgetBegun, noteBegun } from '../../web/src/components/org/words-begun'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
 import { ACK_STAY_MS, NO_STAYS, boxFollowed, boxGreyed, cardGreyed, stayAcked, stayBoxes, stayFollowed, type AckStays } from '../../web/src/components/org/ack-stay'
 import { drawStays, releaseBoxes, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
@@ -342,6 +342,21 @@ describe('where words he has not sent are drawn: on the card that holds what he 
     const [mine, theirs] = [boxReplyDraftKey('th-b', 'tm-a1'), boxReplyDraftKey('th-a', 'tm-a1')]
     writeDraft(theirs, 'Rye or wheat?'); writeDraft(mine, 'Twelve hours.')
     expect(at(kept, 'tm-a1')).toEqual([mine, theirs])
+  })
+  it('a Reply in the box of one older reply (its key holds that reply\'s time) is under its message too; the records beside it are no draft', () => {
+    const box = `tm-a1:${iso(1)}`, key = boxReplyDraftKey('th-a', box)
+    writeDraft(key, 'Rye or wheat?')
+    noteBegun(key, 'Rye or wheat?', { key: box, ack: null })
+    writeDraftJson(`${key}:for`, lockOf(null))
+    expect(['tm-b1', 'tm-a1', 'tm-a2', 'tm-b2'].map((m) => at(kept, m))).toEqual([[], [key], [], []])
+  })
+  it('a key that names one reply: a send begun before it came reads none, one begun with it before him reads it', () => {
+    const key = cardDraftKey('th-a'), b = { key: 'tm-a1', ackId: '#1 A2', ack: { id: '#1 A2', at: iso(5) }, messages: [{ id: 'tm-a1', req: 1 }] } as unknown as Parameters<typeof boxRefOf>[0] & { key: string }
+    noteBegun(key, 'Rye', { key: 'tm-a1', ack: { id: '#1 A1', at: iso(3) } })
+    expect(boxRefOf(asBegun(key, b))).toEqual({ re: 'tm-a1' })
+    forgetBegun(key)
+    noteBegun(key, 'Rye', { key: 'tm-a1', ack: { id: '#1 A2', at: iso(5) } })
+    expect(boxRefOf(asBegun(key, b))).toEqual({ re: 'tm-a1', replies: ['A2'] })
   })
   it('no message of his to be under (a thread its agent opened, or the one he began on split away since): at the card\'s end, whatever he wrote, never under another question and never kept unseen', () => {
     const opened = { id: 'th-b', was: ['th-a'], messages: [] } as unknown as T

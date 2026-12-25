@@ -619,6 +619,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   // Sent while uploads still ran: the message goes by itself once they are all up
   // (a failed one stops it, and the strip says so).
   const [sendWhenReady, setSendWhenReady] = useState<false | 'send' | 'interrupt'>(false);
+  const sendWhenReadyRef = useRef(sendWhenReady);
+  sendWhenReadyRef.current = sendWhenReady;
   // When the person last typed: an auto-send waits for a pause, so a sentence
   // typed on after Enter is not cut in two.
   const lastInputAtRef = useRef(0);
@@ -764,10 +766,11 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
           keepsKeyRef.current = claimKeptKey(draftKey, box);
           if (keepsKeyRef.current) bringBack();
         },
+        empty: () => attachmentItemsRef.current.length === 0,
         give: (used) => {
-          // Not from under his caret, nor one still on its way up or out: the store has no whole copy of it.
+          // Not from under his caret, nor what he sent already, nor one still on its way up: the store has no whole copy of it.
           if (!used && containerRef.current?.contains(document.activeElement)) return false;
-          if (sendingAttachmentsRef.current) return false;
+          if (sendingAttachmentsRef.current || sendWhenReadyRef.current) return false;
           if (attachmentItemsRef.current.some((a) => a.status !== 'done')) return 'later';
           keepsKeyRef.current = false;
           attachments.clear();
