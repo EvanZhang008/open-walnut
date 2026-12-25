@@ -94,12 +94,20 @@ async function seen(card: Locator) {
       greyed: c.hasAttribute('data-ack-stay'),
       boxStays: Array.from(c.querySelectorAll<HTMLElement>('[data-ack-stay-box]')).map((b) => b.dataset.ackId ?? b.dataset.entry ?? ''),
       // The boxes whose Acknowledge he can see and press.
-      // Each message's own status word as he can read it (null: none in sight), and how it is greyed.
-      words: Array.from(c.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]')).map((b) => {
-        const w = b.querySelector<HTMLElement>('.org-thread-entry-meta [data-testid="org-conversation-status"]')
-        // What its key's place says in words he can see (a word given way to its check mark is 1 px wide).
-        const said = Array.from(b.querySelectorAll<HTMLElement>('.org-thread-entry-meta .thread-ack-stay-said')).filter((e) => shown(e) && e.getBoundingClientRect().width > 2).map((e) => (e.innerText ?? '').trim()).join(' ')
-        return { id: b.dataset.ackId ?? b.dataset.entry ?? '', word: shown(w) ? (w!.innerText ?? '').replace(/\s+/g, ' ').trim() : null, status: w?.dataset.status ?? null, said, stay: b.hasAttribute('data-ack-stay-box'), grey: b.hasAttribute('data-grey') }
+      // Each message's own words of its status, as he can read them in its last row: the status beside its time, or what his press
+      // left at its key's place (a word given way to its check mark is 1 px wide). `each`: the statuses of the answers in it.
+      words: Array.from(c.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]')).map((b) => ({
+        id: b.dataset.ackId ?? b.dataset.entry ?? '',
+        said: Array.from(b.querySelectorAll<HTMLElement>('.org-request-says, .thread-ack-stay-said')).filter((e) => shown(e) && e.getBoundingClientRect().width > 2).map((e) => (e.innerText ?? '').replace(/\s+/g, ' ').trim()),
+        each: Array.from(b.querySelectorAll<HTMLElement>('[data-testid="org-request-response"]')).map((e) => e.dataset.each ?? ''),
+        stay: b.hasAttribute('data-ack-stay-box'), grey: b.hasAttribute('data-grey'),
+      })),
+      // The names of its Requests something can be read through: each stays in sight over its words, so it has a ground of its own, and nothing of its Request is drawn over it.
+      seeThrough: Array.from(c.querySelectorAll<HTMLElement>('.is-request:not(.is-line) > .org-request-title')).flatMap((n) => {
+        const r = n.getBoundingClientRect(), x = r.left + 60, at = document.elementFromPoint(x, r.top + 24);
+        const ground = getComputedStyle(n).backgroundColor, name = (n.innerText ?? '').replace(/\s+/g, ' ').trim();
+        const over = at && n.parentElement!.contains(at) && !n.contains(at) ? `${name}: under ${at.className}` : null;
+        return [...(/^rgb\(|^color\([^/]*\)$/.test(ground) ? [] : [`${name}: ${ground}`]), ...(over ? [over] : [])];
       }),
       acks: Array.from(c.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]')).filter((b) => shown(b.querySelector<HTMLElement>('[data-testid="org-thread-entry-ack"]'))).map((b) => b.dataset.ackId ?? ''),
       state: shown(state) ? (state!.innerText || state!.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim() : null,
@@ -114,8 +122,8 @@ async function seen(card: Locator) {
   })
 }
 type Seen = Awaited<ReturnType<typeof seen>>
-/** The status word message `id` shows ('' with none in sight), its status, and what its key's place says in words. */
-const wordOf = (s: Seen, id: string) => s.words.find((x) => x.id === id) ?? { word: null, status: null, said: '' }
+/** What message `id` says of itself in sight, and the status of each answer in it. */
+const wordOf = (s: Seen, id: string) => s.words.find((x) => x.id === id) ?? { said: [], each: [] }
 /** How far the cards below moved between two reads. */
 const belowMoved = (a: Seen, b: Seen) => Math.max(0, ...a.below.map((y, i) => (b.below[i] === undefined ? 0 : Math.abs(y - b.below[i]!))))
 
@@ -173,10 +181,10 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: his Reply to 
   expect.soft(replied.state, 'the head keeps its status word').toMatch(/Needs you/)
   expect.soft(replied.dot, 'and its dot').toBe(start.dot)
   expect.soft(Math.abs(replied.top - typed.top) + Math.abs((await groupsTop(page)) - scrolled), 'the card stands where it stood').toBeLessThanOrEqual(1)
-  // Greyed, the message he sent his words from still says its own status, left of its time: the server's word of it, never "Needs you".
-  expect.soft(wordOf(replied, w.first).word ?? '', `the greyed message keeps its status word in sight: ${JSON.stringify(replied.words)}`).toMatch(/\S/)
-  expect.soft(wordOf(replied, w.first).status, 'and it asks him nothing any more').not.toBe('read')
-  expect.soft(wordOf(replied, w.first).said, 'the same word is not said twice in its row').not.toBe(wordOf(replied, w.first).word)
+  // Greyed, the message he sent his words from says what he did, once, and asks him nothing any more.
+  expect.soft(wordOf(replied, w.first).said, `the greyed message says what he did, once: ${JSON.stringify(replied.words)}`).toEqual(['Replied'])
+  expect.soft(wordOf(replied, w.first).each, 'and it asks him nothing any more').toEqual(['acknowledged'])
+  expect.soft(replied.seeThrough, 'the name in sight over the greyed words has a ground of its own').toEqual([])
   expect.soft(belowMoved(replied, typed), 'the cards below stand where they stood').toBeLessThanOrEqual(1)
 
   // 2b. More words of his on the thread, from elsewhere (his chat with the node): a part of the card is still unread,
@@ -211,11 +219,11 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: his Reply to 
   expect.soft(acked.state ?? '', 'a card with nothing unread still says its status in its head').toMatch(/\S/)
   expect.soft(acked.state ?? '', 'and asks him nothing any more').not.toMatch(/Needs you/)
   expect.soft(Math.abs(acked.top - before.top), 'the card stands where it stood at his Acknowledge').toBeLessThanOrEqual(1)
-  // The message he acknowledged keeps its status word too, and so does the one greyed before it.
-  expect.soft(wordOf(acked, w.second).word ?? '', `the acknowledged message keeps its status word in sight: ${JSON.stringify(acked.words)}`).toMatch(/\S/)
-  expect.soft(wordOf(acked, w.second).status, 'and it asks him nothing any more').not.toBe('read')
-  expect.soft(wordOf(acked, w.second).said, 'the same word is not said twice in its row').not.toBe(wordOf(acked, w.second).word)
-  expect.soft(wordOf(acked, w.first).word ?? '', 'the message greyed before it still shows its word').toMatch(/\S/)
+  // The message he acknowledged says so, once, and the one greyed before it still says what he did.
+  expect.soft(wordOf(acked, w.second).said, `the acknowledged message says so, once: ${JSON.stringify(acked.words)}`).toEqual(['Acknowledged'])
+  expect.soft(wordOf(acked, w.second).each, 'and it asks him nothing any more').toEqual(['acknowledged'])
+  expect.soft(wordOf(acked, w.first).said.join(' '), 'the message greyed before it still says what he did, once').toMatch(/^(Replied|Acknowledged)$/)
+  expect.soft(acked.seeThrough, 'every name in sight over the greyed words has a ground of its own').toEqual([])
   expect.soft(belowMoved(acked, before), 'the cards below stand where they stood').toBeLessThanOrEqual(1)
 
   // 3b. The task answers his Reply: news on the card. The new answer is live with its Acknowledge, the head asks him
@@ -440,10 +448,10 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: a line from t
   console.log(`[${name}] both filed: ${JSON.stringify(after)}, his sends ${JSON.stringify(sends.map(({ threadId, threadRe }) => ({ threadId, threadRe })))}`)
   expect.soft(sends[0], 'his line went to the newest answer of this card').toMatchObject({ threadId: w.id, threadRe: w.second })
   expect.soft(after.greyed, 'never the card whole').toBe(false)
-  // That answer alone greys: its key's place says what he did (a check mark alone in a narrow list), its own status word that he acted on it.
+  // That answer alone greys, and says what he did.
   expect.soft(after.boxStays, 'the answer his line followed greys, alone').toEqual([w.second])
   expect.soft(after.labels, 'and says he replied').toEqual(['Replied'])
-  expect.soft(wordOf(after, w.second).status, 'and asks him nothing any more').toBe('acknowledged')
+  expect.soft(wordOf(after, w.second), 'on the message itself, which asks him nothing any more').toMatchObject({ said: ['Replied'], each: ['acknowledged'] })
   expect.soft(after.acks, 'the other answer keeps its Acknowledge').toEqual([w.first])
   expect.soft(after.state, 'the head keeps its status word').toMatch(/Needs you/)
   // The answer is no longer words of his on their way: it comes as a message of the card, and each of his lines still stands once.
