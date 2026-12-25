@@ -42,7 +42,11 @@ final class OrgThreadItemsTests: XCTestCase {
         OrgThreadBoxes.of(t, shared: [], decision: decision, now: Self.now, bodyless: bodyless, byReply: true)
     }
     private func press(_ t: OrgThread, _ ids: String...) throws -> OrgThread {
-        let seen = try ids.map { id in OrgThreadAckSeen(id: id, at: try XCTUnwrap(OrgThreadItems.reply(id, on: t)).at) }
+        // With its words, as every key of a card drawn from the list has them: without, it is an older server's press.
+        let seen = try ids.map { id in
+            let r = try XCTUnwrap(OrgThreadItems.reply(id, on: t))
+            return OrgThreadAckSeen(id: id, at: r.at, words: r.text)
+        }
         return OrgThreadModel.optimistic(t, .edit(.ackAnswers(seen)), now: Self.now)
     }
 
@@ -211,7 +215,14 @@ final class OrgThreadItemsTests: XCTestCase {
         XCTAssertEqual(b.open.map { $0.ack?.id }, ["tm-ffff02"])
         let after = OrgThreadModel.optimistic(t, .edit(.ackAnswers([b.open[0].ack!])), now: Self.now)
         XCTAssertEqual(boxes(after).open.compactMap(\.ack), [])
-        XCTAssertEqual(boxes(OrgAckStay.asAtPress(after, t, boxes: ["tm-ffff02"])).open.map { $0.ack?.id }, ["tm-ffff02"], "greyed where it stands")
+        XCTAssertEqual(after.closed?.how, "acked", "nothing left: the card greys whole, drawn as it was")
+        // With another reply still his to read, only that box greys, where it stands.
+        var more = t
+        more.messages[0].replies?.list.append(.init(id: "rp-000000000052", name: "A2", at: "2026-12-23T09:15:00.000Z", text: "Paint it on Friday.", kind: "update"))
+        more.status5?.messages?["rp-000000000052"] = "read"
+        let one = OrgThreadModel.optimistic(more, .edit(.ackAnswers([b.open[0].ack!])), now: Self.now)
+        XCTAssertEqual(boxes(one).open.map { $0.ack?.id }, ["#1 A2"])
+        XCTAssertEqual(boxes(OrgAckStay.asAtPress(one, more, boxes: ["tm-ffff02"])).open.map { $0.ack?.id }, ["#1 A2", "tm-ffff02"], "greyed where it stands")
         // A server that numbers no request keeps no reply: the old boxes draw the card.
         let bare = try thread("answered", "read", served: [:], his("ffff03", "09:10", "And the fence?", req: 1, answered: ("09:20", "The fence needs a day.")))
         XCTAssertFalse(boxes(bare).byReply)
