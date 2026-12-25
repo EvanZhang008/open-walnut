@@ -97,6 +97,32 @@ describe('what his presses leave on a card', () => {
   })
 })
 
+// 2026-12-25: a summary written with the ask counted as unread words beside the decision, so his answer greyed the decision's box alone.
+describe('his answer reads the words the decision was said with, and nothing else', () => {
+  const asks = (more: object): OrgThread => ({
+    id: 'th-0a0000000030', title: 'Net the row', state: 'needs', createdAt: iso(-60), updatedAt: iso(-10), needsAt: iso(-10),
+    ask: 'Net it now, or after the rain?', options: [{ id: 'o-1', label: 'Now' }, { id: 'o-2', label: 'After the rain' }],
+    messages: [{ ...OLD.messages[0], readAt: iso(-30) }], ...more,
+  }) as unknown as OrgThread
+  const cases: Array<[string, object, boolean]> = [
+    ['a summary written with the ask is the decision', { reply: 'The birds found the row.', replyAt: iso(-10) }, false],
+    ['a summary written before the ask is news of its own', { reply: 'The birds found the row.', replyAt: iso(-30) }, true],
+    ['a first post that only says the title is the decision', { opener: { id: 'op-0a1', from: 'node', at: iso(-40), text: 'Net the row' } }, false],
+    ['a first post that says something else is not', { opener: { id: 'op-0a1', from: 'node', at: iso(-40), text: 'Two trees split in the frost.' } }, true],
+    ['an answer under his message is not', { reply: 'The birds found the row.', replyAt: iso(-10), messages: OLD.messages }, true],
+  ]
+  it.each(cases)('%s', (_what, more, his) => {
+    expect(statusOf(asks(more))).toBe('decide')
+    const left = leftOnPress(asks(more), [{ id: DECISION }], T0)
+    expect(left.his).toBe(his)
+    expect(left.status).toBe(his ? 'read' : 'wip')
+  })
+  it('what the node says after he answered is his to read, never the decision he answered', () => {
+    const after = asks({ state: 'working', options: undefined, reply: 'The net is torn.', replyAt: iso(1) })
+    expect(leftOnPress(after, [{ id: DECISION }], T0 + 120_000).his).toBe(true)
+  })
+})
+
 describe('his words on a Done card', () => {
   /** A thread the node called done (its result in, read): Done for him. */
   const DONE = { ...OLD, id: 'th-0a0000000020', messages: OLD.messages.map((m) => ({ ...m, readAt: iso(-5), answer: { ...(m as unknown as { answer: object }).answer, readAt: iso(-5) } })) } as unknown as OrgThread

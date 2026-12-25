@@ -7,6 +7,8 @@
  */
 import type { OrgThread } from '@/api/org-threads';
 import { summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
+import { decisionBoxSeen } from '../../../../src/core/org/choice-reads';
+import { repeatsSeen } from '../../../../src/core/org/choice-reads-seen';
 import { DECISION_KEY, messageStatus, status5Of, statusItemsOf, type Status5Thread, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
 import { heardOn } from './thread-drawn-now';
 import { answersReadOn, type AckSeen } from './thread-left';
@@ -14,6 +16,8 @@ import { answersReadOn, type AckSeen } from './thread-left';
 /** His presses on a card: the boxes pressed, each by its id as the card gives it and the time it showed; `card`: the whole card, by his words on it; `acks`: every message of it to read, by the card's own Acknowledge. */
 export type Pressed = readonly Press[] | 'card' | 'acks';
 export interface Press { id: string; at?: string }
+/** A stored reply as this file reads it. */
+type Reply = { id?: string; from?: string; kind?: string; acted?: unknown };
 
 /** What his presses leave on a card: the thread's status then (null: not known), and whether a message of it is still his (to read or to decide). */
 export interface PressLeft { status: ThreadStatus5 | null; his: boolean }
@@ -24,8 +28,26 @@ export function cameSince(row: OrgThread, seen: { id: string; at: string }): boo
   return !!at && at > seen.at;
 }
 
-/** The presses of `pressed` that read what their box says on `t` now: a press on words the node wrote anew since reads none of the new ones. Pure. */
-const standing = (t: OrgThread, pressed: readonly Press[]): readonly Press[] => pressed.filter((p) => !p.at || !cameSince(t, { id: p.id, at: p.at }));
+const NONE_SHARED: ReadonlySet<string> = new Set();
+/**
+ * The node's own words the decision of `t` stands with (its summary, its first post), which his answer to it reads: what
+ * its box is drawn from, and what only says it again. The server files the same with his answer (threads-model.ts
+ * fileMessage). They are in the box he pressed, never something else that is his: a summary written with the ask
+ * kept the card from greying whole at his answer (2026-12-25). A first post with more said under it keeps its box: that
+ * is more than the decision. Pure.
+ */
+function saidWithDecision(t: OrgThread): readonly Press[] {
+  if (t.closed || t.state !== 'needs') return [];
+  const own = decisionBoxSeen(t, NONE_SHARED);
+  const more = ((t.opener as { replies?: Reply[] } | undefined)?.replies ?? []).some((r) => r.from !== 'opener' && r.kind !== 'ask' && !r.acted);
+  return [...(own ? [own] : []), ...repeatsSeen(t, NONE_SHARED)].filter((s) => s.id === 'description' || (s.id === 'opener' && !more));
+}
+
+/** The presses of `pressed` that read what their box says on `t` now, his answer to a decision with the words it stands with: a press on words the node wrote anew since reads none of the new ones. Pure. */
+const standing = (t: OrgThread, pressed: readonly Press[]): readonly Press[] => {
+  const on = pressed.filter((p) => !p.at || !cameSince(t, { id: p.id, at: p.at }));
+  return on.some((p) => p.id === DECISION_KEY) ? [...on, ...saidWithDecision(t).filter((s) => !on.some((p) => p.id === s.id))] : on;
+};
 
 /**
  * `t` as it will be once his presses (`pressed`) are written: the answers read as answersReadOn reads them
@@ -33,7 +55,7 @@ const standing = (t: OrgThread, pressed: readonly Press[]): readonly Press[] => 
  * acted on, which answersReadOn's read marks do not say of a stored reply. His press on the decision's box,
  * or his words on the whole card, is his answer: the decision that stood is settled and the thread is the
  * node's work, as the store draws his words (thread-drawn-now.ts heardOn). The join is the status list's own (statusItemsOf: each message names the boxes it is drawn
- * in), so a box id is never taken apart here. A box the list does not draw (the summary's own, an approval's) marks
+ * in), so a box id is never taken apart here. A box the list does not draw (an approval's) marks
  * nothing: what the card's keys say of it stands (conversation-status.ts heldHeadStatus). Null when a pressed box holds
  * a message the list cannot name (a reply written before ids, unread by the old marks too): not known. Pure.
  */
@@ -57,7 +79,6 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
   const keys = new Set(hit.flatMap((x) => x.key ?? []));
   const read = marked ?? t;
   if (read.closed) return read;
-  type Reply = { id?: string; from?: string; kind?: string; acted?: unknown };
   const openerId = (read.opener as { id?: string } | undefined)?.id;
   const act = <M extends object>(m: M): M => {
     const replies = (m as { replies?: Reply[] }).replies;

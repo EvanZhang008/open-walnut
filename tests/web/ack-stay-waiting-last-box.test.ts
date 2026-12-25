@@ -25,8 +25,8 @@ const WAITING = {
   reply: 'The timber comes on Friday.', replyAt: iso(-2),
   messages: [{ id: 'tm-trellis0011', at: iso(-50), text: 'When is the trellis up?', via: 'chat', answer: { text: 'Once the timber comes.', at: iso(-40) }, readAt: iso(-35) }],
 } as unknown as OrgThread
-/** The server's row after his read: a new Acknowledge, the placement now older than it. */
-const READ = { ...WAITING, ackedAt: iso(1), updatedAt: iso(1) } as unknown as OrgThread
+/** The server's row after his read: a new Acknowledge, the placement now older than it, and the update he read marked so. */
+const READ = { ...WAITING, ackedAt: iso(1), updatedAt: iso(1), entriesRead: { description: iso(-2) } } as unknown as OrgThread
 /** The same with an answer of the node's still unread on it. */
 const owedOf = (t: OrgThread): OrgThread => ({ ...t, messages: [...t.messages, { id: 'tm-trellis0012', at: iso(-20), text: 'Which colour?', via: 'chat', answer: { text: 'Green, to match the gate.', at: iso(-10) } }] } as unknown as OrgThread)
 const NOW = T0 + 2 * 60_000
