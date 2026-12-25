@@ -1342,7 +1342,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // composer's text and focus feed the stack's Esc rule and its draft flush.
   const composerTextRef = useRef('');
   const composerWrapRef = useRef<HTMLDivElement>(null);
-  useHeightVar(panelRef, '--sp-composer-h', composerWrapRef, glassChat, keptAs);
+  useHeightVar(panelRef, '--sp-composer-h', composerWrapRef, glassChat, keptAs, '.session-panel-body, .session-panel-body .session-history');
   const composerControlsRef = useRef<ComposerControlsBarHandle>(null);
   const planComposerControlsRef = useRef<ComposerControlsBarHandle>(null);
   const composerProbe = useMemo(() => ({

@@ -32,6 +32,15 @@ const KEY_STEP = 32;
 /** Frames the sheet's box must hold still before its watch stops reading it. */
 const STILL_FRAMES = 30;
 
+/**
+ * The panel's inline style without the heights its chat measures into it (--sp-*, useHeightVar):
+ * they place nothing of the sheet, and reading the sheet for one computed its style again in the
+ * middle of the frame that wrote it.
+ */
+export function sheetStyleOf(panel: HTMLElement): string {
+  return panel.style.cssText.replace(/--sp-[\w-]+:[^;]*;?\s*/g, '');
+}
+
 function stored(key: string): number | null {
   try {
     const n = Number(localStorage.getItem(key));
@@ -266,7 +275,14 @@ export function SheetWidthEdges({ panelRef, holdMargin, wide }: { panelRef: RefO
     wake();
     const ro = new ResizeObserver(measure);
     ro.observe(panel);
-    const mo = new MutationObserver(() => { measure(); wake(); });
+    let style = sheetStyleOf(panel);
+    const mo = new MutationObserver((changes) => {
+      const was = style;
+      style = sheetStyleOf(panel);
+      if (style === was && changes.every((c) => c.attributeName === 'style')) return;
+      measure();
+      wake();
+    });
     // The sheet's own marks among them (hooks/useSheetMark.ts): the open review column grows it, or
     // only changes the room a drag has where the window is too small to grow it (its grow counts
     // against the range); a sheet over it hides it, opened by a press or by none (a restore). The

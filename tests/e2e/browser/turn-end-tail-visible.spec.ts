@@ -140,7 +140,7 @@ async function geometry(page: Page, tailNeedle: string): Promise<Geometry> {
       lastRowBelowComposerBy: Number.isFinite(rowBottom) ? Math.round(rowBottom - cr.top) : null,
       composerTop: Math.round(cr.top),
       composerH: composer.offsetHeight,
-      varH: p.style.getPropertyValue('--sp-composer-h'),
+      varH: getComputedStyle(h).getPropertyValue('--sp-composer-h'),
       paddingBottom: getComputedStyle(h).paddingBottom,
       tailBottom: tail ? Math.round(tail.bottom) : null,
       tailBelowComposerBy: tail ? Math.round(tail.bottom - cr.top) : null,

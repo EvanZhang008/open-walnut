@@ -1,6 +1,7 @@
 /**
  * A session panel's layout variables stop at the rows of its chat and of its Threads view
- * (web/src/styles/globals.css, the rule on `.session-history > *, .threads-only-view > *`).
+ * (web/src/styles/globals.css, the rule on `.session-history > *, .threads-only-view > *,
+ * .session-panel-diff-col`: a view beside the chat takes none of them either).
  *
  * An inherited custom property that changes on an element makes every element under it compute its
  * style again, whatever reads it. The panel sets its variables on itself and on the boxes around the
@@ -52,7 +53,7 @@ function parts(selector: string): string[] {
   return out
 }
 
-const ROWS = '.session-history > *, .threads-only-view > *'
+const ROWS = '.session-history > *, .threads-only-view > *, .session-panel-diff-col'
 const all = rules()
 const pin = all.find((r) => r.selector === ROWS)
 const pinned = new Map([...(pin?.body ?? '').matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]))
@@ -62,7 +63,7 @@ const rootLevel = (sel: string) => parts(sel).every((p) => /^(:root|html(\[[^\]]
 /** A rule reads a pinned variable. */
 const reads = new RegExp(`var\\((?:${[...pinned.keys()].join('|')})\\b`)
 /** A selector that goes below the rows' parent. */
-const under = /\.(?:session-history|threads-only-view)(?![\w-])[^\s>+~,]*\s*(?:>\s*|\s+)(?![+~])\S/
+const under = /\.(?:session-history|threads-only-view|session-panel-diff-col)(?![\w-])[^\s>+~,]*\s*(?:>\s*|\s+)(?![+~])\S/
 /** The panel's own boxes, around and above the rows. */
 const BOXES = /^(?:\.session-history|\.session-panel-body|\.session-panel-split|\.session-panel-chat-col|\.session-action-panel|\.session-error-banner|\.session-reader-pane|\.session-reader-divider|\.session-top|\.thread-stack|\.tree-path-bar|\.threads-only-view|\.threads-search-row)(?![\w-])/
 /** A selector's subject: its last compound. */
@@ -128,8 +129,8 @@ describe("a panel's layout variables stop at the rows", () => {
 
   it('catches the shape it was written for', () => {
     const rule = (selector: string): Rule => ({ file: 'x.css', selector, body: 'top: var(--sp-header-h);' })
-    expect(readersUnderRows([rule('.session-msg'), rule('.session-panel-body .md-code-head'), rule('.session-history > .session-msg')]))
-      .toEqual(['x.css: .session-msg', 'x.css: .session-panel-body .md-code-head', 'x.css: .session-history > .session-msg'])
+    expect(readersUnderRows([rule('.session-msg'), rule('.session-panel-body .md-code-head'), rule('.session-history > .session-msg'), rule('.session-panel-diff-col .org-thread'), rule('.session-panel-diff-col')]))
+      .toEqual(['x.css: .session-msg', 'x.css: .session-panel-body .md-code-head', 'x.css: .session-history > .session-msg', 'x.css: .session-panel-diff-col .org-thread', 'x.css: .session-panel-diff-col'])
     expect(readersUnderRows([rule('.session-panel-body .session-history'), rule('.session-panel-body > :first-child:not(.session-history)')])).toEqual([])
   })
 })

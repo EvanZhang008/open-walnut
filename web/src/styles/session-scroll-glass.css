@@ -11,8 +11,8 @@
      44px: the body's --sp-header-h grows by it);
    - the strip above the timeline (.session-top, alone in the body: it floats,
      --sp-top-h on the body, written by SessionActionStrip useTopFloat);
-   - the composer (in flow below the body; --sp-composer-h on the panel,
-     SessionPanel useHeightVar): the body reaches under it by a negative bottom
+   - the composer (in flow below the body; --sp-composer-h on the body and on
+     its timeline, SessionPanel useHeightVar): the body reaches under it by a negative bottom
      margin, the transcript pads its end by the same height.
 
    The scrollbar keeps the 2026-09-18 rule ("the scroll bar must not run on below
@@ -55,7 +55,16 @@
 html[data-glass="solid"] { --sp-glass-bg: var(--bg); --sp-glass-blur: none; --sp-composer-glass-bg: var(--bg); }
 
 /* ── The composer ── */
-.session-panel { --sp-composer-h: 0px; }
+/* Not inherited, and written on the two boxes that read it (useHeightVar `readers`): the composer
+   gains or loses a line as the user types and at every send, and an inherited value on the panel
+   made each of those style the whole panel again, the Threads view beside the chat included. */
+@property --sp-composer-h { syntax: '<length>'; inherits: false; initial-value: 0px; }
+/* A timeline mounted between two of those writes starts from the body's value, through its frame. */
+.session-panel-body > .thread-stack,
+.session-panel-body > .thread-stack-off,
+.session-panel-body .session-history {
+  --sp-composer-h: inherit;
+}
 
 .session-panel.is-glass-chat .session-panel-body {
   margin-bottom: calc(-1 * var(--sp-composer-h));
@@ -63,12 +72,16 @@ html[data-glass="solid"] { --sp-glass-bg: var(--bg); --sp-glass-blur: none; --sp
 .session-panel.is-glass-chat .session-panel-body .session-history {
   padding-bottom: calc(12px + var(--sp-composer-h));
   scroll-padding-bottom: calc(8px + var(--sp-composer-h));
+  /* Its scrollbar's track ends there too. A scrollbar part gets this one inherited: WebKit draws an
+     existing track by its old height when a value that is not inherited changes on its scroller. The
+     rows stop it (globals.css, `.session-history > *`). */
+  --sp-track-end: var(--sp-composer-h);
 }
 /* An empty or loading chat centres its state in the part above the composer. */
 .session-panel.is-glass-chat .session-panel-body:has(> .session-history-empty) { padding-bottom: var(--sp-composer-h); }
 .session-panel.is-glass-chat .session-panel-body .session-history::-webkit-scrollbar-track {
   margin-top: calc(var(--sp-cover, var(--sp-header-h, 76px)) + var(--sp-top-h, 0px));
-  margin-bottom: var(--sp-composer-h);
+  margin-bottom: var(--sp-track-end);
 }
 /* The band around the card: glass that fades in from its top edge, never a cut. */
 .session-panel.is-glass-chat .session-panel-body + .session-panel-input:not(.tree-split-input)::before {

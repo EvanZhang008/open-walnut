@@ -23036,12 +23036,15 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
    the panel: an inherited custom property that changes makes each descendant compute its style
    again. 2026-12-15, five heavy chats: a host that went down and came back put its notice in and
    out of each panel, and each time Chrome restyled 79,000 elements in one task (1.2 to 1.6 s of CPU
-   on a loaded core), paid by the next key. Pinned here, the restyle stops at the rows. The code
+   on a loaded core), paid by the next key. Pinned here, the restyle stops at the rows. A view beside
+   the chat (Threads, Changed, Files) reads none either, so its whole column stops them. The code
    head's cover takes none either (code-block.css). Guard: tests/web/panel-vars-stop-at-rows.test.ts. */
 .session-history > *,
-.threads-only-view > * {
+.threads-only-view > *,
+.session-panel-diff-col {
   --sp-header-h: initial;
   --sp-composer-h: initial;
+  --sp-track-end: initial;
   --sp-top-h: initial;
   --sp-top-room: initial;
   --sp-cover: initial;

@@ -24,6 +24,14 @@ import { keptFitKey, useKeptFit } from '@/components/common/kept-fit';
  * `keepAs` (the panel's session and place) keeps the height it had when it went, in the store the
  * header's tool row uses (kept-fit.ts): drawn again (an Org page visited again), it starts from that
  * height and is not measured inside the commit that draws it.
+ *
+ * `readers` (a selector under the host) names the boxes whose own rules read the variable: it is
+ * written on each of them instead of on the host, and is registered as not inherited, so a change
+ * styles those boxes and nothing else. Written on the panel and inherited, the composer's height
+ * styled every element of the panel again, its thread cards included, each time the box gained or
+ * lost a line (a line break typed, a long message sent). A reader mounted between two changes takes
+ * the value from the box around it by its own rule (`inherit`); a change is still written on every
+ * one, for WebKit keeps a non-inherited value taken by `inherit` when the box around changes it.
  */
 export function useHeightVar(
   hostRef: RefObject<HTMLElement | null>,
@@ -31,6 +39,7 @@ export function useHeightVar(
   existing?: RefObject<HTMLElement | null>,
   enabled = true,
   keepAs?: string,
+  readers?: string,
 ) {
   const ownRef = useRef<HTMLElement | null>(null);
   const targetRef = existing ?? ownRef;
@@ -70,10 +79,12 @@ export function useHeightVar(
       if (el.offsetHeight === 0 && el.getClientRects().length === 0) return null;
       return `${el.offsetHeight}px`;
     };
+    const boxes = (): Iterable<HTMLElement> => (readers ? host.querySelectorAll<HTMLElement>(readers) : [host]);
+    const drop = () => { for (const box of boxes()) box.style.removeProperty(varName); };
     const writeHeight = (next: string | null) => {
-      if (next === null) { host.style.removeProperty(varName); return; }
+      if (next === null) { drop(); return; }
       lastHeight = next;
-      if (host.style.getPropertyValue(varName) !== next) host.style.setProperty(varName, next);
+      for (const box of boxes()) if (box.style.getPropertyValue(varName) !== next) box.style.setProperty(varName, next);
     };
     /** The height read now, and its write. */
     const measure = () => { const next = heightNow(); return () => writeHeight(next); };
@@ -85,8 +96,7 @@ export function useHeightVar(
     let lastHeight = '';
     let stopConfirm = () => {};
     if (keeper.takeKeptStart() && was) {
-      lastHeight = was.shape;
-      host.style.setProperty(varName, was.shape);
+      writeHeight(was.shape);
       stopConfirm = keeper.checkKept(heightNow, writeHeight);
     } else {
       apply();
@@ -119,11 +129,11 @@ export function useHeightVar(
       // Kept as it went: the value it wrote last (no layout read).
       const height = lastHeight;
       if (keepAsRef.current && height) keeper.keep(height, () => ({ shape: height, drawnAs: '', width: 0 }));
-      host.style.removeProperty(varName);
+      drop();
     };
-    // hostRef and targetRef are stable ref objects; varName is constant per call site; the keeper is
-    // one handle, and keepAs is read through its ref.
-  }, [hostRef, varName, targetRef, enabled, keeper]);
+    // hostRef and targetRef are stable ref objects; varName and readers are constant per call site;
+    // the keeper is one handle, and keepAs is read through its ref.
+  }, [hostRef, varName, targetRef, enabled, keeper, readers]);
 
   return targetRef as RefObject<HTMLDivElement | null>;
 }
