@@ -727,14 +727,14 @@ function boxReplies(e: Edit, curMsgs: ReadonlySet<string>, shared: () => Readonl
 /**
  * His words name what they reply to: the one reply he pressed Reply on or his box drew (`replyTo`, threads-model.ts
  * fileMessage), else the replies of the box's request (`reReplies`). Those are read and nothing else, whatever else is in that request, and where the
- * same reply is filed too: the same words within a minute, which a card draws once, so it would come back as news. Never a decision. False: they name none.
+ * same reply is filed too: the same words within a minute, which a card draws once, so it would come back as news. A decision that waits is left as it is: only his answer ends it. False: they name none.
  */
 function readsNamed(e: Edit, m: Msg, how: 'reply' | 'reaction'): boolean {
   const to = m.replyTo?.id;
   const one = to ? e.keys().find((k) => e.head(k)?.replies().some((r) => r.id === to)) : undefined;
   const key = one ?? (m.reReplies?.length && m.re ? boxKey(e, m.re) : null);
   if (!key) return !!m.reReplies?.length;
-  const names = new Set(one ? e.head(one)!.replies().flatMap((r) => (r.id === to ? [r.name] : [])) : m.reReplies);
+  const names = new Set(one ? e.head(one)!.replies().flatMap((r) => (r.id === to && !askStands(r, e.t) ? [r.name] : [])) : m.reReplies);
   const read = (e.head(key)?.replies() ?? []).filter((r) => names.has(r.name) && r.kind !== 'ask');
   actOnNamedKey(e, key, names, m.at, how);
   for (const k of e.keys()) {

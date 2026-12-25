@@ -1090,7 +1090,6 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const opensOnReply = reopened && inBox && !input.boxOff && namesBoxOf(named, input.re) && namesReplyOn(named, input.re!, input);
   const box = inBox && !input.boxOff && named && isOpen(named) && takesBoxInput(named) && !reopened && !late(named) && namesBoxOf(named, input.re) ? input.re : opensOnReply ? input.re : undefined;
   if (box) message.re = box;
-  if (box && input.reReplies?.length) message.reReplies = input.reReplies;
   // Another option of a decision he picked on already: his choice now, told as the change it is (thread-repick.ts). His alone to change, never a task's.
   const repick = box && !reopened && input.reReplies?.length && personsReply(input) && (input.writer ?? 'human') === 'human' ? repickBy(named as RepickThread, box, input.reReplies, text) : undefined;
   if (repick) { message.repick = repick; message.picked = true; }
@@ -1099,6 +1098,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // The one reply he pressed Reply on, or that box drew, named on his message: the requests layer reads that one (thread-requests-write.ts boxReplies), as its old entry is read here.
   const drawn = !box ? null : (input.reReply && replyNamed(named!, input.reReply)) || (live && !input.reReplies?.length && input.reAt !== undefined ? replyDrawn(named!, box, input.reAt) : null);
   if (drawn) message.replyTo = { thread: named!.id, id: drawn.id };
+  // On a card his words open again the id says it all: the names beside it would answer a decision that card asked.
+  if (box && input.reReplies?.length && !(reopened && drawn)) message.reReplies = input.reReplies;
   const boxSeen = !box || !live ? null
     : drawn ? repliedSeen(named!, drawn.n, sharedAnswers(file.threads))
     : input.reReplies?.length ? replyBoxSeen(named!, box, input.reReplies, sharedAnswers(file.threads))

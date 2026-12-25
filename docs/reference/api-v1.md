@@ -3882,8 +3882,9 @@ primary box the same endpoints serve directly — no bridge involved.
     never reads the whole card). `threadReply` (additive, 2026-12-25, optional), beside them: the id
     (`rp-...`) of the one reply he pressed Reply on. It goes before `threadReplies`, the time and the box:
     the message names it (`replyTo`) and reads it alone. `threadReAt` is then that reply's own `at` as
-    drawn; a reply that says more since is not read. An id the thread does not hold, or a decision's,
-    is ignored and the message is filed as without it, never refused. On a closed card, which
+    drawn; a reply that says more since is not read. A decision's id (answered or
+    waiting) makes the message about that decision: nothing beside it is read, and the id alone answers nothing.
+    An id the thread does not hold is ignored and the message is filed as without it, never refused. On a closed card, which
     his words open again, a named reply (`threadReply`, or `threadReplies`) is read too, and nothing else there; a
     message that names none reads nothing. `POST /tasks/:id/threads` takes
     it too, beside `thread` and `threadRe`. A client sends the two

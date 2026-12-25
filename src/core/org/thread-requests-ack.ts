@@ -92,22 +92,29 @@ export function replyBoxSeen(t: OrgThread, re: string, names: readonly string[],
   return namedRepliesRead(t, names.map((name) => ({ req: r.no!, ...(r.node ? { node: r.node } : {}), name })), shared).flatMap((x) => (x.seen ? [x.seen] : []));
 }
 
-/** The reply `r.id` of the thread, as he pressed Reply on it: null for one it does not hold, a decision, the first post, or one that says more since the time his card drew (`at`). Pure. */
+/**
+ * The reply `r.id` of the thread, as he pressed Reply on it: null for one it does not hold, the first post, or one that says
+ * more since the time his card drew (`at`). A decision is one too, answered or waiting: his words are about it, so nothing
+ * beside it is read (2026-12-26: only the box was left, and a reply there he had not looked at was marked). Naming it answers
+ * nothing: what answers a decision is as without the id. Pure.
+ */
 export function replyNamed(t: OrgThread, r: { id: string; at?: string }): { id: string; n: NamedReply } | null {
   for (const q of requestsOf(t as unknown as RequestThread)) {
     const x = q.no === undefined ? undefined : q.replies.find((y) => y.id === r.id);
-    if (x) return x.kind === 'ask' || isOpenerCopy(x) || (r.at !== undefined && x.at > r.at) ? null : { id: r.id, n: { req: q.no!, ...(q.node ? { node: q.node } : {}), name: x.name } };
+    if (x) return isOpenerCopy(x) || (x.kind !== 'ask' && r.at !== undefined && x.at > r.at) ? null : { id: r.id, n: { req: q.no!, ...(q.node ? { node: q.node } : {}), name: x.name } };
   }
   return null;
 }
 
 /**
- * His words from the box `re` name a reply this thread holds, by its id or by its name there; never a decision, nor a branch
- * out. On a card his words open again, only such a box is kept (threads-model.ts fileMessage). Pure.
+ * His words from the box `re` name a reply this thread holds, by its id or by its name there; never a decision by name (that
+ * is an answer to it), nor a branch out. On a card his words open again, only such a box is kept (threads-model.ts fileMessage). Pure.
  */
 export function namesReplyOn(t: OrgThread, re: string, said: { reReply?: { id: string; at?: string }; reReplies?: readonly string[] }): boolean {
   if (said.reReplies?.includes(BRANCH_OUT)) return false;
-  return (!!said.reReply && !!replyNamed(t, said.reReply)) || (!!said.reReplies?.length && !!requestOfBox(t, re)?.replies.some((x) => x.kind !== 'ask' && said.reReplies!.includes(x.name)));
+  if (said.reReply && replyNamed(t, said.reReply)) return true;
+  const named = requestOfBox(t, re)?.replies.filter((x) => said.reReplies?.includes(x.name)) ?? [];
+  return named.length > 0 && named.every((x) => x.kind !== 'ask');
 }
 
 /**
@@ -118,7 +125,8 @@ export function namesReplyOn(t: OrgThread, re: string, said: { reReply?: { id: s
 export function repliedSeen(t: OrgThread, n: NamedReply, shared?: ReadonlySet<string>): Array<Required<AckSeen>> {
   const [x] = namedRepliesRead(t, [n], shared);
   if (x?.seen) return [x.seen];
-  if (!x?.reply) return [];
+  // A decision has no entry but its own.
+  if (!x?.reply || x.reply.kind === 'ask') return [];
   const said = (text: string): string => norm(splitEarlier(text).head || text);
   const own = new Set(requestsOf(t as unknown as RequestThread).find((q) => q.no === n.req && (q.node ?? undefined) === (n.node ?? undefined))?.messageIds);
   return t.messages.flatMap((m) => (own.has(m.id) && m.answer && sameEnd(m.answer.at, x.reply!.at) && said(m.answer.text) === said(x.reply!.text)

@@ -164,14 +164,51 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(await acts(x.id, x.asked)).toEqual([[ANSWER, undefined], [UPDATE, undefined]])
   })
 
-  it('a decision\'s id is left out: his words are filed as before, and the decision waits on', async () => {
+  /** The same card with a decision asked beside the answer, over the update; nothing there is read. */
+  async function andADecision() {
     const x = await answerThenUpdate()
     await store.patchThread(NODE, x.id, { state: 'needs', ask: 'Paint the fence too?', options: ['Yes', 'No'], user_kind: 'user_own', user_kind_why: 'It is his own garden' } as never, `task:${NODE}`)
-    const ask = (await read(x.id)).messages.flatMap((m) => m.replies ?? []).find((r) => r.kind === 'ask')!
-    const his = await hisWords(x.id, 'What would it cost?', x.asked, x.answer.at, { reply: ask.id! })
-    expect(his.replyTo).toEqual({ thread: x.id, id: x.answer.id })
+    return { ...x, ask: await decision(x.id) }
+  }
+  const decision = async (id: string) => (await read(id)).messages.flatMap((m) => m.replies ?? []).find((r) => r.kind === 'ask')!
+  const others = async (id: string) => (await read(id)).messages.flatMap((m) => m.replies ?? []).filter((r) => r.kind !== 'ask').map((r) => r.acted?.how)
+
+  it('a decision he answered, named by its id: his words are about it, his answer stands, and nothing beside it is read', async () => {
+    for (const box of [{}, { at: 'answer' }] as const) {
+      const x = await andADecision()
+      await store.fileThreadMessage(NODE, { text: 'Yes', via: 'follow-up', at: new Date().toISOString(), threadId: x.id } as never)
+      const answered = (await decision(x.id)).acted
+      expect(answered?.how).toBe('choice')
+      const before = await others(x.id)
+      const his = await hisWords(x.id, 'Which paint did you take?', x.asked, 'at' in box ? x.answer.at : undefined, { reply: x.ask.id! })
+      expect([his.replyTo, his.reactsTo]).toEqual([{ thread: x.id, id: x.ask.id }, undefined])
+      expect([(await decision(x.id)).acted, await others(x.id)]).toEqual([answered, before])
+      expect(before).toContain(undefined)
+    }
+  })
+
+  it('a decision that waits, named by its id: a question about it leaves it waiting, his choice answers it, and nothing beside it is read', async () => {
+    const x = await andADecision()
+    const his = await hisWords(x.id, 'What would it cost?', x.asked, x.answer.at, { reply: x.ask.id! })
     const now = await read(x.id)
-    expect([now.state, now.options?.map((o) => o.label), now.messages.flatMap((m) => m.replies ?? []).find((r) => r.id === ask.id)!.acted]).toEqual(['needs', ['Yes', 'No'], undefined])
+    expect([his.replyTo, now.state, now.options?.map((o) => o.label), (await decision(x.id)).acted]).toEqual([{ thread: x.id, id: x.ask.id }, 'needs', ['Yes', 'No'], undefined])
+    expect(await others(x.id)).toEqual([undefined])
+    expect(await said(x.id, x.ask)).toBe('decide')
+    // His answer in the decision's own field, with the id and without it.
+    for (const more of [{ replies: [x.ask.name] }, { replies: [x.ask.name], reply: x.ask.id! }]) {
+      const y = await andADecision()
+      await hisWords(y.id, 'No', y.asked, undefined, { ...more, ...('reply' in more ? { reply: y.ask.id! } : {}) })
+      expect([(await decision(y.id)).acted?.how, (await read(y.id)).state, await others(y.id)]).toEqual(['choice', 'working', [undefined]])
+    }
+  })
+
+  it('a decision on a closed card, named by its id: the card opens, the decision is not answered by it, and nothing beside it is read', async () => {
+    const x = await andADecision()
+    await store.patchThread(NODE, x.id, { close: 'dropped' } as never, 'human')
+    const his = await hisWords(x.id, 'What would it cost?', x.asked, undefined, { reply: x.ask.id!, replies: [x.ask.name] })
+    const now = await read(x.id), its = now.messages.flatMap((m) => m.replies ?? []).find((r) => r.id === x.ask.id)!
+    expect([his.replyTo, his.reactsTo, now.closed, now.state, its.acted?.how, its.acted?.ended]).toEqual([{ thread: x.id, id: x.ask.id }, undefined, undefined, 'working', 'reply', undefined])
+    expect((await repliesOf(x.id, x.asked)).find((r) => r.text === ANSWER)!.acted).toBeUndefined()
   })
 
   /** Everyone who can close a card while he has unread messages there. */
