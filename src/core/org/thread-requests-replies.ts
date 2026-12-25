@@ -48,7 +48,7 @@ import type { Edit, HeadRef, Msg } from './thread-requests-edit.js';
 import type { SaidLine } from './reply-said.js';
 import type { SaidPlace } from './thread-requests-said.js';
 import { numbersKept } from './thread-readable.js';
-import { exchangesOf, summaryUnread, type ViewThread } from './thread-view.js';
+import { carriedNoteText, exchangesOf, summaryUnread, type ViewThread } from './thread-view.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { oneMessage } from './thread-one-body.js';
 import { CUT_MIN, norm, says, standsIn } from './thread-text-stands.js';
@@ -230,7 +230,9 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       const guess: ReplySays = t.state === 'needs' ? { kind: 'ask' } : t.state === 'answered' ? { kind: 'answer' } : answerSays({ interim: true, text: words });
       const told = kindSaid(said, guess, at);
       const kind = told.kind;
-      const ev: Filing = { at: t.replyAt ?? at, text: words, ...told, from: 'summary', ...wrote, ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) };
+      // His own words (how he answered a letter or a Board choice: held-thread-model.ts) are never his to read, by the summary's own rule (thread-view.ts summaryUnread): a node's note they carry still is.
+      const his = t.reply_by === 'human' && !carriedNoteText(t) ? { acted: { at: t.replyAt ?? at, how: 'reply' as const } } : {};
+      const ev: Filing = { at: t.replyAt ?? at, text: words, ...told, ...his, from: 'summary', ...wrote, ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) };
       const again = put && !place && said?.answeredNone && kind === 'answer' ? restatedAnswer(e, prev && splitEarlier(prev).head, splitEarlier(words).head) : null;
       if (place && kind !== 'ask') push(place.key, placed(ev));
       else if (again) push(again.key, { ...ev, replaces: again.name });
