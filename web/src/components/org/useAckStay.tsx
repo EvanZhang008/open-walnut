@@ -30,7 +30,7 @@ import { APPROVED_WORD, DENIED_WORD, REPLIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
 import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, pressWordsOn, stayFolded, approvalNews, elseWaits, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayApproved, undoOf, undoWaits, type AckStays, type FiledPress, rowOf } from './ack-stay';
 import { pressRecordOf } from './ack-stay-place';
-import { cameSince, leftOnPress } from './thread-pressed';
+import { cameSince, leftOnPress, saidWithDecision } from './thread-pressed';
 export { pressRecordOf };
 import { dropStay, drawStays, letPlacesGo, placedIds, releaseAtTimer, settleStays, undoStillOut, undoSteps } from './ack-stay-draw';
 import { cardsWriting, useWritingHold } from './stay-writing';
@@ -393,7 +393,13 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // The words of the letter or Board choice he answers are what he answers, no other box of the card: the server reads
     // them with his answer (heldAskSeen), so the card greys whole (2026-12-24: its head went on asking him to decide).
     const asked = how === 'answer' && replyEnds ? heldAskSeen(row) : [];
-    const acks = drawnAcks.current.get(threadId)?.filter((d) => !asked.some((a) => a.id === d.id && a.at === d.at));
+    // So are words that only say the decision again (saidWithDecision): his answer reads them, so a box of theirs the card
+    // draws is no one else's wait, and it greys with the decision (2026-12-25: it went on saying "Needs you" after his pick,
+    // the card ungreyed, while the head and the server said it was handled).
+    const reads = followUp ? asked : [...asked, ...saidWithDecision(row)];
+    const drawnNow = drawnAcks.current.get(threadId);
+    const readBy = (d: DrawnAck) => reads.some((a) => a.id === d.id && a.at === d.at);
+    const acks = drawnNow?.filter((d) => !readBy(d));
     // His Follow up that names no box comes from a card with none that takes his words (closed, or drawn without boxes):
     // the server reads the whole card with it, so it greys whole. The field at the end of a card of boxes names the box it
     // answers (thread-card-field.tsx, PoppedThreadCard.tsx) and greys that one alone (heard).
@@ -409,7 +415,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // With the decision box greyed alone too (his choice or his typed reply: else the field stood empty and greyed, his
     // words nowhere on the card). An answer to the ask the card holds keeps its own answer row there.
     const sent = (!owed || how !== 'answer') && holdsChoice(how) && (words?.trim() || pictures) ? { ...pressSaid(row, how, words), pictures } : null;
-    setHeld((h) => { const next = stayChose(h.m, row, Date.now(), word, owed, words ?? ''); return { key: h.key, m: sent ? withSent(next, threadId, sent) : next }; });
+    setHeld((h) => { const next = stayChose(h.m, row, Date.now(), word, owed, words ?? '', drawnNow?.filter(readBy)); return { key: h.key, m: sent ? withSent(next, threadId, sent) : next }; });
     const end = beginOut(out.current, threadId);
     // Held in place, the card goes nowhere at his press: a move meanwhile is the node's (heldNoLeave).
     heldNoLeave(threadId);

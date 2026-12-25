@@ -34,9 +34,10 @@ const NONE_SHARED: ReadonlySet<string> = new Set();
  * its box is drawn from, and what only says it again. The server files the same with his answer (threads-model.ts
  * fileMessage). They are in the box he pressed, never something else that is his: a summary written with the ask
  * kept the card from greying whole at his answer (2026-12-25). A first post with more said under it keeps its box: that
- * is more than the decision. Pure.
+ * is more than the decision. A box of theirs the card draws is done with at his answer, as the server then says it
+ * (useAckStay.tsx hold). Pure.
  */
-function saidWithDecision(t: OrgThread): readonly Press[] {
+export function saidWithDecision(t: OrgThread): readonly Press[] {
   if (t.closed || t.state !== 'needs') return [];
   const own = decisionBoxSeen(t, NONE_SHARED);
   const more = ((t.opener as { replies?: Reply[] } | undefined)?.replies ?? []).some((r) => r.from !== 'opener' && r.kind !== 'ask' && !r.acted);
@@ -66,7 +67,8 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
   const now = Date.parse(at);
   const toRead = pressed === 'acks' ? new Set(items.flatMap((x) => (messageStatus(x.item, now) === 'read' ? x.boxes ?? [] : []))) : null;
   if (toRead && !toRead.size) return null;
-  const on = card ? [] : toRead ? [...toRead].map((id): Press => ({ id })) : standing(t, pressed as readonly Press[]);
+  // His words on the whole card answer its decision, so they read the words it stands with too.
+  const on = card ? saidWithDecision(t) : toRead ? [...toRead].map((id): Press => ({ id })) : standing(t, pressed as readonly Press[]);
   const ids = new Set(on.map((p) => p.id));
   const hit = items.filter((x) => x.item.author === 'node' && !x.item.acted && (card || x.boxes?.some((b) => ids.has(b))));
   const answered = card || ids.has(DECISION_KEY);
@@ -75,7 +77,7 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
   const marked = reads.length ? answersReadOn(t, reads as readonly AckSeen[], at) : null;
   // A reply with no id of its own is one the list derives from the answer's read mark, which answersReadOn wrote; the
   // decision's is settled by the thread's state below. Any other such one, unread: not known.
-  if (hit.some((x) => !x.key && !(marked || x.boxes?.includes(DECISION_KEY)))) return null;
+  if (hit.some((x) => !x.key && !((marked && x.boxes?.some((b) => ids.has(b))) || x.boxes?.includes(DECISION_KEY)))) return null;
   const keys = new Set(hit.flatMap((x) => x.key ?? []));
   const read = marked ?? t;
   if (read.closed) return read;

@@ -83,6 +83,7 @@ export const ACK_STAY_MS = 300_000;
  * out of the list (gone-stay.ts), its row as last read, for the card's words, its state and its one key. `snoozed`:
  * his Snooze greyed it (staySnoozed); `was`, the time it was snoozed to at his press ('' when it was
  * not), what its Undo puts back. `sent`: what he sent with his choice (stay-sent.ts), drawn where the field was.
+ * `choseReads`: the boxes his choice greyed beside the decision's, for what they say it read (stayChose `reads`).
  * `pressWords`: the words his presses on it filed as messages (his choice, his reply, his Follow up from
  * the card or a box): those messages are the press itself, any other message of his since is his act
  * (ack-stay-draw.ts hisActSince). `ownClose`: a stay holding the card's place
@@ -100,7 +101,7 @@ export const ACK_STAY_MS = 300_000;
  * shows them, so they are drawn as the thread files them, a new box at the card's end (ack-stay-draw.ts greyedLive).
  * `back`: his Undo of a Clear all brought it back, so it stands where it stood before (turn-groups.ts placesLeft).
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; folded?: true; place?: true; answered?: ReadonlyMap<string, string>; gone?: OrgThread; sent?: StaySent; pressWords?: readonly string[]; ownClose?: true; undone?: true; undoOut?: true; undoing?: true; news?: true; drawn?: true; back?: true }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; choseReads?: readonly string[]; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; folded?: true; place?: true; answered?: ReadonlyMap<string, string>; gone?: OrgThread; sent?: StaySent; pressWords?: readonly string[]; ownClose?: true; undone?: true; undoOut?: true; undoing?: true; news?: true; drawn?: true; back?: true }
 
 /**
  * One press of his as the server filed it (OrgThread.ackUndo): its time and the boxes it named.
@@ -209,9 +210,11 @@ const withoutChoseWord = (s: Stay): Stay => { const { word: _w, ...rest } = s; r
  * His choice on the decision of `row` (as the list drew it): `word` says what he chose. The card
  * greys whole in its place; with something else on it still his (`owed`: elseWaits) only its decision box greys and the card keeps its place
  * (`kept`). Either way it is drawn as `row` until the timer (pictureOf). The timer starts again at
- * `now`; its press key is the card's, or the decision box's. Pure.
+ * `now`; its press key is the card's, or the decision box's. `reads`: the boxes the card draws a key on that his answer
+ * reads too (words that only say the decision again): the server files them with it, so they grey with it and never go
+ * on saying "Needs you" (2026-12-25). Pure.
  */
-export function stayChose(m: AckStays, row: OrgThread, now: number, word: string, owed: boolean, words?: string): AckStays {
+export function stayChose(m: AckStays, row: OrgThread, now: number, word: string, owed: boolean, words?: string, reads: readonly { id: string; at: string }[] = []): AckStays {
   const deadline = now + ACK_STAY_MS;
   const stays = new Map(m.stays);
   const was = stays.get(row.id);
@@ -223,7 +226,9 @@ export function stayChose(m: AckStays, row: OrgThread, now: number, word: string
   // Drawn as at his choice, never as at an earlier box press (2026-12-09 review M2): the boxes he
   // greyed before it, as he saw them, stay greyed; what came on the card since is in `row`.
   const base: Stay = was ? { ...was, ...held(row, false, was.boxes) } : held(row, false, NO_BOXES);
-  stays.set(row.id, { ...base, boxes: new Set([...base.boxes, DECISION_BOX]), kept: true, word, said: true, ...pressed });
+  const beside = reads.filter((r) => !base.boxes.has(r.id));
+  const greys = beside.length ? { choseReads: beside.map((r) => r.id), seen: new Map([...(base.seen ?? []), ...beside.map((r) => [r.id, r.at] as const)]) } : {};
+  stays.set(row.id, { ...base, boxes: new Set([...base.boxes, DECISION_BOX, ...beside.map((r) => r.id)]), ...greys, kept: true, word, said: true, ...pressed });
   return recordPress(m, stays, row.id, pressKey(row.id, [DECISION_BOX]), deadline);
 }
 
@@ -576,7 +581,11 @@ export function pressGone(m: AckStays, id: string, press: FiledPress): AckStays 
  * stayed frozen as "Chose" for the rest of the stay). Pure.
  */
 export function refuseChoice(m: AckStays, id: string, was: Stay | undefined, owed: boolean): AckStays {
-  const s = m.stays.get(id);
+  const stay = m.stays.get(id);
+  // The boxes his choice read with it (stayChose `reads`) are his to read again, with the decision.
+  const { choseReads, ...bare } = stay ?? {} as Stay;
+  const s: Stay | undefined = choseReads?.length ? { ...bare, boxes: new Set([...bare.boxes].filter((b) => !choseReads.includes(b))) } : stay;
+  if (s && s !== stay) m = { ...m, stays: new Map(m.stays).set(id, s) };
   if (!was || !s?.said) {
     const back = refusePress(m, id, owed ? [DECISION_BOX] : undefined);
     const left = back.stays.get(id);
