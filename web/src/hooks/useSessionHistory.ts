@@ -60,6 +60,14 @@ async function fetchJoiningLoad(
   }
 }
 
+/** From a held page's rows in hand to the ask of its host for what is new: after the frames that draw them. */
+const HELD_ASK_AFTER_MS = 250;
+
+/** Whether a row the host answered again says something else than the one held. */
+function revisedDiffer(held: readonly SessionHistoryMessage[], revised: readonly SessionHistoryMessage[] | undefined): boolean {
+  return !!revised?.some((r) => JSON.stringify(r) !== JSON.stringify(held.find((m) => m.msgId === r.msgId)));
+}
+
 export interface UseSessionHistoryReturn {
   messages: SessionHistoryMessage[];
   loading: boolean;
@@ -297,7 +305,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   const shownSignal = useShownSignal(enabled);
   /** The read the load held back while not shown; run once it is (the effect after the load). */
   const heldReadRef = useRef<(() => void) | null>(null);
-  /** A held delta is the load run again, once shown: its first screen is already in. */
+  /** A held delta is the load run again: once shown (its first screen is already in), or when a page the
+   *  server held before the click lacked what its host has (askWhatIsNew). */
   const [heldDeltaRun, setHeldDeltaRun] = useState(0);
   // Lazy tail load: how many messages exist BEFORE messages[0] at the source
   // (`?tail=` slice). cursor space includes them; planDeltaMerge gets this as
@@ -513,7 +522,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     // A cursor a read answered is the mark, 0 included (an empty session reads its
     // turn end as a delta; turn-end-read.ts): Phase 1's rows carry none, so a bump
     // between Phase 1 and Phase 2 (a turn end, an error) is still the first load too.
-    if (bumpReadOf(version, { at: cursorRef.current, known: cursorKnownRef.current }) === 'delta') {
+    // An answer from a held page that turned out short is read on from as a turn's end is (askWhatIsNew).
+    if (bumpReadOf(version + heldDeltaRun, { at: cursorRef.current, known: cursorKnownRef.current }) === 'delta') {
       if (!shown()) {
         setFirstCheckPending(false);
         holdUntilShown(() => setHeldDeltaRun((n) => n + 1), false);
@@ -708,6 +718,28 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     // open is current only when they are drawn. What a page load brings back goes in the load's own
     // order (press-served.ts personHasPressed).
     const sentFor = () => { const r = sessionOpenCurrentRecorder(sessionId); recorders.push(r); paid(); return r; };
+    /**
+     * A whole answer the server held from before the click (`held`) was proven to be the host's still, by
+     * what the server heard and a look at the file moments before. What came since is asked of the host
+     * once that answer is drawn. Nothing new: nothing on the page moves. Else the chat reads on as at a
+     * turn's end, and the open's line of this says the page was short.
+     */
+    const askWhatIsNew = (result: SessionHistoryResult) => {
+      if (!result.held) return;
+      setTimeout(() => {
+        if (cancelled) return;
+        const rows = messagesRef.current;
+        const anchor = computeHistoryAnchor(rows);
+        fetchSessionHistory(sessionId, {
+          since: cursorRef.current, anchorMsgId: anchor.anchorMsgId, anchorTail: anchor.anchorTail,
+          reviseIds: collectUnsettledIds(rows), tail: refreshTail(rows.length), signal: controller.signal,
+        }).then((now) => {
+          if (cancelled || (now.delta && !now.stale && now.messages.length === 0 && !revisedDiffer(rows, now.revisedMessages))) return;
+          log.info('session-open', 'held page was short', { sessionId, rows: now.messages.length, revised: now.revisedMessages?.length ?? 0, delta: !!now.delta, stale: !!now.stale });
+          setHeldDeltaRun((n) => n + 1);
+        }).catch(() => { if (!cancelled) setHeldDeltaRun((n) => n + 1); });
+      }, HELD_ASK_AFTER_MS);
+    };
     const dropRecorders = () => { for (const r of recorders) r.drop(); };
     stage('historyEffect');
     const noteReady = (rows: SessionHistoryMessage[], source?: Parameters<typeof noteSessionOpenSource>[1]) => {
@@ -758,7 +790,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
 
       const endP2 = perf.start(`session:full:${sid}`);
       // The cache stays on screen while the host is still sending (fetchJoiningLoad).
-      fetchJoiningLoad(sessionId, { tail: refreshTail(cached.messages.length), signal: controller.signal, interactive: personHasPressed() },
+      fetchJoiningLoad(sessionId, { tail: refreshTail(cached.messages.length), signal: controller.signal, interactive: personHasPressed(), heldOk: true },
         (from) => { if (!cancelled) setLoadingFrom(from); }, () => cancelled)
         .then((result) => {
           result = keptOverUnread(result);
@@ -799,6 +831,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           const before = messagesRef.current;
           setMessages(folded.messages);
           current(rowsChange(before, folded.messages, 'current'), afterRowsCommit);
+          askWhatIsNew(result);
           setForkBoundaryIndex(foldedBoundary(result, folded));
           setEarlierInSource(foldedEarlier(result, folded));
           if (readable) stage('historyAdopted');
@@ -921,7 +954,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           const current = sentFor();
           // copyOk: this open shows a loading answer's rows (below) when they beat Phase 1's, so a copy the
           // server holds comes at once; a Phase 1 that filled the window gains nothing from one.
-          fetchJoiningLoad(sessionId, { tail: refreshTail(p1Count), signal: controller.signal, interactive: personHasPressed(), copyOk: p1Count < HISTORY_TAIL_LIMIT }, (from, partial) => {
+          fetchJoiningLoad(sessionId, { tail: refreshTail(p1Count), signal: controller.signal, interactive: personHasPressed(), heldOk: true, copyOk: p1Count < HISTORY_TAIL_LIMIT }, (from, partial) => {
             if (dropped()) return;
             setLoadingFrom(from);
             if (beatsScreen(partial.messages)) {
@@ -965,6 +998,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
                 const readable = noteReady(folded.messages, 'network');
                 setMessages(folded.messages);
                 current(rowsChange(before, folded.messages, 'current'), afterRowsCommit);
+                askWhatIsNew(result);
                 if (readable) stage('historyAdopted');
                 setForkBoundaryIndex(foldedBoundary(result, folded));
                 setEarlierInSource(foldedEarlier(result, folded));

@@ -269,6 +269,8 @@ export interface SessionHistoryResult {
    *  message count, so olderHidden can't be computed from it — but older
    *  messages DO exist; show an uncounted "Load earlier" affordance. */
   windowed?: boolean;
+  /** The server answered from the page it fetched before the click, with no ask of the chat's host. */
+  held?: boolean;
   /** The session's TRUE first user message (server computes it from the full
    *  parse before tail-slicing). The pinned "Initial Prompt" bubble must use
    *  this, never the head of the tail-sliced window. Absent on deltas and on
@@ -359,6 +361,9 @@ export async function fetchSessionHistory(
     /** The caller shows a loading answer's rows (it has less of its own to show): a server holding
      *  a copy answers it within a moment (COPY_HELD_READ_MS) and the fresh rows on the next ask. */
     copyOk?: boolean;
+    /** A chat's open: a server holding the chat's page, proven to be its host's still, answers it with
+     *  no ask of the host and says so (`held`); the caller asks for what is new once it drew it. */
+    heldOk?: boolean;
   },
 ): Promise<SessionHistoryResult> {
   // A full read still arriving answers `loading` within a few seconds (the server's request
@@ -423,6 +428,7 @@ async function fetchSessionHistoryOnce(
   // long to read whole at the fork point for it. A page that does not say so keeps the older answer.
   if (!opts?.source) params.olderFromOk = '1';
   if (opts?.copyOk && !opts.source && opts.since === undefined) params.copyOk = '1';
+  if (opts?.heldOk && !opts.source && opts.since === undefined) params.heldOk = '1';
 
   const epoch = `${historyEpochAll}.${historyEpochs.get(sessionId) ?? 0}`;
   const key = `${sessionId}#${epoch}?${new URLSearchParams(params).toString()}`;
@@ -483,6 +489,7 @@ async function fetchSessionHistoryRaw(
     firstPaintSource?: 'snapshot' | 'ready' | 'preview';
     snapshot?: string;
     windowed?: boolean;
+    held?: boolean;
     initialUserText?: string;
     total?: number;
   }>(
@@ -526,6 +533,7 @@ async function fetchSessionHistoryRaw(
     staleReason: res.staleReason,
     ...(typeof res.loading?.from === 'string' ? { loading: { from: res.loading.from } } : {}),
     windowed: res.windowed,
+    ...(res.held ? { held: true } : {}),
     firstPaintSource: res.firstPaintSource,
     snapshot: res.snapshot,
     initialUserText: res.initialUserText,
