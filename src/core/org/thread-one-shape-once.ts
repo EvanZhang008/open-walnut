@@ -70,14 +70,14 @@ const holdsAsk = (copy: Raw & ThreadReply, stay: Raw & ThreadReply): boolean =>
 /** When it was said. A question asked again keeps the time of the first, so it goes by when it was filed. */
 const saidAt = (r: ThreadReply): { text: string; at: string } => ({ text: r.text, at: wasQuestion(r) ? r.filedAt : r.at });
 
-/** Each message of `kept` that another says whole, taken out. `named`: namedOn its node. */
-export function saidOnce(kept: Raw, read: ReadBy, now: number, named: ReadonlySet<string>): WordsJoined {
+/** Each message of `kept` that another says whole, taken out. `named`: namedOn its node. `only`: of these messages alone, by id. */
+export function saidOnce(kept: Raw, read: ReadBy, now: number, named: ReadonlySet<string>, only?: ReadonlySet<unknown>): WordsJoined {
   const out: WordsJoined = { made: kept, joined: [], two: [], twice: 0 };
   const all: Listed[] = [], heads: Raw[] = [];
   withHeads(kept, (h) => { heads.push(h); for (const r of repliesIn(h)) if (isSaid(r) && r.text.trim()) all.push({ head: h, r, flat: norm(r.text), on: heads.length }); return h; });
   if (all.length < 2) return out;
   const times = hisTimes((Array.isArray(kept.messages) ? kept.messages : []).filter(isRaw), all.map((x) => x.r));
-  const list = [...all].sort(order);
+  const list = all.filter((x) => !only || only.has(x.r.id)).sort(order);
   const gone = new Set<Raw>();
   const without = (r: Raw): Raw => withHeads(out.made, (h) => (Array.isArray(h.replies) ? { ...h, replies: h.replies.filter((x: unknown) => x !== r) } : h));
   let t: ReturnType<ReadBy>, counts: ReturnType<typeof countThread> | undefined;

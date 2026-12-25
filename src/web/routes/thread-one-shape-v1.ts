@@ -15,6 +15,9 @@
  *                                                (minutes), then with dry_run_at put back; made only when named, that step
  *                                                alone. `history`: a git repository of the data folder's paths to read in
  *                                                place of the folder's own, inside the data folder or a task directory
+ *     { step: "settled", dry_run: true, settle: [{ thread, reply, in?, same? }] }   replies he has nothing left to read in,
+ *                                                by id (`in`: the newer reply that says it again; `same`: one of the same
+ *                                                words to be made one with), then with dry_run_at marked handled
  *     200 the report, or 202 { running: true } when it is not done within the wait; 409 running beside another
  *   GET  /api/v1/org/threads-one-shape           { running, report } of the last one
  *
@@ -27,8 +30,9 @@ import { Router, type Request, type Response } from 'express'
 import { WALNUT_HOME } from '../../constants.js'
 import { isFollower } from '../../core/server-role.js'
 import { taskDirRoot } from '../../lib/task-dir.js'
-import { BY_NAME, SHAPE_STEPS, type ShapeStep } from '../../core/org/thread-one-shape-steps.js'
+import { SHAPE_STEPS, type ShapeStep } from '../../core/org/thread-one-shape-steps.js'
 import { oneShapeState, runOneShape, ShapeRefused, takeOneShapeBack, type BackReport, type ShapeReport } from '../../core/org/thread-one-shape-run.js'
+import type { SettleItem } from '../../core/org/thread-settled-list.js'
 import { callerOf } from './org-threads-v1.js'
 import { fail, primaryOnly, runHoldMs, TIMED_OUT, within } from './threads-read-hold.js'
 import { sendV1Error } from './v1-control-relay.js'
@@ -44,6 +48,8 @@ async function keptHistory(named: string): Promise<string | null> {
 }
 
 const ids = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.length <= 5_000 && v.every((x) => typeof x === 'string' && !!x)
+const settleItems = (v: unknown): v is SettleItem[] => Array.isArray(v) && v.length > 0 && v.length <= 500 && v.every((x) => !!x && typeof x === 'object'
+  && Object.entries(x).every(([k, id]) => ['thread', 'reply', 'in', 'same'].includes(k) && typeof id === 'string' && !!id) && 'thread' in x && 'reply' in x)
 
 threadOneShapeV1Router.get('/org/threads-one-shape', (_req: Request, res: Response) => {
   if (isFollower()) { primaryOnly(res); return }
@@ -54,16 +60,17 @@ threadOneShapeV1Router.post('/org/threads-one-shape', async (req: Request, res: 
   try {
     if (isFollower()) { primaryOnly(res); return }
     const b = (req.body ?? {}) as Record<string, unknown>
-    const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore', 'step', 'history'].includes(k))
+    const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore', 'step', 'history', 'settle'].includes(k))
       ?? (b.dry_run !== undefined && typeof b.dry_run !== 'boolean' ? 'dry_run' : b.dry_run_at !== undefined && typeof b.dry_run_at !== 'string' ? 'dry_run_at'
         : b.nodes !== undefined && !ids(b.nodes) ? 'nodes' : b.restore !== undefined && b.restore !== 'all' && !ids(b.restore) ? 'restore'
           : b.step !== undefined && !(SHAPE_STEPS as readonly unknown[]).includes(b.step) ? 'step'
-            : b.history !== undefined && (typeof b.history !== 'string' || b.step !== BY_NAME || b.dry_run !== true || b.restore !== undefined) ? 'history' : null)
+            : b.history !== undefined && (typeof b.history !== 'string' || b.step !== 'merged_replies' || b.dry_run !== true || b.restore !== undefined) ? 'history'
+              : (b.settle !== undefined || (b.step === 'settled' && b.dry_run === true && b.restore === undefined)) && !(b.step === 'settled' && b.dry_run === true && b.restore === undefined && settleItems(b.settle)) ? 'settle' : null)
     if (bad) { sendV1Error(res, 400, 'bad_input', `${bad}: send { dry_run: true }, then { dry_run_at, nodes? }, or { restore: "all" or ids } with the same dry_run or dry_run_at; each may name a step: ${SHAPE_STEPS.join(', ')}.`); return }
     const o = { dryRun: b.dry_run === true, dryRunAt: b.dry_run_at as string | undefined, by: String((await callerOf(req)).by) }
     const history = b.history === undefined ? undefined : await keptHistory(b.history as string)
     if (history === null) { sendV1Error(res, 400, 'bad_input', 'history: name a folder inside the data folder or a Walnut task directory.'); return }
-    const run: Promise<ShapeReport | BackReport> = b.restore !== undefined ? takeOneShapeBack(b.restore as 'all' | string[], { ...o, step: b.step as ShapeStep | undefined }) : runOneShape({ ...o, nodes: b.nodes as string[] | undefined, step: b.step as ShapeStep | undefined, ...(history ? { history } : {}) })
+    const run: Promise<ShapeReport | BackReport> = b.restore !== undefined ? takeOneShapeBack(b.restore as 'all' | string[], { ...o, step: b.step as ShapeStep | undefined }) : runOneShape({ ...o, nodes: b.nodes as string[] | undefined, step: b.step as ShapeStep | undefined, ...(history ? { history } : {}), ...(b.settle ? { settle: b.settle as SettleItem[] } : {}) })
     const report = await within(run, runHoldMs(req))
     if (report === TIMED_OUT) { run.catch(() => undefined); res.status(202).json({ running: true }); return }
     res.json(report)

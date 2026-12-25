@@ -4,31 +4,32 @@
  */
 import { countThread, COUNTED, faultsOf, isRaw, same, shaped, storedReplies, takenBack, type Joined, type Raw, type ShapeCounts, type ShapeFault } from './thread-one-shape.js';
 import { putBack, type Lost, type PutBack } from './thread-merged-back.js';
+import { settleList, type Settled, type SettleItem } from './thread-settled-list.js';
 import { copiesStand, namedOn, saidOnce, type ReadBy, type WordsJoined } from './thread-one-shape-once.js';
 
 /** Every step ever made, the first made first: what each did can be taken back (thread-one-shape-back.ts). */
-export const SHAPE_STEPS = ['told', 'words_and_decision', 'said_once', 'merged_replies'] as const;
+export const SHAPE_STEPS = ['told', 'words_and_decision', 'said_once', 'merged_replies', 'settled'] as const;
 export type ShapeStep = (typeof SHAPE_STEPS)[number];
 /** Whether a step is still made. `words_and_decision` (a turn's words and the decision it put, one message) was made once on every node, 2026-12-24, and is stored so by every write since. */
 export const stillMade = (step: string): boolean => step !== 'words_and_decision';
-/** Made only when it is named, alone, and again whenever more is found: what merges took from him, put back (thread-merged-back.ts). */
-export const BY_NAME = 'merged_replies' satisfies ShapeStep;
-/** What a step needs to know of the thread's node. `named`: thread-one-shape-once.ts namedOn. `lost`: what each thread gets back, `there` the ids of every reply on the node. */
-export interface OnNode { named: ReadonlySet<string>; lost?: Record<string, Lost>; there?: Set<unknown> }
+/** Made only when it is named, alone, and again whenever there is more: what merges took from him, put back (thread-merged-back.ts), and a list of replies he has nothing left to read in (thread-settled-list.ts). */
+export const isByName = (step: string | undefined): boolean => step === 'merged_replies' || step === 'settled';
+/** What a step needs to know of the thread's node. `named`: thread-one-shape-once.ts namedOn. `lost`: what each thread gets back, `there` the ids of every reply on the node. `settle`: what is settled of each. */
+export interface OnNode { named: ReadonlySet<string>; lost?: Record<string, Lost>; there?: Set<unknown>; settle?: Record<string, readonly SettleItem[]> }
 
 /** One stored thread in today's shape (`made`), what it was in numbers and is, and what of it does not add up. */
 export interface InShape {
   made: Raw; changes: boolean; before: ShapeCounts; after: ShapeCounts; faults: ShapeFault[]; read: boolean;
   /** Each step that changed it, with what it left: the way back is written down from here (thread-one-shape-back.ts). */
   stages: Array<{ step: ShapeStep; made: Raw; joined: readonly Joined[] }>;
-  joined: Joined[]; two: WordsJoined['two']; twice: number; /** What each step that joins found. */ by: Array<[ShapeStep, WordsJoined]>; /** What was put back. */ back?: PutBack;
+  joined: Joined[]; two: WordsJoined['two']; twice: number; /** What each step that joins found. */ by: Array<[ShapeStep, WordsJoined]>; /** What was put back, and what was settled. */ back?: PutBack; settled?: Settled;
 }
 
 const unlike = (was: ShapeCounts, is: ShapeCounts, free: readonly string[] = []): ShapeFault[] =>
   COUNTED.filter((k) => is[k] !== was[k] && !free.includes(k)).map((k) => ({ what: k, before: was[k], after: is[k] }));
 
 /** The same thread, time, steps and node make the same. */
-export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly string[], { named, lost, there }: OnNode): InShape {
+export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly string[], { named, lost, there, settle }: OnNode): InShape {
   const t = read(kept), before = countThread(kept, t, now);
   const out: InShape = { made: kept, changes: false, before, after: before, faults: [], read: !!t, stages: [], joined: [], two: [], twice: 0, by: [] };
   // A step's work: what it made, and what of its numbers is not as it should be. The way back is walked too, on what was made.
@@ -53,13 +54,23 @@ export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly st
     took(step, w.made, (after) => [...unlike(want, after, ['requests_wip']), ...(stand(from) ? [] : [{ what: 'a text of a message' }])], w.joined);
   };
   if (steps.includes('said_once')) { const w = saidOnce(out.made, read, now, named); joins('said_once', w, (from) => copiesStand(from, w.made, w.joined)); }
-  const mine = steps.includes(BY_NAME) && !isRaw(kept.mergedInto) && !isRaw(kept.movedTo) ? lost?.[String(kept.id)] : undefined;
+  const itself = !isRaw(kept.mergedInto) && !isRaw(kept.movedTo);
+  const mine = steps.includes('merged_replies') && itself ? lost?.[String(kept.id)] : undefined;
   if (mine) {
     const b = out.back = putBack(out.made, mine, read, now, there ?? new Set()), was = out.after;
     if (b.put.length || b.acts.length) {
       const ids = new Set(b.put.map((x) => x.reply)), texts = storedReplies(b.made).filter((r) => ids.has(String(r.id))).reduce((n, r) => n + [r.text, r.ask].reduce<number>((k, x) => k + (typeof x === 'string' ? x.length : 0), 0), 0);
       const want = { ...was, messages: was.messages + b.put.length, characters: was.characters + texts, unread: was.unread + (t?.closed ? 0 : b.put.filter((x) => x.mark === 'unread').length - b.acts.length) };
-      took(BY_NAME, b.made, (after) => unlike(want, after, ['requests_wip']));
+      took('merged_replies', b.made, (after) => unlike(want, after, ['requests_wip']));
+    }
+  }
+  const list = steps.includes('settled') && itself ? settle?.[String(kept.id)] : undefined;
+  if (list) {
+    const s = out.settled = settleList(out.made, list, read, now, named), was = out.after;
+    if (s.marked.length) {
+      const want = { ...was, messages: was.messages - s.joined.length, characters: was.characters - s.twice, unread: was.unread - s.marked.length - s.joined.filter((x) => x.unread).length };
+      took('settled', s.made, (after) => unlike(want, after, ['requests_wip']), s.joined);
+      out.joined.push(...s.joined);
     }
   }
   return out;

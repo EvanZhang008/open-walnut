@@ -1557,6 +1557,10 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   their words stand now, `lost` (ids and times), `his_words` (his messages on those threads, and any that stands `nowhere` now), `old_marks` (replies with the old read mark and no act), `nodes.not_reached` past its 15 minutes; and `back`: `replies`, `mark` (`unread`, `read`, `told`), `by` (what told it), `closed`,
   `as_news`, `unread_open` (every one his to read on an open thread), `acts` (his act given back) and `left` with why. `202 { running: true }` past 8 s; `GET` answers `{ running,
   report }` of the last run. Ids and numbers only. 503 `primary_only` on a replica.
+  `step: "settled"` takes a list, by id, of replies he has nothing left to read in: `{ dry_run: true, step: "settled", settle: [{ thread, reply, in?, same? }] }` (1 to 500), then `{ step: "settled", dry_run_at }`.
+  Each is stored handled by the node's word, never as an act of his (`acted.how` `done`); `in` names the newer reply on that thread that says it again and stays for him to read, `same` one of the same words it is made one
+  with. No word is lost, decisions are never marked. The report's `settled` has `marked`, `folded` (`gone` is the one taken out) and `refused` with `why`: `no_thread`, `not_found`, `closed`, `a_decision`, `not_unread`, `put_aside`,
+  `in_not_found`, `in_not_newer`, `in_not_before_him`, or `stays_two` (marked, only not made one). Restored like every step.
 - Thread reminder count (additive, 2026-12-17): `GET /api/v1/thread-note-count[?every=1][&totals=1][&at=<ISO time>]` answers
   `{ at, reasons, nodes: [{ node, overdue, due, named: { overdue, lines }, held, leftOver, target, wakes, unsettled }],
   totals: { nodesWithThreads, nodesDue, nodesWoken, nodesHeld, nodesUnsettled, overdue, due, lines, held, leftOver } }`:

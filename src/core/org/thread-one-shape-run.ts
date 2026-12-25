@@ -13,6 +13,8 @@
  *   goes on where it stopped.
  * - What merges took from him is put back by a step of its own, named alone (`merged_replies`): its dry run looks for it
  *   (thread-merged-lost.ts) and keeps what it found, words too, beside the copies; the write puts back that and nothing else.
+ * - `settled` is named alone too: its dry run is given a list of replies, by id, he has nothing left to read in, and keeps it
+ *   there; the write marks those and nothing else.
  * - What each step left of each thread it changed is written down beside the copy (thread-one-shape-back.ts), before the write.
  * - Taken back from there, step by step from the last, after a dry run of its own: each message that still is as this change left it is what it was before; what
  *   was written on since, and everything new, stays (takenBack).
@@ -29,8 +31,9 @@ import fs from 'node:fs/promises';
 import { yieldLoopTurn } from '../task-store-load.js';
 import { added, countThread, COUNTED, isRaw, NO_COUNTS, same, storedReplies, takenBack, type Raw, type ShapeCounts, type ShapeFault } from './thread-one-shape.js';
 import { messagesIn, readStages, undosOf, UNLIKE, unlikeNow, writeStages, type Stage, type Undo, type Unlike } from './thread-one-shape-back.js';
-import { BY_NAME, inShape, namedOn, SHAPE_STEPS as STEPS, stillMade, type InShape, type OnNode, type ShapeStep } from './thread-one-shape-steps.js';
+import { inShape, isByName, namedOn, SHAPE_STEPS as STEPS, stillMade, type InShape, type OnNode, type ShapeStep } from './thread-one-shape-steps.js';
 import type { PutBack, PutMark } from './thread-merged-back.js';
+import type { SettleItem } from './thread-settled-list.js';
 import { mergedLost, type LostOf, type LostReport } from './thread-merged-lost.js';
 import type { OrgThread } from './threads-model.js';
 import { rewriteThreads, storedThreads, threadTaskIds } from './threads-store.js';
@@ -61,7 +64,7 @@ const madeOn = (d: NodeDone, copy: string): { steps: readonly string[]; at: stri
 /** A step and those after it: the later ones stand on what it made. */
 const stepsFrom = (step: ShapeStep): readonly string[] => STEPS.slice(STEPS.indexOf(step));
 const stands = (d: NodeDone, step: ShapeStep): boolean => !d.undone && d.copies.some((c) => madeOn(d, c).steps.some((s) => stepsFrom(step).includes(s)));
-interface Kept { version: 1; dry?: { at: string; steps?: readonly string[]; /** The file beside the copies with what it found to put back. */ lost?: string; nodes: Record<string, { hash: string; before: ShapeCounts }> }; /** The last step was taken back, and nothing was made since: the next one back is named, never guessed. */ taken?: ShapeStep; /** The last dry run of the way back, and its nodes. */ backDry?: { at: string; step: ShapeStep; nodes: string[] }; nodes: Record<string, NodeDone> }
+interface Kept { version: 1; dry?: { at: string; steps?: readonly string[]; /** The file beside the copies with what it found or was given (Given). */ given?: string; nodes: Record<string, { hash: string; before: ShapeCounts }> }; /** The last step was taken back, and nothing was made since: the next one back is named, never guessed. */ taken?: ShapeStep; /** The last dry run of the way back, and its nodes. */ backDry?: { at: string; step: ShapeStep; nodes: string[] }; nodes: Record<string, NodeDone> }
 const readKept = async (): Promise<Kept> => { const k = await readJsonFile<Partial<Kept> | null>(runFile(), null, { readErrors: 'throw' }); return { version: 1, ...(k?.dry ? { dry: k.dry } : {}), ...(k?.backDry ? { backDry: k.backDry } : {}), ...(k?.taken ? { taken: k.taken } : {}), nodes: k?.nodes ?? {} }; };
 const keep = (k: Kept): Promise<void> => writeJsonFile(runFile(), k, { durable: true });
 
@@ -90,11 +93,15 @@ export interface ShapeReport {
   by_step: Partial<Record<ShapeStep, StepCounts>>;
   /** What was lost by merges, as this run looked for it (the dry run of `merged_replies` alone), and what of it is put back. */
   lost?: LostReport; back?: BackPut;
+  /** Of the list given to `settled`: those handled now, those made one with another, and those refused with why; of a thread no node has, too. */
+  settled?: { marked: MessageRef[]; folded: Array<MessageRef & { gone: string }>; refused: Array<Partial<ThreadRef> & { reply: string; why: string }> };
   /** Threads no reader takes: they stay as stored. */
   no_reader: Listed<ThreadRef>;
   /** Nodes the dry run did not count: not written. */
   skipped: Listed<string>;
 }
+/** What a step made by its name works from, kept beside the copies by its dry run for its write. By node, then thread. */
+interface Given { lost?: LostOf; settle?: Record<string, Record<string, SettleItem[]>> }
 /** Replies put back, by what they are to him and how that was told; those his to read on an open thread, all by id. */
 export interface BackPut {
   replies: number; threads: number; mark: Record<PutMark, number>; by: Record<string, number>; closed: Record<PutMark, number>; /** An answer that came back as news, so the thread waits for what it waited for. */ as_news: number;
@@ -134,13 +141,13 @@ async function sliced<T>(xs: readonly T[], f: (x: T) => void): Promise<void> {
 const readBy = (read: StoredThreads['read'], t: unknown): OrgThread | undefined => { try { return read(t); } catch { return undefined; } };
 
 /** One node brought to today's shape, in memory: the stored threads, those that change put anew. null: its file or rows cannot be read. */
-async function work(node: string, now: number, steps: readonly string[], lost?: LostOf): Promise<Worked | null> {
+async function work(node: string, now: number, steps: readonly string[], given?: Given): Promise<Worked | null> {
   let is: StoredThreads;
   // Why is never told: a parser's own words can hold a piece of the text.
   try { is = await storedThreads(node); } catch { return null; }
   const threads: unknown[] = [], ids = new Set<string>();
   const out: Worked = { stored: is.stored, hash: hashOf(is.stored), next: { file: { ...(is.stored as object | null), threads }, ids }, before: NO_COUNTS, after: NO_COUNTS, made: [], faults: [] };
-  const threadsNow = threadsIn(is.stored), on: OnNode = { named: namedOn(threadsNow), ...(lost?.[node] ? { lost: lost[node], there: new Set(threadsNow.filter(isRaw).flatMap((t) => storedReplies(t).map((r) => r.id)).filter((id) => id !== undefined)) } : {}) };
+  const threadsNow = threadsIn(is.stored), on: OnNode = { named: namedOn(threadsNow), ...(given?.settle?.[node] ? { settle: given.settle[node] } : {}), ...(given?.lost?.[node] ? { lost: given.lost[node], there: new Set(threadsNow.filter(isRaw).flatMap((t) => storedReplies(t).map((r) => r.id)).filter((id) => id !== undefined)) } : {}) };
   await sliced(threadsIn(is.stored), (kept) => {
     // An empty place in the list is nobody's: it stays.
     if (!isRaw(kept)) { threads.push(kept); return; }
@@ -182,9 +189,9 @@ let atWrite: ((side: 'before' | 'after', node: string) => Promise<void>) | null 
 export const _atNodeWriteForTesting = (fn: typeof atWrite): void => { atWrite = fn; };
 
 /** One node copied, written and read back; what it was and is, or why it was left as it is. */
-async function writeOne(node: string, now: number, todo: readonly string[], lost: LostOf | undefined, noted: (copy: string) => Promise<void>): Promise<Worked | string> {
+async function writeOne(node: string, now: number, todo: readonly string[], given: Given | undefined, noted: (copy: string) => Promise<void>): Promise<Worked | string> {
   for (let i = 0; i < TRIES; i++) {
-    const w = await work(node, now, todo, lost);
+    const w = await work(node, now, todo, given);
     if (!w) return UNREADABLE;
     if (threadsIn(w.stored).length) {
       const name = await copied(node, w.stored, w.hash);
@@ -226,9 +233,9 @@ function alone<T extends ShapeReport | BackReport>(run: () => Promise<T>): Promi
 }
 export const oneShapeState = (): { running: boolean; report: typeof last } => ({ running: !!running, report: last });
 
-export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: readonly string[]; by?: string; /** The steps up to this one alone; `merged_replies`: that one alone. */ step?: ShapeStep; /** A repository of the data folder's paths, for the dry run of `merged_replies` to read in place of the folder's own history. */ history?: string; /** Only these, as a build before the others had them (a test). */ steps?: readonly ShapeStep[] } = {}): Promise<ShapeReport> => alone(async () => {
+export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: readonly string[]; by?: string; /** The steps up to this one alone; `merged_replies` and `settled`: that one alone. */ step?: ShapeStep; /** For the dry run of `settled`. */ settle?: readonly SettleItem[]; /** A repository of the data folder's paths, for the dry run of `merged_replies` to read in place of the folder's own history. */ history?: string; /** Only these, as a build before the others had them (a test). */ steps?: readonly ShapeStep[] } = {}): Promise<ShapeReport> => alone(async () => {
   if (o.step && !stillMade(o.step)) throw new ShapeRefused(409, 'step_is_over', `The step ${o.step} is made no more: it can only be taken back.`);
-  const asked = o.steps ?? (o.step === BY_NAME ? [BY_NAME] : STEPS.slice(0, o.step ? STEPS.indexOf(o.step) + 1 : undefined).filter((s) => stillMade(s) && s !== BY_NAME));
+  const asked = o.steps ?? (isByName(o.step) ? [o.step!] : STEPS.slice(0, o.step ? STEPS.indexOf(o.step) + 1 : undefined).filter((s) => stillMade(s) && !isByName(s)));
   const t0 = Date.now(), at = new Date(t0).toISOString(), kept = await readKept();
   const all = (await threadTaskIds()).sort();
   let nodes = o.nodes?.length ? all.filter((n) => o.nodes!.includes(n)) : all;
@@ -236,20 +243,23 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
   const unknown = o.nodes?.filter((n) => !all.includes(n)) ?? [];
   if (unknown.length) throw new ShapeRefused(404, 'unknown_node', `No threads are kept for: ${unknown.slice(0, LISTED).join(', ')}`);
   const dry = kept.dry;
-  let lost: LostOf | undefined, found: LostReport | undefined, lostFile: string | undefined;
-  if (o.dryRun && asked.includes(BY_NAME)) {
-    ({ report: found, lost } = await lookForLost(kept, all, nodes, o.history));
-    lostFile = `merged-replies.${at.replace(/[:.]/g, '-')}.json`;
+  const byName = asked.find(isByName);
+  let given: Given | undefined, found: LostReport | undefined, givenFile: string | undefined, nowhere: SettleItem[] = [];
+  if (o.dryRun && byName) {
+    if (byName === 'settled') ({ settle: given, nowhere } = await onTheirNodes(o.settle ?? [], nodes));
+    else { const l = await lookForLost(kept, all, nodes, o.history); found = l.report; given = { lost: l.lost }; }
+    givenFile = `${byName.replace('_', '-')}.${at.replace(/[:.]/g, '-')}.json`;
     await fs.mkdir(dir(), { recursive: true });
-    await writeTextFile(path.join(dir(), lostFile), JSON.stringify({ version: 1, at, lost }), { durable: true });
-    nodes = nodes.filter((n) => lost![n]);
+    await writeTextFile(path.join(dir(), givenFile), JSON.stringify({ version: 1, at, ...given }), { durable: true });
+    const its = given.lost ?? given.settle ?? {};
+    nodes = nodes.filter((n) => its[n]);
   }
   if (!o.dryRun) {
     if (!dry || !follows(o.dryRunAt, dry.at, t0) || !same(dry.steps, asked)) throw dryRunFirst();
-    if (asked.includes(BY_NAME)) {
-      const file = dry.lost ? await readJsonFile<{ at?: string; lost?: LostOf } | null>(path.join(dir(), dry.lost), null, { readErrors: 'throw' }) : null;
-      if (file?.at !== dry.at || !file.lost) throw dryRunFirst();
-      lost = file.lost;
+    if (byName) {
+      const file = dry.given ? await readJsonFile<(Given & { at?: string }) | null>(path.join(dir(), dry.given), null, { readErrors: 'throw' }) : null;
+      if (file?.at !== dry.at || !(file.lost ?? file.settle)) throw dryRunFirst();
+      given = file;
       if (!o.nodes?.length) nodes = nodes.filter((n) => dry.nodes[n]);
     }
     // Only what its numbers were read of: a dry run of one node allows no write of another.
@@ -272,9 +282,9 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
     // Taken back, a node begins anew: its copies stay on the disk, and are no longer its way back.
     const again = done && !done.undone ? done : undefined, copies = [...(again?.copies ?? [])];
     const made = Object.fromEntries(copies.map((c) => [c, madeOn(again!, c)]));
-    const had = again?.steps ?? [], todo = asked.filter((s) => s === BY_NAME || !had.includes(s));
+    const had = again?.steps ?? [], todo = asked.filter((s) => isByName(s) || !had.includes(s));
     const over = !todo.length;
-    const w = over || o.dryRun ? await work(n, t0, todo, lost) : await writeOne(n, t0, todo, lost, async (c) => {
+    const w = over || o.dryRun ? await work(n, t0, todo, given) : await writeOne(n, t0, todo, given, async (c) => {
       if (copies.includes(c) && made[c]?.at === at) return;
       if (!copies.includes(c)) copies.push(c);
       // A copy an earlier step changed nothing on is this one's too: both are made on it again.
@@ -300,13 +310,39 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
     delete kept.taken;
     await keep(kept);
   }
-  if (o.dryRun) { await fs.mkdir(dir(), { recursive: true }); await keep({ ...kept, dry: { at, steps: asked, nodes: counted, ...(lostFile ? { lost: lostFile } : {}) } }); }
+  if (o.dryRun) { await fs.mkdir(dir(), { recursive: true }); await keep({ ...kept, dry: { at, steps: asked, nodes: counted, ...(givenFile ? { given: givenFile } : {}) } }); }
   tell(out, threads);
   if (found) out.lost = found;
-  if (asked.includes(BY_NAME)) out.back = putIn(threads);
+  if (byName === 'merged_replies') out.back = putIn(threads);
+  if (byName === 'settled') out.settled = settledOf(threads, nowhere);
   out.not_adding_up = listed(faults); out.no_reader = listed(noReader); out.ms = Date.now() - t0;
   log.task.info('org threads: brought to one shape', { by: o.by, dryRun: out.dry_run, ...out.nodes, joined: out.joined.count, notAdding: faults.length, ms: out.ms });
   return out;
+});
+
+/** The list by the node and thread each is on now; `nowhere`: those of a thread no node has. */
+async function onTheirNodes(list: readonly SettleItem[], nodes: readonly string[]): Promise<{ settle: Given; nowhere: SettleItem[] }> {
+  const left = new Map<string, SettleItem[]>(), settle: NonNullable<Given['settle']> = {};
+  for (const x of list) left.set(x.thread, [...(left.get(x.thread) ?? []), x]);
+  for (const n of nodes) {
+    if (!left.size) break;
+    notStopping();
+    let threads: Raw[];
+    try { threads = threadsIn((await storedThreads(n)).stored); } catch { continue; }
+    for (const t of threads) {
+      const its = isRaw(t) && !isRaw(t.mergedInto) && !isRaw(t.movedTo) ? left.get(idOf(t)) : undefined;
+      if (its) { (settle[n] ??= {})[idOf(t)] = its; left.delete(idOf(t)); }
+    }
+    await yieldLoopTurn();
+  }
+  return { settle: { settle }, nowhere: [...left.values()].flat() };
+}
+
+/** What became of the list on these threads. */
+const settledOf = (threads: Worked['made'], nowhere: readonly SettleItem[]): NonNullable<ShapeReport['settled']> => ({
+  marked: threads.flatMap(({ at, is }) => (is.settled?.marked ?? []).map((reply) => ({ reply, ...at }))),
+  folded: threads.flatMap(({ at, is }) => (is.settled?.joined ?? []).map((j) => ({ reply: j.into, gone: j.gone, ...at }))),
+  refused: [...nowhere.map((x) => ({ thread: x.thread, reply: x.reply, why: 'no_thread' })), ...threads.flatMap(({ at, is }) => (is.settled?.refused ?? []).map((x) => ({ ...at, ...x })))],
 });
 
 /** What was put back on these threads. */
