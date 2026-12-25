@@ -4,7 +4,9 @@
  * the WIP group whose head said Needs you, handled words with a key). The page's own functions, no page.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { cardView, listedForHim, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } from '../../src/core/org/thread-view'
+import { cardView, listedForHim, setChoiceReadsRead, setEachMessageRead, setHoldingAckRead, setReadsNothingRead } from '../../src/core/org/thread-view'
+import { decisionBoxSeen, decisionPick } from '../../src/core/org/choice-reads'
+import { standsIn } from '../../src/core/org/thread-text-stands'
 import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
 import { setReplyTag } from '../../src/core/org/reply-card-switch'
 import { setOneMatter } from '../../src/core/org/one-matter-switch'
@@ -32,7 +34,7 @@ const NOW = Date.parse(at(600))
 const NONE = new Set<string>()
 
 const switches = (on: boolean) => {
-  setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setReadsNothingRead(() => on); setChoiceReadsRead(() => on)
+  setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setReadsNothingRead(() => on); setChoiceReadsRead(() => on); setEachMessageRead(() => on)
   setHoldingAckRead(() => (on ? '2025-12-01T00:00:00.000Z' : undefined)); setAckEveryCard(() => on)
   drawDoneGroup(on); setWorkingByTaskRead(() => on); setStatusReads(() => on)
 }
@@ -53,7 +55,7 @@ const thread = (messages: Array<{ replies: Said[] }>, extra: object = {}) => {
 }
 
 /** The items of `raw` in the Time view by conversation. */
-const inTime = (raw: ReturnType<typeof thread>) => itemsOfThread({ ...raw, status5: status5Of(raw as never, NOW) } as never, NONE, NOW, { decision: (x) => ({ stored: x, decides: x.state === 'needs' }), everyAck: true, once: true, status: true })
+const inTime = (raw: ReturnType<typeof thread>, once = true) => itemsOfThread({ ...raw, status5: status5Of(raw as never, NOW) } as never, NONE, NOW, { decision: (x) => ({ stored: x, decides: x.state === 'needs' }), everyAck: true, once, status: true })
 
 /** What the page draws of `raw`: the thread's group and head, and each box and Request with its word and key. */
 function drawn(raw: ReturnType<typeof thread>) {
@@ -98,6 +100,39 @@ describe('unread words under a Request', () => {
     const asks = d.lines.filter((x) => x.word === 'Needs you')
     expect(asks.length).toBeGreaterThan(0)
     for (const x of asks) expect(x).toMatchObject({ key: true, open: true, text: expect.stringMatching(/\S/) })
+  })
+
+  // 2026-12-25: the answer stood twice, as the decision's words and as a message, or his choice read it with no press on it.
+  it.each([['only asks', 'Which bed first?'], ['says more', 'The north bed is dry already.']])('the ask %s: the decision says its own words, the answer before it is a message with its own key, and his choice reads the decision alone', (_name, words) => {
+    const first = said('answer', 3, 'In May, after the last frost.')
+    const ask = said('ask', 100, words, undefined, { from: 'ask', ask: 'Which bed first?', askId: 'ak-1', options: ['North', 'South'] })
+    const asked = (summary: object, news: Said[] = []) => thread([his('beds', 1, 1, [first, ask, ...news], { answer: { text: first.text, at: first.at, part: true } })],
+      { state: 'needs', needsAt: at(100), ask: 'Which bed first?', askId: 'ak-1', options: [{ id: 'o1', label: 'North' }, { id: 'o2', label: 'South' }], ...summary })
+    for (const [t, others] of [
+      [asked({ reply: undefined, replyAt: undefined }), [first.text]],
+      // News written after the question is the card's summary then: it stood as the decision's words, with no key of its own.
+      [asked({ reply: WARM, replyAt: at(120) }, [said('update', 120, WARM)]), [first.text, WARM]],
+    ] as const) {
+      const list = drawn(t).decision!, time = inTime(t)
+      expect([list.text, time.filter((c) => c.b!.kind === 'decision').map((c) => [c.b!.text, c.b!.more])]).toEqual([words, [[words, undefined]]])
+      const beside = time.filter((c) => c.b!.kind !== 'decision').flatMap((c) => [c.b!.text, ...(c.b!.more ?? []).map((r) => r.text)])
+      expect(beside.sort()).toEqual([...others].sort())
+      expect(time.filter((c) => c.b!.kind !== 'decision').every((c) => !!c.b!.ack)).toBe(true)
+      expect(decisionBoxSeen(t as never, NONE)).toBeNull()
+    }
+  })
+
+  it('with each message not drawn by itself, a question with no words of its own stands on the answer before it, as it did, and one with words has that answer over them', () => {
+    setEachMessageRead(() => false)
+    try {
+      for (const [words, box] of [['Which bed first?', [answered.text, []]], ['The north bed is dry already.', ['The north bed is dry already.', [answered.text]]]] as const) {
+        const ask = said('ask', 100, words, undefined, { from: 'ask', ask: 'Which bed first?', askId: 'ak-1', options: ['North', 'South'] })
+        const t = thread([his('beds', 1, 1, [answered, ask], { answer: { text: answered.text, at: answered.at, part: true } })], { state: 'needs', needsAt: at(100), ask: 'Which bed first?', askId: 'ak-1', options: [{ id: 'o1', label: 'North' }, { id: 'o2', label: 'South' }], reply: undefined, replyAt: undefined })
+        const says = (b: { text?: string; more?: Array<{ text: string }> }) => [b.text, (b.more ?? []).map((r) => r.text)]
+        expect(says(boxesOfCard(t as never, cardView(t as never, NONE, { reply: true }), NONE, true, NOW).decision!)).toEqual(box)
+        expect(inTime(t, false).map((c) => says(c.b!))).toEqual([box])
+      }
+    } finally { setEachMessageRead(() => true) }
   })
 
   it('in Time his words with news to read under them are unread, where the answer they had stands at another message of his', () => {
@@ -246,6 +281,9 @@ describe('any thread', () => {
     // The words it asks with are the answer of his message as well: its box then holds that message, and what was said on the way over them.
     if (state === 'needs' && chance() < 0.5) Object.assign(asked, { answer: { text: over, at: at(min), part: true } })
     const asks = state === 'needs' ? { ask: line, askId: 'ak-beds', needsAt: at(min), options: ['The first', 'The second'].map((label) => ({ label })), reply: over, replyAt: at(min) } : {}
+    // The summary may say an earlier message's words, never the decision's.
+    const earlier = messages.flatMap((m) => m.replies).filter((r) => r.kind !== 'ask' && !r.told && r.from === 'summary').pop()
+    if (state === 'needs' && earlier && chance() < 0.4) Object.assign(asks, { reply: earlier.text, replyAt: chance() < 0.5 ? earlier.at : at(min + 1) })
     // A summary no reply records, read or not.
     const own = state !== 'needs' && chance() < 0.15 ? { reply: `Bed ${++bed} is measured.`, replyAt: at((min += 2)), ...(chance() < 0.5 ? { ackedAt: at(min + 1), reactedAt: at(min + 1), ackedResult: true, entriesRead: { description: at(min) } } : {}) } : {}
     return thread(messages, { state, ...post, ...asks, ...own,
@@ -294,6 +332,10 @@ describe('any thread', () => {
       for (const [where, boxes] of [['List', list], ['Time', time]] as const) {
         if (t.state === 'needs') {
           const [box, ...more] = where === 'List' ? [d.decision] : boxes.filter((x) => x.b?.kind === 'decision').map((x) => x.b)
+          // His choice reads the words it stands under, and no message with a key of its own.
+          const read = decisionPick(t as never, cardView(t as never, NONE, { reply: true }))?.entry
+          if (read && box && ![...wordsOf({ ...box, more: [] }), (t as { ask?: string }).ask!].some((x) => standsIn(read.text, x) || standsIn(x, read.text))) wrong.set(`${where}: his choice reads what the decision does not say`, t)
+          if (box && asking.includes(box.text!) && ![...decisionWords(t), (t as { ask?: string }).ask].includes(box.text!)) wrong.set(`${where}: a message he has to read is the decision's words, with no key`, t)
           if (!box || more.length) wrong.set(`${where}: a decision that stands is drawn in ${box ? 2 : 0} boxes`, t)
           else for (const x of decisionWords(t)) if (!wordsOf(box).some((y) => y.includes(x))) wrong.set(`${where}: the choices without the decision's words`, t)
           for (const { b } of boxes) if (b && b !== box && decisionWords(t).some((x) => x.length > 30 && b.text === x) && !askingOf(t).includes(b.text!)) wrong.set(`${where}: the decision's words in a box of their own (${b.kind})`, t)

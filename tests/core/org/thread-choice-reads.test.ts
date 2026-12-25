@@ -30,6 +30,7 @@ import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { forgetChoiceReads, setChoiceReads } from '../../../src/core/org/choice-reads-switch.js'
 import { setHoldingAck } from '../../../src/core/org/holding-ack-switch.js'
+import { forgetRequestResponse, setRequestResponse } from '../../../src/core/org/request-response-switch.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
@@ -344,4 +345,43 @@ describe.each([['any reply of his ends a decision', true], ['only a choice, clic
     expect(unread(after)).toEqual([NEWS])
     expect(statusOf(after).thread).toBe('read')
   })
+})
+
+describe('a decision with an answer before it and news after it, each a message of its own (threads_request_response)', () => {
+  // 2026-12-25: the box stood on the news, or on the answer, and his pick read it with no press of his on it.
+  const ASK = 'Bamboo canes or steel spirals for the tomatoes?'
+  const reply = (n: number, kind: string, text: string, min: number, extra: object = {}) => ({ id: `rp-0000000c40${n}0`, name: `A${n}`, kind, text, at: at(min), filedAt: at(min), from: 'summary', placed: true, ...extra })
+  const card = (words: string, news: boolean) => ({
+    ...decisionCard(4), opener: undefined, askId: 'ak-canes', reply: undefined, replyAt: undefined,
+    messages: [{ id: M1, at: at(1), text: 'How tall do they get?', via: 'chat', readsNothing: true, req: 1, round: 'A', answer: { text: 'About six feet by August.', at: at(3), part: true },
+      replies: [
+        reply(1, 'answer', 'About six feet by August.', 3, { from: 'answer' }),
+        reply(2, 'ask', words, 4, { from: 'ask', ask: ASK, askId: 'ak-canes', options: ['Bamboo canes', 'Steel spirals'] }),
+        ...(news ? [reply(3, 'update', 'The canes are in stock.', 5)] : []),
+      ] }],
+    ...(news ? { reply: 'The canes are in stock.', replyAt: at(5) } : {}),
+  })
+  beforeEach(async () => {
+    await updateConfig({ experimental: { threads_ack_stays: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_choice_reads_box: true, threads_requests: true, threads_request_response: true } })
+    setThreadsRequests(true); setRequestResponse(true)
+  })
+  afterEach(() => { setThreadsRequests(false); forgetRequestResponse() })
+
+  for (const [how, words] of [['only asks', ASK], ['has words of its own', 'Canes are cheaper; spirals last longer.']] as const) for (const news of [false, true]) {
+    it(`the ask ${how}${news ? ', news after it' : ''}: his pick answers it and reads nothing else, then and after a reload`, async () => {
+      await seed([card(words, news), other])
+      const ids = ['rp-0000000c4010', ...(news ? ['rp-0000000c4030'] : [])]
+      const his = (t: OrgThread) => ids.map((id) => status5Of(t as never, Date.now()).messages[id])
+      expect(his(await read())).toEqual(ids.map(() => 'read'))
+      const r = await choose('Bamboo canes')
+      expect(r.message.chose).toBe(true)
+      expect(his(r.thread)).toEqual(ids.map(() => 'read'))
+      closeThreadsDb()
+      const back = await read()
+      expect(his(back)).toEqual(ids.map(() => 'read'))
+      const m = back.messages.find((x) => x.id === M1)! as unknown as { readAt?: string; answer?: { readAt?: string }; replies: ThreadReply[] }
+      expect([m.readAt, m.answer?.readAt, back.entriesRead]).toEqual([undefined, undefined, undefined])
+      expect(m.replies.filter((x) => x.acted).map((x) => x.name)).toEqual(['A2'])
+    })
+  }
 })

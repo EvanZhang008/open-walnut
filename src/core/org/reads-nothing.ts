@@ -103,6 +103,14 @@ export function choiceReadsRead(): boolean {
   return choiceInForce();
 }
 
+let requestsInForce: () => boolean = () => false;
+/** Where threads_request_response is read: the server's (request-response-switch.ts) and the web's (reads-nothing-switch.ts) each hand theirs in. */
+export function setEachMessageRead(fn: () => boolean): void {
+  requestsInForce = fn;
+}
+/** The card draws each message by itself (threads_request_response): a decision that only asks never stands on the answer before it, and his choice reads no such answer (choice-reads.ts ownWordsApart). */
+export const eachMessageRead = (): boolean => requestsInForce();
+
 /**
  * `m` was filed as reading nothing before it, and the switch that wrote the mark is in force now: no
  * receipt on the node's other threads. An act on one box (readsOneBox): never one, switch or not.

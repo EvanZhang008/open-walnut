@@ -41,7 +41,7 @@ export { BARE_HOLD_MAX, HELD_READ_BY_HIM_KEY, actMarked, answerForHim, bareHold,
 export { toldWaits } from './still-waits.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
 export { replyIsCardIn, replyIsCardWith } from './thread-reply-view.js';
-export { LIVE_SEND_MS, boxAskWaits, readsNothing, readsNothingOnItsThread, sentLive, setChoiceReadsRead, setReadsNothingRead, typedInBox, typedOnItsCard } from './reads-nothing.js';
+export { LIVE_SEND_MS, boxAskWaits, readsNothing, readsNothingOnItsThread, sentLive, setChoiceReadsRead, setEachMessageRead, setReadsNothingRead, typedInBox, typedOnItsCard } from './reads-nothing.js';
 
 // Whether his last message has its reply is one rule of its own (thread-reply-standing.ts).
 export { hisLastUnanswered, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';

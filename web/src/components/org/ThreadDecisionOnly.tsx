@@ -8,7 +8,7 @@
 import { useContext, useLayoutEffect, useMemo } from 'react';
 import type { Task } from '@open-walnut/core';
 import { cardView } from '@open-walnut/thread-view';
-import type { OrgThread } from '@/api/org-threads';
+import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { DecisionOnly } from '@/components/sessions/thread-refs-context';
 import { questionAt } from '../../../../src/core/org/choice-reads';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -20,7 +20,7 @@ import { answersLetter } from './ThreadLetterAnswer';
 import type { OnFollowUp } from './thread-follow-up-send';
 import { CardDecisionBoxes, decisionKindOf, type DecisionKind } from './thread-card-decision';
 import { useCardBoxes } from './thread-card-boxes';
-import { storedOfHeld } from './thread-card-boxes-model';
+import { storedOfHeld, type CardBox } from './thread-card-boxes-model';
 import { heldDecisionOf } from './thread-decision-words';
 import { useAckStaysFor, useAckStaysList } from './ack-stay-store';
 import { decidedStands } from './thread-decided';
@@ -46,11 +46,13 @@ export function decisionOf(t: OrgThread, a: { owner: Task | undefined; shared: R
 /** How boxesOfCard takes a decision of this kind. */
 export const decidesAs = (kind: DecisionKind | null): boolean | 'after' => (kind ? (kind === 'needs' ? true : 'after') : false);
 
-export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, now, tasks, said, asked, onSays, answered }: {
+export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, now, tasks, said, asked, onSays, answered, over }: {
   t: OrgThread; owner: Task | undefined; shared: ReadonlySet<string>; state: OrgThreadsState; onFollowUp: OnFollowUp;
   now: number; tasks: readonly Task[];
   /** This is the one he answered: what the thread asks since has a place of its own, and is not drawn in this one too. */
   answered?: boolean;
+  /** What stood in this box before the decision's own words, where no other item says it (the Time view with no Requests). */
+  over?: CardBox<OrgThreadMessage>['more'];
 } & DecisionOnly) {
   const stay = useAckStaysFor(live.id).stays.get(live.id);
   // What he chose on stands as it asked him then: a list draws a greyed card's newest words, and a chat card is one
@@ -67,9 +69,9 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   // The decision's box alone: his messages it answers are in the chat, and so are words the card says.
   const boxes = useMemo(() => {
     if (!all.decision) return { ...all, open: [], earlier: [] };
-    const { text, ...rest } = all.decision;
-    return { decision: { ...rest, messages: [], ...(text && flat(text) !== flat(said) ? { text } : {}) }, open: [], earlier: [] };
-  }, [all, said]);
+    const { text, more: _said, ...rest } = all.decision;
+    return { decision: { ...rest, messages: [], ...(text && flat(text) !== flat(said) ? { text } : {}), ...(over ? { more: over } : {}) }, open: [], earlier: [] };
+  }, [all, said, over]);
   // Greyed where it stands after his choice, as a card is (useAckStay.tsx).
   const greyed = !!stay?.whole;
   const chose = stay?.said ? stay.word : undefined;

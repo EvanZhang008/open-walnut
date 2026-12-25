@@ -7,9 +7,12 @@
  * It changes no status and no count: the card alone draws what is stored (same-question.ts).
  */
 import { experimentCache } from '../experimental-cache.js';
+import { setEachMessageRead } from './reads-nothing.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 
 const flag = experimentCache('threads_request_response');
 export const requestResponseNow = (): boolean => flag.now() && replyIsCardNow();
 export const setRequestResponse = flag.set;
 export const forgetRequestResponse = flag.forget;
+// Where a decision's box stands on its own words alone, and his choice reads no other message.
+setEachMessageRead(requestResponseNow);

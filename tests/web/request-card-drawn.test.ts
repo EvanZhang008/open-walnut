@@ -91,6 +91,13 @@ describe.each([['every unread box has its own Acknowledge', true], ['only some d
     expect(host.querySelectorAll('[data-testid="org-thread-entry-ack"]').length).toBe(0)
   })
 
+  it('a decision whose words the summary does not say: they stand over its choices all the same', async () => {
+    const [raw] = shapes['news beside a decision that stands']!
+    await draw(raw, every)
+    expect(host.textContent!.split('Both stand in pots at the nursery.').length - 1, host.textContent!).toBe(1)
+    expect(host.querySelectorAll('[data-testid="org-answer-option"]').length).toBe(2)
+  })
+
   // 2026-12-25: a letter's card showed two choices alone, its words folded away as acknowledged.
   it.each([
     ['a letter', { letter: { id: 'lt-ferns', task: 'task-garden', options: [{ id: 'o1', label: 'A new net' }, { id: 'o2', label: 'Hurdles' }] } }, 'org-thread-letter'],

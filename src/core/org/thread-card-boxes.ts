@@ -39,7 +39,7 @@ import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } fro
 import { cardMessages, carriedNoteText, exchangesOf, hasNodeWords, hisOpener, holdingAckRead, isInterim, summaryAt, summaryUnread, toldWaits, unreadReplyOf } from './thread-view.js';
 import { descriptionOf, noteSeen, splitEarlier, summaryHost, type Described } from './thread-reply-view.js';
 import type { AckSeen } from './thread-answer-ack.js';
-import { askedAfterSummary, decisionApart, decisionEntryOf, decisionMessage, decisionPick, decisionsSaid, decisionWordsOf, inDecision, questionAt, type DecisionSaid, type DecisionShape } from './choice-reads.js';
+import { askedAfterSummary, decisionApart, decisionEntryOf, decisionMessage, decisionPick, decisionsSaid, decisionWordsOf, inDecision, ownWordsApart, questionAt, type DecisionSaid, type DecisionShape } from './choice-reads.js';
 import { standsIn } from './thread-text-stands.js';
 import { choiceReadsRead } from './reads-nothing.js';
 
@@ -434,8 +434,14 @@ function asOneMessage<M extends ViewMessage>(boxes: CardBoxes<M>, one: DecisionS
   const its = (b: CardBox<M>): boolean => (b.kind !== 'opener' || !one.under.length) && b !== boxes.decision && inDecision(b.text, b.messages, one);
   const all = [...boxes.open, ...boxes.earlier];
   const from = all.find((b) => its(b) && (b.messages.length || !one.under.length));
-  if (!from || (!stands && all.filter(its).length < 2 && flat(from.text ?? '') === flat(one.text))) return boxes;
   const text = splitEarlier(one.text).head || one.text.trim();
+  // No box says them: the summary was written anew since, or never held them. The choices still stand under them, and what the
+  // box said till then is a message of its own over them, his choice no read of it (ownWordsApart).
+  if (!from && stands && boxes.decision) {
+    const { text: was, at } = boxes.decision;
+    return was?.trim() && !ownWordsApart(one, was) ? boxes : { ...boxes, decision: { ...boxes.decision, text, ...(was?.trim() ? { more: [{ at, text: was }] } : {}) } };
+  }
+  if (!from || (!stands && all.filter(its).length < 2 && flat(from.text ?? '') === flat(one.text))) return boxes;
   const rest = (bs: CardBox<M>[]): CardBox<M>[] => bs.filter((b) => !its(b));
   if (stands && boxes.decision) return { decision: { ...(from.messages.length && !boxes.decision.messages.length ? from : boxes.decision), kind: 'decision', text, ack: null }, open: rest(boxes.open), earlier: rest(boxes.earlier) };
   const whole = (bs: CardBox<M>[]): CardBox<M>[] => bs.flatMap((b) => (b === from ? [{ ...b, text }] : its(b) ? [] : [b]));
