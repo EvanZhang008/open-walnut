@@ -35,7 +35,7 @@ import type { LetterRecord, NewLetter } from '../../src/core/human-inbox/types.j
 import { cardAsk, pointerTo } from '../../src/core/org/card-pointer.js'
 import { ensureMainTask } from '../../src/core/org/org-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { readThreads } from '../../src/core/org/threads-store.js'
+import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { clearMeaningCache, meaningCheckOn, setMeaningJudgeOverride } from '../../src/core/same-ask-meaning.js'
 import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
 import { SessionHealthMonitor } from '../../src/core/session-health-monitor.js'
@@ -322,6 +322,39 @@ describe('a pointer that names the card ends as a pointer to its letter does', (
     await settle()
     expect((await getTask(s.id)).user_status?.state).toBe('needs')
     expect(notes(s)).toHaveLength(1)
+  })
+
+  it('another card of the main agent, written as the sign-in card ends, is never read as that one filed again', async () => {
+    const l = await codeLetter(WALNUT, 'potting-shed', 'Set a new potting shed code')
+    const card = await cardOf(l)
+    const s = await worker('Plum upload')
+    expect((await report(s, { same_as: card.id })).status).toBe(200)
+    await settle()
+    expect((await getTask(s.id)).user_status?.state).toBe('waiting')
+    const at = new Date().toISOString()
+    const other = { id: 'th-9018001', title: 'Hens on Sunday', titled: true, ask: 'Who feeds the hens on Sunday?', state: 'needs', askId: 'ask-9018001', needsAt: at, createdAt: at, updatedAt: at, by: `task:${main}`,
+      reply: 'They need two scoops.', replyAt: at, reply_by: `task:${main}`, opener: { text: 'The hens need feeding.', at, from: 'node', by: `task:${main}` }, messages: [] } as unknown as OrgThread
+    const put = (threads: OrgThread[]) => writeThreadsFor(main, (cur) => ({ file: { ...cur, threads: [...cur.threads.filter((t) => t.id !== other.id), ...threads] }, out: null, changed: { kind: 'updated', threadId: other.id } }))
+    await put([other])
+    try {
+      await setArchived(l.id, true)
+      await syncSignInCard()
+      expect((await readThreads(main)).threads.find((t) => t.id === other.id)).toMatchObject({ state: 'needs', ask: other.ask })
+      await toldOnce(s, l)
+      expect((await getTask(s.id)).user_status?.state).toBe('needs')
+      // It asks again, and the task names it again: a pointer of now, which is told its own end, never the told one.
+      await setArchived(l.id, false)
+      expect((await cardOf(l)).id).toBe(card.id)
+      expect((await report(s, { same_as: card.id })).status).toBe(200)
+      await settle()
+      const t = await getTask(s.id)
+      expect(t.status_report?.decision_owner).toMatchObject({ taskId: main, thread: card.id })
+      expect(t.status_report?.decision_owner?.told_at).toBeUndefined()
+      expect(t.user_status?.state).toBe('waiting')
+      expect(notes(s)).toHaveLength(1)
+    } finally {
+      await put([])
+    }
   })
 })
 

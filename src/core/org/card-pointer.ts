@@ -160,11 +160,14 @@ export function endedInstead(owner: Task, rows: readonly OrgThread[], ref: Decis
   return card ? filedAfter(served, card).filter((t) => !!t.needsAt && !asksHim(t) && !t.movedTo && !t.mergedInto && !t.askOwner) : [];
 }
 
-/** What an Org node may ask now in place of the pointed decision, read by nobody yet: the card itself in other words, else the cards filed instead of it. */
+/**
+ * What an Org node may ask now in place of the pointed decision, read by nobody yet: the card itself in other words, else the cards filed instead of it.
+ * Never for the sign-in card: Walnut alone writes it, one question all along (sameAsPointed), and its end is told as its letter's (sessions/letter-answered.ts).
+ */
 export function askedInstead(owner: Task, rows: readonly OrgThread[], ref: DecisionPointer): PointedAsk[] {
   const served = askThreadsServed(owner, rows);
   const card = ref.thread ? cardNow(served, ref.thread) : undefined;
-  if (!card || owner.phase === 'COMPLETE' || owner.status === 'done') return [];
+  if (!card || isSignInCard(card) || owner.phase === 'COMPLETE' || owner.status === 'done') return [];
   return (asksHim(card) ? [card] : filedInstead(served, card)).map((c) => cardAsk(owner, c));
 }
 
