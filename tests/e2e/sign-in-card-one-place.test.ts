@@ -497,14 +497,29 @@ describe('a task told to leave its sign-in ask to the card, by its standing mark
     file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, state: 'answered', updatedAt: new Date().toISOString(), closed: { how: by === 'human' ? 'acked' : 'dropped', at: new Date().toISOString(), by } } as OrgThread : t)) }, out: null, changed: { kind: 'updated', threadId: id },
   }))
 
-  it('its letter records the sign-in of this machine: he signed in', async () => {
+  it('its letter records the sign-in of this machine: he signed in on it', async () => {
     const l = await runOut()
     const card = await cardOf(l)
     const s = await worker('Aubergine upload')
     await follows(s, card.id)
     expect(await runStandingEnded()).toEqual([])
     await signsIn(l)
-    expect(await endNote(s, card)).toEqual(['It no longer waits on him there: he signed in.', TRY])
+    expect(await endNote(s, card)).toEqual(['It no longer waits on him there: he signed in on your machine.', TRY])
+  })
+
+  it('letters of two machines on the card, and he signed in on both: the note names the machine of the task that reads it', async () => {
+    const mine = await runOut()
+    await sendLetter({ subject: 'The potting shed sign-in has run out', type: 'review', markdown: 'It has run out.', sender: { sessionId: '99999999-aaaa-4bbb-8ccc-dddddddddddd', host: 'local' },
+      credentialAsk: { host: 'potting-shed', kind: 'ssh-certificate', expiresAt: Date.now() - 60_000 } } as NewLetter)
+    const card = await cardOf(mine)
+    const s = await worker('Marrow upload')
+    await follows(s, card.id)
+    await clearRenewedSignIns({ host: 'potting-shed', expiredBefore: Date.now() + HOUR })
+    await syncSignInCard()
+    // The other machine's sign-in alone ends nothing for this task.
+    expect(await runStandingEnded()).toEqual([])
+    await signsIn(mine)
+    expect(await endNote(s, card)).toEqual(['It no longer waits on him there: he signed in on your machine.', TRY])
   })
 
   it('Walnut closed its own letter, and the card with it: no letter asks, and the note guesses nothing more', async () => {

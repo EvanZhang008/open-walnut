@@ -524,7 +524,7 @@ export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tel
   const closed = why ? `that card ${endWords(why)}` : 'the place was closed or taken back';
   const noAnswer = `${closed}, and no answer of his is recorded there (${read} says why${m.threadId ? '' : '; he may have answered in that task\'s chat'})`;
   if (signIn) {
-    const over = signIn === 'signed_in' ? 'he signed in' : why?.how === 'closed' && why.byHim ? closed : signIn === 'none_asks' ? 'no letter on that card asks for a sign-in any more' : noAnswer;
+    const over = signIn === 'signed_in' ? 'he signed in on your machine' : why?.how === 'closed' && why.byHim ? closed : signIn === 'none_asks' ? 'no letter on that card asks for a sign-in any more' : noAnswer;
     return [first, `It no longer waits on him there: ${over}.`, TRY_AGAIN].join('\n');
   }
   return [
