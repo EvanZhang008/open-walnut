@@ -77,7 +77,7 @@ for (const [w, h] of SIZES) for (const where of WHERE) test(`one read, one left:
     await expect(ack).toHaveCount(1)
     await expect(head).toContainText('Needs you')
     // The server has answered, and the list was read again.
-    await expect.poll(async () => Object.values(((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; status5: { messages: Record<string, string> } }> }).threads.find((t) => t.id === id)!.status5.messages ?? {}).sort()).toEqual(['acknowledged', 'read'])
+    await expect.poll(async () => Object.entries(((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; status5: { messages: Record<string, string> } }> }).threads.find((t) => t.id === id)!.status5.messages ?? {}).flatMap(([k, v]) => (k.startsWith('rp-') ? [v] : [])).sort()).toEqual(['acknowledged', 'read'])
     await expect(head).toContainText('Needs you')
     await pane.getByTestId(where === 'time' ? 'org-threads-view-list' : 'org-threads-view-tree').click()
     await time(page)

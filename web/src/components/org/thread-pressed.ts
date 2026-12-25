@@ -53,8 +53,10 @@ const answeredByServer = (items: readonly Served5[], p: Press): boolean => {
 };
 /** The press reads what its box had said by the time it showed, as the server reads it (thread-requests-write.ts actOn): two updates of a card the agent opened stand in one box, and his press on the first read both here, so the card said Done with one unread (2026-12-25). Pure. */
 const readBy = (t: OrgThread, on: readonly Press[]) => (x: Served5): boolean => on.some((p) => {
-  if (!x.boxes?.includes(p.id)) return false;
   const at = saidAt(x);
+  // The summary he saw, whatever box its words stand in: the server reads it by where it came from (thread-requests-write.ts saidIn). Not with his answer to a decision: news beside it stays his.
+  if (p.id === 'description' && p.at && at === p.at && x.reply?.r.from === 'summary' && !on.some((o) => o.id === DECISION_KEY)) return true;
+  if (!x.boxes?.includes(p.id)) return false;
   if (!p.at || !at || at <= p.at) return true;
   // The very words its answer showed, filed a moment after them.
   const shown = t.messages.find((m) => m.id === p.id)?.answer;

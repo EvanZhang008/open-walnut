@@ -70,7 +70,7 @@ const CARRIED: Record<string, string> = {
 const CANNOT_EXPLAIN = new Set([
   // `t.reportAsk`: when a task's own decision was asked (ThreadDecisionOnly.tsx compares the times), never words; a task's own ask reaches the face through askFaceIn.
   't.reportAsk',
-  't.id', 't.closed', 't.owner', 't.watched', 't.updatedAt', 't.state', 't.snoozed', 't.ackedAt',
+  't.id', 't.closed', 't.owner', 't.watched', 't.updatedAt', 't.state', 't.status5', 't.snoozed', 't.ackedAt',
   // A merged record is drawn as one quiet line, never as a card (and never read: a read needs it open).
   't.mergedInto',
   // Where a thread hangs is said by its parent line (line.title); what can be undone is a fixed label with who did it and a thread by its title.
@@ -105,7 +105,6 @@ const NOT_CARRIED: Record<string, string> = {
   't.tasks': 'chips of the tasks it names, titled from the task store: a name by id, as "a task named by its title" is never a gap',
   't.letter': 'a decision letter is read at its own door with its own face (card-whole.ts door letter)',
   't.choice': 'a Board choice is read at its own door with its own face (card-whole.ts door choice)',
-  't.status5': 'the status word and the dot, which name nothing: no words of the thread',
   't.awaits': 'drawn on an acknowledged card only (ThreadKnown), which no read touches',
   'e.previous': 'what the card said before an answer, folded under it: older words, which the "Earlier" rule says are never a gap',
   'h.answer': 'holding words from a line still at work (isInterim): no result, nothing a summary leans on',

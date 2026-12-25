@@ -70,7 +70,7 @@ function doneOn(m: AckStays, id: string): string {
   if (!s || placeOnly(s)) return '';
   if (s.whole) return s.said && s.pressWords?.length ? WHOLE.card : s.word || s.snoozed || s.folded || s.gone ? WHOLE.other : WHOLE.acks;
   // Not one he only wrote from: his Reply read what the list says it read (ack-stay.ts greyedOn).
-  return (s.pending ? OUT : '') + [...s.boxes].filter((b) => !s.followed?.has(b)).map((b) => `${b}@${s.seen?.get(b) ?? ''}`).join(' ');
+  return (s.pending ? OUT : '') + [...s.boxes].filter((b) => !s.followed?.has(b)).map((b) => `${b}@${s.seen?.get(b) ?? ''}`).join('\n');
 }
 
 /**
@@ -78,7 +78,7 @@ function doneOn(m: AckStays, id: string): string {
  * its head says what is left on it on either design (threads_keys_below or not). 2026-12-24: the agent asked a decision on
  * a card with one greyed message; its box said Need you to decide and the head went on saying Need you to read. Pure.
  */
-export const readsOnly = (done: string): boolean => !!done && !isWhole(done) && !done.split(' ').some((b) => b.startsWith(`${DECISION_BOX}@`));
+export const readsOnly = (done: string): boolean => !!done && !isWhole(done) && !done.split('\n').some((b) => b.startsWith(`${DECISION_BOX}@`));
 
 /** The thread's conversations as they are now (useConversations holds them through his stay). */
 function useConversationsNow(t: OrgThread | undefined): ThreadConversations | null {
@@ -106,7 +106,7 @@ export function useHeadStatus(t: OrgThread | undefined): { status: HeadStatus; w
   const id = t?.id ?? '';
   const done = useAckStaysOf((m) => doneOn(m, id));
   const whole = isWhole(done), out = done.startsWith(OUT);
-  const pressed = useMemo(() => (done && !whole ? done.slice(out ? OUT.length : 0).split(' ') : null), [done, whole, out]);
+  const pressed = useMemo(() => (done && !whole ? done.slice(out ? OUT.length : 0).split('\n') : null), [done, whole, out]);
   // What his presses leave on it, from the one status list (stay-head-part.ts): the head says it from his press on, his
   // Acknowledge of the last message or of the whole card too, before the server has answered.
   const left = useMemo(() => (t && c?.of && (below || readsOnly(done)) ? headLeft(t, done === WHOLE.card ? 'card' : done === WHOLE.acks ? 'acks' : pressed) : null), [t, c, below, done, pressed]);

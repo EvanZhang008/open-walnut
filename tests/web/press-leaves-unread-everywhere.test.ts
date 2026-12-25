@@ -70,6 +70,15 @@ describe('one message read, another waiting', () => {
       expect(asksHim(filed(t, reads), press), 'as the server answered').toBe(true)
     })
   }
+  // The other way: his last press ends it, at the press and once the server has it.
+  for (const [kind, { t, presses }] of Object.entries(KINDS)) if (presses.length > 1) for (const [place, asksHim] of Object.entries(PLACES)) for (const { press, reads } of presses.slice(0, 2)) {
+    it(`${kind}: ${place}, the last one read (${press.id}, ${reads})`, () => {
+      const before = filed(t, reads === 'A1' ? 'A2' : 'A1')
+      if (!place.startsWith('Time')) expect(asksHim(before, press), 'at his press').toBe(false)
+      const { status5: _s, ...bare } = before as unknown as Record<string, unknown>
+      expect(asksHim(filed(bare, reads), press), 'as the server answered').toBe(false)
+    })
+  }
   it('the Time view asks the row the server has, never his presses', () => {
     const src = readFileSync(fileURLToPath(new URL('../../web/src/components/org/OrgThreads.tsx', import.meta.url)), 'utf8')
     expect(src).toMatch(/const leftOf = [^\n]*leftOnPress\([^\n]*given\.threads[^\n]*, \[\]\)\.his/)
