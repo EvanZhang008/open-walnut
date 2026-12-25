@@ -47,7 +47,7 @@ export function EachResponse({ t, each, leave, read, only, when, children }: Eac
     <div className="org-request-response" data-testid="org-request-response" data-each={status} data-needs-him={status === 'read' ? '' : undefined} data-reply={own?.id} {...(status === 'acknowledged' ? { 'data-read': '' } : {})}>
       {children}
       <div className="org-request-foot">
-        <span className="org-request-when">{when}{status && !label && !(only && done) && <> {'\u00b7'} <span className="org-request-says" data-needs={status === 'read' ? '' : undefined}>{eachWord(status)}</span></>}</span>
+        <span className="org-request-when">{when}{status && !label && !(only && done) && <> {'\u00b7'} <span className="org-request-says" data-needs={status === 'read' ? '' : undefined}>{eachWord(status, each.ended)}</span></>}</span>
         {own && !only && <CardWriteFailure failure={leave.failure} box={own.id} />}
         <span className="org-request-foot-end">{end}</span>
       </div>

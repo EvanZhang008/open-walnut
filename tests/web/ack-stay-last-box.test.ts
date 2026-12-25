@@ -127,7 +127,7 @@ describe('his press on a card\'s last box greys that box, never the card on a gu
     const src = blankComments(fs.readFileSync('web/src/components/org/useAckStay.tsx', 'utf8'))
     expect(src).toMatch(/const whole = how === 'ack' && box === undefined;/)
     expect(src).toMatch(/last \? stayLastBox\(/)
-    expect(src).toMatch(/else if \(last\) setHeld\(\(h\) => \(\{ key: h\.key, m: boxPressAnswered\(h\.m, threadId, !none, Date\.now\(\)\) \}\)\);/)
+    expect(src).toMatch(/else if \(last\) setHeld\(\(h\) => \(\{ key: h\.key, m: boxPressAnswered\(h\.m, threadId, !none, Date\.now\(\), owed\) \}\)\);/)
     // That press is held by its stay (`held`): the store takes the card only once the server read it.
     expect(src).toMatch(/last \? \{ \.\.\.opts, held: true, skipped:/)
   })

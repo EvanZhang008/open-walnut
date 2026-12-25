@@ -315,7 +315,7 @@ describe('how a question that waits no more ended (status5.ended, decision-ended
     ['his own words', opened({ at: at(5), how: 'choice' }, { 'rp-ask': 'replied', opener: 'replied' }), { how: 'replied' }, 'Replied'],
     ['told of the first post alone', opened(chose, { opener: 'replied' }), { how: 'replied', pick: 'Leave the bench' }, 'Replied (Chose Leave the bench)'],
     ['told by the first post\'s own id', opened(chose, { 'tm-post': 'replied' }), { how: 'replied', pick: 'Leave the bench' }, 'Replied (Chose Leave the bench)'],
-    ['withdrawn: it says nothing, he pressed nothing', opened(undefined, { 'rp-ask': 'history', opener: 'history' }), { how: 'history' }, ''],
+    ['withdrawn: he pressed nothing, and it says why it asks no more', opened(undefined, { 'rp-ask': 'history', opener: 'history' }), { how: 'history' }, 'No longer asked'],
   ])('%s', (_name, t, ended, word) => {
     const s = says(t)!;
     expect(s).toEqual({ status: 'acknowledged', ended });

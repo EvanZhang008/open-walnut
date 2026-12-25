@@ -302,9 +302,14 @@ export function othersWait(m: AckStays, id: string, acks: readonly { id: string;
   return acks.some((a) => !boxGreyed(m, id, a.id, a.at));
 }
 
-/** What his presses greyed on the stay `s`, each box with the time it showed, his choice on the decision among them. Pure. */
-export const greyedOn = (s: Pick<Stay, 'boxes' | 'said' | 'seen'> | undefined): Press[] =>
-  s ? [...new Set([...s.boxes, ...(s.said ? [DECISION_BOX] : [])])].map((id) => { const at = s.seen?.get(id); return { id, ...(at ? { at } : {}) }; }) : [];
+/**
+ * What his presses greyed on the stay `s`, each box with the time it showed, his choice on the decision among them. Not the
+ * boxes he only wrote from (`followed`): his Reply reads the message it answers and no other of that box, and the row says
+ * which as soon as it is sent. Counted as the whole box read, his next press found nothing left and greyed the card whole,
+ * "Snoozed" at its head, with a message in it still unread (2026-12-25). Pure.
+ */
+export const greyedOn = (s: Pick<Stay, 'boxes' | 'said' | 'seen' | 'followed'> | undefined): Press[] =>
+  s ? [...new Set([...[...s.boxes].filter((id) => !s.followed?.has(id)), ...(s.said ? [DECISION_BOX] : [])])].map((id) => { const at = s.seen?.get(id); return { id, ...(at ? { at } : {}) }; }) : [];
 
 /**
  * Something on the card `id` besides what he presses now (`pressing`) is still his to read or to decide. The one
@@ -419,12 +424,14 @@ export function stayLastBox(m: AckStays, row: OrgThread, ackId: string | readonl
  * The server answered his press on the card's last box (stayLastBox): `read`, it read it, so the card is
  * his Acknowledge and greys whole, as it stood at his press (the timer starts again at `now`); else
  * (nothing read: its entry filed anew since he saw it) only that box stays greyed as he saw it, and the
- * card is drawn as the list holds it, the new words a live box of their own. Pure.
+ * card is drawn as the list holds it, the new words a live box of their own. `owed`: the thread as the server answered
+ * it still has a message for him (thread-pressed.ts leftOnPress), so only what he pressed is grey and the card keeps its place. Pure.
  */
-export function boxPressAnswered(m: AckStays, id: string, read: boolean, now: number): AckStays {
+export function boxPressAnswered(m: AckStays, id: string, read: boolean, now: number, owed = false): AckStays {
   const s = m.stays.get(id);
   if (!s?.pending) return m;
   const rest = unpend(s);
+  if (read && owed) return { ...m, stays: new Map(m.stays).set(id, { ...rest, kept: true }) };
   // On a card held by his choice that box stays greyed on its own, the card as at his choice: its
   // Undo then takes back that box only, never the choice (2026-12-09, the Undo meets the choice stay).
   if (!read || rest.said) return { ...m, stays: new Map(m.stays).set(id, rest) };

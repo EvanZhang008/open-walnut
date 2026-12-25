@@ -13,7 +13,7 @@ import { REPLIED_WORD, choseWord } from './stay-words';
 export type EndedHow = 'replied' | 'history';
 /** Keyed as `status5.messages` and `status5.boxes` are: a reply's rp-, the first post's own id, `opener`. */
 export type EndedMessages = Record<string, EndedHow>;
-export interface Ended { how: EndedHow; /** The label of the option he picked; none: words of his own. */ pick?: string }
+export interface Ended { how: EndedHow; /** The label of the option he picked; none: words of his own. */ pick?: string; /** Another question came after it. */ newer?: true }
 
 type Holder = { id?: string; replies?: ThreadReply[] };
 const holdersOf = (t: Pick<OrgThread, 'opener' | 'messages'>): Holder[] => [...(t.opener ? [t.opener as Holder] : []), ...(t.messages as readonly Holder[])];
@@ -34,7 +34,11 @@ export const pickKept = (r: ThreadReply, beside: readonly ThreadReply[]) => r.ac
 /** How the message under `key` ended; undefined: it did not, it asked nothing, or the server does not say. `r`: its reply, when the caller has it. */
 export function endedOf(t: OrgThread & { status5?: object & { ended?: EndedMessages } }, key: string | undefined, r?: ThreadReply): Ended | undefined {
   const how = key === undefined ? undefined : t.status5?.ended?.[key];
-  if (how !== 'replied') return how === 'history' ? { how } : undefined;
+  if (how === 'history') {
+    const at = r?.at ?? holdersOf(t).flatMap((h) => h.replies ?? []).find((x) => x.id === key)?.at ?? t.opener?.at ?? '';
+    return { how, ...(holdersOf(t).some((h) => h.replies?.some((x) => x.kind === 'ask' && x.at > at)) ? { newer: true } : {}) };
+  }
+  if (how !== 'replied') return undefined;
   const on = holdersOf(t).find((h) => (r ? h.replies?.includes(r) : h.replies?.some((x) => x.id === key)) || (h === t.opener && (key === OPENER_KEY || key === h.id)));
   const replies = on?.replies ?? [], asked = r ?? replies.find((x) => x.id === key);
   // Told of the first post itself: the question is that post, kept as a reply under it.
@@ -42,5 +46,5 @@ export function endedOf(t: OrgThread & { status5?: object & { ended?: EndedMessa
   return { how, ...(pick ? { pick: pick.label } : {}) };
 }
 
-/** What a message that ended so says of itself: his answer, with the option he picked. One that is history says nothing. */
-export const endedWord = ({ how, pick }: Ended): string => (how === 'history' ? '' : pick ? `${REPLIED_WORD} (${choseWord(pick)})` : REPLIED_WORD);
+/** What a message that ended so says of itself: his answer, with the option he picked, or why it asks him no more. */
+export const endedWord = ({ how, pick, newer }: Ended): string => (how === 'history' ? (newer ? 'Replaced by a newer question' : 'No longer asked') : pick ? `${REPLIED_WORD} (${choseWord(pick)})` : REPLIED_WORD);

@@ -28,7 +28,7 @@ import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-le
 import { ackAnswersPatch } from './thread-card-ack';
 import { APPROVED_WORD, DENIED_WORD, REPLIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, pressWordsOn, stayFolded, approvalNews, elseWaits, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayAside, stayApproved, undoOf, undoWaits, type AckStays, type FiledPress, rowOf } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, pressWordsOn, stayFolded, approvalNews, elseWaits, greyedOn, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayAside, stayApproved, undoOf, undoWaits, type AckStays, type FiledPress, rowOf } from './ack-stay';
 import { pressRecordOf } from './ack-stay-place';
 import { cameSince, leftOnPress, saidWithDecision } from './thread-pressed';
 export { pressRecordOf };
@@ -265,10 +265,13 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // (two in one frame) still makes his last box the card's whole Acknowledge; one read already is skipped.
     const seen = patch.ack_answers ?? [];
     const stay = latest.current.stays.get(threadId);
-    const before = stay && !stay.whole && seen.length ? (boxSeen.current.get(threadId) ?? []).filter((s) => stay.boxes.has(s.id)) : [];
+    // One he only wrote from is read as far as the list says it is (ack-stay.ts greyedOn).
+    const before = stay && !stay.whole && seen.length ? (boxSeen.current.get(threadId) ?? []).filter((s) => stay.boxes.has(s.id) && !stay.followed?.has(s.id)) : [];
     const all = [...before, ...seen];
     const judged = before.length ? { ...patch, ...ackAnswersPatch(all) } : patch;
-    const how = row && now && !opts?.quiet && patch.close !== 'dropped' ? patchLeaves(judged, now, live ?? undefined) : undefined;
+    const leaves = row && now && !opts?.quiet && patch.close !== 'dropped' ? patchLeaves(judged, now, live ?? undefined) : undefined;
+    // While one message of the card is his, a press on others greys those alone, whatever group the card goes to for it.
+    const how = leaves === 'ack' && !patch.close && seen.length > 0 && leftOnPress(now!, [...greyedOn(stay), ...seen]).his ? null : leaves;
     // His Acknowledge of the card (it greys whole), or of boxes that leave it while it stays for him (they
     // grey in it). A box's own press greys that box only, also on the card's last box: the card greys
     // whole once the server says it read it (stayLastBox, boxPressAnswered; 2026-12-08 review R1).
@@ -308,8 +311,9 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // The server's record of this press (OrgThread.ackUndo): what its Undo names (ack-stay.ts pressFiled).
     let filed: FiledPress | undefined;
     const named = patch.ack_answers?.map((a) => a.id) ?? (patch.ack_answer !== undefined ? [patch.ack_answer] : []);
-    const onFiled = (t: OrgThread | undefined) => { filed = filedPress(t, named); };
-    const onSaved = (t: OrgThread | undefined) => { moved = !!t && !!now && cardMoves(now, t, live ?? undefined); owed = !!t && leftOnPress(t, []).his; onFiled(t); opts?.saved?.(t); };
+    // What is left for him is the server's word, the row it answers with, whatever the page guessed at the press.
+    const onFiled = (t: OrgThread | undefined) => { filed = filedPress(t, named); if (t) owed = leftOnPress(t, []).his; };
+    const onSaved = (t: OrgThread | undefined) => { moved = !!t && !!now && cardMoves(now, t, live ?? undefined); onFiled(t); opts?.saved?.(t); };
     const keep = (t: OrgThread | undefined) => { onFiled(t); opts?.saved?.(t); };
     const told: WriteOpts | undefined = last ? { ...opts, held: true, skipped: onSkipped, saved: keep } : oneBox ? { ...opts, skipped: onSkipped, saved: onSaved } : whole || boxes ? { ...opts, saved: keep } : snooze ? { ...opts, saved: (t) => { if (t?.snoozed) snoozedTo.current.set(threadId, t.snoozed.until); opts?.saved?.(t); } } : opts;
     const end = beginOut(out.current, threadId);
@@ -326,7 +330,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
       }
       if (aside && !ok) setHeld((h) => ({ key: h.key, m: asideRefused(h.m, threadId, stay) }));
       if ((whole || boxes) && !ok) setHeld((h) => ({ key: h.key, m: refusePress(h.m, threadId, boxes) }));
-      else if (last) setHeld((h) => ({ key: h.key, m: boxPressAnswered(h.m, threadId, !none, Date.now()) }));
+      else if (last) setHeld((h) => ({ key: h.key, m: boxPressAnswered(h.m, threadId, !none, Date.now(), owed) }));
       else if (oneBox && moved && !none) {
         setHeld((h) => ({ key: h.key, m: boxPressMoved(h.m, row!, owed, Date.now()) }));
         // The card greys whole: its own label takes the place of the box's, which held the focus.

@@ -69,7 +69,8 @@ function doneOn(m: AckStays, id: string): string {
   const s = id ? m.stays.get(id) : undefined;
   if (!s || placeOnly(s)) return '';
   if (s.whole) return s.said && s.pressWords?.length ? WHOLE.card : s.word || s.snoozed || s.folded || s.gone ? WHOLE.other : WHOLE.acks;
-  return (s.pending ? OUT : '') + [...s.boxes].map((b) => `${b}@${s.seen?.get(b) ?? ''}`).join(' ');
+  // Not one he only wrote from: his Reply read what the list says it read (ack-stay.ts greyedOn).
+  return (s.pending ? OUT : '') + [...s.boxes].filter((b) => !s.followed?.has(b)).map((b) => `${b}@${s.seen?.get(b) ?? ''}`).join(' ');
 }
 
 /**

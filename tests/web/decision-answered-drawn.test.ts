@@ -236,6 +236,6 @@ describe.each(KINDS)('%s', (kind) => {
     // Withdrawn, or another took its place: history, with nothing he pressed.
     await draw(withEnded(after, 'history'), true)
     await openAll()
-    expect(decision(), 'history').toMatchObject({ options: [], picked: [], word: '' })
+    expect(decision(), 'history').toMatchObject({ options: [], picked: [], word: kind === 'a Board choice' ? '' : 'No longer asked' })
   })
 })

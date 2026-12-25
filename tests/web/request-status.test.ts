@@ -13,7 +13,7 @@ import { DECISION_KEY, status5Of } from '../../src/core/org/thread-status5'
 import type { ReplyAct, ReplyKind } from '../../src/core/org/thread-requests'
 import { setAckEveryCard } from '../../web/src/components/org/ack-every-card'
 import { cardBoxStatus, cardHeadStatus, conversationsOf, greyBox, heldHeadStatus, onMessage, STATUS_LOOK } from '../../web/src/components/org/conversation-status'
-import { eachOf } from '../../web/src/components/org/request-each'
+import { eachOf, eachWord } from '../../web/src/components/org/request-each'
 import { requestBoxes } from '../../web/src/components/org/request-one-answer'
 import { headOfBox, requestHeads } from '../../web/src/components/org/request-runs'
 import { everyBoxAck } from '../../web/src/components/org/thread-card-ack'
@@ -292,5 +292,27 @@ describe('any thread', () => {
       }
     }
     expect([...wrong.keys()]).toEqual([])
+  })
+})
+
+describe('every message of a card has a status (2026-12-25, the user: "should every message not have a status?")', () => {
+  const at = (min: number) => new Date(Date.parse('2026-12-25T09:00:00.000Z') + min * 60_000).toISOString()
+  const say = (name: string, min: number, text: string, more: object = {}) => ({ id: `rp-0b00000000${name.toLowerCase()}`, name, from: 'summary', kind: 'update', at: at(min), filedAt: at(min), text, ...more })
+  const ask = (name: string, min: number, text: string, askId: string, more: object = {}) => say(name, min, text, { from: 'ask', kind: 'ask', ask: text, askId, options: ['Yes', 'No'], ...more })
+  const card = (messages: object[], more: object = {}) => ({ id: 'th-0b0000000000', title: 'Shed roof', state: 'needs', askId: 'ask-new', createdAt: at(-90), updatedAt: at(0), messages, ...more })
+  const his = (id: string, req: number, min: number, text: string, replies: object[]) => ({ id, at: at(min), text, via: 'chat', by: 'human', req, n: req, replies })
+  const served = (t: object, ended?: Record<string, 'replied' | 'history'>) => ({ ...t, status5: { ...status5Of(t as never, Date.parse(at(1))), ...(ended ? { ended } : {}) } }) as never
+  const OLD = 'Felt or tiles for the roof?', NEW = 'Tiles: red or grey?'
+  const t = card([his('tm-0b0000000001', 1, -60, 'Mend the shed roof.', [ask('A1', -50, OLD, 'ask-old', { acted: { at: at(-20), how: 'legacy' } }), say('A2', -40, 'The ladder is up.', { acted: { at: at(-20), how: 'ack' } }), ask('A3', -10, NEW, 'ask-new')])])
+  const box = { messages: [{ id: 'tm-0b0000000001' }] } as never
+  it('a question another one replaced says so, and is done with', () => {
+    expect(eachOf(served(t), box, { text: OLD, at: at(-50) } as never)).toMatchObject({ status: 'acknowledged', acks: [] })
+    const each = eachOf(served(t, { 'rp-0b00000000a1': 'history' }), box, { text: OLD, at: at(-50) } as never)
+    expect(eachWord(each.status!, each.ended)).toBe('Replaced by a newer question')
+    const said = eachOf(served(t, { 'rp-0b00000000a1': 'replied' }), box, { text: OLD, at: at(-50) } as never)
+    expect(eachWord(said.status!, said.ended)).toBe('Replied')
+  })
+  it('the question that stands is asked by its own box, never as a message beside it', () => {
+    expect(eachOf(served(t), box, { text: NEW, at: at(-10) } as never).status).toBeUndefined()
   })
 })
