@@ -5,6 +5,8 @@
  * user: "nothing is sent until I press send").
  */
 import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import { placePrefill } from '@/components/chat/prefill-place';
 import { buildPassagePrefill } from '@/components/sessions/diffPrefill';
 
@@ -23,6 +25,30 @@ describe('placePrefill', () => {
     expect(placePrefill('attach', 'why does this fail?  \n', 'B1\n')).toEqual({ text: 'why does this fail?\n\nB1\n', caret: 'end' });
     const once = placePrefill('attach', '', 'B1\n').text;
     expect(placePrefill('attach', once, 'B2\n').text).toBe('B1\n\nB2\n');
+  });
+
+  it('restore keeps what was typed and puts the message handed back after it, the caret at the end', () => {
+    // 2026-12-25: a rewind's text replaced a sentence he had half typed.
+    expect(placePrefill('restore', 'half-typed thought', 'stake the dahlias')).toEqual({ text: 'half-typed thought\n\nstake the dahlias', caret: 'end' });
+    expect(placePrefill('restore', '', 'stake the dahlias')).toEqual({ text: 'stake the dahlias', caret: 'end' });
+    expect(placePrefill('restore', '  \n', 'stake the dahlias').text).toBe('stake the dahlias');
+    // Every word typed is kept, over several lines, with its own start.
+    expect(placePrefill('restore', '\n first line\n\nsecond  line \n', 'one\n\ntwo').text).toBe('\n first line\n\nsecond  line\n\none\n\ntwo');
+    // A long draft: the message stands last, where the box scrolls to and the caret goes.
+    const long = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join('\n');
+    const placed = placePrefill('restore', long, 'stake the dahlias');
+    expect(placed.text.startsWith(`${long}\n\n`)).toBe(true);
+    expect(placed.text.endsWith('stake the dahlias')).toBe(true);
+    expect(placed.caret).toBe('end');
+    // The box already holds that message (recalled, then taken back): once.
+    expect(placePrefill('restore', ' stake the dahlias\n', 'stake the dahlias').text).toBe('stake the dahlias');
+    // Words typed after a recalled copy of it are a draft like any other.
+    expect(placePrefill('restore', 'stake the dahlias today', 'stake the dahlias').text).toBe('stake the dahlias today\n\nstake the dahlias');
+  });
+
+  it('a block from beside the chat lands after a sentence already begun: a code selection as a terminal block', () => {
+    expect(placePrefill('attach', 'why is this slow', 'About src/x.ts:10 `foo`: ')).toEqual({ text: 'why is this slow\n\nAbout src/x.ts:10 `foo`: ', caret: 'end' });
+    expect(placePrefill('attach', '', 'About src/x.ts:10 `foo`: ')).toEqual({ text: 'About src/x.ts:10 `foo`: ', caret: 'end' });
   });
 
   it('append joins the sentence in progress with one space', () => {
@@ -81,5 +107,50 @@ describe('placePrefill', () => {
       '',
       '',
     ].join('\n'));
+  });
+});
+
+/**
+ * Only the 'replace' mode throws typed words away, and the default mode of a prefill is 'replace'.
+ * So every file that hands a composer a prefill is listed here with the mode it uses, and the ones
+ * that replace say why nothing typed can be in the box. A new file, or a session composer that
+ * replaces again, fails until it keeps what is typed or is listed with its reason.
+ */
+describe('a prefill never throws away what he typed', () => {
+  const WEB = path.resolve(__dirname, '../../web/src');
+  const sources = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const at = path.join(dir, e.name);
+    if (e.isDirectory()) return sources(at);
+    return /\.tsx?$/.test(e.name) ? [at] : [];
+  });
+  const read = (rel: string) => fs.readFileSync(path.join(WEB, rel), 'utf8');
+
+  it('the files that hand a composer a prefill are the listed ones', () => {
+    const REPLACES: Record<string, string> = {
+      // Its "@Name" pick writes the whole text again, built from what the box holds.
+      'components/topics/TopicComposer.tsx': 'replace',
+      // Its seeds are offered and taken only while the box is empty.
+      'components/sessions/DraftSessionPanel.tsx': 'replace',
+      // It puts back a question its own send took and could not use: the box emptied as it handed
+      // the words over, and takes no typing while the conversation opens.
+      'components/tasks/AgentSearchFollowUp.tsx': 'replace',
+      // Every mode but 'replace' (below).
+      'components/sessions/SessionPanel.tsx': 'keeps',
+    };
+    const hands = sources(WEB).filter((f) => /\bprefillText[=:]/.test(fs.readFileSync(f, 'utf8')))
+      .map((f) => path.relative(WEB, f).split(path.sep).join('/'))
+      .filter((rel) => rel !== 'components/chat/ChatInput.tsx');
+    expect(hands.sort()).toEqual(Object.keys(REPLACES).sort());
+    expect(read('components/sessions/DraftSessionPanel.tsx')).toMatch(/if \(!text\.trim\(\)\) setPrefill\(/);
+  });
+
+  it('a session\'s composer gets no prefill in the mode that replaces: a rewind\'s text is placed by the restore rule, in place and into a copy', () => {
+    const panel = read('components/sessions/SessionPanel.tsx');
+    expect(panel).not.toMatch(/setPrefillMode\(\s*'replace'\s*\)/);
+    const rewound = panel.slice(panel.indexOf('onRewound={(result) => {'));
+    expect(rewound).toMatch(/setPrefillMode\('restore'\)/);
+    expect(rewound).toMatch(/writeDraft\(sessionDraftKey\(result\.sessionId\), placePrefill\('restore', typed, result\.restoredPrompt\)\.text\)/);
+    // The one write of a rewind's text into a draft key goes through that rule.
+    expect(rewound.slice(0, rewound.indexOf('onSessionReplaced')).match(/writeDraft\(/g)).toHaveLength(1);
   });
 });

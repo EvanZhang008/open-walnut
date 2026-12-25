@@ -380,7 +380,10 @@ interface ChatInputProps {
    *  (separated by one space) with the caret at the end: a reference pill quoted
    *  in from elsewhere joins the sentence in progress. 'stack' (the transcript's
    *  Quote / Comment) leads like 'keep-draft' until the box holds a quote, then
-   *  appends, so collected quotes keep their order (prefill-place.ts). Default 'replace'. */
+   *  appends, so collected quotes keep their order. 'attach' and 'restore' keep the
+   *  typed text too (prefill-place.ts has every rule). Default 'replace', the one
+   *  mode that throws typed words away: only for a box that holds none, or a text
+   *  built from what it holds. */
   prefillMode?: PrefillMode;
   /** Bump this (monotonic, >0) to focus the box and LEAVE THE DRAFT ALONE. The
    *  thread-anchor path needs this: "Ask about this passage" moves the user to the

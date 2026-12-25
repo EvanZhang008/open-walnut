@@ -9,10 +9,20 @@
  *               the message like keep-draft; once the box holds a quote, each new
  *               one goes at the END, so quotes and their comments read in the order
  *               they were added, however many the user collects before sending
- *   attach      a block added from beside the chat (terminal output): always after
- *               what is typed, as its own paragraph, so blocks read in the order added
+ *   attach      a block added from beside the chat (terminal output, a selection in
+ *               Changed or Files): always after what is typed, as its own paragraph,
+ *               so blocks read in the order added
+ *   restore     a message handed back to be sent again (a rewind): after what is
+ *               typed, as its own paragraph, the caret at its end, where the box
+ *               scrolls to (placed first, a draft of four lines or more pushed it
+ *               out of view); a box that already holds exactly that message keeps
+ *               it once
+ *
+ * Only 'replace' throws typed words away. A session's composer never gets it
+ * (tests/web/prefill-place.test.ts): 2026-12-25, a rewind's text and a code selection
+ * each replaced a sentence he had half typed.
  */
-export type PrefillMode = 'replace' | 'keep-draft' | 'append' | 'stack' | 'attach';
+export type PrefillMode = 'replace' | 'keep-draft' | 'append' | 'stack' | 'attach' | 'restore';
 
 export interface PlacedPrefill {
   text: string;
@@ -37,6 +47,11 @@ export function placePrefill(mode: PrefillMode, typed: string, prefill: string):
   if (mode === 'attach') {
     const head = typed.replace(/\s+$/, '');
     return { text: head ? `${head}\n\n${prefill}` : prefill, caret: 'end' };
+  }
+  if (mode === 'restore') {
+    const head = typed.replace(/\s+$/, '');
+    const alone = !head.trim() || head.trim() === prefill.trim();
+    return { text: alone ? prefill : `${head}\n\n${prefill}`, caret: 'end' };
   }
   if (mode === 'stack' && holdsQuote(typed)) {
     return { text: `${typed.replace(/\s+$/, '')}\n\n${prefill}`, caret: 'end' };

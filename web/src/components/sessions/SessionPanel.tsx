@@ -102,7 +102,7 @@ import { ChatInput } from '@/components/chat/ChatInput';
 import { SavedStrip } from '@/components/chat/SavedStrip';
 import { useSavedMessages } from '@/hooks/useSavedMessages';
 import { keepCommandFirst } from '@/components/chat/leading-command';
-import type { PrefillMode } from '@/components/chat/prefill-place';
+import { placePrefill, type PrefillMode } from '@/components/chat/prefill-place';
 import { SideQuestionDrawer } from '@/components/sessions/SideQuestionDrawer';
 import { SESSION_NOTE_LABEL, SIDE_CHAT_LABEL } from '@/components/chat/composer-words';
 import { useLabelReader } from '@/hooks/useEntityLabels';
@@ -116,7 +116,7 @@ import { useSlashCommands } from '@/hooks/useSlashCommands';
 import { useSessionHistory } from '@/hooks/useSessionHistory';
 import { observeSessionOpen } from '@/utils/session-open-latency';
 import type { ImageAttachment } from '@/api/chat';
-import { settleConfirmedDrafts, writeDraft, type DraftOrigin } from '@/utils/drafts';
+import { settleConfirmedDrafts, shownDraft, writeDraft, type DraftOrigin } from '@/utils/drafts';
 import { useEvent } from '@/hooks/useWebSocket';
 import { fetchSession, peekSessionRecord, keepSessionRecord, executePlanContinue, executePlanSession, updateSession, restartSession, recheckSession, investigateSession, type ContinueInNewFolderResult } from '@/api/sessions';
 import { FolderGoneBanner } from './FolderGoneBanner';
@@ -1626,6 +1626,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // letter instead of the list.
   // ChatInput prefill driver — selecting code in the diff drops a prompt into the
   // existing input (no new chat, no fork; goes to the main agent via normal send).
+  // No caller here hands a prefill in the mode that replaces: what he typed stays
+  // in the box, whatever is put beside it (prefill-place.ts).
   const [prefillText, setPrefillText] = useState<string | undefined>(undefined);
   const [prefillNonce, setPrefillNonce] = useState(0);
   const [prefillMode, setPrefillMode] = useState<PrefillMode>('replace');
@@ -1634,7 +1636,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     // whole filesystem and hands an absolute one. Shorten against the session cwd so
     // a quote reads the same from either surface (a path outside the cwd stays absolute).
     setPrefillText(buildSelectionPrefill(displayPathForPrefill(filePath, session?.cwd), line, code));
-    setPrefillMode('replace');
+    // After what is typed, as its own paragraph ('attach', as a terminal block): the
+    // caret lands after its colon, and a sentence he had begun is still above it.
+    setPrefillMode('attach');
     setPrefillNonce((n) => n + 1);
     // REVEAL the composer first: while the chat column is collapsed it is
     // `display:none`, so ChatInput's focus() lands on <body> and every keystroke
@@ -3581,19 +3585,25 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
               // The rewound message comes BACK to the composer to edit and
               // resend — the whole point of a rewind, and what the CLI's own
               // /rewind does. rewindEpoch only remounts the timeline, so the
-              // composer is alive to receive this.
+              // composer is alive to receive this. What he had typed there stays,
+              // above the message ('restore'): 2026-12-25, it replaced a half-typed draft.
               if (result.restoredPrompt) {
                 setPrefillText(result.restoredPrompt);
-                setPrefillMode('replace');
+                setPrefillMode('restore');
                 setPrefillNonce((n) => n + 1);
                 revealChatForPrefill(true);
               }
               return;
             }
             // Fork: the new session's composer has not mounted yet, so hand the
-            // message over through the draft key it reads on mount.
+            // message over through the draft key it reads on mount, after what he
+            // had typed in this session's box (the column shows the copy from here
+            // on; this session keeps its own draft too).
             // (Storage off: the copy just opens with an empty box.)
-            if (result.restoredPrompt) writeDraft(sessionDraftKey(result.sessionId), result.restoredPrompt);
+            if (result.restoredPrompt) {
+              const typed = shownDraft(sessionDraftKey(sessionId));
+              writeDraft(sessionDraftKey(result.sessionId), placePrefill('restore', typed, result.restoredPrompt).text);
+            }
             // Fork: the rewound session is a NEW id continuing the same task, so
             // the column swaps onto it (no second panel for the same work). The
             // shorter transcript + restored code is the receipt; no toast.
