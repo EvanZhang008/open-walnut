@@ -276,7 +276,8 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
     if (m && runCrash.test(m[1]!)) { crashes.push(m[1]!); return false }
     // A link or another kind of entry there is the same case as a file (run 6aeaf8: 437 links of a deploy's build clone read as unknown).
     const any = /^([a-z]) (.+)$/.exec(l.trimEnd())
-    if (any && MAC_USER_TEMP.test(any[2]!)) { inTemp.push(any[1] === 'f' ? any[2]! : `${any[2]!} (type ${any[1]})`); return false }
+    // One whose name carries a run's (wrb-<run>) may be left by the run: never here, it stays of unknown source.
+    if (any && MAC_USER_TEMP.test(any[2]!) && !/wrb-[0-9a-f]+/.test(any[2]!)) { inTemp.push(any[1] === 'f' ? any[2]! : `${any[2]!} (type ${any[1]})`); return false }
     const op = m ? byOperatorStep(m[1]!, mtimes.get(m[1]!), before.home, steps, Number.isFinite(after.nowMs) ? Math.floor(after.nowMs / 1000) : undefined) : null
     if (op === 'window') { byOperator.push(m![1]!); return false }
     if (op === 'outside' || op === 'no-mtime') notInWindow.set(m![1]!, op)
@@ -308,6 +309,7 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const reasonOf = new Map<string, string>()
   const w = { ...sorted, unknown: sorted.unknown.filter((e) => {
     const file = e.replace(/ \(type \w\)$/, '')
+    if (MAC_USER_TEMP.test(file)) { reasonOf.set(file, '; its name carries a run\'s name (wrb-<run>)'); return true }
     if (file === prefDecoy) { bySelfTest.push(file); return false }
     if (prefFile.test(file)) {
       if (prefNamesRun(file)) { reasonOf.set(file, '; a preference whose domain names the run'); return true }

@@ -107,19 +107,15 @@ export const SELFTEST_WRITE_DECOY = /^\/(?:private\/)?tmp\/wrb-[0-9a-f]+-decoy-w
 
 /** What the Mac's own deploy keeps in the account's temp folder (scripts/deploy-committed.sh, scripts/dev-prod.sh). */
 const DEPLOY_TEMP = /^open-walnut-(?:build|stage|dev-prod)\./
-/**
- * The entries of the per-user temp folder by the first name under it, most first, so a person reads who wrote where: a name that carries
- * a run's (wrb-<run>) by itself and first, the deploy's named as such.
- */
+/** The entries of the per-user temp folder by the first name under it, most first, so a person reads which programs wrote there. */
 export function tempGroups(entries: readonly string[], most = 8): string[] {
   const n = new Map<string, number>()
   for (const e of entries) {
     const top = e.replace(/ \(type \w\)$/, '').split('/T/')[1]!.split('/')[0]!
-    const key = /wrb-[0-9a-f]+/.test(e) ? `${top} (NAMES A RUN)` : DEPLOY_TEMP.test(top) ? "the Mac's own deploy (open-walnut-build, -stage, -dev-prod)" : top
+    const key = DEPLOY_TEMP.test(top) ? "named like the Mac's own deploy (open-walnut-build, -stage, -dev-prod)" : top
     n.set(key, (n.get(key) ?? 0) + 1)
   }
-  const run = (k: string) => (k.endsWith('(NAMES A RUN)') ? 1 : 0)
-  const all = [...n].sort((a, b) => run(b[0]) - run(a[0]) || b[1] - a[1]).map(([k, c]) => `${c} ${k}`)
+  const all = [...n].sort((a, b) => b[1] - a[1]).map(([k, c]) => `${c} ${k}`)
   return all.length > most ? [...all.slice(0, most), `${all.length - most} more folder(s)`] : all
 }
 

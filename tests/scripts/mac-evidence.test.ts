@@ -167,12 +167,14 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
       const note = checks.find((c) => c.note && /per-user temp folder/.test(c.name))!
       expect(note.files).toHaveLength(2)
       expect(note.filesFile).toBe('in-temp.txt')
-      expect(note.name).toContain("1 the Mac's own deploy (open-walnut-build, -stage, -dev-prod)")
-      // A link there is the same case (run 6aeaf8: 437 links of the deploy's build clone read as of unknown source), and a name of a run comes first.
+      expect(note.name).toContain("1 named like the Mac's own deploy (open-walnut-build, -stage, -dev-prod)")
+      // A link there is the same case (run 6aeaf8: 437 links of the deploy's build clone read as of unknown source).
       const T = '/var/folders/ph/qft0000gq/T'
-      const links = judgeMacEvidence(files({ 'written-since.txt': [`l ${T}/open-walnut-build.reuse/node_modules/a`, `l ${T}/open-walnut-build.reuse/node_modules/b`, `f ${T}/wrb-ab12cd-x`, `f ${H}/.cache/walnut-cloud/land/pick.log`].join('\n') }))
+      const links = judgeMacEvidence(files({ 'written-since.txt': [`l ${T}/open-walnut-build.reuse/node_modules/a`, `l ${T}/open-walnut-build.reuse/node_modules/b`, `f ${H}/.cache/walnut-cloud/land/pick.log`].join('\n') }))
       expect(get(links, /wrote nothing/)).toMatchObject({ ok: true })
-      expect(links.find((c) => c.note && /per-user temp folder/.test(c.name))!.name).toMatch(/in-temp\.txt: 1 wrb-ab12cd-x \(NAMES A RUN\) \| 2 the Mac's own deploy/)
+      expect(links.find((c) => c.note && /per-user temp folder/.test(c.name))!.name).toMatch(/in-temp\.txt: 2 named like the Mac's own deploy/)
+      // Red: whatever carries a run's name there may be the run's own leftover, a file or a link: a FAIL that names it.
+      for (const kind of ['f', 'l']) expect(wrote(`${kind} ${T}/wrb-ab12cd-x\nf ${H}/.cache/walnut-cloud/land/pick.log`), kind).toMatchObject({ ok: false, detail: expect.stringContaining('wrb-ab12cd-x') })
       // Not a temp folder: /var/folders/<a>/<b>/C (the cache) and a file of another shape stay of unknown source.
       expect(wrote(`f /var/folders/ph/qft0000gq/C/x\nf ${H}/.cache/walnut-cloud/land/pick.log`).ok).toBe(false)
     })
