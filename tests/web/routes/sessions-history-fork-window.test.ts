@@ -493,6 +493,30 @@ describe('a source too long to read whole, read at the fork point (2026-12-24)',
     expect(pageAsks).toEqual([{ sid: 'fx-source', before: copy[0]!.timestamp, beforeId: 's10', scanWindows: 2 }]);
   });
 
+  it('a copy nobody wrote in shows its source\'s end and names that source for what is above: "Load earlier" is never asked of the copy\'s own transcript', async () => {
+    // 2026-12-25: it named none. Its reader asked the copy's own transcript: nothing until the copy's
+    // first turn, and after it that transcript's start, which brought the copy's first message a second
+    // time, above the copy, and a divider beside it.
+    own.set('fx-fork', { messages: [], windowed: false });
+    const res = await history({ tail: 400, ...pagesOn });
+    expect(ids(res)).toEqual(['s100', 's101']);
+    expect(res.body).toMatchObject({ forkBoundaryIndex: 2, windowed: true, olderFrom: 'fx-source', forkedFromSessionId: 'fx-source' });
+    expect(res.body).not.toHaveProperty('earlierInSource');
+    // No row of the copy says when it was made: the source is not read at any point.
+    expect(pageAsks).toEqual([]);
+    // Its first turn: its transcript is there now, the first message queued above the copy.
+    own.set('fx-fork', { messages: forkRows, windowed: false });
+    transcripts.set('fx-fork', { rows: forkRows });
+    const reader = readerOf('fx-fork', [...res.body.messages, forkRows.at(-2)!, forkRows.at(-1)!], res.body.olderFrom);
+    const page = await reader.loadEarlier();
+    expect(page).toEqual({ messages: sourceRows.slice(23), reachedStart: false, olderFrom: 'fx-source' });
+    expect(pageAsks).toEqual([{ sid: 'fx-source', before: wroteLater[0]!.timestamp, beforeId: 's100', scanWindows: 2 }]);
+    await reader.loadEarlier();
+    expect(pageAsks.map((a) => a.sid)).toEqual(['fx-source', 'fx-source']);
+    expect(reader.ids()).not.toContain('queue-40');
+    expect(reader.ids().slice(0, 16)).toEqual(sourceRows.slice(15).map((m) => m.msgId));
+  });
+
   it('a source that holds nothing older than the fork\'s copy names no older page: the fork is whole', async () => {
     // Never compacted before the fork: the copy begins with the conversation's first message.
     const whole = [said('queue-40', 40, 'the first message'), ...sourceRows, said('f41', 41, 'the first message'), row('f43', 43)];

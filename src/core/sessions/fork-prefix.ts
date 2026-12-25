@@ -285,10 +285,14 @@ function lastShared(a: readonly SessionHistoryMessage[], b: readonly SessionHist
  *     windows and in time, through the host reads an older page makes, so a host too old to
  *     answer those degrades as its own older pages do;
  *   - and when it cannot be read so at all (it went back in place, a journal), or is kept only
- *     in remote storage (onlyInRemoteStorage), or the fork has no row to read a point from (a
- *     copy nobody used: its content is its source's end), every source stays as it was read: the
- *     join's clock then leaves out what the source wrote after the fork and says where the
- *     earlier part is (fork-join.ts `earlierInSource`).
+ *     in remote storage (onlyInRemoteStorage), every source stays as it was read: the join's
+ *     clock then leaves out what the source wrote after the fork and says where the earlier part
+ *     is (fork-join.ts `earlierInSource`);
+ *   - a session with no row to read a point from (a copy nobody used: what it shows is its
+ *     source's end) keeps that source as it was read, and names it for what is above.
+ *     2026-12-25: it named none, so the copy's reader asked its older pages of the copy's own
+ *     transcript: none until the copy's first turn, and after it that transcript's start, with
+ *     the copy's first message a second time above the copy and the divider beside it.
  * A read that FAILS (its host away, its storage not answering) is no such case: it throws, as a
  * failed read of a source does, and the reader that asked answers for it.
  * Sources older than one that still begins inside its transcript are left out: they stood above
@@ -302,7 +306,9 @@ async function sourcesAtForkPoint(fetched: SourceRead[], at: ForkReadAt, shownBy
     const source = fetched[i]!
     if (source.windowed && await onlyInRemoteStorage(source.place)) return { from: 0 }
     if (source.windowed && lastShared(source.messages, below.rows) < 0) {
-      const part = await sourcePartAt(source.place, forkReadPoints(below.rows, below), below.rows, shownBy)
+      const points = forkReadPoints(below.rows, below)
+      if (points.length === 0) return { from: i, older: { sid: source.record.claudeSessionId } }
+      const part = await sourcePartAt(source.place, points, below.rows, shownBy)
       if (!part) return { from: 0 }
       source.messages = part.rows
       source.windowed = !part.reachedStart
