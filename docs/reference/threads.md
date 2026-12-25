@@ -2846,7 +2846,8 @@ which nobody works any more is told to its session: go on, write it done with th
 
 - **Nobody works**: not the task that holds it, no task listed on it, and no task below either (`atWorkOrAbove`).
   A task works while its status is Working, and also while it asks him something but its own background command,
-  subagent or watched build still runs, or while it has any armed trigger, for that wakes it by itself.
+  subagent or watched build still runs, or while an armed trigger will wake it (`wakingTriggers`: not one that did its one job, a watch of his
+  own answer, or a watch of its own work with none in flight).
 - **When**: a minute after the session's turn at the earliest, for Walnut's own question at the turn's end may
   still write the thread, and never during a turn.
 - **Once for one standing** (`wipTold`): until he writes there again or its state changes. Another wip from the

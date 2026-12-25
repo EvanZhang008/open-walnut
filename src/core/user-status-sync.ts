@@ -778,6 +778,22 @@ export function wakingTriggers(
   return [...outsideTriggers(live), ...live.filter((t) => ownWorkInFlight(t, s.workEndedMs))];
 }
 
+/** The ids of `tasks` that an armed trigger will really wake (wakingTriggers), read with their sessions as they are now. */
+export async function tasksTriggersWake(tasks: readonly Pick<Task, 'id' | 'recheck_watch' | 'phase_changed_at' | 'status_report'>[]): Promise<Set<string>> {
+  const armed = await armedTriggersByTask();
+  const held = tasks.filter((t) => armed.get(t.id)?.length);
+  if (!held.length) return new Set();
+  const { listSessionsForTasks } = await import('./session-tracker.js');
+  const rows = (await listSessionsForTasks(new Set(held.map((t) => t.id)))).filter((r) => !r.archived && r.provider !== 'embedded');
+  return new Set(held.filter((t) => {
+    const mine = rows.filter((r) => r.taskId === t.id);
+    return wakingTriggers(t, armed.get(t.id)!, {
+      anyRunning: mine.some((r) => r.process_status === 'running' && !isQuietTurn(r.claudeSessionId)),
+      workEndedMs: allEndedAtMs(mine.map(sessionWorkEndedAtMs)),
+    }).length > 0;
+  }).map((t) => t.id));
+}
+
 /**
  * Why an armed trigger of the task is not one that wakes it, by the filters above in their order
  * (standingTriggers, then ownWorkInFlight); null when it wakes it (wakingTriggers holds it). The

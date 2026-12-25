@@ -43,6 +43,8 @@ import { noteNothingWakes, _resetNothingWakesForTesting } from '../../../src/cor
 import { setReportPending, __resetReportPending } from '../../../src/core/sessions/report-pending.js'
 import { claimsWorkNothingWakes, deriveUserStatus, type StatusReport, type UserStatusInput } from '../../../src/core/user-status.js'
 import { noteSnoozes, onSnoozeSet, _resetSnoozesForTesting } from '../../../src/core/org/thread-snooze-times.js'
+import { tasksAtWork } from '../../../src/core/org/thread-wip-left.js'
+import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
 import type { Task } from '../../../src/core/types.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
@@ -266,6 +268,36 @@ describe('the note decides again on the triggers read now, by the status\'s own 
     await service.remove(job.id)
     expect(await note(turn(), 'sid-back', Date.now() - 4_000)).toBe(true)
     expect(sent).toEqual(['sid-back'])
+  })
+})
+
+describe('a thread\'s reminder asks the same rule who a trigger will wake (org/thread-wip-left.ts)', () => {
+  const now = Date.now()
+  /** A task that asks him, with an idle session whose last turn ended a minute ago, under a lead. */
+  const pair = (over: Partial<Task> = {}) => [
+    { id: 'task-lead', phase: 'NEED_ACTION', user_status: { state: 'needs' } },
+    { id: TASK, parent_task_id: 'task-lead', phase: 'NEED_ACTION', user_status: { state: 'needs' }, phase_changed_at: new Date(now - 7 * MIN).toISOString(), status_report: { at: new Date(now - 9 * MIN).toISOString() }, ...over },
+  ] as unknown as Task[]
+  const idle = (atMs: number) => ({ ownWork: true, state: { lastCheck: { atMs, outcome: 'quiet', idle: true } } }) as Partial<CronJobCreate>
+  const fired = (times: number) => ({ state: { fireCount: times, fireLog: [{ atMs: now - 8 * MIN, outcome: 'fired', items: 1 }] } }) as Partial<CronJobCreate>
+
+  it.each<[string, Partial<CronJobCreate>, boolean]>([
+    ['one that watches something outside', {}, true],
+    ['one that watches its own work', { ownWork: true } as Partial<CronJobCreate>, true],
+    ['a standing one that fired twice', fired(2), true],
+    ['one that fired its one time, taken by a turn', fired(1), false],
+    ['a watch of its own work with none in flight since its last turn (the Mac queue)', idle(now + MIN), false],
+  ])('%s', async (_what, over, wakes) => {
+    await createSessionRecord('sid-watch', TASK, 'Deploys')
+    await updateSessionRecord('sid-watch', { process_status: 'running' } as never)
+    await updateSessionRecord('sid-watch', { process_status: 'stopped' } as never)
+    await service.add(trigger(over))
+    expect([...await tasksAtWork(pair())].sort()).toEqual(wakes ? [TASK, 'task-lead'].sort() : [])
+  })
+
+  it('a watch of his own answer', async () => {
+    const job = await service.add(trigger())
+    expect([...await tasksAtWork(pair({ recheck_watch: [{ trigger: job.id }] } as never))]).toEqual([])
   })
 })
 
