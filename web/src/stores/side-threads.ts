@@ -30,7 +30,7 @@ import {
   isForkUnsupportedError,
   type SideThread,
 } from '@/api/sideThreads';
-import type { SessionEffort, SessionOutputMode } from '@open-walnut/core';
+import type { SessionEffort, SessionMode, SessionOutputMode } from '@open-walnut/core';
 import type { ImageAttachment } from '@/api/chat';
 import type { SideQuestion } from '@/api/sideQuestions';
 import { log } from '@/utils/log';
@@ -403,7 +403,7 @@ export function clearSideThreadsError(parentSessionId: string | undefined): void
 export async function createSideThreadOptimistic(
   parentSessionId: string | undefined,
   question: string,
-  opts?: { images?: ImageAttachment[]; model?: string; effort?: SessionEffort; outputMode?: SessionOutputMode },
+  opts?: { images?: ImageAttachment[]; model?: string; effort?: SessionEffort; outputMode?: SessionOutputMode; mode?: SessionMode },
 ): Promise<SideThread | null> {
   const q = question.trim();
   if (!parentSessionId || !q) return null;
@@ -437,6 +437,7 @@ export async function createSideThreadOptimistic(
       ...(opts?.model ? { model: opts.model } : {}),
       ...(opts?.effort ? { effort: opts.effort } : {}),
       ...(opts?.outputMode ? { outputMode: opts.outputMode } : {}),
+      ...(opts?.mode ? { mode: opts.mode } : {}),
     });
     const adopted: SideThread = {
       ...thread,

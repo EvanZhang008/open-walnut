@@ -11,7 +11,7 @@
  * The old one-shot entries still come back on the GET as `legacy` — rendered
  * read-only by the drawer (see web/src/api/sideQuestions.ts for their client).
  */
-import type { SessionEffort, SessionOutputMode } from '@open-walnut/core';
+import type { SessionEffort, SessionMode, SessionOutputMode } from '@open-walnut/core';
 import { apiGet, apiPost, apiDelete, ApiError } from './client';
 import type { ImageAttachment } from './chat';
 import type { SideQuestion } from './sideQuestions';
@@ -84,6 +84,10 @@ export interface CreateSideThreadOptions {
   /** Rich/plain for the thread, including its FIRST answer. Absent = inherit the
    *  parent's setting, which itself may be "follow the configured default". */
   outputMode?: SessionOutputMode;
+  /** Start the thread in THIS permission mode instead of its parent's. It rides the
+   *  create because it is a start argument: set after, it reached a CLI that was not
+   *  up yet and the thread ran in its parent's mode for every turn (2026-12-25). */
+  mode?: SessionMode;
 }
 
 export function createSideThread(
@@ -100,6 +104,7 @@ export function createSideThread(
       ...(opts?.model ? { model: opts.model } : {}),
       ...(opts?.effort ? { effort: opts.effort } : {}),
       ...(opts?.outputMode ? { outputMode: opts.outputMode } : {}),
+      ...(opts?.mode ? { mode: opts.mode } : {}),
     },
     { timeoutMs: 40_000 },
   );

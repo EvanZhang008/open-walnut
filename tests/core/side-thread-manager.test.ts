@@ -620,6 +620,52 @@ describe('createThread', () => {
     expect(started).toHaveLength(1)
   })
 
+  it('starts a fresh fork in the mode the ask picked, named on its row', async () => {
+    // The mode is a spawn argument. Set after the start instead, it reached a CLI that was not up
+    // yet and the start's own record replaced it (2026-12-25, on a host: picked Plan, ran Default
+    // for every turn under a pill that showed Plan).
+    const thread = await sideThreadManager.createThread(PARENT, { question: 'read it, change nothing', mode: 'plan' })
+    expect(started).toHaveLength(1)
+    expect(started[0]!.mode).toBe('plan')
+    const row = await getSessionByClaudeId(thread.threadSessionId)
+    expect(row?.mode).toBe('plan')
+    expect(row?.modeChosen).toBe(true)
+  })
+
+  it('does NOT consume a standby whose start named another mode than the ask picked', async () => {
+    await updateSessionRecord(PARENT, { mode: 'default', modeChosen: true })
+    const standby = await sideThreadManager.ensureStandby(PARENT)
+    expect(started[0]!.mode).toBe('default')
+
+    const thread = await sideThreadManager.createThread(PARENT, { question: 'read it, change nothing', mode: 'plan' })
+    expect(thread.threadSessionId).not.toBe(standby)
+    expect(started).toHaveLength(2)
+    expect(started[1]!.mode).toBe('plan')
+    // Declined, not retired: it still serves the next ask that picks nothing.
+    expect((await getSessionByClaudeId(standby!))?.lane).toBe(`side:${PARENT}:standby`)
+    await settle()
+    expect(mocks.terminateSession).not.toHaveBeenCalled()
+  })
+
+  it('does NOT consume a standby whose start named no mode for an ask that picked one', async () => {
+    // It runs in whatever its host's settings say, which nothing here knows: not the pick for sure.
+    const standby = await sideThreadManager.ensureStandby(PARENT)
+    expect(started[0]!.mode).toBeUndefined()
+
+    const thread = await sideThreadManager.createThread(PARENT, { question: 'ask me before each step', mode: 'default' })
+    expect(thread.threadSessionId).not.toBe(standby)
+    expect(started[1]!.mode).toBe('default')
+    expect((await getSessionByClaudeId(thread.threadSessionId))?.modeChosen).toBe(true)
+  })
+
+  it('still consumes the standby when the ask picks the mode its start named', async () => {
+    await updateSessionRecord(PARENT, { mode: 'default', modeChosen: true })
+    const standby = await sideThreadManager.ensureStandby(PARENT)
+    const thread = await sideThreadManager.createThread(PARENT, { question: 'ask me before each step', mode: 'default' })
+    expect(thread.threadSessionId).toBe(standby)
+    expect(started).toHaveLength(1)
+  })
+
   it('does NOT consume the standby when the ask picks an effort it was not spawned with', async () => {
     const standby = await sideThreadManager.ensureStandby(PARENT)
     const thread = await sideThreadManager.createThread(PARENT, {

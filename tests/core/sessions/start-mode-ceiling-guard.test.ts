@@ -29,7 +29,8 @@ import { join, relative } from 'node:path'
 
 const ROOT = join(__dirname, '..', '..', '..')
 const START_FUNCTIONS = ['quickStartSession', 'startSessionForTask', 'requestEngineSwitch', 'performMobileLaunch', 'forkSessionToTask']
-const MODE_CHANGES = ['patchSession', 'applySessionControl']
+// createThread: a side thread's start runs in the mode its ask picked (sessions/side-thread-manager.ts).
+const MODE_CHANGES = ['patchSession', 'applySessionControl', 'createThread']
 
 /** file -> why its uncapped start calls need no caller's ceiling (one reason per file, with the count). */
 const NOT_A_SESSIONS_START: Record<string, { count: number; why: string }> = {
@@ -58,7 +59,7 @@ const SESSION_START_EMITS: Record<string, { count: number; why: string }> = {
   'src/core/sessions/session-controls.ts': { count: 1, why: 'forkSessionToTask: the fork keeps its source session\'s mode' },
   'src/web/routes/sessions.ts': { count: 1, why: 'a plan\'s execution: capped with capStartMode from the caller header (execMode)' },
   'src/web/routes/session-chat.ts': { count: 1, why: 'the person\'s browser socket' },
-  'src/core/sessions/side-thread-fork.ts': { count: 1, why: 'a side thread of a session keeps that session\'s mode' },
+  'src/core/sessions/side-thread-fork.ts': { count: 1, why: 'a side thread of a session keeps that session\'s mode, or starts in the mode its ask picked, which the create route capped first (modeChangeRefusal: createThread is among MODE_CHANGES)' },
   'src/core/sessions/lane-fork.ts': { count: 1, why: 'a chat lane fork keeps its lane\'s mode' },
   'src/core/sessions/session-rewind.ts': { count: 1, why: 'a rewind restarts the same session in its own mode' },
   'src/core/sessions/personal-ai-lane.ts': { count: 2, why: 'the Personal AI\'s own lanes, in their fixed mode' },

@@ -13,6 +13,8 @@
  *    useSessionStream subscriptions for one thread session id).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { SideThread, SideThreadsResponse } from '@/api/sideThreads';
 
 const api = vi.hoisted(() => ({
@@ -309,6 +311,34 @@ describe('side-threads store — active switching', () => {
     setActiveSideThread(PARENT, 'st-2');
     unsub();
     expect(notified).toBe(0);
+  });
+});
+
+describe('what is picked for a thread that does not exist yet rides its create', () => {
+  it('the store hands every pick to the create call', async () => {
+    api.createSideThread.mockResolvedValue({ thread: thread({ id: 'st-9', threadSessionId: 'sid-9' }) });
+    const picks = { mode: 'plan', model: 'haiku-5', effort: 'low', outputMode: 'markdown' } as const;
+    await createSideThreadOptimistic(PARENT, 'read it, change nothing', picks);
+    expect(api.createSideThread.mock.calls.at(-1)![2]).toMatchObject(picks);
+  });
+
+  /**
+   * The class: a model, an effort, a reply style and a mode are a start's arguments. One set by a
+   * call after the create reaches a CLI that is not up yet (2026-12-25, on a host: a new side
+   * chat set to Plan ran in its parent's Default for every turn, under a pill that showed Plan).
+   * So every pick the drawer keeps for a new thread (`new...` state) is in the create's options,
+   * and nothing between the create and the end of the ask sets a session's field.
+   */
+  it('the drawer sends every pick with the create and sets nothing after it', () => {
+    const src = readFileSync(resolve(__dirname, '../../web/src/components/sessions/SideQuestionDrawer.tsx'), 'utf8');
+    const picks = [...src.matchAll(/const \[(new[A-Z]\w*), set\w+\] = useState/g)].map((m) => m[1]!);
+    expect(picks).toEqual(expect.arrayContaining(['newThreadMode', 'newOutputMode', 'newModel', 'newEffort']));
+    const from = src.indexOf('const created = await createSideThreadOptimistic(');
+    expect(from).toBeGreaterThan(-1);
+    const ask = src.slice(from, src.indexOf('\n  }, [', from));
+    const options = ask.slice(0, ask.indexOf('});'));
+    expect(picks.filter((pick) => !new RegExp(`\\b${pick}\\b`).test(options)), 'a pick the create does not carry').toEqual([]);
+    expect(ask).not.toMatch(/\b(?:updateSession|applySessionControl|patchSession)\(/);
   });
 });
 

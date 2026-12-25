@@ -20,7 +20,7 @@ import { getSessionByClaudeId, createSessionRecord, updateSessionRecord } from '
 import { engineCaps } from '../agents/engine-registry.js';
 import { SessionControlError, assertMayCopy } from './session-controls.js';
 import { log } from '../../logging/index.js';
-import type { SessionEffort, SessionOutputMode } from '../types.js';
+import type { SessionEffort, SessionMode, SessionOutputMode } from '../types.js';
 import { attributedUnlessAutomated } from './send-frame.js';
 import { cutFields } from '../../providers/untouched-fork.js';
 import { COPY_MOVED_ON, copySourceFor } from './copy-source.js';
@@ -132,6 +132,8 @@ export async function forkSideThreadSession(
     effort?: SessionEffort;
     /** Seeds the new record's `output_mode`; absent = inherit the parent's. */
     outputMode?: SessionOutputMode;
+    /** The mode its ask picked, which its caller capped (the create route); absent = the parent's. */
+    mode?: SessionMode;
   },
 ): Promise<SideThreadForkResult> {
   const parent = await getSessionByClaudeId(parentSid);
@@ -164,8 +166,11 @@ export async function forkSideThreadSession(
 
   // The permission mode rides the spawn argv and shapes the CLI's system
   // prompt/tool surface — a mismatch there busts the parent's cache prefix.
-  // Same inheritance rule as forkSessionToTask.
-  const mode = inheritedMode(parent);
+  // Same inheritance rule as forkSessionToTask. A mode the ask picked rides the same argv: set
+  // after the start instead, it reached a CLI that was not up yet, the start's own record of its
+  // mode then replaced it, and the thread ran in its parent's mode under a pill that showed the
+  // pick (2026-12-25, on a host: picked Plan, ran Default for every turn).
+  const mode = opts?.mode ?? inheritedMode(parent);
 
   // The rest of the prefix (append prompt, model, effort) is copied from the
   // parent's LIVE process argv when the daemon can tell us, else from the

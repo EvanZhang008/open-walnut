@@ -48,7 +48,7 @@ import { getFrequentDirs, compileFromSessions, recordLaunchPrefs, scoreFrequentD
 import { getAskWalnutLaunchPrefs } from '../../core/sessions/ask-walnut-launch.js'
 import type { SessionRecord, SessionMode, Task, SessionEffort } from '../../core/types.js'
 import { withoutPrompts } from '../../core/session-prompts.js'
-import { VALID_SESSION_MODEL_IDS, VALID_SESSION_EFFORT_IDS, resolveModelSwitchValue, sessionModelsAsCatalog, migrateFocusTier } from '../../core/types.js'
+import { VALID_SESSION_MODEL_IDS, VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, resolveModelSwitchValue, sessionModelsAsCatalog, migrateFocusTier } from '../../core/types.js'
 import { getHostModelCatalog, listHostModelCatalogs } from '../../core/host-model-catalog.js'
 import type { HistoryWindowStart, SessionHistoryMessage } from '../../core/session-history.js'
 import { MAX_SESSION_IMAGES, processAndSaveImages, buildSessionImageContext } from './images.js'
@@ -3370,13 +3370,14 @@ sessionsRouter.post('/:sessionId/side-threads/standby/warm', async (req: Request
 sessionsRouter.post('/:sessionId/side-threads', async (req: Request, res: Response, next: NextFunction) => {
   if (refuseSideThreadsOnReplica(res)) return
   try {
-    const { question, title, images, model, effort, outputMode } = (req.body ?? {}) as {
+    const { question, title, images, model, effort, outputMode, mode } = (req.body ?? {}) as {
       question?: unknown
       title?: unknown
       images?: ImagePayload[]
       model?: unknown
       effort?: unknown
       outputMode?: unknown
+      mode?: unknown
     }
     if (!question || typeof question !== 'string' || !question.trim()) {
       res.status(400).json({ error: 'question (non-empty string) is required' })
@@ -3385,8 +3386,22 @@ sessionsRouter.post('/:sessionId/side-threads', async (req: Request, res: Respon
     // The drawer's control row, for a thread that does not exist yet: these ride
     // the create instead of a follow-up control call. A blank/garbage `model` is
     // IGNORED (the thread inherits the parent's, which is the cheap default);
-    // effort and output mode are closed enumerations, so a bad one is a 400
+    // effort, output mode and mode are closed enumerations, so a bad one is a 400
     // rather than a silent inherit that contradicts what the pill shows.
+    //
+    // The mode is a start's argument too, and a caller's ceiling applies to it as to a mode
+    // change (a session sets a mode at most as loose as its own): checked before anything is
+    // made. A thread that names none keeps its parent's, as a fork does, with no ceiling of
+    // its own (tests/core/sessions/start-mode-ceiling-guard.test.ts lists both as meant).
+    if (mode !== undefined && (typeof mode !== 'string' || !VALID_SESSION_MODE_IDS.has(mode))) {
+      res.status(400).json({ error: `mode must be one of: ${[...VALID_SESSION_MODE_IDS].join(', ')}` })
+      return
+    }
+    if (mode !== undefined) {
+      const { modeChangeRefusal } = await import('../../core/sessions/delegated-mode.js')
+      const refused = await modeChangeRefusal(callerSidOrOutside(req), mode, { unproven: callerUnprovenOf(req) })
+      if (refused) { res.status(403).json({ error: refused, code: 'mode_above_caller' }); return }
+    }
     const pickedModel = typeof model === 'string' && model.trim() ? model.trim() : undefined
     if (effort !== undefined && (typeof effort !== 'string' || !VALID_SESSION_EFFORT_IDS.has(effort))) {
       res.status(400).json({ error: `effort must be one of: ${[...VALID_SESSION_EFFORT_IDS].join(', ')}` })
@@ -3412,6 +3427,7 @@ sessionsRouter.post('/:sessionId/side-threads', async (req: Request, res: Respon
       ...(pickedModel ? { model: pickedModel } : {}),
       ...(effort ? { effort: effort as import('../../core/types.js').SessionEffort } : {}),
       ...(outputMode ? { outputMode: outputMode as import('../../core/types.js').SessionOutputMode } : {}),
+      ...(mode ? { mode: mode as import('../../core/types.js').SessionMode } : {}),
     })
     res.json({ thread })
   } catch (err) {

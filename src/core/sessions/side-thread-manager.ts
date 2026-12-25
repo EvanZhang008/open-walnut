@@ -22,7 +22,7 @@
 import { log } from '../../logging/index.js';
 import { withSendSteps } from './send-steps.js';
 import { awakeBetween } from '../../lib/sleep-ledger.js';
-import type { SessionEffort, SessionOutputMode, SessionRecord } from '../types.js';
+import type { SessionEffort, SessionMode, SessionOutputMode, SessionRecord } from '../types.js';
 import {
   STANDBY_THREAD_ID, forkSideThreadSession, mintSideThreadId,
   parseSideLaneKey, sideThreadLaneKey,
@@ -300,9 +300,10 @@ class SideThreadManager {
    * transcript and a promoted task never carry the machine preamble. The
    * output-mode wrapper is the same deal: machine text on the wire only.
    *
-   * `model`/`effort`/`outputMode` are the drawer's control row picking something
+   * `model`/`effort`/`outputMode`/`mode` are the drawer's control row picking something
    * other than the parent's settings for a thread that does not exist yet (a live
-   * thread is steered through the ordinary session controls instead).
+   * thread is steered through the ordinary session controls instead). `mode` is the
+   * caller's to cap before it gets here (the create route: modeChangeRefusal).
    */
   async createThread(
     parentSid: string,
@@ -313,6 +314,7 @@ class SideThreadManager {
       model?: string;
       effort?: SessionEffort;
       outputMode?: SessionOutputMode;
+      mode?: SessionMode;
     },
   ): Promise<SideThread> {
     const question = input.question?.trim();
@@ -326,8 +328,9 @@ class SideThreadManager {
       const model = input.model?.trim() || undefined;
       const effort = input.effort || undefined;
       const outputMode = input.outputMode;
+      const pickedMode = input.mode;
 
-      const consumed = await this.consumeStandby(parentSid, threadId, title, { model, effort });
+      const consumed = await this.consumeStandby(parentSid, threadId, title, { model, effort, mode: pickedMode });
       clock.mark('standby');
       let threadSessionId: string;
       if (consumed) {
@@ -352,6 +355,7 @@ class SideThreadManager {
           ...(model ? { model } : {}),
           ...(effort ? { effort } : {}),
           ...(outputMode ? { outputMode } : {}),
+          ...(pickedMode ? { mode: pickedMode } : {}),
         });
         threadSessionId = forked.sessionId;
         clock.mark('fork');
@@ -432,17 +436,19 @@ class SideThreadManager {
   /** Re-point a usable standby's lane at the real thread id. Returns its id, or
    *  null when there was nothing usable to consume.
    *
-   *  `overrides` is the ask's requested model/effort: both are SPAWN arguments, so
-   *  a standby prewarmed with the inherited pair simply cannot serve a question
-   *  that asked for a different one. A mismatch therefore declines the standby
+   *  `overrides` is the ask's requested model/effort/mode: all three are SPAWN
+   *  arguments, so a standby prewarmed with the inherited ones simply cannot serve a
+   *  question that asked for a different one. A mismatch therefore declines the standby
    *  WITHOUT retiring it (it is still perfectly good for the next, override-free
-   *  ask) and the caller forks fresh. Output mode is deliberately not part of this:
+   *  ask) and the caller forks fresh. A picked mode is met only by a standby whose
+   *  start NAMED that mode: one that named none runs in whatever its host's settings
+   *  say, which nothing here knows. Output mode is deliberately not part of this:
    *  it lives on the record and is applied per send, so any session can serve it. */
   private async consumeStandby(
     parentSid: string,
     threadId: string,
     title?: string,
-    overrides?: { model?: string; effort?: SessionEffort },
+    overrides?: { model?: string; effort?: SessionEffort; mode?: SessionMode },
   ): Promise<string | null> {
     const standby = await this.findStandby(parentSid);
     if (!standby) return null;
@@ -460,12 +466,15 @@ class SideThreadManager {
       this.standbyParentOffsets.delete(parentSid);
       return null;
     }
+    const standbyMode = standby.modeChosen === true ? standby.mode : undefined;
     if ((overrides?.model && overrides.model !== standby.cliModel)
-        || (overrides?.effort && overrides.effort !== standby.effort)) {
+        || (overrides?.effort && overrides.effort !== standby.effort)
+        || (overrides?.mode && overrides.mode !== standbyMode)) {
       log.session.info('side thread: standby declined (spawn args differ)', {
         parentSid, standbySid: standby.claudeSessionId,
         standbyModel: standby.cliModel, wantModel: overrides?.model,
         standbyEffort: standby.effort, wantEffort: overrides?.effort,
+        standbyMode: standbyMode ?? '(none named)', wantMode: overrides?.mode,
       });
       return null;
     }

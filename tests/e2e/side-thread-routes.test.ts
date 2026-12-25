@@ -243,6 +243,56 @@ describe('side-thread routes', () => {
     expect(record?.output_mode_injected).toBeUndefined()
   })
 
+  it('starts the thread in the mode the ask picked', async () => {
+    const res = await post(`/api/sessions/${PARENT}/side-threads`, { question: 'read it, change nothing', mode: 'plan' })
+    expect(res.status).toBe(200)
+    const { thread } = await res.json() as { thread: { id: string; threadSessionId: string } }
+    const spawn = started.find((s) => s.preassignedSessionId === thread.threadSessionId)
+    expect(spawn?.mode).toBe('plan')
+    const record = await getSessionByClaudeId(thread.threadSessionId)
+    expect(record?.mode).toBe('plan')
+    expect(record?.modeChosen).toBe(true)
+  })
+
+  it('400s an unknown mode, and makes no thread', async () => {
+    for (const mode of ['godmode', 7, '']) {
+      const res = await post(`/api/sessions/${PARENT}/side-threads`, { question: 'q', mode })
+      expect(res.status, JSON.stringify(mode)).toBe(400)
+    }
+    expect(started).toHaveLength(0)
+  })
+
+  it('refuses a mode looser than the asking session\'s own, before anything is made', async () => {
+    // The ceiling of a mode change (delegated-mode.ts): a session sets a mode at most as loose as
+    // its own. The caller runs in Accept, so Default passes where an outside caller's would be the
+    // most: what is refused here is judged by this session's own mode.
+    const caller = '77777777-7777-4777-8777-777777777777'
+    await createSessionRecord(caller, '', 'proj', '/repo/walnut', { mode: 'accept', initialProcessStatus: 'stopped' })
+    expect((await getSessionByClaudeId(caller))?.mode).toBe('accept')
+    const ask = (mode: string) => fetch(apiUrl(`/api/sessions/${PARENT}/side-threads`), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': caller },
+      body: JSON.stringify({ question: 'run it all', mode }),
+    })
+
+    const refused = await ask('bypass')
+    expect(refused.status).toBe(403)
+    const body = await refused.json() as { error: string; code: string }
+    expect(body.code).toBe('mode_above_caller')
+    expect(body.error).toContain('cannot set a session to bypass')
+    expect(started).toHaveLength(0)
+    const listed = await (await fetch(apiUrl(`/api/sessions/${PARENT}/side-threads`))).json() as { threads: Array<{ question?: string }> }
+    expect(listed.threads.some((t) => t.question === 'run it all')).toBe(false)
+
+    // Its own mode, and a stricter one, go through.
+    const own = await ask('accept')
+    expect(own.status, JSON.stringify(await own.clone().json())).toBe(200)
+    expect(started.at(-1)?.mode).toBe('accept')
+    const stricter = await ask('plan')
+    expect(stricter.status).toBe(200)
+    expect(started.at(-1)?.mode).toBe('plan')
+  })
+
   it('400s an unknown effort or output mode, and ignores a blank model', async () => {
     let res = await post(`/api/sessions/${PARENT}/side-threads`, { question: 'q', effort: 'turbo' })
     expect(res.status).toBe(400)

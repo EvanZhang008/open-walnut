@@ -227,12 +227,10 @@ function SideQuestionDrawerBody({
   const [newEffort, setNewEffort] = useState<SessionEffort | undefined>(undefined);
   const enabledModes = useEnabledModes();
   // Everything a control has already applied to a thread, per THREAD SESSION ID.
-  // Two jobs, both load-bearing:
-  //  · a pick made while that thread's record read is still in flight would be
-  //    silently undone when the (pre-pick) read resolves — nothing re-reads
-  //    afterwards, so the pill would show the old value forever;
-  //  · the same PATCH-then-read race happens right after create, for the mode a
-  //    new thread was asked for.
+  // A pick made while that thread's record read is still in flight would be
+  // silently undone when the (pre-pick) read resolves — nothing re-reads
+  // afterwards, so the pill would show the old value forever. (What is picked
+  // for a thread that does not exist yet is not kept here: it rides its create.)
   // Keyed by sid so one thread's pick can NEVER be replayed onto another.
   const localPatchRef = useRef<Record<string, Partial<SessionRecord>>>({});
   // Follow-ups go straight to the THREAD session id — the same RPC the main
@@ -473,39 +471,28 @@ function SideQuestionDrawerBody({
       });
       return send(activeThread.threadSessionId, question, images);
     }
-    // Model / effort / output mode ride the REQUEST: they shape the spawn argv and
+    // Model / effort / output mode / mode ride the REQUEST: they shape the spawn argv and
     // the first message, so a post-create PATCH would arrive after the question was
-    // already asked on the inherited settings.
+    // already asked on the inherited settings. A mode set that way was worse than late:
+    // it reached a CLI that was not up yet, the start's own record of its mode replaced
+    // it, and the thread ran in its parent's mode for every turn under a pill that
+    // showed the pick (2026-12-25). A mode picked in the pill is sent as picked, the
+    // parent's own included: the thread then starts in a mode its start names.
     const created = await createSideThreadOptimistic(sessionId, question, {
       ...(images ? { images } : {}),
       ...(newModel ? { model: newModel } : {}),
       ...(newEffort ? { effort: newEffort } : {}),
       ...(newOutputMode ? { outputMode: newOutputMode } : {}),
+      ...(newThreadMode ? { mode: newThreadMode } : {}),
     });
     if (!created) return false;
-    // Mode is the exception: it is inherited from the PARENT at fork time, so only a
-    // deliberately different pick needs a PATCH. Fire-and-forget — the thread and
-    // its answer are already live, and a failed mode switch must not read as a
-    // failed ask.
-    const parentDefault = parentMode ?? 'default';
-    if (newThreadMode && newThreadMode !== parentDefault && created.threadSessionId) {
-      localPatchRef.current[created.threadSessionId] = {
-        ...localPatchRef.current[created.threadSessionId], mode: newThreadMode,
-      };
-      updateSession(created.threadSessionId, { mode: newThreadMode }).catch((err) => {
-        log.warn('sideThreads', 'new thread mode apply failed', {
-          sessionId: created.threadSessionId, mode: newThreadMode,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      });
-    }
     setNewThreadMode(null);
     setNewOutputMode(undefined);
     setNewModel(undefined);
     setNewEffort(undefined);
     return true;
   }, [
-    sessionId, activeThread, send, parentMode,
+    sessionId, activeThread, send,
     newThreadMode, newOutputMode, newModel, newEffort,
   ]);
 
