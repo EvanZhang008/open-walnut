@@ -62,8 +62,39 @@ export function unlockScroll() {
   }
 }
 
+/** A dialog's panel, as every dialog marks it. */
+const MODAL_PANEL = '[aria-modal="true"]';
+
 /**
- * Shared modal overlay behavior: Escape-to-close + ref-counted body scroll lock.
+ * Where the keyboard goes when a dialog opens: into the dialog that opened, the newest one on screen
+ * that was not there before (`panels`: every visible `[aria-modal="true"]`, in document order;
+ * `before`: the ones in the page when this dialog first rendered). Nowhere (null) when that dialog
+ * already holds it (its own field took it) or marks no panel. A dialog under it holding the keyboard
+ * does not count: a letter opened from the notification panel takes it from the panel.
+ *
+ * 2026-12-25, the UI audit: the routine form opened with the keyboard still on the key behind it,
+ * and a picture opened large left it on the page, where Tab walked the chat under the picture.
+ */
+export function modalFocusTarget<T extends { contains(other: Element | null): boolean }>(active: Element | null, panels: readonly T[], before: ReadonlySet<unknown>): T | null {
+  const opened = panels.filter((p) => !before.has(p)).at(-1) ?? null;
+  return opened && !(active && opened.contains(active)) ? opened : null;
+}
+
+/**
+ * Where the keyboard goes when a dialog closes: back to what had it when the dialog opened
+ * (`opener`), or nowhere (null) when that is gone or the close put the keyboard somewhere on
+ * purpose (a field of the page the close opened).
+ */
+export function modalFocusBack<T extends { isConnected: boolean }>(active: { isConnected: boolean } | null, body: unknown, opener: T | null): T | null {
+  if (!opener || !opener.isConnected || opener === body) return null;
+  if (active && active !== body && active.isConnected) return null;
+  return opener;
+}
+
+/**
+ * Shared modal overlay behavior: Escape-to-close + ref-counted body scroll lock, and the keyboard:
+ * it goes into the dialog when the dialog opens and back to what had it when the dialog closes
+ * (modalFocusTarget, modalFocusBack). A dialog that also keeps Tab inside uses useDialogFocus.
  *
  * An overlay MUST stop propagation on Escape. That is what makes nested modals
  * close one at a time, and it is the only thing that keeps the outer Escape
@@ -92,6 +123,45 @@ export function useModalOverlay(onClose: () => void) {
       e.stopPropagation();
       closeRef.current();
     }
+  }, []);
+
+  // Read while rendering, before this dialog is in the page: what had the keyboard, and the dialogs
+  // already open (the one that opens is none of them).
+  const atOpen = useRef<{ opener: HTMLElement | null; before: Set<Element> } | null>(null);
+  if (!atOpen.current) {
+    atOpen.current = typeof document === 'undefined' ? { opener: null, before: new Set() } : {
+      opener: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+      before: new Set(Array.from(document.querySelectorAll(MODAL_PANEL))),
+    };
+  }
+
+  useEffect(() => {
+    // A turn later: the dialog's portal and its own autofocus are in the page by then. A timer, as
+    // useDialogFocus has: the tests' page has no animation frames.
+    const turn = setTimeout(() => {
+      if (typeof document === 'undefined') return;
+      // Only a dialog on screen (a page without layout, as the tests' has, hides none).
+      const panels = Array.from(document.querySelectorAll<HTMLElement>(MODAL_PANEL))
+        .filter((p) => typeof p.getClientRects !== 'function' || p.getClientRects().length > 0);
+      const panel = modalFocusTarget(document.activeElement, panels, atOpen.current?.before ?? new Set());
+      if (!panel) return;
+      if (!panel.hasAttribute('tabindex')) panel.setAttribute('tabindex', '-1');
+      // No ring on a panel the script focused (overlay-family.css). An attribute, not a class: React
+      // rewrites className when a class of the panel changes.
+      panel.setAttribute('data-modal-focus', '');
+      panel.focus({ preventScroll: true });
+    }, 0);
+    return () => {
+      clearTimeout(turn);
+      const giveBack = (): void => {
+        if (typeof document === 'undefined') return;
+        modalFocusBack(document.activeElement, document.body, atOpen.current?.opener ?? null)?.focus({ preventScroll: true });
+      };
+      giveBack();
+      // Once more a turn later: a press on the scrim closes the dialog on mousedown, and the press
+      // then leaves the keyboard on the page.
+      setTimeout(giveBack, 0);
+    };
   }, []);
 
   useEffect(() => {

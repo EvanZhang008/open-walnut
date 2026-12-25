@@ -212,6 +212,13 @@ html :is(
   outline-offset: -2px;
 }
 
+/* A dialog's panel that the script gave the keyboard to (hooks/useModalOverlay.ts: the dialog takes
+   the keyboard when it opens) draws no ring: the panel is not a stop of its own, the ring belongs
+   to the control the next Tab lands on. */
+[data-modal-focus]:focus {
+  outline: none;
+}
+
 /* A row that deletes answers in the red tint, the same in every menu: the error's 10 % fill
    (--error-subtle, standard.md "State") under the pointer and under the keyboard, whose ring stays
    the family's. 2026-12-25, the UI audit: the task menu and the shared context menu answered in a

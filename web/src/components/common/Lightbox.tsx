@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { ICON_CROSS } from '@/components/common/Icons';
 
 interface LightboxProps {
@@ -14,7 +15,12 @@ interface LightboxProps {
 export function Lightbox({ src, alt, onClose }: LightboxProps) {
   useModalOverlay(onClose);
   const overlay = useRef<HTMLDivElement>(null);
+  const [panel, setPanel] = useState<HTMLDivElement | null>(null);
   const close = useCommittedRef(onClose);
+  // The keyboard is in the picture while it is open: Tab stays on its close key, and the close
+  // gives the keyboard back (2026-12-25: Tab walked the chat under the picture).
+  useEffect(() => { setPanel(overlay.current); }, []);
+  useDialogFocus(panel, 'Image preview');
 
   // It is always the top layer, so it takes its presses and Escape first (window, capture). A card
   // under it (a thread's, a Board's) closes on a press outside itself or on Escape, and it would go
@@ -39,7 +45,7 @@ export function Lightbox({ src, alt, onClose }: LightboxProps) {
 
   return createPortal(
     // React bubbles a portal's click to the component that opened it: stopped here.
-    <div ref={overlay} className="lightbox-overlay" role="dialog" aria-modal="true" aria-label="Image preview" onClick={(e) => { e.stopPropagation(); onClose(); }}>
+    <div ref={overlay} className="lightbox-overlay" data-modal-focus="" role="dialog" aria-modal="true" aria-label="Image preview" onClick={(e) => { e.stopPropagation(); onClose(); }}>
       <button className="lightbox-close" aria-label="Close image preview">{ICON_CROSS}</button>
       <img className="lightbox-image" src={src} alt={alt || 'Image preview'} />
     </div>,
