@@ -27,7 +27,7 @@ import type { SessionHistoryMessage } from '@/types/session';
 import type { HistoryFileStart } from '@/api/sessions';
 import { applyRevisedMessages } from './history-anchor';
 import { appendAcrossGap, gapIndex, liveGaps, type HistoryGap } from './history-gap';
-import { isSameSend, withoutHeldSends } from '../../../src/core/history-same-send';
+import { isSameSend, olderNotHeld, rowIdentity } from '../../../src/core/history-same-send';
 import { applyRowLines, type RowLine } from '../../../src/core/org/row-lines';
 
 export interface DeltaResultLike {
@@ -114,11 +114,8 @@ export function planDeltaMerge(
 
 type RowIdentity = { msgId?: string; timestamp?: string; role?: string; text?: string };
 
-/** One parsed row's identity. A message split across the seam of two windows
- *  shares its msgId but not its timestamp, so the pair tells the halves apart. */
-function rowKey(m: RowIdentity): string | undefined {
-  return m.msgId ? `${m.msgId}|${m.timestamp ?? ''}|${m.role ?? ''}` : undefined;
-}
+/** One parsed row's identity (history-same-send.ts rowIdentity: the server's joins read by it too). */
+const rowKey = rowIdentity;
 
 /**
  * Keep what the reader loaded ABOVE a fresh windowed tail. The first incoming row that is
@@ -167,9 +164,7 @@ export function mergeHistoryBackfill<T extends RowIdentity>(held: readonly T[], 
  *  page fetched twice cannot double a row, and so is a send the held rows hold where it
  *  was taken while the page has only its enqueue (history-same-send.ts). */
 export function prependOlderPage<T extends RowIdentity>(held: readonly T[], page: readonly T[]): T[] {
-  const have = new Set<string>();
-  for (const m of held) { const k = rowKey(m); if (k) have.add(k); }
-  const fresh = withoutHeldSends(page.filter((m) => { const k = rowKey(m); return !k || !have.has(k); }), held);
+  const fresh = olderNotHeld(page, held);
   return fresh.length === 0 ? held as T[] : [...fresh, ...held];
 }
 

@@ -14,14 +14,12 @@
  * pages are added above or deltas below, and it is gone once that row is.
  */
 
-import { withoutHeldSends } from '../../../src/core/history-same-send';
+import { rowIdentity, withoutHeldSends } from '../../../src/core/history-same-send';
 
-/** The identity history-merge uses for a row (msgId + timestamp + role). */
 type Keyed = { msgId?: string; timestamp?: string; role?: string; text?: string };
 
-export function gapRowKey(m: Keyed): string | undefined {
-  return m.msgId ? `${m.msgId}|${m.timestamp ?? ''}|${m.role ?? ''}` : undefined;
-}
+/** A row's identity across reads (history-same-send.ts rowIdentity: every join of two reads uses it). */
+export const gapRowKey: (m: Keyed) => string | undefined = rowIdentity;
 
 export interface HistoryGap {
   /** Key of the first row after the gap. */

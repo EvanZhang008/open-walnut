@@ -17,6 +17,7 @@ import { countForPage, runWithPageProbe } from './hosts/read-progress.js';
 import { lastWordRow, spanEndsInAnswer } from '../lib/turn-end-marker.js';
 import { EDGE_ROWS } from './sessions/turn-end-transcript.js';
 import { sameStreamEpoch } from '../providers/stream-epoch-core.js';
+import { olderNotHeld } from './history-same-send.js';
 
 export const WINDOW_BYTES = 4 * 1024 * 1024;
 /** Most windows one page reads, so a tap costs at most this many bounded reads. */
@@ -392,7 +393,10 @@ async function pageBefore(
     oldest = k;
     slowest = Math.max(slowest, Date.now() - readAt);
     windows++;
-    collected = older(messages).concat(collected);
+    // Each window is parsed apart: a row the windows read so far already hold (a line the CLI wrote
+    // again further down, a send taken in a later window) is not on the page twice (olderNotHeld).
+    const rows = older(messages);
+    collected = olderNotHeld(rows, collected).concat(collected);
     if (k === 0) reachedStart = true;
     // A caller with a reach stops there, not at the rows a page shows: a page cut short of it would
     // read its first window again for the next (2026-12-15, the Mac: the thread answers' older pages

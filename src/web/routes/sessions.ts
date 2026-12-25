@@ -2093,10 +2093,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
               { minMessages: 0, minText: turnCount, isText: isMainTurn, maxWindows: 1, beforeId: history.messages[0]?.msgId }, history.windowStart)
             backfill = { ms: Date.now() - backfillAt, windows: page?.windowsRead ?? 0, messages: page?.messages.length ?? 0 }
             if (page?.messages.length) {
-              const keyOf = (m: SessionHistoryMessage) => m.msgId ? `${m.msgId}|${m.timestamp}|${m.role}` : undefined
-              const tailKeys = new Set(history.messages.map(keyOf).filter(Boolean))
-              const { withoutHeldSends } = await import('../../core/history-same-send.js')
-              const older = withoutHeldSends(page.messages.filter(m => !keyOf(m) || !tailKeys.has(keyOf(m))), history.messages)
+              const { olderNotHeld } = await import('../../core/history-same-send.js')
+              const older = olderNotHeld(page.messages, history.messages)
               history.messages = [...older, ...history.messages]
               if (page.reachedStart) history.windowed = false
             }
