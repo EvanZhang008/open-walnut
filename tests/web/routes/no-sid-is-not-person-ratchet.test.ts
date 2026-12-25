@@ -197,6 +197,29 @@ describe('a missing caller session id is never the person by itself', () => {
     }
   })
 
+  it('a send\'s source comes from the shared rules, never an inline pick between a person\'s and an agent\'s', () => {
+    // 2026-12-25: `person ? 'ui' : 'api-agent'` (the console's send), `rpcCallerIsPerson() ? 'chat' :
+    // 'api-agent'` (the main chat) and `person ? 'web-ui-retry' : 'peer'` (a Retry, a Send now) each
+    // forgot the stand-in (a browser under automation, a test run): its send went on as a task's, which
+    // reopens a finished task. The rules are routeSource, socketSource and resendSource
+    // (core/sessions/send-sent-by.ts). A file listed here picks inline for the reason it gives.
+    const inline = /\?\s*'[a-z0-9:-]+'\s*:\s*'(?:peer|api-agent)'|\?\s*'(?:peer|api-agent)'\s*:\s*'[a-z0-9:-]+'/
+    const KNOWN: Record<string, string> = {
+      'src/commands/direct-commands.ts': 'the CLI names its own caller kinds; no request to judge',
+      'src/core/human-inbox/letter-ops.ts': 'a letter\'s answerer, judged by answeredByCaller (a stand-in\'s answer goes on as a peer\'s)',
+      'src/core/org/team-asks.ts': 'a label on a team ask, not a send source',
+      'src/core/sessions/queue-after-turn.ts': 'a held row\'s release: the row keeps who sent it, not its source',
+      'src/core/sessions/session-controls.ts': 'a control the companion relayed: judged there by routeSource',
+      'src/core/sessions/session-send-core.ts': 'the walnut CLI\'s send: its `cli` goes through sendSourceOf',
+    }
+    expect(files.filter((f) => inline.test(code(f))).sort()).toEqual(Object.keys(KNOWN).sort())
+    expect(inline.test("const source = person ? 'ui' : 'api-agent'")).toBe(true)
+    expect(inline.test("source: callerSid ? 'peer' : 'web-ui-retry'")).toBe(true)
+    expect(inline.test("const source = socketSource('ui')")).toBe(false)
+    expect(code('src/web/routes/session-chat.ts')).toMatch(/const source = socketSource\('ui'\)/)
+    expect(code('src/web/routes/chat.ts')).toMatch(/const sendSource = socketSource\('chat'\)/)
+  })
+
   it('every ALLOWED entry still exists and still reads the sid (a stale entry goes)', () => {
     for (const f of Object.keys(ALLOWED)) {
       expect(fs.existsSync(path.join(ROOT, f)), f).toBe(true)

@@ -24,7 +24,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { isFollower } from '../../core/server-role.js'
 import { sendV1Error as sendError } from './v1-control-relay.js'
 import { SENDER_LABEL_HEADER, senderLabel } from '../../lib/cli-sender.js'
-import { routeSenderLabel } from '../../core/sessions/send-sent-by.js'
+import { resendSource, routeSenderLabel } from '../../core/sessions/send-sent-by.js'
 import { callerSidHeader, OUTSIDE_CALLER_SID, wordsCallerSid } from './changed-by.js'
 import { markHandledFailure } from '../middleware/handled-failure.js'
 
@@ -241,7 +241,7 @@ messagesV1Router.post('/messages/:id/send-now', async (req: Request, res: Respon
       sessionId = sessionOfHostRow(messageId) ?? undefined
     }
     const out = await sendQueuedNow({
-      messageId, source: callerSid ? 'peer' : 'web-ui-retry', unpark: !callerSid,
+      messageId, source: resendSource(!callerSid, callerSid !== OUTSIDE_CALLER_SID), unpark: !callerSid,
       ...(sessionId ? { sessionId } : {}),
       ...(rawInterrupt === true ? { interrupt: true } : {}),
     })
@@ -279,5 +279,5 @@ async function sendNowOnOperatedHost(req: Request): Promise<{ status: number; bo
   // As the Mac's: a session caller's Send now is a peer's nudge; the person's puts a parked row back in line.
   const callerSid = wordsCallerSid(req)
   const { sendNowViaHost } = await import('../../core/session-channel/companion-host-rows.js')
-  return sendNowViaHost(sessionId, id, callerSid ? 'peer' : 'web-ui-retry', !callerSid)
+  return sendNowViaHost(sessionId, id, resendSource(!callerSid, callerSid !== OUTSIDE_CALLER_SID), !callerSid)
 }

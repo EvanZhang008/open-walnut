@@ -58,7 +58,7 @@ const entryCalls = (text: string) => [...text.matchAll(ENTRY)].filter((m) => !/f
  * count and reader written here.
  */
 const ROUTE_SENDERS: Record<string, { calls: number; reads: RegExp[]; why: string }> = {
-  'src/web/routes/messages-v1.ts': { calls: 2, reads: [/wordsCallerSid\(req\) === OUTSIDE_CALLER_SID/, /const callerSid = wordsCallerSid\(req\)/], why: 'task_send / session_send and Send now: wordsCallerSid, every mode' },
+  'src/web/routes/messages-v1.ts': { calls: 2, reads: [/wordsCallerSid\(req\) === OUTSIDE_CALLER_SID/, /const callerSid = wordsCallerSid\(req\)/, /source: resendSource\(!callerSid, callerSid !== OUTSIDE_CALLER_SID\)/], why: 'task_send / session_send and Send now: wordsCallerSid, every mode' },
   'src/web/routes/human-inbox-v1.ts': { calls: 1, reads: [/const answererSid = wordsCallerSid\b/], why: 'a letter\'s answer, reply or settle: wordsCallerSid' },
   'src/web/routes/session-send-v1.ts': { calls: 2, reads: [/answerFollowUp\(\{[^}]*person: routeIsPerson\(req\)/, /source: routeSource\('mobile', req\)/], why: 'the phone and HTTP send, and a decision answered from it (core/org/follow-up-answer.ts): routeSource (routeIsPerson reads it)' },
   'src/web/routes/quick-input-v1.ts': { calls: 4, reads: [/routeSource\('ui', req\)/, /startRouteSource\('quick-input', req\)/, /startRouteSource\('api-v1', req\)/], why: 'quick input: routeSource and startRouteSource' },
@@ -67,7 +67,7 @@ const ROUTE_SENDERS: Record<string, { calls: number; reads: RegExp[]; why: strin
   'src/web/routes/session-launch-v1.ts': { calls: 2, reads: [/startRouteSource\('cloud-exec-launch', req\)/, /startRouteSource\('mobile-launch', req\)/], why: 'mobile and cloud launches: startRouteSource' },
   'src/web/routes/session-chat.ts': {
     calls: 5,
-    reads: [/rpcCallerIsPerson\(\) \? \{\} : \{ callerSid: OUTSIDE_CALLER_SID \}/, /rpcCallerIsPerson\(\) \? attributedUnlessAutomated/, /const source = socketSource\('ui'\)/, /answerFollowUp\(\{[^}]*\bperson,/, /source: person \? 'web-ui-retry' : 'peer'/],
+    reads: [/rpcCallerIsPerson\(\) \? \{\} : \{ callerSid: OUTSIDE_CALLER_SID \}/, /rpcCallerIsPerson\(\) \? attributedUnlessAutomated/, /const source = socketSource\('ui'\)/, /answerFollowUp\(\{[^}]*\bperson,/, /source: resendSource\(person\)/],
     why: 'the socket: the upgrade\'s person rule (ws/rpc-caller.ts) on start, continue, send, a letter\'s answer and a retry',
   },
   'src/web/routes/triage-rules-v1.ts': { calls: 2, reads: [/source: 'api-agent',\s*callerLabel: 'Inbox Triage routing rule'/, /message: text, source: 'api-agent'/], why: 'a routed item: a fixed non-person source' },

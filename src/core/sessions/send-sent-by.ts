@@ -134,6 +134,18 @@ export function socketSource(personSource: string): string {
   return rpcCallerIsPerson() ? personSource : 'api-agent';
 }
 
+/**
+ * The source of a queued row sent again (a Retry, a Send now): the person's own puts it back in line
+ * (`web-ui-retry`), a session's (`session`) is a peer's nudge, and a caller that is neither sends as the
+ * stand-in it says it is (a browser under automation, a test run), else as a peer too. A stand-in's resend is
+ * never `peer`: that one is a task's send, which reopens a finished task (phase.ts
+ * REOPENING_SEND_SOURCES), as `api-agent` does for its first send (socketSource).
+ */
+export function resendSource(person: boolean, session = false): string {
+  if (person) return 'web-ui-retry';
+  return (session ? undefined : ambientStandIn()?.source) ?? 'peer';
+}
+
 /** The name a request that is not the person's goes by: its stand-in's, else what the CLI says of itself. */
 export function routeSenderLabel(req: RouteRequest): string {
   return ambientStandIn()?.label ?? senderLabel(headerOf(req, SENDER_LABEL_HEADER));

@@ -32,7 +32,7 @@ import { bus, EventNames, type BusEvent } from '../../../src/core/event-bus.js'
 import { registerSessionChatRpc } from '../../../src/web/routes/session-chat.js'
 import { getQueue, resetCache } from '../../../src/core/session-message-queue.js'
 import { createSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js'
-import { queueSentBy, socketSource } from '../../../src/core/sessions/send-sent-by.js'
+import { queueSentBy, resendSource, socketSource } from '../../../src/core/sessions/send-sent-by.js'
 import { AUTOMATED_SEND_SOURCE, TEST_RUN_SEND_SOURCE } from '../../../src/core/sessions/stand-in-client.js'
 import { withAutomatedClient } from '../../../src/core/sessions/automated-client.js'
 import { withTestRun } from '../../../src/core/test-run.js'
@@ -128,8 +128,33 @@ describe('a stand-in\'s socket sends as the stand-in, never as a task', () => {
     }
   })
 
+  it('a test run\'s Retry of its queued row goes on as the test run\'s too, never as a peer\'s', async () => {
+    const sid = await newSession()
+    const sends: string[] = []
+    bus.subscribe('socket-resend-test', (e) => { if (e.name === EventNames.SESSION_SEND) sends.push(e.source) }, { global: true })
+    const asCheck = (payload: Record<string, unknown>) => withTestRun('socket-check', () => withRpcCaller(true, () => call('session:send', payload)))
+    await asCheck({ sessionId: sid, message: 'typed by a check' })
+    const [row] = await getQueue(sid)
+    await asCheck({ sessionId: sid, message: 'typed by a check', retryOf: row!.id })
+    expect(await getQueue(sid)).toHaveLength(1)
+    expect(sends).toEqual([TEST_RUN_SEND_SOURCE, TEST_RUN_SEND_SOURCE])
+  })
+
+  it('the rule of a resend: the person\'s own, a session\'s nudge, else the stand-in\'s source', () => {
+    expect(resendSource(true)).toBe('web-ui-retry')
+    expect(resendSource(false)).toBe('peer')
+    expect(resendSource(false, true)).toBe('peer')
+    withTestRun('socket-check', () => {
+      expect(resendSource(false)).toBe(TEST_RUN_SEND_SOURCE)
+      // A session that calls inside a test run is still that session: its nudge is a peer's.
+      expect(resendSource(false, true)).toBe('peer')
+    })
+    expect(withAutomatedClient('webdriver', () => resendSource(false))).toBe(AUTOMATED_SEND_SOURCE)
+  })
+
   it('neither stand-in source reopens a finished task, as a task\'s own send does', () => {
     expect(sendSourceReopensTerminal('api-agent')).toBe(true)
+    expect(sendSourceReopensTerminal('peer')).toBe(true)
     for (const s of [TEST_RUN_SEND_SOURCE, AUTOMATED_SEND_SOURCE]) expect(sendSourceReopensTerminal(s), s).toBe(false)
   })
 })

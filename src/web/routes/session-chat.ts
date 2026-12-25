@@ -40,7 +40,7 @@ import { attachmentHeaderBlock } from '../../lib/attachment-headers.js'
 import { attributedUnlessAutomated } from '../../core/sessions/send-frame.js'
 import { rpcCallerIsPerson } from '../ws/rpc-caller.js'
 import { ambientStandIn } from '../../core/sessions/stand-in-client.js'
-import { socketSource } from '../../core/sessions/send-sent-by.js'
+import { resendSource, socketSource } from '../../core/sessions/send-sent-by.js'
 import { OUTSIDE_CALLER_SID } from './changed-by.js'
 import { oneSendAtATime, sameSendSettled } from '../../core/sessions/send-once.js'
 import { readHostOf } from '../../core/sessions/session-row-owner.js'
@@ -334,7 +334,7 @@ export function registerSessionChatRpc(): void {
       const { sendQueuedNow } = await import('../../core/sessions/send-now.js')
       const again = await sendQueuedNow({
         sessionId: data.sessionId, messageId: data.retryOf, taskId: record?.taskId,
-        message: data.message as string, source: person ? 'web-ui-retry' : 'peer', unpark: person && data.autoResend !== true,
+        message: data.message as string, source: resendSource(person), unpark: person && data.autoResend !== true,
       })
       if (again.sent) return { messageId: data.retryOf }
       // The row is the host's and the host could not be asked: it may even have sent it. Said as
@@ -350,7 +350,7 @@ export function registerSessionChatRpc(): void {
       retryLine = await settledLineUuid(data.retryOf)
       const same = await sameSendSettled({
         sessionId: data.sessionId, host: record?.host, taskId: record?.taskId, userUuid, lineUuid: retryLine,
-        message: data.message as string, source: person ? 'web-ui-retry' : 'peer', autoResend: data.autoResend === true,
+        message: data.message as string, source: resendSource(person), autoResend: data.autoResend === true,
       })
       if (same.state === 'queued') return { messageId: same.messageId, ...(same.enqueuedAt ? { enqueuedAt: same.enqueuedAt } : {}) }
       if (same.state === 'ran') return { messageId: data.retryOf, alreadyDelivered: true }
