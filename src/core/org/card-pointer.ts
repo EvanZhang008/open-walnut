@@ -8,6 +8,7 @@ import { isDecisionId, oneDecision } from '../ask-decision.js';
 import { askKey, type RelativeAsk } from '../same-ask.js';
 import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
+import { isSignInCard } from '../human-inbox/sign-in-card.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 import { asksHim } from './ask-alike.js';
 import { shownAskId } from './ask-id-words.js';
@@ -22,8 +23,13 @@ export type PointedAsk = RelativeAsk & { card?: string };
 const cardWords = (t: OrgThread): string => threadAskText(t)?.trim() || t.title;
 const cardDecisionIdOf = (t: OrgThread): string | undefined => { const id = shownAskId(t); return isDecisionId(id) ? id : undefined; };
 
-/** The card asks him now: a pointer may be bound to it. Once he replied there, that decision is over (2026-12-23, his words: a reply ends it, a new ask is a new one). */
-export const cardStillAsks = (card: OrgThread): boolean => asksHim(card);
+/**
+ * The card is a place that asks him now: a pointer may be bound to it, and every list of such cards
+ * takes this rule. Once he replied there, that decision is over (2026-12-23, his words: a reply ends
+ * it, a new ask is a new one). Never the sign-in card: it shows its letters, and a letter is the place
+ * (tests/core/sign-in-card-lists-guard.test.ts).
+ */
+export const cardStillAsks = (card: OrgThread): boolean => asksHim(card) && !isSignInCard(card);
 
 /** The cards of `owner` that wait on him (never one of its threads he does not see). */
 export function openCardsOf(owner: Task, rows: readonly OrgThread[]): OrgThread[] {

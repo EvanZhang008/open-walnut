@@ -214,12 +214,6 @@ export async function sameAskByMeaningJudged(taskId: string, newAsk: string, ask
   }
 }
 
-/** A card that waits on him now, as the meaning check reads it: in needs, open, here, no pointer, not snoozed. */
-interface CardLike {
-  id: string; title: string; state: string; ask?: string; reply?: string; updatedAt?: string;
-  closed?: unknown; movedTo?: unknown; askOwner?: unknown; reportAsk?: unknown; snoozed?: { until: string; at: string } | null;
-}
-
 /**
  * The cards waiting on him on the Threads of the Org nodes over `taskId`: its leader chain's nodes
  * (Main, a VP, a lead), the nearest first, and the leads of its project, never its own (thread-supersede.ts
@@ -252,11 +246,12 @@ export async function treeThreadAsksOf(taskId: string, everything: readonly Task
     const { readThreads } = await import('./org/threads-store.js');
     const { threadAskText } = await import('./org/thread-task-ask.js');
     const { snoozedNow } = await import('./org/thread-view.js');
+    const { cardStillAsks } = await import('./org/card-pointer.js');
     const out: TreeAsk[] = [];
     for (const { task, relation } of nodes.slice(0, THREAD_NODES_MAX)) {
       const file = await readThreads(task.id).catch(() => null);
-      for (const t of (file?.threads ?? []) as CardLike[]) {
-        if (t.state !== 'needs' || t.closed || t.movedTo || t.askOwner || t.reportAsk || snoozedNow(t as never)) continue;
+      for (const t of file?.threads ?? []) {
+        if (!cardStillAsks(t) || t.reportAsk || snoozedNow(t)) continue;
         const ask = threadAskText(t) ?? t.title;
         if (!ask?.trim()) continue;
         out.push({ taskId: task.id, title: task.title, ask, where: 'thread', threadId: t.id, threadTitle: t.title, relation, ...(t.updatedAt ? { at: t.updatedAt } : {}) });
