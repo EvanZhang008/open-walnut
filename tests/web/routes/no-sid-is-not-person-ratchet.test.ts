@@ -159,22 +159,42 @@ describe('a missing caller session id is never the person by itself', () => {
     // are isPersonWriting, noSessionIsPerson, wordsCallerSid, changedBy and routeSource (person-caller.ts).
     const reach = /\b(isPersonCaller|callerSidOrOutside|noSessionReaches)\(/
     const label = /\bby:\s*'human'|\bkind:\s*'human'|return\s+'human'|[?:]\s*'human'\s*[:)}]|(?<![=!])=\s*'human'|[?:]\s*'person'\s*[:)}]/
+    // A yes or no kept with the words says it too: `person: isPersonCaller(req)`.
+    const flag = /\b(?:human|\w*[pP]erson)\b['"]?\s*:\s*!*\(?\s*(?:isPersonCaller|callerSidOrOutside|noSessionReaches)\(/
+    const says = (u: string) => reach.test(u) && (label.test(u) || flag.test(u))
     const flagged = files.flatMap((f) => {
       const src = code(f)
       const starts = [0, ...[...src.matchAll(new RegExp(UNIT_START.source, 'gm'))].map((m) => m.index!), src.length]
       return starts.slice(1).map((end, i) => src.slice(starts[i], end))
-        .filter((u) => reach.test(u) && label.test(u))
+        .filter(says)
         .map((u) => `${f} :: ${u.trim().split('\n')[0].slice(0, 60)}`)
     })
     expect(flagged.sort(), 'use the words form there, or list it here with why').toEqual([
       // Its handler refuses a test run before it reads who asked.
       "src/web/routes/browser-v1.ts :: browserV1Router.post('/browser/act', (req, res, next) => {",
+      // What the op's caller reaches (a test page reads the plain answer); the test-run label goes on
+      // with each nested call, and that route judges the words.
+      'src/web/routes/plugin-runtime.ts :: export function pluginOpCallerOf(req: Parameters<typeof call',
       // The host gate's own word for a start from the console, no record of who wrote.
       "src/web/routes/sessions.ts :: sessionsRouter.post('/quick-start', async (req: Request, res",
-      // Decides what the caller may settle or set (a reach) as well as the name kept with it, so it
-      // needs the two asked apart: open since 2026-12-25, a test run's settle is still named `human`.
-      'src/web/routes/task-v1.ts :: async function callerBy(req: Request): Promise<{ by: string;',
     ])
+    // The detector itself.
+    expect(says('relay({ text, person: isPersonCaller(req) })')).toBe(true)
+    expect(says('keep({ byPerson: !callerSidOrOutside(req) })')).toBe(true)
+    expect(says("return isPersonCaller(req) ? 'human' : 'agent'")).toBe(true)
+    expect(says('relay({ text, person: isPersonWriting(req) })')).toBe(false)
+    expect(says('const person = isPersonCaller(req)\nif (!person) return refuse(res)')).toBe(false)
+  })
+
+  it('a writer named from the test run alone is refused: the one question is ambientStandIn', () => {
+    // The two doors a core rule names the writer at asked about test runs and forgot a browser under
+    // automation (stand-in-client.ts asks both).
+    const own = /\b(?:ambientTestRun|ambientAutomatedClient)\(\)[^\n;]*\?[^\n;]*'(?:human|person|agent)'/
+    expect(files.filter((f) => own.test(code(f))), 'read ambientStandIn() (core/sessions/stand-in-client.ts)').toEqual([])
+    expect(own.test("return ambientTestRun() ? { by: 'agent' } : { by: 'human' }")).toBe(true)
+    for (const f of ['src/core/boards/board-team.ts', 'src/core/org/thread-caller.ts']) {
+      expect(code(f), f).toMatch(/kind === 'human'\) return ambientStandIn\(\) \?/)
+    }
   })
 
   it('every ALLOWED entry still exists and still reads the sid (a stale entry goes)', () => {
@@ -223,6 +243,19 @@ describe('a missing caller session id is never the person by itself', () => {
   it('a socket call frames words as the person only from the person\'s own socket', () => {
     const handler = code('src/web/ws/handler.ts')
     expect(handler).toMatch(/withRpcCaller\(client\.person === true,/)
+    // Both ways a call is answered (a replica's own answer, a method's handler) run in the caller's
+    // scopes, set in one place: the socket's person flag, the automation mark and the test run.
+    const scopes = handler.slice(handler.indexOf('const inCallerScopes ='), handler.indexOf('const answerOwn ='))
+    for (const scope of ['withSendClient(', 'withRpcCaller(', 'withAutomatedClient(', 'withTestRun(']) {
+      expect(scopes, scope).toContain(scope)
+      expect(handler.split(scope).length - 1, `${scope} is set once`).toBe(1)
+    }
+    expect(handler).toMatch(/inCallerScopes\(\(\) => answerOwn\(/)
+    expect(handler).toMatch(/await inCallerScopes\(asPerson \?/)
+    // No socket method reads the label itself: a new one could forget to.
+    const socketFiles = files.filter((f) => /\bregister(?:Owned)?Method\(/.test(code(f)))
+    expect(socketFiles).toContain('src/web/routes/session-chat.ts')
+    expect(socketFiles.filter((f) => f !== 'src/web/ws/handler.ts' && /\bparseTestRunLabel\(\s*\(?payload|\bwithTestRun\(|\binSendTestRun\b/.test(code(f)))).toEqual([])
     const chat = code('src/web/routes/session-chat.ts')
     expect(chat).toMatch(/rpcCallerIsPerson\(\)/)
     // No literal person frame or person source: each comes from the socket's flag.

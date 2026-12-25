@@ -15,7 +15,6 @@ import type { DisplayMessageBlock } from '../../core/types.js'
 import type { CompactionResult } from '../../core/chat-history.js'
 import { registerMethod, broadcastEvent } from '../ws/handler.js'
 import { rpcCallerIsPerson } from '../ws/rpc-caller.js'
-import { inSendTestRun } from '../ws/send-test-run.js'
 import { bus, EventNames } from '../../core/event-bus.js'
 import { usageTracker } from '../../core/usage/index.js'
 import * as chatHistory from '../../core/chat-history.js'
@@ -617,7 +616,7 @@ export function registerChatRpc(): void {
     }
   })
 
-  registerMethod('chat', inSendTestRun(async (payload: unknown) => {
+  registerMethod('chat', async (payload: unknown) => {
     // The composer's words are the person's only from the person's own socket (ws/rpc-caller.ts), as
     // `session:send` reads it: any other socket's turn is framed as an agent's.
     const sendSource = rpcCallerIsPerson() ? 'chat' : 'api-agent'
@@ -966,5 +965,5 @@ export function registerChatRpc(): void {
     // its stream / open its panel. Undefined (→ no payload) when the turn never
     // reached a lane, which is the reply shape every pre-lane caller expects.
     if (laneSessionId) return { laneSessionId }
-  }))
+  })
 }

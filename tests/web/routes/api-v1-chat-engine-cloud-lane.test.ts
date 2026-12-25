@@ -316,8 +316,8 @@ describe('the Mac is provably away and this box answers turns: the engine is its
   it("a first turn that joins the pill's in-flight mint still sends its own message", async () => {
     const conv = await createConversation('general')
     const [mint, turn] = await Promise.all([
-      getOrCreateCloudChatLane('general', conv.id, CHAT_CWD, ''),
-      getOrCreateCloudChatLane('general', conv.id, CHAT_CWD, 'hello'),
+      getOrCreateCloudChatLane('general', conv.id, CHAT_CWD, '', 'cloud-fallback'),
+      getOrCreateCloudChatLane('general', conv.id, CHAT_CWD, 'hello', 'cloud-fallback'),
     ])
     expect(turn.sessionId).toBe(mint.sessionId)
     expect(starts).toHaveLength(1)

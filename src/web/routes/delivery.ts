@@ -9,7 +9,7 @@
  * queue or hold reads `removed` with `gone` (settleGone). The answer says how many
  * matched and counts them by state. A message still held also says why it waits (`why`) and whether
  * its sender was told, or why nobody is (`senderTold`). A message a test run sent under the user's name
- * says so in `test`. POST /:id/settle settles a held note by hand; POST /mark-test marks such messages.
+ * says so in `test` (the run, who marked it, when). POST /:id/settle settles a held note by hand; POST /mark-test marks such messages.
  */
 import { log } from '../../logging/index.js'
 import { Router, type NextFunction, type Request, type Response } from 'express'
@@ -117,9 +117,9 @@ deliveryRouter.post('/:id/settle', async (req: Request, res: Response, next: Nex
 
 /**
  * POST /api/delivery/mark-test {ids, run}: these messages were sent by the test run `run`, not by who the
- * ledger names (core/sessions/delivery-ledger-mark.ts). Only the attribution changes: nothing is deleted,
+ * ledger names (core/sessions/delivery-ledger-mark.ts). {ids, undo: true} takes a wrong mark back. Only the attribution changes: nothing is deleted,
  * and every step, state and session stays as it is. Answers the ids marked, the ones that already
- * said this run, and the ones the kept days do not hold.
+ * read so, and the ones the kept days do not hold.
  */
 deliveryRouter.post('/mark-test', async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -127,20 +127,21 @@ deliveryRouter.post('/mark-test', async (req: Request, res: Response, next: Next
     const { parseTestRunLabel } = await import('../../core/test-run.js')
     const raw: unknown = req.body?.ids
     const ids = Array.isArray(raw) ? raw.map(one).filter(Boolean) : []
+    const undo = req.body?.undo === true
     const run = parseTestRunLabel(req.body?.run)
     if (!Array.isArray(raw) || !ids.length || ids.length !== raw.length || ids.length > MARK_MAX) {
       res.status(400).json({ error: 'bad_request', message: `ids must be a list of 1 to ${MARK_MAX} message ids (as GET /api/delivery names them)` })
       return
     }
-    if (!run) {
-      res.status(400).json({ error: 'bad_request', message: 'run must name the test run that sent them' })
+    if (undo ? req.body?.run !== undefined : !run) {
+      res.status(400).json({ error: 'bad_request', message: 'name one: run (the test run that sent them), or undo: true (take their mark back)' })
       return
     }
     const { changedBy } = await import('./changed-by.js')
     const by = await changedBy(req)
-    const out = await markDeliveriesAsTest(ids, run, by)
-    log.web.info('delivery: messages marked as a test run\'s', { run, by, marked: out.marked, already: out.already.length, missing: out.missing })
-    res.json({ run, ...out })
+    const out = await markDeliveriesAsTest(ids, undo ? null : run!, by)
+    log.web.info(undo ? 'delivery: test-run marks taken back' : 'delivery: messages marked as a test run\'s', { run, by, marked: out.marked, already: out.already.length, missing: out.missing })
+    res.json({ ...(undo ? { undo } : { run }), ...out })
   } catch (err) {
     next(err)
   }

@@ -55,7 +55,7 @@ import {
 } from '../../core/plugins/plugin-web-module.js'
 import { callPluginOp, listPluginOps, pluginOpCallerSid, type PluginOpCaller } from '../../core/plugins/server-api.js'
 import { ACTION_EXPIRES_HEADER, expiredActionRefusal } from '../../core/plugins/notice-action-expiry.js'
-import { wordsCallerSid } from './changed-by.js'
+import { callerSidOrOutside } from './changed-by.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import {
   callPrimaryPluginOp,
@@ -169,12 +169,14 @@ export interface PluginRuntimeRouterDeps {
 
 /**
  * Who a plugin op request runs for: a session id (`x-walnut-caller-sid`) is that session, and the
- * person only by the one rule (changed-by.ts wordsCallerSid: no caller mark, no browser under
+ * person only by the one rule (changed-by.ts callerSidOrOutside: no caller mark, no browser under
  * automation, and on this computer a proof of his own client); any other caller is an agent with no
- * session. Never read from this process's environment. A session id that is not one (empty, too
+ * session. This is what the caller reaches, so a test run on his client reads the op's plain answer
+ * as its page does: whose words a nested write records is judged by the route that takes it (the
+ * executor sends the test-run label on), and the plugin itself reads it with `walnut.testRun()`. Never read from this process's environment. A session id that is not one (empty, too
  * long, two joined headers) answers undefined: the op then runs as the plugin, never a person.
  */
-export function pluginOpCallerOf(req: Parameters<typeof wordsCallerSid>[0]): PluginOpCaller | undefined {
+export function pluginOpCallerOf(req: Parameters<typeof callerSidOrOutside>[0]): PluginOpCaller | undefined {
   const rawSid = req.headers['x-walnut-caller-sid']
   if (Array.isArray(rawSid)) return undefined
   if (rawSid !== undefined) {
@@ -183,7 +185,7 @@ export function pluginOpCallerOf(req: Parameters<typeof wordsCallerSid>[0]): Plu
   }
   // A declared caller kind is an agent even when empty: the old reading, kept (plugin-runtime.test.ts).
   if (req.headers[CALLER_KIND_HEADER] !== undefined) return { kind: 'agent' }
-  return wordsCallerSid(req) === undefined ? { kind: 'person' } : { kind: 'agent' }
+  return callerSidOrOutside(req) === undefined ? { kind: 'person' } : { kind: 'agent' }
 }
 
 function routePluginId(value: string | string[]): string {

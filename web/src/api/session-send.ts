@@ -23,7 +23,6 @@
  * (no crypto.randomUUID) keeps the old rule: its RPC answer is the only proof.
  */
 import { wsClient } from '@/api/ws';
-import { withSendTestRun } from '@/api/test-run';
 import { log } from '@/utils/log';
 import { newUserUuid } from '@/utils/thread-tree';
 import type { QueueRowWire } from '@/hooks/useSessionSend';
@@ -153,7 +152,7 @@ export async function confirmKept(sessionId: string, userUuid: string): Promise<
 async function confirmLetterAnswer(body: Record<string, unknown>): Promise<SendAck | undefined> {
   try {
     const res = await withDeadline(
-      wsClient.sendRpc<SendAck>('session:send', withSendTestRun({ ...body, confirmLetterAnswer: true })), CONFIRM_READ_MS, 'letter answer read timed out');
+      wsClient.sendRpc<SendAck>('session:send', { ...body, confirmLetterAnswer: true }), CONFIRM_READ_MS, 'letter answer read timed out');
     return res?.answeredLetter ? res : undefined;
   } catch (e) {
     log.warn('send', 'could not ask whether a lost send answered a letter', { sessionId: body.sessionId, error: (e as Error).message });
@@ -177,7 +176,7 @@ export async function sendSessionMessage<T extends SendAck = SendAck>(
   const body = userUuid && !payload.userUuid ? { ...payload, userUuid } : payload;
   try {
     // A test-run window says so on each send, as its HTTP requests do with the header.
-    const rpc = wsClient.sendRpc<T>('session:send', withSendTestRun(body));
+    const rpc = wsClient.sendRpc<T>('session:send', body);
     return await (opts?.timeoutMs ? withDeadline(rpc, opts.timeoutMs, `no answer in ${Math.round(opts.timeoutMs / 1000)}s`) : rpc);
   } catch (e) {
     if (!userUuid || payload.switchEngine) throw e;

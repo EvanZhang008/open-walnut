@@ -422,6 +422,40 @@ describe('inFlight marks the running turn, and only it', () => {
     }
   }, 60_000)
 
+  it('only his message joins, and only a turn he started: every other pair is refused as busy', async () => {
+    // 2026-12-25: a joined message is kept under the turn's own source, so his in an agent's turn was
+    // recorded as the agent's, and an agent's in his as his.
+    const AGENT = { 'x-walnut-caller-sid': '55555555-5555-4555-8555-555555555555' }
+    const post = (convId: string, body: object, headers: Record<string, string> = {}): Promise<Response> =>
+      fetch(apiUrl(`/api/v1/conversations/${convId}/messages`), {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
+      })
+    const code = async (r: Response): Promise<string> => `${r.status} ${((await r.json()) as { error?: { code?: string } }).error?.code ?? 'taken'}`
+    for (const [starter, joiners] of [
+      [{}, [[AGENT, '409 turn_active'], [{}, '202 taken']]],
+      [AGENT, [[{}, '409 turn_active'], [AGENT, '409 turn_active']]],
+    ] as Array<[Record<string, string>, Array<[Record<string, string>, string]>]>) {
+      started = []
+      holdNextTurn()
+      const convId = await createConv()
+      const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
+      try {
+        expect((await post(convId, { text: 'start the long job' }, starter)).status).toBe(202)
+        await sse.waitFor((e) => e.event === 'message-start')
+        await waitForLane(convId)
+        for (const [i, [who, answer]] of joiners.entries()) {
+          const joined = await post(convId, { text: 'and check the logs', messageId: `qm-mobile-join-${i}`, join: true }, who)
+          expect(await code(joined), JSON.stringify({ starter, who })).toBe(answer)
+        }
+        releaseTurn?.()
+        await sse.waitFor((e) => e.event === 'message-end', 30_000)
+      } finally {
+        releaseTurn?.()
+        sse.close()
+      }
+    }
+  }, 90_000)
+
   it('marks nothing while the turn has produced no rows of its own', async () => {
     started = []
     holdNextTurn()

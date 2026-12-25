@@ -56,7 +56,7 @@ import { PIN_TIER_POLICY, SESSION_ENGINE_IDS, migrateFocusTier } from '../../cor
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import { logRouteError } from './route-error-log.js'
 import { startRouteSource } from '../../core/sessions/send-sent-by.js'
-import { callerSidOrOutside } from './changed-by.js'
+import { callerSidOrOutside, wordsCallerSid } from './changed-by.js'
 import { withoutReportBookkeeping } from '../../core/org/ask-read-mark.js'
 
 export const taskV1Router = Router()
@@ -463,10 +463,10 @@ taskV1Router.post('/tasks/:id/ask-answer/withdraw', async (req: Request, res: Re
 /**
  * Who writes, as these task records name it: `task:<id>` for a task's session, 'human' only for the
  * person himself (person-caller.ts), 'agent' for any other caller (a sid Walnut cannot place, or none
- * from a caller that is not the person: changed-by.ts callerSidOrOutside).
+ * from a caller that is not the person, a test run included: changed-by.ts wordsCallerSid).
  */
 async function callerBy(req: Request): Promise<{ by: string; callerSid?: string }> {
-  const callerSid = callerSidOrOutside(req)
+  const callerSid = wordsCallerSid(req)
   if (!callerSid) return { by: 'human' }
   const { resolveCaller } = await import('../../core/sessions/session-send-core.js')
   const caller = await resolveCaller(callerSid).catch(() => null)

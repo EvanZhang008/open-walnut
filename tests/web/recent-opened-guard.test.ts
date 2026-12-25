@@ -24,8 +24,8 @@ describe('Recent human touches', () => {
     expect(read('src/core/recent-task-touch.ts')).toContain('|| ambientTestRun()) return Promise.resolve()')
     expect(read('src/core/recent-task-touch.ts')).toContain('if (ambientTestRun()) return;')
     // Every web send goes through the one acceptance rule (api/session-send.ts), which labels it.
-    expect(read('web/src/api/session-send.ts')).toContain("wsClient.sendRpc<T>('session:send', withSendTestRun(body))")
-    expect(read('src/web/routes/session-chat.ts')).toContain("registerMethod('session:send', inSendTestRun(")
+    expect(read('web/src/api/ws.ts')).toContain('const payload = withCallTestRun(body);')
+    expect(read('src/web/ws/handler.ts')).toContain('withTestRun(testRun, fn, live)')
     expect(read('src/web/routes/ui-prefs.ts')).toContain('delete patch[RECENT_OPENED_KEY]')
   })
   it('a new task creation path must declare whether a person or automation owns it', () => {

@@ -7,13 +7,13 @@
 import { beforeAll, afterAll, it, expect, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
+import { WebSocket } from 'ws';
 import { createMockConstants } from '../helpers/mock-constants.js';
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-recent-test-run'));
 import { WALNUT_HOME } from '../../src/constants.js';
 import { startServer, stopServer } from '../../src/web/server.js';
-import { _getRpcMethodForTesting } from '../../src/web/ws/handler.js';
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js';
-import { withSendTestRun } from '../../web/src/api/test-run.js';
+import { withCallTestRun } from '../../web/src/api/test-run.js';
 
 let base = '';
 const key = 'walnut-todo-recent-opened';
@@ -51,11 +51,22 @@ it('a test run creates and sends without touching Recent; the person still does'
   const sid = '66666666-7777-4888-9999-000000000011';
   await createSessionRecord(sid, probe, 'Recent', WALNUT_HOME);
   await updateSessionRecord(sid, { process_status: 'stopped' });
-  const send = _getRpcMethodForTesting('session:send')!;
-  // The label a test-run window adds to every send (web/src/api/ws.ts).
-  expect(withSendTestRun({ sessionId: sid, message: 'x' }, 'recent-probe')).toMatchObject({ testRun: 'recent-probe' });
-  expect(withSendTestRun({ sessionId: sid, message: 'x' }, null)).not.toHaveProperty('testRun');
-  await send(withSendTestRun({ sessionId: sid, message: 'Reply with exactly one word: ready' }, 'recent-probe'));
+  // Over a real socket: the dispatcher reads the label (src/web/ws/handler.ts callTestRun).
+  const send = async (payload: unknown): Promise<void> => {
+    const ws = new WebSocket(`${base.replace('http', 'ws')}/ws`);
+    await new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject); });
+    try {
+      const ok = await new Promise<boolean>((resolve) => {
+        ws.on('message', (d) => { const f = JSON.parse(String(d)) as { type: string; id?: string; ok?: boolean }; if (f.type === 'res' && f.id === 'send') resolve(!!f.ok); });
+        ws.send(JSON.stringify({ type: 'req', id: 'send', method: 'session:send', payload }));
+      });
+      expect(ok).toBe(true);
+    } finally { ws.close(); }
+  };
+  // The label a test-run window adds to every socket call (web/src/api/ws.ts).
+  expect(withCallTestRun({ sessionId: sid, message: 'x' }, 'recent-probe')).toMatchObject({ testRun: 'recent-probe' });
+  expect(withCallTestRun({ sessionId: sid, message: 'x' }, null)).not.toHaveProperty('testRun');
+  await send(withCallTestRun({ sessionId: sid, message: 'Reply with exactly one word: ready' }, 'recent-probe'));
   // The capture runs in the background: give a wrong touch time to land before judging.
   await new Promise((r) => setTimeout(r, 750));
   expect(await recentIds()).toEqual([person]);

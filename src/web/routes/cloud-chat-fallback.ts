@@ -161,7 +161,7 @@ export async function cloudLaneEngineAnswer(
           } },
         }
       }
-      const minted = await lane.getOrCreateCloudChatLane(ids.agentId, ids.conversationId, capability.cwd, '')
+      const minted = await lane.getOrCreateCloudChatLane(ids.agentId, ids.conversationId, capability.cwd, '', 'cloud-fallback')
       created = minted.created
       sessionId = minted.sessionId
     }
@@ -199,12 +199,12 @@ export async function runCloudFallbackTurn(input: {
   turnId: string
   cwd: string
   /** The source the route judged the sender by (send-sent-by.ts routeSource); a person's goes on as `cloud-fallback`. */
-  sentAs?: string
+  sentAs: string
   emit: ConversationEmitter
 }): Promise<void> {
   const { agentId, conversationId, text, turnId, cwd, emit } = input
   const { isPersonSource } = await import('../../core/sessions/send-sent-by.js')
-  const source = input.sentAs === undefined || isPersonSource(input.sentAs) ? 'cloud-fallback' : input.sentAs
+  const source = isPersonSource(input.sentAs) ? 'cloud-fallback' : input.sentAs
   const { enqueueAgentTurn } = await import('../agent-turn-queue.js')
   // The same per-agent queue every turn on this box goes through: a companion
   // runs at most one CLI turn per agent at a time (its CPU and memory are small).

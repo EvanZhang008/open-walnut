@@ -73,7 +73,7 @@ import { _resetHostBindsForTesting, noteHostBindsSessions } from '../../src/core
 import { writingAsHost } from '../../src/core/sessions/session-row-owner.js'
 import { RICH_OUTPUT_MODE_ON_INSTRUCTION } from '../../src/core/sessions/output-mode.js'
 import { parseHinted, renderHintBlock } from '../../src/core/hints/hint-format.js'
-import { readsAsPerson } from '../../src/core/sessions/send-frame.js'
+import { frameForSource, readsAsPerson } from '../../src/core/sessions/send-frame.js'
 import { sentByPerson } from '../../src/core/sessions/send-sent-by.js'
 import { withTestRun } from '../../src/core/test-run.js'
 
@@ -588,6 +588,9 @@ describe('who asked', () => {
       expect(got).toMatchObject({ person: false, named: 'api-agent' })
       expect(readsAsPerson(got.text)).toBe(false)
       expect(got.text).toContain(Q)
+      // One envelope around the question and its hints: the queue's own net has nothing left to frame.
+      expect(frameForSource(got.text, 'api-agent')).toBe(got.text)
+      expect(got.text.trimEnd().endsWith('</walnut-message>')).toBe(true)
     })
 
     it(`${shape}: a session's question reads as its task's note`, async () => {

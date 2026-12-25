@@ -9,6 +9,11 @@
  * turn, which then waits for its answer too (core/sessions/lane-turn-joins.ts), or
  * refused with the 409 `turn_active` an older phone already banks on. A request
  * without `join` never comes here: an older phone gets what it always got.
+ *
+ * Only the person's words go into only the person's turn. A joined message is sent and filed under
+ * the turn's own source (lane-turn.ts joinerFor), so an agent's message in his turn would read as his,
+ * and his in a turn a session, a script or a test run started would read as an agent's. The route
+ * lets only his message ask, and only his turn opens (openJoin).
  */
 import type { Response } from 'express'
 import { isCompanion } from '../../core/server-role.js'
@@ -28,9 +33,13 @@ interface OpenJoin {
 
 const open = new Map<string, OpenJoin>()
 
-/** The running turn of `conversationId` takes messages from now on. */
-export function openJoin(opts: OpenJoin & { conversationId: string }): void {
-  const { conversationId, ...entry } = opts
+/** The source of a turn the person started here (send-sent-by.ts routeSource). */
+export const PERSON_TURN_SOURCE = 'api-v1'
+
+/** The running turn of `conversationId` takes messages from now on, if the person started it (`source`: who did). */
+export function openJoin(opts: OpenJoin & { conversationId: string; source: string }): void {
+  const { conversationId, source, ...entry } = opts
+  if (source !== PERSON_TURN_SOURCE) return
   open.set(conversationId, entry)
 }
 

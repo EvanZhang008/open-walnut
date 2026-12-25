@@ -43,7 +43,7 @@ import { parseSearchPromptMessage } from '../../core/task-search-transcript.js'
 import { VALID_PHASES } from '../../core/phase.js'
 import { CLOUD_MODE } from '../../constants.js'
 import * as chatHistory from '../../core/chat-history.js'
-import { answerJoin, closeJoin, joinedReceiptOf, offerJoin, openJoin, type JoinOffer } from './api-v1-join.js'
+import { answerJoin, closeJoin, joinedReceiptOf, offerJoin, openJoin, PERSON_TURN_SOURCE, type JoinOffer } from './api-v1-join.js'
 import { listConversations, createConversation } from '../../core/conversations.js'
 import { followerKind, isCompanion, isFollower } from '../../core/server-role.js'
 import { hasCapability } from '../../core/capabilities.js'
@@ -1905,7 +1905,7 @@ apiV1Router.post('/conversations/:id/messages', async (req: Request, res: Respon
     const repeatDeadline = Date.now() + REPEAT_WAIT_MS
     // Decided now, while the request is open: the turn runs after the 202, and a session's, a script's,
     // an automated browser's or a test run's message stays an agent's there (send-sent-by.ts routeSource).
-    const source = (await import('../../core/sessions/send-sent-by.js')).routeSource('api-v1', req)
+    const source = (await import('../../core/sessions/send-sent-by.js')).routeSource(PERSON_TURN_SOURCE, req)
     /** The turnId of an unsure relay of this message, which this POST relays again. */
     let unsureTurnId: string | undefined
     if (messageId) {
@@ -1924,8 +1924,8 @@ apiV1Router.post('/conversations/:id/messages', async (req: Request, res: Respon
       // A client that asks to send into the running turn (api-v1-join.ts). Every
       // other request, and one the turn cannot take now, gets the 409 it always got.
       const running = activeTurns.get(conversationId)
-      // A joined message goes as its turn's source, so only the person's may join one.
-      if (req.body?.join === true && source === 'api-v1' && images.length === 0 && messageId && running
+      // Only the person's message, into only a turn he started (openJoin).
+      if (req.body?.join === true && source === PERSON_TURN_SOURCE && images.length === 0 && messageId && running
         && await answerJoin(res, agentId, conversationId, running, text, messageId)) return
       sendError(res, 409, 'turn_active', 'A turn is already active on this conversation')
       return
@@ -2106,12 +2106,12 @@ async function runApiV1TurnRouted(
   conversationId: string,
   text: string,
   turnId: string,
-  imageData?: TurnImageData,
+  imageData: TurnImageData | undefined,
   /** The message id's claim (chat-send-once.ts): `started` once the turn runs
    *  somewhere, `dropped` on every path where it provably never did, `unsure`
    *  where the primary may have it. */
-  claim?: ClaimedChatSend,
-  send?: {
+  claim: ClaimedChatSend | undefined,
+  send: {
     /** The client's id for the message: it rides the relay to the primary. */
     messageId?: string
     /** This POST relays again a message whose last relay may have reached the
@@ -2122,18 +2122,18 @@ async function runApiV1TurnRouted(
      *  took it (the POST answers by it, so no SSE error is sent as well). */
     reportStart: (answer: TurnStartAnswer) => boolean
     /** The send source the route decided (`api-v1` for the person: send-sent-by.ts routeSource). */
-    source?: string
+    source: string
   },
 ): Promise<void> {
   if (!CLOUD_MODE) {
-    await runApiV1Turn(agentId, conversationId, text, turnId, imageData, send?.messageId, send?.source)
+    await runApiV1Turn(agentId, conversationId, text, turnId, imageData, send.messageId, send.source)
     return
   }
-  const report = (answer: TurnStartAnswer): boolean => send?.reportStart(answer) ?? false
+  const report = (answer: TurnStartAnswer): boolean => send.reportStart(answer)
 
   const outcome = await relayChatTurnToPrimary(
-    agentId, conversationId, text, turnId, imageData?.images ?? [], send?.messageId,
-    send?.source !== undefined && send.source !== 'api-v1',
+    agentId, conversationId, text, turnId, imageData?.images ?? [], send.messageId,
+    send.source !== PERSON_TURN_SOURCE,
   )
 
   if (outcome.kind === 'accepted') {
@@ -2176,7 +2176,7 @@ async function runApiV1TurnRouted(
   // reached the primary; see cloud-chat-fallback.ts for the full rule. A retry of
   // an unsure relay never qualifies, whatever this relay did: the one before it
   // may have reached the primary.
-  const provablyUnsent = outcome.provablyUnsent && !send?.retryOfUnsure
+  const provablyUnsent = outcome.provablyUnsent && !send.retryOfUnsure
   const { decideCloudFallback, runCloudFallbackTurn } = await import('./cloud-chat-fallback.js')
   const decision = await decideCloudFallback({
     provablyUnsent,
@@ -2189,7 +2189,7 @@ async function runApiV1TurnRouted(
     claim?.started()
     report({ kind: 'started', turnId, duplicate: false })
     await runCloudFallbackTurn({
-      agentId, conversationId, text, turnId, cwd: decision.cwd, sentAs: send?.source,
+      agentId, conversationId, text, turnId, cwd: decision.cwd, sentAs: send.source,
       emit: (event, data) => emitSse(conversationId, event, data),
     })
     return
@@ -2300,14 +2300,14 @@ export async function runRelayedApiV1Turn(
   /** Images the replica staged on this box, already adopted into THIS box's
    *  image store by the relay (adoptRelayedImagePaths). Same shape a local
    *  attachment produces, so the turn path needs no relay-specific branch. */
-  imageData?: {
+  imageData: {
     savedImages: Array<{ filePath: string; filename: string; mediaType: string }>
     imageContentBlocks: unknown[] | null
-  },
+  } | undefined,
   /** The client's id for the message, carried by the relay (chat-send-once.ts). */
-  messageId?: string,
-  /** The source the replica judged the sender by, when it is not the person's. */
-  source?: string,
+  messageId: string | undefined,
+  /** Who sent it, as the replica judged its request (chat-turn-relay.ts). */
+  source: string,
 ): Promise<void> {
   // Register in `activeTurns` like the local POST path does. chat-turn-relay.ts
   // keeps its OWN map (`primaryTurns`) for its duplicate/turn_active gates, and
@@ -2453,7 +2453,7 @@ async function runApiV1LaneTurn(
   conversationId: string,
   message: string,
   turnId: string,
-  source = 'api-v1',
+  source: string,
 ): Promise<void> {
   const { runLaneTurn } = await import('../../core/sessions/lane-turn.js')
   const { subscribeLaneTurnFrames } = await import('./lane-turn-sse.js')
@@ -2478,7 +2478,7 @@ async function runApiV1LaneTurn(
       // for it (lane-turn-gate.ts). Say so, or the wait reads as a hang.
       onQueued: () => emitSse(conversationId, 'queued', { turnId, position: 1 }),
       onJoinable: (joiner) => {
-        if (laneSessionId) openJoin({ agentId, conversationId, turnId, laneSessionId, joiner, rows: joinedRows })
+        if (laneSessionId) openJoin({ agentId, conversationId, turnId, laneSessionId, joiner, rows: joinedRows, source })
       },
     })
     closeJoin(conversationId, turnId)
@@ -2591,15 +2591,15 @@ async function runApiV1Turn(
   conversationId: string,
   text: string,
   turnId: string,
-  imageData?: {
+  imageData: {
     savedImages: Array<{ filePath: string; filename: string; mediaType: string }>
     imageContentBlocks: unknown[] | null
-  },
+  } | undefined,
   /** The client's id for the message: written on its row, so the client can tell
    *  its own message apart from an identical one (GET .../messages `messageId`). */
-  messageId?: string,
+  messageId: string | undefined,
   /** Who sent it, as the route decided (`api-v1` for a person). */
-  source = 'api-v1',
+  source: string,
 ): Promise<void> {
   await enqueueAgentTurn(agentId, 'api-v1', async () => {
     let userContent: string | unknown[]

@@ -22,6 +22,7 @@ import { upgradeCredential } from './upgrade-credential.js'
 import { leanShaper, newLeanState, wantsLean, type LeanState } from './lean-frames.js'
 import { SocketTraffic } from './traffic.js'
 import { automatedClientIsAgent, automatedClientIsAgentNow, automatedClientOf, withAutomatedClient, type AutomatedClientKind } from '../../core/sessions/automated-client.js'
+import { parseTestRunLabel, testRunMarkingEnabled, withTestRun } from '../../core/test-run.js'
 import { sendClientOf, withSendClient, type SendClient } from '../../core/sessions/sent-from.js'
 import { ownLoopback } from '../middleware/send-client.js'
 import { asPersonCall } from '../../core/session-channel/person-call.js'
@@ -326,8 +327,14 @@ function sendResponse(ws: WebSocket, id: string, ok: boolean, payload?: unknown,
 }
 
 /**
- * Handle an incoming message from a client.
+ * The test run a call says it belongs to (web/src/api/ws.ts puts the window's label on every call, as
+ * its HTTP requests carry the header). Read only where test runs are marked (core/test-run.ts).
  */
+function callTestRun(payload: unknown): string | undefined {
+  return typeof payload === 'object' && payload !== null ? parseTestRunLabel((payload as Record<string, unknown>).testRun) : undefined
+}
+
+/** Handle an incoming message from a client. */
 async function handleMessage(client: Client, raw: string): Promise<void> {
   let frame: WsFrame
   try {
@@ -339,13 +346,22 @@ async function handleMessage(client: Client, raw: string): Promise<void> {
   if (frame.type !== 'req') return // only handle RPC requests from clients
   if (frame.method === 'browser:logs') client.traffic.identify(frame.payload)
 
-  // A replica's own answer (setRpcAnswer) runs in the socket call's scopes too (rpc-caller.ts,
-  // automated-client.ts): a send it hands its daemon says whether the person sent it.
-  const ownAutomated = rpcAnswer && client.automated && await automatedClientIsAgent() ? client.automated : undefined
-  let ownOpen = true
+  // Every socket call, a replica's own answer (setRpcAnswer) included, runs in its caller's scopes, only
+  // while it is open, as an HTTP request's: whether its socket is the person's (rpc-caller.ts), for a
+  // handler that frames words as his; which app it is, for a person's send (core/sessions/sent-from.ts);
+  // and whether it says itself that it is not him (core/sessions/stand-in-client.ts), a browser under
+  // automation by its socket, a test run by its payload. No handler reads that label itself.
+  const automated = client.automated && await automatedClientIsAgent() ? client.automated : undefined
+  const said = callTestRun(frame.payload)
+  const testRun = said && await testRunMarkingEnabled() ? said : undefined
+  let open = true
+  const live = (): boolean => open
+  const inCallerScopes = <T>(fn: () => T): T => withSendClient(client.sendClient,
+    () => withRpcCaller(client.person === true, () => withAutomatedClient(automated, () => withTestRun(testRun, fn, live), live)), live)
+
   const answerOwn = rpcAnswer
   const own = answerOwn
-    ? withSendClient(client.sendClient, () => withRpcCaller(client.person === true, () => withAutomatedClient(ownAutomated, () => answerOwn(frame.method, frame.payload, typeof frame.opId === 'string' ? frame.opId : undefined), () => ownOpen)), () => ownOpen)
+    ? inCallerScopes(() => answerOwn(frame.method, frame.payload, typeof frame.opId === 'string' ? frame.opId : undefined))
     : null
   if (own) {
     try {
@@ -353,7 +369,7 @@ async function handleMessage(client: Client, raw: string): Promise<void> {
     } catch (err) {
       sendResponse(client.ws, frame.id, false, undefined, err instanceof Error ? err.message : String(err))
     } finally {
-      ownOpen = false
+      open = false
     }
     return
   }
@@ -370,18 +386,12 @@ async function handleMessage(client: Client, raw: string): Promise<void> {
     return
   }
 
-  // A browser under automation's call runs as its own (core/sessions/automated-client.ts): nothing
-  // it sends reads as the person's. Only while the call is open, as an HTTP request's scope.
-  const automated = client.automated && await automatedClientIsAgent() ? client.automated : undefined
-  let open = true
   // What the call and its answer's JSON grow is named by its method on a memory burst's line.
   const work = openWork(`ws ${frame.method}`)
   try {
     const run = () => work.run(() => handler(frame.payload, client.ws))
     const asPerson = client.person === true && !client.automated && personMethods.has(frame.method)
-    // Every socket call says whether its socket is the person's (rpc-caller.ts), for a handler that frames words as his.
-    // And says which app it is, for a person's send (core/sessions/sent-from.ts).
-    const result = await withSendClient(client.sendClient, () => withRpcCaller(client.person === true, () => withAutomatedClient(automated, asPerson ? () => asPersonCall(run) : run, () => open)), () => open)
+    const result = await inCallerScopes(asPerson ? () => asPersonCall(run) : run)
     work.run(() => sendResponse(client.ws, frame.id, true, result ?? undefined))
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)

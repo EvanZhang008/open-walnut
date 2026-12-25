@@ -343,7 +343,9 @@ class SideThreadManager {
       const threadId = mintSideThreadId();
       const title = input.title?.trim() || undefined;
       const asked = input.imageContext ? `${input.imageContext}\n\n${question}` : question;
-      const message = sentBy === 'person' ? asked : await framedAsk(asked, source, input.callerSid);
+      // Hints join the question first and the envelope goes around both: a hint left outside it makes
+      // the line read as the person's, and the send would then frame the envelope a second time.
+      const framed = async (text: string) => (sentBy === 'person' ? text : framedAsk(text, source, input.callerSid));
       const model = input.model?.trim() || undefined;
       const effort = input.effort || undefined;
       const outputMode = input.outputMode;
@@ -366,10 +368,10 @@ class SideThreadManager {
         ]);
         const parent = await tracker.getSessionByClaudeId(parentSid).catch(() => null);
         const mode = outputMode ?? parent?.output_mode;
-        const prepared = await prepareHintedSend(threadId, mode ? { output_mode: mode } : {}, message, { sentBy, threads: false, clock });
+        const prepared = await prepareHintedSend(threadId, mode ? { output_mode: mode } : {}, asked, { sentBy, threads: false, clock });
         clock.mark('hints');
         const forked = await forkSideThreadSession(parentSid, threadId, {
-          message: prepared.enqueueText,
+          message: await framed(prepared.enqueueText),
           source: sentBy === 'agent' && input.callerSid ? `caller:${input.callerSid}` : source,
           ...(title ? { title } : {}),
           ...(model ? { model } : {}),
@@ -409,14 +411,14 @@ class SideThreadManager {
           if (desiredMode) await updateSessionRecord(threadSessionId, { output_mode: desiredMode });
           const record = await getSessionByClaudeId(threadSessionId).catch(() => null);
           const { prepareHintedSend } = await import('../hints/hint-send.js');
-          const prepared = await prepareHintedSend(threadSessionId, record, message, { sentBy, threads: false, clock });
+          const prepared = await prepareHintedSend(threadSessionId, record, asked, { sentBy, threads: false, clock });
           clock.mark('hints');
           // The standby's first message: held for the drawer as one a fork starts with is
           // (launch-prompts.ts), since nothing of it is in the history until its CLI writes it.
           const { noteLaunchPrompt } = await import('./launch-prompts.js');
-          noteLaunchPrompt(threadSessionId, message, Date.now(), true);
+          noteLaunchPrompt(threadSessionId, await framed(asked), Date.now(), true);
           const { sendMessageToSession } = await import('../session-message-queue.js');
-          await sendMessageToSession(threadSessionId, prepared.enqueueText, { source, hinted: true, clock });
+          await sendMessageToSession(threadSessionId, await framed(prepared.enqueueText), { source, hinted: true, clock });
           clock.mark('enqueue');
           await prepared.commit();
           clock.mark('commit');

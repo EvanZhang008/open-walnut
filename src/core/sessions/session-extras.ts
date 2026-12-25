@@ -475,7 +475,7 @@ export interface ExecuteCompactResult {
 export async function executeCompactSession(
   sessionId: string,
   input: ExecuteCompactInput,
-  source = 'web-api',
+  source: string,
 ): Promise<ExecuteCompactResult> {
   const { getSessionByClaudeId, updateSessionRecord } = await import('../session-tracker.js');
   const sourceRecord = await getSessionByClaudeId(sessionId);

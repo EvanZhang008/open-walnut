@@ -858,8 +858,9 @@ export async function handlePrimaryChatTurnRelay(
 
   void (async () => {
     try {
-      const { runRelayedApiV1Turn } = await import('./api-v1.js')
-      await runRelayedApiV1Turn(agentId, conversationId, text, turnId, imageData, messageId, params.sentBy === 'agent' ? 'api-agent' : undefined)
+      const [{ runRelayedApiV1Turn }, { PERSON_TURN_SOURCE }] = await Promise.all([import('./api-v1.js'), import('./api-v1-join.js')])
+      // An older replica names nobody: its paired device's, as before.
+      await runRelayedApiV1Turn(agentId, conversationId, text, turnId, imageData, messageId, params.sentBy === 'agent' ? 'api-agent' : PERSON_TURN_SOURCE)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       log.web.error('relayed chat turn failed on the primary', { conversationId, turnId, agentId, error: message })

@@ -79,7 +79,7 @@ export interface DeliveryLine {
   requestId?: string;
   /** told: the session told (the message's sender). */
   told?: string;
-  /** marked: the test run that sent it, and who marked it (`via` is `test`). */
+  /** marked: the test run that sent it, and who marked it (`via` is `test`); `via` `undo` with no run takes the mark back. */
   run?: string;
   by?: string;
 }
@@ -383,8 +383,8 @@ export interface DeliveryTrail {
   /** Still held: why it waits and whether its sender was told (held-notices.ts heldNoteState), read from the hold. */
   why?: string;
   senderTold?: string;
-  /** The test run that sent it, when its recorded sender was put right later (delivery-ledger-mark.ts): not the user's words. */
-  test?: string;
+  /** The test run that sent it, when its recorded sender was put right later, by whom and when (delivery-ledger-mark.ts): not the user's words. */
+  test?: { run: string; by?: string; at: string };
   steps: DeliveryLine[];
 }
 
@@ -455,7 +455,8 @@ export function trailsOf(lines: readonly DeliveryLine[], nowMs?: number): Delive
   // A mark alone (its message's own steps are older than the days read) is no message.
   return [...by.entries()].filter(([, steps]) => steps.some((s) => s.step !== 'marked')).map(([id, steps]) => {
     const first = steps.find((s) => s.step === 'sent') ?? steps[0];
-    const test = [...steps].reverse().find((s) => s.step === 'marked')?.run;
+    const mark = [...steps].reverse().find((s) => s.step === 'marked');
+    const test = mark?.run ? { run: mark.run, ...(mark.by ? { by: mark.by } : {}), at: mark.at } : undefined;
     const carriedBy = carrierOf.get(id);
     // A carrier with no steps of its own here (a row the ledger missed) reads as carried.
     const state = carriedBy ? own.get(carriedBy) ?? 'carried' : own.get(id)!;

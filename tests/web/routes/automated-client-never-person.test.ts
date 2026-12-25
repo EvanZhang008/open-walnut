@@ -96,6 +96,7 @@ const TEST_RUN_REACHES: Record<string, string> = {
   isPersonAtThisMachine: 'a gate on this machine\'s own buttons',
   isPersonAtLeaderMachine: 'the same, for the leader set',
   fromPersonHere: 'the calendar\'s yes at this Mac: a gate',
+  pluginOpCallerOf: 'a plugin op\'s caller: a test page reads the plain answer it renders; the label goes on with each nested call, and that route judges the words',
 }
 
 /** Exports of the rule's files that decide nothing about the person by themselves, and why. */

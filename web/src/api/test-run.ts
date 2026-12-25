@@ -83,8 +83,8 @@ export function forThisWindow<T extends { plugin_only?: string }>(task: T, label
   return rest as T;
 }
 
-/** A send from a test-run window carries its label (src/web/ws/send-test-run.ts inSendTestRun). */
-export function withSendTestRun(payload: unknown, label: string | null = testRunLabel()): unknown {
+/** Every socket call of a test-run window carries its label (api/ws.ts sendRpc), as its HTTP requests do; the server reads it in one place (src/web/ws/handler.ts callTestRun). */
+export function withCallTestRun(payload: unknown, label: string | null = testRunLabel()): unknown {
   if (!label || typeof payload !== 'object' || payload === null) return payload;
   return { ...(payload as Record<string, unknown>), testRun: label };
 }

@@ -1697,7 +1697,7 @@ export async function respondSessionPermission(
 export interface ExecuteContinueResult { status: 'started'; sessionId: string }
 
 /** Resume a completed plan session with bypass permissions ("Continue"). `source`: who pressed it (send-sent-by.ts routeSource). */
-export async function executeContinueSession(sessionId: string, source = 'web-api'): Promise<ExecuteContinueResult> {
+export async function executeContinueSession(sessionId: string, source: string): Promise<ExecuteContinueResult> {
   const { getSessionByClaudeId, updateSessionRecord } = await import('../session-tracker.js');
   const session = await getSessionByClaudeId(sessionId);
   if (!session) throw new SessionControlError('Session not found', 404);

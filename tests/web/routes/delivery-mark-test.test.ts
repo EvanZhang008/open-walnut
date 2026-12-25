@@ -71,7 +71,9 @@ describe('messages a test run sent under the user\'s name', () => {
       { at: expect.any(String), step: 'marked', id, via: 'test', run: 'garden-check', by: expect.any(String) })))
 
     const now = await Promise.all([START, 'qm-ask', 'qm-his'].map(read))
-    expect(now.map((t) => t.test)).toEqual(['garden-check', 'garden-check', undefined])
+    // Who marked it, and when, beside the run.
+    const said = { run: 'garden-check', by: expect.any(String), at: expect.any(String) }
+    expect(now.map((t) => t.test)).toEqual([said, said, undefined])
     // Everything but the mark reads as before: the state, the session, the task, the steps.
     expect(now.map(({ test: _test, steps, ...t }) => ({ ...t, steps: steps.filter((s: DeliveryLine) => s.step !== 'marked') }))).toEqual(was)
     expect(was.map((t) => t.state)).toEqual(['read', 'read', 'queued'])
@@ -84,7 +86,23 @@ describe('messages a test run sent under the user\'s name', () => {
     expect((await mark({ ids: ['qm-ask', 'qm-ask'], run: 'garden-check' })).body).toMatchObject({ marked: [], already: ['qm-ask'] })
     expect(await everything()).toBe(once)
     expect((await mark({ ids: ['qm-ask'], run: 'orchard-check' })).body).toMatchObject({ marked: ['qm-ask'] })
-    expect((await read('qm-ask')).test).toBe('orchard-check')
+    expect((await read('qm-ask')).test.run).toBe('orchard-check')
+  })
+
+  it('a wrong mark is taken back by one more line, and can be set again', async () => {
+    await write(ROWS)
+    const was = await read('qm-his')
+    await mark({ ids: ['qm-his'], run: 'garden-check' })
+    const marked = await everything()
+    expect((await mark({ ids: ['qm-his', 'qm-ask'], undo: true })).body).toEqual({ undo: true, marked: ['qm-his'], already: ['qm-ask'], missing: [] })
+    const after = await everything()
+    expect(after.startsWith(marked)).toBe(true)
+    expect(after.slice(marked.length).trim().split('\n').map((l) => JSON.parse(l))).toEqual([{ at: expect.any(String), step: 'marked', id: 'qm-his', via: 'undo', by: expect.any(String) }])
+    const now = await read('qm-his')
+    expect(now.test).toBeUndefined()
+    expect({ ...now, steps: now.steps.filter((s: DeliveryLine) => s.step !== 'marked') }).toEqual(was)
+    await mark({ ids: ['qm-his'], run: 'garden-check' })
+    expect((await read('qm-his')).test.run).toBe('garden-check')
   })
 
   it('a list whose window holds only the mark shows no message for it', async () => {
@@ -94,13 +112,13 @@ describe('messages a test run sent under the user\'s name', () => {
     const list = (await request(app()).get('/api/delivery')).body.messages as Array<{ id: string }>
     expect(list.map((m) => m.id)).toContain('qm-his')
     expect(list.map((m) => m.id)).not.toContain('qm-last-week')
-    expect(await read('qm-last-week')).toMatchObject({ state: 'read', test: 'garden-check' })
+    expect(await read('qm-last-week')).toMatchObject({ state: 'read', test: { run: 'garden-check' } })
   })
 
   it('refuses a call that names no run or no ids, and writes nothing', async () => {
     await write(ROWS)
     const before = await everything()
-    for (const body of [{}, { ids: [], run: 'x' }, { ids: 'qm-ask', run: 'x' }, { ids: ['qm-ask', 7], run: 'x' }, { ids: ['qm-ask'] }, { ids: ['qm-ask'], run: ' ' },
+    for (const body of [{}, { ids: [], run: 'x' }, { ids: 'qm-ask', run: 'x' }, { ids: ['qm-ask', 7], run: 'x' }, { ids: ['qm-ask'] }, { ids: ['qm-ask'], run: ' ' }, { ids: ['qm-ask'], run: 'x', undo: true }, { undo: true },
       { ids: Array.from({ length: MARK_MAX + 1 }, (_, i) => `qm-${i}`), run: 'x' }]) {
       expect((await mark(body)).status, JSON.stringify(body).slice(0, 60)).toBe(400)
     }
@@ -117,7 +135,7 @@ describe('a mark says who sent a message, never where it is', () => {
       const marked = [...lines, { at: ago(0), step: 'marked', id: 'qm-1', via: 'test', run: 'garden-check' } as DeliveryLine]
       const [a] = trailsOf(lines); const [b] = trailsOf(marked)
       expect([b!.state, b!.from], step).toEqual([a!.state, a!.from])
-      expect(b!.test, step).toBe('garden-check')
+      expect(b!.test?.run, step).toBe('garden-check')
     }
     expect(STEP_MEANING.marked).toBe('bookkeeping')
   })

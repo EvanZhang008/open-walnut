@@ -106,6 +106,8 @@ function expectSender(text: string, words: string, names: string | null): void {
   expect(text).toContain(words)
   expect(transcriptSentBy({ role: 'user', text })).toBe(names === null ? 'person' : 'agent')
   if (names !== null) expect(text).toContain(names)
+  // Framed once: a second envelope around the first turns its tag into words.
+  expect(text).not.toContain('&lt;walnut-message')
 }
 
 describe.each(Object.entries(CALLERS))('%s', (_who, { headers, names }) => {
@@ -144,17 +146,18 @@ describe.each(Object.entries(CALLERS))('%s', (_who, { headers, names }) => {
   })
 })
 
+async function call(method: string, payload: unknown, headers: Record<string, string>): Promise<{ ok: boolean }> {
+  const ws = new WebSocket(`ws://${base}/ws`, { headers })
+  await new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject) })
+  try {
+    return await new Promise((resolve) => {
+      ws.on('message', (d) => { const f = JSON.parse(String(d)) as { type: string; id?: string; ok: boolean }; if (f.type === 'res' && f.id === 'follow-up') resolve(f) })
+      ws.send(JSON.stringify({ type: 'req', id: 'follow-up', method, payload }))
+    })
+  } finally { ws.close() }
+}
+
 describe('a follow-up over the socket', () => {
-  async function call(method: string, payload: unknown, headers: Record<string, string>): Promise<{ ok: boolean }> {
-    const ws = new WebSocket(`ws://${base}/ws`, { headers })
-    await new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject) })
-    try {
-      return await new Promise((resolve) => {
-        ws.on('message', (d) => { const f = JSON.parse(String(d)) as { type: string; id?: string; ok: boolean }; if (f.type === 'res' && f.id === 'follow-up') resolve(f) })
-        ws.send(JSON.stringify({ type: 'req', id: 'follow-up', method, payload }))
-      })
-    } finally { ws.close() }
-  }
   it.each([
     ['his own window', HIS, undefined, null],
     ['his window with a test-run label', HIS, LABEL, LABEL],
@@ -166,5 +169,33 @@ describe('a follow-up over the socket', () => {
     const row = (await getQueue(thread)).at(-1)!
     expect(row.sentBy).toBe(names === null ? 'person' : 'agent')
     expectSender(row.message, 'And the third one?', names)
+  })
+})
+
+/** Every socket call is scoped where it is dispatched (ws/handler.ts), so a method no test run was thought of for reads it too. */
+describe('a queued message of his, changed over the socket', () => {
+  async function queued(): Promise<{ thread: string; id: string }> {
+    const thread = await ask(await parent(), 'Which bed is dry?', HIS)
+    expect((await call('session:send', { sessionId: thread, message: 'Water the third one' }, HIS)).ok).toBe(true)
+    const row = (await getQueue(thread)).at(-1)!
+    expect(row.sentBy).toBe('person')
+    return { thread, id: row.id }
+  }
+  const rowOf = async (q: { thread: string; id: string }) => (await getQueue(q.thread)).find((m) => m.id === q.id)
+
+  it('a test run neither rewrites nor removes it', async () => {
+    const q = await queued()
+    await call('session:edit-queued', { sessionId: q.thread, messageId: q.id, text: 'Dig it up', testRun: LABEL }, HIS)
+    expect(await rowOf(q)).toMatchObject({ sentBy: 'person', message: expect.stringContaining('Water the third one') })
+    await call('session:delete-queued', { sessionId: q.thread, messageId: q.id, testRun: LABEL }, HIS)
+    expect(await rowOf(q)).toMatchObject({ sentBy: 'person' })
+  })
+
+  it('he does both', async () => {
+    const q = await queued()
+    expect((await call('session:edit-queued', { sessionId: q.thread, messageId: q.id, text: 'Water the fourth one' }, HIS)).ok).toBe(true)
+    expect((await rowOf(q))?.message).toContain('Water the fourth one')
+    expect((await call('session:delete-queued', { sessionId: q.thread, messageId: q.id }, HIS)).ok).toBe(true)
+    expect(await rowOf(q)).toBeUndefined()
   })
 })

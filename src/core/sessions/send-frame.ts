@@ -29,11 +29,14 @@ import { walnutCommandFor } from './walnut-commands.js';
 /** What the model is told about a framed line: it is a request to carry out, not the user's typing. */
 const NOTE_WALNUT_SEND = 'automatic message from Walnut: carry it out as its text says; your user did not type it';
 
-/** A source as a short human label (`routine-trigger` → "routine trigger"); `hook:<id>` keeps its id. */
+/**
+ * A source as a short human label (`routine-trigger` -> "routine trigger"); `hook:<id>` keeps its id. A
+ * source that already is a name (it has a space: `test run garden-check`) keeps it letter for letter.
+ */
 function sourceLabel(source: string | undefined): string {
   const s = (source ?? '').trim();
   if (!s) return 'unknown source';
-  return /^(automation:|caller:)/.test(s) ? s.slice(0, 120) : s.replace(/[_-]+/g, ' ').slice(0, 60);
+  return /\s|^(automation:|caller:)/.test(s) ? s.slice(0, 120) : s.replace(/[_-]+/g, ' ').slice(0, 60);
 }
 
 /** True when the text, as stored, would read as a person's own message (no envelope frames all of it). */

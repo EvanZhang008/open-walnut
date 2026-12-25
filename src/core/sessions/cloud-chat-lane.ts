@@ -255,7 +255,7 @@ export function getOrCreateCloudChatLane(
   conversationId: string,
   cwd: string,
   firstMessage: string,
-  source = 'cloud-fallback',
+  source: string,
 ): Promise<LaneSession> {
   const lane = cloudChatLaneKey(agentId, conversationId);
   const pending = inFlight.get(lane);

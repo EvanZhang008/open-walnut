@@ -11,7 +11,7 @@ import { getUnpairedState, noteAuthRefusal, subscribeUnpaired } from './unpaired
 import { wsProtocolsFor } from '../../../src/lib/ws-bearer-protocol';
 import { LEAN_SIGNATURE, LeanFrameCache } from './ws-lean';
 import { mintOpId } from './op-id';
-import { AUTOMATED_PARAM, automatedWindow } from './test-run';
+import { AUTOMATED_PARAM, automatedWindow, withCallTestRun } from './test-run';
 import { SEND_CLIENT_PARAM, sendClientName } from './send-client';
 import { runningBundleId } from '../utils/running-bundle';
 import { leaderErrorMessage, WS_LEADER_AWAY, WS_LEADER_BACK } from './leader-presence';
@@ -393,7 +393,9 @@ class WsClient {
     this.connectionListeners.delete(cb);
   }
 
-  sendRpc<T = unknown>(method: string, payload: unknown): Promise<T> {
+  sendRpc<T = unknown>(method: string, body: unknown): Promise<T> {
+    // A test window's label, on every call: nothing it sends or changes is the person's (./test-run.ts).
+    const payload = withCallTestRun(body);
     return new Promise((resolve, reject) => {
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN || isDemoOrigin() && this._state !== 'connected') {
         // Not open yet. Rather than fail (the cold-load race), buffer and flush

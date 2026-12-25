@@ -59,7 +59,7 @@ describe('execute-compact on a live session', () => {
     }
     vi.spyOn(sessionRunner, 'findByClaudeId').mockReturnValue(live as unknown as ClaudeCodeSession)
 
-    await executeCompactSession('plan-session', {})
+    await executeCompactSession('plan-session', {}, 'web-api')
 
     expect(steps).toEqual(['stop requested', 'stop confirmed', 'inject', 'send'])
     expect(live.interrupt).not.toHaveBeenCalled()
@@ -69,7 +69,7 @@ describe('execute-compact on a live session', () => {
     const { updateSessionRecord } = await import('../../../src/core/session-tracker.js')
     vi.mocked(updateSessionRecord).mockImplementation((async () => { steps.push('record'); return {} }) as never)
     vi.spyOn(sessionRunner, 'findByClaudeId').mockReturnValue(undefined as never)
-    await executeCompactSession('plan-session', {})
+    await executeCompactSession('plan-session', {}, 'web-api')
     const patch = vi.mocked(updateSessionRecord).mock.calls.at(-1)![1] as Record<string, unknown>
     expect('triggerPromptsTold' in patch && patch.triggerPromptsTold === undefined).toBe(true)
     expect(steps).toEqual(['inject', 'record', 'send'])
@@ -79,7 +79,7 @@ describe('execute-compact on a live session', () => {
     const live = { stopProcess: vi.fn(async () => { throw new Error('Daemon did not confirm the stop') }) }
     vi.spyOn(sessionRunner, 'findByClaudeId').mockReturnValue(live as unknown as ClaudeCodeSession)
 
-    await expect(executeCompactSession('plan-session', {})).rejects.toThrow('Daemon did not confirm the stop')
+    await expect(executeCompactSession('plan-session', {}, 'web-api')).rejects.toThrow('Daemon did not confirm the stop')
     expect(steps).toEqual([])
   })
 
@@ -107,7 +107,7 @@ describe('execute-compact on a live session', () => {
       const live = { stopProcess: vi.fn(async () => { steps.push('stop requested') }), interrupt: vi.fn() }
       vi.spyOn(sessionRunner, 'findByClaudeId').mockReturnValue(live as unknown as ClaudeCodeSession)
 
-      await expect(executeCompactSession('plan-session', {})).rejects.toMatchObject({ statusCode: 503, message: expect.stringMatching(/archived and could not be brought back/) })
+      await expect(executeCompactSession('plan-session', {}, 'web-api')).rejects.toMatchObject({ statusCode: 503, message: expect.stringMatching(/archived and could not be brought back/) })
 
       expect(steps).toEqual([])
       expect(fs.existsSync(manifest)).toBe(true)

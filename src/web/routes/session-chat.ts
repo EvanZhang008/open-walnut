@@ -30,7 +30,6 @@ import { getSideQuestion } from '../../core/side-questions.js'
 import { buildReferenceCards, appendReferenceCards, stripReferenceCards } from '../../core/sessions/reference-cards.js'
 import { saveSessionPictures } from './images.js'
 import { log } from '../../logging/index.js'
-import { inSendTestRun } from '../ws/send-test-run.js'
 import { sessionRunner } from '../../providers/claude-code-session.js'
 import { readTeamConfig, findTeammateJsonlPaths, writeToInbox, extractTeamsFromLeadJsonl, findSubagentJsonlByPrompt, getLeadSessionJsonlPath, findAllSubagentJsonlsForAgent, teamFilesHost, readTeamConfigRemote, extractTeamsFromLeadJsonlRemote, readRemoteSubagentJsonls } from '../../core/team-reader.js'
 import { ActiveTabPoller, readFullFile, parseJsonlLines } from '../../providers/subagent-poller.js'
@@ -82,7 +81,7 @@ export function registerSessionChatRpc(): void {
   // Feeds `session:get-queue`'s launchPrompt field below.
   startLaunchPromptRegistry()
 
-  registerMethod('session:start', inSendTestRun(async (payload: unknown) => {
+  registerMethod('session:start', async (payload: unknown) => {
     if (typeof payload !== 'object' || payload === null) {
       throw new Error('session:start requires an object payload')
     }
@@ -125,9 +124,9 @@ export function registerSessionChatRpc(): void {
       const { fileLaunchWords } = await import('../../core/sessions/user-asks.js')
       void keepStoreWork(fileLaunchWords({ taskId: data.taskId, message: data.message, source: 'web-ui', person: rpcCallerIsPerson() }))
     }
-  }))
+  })
 
-  registerMethod('session:send', inSendTestRun((payload: unknown) => {
+  registerMethod('session:send', (payload: unknown) => {
     // A send that took a second or more says which step held it (2026-12-01: four sends waited 4 to
     // 21 s before they were queued while the loop itself never stalled a second).
     const clock = sendSteps('session:send')
@@ -145,7 +144,7 @@ export function registerSessionChatRpc(): void {
       return answer
     })
       .finally(() => clock.done({ sessionId: (payload as { sessionId?: unknown } | null)?.sessionId }))
-  }))
+  })
   async function sendRpc(payload: unknown, clock: StepClock): Promise<unknown> {
     if (typeof payload !== 'object' || payload === null) {
       throw new Error('session:send requires an object payload')

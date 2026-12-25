@@ -4,7 +4,6 @@ import { useEvent } from './useWebSocket';
 import { useLeanCallback } from './useLeanCallback';
 import { wsClient } from '@/api/ws';
 import { mintOpId } from '@/api/op-id';
-import { withSendTestRun } from '@/api/test-run';
 import { buildImageRefsPayload } from '@/api/image-upload';
 import { spillOversizedText } from '@/api/paste-spill';
 import { perf } from '@/utils/perf-logger';
@@ -1064,7 +1063,7 @@ export function useChat(agentId: string = 'general', conversationId: string | nu
     return Promise.all([buildImageRefsPayload(images), spillOversizedText(text)])
       .then(([imagePayload, finalText]) => {
         sentText = finalText;
-        return wsClient.sendRpc('chat', withSendTestRun({ ...payload, sendId, message: finalText, ...imagePayload }));
+        return wsClient.sendRpc('chat', { ...payload, sendId, message: finalText, ...imagePayload });
       })
       // Cut by a restart: the server writes the message down before its turn runs, so it may have
       // it. Asked once it is back; a message it has is sent, and never given back to be sent twice.
