@@ -95,6 +95,11 @@
 .org-request-fold { min-width: 0; }
 .org-request-fold-key { width: 100%; margin: 0; min-height: 32px; padding: 6px var(--request-edge); font-size: var(--font-size-md); line-height: 20px; font-weight: 500; color: var(--fg-muted); text-align: start; border-radius: var(--radius-sm); } /* shape: a whole row that folds, not a key */
 .org-request-fold-name { display: inline-flex; align-items: center; gap: 8px; }
+/* Its name whole at every width ("Acknowledged" and how many); the times wrap beside it (390 wide they lay over the number). */
+.org-request-fold-key > .wn-disclosure-label { flex: none; overflow: visible; }
+.org-request-fold-key > .org-request-when { flex: 1; min-width: 0; text-align: end; }
+/* An item of the Time view has its edge on itself; with none named here the row's width was void, and its time stood against its name. */
+.thread-time-item .org-request-fold { --request-edge: 0px; }
 .org-request-fold > .org-thread-boxes { margin-top: 8px; }
 /* Inside a Request: as wide as its box, over the edges of the words. */
 .org-request-asked > .org-request-fold > .org-request-fold-key { width: calc(100% + 2 * var(--request-edge)); margin-inline: calc(-1 * var(--request-edge)); }

@@ -212,7 +212,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-request-state': card('its status beside its name; his Acknowledge changes the word where it stands, its room kept'),
     'org-thread-entry': card('a Request he is done with, one line in its place (request-folds.tsx): folded only as the card is drawn anew out of his sight, never by his press'),
     FoldName: card('that line, and the name that folds an opened one again: his own click'),
-    RunFold: card('messages of an open Request he is done with, one line where they stand: folded only out of his sight, never by his press'),
+    RunFold: card('messages of an open Request he is done with, one line where they stand: folded out of his sight or by his Clear all, never by his Acknowledge'),
     SentHere: card('what he sent from its Reply, as a message of his here from his press on, also once it is filed: by his send, never by an acknowledge'),
     'div.org-request-asked': card('that message before it is filed, in the room the field had: by his send, never by an acknowledge'),
     Pictures: card('the pictures that went with it, as they were in the field: by his send'),

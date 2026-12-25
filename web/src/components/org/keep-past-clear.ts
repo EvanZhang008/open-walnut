@@ -16,16 +16,23 @@ const MESSAGES = '[data-testid="org-thread-entry"]';
 /** A head cut by the bar this much is still read (px): over its name there is the item's own edge. */
 const CUT = 16;
 
+/** A Request's own parts: the words of his in it, and each message to him a clear leaves whole. Held by its top, a Request taller than the view moved what he reads in it as an answer over that folded (2026-12-25). */
+const PARTS = '.org-request-top, [data-testid="org-request-response"]:not([data-read])';
 /** What his key stands on: a thread's card, or an item of the Time view. */
 export const CLEAR_ROWS = `${CARD_ROWS}, .thread-time-item`;
 
-/** The first card or item of `list` with its top in view, or message with any of it in view, that is not greyed. */
+/** The first card or item of `list` with its top in view, or message with any of it in view, that is not greyed. A Request is held by its parts. */
 function firstLeftInView(list: Element, leaving: ReadonlySet<string>): Element | undefined {
   const view = list.getBoundingClientRect();
-  return [...list.querySelectorAll<HTMLElement>(`${CLEAR_ROWS}, ${MESSAGES}`)].find((el) => {
+  return [...list.querySelectorAll<HTMLElement>(`${CLEAR_ROWS}, ${MESSAGES}, ${PARTS}`)].find((el) => {
     if (el.closest(GREYED) || leaving.has(el.closest<HTMLElement>(CARD_ROWS)?.dataset.threadId ?? '')) return false;
     const { top, bottom, height } = el.getBoundingClientRect();
-    return height > 0 && (el.matches(CLEAR_ROWS) ? top >= view.top : bottom > view.top) && top < view.bottom;
+    if (!height || top >= view.bottom) return false;
+    if (el.matches(CLEAR_ROWS)) return top >= view.top;
+    // A Request whose name is pinned has its top out of sight behind the heads, and a part of it is in view below that name.
+    const name = el.closest('.is-request')?.querySelector('.org-request-title')?.getBoundingClientRect();
+    if (el.matches('.is-request')) return top >= view.top && (!name || name.top - top < 4);
+    return bottom > Math.max(view.top, name?.bottom ?? view.top);
   });
 }
 

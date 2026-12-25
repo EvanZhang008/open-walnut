@@ -80,8 +80,8 @@ export function feedSections(open: readonly OrgThread[], groups: Readonly<Record
 export const THREAD_CARD_ROWS = '[data-testid="org-thread"], [data-testid="org-thread-soon"], [data-testid="thread-time-item"]';
 /** The heads of the list's groups: what stands in view when no card does (useScrollAnchor `lines`). */
 export const THREAD_GROUP_HEADS = '[data-testid="org-thread-group-head"]';
-/** The parts of a card he looks at (useScrollAnchor `parts`): its boxes, the lines of what was merged into it (his Undo on one can take a box above it off) and its fields. */
-export const THREAD_CARD_PARTS = '[data-testid="org-thread-entry"], [data-testid="org-thread-merged-in"], [data-testid="reply-composer"]';
+/** The parts of a card he looks at (useScrollAnchor `parts`): its boxes, each message in a Request (one is taller than the view), the lines of what was merged into it (his Undo on one can take a box above it off) and its fields. */
+export const THREAD_CARD_PARTS = '[data-testid="org-thread-entry"], [data-testid="org-request-response"], .org-request-top, [data-testid="org-thread-merged-in"], [data-testid="reply-composer"]';
 
 /** What makes a card the same card when it is drawn again (folded to its line, opened by Show): its
  *  thread in its group. A card drawn in another group is one that moved (useScrollAnchor followRedrawn). */

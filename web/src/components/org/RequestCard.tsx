@@ -24,6 +24,7 @@ import { EachResponse } from './EachResponse';
 import { eachOf, eachWord, type Each } from './request-each';
 import { RunFold, requestLine, runName, useLine } from './request-folds';
 import type { RequestHead } from './request-runs';
+import { releasedBoxAt } from './ack-stay-release';
 import { besideOwn, ownWords } from './request-more-answers';
 import { acksOf } from './request-one-answer';
 import { AtPressRoot, BoxAloneContext, useBoxStay } from './stay-label';
@@ -173,11 +174,11 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const hisOwn = run[0]!.b.messages.length > 0;
   const live = !!lead?.live || (stay.on && reads.some((b) => b.live));
   const all = parts.flat();
-  const pressed = useAckStaysOf((m) => all.filter((x) => x.each.acks[0] && boxGreyed(m, t.id, x.each.acks[0].id, x.each.acks[0].at)).map((x) => x.key).join('\n')).split('\n');
+  const pressed = useAckStaysOf((m) => all.filter((x) => { const a = x.each.acks[0] ?? x.each.own; return !!a && boxGreyed(m, t.id, a.id, a.at); }).map((x) => x.key).join('\n')).split('\n');
   const unread = all.filter((x) => x.each.acks.length > 0);
   // Each by its own mark: his press on the newest greys its box, and an older answer in that box is still his to read.
   const left = unread.filter((x) => !pressed.includes(x.key));
-  const folded = useReadAsDrawn(all, unread.length > 0);
+  const folded = useReadAsDrawn(t.id, all, unread.length > 0, (x) => pressed.includes(x.key));
   // The Request's one status, beside its name: what asks him to read it says so there, whatever the thread's own head says.
   // A message whose status nobody served is asked for by its box alone (an older server).
   const served = all.every((x) => !!x.each.status || !x.p.text?.trim() || !!x.p.live);
@@ -299,6 +300,12 @@ function inTime(run: ReadonlyArray<{ b: Box; earlier: boolean }>, parts: Readonl
   return segs;
 }
 
+/** When messages were said, a day they share said once: "yesterday 1:32 PM to 1:52 PM". Pure. */
+export const spanOf = (from: string, to: string): string => {
+  const day = (s: string) => s.replace(/\d{1,2}:\d{2}.*$/, '');
+  return from === to ? from : `${from} to ${day(from) === day(to) ? to.slice(day(to).length) : to}`;
+};
+
 /** What was answered that time, each Response with its status and its Acknowledge (EachResponse); "No reply yet" while it waits for them, and where a later result went past it, that it has none of its own. */
 function Responses({ b, pieces, t, now, tasks, words: draw, title, leave, read, folded, only, apart }: { b: Box; pieces: readonly Piece[]; t: OrgThread; now: number; tasks: readonly Task[]; words: (b: Box) => ReactNode; title?: string; leave: CardLeave; read: (x: Piece) => boolean; folded: (x: Piece) => boolean; only: (x: Piece) => ReactNode; apart: boolean }) {
   // An answer opens with his question in one line; under a Request that is named by it, it is said once.
@@ -323,7 +330,7 @@ function Responses({ b, pieces, t, now, tasks, words: draw, title, leave, read, 
     while (end < pieces.length && folded(pieces[end]!)) end++;
     if (end === i) { out.push(one(pieces[i]!)); i++; continue; }
     const run = pieces.slice(i, end), from = clock(run[0]!.p.at, now), to = clock(run[run.length - 1]!.p.at, now);
-    out.push(<RunFold key={`read/${run[0]!.key}`} id={`request-read\n${t.id}\n${run[0]!.key}`} name={runName(run.map(({ each: x }) => eachWord(x.status ?? 'acknowledged', x.ended, x.replied)))} span={from === to ? from : `${from} to ${to}`}>{run.map(one)}</RunFold>);
+    out.push(<RunFold key={`read/${run[0]!.key}`} id={`request-read\n${t.id}\n${run[0]!.key}`} name={runName(run.map(({ each: x }) => eachWord(x.status ?? 'acknowledged', x.ended, x.replied)))} span={spanOf(from, to)}>{run.map(one)}</RunFold>);
     i = end;
   }
   return <>{out}</>;
@@ -332,7 +339,8 @@ function Responses({ b, pieces, t, now, tasks, words: draw, title, leave, read, 
 /** What was said on the way to a decision, over it: each message with its status and its Acknowledge, as in a Request (2026-12-24: news over a decision had no key, and his choice left the card asking for it). */
 export function MessagesOver({ b, t, now, tasks, words, leave }: { b: Box; t: OrgThread; now: number; tasks: readonly Task[]; words: (b: Box) => ReactNode; leave: CardLeave }) {
   const pieces = piecesOf(t, b).filter((x) => !x.own);
-  const folded = useReadAsDrawn(pieces, true);
+  const pressed = useAckStaysOf((m) => pieces.filter((x) => x.each.own && boxGreyed(m, t.id, x.each.own.id)).map((x) => x.key).join('\n')).split('\n');
+  const folded = useReadAsDrawn(t.id, pieces, true, (x) => pressed.includes(x.key));
   return <Responses b={b} pieces={pieces} t={t} now={now} tasks={tasks} words={words} leave={leave} read={NOT_READ} folded={folded} only={NOWHERE} apart />;
 }
 const NOWHERE = () => null;
@@ -351,11 +359,16 @@ function piecesOf(t: OrgThread, b: Box): Piece[] {
 /**
  * Those he had read when the card first drew them, in a Request that still held one he had not: a press of his folds none
  * under his eyes. Known by the message itself: the next answer moves its place in the card, and it is no new one for that
- * (2026-12-25: what he had just acknowledged folded, its Undo gone, the moment another answer came).
+ * (2026-12-25: what he had just acknowledged folded, its Undo gone, the moment another answer came). His Clear all folds the
+ * ones his presses greyed (`greyed`), here too (2026-12-25: only whole Requests went), and its Undo brings them back.
  */
-function useReadAsDrawn(pieces: readonly Piece[], holds: boolean): (x: Piece) => boolean {
+function useReadAsDrawn(threadId: string, pieces: readonly Piece[], holds: boolean, greyed: (x: Piece) => boolean): (x: Piece) => boolean {
   const was = useRef(new Map<string, boolean>());
   const by = (x: Piece) => x.each.own?.id ?? x.key;
-  for (const x of pieces) if (!was.current.has(by(x))) was.current.set(by(x), holds && x.each.status === 'acknowledged');
+  for (const x of pieces) {
+    if (greyed(x)) was.current.set(by(x), false);
+    else if (x.each.own && releasedBoxAt(threadId, x.each.own.id) !== null) was.current.set(by(x), true);
+    else if (!was.current.has(by(x))) was.current.set(by(x), holds && x.each.status === 'acknowledged');
+  }
   return (x) => !!was.current.get(by(x)) && x.each.status === 'acknowledged';
 }

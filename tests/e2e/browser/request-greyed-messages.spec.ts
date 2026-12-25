@@ -160,6 +160,23 @@ for (const s of SIZES) {
     await expect(said('Seven of nine').getByRole('button', { name: 'Undo', exact: true })).toBeVisible()
     await expect(undos(card)).toHaveCount(1)
     await press('Eight of nine')
+
+    const last = said('All nine')
+    await last.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const at0 = await top(last)
+    await clears(card).click()
+    const fold = box.getByTestId('org-request-read')
+    await expect(fold).toHaveCount(1)
+    await expect(fold).toContainText('Acknowledged \u00b7 6')
+    await expect(said('All nine')).toBeVisible()
+    await expect(said('All nine').getByRole('button', { name: 'Acknowledge', exact: true })).toBeVisible()
+    await expect(said('Five of nine')).toHaveCount(0)
+    await expect.poll(async () => Math.abs((await top(last)) - at0), { message: 'what he reads stays where it is' }).toBeLessThan(2)
+    await still(page, '2-cleared', s)
+    await fold.scrollIntoViewIfNeeded()
+    const [name, when] = await fold.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el.querySelector('.org-request-fold-name')!); return [r.getBoundingClientRect(), el.querySelector('.org-request-when')!.getBoundingClientRect()].map((x) => ({ left: x.left, right: x.right })) })
+    expect(name!.right, 'the count is clear of the times').toBeLessThanOrEqual(when!.left + 0.5)
+    await still(page, '2-fold', s)
   })
 
   test(`a greyed Request's name has its own ground, and the names leave room for the words (${s.w})`, async ({ page }) => {
@@ -212,5 +229,7 @@ for (const s of SIZES) {
     expect((await card.getByTestId('org-request-response').filter({ hasText: 'The first order is written.' }).innerText()).split('Acknowledged').length - 1, 'says so once').toBe(1)
     const word = card.locator('.thread-ack-stay-label:not(.is-slot)').filter({ hasText: 'Acknowledged' }).filter({ visible: true }).first()
     expect(await word.evaluate((el) => getComputedStyle(el).backgroundColor), 'a word, no third key').toBe('rgba(0, 0, 0, 0)')
+    const [line, time] = await card.getByTestId('org-request-read').first().evaluate((el) => [el, el.querySelector('.org-request-when')!].map((x) => x.getBoundingClientRect().right))
+    expect(Math.abs(line! - time!), 'the fold\'s time stands at the row\'s end').toBeLessThan(20)
   })
 }

@@ -25,6 +25,8 @@ const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { status5Of } = await import('../../src/core/org/thread-status5')
 const { requestsName } = await import('../../web/src/components/org/request-folds')
+const { noteReleased } = await import('../../web/src/components/org/ack-stay-release')
+const { spanOf } = await import('../../web/src/components/org/RequestCard')
 const { boxReplyDraftKey } = await import('../../web/src/components/org/thread-box-draft')
 const { writeDraft } = await import('../../web/src/utils/drafts')
 const { firstDrawn, foldsOf } = await import('../../web/src/components/org/drawn-open')
@@ -343,4 +345,33 @@ it('Time: the line shuts over nothing that is for him', async () => {
   expect(now.rest, 'news on one under the open line stays there').toEqual(['b', 'c'])
   await act(async () => now.setOpen(false))
   expect(now).toMatchObject({ top: ['a', 'b'], rest: ['c'] })
+})
+
+it('in a Request that still has one for him, his presses fold nothing, and his Clear all folds what they greyed in its place', async () => {
+  const some = (read: number) => {
+    const t = row(1) as never as { messages: Array<{ replies: object[] }> } & Record<string, unknown>
+    t.messages[0]!.replies = ['Row one is in.', 'Row two is in.', 'Row three is in.'].map((text, i) => reply(`${i + 1}`, 40 - i * 5, text, i < read ? ACK(3) : undefined))
+    Object.assign(t, { id: 'th-0a1b2c3d4f77' })
+    delete t.status5
+    t.status5 = status5Of(t as never, NOW)
+    return t
+  }
+  const folds = () => [...host.querySelectorAll('[data-testid="org-request-read"]')].map((x) => x.textContent!.trim())
+  await draw(some(0))
+  expect(host.querySelectorAll('[data-testid="org-response-ack"]').length, host.textContent!).toBe(3)
+  await draw(some(2))
+  expect(folds()).toEqual([])
+  expect(host.textContent).toContain('Row one is in.')
+  noteReleased([], [['th-0a1b2c3d4f77', '#1 A1'], ['th-0a1b2c3d4f77', '#1 A2']])
+  await draw(some(2))
+  expect(folds()).toEqual([expect.stringMatching(/^Acknowledged \u00b7 2/)])
+  expect(host.textContent).not.toContain('Row one is in.')
+  expect(host.textContent).toContain('Row three is in.')
+  expect(host.querySelectorAll('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]').length).toBe(1)
+})
+
+it('the times of a line of messages say a day they share once', () => {
+  expect(spanOf('yesterday 1:32 PM', 'yesterday 1:52 PM')).toBe('yesterday 1:32 PM to 1:52 PM')
+  expect(spanOf('yesterday 1:32 PM', '9:05 AM')).toBe('yesterday 1:32 PM to 9:05 AM')
+  expect(spanOf('9:05 AM', '9:05 AM')).toBe('9:05 AM')
 })
