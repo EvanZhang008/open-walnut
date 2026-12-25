@@ -204,9 +204,11 @@ extension EnvironmentValues {
 /// His words head their conversation as its title, never a bubble inside a card.
 struct OrgHisWords: View {
     let message: OrgThreadMessage
+    /// A title stands over them: they are the words under it.
+    var titled = false
     var body: some View {
         Text(message.text.isEmpty ? "A picture" : message.text)
-            .font(.callout.weight(.semibold))
+            .font(titled ? .subheadline : .callout.weight(.semibold))
             .foregroundStyle(.primary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

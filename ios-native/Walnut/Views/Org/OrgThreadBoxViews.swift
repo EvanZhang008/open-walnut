@@ -390,6 +390,8 @@ struct OrgThreadBoxRow: View {
     @State private var visible = false
     /// He opened its one line.
     @State private var opened = false
+    /// Its answer was written while he had it open: it stays as it came.
+    @State private var sawLive = false
 
     /// Whose words a box with none of his above it holds. The page's AI by that word: its name is the page's own.
     private var label: String? {
@@ -475,6 +477,7 @@ struct OrgThreadBoxRow: View {
             // Holding words that came while the box was in sight count from now.
             if visible, !earlier, wordsShown, seen != nil, shownAt == nil { shownAt = Date() }
         }
+        .onChange(of: live != nil, initial: true) { _, on in if on { sawLive = true } }
         .onChange(of: wordsShown) { _, shown in
             // Live words cover the holding words: their reading time stops, nothing written (folded, he
             // had them till now). When they show again in sight, it counts from now.
@@ -506,12 +509,15 @@ struct OrgThreadBoxRow: View {
         }
     }
 
+    /// Its title, and its answer without the line that became it. Live words are drawn as they come.
+    private var titled: OrgThreadRequestTitle.Drawn { OrgThreadRequestTitle.of(box, whole: sawLive || live != nil) }
+
     /// The answer (or the words being written), and who has his request.
     @ViewBuilder
     private var words: some View {
         if let live {
             OrgCardLiveWords(slot: live.slot, sid: live.sid)
-        } else if let text = box.text, !text.isEmpty {
+        } else if let text = below == nil ? box.text : titled.text, !text.isEmpty {
             LetterMarkdownBody(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(text), listHidden: ServerClientSettings.shared.listHidden))
                 .linked(from: source)
                 .markdownBodyFont(.subheadline)
@@ -534,7 +540,7 @@ struct OrgThreadBoxRow: View {
 
     /// Its first words and its status on one line.
     private func lineBody(_ k: OrgBoxBelow) -> some View {
-        let words = OrgKeysBelow.firstWords(box.messages.first?.text ?? box.text ?? "", 40)
+        let words = OrgKeysBelow.firstWords(titled.title ?? box.messages.first?.text ?? box.text ?? "", 40)
         return OrgFoldedConversation(words: words.isEmpty ? label ?? "A picture" : words) {
             show(true)
         } status: {
@@ -571,6 +577,13 @@ struct OrgThreadBoxRow: View {
             .accessibilityIdentifier("org.thread.box.less")
         }
         VStack(alignment: .leading, spacing: 8) {
+            if let title = titled.title {
+                Text(MarkdownParser.inline(title)).font(.callout.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .handlingFilePathLinks()
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("org.thread.box.asks")
+            }
             if !box.messages.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
@@ -585,7 +598,7 @@ struct OrgThreadBoxRow: View {
                             Text(MarkdownParser.inline("Reply to: \(to)")).font(.caption).foregroundStyle(Theme.secondaryOnCard).lineLimit(1)
                                 .handlingFilePathLinks().accessibilityIdentifier("org.thread.box.replyTo")
                         }
-                        OrgHisWords(message: m)
+                        OrgHisWords(message: m, titled: titled.title != nil)
                     }
                 }
             } else {

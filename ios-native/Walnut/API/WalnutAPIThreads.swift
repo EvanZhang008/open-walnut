@@ -108,6 +108,8 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     var req: Int? = nil
     var reqNode: String? = nil
     var reactsTo: OrgThreadPresence? = nil
+    /// What he asks, in the node's one plain line (additive, 2026-12-25; server ThreadMessage.asks).
+    var asks: String? = nil
 }
 
 /// One message of the node as its thread stores it (server thread-requests.ts ThreadReply). `id`
