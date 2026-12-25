@@ -130,6 +130,16 @@ describe.each([['the files', false], ['the database', true]] as const)('kept in 
     await seeded(card(id, { state: 'working' }, { acted: { at: at(3), how: 'choice' } }))
     await store.patchThread(NODE, id, { title: 'The beans' }, 'human')
     expect(asksOn(await read(id)).map(choicesOf)).toEqual(labels)
+
+    // Two questions with the same labels, the first never marked as over: only the one asked now gets them, whichever of the two has an id.
+    const old = { name: 'A1', text: 'Move the shed?', ask: 'Move the shed?', filedAt: at(1), at: at(1) }, now = { name: 'A2', id: 'rp-00000bea0002' }
+    for (const [first, second, asked] of [[undefined, undefined, undefined], ['ask-shed', undefined, undefined], [undefined, 'ask-beans', 'ask-beans'], [undefined, undefined, 'ask-beans']]) {
+      const two = card(id, { ...open, askId: asked })
+      two.messages[0]!.replies = [reply({ ...old, askId: first }), reply({ ...now, askId: second })]
+      await seeded(two)
+      await store.patchThread(NODE, id, { title: 'The beans' }, 'human')
+      expect(asksOn(await read(id)).map(choicesOf), `${first} ${second} ${asked}`).toEqual([...labels, WHOLE])
+    }
   })
 })
 

@@ -342,21 +342,21 @@ function readWithDecision(e: Edit, before: OrgThread | undefined, cur: ThreadsFi
 }
 
 /**
- * The decision that stands, or stood until this write, keeps its choices whole on its message (thread-ask-choices.ts):
+ * The decision the thread asks, or asked until this write, keeps its choices whole on its message (thread-ask-choices.ts):
  * from the thread, whose own go with the question. So every door that asks is covered here, and an open one asked by
- * an older release gets them at its next write, his pick itself at the latest.
+ * an older release gets them at its next write, his pick itself at the latest. That one message alone: an older question
+ * with the same labels ("Yes", "No") may still read as standing, and would be given the details of another.
  */
 function keepChoices(e: Edit, before: OrgThread | undefined): void {
-  const was = before && !isPointerThread(before) ? new Edit(before) : null;
-  for (const at of was ? [was, e] : [e]) {
+  for (const at of before && !isPointerThread(before) ? [new Edit(before), e] : [e]) {
     const asked = at.t.closed ? null : choicesAsked(at.t);
     if (!asked) continue;
-    for (const key of e.keys()) {
-      const stands = new Set(at.head(key)?.replies().filter((r) => askStands(r, at.t)).map((r) => r.name));
-      const head = stands.size ? e.head(key) : null, replies = head?.replies() ?? [];
-      const next = replies.map((r) => (stands.has(r.name) ? withChoices(r, asked) : r));
-      if (next.some((r, i) => r !== replies[i])) head!.set({ replies: next });
-    }
+    const stand = at.keys().flatMap((key) => (at.head(key)?.replies() ?? []).filter((r) => askStands(r, at.t)).map((r) => ({ key, r })));
+    const its = stand.filter(({ r }) => !!r.askId && r.askId === at.t.askId);
+    const one = (its.length ? its : stand).reduce<(typeof stand)[number] | null>((a, b) => (a && a.r.filedAt > b.r.filedAt ? a : b), null);
+    const head = one && e.head(one.key), replies = head?.replies() ?? [];
+    const next = replies.map((r) => (r.name === one!.r.name ? withChoices(r, asked) : r));
+    if (next.some((r, i) => r !== replies[i])) head!.set({ replies: next });
   }
 }
 
