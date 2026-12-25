@@ -47,6 +47,8 @@ import { getQueue, markNextProcessing, removeProcessed, sendMessageToSession, ty
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
 import { filedUnderNow, opensHisChat } from '../helpers/reply-card-flow.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
+import { resolveThreadAnswers } from '../../src/core/org/thread-answers.js'
+import { readThreads } from '../../src/core/org/threads-store.js'
 import { cardView } from '../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { executeOp } from '../../src/ops/executor.js'
@@ -119,6 +121,8 @@ async function typeQueued(text: string, threadId: string): Promise<string> {
   expect(q).toHaveLength(1)
   return q[0]!.message
 }
+/** The gate's thread, opened by the case before. */
+const gateThread = async (): Promise<OrgThread> => (await readThreads(leadId)).threads.find((t) => t.title === 'Gate wood')!
 /** The thread his message went to: the hint's id, else the open thread whose messages hold his words (his chat held while the turn runs names no id; tests/helpers/reply-card-flow.ts filedUnderNow). */
 const filedUnder = (asRead: string): Promise<string> => filedUnderNow({ message: asRead } as QueuedMessage, leadId)
 /** The lead's session opens a thread for his chat of this turn with thread_create from chat: the door that opens a thread for his held chat (a status answer's line naming it writes nothing; a reply's own line still writes it). */
@@ -272,6 +276,7 @@ describe('his question sent while the turn answering the first one runs', () => 
 
 describe('the page reads the chat before the turn\'s end files its lines, in a session\'s first turn', () => {
   it('the words above the line are still that card\'s answer', async () => {
+    await switches()
     leadId = (await ensureProjectLead('Meadow')).id
     leadSid = '77777777-6666-4777-8888-dddddddddddd'
     await createSessionRecord(leadSid, leadId, 'Meadow', WALNUT_HOME)
@@ -286,5 +291,34 @@ describe('the page reads the chat before the turn\'s end files its lines, in a s
     })
     await vi.waitFor(async () => { expect((await listed(gate)).messages[0]!.answer).toMatchObject({ text: CEDAR, part: true }) }, { timeout: 20_000, interval: 300 })
     expect(await listed(gate)).toMatchObject({ state: 'answered', shown: true, counted: true, group: 'read' })
+  }, 60_000)
+
+  it.each(['the page reads first', 'the turn\'s end files first'])('one reply about two threads is stored on each with its own part only: %s', async (order) => {
+    const HINGE = 'Two strap hinges of 40 cm carry the gate; galvanised ones do not rust in the wet corner by the pond.'
+    const onGate = await typeIntoChat('And how far apart are its boards?', (await gateThread()).id)
+    const gate = await filedUnder(onGate)
+    const onHinges = await typeIntoChat(`Separately, which hinges does the gate need (${order})?`)
+    const hinges = await filedUnder(onHinges)
+    expect(hinges).not.toBe(gate)
+    expect(await opens('Gate hinges', 'Strap hinges, answered.')).toBe(hinges)
+    const reply = `${SPACING}\n\n<walnut-card thread="${gate}" state="answered" summary="Two metres."/>\n\n${HINGE}\n\n<walnut-card thread="${hinges}" state="answered" summary="Strap hinges."/>`
+    // The rows are stamped a few ms ahead (turn), and a read takes the rows up to its own time. Read as at a turn's end: the page's own looks once in 15 s, by the same rules.
+    const read = async () => {
+      const stamped = Date.now() + seq
+      await vi.waitFor(() => { expect(Date.now()).toBeGreaterThan(stamped) })
+      await resolveThreadAnswers(leadId, { endedAt: new Date().toISOString() })
+    }
+    await turn([{ type: 'user', text: onGate }, { type: 'user', text: onHinges }, { type: 'assistant', text: reply }], order === 'the page reads first' ? read : undefined)
+    await vi.waitFor(async () => {
+      expect((await listed(gate)).messages.at(-1)!.answer).toMatchObject({ text: SPACING, part: true })
+      expect((await listed(hinges)).messages.at(-1)!.answer).toMatchObject({ text: HINGE, part: true })
+    }, { timeout: 20_000, interval: 300 })
+    await read()
+    const { threads } = await readThreads(leadId)
+    const stored = (id: string) => JSON.stringify(threads.find((t) => t.id === id))
+    expect(stored(gate)).toContain('Two metres apart')
+    expect(stored(gate)).not.toContain('galvanised')
+    expect(stored(hinges)).toContain('galvanised')
+    expect(stored(hinges)).not.toContain('Two metres apart')
   }, 60_000)
 })
