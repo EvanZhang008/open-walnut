@@ -80,6 +80,9 @@ echo "prepare: stubbed $(tr '\n' ' ' < "$K/stubbed")"
 # The root's own ps, as the Mac's prepare.sh makes it: the ps broker's client script (mac-ps-broker.ts), never a copy of a system
 # program. The broker (real/mac/ps-broker.ts) runs outside the stand-in, started by the driver before this step as the Mac's S4b.
 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 "$R/bin/bun" "$R/code/scripts/leader-switch/real/mac/ps-client.ts" --install "$R" || { echo "prepare: FAIL the root's ps (the broker's client script) could not be written"; fail=1; }
+# Its lsof answers in full and exits 1, the harder of a Mac's two answers: lsof exits 1 for any file of any process it could not look
+# at, and the Mac's sandbox refuses it many. What reads the list must not depend on that code (src/lib/home-processes.ts).
+mv "$R/psbin/lsof" "$R/run/lsof-answers" && printf '#!/bin/sh\n"%s" "$@" 2>/dev/null\necho "lsof: stand-in: a file it could not look at" >&2\nexit 1\n' "$R/run/lsof-answers" > "$R/psbin/lsof" && chmod 755 "$R/psbin/lsof" || { echo "prepare: FAIL the root's lsof stand-in could not be written"; fail=1; }
 if [ ! -S "$R/run/ps.sock" ]; then echo "prepare: FAIL the ps broker is not up (no socket $R/run/ps.sock): it starts before this step"; fail=1
 else
   # As the Mac's: stdout alone is compared with this shell's pid; stderr is kept apart and shown when the check fails.
@@ -108,5 +111,10 @@ SBX /bin/sh -c "echo ran > '$R/run/dw-ran'; echo x > '$DW/sandboxed'" 2>/dev/nul
 if [ -s "$R/run/dw-ran" ] && [ ! -e "$DW/sandboxed" ]; then ok "a file outside the root cannot be written"; else no "a file outside the root cannot be written"; [ -s "$R/run/dw-ran" ] || echo "prepare: the sandboxed write did not run (no marker $R/run/dw-ran): nothing was shown"; fi
 if SBX /bin/sh -c "echo x > '$R/run/selftest-w'" 2>/dev/null && [ -s "$R/run/selftest-w" ]; then ok "a file in the root can be written"; else no "a file in the root can be written"; fi
 rm -rf "$DW" "$R/run/selftest-w" "$R/run/dw-ran"
+# As the Mac's (real/mac/prepare.sh): what the switch's stop asks, through the root's lsof and ps.
+HP="$R/tmp/home-processes"; mkdir -p "$HP"
+SBX /usr/bin/env WALNUT_REHEARSAL_OFFLINE=1 WALNUT_LSOF_PROGRAM="$R/psbin/lsof" WALNUT_PS_PROGRAM="$R/psbin/ps" "$R/bin/bun" "$R/code/scripts/leader-switch/real/mac/home-processes-check.ts" "$HP" >"$HP.out" 2>&1
+sed 's/^/prepare: /' "$HP.out" | head -5
+if grep -q 'lsof exits 1,' "$HP.out" && grep -qx 'home-processes: ok' "$HP.out"; then ok "the processes in a folder are listed under the sandbox, with their command lines"; else no "the processes in a folder are listed under the sandbox, with their command lines"; fi
 [ $fail -eq 0 ] && echo "prepare: all passed" || echo "prepare: FAILED"
 exit $fail

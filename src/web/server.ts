@@ -102,7 +102,7 @@ import { keptExitTrace } from '../lib/kept-log-dir.js'
 import { armKept, keptWork } from '../lib/kept-work.js'
 import { ownPlatform, SERVER_PLATFORM_HEADER, setFollowerLeaderPlatform } from '../core/own-machine.js'
 import { exitTraceFileFor, localDaemonDirChoice, localLogDirChoice, localProductionLogDir } from '../lib/daemon-dir.js'
-import { rehearsalOffline } from '../utils/rehearsal-offline.js'
+import { rehearsalOffline, rehearsalOutside } from '../utils/rehearsal-offline.js'
 import { isCompanion, isFollower, isHostReplica, leaderPresence, onLeaderPresence, placement, role, serviceRuntime } from '../core/server-role.js'
 import { capabilityFacts, capabilityList, hasCapability } from '../core/capabilities.js'
 import { createInstalledCodeReader } from '../replica/installed-code.js'
@@ -2200,6 +2200,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       log.web.warn('machine load log failed to start', { error: err instanceof Error ? err.message : String(err) })
     }
   }
+  // The variables of a leader-switch rehearsal turn checks off (utils/rehearsal-offline.ts): on a data dir that is no rehearsal's they are a mistake.
+  if (rehearsalOutside(WALNUT_HOME)) log.web.warn('WALNUT_REHEARSAL_OFFLINE is set, but this data dir is not in a rehearsal\'s root: sign-in, network, power and update checks are off; unset the WALNUT_REHEARSAL_ variables and start again', { home: WALNUT_HOME })
   // File pool watch: a stall the loop monitor cannot see, every file call waiting behind a
   // pool of held file threads, and who holds them (src/core/file-pool-watch.ts).
   if (process.env.WALNUT_FILE_POOL_WATCH !== '0' && !process.env.VITEST) {
@@ -5159,7 +5161,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // battery / prolonged offline. See src/core/keep-awake.ts.
       // Never for a server on a throwaway data dir (a test, a leader switch rehearsal): the setting is the whole Mac's
       // (2026-12-25: a rehearsal's server asked sudo about it, 5 s after its start).
-      if (process.platform === 'darwin' && (await import('../core/helper-build.js')).nativeHelpersAllowed()) {
+      const { keepAwakeAllowed } = await import('../core/helper-build.js')
+      if (process.platform === 'darwin' && !keepAwakeAllowed()) log.web.info('keep-awake: not started, this server runs on a throwaway data dir', { home: WALNUT_HOME })
+      if (keepAwakeAllowed()) {
         const { startKeepAwakeMonitor } = await import('../core/keep-awake.js')
         keepAwakeHandle = startKeepAwakeMonitor({
           notify: (title, body, dedupScope) => {

@@ -123,6 +123,12 @@ rm -f "$ROOT/tmp/dp-ran"
 # only a Mac shows, and here it shows before B starts. The refusal is logged as sandbox-exec's forbidden-exec-sugid at this time.
 if starts && [ -n "$(/bin/ps -p $$ -o pid= 2>/dev/null)" ] && [ -z "$(SBX /bin/ps -p $$ -o pid= 2>/dev/null)" ]; then ok "/bin/ps is denied under the sandbox"; else no "/bin/ps is denied under the sandbox"; fi
 if SBX /usr/bin/env LC_ALL=C "$PS" -ax -o pid= -o ppid= -o lstart= -o uid= -o tty= -o command= 2>/dev/null | /usr/bin/awk -v p=$$ -v u="$(/usr/bin/id -u)" '$1 == p && $8 == u { f = 1 } END { exit !f }'; then ok "the root's ps lists this account's processes under the sandbox"; else no "the root's ps lists this account's processes under the sandbox"; fi
+# What the switch's stop asks of a leader on a Mac (src/lib/home-processes.ts): the root's lsof, then its ps, with the run's names. A
+# refusal shows here, before anything leads, and not in the switch back (run 3c7e5e).
+HP="$ROOT/tmp/home-processes"; mkdir -p "$HP"
+SBX /usr/bin/env WALNUT_REHEARSAL_OFFLINE=1 WALNUT_LSOF_PROGRAM="$ROOT/psbin/lsof" WALNUT_PS_PROGRAM="$PS" "$BUN" "$ROOT/code/scripts/leader-switch/real/mac/home-processes-check.ts" "$HP" >"$HP.out" 2>&1
+sed 's/^/prepare: /' "$HP.out" | head -5
+if /usr/bin/grep -qx 'home-processes: ok' "$HP.out"; then ok "the processes in a folder are listed under the sandbox, with their command lines"; else no "the processes in a folder are listed under the sandbox, with their command lines"; fi
 # The server module loads under the sandbox with the run's own environment (no port is opened by loading it), on Walnut's own
 # SQLite the stage packed (mac-load-check.ts, real/mac/stage-sqlite.ts): Apple's build fails it.
 cd "$ROOT/code" || exit 1

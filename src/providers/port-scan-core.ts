@@ -38,7 +38,7 @@ import { execFile } from 'node:child_process'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
 
 /** utils/lsof-program.ts lsofProgram, written out: this file imports nothing of Walnut. */
-const lsofPath = (platform: string): string => (process.env.WALNUT_LSOF_PROGRAM?.startsWith('/') ? process.env.WALNUT_LSOF_PROGRAM : platform === 'darwin' ? '/usr/sbin/lsof' : 'lsof')
+const lsofPath = (platform: string): string => (process.env.WALNUT_REHEARSAL_OFFLINE === '1' && process.env.WALNUT_LSOF_PROGRAM?.startsWith('/') ? process.env.WALNUT_LSOF_PROGRAM : platform === 'darwin' ? '/usr/sbin/lsof' : 'lsof')
 
 /** The environment variable every process a session's agent starts carries. */
 export const SESSION_ENV = 'WALNUT_SESSION_ID'

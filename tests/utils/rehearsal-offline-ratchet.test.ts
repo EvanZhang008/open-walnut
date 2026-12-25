@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { agentEnvFor, B_MAC_ENV } from '../../scripts/leader-switch/mac-dial.js'
+import { isThrowawayDataDir, keepAwakeAllowed } from '../../src/core/helper-build.js'
 import { DENIED_PROGRAMS } from '../../scripts/leader-switch/mac-sandbox.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
@@ -116,8 +117,8 @@ const NEVER_IN_A_REHEARSAL: Record<string, string> = {
   'src/core/browser-control/browser-wake.ts': 'a browser step someone asked for',
   'src/core/browser-control/extension-install.ts': 'a click in Settings',
   'src/core/browser-control/open-walnut-app.ts': 'a link someone opened',
-  'src/core/charger-blink-hold.ts': 'runs inside the keep-awake monitor only, which web/server.ts starts behind nativeHelpersAllowed',
-  'src/core/keep-awake.ts': 'web/server.ts starts it behind nativeHelpersAllowed',
+  'src/core/charger-blink-hold.ts': 'runs inside the keep-awake monitor only, which web/server.ts starts behind keepAwakeAllowed',
+  'src/core/keep-awake.ts': 'web/server.ts starts it behind keepAwakeAllowed',
   'src/core/launchd-self-remove.ts': 'a server launchd itself started (its job name in the environment): B is no launchd job',
   'src/core/stt/media-control.ts': 'an open microphone',
   'src/core/tailscale-install.ts': 'a click in Settings',
@@ -144,7 +145,10 @@ describe('no program the rehearsal\'s sandbox refuses is started by B on its own
     expect(callers.filter((f) => !guarded(read(f)) && !NEVER_IN_A_REHEARSAL[f])).toEqual([])
     expect(Object.keys(NEVER_IN_A_REHEARSAL).filter((f) => !callers.includes(f)), 'no longer runs one: drop it').toEqual([])
   })
-  it('red: the keep-awake monitor starts only on a real data dir', () => {
-    expect(read('src/web/server.ts')).toMatch(/nativeHelpersAllowed\(\)\) \{\s*const \{ startKeepAwakeMonitor \}/)
+  it('red: the keep-awake monitor starts on a Mac\'s real data dir, and only there', () => {
+    expect(read('src/web/server.ts')).toMatch(/if \(keepAwakeAllowed\(\)\) \{\s*const \{ startKeepAwakeMonitor \}/)
+    for (const real of ['/Users/x/.open-walnut', '/Volumes/data/walnut']) expect(keepAwakeAllowed('darwin', () => !isThrowawayDataDir(real)), real).toBe(true)
+    expect(keepAwakeAllowed('darwin', () => !isThrowawayDataDir('/private/tmp/wrb-1/machine/home'))).toBe(false)
+    expect(keepAwakeAllowed('linux', () => true)).toBe(false)
   })
 })

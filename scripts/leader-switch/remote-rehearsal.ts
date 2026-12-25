@@ -1875,8 +1875,15 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
 
   // 4. Back to A: a dev box with its own witness (here, and the companion's door).
   await writeAndBatch(x, 'mac-back')
+  // A process of nobody's session works in B's home, as a person's shell may: the stop finds it, asks its command line, names it and
+  // goes on. On the Mac shape that is lsof (which exits 1 on the stand-in: fake-mac/prepare.sh), then ps through the broker.
+  const idle = await w.io(B).op('startIdleIn', B.home, 900)
+  const seen = (await w.io(B).op('processesIn', [B.home])).find((p) => p.pid === idle)
   const r4 = await runSwitch(x, 'mac-shaped: back to A')
   c.add('mac-shaped: back to A (its own witness and the companion\'s door)', r4.code === 0 && r4.target?.step === 'done', `exit ${r4.code}: ${last(r4.out, 3)}`)
+  const told = (await serverLog(B, /processes that are no Walnut session still work in the data home/)).some((l) => JSON.stringify(l).includes(`"pid":${idle},`))
+  c.add('mac-shaped: back to A: a process at work in B\'s home that is no session is found with its command line, named by B\'s server, and does not stop the switch', /sleep 900/.test(seen?.args ?? '') && told, `pid ${idle}: ${seen ? `args "${seen.args}"` : 'not listed'}; ${told ? 'named' : 'not named'} in B's log`)
+  await w.io(B).op('stopPid', idle, 2_000)
   if (r4.code === 0) await oneLeader(x, 'mac-shaped back', A)
   await w.isolation?.probe('the end')
 }

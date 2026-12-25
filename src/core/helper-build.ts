@@ -142,6 +142,11 @@ export function nativeHelpersAllowed(): boolean {
   return process.env.WALNUT_NATIVE_HELPERS === '1';
 }
 
+/** Whether this server holds its Mac awake (core/keep-awake.ts): on macOS, for a real data dir. The setting is the whole Mac's. */
+export function keepAwakeAllowed(platform: string = process.platform, helpers: () => boolean = nativeHelpersAllowed): boolean {
+  return platform === 'darwin' && helpers();
+}
+
 export interface HelperSpec {
   /** Base name, no version: `walnut-reader`. The cached file appends the version. */
   name: string;

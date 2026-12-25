@@ -690,6 +690,13 @@ export const OPS = {
   stopPid: (pid: number, graceMs = 30_000): Promise<boolean> => stopOne(pid, graceMs),
   /** A fault: SIGKILL, SIGSTOP or SIGCONT to one process an operation here started, while it still is that one (faultSignal). */
   signal: (pid: number, sig: 'SIGKILL' | 'SIGSTOP' | 'SIGCONT'): true => faultSignal(pid, sig),
+  /** A program that is no Walnut session, at work in `dir` (a person's shell in the data home): sleeps, then ends. Its pid. */
+  startIdleIn: (dir: string, seconds: number): number => {
+    const child = spawn('/bin/sleep', [String(seconds)], { cwd: dir, detached: true, stdio: 'ignore' })
+    child.unref()
+    recordStart('idle', child.pid, ['sleep', String(seconds)])
+    return child.pid!
+  },
   /**
    * `walnut leader watch --standby-dir <standbyDir>` on this machine, as its service would run it: the machine's env,
    * no home of this Walnut (OPEN_WALNUT_HOME a folder of its own, `<dir>/watch-home`), its output in
@@ -812,7 +819,7 @@ export type OpResult<K extends OpName> = Awaited<ReturnType<Ops[K]>>
  * class this refuses. Index: a top-level argument; key: a field of a top-level object argument.
  */
 export const WRITES: Partial<Record<OpName, Array<number | `${number}.${string}`>>> = {
-  write: [0], mkdir: [0], rename: [0, 1], rm: [0], chmod: [0], corrupt: [0], randomFiles: [0],
+  write: [0], mkdir: [0], rename: [0, 1], rm: [0], chmod: [0], corrupt: [0], randomFiles: [0], startIdleIn: [0],
   git: [0], cli: [0], writeBin: [0, '1.profileHome'], byHandStart: ['0.dir', '0.home'],
   startDaemon: ['0.dir', '0.home', '0.bin'], startService: ['0.base', '0.machineDir'], startSetupWitness: ['0.root'],
   // A signal goes only to a process whose HOME is under `under` (machine-ops-faults.ts): on another machine that
