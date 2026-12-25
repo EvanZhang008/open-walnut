@@ -115,5 +115,7 @@ describe('a status answer and a thread the task parked', () => {
     const closed = updateThread(file, BUSY, { close: 'dropped', reply: 'The fence is up.' }, `task:${TASK}`, new Date().toISOString(), undefined, { line: true }).thread
     expect(closed.state).toBe('answered')
     expect(closed.closed?.how).toBe('dropped')
+    // Kept by a close only on a card whose decision a line took off him (org/card-pointer.ts).
+    expect(closed.lineState).toBeUndefined()
   })
 })

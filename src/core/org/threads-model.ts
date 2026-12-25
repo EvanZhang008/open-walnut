@@ -1850,9 +1850,12 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if ((opts.line && patch.line_done === true) || (patch.done && by !== 'human' && next.state === 'answered' && (!!cur.doneAt || !stillHis(cur)))) next.doneAt = at;
   else if (next.doneAt && (patch.line_done === false || patch.state !== undefined || patch.answer_off !== undefined || (patch.reply !== undefined && next.reply !== cur.reply) || patch.reopen)) delete next.doneAt;
   // The status answer's mark (lineState): a state it moves is its own, one it leaves keeps whose it
-  // was; a state anyone else sets (or a close, a reopen) is no longer the answer's.
+  // was; a state anyone else sets (or a close, a reopen) is no longer the answer's. But a close that moves
+  // no state keeps the time a line took his decision off the card: nothing else says when it stopped asking
+  // him (card-pointer.ts stoppedAskingAt; 2026-12-25, a question long back on him was hidden at such a close).
+  const lineEndedAsk = !!patch.close && !patch.reopen && (patch.state ?? cur.state) === cur.state && !!cur.needsAt && (cur.lineState ?? '') > cur.needsAt;
   if (opts.line && patch.state !== undefined) { if (patch.state !== cur.state) next.lineState = at; }
-  else if (patch.state !== undefined || patch.close || patch.reopen) delete next.lineState;
+  else if (!lineEndedAsk && (patch.state !== undefined || patch.close || patch.reopen)) delete next.lineState;
   if (handing && by !== 'human') next.needsAt = at;
   // Another state is another standing: a wip said after it may be asked about again (thread-wip-left.ts).
   if (next.state !== cur.state) delete next.wipTold;

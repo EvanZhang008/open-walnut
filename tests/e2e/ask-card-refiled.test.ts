@@ -39,14 +39,14 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { fileThreadMessage, mergeThread, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { replyOnThread } from '../../src/core/org/thread-reply.js'
-import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { updateThread, type OrgThread, type ThreadPatch, type UpdateOpts } from '../../src/core/org/threads-model.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { SessionHealthMonitor } from '../../src/core/session-health-monitor.js'
 import { asksOnceOn, openAsksNow } from '../../src/core/ask-repeat.js'
 import { clearMeaningCache, meaningCheckOn, setMeaningJudgeOverride } from '../../src/core/same-ask-meaning.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
-import { __resetStandingAsks, runStandingAsks, runStandingEnded, standingTellOn } from '../../src/core/sessions/standing-asks.js'
+import { __resetStandingAsks, runStandingAsks, runStandingEnded, standingPassKnownOff, standingTellOn } from '../../src/core/sessions/standing-asks.js'
 import { __resetOwnerReask } from '../../src/core/sessions/owner-reask.js'
 import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
 import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
@@ -109,6 +109,9 @@ const rowOf = async (owner: string, id: string) => (await readThreads(owner)).th
 async function closeCard(owner: string, id: string): Promise<void> {
   await putCard(owner, { ...(await rowOf(owner, id))!, state: 'answered', closed: { how: 'dropped', at: new Date().toISOString(), by: 'agent', told: true } } as OrgThread)
 }
+/** What the store's own update does to a card of the lead: a status line's write (`line`), or a thread_update's. */
+const update = (id: string, patch: ThreadPatch, min: number, opts: UpdateOpts = {}) =>
+  writeThreadsFor(lead, (cur) => ({ file: updateThread(cur, id, patch, `task:${lead}`, at(min), undefined, opts).file, out: null, changed: { kind: 'updated', threadId: id } }))
 /** He answers on a card, by the decision it asks. The status sync of `settle` runs a minute ahead, so his words are later still. */
 const answers = (owner: string, id: string, text: string, askId: string, min = 2) =>
   replyOnThread({ viewer: owner, node: owner, threadId: id, text, askId, by: 'human', at: at(min) })
@@ -175,7 +178,8 @@ beforeAll(async () => {
   orchard = (await addTask({ title: 'Orchard lead', project: 'Orchard' })).task.id
   await updateTaskRaw(orchard, { threads_on: true, phase: 'IN_PROGRESS' } as never, { source: 'test' })
   expect((await call('PUT', '/api/config', { experimental: { ask_threads: true, threads_reply_tag: true, asks_once_across_org: true, asks_standing_tell: true, asks_same_by_meaning: true } })).status).toBe(200)
-  await vi.waitFor(async () => expect(await asksOnceOn() && await standingTellOn() && await meaningCheckOn()).toBe(true), { timeout: 5000 })
+  // The status sync notes the pass's switch by itself, a moment later: until then nothing is kept behind an unread card.
+  await vi.waitFor(async () => expect(await asksOnceOn() && await standingTellOn() && await meaningCheckOn() && !standingPassKnownOff()).toBe(true), { timeout: 5000 })
 }, 120_000)
 
 afterAll(async () => {
@@ -422,6 +426,37 @@ describe('a lead files its card again, and nothing links the new one to the old'
       expect(cameUp.slice(since)).not.toContain(follower.id)
     })
   }
+
+  for (const [how, patch] of [['by the close alone', {}], ['by a close that names the state it has', { state: 'answered' }]] as Array<[string, ThreadPatch]>) {
+    it(`settled days ago by a status line with no words, closed today ${how}, and another matter filed: the question stays his and nobody is told`, async () => {
+      const { th, follower } = await pair('Settled by its line')
+      const days = 3 * 24 * 60
+      await putCard(lead, { ...(await rowOf(lead, th))!, needsAt: at(-days - 60), createdAt: at(-days - 60), replyAt: at(-days - 60), updatedAt: at(-days - 60) } as OrgThread)
+      await update(th, { state: 'answered' }, -days, { line: true })
+      await settle()
+      await onHim(follower)
+      await update(th, { close: 'dropped', close_why: 'Done long ago', ...patch }, 0)
+      expect(await rowOf(lead, th)).toMatchObject({ state: 'answered', closed: { how: 'dropped' } })
+      const since = cameUp.length
+      await pause()
+      await putCard(lead, card(lead, cardId(), OTHER, { needsAt: at(0), createdAt: at(0) }))
+      await settle()
+      await onHim(follower)
+      expect(await tick()).toEqual([])
+      expect(sentTo(follower)).toEqual([])
+      expect(cameUp.slice(since)).not.toContain(follower.id)
+    })
+  }
+
+  it('settled and closed in one write today, and asked on a new card: read by the pass as a card filed again', async () => {
+    const { th, follower, since } = await pair('Settled and closed at once')
+    await update(th, { state: 'answered', close: 'dropped', close_why: 'Asked anew' }, 0)
+    await pause()
+    await putCard(lead, card(lead, cardId(), AGAIN, { needsAt: at(0), createdAt: at(0) }))
+    await settle()
+    await behind(follower, lead, since)
+    expect((await getTask(follower.id)).user_status?.sameAsk).toMatchObject({ ask: AGAIN, unread: true })
+  })
 
   it('no model, and the lead writes a new card between the passes: three passes still give the question back', async () => {
     const { th, follower, since } = await pair('New card each pass')
