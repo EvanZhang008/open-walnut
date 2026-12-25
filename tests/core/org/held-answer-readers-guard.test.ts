@@ -138,6 +138,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-settle-run.ts > actsWaitedOut': 'his act with no reply of any kind, holding words too: a card with one settles at its turn end or by its reply (QA r33)',
   'src/core/org/thread-settle-run.ts > touchedSince': 'whether his act has any reply yet, holding words too: its turn ran, so its card settles at that turn end',
   'src/core/org/threads-model.ts > recordReaction': 'read marks on what the node said before his reaction',
+  'src/core/org/thread-ack-undo.ts > unreadAgain': 'a card that ended and opens again keeps the read time of each answer he did not bring back, holding words too: a mark kept, whether they answer him is not its call',
   'src/core/org/thread-answer-ack.ts > ackAsMarks': 'his Acknowledge of the whole card, which reads holding words too (exchangesOf beforeAck), as a mark on each answer a merge moves',
   'src/core/org/threads-model.ts > preserveReaction': 'an old known mark gives read times to the answers it covered; holding words with real words are left to his own act there (heldForHisAct), and the held fact is asked when reading',
   'src/core/org/threads-model.ts > withoutErrorAnswer': 'an engine error kept as an answer comes off',

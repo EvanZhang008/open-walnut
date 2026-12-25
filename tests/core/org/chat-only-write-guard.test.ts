@@ -36,6 +36,7 @@ const KEEPS: Record<string, string> = {
   noteClosesTold: 'the mark that a close was told',
   noteThreadsRechecked: 'the status check\'s recheck marks',
   noteSnoozesEnded: 'the mark that a snooze\'s time came and was dealt with',
+  putDefaultWaits: 'the time of a wait nobody chose: no word of the node\'s on the thread',
   noteThreadsUnseenTold: 'the mark that the node was asked how his unread replies are shown',
   setThreadAnswers: 'the chat\'s own reply kept under his message (thread-answers.ts); the line\'s words are written by the line\'s own write',
 }

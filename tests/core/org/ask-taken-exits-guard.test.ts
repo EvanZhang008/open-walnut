@@ -110,6 +110,7 @@ const WRITERS: Record<string, string[]> = {
   // It counts the group a copy with nothing left for him would be in, and stores no thread: no exit.
   'src/core/org/organize/close.action.ts': ['closed.settled:organize'],
   'src/core/org/reply-card-decision.ts': ['state:answered'],
+  'src/core/org/thread-ack-undo.ts': ['state:answered'],
   'src/core/org/thread-ack.ts': ['state:answered', 'state:pending', 'state:working', 'closed.reacted'],
   'src/core/org/thread-answer-ack.ts': ['state:working'],
   'src/core/org/thread-box-follow-up.ts': ['his message after the ask'],

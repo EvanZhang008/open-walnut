@@ -311,6 +311,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/reply-card-decision.ts': [2, 'patchThread: updateThread\'s rule; a nothing_to_read there leaves the old card and the decision opens; unclosed: a line, written by the state lines\' own rule'],
   'src/core/org/reply-card.ts': [1, 'a card line, written through the line plan (readablePlan)'],
   'src/core/org/thread-ack-outcome.ts': [1, 'the user\'s state read from a stored row, never written to a thread'],
+  'src/core/org/thread-ack-undo.ts': [1, 'an Acknowledged card one of whose replies is his to read again: that reply is what it holds (unreadAgain)'],
   'src/core/org/thread-ack.ts': [1, 'an acknowledged card shown again: it holds the result he acknowledged'],
   'src/core/org/organize/merge.action.ts': [1, 'the state a thread held before his Apply of an Organize merge, remembered to be put back with the words it had (thread-audit-merge.ts keepState)'],
   'src/core/org/thread-merge-left.ts': [1, 'what a merge leaves open, on a card that stays answered over a result he has not read: handed to patchThread with its words, so updateThread\'s rule'],
