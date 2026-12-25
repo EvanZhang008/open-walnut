@@ -191,11 +191,12 @@ describe('the card with its keys at the bottom', () => {
     headAgrees()
   })
 
-  // The served status goes by his acts on each reply, the keys by the old read marks: each row here holds the two apart.
+  // The served status goes by his acts on each reply, a box's key by the words it draws: each row here is one where the two could part.
   /** The row, and its head's word on each card where the case fixes it. */
   const APART: Record<string, [Row, { own?: string; below?: string }]> = {
     'closed over words he never opened': [{ ...STATUSES.read, id: 'th-0b1c2d3e5c10', closed: { at: at(1), how: 'acked', by: 'agent' } }, { own: 'Done', below: 'Done' }],
-    'open, read by the old mark, no act on the reply': [card('11', { ackedAt: at(2), reactedAt: at(2), messages: [asked(2, 30, 'How thick a layer?', { readAt: at(2), answer: { text: LONG, at: at(25), part: true }, replies: [reply(25, LONG)] })] }), { below: 'WIP' }],
+    // Every write that sets the old mark on a numbered reply stores his act on it too, and the act alone says it is read (b7c4eda9e1). A result he acknowledged is Done.
+    'open, the whole card acknowledged': [card('11', { state: 'pending', ackedAt: at(2), ackedResult: true, reactedAt: at(2), known: { through: 'tm-0b1c2d3e5b02', by: 'human', at: at(2) }, messages: [asked(2, 30, 'How thick a layer?', { readAt: at(2), answer: { text: LONG, at: at(25), part: true }, replies: [reply(25, LONG, { acted: { how: 'ack', at: at(2) } })] })] }), { own: 'Done', below: 'Done' }],
     'a note filed under no request': [card('12', { reply: 'The bed is dug.', replyAt: at(5), replyIs: 'reply', messages: [asked(2, 30, 'How thick a layer?', { readAt: at(20), answer: { text: 'Five.', at: at(25), part: true }, replies: [reply(25, 'Five.', { acted: { how: 'ack', at: at(20) } })] })] }), { own: 'Needs you', below: 'Needs you' }],
     'a question in words, all else read': [card('14', { ...DECIDE, options: undefined, askId: undefined, messages: [old, asked(2, 12, 'Do we mulch today?', { readAt: at(8), answer: { text: 'Now, or after the rain?', at: at(10), part: true }, replies: [reply(10, 'Now, or after the rain?', { kind: 'ask' })] })] }), { own: 'Needs you', below: 'Needs you' }],
     'a first post that only says its title': [card('15', { messages: [], opener: { id: 'rp-0b1c2d3e5afe', from: 'node', at: at(50), text: 'Mulch for the roses' } }), { own: 'Needs you' }],
