@@ -1,5 +1,27 @@
 import SwiftUI
 
+/// The card he reads with its title scrolled away; nil while a title is in sight.
+@MainActor @Observable
+final class OrgThreadReading {
+    private(set) var id: String?
+    @ObservationIgnored private var told: String?
+    /// Told on every frame he scrolls: written only when it changes, and after that frame's layout.
+    func at(_ card: String?) {
+        guard told != card else { return }
+        told = card
+        Task { @MainActor in if id != told { id = told } }
+    }
+}
+
+/// The bar's title, read here alone: a new one draws nothing of the list again.
+private struct OrgThreadReadingTitle: ViewModifier {
+    let reading: OrgThreadReading
+    let store: OrgThreadsStore
+    func body(content: Content) -> some View {
+        content.navigationTitle(reading.id.flatMap { id in store.threads?.first { $0.id == id }?.title } ?? "Threads")
+    }
+}
+
 /// A leader task's Threads (additive, 2026-11-18): the user's own requests to the task, one card
 /// per subject, the same view Main and the VPs keep on their Org page (`OrgThreadsView`), opened
 /// from the session menu once he turned Threads on there (`WalnutTask.threadsOn`, server
@@ -18,6 +40,7 @@ struct TaskThreadsSheet: View {
     @State private var revealedAt: Date?
     @State private var offFailed = false
     @State private var turningOff = false
+    @State private var reading = OrgThreadReading()
     @Environment(\.dismiss) private var dismiss
 
     init(taskId: String, name: String, sessionId: String?, turnOff: @escaping () async -> Bool) {
@@ -31,9 +54,11 @@ struct TaskThreadsSheet: View {
 
     var body: some View {
         NavigationStack {
-            OrgThreadsView(store: store, name: name, sessionId: sessionId, revealedAt: $revealedAt, cover: $cover)
+            OrgThreadsView(store: store, name: name, sessionId: sessionId, revealedAt: $revealedAt, cover: $cover, readingCard: reading)
                 .background(Color(uiColor: .systemGroupedBackground))
-                .navigationTitle("Threads")
+                // Nothing reads through the bar, and it names the card he is in once its title is above it.
+                .barPage(Color(uiColor: .systemGroupedBackground))
+                .modifier(OrgThreadReadingTitle(reading: reading, store: store))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {

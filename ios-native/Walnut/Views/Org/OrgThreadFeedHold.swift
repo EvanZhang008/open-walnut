@@ -471,6 +471,15 @@ final class OrgThreadFeedHold {
         return cards.min { $0.value.frame.minY < $1.value.frame.minY }?.key
     }
 
+    /// The card he reads with its title scrolled away: the page's bar says it (`TaskThreadsSheet`).
+    var cardPastItsTitle: String? {
+        guard let view, let id = topCard, let r = rows[id], r.frame.height > Self.lineHeight, r.frame.minY < view.lowerBound - Self.titleHeight else { return nil }
+        return id
+    }
+    private static let titleHeight: CGFloat = 40
+    /// A card folded to its line is no card he is in.
+    private static let lineHeight: CGFloat = 160
+
     /// The row the screen is held by: the first he sees whole from its top, else the one the top
     /// edge cuts (web pickAnchor with `still`). While he types or speaks in a field in sight, that field
     /// by its top: held by a row under it, a field that grew a line slid up under the bar (2026-12-23), and

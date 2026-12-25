@@ -246,7 +246,7 @@ struct ReplyBox: View {
         .overlay(alignment: .topLeading) {
             Text(placeholder)
                 .lineLimit(1)
-                .foregroundStyle(text.wrappedValue.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.clear))
+                .foregroundStyle(text.wrappedValue.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.clear))
                 .padding(.horizontal, 12)
                 .padding(.vertical, LetterReplyField.verticalInset)
                 .allowsHitTesting(false)

@@ -595,6 +595,18 @@ struct OrgThreadBoxRow: View {
                 Text(MarkdownParser.inline(question)).font(.subheadline.weight(.semibold))
                     .handlingFilePathLinks().accessibilityIdentifier("org.thread.box.question")
             }
+            // Under his own words, the answer says it is one, and when it came.
+            // While it is being written too, or its words would slide down when they are filed.
+            if !box.messages.isEmpty, live != nil || (box.kind == .answer && box.text?.isEmpty == false) {
+                HStack(spacing: 4) {
+                    Text("AI").font(.caption.weight(.semibold))
+                    if live == nil { Text("\u{00B7} \(orgBoxClock(box.at, now: now))").font(.caption) }
+                }
+                .foregroundStyle(Theme.secondaryOnCard)
+                .padding(.top, 6)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("org.thread.box.answered")
+            }
             words
         }
         if box.shared {

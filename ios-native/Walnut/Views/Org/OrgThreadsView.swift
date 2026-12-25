@@ -32,6 +32,8 @@ struct OrgThreadsView: View {
     var lit: Set<String> = []
     /// Each new time (his send) opens Pending triage for the visit and brings it into view.
     var topAt: Date? = nil
+    /// Told which card he reads once its title is scrolled away, for the page's bar.
+    var readingCard: OrgThreadReading? = nil
 
     private var focusThreadId: String? { activeFocus?.threadId }
     /// That request has not brought its card into view yet.
@@ -334,7 +336,7 @@ struct OrgThreadsView: View {
                 .coordinateSpace(.named(OrgThreadFeedHold.space))
                 .background { if feedOn { OrgThreadFeedScrollProbe(hold: feed).frame(width: 0, height: 0) } }
                 .background { OrgCardWindowProbe(window: cardWindow).frame(width: 0, height: 0) }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if feedOn { feed.laidOut(contentEnd: $0 - 12) } }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if feedOn { feed.laidOut(contentEnd: $0 - 12) }; readingCard?.at(feed.cardPastItsTitle) }
                 .overlay(alignment: .top) {
                     // A section none of whose rows is drawn yet: its dot where it will start.
                     if feedOn, feedTick >= 0 {
@@ -364,6 +366,7 @@ struct OrgThreadsView: View {
                 // Kept also before the switch is read: the first draw with it on knows where he is.
                 // Drawn again after this layout pass, never inside it (ScrollBottomTracking.swift).
                 if feed.scrolled(offset: v.offset, view: v.top...max(v.top, v.bottom)), feedOn { Task { @MainActor in feedTick += 1 } }
+                readingCard?.at(feed.cardPastItsTitle)
             }
             .overlay(alignment: .top) {
                 // A card for him that landed above the view, not seen since: one dot at the list's top edge.
@@ -1537,6 +1540,7 @@ struct OrgThreadCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var colorScheme
     @State private var conversation = false
+    @State private var chipsOpen = false
     @Environment(\.orgThreadConversationOpened) private var conversationOpened
     /// The session's live cards, where the surface holds its chat (threads_card_stream, OrgCardStreamLive.swift).
     @Environment(\.orgCardStream) private var cardStream
@@ -2202,6 +2206,8 @@ struct OrgThreadCard: View {
     }
 
     static let chipGap: CGFloat = 6
+    /// A card with more tasks than these shows their count, not their names.
+    static let chipsShown = 2
 
     /// A task a holding row says has his question: its title and whether it reads Working now.
     private func handedTask(_ id: String) -> (title: String, working: Bool)? {
@@ -2216,7 +2222,24 @@ struct OrgThreadCard: View {
         let named = OrgThreadModel.namedTasks(in: t.reply).union(entries?.holding.flatMap { $0.answer?.handedTo ?? [] } ?? [])
             .union((boxes.map { $0.open + $0.earlier } ?? []).flatMap { $0.handedTo ?? [] })
         let ids = (t.tasks ?? []).filter { !named.contains($0) }
-        if !ids.isEmpty {
+        // More than a line of them stood between the last answer and its field with no word of what they
+        // are (2026-12-25, seven on one card): their count, which opens them.
+        if ids.count > Self.chipsShown {
+            Button {
+                list?.hold(card: row)
+                withAnimation(.snappy) { chipsOpen.toggle() }
+            } label: {
+                Label("\(ids.count) tasks", systemImage: chipsOpen ? "chevron.down" : "chevron.right")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.secondaryOnCard)
+                    .walnutTouchTarget()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(ids.count) tasks work on this")
+            .accessibilityValue(chipsOpen ? "Shown" : "Hidden")
+            .accessibilityIdentifier("org.thread.tasks")
+        }
+        if !ids.isEmpty, chipsOpen || ids.count <= Self.chipsShown {
             let titles = ids.map { id in
                 tasks.taskRows.row(id).map {
                     AskProjectName.displayTitle($0.title, project: $0.project, orgRole: $0.orgRole)
