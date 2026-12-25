@@ -33,6 +33,8 @@ export interface ButtonsSaid { picked: readonly string[]; more?: true }
 export interface PressedButton extends Partial<ButtonsSaid> {
   on: PressedOn;
   options: readonly PressedOption[];
+  /** The button he had pressed there before: this press changes it (org/thread-repick.ts). */
+  was?: string;
   /** He typed these words, and Walnut read them as the button in `picked`: no press. */
   typed?: string;
 }
@@ -102,6 +104,7 @@ export function pressedButtonLine(press: PressedButton, who = 'the user'): strin
   const head = (max: number): string => {
     const names = picked.map((l) => quoted(l, max)).join(', ');
     if (press.typed !== undefined) return `${Who} typed ${quoted(press.typed, max)}; Walnut read it as the button ${names}.`;
+    if (press.was !== undefined) return `${Who} changed their pick on the ${PLACE[press.on]}: it was ${quoted(press.was, max)}, it is now ${names}. Go by the new one.`;
     if (press.more) return `${Who}'s message opens with the button${s} ${names} of the ${PLACE[press.on]}; the words after ${it} are their own.`;
     return `${Who} pressed ${this_} button${s} on the ${PLACE[press.on]}; they did not type ${it}.`;
   };

@@ -81,6 +81,8 @@ export interface ThreadReplyInput {
   notLive?: true;
   /** Typed in one box of a card (threads_box_input): it never reads more than that box (reads-nothing.ts typedInBox). */
   re?: string;
+  /** With `re`: the decision there whose pick his words change (thread-repick.ts). */
+  reReplies?: string[];
   /** The time its Acknowledge drew at his press: read with his words; and the switch off, the box refused (thread-capture.ts boxFields). */
   reAt?: string;
   boxOff?: true;
@@ -105,7 +107,7 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
   const delivery: ThreadDelivery = { state: 'pending', at: input.at, via: input.viewer, ...(input.by !== 'human' ? { by: input.by } : {}), ...(from ? { from: sentFromArg(from) } : {}) };
   const res = await store.fileThreadMessage(input.node, {
     text: input.text, images: input.images ?? [], via: 'follow-up', threadId: input.threadId, at: input.at,
-    key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery, ...(input.notLive ? { notLive: true as const } : {}), ...(input.re ? { re: input.re } : {}), ...(input.reAt !== undefined ? { reAt: input.reAt } : {}), ...(input.boxOff ? { boxOff: true as const } : {}),
+    key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery, ...(input.notLive ? { notLive: true as const } : {}), ...(input.re ? { re: input.re } : {}), ...(input.reReplies ? { reReplies: input.reReplies } : {}), ...(input.reAt !== undefined ? { reAt: input.reAt } : {}), ...(input.boxOff ? { boxOff: true as const } : {}),
     ...(input.cardSeen?.length ? { cardSeen: input.cardSeen } : {}),
     ...(input.askId ? { answers: { ask_id: input.askId, ...(stale ? { stale: true } : {}) } } : {}),
   });
@@ -291,10 +293,10 @@ async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ 
   const { boxQuestionOf } = await import('./thread-box-follow-up.js');
   const follows = (g: { thread: OrgThread; message: ThreadMessage }) => { const b = g.message.re ? boxQuestionOf(g.thread, g.message.re) : null; return b ? `${boxWords(b).trim()}\n` : ''; };
   // The note says the first one's press (thread-capture.ts): each other one of his says its own.
-  const { pressedOnThread } = await import('./thread-pressed.js');
+  const { pressOf } = await import('./thread-pressed.js');
   const { pressedButtonLine } = await import('../pressed-button.js');
   const pressedIn = (g: { thread: OrgThread; message: ThreadMessage }) => {
-    const p = human && g !== going[0] && g.message.took ? pressedOnThread(g.thread, g.message.text, g.message.took) : undefined;
+    const p = human && g !== going[0] ? pressOf(g.thread, g.message) : undefined;
     return p ? `${pressedButtonLine(p)}\n` : '';
   };
   const body = going.length === 1

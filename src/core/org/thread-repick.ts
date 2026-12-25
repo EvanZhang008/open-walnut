@@ -1,0 +1,73 @@
+/**
+ * His pick on a decision, changed (2026-12-25, the user: an option he picked can be changed as long as the agent
+ * has not acted on it). He presses another option of the same decision: it goes as his words sent to that decision's
+ * own box (`re` with `reReplies`, thread-requests-write.ts boxAsk), so the decision holds his newest answer and the
+ * earlier one stays in the thread. The message keeps what it changed (`repick`), and the session is told once,
+ * with it: which it was and which it is (thread-pressed.ts pressOf).
+ *
+ * The card offers it until the node wrote anything on the thread after his pick (wroteSince). A press that was on
+ * its way as the node wrote is still filed and told as a change: his press is never dropped. Pure, browser-safe.
+ */
+import { optionNamedBy } from '../ask-options.js';
+import type { ThreadReply } from './thread-requests.js';
+
+/** On his message: the decision whose pick it changes, the choices that stood there, and the one he had picked. */
+export interface Repick { was: string; options: string[]; askId?: string }
+
+/** A decision he made, as its options are drawn: the one he picked, and where another goes while it can still be his (repickAt). */
+export interface Chose { options: string[]; pick?: string; change?: { re: string; replies: string[] } }
+
+type Said = { id: string; at: string; text?: string; via?: string; answers?: { ask_id: string }; took?: { askId?: string }; repick?: Repick; delivery?: { withdrawn?: true }; answer?: { at: string }; replies?: ThreadReply[] };
+export interface RepickThread { messages: readonly Said[]; opener?: { replies?: ThreadReply[] }; state?: string; closed?: unknown; replyAt?: string; by?: string; updatedAt?: string }
+
+/** `repick` as read from disk; undefined when it is no such record. Pure. */
+export function validRepick(raw: unknown): Repick | undefined {
+  const x = raw as Partial<Repick> | null;
+  if (!x || typeof x !== 'object' || typeof x.was !== 'string' || !Array.isArray(x.options) || !x.options.every((o) => typeof o === 'string')) return undefined;
+  return { was: x.was, options: x.options, ...(typeof x.askId === 'string' ? { askId: x.askId } : {}) };
+}
+
+/** The option of `labels` these words are, alone or with words of his under it (option-words.ts). Pure. */
+export const optionOf = (text: string | undefined, labels: readonly string[]): string | undefined => {
+  const options = labels.map((label) => ({ value: label, label })), said = text ?? '';
+  return optionNamedBy(said, options) ?? optionNamedBy(said.trim().split('\n', 1)[0]!, options);
+};
+
+/** What he picked on the decision `r`: his newest message that names this very decision, else the one he pressed as it was settled. One he took back before it went counts for nothing. Pure. */
+export function pickOf(r: ThreadReply, messages: readonly Said[]): { label: string; by: Said } | undefined {
+  if (!r.options?.length || (r.acted?.how !== 'choice' && r.acted?.how !== 'reply')) return undefined;
+  const { acted, options } = r;
+  const names = (m: Said): boolean => !!r.askId && [m.answers?.ask_id, m.took?.askId, m.repick?.askId].includes(r.askId);
+  const near = (m: Said): boolean => acted.how === 'choice' && m.at >= r.at && Math.abs(Date.parse(m.at) - Date.parse(acted.at)) < 60_000;
+  const picks = (of: (m: Said) => boolean) => messages.flatMap((m) => { const label = !m.delivery?.withdrawn && of(m) ? optionOf(m.text, options) : undefined; return label ? [{ label, by: m }] : []; });
+  const newest = (list: ReturnType<typeof picks>) => list.reduce<(typeof list)[number] | undefined>((a, b) => (!a || b.by.at >= a.by.at ? b : a), undefined);
+  return newest(picks(names)) ?? newest(picks(near));
+}
+
+const holdersOf = (t: RepickThread) => [{ re: 'opener', replies: t.opener?.replies ?? [] }, ...t.messages.map((m) => ({ re: m.id, replies: m.replies ?? [] }))];
+
+/** The node wrote on the thread after `at`: an answer, an update, a new question, or where it stands. Pure. */
+export function wroteSince(t: RepickThread, at: string): boolean {
+  return (t.replyAt ?? '') > at || (!!t.by && t.by !== 'human' && (t.updatedAt ?? '') > at)
+    || t.messages.some((m) => (m.answer?.at ?? '') > at) || holdersOf(t).some((h) => h.replies.some((r) => (r.filedAt ?? r.at) > at));
+}
+
+/** Where another option of the decision `r` goes, held by box `re`; null once its pick stands: the node wrote since, the thread is over, or a letter holds it. Pure. */
+export function repickAt(t: RepickThread, r: ThreadReply, re: string): { re: string; replies: string[] } | null {
+  const pick = pickOf(r, t.messages);
+  return pick && pick.by.via !== 'letter' && !t.closed && t.state !== 'needs' && !wroteSince(t, pick.by.at) ? { re, replies: [r.name] } : null;
+}
+
+/** repickAt for the decision `askId` of `t` (none: the newest he picked on). Pure. */
+export function repickOn(t: RepickThread, askId?: string): { re: string; replies: string[] } | null {
+  const asks = holdersOf(t).flatMap((h) => h.replies.filter((r) => r.kind === 'ask' && r.acted && (!askId || r.askId === askId)).map((r) => ({ r, re: h.re })));
+  const last = asks.reduce<(typeof asks)[number] | undefined>((a, b) => (!a || b.r.at >= a.r.at ? b : a), undefined);
+  return last ? repickAt(t, last.r, last.re) : null;
+}
+
+/** What `text`, sent to the box `re` naming the replies `names`, changes: his pick on the decision among them, when it names another of its options. Pure. */
+export function repickBy(t: RepickThread, re: string, names: readonly string[], text: string): Repick | undefined {
+  const r = holdersOf(t).find((h) => h.re === re)?.replies.find((x) => x.kind === 'ask' && names.includes(x.name));
+  const pick = r && pickOf(r, t.messages), next = r && optionOf(text, r.options ?? []);
+  return pick && next && next !== pick.label ? { was: pick.label, options: r.options!, ...(r.askId ? { askId: r.askId } : {}) } : undefined;
+}

@@ -63,6 +63,7 @@ import { cardCheckNow, earlierResultOf, forNowMark, joinRefusal, waitsOnHisDecis
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, lacksOptions, NEEDS_OPTIONS_MESSAGE, threadOptionsOf } from './thread-options.js';
 import { tookOf, validTook } from './thread-take-back.js';
+import { repickBy, validRepick, type RepickThread } from './thread-repick.js';
 import { storedOptions } from '../ask-options.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { maskedView } from '../credential-originals.js';
@@ -455,6 +456,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   if (next.picked !== undefined && next.picked !== true) delete next.picked;
   if (next.act !== undefined && next.act !== true) delete next.act;
   if (next.took !== undefined) { const took = validTook(next.took); if (took) next.took = took; else delete next.took; }
+  if (next.repick !== undefined) { const repick = validRepick(next.repick); if (repick) next.repick = repick; else delete next.repick; }
   if (next.delivery?.earlierRows !== undefined && !(Array.isArray(next.delivery.earlierRows) && next.delivery.earlierRows.every(isStr))) {
     const { earlierRows: _bad, ...delivery } = next.delivery;
     next.delivery = delivery;
@@ -1064,6 +1066,9 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const box = inBox && !input.boxOff && named && isOpen(named) && takesBoxInput(named) && !reopened && !late(named) && namesBoxOf(named, input.re) ? input.re : undefined;
   if (box) message.re = box;
   if (box && input.reReplies?.length) message.reReplies = input.reReplies;
+  // Another option of a decision he picked on already: his choice now, told as the change it is (thread-repick.ts).
+  const repick = box && input.reReplies?.length ? repickBy(named as RepickThread, box, input.reReplies, text) : undefined;
+  if (repick) { message.repick = repick; message.picked = true; }
   // A Reply from one card of the retired request view reads those replies' old entries alone; any other box what its Acknowledge drew.
   const live = !input.notLive && !input.filedLate;
   const boxSeen = !box || !live ? null

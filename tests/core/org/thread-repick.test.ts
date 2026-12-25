@@ -1,0 +1,138 @@
+/**
+ * His pick on a decision, changed (src/core/org/thread-repick.ts), through the store on both backends:
+ * - another option sent to the decision's own box is his pick, and the message keeps what it was;
+ * - the session is told the change once, both options named, whichever way his words reach it;
+ * - it is offered until the node wrote anything after his pick, and never on a letter's decision.
+ * A temp home; invented garden data.
+ */
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-repick'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
+import * as store from '../../../src/core/org/threads-store.js'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
+import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
+import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
+import { prepareThreadCapture, threadHintText } from '../../../src/core/org/thread-capture.js'
+import { replyOnThread, holdReplyWakesForTest } from '../../../src/core/org/thread-reply.js'
+import { pressOf } from '../../../src/core/org/thread-pressed.js'
+import { pickOf, repickOn, wroteSince, type RepickThread } from '../../../src/core/org/thread-repick.js'
+import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import type { ThreadReply } from '../../../src/core/org/thread-requests.js'
+
+let NODE = 'node-repick'
+let n = 0
+const ID = 'th-00000e1c0001', M1 = 'tm-00000e1c01'
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+const LABELS = ['Replace the sheet', 'Patch it', 'Leave it']
+const read = async (): Promise<OrgThread> => (await store.readThreads(NODE)).threads.find((t) => t.id === ID)!
+const view = (t: OrgThread) => t as unknown as RepickThread
+const askOf = (t: OrgThread): ThreadReply => (t.messages[0] as unknown as { replies: ThreadReply[] }).replies.find((r) => r.kind === 'ask')!
+const picked = (t: OrgThread) => pickOf(askOf(t), view(t).messages)?.label
+
+afterAll(async () => {
+  setThreadsRequests(false)
+  setReplyIsCard(false)
+  _resetThreadsBackendForTesting(undefined)
+  closeThreadsDb()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe.each([['JSON files', false], ['the Threads database', true]] as const)('on %s', (_, db) => {
+  beforeEach(async () => {
+    NODE = `node-repick-${++n}`
+    closeThreadsDb()
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+    await fsp.mkdir(WALNUT_HOME, { recursive: true })
+    _resetThreadsBackendForTesting(db)
+    _forgetNumberMarks()
+    setReplyIsCard(true)
+    setThreadsRequests(true)
+    const asks = { ask: 'Patch the roof or replace the sheet?', askId: 'ask-roof' }
+    await store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: [{
+      id: ID, title: 'The shed roof', titled: true, state: 'needs', createdAt: ago(60), updatedAt: ago(30), by: 'agent', ...asks, needsAt: ago(30),
+      reply: 'A patch lasts one winter.', replyAt: ago(30), options: LABELS.map((label, i) => ({ id: `o${i + 1}`, label })),
+      messages: [{ id: M1, at: ago(60), text: 'the shed roof leaks again', via: 'chat', req: 1, round: 'A',
+        replies: [{ name: 'A1', id: 'rp-00000e1c01', at: ago(30), filedAt: ago(30), kind: 'ask', from: 'ask', text: 'A patch lasts one winter.', options: LABELS, ...asks }] }],
+    } as unknown as OrgThread] } }))
+  })
+  const pick = (text: string, box?: { re: string; replies: string[] }) => prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: text, inChat: true, threadId: ID, key: `qm-${n}-${text}`, ...(box ? { box } : {}) })
+
+  it('another option is his pick, the change told once with both', async () => {
+    const first = await pick('Replace the sheet')
+    expect(threadHintText(first!.hint)).toContain('The user pressed this button')
+    await first!.commit({ told: false })
+    const t = await read()
+    expect(picked(t)).toBe('Replace the sheet')
+    const to = repickOn(view(t), 'ask-roof')
+    expect(to).toEqual({ re: M1, replies: ['A1'] })
+    // A decision is no message to mark unread: he changes its pick.
+    await expect(store.patchThread(NODE, ID, { unack: { boxes: [askOf(t).id!, '#1 A1'] } }, 'human')).rejects.toMatchObject({ code: 'undo_gone', status: 409 })
+
+    const second = await pick('Patch it', to!)
+    const told = threadHintText(second!.hint)
+    expect(told).toContain('The user changed their pick on the decision card on this thread: it was "Replace the sheet", it is now "Patch it". Go by the new one.')
+    expect(told.match(/changed their pick/g)).toHaveLength(1)
+    await second!.commit({ told: false })
+    const now = await read()
+    expect(now.messages.at(-1)).toMatchObject({ text: 'Patch it', repick: { was: 'Replace the sheet', askId: 'ask-roof' } })
+    expect(picked(now)).toBe('Patch it')
+    expect(askOf(now).acted).toMatchObject({ how: 'choice', at: now.messages.at(-1)!.at })
+    // No question of his: nothing on the thread waits for an answer to it, and the choice stays his to change.
+    expect(now.state).toBe('working')
+    expect((now.messages.at(-1) as { req?: number }).req).toBeUndefined()
+    expect(repickOn(view(now), 'ask-roof')).toEqual(to)
+
+    // A third change says the one before it, not the first.
+    await (await pick('Leave it', to!))!.commit({ told: false })
+    expect((await read()).messages.at(-1)).toMatchObject({ repick: { was: 'Patch it' } })
+  })
+
+  it('from a card above, its reply keeps the change for the wake that brings it', async () => {
+    const release = holdReplyWakesForTest()
+    try {
+      await (await pick('Replace the sheet'))!.commit({ told: false })
+      const r = await replyOnThread({ viewer: 'node-above', node: NODE, threadId: ID, text: 'Patch it', by: 'human', at: new Date().toISOString(), viewerHeard: true, ...{ re: M1, reReplies: ['A1'] } })
+      expect(r.message.answers).toBeUndefined()
+      expect(pressOf(r.thread, r.message)).toMatchObject({ was: 'Replace the sheet', picked: ['Patch it'] })
+      expect(picked(await read())).toBe('Patch it')
+    } finally { release() }
+  })
+
+  it('once the node wrote after his pick no option can be pressed', async () => {
+    await (await pick('Replace the sheet'))!.commit({ told: false })
+    const at = (await read()).messages.at(-1)!.at
+    expect(wroteSince(view(await read()), at)).toBe(false)
+    await store.patchThread(NODE, ID, { state: 'working', reply: 'The sheet is ordered, it comes on Friday.' }, 'agent')
+    expect(wroteSince(view(await read()), at)).toBe(true)
+    expect(repickOn(view(await read()), 'ask-roof')).toBeNull()
+  })
+})
+
+describe('what counts as his pick, and as the node having written', () => {
+  const ask = (more: object = {}): ThreadReply => ({ name: 'A1', at: ago(30), kind: 'ask', text: 'Which?', from: 'ask', options: LABELS, askId: 'a', acted: { how: 'choice', at: ago(20) }, ...more }) as unknown as ThreadReply
+  const his = (text: string, min: number, more: object = {}) => ({ id: `tm-0000e1c${min}`, at: ago(min), text, answers: { ask_id: 'a' }, ...more })
+  const thread = (messages: object[], more: object = {}): RepickThread => ({ messages: [{ id: M1, at: ago(60), replies: [ask()] }, ...messages], state: 'working', by: 'human', updatedAt: ago(20), ...more }) as RepickThread
+
+  it('his newest one that went, with words of his under it too', () => {
+    expect(pickOf(ask(), [his('Patch it', 25), his('Leave it\nit is dry anyway', 20)])?.label).toBe('Leave it')
+    expect(pickOf(ask(), [his('Patch it', 25), his('Leave it', 20, { delivery: { withdrawn: true } })])?.label).toBe('Patch it')
+    expect(pickOf(ask(), [his('what about the gutter?', 20)])).toBeUndefined()
+  })
+  it('an answer, an update, a new question or a new state of the node ends it; a letter never offers it', () => {
+    expect(repickOn(thread([his('Patch it', 20)]))).toEqual({ re: M1, replies: ['A1'] })
+    for (const [why, t] of Object.entries({
+      answer: thread([his('Patch it', 20), { id: 'tm-0000e1cff', at: ago(40), answer: { at: ago(10) } }]),
+      update: thread([his('Patch it', 20), { id: 'tm-0000e1cff', at: ago(40), replies: [{ name: 'B1', at: ago(10), kind: 'update', text: 'On it' }] }]),
+      state: thread([his('Patch it', 20)], { by: 'agent', updatedAt: ago(10) }),
+      asks: thread([his('Patch it', 20)], { state: 'needs' }),
+      closed: thread([his('Patch it', 20)], { closed: { how: 'acked' } }),
+      letter: thread([his('Patch it', 20, { via: 'letter' })]),
+    })) expect(repickOn(t), why).toBeNull()
+  })
+})

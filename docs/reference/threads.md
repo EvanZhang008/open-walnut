@@ -457,6 +457,10 @@ yet. "Every experiment on" turns it on.
   their place among words that only tell how the work goes (`told`). Each keeps when and by whom (`unread`), and no
   later write counts it as `told` again (`thread-ack-undo.ts` unreadAgain, `thread-requests.ts` sayingNow). Its status
   is his to read, so the thread's follows, and a card that had ended opens. Never a decision.
+  The options of a decision he picked on are his to change until the agent wrote anything on the thread after his pick
+  (`thread-repick.ts` wroteSince): another one goes as his words to that decision's own box (`threadRe` with
+  `threadReplies`), his message keeps what it changed (`repick`), and the session reads once "The user changed their
+  pick ...: it was A, it is now B" (`pressed-button.ts`). A decision of a letter keeps its answer.
 - **What agents are taught** (stage 3d, 2026-12-10), only while it is in force with numbered
   requests on: `update` among the card rules' states and one sentence right after them
   (`thread-rules.ts` `SAID_STATES`, `SAID_RULE`, `session-context.ts` `withSaid`; 204 bytes, on top

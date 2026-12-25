@@ -722,7 +722,7 @@ orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {
     // press ({ id, at } as ack_answers names them), read with it in the same write (core/org/choice-reads-seen.ts). Malformed: ignored.
     const cardSeen = parseAckAnswers(b.card_seen)
     // `threadRe`, `threadReAt` (additive): the box of the card he typed in (core/org/box-ref.ts): his words follow that box and never answer the decision.
-    const box = boxRefOf(b.threadRe, b.threadReAt)
+    const box = boxRefOf(b.threadRe, b.threadReAt, b.threadReplies)
     const boxed = box ? await (await import('../../core/org/thread-capture.js')).boxFields({ threadId: thread!, box, ...(notLive ? { fileOnly: true } : {}) }) : {}
     const r = await replyOnThread({ viewer: task.id, node: there.node, threadId: thread!, text, images, by, at: atIso, ...(notLive ? { notLive: true as const } : {}), ...(cardSeen ? { cardSeen } : {}), ...boxed, ...(str(b, 'ask_id') ? { askId: str(b, 'ask_id') } : {}), ...(str(b, 'key') ? { key: str(b, 'key') } : {}) })
     const owner = (await poppedOne({ node: r.node, thread: r.thread })).owner

@@ -5,6 +5,7 @@
  */
 import type { ThreadAnswerOff } from './thread-answer-off.js';
 import type { ReplyCardMessageFields } from './thread-reply-fields.js';
+import type { Repick } from './thread-repick.js';
 import type { RequestFields } from './thread-requests.js';
 import type { AskOption } from '../user-status.js';
 import type { ThreadState } from './threads-model-facts.js';
@@ -131,6 +132,8 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    * take-back of them, before anything read them, puts back (thread-take-back.ts). Additive: an older release keeps it unread.
    */
   took?: TookDecision;
+  /** His pick on a decision, changed by these words: what it was (thread-repick.ts). Additive: an older release keeps it unread. */
+  repick?: Repick;
   /**
    * His act on an answered card, decided once when it was filed (fileMessage,
    * actOnAnswered): a thanks or a receipt, never a new request. Every reader of the act

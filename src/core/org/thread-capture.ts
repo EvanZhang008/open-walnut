@@ -36,7 +36,7 @@ import { saidNoteOf, type SaidNote } from './thread-capture-said.js';
 import { mergedAway } from './thread-merged-record.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { asksThere, picksChoice } from './thread-return.js';
-import { pressedOnThread } from './thread-pressed.js';
+import { pressOf, pressedOnThread } from './thread-pressed.js';
 import { pressedButtonLine, type PressedButton } from '../pressed-button.js';
 
 // His own words in a message: thread-row-words.ts (pure, shared with the web's chat match).
@@ -318,7 +318,7 @@ export async function prepareThreadCapture(input: {
         const typedHere: ThreadDelivery = { state: 'delivered', at, via: task.id, told: true };
         const filing = input.fileOnly
           ? store.fileThreadMessage(below.node, { text: words.text, images: words.images, via: 'follow-up', threadId: below.thread.id, at, key: draft.key!, notLive: true, delivery: typedHere, ...(draft.re ? { re: draft.re } : {}), ...(input.filedLate ? { filedLate: {} } : {}) })
-          : import('./thread-reply.js').then(({ replyOnThread }) => replyOnThread({ viewer: task.id, node: below.node, threadId: below.thread.id, text: words.text, images: words.images, by: 'human', at, key: draft.key!, viewerHeard: true, ...(draft.re ? { re: draft.re } : {}) }));
+          : import('./thread-reply.js').then(({ replyOnThread }) => replyOnThread({ viewer: task.id, node: below.node, threadId: below.thread.id, text: words.text, images: words.images, by: 'human', at, key: draft.key!, viewerHeard: true, ...(draft.re ? { re: draft.re } : {}), ...(draft.reReplies ? { reReplies: draft.reReplies } : {}) }));
         await filing.catch((err) => log.session.warn('org threads: reply below not filed', { taskId: task.id, error: err instanceof Error ? err.message : String(err) }));
       },
     };
@@ -345,7 +345,7 @@ export async function prepareThreadCapture(input: {
   const about = planned.message.re ? boxQuestionOf(boxThread, planned.message.re) : null;
   const said = card ? await saidNoteOf(task.id, cur, planned.file, planned.message.id, at) : undefined;
   // Kept on the message as it was filed (`took`): his reply from a card above is filed before this send. A letter's answer says its press itself (letter-ops.ts).
-  const pressed = planned.message.took && planned.message.via !== 'letter' ? pressedOnThread(boxThread, planned.message.text, planned.message.took) : undefined;
+  const pressed = planned.message.via !== 'letter' ? pressOf(boxThread, planned.message) : undefined;
   const hint: ThreadHintState = {
     threadId: planned.thread.id, title: planned.thread.title, created: planned.created, duplicate: planned.duplicate,
     followUp: !!input.threadId && !planned.created,

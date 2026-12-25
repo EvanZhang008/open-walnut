@@ -8,6 +8,7 @@ import type { AskOption, UserStatus } from '../user-status.js';
 import { cardAnswerReadings } from '../user-status.js';
 import { buttonsIn, type PressedButton } from '../pressed-button.js';
 import { cardAnswerFit } from './card-answer-thread.js';
+import { optionOf } from './thread-repick.js';
 import type { ThreadCapture, ThreadHintState } from './thread-capture.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 
@@ -32,6 +33,13 @@ export function pressedOnThread(t: OrgThread, text: string, took?: ThreadMessage
     if (said) return { ...p, ...said };
   }
   return undefined;
+}
+
+/** His press as his filed message `m` keeps it: a pick, or one that changes his earlier pick on that decision (thread-repick.ts). */
+export function pressOf(t: OrgThread, m: Pick<ThreadMessage, 'text' | 'took' | 'repick'>): PressedButton | undefined {
+  if (!m.repick) return m.took && pressedOnThread(t, m.text, m.took);
+  const { was, options } = m.repick, picked = optionOf(m.text, options);
+  return picked ? { on: 'decision card', options: options.map((label) => ({ label })), picked: [picked], was } : undefined;
 }
 
 /** His press on the options of the task's own question (its status ask), sent as a card answer that quotes it. */
