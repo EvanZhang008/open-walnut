@@ -10,6 +10,7 @@
  * own teams' news the same way (team-note.ts).
  */
 
+import { sealedList } from '../../lib/frozen-list.js';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { WALNUT_HOME } from '../../constants.js';
@@ -65,9 +66,9 @@ export async function orgTasks(): Promise<readonly Task[]> {
   const { taskStoreSnapshot } = await import('../task-manager.js');
   const all = await taskStoreSnapshot();
   // A test run's own request: its tasks unmarked, a list of its own (rare, never cached).
-  if (ambientTestRun() !== undefined) return Object.freeze(all.map(unmarkForTestViewer));
+  if (ambientTestRun() !== undefined) return sealedList(all.map(unmarkForTestViewer));
   let view = orgViews.get(all);
-  if (!view) orgViews.set(all, view = all.some(isTestRunTask) ? Object.freeze(all.filter((t) => !isTestRunTask(t))) : all);
+  if (!view) orgViews.set(all, view = all.some(isTestRunTask) ? sealedList(all.filter((t) => !isTestRunTask(t))) : all);
   return view;
 }
 

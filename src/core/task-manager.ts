@@ -1,4 +1,5 @@
 import { keepMasked, maskedPreview, type MaskedStore } from './credential-originals.js';
+import { sealedList } from '../lib/frozen-list.js';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { hasUnstoredRows, unstoredGeneration, unstoredTasks } from './unstored-rows.js';
@@ -10059,12 +10060,12 @@ export interface TaskReplicaRegistry {
  */
 let storeSnapshot: { gen: number; tasks: readonly Task[] } | null = null;
 function snapshotOf(tasks: readonly Task[]): readonly Task[] {
-  if (storeSnapshot?.gen !== taskStoreGen) storeSnapshot = { gen: taskStoreGen, tasks: Object.freeze([...tasks]) };
+  if (storeSnapshot?.gen !== taskStoreGen) storeSnapshot = { gen: taskStoreGen, tasks: sealedList([...tasks]) };
   return storeSnapshot.tasks;
 }
 
 /**
- * The canonical rows as a list that is never edited: the same frozen list until the store changes,
+ * The canonical rows as a list that is never edited: the same sealed list (lib/frozen-list.ts) until the store changes,
  * then a new one (a copy of the row pointers, never of the rows). Read only. A memo keyed by a list
  * (task-tree-index.ts's tree index) holds for it, which taskStoreForReplica's list, patched in place,
  * cannot give. 2026-11-24: withTaskAsks copied every task (listTasks) on each threads read.
