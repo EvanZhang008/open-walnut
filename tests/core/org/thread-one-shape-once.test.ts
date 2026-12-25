@@ -42,6 +42,7 @@ describe('words said twice, by two doors a moment apart', () => {
     ['both pressed: the fuller one stays pressed', full(ack), copy(ack), 'rp-0000000000a1'],
     ['the very same words: the one he has to read stays', full({ text: PART, ...legacy }), copy(), 'rp-0000000000a2'],
     ['the very same words: the one he pressed on stays', full({ text: PART, ...legacy }), copy(ack), 'rp-0000000000a2'],
+    ['both read, one by his own marked press: that one stays', full({ text: PART, ...ack }), copy({ acted: { ...ack.acted, by: 'human' } }), 'rp-0000000000a2'],
     ['he pressed on the copy alone, after both stood: the fuller one is still his to read', full(), copy(ack), 'rp-0000000000a1'],
     ['another session said it first', full({ sid: 's-2' }), copy({ at: at(1.01), filedAt: at(1.01), sid: 's-1', ...legacy }), 'rp-0000000000a1'],
   ])('%s, and what he has to do is the same', (_name, a, b, stays) => {
@@ -91,6 +92,7 @@ describe('words said twice, by two doors a moment apart', () => {
       ['the first is over, the last waits: the last stays', old(legacy), late(), NOW, 'rp-0000000000a2'],
       ['both are over: the last stays', old(legacy), late(legacy), OVER, 'rp-0000000000a2'],
       ['he chose on the first, after both stood: the one he answered stays', old({ acted: { at: at(9), how: 'choice' } }), late(legacy), OVER, 'rp-0000000000a1'],
+      ['both read, the first by his own marked press: that one stays', old({ acted: { at: at(9), how: 'ack', by: 'human' } }), late({ acted: { at: at(9), how: 'ack' } }), OVER, 'rp-0000000000a1'],
       ['the last has one choice more', old({ ...legacy, options: ['Bark'] }), late(), NOW, 'rp-0000000000a2'],
     ])('%s', (_name, a, b, more, stays) => {
       const x = both(a, b, more)

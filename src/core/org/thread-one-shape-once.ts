@@ -27,12 +27,14 @@ const OF_ASK: ReadonlySet<string> = new Set(['ask', 'options', 'askId']);
 type Listed = Placed & { flat: string; on: number };
 const unread = (r: ThreadReply): boolean => !r.acted && !isTold(r);
 const his = (r: ThreadReply): boolean => hisOwnAct(r.acted?.how);
+/** His own press, marked as such, before an act stored without who did it, before none. */
+const pressed = (r: ThreadReply): number => (his(r) ? (r.acted?.by === 'human' ? 2 : 1) : 0);
 /** Of the same words twice, the one that stays: what he acted on, then what he has to read, then the one that holds more. */
-const rank = (r: Raw & ThreadReply): number => (his(r) ? 200 : unread(r) ? 100 : 0) + more(r).length;
+const rank = (r: Raw & ThreadReply): number => (his(r) ? 200 * pressed(r) : unread(r) ? 100 : 0) + more(r).length;
 const isAsk = (r: ThreadReply): boolean => r.kind === 'ask';
 /** The first of the list stay. Fullest first: one that stays for another is never taken out after it. Of the same text: `rank`, a question by his act and then the one filed last. */
 const order = (a: Listed, b: Listed): number => Number(isAsk(b.r)) - Number(isAsk(a.r)) || b.flat.length - a.flat.length
-  || (isAsk(a.r) ? Number(his(b.r)) - Number(his(a.r)) || Date.parse(b.r.filedAt) - Date.parse(a.r.filedAt) : rank(b.r) - rank(a.r)) || b.on - a.on;
+  || (isAsk(a.r) ? pressed(b.r) - pressed(a.r) || Date.parse(b.r.filedAt) - Date.parse(a.r.filedAt) : rank(b.r) - rank(a.r)) || b.on - a.on;
 /** All a question holds beside its words stands on the other: its line to decide and each of its choices. */
 const holdsAsk = (copy: Raw & ThreadReply, stay: Raw & ThreadReply): boolean =>
   (!copy.ask || standsIn(copy.ask, `${stay.ask ?? ''}\n\n${stay.text}`)) && (copy.options ?? []).every((o) => !!stay.options?.includes(o));

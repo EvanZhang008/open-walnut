@@ -6,7 +6,8 @@
  * no press, stands between them. Asked only of threads stored before (thread-one-shape-once.ts): a write files words as
  * they come, for a second copy costs him one press and a wrong join an answer he never sees.
  * A question: the same one is put again before he acted on it or wrote. A write asks this too (thread-requests-replies.ts):
- * a question takes over only one that still waits, so nothing he has to read goes with it.
+ * a question takes over only one that still waits, so nothing he has to read goes with it. A snooze is no act here: the
+ * question he put off is still that one, and stays put off until his time.
  */
 import { hisOwnAct } from './thread-requests.js';
 import { says, standsIn } from './thread-text-stands.js';
