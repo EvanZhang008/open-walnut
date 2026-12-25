@@ -29,6 +29,8 @@ function day(iso: string | undefined | null): string {
 }
 
 async function recentNotes(limit: number): Promise<MentionSourceItem[]> {
+  const { notesIndexReady } = await import('../../web/routes/notes-v2.js')
+  await notesIndexReady()
   const { recentNotes: recent } = await import('../notes-index.js')
   const rows = await recent(limit)
   return rows.map((r) => ({
@@ -67,6 +69,8 @@ export function ensureCoreMentionSources(): void {
       }))
     },
     async resolve(ref) {
+      const { notesIndexReady } = await import('../../web/routes/notes-v2.js')
+      await notesIndexReady()
       const { getNotesIndexDb } = await import('../notes-index.js')
       const db = getNotesIndexDb()
       if (!db) return null

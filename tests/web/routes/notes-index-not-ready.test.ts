@@ -1,0 +1,238 @@
+/**
+ * A read of the notes index never gives "nothing" as its answer while the index is being built.
+ *
+ * The index is built on its first use after a start that found it empty, and again when someone
+ * asks for a rebuild (both clear it first). A read that came meanwhile answered from the empty
+ * tables: 200 with no rows, and the "@" picker kept that answer for a minute. The build here is
+ * held by the index's own file lock, so every read below arrives while the index holds nothing:
+ *  - each reader waits for the build and gives the rows of the whole vault, or (the flat list) gives
+ *    every note from the vault's files; the status route says it is rebuilding;
+ *  - a read after a build that failed builds again, and fails when it cannot, never "nothing".
+ * The last test reads the source: a module that reads the index has to be named here, and a route
+ * that reads it has to wait (notesIndexReady).
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import type { AddressInfo } from 'node:net'
+import type { Server } from 'node:http'
+import path from 'node:path'
+import express from 'express'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-notes-index-not-ready'))
+
+import { NOTES_DIR, WALNUT_HOME } from '../../../src/constants.js'
+import { __resetMentionSourceCaches, resolveSourceRefs } from '../../../src/core/mention-sources/run.js'
+import * as ni from '../../../src/core/notes-index.js'
+import { rebuildIndex, resetNotesIndexer } from '../../../src/core/notes-indexer.js'
+import { withFileLock } from '../../../src/utils/file-lock.js'
+import { errorHandler } from '../../../src/web/middleware/error-handler.js'
+import { mentionSourcesRouter } from '../../../src/web/routes/mention-sources.js'
+import { notesExtrasV1Router } from '../../../src/web/routes/notes-extras-v1.js'
+import { notesV2Router, settleIndexBootstrap } from '../../../src/web/routes/notes-v2.js'
+import { searchMemoryV1Router } from '../../../src/web/routes/search-memory-v1.js'
+
+let server: Server
+let base: string
+
+const getJson = async (url: string): Promise<any> => {
+  const res = await fetch(base + url)
+  return { status: res.status, body: await res.json() }
+}
+
+/** Every reader of the index: what it answers once the index holds the vault below. */
+const READERS: Record<string, { read: () => Promise<any>; whole: (answer: any) => void }> = {}
+const reader = (name: string, read: () => Promise<any>, whole: (answer: any) => void) => { READERS[name] = { read, whole } }
+const route = (url: string, whole: (body: any) => void) => reader(`GET ${url}`, () => getJson(url), (answer) => {
+  expect(answer.status).toBe(200)
+  whole(answer.body)
+})
+const paths = (rows: Array<{ path: string }>) => rows.map((r) => r.path).sort()
+
+for (const search of ['/api/notes-v2/search', '/api/v1/notes/search']) {
+  route(`${search}?q=garden&mode=string`, (b) => expect(paths(b.results)).toContain('garden.md'))
+}
+route('/api/mention-sources/notes/search?q=garden&limit=6', (b) => expect(b.items.map((i: { ref: string }) => i.ref)).toContain('garden.md'))
+route('/api/mention-sources/notes/search?q=&limit=6', (b) => expect(b.items.map((i: { ref: string }) => i.ref).sort()).toEqual(['garden.md', 'shed.md']))
+for (const api of ['/api/notes-v2', '/api/v1/notes']) {
+  route(`${api}/backlinks/garden.md`, (b) => expect(paths(b.backlinks)).toEqual(['shed.md']))
+  route(`${api}/links/shed.md`, (b) => expect(b.links).toMatchObject([{ dstId: 'n_garden', status: 'resolved' }]))
+  route(`${api}/tags`, (b) => expect(b.tags).toEqual([{ tag: 'plants', count: 1 }]))
+  route(`${api}/tags/plants/notes`, (b) => expect(paths(b.notes)).toEqual(['garden.md']))
+  route(`${api}/list`, (b) => expect(paths(b.notes)).toEqual(['garden.md', 'shed.md']))
+}
+route('/api/v1/notes/resolve?ref=n_garden', (b) => expect(b).toMatchObject({ path: 'garden.md', matchedBy: 'id' }))
+route('/api/v1/notes/resolve?ref=Garden%20plan', (b) => expect(b).toMatchObject({ path: 'garden.md', matchedBy: 'name' }))
+reader('the card of a picked note', () => resolveSourceRefs(['notes:garden.md']), (cards) => expect(cards.get('notes:garden.md')).toContain('Garden plan'))
+
+/** Answers that may come before the build ends: the list names every note from the vault's files. */
+const FROM_FILES = new Set(['GET /api/notes-v2/list', 'GET /api/v1/notes/list'])
+
+/** Runs `during` while the index's file lock is held, so a build that started has written nothing. */
+async function whileBuildIsHeld(during: () => Promise<void>): Promise<void> {
+  await withFileLock(ni.NOTES_INDEX_PATH, during)
+}
+
+/** The status route's answer after the index's queued reads: `rounds` of them, one after the other. */
+async function statusRounds(rounds: number): Promise<any> {
+  let last: any
+  for (let i = 0; i < rounds; i++) last = await getJson('/api/notes-v2/index/status')
+  return last
+}
+
+/** Starts every reader, and checks none answers before the build ends, then that each gave the whole vault. */
+async function readAllDuringBuild(start: () => void): Promise<void> {
+  const answered: string[] = []
+  const reads = new Map<string, Promise<any>>()
+  await whileBuildIsHeld(async () => {
+    start()
+    for (const [name, r] of Object.entries(READERS)) {
+      const answer = r.read()
+      reads.set(name, answer)
+      void answer.then(() => answered.push(name), () => answered.push(name))
+    }
+    // The status route's count is read by the same worker, in order: once it has answered this many
+    // times, a reader that does not wait has read the empty tables and answered too.
+    const status = await statusRounds(10)
+    expect(status.body).toMatchObject({ rebuilding: true, docCount: 0 })
+    expect(answered.filter((name) => !FROM_FILES.has(name)), 'readers that answered from an index still being built').toEqual([])
+  }).catch(async (err) => {
+    // A read left running would start the next test's index.
+    await Promise.allSettled(reads.values())
+    throw err
+  })
+  for (const [name, answer] of reads) {
+    const got = await answer
+    try { READERS[name]!.whole(got) } catch (err) {
+      throw new Error(`${name} did not give the whole vault: ${JSON.stringify(got)}`, { cause: err })
+    }
+  }
+}
+
+// The routes load these on their first use; loaded before a build is held, so that a slow load is
+// not time the build waits for its lock (it gives up after 10 s).
+beforeAll(async () => {
+  await Promise.all([
+    import('../../../src/core/companion-notes.js'), import('../../../src/core/search/wiring.js'),
+    import('../../../src/core/search.js'), import('../../../src/core/attachment-text.js'),
+  ])
+})
+
+beforeEach(async () => {
+  await settleIndexBootstrap()
+  resetNotesIndexer()
+  __resetMentionSourceCaches()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  await fs.mkdir(NOTES_DIR, { recursive: true })
+  await fs.writeFile(path.join(NOTES_DIR, 'garden.md'), '---\nid: n_garden\ntitle: Garden plan\ntags: [plants]\n---\n# Garden plan\nRoses by the wall.\n')
+  await fs.writeFile(path.join(NOTES_DIR, 'shed.md'), '---\nid: n_shed\ntitle: Shed\n---\n# Shed\nTools for the [[Garden plan]].\n')
+  const app = express()
+  app.use(express.json())
+  app.use('/api/notes-v2', notesV2Router)
+  app.use('/api/mention-sources', mentionSourcesRouter)
+  app.use('/api/v1', notesExtrasV1Router)
+  app.use('/api/v1', searchMemoryV1Router)
+  app.use(errorHandler)
+  server = await new Promise<Server>((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+})
+
+afterEach(async () => {
+  vi.restoreAllMocks()
+  await new Promise((resolve) => { server.close(resolve); server.closeAllConnections() })
+  await settleIndexBootstrap()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+})
+
+describe('reads while the notes index is being built', () => {
+  it('the first reads after a start with an empty index give every note', async () => {
+    await readAllDuringBuild(() => {})
+  })
+
+  it('reads during a rebuild of a full index give every note', async () => {
+    await getJson('/api/notes-v2/tags')
+    await rebuildIndex()
+    __resetMentionSourceCaches()
+    ni.clearAll() // as the rebuild leaves it once it has started
+    await readAllDuringBuild(() => { void rebuildIndex() })
+  })
+
+  it('a tag rename that arrives during the build rewrites the notes that carry the tag', async () => {
+    let renamed: Promise<Response> | undefined
+    await whileBuildIsHeld(async () => {
+      renamed = fetch(`${base}/api/notes-v2/tags/rename`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from: 'plants', to: 'flowers' }),
+      })
+      void renamed.catch(() => {})
+      expect((await statusRounds(10)).body).toMatchObject({ rebuilding: true, docCount: 0 })
+    })
+    expect(await (await renamed!).json()).toEqual({ ok: true, updated: 1 })
+    expect(await fs.readFile(path.join(NOTES_DIR, 'garden.md'), 'utf-8')).toContain('flowers')
+  })
+
+  it('a build that failed is said as a failure, and the next read builds again', async () => {
+    const broken = vi.spyOn(ni.getNotesIndexDb()!, 'transaction').mockImplementation(() => { throw new Error('the disk is full (test)') })
+    const failed = await getJson('/api/mention-sources/notes/search?q=garden&limit=6')
+    expect(failed.body).toMatchObject({ items: [], error: 'failed' })
+    broken.mockRestore()
+    const again = await getJson('/api/mention-sources/notes/search?q=garden&limit=6')
+    expect(again.body.error).toBeUndefined()
+    expect(again.body.items.map((i: { ref: string }) => i.ref)).toContain('garden.md')
+  })
+})
+
+describe('the readers of the index, in the source', () => {
+  const SRC = path.resolve(import.meta.dirname, '../../../src')
+  /** Every module outside the index itself that takes something from notes-index.ts, and why it may. */
+  const KNOWN: Record<string, string> = {
+    'core/notes-indexer.ts': 'builds the index',
+    'core/notes-identity.ts': 'its merge is called by a route that waits (index/merge-ids)',
+    'core/attachment-text.ts': 'the attachment rows only, which a build of the notes leaves alone',
+    'core/note-moves.ts': 'writes a moved row',
+    'core/artifacts/unify/refs.ts': 'writes moved rows',
+    'core/notes/locked-note-residue.ts': 'wipes freed pages, reads no row',
+    'core/mention-sources/notes-source.ts': 'waits (notesIndexReady)',
+    'core/offline-merge/apply-note-move.ts': 'finds a note by its id, by its old path when the index does not know it',
+    'core/offline-merge/notes.ts': 'finds a note by its id, by its old path when the index does not know it',
+    'web/routes/notes-v2.ts': 'waits (notesIndexReady), below',
+    'web/routes/notes-extras-v1.ts': 'waits (notesIndexReady), below',
+  }
+  const read = (file: string) => fs.readFile(path.join(SRC, file), 'utf-8')
+
+  it('no module reads the index without a place in the list above', async () => {
+    const files = (await fs.readdir(SRC, { recursive: true })).map((f) => f.replace(/\\/g, '/')).filter((f) => /\.ts$/.test(f) && f !== 'core/notes-index.ts')
+    const users: string[] = []
+    for (const f of files) if (/(?:from|import\()\s*'[^']*\/notes-index\.js'/.test(await read(f))) users.push(f)
+    expect(users.sort()).toEqual(Object.keys(KNOWN).sort())
+    for (const [f, why] of Object.entries(KNOWN)) if (why.startsWith('waits')) expect(/await (?:\w+\.)?notesIndexReady\(\)/.test(await read(f)), `${f} waits for the index`).toBe(true)
+  })
+
+  it('a function of the notes routes that starts the index without waiting is one that takes no answer from it', async () => {
+    const starts: string[] = []
+    for (const f of ['web/routes/notes-v2.ts', 'web/routes/notes-extras-v1.ts', 'web/routes/api-v1.ts']) {
+      let owner = ''
+      for (const line of (await read(f)).split('\n')) {
+        const at = /^export (?:async )?function (\w+)/.exec(line) ?? /^(?:async )?function (\w+)/.exec(line) ?? /^\w+Router\.(\w+\('[^']+')/.exec(line)
+        if (at) owner = at[1]!
+        if (/^\s+ensureIndexBootstrap\(\)/.test(line)) starts.push(`${f} ${owner}`)
+      }
+    }
+    expect(starts.sort()).toEqual([
+      "web/routes/api-v1.ts delete('/notes/*path'",
+      "web/routes/api-v1.ts get('/notes'", // the file tree
+      "web/routes/api-v1.ts post('/notes'",
+      "web/routes/api-v1.ts put('/notes/content/*path'",
+      "web/routes/notes-v2.ts delete('/content/*path'",
+      'web/routes/notes-v2.ts deleteNotesFolder',
+      "web/routes/notes-v2.ts get('/'", // the file tree
+      "web/routes/notes-v2.ts get('/content/*path'", // the file; its id is in the file
+      "web/routes/notes-v2.ts get('/index/status'", // says it is rebuilding
+      'web/routes/notes-v2.ts listNotesFlat', // names every note from the files while a build runs
+      'web/routes/notes-v2.ts moveNote',
+      'web/routes/notes-v2.ts notesIndexReady',
+      "web/routes/notes-v2.ts post('/index/rebuild'",
+      "web/routes/notes-v2.ts post('/index/stamp-ids'", // walks the files
+      'web/routes/notes-v2.ts writeNoteContent',
+    ])
+  })
+})

@@ -466,6 +466,7 @@ export async function notesIndexerIdle(): Promise<void> {
 export function resetNotesIndexer(): void {
   stopped = false
   rebuilding = false
+  buildFailure = null
 }
 
 /** Reconcile a path immediately (and await it) — used by routes that need the
@@ -478,6 +479,29 @@ export async function reconcileNoteNow(relPath: string): Promise<string | null> 
 
 export function isRebuilding(): boolean {
   return rebuilding
+}
+
+/**
+ * The build that runs now, until it has written every note and link (its search pass may still
+ * run: notes-index.sqlite is whole by then). Never rejects; a failure is kept in buildFailure.
+ */
+let structureBuild: Promise<void> | null = null
+let buildFailure: Error | null = null
+
+/** Whether a build runs that has yet to write every note and link: the index holds none of them, or some. */
+export function notesIndexBuilding(): boolean {
+  return structureBuild !== null
+}
+
+/**
+ * Until the index holds every note: the build that runs now, and one started here when the last
+ * failed. Throws when that one fails too, so that a reader never takes the empty or half written
+ * tables a build leaves for the vault. Nothing a build itself calls may wait here.
+ */
+export async function notesIndexBuilt(): Promise<void> {
+  if (buildFailure && !structureBuild) void rebuildIndex().catch(() => { /* thrown below */ })
+  while (structureBuild) await structureBuild
+  if (buildFailure) throw new Error(`The notes index could not be built: ${buildFailure.message}`, { cause: buildFailure })
 }
 
 export interface RebuildIndexOptions {
@@ -605,6 +629,14 @@ async function writeRebuildBatch(batch: RebuildNote[]): Promise<void> {
 async function performRebuild(options: RebuildIndexOptions): Promise<void> {
   rebuilding = true
   const startedAt = Date.now()
+  let endStructure = () => {}
+  const structure = new Promise<void>((resolve) => { endStructure = resolve })
+  structureBuild = structure
+  buildFailure = null
+  const structureEnded = () => {
+    if (structureBuild === structure) structureBuild = null
+    endStructure()
+  }
   try {
     if (stopped) return
     await withFileLock(NOTES_INDEX_PATH, async () => { clearAll() })
@@ -640,6 +672,7 @@ async function performRebuild(options: RebuildIndexOptions): Promise<void> {
     // (resolved / ambiguous / unresolved) against the complete notes table.
     await withFileLock(NOTES_INDEX_PATH, async () => { reresolveAllEdges() })
     setIndexMeta('last_full_rebuild', new Date().toISOString())
+    structureEnded()
     try {
       await rebuildSemanticIndex(options)
     } catch (err) {
@@ -652,7 +685,12 @@ async function performRebuild(options: RebuildIndexOptions): Promise<void> {
       notes: relPaths.length,
       ms: Date.now() - startedAt,
     })
+  } catch (err) {
+    // A failed search pass (strictSemantic) comes after the notes are written: the index is whole.
+    if (structureBuild === structure) buildFailure = err instanceof Error ? err : new Error(String(err))
+    throw err
   } finally {
+    structureEnded()
     rebuilding = false
   }
 }
@@ -795,7 +833,8 @@ export async function initNotesIndex(): Promise<void> {
   getNotesIndexDb()
   const stale = persisted !== null && persisted < NOTES_INDEX_SCHEMA_VERSION
   if (stale || !hasNotes()) {
-    // Off-loop: don't await — boot proceeds, string search builds in background.
+    // Off-loop: don't await — boot proceeds, the index builds in background and its
+    // readers wait for it (notesIndexBuilt).
     void rebuildIndex().catch((err) => {
       log.memory.warn('notes-index: initial rebuild failed', {
         error: err instanceof Error ? err.message : String(err),

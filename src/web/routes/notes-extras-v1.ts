@@ -116,8 +116,8 @@ notesExtrasV1Router.get('/notes/links/*path', async (req: Request, res: Response
 // GET /api/v1/notes/tags — all tags, frequency-ranked.
 notesExtrasV1Router.get('/notes/tags', async (_req: Request, res: Response, next: NextFunction) => {
   try {
-    const { ensureIndexBootstrap } = await import('./notes-v2.js')
-    ensureIndexBootstrap()
+    const { notesIndexReady } = await import('./notes-v2.js')
+    await notesIndexReady()
     const { tagCounts } = await import('../../core/notes-index.js')
     res.json({ tags: tagCounts() })
   } catch (err) {
@@ -128,14 +128,14 @@ notesExtrasV1Router.get('/notes/tags', async (_req: Request, res: Response, next
 // GET /api/v1/notes/tags/:tag/notes — notes carrying a tag, newest first.
 notesExtrasV1Router.get('/notes/tags/:tag/notes', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { ensureIndexBootstrap } = await import('./notes-v2.js')
-    ensureIndexBootstrap()
     const { normalizeTag } = await import('../../core/notes-indexer.js')
     const tag = normalizeTag(String(req.params.tag || ''))
     if (!tag) {
       sendError(res, 400, 'bad_request', 'tag required')
       return
     }
+    const { notesIndexReady } = await import('./notes-v2.js')
+    await notesIndexReady()
     const { notesForTag } = await import('../../core/notes-index.js')
     const notes = notesForTag(tag).map((r) => ({
       id: r.id,

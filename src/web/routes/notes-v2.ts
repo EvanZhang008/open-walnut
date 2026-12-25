@@ -51,6 +51,8 @@ import {
   normalizeTag,
   rebuildIndex,
   isRebuilding,
+  notesIndexBuilding,
+  notesIndexBuilt,
   stopNotesIndexer,
   resetNotesIndexer,
   settleNotesIndexer,
@@ -146,6 +148,18 @@ export function ensureIndexBootstrap(): void {
     },
     { global: true, interest: [EventNames.NOTES_UPDATED] },
   )
+}
+
+/**
+ * The index started, open and holding every note. Everything that answers from the index waits here
+ * first: its first use after a start that found it empty starts the build, and a rebuild clears it,
+ * so a read that did not wait gave "no notes" with a 200 (2026-12-25, the "@" picker's Notes, which
+ * then kept that answer for a minute). Throws when the index could not be built.
+ */
+export async function notesIndexReady(): Promise<void> {
+  ensureIndexBootstrap()
+  await bootstrapWork
+  await notesIndexBuilt()
 }
 
 /** Tests: the index bootstrap's work (the open and the start's checks, initNotesIndex), once ensureIndexBootstrap started it. */
@@ -1344,9 +1358,9 @@ async function performNotesSearchInner(opts: {
   mode?: 'hybrid' | 'string' | 'semantic'
   includeAll?: boolean
 }): Promise<NotesSearchPayload> {
-  ensureIndexBootstrap()
   const q = opts.q.trim()
   if (!q) return { results: [] }
+  await notesIndexReady()
 
   const limit = Math.max(1, Math.min(100, opts.limit || 30))
   const mode = opts.mode || 'hybrid'
@@ -1666,10 +1680,10 @@ interface BacklinkResult {
  * GET /api/v1/notes/backlinks/*path — throws NotesOpError for bad paths.
  */
 export async function getNoteBacklinks(notePath: unknown): Promise<{ backlinks: BacklinkResult[] }> {
-  ensureIndexBootstrap()
   if (typeof notePath !== 'string' || !notePath) throw new NotesOpError('path required', 400)
   const fullPath = resolveNotePath(notePath)
   if (!fullPath) throw new NotesOpError('invalid path', 400)
+  await notesIndexReady()
   const relPath = noteRelOf(fullPath.endsWith('.md') ? fullPath : fullPath + '.md')
 
   let dstId = getNoteIdByPath(relPath)
@@ -1713,13 +1727,13 @@ export async function getNoteBacklinks(notePath: unknown): Promise<{ backlinks: 
  * Forward links of a note. Shared by this router's GET /links/*path and
  * GET /api/v1/notes/links/*path — throws NotesOpError for bad paths.
  */
-export function getNoteForwardLinks(notePath: unknown): {
+export async function getNoteForwardLinks(notePath: unknown): Promise<{
   links: Array<{ dstId: string | null; dstName: string; status: LinkStatus; title?: string; path?: string }>
-} {
-  ensureIndexBootstrap()
+}> {
   if (typeof notePath !== 'string' || !notePath) throw new NotesOpError('path required', 400)
   const fullPath = resolveNotePath(notePath)
   if (!fullPath) throw new NotesOpError('invalid path', 400)
+  await notesIndexReady()
   const relPath = noteRelOf(fullPath.endsWith('.md') ? fullPath : fullPath + '.md')
 
   const srcId = getNoteIdByPath(relPath)
@@ -1751,7 +1765,7 @@ notesV2Router.get('/backlinks/*path', async (req: Request, res: Response, next: 
 // GET /api/notes-v2/links/*path — forward links of a note (optional)
 notesV2Router.get('/links/*path', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    res.json(getNoteForwardLinks(getWildcardPath(req)))
+    res.json(await getNoteForwardLinks(getWildcardPath(req)))
   } catch (err) {
     if (err instanceof NotesOpError) {
       res.status(err.statusCode).json({ error: err.message })
@@ -1797,11 +1811,14 @@ notesV2Router.post('/folder', async (req: Request, res: Response, next: NextFunc
  */
 export async function listNotesFlat(): Promise<{ notes: Array<{ id: string; title: string; path: string; name: string; locked?: true; hidden?: true }>; moves: MoveMap | null }> {
   ensureIndexBootstrap()
+  await bootstrapWork
   await ensureNotesDir()
-  const rows = await listNotes()
+  // While a build runs the index holds none of the notes, or some: every note comes from the files.
+  const building = notesIndexBuilding()
+  const rows = building ? [] : await listNotes()
   // The one tree's map: a client that resolves path-form links itself follows an old path with it.
   const moves = noteMoves()
-  if (rows.length > 0) {
+  if (rows.length > 0 && !notesIndexBuilding()) {
     return {
       moves,
       notes: rows.map((r) => ({
@@ -1815,7 +1832,7 @@ export async function listNotesFlat(): Promise<{ notes: Array<{ id: string; titl
       })),
     }
   }
-  // Index empty (cold start before first rebuild) — fall back to a file walk so
+  // Index still being built (or an empty vault) — fall back to a file walk so
   // [[ autocomplete works immediately; ids fill in once the index settles.
   const allFiles = await getAllMdFilesFallback(notesRoot())
   return {
@@ -1844,7 +1861,7 @@ export async function resolveNoteRef(
   if (typeof ref !== 'string' || !ref.trim()) {
     throw new NotesOpError('ref (note id, path, or title) is required', 400)
   }
-  ensureIndexBootstrap()
+  await notesIndexReady()
   const raw = ref.trim()
 
   // 1. Frontmatter id — the only form that cannot also be a path.
@@ -1894,7 +1911,7 @@ notesV2Router.get('/list', async (_req: Request, res: Response, next: NextFuncti
 // GET /api/notes-v2/tags — all tags, frequency-ranked
 notesV2Router.get('/tags', async (_req: Request, res: Response, next: NextFunction) => {
   try {
-    ensureIndexBootstrap()
+    await notesIndexReady()
     res.json({ tags: tagCounts() })
   } catch (err) {
     next(err)
@@ -1904,9 +1921,9 @@ notesV2Router.get('/tags', async (_req: Request, res: Response, next: NextFuncti
 // GET /api/notes-v2/tags/:tag/notes — notes carrying a tag, newest first
 notesV2Router.get('/tags/:tag/notes', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    ensureIndexBootstrap()
     const tag = normalizeTag(String(req.params.tag || ''))
     if (!tag) { res.status(400).json({ error: 'tag required' }); return }
+    await notesIndexReady()
     const notes = notesForTag(tag).map((r) => ({
       id: r.id,
       title: r.title,
@@ -1926,13 +1943,14 @@ notesV2Router.get('/tags/:tag/notes', async (req: Request, res: Response, next: 
  * Throws NotesOpError(400) on missing/invalid input.
  */
 export async function renameNoteTag(rawFrom: unknown, rawTo: unknown): Promise<{ ok: true; updated: number }> {
-  ensureIndexBootstrap()
   const from = normalizeTag(String(rawFrom || ''))
   const to = normalizeTag(String(rawTo || ''))
   if (!from || !to) throw new NotesOpError('from and to (strings) are required', 400)
   if (from === to) return { ok: true, updated: 0 }
 
-  // Targeted by the tag index — NOT a vault scan.
+  // Targeted by the tag index — NOT a vault scan. A build that has not reached a carrying note
+  // yet would leave that note with the old tag and say it is done.
+  await notesIndexReady()
   const paths = notePathsForTag(from)
   let updated = 0
   const { renameTagInContent } = await import('../../core/note-tag-rename.js')
@@ -1981,6 +1999,7 @@ notesV2Router.post('/tags/rename', async (req: Request, res: Response, next: Nex
 notesV2Router.get('/index/status', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     ensureIndexBootstrap()
+    await bootstrapWork // a build it starts is then said (`rebuilding`), with the count so far
     const lastRebuild = getIndexMeta('last_full_rebuild')
     let embedState: 'idle' | 'embedding' | 'unavailable' = 'idle'
     if (isFollower() || process.env.WALNUT_DISABLE_SEARCH === '1') {
@@ -2045,7 +2064,7 @@ notesV2Router.post('/index/stamp-ids', async (_req: Request, res: Response, next
 // earliest-created winner. Awaits so the response carries the merge summary.
 notesV2Router.post('/index/merge-ids', async (_req: Request, res: Response, next: NextFunction) => {
   try {
-    ensureIndexBootstrap()
+    await notesIndexReady()
     const { mergeDivergentIds } = await import('../../core/notes-identity.js')
     const result = await mergeDivergentIds()
     res.json({ ok: true, ...result })
