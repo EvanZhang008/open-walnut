@@ -298,6 +298,7 @@ SOURCES=(
   src/lib/card-pairs.ts
   src/lib/card-turn-join.ts
   src/lib/card-open-inline.ts
+  src/lib/card-line-words.ts
   src/lib/raw-reply.ts
   src/lib/history-walnut-riders.ts
   src/lib/turn-end-marker.ts

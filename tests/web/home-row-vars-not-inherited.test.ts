@@ -154,6 +154,7 @@ const registered = (name: string) => new RegExp(`@property\\s+${esc(name)}\\s*\\
  */
 const LEAF = 'a small box (a chip, a dot, a row, a popover, one card)'
 const ONCE = 'set once (at boot or mount) or only on a window resize'
+const BAR = 'inside: the few lines of the bar over a Threads list stand by it (thread-list-bar.css); it changes when the bar gains or loses a line'
 const WRITTEN_INHERITED: Record<string, string> = {
   '--ask-card-floor': LEAF, '--drawing-scale': LEAF, '--corner-stack-rail': LEAF, '--corner-stack-lift': LEAF,
   '--nfc-scrim-left': LEAF, '--layer-release-h': 'one turn row of a chat', '--md-code-why-h': LEAF, '--wrap-shift': LEAF,
@@ -183,6 +184,7 @@ const WRITTEN_INHERITED: Record<string, string> = {
   '--thread-sliver-room': 'inside: the history, outline and map of a chat', '--tp-cols': 'inside: the rows of the tasks table',
   '--plugin-box-*': "inside: a plugin's dialogs and their ::backdrop read where its box is",
   '--keys-foot': LEAF, '--keys-row': LEAF, '--keys-width': LEAF, '--pin-room': LEAF, '--list-bar': 'inside: the cards of a Threads list read how tall its bar is (it changes when the bar gains or loses a line)',
+  '--bar-pad': BAR, '--bar-gap': BAR, '--bar-head': BAR, '--bar-keys': BAR,
   '--org-list-w': 'inside: the Org list and side strip (a drag only)', '--org-side-w': 'inside: the Org list and side strip (a drag only)',
 }
 

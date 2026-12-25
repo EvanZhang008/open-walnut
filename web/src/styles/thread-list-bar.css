@@ -80,6 +80,8 @@
    list's start every line is where it is in a row kept whole: nothing moves when a line starts or
    stops staying. The ground under the count's line covers what slides there, edge to edge, and takes the presses
    there too: a key of a line under it is not pressed through the gap beside the count. */
+/* Read by the row alone, so nothing inside it is restyled when it changes. */
+@property --bar-tucks { syntax: '*'; inherits: false; }
 .thread-list-bar[data-tucks] { top: calc(-1 * var(--bar-tucks)); }
 .thread-list-bar[data-tucks]::before {
   content: ''; grid-area: 1 / 1 / 2 / -1; align-self: start; position: sticky; top: var(--bar-pad); z-index: 1;

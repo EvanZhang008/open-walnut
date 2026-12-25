@@ -187,13 +187,14 @@ describe('a session\'s close of its own task held while the leader was away, run
     const HOUR = 3_600_000
     for (const [wroteAgo, phase] of [[1 * HOUR, 'NEED_ACTION'], [3 * HOUR, 'COMPLETE']] as const) {
       const s = await withSession('Weed the beds')
-      const d = devbox(s, Date.now() - 2 * HOUR)
+      const askedAt = Date.now() - 2 * HOUR
+      const d = devbox(s, askedAt)
       await d.close({ result: 'Weeded' })
       const his = { seq: 9_000 + n, at: Date.now() - wroteAgo, kind: 'resume', sid: s.sid, taskId: s.taskId, messageId: `qm-after-close-${n}`, person: true, words: 'and the path' } as OfflineRecord
       expect((await drain(d.records())).result).toMatchObject({ replayed: 1, failed: 0 })
       const closed = await getTask(s.taskId)
       expect(closed.phase).toBe('COMPLETE')
-      expect(Math.abs(Date.parse(closed.field_at!.phase!) - (Date.now() - 2 * HOUR)), 'the close is stamped when it was asked for').toBeLessThan(60_000)
+      expect(Date.parse(closed.field_at!.phase!), 'the close is stamped when it was asked for').toBe(askedAt)
       expect((await drain([his])).result).toMatchObject({ replayed: 1, failed: 0 })
       expect(await getTask(s.taskId)).toMatchObject({ phase })
       expect((await getTask(s.taskId)).unread ?? false).toBe(phase === 'NEED_ACTION')

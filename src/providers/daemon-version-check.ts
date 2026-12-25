@@ -414,6 +414,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/lib/card-turn-join.ts',
   // An opening line written inline, put on a line of its own first (card-tag.ts imports it).
   'src/lib/card-open-inline.ts',
+  // The words of a card line's state and needs, read with the tag (card-tag.ts).
+  'src/lib/card-line-words.ts',
   'src/lib/raw-reply.ts',
   'src/lib/history-walnut-riders.ts',
   'src/lib/turn-end-marker.ts',
