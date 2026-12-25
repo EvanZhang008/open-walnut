@@ -100,8 +100,9 @@ import { MoreResponses, MoreWords } from './request-updates';
 import { holdsUnread, MessagesOver, RequestAsked, RequestRow, type Heads } from './RequestCard';
 import { besideOwn, ownWords } from './request-more-answers';
 import { acksOf, requestBoxes } from './request-one-answer';
-import { RunFold, runName, useFoldAway, useLines, usePinnedName, LinesProvider } from './request-folds';
-import { headOfBox, inAskedOrder, requestHeads, runOfBox, runsOf, runAt } from './request-runs';
+import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
+import { RunFold, requestsName, useFoldAway, useLines, usePinnedName, LinesProvider } from './request-folds';
+import { headOfBox, inAskedOrder, looseHead, requestHeads, runOfBox, runsOf, runAt } from './request-runs';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useThreadCompact } from './useThreadCompact';
 import { ConversationWord, ConversationWordKept, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
@@ -500,12 +501,6 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const pressed = (b: Box): boolean => inPlace && !!b.ack && !!stayGreys?.(b.ack) && !holdsUnread(t, b, stayGreys);
   const quiet = (b: Box, earlier: boolean): boolean => (conv ? quietBox(conv, boxes, b, earlier) || pressed(b) || (inPlace && restsBox(conv, boxes, b, earlier)) : earlier);
   const drawnQuiet = (b: Box): boolean => !!first?.lines.has(b.key);
-  const handled = (b: Box, earlier: boolean): boolean => inPlace && drawnQuiet(b) && (conv ? quietBox(conv, boxes, b, earlier) || pressed(b) : earlier);
-  const heAcknowledged = (b: Box, earlier: boolean): boolean => {
-    const s = onMessage(conv && b.kind !== 'decision' ? cardBoxStatus(conv, boxes, b, { earlier, below, ...(stayGreys ? { greyed: stayGreys } : {}) }) : null);
-    // His answer is no Acknowledge (decision-ended.ts).
-    return s?.status === 'acknowledged' && !s.ended;
-  };
   const throughWith = ({ b, earlier }: Line): boolean => (conv ? doneBox(conv, boxes, b, earlier) : earlier);
   const greyOf = (b: Box, earlier: boolean): boolean => {
     return below && !b.live && (conv ? greyBox(conv, boxes, b, earlier) : earlier);
@@ -537,10 +532,13 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const grey = run.every((x) => greyOf(x.b, x.earlier));
     // Its answer stands in another card and is read there: this one greys with that card's press.
     const readWith = run.some((x) => x.b.ack) ? null : run.map((x) => readsWith(x.b)).find(Boolean) ?? null;
-    return <RequestRow key={runKey(b)} id={runKey(b)} rests={rests} done={done} run={run} heads={heads!} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} />;
+    return <RequestRow key={runKey(b)} id={runKey(b)} rests={rests} done={done} run={run} heads={heads!} h={headOfBox(heads, run[0]!.b) ?? looseHead(run[0]!.b)} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} />;
   };
   const runsIn = (line: Line[]): Line[][] => (heads ? inAskedOrder(runsOf(line, runKey)) : line.map((x) => [x]));
-  const isRequest = (run: Line[]): boolean => run[0]!.b.kind !== 'decision' && !!headOfBox(heads, run[0]!.b);
+  // Everything but a decision, and the updates put together in one box, is drawn as a Request, in one or not.
+  const isRequest = ([{ b, earlier }]: Line[]): boolean => !!heads && b!.kind !== 'decision' && !(fold && !earlier && !b!.part && b!.key === fold.key);
+  // He is through with all of it, as the card was drawn, and wrote nothing in it he did not send: one with others like it.
+  const rested = (run: Line[]): boolean => inPlace && isRequest(run) && run.every((x) => drawnQuiet(x.b) && (throughWith(x) || pressed(x.b))) && !repliesIn(t, run.map((x) => x.b)).length;
   const rows = (line: Line[], merges: readonly MergedIn[] = []): ReactNode[] => {
     const out: ReactNode[] = [], runs = runsIn(line);
     let next = 0;
@@ -548,12 +546,13 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     for (let i = 0; i < runs.length;) {
       const run = runs[i]!;
       mergesTo(runAt(run));
-      // The agent's own updates he is done with, side by side, are one line where they stand.
+      // What he is done with, side by side, is one line where it stands, however many Requests.
       let end = i;
-      while (inPlace && end < runs.length && !isRequest(runs[end]!) && runs[end]!.every((x) => x.b.kind !== 'decision' && handled(x.b, x.earlier))) end++;
+      while (end < runs.length && rested(runs[end]!)) end++;
       if (end - i > 1) {
-        const those = runs.slice(i, end).flat();
-        out.push(<RunFold as="li" key={`fold/${those[0]!.b.key}`} id={`thread-run\n${t.id}\n${those[0]!.b.key}`} name={runName(those.length, those.every((x) => heAcknowledged(x.b, x.earlier)), i === 0)}>{those.map((x) => row(x.b, x.earlier))}</RunFold>);
+        const those = runs.slice(i, end), first = those[0]![0]!.b.key;
+        const numbers = those.flatMap((x) => headOfBox(heads, x[0]!.b)?.n ?? []);
+        out.push(<RunFold as="li" key={`fold/${first}`} id={`thread-run\n${t.id}\n${first}`} name={requestsName(numbers, those.length - numbers.length)} says={STATUS5_WORDS.acknowledged}>{those.map(request)}</RunFold>);
         i = end;
         continue;
       }

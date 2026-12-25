@@ -87,7 +87,7 @@ describe('the menu key', () => {
     }
   });
   it('is drawn while something else is in it, and stays drawn, off, once his Snooze left it empty', () => {
-    const filled = draw({ snooze: NOT_YET, regroups: [{ key: 'a', label: 'Keep apart', onSelect: () => {} }] });
+    const filled = draw({ snooze: NOT_YET, onShow: () => {} });
     expect(filled).toContain('aria-label="More for this message"');
     expect(filled).not.toMatch(/disabled|visibility/);
     const off = draw({ off: 'key' });

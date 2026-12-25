@@ -476,9 +476,10 @@ yet. "Every experiment on" turns it on.
   One answer the thread files under several of his messages is whole in one box, the newest he has not read; the
   others say "Answered with Request 3" and have no key, and that one Acknowledge names it in every place it is
   filed (`request-one-answer.ts`; in Time by conversation the messages stand together over it, one item). Two
-  questions joined by mistake come apart by the agent's `same=""` as he says so, or in the card's "...": "Make a
-  separate request" takes the pointer off and keeps where it pointed (`apartFrom`), "Put back into Request 1"
-  restores it (`request-apart.ts`; POST `/tasks/:id/threads/:thread/split` with `within`: `apart` or `back`).
+  questions joined by mistake come apart by the agent's `same=""` as he says so (`request-apart.ts`; POST
+  `/tasks/:id/threads/:thread/split` with `within`: `apart` or `back`). What he is done with, side by side, is one
+  line in its place, "Requests 1 to 10 and 1 update" (`request-folds.tsx`), and a message in no Request is drawn as
+  one all the same, named "Update" or "Message" (`request-runs.ts` looseHead).
   What was read there can be unread again (2026-12-25): `unack: { boxes: ["rp-..."] }` (its id, or its name `"#57 A1"`)
   with no time takes off exactly those replies whatever read them: his Acknowledge however old, his words to it, or
   their place among words that only tell how the work goes (`told`). Each keeps when and by whom (`unread`), and no

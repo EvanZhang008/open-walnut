@@ -354,11 +354,6 @@ export async function replyOnOrgThread(taskId: string, threadId: string, text: s
   return { thread: res.thread, ...(res.message ? { message: res.message } : {}) };
 }
 
-/** A question joined to an earlier one on its thread by mistake, a Request of its own again (`apart`); `back` undoes that. Nothing leaves the thread. */
-export async function regroupRequest(taskId: string, threadId: string, messageId: string, within: 'apart' | 'back'): Promise<OrgThread> {
-  return (await apiPost<{ thread: OrgThread }>(`${base(taskId)}/${encodeURIComponent(threadId)}/split`, { message: messageId, within })).thread;
-}
-
 /** One change an agent or Walnut made to a thread taken back (`change` as the list's `undoable` names it): the only write of a merge, a move or a split a person has. */
 export async function undoOrgThreadChange(taskId: string, threadId: string, change: Pick<UndoableChange, 'kind' | 'at' | 'thread'>, owner?: string): Promise<void> {
   const { kind, at, thread } = change;

@@ -56,11 +56,6 @@ export function drawAnew(id: string): () => void {
 /** The Request box `key` of card `id` stands in as it is drawn; none before the card was drawn. */
 export const drawnRun = (id: string, key: string): string | undefined => drawn.get(id)?.first?.runs.get(key);
 
-/** He takes box `key` of card `id` out of its Request, or puts it back in the one named `run`: at his press, so it moves now. */
-export function regroupDrawn(id: string, key: string, run?: string): void {
-  drawn.get(id)?.first?.runs.set(key, run ?? `${APART}${key}`);
-}
-
 /**
  * What each box of card `id` was as first drawn: `isQuiet` one with nothing for him, `past` the keys behind Load earlier
  * by the rule now (read once the boxes have their Requests), `runOf` the Request a box belongs to. A box that joins later,

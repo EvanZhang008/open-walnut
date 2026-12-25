@@ -24,7 +24,7 @@ type Box = CardBox<OrgThreadMessage>;
 export interface RequestHead {
   /** The first message that asked it. */
   id: string;
-  /** Its place among his Requests on this thread, by when each was first asked: what "Request 2" says. */
+  /** Its place among his Requests on this thread, by when each was first asked: what "Request 2" says. 0: in no Request (looseHead). */
   n: number;
   /** What he asks, in the agent's one plain line; none when no agent wrote it (an older thread). */
   title?: string;
@@ -87,6 +87,12 @@ export function askedWord(h: RequestHead, firstHere: boolean): string | null {
 
 /** The Request a box belongs to: its first message's; none for a box of the node's words, a decision's, or words that ask nothing. */
 export const headOfBox = (heads: ReadonlyMap<string, RequestHead> | null, b: { messages: ReadonlyArray<{ id: string }> }): RequestHead | undefined => heads?.get(b.messages[0]?.id ?? '');
+
+/**
+ * The head of a box that is in no Request, drawn as one all the same (2026-12-25, the user: "even if it does not belong to
+ * any request, it should be the same format"): what the agent wrote on its own, or words of his that ask nothing. Pure.
+ */
+export const looseHead = (b: { key: string }): RequestHead => ({ id: b.key, n: 0, times: 1 });
 
 /** The run a box stands in before the card says otherwise (drawn-open.ts): its Request's, a decision's box always its own. */
 export const runOfBox = (heads: ReadonlyMap<string, RequestHead> | null, b: { key: string; kind: string; messages: ReadonlyArray<{ id: string }> }): string => (b.kind === 'decision' ? b.key : headOfBox(heads, b)?.id ?? b.key);

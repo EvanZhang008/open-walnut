@@ -20,7 +20,7 @@ import { insideAwayHome } from '@/utils/home-away';
 import { drawAnew } from './drawn-open';
 
 /** Each line of a card, by its key: whether it is open, and how to turn it. */
-interface Lines { note: (key: string, line: { open: boolean; set: (open: boolean) => void } | null) => void }
+interface Lines { note: (key: string, line: { open: boolean; set: (open: boolean) => void } | null) => void; /** Expand all was the last word on them: a line drawn since, inside one it opened, opens too. */ all: { open: boolean } }
 const LinesContext = createContext<Lines | null>(null);
 export const LinesProvider = LinesContext.Provider;
 
@@ -46,7 +46,23 @@ export function useLine(key: string, on: boolean, folded = true): [boolean, (ope
 }
 
 /** What a line tells its card. Made here, so it keeps no render of the card alive (useLeanCallback.ts). */
-const linesOf = (all: Map<string, { open: boolean; set: (open: boolean) => void }>, told: () => void): Lines => ({ note: (key, line) => { if (line) all.set(key, line); else all.delete(key); told(); } });
+const linesOf = (all: Map<string, { open: boolean; set: (open: boolean) => void }>, told: () => void): Lines => {
+  const last = { open: false };
+  return {
+    all: last,
+    note: (key, line) => {
+      if (!line) all.delete(key);
+      else {
+        // One he folded himself since: the lines inside it start folded again.
+        if (all.get(key)?.open && !line.open) last.open = false;
+        const joins = !all.has(key);
+        all.set(key, line);
+        if (joins && last.open && !line.open) line.set(true);
+      }
+      told();
+    },
+  };
+};
 
 /** The lines of one card, and the key that turns them all: "Expand all" while one is shut. */
 export function useLines(): { value: Lines; key: ReactNode } {
@@ -56,20 +72,28 @@ export function useLines(): { value: Lines; key: ReactNode } {
   const some = [...all.current.values()];
   const shut = some.some((x) => !x.open);
   return { value, key: some.length > 0 && (
-    <button type="button" className="btn btn-sm btn-ghost org-request-all" data-testid="org-request-all" {...STAY_LIVE} onClick={() => some.forEach((x) => x.set(shut))}>{shut ? 'Expand all' : 'Collapse all'}</button>
+    <button type="button" className="btn btn-sm btn-ghost org-request-all" data-testid="org-request-all" {...STAY_LIVE} onClick={() => { value.all.open = shut; some.forEach((x) => x.set(shut)); }}>{shut ? 'Expand all' : 'Collapse all'}</button>
   ) };
 }
 
 /** What a line of handled messages says: "Acknowledged" only when he acknowledged each. Pure. */
 export const runName = (n: number, acknowledged: boolean, first: boolean): string => (acknowledged ? `Acknowledged \u00b7 ${n}` : `${n}${first ? ' earlier' : ''} message${n > 1 ? 's' : ''}`);
 
+/** What the one line of handled Requests says: which they are, and how many updates stand among them (2026-12-25, the user: "you have that three dots thing, collapse everything together"). Pure. */
+export function requestsName(numbers: readonly number[], updates: number): string {
+  const n = numbers.length, first = numbers[0], last = numbers[n - 1];
+  const asked = !n ? '' : n === 1 ? `Request ${first}` : last! - first! === n - 1 ? `Requests ${first} to ${last}` : `${n} requests`;
+  const said = updates ? `${updates} update${updates > 1 ? 's' : ''}` : '';
+  return [asked, said].filter(Boolean).join(' and ');
+}
+
 /** Messages he handled, side by side: one line, open in place. */
-export function RunFold({ id, name, span, as: As = 'div', children }: { id: string; name: string; /** When they were said. */ span?: string; as?: 'div' | 'li'; children: ReactNode }) {
+export function RunFold({ id, name, span, says, as: As = 'div', children }: { id: string; name: string; /** When they were said. */ span?: string; /** The status they all have. */ says?: string; as?: 'div' | 'li'; children: ReactNode }) {
   const [open, setOpen] = useLine(id, true);
   const body = useId();
   return (
     <As className="org-request-fold" data-testid="org-request-fold" data-open={open ? '' : undefined}>
-      <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" aria-controls={body} {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={span && <span className="org-request-when">{span}</span>}>
+      <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" aria-controls={body} {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={says ? <span className="org-request-state">{says}</span> : span && <span className="org-request-when">{span}</span>}>
         <span className="org-request-fold-name">{ICON_MORE}{name}</span>
       </DisclosureButton>
       {open && (As === 'li' ? <ol id={body} className="org-thread-boxes">{children}</ol> : <div id={body} className="org-request-fold-body">{children}</div>)}

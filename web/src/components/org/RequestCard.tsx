@@ -23,8 +23,7 @@ import { MESSAGE_KEYS } from './message-keys';
 import { EachResponse } from './EachResponse';
 import { eachOf, eachWord, type Each } from './request-each';
 import { RunFold, runName, useLine } from './request-folds';
-import { headOfBox, type RequestHead } from './request-runs';
-import { regroupDrawn } from './drawn-open';
+import type { RequestHead } from './request-runs';
 import { besideOwn, ownWords } from './request-more-answers';
 import { acksOf } from './request-one-answer';
 import { AtPressRoot, BoxAloneContext, useBoxStay } from './stay-label';
@@ -50,14 +49,11 @@ type Box = CardBox<OrgThreadMessage>;
 export type Heads = ReadonlyMap<string, RequestHead>;
 type Show = (m: OrgThreadMessage, b?: Box) => void;
 
-/** The stored number of the request a message is in. */
-const reqOf = (m: OrgThreadMessage & { req?: number }): number | undefined => m.req;
-
-/** A Request's first line: its number and, where the agent wrote it, what he asks. */
-const Name = ({ h }: { h: RequestHead }) => <><span className="org-request-name">Request {h.n}</span>{h.title && <> <span className="org-request-asks" data-testid="org-request-asks">{h.title}</span></>}</>;
+/** A Request's first line: its number and, where the agent wrote it, what he asks. One in no Request says what it is (`his`: words of his). */
+const Name = ({ h, his }: { h: RequestHead; his?: boolean }) => <><span className="org-request-name">{h.n ? `Request ${h.n}` : his ? 'Message' : 'Update'}</span>{h.title && <> <span className="org-request-asks" data-testid="org-request-asks">{h.title}</span></>}</>;
 
 /** What a Request with no title is called where its words are not in sight: the first of them. */
-const nameOf = (h: RequestHead, t: OrgThread): string => h.title ?? opening(hisWords(t.messages.find((m) => m.id === h.id)!, t));
+const nameOf = (h: RequestHead, t: OrgThread, b: Box): string => { const m = h.n ? t.messages.find((x) => x.id === h.id) : b.messages[0]; return h.title ?? opening(m ? hisWords(m, t) : b.text ?? ''); };
 
 /** His messages of one box, each with its time under it; over a decision the Request it is of is named (`shown`: the one the card's head names already). */
 export function RequestAsked({ bubbles, heads, shown, t, now, onShow }: { bubbles: readonly OrgThreadMessage[]; heads: Heads; shown?: string; t: OrgThread; now: number; onShow: Show | null }) {
@@ -80,7 +76,7 @@ export function RequestAsked({ bubbles, heads, shown, t, now, onShow }: { bubble
 
 interface RequestCardProps {
   run: ReadonlyArray<{ b: Box; earlier: boolean }>;
-  heads: Heads; t: OrgThread; now: number; state: OrgThreadsState; leave: CardLeave; tasks: readonly Task[];
+  heads: Heads; /** Its name; of a box in no Request: request-runs.ts looseHead. */ h: RequestHead; t: OrgThread; now: number; state: OrgThreadsState; leave: CardLeave; tasks: readonly Task[];
   /** Its own status word, beside its name; none while one of its messages says it. */
   status: ReactNode;
   /** Its name is the line it folds to. */
@@ -97,8 +93,8 @@ interface RequestCardProps {
 }
 
 /** A Request's name as the line that folds it and opens it again, its status at the end (`more`: his words, where it has no title). */
-const FoldName = ({ open, turn, h, says, more }: { open: boolean; turn: (open: boolean) => void; h: RequestHead; says: ReactNode; more?: ReactNode }) => (
-  <DisclosureButton expanded={open} block className="org-request-line-key" data-testid={open ? 'org-thread-box-less' : 'org-thread-box-line'} {...STAY_LIVE} onClick={() => turn(!open)} trailing={(says || open) && <span className="org-request-state">{says}</span>}><Name h={h} />{more}</DisclosureButton>
+const FoldName = ({ open, turn, h, his, says, more }: { open: boolean; turn: (open: boolean) => void; h: RequestHead; his: boolean; says: ReactNode; more?: ReactNode }) => (
+  <DisclosureButton expanded={open} block className="org-request-line-key" data-testid={open ? 'org-thread-box-less' : 'org-thread-box-line'} {...STAY_LIVE} onClick={() => turn(!open)} trailing={(says || open) && <span className="org-request-state">{says}</span>}><Name h={h} his={his} />{more}</DisclosureButton>
 );
 
 /** Nobody answered it yet: said where its reply will be, and on the line it folds to. */
@@ -115,24 +111,24 @@ interface RequestRowProps extends Omit<RequestCardProps, 'fold'> {
 
 /** One Request: whole, or its name and its status on one line. */
 export function RequestRow({ id, rests, done, ...card }: RequestRowProps) {
-  const { run, heads, t, status } = card;
+  const { run, h, t, status } = card;
   const [open, setOpen] = useLine(`thread-request\n${t.id}\n${id}`, done, rests);
   const wrote = repliesIn(t, run.map(({ b }) => b)).length > 0;
   if (!done || open || wrote) return <RequestCard {...card} fold={done ? setOpen : null} />;
-  const h = headOfBox(heads, run[0]!.b)!, last = run[run.length - 1]!.b;
+  const last = run[run.length - 1]!.b;
   // Folded, it says what it says whole: a question nobody answered, never "Acknowledged" over it. One he put aside says until when.
   const parts = run.map(({ b }) => piecesOf(t, b));
   const says = waitsIn(inTime(run, parts)) && !parts.some((ps) => ps.some((x) => x.each.status === 'wait')) ? NO_REPLY : status ?? (last.kind === 'waiting' && last.waits !== false ? NO_REPLY : null);
   return (
-    <li className="org-thread-box is-request is-line" data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n} data-entry={last.key} data-ack-id={last.ackId} data-merged-from={fromThreads(run.map((x) => x.b))} data-folded="">
+    <li className="org-thread-box is-request is-line" data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={last.key} data-ack-id={last.ackId} data-merged-from={fromThreads(run.map((x) => x.b))} data-folded="">
       <div className="org-request-title">
-        <FoldName open={false} turn={setOpen} h={h} says={says} more={h.title ? null : ` ${nameOf(h, t)}`} />
+        <FoldName open={false} turn={setOpen} h={h} his={run[0]!.b.messages.length > 0} says={says} more={h.title ? null : ` ${nameOf(h, t, run[0]!.b)}`} />
       </div>
     </li>
   );
 }
 
-export function RequestCard({ run, heads, t, now, state, leave, tasks, status, grey: isGrey, readWith, words, onShow, reply: to, snooze, fold }: RequestCardProps) {
+export function RequestCard({ run, heads, h, t, now, state, leave, tasks, status, grey: isGrey, readWith, words, onShow, reply: to, snooze, fold }: RequestCardProps) {
   const beside = useChatBeside();
   const last = run[run.length - 1]!.b;
   // What its one Acknowledge reads: every Response he has not read, as each is drawn.
@@ -157,15 +153,7 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
   const grey = isGrey || (readThere && !open);
   const reply = useBoxReply(t, last, to, run.map(({ b }) => b), true);
   // His words always, the title's own too: they are what the Request is, and its head line stands over them.
-  const bubbles = run.map(({ b }) => b.messages);
-  const h = headOfBox(heads, run[0]!.b)!;
-  // The agent says which of his messages ask one thing; where it was wrong he takes the later one out here, and puts it back.
-  const keysWith = (m: OrgThreadMessage) => run.filter(({ b }) => b.messages.some((x) => x.id === m.id || (reqOf(m) !== undefined && reqOf(x) === reqOf(m)))).map(({ b }) => b.key);
-  const regroups = t.closed ? [] : run.flatMap(({ b }) => b.messages.flatMap((m) => {
-    if (m.sameAs) return [{ key: m.id, label: `Make a separate request: "${opening(hisWords(m, t))}"`, onSelect: () => void state.regroup(t.id, m.id, 'apart', () => keysWith(m).forEach((k) => regroupDrawn(t.id, k))) }];
-    const was = m.apartFrom ? heads.get(m.apartFrom) : undefined;
-    return was ? [{ key: m.id, label: `Put back with "${nameOf(was, t)}"`, onSelect: () => void state.regroup(t.id, m.id, 'back', () => keysWith(m).forEach((k) => regroupDrawn(t.id, k, was.id))) }] : [];
-  }));
+  const hisOwn = run[0]!.b.messages.length > 0;
   const live = !!lead?.live || (stay.on && reads.some((b) => b.live));
   const all = parts.flat();
   const pressed = useAckStaysOf((m) => all.filter((x) => x.each.acks[0] && boxGreyed(m, t.id, x.each.acks[0].id, x.each.acks[0].at)).map((x) => x.key).join('\n')).split('\n');
@@ -200,12 +188,12 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
     {!done && <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch(acks), mark!.id)}>{left.length > 1 ? `Acknowledge all ${left.length}` : 'Acknowledge'}</button>}
   </> : null;
   return (
-    <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} data-merged-from={fromThreads(run.map((x) => x.b))} {...(grey ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open || left.length ? {} : { ...stay.attrs })}>
+    <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} data-merged-from={fromThreads(run.map((x) => x.b))} {...(grey ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open || left.length ? {} : { ...stay.attrs })}>
       <AtPressRoot scope={ENTRY_ROWS}>
         <div className="org-request-title" data-open={fold ? '' : undefined}>
           {fold
-            ? <FoldName open turn={fold} h={h} says={says} />
-            : <><h4 className="org-request-head"><Name h={h} /></h4><span className="org-request-state" data-needs={needs ? '' : undefined} data-testid="org-request-state">{needs ? eachWord('read') : says}</span></>}
+            ? <FoldName open turn={fold} h={h} his={hisOwn} says={says} />
+            : <><h4 className="org-request-head"><Name h={h} his={hisOwn} /></h4><span className="org-request-state" data-needs={needs ? '' : undefined} data-testid="org-request-state">{needs ? eachWord('read') : says}</span></>}
         </div>
         {segs.map((g) => (
           <Asked key={g.key} b={g.b} earlier={g.earlier} last={g.last} t={t} state={state} read={open && greyed(g.b)}>
@@ -226,7 +214,7 @@ export function RequestCard({ run, heads, t, now, state, leave, tasks, status, g
             {reply.key}
             {live && <LiveRoom ack>Acknowledge</LiveRoom>}
             {all.some(inRow) ? null : ackKey}
-            {(beside || regroups.length > 0 || snooze) && <CardBoxMenu label="More for this request" onShow={beside ? () => onShow(his.messages[his.messages.length - 1]!, his) : null} regroups={regroups} snooze={snooze} />}
+            {((beside && his.messages.length > 0) || snooze) && <CardBoxMenu label="More for this request" onShow={beside && his.messages.length > 0 ? () => onShow(his.messages[his.messages.length - 1]!, his) : null} snooze={snooze} />}
           </span>
         </div>
         {reply.field}
