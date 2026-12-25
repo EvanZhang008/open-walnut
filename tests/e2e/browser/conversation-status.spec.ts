@@ -158,13 +158,13 @@ test('the old Threads list: each conversation its own status, the head the threa
   // The Done one is behind Earlier too: it says Done.
   await expect(word(box(M.done))).toHaveAttribute('data-status', 'done')
   await expect(word(box(M.done))).toHaveText('Done')
-  // Every box of the card, open or behind Earlier, draws its conversation's word (the node's own update too), less the one still worked on.
+  // Every box of the card, open or behind Earlier, draws its conversation's word (the node's own update too), less the one still worked on and the thread's Description, which is no message.
   const entries = card.getByTestId('org-thread-entry')
   const n = await entries.count()
   expect(n).toBeGreaterThan(2)
   for (let i = 0; i < n; i++) {
     const id = await entries.nth(i).getAttribute('data-entry')
-    await expect(word(entries.nth(i)), `box ${i} (${id})`).toHaveCount(id === M.working ? 0 : 1)
+    await expect(word(entries.nth(i)), `box ${i} (${id})`).toHaveCount(id === M.working || id === 'description' ? 0 : 1)
   }
   // Everything the card had is still there: the answer's words, the title.
   await expect(box(M.fyi)).toContainText('three times as deep')

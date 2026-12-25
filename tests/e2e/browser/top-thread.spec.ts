@@ -311,6 +311,8 @@ test('on a VP: the top is the Threads list\'s first, steps through all of them, 
 test('a card cut off in the top fades at its end, and Show all opens it whole in the Threads view', async ({ page, request }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
+  // A list long enough to scroll far down in, made first: the newest card leads it, and the top shows that one.
+  for (let i = 1; i <= 10; i++) await readThread(request, ids.lead, `Shed shelf ${i} ${STAMP}`)
   // The spec opens several asks on one node: each says it is a decision of its own (thread-supersede.ts).
   const why = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes.', separate_reason: 'Each card here is a decision of its own.', options: choiceOptions('The first one', 'The second one') }
   const title = `Long field notes ${STAMP}`
@@ -318,9 +320,8 @@ test('a card cut off in the top fades at its end, and Show all opens it whole in
   // Well under the summary's cap (THREAD_REPLY_MAX), so the Threads view holds every word of it.
   const long = Array.from({ length: 30 }, (_, i) => `Bed ${i + 1}: soil turned, seedlings up.`).join('\n\n')
   await patch(request, `/api/v1/tasks/${ids.lead}/threads/${thread.id}`, { reply: `${long}\n\nWhich bed gets the beans?`, state: 'needs', ...why }, ids.leadSid)
-  // The Threads in their groups, with Done long enough to scroll far down in.
+  // The Threads in their groups.
   await pinPageFlags(page, [...PAGE_FLAGS, 'brief_off'])
-  for (let i = 1; i <= 10; i++) await readThread(request, ids.lead, `Shed shelf ${i} ${STAMP}`)
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
