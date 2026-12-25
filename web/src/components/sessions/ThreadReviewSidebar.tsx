@@ -301,7 +301,9 @@ export const ThreadReviewSidebar = memo(function ThreadReviewSidebar(p: ThreadRe
         if (over > 0) {
           const to = Math.max(ceiling, top - over);
           above = new Set(parts.filter((x) => x.key !== typed.key && (tops.get(x.key) ?? 0) < top).map((x) => x.key));
-          aboveCap = capAbove(parts.filter((x) => above.has(x.key)), REVIEW_GAP, to, cap, REVIEW_BODY_MIN);
+          // They give room for its readable piece, no more: the rest of its conversation scrolls inside it.
+          const least = Math.max(ceiling, keep - typed.head - Math.min(typedBody, REVIEW_TYPING_BODY));
+          aboveCap = capAbove(parts.filter((x) => above.has(x.key)), REVIEW_GAP, least, cap, REVIEW_BODY_MIN);
           tops = liftReviewCard(tops, new Map(parts.map((x) => [x.key, x.head + bodyOf(x, above.has(x.key) ? aboveCap : cap)])), typed.key, to, REVIEW_GAP);
           const now = tops.get(typed.key) ?? top;
           typedBody = Math.min(typedBody, Math.max(REVIEW_BODY_MIN, Math.min(foot - now - typed.head, Math.max(keep - now - typed.head, REVIEW_TYPING_BODY))));
@@ -328,10 +330,23 @@ export const ThreadReviewSidebar = memo(function ThreadReviewSidebar(p: ThreadRe
     const layer = p.layerRef.current;
     if (!layer) return;
     let raf = 0;
-    const again = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; place(); }); };
+    // A press takes the keyboard from the box before it is a click: the cards move once it is let go,
+    // or the card pressed would leave the pointer and the click be lost.
+    let pressed = false;
+    let late = false;
+    const again = () => { if (pressed) { late = true; return; } if (!raf) raf = requestAnimationFrame(() => { raf = 0; place(); }); };
+    const press = () => { pressed = true; };
+    const letGo = () => { pressed = false; if (late) { late = false; again(); } };
     layer.addEventListener('focusin', again);
     layer.addEventListener('focusout', again);
-    return () => { layer.removeEventListener('focusin', again); layer.removeEventListener('focusout', again); if (raf) cancelAnimationFrame(raf); };
+    layer.addEventListener('pointerdown', press, true);
+    window.addEventListener('pointerup', letGo, true);
+    window.addEventListener('pointercancel', letGo, true);
+    return () => {
+      layer.removeEventListener('focusin', again); layer.removeEventListener('focusout', again); layer.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('pointerup', letGo, true); window.removeEventListener('pointercancel', letGo, true);
+      if (raf) cancelAnimationFrame(raf);
+    };
   }, [place, p.layerRef]);
   // A card's size changes (fonts loading, an answer growing): place again, once
   // a frame. Observed again only when the set of cards changes.

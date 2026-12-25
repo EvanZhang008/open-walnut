@@ -906,6 +906,15 @@ test.describe('the fullscreen review sidebar', () => {
       const seen = await body.evaluate((el) => ({ shown: el.clientHeight, all: el.scrollHeight }))
       expect(seen.shown + asked, 'the card keeps a readable piece of its conversation, not one line').toBeGreaterThanOrEqual(Math.min(seen.all + asked, 130))
     }
+    // A press on the card above takes the keyboard from the box; that card stays under the pointer until it is let go.
+    const headAbove = sidebarCards(panel).filter({ hasText: REVIEW_TITLES[8] }).locator('.thread-review-title')
+    const at = (await headAbove.boundingBox())!
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+    await page.mouse.down()
+    await expect(box, 'the press took the keyboard').not.toBeFocused()
+    await framesDrawn(page, 4)
+    expect(Math.abs((await headAbove.boundingBox())!.y - at.y), 'the card pressed stays under the pointer').toBeLessThanOrEqual(1)
+    await page.mouse.up()
   })
 
   test('scrolling a long reply with 22 cards stays smooth', async ({ page, browserName }) => {
