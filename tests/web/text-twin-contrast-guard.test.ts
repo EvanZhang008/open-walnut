@@ -38,6 +38,37 @@ export function contrast(a: string, b: string): number {
 const TEXT = ['--fg', '--fg-secondary', '--fg-muted', '--accent-text', '--priority-important-text', '--success-text'];
 const GROUNDS = ['--bg', '--bg-secondary'];
 
+/** The dark theme's tokens: the `:root[data-theme="dark"] { ... }` block. */
+function darkTokens(css: string): Record<string, string> {
+  const from = css.indexOf(':root[data-theme="dark"] {');
+  const block = css.slice(from, css.indexOf('\n}', from));
+  const out: Record<string, string> = {};
+  for (const m of block.matchAll(/^\s*(--[\w-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;/gm)) out[m[1]] = m[2];
+  return out;
+}
+
+/**
+ * The dark theme: a card is one step lighter than its ground (`--bg-tertiary`, #2C2C2E), where the
+ * plain muted grey reads 4.27:1, so a page of cards lifts it to `--page-muted`. 2026-12-25: the
+ * plugin page's "Build a plugin" box, a settings group outside Settings, kept the plain grey.
+ */
+describe('the dark theme\'s muted grey passes where it stands', () => {
+  const dark = darkTokens(CSS);
+  it('the plain grey on the page and its ground, the lifted grey on a card', () => {
+    expect(contrast(dark['--fg-muted'], dark['--bg'])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(dark['--fg-muted'], dark['--bg-secondary'])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(dark['--fg-muted'], dark['--bg-tertiary'])).toBeLessThan(4.5);
+    expect(contrast(dark['--page-muted'], dark['--bg-tertiary'])).toBeGreaterThanOrEqual(4.5);
+  });
+  it('every settings group carries the lifted grey, in Settings or out of it', () => {
+    const shell = readFileSync(join(__dirname, '..', '..', 'web', 'src', 'styles', 'settings-shell.css'), 'utf8');
+    const rule = shell.match(/([^{}]*)\{\s*--fg-muted:\s*var\(--settings-help-fg\);\s*\}/);
+    expect(rule, 'the rule that sets --fg-muted to the settings help grey').not.toBeNull();
+    const selectors = rule![1].replace(/\/\*[\s\S]*?\*\//g, '').split(',').map((s) => s.trim());
+    expect(selectors).toEqual(expect.arrayContaining(['.settings-layout', '.settings-section', '.settings-detail-dialog', '.settings-group']));
+  });
+});
+
 describe('the light theme\'s text colours clear 4.5:1', () => {
   const tokens = lightTokens(CSS);
 

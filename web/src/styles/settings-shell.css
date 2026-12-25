@@ -42,10 +42,12 @@
 /* Inside Settings the muted grey is the contrast-safe one, so every `--fg-muted`
    consumer there (help, footers, counts) passes axe at 12.5px. Its detail dialog is
    portalled to <body>, out of the pane, so it is named too (the global grey read
-   4.27:1 on its dark glass; this one 4.85:1). */
+   4.27:1 on its dark glass; this one 4.85:1). A settings group drawn on another page (the plugin
+   page's "Build a plugin" box, 2026-12-25: its help read 4.27:1 on the dark card) carries it too. */
 .settings-layout,
 .settings-section,
-.settings-detail-dialog {
+.settings-detail-dialog,
+.settings-group {
   --fg-muted: var(--settings-help-fg);
 }
 
