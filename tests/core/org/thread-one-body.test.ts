@@ -43,7 +43,7 @@ const open = async (input: Partial<OpenThreadInput>): Promise<OrgThread> =>
 const look = (t: OrgThread) => {
   // The first post stands among the replies too, as its copy or as the question it puts: one message.
   const copies = ((t.opener as { replies?: Array<{ from?: string; text?: string; at?: string }> } | undefined)?.replies ?? []).filter((r) => r.from === 'opener' || oneMessage(t.opener!, r as { text: string; at: string })).length
-  const x = inShape(JSON.parse(JSON.stringify(t)), (raw) => normalizeThreads({ version: 1, taskId: NODE, threads: [structuredClone(raw)] }, NODE).threads[0], Date.now(), SHAPE_STEPS, namedOn([t as never]))
+  const x = inShape(JSON.parse(JSON.stringify(t)), (raw) => normalizeThreads({ version: 1, taskId: NODE, threads: [structuredClone(raw)] }, NODE).threads[0], Date.now(), SHAPE_STEPS, { named: namedOn([t as never]) })
   return { changes: x.changes, faults: x.faults, messages: x.before.messages - copies, unread: x.before.unread, decisions: x.before.decisions }
 }
 const boxes = (t: OrgThread) => {

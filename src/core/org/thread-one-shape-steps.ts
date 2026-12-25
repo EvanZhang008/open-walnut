@@ -2,35 +2,41 @@
  * The steps of the one change of older threads, one after the other on one stored thread, each with the numbers it must
  * leave (thread-one-shape-run.ts writes them). A step added later is made on the nodes the earlier ones are done on. Pure.
  */
-import { countThread, COUNTED, faultsOf, same, shaped, takenBack, type Joined, type Raw, type ShapeCounts, type ShapeFault } from './thread-one-shape.js';
+import { countThread, COUNTED, faultsOf, isRaw, same, shaped, storedReplies, takenBack, type Joined, type Raw, type ShapeCounts, type ShapeFault } from './thread-one-shape.js';
+import { putBack, type Lost, type PutBack } from './thread-merged-back.js';
 import { copiesStand, namedOn, saidOnce, type ReadBy, type WordsJoined } from './thread-one-shape-once.js';
 
 /** Every step ever made, the first made first: what each did can be taken back (thread-one-shape-back.ts). */
-export const SHAPE_STEPS = ['told', 'words_and_decision', 'said_once'] as const;
+export const SHAPE_STEPS = ['told', 'words_and_decision', 'said_once', 'merged_replies'] as const;
 export type ShapeStep = (typeof SHAPE_STEPS)[number];
 /** Whether a step is still made. `words_and_decision` (a turn's words and the decision it put, one message) was made once on every node, 2026-12-24, and is stored so by every write since. */
 export const stillMade = (step: string): boolean => step !== 'words_and_decision';
+/** Made only when it is named, alone, and again whenever more is found: what merges took from him, put back (thread-merged-back.ts). */
+export const BY_NAME = 'merged_replies' satisfies ShapeStep;
+/** What a step needs to know of the thread's node. `named`: thread-one-shape-once.ts namedOn. `lost`: what each thread gets back, `there` the ids of every reply on the node. */
+export interface OnNode { named: ReadonlySet<string>; lost?: Record<string, Lost>; there?: Set<unknown> }
 
 /** One stored thread in today's shape (`made`), what it was in numbers and is, and what of it does not add up. */
 export interface InShape {
   made: Raw; changes: boolean; before: ShapeCounts; after: ShapeCounts; faults: ShapeFault[]; read: boolean;
   /** Each step that changed it, with what it left: the way back is written down from here (thread-one-shape-back.ts). */
   stages: Array<{ step: ShapeStep; made: Raw; joined: readonly Joined[] }>;
-  joined: Joined[]; two: WordsJoined['two']; twice: number; /** What each step that joins found. */ by: Array<[ShapeStep, WordsJoined]>;
+  joined: Joined[]; two: WordsJoined['two']; twice: number; /** What each step that joins found. */ by: Array<[ShapeStep, WordsJoined]>; /** What was put back. */ back?: PutBack;
 }
 
 const unlike = (was: ShapeCounts, is: ShapeCounts, free: readonly string[] = []): ShapeFault[] =>
   COUNTED.filter((k) => is[k] !== was[k] && !free.includes(k)).map((k) => ({ what: k, before: was[k], after: is[k] }));
 
-/** `named`: thread-one-shape-once.ts namedOn of the thread's node. The same thread, time and steps make the same. */
-export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly string[], named: ReadonlySet<string>): InShape {
+/** The same thread, time, steps and node make the same. */
+export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly string[], { named, lost, there }: OnNode): InShape {
   const t = read(kept), before = countThread(kept, t, now);
   const out: InShape = { made: kept, changes: false, before, after: before, faults: [], read: !!t, stages: [], joined: [], two: [], twice: 0, by: [] };
   // A step's work: what it made, and what of its numbers is not as it should be. The way back is walked too, on what was made.
   const took = (step: ShapeStep, made: Raw, faults: (after: ShapeCounts) => ShapeFault[], joined: readonly Joined[] = []): void => {
     const after = countThread(made, read(made), now);
     out.faults.push(...faults(after));
-    if (!same(takenBack(made, out.made, made, joined).thread, out.made)) out.faults.push({ what: 'the way back' });
+    // The mark of the next number never goes back, or a number would be given twice.
+    if (!same({ ...takenBack(made, out.made, made, joined).thread, nextN: undefined }, { ...out.made, nextN: undefined })) out.faults.push({ what: 'the way back' });
     out.stages.push({ step, made, joined }); out.made = made; out.after = after; out.changes = true;
   };
   if (steps.includes('told')) {
@@ -47,6 +53,15 @@ export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly st
     took(step, w.made, (after) => [...unlike(want, after, ['requests_wip']), ...(stand(from) ? [] : [{ what: 'a text of a message' }])], w.joined);
   };
   if (steps.includes('said_once')) { const w = saidOnce(out.made, read, now, named); joins('said_once', w, (from) => copiesStand(from, w.made, w.joined)); }
+  const mine = steps.includes(BY_NAME) && !isRaw(kept.mergedInto) && !isRaw(kept.movedTo) ? lost?.[String(kept.id)] : undefined;
+  if (mine) {
+    const b = out.back = putBack(out.made, mine, read, now, there ?? new Set()), was = out.after;
+    if (b.put.length || b.acts.length) {
+      const ids = new Set(b.put.map((x) => x.reply)), texts = storedReplies(b.made).filter((r) => ids.has(String(r.id))).reduce((n, r) => n + [r.text, r.ask].reduce<number>((k, x) => k + (typeof x === 'string' ? x.length : 0), 0), 0);
+      const want = { ...was, messages: was.messages + b.put.length, characters: was.characters + texts, unread: was.unread + (t?.closed ? 0 : b.put.filter((x) => x.mark === 'unread').length - b.acts.length) };
+      took(BY_NAME, b.made, (after) => unlike(want, after, ['requests_wip']));
+    }
+  }
   return out;
 }
 

@@ -64,6 +64,8 @@ export function unlikeNow(now: Raw, copies: ReadonlyArray<{ kept: Raw; undos: re
   for (const { undos } of copies) for (const u of undos) {
     const made = finder(placed(u.made));
     for (const x of placed(u.was)) { const m = made(x); if (!m || !same(x.r, m)) want.set(x.ref, { x, made: m ?? null }); }
+    const was = finder(placed(u.was));
+    for (const x of placed(u.made)) if (!was(x)) want.set(x.ref, { x, made: x.r });
   }
   const tell = (reply: string, what: Unlike): void => { out.push({ reply, what }); };
   for (const [ref, { x, made }] of want) {

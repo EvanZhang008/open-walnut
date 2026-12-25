@@ -1551,9 +1551,11 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   change left it is what it was, everything written since stays. What each step left of each
   thread it changed is written down in `org/threads-before-wip/made/`, one file beside each copy, and the way back is read from there alone (`core/org/thread-one-shape-back.ts`). Its report adds `written_down`
   `{ nodes, copies, failed }` (`failed`: nodes whose threads, copy or way back cannot be read; taking one of them back is `409 not_written_down` when its way back is missing) and `unlike`: each message that is not as its copy and the way back say
-  (`{ node, thread, reply, what }`, `nodes` by name, a count for each `what`; `written on since` is no fault, the others may be). `{ dry_run: true, step: "merged_replies", nodes? }` counts the replies a merge
-  took from him before 2026-12-25 (`core/org/thread-merged-lost.ts`), read from a closed record, those copies or the data folder's own git history, and writes nothing (`409 dry_run_only` for a write or a restore of it): `merges` (`read` by place, `far`, `no_source`), `replies` by where
-  their words stand now, `lost` (ids and times), `nodes.not_reached` past its 15 minutes. `202 { running: true }` past 8 s; `GET` answers `{ running,
+  (`{ node, thread, reply, what }`, `nodes` by name, a count for each `what`; `written on since` is no fault, the others may be). `step: "merged_replies"` puts back what merges took
+  from him before 2026-12-25 (`core/org/thread-merged-lost.ts` finds it, `core/org/thread-merged-back.ts` puts it), made only when named, that step alone, as often as more is found. Its dry run reads a closed record, those copies and the data folder's own git history (`history`: another
+  repository of the same paths, inside the data folder or a task directory; for the dry run alone), and keeps what it found in `org/threads-before-wip/merged-replies.<time>.json`, which its write reads. The report adds `lost`: `merges` (`read` by place, `far`, `no_source` with `why` and `by_day`), `replies` by where
+  their words stand now, `lost` (ids and times), `his_words` (his messages on those threads, and any that stands `nowhere` now), `old_marks` (replies with the old read mark and no act), `nodes.not_reached` past its 15 minutes; and `back`: `replies`, `mark` (`unread`, `read`, `told`), `by` (what told it), `closed`,
+  `as_news`, `unread_open` (every one his to read on an open thread), `acts` (his act given back) and `left` with why. `202 { running: true }` past 8 s; `GET` answers `{ running,
   report }` of the last run. Ids and numbers only. 503 `primary_only` on a replica.
 - Thread reminder count (additive, 2026-12-17): `GET /api/v1/thread-note-count[?every=1][&totals=1][&at=<ISO time>]` answers
   `{ at, reasons, nodes: [{ node, overdue, due, named: { overdue, lines }, held, leftOver, target, wakes, unsettled }],

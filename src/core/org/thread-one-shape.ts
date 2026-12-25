@@ -25,7 +25,7 @@ export const isRaw = (x: unknown): x is Raw => !!x && typeof x === 'object' && !
 type Head = { replies?: unknown; answer?: { text?: string; at?: string }; text?: string; at?: string; readAt?: string };
 const headsOf = (t: unknown): Head[] => { const x = t as { opener?: unknown; messages?: readonly unknown[] } | null; return [x?.opener, ...(Array.isArray(x?.messages) ? x.messages : [])].filter((h): h is Head => !!h && typeof h === 'object'); };
 /** A thread's messages of the node as the store holds them, whatever build wrote them. */
-const storedReplies = (t: unknown): Raw[] => headsOf(t).flatMap((h) => (Array.isArray(h.replies) ? h.replies as Raw[] : [])).filter((r) => !!r && typeof r === 'object');
+export const storedReplies = (t: unknown): Raw[] => headsOf(t).flatMap((h) => (Array.isArray(h.replies) ? h.replies as Raw[] : [])).filter((r) => !!r && typeof r === 'object');
 
 /**
  * One thread in numbers: the texts the store holds on it (`kept`), read by nobody, so what no reader takes is counted
@@ -95,11 +95,12 @@ export function faultsOf(kept: unknown, made: Raw, before: ShapeCounts, now: Sha
 
 /**
  * The stored thread `t` with what the change did taken back: each message of the node that still is as the change left it
- * (`made`) is what it was before (`was`), the two it was `joined` of included; one written on since stays, and so does all that is new. No other field was the change's.
+ * (`made`) is what it was before (`was`), the two it was `joined` of included, and one the change put there goes; one written on since stays, and so does all that is new. No other field was the change's.
  */
 export function takenBack(t: Raw, was: Raw, made: Raw, joined: readonly Joined[] = []): { thread: Raw; back: number; kept: number } {
   const byPlace = (x: Raw): Map<string, Raw> => { const out = new Map<string, Raw>(); withHeads(x, (h) => { for (const r of repliesIn(h)) out.set(placeOf(h.id, r), r); return h; }); return out; };
-  const old = byPlace(was), left = byPlace(made), is = byPlace(t);
+  const old = byPlace(was), left = byPlace(made), is = byPlace(t), bare = new Set<unknown>();
+  withHeads(was, (h) => { if (!Array.isArray(h.replies)) bare.add(h.id ?? null); return h; });
   // The words that went into another message come back where they stood, but for one written on since: it holds them.
   // A run cut short before its write took none away: what is still there comes back to nobody twice.
   const away = joined.filter((j) => !is.has(JSON.stringify([j.from ?? null, j.gone])));
@@ -109,19 +110,21 @@ export function takenBack(t: Raw, was: Raw, made: Raw, joined: readonly Joined[]
   let back = free.length, kept = away.filter((j) => !free.includes(j) && same(stays(old, j), stays(left, j))).length;
   const thread = withHeads(t, (h) => {
     if (!Array.isArray(h.replies)) return h;
-    const replies: unknown[] = h.replies.map((r: unknown) => {
-      if (!isRaw(r)) return r;
+    const replies: unknown[] = h.replies.flatMap((r: unknown): unknown[] => {
+      if (!isRaw(r)) return [r];
       const [o, m] = [old, left].map((x) => x.get(placeOf(h.id, r)));
-      if (!o || !m || same(o, m)) return r;
-      if (same(r, m)) { back++; return o; }
+      if (m && !o) { if (same(r, m)) { back++; return []; } kept++; return [r]; }
+      if (!o || !m || same(o, m)) return [r];
+      if (same(r, m)) { back++; return [o]; }
       if (!same(r, o)) kept++;
-      return r;
+      return [r];
     });
     const order = [...old.values()];
     for (const j of free) if (j.from === h.id) {
       const words = old.get(JSON.stringify([h.id ?? null, j.gone]))!, before = order.slice(0, order.indexOf(words));
       replies.splice(replies.reduce<number>((n, r, i) => (isRaw(r) && before.includes(old.get(placeOf(h.id, r))!) ? i + 1 : n), 0), 0, words);
     }
+    if (!replies.length && bare.has(h.id ?? null)) { const { replies: _none, ...rest } = h as Raw; return rest; }
     return { ...h, replies };
   });
   return { thread, back, kept };

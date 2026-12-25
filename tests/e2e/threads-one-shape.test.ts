@@ -66,9 +66,11 @@ it('counts, writes only what was counted, and takes it back', async () => {
   expect(back.status, back.text).toBe(200)
   expect(back.body.after).toEqual(dry.body.before)
   expect(await words()).toBe(before)
-  // What a merge took from him is only counted: no write of it goes.
+  // What a merge took from him is looked for only when it is named, and a folder outside Walnut's is never read.
   const lost = await call('POST', SHAPE, { dry_run: true, step: 'merged_replies' })
-  expect([lost.status, lost.body.step, lost.body.merges.all, lost.body.lost.count]).toEqual([200, 'merged_replies', 0, 0])
-  for (const o of [{ dry_run_at: lost.body.at }, { restore: 'all', dry_run: true }]) expect((await call('POST', SHAPE, { ...o, step: 'merged_replies' })).body.error.code).toBe('dry_run_only')
+  expect([lost.status, lost.body.steps, lost.body.lost.merges.all, lost.body.back.replies]).toEqual([200, ['merged_replies'], 0, 0])
+  expect((await call('POST', SHAPE, { dry_run_at: lost.body.at, step: 'merged_replies' })).body.nodes.written).toBe(0)
+  for (const history of ['/', 'aside', path.dirname(WALNUT_HOME)]) expect((await call('POST', SHAPE, { dry_run: true, step: 'merged_replies', history })).body.error.code).toBe('bad_input')
+  expect((await call('POST', SHAPE, { dry_run: true, history: WALNUT_HOME })).body.error.code).toBe('bad_input')
   for (const r of [dry, wrote, back]) expect(r.text).not.toMatch(/pear|plum|ladder/i)
 })

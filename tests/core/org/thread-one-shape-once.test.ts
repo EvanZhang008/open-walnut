@@ -23,7 +23,7 @@ const his = (n: number, replies: Raw[], over: Raw = {}): Raw => ({ id: `tm-00000
 const thread = (messages: Raw[], over: Raw = {}): Raw => ({ id: 'th-0000000000a0', title: 'Pears', state: 'answered', by: 'agent', createdAt: at(0), updatedAt: at(6), tno: 1, messages, ...over })
 const repliesOf = (t: Raw): Raw[] => [t.opener, ...t.messages].flatMap((h: Raw | undefined) => h?.replies ?? [])
 const make = (raw: Raw) => {
-  const x = inShape(raw, read, T0 + 60 * 60_000, SHAPE_STEPS, namedOn([raw]))
+  const x = inShape(raw, read, T0 + 60 * 60_000, SHAPE_STEPS, { named: namedOn([raw]) })
   expect(x.faults).toEqual([])
   expect(takenBack(x.made, raw, x.made, x.joined).thread).toEqual(raw)
   return { ...x, replies: repliesOf(x.made as Raw), why: x.two.map((t) => t.why) }
@@ -172,14 +172,14 @@ it('made-up threads of every shape, some of their words stored twice: every numb
       ;(under.replies ??= []).push({ ...said, ...(rnd() < 0.5 ? { acted: r.acted } : rnd() < 0.4 ? { acted: { at: r.at, how: pick(['ack', 'legacy']) } } : {}), name: `Z${++n}`, id: `rp-${String(n).padStart(12, '0')}`, text: rnd() < 0.5 ? r.text : half })
     }
     for (const h of [raw.opener, ...raw.messages]) for (const r of h?.replies ?? []) if (r.acted === undefined) delete r.acted
-    const x = inShape(raw, read, MADE_UP_NOW, SHAPE_STEPS, namedOn([raw]))
+    const x = inShape(raw, read, MADE_UP_NOW, SHAPE_STEPS, { named: namedOn([raw]) })
     expect(x.faults, `thread ${i}`).toEqual([])
     // Undone step by step, the last first, as the run does.
-    const early = inShape(raw, read, MADE_UP_NOW, SHAPE_STEPS.slice(0, 2), namedOn([raw])), last = inShape(early.made, read, MADE_UP_NOW, ['said_once'], namedOn([raw]))
+    const early = inShape(raw, read, MADE_UP_NOW, SHAPE_STEPS.slice(0, 2), { named: namedOn([raw]) }), last = inShape(early.made, read, MADE_UP_NOW, ['said_once'], { named: namedOn([raw]) })
     expect(last.made).toEqual(x.made)
     expect(takenBack(last.made, early.made, last.made, last.joined).thread, `thread ${i} back`).toEqual(early.made)
     expect(countThread(x.made, read(x.made), MADE_UP_NOW).unread).toBe(early.after.unread - last.joined.filter((j) => j.unread).length)
-    expect(inShape(x.made, read, MADE_UP_NOW, SHAPE_STEPS, namedOn([x.made])).changes, `thread ${i} a second time`).toBe(false)
+    expect(inShape(x.made, read, MADE_UP_NOW, SHAPE_STEPS, { named: namedOn([x.made]) }).changes, `thread ${i} a second time`).toBe(false)
     joined += last.joined.length; unread += last.joined.filter((j) => j.unread).length
     for (const t of last.two) why.add(t.why)
   }

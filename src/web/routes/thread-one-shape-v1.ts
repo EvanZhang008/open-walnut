@@ -11,23 +11,37 @@
  *                                                `step` names one: it and those after it; needed (409 name_the_step)
  *                                                once a step was taken back and nothing written since
  *     each may name a `step`: a dry run and its write then make the steps up to it alone
+ *     { step: "merged_replies", dry_run: true, history?: path }   what merges took from him, looked for and counted
+ *                                                (minutes), then with dry_run_at put back; made only when named, that step
+ *                                                alone. `history`: a git repository of the data folder's paths to read in
+ *                                                place of the folder's own, inside the data folder or a task directory
  *     200 the report, or 202 { running: true } when it is not done within the wait; 409 running beside another
  *   GET  /api/v1/org/threads-one-shape           { running, report } of the last one
  *
  * 503 primary_only on a replica (threads live on the leader).
  */
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import { Router, type Request, type Response } from 'express'
+import { WALNUT_HOME } from '../../constants.js'
 import { isFollower } from '../../core/server-role.js'
-import { SHAPE_STEPS, type ShapeStep } from '../../core/org/thread-one-shape-steps.js'
-import { findMergedReplies, oneShapeState, runOneShape, ShapeRefused, takeOneShapeBack, type BackReport, type ShapeReport } from '../../core/org/thread-one-shape-run.js'
-import type { LostReport } from '../../core/org/thread-merged-lost.js'
+import { taskDirRoot } from '../../lib/task-dir.js'
+import { BY_NAME, SHAPE_STEPS, type ShapeStep } from '../../core/org/thread-one-shape-steps.js'
+import { oneShapeState, runOneShape, ShapeRefused, takeOneShapeBack, type BackReport, type ShapeReport } from '../../core/org/thread-one-shape-run.js'
 import { callerOf } from './org-threads-v1.js'
 import { fail, primaryOnly, runHoldMs, TIMED_OUT, within } from './threads-read-hold.js'
 import { sendV1Error } from './v1-control-relay.js'
 
 export const threadOneShapeV1Router = Router()
-/** Counted alone so far: what a merge took from him (core/org/thread-merged-lost.ts). */
-const LOST_STEP = 'merged_replies'
+
+/** A folder a caller names for its git history, resolved: only one inside the data folder or a task directory; null when it is not. */
+async function keptHistory(named: string): Promise<string | null> {
+  const real = (p: string): Promise<string | null> => fs.realpath(p).catch(() => null)
+  const at = path.isAbsolute(named) ? await real(named) : null
+  const roots = await Promise.all([WALNUT_HOME, taskDirRoot(process.env, os.homedir())].map(real))
+  return at && roots.some((r) => !!r && (at === r || at.startsWith(r + path.sep))) ? at : null
+}
 
 const ids = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.length <= 5_000 && v.every((x) => typeof x === 'string' && !!x)
 
@@ -40,14 +54,16 @@ threadOneShapeV1Router.post('/org/threads-one-shape', async (req: Request, res: 
   try {
     if (isFollower()) { primaryOnly(res); return }
     const b = (req.body ?? {}) as Record<string, unknown>
-    const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore', 'step'].includes(k))
+    const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore', 'step', 'history'].includes(k))
       ?? (b.dry_run !== undefined && typeof b.dry_run !== 'boolean' ? 'dry_run' : b.dry_run_at !== undefined && typeof b.dry_run_at !== 'string' ? 'dry_run_at'
         : b.nodes !== undefined && !ids(b.nodes) ? 'nodes' : b.restore !== undefined && b.restore !== 'all' && !ids(b.restore) ? 'restore'
-          : b.step !== undefined && b.step !== LOST_STEP && !(SHAPE_STEPS as readonly unknown[]).includes(b.step) ? 'step' : null)
+          : b.step !== undefined && !(SHAPE_STEPS as readonly unknown[]).includes(b.step) ? 'step'
+            : b.history !== undefined && (typeof b.history !== 'string' || b.step !== BY_NAME || b.dry_run !== true || b.restore !== undefined) ? 'history' : null)
     if (bad) { sendV1Error(res, 400, 'bad_input', `${bad}: send { dry_run: true }, then { dry_run_at, nodes? }, or { restore: "all" or ids } with the same dry_run or dry_run_at; each may name a step: ${SHAPE_STEPS.join(', ')}.`); return }
     const o = { dryRun: b.dry_run === true, dryRunAt: b.dry_run_at as string | undefined, by: String((await callerOf(req)).by) }
-    if (b.step === LOST_STEP && (b.restore !== undefined || !o.dryRun)) { sendV1Error(res, 409, 'dry_run_only', `The step ${LOST_STEP} is only counted: send { dry_run: true, step: "${LOST_STEP}", nodes? }.`); return }
-    const run: Promise<ShapeReport | BackReport | LostReport> = b.step === LOST_STEP ? findMergedReplies({ nodes: b.nodes as string[] | undefined, by: o.by }) : b.restore !== undefined ? takeOneShapeBack(b.restore as 'all' | string[], { ...o, step: b.step as ShapeStep | undefined }) : runOneShape({ ...o, nodes: b.nodes as string[] | undefined, step: b.step as ShapeStep | undefined })
+    const history = b.history === undefined ? undefined : await keptHistory(b.history as string)
+    if (history === null) { sendV1Error(res, 400, 'bad_input', 'history: name a folder inside the data folder or a Walnut task directory.'); return }
+    const run: Promise<ShapeReport | BackReport> = b.restore !== undefined ? takeOneShapeBack(b.restore as 'all' | string[], { ...o, step: b.step as ShapeStep | undefined }) : runOneShape({ ...o, nodes: b.nodes as string[] | undefined, step: b.step as ShapeStep | undefined, ...(history ? { history } : {}) })
     const report = await within(run, runHoldMs(req))
     if (report === TIMED_OUT) { run.catch(() => undefined); res.status(202).json({ running: true }); return }
     res.json(report)
