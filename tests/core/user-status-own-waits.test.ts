@@ -28,6 +28,8 @@ const WAIT_SOURCES: Record<string, { input: Partial<UserStatusInput>; reads: 'ta
   startQueue: { input: { startQueue: { host: 'clouddev', reason: 'no free start slot' } }, reads: 'machine' },
   // A routine's next run wakes a task in progress; a handed-back one is not parked on it (wakeSource(..., false)).
   schedules: { input: { schedules: [{ name: 'Nightly digest', nextAt: '2026-11-07T06:00:00Z' }] }, reads: 'not a wait of a hand-back' },
+  // The end of a snooze it set on a thread wakes it, a handed-back one too.
+  threadSnoozeUntil: { input: { threadSnoozeUntil: '2026-11-07T06:00:00Z' }, reads: 'time' },
   // A count of every open subtask, handed back ones too: the hand-back reads workersAtWork.
   openWorkers: { input: { openWorkers: 2 }, reads: 'not a wait of a hand-back' },
   // A usage limit stopped its turn: Walnut continues it at the reset, so it waits on that time.

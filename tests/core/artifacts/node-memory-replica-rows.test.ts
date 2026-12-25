@@ -149,6 +149,8 @@ describe('every source line that names the nodes folder is right in the one tree
     'src/core/artifacts/unify/old-places.ts': { lines: 1, why: 'reads a path an old note names, to say where it went' },
     'src/core/replication/host-private.ts': { lines: 1, why: 'keptVaultFolders answers none first when by project' },
     'src/core/host-replica.ts': { lines: 1, why: 'vaultHoldsTaskFolders answers false first when by project' },
+    'src/core/org/thread-one-shape-run.ts': { lines: 1, why: 'no folder: a field of its own run.json, the threads\' nodes a dry run counted' },
+    'src/web/routes/thread-one-shape-v1.ts': { lines: 2, why: 'no folder: the request field that lists node ids' },
     'scripts/reflection-replay.mjs': { lines: 1, why: 'KNOWN WRONG in the one tree, not fixed here: a replay tool run by hand that reads a home by task id and finds no guidance or memory there' },
   }
   /** `nodes` as a path part in a string: 'nodes', "nodes/...", `nodes/${id}`; a route like /org/nodes/:id is another thing. */

@@ -115,8 +115,12 @@ const PHASE_READERS: Record<string, number> = {
   // a precondition beside user_status (which decides) and a write guard that the phase did not move
   'src/core/sessions/last-words.ts': 2,
   'src/core/sessions/machine-wake.ts': 2,
+  // a phase edge: a note joins a running turn at once, but not the turn of a task already handed back, which that turn would take off his board (the status reads working until it stops)
+  'src/core/sessions/held-notices-sweep.ts': 1,
   // a task parked with an open letter is left alone until its wait ends
   'src/core/sessions/needs-recheck.ts': 1,
+  // the unread mark of a hand-back the plugin's program run made before his message was known, as phase.ts readMarkerForPhase writes it with that phase
+  'src/core/sessions/person-delivery.ts': 1,
   'src/core/sessions/outside-wait.ts': 4,
   // + one: a lead's waiting report parks it only on an armed trigger (no WAITING without one).
   'src/core/sessions/report-phase.ts': 5,
@@ -218,6 +222,8 @@ const OLD_WORD_OK: Record<string, string> = {
   'src/core/human-inbox/walnut-letters/mail-digest.ts': 'counts mail messages that need the user, not tasks (the digest letter\'s text, moved from mail/digest.ts)',
   'web/src/components/sessions/TriggerPickerPopover.tsx': 'an example prompt the user may type, not a state',
   'web/src/components/common/NotificationProblems.tsx': 'counts remote hosts that need him ("2 need you"), not tasks',
+  'src/core/org/thread-sweep.ts': 'counts the Threads view\'s cards that need him, to read or to decide ("16 need you"), not tasks',
+  'src/core/experimental.ts': 'quotes that count of cards in the switch\'s description ("3 need you")',
   'web/src/components/org/top-thread-model.ts': 'counts threads waiting on him ("16 threads (1 needs you)"), not tasks',
 }
 const OWN_MAP_OK: Record<string, string> = {
