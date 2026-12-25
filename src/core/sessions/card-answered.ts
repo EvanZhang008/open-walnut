@@ -142,13 +142,12 @@ export async function sendPointerNote(task: Task, sid: string, { body, ...attrs 
   const { sendMessageToSession } = await import('../session-message-queue.js');
   const { WAIT_UNTIL_SEND_SOURCE } = await import('../task-wait-until.js');
   try {
-    // The line on where its ask waits (ask-repeat.ts tellPointed) is over with this note.
-    (await import('./status-riding.js')).unrideLine(sid, `same-as:${task.id}`);
     await sendMessageToSession(sid, buildWalnutMessage({ kind: 'trigger', attrs, body }), { source: WAIT_UNTIL_SEND_SOURCE, taskId: task.id });
   } catch (err) {
     log.task.warn('card answered: note not delivered', { taskId: task.id, ...about, error: err instanceof Error ? err.message : String(err) });
     return false;
   }
+  if (typeof about.threadId === 'string') (await import('./waits-on-card.js')).endWaitsOn(sid, task.id, about.threadId);
   log.task.info('card answered: the task that pointed at it told', { taskId: task.id, ...about });
   return true;
 }

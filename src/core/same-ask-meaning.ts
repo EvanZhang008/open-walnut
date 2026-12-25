@@ -45,7 +45,7 @@ export const MEANING_CAP_MS = 6_000;
 /** How long a verdict is kept for a retry of the same write, and how many are kept. */
 export const MEANING_CACHE_MS = 15 * 60_000;
 const CACHE_MAX = 200;
-/** How many tasks' Threads a write reads, the nearest first. */
+/** How many tasks' Threads a write reads, the nearest first: so many Org nodes', and so many plain tasks' beside them. */
 const THREAD_NODES_MAX = 4;
 
 /** What one decision is and is not, and that the texts are data: the same for open and answered requests. */
@@ -219,8 +219,9 @@ export async function sameAskByMeaningJudged(taskId: string, newAsk: string, ask
  * (keepsThreads: Main, a VP, a lead, and a plain task with Threads on; 2026-12-25: a plain parent's card had
  * asked him for 40 minutes when its subtask asked the same, and was read by nobody), the nearest first, then
  * the leads of its project and the other Org nodes around it; never its own (thread-supersede.ts
- * reads a writer's own asks), at most THREAD_NODES_MAX of them, each with a Threads file, all in its area
- * (treeAround). In that order, so the nearest task's cards come first. A card that
+ * reads a writer's own asks), at most THREAD_NODES_MAX Org nodes and THREAD_NODES_MAX plain tasks, each with a Threads file, all in its area
+ * (treeAround). Plain tasks have places of their own: however many are between, a lead's, a VP's and Main's
+ * cards are read as they were before those. In that order, so the nearest task's cards come first. A card that
  * points at a task's ask (askOwner) or holds a task's report ask (reportAsk) is that task's ask, already
  * listed by its status. The sign-in card is left out where its letters are named beside this list
  * (same-ask-tree.ts, both callers). Read only while the experiment is on; empty when anything cannot be read.
@@ -254,7 +255,9 @@ export async function treeThreadAsksOf(taskId: string, everything: readonly Task
     const { isSignInCard } = await import('./human-inbox/sign-in-card.js');
     const { signInLettersNamed } = await import('./sessions/letter-pointer.js');
     const out: TreeAsk[] = [];
-    for (const { task, relation } of nodes.slice(0, THREAD_NODES_MAX)) {
+    const places = { org: THREAD_NODES_MAX, plain: THREAD_NODES_MAX };
+    for (const { task, relation } of nodes) {
+      if (places[task.org_role ? 'org' : 'plain']-- <= 0) continue;
       const file = await readThreads(task.id).catch(() => null);
       for (const t of file?.threads ?? []) {
         if (!cardStillAsks(t) || t.reportAsk || snoozedNow(t)) continue;

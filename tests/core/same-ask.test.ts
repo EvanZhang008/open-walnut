@@ -165,6 +165,17 @@ describe('the turn-end report', () => {
     expect(plain).not.toHaveProperty('ask_distinct')
     expect(plain.ask).toBe('Create the accounts?')
   })
+
+  it.each([
+    ['different from th-7e4a0001', true], ['"different" from abcd1234-5678', true], ['**different**, th-7e4a0001 is about gravel', true],
+    ['none: th-7e4a0001 is about gravel', false], ['None of these (lt-20260101-abcdef, rq-0123456789ab)', false],
+  ])('a line that opens with its word on them all names no place, whatever id follows: %s', (line, distinct) => {
+    const r = readStatusReport(`${base}FOR_USER_ASK_SAME: ${line}\n`)!
+    expect(r).not.toHaveProperty('same_as')
+    expect(r).not.toHaveProperty('same_as_request')
+    expect(!!r.ask_distinct).toBe(distinct)
+    expect(r.ask).toBe('Create the accounts?')
+  })
 })
 
 describe('askKey', () => {

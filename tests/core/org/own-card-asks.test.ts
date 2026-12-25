@@ -115,6 +115,14 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(await turnEnds(answerOf(AGAIN), null)).toEqual([])
   })
 
+  it.each(['different from <card>, which is about the posts', '"different" from <card>', 'none: <card> is about the posts'])('its word before the card\'s id: %s, and both show', async (says) => {
+    await card()
+    expect(await turnEnds(answerOf(AGAIN), `FOR_USER_STATE: needs-you\nFOR_USER_ASK_SAME: ${says.replace('<card>', T)}`)).toHaveLength(1)
+    expect((await task()).status_report.ask).toBe(AGAIN)
+    expect(await asking()).toHaveLength(2)
+    expect(await turnEnds(answerOf(AGAIN), null)).toEqual([])
+  })
+
   it('only the card\'s id, the question left out: that card alone, and the question comes back when the card stops asking unanswered', async () => {
     await card()
     expect(await turnEnds(answerOf(AGAIN), `FOR_USER_STATE: needs-you\n**FOR_USER_ASK_SAME:** ${T}`)).toHaveLength(1)

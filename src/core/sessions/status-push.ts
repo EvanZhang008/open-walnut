@@ -363,7 +363,7 @@ export async function pendingLiveStatusNote(sessionId: string, now = Date.now())
     return [t.id, { line: `- "${clip(t.title).replace(/"/g, "'")}" (${t.id}): ${live.label}.${words}`,
       state: live.state, error: live.state === 'needs' && t.user_status?.source === 'error' && !t.user_status?.transient, ...(live.machine ? { machine: true } : {}) }];
   }));
-  return pendingRiding(sessionId, now, current);
+  return pendingRiding(sessionId, now, current, await (await import('./waits-on-card.js')).untrueWaits(keys));
 }
 
 /** The stored status lines, for synchronous readers. Delivery uses pendingLiveStatusNote. */

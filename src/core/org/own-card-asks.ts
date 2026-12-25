@@ -85,7 +85,7 @@ export async function askAgainBesideOwnCard<R extends StatusReport>(o: {
   try {
     const { cards } = await besideNow(o.taskId, o.report);
     if (!cards.length || o.turnRunning?.()) return keep;
-    const { repeatAskRetry, sameWordAlone } = await import('../ask-repeat.js');
+    const { repeatAskRetry, sameWordAlone, unsaidAsk } = await import('../ask-repeat.js');
     const line = `Cards of your own threads already wait on his decision: ${named(cards)}. ${ONCE} `
       + 'If one of them asks this decision, however it is worded, write that card\'s id in FOR_USER_ASK_SAME, whatever you wrote there before: it stays on that card alone. '
       + 'If it is another decision than every one of these, FOR_USER_ASK_SAME is "different".';
@@ -95,10 +95,9 @@ export async function askAgainBesideOwnCard<R extends StatusReport>(o: {
       taskId: o.taskId, sessionId: o.sessionId, cards: cards.map((c) => c.id), said: !read ? 'nothing' : read.same_as ? 'the same' : asksOwn(read) ? 'another' : 'no ask',
     });
     // Its word on these cards counts though its answer left the question out or cut it short: that is then the one it asked first.
-    const word = sameWordAlone(heard, read);
-    const same = cards.find((c) => word.includes(c.id));
-    if (same) return { report: { ...o.report, same_as: same.id } };
-    if (/^different\b/.test(word)) tell(o.taskId, cards);
+    const { card, apart } = sameWordAlone(heard, read, cards.map((c) => c.id));
+    if (card) return { report: { ...o.report, same_as: card } };
+    if (apart === 'different' || (apart && unsaidAsk(read))) tell(o.taskId, cards);
     else if (read) { if (asksOwn(read)) tell(o.taskId, cards); return { report: read, lines: heard }; }
     return keep;
   } catch (err) {

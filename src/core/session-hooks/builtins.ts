@@ -44,6 +44,7 @@ import { lastTurnEnd, latestEnd, noteTurnEnd, persistTurnEnd, resetTurnEnds, SAM
 import { settleAnnouncer } from '../sessions/turn-end-announcers.js';
 import { detachTurnWork } from './detached-turn-work.js';
 import { armStatusQuestion, cancelStatusQuestion, statusQuestionOwns, applyStatusAnswer, routerScopedStatus } from '../sessions/status-question.js';
+import { wordOnAll } from '../sessions/status-marker.js';
 import { sentByPerson } from '../sessions/send-sent-by.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { LETTER_ID_SRC } from '../../lib/letter-id-shape.js';
@@ -648,7 +649,8 @@ export function readStatusReport(report: string, now: Date = new Date()): Status
     const card = /\b(th-[0-9a-f]{6,32})\b/i.exec(same)?.[1];
     // An open letter (sessions/letter-pointer.ts): read first, since its id holds what reads as a task's.
     const letter = LETTER_NAMED.exec(same)?.[0];
-    if (/^different\b/i.test(same)) out.ask_distinct = true;
+    const apart = wordOnAll(same);
+    if (apart) { if (apart === 'different') out.ask_distinct = true; }
     else if (request) out.same_as_request = request.toLowerCase();
     else if (letter) out.same_as = letter.toLowerCase();
     else if (card) out.same_as = card.toLowerCase();

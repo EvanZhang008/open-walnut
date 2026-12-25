@@ -565,6 +565,7 @@ describe('every path that tells an ask changed compares the decision', () => {
       'src/core/org/thread-reply.ts': 'rides a line telling the owner his reply answers an older ask, no ask of the user',
       'src/core/sessions/status-question.ts': 'rides one line telling a session the place its status answer named as asking its decision is no pointer, once per decision and place, no ask of the user',
       'src/core/ask-repeat.ts': 'rides one line telling a session with no CLI alive where he answered the ask it left out of its status answer, no ask of the user',
+      'src/core/sessions/waits-on-card.ts': 'rides one line telling a session which card the ask it left there itself waits on, only while that is true, no ask of the user',
       'src/core/org/thread-ack.ts': 'keeps a thread he acknowledged pending through updateThread and rides a line that he knows it, no ask of the user',
       'src/core/org/reply-card-told.ts': 'rides a line telling the session which of its card lines were not written and why, no ask of the user',
       'src/core/org/thread-answered-notes.ts': 'rides a line telling a lead he answered a thread below, no ask of the user',

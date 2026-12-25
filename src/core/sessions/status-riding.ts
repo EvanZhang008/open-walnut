@@ -306,13 +306,14 @@ export function renderItems(items: Iterable<Item>): string {
   return [...(lines.length || asks.length ? [statusText(lines, asks)] : []), ...notices].join('\n\n');
 }
 
-/** What waits for a session's next message, or null. `markTold` once the message holding it is queued. */
-export function pendingRiding(sessionId: string, now = Date.now(), current?: ReadonlyMap<string, { line: string; state: string; error: boolean; machine?: boolean }>): { text: string; markTold: () => void } | null {
+/** What waits for a session's next message, or null. `markTold` once the message holding it is queued. `untrue`: the keys left out of this one (waits-on-card.ts). */
+export function pendingRiding(sessionId: string, now = Date.now(), current?: ReadonlyMap<string, { line: string; state: string; error: boolean; machine?: boolean }>, untrue?: ReadonlySet<string>): { text: string; markTold: () => void } | null {
   const held = riding.get(sessionId);
   if (!held) return null;
   for (const [id, v] of held) if (now - v.at > RIDE_MAX_MS) held.delete(id);
   if (held.size === 0) { riding.delete(sessionId); return null; }
-  const snapshot = new Map([...held].map(([id, v]) => [id, { item: v, at: v.at }] as const));
+  const snapshot = new Map([...held].filter(([id]) => !untrue?.has(id)).map(([id, v]) => [id, { item: v, at: v.at }] as const));
+  if (!snapshot.size) return null;
   const items = [...snapshot].map(([id, s]) => {
     const live = current?.get(id);
     if (!live) return s.item;

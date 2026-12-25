@@ -92,7 +92,7 @@
  */
 import { tasksByIdOf } from './task-tree-index.js';
 import { log } from '../logging/index.js';
-import { markerRe } from './sessions/status-marker.js';
+import { markerRe, wordOnAll } from './sessions/status-marker.js';
 import type { ProjectRecord, Task } from './types.js';
 import type { OrgThread } from './org/threads-model.js';
 import { decisionNamedIn, decisionReply } from './org/thread-answer-facts.js';
@@ -451,18 +451,21 @@ async function repeatByMeaning(read: Lookup, asks: readonly AskWords[], nowMs?: 
   for (const open of [false, true]) {
     // The cards above it first, of any age and with no word in common (as the op doors list them); then the rest by words.
     const rank = (a: HisAnswer) => (open ? read.tree.get(treeKey(a.node, a.threadId)) : undefined);
-    const above = read.answers.filter((a) => !!a.open === open && rank(a) !== undefined).sort((x, y) => rank(x)! - rank(y)!);
-    const listed = [...above, ...meaningCandidates(asks, read.answers.filter((a) => !!a.open === open && rank(a) === undefined), MEANING_LIST_MAX, nowMs)].slice(0, MEANING_LIST_MAX);
-    if (!listed.length) continue;
-    const list: TreeAsk[] = listed.map((a) => ({
-      taskId: a.node, title: read.byId.get(a.node)?.title ?? a.node, ask: a.ask, ...(a.threadId ? { where: 'thread' as const, threadId: a.threadId, threadTitle: a.title } : { where: 'status' as const }), at: a.at, relation: 'elsewhere',
-      ...(open ? {} : { answered: a.chose }),
-      // What he reads under an open question names what it is about when its headline does not.
-      ...(a.more ? { detail: a.more } : {}),
-    }));
-    const hit = await sameAskByMeaning(read.writer.id, words, list);
-    const answer = hit && listed.find((a) => a.node === hit.taskId && (a.threadId || undefined) === hit.threadId);
-    if (answer) return { level: 'meaning', answer };
+    const above = read.answers.filter((a) => !!a.open === open && rank(a) !== undefined).sort((x, y) => rank(x)! - rank(y)!).slice(0, MEANING_LIST_MAX);
+    const all = [...above, ...meaningCandidates(asks, read.answers.filter((a) => !!a.open === open && !above.includes(a)), MEANING_LIST_MAX, nowMs)];
+    // Neither takes the other's place: past what one call lists, the rest is read in a second one.
+    for (let i = 0; i < all.length; i += MEANING_LIST_MAX) {
+      const listed = all.slice(i, i + MEANING_LIST_MAX);
+      const list: TreeAsk[] = listed.map((a) => ({
+        taskId: a.node, title: read.byId.get(a.node)?.title ?? a.node, ask: a.ask, ...(a.threadId ? { where: 'thread' as const, threadId: a.threadId, threadTitle: a.title } : { where: 'status' as const }), at: a.at, relation: 'elsewhere',
+        ...(open ? {} : { answered: a.chose }),
+        // What he reads under an open question names what it is about when its headline does not.
+        ...(a.more ? { detail: a.more } : {}),
+      }));
+      const hit = await sameAskByMeaning(read.writer.id, words, list);
+      const answer = hit && listed.find((a) => a.node === hit.taskId && (a.threadId || undefined) === hit.threadId);
+      if (answer) return { level: 'meaning', answer };
+    }
   }
   return null;
 }
@@ -549,19 +552,28 @@ async function followPlace(taskId: string, a: HisAnswer): Promise<void> {
   }
 }
 
-/** The status question asked again after a new ask that repeats a decision he answered. */
-export function repeatAskRetry(prompt: string, line: string, firstLines = ''): string {
+/** The status question asked again after a new ask that repeats a decision he answered. `byName`: `line` says what to write in each case (repeatLine `inTree`), so nothing else is said to do with the ask. */
+export function repeatAskRetry(prompt: string, line: string, firstLines = '', byName = false): string {
   const lines = firstLines.split('\n').filter((l) => /^\s*FOR_USER_[A-Z_]+:/.test(l)).join('\n').slice(0, 4_000);
-  return `${prompt}\n\nYour FOR_USER_ASK is not shown to the user yet. ${line} Answer every line again, the same as before except the ask: `
-    + `leave it out (with the state that is true without it) when that covers it, or keep it when it is another decision (kept, it is shown).${lines ? `\nYour answer was:\n${lines}` : ''}`;
+  return `${prompt}\n\nYour FOR_USER_ASK is not shown to the user yet. ${line} Answer every line again, the same as before except `
+    + `${byName ? 'these two' : 'the ask: leave it out (with the state that is true without it) when that covers it, or keep it when it is another decision (kept, it is shown)'}.${lines ? `\nYour answer was:\n${lines}` : ''}`;
 }
 
 /**
- * The place an answer to repeatAskRetry names in FOR_USER_ASK_SAME though it left its question out or cut it
- * short (`read` then holds no ask, so no place): lower case, '' when it asks one or names none. Pure.
+ * What an answer to repeatAskRetry says in FOR_USER_ASK_SAME though it left its question out or cut it short
+ * (`read` then holds no ask, so no place): the one of `cards` it names, or `apart`, its word that it is none
+ * of them (wordOnAll). Neither when it asks one. Pure.
  */
-export const sameWordAlone = (answer: string, read: Pick<StatusReport, 'ask'> | null): string =>
-  (read?.ask ? '' : markerRe('FOR_USER_ASK_SAME', 'm').exec(answer)?.[1]?.toLowerCase() ?? '');
+export function sameWordAlone(answer: string, read: Pick<StatusReport, 'ask'> | null, cards: readonly string[]): { card?: string; apart?: 'different' | 'none' } {
+  const line = read?.ask ? '' : markerRe('FOR_USER_ASK_SAME', 'm').exec(answer)?.[1]?.toLowerCase() ?? '';
+  const apart = wordOnAll(line);
+  const card = apart ? undefined : cards.find((id) => line.includes(id));
+  return { ...(card ? { card } : {}), ...(apart ? { apart } : {}) };
+}
+
+/** The answer still asks him, but its question is not there to read: left out, or its kind cut short. Pure. */
+export const unsaidAsk = (read: Pick<StatusReport, 'state' | 'ask' | 'kindless_ask'> | null): boolean =>
+  !!read && !read.ask?.trim() && (read.state === 'needs' || read.kindless_ask === true);
 
 /**
  * The session hears, in its conversation, where he answered the ask it left out when asked again: a
@@ -583,10 +595,10 @@ async function tellAnswered(taskId: string, sessionId: string, ask: string, line
   }
 }
 
-/** Where its ask waits, for a session that pointed it at a card in a side question: a line on its next message, which the note with his answer takes back (sessions/card-answered.ts). Starts no turn. */
+/** Where its ask waits, for a session that pointed it at a card in a side question: a line on its next message, while the stored report points there (sessions/waits-on-card.ts). */
 async function tellPointed(taskId: string, sessionId: string, ask: string, found: RepeatFound): Promise<void> {
-  const { rideLine } = await import('./sessions/status-riding.js');
-  rideLine(sessionId, `same-as:${taskId}`, `- Your ask to the user "${clip(ask, 160)}" waits on the card "${clip(found.answer.title, 60)}" (${found.answer.threadId}) of ${clip(found.nodeTitle, 40)} (${found.answer.node}), which you named as the same decision: he answers it there, and you are told his answer.`);
+  const { rideWaitsOn } = await import('./sessions/waits-on-card.js');
+  await rideWaitsOn(sessionId, taskId, found.answer.threadId, `- Your ask to the user "${clip(ask, 160)}" waits on the card "${clip(found.answer.title, 60)}" (${found.answer.threadId}) of ${clip(found.nodeTitle, 40)} (${found.answer.node}), which you named as the same decision: he answers it there, and you are told his answer.`);
 }
 
 /**
@@ -622,8 +634,8 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
       { text: r.ask, ...(options.length ? { options } : {}), decisionId: r.ask_id ?? null },
       ...(r.ask_more?.trim() ? [{ text: r.ask_more, exact: true as const }] : []),
     ], { standing, tree: !r.same_as });
-    // It names that very place already: nothing to ask it about.
-    if (!found || (r.same_as && [found.answer.threadId, found.answer.node].includes(r.same_as))) return keep;
+    // It names that very place already, which asks him still: nothing to ask it about. One he answered there meanwhile is told like any other.
+    if (!found || (found.answer.open && r.same_as && [found.answer.threadId, found.answer.node].includes(r.same_as))) return keep;
     const key = spentKey(opts.taskId, found.answer);
     if (spent.has(key)) { if (!found.answer.open) await followHisPick(opts.taskId, found.answer, false); return keep; }
     if (opts.midTurn || opts.turnRunning?.()) {
@@ -632,7 +644,7 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     }
     spend(key);
     const line = repeatLine(found, found.nodeTitle);
-    const again = (await opts.ask(repeatAskRetry(opts.prompt, line, opts.answer)).catch(() => '')).trim();
+    const again = (await opts.ask(repeatAskRetry(opts.prompt, line, opts.answer, !!found.inTree)).catch(() => '')).trim();
     // A turn started while it was asked: nothing is stored and nothing is spent, that turn's own end is asked.
     if (opts.turnRunning?.()) {
       spent.delete(key);
@@ -641,16 +653,19 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     }
     const said = again ? opts.read(again) : null;
     const card = found.inTree ? found.answer.threadId : '';
-    const pointed = !!card && (said?.same_as === card || sameWordAlone(again, said).includes(card));
+    const word = sameWordAlone(again, said, card ? [card] : []);
+    const pointed = !!card && (said?.same_as === card || word.card === card);
+    // It says it is another decision, its question left out or cut short: the one it asked first stands.
+    const apart = !pointed && !!word.apart && unsaidAsk(said);
     // Its word on the card counts though its answer left the question out: that is then the one it asked first.
     const reread: R | null = pointed && !said?.ask ? { ...r, same_as: card } : said;
     const stillAsks = !!reread && reread.state === 'needs' && !!reread.ask?.trim();
     // The second answer leaves the ask out, keeps it, or asks it in words that say how it differs.
-    const adopted = reread;
+    const adopted = apart ? null : reread;
     log.session.info('ask-repeat: the status answer asks a decision he answered, asked once more', {
       taskId: opts.taskId, sessionId: opts.sessionId, node: found.answer.node, threadId: found.answer.threadId, level: found.level, standing, kept: pointed ? 'the card it points at' : adopted ? (stillAsks ? 'the ask' : 'no ask') : 'the first answer',
     });
-    if (!adopted) return keep;
+    if (!adopted) return apart && word.apart === 'different' && !r.same_as ? { report: { ...r, ask_distinct: true } } : keep;
     if (pointed) {
       // One decision, not an ask kept beside the card: said again later with no card named, it is asked about again.
       spent.delete(key);
@@ -660,10 +675,12 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     // It left the ask out: a native session heard that only in a side question, so it is told in its
     // conversation, once the report is stored (the turn that note starts reads the stored status).
     const tells = !stillAsks && !opts.inConversation;
+    // Said there, it fills in no status line: what to do about a card above is what is done about any other place.
+    const there = found.inTree ? repeatLine({ level: found.level, answer: found.answer }, found.nodeTitle) : line;
     if (!stillAsks && !found.answer.open) await followHisPick(opts.taskId, found.answer, true);
     // It left its ask to a place that asks it now: told again when that place stops asking it.
     if (!stillAsks && found.answer.open) await followPlace(opts.taskId, found.answer);
-    return { report: adopted, lines: again, ...(tells ? { after: async () => { await tellAnswered(opts.taskId, opts.sessionId, r.ask!, line, key, !!found.answer.open); } } : {}) };
+    return { report: adopted, lines: again, ...(tells ? { after: async () => { await tellAnswered(opts.taskId, opts.sessionId, r.ask!, there, key, !!found.answer.open); } } : {}) };
   } catch (err) {
     log.session.debug('ask-repeat: the turn-end check failed, the answer is kept', { taskId: opts.taskId, error: err instanceof Error ? err.message : String(err) });
     return keep;

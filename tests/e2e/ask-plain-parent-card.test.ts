@@ -38,7 +38,9 @@ import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-stat
 import { writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { replyOnThread } from '../../src/core/org/thread-reply.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
-import { pendingRiding } from '../../src/core/sessions/status-riding.js'
+import { pendingLiveStatusNote } from '../../src/core/sessions/status-push.js'
+import { sendPointerNote } from '../../src/core/sessions/card-answered.js'
+import { sendMessageToSession } from '../../src/core/session-message-queue.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
 import { clearMeaningCache, meaningCheckOn, setMeaningJudgeOverride } from '../../src/core/same-ask-meaning.js'
@@ -121,6 +123,20 @@ async function settle(): Promise<void> {
   await settleUserStatusSync()
 }
 const toldOn = (sid: string) => sent.filter((m) => m.sid === sid)
+/** What Walnut puts in front of the session's next message. */
+const nextNote = async (sid: string): Promise<string> => (await pendingLiveStatusNote(sid))?.text ?? ''
+const WAITS = 'Your ask to the user'
+/** Its own ask is on him, in its words. */
+async function asksHimItself(sub: Made, ask = OWN_ASK): Promise<void> {
+  await settle()
+  const t = await getTask(sub.id)
+  expect(t.status_report?.decision_owner).toBeUndefined()
+  expect(t.user_status).toMatchObject({ state: 'needs', ask })
+}
+const closeCard = (parent: Made, threadId: string, askId: string, tasks: string[]) => {
+  const at = new Date().toISOString()
+  return putCard(parent.id, { ...card(parent.id, threadId, askId, tasks), state: 'answered', updatedAt: at, closed: { how: 'dropped', at, by: `task:${parent.id}` } } as unknown as OrgThread)
+}
 
 /** The subtask's own ask is off him, and its status waits on the parent's card. */
 async function waitsOnCard(sub: Made, parent: Made, threadId: string): Promise<void> {
@@ -197,9 +213,13 @@ describe('a subtask\'s turn ends asking what a card of its plain parent asks him
     expect(asked[1]).toContain(parent.id)
     await waitsOnCard(sub, parent, threadId)
     // It pointed at the card in a side question: its next message says where its ask waits, until his answer does.
-    expect(pendingRiding(sub.sid)?.text).toContain(`(${threadId}) of Terrace rebuild (${parent.id})`)
+    expect(await nextNote(sub.sid)).toContain(`(${threadId}) of Terrace rebuild (${parent.id})`)
+    // One thing to do with the ask, never two: name the card, or say "different".
+    expect(asked[1]).toContain(`write ${threadId} in FOR_USER_ASK_SAME`)
+    expect(asked[1]).not.toContain('leave it out')
+    expect(asked[1]).not.toContain('it is shown')
     await hisAnswerReaches(sub, parent, threadId, askId)
-    expect(pendingRiding(sub.sid)?.text ?? '').not.toContain('Your ask to the user')
+    expect(await nextNote(sub.sid)).not.toContain(WAITS)
   })
 
   it('the parent is in a turn of its own at that moment: the same', async () => {
@@ -242,10 +262,90 @@ describe('a subtask\'s turn ends asking what a card of its plain parent asks him
     answers(sub, asking(OWN_ASK), namesTheCard)
     expect(await askStatus(sub.id, sub.sid, Date.now())).toBe(true)
     await waitsOnCard(sub, parent, 'th-7e4a0009')
-    const at = new Date().toISOString()
-    await putCard(parent.id, { ...card(parent.id, 'th-7e4a0009', 'ask-wall0009', [sub.id]), state: 'answered', updatedAt: at, closed: { how: 'dropped', at, by: `task:${parent.id}` } } as unknown as OrgThread)
+    expect(await nextNote(sub.sid)).toContain(WAITS)
+    await closeCard(parent, 'th-7e4a0009', 'ask-wall0009', [sub.id])
+    // Read as it is sent: his next words to the subtask do not come behind "he answers it on that card".
+    expect(await nextNote(sub.sid)).not.toContain(WAITS)
     await settle()
     expect((await getTask(sub.id)).user_status).toMatchObject({ state: 'needs', ask: OWN_ASK })
+    expect(await nextNote(sub.sid)).not.toContain(WAITS)
+  })
+
+  it('the card ends while the session is asked again: its ask is on him, and it is not told that it waits there', async () => {
+    const { parent, sub } = await family('th-7e4a0010', 'ask-wall0010')
+    let ended: Promise<unknown> | undefined
+    answers(sub, asking(OWN_ASK), (q) => { ended = closeCard(parent, 'th-7e4a0010', 'ask-wall0010', [sub.id]); return namesTheCard(q) })
+    // The answer reaches Walnut after the card's end does.
+    const side = (sessionRunner as unknown as { sessions: Map<string, { askSideQuestion: (q: string) => Promise<string> }> }).sessions.get(sub.sid)!
+    const say = side.askSideQuestion
+    side.askSideQuestion = async (q) => { const a = await say(q); await ended; return a }
+    expect(await askStatus(sub.id, sub.sid, Date.now())).toBe(true)
+    await asksHimItself(sub)
+    const note = await nextNote(sub.sid)
+    expect(note).not.toContain(WAITS)
+    // What is true is said, and stays said: the place it named does not hold.
+    expect(note).toContain('it does not hold')
+  })
+
+  it('the session wrote its own report in that turn, which stands: it is not told that it waits on the card', async () => {
+    const { sub } = await family('th-7e4a0011', 'ask-wall0011')
+    const OTHER = 'Order forty more seed trays for the spring sowing, or reuse the cracked ones?'
+    const put = await call('PUT', `/api/v1/tasks/${sub.id}/report`, { state: 'needs', ask: OTHER, ask_more: 'Half of the trays are cracked. I recommend forty new ones: the old ones leak on the shelf.', user_kind: 'spending', user_kind_why: 'It buys trays' }, sub.sid)
+    expect(put.status, put.text).toBe(200)
+    answers(sub, asking(OWN_ASK), namesTheCard)
+    expect(await askStatus(sub.id, sub.sid, Date.now())).toBe(true)
+    await asksHimItself(sub, OTHER)
+    expect(await nextNote(sub.sid)).not.toContain(WAITS)
+  })
+
+  it('a note about another card, or one that does not reach the session, leaves the line on this card', async () => {
+    const { parent, sub } = await family('th-7e4a0012', 'ask-wall0012')
+    answers(sub, asking(OWN_ASK), namesTheCard)
+    expect(await askStatus(sub.id, sub.sid, Date.now())).toBe(true)
+    await waitsOnCard(sub, parent, 'th-7e4a0012')
+    const noteOn = async (threadId: string) => sendPointerNote(await getTask(sub.id), sub.sid, { from: 'Walnut', note: 'a card', body: `News of the card ${threadId}.` }, { holder: parent.id, threadId })
+    expect(await noteOn('th-7e4affff')).toBe(true)
+    expect(await nextNote(sub.sid)).toContain(WAITS)
+    vi.mocked(sendMessageToSession).mockRejectedValueOnce(new Error('no link to the host'))
+    expect(await noteOn('th-7e4a0012')).toBe(false)
+    expect(await nextNote(sub.sid)).toContain(WAITS)
+    // The one that reaches it says how that card went: the line is over.
+    expect(await noteOn('th-7e4a0012')).toBe(true)
+    expect(await nextNote(sub.sid)).not.toContain(WAITS)
+  })
+
+  // Asked once more, a session often cuts its question short: what it says of the card is read before any id beside it.
+  it.each([
+    ['its kind cut short', '7e4a0013', 'different from th-7e4a0013, which is about gravel', (a: string) => a.replace('user_own: only', 'as said: only')],
+    ['its question left out', '7e4a0014', 'different from th-7e4a0014', (a: string) => a.replace(/^FOR_USER_ASK: .*\n/m, '')],
+    ['the word in quotes', '7e4a0015', '"different" from th-7e4a0015', (a: string) => a],
+    ['the word in quotes, its kind cut short', '7e4a0016', '**"Different"** from th-7e4a0016', (a: string) => a.replace('user_own: only', 'as said: only')],
+    ['"none" of them', '7e4a0017', 'none: th-7e4a0017 is about gravel', (a: string) => a],
+  ])('"different" with the card\'s id beside it, %s: its ask is on him', async (_what, no, same, cut) => {
+    const { sub } = await family(`th-${no}`, `ask-wall${no.slice(-4)}`)
+    const asked = answers(sub, asking(OWN_ASK), cut(asking(OWN_ASK, same)))
+    expect(await askStatus(sub.id, sub.sid, Date.now())).toBe(true)
+    expect(asked).toHaveLength(2)
+    await asksHimItself(sub)
+    expect(`${toldOn(sub.sid).map((m) => m.text).join('\n')}\n${await nextNote(sub.sid)}`).not.toContain(`th-${no}`)
+  })
+
+  it('he presses an option while the session names the card: it is asked once more with what he chose, and the question is not his again', async () => {
+    const { parent, sub } = await family('th-7e4a0018', 'ask-wall0018')
+    const ask = `${OWN_ASK.slice(0, -1)} from the wall?`
+    let pressed: Promise<unknown> | undefined
+    const asked = answers(sub, () => {
+      pressed = replyOnThread({ viewer: parent.id, node: parent.id, threadId: 'th-7e4a0018', text: 'Lay the gravel', askId: 'ask-wall0018', by: 'human', at: new Date().toISOString() })
+      return asking(ask, 'th-7e4a0018')
+    }, WORKING)
+    const side = (sessionRunner as unknown as { sessions: Map<string, { askSideQuestion: (q: string) => Promise<string> }> }).sessions.get(sub.sid)!
+    const say = side.askSideQuestion
+    side.askSideQuestion = async (q) => { const a = await say(q); await pressed; return a }
+    expect(await askStatus(sub.id, sub.sid, Date.now())).toBe(true)
+    expect(asked).toHaveLength(2)
+    expect(asked[1]).toContain('he chose "Lay the gravel"')
+    await settle()
+    expect((await getTask(sub.id)).user_status?.state).not.toBe('needs')
   })
 
   it('it says it is another decision: its ask is put on him as it said it', async () => {
@@ -263,9 +363,11 @@ describe('a subtask\'s turn ends asking what a card of its plain parent asks him
     expect(await askStatus(sub.id, sub.sid, Date.now())).toBe(true)
     await settle()
     expect((await getTask(sub.id)).user_status?.state).not.toBe('needs')
-    const told = `${toldOn(sub.sid).map((m) => m.text).join('\n')}\n${pendingRiding(sub.sid)?.text ?? ''}`
+    const told = `${toldOn(sub.sid).map((m) => m.text).join('\n')}\n${await nextNote(sub.sid)}`
     expect(told).toContain('th-7e4a0007')
     expect(told).toContain(parent.id)
+    // A conversation has no such line to fill in.
+    expect(told).not.toContain('FOR_USER_ASK')
   })
 })
 

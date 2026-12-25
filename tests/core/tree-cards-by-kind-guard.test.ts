@@ -40,12 +40,12 @@ const plain = async (title: string, over: Record<string, unknown> = {}, parent?:
   return id
 }
 /** A card of `owner` that asks him since an hour ago, about `tasks`; its id. */
-async function card(owner: string, tasks: string[] = []): Promise<string> {
+async function card(owner: string, tasks: string[] = [], ask?: string): Promise<string> {
   n += 1
   const id = `th-7ee0${String(n).padStart(4, '0')}`
   const at = new Date(Date.now() - 3_600_000).toISOString()
   await writeThreadsFor(owner, (cur) => ({ file: { ...cur, threads: [...cur.threads, {
-    id, title: `Wall ${n}`, titled: true, ask: `Lay gravel under wall ${n}, or leave the clay?`, state: 'needs', tasks, needsAt: at, createdAt: at, updatedAt: at, by: `task:${owner}`,
+    id, title: `Wall ${n}`, titled: true, ask: ask ?? `Lay gravel under wall ${n}, or leave the clay?`, state: 'needs', tasks, needsAt: at, createdAt: at, updatedAt: at, by: `task:${owner}`,
     opener: { text: 'The wall leans.', at, from: 'node', by: `task:${owner}` }, messages: [],
   } as unknown as OrgThread] }, out: null }))
   return id
@@ -110,6 +110,49 @@ describe('every kind of task that keeps Threads', () => {
       expect(seen, `the turn-end door reads ${id}`).toContain(rows.find((t) => t.id === id)!.ask!)
       expect(question, `the status question names ${id}`).toContain(`its card ${id} `)
     }
+  })
+})
+
+describe('the cards read before plain tasks above were (2026-12-25)', () => {
+  /** Main over a VP over a lead, and five plain levels with Threads on under it, each with a card; the writer below them. */
+  async function deep(): Promise<{ org: string[]; plains: string[]; writer: string; vp: string }> {
+    const main = await HOLDERS['the main agent']!.make()
+    const vp = await HOLDERS['a VP']!.make()
+    const lead = await HOLDERS['a lead']!.make()
+    await updateTaskRaw(vp, { parent_task_id: main } as never, { source: 'test' })
+    await updateTaskRaw(lead, { parent_task_id: vp } as never, { source: 'test' })
+    let above = lead
+    const plains: string[] = []
+    for (let i = 0; i < 5; i++) { above = await plain(`Level ${i}`, { threads_on: true }, above); plains.unshift(await card(above)) }
+    return { org: [await card(lead), await card(vp), await card(main)], plains, writer: await plain('Deepest', {}, above), vp }
+  }
+
+  it('a lead\'s, a VP\'s and Main\'s are still read behind any number of plain tasks with cards of their own, of which the nearest four are', async () => {
+    const { org, plains, writer } = await deep()
+    const at = await listed(writer)
+    for (const id of org) expect(at).toContain(id)
+    expect(at.filter((id) => plains.includes(id!))).toEqual(plains.slice(0, 4))
+  })
+
+  it('another team\'s card found by its words is still read at the turn end behind more cards above than one list holds', async () => {
+    const { vp, writer } = await deep()
+    for (let i = 0; i < 9; i++) await card(vp)
+    const other = await plain('Pebble order', { threads_on: true, project: 'Quarry' })
+    const asks = Array.from({ length: 8 }, (_, i) => `Order the pebbles for terrace edge ${i} this month, or wait?`)
+    for (const ask of asks) await card(other, [], ask)
+    const seen = await readAtTurnEnd(writer)
+    for (const ask of asks) expect(seen).toContain(ask)
+    // The nearest card above is read too, and no one list is longer than the check reads.
+    expect(seen).toContain('Level 4')
+    expect(seen).not.toMatch(/^9\. From /m)
+    await updateTaskRaw(other, { phase: 'COMPLETE' } as never, { source: 'test' })
+  })
+
+  it('with few cards the model is asked once', async () => {
+    const top = await plain('Pergola', { threads_on: true, project: 'Pergolas' })
+    await card(top)
+    const writer = await plain('Pergola posts', { project: 'Pergolas' }, top)
+    expect((await readAtTurnEnd(writer)).match(/ new request\n/g)).toHaveLength(1)
   })
 })
 
