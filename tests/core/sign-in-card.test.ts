@@ -16,7 +16,7 @@ vi.mock('../../src/core/push/thread-push.js', async (orig) => ({
 import { WALNUT_HOME } from '../../src/constants.js'
 import { saveConfig } from '../../src/core/config-manager.js'
 import { getLetter, narrowSignIn, sendLetterOnce, setLetterState } from '../../src/core/human-inbox/store.js'
-import { isSignInCard, signInCardId, syncSignInCard } from '../../src/core/human-inbox/sign-in-card.js'
+import { endedCard, isSignInCard, shownCard, signInCardId, syncSignInCard } from '../../src/core/human-inbox/sign-in-card.js'
 import { refreshSignInLetters } from '../../src/core/human-inbox/sign-in-refresh.js'
 import { clearRenewedSignIns } from '../../src/core/human-inbox/sign-in-renewed.js'
 import { startLetterThreads } from '../../src/core/human-inbox/letter-threads.js'
@@ -251,5 +251,20 @@ describe('the sign-ins he owes, one card on the main agent\'s Threads', () => {
     await sendLetterOnce({ subject: 'Sign in on cloudbox', type: 'review', markdown: 'x', credentialAsk: { host: 'cloudbox', kind: 'login' }, sender: { sessionId: 'external' } }, { quiet: true })
     await syncSignInCard({ now: Date.now() + 13 * HOUR })
     expect(await cards()).toHaveLength(0)
+  })
+  it('written over words the main agent put on it, it keeps nothing that stood beside those', () => {
+    const [at, next] = ['2026-12-24T03:00:00.000Z', '2026-12-24T04:00:00.000Z']
+    const talk = {
+      id: signInCardId('letter-a'), title: 'Sign in on the Mac', state: 'needs', messages: [], opener: { text: 'Sign in on the Mac', at, from: 'letter', ref: 'letter-a', by: 'agent' },
+      reply: 'The start of a long note.', replyAt: at, replyWhole: 'The start of a long note. And its end.', replyKey: 'garden', replyEarlier: 'An older note.', reply_by: 'task:garden-lead', reply_sid: 'garden-session', reply_host: 'cloudbox',
+      createdAt: at, updatedAt: at, by: 'agent',
+    } as unknown as OrgThread
+    const words = { title: 'Sign in on two machines', reply: 'On the Mac, run acmelogin.' }
+    const shown = shownCard(talk, words, ['letter-a'], next)!
+    // Rewritten, it is no news: the time it was asked at stays.
+    expect(shown).toMatchObject({ state: 'needs', reply: words.reply, replyAt: at, reply_by: 'agent' })
+    const ended = endedCard(talk, words, next)
+    expect(ended).toMatchObject({ state: 'answered', reply: words.reply, replyAt: next, reply_by: 'agent', closed: { how: 'dropped', by: 'agent' } })
+    for (const t of [shown, ended]) for (const k of ['replyWhole', 'replyKey', 'replyEarlier', 'reply_sid', 'reply_host']) expect(t).not.toHaveProperty(k)
   })
 })
