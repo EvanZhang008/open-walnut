@@ -21,25 +21,35 @@
 import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
 import type { OrgThread } from './threads-model.js';
-import { askKey, sameAskReasonOf, SAME_ASK_REASON_MIN } from '../same-ask.js';
+import { askKey, readsPlace, sameAskReasonOf, SAME_ASK_REASON_MIN } from '../same-ask.js';
 import { readDeclared } from '../ask-decision.js';
 import { asideNotByHim, askedOnThreads, asksOwn, needsThreadOf, reportWords } from './card-decision.js';
 import { replyTagOn } from './reply-card-switch.js';
 import { log } from '../../logging/index.js';
 
-export interface OwnCard { id: string; title: string; ask: string }
+export interface OwnCard { id: string; title: string; ask: string; /** The tasks it lists: whether its words may be told is asked of them too. */ tasks?: readonly string[] }
 type Asker = Pick<Task, 'id' | 'org_role' | 'threads_on'>;
 
 /** The task's own cards that wait on his decision while `report` asks him one of its own that none of them is known to be. Pure. */
 export function ownCardsBeside(task: Asker, threads: readonly OrgThread[], report: StatusReport | null | undefined): OwnCard[] {
   if (!asksOwn(report) || needsThreadOf(threads, reportWords(report, readDeclared(report.ask_id, undefined).id))) return [];
   const seen = threads.filter((t) => !asideNotByHim(t));
-  return askedOnThreads(task, seen).map((a) => ({ id: a.thread, title: seen.find((t) => t.id === a.thread)?.title ?? '', ask: a.ask }));
+  return askedOnThreads(task, seen).map((a) => { const t = seen.find((x) => x.id === a.thread); return { id: a.thread, title: t?.title ?? '', ask: a.ask, ...(t?.tasks?.length ? { tasks: t.tasks } : {}) }; });
 }
 
 const cut = (s: string, max: number): string => { const w = s.replace(/\s+/g, ' ').trim(); return w.length > max ? `${w.slice(0, max - 1).trimEnd()}\u2026` : w; };
 const named = (cards: readonly OwnCard[]): string => cards.slice(0, 5).map((c) => `${c.id} "${cut(c.title, 80)}" asks "${cut(c.ask, 160)}"`).join('; ');
 const ONCE = 'He sees one decision once: put twice, he answers one and the other goes on waiting.';
+
+/**
+ * Whether `readerId`, which writes this report, may be told the words of a card of `taskId` that lists `tasks`: the
+ * task itself always; another task that writes for it by the one rule of a card's words (same-ask-tree.ts toldTo), else it is named by ids.
+ */
+async function mayRead(readerId: string, taskId: string, tasks?: readonly string[]): Promise<boolean> {
+  if (readerId === taskId) return true;
+  const [{ taskStoreSnapshot }, { toldTo }] = await Promise.all([import('../task-manager.js'), import('../same-ask-tree.js')]);
+  return toldTo(readerId, await taskStoreSnapshot())({ taskId, ...(tasks ? { lists: tasks } : {}) });
+}
 
 /** What the cards ask that a task was asked about already, by task, each with its own question they were told apart from: not asked about them again while that stands. A restart forgets them: asked once more. */
 const told = new Map<string, Map<string, string>>();
@@ -64,13 +74,15 @@ async function besideNow(taskId: string, report: StatusReport): Promise<{ cards:
   return { cards: [], prev };
 }
 
-/** The report door: why `report` is not stored yet, or null. `input`: what the caller sent (same_ask_reason: another decision). */
-export async function refuseBesideOwnCard(taskId: string, report: StatusReport, input: { same_ask_reason?: unknown } | null | undefined): Promise<string | null> {
+/** The report door: why `report` is not stored yet, or null. `input`: what the caller sent (same_ask_reason: another decision). `readerId`: the task that writes it, when that is another. */
+export async function refuseBesideOwnCard(taskId: string, report: StatusReport, input: { same_ask_reason?: unknown } | null | undefined, readerId = taskId): Promise<string | null> {
   const { cards } = await besideNow(taskId, report);
   if (!cards.length) return null;
   if (sameAskReasonOf(input)) { tell(taskId, cards, report.ask); return null; }
   log.task.info('own card asks: the report asks beside a card of the task that waits on him, asked back', { taskId, cards: cards.map((c) => c.id) });
-  return `Not put on the user: ${cards.length > 1 ? 'cards of this task already wait' : 'a card of this task already waits'} on his decision: ${named(cards)}. ${ONCE} `
+  const may = (await Promise.all(cards.map((c) => mayRead(readerId, taskId, c.tasks)))).every(Boolean);
+  const list = may ? named(cards) : cards.slice(0, 5).map((c) => `${c.id} (${readsPlace({ where: 'thread', threadId: c.id, taskId })} reads it)`).join('; ');
+  return `Not put on the user: ${cards.length > 1 ? 'cards of this task already wait' : 'a card of this task already waits'} on his decision: ${list}. ${ONCE} `
     + `The same decision: send this again with same_as "${cards[0]!.id}"${cards.length > 1 ? ' (the card that asks it)' : ''}, and it stays on that card alone. `
     + `Another decision: send it again with same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying how it differs.`;
 }

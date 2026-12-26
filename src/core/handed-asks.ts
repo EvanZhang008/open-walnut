@@ -17,7 +17,7 @@ import { tasksByIdOf } from './task-tree-index.js';
 import type { Task } from './types.js';
 import type { StatusReport } from './user-status.js';
 import type { SessionRequest } from './session-requests.js';
-import type { AskOutlet } from './same-ask.js';
+import type { AskOutlet, TreeAsk } from './same-ask.js';
 import { withoutCredentials } from './credential-text.js';
 
 /** How far back a request counts: the node is still on it, or told him lately. */
@@ -135,8 +135,12 @@ export function handedWordsCover(ask: string, text: string, words: (s: string) =
   return mine.filter((w) => theirs.has(w)).length / mine.length >= HANDED_ASK_WORD_SHARE;
 }
 
-/** The refusal's words. */
-export function handedAskMessage(h: HandedAsk, verb: string): string {
+/** The refusal's words. `apart`: the task that handed it, when the reader is another one that may not be told its words: ids and the call that reads them. */
+export function handedAskMessage(h: HandedAsk, verb: string, apart?: string): string {
+  if (apart) {
+    return `${verb}: the task ${apart} already handed this to the task ${h.toTaskId} to put before the user (request_get {"id":"${h.id}"} reads it). `
+      + 'Each thing is asked of him once: leave it to that node. If yours is another ask, say so in same_ask_reason.';
+  }
   return `${verb}: you already handed this to [${h.toTaskId}] ${h.toTitle.replace(/\s+/g, ' ').slice(0, 80)} to put before the user (${h.id}, at ${h.at.slice(5, 16).replace('T', ' ')} UTC): "${h.text.replace(/\s+/g, ' ').slice(0, 200)}". `
     + 'Each thing is asked of him once: wait on that node (report waiting on it) and ask it what came of it (task_send). '
     + 'If it answered that this is yours to put to him, or yours is another ask, say so in same_ask_reason.';
@@ -145,15 +149,17 @@ export function handedAskMessage(h: HandedAsk, verb: string): string {
 /**
  * Refuses a deliberate ask (a status, a letter, a card) the writer handed to a node above it, by its
  * words (HANDED_ASK_WORD_SHARE of them in the request's words). Never throws anything but the refusal.
+ * `told`: whether the reader may be told a place's words (same-ask-tree.ts toldTo): it can be another task than the writer.
  */
-export async function refuseHandedAsk(taskId: string, text: string, what: AskOutlet, everything: readonly Task[], verb: string): Promise<void> {
+export async function refuseHandedAsk(taskId: string, text: string, what: AskOutlet, everything: readonly Task[], verb: string, told: (a: Pick<TreeAsk, 'taskId' | 'lists'>) => Promise<boolean>): Promise<void> {
   if (what === 'choice') return;
   const handed = await handedAsksOf(taskId, everything);
   if (!handed.length) return;
-  const { askWords, SameAskError } = await import('./same-ask.js');
+  const { askByIds, askWords, SameAskError } = await import('./same-ask.js');
   const h = handed.find((x) => handedWordsCover(text, x.text, askWords));
   if (!h) return;
   const { log } = await import('../logging/index.js');
   log.task.info('same-ask: refused, handed to a node above', { taskId, what, request: h.id, toTaskId: h.toTaskId });
-  throw new SameAskError(handedAskMessage(h, verb), { taskId: h.toTaskId, title: h.toTitle, ask: h.text, where: 'status', relation: 'ancestor' });
+  const may = await told({ taskId, lists: [h.toTaskId] }), named: TreeAsk = { taskId: h.toTaskId, title: h.toTitle, ask: h.text, where: 'status', relation: 'ancestor' };
+  throw new SameAskError(handedAskMessage(h, verb, may ? undefined : taskId), may ? named : askByIds(named));
 }

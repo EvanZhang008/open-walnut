@@ -309,6 +309,16 @@ export async function toldIn(reader: Task, everything: readonly Task[]): Promise
   };
 }
 
+/**
+ * What the task `readerId`, which reads a refusal, may be told of a place: its own always, with nothing read; any other by
+ * toldIn; nothing when that cannot be read. It is not always the task that asks (a choice on its Board, or a report or
+ * card it writes for another task).
+ */
+export const toldTo = (readerId: string | undefined, everything: readonly Task[]) => {
+  const reader = everything.find((t) => t.id === readerId);
+  return async (a: Pick<TreeAsk, 'taskId' | 'lists' | 'signIn'>): Promise<boolean> => a.taskId === readerId || !!reader && await toldIn(reader, everything).then((may) => may(a), () => false);
+};
+
 /** When a person last wrote in the task, read from its sessions (SessionRecord.humanInputAt), or undefined. */
 export async function personInputAtOf(task: Task): Promise<string | undefined> {
   try {
@@ -339,7 +349,7 @@ export async function refuseSameAsk(
   /** The words the meaning check reads for the new ask when they are more than `text`, its parts and
    *  the decision's detail (a card's title, question and summary). */
   meaningWords?: string,
-  /** The task that reads the refusal, when it is not `taskId`: a Board's own, for a choice about another task. */
+  /** The task that reads the refusal, when it is not `taskId`: a Board's own, for a choice about another task; the writer of a report or a card for another. */
   readerId = taskId,
 ): Promise<void> {
   if (!taskId || !text?.trim()) return;
@@ -368,9 +378,7 @@ export async function refuseSameAsk(
     if (hit) log.task.info('same-ask: asked again on purpose', { taskId, sameAsTaskId: hit.taskId, what, reason });
     return;
   }
-  const reader = everything.find((t) => t.id === readerId);
-  /** Whether the reader may be told the words of `a`: its own always, with nothing read; no, when that cannot be read. */
-  const told = async (a: Pick<TreeAsk, 'taskId' | 'lists' | 'signIn'>): Promise<boolean> => a.taskId === readerId || !!reader && await toldIn(reader, everything).then((may) => may(a), () => false);
+  const told = toldTo(readerId, everything);
   if (hit) {
     const named = await told(hit) ? hit : askByIds(hit);
     log.task.info('same-ask: refused', { taskId, sameAsTaskId: hit.taskId, where: hit.where, what, byMeaning: !!hit.byMeaning });
@@ -405,7 +413,7 @@ export async function refuseSameAsk(
     }
   }
   // A thing it handed a node above it to put before the user, asked again in its words (handed-asks.ts).
-  if (what !== 'choice') await (await import('./handed-asks.js')).refuseHandedAsk(taskId, text, what, everything, outletVerb(what));
+  if (what !== 'choice') await (await import('./handed-asks.js')).refuseHandedAsk(taskId, text, what, everything, outletVerb(what), told);
   // Another team works on this matter and said something on it lately: read that first. Only for a
   // new ask: the one this task already shows, written again, was checked when it was new.
   const report = restatesStanding(self, text, decision) ? undefined : reports[0];
@@ -416,7 +424,7 @@ export async function refuseSameAsk(
     throw new SameAskError(matterReportMessage(may ? report : { ...report, title: '', said: '' }, what), may ? named : askByIds(named));
   }
   // A decision he answered in the last 7 days, anywhere in the org (experiment asks_once_across_org, ask-repeat.ts).
-  await (await import('./ask-repeat.js')).refuseRepeat(taskId, text, what, decision, everything, [...parts, meaningWords ?? ''], restatesStanding(self, text, decision));
+  await (await import('./ask-repeat.js')).refuseRepeat(taskId, text, what, decision, everything, [...parts, meaningWords ?? ''], restatesStanding(self, text, decision), readerId);
 }
 
 /**

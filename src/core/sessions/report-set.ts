@@ -342,11 +342,11 @@ async function saveTaskReport(
     const { refuseSameAsk } = await import('../same-ask-tree.js');
     const { SameAskError, answerContextOf } = await import('../same-ask.js');
     const { reportDecision } = await import('../ask-decision.js');
-    await refuseSameAsk(task.id, report.ask, 'report', raw as Record<string, unknown>, [], { ...reportDecision(report, task.due_date), ...answerContextOf(report) }).catch((err) => {
+    await refuseSameAsk(task.id, report.ask, 'report', raw as Record<string, unknown>, [], { ...reportDecision(report, task.due_date), ...answerContextOf(report) }, undefined, known?.taskId).catch((err) => {
       throw err instanceof SameAskError ? new ReportChangeError(err.message, err.code, err.status) : err;
     });
     // Nor beside a card of its own that waits on him, unless it says which of the two it is (org/own-card-asks.ts).
-    const beside = await (await import('../org/own-card-asks.js')).refuseBesideOwnCard(task.id, report, raw as Record<string, unknown>);
+    const beside = await (await import('../org/own-card-asks.js')).refuseBesideOwnCard(task.id, report, raw as Record<string, unknown>, known?.taskId);
     if (beside) throw new ReportChangeError(beside, 'same_ask', 409);
     // A reason given for asking it anyway is the session saying it is another decision: the fold keeps it apart too.
     const { sameAskReasonOf } = await import('../same-ask.js');

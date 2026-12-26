@@ -798,6 +798,10 @@ export const taskNamed = (title: string, id: string): string => (title ? `"${tit
 /** The words of an ask, or the call that reads them when they may not be told (''). */
 const wordsOr = (ask: string, call: string): string => (ask ? `: "${ask.replace(/\s+/g, ' ').slice(0, 200)}"` : ` (${call} reads it)`);
 
+/** The call that reads the place `hit` as written: any session's to make, also one that may not be told its words. */
+export const readsPlace = (hit: Pick<TreeAsk, 'where' | 'taskId' | 'letterId' | 'threadId'>): string =>
+  (hit.where === 'letter' ? `human_inbox_get {"id":"${hit.letterId}"}` : hit.where === 'thread' ? `thread_get {"id":"${hit.threadId}","task":"${hit.taskId}"}` : `task_get {"id":"${hit.taskId}"}`);
+
 /** The refusal's words for an ask a lead, VP or Main already answered for the user. `apart`: the task it was answered to, whose words the reader may not be told. */
 export function answeredAskMessage(answer: AskAnswer, what: AskOutlet, apart?: string): string {
   const verb = outletVerb(what);
@@ -844,7 +848,7 @@ export function sameAskMessage(hit: TreeAsk, what: AskOutlet): string {
     : 'in its status (Needs you)';
   const verb = outletVerb(what);
   const who = taskNamed(hit.title, hit.taskId);
-  const asks = wordsOr(hit.ask, hit.where === 'letter' ? `human_inbox_get {"id":"${hit.letterId}"}` : hit.where === 'thread' ? `thread_get {"id":"${hit.threadId}","task":"${hit.taskId}"}` : `task_get {"id":"${hit.taskId}"}`);
+  const asks = wordsOr(hit.ask, readsPlace(hit));
   if (hit.matter) {
     return `${verb}: ${who}, in another team, already asks the user about ${matterWords(hit.matter)} ${where}${asks}. `
       + 'One matter is asked of the user in one place. Do not ask it again: tell that task what you know or want (task_send), and its ask carries it; the user\'s answer reaches you through it. '

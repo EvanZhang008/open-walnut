@@ -8,13 +8,17 @@
  * What is no answer of his to a decision:
  *  - one the card asked again after it, in the same words or under the same id (a reworded question keeps its id): he never
  *    saw that one, and a stale answer must not stand for it;
+ *  - one its task asks him anew somewhere else and still waits for (asksAnew, over the task's other cards and its report):
+ *    what he chose is void until he answers that one (2026-12-26: he picked a hose, it burst, the task asked again with a
+ *    reason on a second card, and another task was told to act on the burst one);
  *  - words of his that end as a question: he asked back;
  *  - what another task answered for him, a session filed as his words, or he took back or never sent (hisOwnMessage).
  *
  * An answer from before 2026-12-25 may have no such record: it is read from his message, which names the decision
  * (`answers`) or keeps what it took off the card (`took`), as it was read until then. Pure.
  */
-import { sameDecisionExactly } from './ask-alike.js';
+import type { DecisionWords } from '../ask-decision.js';
+import { decisionsAsked, sameDecisionExactly, threadWords } from './ask-alike.js';
 import { certainAskId, holdsDecisionId, holdsDecisionIdCertainly, marksAskId, replyAsksDecision, wordsOnlyAskId } from './ask-id-words.js';
 import { decisionNamedIn, decisionReply, hisOwnMessage } from './thread-answer-facts.js';
 import { choicesOf } from './thread-ask-choices.js';
@@ -28,7 +32,7 @@ export interface AnsweredAsk {
   /** The question as it stood when he answered it. */
   ask: string;
   /** Its choices, [] for none; absent when the record is too old to say. */
-  options?: string[];
+  options?: readonly string[];
   /** Its id, '' for none, and whether the card held that id for certain (ask-id-words.ts). */
   decision: string;
   certain: boolean;
@@ -50,6 +54,17 @@ const mayHold = (t: OrgThread): boolean => t.messages.some((m) => !!m.answers ||
 const later = (a: string | undefined, b: string): boolean => !!a && Date.parse(a) > Date.parse(b);
 const idOf = (r: ThreadReply): string => certainAskId(r) ?? '';
 const words = (r: ThreadReply) => ({ ask: r.ask, options: choicesOf(r).map((c) => c.label) });
+
+/** A decision that waits on him now: since when, its question and choices, and the id it holds for certain. */
+export interface Asking extends DecisionWords { at?: string }
+
+/** Every decision the cards of one task wait on him for now, one a plain reply left open too. Pure. */
+export const askingNow = (threads: readonly OrgThread[]): Asking[] =>
+  threads.filter((t) => !t.mergedInto).flatMap(decisionsAsked).map((as) => ({ at: as.needsAt ?? as.createdAt, ...threadWords(as), id: certainAskId(as) }));
+
+/** `x`, of the same task, asks the decision he answered in `a` anew: later, and the same for certain (the id both hold, or the question and choices word for word). Pure. */
+export const asksAnew = (x: Asking, a: AnsweredAsk): boolean => later(x.at, a.at)
+  && ((a.certain && !!a.decision && x.id?.toLowerCase() === a.decision.toLowerCase()) || (!!a.options && sameDecisionExactly(x, { ask: a.ask, options: a.options })));
 
 /** The answer the asking message `r` of `t` keeps, or null. */
 function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): AnsweredAsk | null {
