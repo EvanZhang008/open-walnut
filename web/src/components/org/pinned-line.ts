@@ -3,21 +3,25 @@
  * the line under the name, and the time beside it, go as he scrolls, as the messages do. They are in the head, which is
  * pinned whole, so how much of their row has gone is told to the head's CSS (`--line-gone`, thread-keys-below.css) and is
  * clipped off there: nothing is laid out anew, so nothing he reads moves. One scroll listener for every card, every head
- * read before any write.
+ * read before any write. An item of By conversation pins its Request's title the same way: its first line stays, the lines under it go.
  */
 
-interface Pinned { card: HTMLElement; row: number }
+interface Pinned { card: HTMLElement; row: number; /** How far under its card's top the head stands before it is pinned. */ from: number }
 const heads = new Map<HTMLElement, Pinned>();
 let frame = 0;
 
-const goneOf = (head: HTMLElement, { card, row }: Pinned): number =>
-  Math.min(row, Math.max(0, Math.round(head.getBoundingClientRect().top - card.getBoundingClientRect().top)));
+const goneOf = (head: HTMLElement, { card, row, from }: Pinned): number =>
+  Math.min(row, Math.max(0, Math.round(head.getBoundingClientRect().top - card.getBoundingClientRect().top - from)));
 function tell(): void {
   frame = 0;
   const now = [...heads].map(([head, p]) => [head, goneOf(head, p)] as const);
+  const tall = new Map(now.map(([head]) => [head, head.getBoundingClientRect().height]));
   for (const [head, gone] of now) {
     const px = gone > 0 ? `${gone}px` : '';
     if (head.style.getPropertyValue('--line-gone') !== px) head.style.setProperty('--line-gone', px);
+    // All of it gone: an item's title ends its first line with an ellipsis, as tall as it was (thread-time.css).
+    const one = gone > 0 && gone === heads.get(head)!.row;
+    if (one !== head.hasAttribute('data-one-line')) { if (one) head.style.setProperty('--name-full', `${tall.get(head)}px`); head.toggleAttribute('data-one-line', one); }
   }
 }
 const soon = (): void => { frame ||= requestAnimationFrame(tell); };
@@ -29,14 +33,24 @@ export function lineRow(head: HTMLElement): number {
   return Math.max(0, Math.floor(head.getBoundingClientRect().bottom - parseFloat(getComputedStyle(head).paddingBottom) - line.getBoundingClientRect().top));
 }
 
-/** `head` of `card` lets its row of `row` px go; 0, and as the card leaves: no longer. */
-export function letLineGo(head: HTMLElement, card: HTMLElement, row: number): void {
+/** The name in an item's head: a Request's, the same as the line that folds it, or its thread's. */
+const NAME = '.org-request-head, .org-request-line-key, .thread-time-name';
+/** What of the head of an item stands under its name's first line: 0 with one line. */
+export function linesUnder(head: HTMLElement): number {
+  const name = head.querySelector<HTMLElement>(NAME);
+  if (!name) return 0;
+  const css = getComputedStyle(name), line = parseFloat(css.lineHeight), box = head.getBoundingClientRect();
+  return line ? Math.max(0, Math.floor(box.bottom - name.getBoundingClientRect().top - (parseFloat(css.paddingTop) || 0) - line - 2)) : 0;
+}
+
+/** `head` of `card` lets its row of `row` px go; 0, and as the card leaves: no longer. `from`: Pinned.from. */
+export function letLineGo(head: HTMLElement, card: HTMLElement, row: number, from = 0): void {
   if (!row) {
-    if (heads.delete(head)) head.style.removeProperty('--line-gone');
+    if (heads.delete(head)) { head.style.removeProperty('--line-gone'); head.removeAttribute('data-one-line'); }
     if (!heads.size) document.removeEventListener('scroll', soon, true);
     return;
   }
   if (!heads.size) document.addEventListener('scroll', soon, { capture: true, passive: true });
-  heads.set(head, { card, row });
+  heads.set(head, { card, row, from });
   soon();
 }

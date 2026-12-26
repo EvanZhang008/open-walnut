@@ -30,6 +30,21 @@
 
 .thread-time-list { display: flex; flex-direction: column; gap: 8px; }
 .thread-time-item { scroll-margin-block: calc(var(--list-bar, 0px) + 8px) 12px; list-style: none; min-width: 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
+/* A long answer, scrolled: what it answers stays under the list's bar in one line (the Request's title, else the thread's name; the
+   lines under its first go as he scrolls, components/org/pinned-line.ts), and the row with its Acknowledge at the list's foot, once
+   96 px of the answer are in view (as a card's last row: thread-keys-below.css). */
+.thread-time-item { --item-ground: var(--bg); --thread-head: 0px; --head-top: var(--list-bar, 0px); }
+.thread-time-item.is-greyed { --item-ground: var(--ack-stay-ground); }
+.thread-time-item .org-request-title:has(.org-request-asks), .thread-time-item:not(.is-line, :has(.org-request-asks)) > .thread-time-head {
+  position: sticky; top: var(--head-top); z-index: var(--over-words, 2); background: var(--item-ground); box-shadow: 0 -6px 0 var(--item-ground); clip-path: inset(-6px -16px var(--line-gone, 0px));
+}
+.thread-time-item [data-one-line] { box-sizing: border-box; min-height: var(--name-full); }
+.thread-time-item .org-request-title[data-one-line] :is(.org-request-head, .wn-disclosure-label), .thread-time-item [data-one-line] > .thread-time-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.thread-time-item .org-request-title:not(:has(.org-request-asks)) { position: static; }
+.thread-time-item .org-request-response:is([data-needs-him], :has(> .org-request-foot .thread-ack-stay-label)) > .org-request-words { margin-bottom: -96px; }
+.thread-time-item .org-request-response:is([data-needs-him], :has(> .org-request-foot .thread-ack-stay-label)) > .org-request-foot {
+  position: sticky; bottom: calc(0px - var(--list-foot, 0px)); z-index: 1; margin-top: 96px; background: var(--item-ground);
+}
 .thread-time-item.is-line { padding: 0; border-color: transparent; background: none; }
 .thread-time-item.is-line + :is(.thread-time-item.is-line, .thread-time-item.is-greyed.is-open) { margin-top: -8px; }
 /* Seen is grey, one grey for his words and the node's: opened again, greyed at his press, and past the stay (thread-ack-stay.css

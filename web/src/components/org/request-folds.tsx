@@ -19,7 +19,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { insideAwayHome } from '@/utils/home-away';
 import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
 import { drawAnew, foldBoxes } from './drawn-open';
-import { letLineGo, lineRow } from './pinned-line';
+import { letLineGo, linesUnder, lineRow } from './pinned-line';
 
 interface Line { open: boolean; /** Drawn as a line, and opened. */ opened: boolean; set: (open: boolean) => void }
 /** Each line of a card, by its key: whether it is open, and how to turn it. */
@@ -274,25 +274,38 @@ export function FoldLate({ id, ground, late, fold }: { id: string; ground: RefOb
   return null;
 }
 
-/** The card each watched name stands on. */
+/** The card, or the item of By conversation, each watched name stands on. */
 const cardOfName = new WeakMap<Element, HTMLElement>();
+const ITEM = '.thread-time-item';
 let names: ResizeObserver | null = null;
 /** One watch for every card's name, every name read before any write: card by card, each write made the next read lay the page out again (2026-12-25, as box-last.tsx). */
 const nameSizes = (): ResizeObserver => (names ??= new ResizeObserver((entries) => {
-  const read = entries.map((e) => { const head = e.target as HTMLElement; return { head, card: cardOfName.get(head), px: Math.floor(head.getBoundingClientRect().height), row: lineRow(head) }; });
+  const read = entries.map((e) => {
+    const head = e.target as HTMLElement, card = cardOfName.get(head), item = !!card?.matches(ITEM);
+    return { head, card, item, px: Math.floor(head.getBoundingClientRect().height), row: item ? linesUnder(head) : lineRow(head), from: item && head.parentElement === card ? parseFloat(getComputedStyle(card!).paddingTop) || 0 : 0 };
+  });
   // On a narrow list the row under the name goes as he scrolls: a Request's name pins under the name alone.
-  for (const { head, card, px, row } of read) if (card) { card.style.setProperty('--thread-head', `${px - row}px`); letLineGo(head, card, row); }
+  for (const { head, card, item, px, row, from } of read) if (card) {
+    if (!item) card.style.setProperty('--thread-head', `${px - row}px`);
+    letLineGo(head, item ? head.parentElement ?? card : card, row, from);
+  }
 }));
 
-/** Tells the card's CSS how tall its pinned name is (`--thread-head`), so a Request's title pins right under it. Told by the watch's first answer, before the card's first paint. */
+/**
+ * Tells the card's CSS how tall its pinned name is (`--thread-head`), so a Request's title pins right under it. Told by the watch's
+ * first answer, before the card's first paint. An item of By conversation has one pinned name: its Request's title, else its thread's.
+ */
 export function usePinnedName(ground: RefObject<HTMLElement | null>, on: boolean): void {
   useLayoutEffect(() => {
-    const card = ground.current?.closest<HTMLElement>('.org-thread');
-    const head = card?.querySelector<HTMLElement>(':scope > .org-thread-head, :scope > .ask-card > .ask-card-question');
-    if (!on || !card || !head || typeof ResizeObserver === 'undefined') return undefined;
+    if (!on || typeof ResizeObserver === 'undefined') return undefined;
+    const card = ground.current?.closest<HTMLElement>(`.org-thread, ${ITEM}`);
+    const head = card?.querySelector<HTMLElement>(card.matches(ITEM) ? PINNED_IN_ITEM : ':scope > .org-thread-head, :scope > .ask-card > .ask-card-question');
+    if (!card || !head) return undefined;
     const size = nameSizes();
     cardOfName.set(head, card);
     size.observe(head);
     return () => { size.unobserve(head); letLineGo(head, card, 0); card.style.removeProperty('--thread-head'); };
   }, [ground, on]);
 }
+/** The one pinned name of an item (thread-time.css pins the same). */
+const PINNED_IN_ITEM = `.org-request-title:has(.org-request-asks), :scope:not(:has(.org-request-asks)) > .thread-time-head`;

@@ -3,10 +3,10 @@
  * (web/src/components/org/pinned-line.ts). The browser walk sees it drawn; here is what the head is told.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { letLineGo, lineRow } from '../../../web/src/components/org/pinned-line'
+import { letLineGo, linesUnder, lineRow } from '../../../web/src/components/org/pinned-line'
 
 // The suite's DOM lends only some of its globals.
-vi.stubGlobal('getComputedStyle', () => ({ paddingBottom: '10px', getPropertyValue: (name: string) => (name === '--line-goes' && narrowList ? '1' : '') }))
+vi.stubGlobal('getComputedStyle', () => ({ paddingBottom: '10px', paddingTop: '0px', lineHeight: '22px', getPropertyValue: (name: string) => (name === '--line-goes' && narrowList ? '1' : '') }))
 vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0))
 const rect = (el: Element, top: number, height: number) => {
   const box = { top, height, bottom: top + height, left: 0, right: 350, width: 350 }
@@ -41,6 +41,23 @@ describe('the row under a pinned name', () => {
     expect(gone(head)).toBe('20px')
     await scrolled(li, 100)
     expect(gone(head)).toBe('')
+  })
+
+  it('in an item of By conversation the title keeps its first line, as tall as it was, and is whole again at the top', async () => {
+    document.body.innerHTML = '<ul><li class="thread-time-item"><div class="org-request-title"><h4 class="org-request-head">Which plants came through the frost?</h4></div></li></ul>'
+    const li = document.querySelector<HTMLElement>('li')!, head = document.querySelector<HTMLElement>('.org-request-title')!
+    // 12 above, a title of two lines (44), 6 under; the head stands 40 under the item's top.
+    rect(li, 60, 900); rect(head, 100, 62); rect(head.firstElementChild!, 112, 44)
+    expect(linesUnder(head)).toBe(26)
+    letLineGo(head, li, 26, 40); done = () => letLineGo(head, li, 0)
+    await frame()
+    expect([gone(head), head.hasAttribute('data-one-line')]).toEqual(['', false])
+    await scrolled(li, 50)
+    expect([gone(head), head.hasAttribute('data-one-line')]).toEqual(['10px', false])
+    await scrolled(li, -400)
+    expect([gone(head), head.hasAttribute('data-one-line'), head.style.getPropertyValue('--name-full')]).toEqual(['26px', true, '62px'])
+    await scrolled(li, 60)
+    expect([gone(head), head.hasAttribute('data-one-line')]).toEqual(['', false])
   })
 
   it('stays where the list is wide, and is let go of as its card leaves', async () => {
