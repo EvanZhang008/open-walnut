@@ -157,12 +157,16 @@ struct OrgAckClearKey: View {
 }
 
 /// The reader's focus on a box's Acknowledge (`OrgThreadBoxStack`): after his press on one box it
-/// goes to the same card's next box Acknowledge.
+/// goes to the same card's next box Acknowledge. It hides the key too (`orgDrawnHidden`), inside the
+/// focus: on iOS 26 a view hidden outside `accessibilityFocused` keeps a room of 10 pt, not its own, and
+/// Reply slid to where he had just pressed.
 struct OrgAckFocus: ViewModifier {
     let focus: AccessibilityFocusState<String?>.Binding?
     let key: String
+    let hidden: Bool
     func body(content: Content) -> some View {
-        if let focus { content.accessibilityFocused(focus, equals: key) } else { content }
+        let drawn = content.orgDrawnHidden(hidden)
+        if let focus { drawn.accessibilityFocused(focus, equals: key) } else { drawn }
     }
 }
 
@@ -241,6 +245,17 @@ struct OrgAckKeySlot<Content: View>: View {
         }
         // Its own width whole, never squeezed by the line beside it: the key's word is never cut.
         .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+/// The Acknowledge a conversation drew last, for its room. A reference: keeping it draws nothing again.
+@MainActor
+final class OrgAckRoom {
+    private var last: OrgThreadAckSeen?
+    nonisolated init() {}
+    func keep(_ now: OrgThreadAckSeen?) -> OrgThreadAckSeen? {
+        if let now { last = now }
+        return last
     }
 }
 

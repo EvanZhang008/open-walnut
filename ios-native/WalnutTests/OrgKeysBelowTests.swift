@@ -505,4 +505,24 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertTrue(told.heights.allSatisfy { $0 == nil }, "told \(told.heights)")
         window.isHidden = true
     }
+
+    /// Acknowledge drawn out of sight keeps its whole room, also with the reader's focus on it: on iOS 26 a view
+    /// hidden outside `accessibilityFocused` kept 10 pt, and Reply slid to where he had pressed (2026-12-26).
+    func testAHiddenAcknowledgeKeepsItsRoomWithTheReadersFocusOnIt() {
+        struct Key: View {
+            let hidden: Bool
+            @AccessibilityFocusState private var focus: String?
+            var body: some View {
+                Button {} label: { Text("Acknowledge").lineLimit(1) }
+                    .buttonStyle(.walnut(.secondary, size: .small))
+                    .modifier(OrgAckFocus(focus: $focus, key: "a", hidden: hidden))
+                    .fixedSize()
+            }
+        }
+        func width(_ hidden: Bool) -> CGFloat {
+            UIHostingController(rootView: Key(hidden: hidden)).sizeThatFits(in: CGSize(width: 400, height: 400)).width
+        }
+        XCTAssertGreaterThan(width(false), 60)
+        XCTAssertEqual(width(true), width(false), accuracy: 0.5)
+    }
 }
