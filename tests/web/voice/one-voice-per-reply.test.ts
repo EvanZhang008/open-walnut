@@ -98,6 +98,9 @@ import { SpeakError, type SpokenReply, type TtsEngineId } from '../../../web/src
 import type { VoiceEvent, VoiceState } from '../../../web/src/voice/conversation-machine'
 import { log } from '../../../web/src/utils/log'
 
+/** The device's own voices, made on it (device-voice.ts reads with no other kind). */
+const DEVICE_VOICES = ['en-US', 'zh-CN'].map((lang) => ({ name: '', lang, localService: true }))
+
 /** Web Audio whose every buffer plays out at once. */
 class QuickContext {
   state: AudioContextState = 'running'
@@ -136,7 +139,7 @@ beforeEach(() => {
   reads.length = 0
   clock = 0
   // The device's own voice: says each piece at once, with no voice to name.
-  vi.stubGlobal('speechSynthesis', { getVoices: () => [], cancel() {}, speak(u: { onend?: () => void }) { setTimeout(() => u.onend?.(), 0) } })
+  vi.stubGlobal('speechSynthesis', { getVoices: () => DEVICE_VOICES, cancel() {}, speak(u: { onend?: () => void }) { setTimeout(() => u.onend?.(), 0) } })
   vi.stubGlobal('SpeechSynthesisUtterance', class { lang = ''; voice = null; onend: (() => void) | null = null; onerror = null; constructor(readonly text: string) {} })
 })
 
@@ -199,15 +202,17 @@ const rows: Row[] = [
     },
   },
   {
-    name: 'the device says piece 1 (the server answers 503): the device says the rest of that reply, the next reply asks the server again',
+    name: 'nobody chose a cloud voice and the local voice does not come: the first reply is not read by any other voice, the next one asks it again',
     conversation: ['device', { zh: 'qwen' }],
     server: { eleven: () => null, localReady: (call) => call >= 2 },
     script: async () => {
       await say(zh(1, 1, 2, 3))
+      expect(reads).toEqual([])
+      expect(cutOffs).toBe(1)
       await say(zh(2, 4, 5))
     },
-    turns: [[1, 3, [DEVICE]], [2, 2, [LOCAL]]],
-    // Turn 1 asked the server once, never again after the device spoke.
+    turns: [[2, 2, [LOCAL]]],
+    // Turn 1 asked the server once (no waiting in this file), and nothing more of it was asked for.
     also: () => expect(calls).toHaveLength(3),
   },
   {
@@ -229,7 +234,7 @@ const rows: Row[] = [
       // A piece of the same reply that comes later (after a tool call) is not read either.
       await say(zh(1, 6))
       expect(cutOffs).toBe(1)
-      expect(warn.mock.calls.filter((c) => /stopped part way/.test(String(c[1])))).toHaveLength(1)
+      expect(warn.mock.calls.filter((c) => /did not answer: the rest/.test(String(c[1])))).toHaveLength(1)
       await say(zh(2, 7, 8))
       // Said again without a replay (what a hold kept): still not read. Replay asks for the whole of it again.
       await speaker.say(zh(1, 5, 6))

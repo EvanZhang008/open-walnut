@@ -215,7 +215,7 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'voice_conversation',
     category: 'voice',
     name: 'Voice conversation',
-    description: 'A Talk button in a session\'s chat box: speak, and a pause sends what you said; the answer comes back as a short spoken reply read aloud (the full answer stays on screen), and talking again stops it. Uses ElevenLabs when a key is set in Settings, else this device\'s own voice. On the phone, voice mode listens on its own once it is on: a pause sends what you said, the words show in the box as they are heard, the answer is read from its first sentence while it is still written (the words being read show above the mic), a tap or Stop cuts it short and the session hears where, and it listens again after the answer.',
+    description: 'A Talk button in a session\'s chat box: speak, and a pause sends what you said; the answer comes back as a short spoken reply read aloud (the full answer stays on screen), and talking again stops it. A local voice reads it, unless you choose ElevenLabs in Settings > Voice, which is then sent the text it reads. On the phone, voice mode listens on its own once it is on: a pause sends what you said, the words show in the box as they are heard, the answer is read from its first sentence while it is still written (the words being read show above the mic), a tap or Stop cuts it short and the session hears where, and it listens again after the answer.',
     summary: 'Adds a Talk button to the chat box: speak, pause to send, and hear a short spoken answer.',
     default: false,
   },
@@ -870,7 +870,7 @@ export const EXPERIMENTAL_FEATURES = [
     category: 'voice',
     name: 'Local Chinese voice',
     summary: 'Voice mode reads Chinese and English answers in one local voice on this Mac (Apple Silicon, about 2.5 GB once).',
-    description: 'Voice mode reads Chinese and English answers with Qwen3-TTS on this Mac, in one male voice of standard Mandarin (tts.qwen_voice in the config names another speaker, for Chinese only). Needs a Mac with Apple Silicon: the first time it is on, Walnut sets up the voice model in the background (about 2.5 GB to download), and until it is ready answers are read the way they are today. Off: every answer is read as before.',
+    description: 'Voice mode reads Chinese and English answers with Qwen3-TTS on this Mac, in one male voice of standard Mandarin (tts.qwen_voice in the config names another speaker, for Chinese only). Needs a Mac with Apple Silicon: the first time it is on, Walnut sets up the voice model in the background (about 2.5 GB to download), and until that is done this device\'s own voice reads. While the model loads, an answer waits for it. Off: every answer is read as before.',
     default: false,
   },
   {

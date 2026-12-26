@@ -39,9 +39,9 @@
  *
  * Chinese may have an engine of its own (the experimental local voice, which reads
  * English too: src/core/tts/local-voice.ts); `byLanguage` names it for each language
- * once its model answers. A piece asked for while the model loads waits for it. The
- * first piece of an answer it cannot read in time (it has 8 s with `engine` behind
- * it) is read by `engine`, which keeps its own full deadline. `warmup`, called when voice mode opens, loads that model before the
+ * once it is set up. A piece asked for while the model loads waits for it. The first
+ * piece of an answer it cannot read in time fails, or, for a user who chose ElevenLabs,
+ * is read by that (the local voice then has 8 s, `engine` its own full deadline). `warmup`, called when voice mode opens, loads that model before the
  * first Chinese sentence (and sets it up the first time), waiting a moment to
  * adopt a warm one so its answer can name it; status does the setup part too.
  *

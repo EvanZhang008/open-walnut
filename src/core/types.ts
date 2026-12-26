@@ -2519,8 +2519,9 @@ export interface Config {
   stt_corrections?: Record<string, string[]>;
   /**
    * Text-to-speech for voice mode: the voice that reads a reply aloud
-   * (src/core/tts/). Unset engine = ElevenLabs when it has a key, else the
-   * client's own system voice.
+   * (src/core/tts/). Unset engine = the client's own system voice. ElevenLabs is sent
+   * the text of the answers, so only `elevenlabs` here (or in `zh_engine`, for Chinese)
+   * uses it, never the key alone.
    */
   tts?: {
     engine?: 'elevenlabs' | 'device';

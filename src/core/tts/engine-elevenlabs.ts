@@ -6,8 +6,16 @@
  * about 300 ms for a whole sentence), so a client playing piece by piece starts
  * talking well under a second after the reply ends. Flash v2.5 costs half a
  * credit per character and reads Chinese, English and both mixed in one sentence.
+ *
+ * It sends the words of the user's conversations to another company, so it speaks only for one who
+ * chose it by name (`cloudVoiceChosen`). This file holds the only request that does, and asks right
+ * before it, so no path into the engine, a new one included, can send without the choice. A saved
+ * key is no choice: Voice Accuracy uses the same key (elevenlabs-key.ts). 2026-12-26: with a key and
+ * no engine named, voice mode sent answers here whenever the local voice was not ready.
+ * Ratchet: tests/core/tts/cloud-voice-consent.test.ts.
  */
 
+import type { Config } from '../types.js';
 import { TtsError, type TtsAudio, type TtsEngine, type TtsRequest } from './types.js';
 
 export const ELEVENLABS_DEFAULT_MODEL = 'eleven_flash_v2_5';
@@ -15,7 +23,18 @@ export const ELEVENLABS_DEFAULT_MODEL = 'eleven_flash_v2_5';
 export const ELEVENLABS_DEFAULT_VOICE = 'EXAVITQu4vr4xnSDxMaL';
 const BASE_URL = 'https://api.elevenlabs.io';
 
+/**
+ * Whether the user chose ElevenLabs by name to read this: for everything (`tts.engine`), or for
+ * Chinese (`tts.zh_engine`). Without `language`: for anything at all.
+ */
+export function cloudVoiceChosen(config: Config, language?: string | null): boolean {
+  if (config.tts?.engine === 'elevenlabs') return true;
+  return config.tts?.zh_engine === 'elevenlabs' && (language === undefined || !!language?.toLowerCase().startsWith('zh'));
+}
+
 export interface ElevenLabsConfig {
+  /** The settings that say whether it may speak at all (`cloudVoiceChosen`). */
+  config: Config;
   apiKey: string;
   model?: string;
   voice?: string;
@@ -48,11 +67,17 @@ export function createElevenLabsEngine(cfg: ElevenLabsConfig): TtsEngine {
     voice,
     voiceFor,
     async synthesize(req: TtsRequest): Promise<TtsAudio> {
+      if (!cloudVoiceChosen(cfg.config, req.language ?? null)) {
+        throw new TtsError('ElevenLabs is not chosen as the voice in Settings: nothing is sent to it', 503, 'tts_unavailable');
+      }
       const body: Record<string, unknown> = { text: req.text, model_id: model };
       const code = languageCode(req.language);
       if (code) body.language_code = code;
-      if (req.previousText) body.previous_text = req.previousText;
-      if (req.nextText) body.next_text = req.nextText;
+      // The words around it may be in a language it was not chosen for.
+      if (cloudVoiceChosen(cfg.config, null)) {
+        if (req.previousText) body.previous_text = req.previousText;
+        if (req.nextText) body.next_text = req.nextText;
+      }
       let res: Response;
       try {
         res = await doFetch(`${base}/v1/text-to-speech/${encodeURIComponent(voiceFor(req.language))}/stream?output_format=mp3_44100_128`, {

@@ -96,8 +96,21 @@ describe('/api/v1/voice', () => {
     expect((await post('/api/v1/voice/spoken', { text: 'x', language: 'not a tag!' })).status).toBe(400)
   })
 
-  it('with a key, /speak streams the engine audio and caches it', async () => {
+  it('a key alone sends nothing: the device speaks until ElevenLabs is chosen', async () => {
     process.env.ELEVENLABS_API_KEY = 'test-key'
+    upstream.length = 0
+    expect((await (await realFetch(url('/api/v1/voice/status'))).json()).engine).toBe('device')
+    for (const ask of [{ language: 'en-US' }, { language: 'zh-CN' }, { language: 'ja-JP' }, {}, { engine: 'elevenlabs' }, { stream: true }]) {
+      const res = await post('/api/v1/voice/speak', { text: 'Private words.', ...ask })
+      expect(res.status).toBe(503)
+      expect((await res.json()).error.code).toBe('tts_unavailable')
+    }
+    expect(upstream).toHaveLength(0)
+  })
+
+  it('with ElevenLabs chosen, /speak streams the engine audio and caches it', async () => {
+    process.env.ELEVENLABS_API_KEY = 'test-key'
+    await updateConfig({ tts: { engine: 'elevenlabs' } })
     clearTtsCache()
     upstream.length = 0
     expect((await (await realFetch(url('/api/v1/voice/status'))).json()).engine).toBe('elevenlabs')
@@ -170,7 +183,7 @@ describe('/api/v1/voice', () => {
     clearTtsCache()
     upstream.length = 0
     upstreamAnswer = () => new Response(new Uint8Array([0xff, 0xf3, 7]), { headers: { 'content-type': 'audio/mpeg' } })
-    await updateConfig({ experimental: { ...(await getConfig()).experimental, local_chinese_voice: true }, tts: { qwen_voice: 'Serena' } })
+    await updateConfig({ experimental: { ...(await getConfig()).experimental, local_chinese_voice: true }, tts: { engine: 'elevenlabs', qwen_voice: 'Serena' } })
     const status = await (await realFetch(url('/api/v1/voice/status'))).json()
     // Linux has no runtime; a Mac test runner is an isolated server: either way it says why.
     expect(status.engines.find((e: { id: string }) => e.id === 'qwen')).toMatchObject({ available: false, state: 'unsupported', voice: 'Serena', reason: expect.any(String) })
@@ -179,7 +192,7 @@ describe('/api/v1/voice', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('x-walnut-tts-engine')).toMatch(/^elevenlabs\//)
     expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([0xff, 0xf3, 7])
-    expect((await getConfig()).tts).toEqual({ qwen_voice: 'Serena' })
+    expect((await getConfig()).tts).toEqual({ engine: 'elevenlabs', qwen_voice: 'Serena' })
   })
 
   it('a local voice model that is not an mlx-community repo is never used: the status names the default', async () => {

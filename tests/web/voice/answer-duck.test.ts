@@ -27,6 +27,9 @@ import { VoiceSpeaker } from '../../../web/src/voice/voice-speaker'
 import { PcmFeed } from '../../../web/src/voice/pcm-feed'
 import { EXPERIMENTAL_FEATURES, experimentalEnabled } from '../../../src/core/experimental'
 
+/** The device's own voices, made on it (device-voice.ts reads with no other kind). */
+const DEVICE_VOICES = ['en-US', 'zh-CN'].map((lang) => ({ name: '', lang, localService: true }))
+
 /**
  * An AudioParam as Web Audio computes it: the value of the last event at or before a time, and a
  * ramp event after that one is a straight line from it. Cancelling drops every event from a time on.
@@ -746,7 +749,7 @@ describe('the speaker with the answer\'s dips on', () => {
 
   it('the device\'s own voice has no gain of ours: nothing is done', async () => {
     vi.stubGlobal('SpeechSynthesisUtterance', class { lang = ''; voice = null; constructor(public text: string) {} })
-    vi.stubGlobal('speechSynthesis', { speak() {}, cancel() {}, getVoices: () => [] })
+    vi.stubGlobal('speechSynthesis', { speak() {}, cancel() {}, getVoices: () => DEVICE_VOICES })
     make(true, 'device')
     void speaker.enqueue(reply('Said by the device.'))
     await settle()

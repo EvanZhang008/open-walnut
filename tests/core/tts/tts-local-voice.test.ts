@@ -17,7 +17,8 @@ import { TtsError, type TtsEngine, type TtsRequest } from '../../../src/core/tts
 
 const cfg = (tts: Config['tts'] = {}, experimental: Record<string, boolean> = {}): Config => ({ tts, experimental } as Config)
 const ON = { local_chinese_voice: true }
-const KEY = { elevenlabs_api_key: 'k' }
+/** The user chose ElevenLabs: a key alone sends nothing (cloud-voice-consent.test.ts). */
+const KEY = { engine: 'elevenlabs', elevenlabs_api_key: 'k' } as const
 
 const readyFacts = (over: Partial<LocalVoiceFacts> = {}): LocalVoiceFacts => ({
   appleSilicon: true,
@@ -34,7 +35,7 @@ afterEach(() => {
 describe('which engine reads a Chinese piece', () => {
   it('the experiment off: nothing changes, whatever tts.zh_engine says', () => {
     for (const zh of [undefined, 'qwen', 'device', 'elevenlabs'] as const) {
-      expect(zhEngineChoice(cfg({ zh_engine: zh }), true)).toBeNull()
+      expect(zhEngineChoice(cfg({ ...KEY, zh_engine: zh }), true)).toBeNull()
       const pick = enginesFor(cfg({ ...KEY, zh_engine: zh }), 'zh-CN', { facts: readyFacts() })
       expect(pick.engine?.id).toBe('elevenlabs')
       expect(pick.fallback).toBeNull()
@@ -42,6 +43,15 @@ describe('which engine reads a Chinese piece', () => {
     const status = ttsStatus(cfg(KEY), readyFacts())
     expect(status.byLanguage).toBeUndefined()
     expect(status.engines.find((e) => e.id === 'qwen')).toMatchObject({ available: false, state: 'off' })
+  })
+
+  it('the experiment off: ElevenLabs named for Chinese alone reads Chinese and nothing else', () => {
+    const chosen = cfg({ elevenlabs_api_key: 'k', zh_engine: 'elevenlabs' })
+    expect(ttsStatus(chosen, readyFacts())).toMatchObject({ engine: 'device', byLanguage: { zh: 'elevenlabs' } })
+    expect(enginesFor(chosen, 'zh-CN', { facts: readyFacts() }).engine?.id).toBe('elevenlabs')
+    expect(enginesFor(chosen, 'en-US', { facts: readyFacts() }).engine).toBeNull()
+    // The device was named for everything: that stands.
+    expect(ttsStatus(cfg({ elevenlabs_api_key: 'k', engine: 'device', zh_engine: 'elevenlabs' }), readyFacts())).not.toHaveProperty('byLanguage')
   })
 
   it('on: an Apple Silicon Mac picks qwen for an unset zh_engine; elsewhere it is today\'s engine', () => {
@@ -72,15 +82,22 @@ describe('which engine reads a Chinese piece', () => {
     expect(enginesFor(cfg({}, ON), 'zh-CN', { facts })).toMatchObject({ engine: { id: 'qwen' }, fallback: null })
   })
 
-  it('byLanguage names the local voice only once its model answers, never while it loads', () => {
+  it('byLanguage names the local voice as soon as it is set up; beside a chosen ElevenLabs only once its model answers', () => {
     const facts = readyFacts()
-    // Loading: the status says so, and a client is not told to send it Chinese pieces.
+    // Loading: the status says so. The chosen ElevenLabs reads meanwhile.
     const loading = ttsStatus(cfg(KEY, ON), facts)
     expect(loading.engine).toBe('elevenlabs')
     expect(loading.byLanguage).toBeUndefined()
     expect(loading.engines.find((e) => e.id === 'qwen')).toMatchObject({ id: 'qwen', available: true, state: 'loading', languages: ['zh', 'en'], model: QWEN_TTS_DEFAULT_MODEL, voice: 'Uncle_Fu' })
+    // Nobody chose a cloud voice: the first words wait for the local one, a saved key or not.
+    for (const tts of [{}, { elevenlabs_api_key: 'k' }]) {
+      expect(ttsStatus(cfg(tts, ON), facts)).toMatchObject({ engine: 'device', byLanguage: { zh: 'qwen', en: 'qwen' } })
+    }
+    // It could not start: the device's own voice, not a wait for something that will not come.
+    _resetLocalVoiceForTest()
+    qwenEngineFor(cfg({}, ON), (() => ({ id: 'qwen', model: QWEN_TTS_DEFAULT_MODEL, voice: 'Uncle_Fu', ready: false, startError: 'no python' })) as never)
     expect(ttsStatus(cfg({}, ON), facts).byLanguage).toBeUndefined()
-    // Ready: named, for the device-voice client too.
+    // Ready: named for both.
     _resetLocalVoiceForTest()
     qwenEngineFor(cfg({}, ON), (() => ({ id: 'qwen', model: QWEN_TTS_DEFAULT_MODEL, voice: 'Uncle_Fu', ready: true, startError: null })) as never)
     expect(ttsStatus(cfg(KEY, ON), facts)).toMatchObject({ engine: 'elevenlabs', byLanguage: { zh: 'qwen', en: 'qwen' } })

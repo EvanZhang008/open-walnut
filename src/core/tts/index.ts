@@ -1,9 +1,9 @@
 /**
  * Which voice reads a reply aloud, and the speech it made recently.
  *
- * `config.tts.engine` names the engine; unset means ElevenLabs when it has a key
- * and the client's own system voice (`device`) otherwise, so voice mode speaks on
- * a fresh install with nothing set up and sounds better once a key is added.
+ * `config.tts.engine` names the engine; unset means the client's own system voice
+ * (`device`), so voice mode speaks on a fresh install with nothing set up. ElevenLabs
+ * reads only for a user who named it, never because it has a key (engine-elevenlabs.ts).
  *
  * Speech is cached by engine, model, voice and words: Replay, a second tab and the
  * phone reading the same answer cost one request, not three (a cloud voice is paid
@@ -11,9 +11,9 @@
  *
  * Chinese can have an engine of its own (`tts.zh_engine`); the experimental local
  * voice (local-voice.ts) reads English too, so a Chinese answer and an English one
- * sound like the same person. When it fails the first piece of an answer, the
- * engine every other piece uses reads that answer; once it has begun one, no other
- * voice goes on with it.
+ * sound like the same person. When it fails the first piece of an answer, ElevenLabs
+ * reads that answer for a user who named it for everything; for anyone else the piece
+ * waits and then fails. Once it has begun an answer, no other voice goes on with it.
  *
  * A client may pin the engine and voice of a piece (`VoicePin`): it pins every
  * piece of a reply to what read its first one, so one reply is never read by two
@@ -22,7 +22,8 @@
 
 import type { Config } from '../types.js';
 import { elevenLabsAccountKey } from '../elevenlabs-key.js';
-import { createElevenLabsEngine, ELEVENLABS_DEFAULT_MODEL, ELEVENLABS_DEFAULT_VOICE } from './engine-elevenlabs.js';
+import { cloudVoiceChosen, createElevenLabsEngine, ELEVENLABS_DEFAULT_MODEL, ELEVENLABS_DEFAULT_VOICE } from './engine-elevenlabs.js';
+import type { QwenTtsEngine } from './engine-qwen.js';
 import { TtsError, type TtsAudio, type TtsEngine, type TtsEngineId, type TtsRequest } from './types.js';
 import { registerMemoryHolder } from '../observability/memory-ledger.js';
 import {
@@ -59,36 +60,36 @@ export function ttsStatus(config: Config, facts: LocalVoiceFacts = localVoiceFac
   const key = elevenLabsKey(config);
   const elevenlabs: TtsEngineStatus = {
     id: 'elevenlabs',
-    available: !!key,
+    available: !!key && cloudVoiceChosen(config),
     model: config.tts?.elevenlabs_model || ELEVENLABS_DEFAULT_MODEL,
     voice: config.tts?.elevenlabs_voice_id || ELEVENLABS_DEFAULT_VOICE,
-    ...(key ? {} : { reason: 'No ElevenLabs API key in Settings' }),
+    ...(!key ? { reason: 'No ElevenLabs API key in Settings' } : cloudVoiceChosen(config) ? {} : { reason: 'Not chosen in Settings: it would send the words read aloud to ElevenLabs' }),
   };
   const device: TtsEngineStatus = { id: 'device', available: true };
   const engine = usualEngineId(config);
   const qwen = localVoiceUsable(config, facts) ? qwenEngineFor(config) : null;
   const local = localVoiceStatus(config, facts, qwen);
-  const zh = zhEngineFor(config, engine, facts, !!qwen?.ready);
+  const zh = zhEngineFor(config, engine, facts, qwen);
   const own = zh === 'qwen' ? local.languages : ['zh'];
   return { engine, engines: [elevenlabs, device, local], ...(zh !== engine ? { byLanguage: Object.fromEntries(own.map((l) => [l, zh])) } : {}) };
 }
 
 /**
- * The engine a Chinese piece is read with now. The local voice is named only once
- * its model answers: while it loads, a client with no server voice of its own
- * (the device voice) would otherwise send it pieces it can only refuse.
+ * The engine a Chinese piece is read with now. The local voice is named as soon as it is
+ * set up, its model loaded or not: the first words wait for it. Beside ElevenLabs, which
+ * the user named, only once it answers: that one reads meanwhile.
  */
-function zhEngineFor(config: Config, engine: TtsEngineId, facts: LocalVoiceFacts, localReady: boolean): TtsEngineId {
+function zhEngineFor(config: Config, engine: TtsEngineId, facts: LocalVoiceFacts, local: Pick<QwenTtsEngine, 'ready' | 'startError'> | null): TtsEngineId {
   const choice = zhEngineChoice(config, facts.appleSilicon);
-  if (choice === 'qwen') return localReady ? 'qwen' : engine;
+  if (choice === 'qwen') return local?.ready || (local && engine === 'device' && !local.startError) ? 'qwen' : engine;
   if (choice === 'elevenlabs') return elevenLabsKey(config) ? 'elevenlabs' : 'device';
   return choice ?? engine;
 }
 
 /** The engine every piece uses unless its language has one of its own. */
 function usualEngineId(config: Config): TtsEngineId {
-  // A cloud voice without its key falls back to the device's own voice rather than to silence.
-  return config.tts?.engine !== 'device' && elevenLabsKey(config) ? 'elevenlabs' : 'device';
+  // Named without its key, it gives way to the device's own voice rather than to silence.
+  return config.tts?.engine === 'elevenlabs' && elevenLabsKey(config) ? 'elevenlabs' : 'device';
 }
 
 /**
@@ -99,11 +100,12 @@ function usualEngineId(config: Config): TtsEngineId {
  */
 function elevenLabsEngine(config: Config, deps: { fetchImpl?: typeof fetch; baseUrl?: string }, voice?: string): TtsEngine | null {
   const key = elevenLabsKey(config);
-  if (!key) return null;
+  if (!key || !cloudVoiceChosen(config)) return null;
   const own = config.tts?.elevenlabs_voice_id;
   const ownZh = config.tts?.elevenlabs_voice_id_zh;
   const pinned = voice && [own || ELEVENLABS_DEFAULT_VOICE, ownZh].includes(voice) ? voice : null;
   return createElevenLabsEngine({
+    config,
     apiKey: key,
     model: config.tts?.elevenlabs_model,
     ...(pinned ? { voice: pinned } : { voice: own, voiceZh: ownZh }),

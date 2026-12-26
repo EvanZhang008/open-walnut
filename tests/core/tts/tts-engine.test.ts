@@ -23,6 +23,8 @@ async function readAll(body: ReadableStream<Uint8Array>): Promise<Uint8Array> {
   return out
 }
 
+const CHOSEN = cfg({ engine: 'elevenlabs' })
+
 function fakeFetch(calls: { url: string; body: unknown; key: string | null }[], answer: () => Response): typeof fetch {
   return (async (url: string | URL | Request, init?: RequestInit) => {
     const headers = new Headers(init?.headers)
@@ -37,10 +39,11 @@ afterEach(() => {
 })
 
 describe('engine choice', () => {
-  it('no key: the device speaks; a key: ElevenLabs; engine device wins over a key', () => {
+  it('no key: the device speaks; a key alone changes nothing; ElevenLabs only when it is chosen', () => {
     expect(ttsStatus(cfg()).engine).toBe('device')
     expect(serverEngine(cfg())).toBeNull()
-    expect(ttsStatus(cfg({ elevenlabs_api_key: 'k' })).engine).toBe('elevenlabs')
+    expect(ttsStatus(cfg({ elevenlabs_api_key: 'k' })).engine).toBe('device')
+    expect(ttsStatus(cfg({ elevenlabs_api_key: 'k', engine: 'elevenlabs' })).engine).toBe('elevenlabs')
     expect(ttsStatus(cfg({ elevenlabs_api_key: 'k', engine: 'device' })).engine).toBe('device')
     // Picked ElevenLabs without a key: the device's voice, never silence.
     const s = ttsStatus(cfg({ engine: 'elevenlabs' }))
@@ -50,14 +53,15 @@ describe('engine choice', () => {
 
   it('reads the key from the environment', () => {
     process.env.ELEVENLABS_API_KEY = 'env-key'
-    expect(serverEngine(cfg())?.id).toBe('elevenlabs')
+    expect(serverEngine(cfg({ engine: 'elevenlabs' }))?.id).toBe('elevenlabs')
+    expect(serverEngine(cfg())).toBeNull()
   })
 })
 
 describe('ElevenLabs request', () => {
   it('posts the piece with the model, the key and the neighbouring text, and streams the audio', async () => {
     const calls: { url: string; body: unknown; key: string | null }[] = []
-    const engine = createElevenLabsEngine({ apiKey: 'k1', fetchImpl: fakeFetch(calls, () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/mpeg' } })) })
+    const engine = createElevenLabsEngine({ config: CHOSEN, apiKey: 'k1', fetchImpl: fakeFetch(calls, () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/mpeg' } })) })
     const audio = await engine.synthesize({ text: 'Hello.', language: 'en-US', previousText: 'Before.', nextText: 'After.' })
     expect(audio.mime).toBe('audio/mpeg')
     expect([...await readAll(audio.body)]).toEqual([1, 2, 3])
@@ -68,7 +72,7 @@ describe('ElevenLabs request', () => {
 
   it('pins only Japanese; Chinese with English words is left to auto-detect', async () => {
     const calls: { url: string; body: unknown; key: string | null }[] = []
-    const engine = createElevenLabsEngine({ apiKey: 'k', fetchImpl: fakeFetch(calls, () => new Response(new Uint8Array([0]))) })
+    const engine = createElevenLabsEngine({ config: CHOSEN, apiKey: 'k', fetchImpl: fakeFetch(calls, () => new Response(new Uint8Array([0]))) })
     await engine.synthesize({ text: 'a', language: 'zh-CN' })
     await engine.synthesize({ text: 'b', language: 'ja-JP' })
     expect((calls[0]!.body as Record<string, unknown>).language_code).toBeUndefined()
@@ -77,14 +81,14 @@ describe('ElevenLabs request', () => {
 
   it('reads Chinese pieces with the Chinese voice when one is set, every other language with the default', async () => {
     const calls: { url: string; body: unknown; key: string | null }[] = []
-    const engine = serverEngine(cfg({ elevenlabs_api_key: 'k', elevenlabs_voice_id: 'voice-main', elevenlabs_voice_id_zh: 'voice-zh' }), { fetchImpl: fakeFetch(calls, () => new Response(new Uint8Array([0]))) })!
+    const engine = serverEngine(cfg({ engine: 'elevenlabs', elevenlabs_api_key: 'k', elevenlabs_voice_id: 'voice-main', elevenlabs_voice_id_zh: 'voice-zh' }), { fetchImpl: fakeFetch(calls, () => new Response(new Uint8Array([0]))) })!
     await engine.synthesize({ text: 'a', language: 'zh-CN' })
     await engine.synthesize({ text: 'b', language: 'en-US' })
     await engine.synthesize({ text: 'c' })
     expect(calls.map((c) => c.url.split('/text-to-speech/')[1]!.split('/')[0])).toEqual(['voice-zh', 'voice-main', 'voice-main'])
     // Unset: the one voice reads Chinese too.
     const one: typeof calls = []
-    await serverEngine(cfg({ elevenlabs_api_key: 'k', elevenlabs_voice_id: 'voice-main' }), { fetchImpl: fakeFetch(one, () => new Response(new Uint8Array([0]))) })!.synthesize({ text: 'a', language: 'zh-CN' })
+    await serverEngine(cfg({ engine: 'elevenlabs', elevenlabs_api_key: 'k', elevenlabs_voice_id: 'voice-main' }), { fetchImpl: fakeFetch(one, () => new Response(new Uint8Array([0]))) })!.synthesize({ text: 'a', language: 'zh-CN' })
     expect(one[0]!.url).toContain('/text-to-speech/voice-main/')
   })
 
@@ -96,7 +100,7 @@ describe('ElevenLabs request', () => {
   })
 
   it('an unreachable API is tts_unavailable', async () => {
-    const engine = createElevenLabsEngine({ apiKey: 'k', fetchImpl: (async () => { throw new TypeError('fetch failed') }) as typeof fetch })
+    const engine = createElevenLabsEngine({ config: CHOSEN, apiKey: 'k', fetchImpl: (async () => { throw new TypeError('fetch failed') }) as typeof fetch })
     await expect(engine.synthesize({ text: 'a' })).rejects.toMatchObject({ code: 'tts_unavailable', status: 503 })
   })
 })
@@ -104,7 +108,7 @@ describe('ElevenLabs request', () => {
 describe('cache', () => {
   it('the same words twice cost one request; other words another', async () => {
     const calls: { url: string; body: unknown; key: string | null }[] = []
-    const engine = createElevenLabsEngine({ apiKey: 'k', fetchImpl: fakeFetch(calls, () => new Response(new Uint8Array([7, 8]))) })
+    const engine = createElevenLabsEngine({ config: CHOSEN, apiKey: 'k', fetchImpl: fakeFetch(calls, () => new Response(new Uint8Array([7, 8]))) })
     const first = await speak(engine, { text: 'Same.' })
     expect(first.cached).toBe(false)
     expect([...await readAll(first.body)]).toEqual([7, 8])
@@ -117,7 +121,7 @@ describe('cache', () => {
 
   it('a stream that was never read to its end is not cached', async () => {
     const calls: { url: string; body: unknown; key: string | null }[] = []
-    const engine = createElevenLabsEngine({ apiKey: 'k', fetchImpl: fakeFetch(calls, () => new Response(new Uint8Array([1]))) })
+    const engine = createElevenLabsEngine({ config: CHOSEN, apiKey: 'k', fetchImpl: fakeFetch(calls, () => new Response(new Uint8Array([1]))) })
     const first = await speak(engine, { text: 'Cut.' })
     await first.body.cancel()
     expect((await speak(engine, { text: 'Cut.' })).cached).toBe(false)

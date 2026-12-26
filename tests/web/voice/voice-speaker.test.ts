@@ -31,12 +31,15 @@ vi.mock('../../../web/src/api/voice', () => ({
   spokenReply: async () => null,
 }))
 
-import { VoiceSpeaker } from '../../../web/src/voice/voice-speaker'
+import { VoiceSpeaker, type SpeakerOptions } from '../../../web/src/voice/voice-speaker'
 import { CANCELLED_CUE_PEAK, CUE_PEAK, SWELL } from '../../../web/src/voice/waiting-cue'
 import { SpeakError } from '../../../web/src/api/voice'
 import { PcmFeed } from '../../../web/src/voice/pcm-feed'
 import { clauseStart } from '../../../web/src/voice/read-position'
 import { log } from '../../../web/src/utils/log'
+
+/** The device's own voices, made on it (device-voice.ts reads with no other kind). */
+const DEVICE_VOICES = ['en-US', 'zh-CN'].map((lang) => ({ name: '', lang, localService: true }))
 
 interface FakeSource { onended: (() => void) | null; started: boolean; at?: number; stopped?: boolean; buffer: { duration: number; data: Float32Array[] } | null }
 
@@ -225,7 +228,7 @@ describe('voice speaker queue', () => {
   })
 })
 
-describe('a language with a voice of its own (the local Chinese voice)', () => {
+describe('a language with a voice of its own', () => {
   const zh = (...chunks: string[]) => ({ text: chunks.join(''), language: 'zh-CN', truncated: false, chunks })
 
   it('with the device voice, a Chinese piece is still fetched from the server and an English one is not', async () => {
@@ -249,16 +252,90 @@ describe('a language with a voice of its own (the local Chinese voice)', () => {
     expect(fetches).toHaveLength(0)
   })
 
-  /** A device conversation with the local Chinese voice, its device voice heard through `spoken`. */
-  function zhSpeaker(): string[] {
+  /** A device conversation whose Chinese has a voice of its own, its device voice heard through `spoken`. */
+  function zhSpeaker(own: 'elevenlabs' | 'qwen' = 'elevenlabs', opts: SpeakerOptions = {}): string[] {
     const spoken: string[] = []
-    vi.stubGlobal('speechSynthesis', { getVoices: () => [], cancel() {}, speak(u: { text: string; onend?: () => void }) { spoken.push(u.text); setTimeout(() => u.onend?.(), 0) } })
+    vi.stubGlobal('speechSynthesis', { getVoices: () => DEVICE_VOICES, cancel() {}, speak(u: { text: string; onend?: () => void }) { spoken.push(u.text); setTimeout(() => u.onend?.(), 0) } })
     vi.stubGlobal('SpeechSynthesisUtterance', class { lang = ''; voice = null; onend: (() => void) | null = null; onerror = null; constructor(readonly text: string) {} })
     speaker.stop()
-    speaker = new VoiceSpeaker(ctx as unknown as AudioContext, 'device', undefined, { zh: 'qwen' })
+    speaker = new VoiceSpeaker(ctx as unknown as AudioContext, 'device', undefined, { zh: own }, undefined, opts)
     return spoken
   }
-  const unavailable = () => new SpeakError('The local voice is still loading', 503, true, 'tts_unavailable')
+  const unavailable = () => new SpeakError('The voice is not there now', 503, true, 'tts_unavailable')
+
+  it('the local voice still loads at the first piece: the answer waits for it, says so, and is read by it alone', async () => {
+    const waiting: boolean[] = []
+    const spoken = zhSpeaker('qwen', { waits: { awayMs: 5_000, everyMs: 1 }, onWaiting: (loading) => waiting.push(loading) })
+    vi.useFakeTimers()
+    try {
+      const done = speaker.enqueue(zh('\u4e00\u3002'))
+      // The server holds the first piece while the model loads.
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(waiting).toEqual([])
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(new Set(waiting)).toEqual(new Set([true]))
+      fetches[0]!.reject(unavailable())
+      await vi.advanceTimersByTimeAsync(2)
+      expect(fetches).toHaveLength(2)
+      vi.useRealTimers()
+      fetches[1]!.resolve()
+      await settle()
+      endPlaying()
+      expect(await done).toBe('done')
+      expect(spoken).toEqual([])
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals() }
+  })
+
+  it('the local voice never comes: nothing else reads the answer, in any later reply either, and the screen says so each time', async () => {
+    let cut = 0
+    const spoken = zhSpeaker('qwen', { waits: { awayMs: 0, everyMs: 1 }, onCutOff: () => { cut++ } })
+    try {
+      for (let i = 0; i < 5; i++) {
+        const done = speaker.enqueue(zh('\u4e00\u3002', '\u4e8c\u3002'))
+        fetches[i]!.reject(i % 2 ? unavailable() : new SpeakError('The local voice answered 500', 502, false, 'tts_failed'))
+        expect(await done).toBe('done')
+      }
+      expect(fetches).toHaveLength(5)
+      expect(cut).toBe(5)
+      expect(spoken).toEqual([])
+    } finally { vi.unstubAllGlobals() }
+  })
+
+  it('a local voice the server names later reads the next answers, and a status without it takes nothing away', async () => {
+    const spoken = zhSpeaker('qwen', { waits: { awayMs: 0, everyMs: 1 } })
+    try {
+      expect(speaker.throughPage).toBe(true)
+      speaker.stop()
+      speaker = new VoiceSpeaker(ctx as unknown as AudioContext, 'device')
+      expect(speaker.throughPage).toBe(false)
+      await speaker.enqueue(zh('\u4e00\u3002'))
+      expect(spoken).toEqual(['\u4e00\u3002'])
+      speaker.localVoiceThere({ zh: 'qwen', fr: 'elevenlabs' })
+      speaker.localVoiceThere(undefined)
+      expect(speaker.throughPage).toBe(true)
+      const next = speaker.enqueue(zh('\u4e8c\u3002'))
+      expect(fetches.map((f) => f.text)).toEqual(['\u4e8c\u3002'])
+      fetches[0]!.resolve()
+      await settle()
+      endPlaying()
+      expect(await next).toBe('done')
+    } finally { vi.unstubAllGlobals() }
+  })
+
+  it('no voice made on this device: the piece is not read, and the screen says so', async () => {
+    const silent = vi.fn()
+    const spoken = zhSpeaker('elevenlabs', { onNoVoice: silent })
+    const online = [{ name: 'Google', lang: 'zh-CN', localService: false }, { name: 'Local', lang: 'en-US', localService: true }]
+    vi.stubGlobal('speechSynthesis', { ...speechSynthesis, getVoices: () => online })
+    try {
+      const done = speaker.enqueue(zh('\u4e00\u3002'))
+      fetches[0]!.reject(unavailable())
+      expect(await done).toBe('done')
+      expect(spoken).toEqual([])
+      expect(silent).toHaveBeenCalledTimes(1)
+      expect(speaker.heard()).toBe('')
+    } finally { vi.unstubAllGlobals() }
+  })
 
   it('a tts_unavailable from its own voice gives the rest of that reply to the device, and the voice is asked again for the next reply', async () => {
     const spoken = zhSpeaker()
@@ -613,7 +690,7 @@ describe('the device voice says where it is', () => {
   it('nothing counts before it starts to speak, and its word marks place it once they come', async () => {
     const utterances: { text: string; onstart?: () => void; onboundary?: (e: { charIndex: number }) => void; onend?: () => void }[] = []
     vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) { utterances.push(this as never) } })
-    vi.stubGlobal('speechSynthesis', { speak() {}, cancel() {}, getVoices: () => [] })
+    vi.stubGlobal('speechSynthesis', { speak() {}, cancel() {}, getVoices: () => DEVICE_VOICES })
     try {
       const device = new VoiceSpeaker(ctx as unknown as AudioContext, 'device')
       void device.enqueue(reply('One two three four.'))
@@ -888,7 +965,7 @@ describe('a held answer (a sound over it): kept, then read on or dropped', () =>
       it('the device voice naming no word: it is placed by the time passed alone', async () => {
         const utterances: { text: string; onstart?: () => void; onboundary?: (e: { charIndex: number }) => void; onend?: () => void }[] = []
         vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) { utterances.push(this as never) } })
-        vi.stubGlobal('speechSynthesis', { speak() {}, cancel() {}, getVoices: () => [] })
+        vi.stubGlobal('speechSynthesis', { speak() {}, cancel() {}, getVoices: () => DEVICE_VOICES })
         try {
           const device = new VoiceSpeaker(ctx as unknown as AudioContext, 'device')
           void device.enqueue(reply(PIECE))
@@ -976,7 +1053,7 @@ describe('a held answer (a sound over it): kept, then read on or dropped', () =>
       it('the device voice naming its words: the last word it had named when the noise began', async () => {
         const utterances: { text: string; onstart?: () => void; onboundary?: (e: { charIndex: number }) => void; onend?: () => void }[] = []
         vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) { utterances.push(this as never) } })
-        vi.stubGlobal('speechSynthesis', { speak() {}, cancel() {}, getVoices: () => [] })
+        vi.stubGlobal('speechSynthesis', { speak() {}, cancel() {}, getVoices: () => DEVICE_VOICES })
         /** It names "First" at 0.1 s, "on" at 9.5 s and "and" at 10 s, and is held at 10.2 s by a noise that began `noiseMs` before. */
         const deviceGoesOnWith = async (noiseMs?: number) => {
           utterances.length = 0
@@ -1074,7 +1151,7 @@ describe('a held answer (a sound over it): kept, then read on or dropped', () =>
     it('the device voice says the word it is at: the piece goes on from the clause that word is in', async () => {
       const utterances: { text: string; onstart?: () => void; onboundary?: (e: { charIndex: number }) => void; onend?: () => void }[] = []
       vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) { utterances.push(this as never) } })
-      vi.stubGlobal('speechSynthesis', { speak() {}, cancel() {}, getVoices: () => [] })
+      vi.stubGlobal('speechSynthesis', { speak() {}, cancel() {}, getVoices: () => DEVICE_VOICES })
       try {
         const device = new VoiceSpeaker(ctx as unknown as AudioContext, 'device')
         void device.enqueue(reply(PIECE))
@@ -1255,7 +1332,7 @@ describe('a held answer (a sound over it): kept, then read on or dropped', () =>
     const utterances: { text: string; onstart?: () => void; onboundary?: (e: { charIndex: number }) => void; onend?: () => void }[] = []
     let cancelled = 0
     vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) { utterances.push(this as never) } })
-    vi.stubGlobal('speechSynthesis', { speak() {}, cancel() { cancelled++ }, getVoices: () => [] })
+    vi.stubGlobal('speechSynthesis', { speak() {}, cancel() { cancelled++ }, getVoices: () => DEVICE_VOICES })
     try {
       const device = new VoiceSpeaker(ctx as unknown as AudioContext, 'device')
       const outcome = vi.fn()

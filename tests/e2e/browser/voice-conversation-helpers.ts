@@ -509,6 +509,8 @@ export function registerVoiceConversationScenarios(): void {
   })
 
   test('a server with no voice: the device speaks, and the bar says which voice', async ({ page }) => {
+    // The headless browser lists no voice; only one made on the device is spoken with (device-voice.ts).
+    await page.addInitScript(() => { speechSynthesis.getVoices = () => [{ name: 'Test', lang: 'en-US', localService: true, default: true, voiceURI: 'test' }]; const U = SpeechSynthesisUtterance.prototype; Object.defineProperty(U, 'voice', { configurable: true, writable: true, value: null }) })
     const captured = await setup(page, { serverVoice: false })
     await openVoice(page)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-engine', 'device')

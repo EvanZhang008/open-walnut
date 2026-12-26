@@ -10,6 +10,7 @@ import { invalidateSttStatusCache } from '@/hooks/useSttStatus';
 import { VoiceHistoryList } from '@/components/common/VoiceHistoryList';
 import { useExperimental } from '@/hooks/useExperimental';
 import { SecretInput } from '../inputs/SecretInput';
+import { SegmentedControl } from '../inputs/SegmentedControl';
 import { DictationShortcutGroup } from './DictationShortcutGroup';
 
 interface Props {
@@ -23,7 +24,28 @@ type VoiceDraft = SttDraft & { elevenlabsKey: string };
 
 const draftOf = (config: Config): VoiceDraft => ({ ...sttDraftOf(config), elevenlabsKey: config.tts?.elevenlabs_api_key ?? '' });
 
-const SPOKEN_HELP = 'Voice conversation reads answers aloud with ElevenLabs when a key is set here (elevenlabs.io > Developers > API keys; the free plan covers about 20,000 characters a month with the default model). Without a key, this device\'s own voice reads them.';
+const KEY_HELP = 'Saving a key sends nothing by itself. It is used when ElevenLabs is chosen above, and by Voice Accuracy once you allow uploads there. Get one at elevenlabs.io > Developers > API keys (the free plan covers about 20,000 characters a month with the default model).';
+
+/**
+ * tts.engine: ElevenLabs reads answers only once it is picked here (src/core/tts/engine-elevenlabs.ts).
+ * tts.zh_engine can name it for Chinese alone: shown as picked too, and Local clears both.
+ */
+function AnswerVoiceRow({ config, onSave }: { config: Config; onSave: OnSave }) {
+  const save = useSerialSave(config, onSave);
+  const picked = [config.tts?.engine, config.tts?.zh_engine].includes('elevenlabs') ? 'elevenlabs' : 'device';
+  const setting = useOptimisticSetting<'elevenlabs' | 'device'>(picked,
+    (engine) => save((c) => {
+      const { zh_engine: zh, ...tts } = c.tts ?? {};
+      return { tts: { ...tts, engine, ...(zh && zh !== 'elevenlabs' ? { zh_engine: zh } : {}) } as Config['tts'] };
+    }, { rowKey: 'tts.engine' }),
+    { rowKey: 'tts.engine' });
+  return <SettingsRow label="Voice for answers" error={setting.error}
+    help={setting.value === 'elevenlabs'
+      ? 'The text of the answers read aloud is sent to ElevenLabs. Needs the key below; without one, a local voice reads.'
+      : 'Made on your own machine: the text of your answers is not sent to a voice service. Choosing ElevenLabs sends the text read aloud to ElevenLabs.'}
+    control={<SegmentedControl aria-label="Voice for answers" data-testid="tts-engine" value={setting.value} onChange={setting.set} disabled={setting.busy}
+      options={[{ value: 'device', label: 'Local', testId: 'tts-engine-device' }, { value: 'elevenlabs', label: 'ElevenLabs', testId: 'tts-engine-elevenlabs' }]} />} />;
+}
 
 /** stt.pause_media: on unless turned off (src/core/stt/media-hold.ts). Saves at once. */
 function PauseMusicRow({ config, onSave }: { config: Config; onSave: OnSave }) {
@@ -122,7 +144,8 @@ export function SttSection({ config, onSave, onReload }: Props) {
       </SettingsGroup>
       {voiceConversation && (
         <SettingsGroup heading="Spoken answers" data-testid="voice-spoken-answers">
-          <SettingsRow label="ElevenLabs API key" htmlFor="tts-elevenlabs-key" help={SPOKEN_HELP} control={
+          <AnswerVoiceRow config={config} onSave={onSave} />
+          <SettingsRow label="ElevenLabs API key" htmlFor="tts-elevenlabs-key" help={KEY_HELP} control={
             <SecretInput id="tts-elevenlabs-key" data-testid="tts-elevenlabs-key" value={draft.elevenlabsKey} onChange={(v) => onDraft({ elevenlabsKey: v })} placeholder="sk_..." />
           } />
         </SettingsGroup>

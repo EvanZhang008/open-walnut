@@ -502,7 +502,7 @@ describe('the hook (useVoiceConversation.ts)', () => {
   const body = hook.slice(hook.indexOf('const listenForStop = ('), hook.indexOf('const closeMic = ('));
 
   it('listens only with the experiment on, through a mic the browser cancels, with a voice read through the page', () => {
-    expect(body).toContain("if (!ctx || !speaker || speaker.currentEngine === 'device' || !mic.echoCancelled || !experimentalOn('voice_stop_word')) return;");
+    expect(body).toContain("if (!ctx || !speaker || !speaker.throughPage || !mic.echoCancelled || !experimentalOn('voice_stop_word')) return;");
     // Nothing of the feature before that line: no second stream, no worker, no module of it.
     const before = body.slice(0, body.indexOf("experimentalOn('voice_stop_word')"));
     expect(before).not.toMatch(/openUnprocessed|import\(|StopWordListener/);

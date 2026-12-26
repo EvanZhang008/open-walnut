@@ -6,8 +6,8 @@
  * /api/v1/voice/speak, the next one while the current one plays, so the voice
  * starts after the first short piece instead of after the whole answer. Played
  * through Web Audio (the context voice mode opened on the person's click, so the
- * browser lets it sound). When the server has no voice, or it fails, the rest is
- * said with the device's own voice (speechSynthesis), never left silent. While
+ * browser lets it sound). When the server has no voice, or ElevenLabs fails, the rest is
+ * said with the device's own voice (device-voice.ts: only one made on this device). While
  * voice mode waits for words it plays the waiting cue (waiting-cue.ts) through the
  * same output.
  *
@@ -24,8 +24,8 @@
  * piece of that turn names it. Another voice answering means the turn's could not
  * read that piece: the turn moves to that one and never back. A piece the device
  * says (the server failed it, or has no voice for it) gives the rest of the turn
- * to the device. An answer the local voice began is the exception: when it cannot go
- * on, no other voice does. It is asked for again for as long as a restart of the server
+ * to the device. An answer of the local voice is the exception, from its first piece on
+ * (`local()`): when that voice cannot read it, no other one does. It is asked for again for as long as a restart of the server
  * takes (broken-piece.ts), and a piece whose stream broke off part way goes on, once, from
  * the last sentence or clause that surely began; when that fails too the reading ends
  * there and the screen says so. The next turn starts unpinned again, and Replay is read by the
@@ -71,6 +71,7 @@ import { charsSaid, clauseStart, saidBy, saidUpTo, type Reading, type SaidAt } f
 
 export type { Reading } from './read-position';
 import { CANCELLED_CUE_PEAK, CUE_PEAK, WaitingCue } from './waiting-cue';
+import { deviceUtterance } from './device-voice';
 import { PcmFeed } from './pcm-feed';
 import { DuckGain } from './answer-duck';
 import { askUntilAnswered, goesOnFrom, WAITS, type Waits } from './broken-piece';
@@ -103,9 +104,8 @@ const RESUME_BEHIND_S = 0.5;
 export type SpeakOutcome = 'done' | 'stopped';
 
 /**
- * A language's own voice that cannot read a piece now (`tts_unavailable`: the
- * local voice loading, or too slow once) has the rest of that turn said on the
- * device and is asked again for the next turn; this many such turns in a row, or
+ * A language's own cloud voice that cannot read a piece now (`tts_unavailable`)
+ * has the rest of that turn said on the device and is asked again for the next turn; this many such turns in a row, or
  * any other failure, and the language is said on the device for the rest of the
  * conversation.
  */
@@ -142,8 +142,10 @@ export interface SpeakerOptions {
   onRead?: (read: PieceRead) => void;
   /** The local voice stopped part way through an answer: the rest is not read (the caller says so on screen). */
   onCutOff?: () => void;
-  /** The answer waits for the server to answer again (it goes on, or `onCutOff` follows): the caller says why it is silent. */
-  onWaiting?: () => void;
+  /** The answer waits (it goes on, or `onCutOff` follows): the caller says why it is silent. `loading`: nothing of it was read yet. */
+  onWaiting?: (loading: boolean) => void;
+  /** This device has no voice of its own for a piece: it stays unread. */
+  onNoVoice?: () => void;
   /** The answer goes through a gain of its own, so `duck()` can turn it down for a moment (answer-duck.ts). */
   duck?: boolean;
   /** How long a piece is waited for (broken-piece.ts); a test makes it short. */
@@ -162,6 +164,8 @@ const STREAM_MORE = 1.25;
 
 /** The voice is silent this long for a piece the server does not answer: the screen says why. */
 const WAITING_AFTER_MS = 800;
+/** An answer whose first words take this long has a voice that still loads (they take 0.3 to 3 s otherwise). */
+const LOADING_AFTER_MS = 4_000;
 
 /** Pieces kept as said, for `heard()`: the session is told only the last words anyway. */
 const SAID_KEPT = 12;
@@ -332,6 +336,16 @@ export class VoiceSpeaker {
     return this.engine;
   }
 
+  /** A server voice reads some language here: its sound is in what the page plays (the device's own voice is not). */
+  get throughPage(): boolean {
+    return this.engine !== 'device' || Object.values(this.byLanguage).some((id) => id !== 'device');
+  }
+
+  /** The server names the local voice for these languages now: it reads the next answers (never less than before: a restart names none for a moment). */
+  localVoiceThere(byLanguage: Record<string, TtsEngineId> = {}): void {
+    for (const [lang, id] of Object.entries(byLanguage)) if (id === 'qwen') this.byLanguage[lang] = id;
+  }
+
   /** The language key `byLanguage` is read with ('zh' for 'zh-CN'). */
   private static lang(language: string): string {
     return language.toLowerCase().split('-')[0] ?? '';
@@ -344,6 +358,16 @@ export class VoiceSpeaker {
     if (this.engine !== 'device') return true;
     const own = this.byLanguage[VoiceSpeaker.lang(item.language)];
     return !!own && own !== 'device';
+  }
+
+  /**
+   * The local voice reads this piece, or nothing does: it reads the turn, or it is the language's
+   * voice and nothing of the turn was read yet. While it loads the answer waits for it. (Beside
+   * ElevenLabs, which the user chose, the server has that one read what the local voice cannot begin.)
+   */
+  private local(item: Queued): boolean {
+    const voice = this.voices.get(item.turn);
+    return voice ? voice.engine === 'qwen' : this.engine === 'device' && this.byLanguage[VoiceSpeaker.lang(item.language)] === 'qwen';
   }
 
   /** Nothing is being said or waits to be (a held answer waits). */
@@ -462,8 +486,8 @@ export class VoiceSpeaker {
       ...(next ? { nextText: next.text } : {}),
       ...(voice && voice.engine !== 'device' ? { engine: voice.engine, ...(voice.voice ? { voice: voice.voice } : {}) } : {}),
     }, signal, ...(withinMs > 0 ? [withinMs] : []));
-    // An answer the local voice began waits out a restart of the server: no other voice may go on with it.
-    item.audio = item.broke || voice?.engine === 'qwen' ? askUntilAnswered(ask, signal, { broke: item.broke, waits: this.opts.waits ?? WAITS, onMiss: () => { item.missed = true; } }) : ask();
+    // An answer of the local voice waits for it (loading, a restart of the server): no other voice may read it.
+    item.audio = item.broke || this.local(item) ? askUntilAnswered(ask, signal, { broke: item.broke, waits: this.opts.waits ?? WAITS, onMiss: () => { item.missed = true; } }) : ask();
     item.audio.catch(() => {});
   }
 
@@ -478,7 +502,11 @@ export class VoiceSpeaker {
       if (this.served(item)) {
         const ownVoice = this.engine === 'device';
         this.fetch(item, this.queue[0], signal);
-        const waiting = setInterval(() => { if ((item.broke || item.missed) && run === this.run) this.opts.onWaiting?.(); }, WAITING_AFTER_MS);
+        const loading = this.local(item) && !this.voices.has(item.turn);
+        const since = performance.now();
+        const waiting = setInterval(() => {
+          if (run === this.run && (loading ? performance.now() - since >= LOADING_AFTER_MS : item.broke || item.missed)) this.opts.onWaiting?.(loading);
+        }, WAITING_AFTER_MS);
         try {
           const { audio, readBy } = await item.audio!.finally(() => clearInterval(waiting));
           if (run !== this.run) return;
@@ -526,7 +554,7 @@ export class VoiceSpeaker {
           this.prefetchOpen = true;
         } catch (err) {
           if (run !== this.run || signal.aborted) return;
-          if (item.broke || this.voices.get(item.turn)?.engine === 'qwen') {
+          if (item.broke || this.local(item)) {
             this.endTurn(item, err);
             this.prefetchOpen = true;
             continue;
@@ -588,12 +616,12 @@ export class VoiceSpeaker {
   }
 
   /**
-   * The local voice began this turn and cannot go on (it was waited for, `askUntilAnswered`): the reading
-   * ends here. A stranger's voice finishing the answer is worse than the rest on screen.
+   * The local voice cannot read this turn, or the rest of it (it was waited for, `askUntilAnswered`): the
+   * reading ends here. A stranger's voice finishing the answer is worse than the rest on screen.
    * The next turn asks for the local voice again.
    */
   private endTurn({ turn, text, before = '', reached = 0 }: Queued, err: unknown): void {
-    log.warn('voice', 'the local voice stopped part way: the rest of the turn is not read', { turn, error: err instanceof Error ? err.message : String(err) });
+    log.warn('voice', 'the local voice did not answer: the rest of the turn is not read', { turn, error: err instanceof Error ? err.message : String(err) });
     // Only the local voice streams: a server that did not name it was read by it all the same.
     this.keepVoice(turn, { ...(this.voices.get(turn) ?? { engine: 'qwen', voice: '', left: [] }), ended: true });
     this.playing = null;
@@ -885,15 +913,18 @@ export class VoiceSpeaker {
   }
 
   /** Answers whether it said the piece to its end (false: no voice here, it gave up, or it never reported an end). */
-  private sayOnDevice(item: Queued, run: number): Promise<boolean> {
-    if (typeof speechSynthesis === 'undefined' || run !== this.run) return Promise.resolve(false);
+  private async sayOnDevice(item: Queued, run: number): Promise<boolean> {
     const { text, language } = item;
+    const made = deviceUtterance(text, language);
+    const utterance = made instanceof Promise ? await made : made;
+    if (run !== this.run) return false;
+    if (!utterance) {
+      log.warn('voice', 'no voice on this device for a piece: it is not read', { turn: item.turn, language });
+      this.opts.onNoVoice?.();
+      return false;
+    }
     return new Promise<boolean>((resolve) => {
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = language;
-      const voice = pickVoice(language);
-      if (voice) utterance.voice = voice;
-      this.pieceRead(item, 'device', voice?.name ?? '');
+      this.pieceRead(item, 'device', utterance.voice?.name ?? '');
       const end = (whole: boolean) => { clearTimeout(watchdog); this.deviceSpeaking = false; if (this.wake === done) this.wake = null; resolve(whole); };
       const done = () => end(false);
       // Chrome drops long utterances without an end event, and a muted test page never speaks.
@@ -918,17 +949,4 @@ export class VoiceSpeaker {
       speechSynthesis.speak(utterance);
     });
   }
-}
-
-/** The best installed voice for a language: a local "Premium"/"Enhanced" one first. */
-function pickVoice(language: string): SpeechSynthesisVoice | null {
-  const voices = speechSynthesis.getVoices();
-  const base = language.split('-')[0]!.toLowerCase();
-  const matching = voices.filter((v) => v.lang.toLowerCase().replace('_', '-').startsWith(base));
-  if (!matching.length) return null;
-  const score = (v: SpeechSynthesisVoice) =>
-    (/premium/i.test(v.name) ? 4 : /enhanced/i.test(v.name) ? 2 : 0)
-    + (v.lang.toLowerCase().replace('_', '-') === language.toLowerCase() ? 1 : 0)
-    + (v.localService ? 1 : 0);
-  return [...matching].sort((a, b) => score(b) - score(a))[0] ?? null;
 }

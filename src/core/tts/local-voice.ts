@@ -6,8 +6,9 @@
  * read exactly as before. On: a zh* piece (and an en* one, when that is the local voice) goes to `tts.zh_engine`, which is
  * `qwen` when unset on an Apple Silicon Mac (the experiment is the person's
  * pick) and today's engine elsewhere. The local voice is used once it is set up
- * (qwen-setup.ts) on a server that runs voice (voice-here.ts); until then, and
- * whenever it fails a piece, the piece is read by today's engine.
+ * (qwen-setup.ts) on a server that runs voice (voice-here.ts); until then the piece is
+ * read by the engine every other language has. One it fails waits or stays unread, unless the
+ * user chose ElevenLabs (`tts.engine`), which then reads it.
  */
 
 import type { Config } from '../types.js';
@@ -32,8 +33,9 @@ export function isChinese(language: string | undefined): boolean {
 
 /** The engine a person chose for Chinese pieces, or null for "as every other piece". */
 export function zhEngineChoice(config: Config, appleSilicon = isAppleSiliconHost()): ZhEngine | null {
-  if (!experimentalEnabled(config.experimental, 'local_chinese_voice')) return null;
   const pick = config.tts?.zh_engine;
+  // Without the experiment it counts only as the user's yes to ElevenLabs for Chinese (a key alone is none), where nothing else was named.
+  if (!experimentalEnabled(config.experimental, 'local_chinese_voice')) return pick === 'elevenlabs' && !config.tts?.engine ? pick : null;
   if (pick === 'elevenlabs' || pick === 'device') return pick;
   return appleSilicon ? 'qwen' : null;
 }
