@@ -61,12 +61,15 @@ function heldBy(t: OrgThread): Held {
 }
 
 /** The piece `p` of box `b` (its own words, or one beside them) as the thread's replies have it. */
-export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'at' | 'live'>): Each {
+export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'at' | 'live' | 'asks'>): Each {
   const served = (t as { status5?: Status5 }).status5?.messages;
   if (!served || p.live || !p.text?.trim()) return { acks: [] };
   const words = ownPart(p.text);
   const mine = new Set(b.messages.map((m) => m.id));
   const { holders, readAs } = heldBy(t);
+  // The question he is asked, on a card with no box for it (request-decided.ts withQuestionAtHome): a message that needs him, and none he acknowledges.
+  const stands = p.asks && holders.flatMap((m) => (m.replies ?? []).filter((r) => (mine.has(m.id) || m.id === POST) && asksNow(r, m.replies!, t) && flat(ownPart(r.text).trim() || (r.ask ?? '')) === flat(words))).at(-1);
+  if (stands) return { status: replyStatusOf(t as Parameters<typeof replyStatusOf>[0], stands, true), acks: [] };
   // Every message has a status (2026-12-25, the user: "should every message not have a status?"). Not the question that
   // stands, which its own box asks.
   const of = holders.flatMap((m) => (m.replies ?? []).filter((r) => r.name && !asksNow(r, m.replies!, t)).map((r) => ({ m, r })));

@@ -18,7 +18,10 @@ import { sameEnd } from '../../../../src/core/org/one-reply';
 import { choicesOf, type AskChoice } from '../../../../src/core/org/thread-ask-choices';
 import type { Chose } from '../../../../src/core/org/thread-repick';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import type { MessageStatus5 } from '../../../../src/core/org/thread-status5';
+import { replyStatusOf } from './conversation-status';
 import { asksNow, endedOf, sameQuestion, type Ended, type EndedHow } from './decision-ended';
+import { openerBoxOf } from './request-more-answers';
 import { ownPart } from './request-runs';
 import { standsIn } from '../../../../src/core/org/thread-text-stands';
 import { flat, type CardBoxes } from './thread-card-boxes-model';
@@ -142,4 +145,34 @@ export function withoutPicks(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): 
   const picks = new Set(t.messages.flatMap((m) => ((m as { replies?: ThreadReply[] }).replies ?? []).flatMap((r) => (r.kind === 'ask' && r.acted?.pick ? [flat(r.acted.pick.label)] : []))));
   const isPick = (b: CardBoxes<OrgThreadMessage>['open'][number]): boolean => b.kind !== 'decision' && !b.text?.trim() && !b.more?.length && !b.live && !b.ack && b.messages.length > 0 && b.messages.every((m) => !!(m as OrgThreadMessage).chose && picks.has(flat(m.text)));
   return picks.size ? { ...boxes, open: boxes.open.filter((b) => !isPick(b)), earlier: boxes.earlier.filter((b) => !isPick(b)) } : boxes;
+}
+
+const ASKS: ReadonlySet<string> = new Set<MessageStatus5>(['decide', 'wait']);
+/**
+ * A question he is asked that the card draws no decision box for stands in the Request it was asked in, as a message of it:
+ * its words under the question, said to need him. The box goes by where the thread stands (thread-card-decision.tsx
+ * decisionKindOf), the question by what is stored: he wrote on while it was open, the agent is at work on that, and the
+ * question is kept open (thread-requests.ts askStands), so the head said "Needs you" with nothing on the card that did
+ * (2026-12-26). One asked in another task is not his to answer here, and says so by no status of this one. `boxes` itself with none. Pure.
+ */
+export function withQuestionAtHome<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {
+  if (boxes.decision || t.closed) return boxes;
+  const open = [...(t.opener ? [{ ...(t.opener as Keeps), id: 'opener' }] : []), ...(t.messages as Keeps[])]
+    .flatMap((m) => (m.replies ?? []).filter((r) => r.kind === 'ask' && asksNow(r, m.replies!, t) && ASKS.has(replyStatusOf(t as Parameters<typeof replyStatusOf>[0], r, true))).map((r) => ({ r, under: m.id! })));
+  type Box = B['open'][number];
+  let out: B = boxes;
+  for (const { r, under } of open) {
+    const ask = r.ask?.replace(/\s+/g, ' ').trim() ?? '', words = ownPart(r.text).trim() || ask;
+    if (!words) continue;
+    const says = (text: string | undefined): boolean => flat(ownPart(text ?? '')) === flat(words);
+    const names = !!ask && !flat(words).includes(ask) ? { decided: ask } : {}, asks = { ...names, asks: true as const };
+    const all = [...out.earlier, ...out.open];
+    const home = all.find((b) => b.messages.some((m) => m.id === under)) ?? (under === 'opener' ? openerBoxOf(out) : undefined);
+    if (!home) { out = { ...out, open: [{ key: under, ackId: under, kind: 'opener', messages: [], text: words, at: r.at, ack: null, ...asks } as Box, ...out.open] }; continue; }
+    const now: Box = says(home.text) ? { ...home, ...asks }
+      : { ...home, more: [...(home.more ?? []).filter((x) => !says(x.text)), { at: r.at, text: words, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}), ...asks }].sort((x, y) => x.at.localeCompare(y.at)) };
+    const put = (b: Box): Box => (b === home ? now : b);
+    out = { ...out, open: out.open.map(put), earlier: out.earlier.map(put) };
+  }
+  return out;
 }

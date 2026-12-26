@@ -4,7 +4,7 @@
  * between: "collapse everything together", "even one that belongs to no request should have the same format"). Real React on
  * a DOM; made-up garden threads.
  */
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
@@ -32,6 +32,9 @@ const { writeDraft } = await import('../../web/src/utils/drafts')
 const { firstDrawn, foldsOf } = await import('../../web/src/components/org/drawn-open')
 const { splitForHim, useForHim } = await import('../../web/src/components/org/time-for-him')
 const { requestSwitches } = await import('../helpers/request-page')
+
+const { byConversation } = await import('../../web/src/components/org/thread-time-model')
+const FACTS = { everyAck: true, once: true, status: true, decision: (x: unknown) => ({ stored: x, decides: false }) } as never
 
 const NOW = Date.parse('2026-12-10T12:00:00.000Z')
 const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
@@ -436,4 +439,53 @@ it('what he chose is said by the line it folds to, among messages he only acknow
   expect(lines()).toEqual(['Requests 1 to 3Replied (Chose On Monday), Acknowledged'])
   await draw(made([reply('6', 35, 'The spade is back.', ACK(3)), ask(picked), reply('8', 2, 'It is dug.')]))
   expect(lines()).toEqual(['Requests 1 to 2Acknowledged', expect.stringMatching(/^Replied \(Chose On Monday\), Acknowledged \u00b7 1/)])
+})
+
+// 2026-12-26: he wrote on while a question was open, the agent was at work on that, and the question was nowhere on the card
+// whose head said "Needs you"; his short word on an answer was read as the question that had none.
+describe('a question he is asked, and his questions nobody answered, are on the card however it came to be drawn', () => {
+  const serve = (t: object) => ({ ...t, status5: status5Of(t as never, NOW) }) as never as { id: string }
+  const his = (n: number, minAgo: number, text: string, more: object = {}) => ({ id: `tm-0a1b2c3d4f${String(n).padStart(2, '0')}`, at: at(minAgo), text, via: 'chat', by: 'human', req: n, round: 'A', ...more })
+  const ans = (n: string, minAgo: number, text: string, acted?: object) => ({ ...reply(n, minAgo, text, acted), kind: 'answer', from: 'answer' })
+  const base = (id: string, messages: object[], more: object = {}) => ({ id: `th-0a1b2c3d5${id}`, title: 'Beds', titled: true, state: 'answered', createdAt: at(110), updatedAt: at(2), messages, ...more })
+  const ASK = { ask: 'Which shade do we put up?', askId: 'ak-0a1b2c3d01' }, WORDS = 'Both stand in pots at the nursery.'
+  const question = (more: object = {}) => ({ name: 'A2', id: 'rp-0a1b2c3d4e22', at: at(70), filedAt: at(70), kind: 'ask', from: 'ask', text: WORDS, ...ASK, options: ['A new net', 'Hurdles'], placed: true, ...more })
+  const thanks = (n: number, req: number, minAgo: number) => ({ ...his(n, minAgo, 'ok, thanks', { reactsTo: { req } }), req: undefined })
+  const entry = (key: string) => host.querySelector(`[data-testid="org-thread-entry"][data-request="${key}"]`)!
+  const [FERNS, ROSES] = ['tm-0a1b2c3d4f01', 'tm-0a1b2c3d4f02']
+
+  const WAYS: Record<string, object[]> = {
+    'beside an answer he read': [ans('1', 80, 'Two hours at noon.', ACK(60)), question({ keptOpen: at(50) })],
+    'the only thing said there': [question({ keptOpen: at(50) })],
+    'with no words but its own': [ans('1', 80, 'Two hours at noon.', ACK(60)), question({ text: '', keptOpen: at(50) })],
+  }
+  it.each(Object.keys(WAYS))('kept open while the agent is at work, %s: its Request is open, says it needs him, and says the question once', async (way) => {
+    const id = `00${Object.keys(WAYS).indexOf(way) + 1}`
+    const t = serve(base(id, [his(1, 90, 'What shade do the ferns get?', { asks: 'Shade for the ferns', replies: WAYS[way] }), his(2, 50, 'Did the roses freeze?', { asks: 'Roses', replies: [ans('3', 30, 'They are fine.', ACK(20))] })], { state: 'working', askId: ASK.askId }))
+    expect((t as unknown as { status5: { thread: string } }).status5.thread).toBe('decide')
+    await draw(t)
+    expect(entry(FERNS).hasAttribute('data-folded'), 'never folded').toBe(false)
+    expect(entry(FERNS).querySelector('[data-testid="org-request-state"]')!.textContent).toBe('Needs you')
+    expect(host.textContent!.split(ASK.ask).length - 1, 'the question, once').toBe(1)
+    const row = [...entry(FERNS).querySelectorAll('[data-testid="org-request-response"]')].find((x) => x.textContent!.includes(ASK.ask))!
+    expect([row.getAttribute('data-each'), row.textContent!.includes('Needs you'), row.querySelectorAll('button').length], 'it needs him, and no Acknowledge ends it').toEqual(['decide', true, 0])
+    expect(entry(ROSES).hasAttribute('data-folded'), 'the one he is through with').toBe(true)
+    const items = byConversation([t as never], new Set(), NOW, FACTS)
+    expect(items.filter((c) => !c.read && JSON.stringify(c.b).includes(ASK.ask)).length, 'by conversation too').toBe(1)
+  })
+  it('his "ok, thanks" under a question met by the open decision leaves that question answered', async () => {
+    await draw(serve(base('010', [his(1, 90, 'What shade do the ferns get?', { asks: 'Shade for the ferns', replies: [question()] }), thanks(7, 1, 50)], { state: 'needs', ...ASK, needsAt: at(70), options: [{ label: 'A new net' }, { label: 'Hurdles' }], reply: WORDS, replyAt: at(70) })))
+    expect(host.textContent).not.toContain('No reply yet')
+  })
+  it.each(['reply', 'slot', 'summary'].flatMap((way) => [[way, false], [way, true]] as Array<[string, boolean]>))('a question the server lists as unanswered is not done with by conversation: the other Request answered by %s, his thanks after it: %s', (way, said) => {
+    const last = { ...ans('4', 5, 'The tulips are fine too.'), ...(way === 'summary' ? { from: 'summary' } : {}) }
+    const t = serve(base('020', [
+      his(1, 100, 'Can the old alarm go off?', { asks: 'Can the old alarm go off?', replies: [ans('1', 90, 'Not yet.', ACK(60))] }),
+      his(2, 80, 'Did the roses freeze?', { asks: 'Did the roses freeze?', replies: [ans('2', 70, 'No, they are fine.', ACK(60))] }),
+      his(3, 40, 'and who hears the bell', { sameAs: FERNS }),
+      ...(said ? [thanks(8, 3, 35)] : []),
+      his(4, 30, 'and the tulips', { sameAs: ROSES, replies: [last], ...(way === 'slot' ? { answer: { text: last.text, at: last.at } } : {}) }),
+    ], way === 'summary' ? { reply: last.text, replyAt: last.at, latest: 'x' } : {}))
+    expect(byConversation([t as never], new Set(), NOW, FACTS).filter((c) => c.b?.messages.some((m) => m.id === 'tm-0a1b2c3d4f03')).map((c) => c.read)).toEqual([false])
+  })
 })

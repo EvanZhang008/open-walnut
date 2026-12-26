@@ -28,6 +28,7 @@ import { RunFold, requestLine, runName, useLine, type Did } from './request-fold
 import type { RequestHead } from './request-runs';
 import { clearedBox } from './ack-stay-release';
 import { besideOwn, ownWords } from './request-more-answers';
+import { isWord, lastAsked } from './request-reactions';
 import { acksOf } from './request-one-answer';
 import { AtPressRoot, BoxAloneContext, useBoxStay } from './stay-label';
 import { Bubble } from './thread-bubble';
@@ -187,7 +188,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // The card greyed whole by his press here has its label here with nothing of the box greyed: read too, so no key beside it.
   const cardRead = !!stay.whole, done = stay.on || cardRead;
   const key = lead && !live && (done || !served || unread.length > 0 || all.some((x) => x.each.status === 'wait')) ? lead : null;
-  const needs = left.length > 0 || (!!key && !served && !done);
+  const needs = left.length > 0 || all.some((x) => x.each.status === 'decide') || (!!key && !served && !done);
   // All he can read is read and a question of his has no answer: "No reply yet" says it, never "Acknowledged" at its head. One he put aside says until when.
   // What he sent from here waits too, from his press on: till the card draws it as filed, no row is there to say it.
   const asks = notYet.some((s) => unansweredYet(s, t.messages));
@@ -282,8 +283,8 @@ const waitsIn = (segs: readonly Seg[]): boolean => segs.some((g) => g.items.some
 function inTime(run: ReadonlyArray<{ b: Box; earlier: boolean }>, parts: ReadonlyArray<readonly Piece[]>): Seg[] {
   const said = (x: Piece): boolean => !!x.p.text?.trim() || !!x.p.live;
   const says = parts.some((ps) => ps.some(said));
-  // "No reply yet" is true only while nothing was said after the last thing he said.
-  const asked = run.flatMap(({ b }) => b.messages.map((m) => m.at)).sort().pop() ?? '';
+  // "No reply yet" is true only while nothing was said after the last thing he asked (his short word on an answer asks nothing).
+  const asked = run.flatMap(({ b }) => b.messages.filter((m) => !isWord(m)).map((m) => m.at)).sort().pop() ?? '';
   const answered = parts.some((ps) => ps.some((x) => said(x) && (!!x.p.live || x.p.at > asked)));
   const all = run.flatMap(({ b, earlier }, i) => [
     ...b.messages.map((m) => ({ at: m.at, b, earlier, m })),
@@ -354,8 +355,8 @@ const NOT_READ = () => false;
 /** A Response of box `b` is still his to read, with those `greyed` by his presses read. */
 export const holdsUnread = (t: OrgThread, b: Box, greyed: (ack: { id: string; at: string }) => boolean): boolean => piecesOf(t, b).some((x) => !!x.each.acks[0] && !greyed(x.each.acks[0]));
 
-/** The last of his messages in `b` was met by the question that waits for him now. */
-const askedOn = (t: OrgThread, b: Box): boolean => { const kept = (b.messages.at(-1) as { replies?: ThreadReply[] } | undefined)?.replies ?? []; return kept.some((r) => asksNow(r, kept, t)); };
+/** What he asked last in `b` was met by the question that waits for him now. */
+const askedOn = (t: OrgThread, b: Box): boolean => { const kept = (lastAsked(b) as { replies?: ThreadReply[] } | undefined)?.replies ?? []; return kept.some((r) => asksNow(r, kept, t)); };
 
 const didOf = (x: Each): Did => ({ word: eachWord(x.status ?? 'acknowledged', x.ended, x.replied), ...(x.ended?.pick ? { chose: true } : {}) });
 /** What he did with each Response of box `b`, for the line it folds to. */

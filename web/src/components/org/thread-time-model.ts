@@ -15,7 +15,7 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { questionAt } from '../../../../src/core/org/choice-reads';
 import { asksByStatus, conversationsOf } from './conversation-status';
 import { withMoreAnswers } from './request-more-answers';
-import { withDecidedQuestions } from './request-decided';
+import { withDecidedQuestions, withQuestionAtHome } from './request-decided';
 import { withUnreadInView } from './request-unread-in-view';
 import { oneAnswerOnce } from './request-one-answer';
 import { withHisWords } from './request-reactions';
@@ -88,14 +88,16 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
   // His short word on an answer stands in the item of what it is about, as in the List (request-reactions.ts), never as an item of its own.
   // The decision's item says its own words alone: what was said on the way to it is an item of its own while he has it to read.
   const alone = <B extends CardBoxes<OrgThreadMessage>>(b: B): B => (b.decision?.more ? { ...b, decision: { ...b.decision, more: undefined } } : b);
-  const boxes = facts.once ? withHisWords(withUnreadInView(alone(withDecidedQuestions(decisionApart(oneAnswerOnce(withMoreAnswers(each, t))), t)), t, conversationsOf(t))) : each;
+  const boxes = facts.once ? withHisWords(withUnreadInView(alone(withQuestionAtHome(withDecidedQuestions(decisionApart(oneAnswerOnce(withMoreAnswers(each, t))), t), t)), t, conversationsOf(t))) : each;
   const conv = facts.status ? conversationsOf(t) : null;
   const of = (b: CardBox<OrgThreadMessage>, earlier: boolean): Conversation => {
     // The earlier note its newest words carry is read with them (one Acknowledge for both): the card's update, before it is drawn in a question's item.
     const ack = b.ack ?? (b.readBy ? null : readsWithOf(card, b)) ?? null;
     const box = ack === b.ack ? b : { ...b, ack };
     const by = b.kind === 'decision' ? null : asksByStatus(conv, box);
-    const read = by === 'asks' ? false : by === 'through' || (earlier ? !b.unread : facts.everyAck && NODE_WORDS.has(b.kind) && !ack && !b.live && !b.seen);
+    // His words with no answer to them are not done with, wherever the card has them: the server's one list (thread-status5.ts unanswered).
+    const owed = by === 'works' && !!(t as { status5?: { unanswered?: string[] } }).status5?.unanswered?.some((id) => b.messages.some((m) => m.id === id));
+    const read = by === 'asks' || owed ? false : by === 'through' || (earlier ? !b.unread : facts.everyAck && NODE_WORDS.has(b.kind) && !ack && !b.live && !b.seen);
     // The answers that came after the first are its words too: a new one is as new here as one of its own.
     const news = latest(b.at, ...(b.more ?? []).map((r) => r.at));
     return {

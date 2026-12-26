@@ -53,3 +53,6 @@ export function endedOf(t: OrgThread & { status5?: object & { ended?: EndedMessa
 
 /** What a message that ended so says of itself: his answer, with the option he picked, or why it asks him no more. */
 export const endedWord = ({ how, pick, newer }: Ended): string => (how === 'history' ? (newer ? 'Replaced by a newer question' : 'No longer asked') : pick ? `${REPLIED_WORD} (${choseWord(pick)})` : REPLIED_WORD);
+
+/** Box `b` holds a question he is asked that has no decision box (request-decided.ts withQuestionAtHome). Pure. */
+export const asksInBox = (b: { asks?: true; more?: ReadonlyArray<{ asks?: true }> }): boolean => !!b.asks || !!b.more?.some((x) => x.asks);

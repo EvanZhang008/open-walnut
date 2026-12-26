@@ -3,7 +3,7 @@
  * threads_request_response; 2026-12-25: typed as a Reply in a Request, it stood apart from it once the page was opened anew).
  * The server stores it as an act on that Request (`reactsTo`), never as a Request of its own, so no head is his to stand
  * under. Each goes by itself, two in a row share a box of the card: to the box he typed it in (`re`), else to what he had asked
- * last in the Request the server says when he said it. The box may be that Request's open decision. His pick of an option
+ * last in the Request the server says when he said it; with none before it on the card it keeps its own box. The box may be that Request's open decision. His pick of an option
  * is such an act too, and is drawn at the decision. One the node answered keeps its box: those words are drawn there. Pure.
  */
 import type { OrgThreadMessage } from '@/api/org-threads';
@@ -14,6 +14,8 @@ type Msg = OrgThreadMessage & { req?: number; reqNode?: string; re?: string; rea
 
 /** His word is an act on a Request, and no question. */
 export const isWord = (m: OrgThreadMessage): boolean => { const w = m as Msg; return !!w.reactsTo && !w.answers && !w.chose && !!w.text?.trim(); };
+/** What he asked last in a box: never a word of his on an answer, which asks nothing. Pure. */
+export const lastAsked = (b: Pick<Box, 'messages'>): OrgThreadMessage | undefined => b.messages.filter((m) => !(m as Msg).reactsTo).at(-1);
 /** A box that holds nothing said to him. */
 const unanswered = (b: Box): boolean => b.kind !== 'decision' && !b.text?.trim() && !b.live && !b.ack && !b.handedTo && !b.more?.length;
 
@@ -24,7 +26,7 @@ export function withHisWords(boxes: CardBoxes<OrgThreadMessage>): CardBoxes<OrgT
   const asked = all.flatMap((b) => b.messages.filter((m) => !(m as Msg).reactsTo).map((m) => ({ m: m as Msg, b }))).sort((x, y) => x.m.at.localeCompare(y.m.at));
   const homeOf = (w: Msg): Box | undefined => {
     const mine = asked.filter(({ m }) => m.req !== undefined && m.req === w.reactsTo!.req && m.reqNode === w.reactsTo!.reqNode);
-    return (w.re ? asked.find(({ m }) => m.id === w.re) : undefined)?.b ?? (mine.filter(({ m }) => m.at <= w.at).pop() ?? mine[0])?.b;
+    return (w.re ? asked.find(({ m }) => m.id === w.re) : undefined)?.b ?? (mine.filter(({ m }) => m.at <= w.at).pop())?.b;
   };
   const into = new Map<Box, OrgThreadMessage[]>(), left = new Map<Box, OrgThreadMessage[]>();
   for (const b of all) {

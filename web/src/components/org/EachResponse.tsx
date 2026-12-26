@@ -40,6 +40,7 @@ export function EachResponse({ t, each, leave, read, only, apart, when, children
   const stay = useBoxStay(t.id, mine ? own!.id : undefined, own?.at, EACH_ROWS);
   const done = stay.on || read;
   const status = done && each.status === 'read' ? 'acknowledged' : each.status;
+  const needs = status === 'read' || status === 'decide';
   // Its own press, his last one: Undo and Clear all stand here. Read by an earlier one, or with others by one key, it says its word in its row.
   const ends = apart && !!stay.end && (stay.end === own?.id || pressed.current.some((a) => a.id === stay.end));
   const label = stay.on && stay.last > 0 && (ends || stay.last <= Math.max(1, pressed.current.length)) ? stay.label : null;
@@ -47,10 +48,10 @@ export function EachResponse({ t, each, leave, read, only, apart, when, children
     <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-response-ack" onClick={() => void leave.patch(ackAnswersPatch(each.acks), own!.id)}>Acknowledge</button>
   ) : null);
   return (
-    <div className="org-request-response" data-testid="org-request-response" data-each={status} data-needs-him={status === 'read' ? '' : undefined} data-reply={own?.id} {...(status === 'acknowledged' ? { 'data-read': '' } : {})}>
+    <div className="org-request-response" data-testid="org-request-response" data-each={status} data-needs-him={needs ? '' : undefined} data-reply={own?.id} {...(status === 'acknowledged' ? { 'data-read': '' } : {})}>
       {children}
       <div className="org-request-foot">
-        <span className="org-request-when">{when}{status && !label && !(only && done) && <> {'\u00b7'} <span className="org-request-says" data-needs={status === 'read' ? '' : undefined}>{eachWord(status, each.ended, stay.followed || each.replied)}</span></>}</span>
+        <span className="org-request-when">{when}{status && !label && !(only && done) && <> {'\u00b7'} <span className="org-request-says" data-needs={needs ? '' : undefined}>{eachWord(status, each.ended, stay.followed || each.replied)}</span></>}</span>
         {own && !only && <CardWriteFailure failure={leave.failure} box={own.id} />}
         <span className="org-request-foot-end">{end}</span>
       </div>

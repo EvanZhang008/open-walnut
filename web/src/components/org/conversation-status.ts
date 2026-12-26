@@ -18,7 +18,7 @@
  * only derived) gets none here, and the card keeps today's word. Pure.
  */
 import { isTold, REQUEST_STATUSES, standingAsk, type RequestStatus, type ThreadReply, type ThreadRequestView } from '../../../../src/core/org/thread-requests';
-import { endedOf, type Ended, type EndedMessages } from './decision-ended';
+import { asksInBox, endedOf, type Ended, type EndedMessages } from './decision-ended';
 import { decidesNow, DECISION_KEY, MESSAGE_STATUSES5, messageStatus, moreUrgent5, OPENER_KEY, STATUS5_WORDS, THREAD_STATUSES5, type MessageStatus5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
 import { isOpenerCopy, REPLY_ID_RE } from '../../../../src/core/org/thread-message-fields';
 import { hisOpener } from '@open-walnut/thread-view';
@@ -96,7 +96,7 @@ export function conversationsOf(t: OrgThread & ServedStatus5): ThreadConversatio
 }
 
 /** What names a box of a card: its key (its first message's id, `opener`, `decision`), its kind, his messages, its words, whether they ask him to read them, whether the card draws the open decision in a box of its own, whether it draws a key to read it with (`readKey`, threads_keys_below: a box asks to be read exactly when it has one; not given, by its `ack`), and the other messages of his its one answer is filed under (`also`, request-one-answer.ts). */
-export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string }>; text?: string; ack?: unknown; unread?: true; waits?: boolean; live?: true; decisionApart?: true; readKey?: boolean; also?: ReadonlyArray<{ id: string; at: string }>; filed?: string; fromUpdate?: true; more?: ReadonlyArray<{ text: string }> }
+export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string }>; text?: string; ack?: unknown; unread?: true; waits?: boolean; live?: true; decisionApart?: true; readKey?: boolean; also?: ReadonlyArray<{ id: string; at: string }>; filed?: string; fromUpdate?: true; more?: ReadonlyArray<{ text: string; asks?: true }>; asks?: true }
 
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 /** The requests a box draws: his messages', or the first post's for the opener box. */
@@ -162,7 +162,7 @@ const refOf = (c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open
   const key = (!earlier && b.ack) || readsWithOf(boxes, b);
   const readKey = below && b.kind !== 'decision' ? !!key && !greyed?.(key) : undefined;
   // A decision that stands is asked by its own box, or its own item of the Time view, never by the words it was asked under.
-  return { ...b, ...((boxes.decision || c.of?.status5.boxes?.[DECISION_KEY] === 'decide') && b.kind !== 'decision' ? { decisionApart: true } : {}), ...(readKey !== undefined ? { readKey } : {}) };
+  return { ...b, ...((boxes.decision || c.of?.status5.boxes?.[DECISION_KEY] === 'decide') && b.kind !== 'decision' && !asksInBox(b) ? { decisionApart: true } : {}), ...(readKey !== undefined ? { readKey } : {}) };
 };
 
 /** A stored message of the node a box says its status by, and its words. */
@@ -375,7 +375,9 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   const answers = (b.kind === 'opener' && hisOpener(opener) ? [] : drawn.length ? drawn : mine.length ? from : []).filter((x) => !(b.decisionApart && x.stands) && (!his || !isTold(x.r)));
   // What else the box says beside its words (`more`): a key for one of them says that one's status, never that of the words over it.
   const beside = b.more?.length ? from.filter((x) => (x.status === 'read' || x.status === 'wait') && b.more!.some((m) => flat(m.text) === flat(splitEarlier(x.r.text).head || x.r.text))) : [];
-  const best = b.live ? undefined : urgent(b.readKey ? [...answers, ...beside] : answers);
+  // The question he is asked, where it has no box of its own: it is this one's (request-decided.ts withQuestionAtHome).
+  const asking = asksInBox(b) ? from.filter((x) => x.stands) : [];
+  const best = b.live && !asking.length ? undefined : urgent([...(b.live ? [] : answers), ...(b.readKey && !b.live ? beside : []), ...asking]);
   // The first post can be the question itself (a thread the node opened to ask him, a letter, a Board choice): its box says how it ended.
   const post = b.kind === 'opener' ? endedOf(t, opener?.id) ?? endedOf(t, OPENER_KEY) : undefined;
   if (best && !(b.readKey === false && best.status === 'read')) {
@@ -385,7 +387,7 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
     const asked = b.more?.length ? from.filter((x) => x.r.kind === 'ask' && b.more!.some((m) => flat(m.text) === flat(splitEarlier(x.r.text).head || x.r.text))) : [];
     const ends = [...answers, ...asked].filter((x) => x.status === 'acknowledged').flatMap((x) => endedOf(t, x.id, x.r) ?? []);
     const says5 = said(best), ended = says5.status === 'acknowledged' ? ends.find((e) => e.how === 'replied') ?? ends[0] ?? post : undefined;
-    return { ...says5, ...(ended ? { ended } : {}), ...(best.status !== 'acknowledged' ? itemsOf([...answers, ...filed].filter((x) => x.status === best.status)) : {}) };
+    return { ...says5, ...(ended ? { ended } : {}), ...(best.status !== 'acknowledged' ? itemsOf([...new Set([...answers, ...filed, ...asking])].filter((x) => x.status === best.status)) : {}) };
   }
   if (b.readKey ?? (b.ack || b.unread)) return { status: 'read' };
   if (!b.key) return null;

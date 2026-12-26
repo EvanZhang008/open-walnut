@@ -515,6 +515,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const pressed = (b: Box): boolean => inPlace && !!b.ack && !!stayGreys && acksOf(b).every(stayGreys) && !holdsUnread(t, b, stayGreys);
   // By its own messages alone: a decision asked in the Request has a box of its own, which says it needs him, and the Request he is
   // through with folds beside it as any other (2026-12-26: it said "Needs you" over nothing but handled messages, all of them open).
+  // One with no box of its own is a message of the Request, which then needs him by its own words (request-decided.ts withQuestionAtHome).
   const quiet = (b: Box, earlier: boolean): boolean => (conv ? quietBox(conv, boxes, b, earlier) || pressed(b) || (inPlace && restsBox(conv, boxes, b, earlier)) : earlier);
   const drawnQuiet = (b: Box): boolean => !!first?.lines.has(b.key);
   const throughWith = ({ b, earlier }: Line): boolean => (conv ? doneBox(conv, boxes, b, earlier) : earlier);

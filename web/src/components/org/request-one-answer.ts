@@ -9,10 +9,10 @@
 import type { OrgThreadMessage } from '@/api/org-threads';
 import type { OrgThread } from '@/api/org-threads';
 import { sameEnd } from '../../../../src/core/org/one-reply';
-import { withDecidedQuestions, withoutPicks } from './request-decided';
+import { withDecidedQuestions, withoutPicks, withQuestionAtHome } from './request-decided';
 import type { ThreadConversations } from './conversation-status';
 import { withUnreadInView } from './request-unread-in-view';
-import { withHisWords } from './request-reactions';
+import { lastAsked, withHisWords } from './request-reactions';
 import { moreBox, withMoreAnswers } from './request-more-answers';
 import { ownPart, storedAlone, storedOwn, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
 import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
@@ -104,7 +104,7 @@ export function requestBoxes(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, c
   const alone = storedAlone(!!boxes.decision, true);
   const said = new Set(boxes.open.map((b) => flat(b.text ?? '')));
   const filled: typeof stored = (m) => { const r = stored(m) ?? alone(m); return r?.atWork && said.has(flat(r.text)) ? undefined : r; };
-  return waitingAsServed(withHisWords(withUnreadInView(withoutPicks(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, t, stored), t, { stored, requests: true, news: true }), t, filled), t, stored)), t), t), t, conv)), t);
+  return waitingAsServed(withHisWords(withUnreadInView(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, t, stored), t, { stored, requests: true, news: true }), t, filled), t, stored)), t), t), t), t, conv)), t);
 }
 
 /**
@@ -114,7 +114,7 @@ export function requestBoxes(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, c
  */
 function waitingAsServed(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
   const waits = new Set((t as { status5?: { unanswered?: string[] } }).status5?.unanswered);
-  const off = (b: Box): boolean => b.kind === 'waiting' && b.waits === false && !b.text?.trim() && waits.has(b.messages[b.messages.length - 1]?.id ?? '');
+  const off = (b: Box): boolean => b.kind === 'waiting' && b.waits === false && !b.text?.trim() && waits.has(lastAsked(b)?.id ?? '');
   const now = (b: Box): Box => { if (!off(b)) return b; const { waits: _waits, ...rest } = b; return rest; };
   return waits.size && [...boxes.open, ...boxes.earlier].some(off) ? { ...boxes, open: boxes.open.map(now), earlier: boxes.earlier.map(now) } : boxes;
 }
