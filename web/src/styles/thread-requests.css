@@ -99,7 +99,8 @@
 .org-request-title[data-open] .wn-disclosure-chevron { position: absolute; inset-inline-start: 3px; top: 17px; }
 .org-request-title[data-open] .org-request-state { min-width: 104px; line-height: 22px; }
 .org-request-line-key .org-request-state { min-width: 0; line-height: 20px; font-weight: 400; }
-.org-thread-boxes > .is-line + .is-line { margin-top: -10px; }
+/* One he opened stands where its line stood: with the gap back over it, its name went 10 px down under his pointer (2026-12-26). */
+.org-thread-boxes > .is-line + :is(.is-line, [data-opened]) { margin-top: -10px; }
 .org-request-fold { min-width: 0; }
 .org-request-fold-key { width: 100%; margin: 0; min-height: 32px; padding: 6px var(--request-edge); font-size: var(--font-size-md); line-height: 20px; font-weight: 500; color: var(--fg-muted); text-align: start; border-radius: var(--radius-sm); } /* shape: a whole row that folds, not a key */
 .org-request-fold-name { display: inline-flex; align-items: center; gap: 8px; }

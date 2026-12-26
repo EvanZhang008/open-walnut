@@ -91,6 +91,8 @@ interface RequestCardProps {
   status: ReactNode;
   /** Its name is the line it folds to. */
   fold: ((open: boolean) => void) | null;
+  /** He opened it from its line: it stands where the line stood (thread-requests.css). */
+  opened?: boolean;
   /** It asks him nothing and waits for nothing: grey. */
   grey: boolean;
   /** The Acknowledge of the box these words were cut from, which reads them too. */
@@ -128,7 +130,7 @@ export function RequestRow({ rests, done, ...card }: RequestRowProps) {
   useLayoutEffect(() => { if (took && !took.opened) { took.opened = true; setOpen(true); } });
   // Words he began in it: folded, it would hide them.
   const wrote = repliesIn(t, run.map(({ b }) => b)).length > 0 || opens;
-  if (!done || open || wrote) return <RequestCard {...card} fold={done ? setOpen : null} />;
+  if (!done || open || wrote) return <RequestCard {...card} fold={done ? setOpen : null} opened={done && rests} />;
   const last = run[run.length - 1]!.b;
   // Folded, it says what it says whole: a question nobody answered, never "Acknowledged" over it. One he put aside says until when.
   const parts = run.map(({ b }) => piecesOf(t, b));
@@ -142,7 +144,7 @@ export function RequestRow({ rests, done, ...card }: RequestRowProps) {
   );
 }
 
-export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave, tasks, status, grey: isGrey, readWith, words, onShow, reply: to, snooze, fold, late }: RequestCardProps) {
+export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave, tasks, status, grey: isGrey, readWith, words, onShow, reply: to, snooze, fold, opened, late }: RequestCardProps) {
   const beside = useChatBeside();
   const last = run[run.length - 1]!.b;
   // What its one Acknowledge reads: every Response he has not read, as each is drawn.
@@ -213,7 +215,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
     {!done && <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch(acks), mark!.id)}>{left.length > 1 ? `Acknowledge all ${left.length}` : 'Acknowledge'}</button>}
   </> : null;
   return (
-    <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} data-late={late} data-merged-from={fromThreads(run.map((x) => x.b))} {...(grey ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open || left.length ? {} : { ...stay.attrs })}>
+    <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} data-late={late} data-opened={opened ? '' : undefined} data-merged-from={fromThreads(run.map((x) => x.b))} {...(grey ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open || left.length ? {} : { ...stay.attrs })}>
       <AtPressRoot scope={ENTRY_ROWS}>
         <div className="org-request-title" data-open={fold ? '' : undefined}>
           {fold
