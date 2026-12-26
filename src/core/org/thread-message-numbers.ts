@@ -35,6 +35,7 @@ import { newReplyId, type OrgThread, type ThreadsFile, type ThreadWriter } from 
 import { FIRST_ROUND, actedOn, decisionSettled, askStands, postAsk, postReplies, saysAsKept, standingAsk, type ThreadReply } from './thread-requests.js';
 import { fileCarried, fileMergedWords, wasAsked } from './thread-requests-replies.js';
 import { postInAsk } from './thread-first-post-filed.js';
+import { postQuestion } from './undecided-write.js';
 import { oneMessage } from './thread-one-body.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import type { Edit, Msg } from './thread-requests-edit.js';
@@ -227,7 +228,10 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
     const copy = (first.replies ?? []).find((r) => isOpenerCopy(r) || oneMessage(first, r));
     const read = copy && actedOn(copy), waits = kept.t.reportAsk && kept.t.state !== 'needs' ? { ...kept.t, state: 'needs' as const, askId: kept.t.reportAsk.id } : kept.t, stands = standingAsk(head.replies(), waits);
     // The first post's question as it reads here: still asked, or over.
-    const asIts = (r: Pick<ThreadReply, 'kind' | 'acted'>) => ({ ...(stands ? { kind: 'update' as const } : { kind: r.kind }), ...(r.acted ? { acted: r.acted } : r.kind === 'ask' && (stands || !askStands(r as ThreadReply, waits)) ? { acted: { at: o.at, how: 'legacy' as const } } : {}) });
+    // One he has not decided waits on here, whatever this card asks (undecided.ts).
+    const waiting = postQuestion(was as never, under, kept.t as never, o.at), waitsOn = (r: { id?: string; name?: string; at?: string }): boolean => !!waiting && (r.id && waiting.id ? r.id === waiting.id : r.name === waiting.name && r.at === waiting.at);
+    const left = waiting ? { kind: 'ask' as const, undecided: true as const, keptOpen: waiting.keptOpen!, ...(waiting.askIdAlike ? { askIdAlike: true as const } : {}) } : undefined;
+    const asIts = (r: Pick<ThreadReply, 'kind' | 'acted'> & { id?: string; name?: string; at?: string }) => (left && waitsOn(r) ? left : { ...(stands ? { kind: 'update' as const } : { kind: r.kind }), ...(r.acted ? { acted: r.acted } : r.kind === 'ask' && (stands || !askStands(r as ThreadReply, waits)) ? { acted: { at: o.at, how: 'legacy' as const } } : {}) });
     const names = new Map<string, string>();
     // The post is the question itself (a copy kept with no id); or words the question beside it does not say: part of it
     // still, over with it, never an update of their own; or words that ask nothing.
@@ -249,7 +253,7 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
     for (const { name, n, replaces, was: before, ...r } of kids as Array<ThreadReply & Rec>) {
       const now = replaces === undefined ? undefined : names.get(replaces);
       const asked = r.kind === 'ask' && !decisionSettled(r) && (!!stands || !askStands({ ...r, name }, kept.t));
-      const filed = fileCarried(head, kept.round(key, FIRST_ROUND), { ...(r.id && r.id === inAsk?.id ? { ...(first.tldr && validTldr(first.tldr) ? { tldr: first.tldr } : {}), ...r, ...asIts(r) } : { ...(asked ? wasAsked({ ...r, name }, o.at) : r), ...(stands ? { kind: 'update' as const } : {}) }), ...(now ? { replaces: now } : {}), ...(validN(n) ? { was: { thread: gone, n, ...hopBefore(before) } } : before ? { was: before } : {}) });
+      const filed = fileCarried(head, kept.round(key, FIRST_ROUND), { ...(r.id && r.id === inAsk?.id ? { ...(first.tldr && validTldr(first.tldr) ? { tldr: first.tldr } : {}), ...r, ...asIts(r) } : waitsOn({ ...r, name }) ? { ...r, ...left } : { ...(asked ? wasAsked({ ...r, name }, o.at) : r), ...(stands ? { kind: 'update' as const } : {}) }), ...(now ? { replaces: now } : {}), ...(validN(n) ? { was: { thread: gone, n, ...hopBefore(before) } } : before ? { was: before } : {}) });
       names.set(name, filed.name);
       if (typeof r.id === 'string') repoint.set(r.id, { thread: kept.t.id, id: r.id });
     }

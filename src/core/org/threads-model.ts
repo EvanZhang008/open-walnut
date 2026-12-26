@@ -129,8 +129,7 @@ import { answeredReadable, nothingToReadText } from './thread-answered-readable.
 import { replyWithEarlier } from './reply-earlier.js';
 import { THREAD_REPLY_MAX, clipTo as clip } from './thread-answer-max.js';
 import { closeWhyOf, finishedCloseRefusal, FINISHED_DOOR, nodeClosesNow } from './thread-node-close.js';
-import { questionRefusal, unreadRefusal } from './thread-owed.js';
-import { decisionRefusal, mayVoid, questionRefusal } from './thread-owed.js';
+import { decisionRefusal, mayVoid, questionRefusal, unreadRefusal } from './thread-owed.js';
 
 export { isPlainReaction };
 

@@ -7,13 +7,15 @@
  * thread on his message (ThreadMessage.took); this puts it back, as an Undo does: the store runs it last
  * (WriteOpts.last), so no wrapper reads it as a decision asked anew (no new id, no push, no second record).
  * Only while nothing came after but words he took back too: a message of his that goes, words of the
- * node, another decision or a close stands as it is. Another card his answer settled with this one
- * (one-decision-answered.ts) stays settled: the question is his on the card he answered.
+ * node, another decision or a close stands as it is. A question his words ended that a plain reply had left
+ * open, and the same decision on another card (one-decision-answered.ts), wait again by their own mark
+ * (undecided-write.ts answerTakenBack): an answer he took back is none anywhere.
  */
 import { storedOptions } from '../ask-options.js';
 import { THREAD_STATES } from './threads-model-facts.js';
 import type { OnQuestion, ThreadMessage, TookDecision } from './thread-message-types.js';
 import { pickBefore } from './thread-picked.js';
+import { answerTakenBack } from './undecided-write.js';
 import type { ThreadReply } from './thread-requests.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 
@@ -82,17 +84,18 @@ const wentAs = (m: ThreadMessage, row: string): boolean => m.key === row || m.de
  * ended is open again (decisionBack). `cur` itself when no such words are here, or something read them. Pure.
  */
 export function wordsTakenBack(cur: ThreadsFile, row: string, at: string): ThreadsFile {
-  let changed = false;
-  const threads = cur.threads.map((t) => {
+  let threads = cur.threads;
+  for (const t of cur.threads) {
     // A reply a card above sent is settled first (thread-reply.ts settleByRow): one that is not taken back there went.
-    if (!t.messages.some((m) => wentAs(m, row) && !m.answer && (!m.delivery || m.delivery.withdrawn))) return t;
+    if (!t.messages.some((m) => wentAs(m, row) && !m.answer && (!m.delivery || m.delivery.withdrawn))) continue;
     const marked: OrgThread = t.messages.some((m) => wentAs(m, row) && !m.delivery && !m.answer)
       ? { ...t, messages: t.messages.map((m) => (wentAs(m, row) && !m.delivery && !m.answer ? { ...m, delivery: { state: 'dropped' as const, at, withdrawn: true as const } } : m)) } : t;
     // Another pick he took back leaves the decision made, with the pick before it.
     const back = decisionBack(marked) ?? pickBefore(marked);
-    if (back === t) return t;
-    changed = true;
-    return { ...back, updatedAt: at };
-  });
-  return changed ? { ...cur, threads } : cur;
+    let next = threads.map((x) => (x.id === t.id ? back : x));
+    // What they ended anywhere else, or on a question left open here, waits again too.
+    for (const m of marked.messages) if (wentAs(m, row) && m.delivery?.withdrawn && !m.answer) next = answerTakenBack(next, t, next.find((x) => x.id === t.id)!, m, at);
+    threads = next.map((x, i) => (x === threads[i] ? x : { ...x, updatedAt: at }));
+  }
+  return threads.some((x, i) => x !== cur.threads[i]) ? { ...cur, threads } : cur;
 }

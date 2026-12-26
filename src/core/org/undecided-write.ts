@@ -9,7 +9,7 @@ import { fileCarried, wasAsked } from './thread-requests-replies.js';
 import { certainAskId } from './ask-id-words.js';
 import { decisionKey } from './thread-merge-way.js';
 import { personsReply } from './thread-answer-facts.js';
-import { settledBy } from './thread-picked.js';
+import { settledBy, withReplies } from './thread-picked.js';
 import type { OrgThread } from './threads-model.js';
 import { asksDecision, heldOnClose, keptDecisions, leftOpen, saysVoid, undecidedOn } from './undecided.js';
 
@@ -63,11 +63,12 @@ const wordsBrought = (e: Edit, threadOf: ReadonlyMap<string, string>, since: str
  * A merge or a split takes no decision from him (undecided.ts): one that waited on the thread its message was on is left open
  * where it stands now, beside the one that thread asks. A thread still in needs with that very question keeps it, as a message
  * of its own, for one decision waits on one card. Chat words of his that opened a card, put by the agent on the card that asks,
- * answer its one question as words filed there do.
+ * answer its one question as words filed there do, where the merge says they are about it (`sameDecision`): words about
+ * something else, on a card he only asked to put away with this one, answer nothing.
  */
-export function keepMoved(e: Edit, before: ReadonlyMap<string, OrgThread>, threadOf: ReadonlyMap<string, string>, at: string, live: readonly Edit[]): void {
+export function keepMoved(e: Edit, before: ReadonlyMap<string, OrgThread>, threadOf: ReadonlyMap<string, string>, at: string, live: readonly Edit[], sameDecision = false): void {
   if (!eachMessageRead() || e.t.closed) return;
-  const own = before.get(e.t.id), asked = own ? questionsOn(own) : [], said = asked.length === 1 ? wordsBrought(e, threadOf, asked[0]!.at) : undefined;
+  const own = before.get(e.t.id), asked = sameDecision && own ? questionsOn(own) : [], said = asked.length === 1 ? wordsBrought(e, threadOf, asked[0]!.at) : undefined;
   if (said) endOn(e, (r) => same(r, asked[0]!), (r) => settledBy(r, said));
   const from = [...new Set(e.msgs.map((m) => threadOf.get(m.id)))].map((id) => (id === undefined ? undefined : before.get(id))).filter((t): t is OrgThread => !!t && t.id !== e.t.id && !t.closed);
   for (const t of from) for (const s of questionsOn(t)) {
@@ -87,6 +88,15 @@ export function keepMoved(e: Edit, before: ReadonlyMap<string, OrgThread>, threa
 
 /** The questions that wait on `t`, that no item ends. */
 const questionsOn = (t: OrgThread): ThreadReply[] => (t.closed ? [] : requestsOf(t as unknown as RequestThread).flatMap((v) => undecidedOn(t, v.replies) ?? []));
+
+/**
+ * The question of the first post of `was` (`under`: its replies) that waits on him, as it goes with that post onto `kept` (thread-message-numbers.ts
+ * carryFirstPosts): left open there. None where the kept card asks that very decision, or asked it: one decision waits on one card.
+ */
+export function postQuestion(was: OrgThread, under: readonly ThreadReply[], kept: OrgThread, at: string): ThreadReply | undefined {
+  const r = was.closed ? null : undecidedOn(was, under), key = r ? decisionOf(r, was) : undefined;
+  return r && !(key && repliesOn(kept).some((x) => x.kind === 'ask' && decisionOf(x, kept) === key)) ? leftOpen(r, at, alike(r, was)) : undefined;
+}
 
 /** The id of `r` on `t` was given by likeness of words (ask-id-words.ts), so no other card asks the same for certain. */
 const alike = (r: ThreadReply, t: OrgThread): boolean => !!r.askIdAlike || (r.askId === t.askId && !!t.askId && !certainAskId(t));
@@ -156,4 +166,22 @@ export function endDecided(live: readonly Edit[], before: ReadonlyMap<string, Or
     const twice = askedTwice(e.t);
     if (twice.length) endOn(e, (r) => twice.some((x) => same(x, r)), (r) => wasAsked(r, at));
   }
+}
+
+/**
+ * He took his answer `m` on `t` back before the agent had it: it is an answer nowhere (2026-12-26: a question left open by a
+ * plain reply stayed over, and one card went on ending the same decision on the other by a pick he had taken back). Every
+ * question it ended waits on him again, on `t` and on each card of `threads` that took it from there (endDecided,
+ * one-decision-answered.ts): left open, so nothing the agent wrote since takes it. `back`: `t` as the rest of the taking back
+ * left it (thread-take-back.ts), whose own question may wait already, or hold the pick before that one. Pure but for the switch.
+ */
+export function answerTakenBack(threads: readonly OrgThread[], t: OrgThread, back: OrgThread, m: Pick<Msg, 'at'>, at: string): OrgThread[] {
+  if (!eachMessageRead()) return threads.map((x) => (x.id === t.id ? back : x));
+  const its = (r: ThreadReply) => hisAnswer(r)?.at === m.at, keys = new Set(repliesOn(t).flatMap((r) => (its(r) ? [decisionOf(r, t)] : [])));
+  const open = (x: OrgThread, own: boolean) => (x.closed || x.movedTo || x.mergedInto ? x : withReplies(x, (r) => {
+    if (!its(r) || !(own || keys.has(decisionOf(r, x) ?? ''))) return r;
+    const { acted: _taken, ...asks } = r;
+    return leftOpen(asks, at, alike(r, x));
+  }));
+  return threads.map((x) => open(x.id === t.id ? back : x, x.id === t.id));
 }

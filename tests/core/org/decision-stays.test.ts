@@ -20,7 +20,7 @@ import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { asksDecision } from '../../../src/core/org/undecided.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
-import { fileThreadMessage, mergeThread, openNodeThread, patchThread, readThreads, splitThread, writeOwnThreads } from '../../../src/core/org/threads-store.js'
+import { fileThreadMessage, mergeThread, noteWordsTakenBack, openNodeThread, patchThread, readThreads, splitThread, writeOwnThreads } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
@@ -58,6 +58,11 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   const door = { author: true } as const, from = { sid: SID, host: '__local__' }
   const node = (patch: Raw, id = ID, more: Raw = {}) => patchThread(N, id, patch as never, BY, from, { ...door, ...more })
   const ask = (q = Q, id = ID, options = PICKS) => node({ state: 'needs', ask: q, reply: q, options, user_kind: 'user_own', user_kind_why: 'It is his garden.' }, id)
+  /** He acknowledges each answer he has not read on a card: an agent cannot close one before (thread-node-close.ts). */
+  const reads = async (id = ID) => {
+    const ack_replies = heads(await thread(id)).flatMap((m) => (validReplies(m.replies) as Raw[]).filter((r) => r.kind !== 'ask' && !r.acted).map((r) => ({ req: m.req, name: r.name })))
+    if (ack_replies.length) await patchThread(N, id, { ack_replies } as never, 'human')
+  }
   const write = (text: string, more: Raw = {}, id = ID) => fileThreadMessage(N, { text, at: new Date().toISOString(), via: 'follow-up', threadId: id, sid: SID, ...more } as never)
 
   it.each<[string, Raw, Raw]>([
@@ -114,7 +119,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   it('it is void only by the agent\'s own word, with why: a close with its reason, or the line that says the words no longer hold', async () => {
     for (const left of [false, true]) {
       await put([card(ID, 1, 'Raised bed')])
-      await ask(); if (left) await node({ state: 'answered', done: true, reply: 'The soil came today.' })
+      await ask(); if (left) await node({ state: 'answered', done: true, reply: 'The soil came today.' }); await reads()
       await expect(node({ close: 'dropped' })).rejects.toThrow('Not closed')
       await expect(node({ close: 'dropped' }), 'both ways to say so are named').rejects.toThrow('void? outdated=why, or close with close_why')
       await expect(node({ close: 'dropped', close_why: '  ' })).rejects.toThrow('close_why is empty')
@@ -267,6 +272,60 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect((await waits()).decide).toBe(1)
   })
 
+  it.each([['as asked', false], ['left open by a plain reply', true]] as const)('words of his about something else, on a card put with the one that asks because he asked for it, answer nothing: %s', async (_how, left) => {
+    await ask(); if (left) await node({ state: 'answered', done: true, reply: 'The soil came today.' })
+    const gate = (await fileThreadMessage(N, { text: 'The gate squeaks', at: new Date().toISOString(), via: 'chat', sid: SID } as never)).thread.id
+    await write('put the gate thread together with the raised bed one', {}, TWO)
+    await mergeThread(N, gate, ID, BY, { userWords: 'put the gate thread together with the raised bed one' } as never)
+    expect((await waits()).decide).toBe(1)
+    expect((await asks()).find((r) => r.kind === 'ask')?.acted).toBeUndefined()
+  })
+
+  it.each([[true], [false]])('a card the agent opened itself, its question left open, merged into another: that question waits on there (the other waits: %s)', async (waiting) => {
+    const opened = async (title: string, q: string, options: string[]) => (await openNodeThread(N, { title, text: q, reply: q, from: 'node', state: 'needs', ask: q, options: options.map((label) => ({ label })), user_kind: 'user_own', user_kind_why: 'It is his garden.' } as never, BY, from, { ...door, sameSubject: true } as never)).id
+    await put([card(ID, 1, 'Raised bed')])
+    const a = await opened('Beans', 'Climbing beans or bush beans?', ['Climbing', 'Bush']), b = await opened('Lid', 'Pine or cedar for the lid?', ['Pine', 'Cedar'])
+    await node({ state: 'answered', done: true, reply: 'The poles are cut.' }, a)
+    if (!waiting) await write('Cedar', {}, b)
+    await mergeThread(N, a, b, 'human')
+    /** The questions the status says he has to decide. */
+    const asked = async () => { const says = status5Of(await thread(b) as never, Date.now()).messages as Record<string, string>; return (await asks(b)).filter((r) => says[r.id] === 'decide').map((r) => r.ask).sort() }
+    const both = ['Climbing beans or bush beans?', ...(waiting ? ['Pine or cedar for the lid?'] : [])]
+    expect(await asked()).toEqual(both)
+    await node({ state: 'answered', done: true, reply: 'The path is swept.' }, b)
+    expect(await asked()).toEqual(both)
+  })
+
+  describe('an answer he took back before the agent had it is an answer nowhere', () => {
+    const ROW = 'qm-back-1'
+    it.each([['a choice', 'Oak'], ['words of his own', 'Whatever is dry already']] as const)('on a question left open by a plain reply: %s', async (_how, text) => {
+      await ask(); await node({ state: 'answered', done: true, reply: 'The soil came today.' })
+      await write(text, { key: ROW })
+      expect((await waits()).decide).toBe(0)
+      await noteWordsTakenBack(N, ROW)
+      expect((await waits()).decide).toBe(1)
+      expect((await asks()).find((r) => r.kind === 'ask')?.options ?? []).toHaveLength(2)
+      await node({ state: 'answered', done: true, reply: 'The gate is shut.' })
+      expect((await waits()).decide, 'and a plain reply leaves it').toBe(1)
+      await write(text, { key: 'qm-back-2' })
+      expect((await waits()).decide, 'answered again').toBe(0)
+    })
+
+    it.each([[false, false], [true, false], [false, true], [true, true]])('one decision on two cards (left open: %s, %s): it waits on both again, and a plain reply ends neither', async (a, b) => {
+      await put([asking(ID, 1), asking(TWO, 2)])
+      if (a) await node({ state: 'answered', done: true, reply: 'The soil came today.' })
+      if (b) await node({ state: 'answered', done: true, reply: 'The bin is built.' }, TWO)
+      await write('Oak', { key: ROW })
+      expect([(await waits()).decide, (await waits(TWO)).decide]).toEqual([0, 0])
+      await noteWordsTakenBack(N, ROW)
+      expect([(await waits()).decide, (await waits(TWO)).decide]).toEqual([1, 1])
+      for (const id of [ID, TWO]) await node({ state: 'answered', done: true, reply: 'The gate is shut.' }, id)
+      expect([(await waits()).decide, (await waits(TWO)).decide]).toEqual([1, 1])
+      await write('Larch', { key: 'qm-back-2' }, TWO)
+      expect([(await waits()).decide, (await waits(TWO)).decide], 'his next answer ends both').toEqual([0, 0])
+    })
+  })
+
   it('a question in words that he acknowledged waits no more, by every reader', async () => {
     const t = asking(ID, 1, { options: undefined }); delete t.options; delete t.messages[0].replies[1].options
     await put([t])
@@ -289,7 +348,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   describe.each([['asked last', false], ['left open by a plain reply', true]] as const)('closed as void with its question %s', (_how, left) => {
     const WHY = { user_kind: 'user_own', user_kind_why: 'It is his garden.' }, NEWS = 'The lab says a bucket of lime per square metre.'
     beforeEach(async () => {
-      await ask(); if (left) await node({ state: 'answered', done: true, reply: 'The soil came today.' })
+      await ask(); if (left) await node({ state: 'answered', done: true, reply: 'The soil came today.' }); await reads()
       await node({ close: 'dropped', close_why: 'The bed was sold.' })
     })
 

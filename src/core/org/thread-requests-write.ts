@@ -95,8 +95,8 @@ export interface WithRequestsOpts {
   /** The write's time. */
   at: string;
   acts?: RequestActs | null;
-  /** The write only moves things; `from`: the node a thread or its messages came from; `outOf`: the thread there its messages were in, when that is another one; `back`: it is an Undo. */
-  move?: { from?: string; outOf?: string; back?: true } | null;
+  /** The write only moves things; `from`: the node a thread or its messages came from; `outOf`: the thread there its messages were in, when that is another one; `back`: it is an Undo; `sameDecision`: a merge that says both cards are about one decision. */
+  move?: { from?: string; outOf?: string; back?: true; sameDecision?: true } | null;
   /** What the card lines of the turn this write is for said of their replies, one per thread (the caller reads the switch). */
   said?: readonly SaidLine[] | null;
   /** How the question a card only showed for its task ended, when this write takes it off that card. */
@@ -231,7 +231,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     for (const e of live) if (acting(e)) readWithDecision(e, curThreads.get(e.t.id), cur);
     for (const e of live) if (acting(e)) keepChoices(e, e.t);
   }
-  if (!o.move?.back) for (const e of live) if (reshaped.has(e)) keepMoved(e, curThreads, curThreadOf, o.at, live);
+  if (!o.move?.back) for (const e of live) if (reshaped.has(e)) keepMoved(e, curThreads, curThreadOf, o.at, live, !!o.move?.sameDecision);
   // Last, on every write: a question he has decided, wherever it was asked, waits nowhere.
   endDecided(live, curThreads, o.at, { points: o.points, standIn: o.standIn });
   for (const e of live) keepWords(e, curThreads, curThreadOf);

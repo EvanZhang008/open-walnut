@@ -53,7 +53,9 @@ Two more rules the user set and every part below serves:
 - **One decision is asked once, wherever it is asked** (2026-12-26): every write ends with one look
   (`endDecided`): his answer to a decision (the same id, for certain) ends it on every card that holds it, left
   open or not; a card that only points at a task's question (`askedIn`) never keeps it as its own; a merge or
-  a split leaves it on one card. An agent's void on one card says nothing of another. Whoever asks "does he
+  a split leaves it on one card. An answer he took back before the agent had it is one nowhere: each question it
+  ended waits again (`answerTakenBack`). His words on a card merged in answer the question only when the merge
+  says `decision: "same"`. An agent's void on one card says nothing of another. Whoever asks "does he
   still owe a decision" asks `asksDecision`, never the state alone (`tests/core/org/state-needs-readers-guard.test.ts`).
 - **A card reads alone**: its title and summary say the result or the question itself, for someone
   who never saw the chat (2026-11-23: "the thread should be readable self contained"), and never

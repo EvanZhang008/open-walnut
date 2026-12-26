@@ -468,8 +468,8 @@ export function askStands(r: ThreadReply, t: Pick<RequestThread, 'state' | 'askI
 export function standingAsk(replies: readonly ThreadReply[], t: Pick<RequestThread, 'state' | 'askId' | 'closed'>): ThreadReply | null {
   let lastAsk = -1;
   let lastAnswer = -1;
-  replies.forEach((r, i) => { if (r.kind === 'ask') lastAsk = i; else if (r.kind === 'answer') lastAnswer = i; });
-  // An ask a later result settled is history; only the newest ask can wait on him, or one left open undecided.
+  replies.forEach((r, i) => { if (r.kind === 'ask' && !(r.undecided && r.keptOpen)) lastAsk = i; else if (r.kind === 'answer') lastAnswer = i; });
+  // An ask a later result settled is history; only the newest ask can wait on him, or one left open undecided (it never hides the card's own: a merge puts it after that one).
   if (lastAsk >= 0 && lastAsk > lastAnswer && askStands(replies[lastAsk]!, t)) return replies[lastAsk]!;
   return [...replies].reverse().find((r) => r.undecided && r.keptOpen && askStands(r, t)) ?? null;
 }

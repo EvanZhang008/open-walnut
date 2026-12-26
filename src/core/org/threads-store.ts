@@ -263,7 +263,7 @@ export async function rewriteThreads(taskId: string, next: (stored: unknown) => 
 /** What a write tells the requests layer (thread-requests-write.ts): his press, or that it only moves things. */
 interface WriteOpts {
   acts?: RequestActs | null;
-  move?: { from?: string; outOf?: string; back?: true } | null;
+  move?: { from?: string; outOf?: string; back?: true; sameDecision?: true } | null;
   /** What the turn's card lines said of their replies (reply-said.ts): read only with the reply as the card in force. */
   said?: readonly SaidLine[] | null;
   /** The threads whose summary the node says in this write, new words or the same again: the file alone cannot tell the same words said again from a state that moved. */
@@ -1518,7 +1518,7 @@ export async function mergeThread(taskId: string, fromId: string, intoId: string
     // His words asking to combine them, filed on a third thread, go under the one that keeps (carryHisWords).
     const file = opts.userWords ? carryHisWords(r.file, intoId, opts.userWords, by, at, lang, undefined, opts.replyTurn) : r.file;
     return { file, out: file.threads.find((t) => t.id === intoId) ?? r.thread };
-  }, { move: {}, identityTold: true });
+  }, { move: { ...(opts.sameDecision ? { sameDecision: true as const } : {}) }, identityTold: true });
   emit({ taskId, kind: 'merged', threadId: intoId });
   if (joined) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: fromId, by: placerOf(by), writer: by, how: 'joined', kept: thread.id });
   return thread;
