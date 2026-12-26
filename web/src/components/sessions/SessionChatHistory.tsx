@@ -7373,6 +7373,14 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // not under the question map, which has the outline's corner in a session with questions, not
   // with nothing pinned; and a stack page hands the bar to no row.
   const outlineBox = !leftHalf && !(threadMap.shape && mapCounts) && outlineDraws(tocEntries, pagePins.other);
+  // Such a row the window has not opened yet counts as well: the rail looks the same before the rows
+  // above are drawn as after. Every thread's rows draw one that wears the bar (itself, a run's, a
+  // fold's), but a hidden line.
+  const barRowAbove = useMemo(
+    () => outlineBox && !stackMode && messages.slice(Math.max(0, hiddenCount - Math.max(0, heldRows)), hiddenCount)
+      .some((m) => m.role !== 'system' && (rowThreadInfo(m.msgId ?? m.walnutMessageId)?.depth ?? 0) >= 1),
+    [outlineBox, stackMode, messages, hiddenCount, heldRows, rowThreadInfo],
+  );
   const { drawn: barRowDrawn, coming: barRowComing } = useRowsDrawn(barRows, bodyRows, {
     read: outlineBox,
     made: barRowsMade.current,
@@ -7518,7 +7526,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
             canGoBack={canGoBack}
             onBack={jumpBack}
             barRows={barRows}
-            barRowDrawn={barRowDrawn}
+            barRowDrawn={barRowDrawn || barRowAbove}
             barRowComing={barRowComing}
             {...(pagePins.other > 0 ? { moreCount: pagePins.other, onMore: () => threadsApi.openDrawer('pinned') } : {})}
           />

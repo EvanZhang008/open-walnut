@@ -52,8 +52,9 @@ interface SessionPinnedTocProps {
   /** The timeline's rows that wear a question's bar. While one is in the page the rail,
    *  which floats over those bars, takes a backing (`is-over-bars`, thread-stack-page.css). */
   barRows?: RowPresence;
-  /** The timeline draws such a row in this very render (hooks/useRowPresence.ts drawsRow): the
-   *  backing is there in the commit that brings the row, so the rail never fades into it. */
+  /** The timeline draws such a row in this very render (hooks/useRowPresence.ts drawsRow), or holds
+   *  one its window has not opened yet: the backing is there in the commit that brings the row, so
+   *  the rail never fades into it. */
   barRowDrawn?: boolean;
   /** As the outline's box comes into the page, such a row comes with it, inside a fold that is
    *  open too: read once, as the box mounts, for the same reason (a fold opens and shuts later

@@ -485,7 +485,8 @@ describe('every row that wears the bar carries the ref', () => {
     expect(writer.slice(0, writer.indexOf('}, ['))).toMatch(/if \(stackMode\) \{[\s\S]*?: base;\s*\}\s*if \(!info \|\| info\.depth < 1\) return base;\s*barRowsMade\.current \+= 1;\s*return \{/)
     const outline = /<SessionPinnedToc\b[\s\S]*?\/>/.exec(history)?.[0] ?? ''
     expect(outline).toMatch(/\bbarRows=\{barRows\}/)
-    expect(outline).toMatch(/\bbarRowDrawn=\{barRowDrawn\}/)
+    // Or held above the rows drawn so far (tests/web/chat-rest-look-older-rows.test.ts).
+    expect(outline).toMatch(/\bbarRowDrawn=\{barRowDrawn \|\| barRowAbove\}/)
     expect(outline).toMatch(/\bbarRowComing=\{barRowComing\}/)
   })
 

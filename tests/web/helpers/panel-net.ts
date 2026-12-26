@@ -9,7 +9,8 @@
  * (`session:send`) is acknowledged and remembered; nothing answers it unless the test emits.
  */
 
-export interface FakeSession { id: string; taskId: string; title: string }
+/** `record`: what its record says besides (pins, questions). */
+export interface FakeSession { id: string; taskId: string; title: string; record?: Record<string, unknown> }
 
 /**
  * A row of a session's history as a test sets it (`net.histories`). `rawText` and `asides` are
@@ -71,7 +72,7 @@ export const net = {
 export function addSession(id: string, bed: string, shift = 0): FakeSession {
   // `shift`: a test that mounts more than one page gives each its own task ids.
   const n = net.sessions.size + 1 + shift
-  const s = { id, taskId: `gardenb${n % 10}-${(0x0a00 + n).toString(16).padStart(4, '0')}`, title: `Water the ${bed} bed` }
+  const s: FakeSession = { id, taskId: `gardenb${n % 10}-${(0x0a00 + n).toString(16).padStart(4, '0')}`, title: `Water the ${bed} bed` }
   net.sessions.set(id, s)
   return s
 }
@@ -93,7 +94,7 @@ export function resetNet(): void {
 
 const recordOf = (s: FakeSession) => ({
   claudeSessionId: s.id, taskId: s.taskId, title: s.title, cwd: `/garden/${s.taskId}`, mode: 'default', engine: 'claude',
-  process_status: 'stopped', work_status: 'agent_complete', startedAt: minutesAgo(90), lastActiveAt: minutesAgo(5),
+  process_status: 'stopped', work_status: 'agent_complete', startedAt: minutesAgo(90), lastActiveAt: minutesAgo(5), ...s.record,
 })
 
 /** The task a session works on, as the server lists it. */
