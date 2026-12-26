@@ -10,7 +10,8 @@ import { useOpenTask } from '@/hooks/useOpenTask';
 import { resolveTaskSessionId, taskCircleClass, taskStatusLabel, taskUserState } from '@/utils/session-status';
 import { log } from '@/utils/log';
 import { AdoptWorkerFlyout } from './AdoptWorkerFlyout';
-import { TeamUnlinkButton, keepKeysInList, releaseTitle } from './TeamUnlinkButton';
+import { TeamUnlinkButton, releaseTitle } from './TeamUnlinkButton';
+import { keepKeysInside } from '@/utils/keep-keys-inside';
 import { doneSubtaskCount, leaderPillTitle, openSubtasksOf, subtaskPlaceLabel } from './subtask-index';
 import '@/styles/subtask-pill.css';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
@@ -133,7 +134,10 @@ export function LeaderPill({ task, className }: { task: Task; className?: string
               style={menuPlacementStyle(placement)}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
-              onKeyDown={keepKeysInList}
+              // The list is portalled to <body>, but React still hands its key presses up to the
+              // row the pill sits in, and a task row opens its task on Enter (a pinned card also
+              // cancels the key). A key pressed in the list stays in it; Escape goes on and closes it.
+              onKeyDown={keepKeysInside}
             >
               <div className="leader-subtasks-title wn-title">
                 {subtasks.length === 1 ? 'Open subtask' : `${subtasks.length} open subtasks`} of &ldquo;{orgDisplayTitle(task)}&rdquo;

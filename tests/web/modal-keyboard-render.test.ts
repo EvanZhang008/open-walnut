@@ -30,10 +30,12 @@ function Dialog({ name, mark = true, field = false, bare = false, keep = false }
   useModalOverlay(() => {})
   // Its own field takes the keyboard as it mounts, as the add task form's does.
   useLayoutEffect(() => { if (field) document.querySelector<HTMLElement>(`[data-field="${name}"]`)?.focus() }, [])
-  return createElement('div', { 'data-dialog': name, ...(mark ? { role: 'dialog', 'aria-modal': 'true' } : {}), ...(keep ? { onKeyDown: keepKeysInside } : {}) },
+  const panel = createElement('div', { 'data-dialog': name, ...(mark ? { role: 'dialog', 'aria-modal': 'true' } : {}) },
     ...(bare ? [createElement('p', null, 'words')] : [
       createElement('button', { 'data-key': name }), field ? createElement('input', { 'data-field': name }) : null,
       createElement('button', { 'data-end': name })]))
+  // The stop is on the overlay around the panel, where the commit and the transfer dialog have it.
+  return keep ? createElement('div', { 'data-overlay': name, onKeyDown: keepKeysInside }, panel) : panel
 }
 
 /** A panel on the older hook alone (useDialogFocus), as the notification panel is. */
@@ -605,6 +607,44 @@ describe('Tab stays in the dialog', () => {
       expect(await key(panel, ' ')).toBe(false)
       expect(document.activeElement).toBe(body)
       expect(body.getAttribute('tabindex')).toBe('-1')
+    })
+  })
+
+  describe('a dialog that keeps its keys from the page (keepKeysInside on its overlay)', () => {
+    it('a dialog that keeps its keys from the page keeps Tab inside all the same, and the page hears no other key', async () => {
+      await open(['a^'])
+      let heard: string[] = []
+      const hear = (e: Event) => { heard.push((e as KeyboardEvent).key) }
+      document.addEventListener('keydown', hear)
+      try {
+        el('[data-end="a"]').focus()
+        expect(await tab(el('[data-end="a"]'))).toBe(true)
+        expect(document.activeElement).toBe(el('[data-key="a"]'))
+        expect(await tab(el('[data-key="a"]'), true)).toBe(true)
+        expect(document.activeElement).toBe(el('[data-end="a"]'))
+        heard = []
+        const k = new window.Event('keydown', { bubbles: true, cancelable: true }); Object.assign(k, { key: 'k' })
+        await act(async () => { el('[data-key="a"]').dispatchEvent(k) })
+        expect(heard).toEqual([])
+      } finally { document.removeEventListener('keydown', hear) }
+    })
+
+    it('a block that keeps its keys stops a Tab pressed outside a dialog, and lets go one pressed in a dialog', () => {
+      // The pressed element decides, not the block: a dialog drawn through a portal is no DOM child
+      // of the block around it in React, and its Tab must still reach the dialog's hook.
+      const stopped = (pressed?: Element): boolean => {
+        let did = false
+        keepKeysInside({ key: 'Tab', target: pressed, stopPropagation: () => { did = true } })
+        return did
+      }
+      const row = document.createElement('div'); row.innerHTML = '<div data-block><input></div>'; document.body.append(row)
+      const dialog = document.createElement('div'); dialog.innerHTML = '<div aria-modal="true" role="dialog" data-panel><div data-in><input></div></div>'; document.body.append(dialog)
+      try {
+        expect(stopped(row.querySelector('input')!)).toBe(true)
+        expect(stopped()).toBe(true)
+        expect(stopped(dialog.querySelector('[data-panel]')!)).toBe(false)
+        expect(stopped(dialog.querySelector('[data-in] input')!)).toBe(false)
+      } finally { row.remove(); dialog.remove() }
     })
   })
 

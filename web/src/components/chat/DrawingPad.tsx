@@ -93,10 +93,11 @@ function DrawingAppDialog({ draftId, taskId, sessionId, onClose, onAttach, canAt
   }, []);
   // Keys stay in the dialog: the composer's shortcuts must not act under it. Every key inside the
   // editor is the editor's, Esc too (deselect, finish a line, leave a text box); elsewhere Esc goes
-  // on to the dialog's close (useModalOverlay).
+  // on to the dialog's close (useModalOverlay). Tab alone goes on from the editor too, to the
+  // dialog's hook, which keeps it inside and leaves a Tab the editor took (a text box's indent).
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.target instanceof Element && e.target.closest('.excalidraw')) e.stopPropagation();
-    else keepKeysInside(e);
+    if (!(e.target instanceof Element && e.target.closest('.excalidraw'))) keepKeysInside(e);
+    else if (e.key !== 'Tab') e.stopPropagation();
   };
   return createPortal(
     <div className={`drawing-app-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onKeyDown={onKeyDown}

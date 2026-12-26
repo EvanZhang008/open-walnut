@@ -149,8 +149,9 @@ function NameField({ value, label, className, onCommit, onDone }: {
   };
   const onKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing) return;
-    // The dialog and full screen under the field never see these keys.
-    e.stopPropagation();
+    // The dialog and full screen under the field never see these keys; Tab goes on, to the hook
+    // that keeps it in the dialog (useModalOverlay).
+    if (e.key !== 'Tab') e.stopPropagation();
     if (e.key === 'Enter') { e.preventDefault(); void commit(); }
     if (e.key === 'Escape') { e.preventDefault(); done.current = true; onDone(null); }
   };

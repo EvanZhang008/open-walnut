@@ -1,15 +1,3 @@
-import type { KeyboardEvent } from 'react';
-
-/**
- * A list of a team is portalled to <body>, but React still hands its key presses up to the row
- * the pill sits in, and a task row opens its task on Enter (a pinned card also cancels the key,
- * so Enter never reached the button under it). A key pressed in the list stays in the list.
- * Escape goes on: it closes the list (the overlay layer hears it at the window).
- */
-export function keepKeysInList(e: KeyboardEvent): void {
-  if (e.key !== 'Escape') e.stopPropagation();
-}
-
 /**
  * The key that takes over the focus when this one is pressed by the keyboard: the next unlink key
  * of the same list, else the one before. The pressed row goes with the release, and without this
