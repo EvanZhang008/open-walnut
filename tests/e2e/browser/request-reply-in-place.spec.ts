@@ -12,6 +12,9 @@
  *  4. A sentence from the card's own field, at its foot: in the Request of the newest message from the first frame, and a
  *     reload finds it there. With the field pinned over the card nothing moves in any frame; at the card's end the field
  *     stays where it is and the sentence comes in over it.
+ *  5. A decision waits for him: he presses Reply and sends three sentences, typing on after each. Every one stands once, in
+ *     order, at its Enter, as he types on, answered and after a reload, in List and in Time (2026-12-26: the first
+ *     went as he typed the second, and only the last was left).
  *
  * Stills: test-results/request-reply/<step>-<width>.png.
  */
@@ -41,6 +44,8 @@ const PICTURED = [{ w: 2504, h: 1363, tag: 'c' }, { w: 1440, h: 900, tag: 'd' },
 const FOOTED = PICTURED.map((s, i) => ({ ...s, tag: String(i + 1) }))
 /** Its newest message is in the first Request and has no answer yet: one line, far over the field. */
 const FAR = [{ w: 1440, h: 900, tag: '4' }, { w: 390, h: 844, tag: '5' }] as const
+/** Three sentences in a row from the Reply of a decision that waits for him, in List, and in Time by thread (by conversation a decision has its own field, no Reply). */
+const IN_A_ROW = [{ w: 1568, h: 980, view: 'list', tag: '6' }, { w: 1568, h: 980, view: 'time', tag: '7' }, { w: 390, h: 844, view: 'list', tag: '8' }, { w: 390, h: 844, view: 'time', tag: '9' }] as const
 const now = Date.now()
 const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
 const made: string[] = []
@@ -75,6 +80,11 @@ const farOrchard = (s: (typeof FAR)[number]) => {
   return { ...t, messages: [{ ...first!, replies: first!.replies.map((r) => ({ ...r, acted: { how: 'ack', at: at(24) } })) }, ...rest, { ...asked(s, 8, 1, 30, 'and the stump there', 'What about row 1?', []), re: first!.id, sameAs: first!.id }] }
 }
 
+const hedge = (s: (typeof IN_A_ROW)[number]) => ({
+  id: threadId(s), title: `The hedge ${s.view} ${s.w} ${STAMP}`, titled: true, state: 'answered', createdAt: at(200), updatedAt: at(50), latest: 'The hedge is a metre too high',
+  messages: [asked(s, 1, 1, 60, 'how high is the hedge', 'How high is the hedge?', [[50, 'Two metres, one more than the path needs.', false]])],
+})
+
 test.setTimeout(240_000)
 test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000)
@@ -84,7 +94,7 @@ test.beforeAll(async ({ request }) => {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Pond ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
-  writeLeadThreads(walnutHome, lead.task, [...SIZES.map(garden), ...PICTURED.map(orchard), ...FOOTED.map(orchard), ...FAR.map(farOrchard)])
+  writeLeadThreads(walnutHome, lead.task, [...SIZES.map(garden), ...PICTURED.map(orchard), ...FOOTED.map(orchard), ...FAR.map(farOrchard), ...IN_A_ROW.map(hedge)])
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
@@ -346,5 +356,56 @@ for (const s of FAR) {
     card = await openCard(page, s)
     await cardN(card, 1).getByRole('button', { name: /Request 1/ }).first().click()
     await expect(cardN(card, 1).locator('.org-request-said').filter({ hasText: words })).toHaveCount(1)
+  })
+}
+
+for (const s of IN_A_ROW) {
+  test(`three sentences in a row from the Reply of a decision each stand once, in order, as he types on, answered and after a reload (${s.w}, ${s.view})`, async ({ page }) => {
+    const SAID = [`Cut it on Friday ${s.view} ${s.w}`, `Leave the nest alone ${s.view} ${s.w}`, `And burn nothing ${s.view} ${s.w}`]
+    const view = page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`).getByTestId('threads-only-view')
+    const drawn = view.locator(`[data-thread-id="${threadId(s)}"]`)
+    const open = async () => {
+      await openCard(page, s)
+      if (s.view === 'list') return
+      await view.getByTestId('org-threads-view-time').click()
+      await view.getByTestId('org-threads-time-thread').click()
+      await expect(drawn.first()).toBeVisible()
+    }
+    // His words anywhere in the view, top to bottom, each as often as it is drawn.
+    const inSight = () => view.evaluate((el, said) => {
+      const at: Array<[y: number, words: string]> = []
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) for (const words of said) if (n.textContent!.includes(words)) {
+        const on = n.parentElement!, box = on.getBoundingClientRect()
+        if (box.height && on.checkVisibility({ opacityProperty: true, visibilityProperty: true })) at.push([box.y, words])
+      }
+      return at.sort((a, b) => a[0] - b[0]).map(([, words]) => words)
+    }, SAID)
+    await nodeSays(page.request, lead.task, threadId(s), { state: 'needs', reply: 'It takes one morning, and the bin has room.', ask: 'Cut the hedge this week?', user_kind: 'user_own', user_kind_why: 'It is his own hedge.', options: [{ label: 'Cut it' }, { label: 'Leave it' }] })
+    await open()
+    // The decision's own box, never the Request beside it.
+    const box = drawn.locator('[data-decision-box]').first()
+    await expect(box).toContainText('Cut the hedge this week?')
+    await box.scrollIntoViewIfNeeded()
+    await box.getByTestId('org-thread-box-reply').click()
+    await expect(box.getByTestId('org-thread-box-reply-field')).toBeVisible()
+    for (const [i, words] of SAID.entries()) {
+      await page.keyboard.type(words)
+      await page.keyboard.press('Enter')
+      expect(await inSight(), `${i + 1} sent`).toEqual(SAID.slice(0, i + 1))
+      await still(page, `10-${s.view}-sent-${i + 1}`, s)
+      if (i < SAID.length - 1) { await page.keyboard.type('.'); expect(await inSight(), `he types on after ${i + 1}`).toEqual(SAID.slice(0, i + 1)); await page.waitForTimeout(i ? 1_500 : 200); expect(await inSight(), `and a moment later (${i + 1})`).toEqual(SAID.slice(0, i + 1)); await page.keyboard.press('Backspace') }
+    }
+    const stored = async () => ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; state: string; messages: Array<{ text: string }> }> }).threads.find((t) => t.id === threadId(s))!
+    await expect.poll(async () => (await stored()).messages.filter((m) => SAID.includes(m.text)).map((m) => m.text), { timeout: 30_000 }).toEqual(SAID)
+    expect((await stored()).state, 'the first of them answered the decision').not.toBe('needs')
+    await expect.poll(inSight, 'filed').toEqual(SAID)
+    await nodeSays(page.request, lead.task, threadId(s), { state: 'answered', reply: 'Friday it is, and the nest stays.' })
+    await expect(view.getByText('Friday it is, and the nest stays.').filter({ visible: true }).first()).toBeAttached({ timeout: 30_000 })
+    expect(await inSight(), 'answered').toEqual(SAID)
+    await still(page, `11-${s.view}-answered`, s)
+    await open()
+    await expect.poll(inSight, 'after a reload').toEqual(SAID)
+    await still(page, `12-${s.view}-reload`, s)
   })
 }

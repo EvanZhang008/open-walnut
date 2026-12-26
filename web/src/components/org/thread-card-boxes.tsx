@@ -249,7 +249,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   };
   const his = b.messages[b.messages.length - 1];
   // His messages it draws (bubblesOf).
-  const bubbles = bubblesOf(reply.stands ? b.messages.filter((m) => m !== reply.stands) : b.messages, t, !!b.text?.trim() || live);
+  const bubbles = bubblesOf(reply.stands?.length ? b.messages.filter((m) => !reply.stands!.includes(m)) : b.messages, t, !!b.text?.trim() || live);
   const own = ownWords(b);
   const { before, after } = besideOwn(b);
   const otherWords = (x: Box) => <RowWords t={t} text={x.text!} source={sourceOfBox(x, t)} decided={x.decided} chose={choseOf(x)} />;

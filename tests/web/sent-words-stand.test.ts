@@ -40,6 +40,7 @@ const { writeDraft } = await import('../../web/src/utils/drafts')
 const { cardDraftKey } = await import('../../web/src/components/org/thread-box-draft')
 const { GONE_LINE } = await import('../../web/src/components/org/card-field-target')
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
+const { InTimeContext, newVisit } = await import('../../web/src/components/org/thread-by-time')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
 type Thread = import('../../web/src/api/org-threads').OrgThread
@@ -59,6 +60,8 @@ const OWNER = { id: 'node-orchard', title: 'Orchard', phase: 'AGENT_COMPLETE', s
 const CARDS = ['the node\'s own card', 'a card of a task below'] as const
 type Which = (typeof CARDS)[number]
 let which: Which = CARDS[0]
+/** The card is drawn in the Time view, by thread. */
+let inTime = false, visit: unknown = null
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let host: HTMLElement
@@ -67,7 +70,7 @@ const onFollowUp = async (_id: string, text: string, images?: unknown[], box?: W
 function List({ t }: { t: Thread }) {
   const list = useAckStay({ ...BASE, threads: [t] } as unknown as State, 'node-orchard', { every: true })
   const drawn = list.state.threads![0]!
-  return h(MemoryRouter, null, list.provide(h(ThreadItem, { t: drawn, all: [drawn], shared: new Set(), tasks: [OWNER], state: list.state, onFollowUp, name: 'Orchard', now, snoozed: false, owner: OWNER, foldable: false } as never)) as never)
+  return h(MemoryRouter, null, h(InTimeContext.Provider, { value: inTime ? visit : null } as never, list.provide(h(ThreadItem, { t: drawn, all: [drawn], shared: new Set(), tasks: [OWNER], state: list.state, onFollowUp, name: 'Orchard', now, snoozed: false, owner: OWNER, foldable: false } as never)) as never) as never)
 }
 /** Each case has a thread of its own: what the list holds greyed is kept by thread. */
 let no = 0
@@ -76,11 +79,16 @@ const draw = (row: Thread) => act(async () => { const t = { ...row, id: threadNo
 const click = (el: Element) => act(async () => { el.dispatchEvent(new (globalThis as unknown as { window: { Event: typeof Event } }).window.Event('click', { bubbles: true })) })
 const times = (text: string, el: Element = host) => el.textContent!.split(text).length - 1
 const request = (n: number) => host.querySelector(`[data-request][data-n="${n}"]`)!
-/** He presses Reply in Request `n`: the field it opens. */
-async function replyIn(n: number) {
-  await click(request(n).querySelector('[data-testid="org-thread-box-reply"]')!)
-  const id = request(n).querySelector('[data-testid="org-thread-box-reply-field"] [data-testid$="-input"]')!.getAttribute('data-testid')!
+/** He presses Reply in Request `n`, or in the part `el` of the card: the field it opens. */
+const replyIn = async (n: number) => { await click(request(n).querySelector('[data-testid="org-thread-box-reply"]')!); return fieldIn(request(n)) }
+function fieldIn(el: Element) {
+  const id = el.querySelector('[data-testid="org-thread-box-reply-field"] [data-testid$="-input"]')!.getAttribute('data-testid')!
   return async (text: string, images?: unknown[]) => { await act(async () => { fields.get(id)!.typed(text); void fields.get(id)!.send(text, images).catch(() => {}); fields.get(id)!.typed('') }); await act(async () => {}) }
+}
+/** The same, open already or not: no press closes it. */
+const openReply = async (el: () => Element) => {
+  if (!el().querySelector('[data-testid="org-thread-box-reply-field"] [data-testid$="-input"]')) await click(el().querySelector('[data-testid="org-thread-box-reply"]')!)
+  return fieldIn(el())
 }
 
 beforeAll(() => {
@@ -93,7 +101,7 @@ beforeAll(() => {
 })
 afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setAckEveryCard(() => false) })
 beforeEach(() => {
-  no++; went.length = 0; kept.clear(); fields.clear(); which = CARDS[0]
+  no++; went.length = 0; kept.clear(); fields.clear(); which = CARDS[0]; inTime = false; visit = newVisit()
   answer = async (w) => ({ thread: READ, message: { id: `tm-0c00000000a${went.length}`, at: iso(0), text: w.text, via: 'follow-up' } })
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -167,6 +175,52 @@ describe.each(CARDS)('words he sent from a Request stay in it, on %s', (card) =>
     const send = await replyIn(1)
     await send(WORDS, [PICTURE])
     expect(request(1).querySelector('[data-testid="org-thread-box-reply-sent"]')).toBeNull()
+  })
+})
+
+// 2026-12-26: he answered a decision by its Reply and typed on: his first sentence went as the field came back, till a reload.
+describe.each(CARDS.flatMap((card) => [[card, 'List', false], [card, 'Time', true]] as const))('what he sends from the Reply of a decision, on %s, in %s', (card, _view, time) => {
+  beforeEach(() => { which = card; inTime = time })
+  const SAID = ['Yes, net it now', 'Start at the gate', 'And leave the far row']
+  it('each stands once, in order: from his press on, as he types the next, once filed, and once answered', async () => {
+    const t = row({ ...ASKS, messages: MESSAGES } as never)
+    await draw(t)
+    const decision = () => host.querySelector('[data-decision-box]')!
+    const stand = (n: number, when: string) => {
+      expect(SAID.map((s) => times(s)), when).toEqual(SAID.map((_, i) => (i < n ? 1 : 0)))
+      const text = host.textContent!, at = SAID.slice(0, n).map((s) => text.indexOf(s))
+      expect(at, `${when}: in the order he sent them`).toEqual([...at].sort((a, b) => a - b))
+    }
+    for (const [i, words] of SAID.entries()) {
+      await (await openReply(decision))(words)
+      stand(i + 1, `${i + 1} sent`)
+      await openReply(decision)
+      stand(i + 1, 'as he types on')
+    }
+    const mine = SAID.map((text, i) => ({ id: `tm-0c00000000b${i}`, at: iso(0), text, via: 'follow-up', re: WATERED, req: 3, round: 'A', readsNothing: true }))
+    await draw({ ...t, state: 'working', updatedAt: iso(0), messages: [...t.messages, ...mine] } as Thread)
+    stand(3, 'filed')
+    const answered = { answer: { text: 'The net is up.', at: iso(1) }, replies: [{ id: 'rp-0c00000000b2', name: 'A1', at: iso(1), filedAt: iso(1), kind: 'answer', text: 'The net is up.', from: 'answer', placed: true }] }
+    await draw({ ...t, state: 'answered', updatedAt: iso(1), messages: [...t.messages, ...mine.map((m, i) => (i === 2 ? { ...m, ...answered } : m))] } as Thread)
+    stand(3, 'answered')
+  })
+})
+
+describe.each([['a decision', () => row({ ...ASKS, messages: MESSAGES } as never), () => host.querySelector('[data-decision-box]')!], ['a Request', () => READ, () => request(1)]] as const)('the server takes them late, sent from the Reply of %s', (_what, thread, where) => {
+  it('the first taken only after the next went: both stand, in the order he sent them', async () => {
+    await draw(thread())
+    const takes: (() => void)[] = []
+    const was = answer
+    answer = (w) => new Promise((r) => { takes.push(() => r(was(w))) })
+    const both = (when: string) => { expect([times('Net it now'), times('From the gate on')], when).toEqual([1, 1]); expect(host.textContent!.indexOf('Net it now'), `${when}: in order`).toBeLessThan(host.textContent!.indexOf('From the gate on')) }
+    await (await openReply(where))('Net it now')
+    await click(where().querySelector('[data-testid="org-thread-box-reply"]')!)
+    await (await openReply(where))('From the gate on')
+    both('both on their way')
+    await act(async () => { takes[0]!() })
+    both('the first taken')
+    await act(async () => { takes[1]!() })
+    both('both taken')
   })
 })
 

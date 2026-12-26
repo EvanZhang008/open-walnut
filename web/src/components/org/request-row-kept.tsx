@@ -41,7 +41,7 @@ function sameStatus(a: ReactNode, b: ReactNode): boolean {
 }
 
 const RULES: { [K in keyof Required<KeptProps>]: Same<K> } = {
-  id: same, rests: same, done: same, grey: same, late: same, heads: same, t: same, state: same, leave: same, tasks: same, reply: same,
+  id: same, rests: same, done: same, grey: same, late: same, heads: same, t: same, state: same, leave: same, tasks: same, reply: same, fromFoot: same,
   now: sameMinute,
   run: (a, b) => a.length === b.length && a.every((x, i) => x.b === b[i]!.b && x.earlier === b[i]!.earlier),
   readWith: sameFields, h: sameFields,

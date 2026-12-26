@@ -30,7 +30,7 @@ import { AtPressRoot, BoxAloneContext, useBoxStay } from './stay-label';
 import { Bubble } from './thread-bubble';
 import { repliesIn } from './thread-box-draft';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
-import { filedAs, tookFromFoot, unansweredYet, type SentInPlace } from './sent-in-place';
+import { filedAs, saidInPlace, tookFromFoot, unansweredYet, type SentInPlace } from './sent-in-place';
 import { Pictures } from '@/components/common/PictureStrip';
 import { useBoxSeen } from './thread-box-seen';
 import { ackAnswersPatch } from './thread-card-ack';
@@ -163,6 +163,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const reply = useBoxReply(t, at ?? last, at ? to : null, run.map(({ b }) => b), id);
   // What he sent from here is a message of his here: where the message it is filed as stands once the card draws that one, last till then.
   const sentAs = (m: OrgThreadMessage) => reply.sent.find((s) => filedAs(s, m)) ?? fromFoot.find((s) => !!s.images && filedAs(s, m));
+  const saidThere = (m: OrgThreadMessage) => !sentAs(m) && saidInPlace(to?.standing, m);
   const said = { room: reply.room, heads, t, now };
   const notYet = reply.sent.filter((s) => !run.some(({ b }) => b.messages.some((m) => filedAs(s, m))));
   // His words always, the title's own too: they are what the Request is, and its head line stands over them.
@@ -217,7 +218,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
           <Asked key={g.key} b={g.b} earlier={g.earlier} last={g.last} t={t} state={state} read={open && greyed(g.b)}>
             {g.items.map((x) => ('m' in x
               ? sentAs(x.m) ? <SentHere key={x.m.id} s={sentAs(x.m)!} m={x.m} {...said} />
-              : <RequestAsked key={x.m.id} bubbles={[x.m]} heads={heads} shown={h.id} t={t} now={now} onShow={beside ? (m) => onShow(m, g.b) : null} />
+              : saidThere(x.m) ? null : <RequestAsked key={x.m.id} bubbles={[x.m]} heads={heads} shown={h.id} t={t} now={now} onShow={beside ? (m) => onShow(m, g.b) : null} />
               : <Responses key={x.pieces[0]!.key} b={g.b} pieces={x.pieces} t={t} now={now} tasks={tasks} words={words} title={h.title} leave={leave} read={readAs} folded={folded} only={(y) => (inRow(y) ? ackKey : null)} apart={left.length > 0} />))}
           </Asked>
         ))}
