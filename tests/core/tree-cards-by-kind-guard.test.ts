@@ -29,7 +29,7 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { clearMeaningCache, setMeaningJudgeOverride, treeThreadAsksOf } from '../../src/core/same-ask-meaning.js'
 import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
-import { addTask, taskStoreSnapshot, updateTaskRaw } from '../../src/core/task-manager.js'
+import { addTask, ensureProject, taskStoreSnapshot, updateTaskRaw } from '../../src/core/task-manager.js'
 
 /** Words that share nothing with any card's question. */
 const NEW_ASK = 'May I put pebbles beneath that terrace edge this month so water runs off?'
@@ -110,6 +110,49 @@ describe('every kind of task that keeps Threads', () => {
       expect(seen, `the turn-end door reads ${id}`).toContain(rows.find((t) => t.id === id)!.ask!)
       expect(question, `the status question names ${id}`).toContain(`its card ${id} `)
     }
+  })
+})
+
+describe('a card is read only where its words may be told to the writer (sessions/card-end.ts mayBeToldIn), at every door alike', () => {
+  const PRIVATE = { sync_hold: { target: 'local', state: 'private', by: 'user', at: '2026-12-20T00:00:00.000Z' } }
+  /** The doors that read the card `id` of `holder` for `writer`. */
+  async function doorsOf(holder: string, id: string, writer: string): Promise<string[]> {
+    const words = (await readThreads(holder)).threads.find((t) => t.id === id)!
+    const question = await sameAskQuestionFor(writer)
+    return [
+      ...((await listed(writer)).includes(id) ? ['write'] : []),
+      ...((await readAtTurnEnd(writer)).includes(words.ask!) ? ['turn end'] : []),
+      ...(question.includes(id) || question.includes(words.ask!) || question.includes(words.title) ? ['status question'] : []),
+    ]
+  }
+  const ALL = ['write', 'turn end', 'status question']
+
+  it.each([
+    ['the holder keeps its words from other projects (the private mark)', { project: 'Sheds' }, PRIVATE, {}],
+    ['the holder\'s project syncs nowhere and the writer\'s task came from a service', { project: 'Greenhouses' }, {}, { source: 'tracker', sync_hold: undefined }],
+    ['the writer carries the private mark, in another project', { project: 'Sheds' }, {}, PRIVATE],
+  ])('not told: %s', async (_why, at, above, below) => {
+    await ensureProject('Greenhouses', 'tracker' as never)
+    const holder = await plain('Shed roof', { threads_on: true, project: 'Roofs', ...above })
+    const writer = await plain('Shed gutter', { ...at, ...below }, holder)
+    expect(await doorsOf(holder, await card(holder, [writer]), writer)).toEqual([])
+  })
+
+  it.each([
+    ['nothing is private', {}, {}],
+    ['the holder carries the private mark', PRIVATE, {}],
+    ['the writer carries it', {}, PRIVATE],
+    ['both do', PRIVATE, PRIVATE],
+  ])('told, one project: %s', async (_why, above, below) => {
+    const holder = await plain('Pond', { threads_on: true, project: 'Ponds', ...above })
+    const writer = await plain('Pond pump', { project: 'Ponds', ...below }, holder)
+    expect(await doorsOf(holder, await card(holder, [writer]), writer)).toEqual(ALL)
+  })
+
+  it('another project, nothing private: told', async () => {
+    const holder = await plain('Shed door', { threads_on: true, project: 'Roofs' })
+    const writer = await plain('Shed hinge', { project: 'Sheds' }, holder)
+    expect(await doorsOf(holder, await card(holder), writer)).toEqual(ALL)
   })
 })
 

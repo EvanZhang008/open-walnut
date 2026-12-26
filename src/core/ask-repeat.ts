@@ -80,7 +80,8 @@
  * cross from a task in a project that syncs nowhere into a task in a project that syncs to an outside
  * service; and never across areas (router/same-area.ts). The marks cannot tell a task created
  * `local: true` in a local project from any other task there (private-tasks/birth.ts leaves no mark),
- * so such a task's words may still be told to another local project's task. Two more things the
+ * so such a task's words may still be told to another local project's task. The cards above the writer
+ * come told by the rule of its team instead (treeThreadAsksOf). Two more things the
  * marks cannot say: a lead's or Main's card that retells a private subtask without listing it, and
  * his own typed words (`chose`) on a card that is not private: both are read by the task that is told.
  *
@@ -389,11 +390,12 @@ async function lookup(writerId: string, opts: { everything?: readonly Task[]; tr
   const writer = byId.get(writerId);
   if (!writer) return null;
   const projects = await getStoreProjects();
-  if (keptFromProviders(writer, projects)) return null;
+  // Told by the one rule of a card's words already (sessions/card-end.ts mayBeToldIn): a team reads its own cards, whatever private mark they or it carry.
+  const cards = opts.tree ? await (await import('./same-ask-meaning.js')).treeThreadAsksOf(writerId, everything) : [];
+  if (keptFromProviders(writer, projects) && !cards.length) return null;
   const found = await readPlaces(everything);
   const own: HisAnswer[] = [];
   for (const a of found) if (a.open && a.node === writerId) own.push(a);
-  const cards = opts.tree ? await (await import('./same-ask-meaning.js')).treeThreadAsksOf(writerId, everything) : [];
   const tree = new Map(cards.map((c, i) => [treeKey(c.taskId, c.threadId), i] as const));
   // An open ask counts while its task is at work; never a card about the writer itself (its ask, retold
   // above it: the pass of ask-standing.ts has that card give way), but for the ones on the Threads above it
@@ -402,7 +404,9 @@ async function lookup(writerId: string, opts: { everything?: readonly Task[]; tr
   const near = new Set(treeAround(writerId, everything).map((r) => r.task.id));
   const atWork = atWorkIn(byId);
   const counts = (a: HisAnswer) => !a.open || (atWork(a.node) && (!a.tasks.includes(writerId) || tree.has(treeKey(a.node, a.threadId))) && (!!a.threadId || !near.has(a.node)));
-  return { writer, answers: answersFor(writer, found.filter(counts), byId, projects), own, byId, tree };
+  const inTree = (a: HisAnswer) => !!a.open && tree.has(treeKey(a.node, a.threadId)) && counts(a);
+  const told = new Set(answersFor(writer, found.filter(counts), byId, projects));
+  return { writer, answers: found.filter((a) => told.has(a) || inTree(a)), own, byId, tree };
 }
 
 /** The decisions waiting on him now, everywhere, with what the pass over them reads (ask-standing.ts). */

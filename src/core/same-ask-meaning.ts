@@ -225,6 +225,11 @@ export async function sameAskByMeaningJudged(taskId: string, newAsk: string, ask
  * points at a task's ask (askOwner) or holds a task's report ask (reportAsk) is that task's ask, already
  * listed by its status. The sign-in card is left out where its letters are named beside this list
  * (same-ask-tree.ts, both callers). Read only while the experiment is on; empty when anything cannot be read.
+ *
+ * Every door reads this list (the write, the turn end, the status question), so whether a card's words may be
+ * told to the writer is asked here, by the one rule of a card's words (sessions/card-end.ts mayBeToldIn). One
+ * that may not is on no list: a status question is answered with no tool, so a session told of it by its ids
+ * alone would leave its ask to a card it cannot read. He may then see the decision twice; it is never lost.
  */
 export async function treeThreadAsksOf(taskId: string, everything: readonly Task[]): Promise<TreeAsk[]> {
   try {
@@ -254,7 +259,10 @@ export async function treeThreadAsksOf(taskId: string, everything: readonly Task
     const { cardStillAsks } = await import('./org/card-pointer.js');
     const { isSignInCard } = await import('./human-inbox/sign-in-card.js');
     const { signInLettersNamed } = await import('./sessions/letter-pointer.js');
+    const { mayBeToldIn } = await import('./sessions/card-end.js');
+    const now = { byId: tasksByIdOf(everything), projects: await (await import('./task-manager.js')).getStoreProjects() };
     const out: TreeAsk[] = [];
+    const untold: string[] = [];
     const places = { org: THREAD_NODES_MAX, plain: THREAD_NODES_MAX };
     for (const { task, relation } of nodes) {
       if (places[task.org_role ? 'org' : 'plain']-- <= 0) continue;
@@ -264,9 +272,11 @@ export async function treeThreadAsksOf(taskId: string, everything: readonly Task
         if (isSignInCard(t) && await signInLettersNamed(self, t, everything)) continue;
         const ask = threadAskText(t) ?? t.title;
         if (!ask?.trim()) continue;
+        if (!mayBeToldIn(self, task.id, t.tasks, now)) { untold.push(t.id); continue; }
         out.push({ taskId: task.id, title: task.title, ask, where: 'thread', threadId: t.id, threadTitle: t.title, relation, ...(t.updatedAt ? { at: t.updatedAt } : {}) });
       }
     }
+    if (untold.length) log.task.info('same-ask: cards above are not read, their words may not be told to this task', { taskId, count: untold.length, cards: untold.slice(0, MEANING_LIST_MAX) });
     return out;
   } catch (err) {
     log.task.debug('same-ask: threads unreadable for the meaning check', { taskId, error: err instanceof Error ? err.message : String(err) });
