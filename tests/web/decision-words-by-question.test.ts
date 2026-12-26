@@ -256,8 +256,9 @@ describe('a question the thread keeps open', () => {
     expect(host.querySelector('.org-thread-actions')).toBeNull()
   })
 
-  it('beside another, words begun for the older are in its own field alone', async () => {
-    await draw(keeping(asked(1, 'Is the row netted?', NET), asked(2, 'And the shed?', SHED)))
+  // Each question has a decision id of its own, as the store writes them; one from before had none.
+  it.each([['with ids of their own', 'ask-net', 'ask-shed'], ['with no id', undefined, undefined]])('beside another, words begun for the older are in its own field alone: %s', async (_name, net, shed) => {
+    await draw(keeping(asked(1, 'Is the row netted?', { ...NET, ...(net ? { askId: net } : {}) }), asked(2, 'And the shed?', { ...SHED, ...(shed ? { askId: shed } : {}) })))
     await type(host.querySelector<HTMLTextAreaElement>('[data-testid="org-thread-kept-answer"] textarea')!, 'The green one')
     expect([words(), gone()]).toEqual([['The green one', ''], 0])
   })

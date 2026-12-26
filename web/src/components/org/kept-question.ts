@@ -15,7 +15,11 @@ import { boxesOfCard, repeatsTitle, type CardBoxes } from './thread-card-boxes-m
 import type { ThreadBox } from './thread-follow-up-send';
 
 /** Such a question: its words, when it was put, and the box his answer to it names (the server knows it by nothing else while the thread waits on nothing). */
-export interface KeptQuestion { ask: string; words: string; at: string; box: ThreadBox }
+export interface KeptQuestion {
+  ask: string; words: string; at: string; box: ThreadBox;
+  /** The decision the thread itself names meanwhile, never this question's id: every other question it keeps open is read by it (askStands). */
+  of?: string;
+}
 type Asked = Pick<OrgThread, 'state' | 'ask' | 'needsAt' | 'options' | 'askId'> & { kept: KeptQuestion };
 /** `asked`: what it asked at his press, while his answer holds it (heldAsAsked). */
 export type AskedRow = OrgThread & { asked?: Asked };
@@ -56,16 +60,19 @@ const standing = (t: OrgThread): Array<{ r: ThreadReply; under: string }> => [..
   .flatMap((m) => (m.replies ?? []).filter((r) => r.kind === 'ask' && !!m.id && asksNow(r, m.replies!, t)).map((r) => ({ r, under: m.id! })));
 
 /** Every question `t` asks him that a card draws with a field of its own: the one it waits on (`asks`: this place draws it), and each it keeps open, also of a `t` read as it asks the newest of those (asAsked). Pure. */
-export const askedNow = (t: OrgThread, asks: boolean): OrgThread[] =>
-  [...(asks ? [asAsked(t)] : []), ...(t.closed || t.askedIn || (t.state === 'needs' && !keptQuestionOf(t)) ? [] : standing(t).map((x) => askedAs(t, x.r, x.under)))];
+export function askedNow(t: OrgThread, asks: boolean): OrgThread[] {
+  const kept = keptQuestionOf(t), own = kept ? { ...t, askId: kept.of } : t;
+  return [...(asks ? [asAsked(t)] : []), ...(t.closed || t.askedIn || (t.state === 'needs' && !kept) ? [] : standing(own).map((x) => askedAs(own, x.r, x.under)))];
+}
 
 /** `t` as it asks the one question `r`, kept under the message `under`: with that one's choices, and answered by its name, whatever else the thread asks. Pure. */
 export function askedAs(t: OrgThread, r: ThreadReply, under: string): OrgThread {
   const words = r.text.trim(), ask = (r.ask ?? '').trim() || words;
   if (!ask) return t;
+  const of = (t as Asks).kept ? (t as Asks).kept!.of : t.askId;
   return {
     ...t, state: 'needs', ask, needsAt: r.at, options: choicesOf(r).map((c, i) => ({ ...c, id: c.id ?? String(i + 1) })), ...(r.askId ? { askId: r.askId } : {}),
-    kept: { ask, words, at: r.at, box: { re: under, replies: [r.name] } },
+    kept: { ask, words, at: r.at, box: { re: under, replies: [r.name] }, ...(of ? { of } : {}) },
   } as Asks;
 }
 

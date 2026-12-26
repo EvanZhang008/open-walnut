@@ -56,6 +56,8 @@
 .org-thread-decision-question { min-width: 0; }
 .org-thread-box.is-decision .org-thread-box-choices { margin-top: 2px; }
 .org-thread-box-choices:empty { display: none; }
+/* His own answer to a question kept open beside another (KeptAnswer.tsx): the last of its options, as wide as they are. */
+.org-thread-box-choices > .org-thread-box-field { order: 3; flex: 1 1 100%; min-width: 0; margin-block: 4px; }
 /* A held ask's tools (its Snooze, the list's own) in the card's foot, at the right, as every card's foot. */
 .org-thread-held-foot { justify-content: flex-end; }
 
