@@ -7,7 +7,8 @@
  * fields, so a write reads it in linear time however long the thread (review 2026-12-08, finding 8).
  * Pure.
  */
-import type { OrgThread, ThreadMessage } from './threads-model.js';
+import type { OrgThread } from './thread-types.js';
+import type { ThreadMessage } from './thread-message-types.js';
 import { mergedReplies, postReplies, replyPlace, requestKey, validReplies, type RequestFields, type ThreadReply } from './thread-requests.js';
 
 export type Msg = ThreadMessage & RequestFields & { re?: string; answers?: { ask_id: string } };
