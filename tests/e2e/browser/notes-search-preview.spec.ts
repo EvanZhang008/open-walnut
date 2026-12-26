@@ -202,3 +202,21 @@ test('Escape and the clear button close the search; arrows and Enter open a hit'
   }, { timeout: 15_000 }).toBe('a first hit')
   page.off('response', onAnswer)
 })
+
+test('the words of the search are still there after a visit to another page, and are searched for again', async ({ page }) => {
+  await openNotes(page)
+  const input = page.locator('.notes-search-input').first()
+  await search(page, tag())
+  await page.locator('.sidebar-nav a[href^="/calendar"]').first().click()
+  await expect(input).toHaveCount(0)
+  await page.locator('.sidebar-nav a[href^="/notes"]').first().click()
+  await expect(input).toHaveValue(tag())
+  await expect(rows(page).first()).toBeVisible({ timeout: 15_000 })
+  // Closed, it stays closed.
+  await input.press('Escape')
+  await expect(input).toHaveValue('')
+  await page.locator('.sidebar-nav a[href^="/calendar"]').first().click()
+  await expect(input).toHaveCount(0)
+  await page.locator('.sidebar-nav a[href^="/notes"]').first().click()
+  await expect(input).toHaveValue('')
+})

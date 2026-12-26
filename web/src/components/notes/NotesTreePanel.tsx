@@ -150,6 +150,9 @@ function ancestorFolderPaths(p: string): string[] {
   return out;
 }
 
+/** The words in the search box, kept while another page is open (for the life of the tab). */
+let keptSearch = '';
+
 /**
  * memo()'d: NotesPage re-renders on every saveStatus tick while typing
  * (saving→saved→idle). The tree's props are referentially stable across those
@@ -178,7 +181,7 @@ export const NotesTreePanel = memo(function NotesTreePanel({
 }: NotesTreePanelProps) {
   // A phone: the bar names the page, so the search joins the head's keys (page-head.css).
   const phone = usePhoneLayout();
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(keptSearch);
   const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
   /** This replica's copy leaves notes out: the server's sentence, above the results. */
   const [searchPartial, setSearchPartial] = useState<string | null>(null);
@@ -388,6 +391,7 @@ export const NotesTreePanel = memo(function NotesTreePanel({
     setSearchResults(results);
   }, []);
   const handleSearchChange = useCallback((value: string) => {
+    keptSearch = value;
     setSearchQuery(value);
     enterPendingRef.current = null;
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
@@ -449,6 +453,9 @@ export const NotesTreePanel = memo(function NotesTreePanel({
         .catch(() => { /* stage 1 already rendered — a semantic failure is not fatal */ });
     }, SEARCH_DEBOUNCE_MS);
   }, [landResults]);
+
+  // Back on the page: the words left in the box are searched for again.
+  useEffect(() => { if (keptSearch) handleSearchChange(keptSearch); }, [handleSearchChange]);
 
   useLayoutEffect(() => {
     if (!topPendingRef.current || !searchResults) return;
