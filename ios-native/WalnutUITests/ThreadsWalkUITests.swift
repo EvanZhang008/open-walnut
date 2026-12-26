@@ -317,7 +317,7 @@ final class ThreadsWalkUITests: XCTestCase {
         var was = places()
         for page in 2...(most + 1) {
             if end() { return }
-            dragList(app, by: -(band.upperBound - band.lowerBound) * 0.8, in: band)
+            dragList(app, by: -(band.upperBound - band.lowerBound) * 0.8, in: band, avoiding: newAbove)
             let now = places()
             if now == was { return }
             was = now
@@ -337,14 +337,14 @@ final class ThreadsWalkUITests: XCTestCase {
     private func toTop() {
         let head = element("org.threads.group.needs")
         guard head.waitForExistence(timeout: 5) else { return missing("needs-you-head") }
-        scrollList(app, head, up: true, tries: 10, searches: 3, band: { self.band }) { distanceIntoBand($0, self.band) }
+        scrollList(app, head, up: true, tries: 10, searches: 3, band: { self.band }, avoiding: newAbove) { distanceIntoBand($0, self.band) }
     }
 
     /// Card `id`'s head just under the bar.
     private func toCard(_ id: String) -> Bool {
         let el = card(id)
         guard el.waitForExistence(timeout: 8) else { missing("card-\(id)"); return false }
-        let there = scrollList(app, el, tries: 12, searches: 3, band: { self.band }) { frame in
+        let there = scrollList(app, el, tries: 12, searches: 3, band: { self.band }, avoiding: newAbove) { frame in
             let off = self.band.lowerBound + 12 - frame.minY
             return abs(off) <= 28 ? 0 : off
         }
@@ -355,10 +355,13 @@ final class ThreadsWalkUITests: XCTestCase {
     /// `el` in sight, under a finger; said when it is not.
     private func bring(_ el: XCUIElement, _ what: String) -> Bool {
         guard el.waitForExistence(timeout: 6) else { missing(what); return false }
-        scrollList(app, el, tries: 10, searches: 3, band: { self.band }) { distanceIntoBand($0, self.band) }
+        scrollList(app, el, tries: 10, searches: 3, band: { self.band }, avoiding: newAbove) { distanceIntoBand($0, self.band) }
         guard el.exists, el.isHittable else { missing("\(what)-in-sight"); return false }
         return true
     }
+
+    /// The dot over the list for what is new above: a drag that starts on it moves nothing.
+    private var newAbove: XCUIElement { app.buttons["org.threads.feedTopDot"].firstMatch }
 
     // MARK: - What is kept
 
@@ -370,9 +373,12 @@ final class ThreadsWalkUITests: XCTestCase {
         keep(XCTAttachment(string: words), what)
     }
 
+    /// A step he takes that the walk could not: said, pictured, and a failure (2026-12-26: a walk passed with
+    /// its press on a whole card never made).
     private func missing(_ what: String) {
         note("not-found-\(what)", "Not found: \(what). The next picture is the screen at that moment.")
         shot("not-found-\(what)-screen")
+        XCTFail("the walk did not get to: \(what)")
     }
 
     private func keep(_ attachment: XCTAttachment, _ what: String) {
