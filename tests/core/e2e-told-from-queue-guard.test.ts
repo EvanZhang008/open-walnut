@@ -51,6 +51,7 @@ const KEPT: Kept[] = [
   { file: 'tests/e2e/thread-box-follow-up.test.ts', name: 'taken', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
   { file: 'tests/e2e/thread-decision-box-follow-up.test.ts', name: 'send', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
   { file: 'tests/e2e/voice-cut-v1.test.ts', name: 'sendAndRead', why: OWN_ROW },
+  { file: 'tests/e2e/stop-keeps-first-message-e2e.test.ts', name: 'parkedFirstLine', why: 'the queue as it is now is the subject: the message a stop set aside, which stays there until a person retries it' },
 ]
 
 /** The text from `open` (a `(` or `{`) to its match, both included. */

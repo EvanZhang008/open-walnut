@@ -7044,12 +7044,12 @@ export class ClaudeCodeSession {
     this._startLine = null
     this._spawnFirstLine = null
     const cwd = this._cwd
-    const host = spawnReadHost(this._host)
+    const readHost = spawnReadHost(this._host)
     await keepStoreWork((async () => {
       const { keepStoppedStartLine } = await import('../core/sessions/stopped-start-line.js')
       const kept = await keepStoppedStartLine(sid, line, reason, cwd
         ? async () => {
-          const found = await new DaemonFileReader(host).probeSessionPath(sid, cwd, 10_000)
+          const found = await new DaemonFileReader(readHost).probeSessionPath(sid, cwd, 10_000)
           return found === undefined ? undefined : found !== null
         } : undefined)
       // Not stored: still this start's, for the next of its endings to keep.

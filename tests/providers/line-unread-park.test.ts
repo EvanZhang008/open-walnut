@@ -157,7 +157,7 @@ describe('the first message a start carried, in no queue row', () => {
     await vi.waitFor(async () => expect(await rows()).toEqual([expect.objectContaining({ status: 'parked', parkedReason: STOP_PARKED_REASON })]))
     // Said once, whatever else ends that process.
     h.session.reclaimUntakenLines('exit')
-    await sleep(100)
+    await endKeptWork()
     expect(await rows()).toHaveLength(1)
   })
 
@@ -183,7 +183,7 @@ describe('the first message a start carried, in no queue row', () => {
     carried(h, { _initSeenThisProcess: true, _stopByPerson: true })
     h.lifecycle('10000000-0000-4000-8000-0000000000f2', 'cancelled')
     h.session.reclaimUntakenLines('exit')
-    await sleep(100)
+    await endKeptWork()
     expect(await rows()).toEqual([])
   })
 })
