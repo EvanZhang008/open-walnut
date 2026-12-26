@@ -311,7 +311,7 @@ async function place(page: Page, id: string) {
       field: Math.round((card.querySelector('[data-testid="org-thread-follow-input"]')?.closest('.chat-input-container')?.getBoundingClientRect().bottom ?? NaN) * 10) / 10,
       fieldTop: Math.round((card.querySelector('[data-testid="org-thread-follow-input"]')?.closest('.chat-input-container')?.getBoundingClientRect().top ?? NaN) * 10) / 10,
       // Where his words start in it: after a send his next ones start where the last did (8996fcc89b).
-      typesAt: Math.round((card.querySelector('[data-testid="org-thread-follow-input"]')?.getBoundingClientRect().top ?? NaN) * 10) / 10,
+      typesTop: Math.round((card.querySelector('[data-testid="org-thread-follow-input"]')?.getBoundingClientRect().top ?? NaN) * 10) / 10,
       cardBottom: Math.round(card.getBoundingClientRect().bottom * 10) / 10,
       shownTo: Math.round(list.getBoundingClientRect().bottom * 10) / 10,
       top: Math.round(card.getBoundingClientRect().top * 10) / 10,
@@ -419,7 +419,7 @@ for (const width of WIDTHS) test(`a Done card at ${width} px: his words from its
   expect.soft(atSend.state, 'the head says WIP at his send').toMatch(/WIP/)
   expect.soft(wordsAtSend, 'his words are drawn at once, once').toBe(1)
   expect.soft(Math.max(Math.abs(atSend.field - before.field), Math.abs(atSend.cardBottom - before.cardBottom)), 'his field and the card\'s end stand where they stood').toBeLessThanOrEqual(1)
-  expect.soft(Math.abs(atSend.typesAt - before.typesAt), 'his next words start where the last did').toBeLessThanOrEqual(1)
+  expect.soft(Math.abs(atSend.typesTop - before.typesTop), 'his next words start where the last did').toBeLessThanOrEqual(1)
   expect.soft(Math.max(0, ...atSend.below.map((y, i) => Math.abs(y - before.below[i]!))), 'the cards below stand where they stood').toBeLessThanOrEqual(1)
   letGo()
   await expect.poll(async () => (await stored(request, id)).messages.some((m) => m.text.includes(MORE)), { timeout: 30_000 }).toBe(true)
@@ -478,7 +478,7 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: a line from t
     expect.soft(await once(line), 'his words are drawn at once, once').toBe(1)
     await expect.soft(field, 'the field is empty for his next words').toHaveValue('')
     still(atSend, before, `line ${i + 1} on its way`)
-    expect.soft(Math.abs((atSend.field - atSend.typesAt) - (before.field - before.typesAt)), 'his next words start in the field where the last did').toBeLessThanOrEqual(1)
+    expect.soft(Math.abs((atSend.field - atSend.typesTop) - (before.field - before.typesTop)), 'his next words start in the field where the last did').toBeLessThanOrEqual(1)
     expect((await stored(request, w.id)).messages.some((m) => m.text.includes(line)), 'the server has not his words yet: the walk looked while they were on their way').toBe(false)
     letGo()
     await expect.poll(async () => (await stored(request, w.id)).messages.some((m) => m.text.includes(line)), { timeout: 30_000 }).toBe(true)
