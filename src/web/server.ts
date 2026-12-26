@@ -2607,7 +2607,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     }
     next()
   })
-  app.use(['/api/v1/stt/transcribe', '/api/stt/transcribe'], express.json({ limit: '35mb' }))
+  app.use(['/api/v1/stt/transcribe', '/api/stt/transcribe', '/api/stt/save'], express.json({ limit: '35mb' }))
   // The web recorder sends its whole clip as raw bytes, no base64 JSON to parse:
   // a take has no time limit (2026-11-20: the 25MB-base64 cap ended a Mac app take
   // at about 11 minutes). STT_CLIP_RAW_LIMIT is hours of audio.
@@ -2615,7 +2615,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // Overflow (>35mb) → contract-shaped 413 (the phone keys preserve/retry UX
   // off error.code). Must sit at app level right here: the parser above
   // raises before any router runs, and Express skips routers in error mode.
-  app.use(['/api/v1/stt/transcribe', '/api/stt/transcribe'], sttPayloadTooLargeHandler)
+  app.use(['/api/v1/stt/transcribe', '/api/stt/transcribe', '/api/stt/save'], sttPayloadTooLargeHandler)
   // The leader forwards what a plugin's server half does not answer to its job that serves
   // routes, if it has one (core/plugin-jobs/serve.ts); only the leader places jobs.
   const pluginJobRouteDoor = bootPolicy('plugin-jobs') ? pluginJobRoutes(() => getPluginJobSources(registry)) : undefined

@@ -2602,7 +2602,7 @@ export interface Config {
     // sherpa-onnx — local (SenseVoice / Whisper / Paraformer / other ONNX models)
     sherpa_model_dir?: string;
     sherpa_model_type?: 'sense_voice' | 'whisper' | 'paraformer';
-    // OpenAI-compatible — cloud (OpenAI / Groq / Fireworks etc.)
+    // OpenAI-compatible, cloud (OpenAI, Groq, Fireworks): sent recordings only while an engine above names `openai`, never for the key alone
     openai_api_key?: string;
     openai_base_url?: string;
     openai_model?: string;

@@ -58,6 +58,7 @@ export function createEngineByName(engine: EngineName, stt: SttSection, opts: En
       });
     case 'openai':
       return createOpenAiEngine({
+        stt,
         apiKey: resolveSecret(stt.openai_api_key) ?? '',
         baseUrl: stt.openai_base_url,
         model: stt.openai_model,
@@ -123,8 +124,11 @@ let cachedSecondaryKey = '';
 
 function engineKey(engine: string | undefined, s: SttSection | undefined): string {
   if (!engine || !s) return '';
-  // Note: prompt is NOT in the key — vocab is loaded per-request from stt-vocab.txt, no engine restart needed.
-  return `${engine}|${s.whisper_server_path ?? ''}|${s.whisper_server_model ?? ''}|${s.whisper_server_port ?? ''}|${s.whisper_server_idle_ttl_minutes ?? ''}|${s.whisper_cpp_path ?? ''}|${s.whisper_cpp_model ?? ''}|${s.openai_api_key ?? ''}|${s.sherpa_model_dir ?? ''}|${s.mlx_python_path ?? ''}|${s.mlx_model ?? ''}|${s.mlx_port ?? ''}|${s.mlx_idle_ttl_minutes ?? ''}|${s.qwen_size ?? ''}`;
+  // Every setting an engine is made from (a changed address or key must not leave the next recording
+  // with the old service). Only the prompts are left out: the words come per request, no restart needed.
+  return JSON.stringify([engine, s.whisper_server_path, s.whisper_server_model, s.whisper_server_vad_model, s.whisper_server_port, s.whisper_server_idle_ttl_minutes,
+    s.whisper_cpp_path, s.whisper_cpp_model, s.whisper_cpp_vad_model, s.openai_api_key, s.openai_base_url, s.openai_model,
+    s.sherpa_model_dir, s.sherpa_model_type, s.mlx_python_path, s.mlx_model, s.mlx_port, s.mlx_idle_ttl_minutes, s.qwen_size]);
 }
 
 export function getOrCreateEngine(config: Config): SttEngine | null {

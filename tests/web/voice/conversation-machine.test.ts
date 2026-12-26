@@ -477,10 +477,12 @@ describe('a tap never drops words, and never sends words nobody meant to send', 
     expect(effects).not.toContain('send')
   })
 
-  it('that take failing to transcribe pauses quietly: nobody may have spoken into it', () => {
-    const { state } = run([{ type: 'tap', sound: true }, { type: 'transcribe-failed', take: 1, error: 'Could not hear that: timeout' }])
-    expect(state.phase).toBe('paused')
-    expect(state.error).toBeNull()
+  it('that take failing to transcribe pauses and says so (it held sound, maybe words); heard again, its words go in the composer', () => {
+    const { state } = run([{ type: 'tap', sound: true }, { type: 'transcribe-failed', take: 1, error: 'Not transcribed: timeout', kept: true }])
+    expect(state).toMatchObject({ phase: 'paused', error: 'Not transcribed: timeout' })
+    const { state: after, effects } = run([{ type: 'hear-again' }, { type: 'transcribed', take: 1, text: 'soft words' }], state)
+    expect(effects).toEqual(['hear-again', 'keep-words'])
+    expect(after.phase).toBe('paused')
   })
 
   it('the same take with no words in it pauses, as the tap asked', () => {

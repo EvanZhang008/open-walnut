@@ -326,7 +326,7 @@ export function SttDetectionPanel({ config, onSave, onConfigured, draft, onDraft
 
       {engine === 'openai' && (
         <>
-          <SettingsRow indent label="Service" control={
+          <SettingsRow indent label="Service" help="Every recording you dictate is sent to this service." control={
             <SegmentedControl<string>
               aria-label="Service preset"
               value={preset}

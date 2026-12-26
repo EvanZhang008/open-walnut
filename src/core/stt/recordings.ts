@@ -66,13 +66,20 @@ export function recordingsDir(): string {
   return dir();
 }
 
+let lastTaken = 0;
+/** The time a recording is named by: two saved in the same millisecond get two names, never one file. */
+function takenAt(): Date {
+  lastTaken = Math.max(Date.now(), lastTaken + 1);
+  return new Date(lastTaken);
+}
+
 /** Persist raw audio before transcription. Returns the recording id + path. */
 export async function saveRecordingAudio(
   audioBase64: string,
   format: string,
 ): Promise<{ id: string; audioPath: string }> {
   await mkdir(dir(), { recursive: true });
-  const id = new Date().toISOString().replace(/[:.]/g, '-');
+  const id = takenAt().toISOString().replace(/[:.]/g, '-');
   const audioPath = join(dir(), `${id}.${format}`);
   await writeFile(audioPath, Buffer.from(audioBase64, 'base64'));
   return { id, audioPath };

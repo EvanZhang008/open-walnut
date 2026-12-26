@@ -158,8 +158,16 @@ describe('POST /api/v1/stt/transcribe (cloud companion)', () => {
     expect(transcribeAudio).not.toHaveBeenCalled();
   });
 
-  it('a companion engine that fails hands the audio to the hosted API', async () => {
+  it('a companion engine that fails sends the audio nowhere on its own; the hosted API hears it only as the chosen engine', async () => {
     await updateConfig({ stt: { engine: 'whisper-cpp', openai_api_key: 'test-key' } });
+    bridgeRequest.mockRejectedValue(new Error('bridge offline'));
+    transcribeAudio.mockRejectedValue(new Error('whisper-cli not found'));
+    const kept = await post({ audio: 'aGVsbG8=', format: 'm4a' });
+    expect(kept.status).toBe(503);
+    expect(kept.body.error.message).toMatch(/choose it in the cloud server's own Settings, Voice$/);
+    expect(hostedTranscribe).not.toHaveBeenCalled();
+
+    await updateConfig({ stt: { engine: 'openai', openai_api_key: 'test-key' } });
     bridgeRequest.mockRejectedValue(new Error('bridge offline'));
     transcribeAudio.mockRejectedValue(new Error('whisper-cli not found'));
     hostedTranscribe.mockResolvedValue({ text: 'hosted words', durationMs: 90 });

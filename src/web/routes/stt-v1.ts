@@ -11,8 +11,8 @@
  * The engines are tried in order (sttEngines, src/core/feature-route.ts).
  *
  * Primary box (!CLOUD_MODE): run the configured local engine directly
- * (whisper-server / whisper-cpp / sherpa / openai, in src/core/stt), then the
- * hosted API when the person gave it a key of its own (stt.openai_api_key).
+ * (whisper-server / whisper-cpp / sherpa / openai, in src/core/stt), and nothing
+ * else: a hosted API hears a recording only as the engine the person chose.
  *
  * Error codes: `bad_request` (400), `too_large` (413), `bad_audio` (422 — this
  * recording is undecodable, so retrying the same bytes cannot help), and
@@ -24,8 +24,8 @@
  * ('__local__' dials out from the Mac) and let its engine transcribe; when the
  * Mac is unreachable (bridge down, relay error, or audio too big for a bridge
  * frame) use the companion's own engine (the Qwen3-ASR it installs for itself,
- * src/core/stt/auto-setup.ts), then a hosted API only when the person put a key
- * in the companion's config. None available → 503 with a clear message, so the
+ * src/core/stt/auto-setup.ts), or a hosted API when that is the engine chosen in
+ * the companion's own config (a key alone is no choice). None available → 503 with a clear message, so the
  * phone can tell the user why voice input is offline.
  *
  * Frozen-contract note: additive (docs/reference/api-v1.md).
@@ -231,9 +231,12 @@ class SttRelayError extends Error {
  *
  *   follower (the companion): the leader over the bridge (`bridge`), then an engine
  *     set up on this box (`local`, config.stt, never the Mac's: config.yaml is
- *     machine-local), then the hosted API with this box's key (`openai`);
- *   primary: its own engine (`primary`), then the hosted API, only when the person
- *     gave stt.openai_api_key and the engine is a different one.
+ *     machine-local), or the hosted API when this box's engine is that (`openai`);
+ *   primary: its own engine (`primary`), the hosted API when the person chose that.
+ *
+ * The hosted API never stands behind another engine: the recording is what the person
+ * said, and leaves their machines only when they chose so (engine-openai.ts). A take
+ * no engine could hear stays saved, to be tried again.
  */
 export function sttEngines(config: Config, follower: boolean): Array<FeatureEngine<SttInput, SttOutput>> {
   const stt = config.stt
@@ -262,18 +265,29 @@ export function sttEngines(config: Config, follower: boolean): Array<FeatureEngi
       return transcribeAudio(config, input)
     },
   })
-  // Only a key the person put in this server's config: voice stays on the user's
-  // own machines unless they chose a hosted API themselves.
   const key = resolveSecret(stt?.openai_api_key) ?? ''
   engines.push({
     id: 'openai',
-    unavailable: () => (!key ? 'no-key' : !follower && stt?.engine === 'openai' ? 'already-tried' : null),
+    unavailable: () => (!key ? 'no-key' : stt?.engine !== 'openai' ? NOT_CHOSEN : !follower ? 'already-tried' : null),
     async run(input) {
       const { createOpenAiEngine } = await import('../../core/stt/engine-openai.js')
-      return createOpenAiEngine({ apiKey: key, baseUrl: stt?.openai_base_url, model: stt?.openai_model }).transcribe(input)
+      return createOpenAiEngine({ stt, apiKey: key, baseUrl: stt?.openai_base_url, model: stt?.openai_model }).transcribe(input)
     },
   })
   return engines
+}
+
+const NOT_CHOSEN = 'not-chosen'
+
+/**
+ * A key is saved and the hosted API is not the engine: it used to be asked here on its own, so the
+ * sentence says where to choose it. Null for everyone else. The cloud server (the one that tries a
+ * `local` engine) reads its own settings, not the Mac's.
+ */
+export function chooseOpenAiHint(attempts: FeatureAttempt[]): string | null {
+  return attempts.some((a) => a.id === 'openai' && a.reason === NOT_CHOSEN)
+    ? `To use OpenAI, choose it in ${attempts.some((a) => a.id === 'local') ? 'the cloud server\'s own ' : ''}Settings, Voice`
+    : null
 }
 
 /**
@@ -281,6 +295,11 @@ export function sttEngines(config: Config, follower: boolean): Array<FeatureEngi
  * speaks for itself; otherwise only what the relay showed is claimed (noKeyNotice).
  */
 function unavailableNotice(attempts: FeatureAttempt[]): string {
+  const hint = chooseOpenAiHint(attempts)
+  return hint ? `${whatFailed(attempts)}. ${hint}` : whatFailed(attempts)
+}
+
+function whatFailed(attempts: FeatureAttempt[]): string {
   const failed = attempts.find((a) => a.outcome === 'failed' && !(a.error instanceof SttRelayError))
   if (failed) return sttEngineNotice(failed.reason)
   if (attempts.some((a) => a.id === 'local' && a.outcome === 'skipped' && a.reason === 'installing')) {

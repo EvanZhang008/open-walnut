@@ -73,6 +73,10 @@ export interface VoiceState {
   /** In `transcribing`: the take was ended by a tap that meant to pause (no speech was
    *  reported, but it held sound). The mic pauses whatever it holds; its words, if any, are kept in the composer. */
   pauseIfEmpty?: boolean;
+  /** The take whose recording is kept and was not heard: it can be heard again while it is still the last one. */
+  unheard?: number;
+  /** That take was ended by a tap that meant to pause: its words go in the composer, not out. */
+  unheardToBox?: boolean;
   /** The person talked over the answer and the speaker holds it: this take (`listening`, then
    *  `transcribing`) says whether it is cut (words) or goes on (none). Never set outside that take. */
   hold?: boolean;
@@ -84,6 +88,8 @@ export interface VoiceState {
 export type VoiceEffect =
   | { type: 'start-take'; take: number }
   | { type: 'finish-take'; take: number }
+  /** Hear the kept recording of this take once more. */
+  | { type: 'hear-again'; take: number }
   | { type: 'discard-take' }
   | { type: 'send'; text: string }
   | { type: 'speak'; text: string }
@@ -107,7 +113,10 @@ export type VoiceEvent =
   /** A pause long enough after speech: the take is done. */
   | { type: 'end-of-speech' }
   | { type: 'transcribed'; take: number; text: string }
-  | { type: 'transcribe-failed'; take: number; error: string }
+  /** `kept`: its recording is, so it can be heard again. */
+  | { type: 'transcribe-failed'; take: number; error: string; kept?: boolean }
+  /** The person asked for the take that was not heard to be heard again. */
+  | { type: 'hear-again' }
   | { type: 'send-failed'; error: string }
   /**
    * The session's turn ended; `spoken` is what to say (null: nothing speakable).
@@ -171,6 +180,9 @@ function listen(state: VoiceState, extra: VoiceEffect[] = [], patch: Partial<Voi
     effects: [...extra, { type: 'start-take', take }],
   };
 }
+
+/** The last take was not heard, and the line that says so stands. */
+export const canHearAgain = (state: VoiceState): boolean => state.phase === 'paused' && !!state.error && state.unheard === state.take;
 
 const same = (state: VoiceState): Step => ({ state, effects: [] });
 
@@ -302,8 +314,12 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
 
     case 'transcribe-failed':
       if (state.phase !== 'transcribing' || event.take !== state.take) return same(state);
-      // A take the tap meant to pause on: paused, as asked, with no complaint about a take nobody may have spoken into.
-      return { state: { ...state, phase: 'paused', error: state.pauseIfEmpty ? state.error : event.error, pauseIfEmpty: false }, effects: [] };
+      // A take the tap meant to pause on held sound: it may be words, so it is said too, and heard again its words go in the composer.
+      return { state: { ...state, phase: 'paused', error: event.error, pauseIfEmpty: false, unheard: event.kept ? state.take : undefined, unheardToBox: !!state.pauseIfEmpty }, effects: [] };
+
+    case 'hear-again':
+      if (!canHearAgain(state)) return same(state);
+      return { state: { ...state, phase: 'transcribing', error: null, unheard: undefined, pauseIfEmpty: !!state.unheardToBox }, effects: [{ type: 'hear-again', take: state.take }] };
 
     case 'send-failed':
       if (state.phase !== 'waiting') return same(state);

@@ -12,8 +12,9 @@
  * stays here with "Add the video", so a minute's recording is never lost.
  */
 import { useEffect, useRef, useState } from 'react';
+import { useHeldState } from '@/hooks/held-state';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { transcribeAudio } from '@/api/stt';
+import { retranscribeRecording, SttTranscribeError, transcribeAudio } from '@/api/stt';
 import type { ClipInfo } from '@/components/common/composer-clip';
 import { log } from '@/utils/log';
 import { inMacApp } from '@/utils/mac-app';
@@ -29,8 +30,10 @@ const CAMERA_MODES = [{ value: 'photo', label: 'Photo' }, { value: 'video', labe
 
 type Mode = 'photo' | 'video';
 const isMode = (v: unknown): v is Mode => v === 'photo' || v === 'video';
-type Words = { state: 'none' | 'pending' | 'done' | 'failed'; text: string; note?: string };
+type Words = { state: 'none' | 'pending' | 'done' | 'failed'; text: string; note?: string; recordingId?: string };
 /** A recorded video not yet in the box: its words are coming, or the box refused it. */
+/** A video already in the box whose words speech to text failed on: they can be asked for again. */
+type Unsaid = { clip: RecordedClip; recordingId?: string; asking: boolean };
 type Held = { clip: RecordedClip; id: number; words: Words; notAdded?: boolean };
 
 export interface CameraDockProps {
@@ -39,6 +42,8 @@ export interface CameraDockProps {
   onPhoto: (file: File) => Promise<boolean>;
   /** A recorded video into the box's attachments, false when refused (null: this box takes pictures only, so Video is not offered). */
   onClip: ((video: File, stills: File[], clip: Omit<ClipInfo, 'stills'>) => Promise<boolean>) | null;
+  /** The words of a video already in the box, heard after it was added. */
+  onClipWords: (video: File, narration: string) => void;
   /** The box's own file picker, for "Pick a file instead". */
   onPickFile: () => void;
   /** The box's voice input is listening: the recording cannot take the microphone. */
@@ -54,12 +59,20 @@ const ICON = {
   camOff: <svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="9" width="22" height="15" rx="3" /><circle cx="15" cy="16.5" r="4" /><path d="M11 9l2-3h4l2 3" /><path d="M4 4l22 22" className="camera-dock-slash" /></svg>,
 };
 
-export function CameraDock({ onClose, onPhoto, onClip, onPickFile, micBusy, onMicHeld }: CameraDockProps) {
+/** What was said in a video. The server keeps the sound of a pass that failed: heard there again, not sent twice. */
+async function soundWords(clip: RecordedClip, kept?: string): Promise<string> {
+  const result = kept ? await retranscribeRecording(kept) : await transcribeAudio(await blobToBase64(clip.sound!), sttFormatFor(clip.soundType));
+  return String((result as { text?: unknown }).text ?? '').trim();
+}
+const keptAs = (err: unknown) => (err instanceof SttTranscribeError ? err.recordingId : undefined);
+
+export function CameraDock({ onClose, onPhoto, onClip, onClipWords, onPickFile, micBusy, onMicHeld }: CameraDockProps) {
   const videoOk = !!onClip && recorderAvailable();
   // Photo or Video is kept, as every view choice: the next open starts where the person left it.
   const [mode, setMode] = usePageView<Mode>('chat-camera', 'mode', 'photo', isMode);
   const [sound, setSound] = useState(true);
   const [held, setHeld] = useState<Held | null>(null);
+  const [unsaid, unsaidRef, setUnsaid] = useHeldState<Unsaid | null>(null);
   const [photosAdded, setPhotosAdded] = useState(0);
   const [videosAdded, setVideosAdded] = useState(0);
   const [flash, setFlash] = useState(0);
@@ -104,13 +117,11 @@ export function CameraDock({ onClose, onPhoto, onClip, onPickFile, micBusy, onMi
   const transcribe = useLeanCallback(async (clip: RecordedClip, id: number) => {
     if (!clip.sound || clip.sound.size === 0) return;
     try {
-      const base64 = await blobToBase64(clip.sound);
-      const result = await transcribeAudio(base64, sttFormatFor(clip.soundType));
-      const text = String((result as { text?: unknown }).text ?? '').trim();
+      const text = await soundWords(clip);
       setWords(id, text ? { state: 'done', text } : { state: 'none', text: '', note: 'nothing was said' });
     } catch (err) {
       log.warn('camera', 'video words not transcribed', { error: String(err) });
-      setWords(id, { state: 'failed', text: '', note: 'speech to text did not answer' });
+      setWords(id, { state: 'failed', text: '', note: 'speech to text did not answer', recordingId: keptAs(err) });
     }
   }, []);
 
@@ -127,7 +138,11 @@ export function CameraDock({ onClose, onPhoto, onClip, onPickFile, micBusy, onMi
         narration: h.words.state === 'done' ? h.words.text : undefined,
         narrationNote: h.words.state === 'done' ? undefined : h.words.note,
       });
-      if (ok) { setHeld((now) => (now?.id === h.id ? null : now)); setVideosAdded((n) => n + 1); }
+      if (ok) {
+        setHeld((now) => (now?.id === h.id ? null : now));
+        setVideosAdded((n) => n + 1);
+        if (h.words.state === 'failed') setUnsaid({ clip: h.clip, recordingId: h.words.recordingId, asking: false });
+      }
       else setHeld((now) => (now?.id === h.id ? { ...now, notAdded: true } : now));
     } finally {
       adding.current = null;
@@ -183,6 +198,19 @@ export function CameraDock({ onClose, onPhoto, onClip, onPickFile, micBusy, onMi
   }, [heldStill]);
 
   const wordsPending = held?.words.state === 'pending';
+  // The answer is for the video it was asked for, still the one shown.
+  const wordsAgain = async () => {
+    if (!unsaid || unsaid.asking) return;
+    const asked: Unsaid = { ...unsaid, asking: true };
+    setUnsaid(asked);
+    try {
+      const text = await soundWords(asked.clip, asked.recordingId);
+      if (text) onClipWords(asked.clip.file, text);
+      if (unsaidRef.current === asked) setUnsaid(null);
+    } catch (err) {
+      if (unsaidRef.current === asked) setUnsaid({ ...asked, recordingId: asked.recordingId ?? keptAs(err), asking: false });
+    }
+  };
   const skipWords = () => { if (held) setWords(held.id, { state: 'none', text: '', note: 'words skipped' }); };
   const added = addedLabel(photosAdded, videosAdded);
 
@@ -249,6 +277,13 @@ export function CameraDock({ onClose, onPhoto, onClip, onPickFile, micBusy, onMi
                 <button type="button" className="btn btn-sm" onClick={() => setHeld(null)}>Discard it</button>
                 <button type="button" className="btn btn-sm btn-primary" onClick={() => { setHeld((h) => (h ? { ...h, notAdded: false } : h)); }}>Add the video</button>
               </>}
+            </div>
+          ) : unsaid && !recorder.recording ? (
+            <div className="camera-dock-held" data-testid="camera-unsaid">
+              <span className="camera-dock-hint">{unsaid.asking ? 'Transcribing its words again…' : 'The video is in the message, but its words were not transcribed'}</span>
+              <span className="camera-dock-spacer" />
+              <button type="button" className="btn btn-sm" onClick={() => setUnsaid(null)}>Skip the words</button>
+              {!unsaid.asking && <button type="button" className="btn btn-sm btn-primary" onClick={() => void wordsAgain()}>Try again</button>}
             </div>
           ) : (
             <>

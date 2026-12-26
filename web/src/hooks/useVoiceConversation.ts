@@ -24,9 +24,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useLeanCallback } from './useLeanCallback';
-import { draftTranscribe, finalPassTimeoutMs, saveRecording, transcribeAudio, warmupStt } from '../api/stt';
+import { draftTranscribe, finalPassTimeoutMs, saveRecording, sttFailureMessage, transcribeAudio, warmupStt } from '../api/stt';
 import { voiceCut, voiceStatus, warmUpVoice, type SpokenReply, type TtsEngineId, type VoiceStatus } from '../api/voice';
-import { openVoice, reduceVoice, type VoiceEffect, type VoiceEvent, type VoiceState } from '../voice/conversation-machine';
+import { canHearAgain, openVoice, reduceVoice, type VoiceEffect, type VoiceEvent, type VoiceState } from '../voice/conversation-machine';
 import { CANCELLED_ROOM_LEAK, HELD_TAKE_OPTIONS, LISTEN_OPTIONS, talkOverOptions, VoiceActivity } from '../voice/voice-activity';
 import { VoiceMic } from '../voice/voice-mic';
 import { LiveWords } from '../voice/live-words';
@@ -37,8 +37,10 @@ import { runningTexts, sentWords, type SentWords } from '../voice/running-texts'
 import { QuickAck } from '../voice/quick-ack';
 import { AnswerDuck, DUCK_OPTIONS } from '../voice/answer-duck';
 import { VoiceSpeaker, type Reading, type SpeakOutcome } from '../voice/voice-speaker';
+import { takeUpUnheard, unheardTakes, VOICE_SURFACE, type Unheard } from '../voice/unheard-takes';
 import { blobToBase64 } from '../utils/blob-base64';
 import { deadlineSignal } from '../utils/deadline-signal';
+import { holdLiveTake } from '../utils/dictation-live';
 import { log } from '../utils/log';
 import { useEvent } from './useWebSocket';
 import { experimentalOn } from './useExperimental';
@@ -111,13 +113,14 @@ export interface VoiceConversation {
   tap: () => void;
   /** Read the last answer again. */
   replay: () => void;
+  /** The last take was not transcribed and its recording is kept: hear it again. Null when there is none. */
+  hearAgain: (() => void) | null;
   /** The person stopped the session's turn from the bar: its answer is not read. */
   stoppedRun: () => void;
 }
 
 type Box<T> = { readonly current: T };
 
-const VOICE_SURFACE = 'voice-conversation';
 const KEEP_AGAIN_MS = 10_000;
 
 /** The words of a take heard ahead of its end, by the pass that hears a finished one. */
@@ -133,6 +136,14 @@ async function keepTake(clip: Take, heard: Heard): Promise<void> {
   const save = () => saveRecording(audio, clip.format, heard.text, undefined, undefined, { surface: VOICE_SURFACE, durationMs: heard.ms });
   // Once more a little later: a restart of the server takes seconds.
   await save().catch(() => new Promise((resolve) => setTimeout(resolve, KEEP_AGAIN_MS)).then(save));
+}
+
+/** The line over the composer for a take that was not transcribed. */
+function notHeard(err: unknown, take: Unheard | null): string {
+  const where = !take ? '' : take.recordingId ? ', and the recording is kept'
+    : take.inBrowser ? ', and the recording is kept in this browser until Walnut answers'
+      : ', and the recording is kept while this page stays open, until Walnut answers';
+  return `That was not transcribed${where}: ${sttFailureMessage(err)}`;
 }
 
 function makeAnswer(session: Box<string>, state: Box<VoiceState | null>, gen: Box<number>, dispatch: (event: VoiceEvent) => void, began: () => void, lost: () => void): VoiceAnswer {
@@ -193,6 +204,8 @@ export function useVoiceConversation(
   /** A cut report on its way to the server; null once it is there (or failed). */
   const cutReportRef = useRef<Promise<void> | null>(null);
   const answerRef = useRef<VoiceAnswer | null>(null);
+  /** The take the line "not transcribed" is about, heard again on request. */
+  const unheardRef = useRef<Unheard | null>(null);
   const liveRef = useRef<LiveWords | null>(null);
   const ackRef = useRef<QuickAck | null>(null);
   /** The acknowledgement of this round: its words, and whether its sound began. */
@@ -393,14 +406,18 @@ export function useVoiceConversation(
         const take = effect.take;
         const claimed = ahead().claim(take);
         void (async () => {
+          let kept: Unheard | null = null;
           try {
             const clip = await mic?.finishTake();
+            if (clip) kept = unheardTakes.add(clip);
+            // Closed meanwhile: nothing is sent, and what was said goes to the recordings.
             if (genRef.current !== gen) return;
-            if (!clip) { dispatch({ type: 'transcribed', take, text: '' }); return; }
-            const hearWhole = () => transcribeAudio(clip.blob, clip.format, undefined, undefined, { surface: VOICE_SURFACE });
-            const early = await claimed;
+            if (!clip || !kept) { dispatch({ type: 'transcribed', take, text: '' }); return; }
+            const mine = kept;
+            const hearWhole = () => unheardTakes.hear(mine);
+            const early = claimed ? await unheardTakes.hold(mine, claimed) : null;
             if (genRef.current !== gen) {
-              // Closed meanwhile: nothing is sent, and the recording is kept as one whose hearing had begun always was.
+              // Its hearing had begun: kept with its words.
               if (claimed) void hearWhole().catch(() => {});
               return;
             }
@@ -408,7 +425,7 @@ export function useVoiceConversation(
               if (roundRef.current) roundRef.current.marks.aheadEngineMs = early.ms;
               dispatch({ type: 'transcribed', take, text: early.text });
               // Kept like any take: the pass that heard it keeps nothing.
-              void keepTake(clip, early).catch((err) => log.warn('voice', 'the recording of a take was not kept', { sessionId: sessionRef.current, error: err instanceof Error ? err.message : String(err) }));
+              void unheardTakes.during(mine, () => keepTake(clip, early)).catch((err) => log.warn('voice', 'the recording of a take was not kept', { sessionId: sessionRef.current, error: err instanceof Error ? err.message : String(err) }));
               return;
             }
             const result = await hearWhole();
@@ -416,9 +433,19 @@ export function useVoiceConversation(
             dispatch({ type: 'transcribed', take, text: result.text ?? '' });
           } catch (err) {
             if (genRef.current !== gen) return;
-            dispatch({ type: 'transcribe-failed', take, error: `Could not hear that: ${err instanceof Error ? err.message : String(err)}` });
+            unheardRef.current = kept;
+            dispatch({ type: 'transcribe-failed', take, error: notHeard(err, kept), kept: !!kept });
           }
         })();
+        return;
+      }
+      case 'hear-again': {
+        const kept = unheardRef.current;
+        if (!kept) return;
+        void unheardTakes.hear(kept).then(
+          (result) => { if (genRef.current === gen) dispatch({ type: 'transcribed', take: effect.take, text: result.text ?? '' }); },
+          (err) => { if (genRef.current === gen) dispatch({ type: 'transcribe-failed', take: effect.take, error: notHeard(err, kept), kept: true }); },
+        );
         return;
       }
       case 'send': {
@@ -697,6 +724,8 @@ export function useVoiceConversation(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dispatch]);
 
+  const hearAgain = useLeanCallback(() => dispatch({ type: 'hear-again' }), [dispatch]);
+
   const replay = useLeanCallback(() => {
     const last = answer().last();
     if (!last) return;
@@ -782,6 +811,9 @@ export function useVoiceConversation(
   useEvent('session:reply-sent-back', (data) => answer().onSentBack(data));
   // The socket was down (usually a restart of the server): the answer goes on without what it missed left out.
   useEvent('_ws:reconnected', (data) => {
+    // A take said while it was away goes to its recordings now, voice mode open or not.
+    void unheardTakes.save();
+    void unheardTakes.takeUp();
     // A page back in front asks every store to read again (`resync`): nothing was dropped for that.
     if (!stateRef.current || (data as { resync?: unknown } | null)?.resync) return;
     void answer().reconnected(() => runningTexts(sessionRef.current, sentRef.current));
@@ -793,11 +825,16 @@ export function useVoiceConversation(
     void answer().idle(() => runningTexts(sessionRef.current, sentRef.current));
   });
 
+  useEffect(() => { takeUpUnheard(); }, []);
+  // A page with words in the air is not reloaded or recycled under the person (utils/unsaved-work.ts).
+  const holdsWords = state?.phase === 'transcribing' || (state?.phase === 'listening' && state.heard);
+  useEffect(() => (holdsWords ? holdLiveTake() : undefined), [holdsWords]);
+
   // Another session, or the page going away: the conversation ends.
   useEffect(() => {
     sessionRef.current = sessionId;
     return () => stop();
   }, [sessionId, stop]);
 
-  return { open: state !== null || opening, state, level, engine, engineNote, micError, micWarning, liveText, reading, start, stop, tap, replay, stoppedRun };
+  return { open: state !== null || opening, state, level, engine, engineNote, micError, micWarning, liveText, reading, start, stop, tap, replay, hearAgain: state && canHearAgain(state) ? hearAgain : null, stoppedRun };
 }

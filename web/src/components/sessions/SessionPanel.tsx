@@ -253,7 +253,7 @@ import { useReaderSplit } from './useReaderSplit';
 import { experimentalOn, useExperimental, useThreadsKnown, useThreadsOn } from '@/hooks/useExperimental';
 import { writeAfterPaint } from '@/utils/write-after-paint';
 import { useVoiceConversation, type VoiceSendOptions } from '@/hooks/useVoiceConversation';
-import { VoiceKeys, VoiceReadingLine, VoiceTalkButton, voiceNotice } from './VoiceConversationBar';
+import { VoiceKeys, VoiceReadingLine, VoiceNotice, VoiceTalkButton } from './VoiceConversationBar';
 import { placeKeyOf } from './reading-place';
 import { TreeHalfContext, type TreeHalf } from './tree-half-context';
 import { pathBarHeading, pathBarLevelItems, pathBarSegments } from './tree-path-model';
@@ -4719,9 +4719,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           {voice.micError && !voice.open && (
             <div className="composer-prompt-warning" role="alert" data-testid="voice-mic-error">{voice.micError}</div>
           )}
-          {voice.open && voiceNotice(voice) && (
-            <div className="composer-prompt-warning" role="status" data-testid="voice-error">{voiceNotice(voice)}</div>
-          )}
+          {voice.open && <VoiceNotice voice={voice} />}
           {macSessionAway && <MacAwayComposer />}
           <PendingCommentsTray
             pending={ownPendingComments}

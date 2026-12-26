@@ -18,7 +18,7 @@ interface Deps {
   light: boolean;
   /** The box takes files: a video can go (its file and stills live on the session's host). */
   acceptsFiles: boolean;
-  attachments: Pick<ComposerAttachments, 'addClip'>;
+  attachments: Pick<ComposerAttachments, 'addClip' | 'fillClipWords'>;
   /** Into the box's attachments; answers why it refused some (null: all are in). */
   processFiles: (files: File[]) => Promise<string | null>;
   /** The box moved to another draft or session: the camera closes (a recording is dropped), so nothing lands in the other one. */
@@ -114,6 +114,7 @@ export function ComposerCamera({ camera }: { camera: ComposerCameraState }) {
           onClose={() => { camera.setOpen(false); camera.focusBox(); }}
           onPhoto={addPhoto}
           onClip={acceptsFiles ? addClip : null}
+          onClipWords={attachments.fillClipWords}
           onPickFile={camera.pickFile}
           micBusy={camera.micBusy}
           onMicHeld={camera.setMicHeld}

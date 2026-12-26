@@ -4566,7 +4566,7 @@ export class DaemonConnection {
    * cloud bridge while this box holds the transcription engine). Runs the
    * configured local engine and replies with an `stt-result` carrying the
    * relayId. Errors are reported back (not thrown) so the daemon can fail the
-   * bridge request and let the cloud box fall back to OpenAI. The audio
+   * bridge request and let the cloud box try its own engine. The audio
    * payload is never logged.
    */
   private async handleSttRequest(event: DaemonEvent): Promise<void> {

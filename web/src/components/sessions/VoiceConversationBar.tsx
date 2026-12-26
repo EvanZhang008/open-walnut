@@ -17,8 +17,10 @@ const STATUS: Record<VoicePhase, { title: string; hint: string; button: string }
   paused: { title: 'Paused', hint: 'Tap to talk', button: 'Talk' },
 };
 
-function OrbIcon({ phase }: { phase: VoicePhase }) {
-  if (phase === 'transcribing' || phase === 'waiting') {
+const GETTING_READY = { ...STATUS.speaking, title: STATUS.waiting.title };
+
+function OrbIcon({ phase, busy }: { phase: VoicePhase; busy: boolean }) {
+  if (busy || phase === 'transcribing' || phase === 'waiting') {
     return <span className="wn-spinner wn-spinner-md wn-spinner-own" aria-hidden="true" />;
   }
   if (phase === 'speaking') {
@@ -66,7 +68,9 @@ export function VoiceTalkButton({ onClick, disabled }: { onClick: () => void; di
 export function VoiceKeys({ voice }: { voice: VoiceConversation }) {
   const state = voice.state;
   const phase: VoicePhase = state?.phase ?? 'paused';
-  const status = STATUS[phase];
+  // An answer is on its way to the voice and nothing of it sounds yet (the local voice loads): not "Speaking".
+  const gettingReady = phase === 'speaking' && !voice.reading;
+  const status = gettingReady ? GETTING_READY : STATUS[phase];
   const ring = phase === 'listening' || phase === 'speaking' ? Math.min(1, voice.level) : 0;
   const engineLabel = voice.engine === 'elevenlabs' ? 'Voice: ElevenLabs' : voice.engine === 'device' ? 'Voice: built-in' : '';
   const title = state ? status.title : 'Opening the microphone';
@@ -92,7 +96,7 @@ export function VoiceKeys({ voice }: { voice: VoiceConversation }) {
         data-testid="voice-orb"
         style={{ '--voice-level': ring.toFixed(3) } as React.CSSProperties}
       >
-        <OrbIcon phase={phase} />
+        <OrbIcon phase={phase} busy={gettingReady} />
       </button>
       <button type="button" className="btn btn-icon" onClick={voice.stop} data-testid="voice-close" title="Back to the keyboard" aria-label="Back to the keyboard">
         {ICON_CLOSE}
@@ -115,6 +119,18 @@ export function VoiceReadingLine({ voice }: { voice: VoiceConversation }) {
     <div className="voice-reading" data-testid="voice-reading" data-at={reading.at} role="group" aria-label="Being read aloud">
       <span className="voice-reading-said" data-testid="voice-reading-said">{reading.text.slice(0, reading.at)}</span>
       <span className="voice-reading-rest">{reading.text.slice(reading.at)}</span>
+    </div>
+  );
+}
+
+/** The line over the composer, with the way to hear a take again when that is what failed. */
+export function VoiceNotice({ voice }: { voice: VoiceConversation }) {
+  const notice = voiceNotice(voice);
+  if (!notice) return null;
+  return (
+    <div className="composer-prompt-warning voice-notice" role="status" data-testid="voice-error">
+      <span>{notice}</span>
+      {voice.hearAgain && <button type="button" className="btn btn-sm" onClick={voice.hearAgain} data-testid="voice-hear-again">Try again</button>}
     </div>
   );
 }

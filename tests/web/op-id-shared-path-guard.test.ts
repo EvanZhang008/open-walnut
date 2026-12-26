@@ -96,7 +96,7 @@ describe('every route that takes an op id goes through the shared path', () => {
     // routes (journaled, deduped at the Mac's drain), and the paste spill (a second copy of a paste is harmless).
     const before = lines.slice(0, at).map((l) => l.trim()).filter((l) => /^(?:if \(.*\) )?app\.(?:use|post|put|patch|delete|all)\(\s*(?:\[?\s*'\/api|[A-Z_]+_PATH)/.test(l))
     const ALLOWED = [
-      /^app\.use\(\['\/api\/stt\/transcribe'/, /^app\.use\(\['\/api\/v1\/stt\/transcribe', '\/api\/stt\/transcribe'\], (express\.json|sttPayloadTooLargeHandler)/,
+      /^app\.use\(\['\/api\/stt\/transcribe'/, /^app\.use\(\['\/api\/v1\/stt\/transcribe', '\/api\/stt\/transcribe', '\/api\/stt\/save'\], (express\.json|sttPayloadTooLargeHandler)/,
       /^app\.use\('\/api\/stt\/transcribe', express\.raw/, /^app\.use\('\/api\/plugins\/:pluginId', createPluginBodyParser/,
       /^app\.use\(\['\/api\/v1\/human-inbox', '\/api\/human-inbox'\], (express\.json|inboxPayloadTooLargeHandler)/,
       /^app\.use\(\['\/api\/v1\/stt\/draft', '\/api\/stt\/draft'\], express\.json/, /^app\.use\(BOARD_BODY_PATH, board(JsonParser|PayloadTooLargeHandler)\)/,

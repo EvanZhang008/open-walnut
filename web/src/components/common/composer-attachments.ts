@@ -88,6 +88,8 @@ export interface ComposerAttachments {
   add: (files: FileList | readonly File[]) => Promise<string | null>;
   /** A video from the chat's camera, with its stills and words (one file in the limits). */
   addClip: (video: File, stills: readonly File[], clip: Omit<ClipInfo, 'stills'>) => Promise<string | null>;
+  /** What was said in a video already here, heard after it was added; nothing when it is gone. */
+  fillClipWords: (video: File, narration: string) => void;
   retry: (id: string) => void;
   remove: (id: string) => void;
   /** Forget them all (a sent message); uploads in flight stop. */
@@ -236,7 +238,8 @@ export function useComposerAttachments(target: UploadTarget | null): ComposerAtt
           signal: abort.signal, onWaiting, have: up.stills,
           onBytes: (bytes) => onProgress(Math.round((h.file.size + bytes) * scale)),
         });
-        return done({ path, clip: { ...item.clip!, stills: sent } });
+        // Its words may have come while it went up.
+        return done({ path, clip: { ...(itemsRef.current.find((a) => a.id === item.id) ?? item).clip!, stills: sent } });
       })
       .catch(fail);
   }, [patch, pump]);
@@ -341,6 +344,11 @@ export function useComposerAttachments(target: UploadTarget | null): ComposerAtt
     return turn;
   }, [start]);
 
+  const fillClipWords = useLeanCallback((video: File, narration: string) => {
+    const id = [...held.current].find(([, h]) => h.file === video)?.[0];
+    setItems((curr) => curr.map((a) => (a.id === id && a.clip ? { ...a, clip: { ...a.clip, narration, narrationNote: undefined } } : a)));
+  }, []);
+
   const retry = useCallback((id: string) => {
     const item = itemsRef.current.find((a) => a.id === id);
     const h = held.current.get(id);
@@ -400,12 +408,12 @@ export function useComposerAttachments(target: UploadTarget | null): ComposerAtt
   }, []);
 
   return useMemo(() => ({
-    items, add, addClip, retry, remove, clear, restore, fillImage,
+    items, add, addClip, fillClipWords, retry, remove, clear, restore, fillImage,
     pending: items.filter((a) => a.status === 'preparing' || a.status === 'uploading').length + reading,
     failed: items.filter((a) => a.status === 'failed').length,
     imageCount: items.filter((a) => a.kind === 'image').length,
     fileCount: items.filter((a) => a.kind === 'file').length,
-  }), [items, add, addClip, retry, remove, clear, restore, fillImage, reading]);
+  }), [items, add, addClip, fillClipWords, retry, remove, clear, restore, fillImage, reading]);
 }
 
 /** The pictures of a send, each named by its upload. */

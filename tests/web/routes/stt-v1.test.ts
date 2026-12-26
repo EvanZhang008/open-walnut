@@ -43,17 +43,18 @@ describe('POST /api/v1/stt/transcribe', () => {
     await updateConfig({ stt: {} });
   });
 
-  it('a primary whose engine fails uses the hosted API only with a key the person gave it', async () => {
+  it('a primary whose engine fails sends the recording nowhere, a saved key or not, and says where OpenAI is chosen', async () => {
     transcribeAudio.mockRejectedValue(new Error('The speech model is still loading'));
-    hostedTranscribe.mockResolvedValue({ text: 'hosted words', durationMs: 7 });
     const noKey = await request(makeApp()).post('/api/v1/stt/transcribe').send({ audio: 'aGVsbG8=', format: 'm4a' });
     expect(noKey.status).toBe(503);
+    expect(noKey.body.error.message).toBe('The speech model is still loading');
     expect(hostedTranscribe).not.toHaveBeenCalled();
 
     await updateConfig({ stt: { engine: 'mlx', openai_api_key: 'test-key' } });
     const res = await request(makeApp()).post('/api/v1/stt/transcribe').send({ audio: 'aGVsbG8=', format: 'm4a' });
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ text: 'hosted words', via: 'openai' });
+    expect(res.status).toBe(503);
+    expect(res.body.error).toMatchObject({ code: 'stt_unavailable', message: 'The speech model is still loading. To use OpenAI, choose it in Settings, Voice' });
+    expect(hostedTranscribe).not.toHaveBeenCalled();
   });
 
   it('a primary whose engine IS the hosted API does not call it twice', async () => {

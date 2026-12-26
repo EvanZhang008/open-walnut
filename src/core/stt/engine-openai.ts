@@ -4,6 +4,11 @@
  * Works with OpenAI, Groq, Fireworks AI, and any provider
  * that implements the /v1/audio/transcriptions endpoint.
  *
+ * It uploads what the user said, so only a user who chose it by name has it run
+ * (`openAiChosen`): a saved key is no choice. This file holds the only request that
+ * uploads a recording for dictation, and asks right before it, so no fallback can
+ * reach it another way (tests/core/voice-leaves-only-when-chosen.test.ts).
+ *
  * Not gated by voice-here.ts on an isolated server: it starts no local process,
  * loads no model and records nothing, and the isolation rule is about this
  * machine's memory, processes and microphone. A key copied with the data home
@@ -11,13 +16,21 @@
  */
 
 import { log } from '../../logging/index.js';
+import type { Config } from '../types.js';
 import type { SttEngine, SttRequest, SttResult } from './types.js';
 import { audioForUpload } from './audio-convert.js';
 
 /** The transcription API's upload limit is 25 MB; a repaired WAV past this keeps the original. */
 const OPENAI_UPLOAD_MAX_BYTES = 24 * 1024 * 1024;
 
+/** The user named it: as the engine, or as the second one that hears every take beside it. */
+export function openAiChosen(stt: Config['stt']): boolean {
+  return stt?.engine === 'openai' || stt?.secondary_engine === 'openai';
+}
+
 interface OpenAiSttConfig {
+  /** The settings that say whether it may run at all (`openAiChosen`). */
+  stt: Config['stt'];
   apiKey: string;
   baseUrl?: string;  // default: https://api.openai.com/v1
   model?: string;    // default: whisper-1
@@ -53,6 +66,7 @@ export function createOpenAiEngine(cfg: OpenAiSttConfig): SttEngine {
         formData.append('language', req.language);
       }
 
+      if (!openAiChosen(cfg.stt)) throw new Error('The recording was not sent: OpenAI is not chosen in Settings, Voice');
       const url = `${baseUrl}/audio/transcriptions`;
       log.stt.info(`POST ${url} (model=${model}, size=${audioBuffer.length})`);
 

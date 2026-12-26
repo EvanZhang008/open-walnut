@@ -27,6 +27,14 @@
   flex-shrink: 0;
 }
 
+/* The line over the composer, with "Try again" beside the words it is about. */
+.voice-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
 /* The state key: round like the composer's send key, --accent with a white glyph. Its ring
    grows with the voice it hears (listening) or makes (speaking). */
 .voice-key {

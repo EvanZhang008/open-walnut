@@ -334,7 +334,9 @@ async function transcribe(id: string, language?: string): Promise<VoiceTranscrip
       const { installingNotice } = await import('../../web/routes/stt-v1.js')
       throw new VoiceArchiveError(503, 'stt_unavailable', installingNotice())
     }
-    throw new VoiceArchiveError(503, 'stt_unavailable', 'Transcription is unavailable; your recording remains saved')
+    const { chooseOpenAiHint } = await import('../../web/routes/stt-v1.js')
+    const hint = chooseOpenAiHint(result.attempts)
+    throw new VoiceArchiveError(503, 'stt_unavailable', `Transcription is unavailable; your recording remains saved${hint ? `. ${hint}` : ''}`)
   }
   const output = result.output as { text: string; engine?: string; model?: string; asr?: unknown }
   const saved = await voiceArchive.saveText(id, output.text, result.via, {

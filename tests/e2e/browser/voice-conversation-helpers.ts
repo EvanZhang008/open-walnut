@@ -525,6 +525,80 @@ export function registerVoiceConversationScenarios(): void {
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
   })
 
+  test('a take that could not be transcribed says its recording is kept, and Try again sends its words', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    let up = false
+    const again: string[] = []
+    await page.route('**/api/stt/transcribe**', (route) => route.fulfill({ status: 500, json: { error: 'The speech model is still loading', recordingId: 'rec-kept' } }))
+    await page.route('**/api/stt/recordings/*/transcribe', (route) => {
+      again.push(new URL(route.request().url()).pathname)
+      return up ? route.fulfill({ json: { text: 'What I said first', durationMs: 400, recordingId: 'rec-kept' } }) : route.fulfill({ status: 500, json: { error: 'The speech model is still loading' } })
+    })
+    await openVoice(page)
+    await talkAndPause(page)
+    const line = page.getByTestId('voice-error')
+    await expect(line).toContainText('the recording is kept: The speech model is still loading', { timeout: 20_000 })
+    await line.screenshot({ path: 'test-results/voice-not-transcribed.png' })
+    await page.getByTestId('voice-hear-again').click()
+    await expect.poll(() => again.length).toBe(1)
+    // Still down: said again, and offered again.
+    await expect(page.getByTestId('voice-hear-again')).toBeVisible()
+    expect(await sends(page)).toHaveLength(0)
+    up = true
+    await page.getByTestId('voice-hear-again').click()
+    await expect.poll(async () => (await sends(page)).map((m) => m.message), { timeout: 10_000 }).toEqual(['What I said first'])
+    await expect(line).toHaveCount(0)
+    expect(again).toEqual(['/api/stt/recordings/rec-kept/transcribe', '/api/stt/recordings/rec-kept/transcribe'])
+  })
+
+  test('the bar says Speaking only once the voice sounds', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    let go!: () => void
+    const ready = new Promise<void>((resolve) => { go = resolve })
+    await page.route('**/api/v1/voice/speak', async (route) => { await ready; await route.fallback() })
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    await answer(page, 'Two meetings and one review.')
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
+    await expect(page.getByTestId('voice-status')).toHaveText('Working on it')
+    go()
+    await expect(page.getByTestId('voice-status')).toHaveText('Speaking', { timeout: 10_000 })
+  })
+
+  test('a take said while Walnut was away is kept in the browser, and the next page hands it over', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    let away = true
+    const saved: number[] = []
+    await page.route('**/api/stt/transcribe**', (route) => route.abort('connectionrefused'))
+    await page.route('**/api/stt/save', (route) => {
+      if (away) return route.abort('connectionrefused')
+      saved.push(String(route.request().postDataJSON().audio).length)
+      return route.fulfill({ json: { recordingId: 'rec-later', debugAudioPath: '' } })
+    })
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'transcribing')
+    const kept = () => page.evaluate(() => new Promise<number>((resolve) => {
+      const open = indexedDB.open('walnut-unheard-takes')
+      open.onsuccess = () => {
+        const db = open.result
+        if (!db.objectStoreNames.contains('takes')) { db.close(); resolve(0); return }
+        const count = db.transaction('takes').objectStore('takes').count()
+        count.onsuccess = () => { db.close(); resolve(count.result) }
+      }
+      open.onerror = () => resolve(-1)
+    }))
+    await expect.poll(kept).toBe(1)
+    // Still asking (a server that restarts is asked for up to a minute): a reload then loses nothing.
+    away = false
+    page.on('dialog', (d) => void d.accept())
+    await page.reload()
+    await expect.poll(() => saved.length, { timeout: 20_000 }).toBe(1)
+    expect(saved[0]!).toBeGreaterThan(1000)
+    await expect.poll(kept).toBe(0)
+  })
+
   test('an answer with nothing to say aloud goes back to listening; tap with nothing said pauses the mic', async ({ page }) => {
     await setup(page, { serverVoice: true })
     const column = await openVoice(page)
