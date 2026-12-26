@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { bus, EventNames } from '../../src/core/event-bus';
 import {
   clearLaunchPrompts, forgetLaunchPrompt, launchPromptFor, launchPromptOfStart,
-  noteLaunchPrompt, startLaunchPromptRegistry,
+  launchPromptId, noteLaunchPrompt, startLaunchPromptRegistry,
 } from '../../src/core/sessions/launch-prompts';
 
 const SID = '11111111-2222-4333-8444-555555555555';
@@ -116,6 +116,15 @@ describe('bus wiring', () => {
     bus.emit(EventNames.SESSION_RESULT, { sessionId: 'someone-else', result: 'x' }, ['web-ui']);
     expect(launchPromptFor(SID)).toBeDefined();
     bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, result: 'done' }, ['web-ui']);
+    expect(launchPromptFor(SID)).toBeUndefined();
+  });
+
+  it('forgets once the queue holds the prompt as a row (a start stopped on a host too), never for another row of the session', () => {
+    startLaunchPromptRegistry();
+    bus.emit(EventNames.SESSION_START, { taskId: 't1', message: 'first words', preassignedSessionId: SID }, ['session-runner']);
+    bus.emit(EventNames.SESSION_BATCH_FAILED, { sessionId: SID, messageIds: ['qm-later'], error: 'x', parked: true }, ['main-ai']);
+    expect(launchPromptFor(SID)).toBeDefined();
+    bus.emit(EventNames.SESSION_BATCH_FAILED, { sessionId: SID, messageIds: [launchPromptId(SID)], error: 'x', parked: true }, ['main-ai']);
     expect(launchPromptFor(SID)).toBeUndefined();
   });
 

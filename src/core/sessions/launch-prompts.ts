@@ -146,11 +146,18 @@ export function startLaunchPromptRegistry(): void {
         if (sid) forgetLaunchPrompt(sid);
         return;
       }
+      // Set aside in the queue under the prompt's own id (stopped-start-line.ts), on this server or on the
+      // host that runs the session: the row is it from now on, and a discarded row must not come back as it.
+      case 'session:batch-failed': {
+        const { sessionId, messageIds } = eventData<'session:batch-failed'>(event);
+        if (sessionId && messageIds?.includes(launchPromptId(sessionId))) forgetLaunchPrompt(sessionId);
+        return;
+      }
       case 'session:deleted': {
         for (const sid of eventData<'session:deleted'>(event).sessionIds ?? []) forgetLaunchPrompt(sid);
         return;
       }
       default:
     }
-  }, { global: true, interest: ['session:start', 'session:result', 'session:ended', 'session:deleted'] });
+  }, { global: true, interest: ['session:start', 'session:result', 'session:ended', 'session:batch-failed', 'session:deleted'] });
 }
