@@ -10,7 +10,7 @@ let doc: Document
 beforeAll(() => {
   const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
   doc = dom.document as unknown as Document
-  ;(globalThis as unknown as Record<string, unknown>).getComputedStyle = (el: Element) => ({ scrollPaddingTop: '20px', overflowY: el.localName === 'ul' ? 'auto' : 'visible', position: el.hasAttribute('data-pinned') ? 'sticky' : 'static' })
+  ;(globalThis as unknown as Record<string, unknown>).getComputedStyle = (el: Element) => ({ scrollPaddingTop: '20px', overflowY: el.localName === 'ul' ? 'auto' : 'visible', position: el.hasAttribute('data-pinned') ? 'sticky' : 'static', top: el.getAttribute('data-pinned') || 'auto' })
 })
 afterEach(() => { doc.body.innerHTML = '' })
 
@@ -41,6 +41,15 @@ describe('how far the list goes up for a sentence of his', () => {
     seen!.getBoundingClientRect = () => ({ top: 215, bottom: 999 }) as DOMRect
     expect(roomOver(ul, had)).toBe(95)
   })
+  // 2026-12-26, at 390 px: the list's bar was no scroll-padding there, so the names' heights alone were 36 px short, two lines of an unread answer.
+  it('the names are pinned below the list\'s bar: where they end is read from the pin, bar and all', () => {
+    const ul = list([260, true]) as HTMLElement
+    ul.insertAdjacentHTML('beforeend', '<article class="org-thread"><header class="org-thread-head" data-pinned="36px"></header></article>')
+    const card = ul.querySelector('article')!, head = card.querySelector('header')!
+    Object.defineProperty(head, 'offsetHeight', { value: 89 }); Object.defineProperty(head, 'offsetWidth', { value: 300 })
+    card.append(ul.querySelector('li')!)
+    expect(roomOverUnread(ul)).toBe(260 - (100 + 36 + 89))
+  })
   // The card's name stays pinned over its words, and a Request's title under it: what is behind them he does not see.
   it.each([
     ['one behind the card\'s pinned name: no limit of its own', [130], 40, 0, Infinity],
@@ -52,8 +61,9 @@ describe('how far the list goes up for a sentence of his', () => {
     const card = doc.createElement('article'), request = doc.createElement('section')
     card.className = 'org-thread'
     request.setAttribute('data-request', 'tm-1')
-    card.innerHTML = '<header class="org-thread-head" data-pinned></header>'
-    request.innerHTML = '<div class="org-request-title" data-pinned></div>'
+    // Pinned below the list's bar (20), the Request's title below the name.
+    card.innerHTML = '<header class="org-thread-head" data-pinned="20px"></header>'
+    request.innerHTML = `<div class="org-request-title" data-pinned="${20 + name}px"></div>`
     request.append(...Array.from(ul.children))
     card.append(request)
     ul.append(card)
@@ -67,7 +77,7 @@ describe('how far the list goes up for a sentence of his', () => {
 describe('whether he sees the message he just sent from the foot (if not, the line under the field says it)', () => {
   /** A list from 100 to 500 px, 20 of it under a bar, a card in it with its name (40) and its last rows (from 460) pinned; the Request's own last row from 430. */
   const card = (top: number, bottom: number) => {
-    doc.body.innerHTML = '<ul><article class="org-thread"><header class="org-thread-head" data-pinned></header><section data-request="tm-1"><div data-message="tm-1"></div><div class="org-thread-entry-meta" data-pinned></div></section><div class="org-thread-actions" data-pinned></div></article></ul>'
+    doc.body.innerHTML = '<ul><article class="org-thread"><header class="org-thread-head" data-pinned="20px"></header><section data-request="tm-1"><div data-message="tm-1"></div><div class="org-thread-entry-meta" data-pinned></div></section><div class="org-thread-actions" data-pinned></div></article></ul>'
     const set = (css: string, rect: { top: number; bottom: number }) => { const el = doc.querySelector(css)!; el.getBoundingClientRect = () => rect as DOMRect; Object.defineProperty(el, 'offsetHeight', { value: rect.bottom - rect.top }); Object.defineProperty(el, 'offsetWidth', { value: 300 }) }
     set('ul', { top: 100, bottom: 500 })
     Object.defineProperty(doc.querySelector('ul')!, 'scrollHeight', { value: 2000 })

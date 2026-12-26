@@ -69,6 +69,15 @@ describe('keepAt, as a notice over the list comes or goes too', () => {
       }
     })
   }
+  it('held to how far it may go, it stops short of that by less than a pixel, never past it: the browser rounds a scroll to whole pixels', () => {
+    for (const may of [64.8, 65.2, 0.4]) {
+      const l = made(), was = placeInList(l.line), stood = l.shows()
+      l.y.line += 98
+      keepAt(l.line, was, () => may)
+      const went = stood + 98 - l.shows()
+      expect([Number.isInteger(went), went <= may, went > may - 1]).toEqual([true, true, true])
+    }
+  })
   it('puts the line back at the place given for it', () => {
     const l = made(), was = placeInList(l.line, 300)
     l.y.line += 200

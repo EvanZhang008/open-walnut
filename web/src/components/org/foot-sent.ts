@@ -20,7 +20,7 @@ import { drawnRun, sentInto } from './drawn-open';
 import { filedAs, sentNow, type SentInPlace } from './sent-in-place';
 import { askedOn, heardOn, localId } from './thread-drawn-now';
 import { boxRefOf, type CardBox } from './thread-card-boxes-model';
-import { pinnedOf } from './keys-below';
+import { pinEnd, pinnedOf } from './keys-below';
 import type { useCardFieldSlot } from './card-field-slot';
 import type { OrgThreadMessage } from '@/api/org-threads';
 import { useCardStaying } from './useAckStay';
@@ -49,10 +49,13 @@ const UNREAD = '[data-testid="org-response-ack"], [data-testid="org-thread-entry
 const MESSAGE = '.org-request-response, [data-testid="org-thread-entry"]';
 /** How tall `el` is while it stays pinned over what scrolls under it, else 0. */
 const pinnedHeight = (el: HTMLElement | null | undefined): number => (el && getComputedStyle(el).position === 'sticky' ? el.offsetHeight : 0);
-/** Where he sees words begin in `list` for a message of its cards: under the card's pinned name, and the Request's under that one. */
+/**
+ * Where he sees words begin in `list` for a message of its cards: under the list's bar, the card's pinned name under that, and
+ * the Request's under both (2026-12-26: read by their heights alone, two lines of an unread answer went behind the Request's name).
+ */
 function wordsTop(list: HTMLElement, message: Element): number {
-  const card = message.closest<HTMLElement>('.org-thread');
-  return list.getBoundingClientRect().top + coveredTop(list) + (card ? pinnedOf(card).head : 0) + pinnedHeight(message.closest('[data-request]')?.querySelector<HTMLElement>('.org-request-title'));
+  const card = message.closest<HTMLElement>('.org-thread'), name = message.closest('[data-request]')?.querySelector<HTMLElement>('.org-request-title');
+  return list.getBoundingClientRect().top + Math.max(coveredTop(list), card ? pinnedOf(card).under : 0, pinEnd(name));
 }
 /**
  * The messages in `list` he has not read and has in sight whole from their first word: one partly over the top is none. Read

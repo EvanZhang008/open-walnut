@@ -209,13 +209,15 @@ export function endInList(el: Element): Place | null {
  * here: useHeldInWindow.ts scrolls the list by it before the paint, and by both the card he read went the notice's
  * height the other way and stayed there (2026-12-24, 35 px at 1440 px, 17 px at 390 px). That hold is not asked to pay
  * first (payWindowShift): a notice drawn earlier in the same frame is not paid for yet as `was` is read.
- * `most`: how far the list may go up for it, read before it does.
+ * `most`: how far the list may go up for it, read before it does. The browser keeps a scroll in whole pixels: held to `most`, it
+ * is rounded down, never past it (2026-12-26: 0.2 px of an unread message went off the top).
  */
 export function keepAt(el: Element, was: Place, most?: (box: HTMLElement) => number): void {
   const box = scrollerOf(el);
   const moved = box && box === was.list ? box.getBoundingClientRect().top - was.listTop : 0;
   const way = box ? el.getBoundingClientRect()[was.end ? 'bottom' : 'top'] - moved - was.top : 0;
-  const drift = box && way > 0 && most ? Math.min(way, most(box)) : way;
+  const cap = box && way > 0 && most ? most(box) : way;
+  const drift = box && cap < way ? Math.floor(box.scrollTop + cap) - box.scrollTop : way;
   if (!box || Math.abs(drift) < 0.5) return;
   tellKeepers(box);
   markProgrammaticScroll(box);

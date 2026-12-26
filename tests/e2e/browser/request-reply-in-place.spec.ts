@@ -231,15 +231,17 @@ for (const s of FOOTED) {
         const w = window as unknown as { __foot: Frames; __run: number }
         w.__foot = []
         const list = (() => { let x: Element | null = el.parentElement; while (x && !/auto|scroll/.test(getComputedStyle(x).overflowY)) x = x.parentElement; return x! })()
-        // Where words begin for him: under the card's pinned name, and the Request's under that.
-        const pinned = (x: Element | null | undefined) => (x && getComputedStyle(x).position === 'sticky' ? (x as HTMLElement).offsetHeight : 0)
-        const edge = (x: Element) => list.getBoundingClientRect().top + (parseFloat(getComputedStyle(list).scrollPaddingTop) || 0) + pinned(el.querySelector(':scope > .org-thread-head')) + pinned(x.closest('[data-request]')?.querySelector('.org-request-title'))
+        // Where words begin for him: under the card's pinned name, and the Request's under that, each pinned below the list's bar.
+        const pinned = (x: Element | null | undefined) => (x && getComputedStyle(x).position === 'sticky' ? (parseFloat(getComputedStyle(x).top) || 0) + (x as HTMLElement).offsetHeight : 0)
+        const edge = (x: Element) => list.getBoundingClientRect().top + Math.max(parseFloat(getComputedStyle(list).scrollPaddingTop) || 0, pinned(el.querySelector(':scope > .org-thread-head')), pinned(x.closest('[data-request]')?.querySelector('.org-request-title')))
+        // In sight by the page itself, not by that sum: a tap on its first line meets the message, nothing drawn over it.
+        const bare = (x: Element) => { const r = x.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + 6); return !!at && x.contains(at) }
         const waits = Array.from(el.querySelectorAll('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]')).map((x) => x.closest('.org-request-response') ?? x.closest('[data-request]')!)
         const run = (w.__run = (w.__run ?? 0) + 1)
         const read = () => {
           if (w.__run !== run) return
           const said2 = Array.from(el.querySelectorAll('.org-request-said')).filter((x) => x.textContent!.includes(said))
-          w.__foot.push({ list: `${list.getBoundingClientRect().top} to ${list.getBoundingClientRect().bottom}`, field: el.querySelector('[data-testid="org-thread-follow-input"]')!.getBoundingClientRect().top, end: el.getBoundingClientRect().bottom, unread: waits.map((x) => { const y = x.getBoundingClientRect().top - edge(x); return y >= 0 && y + edge(x) < list.getBoundingClientRect().bottom ? y : null }), tops: Array.from(el.querySelectorAll('[data-request]')).map((x) => x.getBoundingClientRect().top), mine: said2.filter((x) => x.closest('[data-n="7"]')).length, all: said2.length })
+          w.__foot.push({ list: `${list.getBoundingClientRect().top} to ${list.getBoundingClientRect().bottom}`, field: el.querySelector('[data-testid="org-thread-follow-input"]')!.getBoundingClientRect().top, end: el.getBoundingClientRect().bottom, unread: waits.map((x) => (bare(x) ? x.getBoundingClientRect().top - edge(x) : null)), tops: Array.from(el.querySelectorAll('[data-request]')).map((x) => x.getBoundingClientRect().top), mine: said2.filter((x) => x.closest('[data-n="7"]')).length, all: said2.length })
           requestAnimationFrame(read)
         }
         requestAnimationFrame(read)
@@ -272,13 +274,13 @@ for (const s of FOOTED) {
     if (s.w > 640) {
       expect(first.field, 'the field, pinned').toBeLessThan(1)
       expect(first.requests, 'every Request, the field pinned').toBeLessThan(1)
-    } else expect(first.field < 1 || first.top < 1, `the field moved ${first.field} px with ${first.top} px of room over the first unread message`).toBe(true)
+    } else expect(first.field < 1 || Math.abs(first.top) <= 1, `the field moved ${first.field} px with ${first.top} px of room over the first unread message`).toBe(true)
     await card.evaluate((el) => el.scrollIntoView({ block: 'end' }))
     await still(page, '5-before', s)
     const end = await send(`Then the rope ${s.w}`)
     await still(page, '5-foot', s)
-    expect(end.field < 1 || end.top < 1, `at the card's end the field moved ${end.field} px with ${end.top} px of room: ${end.at}`).toBe(true)
-    expect(end.end < 1 || end.top < 1, `the card's end moved ${end.end} px with ${end.top} px of room`).toBe(true)
+    expect(end.field < 1 || Math.abs(end.top) <= 1, `at the card's end the field moved ${end.field} px with ${end.top} px of room: ${end.at}`).toBe(true)
+    expect(end.end < 1 || Math.abs(end.top) <= 1, `the card's end moved ${end.end} px with ${end.top} px of room`).toBe(true)
     const both = [`Mind the ladder ${s.w}`, `Then the rope ${s.w}`]
     card = await openCard(page, s)
     // Nothing is unread in it: folded to its one line, as Request 1 above.

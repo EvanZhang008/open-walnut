@@ -38,11 +38,19 @@ const WORDS_OVER = 140;
 const HELD = '[data-ack-stay], :has(.org-thread-box[data-kind="decided"])';
 const footOf = (card: HTMLElement): HTMLElement[] => Array.from(card.querySelectorAll<HTMLElement>(FOOT));
 
-/** What of a card stays pinned over its words now: how tall its head is there, and where its last rows start (the window's px; none: Infinity). */
-export function pinnedOf(card: HTMLElement): { head: number; foot: number } {
+/** How far down from the top of its list `el` reaches while it is pinned there: under the list's own bar, which it is pinned below. One that does not stay: 0. */
+export function pinEnd(el: HTMLElement | null | undefined): number {
+  const pin = el && getComputedStyle(el);
+  return pin?.position === 'sticky' ? (parseFloat(pin.top) || 0) + el!.offsetHeight : 0;
+}
+
+/** What of a card stays pinned over its words now: how tall its head is there, how far down from the list's top it reaches (`under`), and where its last rows start (the window's px; none: Infinity). */
+export function pinnedOf(card: HTMLElement): { head: number; under: number; foot: number } {
   const pinned = (el: HTMLElement) => el.offsetWidth > 0 && getComputedStyle(el).position === 'sticky';
+  const heads = [...card.querySelectorAll<HTMLElement>(HEAD)].filter(pinned);
   return {
-    head: Math.max(0, ...[...card.querySelectorAll<HTMLElement>(HEAD)].filter(pinned).map((el) => el.offsetHeight)),
+    head: Math.max(0, ...heads.map((el) => el.offsetHeight)),
+    under: Math.max(0, ...heads.map(pinEnd)),
     foot: Math.min(Infinity, ...footOf(card).filter(pinned).map((el) => el.getBoundingClientRect().top)),
   };
 }
