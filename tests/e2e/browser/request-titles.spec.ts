@@ -114,14 +114,14 @@ for (const s of SIZES) {
 
     const [pump, belt] = [card.locator(`[data-request="tm-0000003e${s.tag}01"]`), card.locator(`[data-request="tm-0000003e${s.tag}03"]`)]
     await pump.evaluate((el) => { (el as HTMLElement & { stood?: boolean }).stood = true })
-    const headline = () => pump.locator('.org-request-head').evaluate((x) => x.getBoundingClientRect().height)
-    const before = { pump: await top(pump), belt: await top(belt), head: await headline(), row: await bare() }
+    const tall = () => pump.evaluate((x) => x.getBoundingClientRect().height)
+    const before = { pump: await top(pump), belt: await top(belt), tall: await tall(), row: await bare() }
     await title({ in: '#1', title: 'Pump stops at night' })
     await expect(pump.locator('.org-request-head')).toHaveText('Request 1 Pump stops at night')
     expect(await pump.evaluate((el) => (el as HTMLElement & { stood?: boolean }).stood), 'the same box').toBe(true)
     expect(await names()).toEqual(['Message', 'Request 1', 'Request 2', 'Message'])
     // On a phone the title may take a second line: what is under it stands lower by that line, and by nothing else.
-    const grew = await headline() - before.head
+    const grew = await tall() - before.tall
     expect(grew).toBeLessThan(s.w < 500 ? 30 : 1)
     expect(Math.abs((await top(pump)) - before.pump), 'its box keeps its place').toBeLessThan(1)
     expect(Math.abs((await top(belt)) - before.belt - grew), 'nothing under it moves by more').toBeLessThan(1.5)
