@@ -38,7 +38,7 @@ export interface Offer {
 export interface Correction {
   name: string
   when: (r: RefusedCall) => boolean
-  /** The calls offered; none at all means no retry goes through (another node closes it). */
+  /** The calls offered; none at all means its own words say what comes next. */
   offers: readonly Offer[]
   /** The refusal's words for this call, where its own words would send the caller to a field it already gave: what really blocks it. Default: the words as they are. */
   said?: (r: RefusedCall) => string
@@ -71,6 +71,8 @@ function watchedSaid(r: RefusedCall): string {
 export const CORRECTIONS: readonly Correction[] = [
   { name: 'user_kind', when: (r) => r.code === 'user_kind' && /with user_kind \(one of/.test(r.msg), offers: [{ add: KIND_FIX }] },
   { name: 'his_words', when: (r) => r.code === 'not_reacted' && !!r.given.close, offers: [{ add: { user_words: HIS_CLOSE_WORDS } }] },
+  // He answered it already (core/ask-repeat.ts): its own words say the same call goes through, and what to do instead; thread_update takes no reason.
+  { name: 'answered', when: (r) => r.code === 'same_ask' && /Sent again as it is, it goes through\.$/.test(r.msg), offers: [] },
   {
     name: 'same_ask',
     when: (r) => r.code === 'same_ask',

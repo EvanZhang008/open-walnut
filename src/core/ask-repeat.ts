@@ -41,7 +41,10 @@
  * good for that writer and that answer, as one with `same_ask_reason` does at once (a decision whose
  * conditions changed): a wrong match costs the writer one more call, a miss asks him
  * a thing he answered. The decision id reaches this check only from a report (the other doors pass
- * none), so a card, a letter and a Board choice are read by their words and their meaning.
+ * none), so a letter and a Board choice are read by their words and their meaning.
+ * The card door (threads-store.ts, refuseAnsweredOnCard) asks for one case alone: a card put before him whose question
+ * and choices are, word for word, a decision he ANSWERED, on any task's Threads. Never a likeness, never the model, never one still
+ * waiting on him elsewhere: those are written (2026-12-26: a decision shown twice costs him a look, one turned away can cost him the question).
  * A decision waiting on him now in another place (ask-open.ts: a card in needs, a task's own question
  * on his Needs you; `open` on the record, nothing chosen yet) is held the same way, by the same or
  * alike words or the model's word (its own list, under the rule for open requests), never by an id:
@@ -100,11 +103,12 @@ import { tasksByIdOf } from './task-tree-index.js';
 import { log } from '../logging/index.js';
 import { markerRe, wordOnAll } from './sessions/status-marker.js';
 import type { ProjectRecord, Task } from './types.js';
-import { THREAD_ID_RE, threadIdNow, type OrgThread } from './org/threads-model.js';
-import { sameDecisionExactly } from './org/ask-alike.js';
+import { THREAD_ID_RE, ThreadError, threadIdNow, type OrgThread, type ThreadWriter } from './org/threads-model.js';
+import { sameDecisionExactly, threadWords } from './org/ask-alike.js';
+import { writerTask } from './org/thread-named-verdict.js';
 import { choiceShapes } from './org/ask-card.js';
 import { answeredAsksOn, asksAnew, asksBack, askingNow, type Asking } from './org/his-answers.js';
-import { ASK_ANSWER_HOLD_MS, SAME_ASK_REASON_MIN, SameAskError, askKey, askWords, outletVerb, askByIds, readsPlace, sameAskText, taskNamed, type AnswerDecision, type AskOutlet, type TreeAsk } from './same-ask.js';
+import { ASK_ANSWER_HOLD_MS, SAME_ASK_REASON_MIN, SameAskError, askKey, askWords, outletVerb, askByIds, readsPlace, sameAskReasonOf, sameAskText, taskNamed, type AnswerDecision, type AskOutlet, type TreeAsk } from './same-ask.js';
 import type { StatusReport } from './user-status.js';
 import { sameTaskArea } from './router/same-area.js';
 import { keptFromProviders } from './private-tasks/visibility.js';
@@ -171,6 +175,8 @@ export interface AskWords {
   yesNo?: boolean;
   /** A wording beside the question itself (a card's title or summary): never read against the writer's own answers. */
   beside?: boolean;
+  /** Only the same decision for certain counts, whoever's answer it is, as against the writer's own (a card: refuseAnsweredOnCard). */
+  certain?: boolean;
 }
 
 const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -211,7 +217,7 @@ export function repeatLevel(ask: AskWords, a: HisAnswer): Exclude<RepeatLevel, '
   if (sameId && (!a.own || ask.said)) return 'id';
   // Its choices too, word for word; a yes or no ask's card shows him those two.
   const exactly = !a.open && !!a.options && sameDecisionExactly({ ask: ask.text, options: ask.options?.length ? ask.options : ask.yesNo ? YES_NO : [] }, { ask: a.ask, options: a.options });
-  if (a.own) return exactly && !ask.beside ? 'words' : null;
+  if (a.own || ask.certain) return exactly && !ask.beside ? 'words' : null;
   // New choices that leave his out are another decision by the words, however alike the question: the model's to judge.
   if (a.open ? !openWordsCount(ask.text, a) : !exactly && !!ask.options?.length && !ask.options.some((o) => norm(o) === norm(a.pick ?? a.chose))) return null;
   if (norm(ask.text) && norm(ask.text) === norm(a.ask)) return 'words';
@@ -333,7 +339,7 @@ interface Lookup {
  * The decision he answered in the last 7 days that `ask` from `writerId` repeats, or null: the
  * experiment off, a private writer, nothing found, or the deadline (REPEAT_DEADLINE_MS) missed.
  * `everything`: the store's rows the caller holds. `standing`: the ask the task already shows, written
- * again: his answers by id and words only, and never an open ask of another place. `tree`: the cards on
+ * again, or a card's: his answers by id and words only, and never an open ask of another place. `tree`: the cards on
  * the Threads above the writer are read too, whatever they list. Never throws.
  */
 export async function repeatOf(
@@ -514,6 +520,11 @@ export async function refuseRepeat(
     decisionId: i === 0 ? decision?.id ?? null : null, ...(decision?.said ? { said: true } : {}), ...(i > 0 && !asksBack(t) ? { exact: true } : {}),
   })), { everything, standing });
   if (!found) return refuseAfterEnd(taskId, texts, what, everything, readerId);
+  await refuseFound(taskId, found, outletVerb(what), what, everything, readerId);
+}
+
+/** The refusal of `found`, once per reader and answer. `verb`: how it starts. Throws only the SameAskError. */
+async function refuseFound(taskId: string, found: RepeatFound, verb: string, what: AskOutlet | 'card', everything: readonly Task[], readerId: string): Promise<void> {
   const key = spentKey(readerId, found.answer);
   // An answer of his is told once. A decision still in front of him is refused each time, whatever the
   // turn-end door spent, until the write says how it differs (same_ask_reason: refuseSameAsk never comes here with one).
@@ -527,7 +538,37 @@ export async function refuseRepeat(
   // The lookup asked what `taskId` may be told; another task that reads this is asked for itself.
   const told = readerId === taskId || await (await import('./same-ask-tree.js')).toldTo(readerId, everything)({ taskId: found.answer.node, lists: found.answer.tasks });
   const place: TreeAsk = { ...placeOf(found.answer, found.nodeTitle), ...(found.level === 'meaning' ? { byMeaning: true } : {}) };
-  throw new SameAskError(`${outletVerb(what)}: ${repeatLine(found, found.nodeTitle, told)} ${tail}`, told ? place : askByIds(place));
+  throw new SameAskError(`${verb}: ${repeatLine(found, found.nodeTitle, told)} ${tail}`, told ? place : askByIds(place));
+}
+
+/** The once-only key each card refusal spent (refusalUnread). */
+const spentBy = new WeakMap<object, string>();
+/** Nobody read the refusal `err` of a card (a held reply's line is tried early, then again at its turn's end, which tells it: org/reply-held-decision.ts): it is not the one told. */
+export function refusalUnread(err: unknown): void {
+  const key = err instanceof Error ? spentBy.get(err) : undefined;
+  if (key) spent.delete(key);
+}
+
+/**
+ * The card door's part (see the file's comment): `card`, as a write of `by` puts it before him on `taskId`'s Threads, asks word
+ * for word, choices too, what he answered: refused once (409 `same_ask`), the same write again goes through, as one with
+ * `same_ask_reason` does at once. Throws only that ThreadError.
+ */
+export async function refuseAnsweredOnCard(taskId: string, card: OrgThread, by: ThreadWriter, input: { same_ask_reason?: unknown }): Promise<void> {
+  if (by === 'human' || sameAskReasonOf(input)) return;
+  const asks = threadWords(card);
+  // The open route takes no `ask`, so a new card's question is often its title.
+  const found = await repeatOf(taskId, { text: asks.ask?.trim() || card.title, options: asks.options, certain: true }, { standing: true });
+  if (!found) return;
+  const { taskStoreSnapshot } = await import('./task-manager.js');
+  // The task that writes reads it, which is not always the one these Threads are of.
+  const readerId = writerTask(by) ?? taskId;
+  await refuseFound(taskId, found, 'Not handed to the user', 'card', await taskStoreSnapshot(), readerId).catch((err) => {
+    if (!(err instanceof SameAskError)) throw err;
+    const refused = new ThreadError('same_ask', 409, err.message);
+    spentBy.set(refused, spentKey(readerId, found.answer));
+    throw refused;
+  });
 }
 
 /**

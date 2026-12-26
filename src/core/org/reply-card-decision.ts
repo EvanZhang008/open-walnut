@@ -482,7 +482,7 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   }
   // The open reuses those reads, the matter's and the whole card's: the model is asked once for this
   // card (two waits each otherwise, and a second answer that could refuse what the first let through).
-  const opened = await store.openNodeThread(taskId, input, by, source, { author: true, line: true, gapOut, whole: first.judged, answers });
+  const opened = await store.openNodeThread(taskId, input, by, source, { author: true, line: true, gapOut, whole: first.judged, answers, checked: true });
   noteLineWrote([opened]);
   return opened.id;
 }

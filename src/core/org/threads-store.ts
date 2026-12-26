@@ -841,6 +841,8 @@ export type OpenChecksOpts = {
   whole?: JudgedCard;
   /** threads_layers: the thread or named parent it opens under, in the open's own write (refused there with nothing written). */
   branchUnder?: string;
+  /** openNodeThreadChecks ran for this very card: what he answered is not looked up again (a second answer could refuse what the first let through). */
+  checked?: true;
 } & ThreadDoor;
 
 /** No open is refused for resembling another thread (2026-12-26): the door's answer lists the node's other open threads instead (threads-held.ts). */
@@ -888,6 +890,7 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   // The task's other asks it names as replaced (thread-supersede.ts).
   const { ownSuperseded, namedElsewhere, namedRefusal, refuseOverHisReply } = await import('./thread-supersede.js');
   if (dry) await refuseOverHisReply(taskId, by, dry, opts.answers);
+  if (dry && !opts.checked) await (await import('../ask-repeat.js')).refuseAnsweredOnCard(taskId, dry, by, input);
   // The card it makes, read by meaning: whatever it refers to must be on it (card-whole.ts).
   let judged: JudgedCard | undefined;
   if (dry) judged = opts.whole && opts.whole.sig === wholeSig(await askFaceFor(taskId, dry)) ? opts.whole : await readHandedCard(taskId, dry, opts, true, input);
@@ -1061,6 +1064,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}), ...(door.noteMade ? { noteMade: door.noteMade } : {}) }).thread;
       await refuseCitedWords(taskId, rest);
       await (await import('./thread-supersede.js')).refuseOverHisReply(taskId, by, dry, door.answers);
+      await (await import('../ask-repeat.js')).refuseAnsweredOnCard(taskId, dry, by, rest);
       // The card it makes, read by meaning (card-whole.ts), with the kind it names (card-kind-read.ts).
       judged = await readHandedCard(taskId, dry, door, false, rest);
       replaced = await (await import('./thread-supersede.js')).ownSuperseded(taskId, by, rest, id);
