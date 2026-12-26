@@ -167,7 +167,7 @@ async function play(seed: number): Promise<void> {
 
 describe('every Undo, in any order', () => {
   // The later ones each found a fault of an Undo; UNDO_FROM and UNDO_SEEDS run a longer range by hand.
-  const seeds = process.env.UNDO_SEEDS ? Array.from({ length: Number(process.env.UNDO_SEEDS) }, (_, i) => i + Number(process.env.UNDO_FROM ?? 1)) : [1, 2, 3, 4, 18, 50, 223, 257, 314, 434, 571, 579, 1001, 1037, 1039, 1063, 1073, 2038, 2109, 2195]
+  const seeds = process.env.UNDO_SEEDS ? Array.from({ length: Number(process.env.UNDO_SEEDS) }, (_, i) => i + Number(process.env.UNDO_FROM ?? 1)) : [1, 2, 3, 4, 18, 50, 223, 257, 314, 434, 571, 579, 1001, 1037, 1039, 1063, 1073, 2038, 2109, 2195, 7034]
   const only = (process.env.UNDO_SEED ?? '').split(',').filter(Boolean).map(Number)
   for (const seed of only.length ? only : seeds) it(`gives back what was there (seed ${seed})`, () => play(seed), 60_000)
 })

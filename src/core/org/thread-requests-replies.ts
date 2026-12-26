@@ -567,10 +567,11 @@ export function withoutCarried(t: OrgThread, threads: readonly OrgThread[], at: 
     off.push(...go);
     return go.length ? { ...h, replies: rs.filter((r) => !go.includes(r)) } : h;
   };
-  const messages = t.messages.map(left);
+  // His first post too: with every message of the card away, the merge taken back leaves its summary's message under it.
+  const opener = t.opener && left(t.opener), messages = t.messages.map(left);
   if (!off.length) return { thread: t, plain: t, off: [] };
   const read = off.some((r) => r.acted && r.acted.how !== 'legacy') && t.replyAt ? { entriesRead: { ...t.entriesRead, description: t.replyAt } } : {};
-  const plain = { ...t, messages };
+  const plain = { ...t, ...(opener ? { opener } : {}), messages };
   return { thread: { ...plain, ...read }, plain, off: off.flatMap((r) => r.id ?? []) };
 }
 
