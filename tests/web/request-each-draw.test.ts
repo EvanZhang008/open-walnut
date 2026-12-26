@@ -137,7 +137,8 @@ describe('each Response of a Request', () => {
     await draw(ELEVEN)
     if (OUT) pages.push(`<h2>first</h2>${host.innerHTML}`)
     const all = texts()
-    expect(all.map((x) => (x.startsWith('Acknowledged') ? 'read' : x.slice(0, 12)))).toEqual(['that heater ', 'read', 'The pump now', 'read', 'The first ni', 'read', 'The log says', 'A filter was', 'read', 'yes, order t', 'read', 'It comes on ', 'The shop has'])
+    // The rows of what only told him how the work went count updates: he pressed nothing on them.
+    expect(all.map((x) => (/^(Acknowledged|\d+ updates?)\b/.test(x) ? 'read' : x.slice(0, 12)))).toEqual(['that heater ', 'read', 'The pump now', 'read', 'The first ni', 'read', 'The log says', 'A filter was', 'read', 'yes, order t', 'read', 'It comes on ', 'The shop has'])
     const live = Array.from(host.querySelectorAll('[data-testid="org-request-response"]'))
     expect(live).toHaveLength(6)
     for (const el of live) { expect(words(el)).toMatch(/Needs you/); expect(el.querySelector('[data-testid="org-response-ack"]')).not.toBeNull() }

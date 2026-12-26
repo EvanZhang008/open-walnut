@@ -131,6 +131,15 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(await stands()).toEqual([[lilies.id, false]])
   })
 
+  it('an old question that never reached the agent is not held for it: the card it was over on closes as before', async () => {
+    const bell = await ask('and who hears the bell', 1), tulips = await ask('and the tulips', 2)
+    await restore((await readThreads(N) as Raw).threads.map(({ status5: _s, ...t }: Raw) => ({ ...t, messages: t.messages.map(({ ownAnswer: _o, passedAt: _p, ...m }: Raw) => (m.id === bell.id ? { ...m, delivery: { ...m.delivery, state: 'dropped', at: at(30) } } : m)) })))
+    await turnEnd(new Date().toISOString(), [await req(tulips.id)])
+    expect(await waits()).toEqual([])
+    expect((await thread()).messages.find((m: Raw) => m.id === bell.id)).not.toHaveProperty('ownAnswer')
+    expect((await thread()).messages.some((m: Raw) => m.passedAt)).toBe(false)
+  })
+
   /** He asks in Request 1 (nobody answers it) and in Request 2 (answered), then again in Request 1. */
   const passed = async (): Promise<{ bell: string; night: string; b: number; n: number }> => {
     const q = await two()

@@ -48,8 +48,10 @@ export function asItWaits<T extends Pick<RequestThread, 'messages'>>(t: T): T {
   const s = t as unknown as Status5Thread, his = t.messages as unknown as readonly His[];
   if (!eachMessageRead() || s.closed || his.every((m) => m.ownAnswer)) return t;
   const now = new Set(unansweredOf(s));
-  if (!his.some((m) => !m.ownAnswer && now.has(m.id))) return t;
-  const back = new Set(unansweredOf(handedBack(s))), waits = (m: His): boolean => !m.ownAnswer && now.has(m.id) && back.has(m.id);
+  // One that never reached the agent is no question it can answer: it goes on as it was.
+  const asks = (m: His): boolean => !m.ownAnswer && now.has(m.id) && !unreadByNode(m as never);
+  if (!his.some(asks)) return t;
+  const back = new Set(unansweredOf(handedBack(s))), waits = (m: His): boolean => asks(m) && back.has(m.id);
   return his.some(waits) ? { ...t, messages: his.map((m) => (waits(m) ? { ...m, ownAnswer: true as const } : m)) } as unknown as T : t;
 }
 
@@ -65,7 +67,7 @@ interface Changing { t: unknown; msgs: ReadonlyArray<{ id: string }>; setMessage
 export function keepAsWaited(e: Changing, before: RequestThread, at: string, readTo: string | undefined): void {
   if (!eachMessageRead()) return;
   const was = asItWaits(before) as unknown as Status5Thread, owed = new Set(unansweredOf(was));
-  const waited = new Set((was.messages as unknown as readonly His[]).filter((m) => m.ownAnswer && owed.has(m.id)).map((m) => m.id));
+  const waited = new Set((was.messages as unknown as readonly His[]).filter((m) => m.ownAnswer && owed.has(m.id) && !unreadByNode(m as never)).map((m) => m.id));
   if (!waited.size) return;
   const each = (is: (m: His) => boolean, set: { ownAnswer?: true; passedAt?: string }): void => e.msgs.forEach((m, i) => { if (waited.has(m.id) && is(m as His)) e.setMessage(i, set); });
   each((m) => !m.ownAnswer, { ownAnswer: true });
