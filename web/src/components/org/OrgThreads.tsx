@@ -491,7 +491,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Its last change was another task's (its title, its line, its state): the meta line names it.
   const hasParent = !!useParentLine(t, all);
   // A card another's write took (gone-stay.ts) names who wrote before that: what took it is its own label's, and its head wraps as it did.
-  const stoodBy = useAckStaysOf((m) => { const s = m.stays.get(t.id); return s?.gone ? s.row.by ?? '' : null; });
+  const stayNow = useAckStaysOf((m) => m.stays.get(t.id));
+  const stoodBy = stayNow?.gone ? stayNow.row.by ?? '' : null;
   const writer = useOtherWriter(stoodBy ?? t.by, owner?.id);
   const lastAt = (inTimeView ? wordsAt(t) : changedForHimAt(t)) || (writer ? t.updatedAt : last?.at ?? t.updatedAt); // the time the list sorts by (newest first), so the heads read in order down the list
   // Its × (a Watching copy's folds it back to its line): one line here; a chat's thread link (focused) opens it.
@@ -533,7 +534,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
     <li ref={copy ? copy.setNodeRef : fold.cardRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}${below ? ` ${KEYS_BELOW_CARD}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-owner={t.owner?.task_id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : head.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...stayAttrs} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
-      {below && inList && <KeepReading t={t} head={headRef} says={[t, headLine, writer, badge.label]} />}
+      {below && inList && <KeepReading t={t} head={headRef} says={[t, headLine, writer, badge.label]} stay={stayNow} />}
       {copy && <WatchGrip title={t.title} copy={copy} />}
       {close && <NoticeClose onClose={() => pressKeepingFocus(close)} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
       {close && !copy && <FoldStayHead threadId={t.id} />}
