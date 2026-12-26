@@ -5,12 +5,19 @@
  * 2026-12-26: a task that was told of a place by its ids alone, because its words may not leave their
  * project, read those same words in the question at its next turn end, in a refusal, or in the note about
  * another team's news. So for each text here: a task of the same project is told in full whatever the
- * mark, one of another project under the mark is not, and one without a mark is told as before.
+ * mark, one of another project under the mark is not, and one without a mark is told as before. A task below
+ * the reader is told whatever the mark: a lead reads the asks of its own subtasks.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('told-tree-asks', { IS_EPHEMERAL: true }))
+/** Set: the projects cannot be read. */
+const projects = vi.hoisted(() => ({ broken: false }))
+vi.mock('../../src/core/task-manager.js', async (orig) => {
+  const real = await orig() as typeof import('../../src/core/task-manager.js')
+  return { ...real, getStoreProjects: async () => { if (projects.broken) throw new Error('no projects'); return real.getStoreProjects() } }
+})
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { log } from '../../src/logging/index.js'
@@ -43,14 +50,20 @@ beforeAll(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
 }, 60_000)
-beforeEach(() => { vi.restoreAllMocks() })
+beforeEach(() => { vi.restoreAllMocks(); projects.broken = false })
 afterAll(async () => { await fsp.rm(WALNUT_HOME, { recursive: true, force: true }) })
 
-describe.each(PAIRS)('an open ask of a subtask %s', (_pair, over, told) => {
+/** A reader and another task beside it, under one lead that asks nothing. */
+async function beside(over: Record<string, unknown>, reader: Record<string, unknown> = {}): Promise<{ reader: string; other: string; lead: string }> {
+  const lead = await task('Terrace lead')
+  const other = await task('Lower path', { ...asks(ASK), parent_task_id: lead, ...over })
+  return { lead, other, reader: await task('Terrace plan', { parent_task_id: lead, ...reader }) }
+}
+
+describe.each(PAIRS)('an open ask of a task beside it %s', (_pair, over, told) => {
   it(`is ${told ? 'listed with its words' : 'left out, with a log line of ids'} in the question at a turn's end`, async () => {
     const info = vi.spyOn(log.task, 'info')
-    const reader = await task('Terrace plan')
-    const other = await task('Lower path', { ...asks(ASK), parent_task_id: reader, ...over })
+    const { reader, other } = await beside(over)
     const q = await sameAskQuestionFor(reader)
     expect(q.includes(ASK)).toBe(told)
     expect(q.includes('Lower path')).toBe(told)
@@ -61,8 +74,7 @@ describe.each(PAIRS)('an open ask of a subtask %s', (_pair, over, told) => {
   })
 
   it(`is named ${told ? 'with its words' : 'by its id and the call that reads it'} in a refusal`, async () => {
-    const reader = await task('Terrace plan')
-    const other = await task('Lower path', { ...asks(ASK), parent_task_id: reader, ...over })
+    const { reader, other } = await beside(over)
     const why = await refusal(refuseSameAsk(reader, ASK, 'report'))
     expect(why).toContain('already asks the user this in its status (Needs you)')
     expect(why).toContain(other)
@@ -71,15 +83,49 @@ describe.each(PAIRS)('an open ask of a subtask %s', (_pair, over, told) => {
     expect(why.includes(`(task_get {"id":"${other}"} reads it)`)).toBe(!told)
   })
 
-  it(`its title is ${told ? 'told' : 'not told'} to the task folded under it`, async () => {
-    const other = await task('Lower path', { ...asks(ASK), ...over })
+  it(`its title is ${told ? 'told' : 'not told'} to the task folded under it, and the list never says that nothing is open`, async () => {
+    const { lead, other } = await beside(over)
     for (const answered of [false, true]) {
-      const reader = await task('Terrace plan', { user_status: { state: 'waiting', source: 'session', at: now(), sameAsk: { id: other, title: 'Lower path', ask: ASK, ...(answered ? { answered: true } : {}) } } })
+      const reader = await task('Terrace plan', { parent_task_id: lead, user_status: { state: 'waiting', source: 'session', at: now(), sameAsk: { id: other, title: 'Lower path', ask: ASK, ...(answered ? { answered: true } : {}) } } })
       const q = await sameAskQuestionFor(reader)
       expect(q).toContain(answered ? 'The user answered your ask through [' : 'Walnut shows your ask as the same as the one of [')
       expect(q).toContain(`[${other}]`)
       expect(q.includes('Lower path')).toBe(told)
+      expect(q.includes('\n- (none you may be told of)\n')).toBe(!told)
+      expect(q).not.toContain('none open now')
     }
+  })
+})
+
+it('a list with nothing left out and nothing open says so', async () => {
+  const lead = await task('Terrace lead')
+  const other = await task('Lower path', { parent_task_id: lead })
+  const reader = await task('Terrace plan', { parent_task_id: lead, user_status: { state: 'waiting', source: 'session', at: now(), sameAsk: { id: other, title: 'Lower path', ask: ASK, answered: true } } })
+  expect(await sameAskQuestionFor(reader)).toContain('\n- (none open now)\n')
+})
+
+describe('an open ask of a task below it', () => {
+  it.each(PAIRS)('is told with its words, in the question and in a refusal: a subtask %s', async (_pair, over) => {
+    const reader = await task('Terrace plan')
+    const other = await task('Lower path', { ...asks(ASK), parent_task_id: reader, ...over })
+    const q = await sameAskQuestionFor(reader)
+    expect(q).toContain(`- [${other}] Lower path`)
+    expect(q).toContain(`(your subtask): "${ASK}"`)
+    const why = await refusal(refuseSameAsk(reader, ASK, 'report'))
+    expect(why).toContain(`"${ASK}"`)
+    expect(why).not.toContain('reads it)')
+  })
+
+  it('a lead in the Inbox reads its own marked subtask, and not a marked task beside it', async () => {
+    const top = await task('Garden year', { project: 'Inbox' })
+    const lead = await task('Terrace plan', { project: 'Inbox', parent_task_id: top })
+    const below = await task('Lower path', { project: 'Inbox', parent_task_id: lead, ...asks(ASK), ...PRIVATE })
+    const apart = await task('Birthday bench', { project: 'Inbox', parent_task_id: top, ...asks('Paint the bench green or blue?'), ...PRIVATE })
+    const q = await sameAskQuestionFor(lead)
+    expect(q).toContain(`- [${below}] Lower path`)
+    expect(q).toContain(ASK)
+    expect(q).not.toContain(apart)
+    expect(q).not.toMatch(/Birthday bench|green or blue/)
   })
 })
 
@@ -142,6 +188,29 @@ describe('a Board choice about another task', () => {
     expect(again.includes('Gravel, it drains')).toBe(told)
     expect(again.includes(answered)).toBe(!told)
   })
+
+  it('names an ask below the other task by ids to a Board it is not below', async () => {
+    const board = await task('Garden board')
+    const about = await task('Lower path')
+    const below = await task('Slate order', { ...asks(ASK), parent_task_id: about, project: 'Sheds', ...PRIVATE })
+    expect(await refusal(refuseSameAsk(about, ASK, 'report'))).toContain(`"${ASK}"`)
+    const why = await refusal(refuseSameAsk(about, ASK, 'choice', null, [], null, undefined, board))
+    expect(why).toContain(`(task_get {"id":"${below}"} reads it)`)
+    expect(why).not.toMatch(/Slate order|slate or gravel/)
+  })
+})
+
+describe('when the projects cannot be read', () => {
+  it('a task is still told its own ask, and nothing of another\'s words', async () => {
+    const own = await task('Terrace plan', asks(ASK))
+    const { reader, other } = await beside({})
+    projects.broken = true
+    const why = await refusal(refuseSameAsk(own, 'May the neighbour cut the hedge?', 'letter'))
+    expect(why).toContain(`your own status already asks the user this on his Needs you: "${ASK}"`)
+    const theirs = await refusal(refuseSameAsk(reader, ASK, 'report'))
+    expect(theirs).toContain(`(task_get {"id":"${other}"} reads it)`)
+    expect(theirs).not.toContain(ASK)
+  })
 })
 
 describe('the one answer for every place around a task (toldIn)', () => {
@@ -162,6 +231,13 @@ describe('the one answer for every place around a task (toldIn)', () => {
     expect(may({ taskId: open, lists: ['gone-1'] })).toBe(false)
     expect(may({ taskId: apart })).toBe(false)
     expect(may({ taskId: apart, signIn: true })).toBe(true)
+    // A task below it is told whatever the mark, also of what its card lists; never past an area's wall.
+    const below = await task('Shed key', { project: 'Sheds', parent_task_id: reader, ...PRIVATE })
+    const later = await taskStoreSnapshot()
+    const mayNow = await toldIn(later.find((t) => t.id === reader)!, later)
+    expect(mayNow({ taskId: below })).toBe(true)
+    expect(mayNow({ taskId: below, lists: [apart, 'gone-1'] })).toBe(true)
+    expect(mayNow({ taskId: below, lists: [walled] })).toBe(false)
     // Its own, also under the mark in the Inbox, which is no project here.
     const own = await task('Inbox notes', { project: 'Inbox', ...PRIVATE })
     const all = await taskStoreSnapshot()

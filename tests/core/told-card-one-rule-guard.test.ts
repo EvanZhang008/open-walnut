@@ -42,7 +42,7 @@ const CALLS: Record<string, { calls: number; why: string }> = {
  * The known writers of a text about another task's card or ask: a send into the session of a task that waits
  * there, the card's name, the call that reads it, or the sentence of a refusal or note about one.
  */
-const WRITES = /(?<!function )\b(sendPointerNote|noteToLiveSession|cardName|cardFor|readCard|sameAskMessage|repeatLine|endedMarkLine|withdrawnNoteBody|matterNewsBody)\(|thread_get \{"id":"\$\{[^}]*\}","task":"\$\{/
+const WRITES = /(?<!function )\b(sendPointerNote|noteToLiveSession|cardName|cardFor|readCard|sameAskMessage|repeatLine|endedMarkLine|withdrawnNoteBody|matterNewsBody|matterReportMessage|answeredAskMessage|ownAskMessage)\(|thread_get \{"id":"\$\{[^}]*\}","task":"\$\{/
 const writes = (text: string) => WRITES.test(text)
 
 /** Every file that calls one. `asks`: the rule; asked before, and the answer kept; a stricter one; none, since nothing of another team is in it; or nothing yet, which no new file may be. */
@@ -59,7 +59,7 @@ const WRITERS: Record<string, { asks: 'the rule' | 'asked before' | 'a stricter 
   'src/core/ask-repeat.ts': { asks: 'a stricter one', why: 'an answer or an open ask elsewhere is looked up only where privacyAllows (answersFor)' },
   'src/core/sessions/owed-note-lines.ts': { asks: 'none needed', why: 'a lead is told of the note of a task under it' },
   'src/core/same-ask.ts': { asks: 'asked before', why: 'by same-ask-tree.ts refuseSameAsk, which hands a refusal the ask by its ids alone (askByIds) where the reader may not be told it; else it names the writer\'s own ask and the card of its own task he answered it on (ownAskMessage)' },
-  'src/core/same-ask-tree.ts': { asks: 'the rule', why: 'of each place around a task (toldIn): a refusal names one it may not tell by ids and the call that reads it, the question at a turn\'s end (sameAskQuestionFor) leaves it out, and a fold there gives its task\'s id alone' },
+  'src/core/same-ask-tree.ts': { asks: 'the rule', why: 'of each place around a task (toldIn), but of one below the reader, which is told whatever the mark, as a lead is told of the note of a task under it: a refusal names one it may not tell by ids and the call that reads it, the question at a turn\'s end (sameAskQuestionFor) leaves it out, and a fold there gives its task\'s id alone' },
   'src/core/sessions/ask-withdraw.ts': { asks: 'the rule', why: 'of the ask whose answer was taken back, for a task folded under it (owner-reask.ts foldMayBeTold), as the note is written (noteOf)' },
   'src/core/sessions/matter-news.ts': { asks: 'the rule', why: 'of the task that reported, once a note, before it is recorded and sent' },
 }
@@ -108,7 +108,7 @@ describe('whether a note may tell a task a card is asked in one place', () => {
   })
 
   it('a new caller is seen by the send, by the name it takes, or by the call it writes out; a text written by hand is not', () => {
-    for (const text of ["await sendPointerNote(task, sid, note, {})", 'say(`The ${cardName(card, node, all)} was closed`)', 'say(`Read it (thread_get {"id":"${id}","task":"${owner.id}"})`)']) expect(writes(bare(text)), text).toBe(true)
+    for (const text of ["await sendPointerNote(task, sid, note, {})", 'say(`The ${cardName(card, node, all)} was closed`)', 'say(`Read it (thread_get {"id":"${id}","task":"${owner.id}"})`)', 'throw new Error(ownAskMessage(ask, what))', 'say(answeredAskMessage(answer, what))', 'say(matterReportMessage(report, what))']) expect(writes(bare(text)), text).toBe(true)
     for (const text of ['/** sendPointerNote(task) */', 'say(`thread_get {"id":"${id}"} reads your own`)', 'export function cardName(card) {}', 'await sendMessageToSession(sid, buildWalnutMessage({ body: `"${other.title}" asks him` }))']) expect(writes(bare(text)), text).toBe(false)
   })
 })

@@ -271,12 +271,18 @@ async function readTree(taskId: string, forWrite: boolean, matterText?: string):
  * one rule (sessions/card-end.ts mayBeToldIn). A sign-in letter was judged where it was named (letter-pointer.ts
  * mayPointAt), in words the reader may have. A listed task that was deleted since counts for nothing between two
  * tasks of one project: the rule of a note refuses it, and the team would no longer read its own card.
+ * A task BELOW `reader` (relation `descendant`) is told to it whatever the mark, as a lead is told of the note of
+ * a task under it: the rule alone refused a lead in the Inbox, which is no project, the ask of its own subtask.
+ * Read from the reader's own tree, never from the ask's `relation`, which may be to another task (a Board choice's).
+ * An area stays a wall for what such a card lists.
  */
 export async function toldIn(reader: Task, everything: readonly Task[]): Promise<(a: Pick<TreeAsk, 'taskId' | 'lists' | 'signIn'>) => boolean> {
   const [{ mayBeToldIn }, { isInboxProject, sameProject }, { getStoreProjects }] = await Promise.all([import('./sessions/card-end.js'), import('./inbox-project.js'), import('./task-manager.js')]);
   const now = { byId: tasksByIdOf(everything), projects: await getStoreProjects() };
+  const below = new Set(treeAround(reader.id, everything).flatMap((r) => (r.relation === 'descendant' ? [r.task.id] : [])));
+  const walled = (id: string): boolean => { const t = now.byId.get(id); return !!t && !sameTaskArea(reader, t); };
   return (a) => {
-    if (a.signIn || a.taskId === reader.id) return true;
+    if (a.signIn || a.taskId === reader.id || (below.has(a.taskId) && !a.lists?.some(walled))) return true;
     const team = !isInboxProject(reader.project) && sameProject(reader.project, now.byId.get(a.taskId)?.project);
     return mayBeToldIn(reader, a.taskId, team ? a.lists?.filter((id) => now.byId.has(id)) : a.lists, now);
   };
@@ -342,8 +348,8 @@ export async function refuseSameAsk(
     return;
   }
   const reader = everything.find((t) => t.id === readerId);
-  /** Whether the reader may be told the words of `a`; no, when that cannot be read. */
-  const told = async (a: Pick<TreeAsk, 'taskId' | 'lists' | 'signIn'>): Promise<boolean> => !!reader && await toldIn(reader, everything).then((may) => may(a), () => false);
+  /** Whether the reader may be told the words of `a`: its own always, with nothing read; no, when that cannot be read. */
+  const told = async (a: Pick<TreeAsk, 'taskId' | 'lists' | 'signIn'>): Promise<boolean> => a.taskId === readerId || !!reader && await toldIn(reader, everything).then((may) => may(a), () => false);
   if (hit) {
     const named = await told(hit) ? hit : askByIds(hit);
     log.task.info('same-ask: refused', { taskId, sameAsTaskId: hit.taskId, where: hit.where, what, byMeaning: !!hit.byMeaning });
@@ -552,7 +558,7 @@ export async function sameAskQuestionFor(taskId: string): Promise<string> {
   const answered = above
     ? `\n${above.byTitle.replace(/\s+/g, ' ').slice(0, 80)} answered your ask for the user ("${above.ask.replace(/\s+/g, ' ').slice(0, 160)}"), and Walnut took it off the user's Needs you: act on that answer and do not ask it again.`
     : '';
-  return `${own}\n\nThe user already has these asks open from this task's tree or about its matter, and sees each decision once, from the task closest to the work:\n${lines.join('\n') || '- (none open now)'}${folded}${answered}${reported}\n`
+  return `${own}\n\nThe user already has these asks open from this task's tree or about its matter, and sees each decision once, from the task closest to the work:\n${lines.join('\n') || (left.asks.length ? '- (none you may be told of)' : '- (none open now)')}${folded}${answered}${reported}\n`
     + 'Do not ask the user again what one of these asks: if it is the decision your FOR_USER_ASK is about, the task that asks it carries the answer (task_send it if you need the answer too).\n'
     + (asks.some((a) => a.where === 'thread') ? 'A card on Threads above you that asks your decision is where he answers it: answer needs-you with that card\'s id in FOR_USER_ASK_SAME, not a second ask.\n' : '')
     + 'FOR_USER_ASK_SAME: needs-you only: the id of the listed task whose ask is the same decision as yours, or "different" when yours is another decision than every ask you are told of here, your own threads\' cards included. Otherwise none.';
