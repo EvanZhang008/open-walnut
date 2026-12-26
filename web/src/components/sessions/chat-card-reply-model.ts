@@ -321,7 +321,8 @@ const typedOnCard = (m: OrgThreadMessage): boolean => m.via === 'follow-up' && !
 
 /**
  * Whether words he typed on a card of `t` stand on the one that is reply `reply`, written at `at` (ms): they name that reply, or,
- * naming none, that card. Such a card never goes into a fold, whatever else he did with it (card-rows.ts olderFolded). Pure.
+ * naming none, that card. Such a card never goes into a fold, whatever else he did with it (card-rows.ts olderFolded). Words that name
+ * neither, which sentRepliesOf places by their time, hold no card out. Pure.
  */
 export function hisWordsOn(t: OrgThread, reply: string, at: number, threads: readonly OrgThread[]): boolean {
   const on = (m: OrgThreadMessage | undefined) => !!m && typedOnCard(m) && (m.replyTo ? m.replyTo.id === reply : ms(m.fromCard) === at);

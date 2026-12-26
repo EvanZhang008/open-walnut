@@ -3149,6 +3149,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     taskNeedsYou: (() => { const t = session ? sessionTask : phoneEarlyTask; return !!t && taskNeedsAction(t); })(),
     loading: loading && !session,
   });
+  const toLatestTurn = () => scrollToLatestTurnStart(document.querySelector<HTMLElement>(`.session-panel[data-session-id="${CSS.escape(sessionId)}"]`));
   const phoneBar = usePhoneLayerWithBar({
     id: `session:${sessionId}`,
     kind: 'session',
@@ -3158,9 +3159,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     onClose: () => closePanel(sessionId),
     // A resize to desktop keeps the column open (the session is not closed by a breakpoint).
     keepOnBreakpoint: true,
-    onTitleTap: () => scrollToLatestTurnStart(
-      document.querySelector<HTMLElement>(`.session-panel[data-session-id="${CSS.escape(sessionId)}"]`),
-    ),
+    onTitleTap: toLatestTurn,
     deepLinkBaseUrl: phoneDeepLinkBaseUrl,
   });
   const phoneClose = phoneBar.close;
@@ -3189,6 +3188,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     subtitle: phoneSubtitle,
     withAction: !!phoneLayer,
     keepOnBreakpoint: true,
+    onTitleTap: toLatestTurn,
     parentId: activeView ? phoneViewerId : phoneLayer ? `session:${sessionId}` : phoneHostSlot,
     onClose: () => showThreadsView(),
   });
