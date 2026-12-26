@@ -3174,7 +3174,9 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   width: 56px;
   flex: none;
 }
-.wf-card-meter-done { background: var(--accent); }
+/* Done is the success green wherever a workflow draws it (the task dots, the stage meter); the
+   accent is what runs. Guard: tests/web/workflow-state-colour-guard.test.ts. */
+.wf-card-meter-done { background: var(--success); }
 .wf-card-meter-failed { background: var(--warning); }
 /* Background mode: the whole card is ONE line and ONE button that opens the
    Background tasks panel — no caret, nothing unfolds in place. */
