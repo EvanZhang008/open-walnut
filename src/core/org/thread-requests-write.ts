@@ -88,6 +88,8 @@ export interface RequestActs {
 export interface WithRequestsOpts {
   /** The threads whose summary the node says in this write, new words or the same again. */
   spoke?: ReadonlySet<string>;
+  /** What the last ended turn of the session that writes had read of his messages (reply-turn-read.ts readBefore), when known; a line of a turn's end has its own (SaidLine.readTo). */
+  readTo?: string;
   /** The node whose file this is. */
   node: string;
   /** The marks the node holds (thread-numbers.ts). */
@@ -215,7 +217,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       const line = saidFor(o.said, e.t.id);
       const checked = line ? validateSaid(e, line, before, homesNow) : null;
       if (checked) refused.push(...checked.refused);
-      const waits = fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null, o.turn ?? null, curThreads, o.asked ?? null, !!o.spoke?.has(e.t.id));
+      const waits = fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null, o.turn ?? null, curThreads, o.asked ?? null, !!o.spoke?.has(e.t.id), line?.readTo ?? o.readTo);
       if (waits !== undefined) answered.push(e.t.id);
       if (waits) refused.push({ thread: e.t.id, what: 'answers', code: 'which', text: whichText(e.t.id, waits) });
     }

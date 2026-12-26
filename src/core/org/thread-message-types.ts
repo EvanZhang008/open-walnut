@@ -169,9 +169,10 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    */
   ownAnswer?: true;
   /**
-   * When the node first said something here that left this one unanswered (unnamed-answer.ts asItWaits), kept by the next answer
-   * that finds it waiting: what he asked in the same Request after that is another question beside it, and an answer to the one is
-   * none to the other. Those passed over at one time are still one saying. Additive: absent, it is one with its Request, and an older release keeps it unread.
+   * When words of the node's left this one unanswered, though it had it before the turn that said them (unnamed-answer.ts
+   * keepAsWaited): what he asks in the same Request after that is another question beside it, and an answer to the one is none to
+   * the other. Written once; those passed over by one write are still one saying. Additive: absent, it is one with its Request,
+   * and an older release keeps it unread.
    */
   passedAt?: string;
 }

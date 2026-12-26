@@ -17,10 +17,10 @@
  * `head` is the message the group stands on: its title is stored there, so no line that only leans on it leaves the group
  * because a title came. Pure, browser-safe.
  */
-import { headsOf, placeOf, typedAt, wroteOnAsk } from './same-question.js';
+import { headsOf, placeOf, saidAgain, typedAt, wroteOnAsk } from './same-question.js';
 import { tldrSaid } from './title-said.js';
 import { eachMessageRead } from './reads-nothing.js';
-import { requestsOf, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { requestKey, requestsOf, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
 
 type Msg = { id: string; answer?: { text?: string }; re?: string } & Omit<Parameters<typeof placeOf>[1], 'replies'> & RequestFields & { replies?: ThreadReply[] };
 
@@ -69,11 +69,21 @@ export function requestGroups(t: RequestThread, filed: RequestThread = t): Reque
 /**
  * Which of his messages one answer is for: those of one Request, but for a question the node passed over (ThreadMessage.passedAt)
  * and what he asked there after it, which are two (2026-12-26: his new sentence was answered, and the older one nobody had
- * answered lost its "No reply yet"). By message, one key for each that go together. Pure.
+ * answered lost its "No reply yet"). His messages of one number are always one, and so are two the agent said ask the same
+ * (saidAgain). By message, one key for each that go together. Pure.
  */
 export function askedTogether(t: RequestThread): Map<string, string> {
-  const passed = new Map(t.messages.map((m) => [m.id, (m as { passedAt?: string }).passedAt ?? '']));
-  return new Map(requestGroups(t).flatMap((g, i) => g.ids.map((id) => [id, `${i} ${passed.get(id) ?? ''}`] as const)));
+  const msgs = t.messages as unknown as readonly (Msg & { passedAt?: string })[], groups = requestGroups(t);
+  const of = new Map(groups.flatMap((g, i) => g.ids.map((id) => [id, `${i}`] as const)));
+  if (!msgs.some((m) => m.passedAt)) return of;
+  const number = (m: Msg): string => (m.req === undefined ? m.id : requestKey(m.req, m.reqNode)), passed = new Map<string, string>();
+  for (const m of msgs) if (m.passedAt && !passed.has(number(m))) passed.set(number(m), m.passedAt);
+  const its = new Map(msgs.flatMap((m) => (of.has(m.id) ? [[m.id, `${of.get(m.id)} ${passed.get(number(m)) ?? ''}`] as const] : [])));
+  for (const m of msgs) for (const to of saidAgain(msgs, m)) {
+    const [a, b] = [its.get(m.id), its.get(to)];
+    if (a !== undefined && b !== undefined && a !== b && of.get(m.id) === of.get(to)) for (const [id, key] of its) if (key === a) its.set(id, b);
+  }
+  return its;
 }
 
 /**

@@ -17,6 +17,8 @@ import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { byMessage, partAnswers } from '../../../src/core/org/reply-part-answers.js'
+import { noteRead, resetReadMarks } from '../../../src/core/org/reply-turn-read.js'
+import { writeRequestWords } from '../../../src/core/org/request-words-write.js'
 import { fileThreadMessage, patchThread, readThreads, setThreadAnswers } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
@@ -35,7 +37,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   const first = (n: number, min: number, asks: string): Raw => ({ id: tm(n), at: at(min), text: asks, asks, via: 'chat', req: n, round: String.fromCharCode(64 + n), answer: { text: `Answer ${n}.`, at: at(min + 1) },
     replies: [{ name: `${String.fromCharCode(64 + n)}1`, id: rp(n), at: at(min + 1), filedAt: at(min + 1), kind: 'answer', text: `Answer ${n}.`, from: 'answer', placed: true, acted: { at: at(min + 2), how: 'ack' } }] })
   beforeEach(async () => {
-    closeThreadsDb(); _resetThreadsBackendForTesting(false)
+    resetReadMarks(); closeThreadsDb(); _resetThreadsBackendForTesting(false)
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(dir, { recursive: true })
     await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs()
     await fsp.writeFile(path.join(dir, `${N}.json`), JSON.stringify({ version: 1, taskId: N, threads: [{ id: ID, title: 'Two beds', titled: true, state: 'answered', by: BY, tno: 1, createdAt: at(0), updatedAt: at(20), messages: [first(1, 1, 'Can the old alarm go off?'), first(2, 3, 'Did the roses freeze?')] }] }))
@@ -47,7 +49,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   const stands = async (words = WORDS) => (await thread()).messages.flatMap((m: Raw) => (m.replies ?? []).filter((r: Raw) => r.text === words).map((r: Raw) => [m.id, !!r.noAnswer]))
   const ask = async (text: string, on: number) => (await fileThreadMessage(N, { text, at: new Date().toISOString(), via: 'follow-up', threadId: ID, re: tm(on), reReply: rp(on), sid: SID } as never)).message as Raw
   const update = async (patch: Raw) => { const told: string[] = []; await patchThread(N, ID, patch as never, BY, { sid: SID, host: '__local__' }, { author: true, gapOut: told }); return told }
-  const line = async (reqs: number[], text = WORDS) => { const saidOut: Raw[] = []; await patchThread(N, ID, { state: 'answered', reply: text, reply_is: 'reply' } as never, BY, { sid: SID, host: '__local__' }, { author: true, line: true, said: [{ thread: ID, kind: 'answer', ...(reqs.length ? { reqs } : { answeredNone: true }) }], saidOut: saidOut as never }); return saidOut.map((x) => x.text) }
+  const line = async (reqs: number[], text = WORDS) => { const saidOut: Raw[] = []; await patchThread(N, ID, { state: 'answered', reply: text, reply_is: 'reply' } as never, BY, { sid: SID, host: '__local__' }, { author: true, line: true, said: [{ thread: ID, kind: 'answer', readTo: new Date().toISOString(), ...(reqs.length ? { reqs } : { answeredNone: true }) }], saidOut: saidOut as never }); return saidOut.map((x) => x.text) }
 
   it.each([['done', { state: 'answered', done: true }], ['with no state', {}], ['done in a word', { state: 'answered', done: true, reply: 'Yes.' }]])('one waits, asked before the newest answer: a thread_update %s is its answer', async (_how, patch) => {
     const bell = await ask('and who hears the bell', 1), tulips = await ask('and the tulips', 2)
@@ -86,16 +88,17 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(await stands()).toEqual([[night.id, false]])
   })
 
-  /** His questions as a version before the rule stored them. */
-  const asBefore = async () => {
-    const { threads } = await readThreads(N) as Raw
+  /** The store holds `threads`, and nothing else. */
+  const restore = async (threads: Raw[]) => {
     closeThreadsDb(); _resetThreadsBackendForTesting(false)
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(dir, { recursive: true })
     await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never)
-    const stored = threads.map(({ status5: _s, ...t }: Raw) => ({ ...t, messages: t.messages.map(({ ownAnswer: _o, passedAt: _p, ...m }: Raw) => m) }))
-    await fsp.writeFile(path.join(dir, `${N}.json`), JSON.stringify({ version: 1, taskId: N, threads: stored }))
+    await fsp.writeFile(path.join(dir, `${N}.json`), JSON.stringify({ version: 1, taskId: N, threads }))
     if (onDb) { _resetThreadsBackendForTesting(true); await readThreads(N) }
   }
+  /** His questions as a version before the rule stored them. */
+  const asBefore = async () => restore((await readThreads(N) as Raw).threads.map(({ status5: _s, ...t }: Raw) => ({ ...t, messages: t.messages.map(({ ownAnswer: _o, passedAt: _p, ...m }: Raw) => m) })))
+  const req = async (id: string): Promise<number> => (await thread()).messages.find((m: Raw) => m.id === id).req
 
   it.each(['none', 'the other Request'])('two questions stored before the rule wait: an answer that names %s leaves the other its "No reply yet"', async (names) => {
     const bell = await ask('and who hears the bell', 1), tulips = await ask('and the tulips', 2)
@@ -150,6 +153,89 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect([await waits(), await stands()]).toEqual([[], [[q.night, false]]])
   })
 
+  it('a question an answer stands for is never passed over: work that goes on after it is finished does not bring it back', async () => {
+    const start = at(30), bell = await ask('and who hears the bell', 1); await later()
+    const tulips = await ask('and the tulips', 2); await later()
+    const night = await ask('and who hears it at night', 1); await later()
+    await turnEnd(start, [await req(night.id)]); await later()
+    await turnEnd(new Date().toISOString(), [await req(tulips.id)], 'The tulips are fine, all of them stand.')
+    expect(await waits()).toEqual([])
+    await later()
+    const lilies = await ask('and the lilies', 2); await later()
+    noteRead(SID, await readThreads(N), () => true)
+    await update({ state: 'working', reply: 'I am looking at the lilies now, two beds are left.' }); await later()
+    // Only while the work goes on does an answered one read as waiting.
+    expect(await waits()).toContain(bell.id)
+    await turnEnd(new Date().toISOString(), [await req(lilies.id)], 'The lilies are up, white ones first.')
+    expect(await waits()).toEqual([])
+    expect((await thread()).messages.some((m: Raw) => m.passedAt)).toBe(false)
+  })
+
+  it.each(['in no box', 'in the box of the first one\'s Request'])('the same question asked again %s, and the agent says same=: one answer is both\'s', async (where) => {
+    const q = await two()
+    await turnEnd(q.t, [q.u], 'The tulips froze on the first night.')
+    await later()
+    const t = new Date().toISOString(); await later()
+    const again = where === 'in no box' ? (await fileThreadMessage(N, { text: 'who hears the bell??', at: new Date().toISOString(), via: 'chat', threadId: ID, sid: SID } as never)).message as Raw : await ask('who hears the bell??', 1)
+    expect(await waits()).toEqual([q.bell, again.id])
+    await later()
+    // As a turn's end does it: its words first, then what its line says of his message.
+    await turnEnd(t)
+    expect(await waits()).toEqual([q.bell])
+    expect(await writeRequestWords(N, [{ thread: ID, same: [q.b] } as never], () => true)).toEqual([])
+    expect(await waits()).toEqual([])
+    // Taken back, they are two again.
+    await writeRequestWords(N, [{ thread: ID, same: [] } as never], () => true)
+    expect(await waits()).toEqual([q.bell])
+  })
+
+  it('said the same before the answer: words that name none are both\'s', async () => {
+    const q = await passed()
+    await writeRequestWords(N, [{ thread: ID, same: [q.b] } as never], () => true)
+    expect(await update({ reply: WORDS, state: 'answered', done: true })).toEqual([])
+    expect([await waits(), await stands()]).toEqual([[], [[q.night, false]]])
+  })
+
+  it.each([['had not read yet', false], ['had read in an earlier turn', true]])('a line of his the agent %s when it wrote', async (_what, read) => {
+    const before = at(30), q = await two()
+    // The turn that ends answers the tulips; what the ended turns before it had read is all it can have passed over.
+    await turnEnd(read ? q.t : before, [q.u], 'The tulips froze on the first night.')
+    expect(await waits()).toEqual([q.bell])
+    await later()
+    const night = await ask('and who hears it at night', 1); await later()
+    await update({ reply: WORDS, state: 'answered', done: true })
+    expect(await waits()).toEqual(read ? [q.bell, night.id] : [])
+  })
+
+  it('a thread_update passes over what the session\'s last ended turn had read', async () => {
+    const q = await two()
+    noteRead(SID, await readThreads(N), (_t, m) => m.at <= q.t)
+    await update({ reply: WORDS, state: 'answered' })
+    expect((await thread()).messages.slice(-2).map((m: Raw) => !!m.passedAt)).toEqual([true, false])
+  })
+
+  it('one a merge brought in after the read was not passed over', async () => {
+    const q = await two()
+    const { threads } = await readThreads(N) as Raw
+    await later()
+    const moved = threads.map(({ status5: _s, ...t }: Raw) => ({ ...t, messages: t.messages.map((m: Raw) => (m.id === q.bell ? { ...m, arrivedAt: new Date().toISOString() } : m)) }))
+    await restore(moved)
+    await turnEnd(q.t, [q.u], 'The tulips froze on the first night.')
+    expect(await waits()).toEqual([q.bell])
+    expect((await thread()).messages.some((m: Raw) => m.passedAt)).toBe(false)
+  })
+
+  it('what he types right after one passed over has a number of its own, and the write names each once', async () => {
+    const tulips = await ask('and the tulips', 2); await later()
+    const bell = await ask('and who hears the bell', 1); const t = new Date().toISOString(); await later()
+    await turnEnd(t, [await req(tulips.id)], 'The tulips froze on the first night.'); await later()
+    const night = await ask('and who hears it at night', 1); await later()
+    const [b, n] = [await req(bell.id), await req(night.id)]
+    expect(n).not.toBe(b)
+    expect(await update({ reply: WORDS, state: 'answered', done: true })).toEqual([expect.stringContaining(`#${b}, #${n} wait for an answer`)])
+    expect(await waits()).toEqual([bell.id, night.id])
+  })
+
   it('in the new one\'s own turn a plain line is its answer alone, and the one passed over waits on', async () => {
     const q = await passed(), before = (await thread()).messages.at(-2).at
     await later()
@@ -170,7 +256,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   const later = async () => { const t = Date.now(); await vi.waitFor(() => { if (Date.now() <= t) throw new Error('the same time still') }, { interval: 1 }) }
   /** A turn's end as reply-card.ts writes it: the line, then its words as the answers of his messages `after`. */
   const turnEnd = async (after: string, reqs: number[] = [], text = WORDS) => {
-    const began = new Date().toISOString(), src = { sid: SID, host: '__local__' }, saidOut: Raw[] = [], said = [{ thread: ID, kind: 'answer', ...(reqs.length ? { reqs } : {}) }] as never
+    const began = new Date().toISOString(), src = { sid: SID, host: '__local__' }, saidOut: Raw[] = [], said = [{ thread: ID, kind: 'answer', readTo: after, ...(reqs.length ? { reqs } : {}) }] as never
     await patchThread(N, ID, { state: 'answered', reply: text, reply_is: 'reply' } as never, BY, src, { author: true, line: true, said, saidOut: saidOut as never })
     const parts = partAnswers(await readThreads(N), [{ thread: ID, part: text, state: 'answered', ...(reqs.length ? { continues: reqs } : {}) } as never], () => true, { after, upTo: began }, began)
     if (parts.length) await setThreadAnswers(N, byMessage(parts, src as never), { said, saidOut: saidOut as never, asked: { sid: SID, began, since: began, replies: new Map() } })

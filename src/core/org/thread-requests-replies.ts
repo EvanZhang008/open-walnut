@@ -153,7 +153,7 @@ function onlyCarried(words: string, sources: readonly string[]): boolean {
  * split inside any write): a summary made only of them is no new words; any other summary is filed
  * (review round 3, R3-2).
  */
-export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: boolean, at: string, carried: readonly string[] | null = null, said: SaidLine | null = null, saidOn = false, place: SaidPlace | null = null, turn: TurnWrite | null = null, were: ReadonlyMap<string, OrgThread> = new Map(), asked: AskedBy | null = null, spoke = false): WaitingSaid | null | undefined {
+export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: boolean, at: string, carried: readonly string[] | null = null, said: SaidLine | null = null, saidOn = false, place: SaidPlace | null = null, turn: TurnWrite | null = null, were: ReadonlyMap<string, OrgThread> = new Map(), asked: AskedBy | null = null, spoke = false, readTo?: string): WaitingSaid | null | undefined {
   const t = e.t;
   // Done over a decision he has not made would end it unseen: its reply is his to read, as a result's is.
   if (said?.done && before && asksHim(before)) { const { done: _d, ...rest } = said; said = rest; }
@@ -310,7 +310,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     }
   }
   if (place && !place.replaces && said?.kind === 'ask') askToItsPlace(e, place, at, filed);
-  if (before && filed.length) keepAsWaited(e, before as unknown as RequestThread);
+  if (before && filed.length) keepAsWaited(e, before as unknown as RequestThread, at, readTo);
   return tellWaiting(e, was, filed, { none, again }, at, asked?.began);
 }
 

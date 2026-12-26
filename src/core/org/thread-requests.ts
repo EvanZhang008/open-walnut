@@ -187,6 +187,8 @@ export interface RequestFields extends ItemFields {
   reqNode?: string;
   /** His message is part of the question of this one of his (threads_request_response): the agent's word that it asks it again, or the box he typed it in (thread-requests-write.ts askedIn). Read by same-question.ts headsOf alone. */
   sameAs?: string;
+  /** The first messages of the Requests the agent said this one asks again (same="#8"), kept apart from `sameAs`, which holds one place and the box he typed in too (same-question.ts saidAgain). Additive: an older release keeps it unread. */
+  asksAgain?: string[];
   /** His message is a new question that builds on the answer to this one of his (threads_request_response): the agent's word. */
   followsTo?: string;
   /** He (or an agent for him) took it out of the question it was joined to: the message it pointed at, so it can go back (request-apart.ts). */

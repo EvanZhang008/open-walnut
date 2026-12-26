@@ -132,6 +132,9 @@ function withSameQuestion(t: OrgThread, same: readonly number[], saw: Saw, homes
     if (key !== own) named.push(key);
   }
   if (!named.length) return { code: 'own', why: `#${splitRequestKey(own).req} is that message itself: name the earlier one it asks again` };
+  // Said of the ones named, also where the box he typed in has them in one Request already.
+  const again = [...new Set([...(newest.asksAgain ?? []), ...named.map((k) => firstOf(e, k).id)])];
+  if (again.length !== (newest.asksAgain?.length ?? 0)) e.setMessage(e.msgs.indexOf(newest), { asksAgain: again });
   const order = e.keys();
   const place = (k: string) => order.indexOf(k);
   for (const key of named.sort((a, b) => place(b) - place(a))) {
@@ -179,7 +182,7 @@ function ungrouped(e: Edit, his: readonly Msg[], thread: string): OrgThread | Wh
   const last = [...his].reverse().find((m) => heads.has(m.id));
   if (!last) return { code: 'nothing', why: `no messages of his on ${thread} are grouped` };
   const head = heads.get(last.id);
-  e.msgs.forEach((m, i) => { if (heads.get(m.id) === head && m.sameAs !== undefined) e.setMessage(i, { sameAs: undefined }); });
+  e.msgs.forEach((m, i) => { if (heads.get(m.id) === head && (m.sameAs !== undefined || m.asksAgain)) e.setMessage(i, { sameAs: undefined, asksAgain: undefined }); });
   return e.t;
 }
 

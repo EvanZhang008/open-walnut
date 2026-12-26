@@ -63,6 +63,7 @@ interface WithAsks extends AskedMessage, TypedIn {
   at?: string;
   onQuestion?: OnQuestion; answers?: { ask_id?: string }; took?: { askId?: string; state?: string };
   replies?: ReadonlyArray<{ id?: string; kind?: string; at?: string; askId?: string; acted?: unknown }>;
+  passedAt?: string;
 }
 /** His message the newest of the questions `is` keeps was put under, of those asked by `by` where it is given. */
 function lastUnder(messages: readonly WithAsks[], is: (r: NonNullable<WithAsks['replies']>[number]) => boolean, by?: string): string | undefined {
@@ -109,6 +110,13 @@ export function typedAt<M extends WithAsks>(messages: readonly WithAsks[], m: M)
   const re = (his ? undefined : repliedUnder(messages, m)) ?? m.re ?? placeOf(messages, m);
   return re && re !== m.re ? { ...m, re } : m;
 }
+/**
+ * The messages of his the agent said `m` asks again (same="#8"), never the box he typed it in, which `sameAs` keeps too: as the
+ * line's write kept them, else, on one stored before it did, a pointer to another message than that box. Pure.
+ */
+export function saidAgain(messages: readonly WithAsks[], m: WithAsks & { asksAgain?: readonly string[] }): readonly string[] {
+  return m.asksAgain ?? (m.sameAs && m.sameAs !== typedAt(messages, m).re ? [m.sameAs] : []);
+}
 /** The replies his words name: a Reply that reads none (NO_REPLY) names none. */
 const named = (m: TypedIn): readonly string[] => (m.reReplies ?? []).filter((n) => n !== NO_REPLY);
 /**
@@ -117,9 +125,10 @@ const named = (m: TypedIn): readonly string[] => (m.reReplies ?? []).filter((n) 
  * box belong to the question of that box, whatever stands before them (2026-12-26: his Reply in Request 1 went under
  * Request 2, asked later and not answered yet). After his words on a decision time says nothing: they are in the Request
  * that asked it, or a message of their own where none of his holds that question, and what he types next in no box may be
- * anything. Pure.
+ * anything. Nor does it join one the agent passed over (ThreadMessage.passedAt): words came between, and a number takes one answer. Pure.
  */
 export function joinsAfter(messages: readonly WithAsks[], prev: WithAsks, m: WithAsks): boolean {
+  if (prev.passedAt) return false;
   const [was, now] = [typedAt(messages, prev), typedAt(messages, m)];
   // His words on a decision: his answer, or a line from its Reply after it, which names the place alone.
   const onAsk = (x: WithAsks): boolean => !!x.reReplies?.includes(NO_REPLY) || wroteOnAsk(x) || !!placeOf(messages, x);

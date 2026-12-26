@@ -465,6 +465,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   if (next.asksNothing !== undefined && next.asksNothing !== true) delete next.asksNothing;
   if (next.ownAnswer !== undefined && next.ownAnswer !== true) delete next.ownAnswer;
   if (next.passedAt !== undefined && !(isStr(next.passedAt) && Number.isFinite(Date.parse(next.passedAt)))) delete next.passedAt;
+  if (next.asksAgain !== undefined && !(Array.isArray(next.asksAgain) && next.asksAgain.every(isStr))) delete next.asksAgain;
   if (next.took !== undefined) { const took = validTook(next.took); if (took) next.took = took; else delete next.took; }
   if (next.onQuestion !== undefined) { const on = validOnQuestion(next.onQuestion); if (on) next.onQuestion = on; else delete next.onQuestion; }
   if (next.repick !== undefined) { const repick = validRepick(next.repick); if (repick) next.repick = repick; else delete next.repick; }

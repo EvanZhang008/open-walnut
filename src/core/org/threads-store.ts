@@ -268,6 +268,8 @@ interface WriteOpts {
   said?: readonly SaidLine[] | null;
   /** The threads whose summary the node says in this write, new words or the same again: the file alone cannot tell the same words said again from a state that moved. */
   spoke?: ReadonlySet<string>;
+  /** What the writing session's last ended turn had read (thread-requests-write.ts). */
+  readTo?: string;
   /** Whose turn ends with this write (thread-requests-replies.ts AskedBy). */
   asked?: AskedBy;
   /** How the question a card only showed for its task ended, when this write takes it off (ask-threads.ts AskScope): said on that card. */
@@ -411,7 +413,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
       if (file !== made) out = freshOut(out, file);
       return file;
     }
-    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, asked: opts.asked ?? null, over: opts.over, spoke: opts.spoke, items: opts.items ?? null, turn, standIn, ...(points ? { points } : {}) });
+    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, asked: opts.asked ?? null, over: opts.over, spoke: opts.spoke, readTo: opts.readTo, items: opts.items ?? null, turn, standIn, ...(points ? { points } : {}) });
     advanceNumberMarks(taskId, r.marks);
     saidRefused = r.refused; saidAnswered = r.answered;
     // The write's answer is the thread as stored, its numbers and replies on it. A door that needs
@@ -1207,7 +1209,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   }, {
     ...(rest.decision ? { decides: new Map([[id, rest.decision]]) } : {}),
     ...(coverMod ? { covers: (file: ThreadsFile, now: string) => coveredMod!.withCovered(file, { thread: id, upTo: rest.covers! }, now) } : {}),
-    ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said } : {}), saidOut: places, ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(door.items ? { items: door.items } : {}),
+    ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said } : {}), saidOut: places, ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(readTo && !door.said ? { readTo } : {}), ...(door.items ? { items: door.items } : {}),
     // Walnut's own write never makes his held chat a card: only the agent's or his (review 2026-12-20 C14).
     ...(by === 'agent' ? { keepsChatOnly: true as const } : {}),
   });

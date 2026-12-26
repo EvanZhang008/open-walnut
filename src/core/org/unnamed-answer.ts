@@ -21,7 +21,7 @@ import { eachMessageRead } from './reads-nothing.js';
 import { unreadByNode } from './thread-requests-edit.js';
 import { unansweredOf, withOthers, type Status5Thread } from './thread-status5.js';
 import { reachedAt } from './thread-reply-standing.js';
-import { isTold, validReplies, type RequestThread } from './thread-requests.js';
+import { validReplies, type RequestThread } from './thread-requests.js';
 
 type His = { id: string; at: string; arrivedAt?: string; req?: number; reqNode?: string; ownAnswer?: true; passedAt?: string };
 /** A Request that waits: its newest waiting message's number, with the node that gave it when another. */
@@ -36,47 +36,42 @@ export interface UnnamedAnswer {
 
 const asWaiting = (ms: readonly His[]): WaitingRequest => { const m = ms[ms.length - 1]!; return { ...(m.req !== undefined ? { req: m.req } : {}), ...(m.reqNode ? { node: m.reqNode } : {}) }; };
 
-/** When the agent first said something on `t` after each time given, its "on it" aside; '' for never. */
-function saidAfter(t: Pick<RequestThread, 'messages' | 'opener'>): (at: string) => string {
-  const said = [t.opener, ...t.messages].flatMap((h) => validReplies((h as { replies?: unknown } | undefined)?.replies)).filter((r) => !isTold(r)).map((r) => r.at).sort();
-  return (at) => said.find((x) => x > at) ?? '';
-}
+/** `t` once the agent hands it back: while work goes on, a question an answer stands for reads as waiting for a moment. */
+const handedBack = (t: Status5Thread): Status5Thread => (t.state === 'answered' || t.state === 'pending' ? t : { ...t, state: 'answered' });
 
 /**
- * `t` as an answer written now finds it, his questions that say "No reply yet" with what each needs:
- * - one stored before the rule needs an answer of its own Request too (2026-12-26: an answer to another took its "No reply
- *   yet"). Not on a closed thread, nor where an answer the thread has stands for it once the thread is handed back: only the
- *   work going on made that one read as waiting;
- * - one the agent spoke after was passed over (`passedAt`): what he asked there since is another question beside it, where lines
- *   he sends one after the other are one (request-groups.ts askedTogether). One out with a task was not.
- * `t` itself where nothing changes. Pure.
+ * `t` as an answer written now finds it: a question of his stored before the rule that says "No reply yet" needs an answer of
+ * its own Request too (2026-12-26: an answer to another took it away). Not on a closed thread, nor where an answer the thread
+ * has stands for it once it is handed back. `t` itself where nothing changes. Pure.
  */
-export function asItWaits<T extends Pick<RequestThread, 'messages' | 'opener'>>(t: T): T {
-  if (!eachMessageRead()) return t;
+export function asItWaits<T extends Pick<RequestThread, 'messages'>>(t: T): T {
   const s = t as unknown as Status5Thread, his = t.messages as unknown as readonly His[];
-  if (his.every((m) => m.ownAnswer && m.passedAt)) return t;
+  if (!eachMessageRead() || s.closed || his.every((m) => m.ownAnswer)) return t;
   const now = new Set(unansweredOf(s));
-  if (!now.size) return t;
-  let back: Set<string> | undefined, after: ((at: string) => string) | undefined;
-  const stays = (id: string): boolean => (back ??= s.state === 'answered' || s.state === 'pending' ? now : new Set(unansweredOf({ ...s, state: 'answered' }))).has(id);
-  const out = new Set(withOthers(s));
-  const messages = his.map((m) => {
-    if (!now.has(m.id) || !(m.ownAnswer || (!s.closed && stays(m.id)))) return m;
-    const passed = m.passedAt || out.has(m.id) ? '' : (after ??= saidAfter(t))(m.at);
-    return m.ownAnswer && !passed ? m : { ...m, ownAnswer: true as const, ...(passed ? { passedAt: passed } : {}) };
-  });
-  return messages.every((m, i) => m === his[i]) ? t : { ...t, messages } as unknown as T;
+  if (!his.some((m) => !m.ownAnswer && now.has(m.id))) return t;
+  const back = new Set(unansweredOf(handedBack(s))), waits = (m: His): boolean => !m.ownAnswer && now.has(m.id) && back.has(m.id);
+  return his.some(waits) ? { ...t, messages: his.map((m) => (waits(m) ? { ...m, ownAnswer: true as const } : m)) } as unknown as T : t;
 }
 
 /** The thread a write is changing, and how a message of it is (thread-requests-edit.ts Edit). */
-interface Changing { msgs: ReadonlyArray<{ id: string }>; setMessage(i: number, set: { ownAnswer?: true; passedAt?: string }): void }
+interface Changing { t: unknown; msgs: ReadonlyArray<{ id: string }>; setMessage(i: number, set: { ownAnswer?: true; passedAt?: string }): void }
 
-/** What each question that waited needs (asItWaits of the thread `before`), kept on it by the write that files words of the agent's, whatever door they came by: from then on they answer it only so. */
-export function keepAsWaited(e: Changing, before: RequestThread): void {
-  const was = asItWaits(before);
-  if (was === before) return;
-  const waited = new Map((was.messages as unknown as readonly His[]).filter((m, i) => (m as unknown) !== before.messages[i]).map((m) => [m.id, m]));
-  e.msgs.forEach((m, i) => { const now = waited.get(m.id); if (now) e.setMessage(i, { ownAnswer: true, ...(now.passedAt ? { passedAt: now.passedAt } : {}) }); });
+/**
+ * Noted on his questions by the write that filed words of the agent's on a thread, whatever door they came by (`before`: the
+ * thread without them; `at`: the write's time). Each that waited needs an answer of its own Request from now on. One those words
+ * leave waiting was passed over, when the agent had it before the turn that says them began (`readTo`: what its last ended turn
+ * read; not known, none was): what he asks there after is another question (request-groups.ts askedTogether). One out with a task was not.
+ */
+export function keepAsWaited(e: Changing, before: RequestThread, at: string, readTo: string | undefined): void {
+  if (!eachMessageRead()) return;
+  const was = asItWaits(before) as unknown as Status5Thread, owed = new Set(unansweredOf(was));
+  const waited = new Set((was.messages as unknown as readonly His[]).filter((m) => m.ownAnswer && owed.has(m.id)).map((m) => m.id));
+  if (!waited.size) return;
+  const each = (is: (m: His) => boolean, set: { ownAnswer?: true; passedAt?: string }): void => e.msgs.forEach((m, i) => { if (waited.has(m.id) && is(m as His)) e.setMessage(i, set); });
+  each((m) => !m.ownAnswer, { ownAnswer: true });
+  if (!readTo) return;
+  const out = new Set(withOthers(was)), still = new Set(unansweredOf(handedBack(e.t as Status5Thread)));
+  each((m) => !m.passedAt && still.has(m.id) && !out.has(m.id) && reachedAt(m) <= readTo, { passedAt: at });
 }
 
 /** His questions on `t` that wait for the agent: by Request those that need an answer of their own (`away`: only ones out with a task are left), and those stored before that rule. */

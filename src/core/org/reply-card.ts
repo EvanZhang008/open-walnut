@@ -325,7 +325,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
     // The merge lines first, a line's under= that is his follow-up's merge too (writeMerges); a decision one carried only when it went through (`unridden`).
     const joined = await (await import('./reply-card-merged.js')).writeMerges({ task, sessionId, cards: older.cards, turn: x.turn, applied, closing, refuse, unridden });
     let { cards, all } = await (await import('./reply-card-merged.js')).afterMerges(task.id, older.cards, x.cards, closing, refuse, x.lines, unridden); // a thread merged now, a merge line's words (reply-card-merged.ts)
-    const saidLines = saidLinesNow(all, doneAsksHim(task.id, all)); // each line's word on its reply, for every write its lines make (reply-said.ts)
+    const saidLines = saidLinesNow(all, doneAsksHim(task.id, all))?.map((s) => (x.turn?.after ? { ...s, readTo: x.turn.after } : s)); // each line's word on its reply, for every write its lines make (reply-said.ts)
     // threads_layers: another question of an open thread's matter hangs under it, through thread_update branch_of's own write.
     const unders = cards.filter((y) => y.under && !y.merge && !joined.has(y.thread));
     if (unders.length) {

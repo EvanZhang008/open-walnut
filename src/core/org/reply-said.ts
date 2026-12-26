@@ -48,6 +48,8 @@ export interface SaidLine extends ReplySays {
   done?: true;
   /** The words of a thread_update, which names no message of his (unnamed-answer.ts). */
   op?: true;
+  /** What was read of his messages before the turn whose end writes this line began (thread-question.ts ReplyTurn `after`), when known. */
+  readTo?: string;
   /** What a merge leaves open (thread-merge-left.ts), Walnut's own write: news for him whatever the switch, never words that only tell. */
   left?: true;
 }
