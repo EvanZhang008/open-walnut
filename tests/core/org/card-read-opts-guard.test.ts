@@ -2,7 +2,7 @@
  * Class guard (review of stage 3a, M2; src/core/org/card-read-now.ts): every reader of a reply's card
  * lines reads them with the one set of options, so an attribute a switch allows (`under`,
  * `continues`, `replaces`, state="update") is read by all of them alike, never as a broken line by
- * one while the turn's end writes it. Read from the source: each readCardTags / readCardTurn call in
+ * one while the turn's end writes it. Read from the source: each readCardTags / readCardTurn / readTurnBlocks call in
  * src/ and web/src/ passes cardReadNow(...) (a server reader: the switches now) or CARD_SHOW_READ (a
  * page that only hides or shows lines), or is an exception below with its reason. A new reader with
  * neither fails this test, and so does an exception no file has any more.
@@ -13,8 +13,8 @@ import path from 'node:path'
 
 const ROOT = process.cwd()
 const DIRS = ['src', path.join('web', 'src')]
-/** A call of either reader: its name, then "(". */
-const CALL = /\b(readCardTags|readCardTurn)\(/g
+/** A call of a reader: its name, then "(". */
+const CALL = /\b(readCardTags|readCardTurn|readTurnBlocks)\(/g
 /**
  * How a reader's options come: the server's switches now (`cardReadNow(...)`, the whole argument), or,
  * only in a page under web/src, a read of every attribute (`CARD_SHOW_READ` alone: no spread, no
@@ -44,6 +44,7 @@ const EXEMPT: Readonly<Record<string, string>> = {
   'src/lib/card-tag.ts readCardTags(text);': 'stripCardTags: the text without its tags, which a line that cannot be read leaves out too',
   'src/lib/card-turn.ts readCardTags(m, opts)': 'readCardTurn itself: its caller\'s options, passed on',
   'src/lib/card-turn.ts readCardTags(m, { ...opts, carry': 'readCardTurn itself: its caller\'s options, passed on with the carry',
+  'src/lib/card-turn-blocks.ts readCardTurn(texts, opts)': 'readTurnBlocks itself: its caller\'s options, passed on',
   'src/lib/card-chat-pieces.ts readCardTags(lines.join(\'\\n\'), REPLY_READ)': 'replyMerges: only which merge lines the reply\'s whole read keeps, read as the turn\'s end reads them (CARD_SHOW_READ\'s attributes and every line counting, written out), so the chat folds its cards by the merges the store makes; no line is drawn or written from it',
 }
 

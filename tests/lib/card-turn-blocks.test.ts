@@ -1,0 +1,59 @@
+/**
+ * One message that opens the same thread again is read as blocks (card-turn-blocks.ts), each as a message of its own is:
+ * three answers to three Requests of one card, each with its own line, kept only the first (2026-12-26). Made-up garden data.
+ */
+import { describe, expect, it } from 'vitest'
+import { cardOpenLine } from '../../src/lib/card-tag.js'
+import { messageBlocks, readTurnBlocks } from '../../src/lib/card-turn-blocks.js'
+
+const A = 'th-aaaaaaaaaaaa', B = 'th-bbbbbbbbbbbb'
+const end = (id: string, more = 'state="done"') => `<walnut-card thread="${id}" ${more}/>`
+const block = (id: string, words: string, more?: string) => [cardOpenLine(id), words, end(id, more)].join('\n')
+const READ = { reply: true, said: true }
+/** Each block's lines: thread, words, the Requests it names. */
+const lines = (...messages: string[]) => readTurnBlocks(messages, READ).reads.map((r) => r.cards.map((c) => [c.thread, c.part, c.continues]))
+const told = (...messages: string[]) => readTurnBlocks(messages, READ).reads.flatMap((r) => [...r.errors, ...(r.faults ?? []).map((f) => f.error)])
+
+describe('the blocks of one message', () => {
+  it('each block of one thread has its words and its line, and nothing is told', () => {
+    const text = ['Two things.', block(A, 'The pump runs.', 'state="done" continues="#1"'), block(A, 'The filter is clean.', 'state="done" continues="#2"')].join('\n\n')
+    expect(lines(text)).toEqual([[[A, 'The pump runs.', [1]]], [[A, 'The filter is clean.', [2]]]])
+    expect(told(text)).toEqual([])
+    expect(readTurnBlocks(['Before.', text], READ).of).toEqual([0, 1, 1])
+  })
+
+  it('a message that opens each thread once is itself, letter for letter', () => {
+    for (const text of ['No card here.', block(A, 'The pump runs.'), [block(A, 'The pump runs.'), block(B, 'Ten pots.')].join('\n\n'), `Write \`${cardOpenLine(A)}\` twice: \`${cardOpenLine(A)}\``]) expect(messageBlocks(text)).toEqual([text])
+  })
+
+  it('an opening in a code fence, or one written inline, is read as the reader reads it', () => {
+    expect(messageBlocks([block(A, 'The pump runs.'), '```', block(A, 'An example.'), '```'].join('\n'))).toHaveLength(1)
+    expect(lines(`${block(A, 'The pump runs.')}\n${cardOpenLine(A)} The filter is clean.\n${end(A)}`)).toEqual([[[A, 'The pump runs.', undefined]], [[A, 'The filter is clean.', undefined]]])
+  })
+
+  it('words above an opening right over its own line go with that line', () => {
+    expect(lines([block(A, 'The pump runs.'), 'The filter is clean.', cardOpenLine(A), end(A)].join('\n'))).toEqual([[[A, 'The pump runs.', undefined]], [[A, 'The filter is clean.', undefined]]])
+  })
+
+  it('a block left open, then the same thread opened again: its words stay above the later ones', () => {
+    expect(lines([cardOpenLine(A), 'The pump runs.', block(A, 'The filter is clean.')].join('\n')).at(-1)).toEqual([[A, 'The pump runs.\n\nThe filter is clean.', undefined]])
+  })
+
+  it('lines at the end of the reply, after blocks of other threads, take their own words', () => {
+    expect(lines([block(A, 'The pump runs.'), cardOpenLine(B), 'Ten pots.', cardOpenLine(A), 'The filter is clean.', end(A), end(B)].join('\n'))).toEqual([[[A, 'The pump runs.', undefined]], [[A, 'The filter is clean.', undefined], [B, 'Ten pots.', undefined]]])
+  })
+
+  it.each([['a decision', 'needs="you" options="Order it; Wait" kind="user_own" why="His garden" latest="Which seal to order"'], ['a merge', `merge="${B}"`], ['a close on his words', 'state="done" words="That is all"']])('a block below %s of its thread is on no card, and told', (_what, line) => {
+    const text = [block(A, 'Order a seal?', line), block(A, 'The pump runs.')].join('\n')
+    expect(messageBlocks(text)).toEqual([text])
+    expect(told(text)).toEqual([expect.stringContaining(`${A} was opened twice in one reply, the second time below its decision`)])
+  })
+
+  it('what a line of any block got wrong is told with the message\'s last', () => {
+    const { reads } = readTurnBlocks([[block(B, 'Ten pots.', 'state="soon"'), block(A, 'The pump runs.'), block(A, 'The filter is clean.')].join('\n')], READ)
+    expect(reads).toHaveLength(2)
+    expect(reads[0]!.errors).toEqual([])
+    expect(reads[1]!.errors).toEqual([expect.stringContaining(B)])
+    expect(reads[1]!.unread.map((u) => u.thread)).toEqual([B])
+  })
+})

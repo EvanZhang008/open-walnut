@@ -5,7 +5,7 @@
  *
  * Per function, as tests/lib/card-tag-readers-guard.test.ts is (review 1206 r1, F5: a per-file check
  * let a new reader pass in a file that already named the rule). A reader is a function, in the server
- * or the web client, that calls readCardTurn or takes a turn's lines by message (a parameter typed
+ * or the web client, that calls readCardTurn or readTurnBlocks or takes a turn's lines by message (a parameter typed
  * `CardRead[]`, `(readonly CardTag[])[]`, `CardTag[][]`, `Pick<CardRead, ...>[]` or `{ cards: CardTag[] }[]`).
  * Each one calls the rule itself (turn-words.ts cardsWithWords or joined, turnWordsOf, turnPiecesOf or joinTurnWords), or is
  * listed below with why it needs none; one that only hands the lines on names the function it hands
@@ -25,6 +25,7 @@ type Why = { why: string } | { handsTo: string; why: string }
 /** Readers that join no words themselves, each with why (`file:function`). */
 const LISTED: Record<string, Why> = {
   'src/lib/card-turn.ts:turnPiecesOf': { why: 'the rule\'s own input: each message\'s piece for one thread, which joinTurnWords joins' },
+  'src/lib/card-turn-blocks.ts:readTurnBlocks': { why: 'gives each block of a message as a read of its own; its callers join the words' },
   'src/lib/card-turn.ts:turnOpensCards': { why: 'reads only whether an opening line came, no words' },
   'src/lib/card-turn.ts:turnPairsRow': { why: 'the log row: thread ids and counts, no words' },
   'src/lib/card-turn.ts:turnTextOutsidePairs': { why: 'the text outside every pair, the words of no thread\'s card' },
@@ -44,6 +45,8 @@ const LISTED: Record<string, Why> = {
   'src/core/org/turn-words.ts:turnLines': { why: 'gives each line its place in the turn, its words as read; the readers of the lines join them' },
   'src/core/org/reply-card-told.ts:readRefusals': { why: 'reads each message\'s read errors to tell them, no thread\'s words' },
   'src/core/org/reply-card-stop.ts:turnLinesSoFar': { why: 'the Stop check\'s lines of the turn so far, for the threads they place or name (decision B): thread ids and placing attributes, never words' },
+  'src/core/org/reply-card-stop.ts:check': { why: 'the Stop check of one message: which lines it holds, read with no words (their part is dropped)' },
+  'src/core/org/reply-held-decision.ts:askHeldDecisions': { why: 'the decision one held reply asks, stored before the turn\'s end, whose write joins the turn\'s words' },
   'src/core/org/thread-chat-first.ts:placementLines': { why: 'names each message\'s lines as the threads are now for where his chat-only messages go (threads_chat_first): thread ids and placing attributes, never words' },
   'src/core/org/thread-chat-first.ts:joinBeforeLines': { why: 'joins his chat-only messages to the one thread the turn\'s lines write, before those lines are written (placeTurn): thread ids and a line\'s state only, never a card\'s words' },
   'src/core/org/thread-chat-first.ts:settleChatFirst': { why: 'places his chat-only messages by which threads the turn\'s lines write (placeTurn): thread ids only, never a card\'s words' },
@@ -78,8 +81,9 @@ function readersIn(file: string, text: string): Reader[] {
       walk(n.body)
       const typed = n.parameters.some((p) => p.type && TURN_TYPE.test(p.type.getText(sf)))
       // An inner function is its outer one's: one reader per named function.
-      if ((calls.has('readCardTurn') || typed) && !out.some((r) => r.id === `${file}:${name}`)) out.push({ id: `${file}:${name}`, calls })
-      else if (calls.has('readCardTurn') || typed) for (const c of calls) out.find((r) => r.id === `${file}:${name}`)!.calls.add(c)
+      const reads = typed || calls.has('readCardTurn') || calls.has('readTurnBlocks')
+      if (reads && !out.some((r) => r.id === `${file}:${name}`)) out.push({ id: `${file}:${name}`, calls })
+      else if (reads) for (const c of calls) out.find((r) => r.id === `${file}:${name}`)!.calls.add(c)
     }
     ts.forEachChild(n, (c) => visit(c, name))
   }
@@ -96,7 +100,7 @@ function files(dir: string): string[] {
 }
 
 const sources = new Map(DIRS.flatMap(files).map((f) => [f, fs.readFileSync(path.join(ROOT, f), 'utf8')] as const))
-const scan = (src: ReadonlyMap<string, string>): Reader[] => [...src].filter(([, t]) => /CardRead|CardTag\[\]|readCardTurn/u.test(t)).flatMap(([f, t]) => readersIn(f, t))
+const scan = (src: ReadonlyMap<string, string>): Reader[] => [...src].filter(([, t]) => /CardRead|CardTag\[\]|readCardTurn|readTurnBlocks/u.test(t)).flatMap(([f, t]) => readersIn(f, t))
 
 /** Readers that neither join nor are listed, nor hand on to one that does. */
 function lost(readers: readonly Reader[]): string[] {

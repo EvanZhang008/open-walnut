@@ -6,7 +6,8 @@
  * end then knows they are up (reply-card-held.ts noteAskedEarly). A reply taken back to be written again is never read
  * here (web/routes/api-v1.ts); a line refused is left for the turn's end, which writes it and tells it.
  */
-import { readCardTags, type CardTag } from '../../lib/card-tag.js';
+import type { CardTag } from '../../lib/card-tag.js';
+import { readTurnBlocks } from '../../lib/card-turn-blocks.js';
 import { log } from '../../logging/index.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { queueCardWrite } from '../sessions/status-thread-carded.js';
@@ -66,7 +67,7 @@ export function askHeldDecisions(input: { sid: string; reply: string | undefined
         // The turn's end took the check's lines meanwhile: it writes them all.
         if (!holdsCards(sid)) return;
         const file = await store.readThreads(taskId);
-        const c = cardsNow(file, readCardTags(reply, cardReadNow(replyIsCardNow())).cards).find((x) => needsKey(x) === needsKey(wait));
+        const c = readTurnBlocks([reply], cardReadNow(replyIsCardNow())).reads.flatMap((r) => cardsNow(file, r.cards)).find((x) => needsKey(x) === needsKey(wait));
         if (!c || !(c.summary?.trim() || replyPartText(c.part))) continue;
         // He settled this very question before it was stored: the turn's end, which knows what the reply saw, decides.
         const t = file.threads.find((x) => x.id === c.thread);

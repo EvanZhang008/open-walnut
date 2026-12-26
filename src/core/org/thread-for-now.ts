@@ -164,7 +164,7 @@ export function unreadByTurn(t: Pick<OrgThread, 'messages'>, turn: Pick<ReplyTur
  */
 export async function settleForNow(input: ForNowTurn): Promise<void> {
   try {
-    const [store, { turnLinesNow }, { readCardTurn, turnReplyTexts }, { replyIsCardNow }] = await Promise.all([import('./threads-store.js'), import('./reply-card-decision.js'), import('../../lib/card-turn.js'), import('./reply-is-card-switch.js')]);
+    const [store, { turnLinesNow }, { turnReplyTexts }, { replyIsCardNow }, { readTurnBlocks }] = await Promise.all([import('./threads-store.js'), import('./reply-card-decision.js'), import('../../lib/card-turn.js'), import('./reply-is-card-switch.js'), import('../../lib/card-turn-blocks.js')]);
     const file = await store.readThreads(input.taskId);
     // Switched off with marks still on: they go, so the line under his message is drawn again (web hidden-card-lines-model.ts filedRow).
     if (!oneMatterNow()) {
@@ -178,7 +178,7 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
     // Read as the turn end's write reads them (reply-card.ts applyReplyCards: with threads_reply_is_card a line counts
     // wherever it stands, by pairs), and the Stop check's lines that write took (`held`) first: never fewer lines than
     // the store wrote (2026-12-17 QA: a line with words after it was written, read here by the tail rule as none, and his follow-up was kept as chat).
-    const reads = [...(input.held?.length ? [{ cards: [...input.held] }] : []), ...readCardTurn(turnReplyTexts(input, true), cardReadNow(replyIsCardNow()))];
+    const reads = [...(input.held?.length ? [{ cards: [...input.held] }] : []), ...readTurnBlocks(turnReplyTexts(input, true), cardReadNow(replyIsCardNow())).reads];
     const now = turnLinesNow(file, reads).flatMap((r) => r.cards);
     const row = (provisional: string, more: Record<string, unknown>) => log.task.info('one matter: placed', { taskId: input.taskId, provisional, stopRan: input.stopRan, ...more });
     // The node's apart on a thread Walnut placed under a parent once its mark had gone takes that placement off too,

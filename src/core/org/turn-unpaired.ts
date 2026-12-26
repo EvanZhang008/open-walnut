@@ -1,5 +1,6 @@
 /** threads_card_stream: the text of a turn outside its pairs (moved out of reply-card.ts, which keeps under 500 lines). */
-import { readCardTurn, readNamesThread, turnReplyTexts, turnTextOutsidePairs } from '../../lib/card-turn.js';
+import { readTurnBlocks } from '../../lib/card-turn-blocks.js';
+import { readNamesThread, turnReplyTexts, turnTextOutsidePairs } from '../../lib/card-turn.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import { cardReadNow } from './card-read-now.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
@@ -17,8 +18,8 @@ export function unpairedOf(input: { reply: string | undefined; replies?: readonl
   const isCard = replyIsCardNow();
   const stream = cardStreamNow();
   if (!isCard && !stream) return undefined;
-  const texts = turnReplyTexts(input, isCard);
-  const reads = readCardTurn(texts, cardReadNow(true));
+  const { reads, texts, of } = readTurnBlocks(turnReplyTexts(input, isCard), cardReadNow(true));
+  const last = of.indexOf(of.at(-1)!);
   const opened = stream && reads.some((r) => r.opens?.length);
-  return opened || (isCard && reads.some(readNamesThread)) ? turnTextOutsidePairs(reads.slice(-1), texts.slice(-1)) : undefined;
+  return opened || (isCard && reads.some(readNamesThread)) ? turnTextOutsidePairs(reads.slice(last), texts.slice(last)) : undefined;
 }

@@ -84,7 +84,7 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
   it('every reader of a reply\'s card lines is listed, and finds a merged id\'s thread (cardsNow where it writes, threadNow where it shows)', () => {
     const readers = [...tsFiles('src'), ...tsFiles('web/src')]
       // The reader's own modules (a turn read as one, the live card's words) are the reader itself.
-      .filter((f) => !['src/lib/card-tag.ts', 'src/lib/card-turn.ts', 'src/lib/card-stream.ts'].includes(f) && /\breadCard(?:Tags|Turn)\(/.test(read(f)))
+      .filter((f) => !['src/lib/card-tag.ts', 'src/lib/card-turn.ts', 'src/lib/card-turn-blocks.ts', 'src/lib/card-stream.ts'].includes(f) && /\bread(?:CardTags|CardTurn|TurnBlocks)\(/.test(read(f)))
       .sort()
     expect(readers).toEqual(Object.keys(CARD_READERS).sort())
     // A writer names lines as threads are now with cardsNow, or per message of a turn with turnLinesNow (cardsNow on each).

@@ -228,7 +228,7 @@ export function plainRefused(read: readonly TailLine[]): TailLine[] {
  * no card, the read line's are filed, so the session is never asked for them again. readRefusals tells it for every
  * message of the turn, as WORDS_ON_NO_CARD (core/org/reply-card-told.ts).
  */
-export const LATER_WORDS_ON_NO_CARD = '; the words above the later line went on no card';
+export const LATER_WORDS_ON_NO_CARD = '; the words above the later line went on no card: two answers on one card each open with a line of their own, <walnut-card open="th-..."/>';
 
 /**
  * What the session is told of the threads two lines name (onePerThread), once each: a decision merge line's other half

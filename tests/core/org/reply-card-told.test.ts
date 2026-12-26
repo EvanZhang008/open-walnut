@@ -12,6 +12,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-car
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { lineAnswers, LINE_TOLD_TEXTS, lostResultText, readRefusals, refusal, refusalText, resetToldRefusals, tellRefusals, threadIn, yieldedQuestionText, yieldedText } from '../../../src/core/org/reply-card-told.js'
+import { LATER_WORDS_ON_NO_CARD } from '../../../src/lib/card-merge-line.js'
 import { readCardTurn } from '../../../src/lib/card-turn.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { clearRiding, pendingRiding, ridingKeys } from '../../../src/core/sessions/status-riding.js'
@@ -64,7 +65,7 @@ describe('what a turn\'s reads tell (readRefusals)', () => {
     const worded = lines('The fence is up.', working, 'The gate is hung.', answered)
     const told = readRefusals(readCardTurn([worded, 'More.'], { reply: true, mergeCloses: true }))
     expect(told.map((r) => [r.kind, r.thread])).toEqual([['unread', FENCE]])
-    expect(told[0].reason).toBe(`2 card lines name ${FENCE}: one line per thread: the first was read, the later one was not; the words above the later line went on no card`)
+    expect(told[0].reason).toBe(`2 card lines name ${FENCE}: one line per thread: the first was read, the later one was not${LATER_WORDS_ON_NO_CARD}`)
     expect(told[0].reason).not.toContain('give them again')
   })
   it('a refused merge says where its words went', () => {

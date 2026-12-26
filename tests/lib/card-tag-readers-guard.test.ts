@@ -555,19 +555,22 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/lib/card-turn.ts', 'readCardTags', 'm', 'each whole message of the turn, oldest first, with what the ones before it left open'],
     ['src/lib/card-turn.ts', 'readCardTurn', 'messages', 'its own definition (the line that names it)'],
     ['src/lib/card-turn.ts', 'cardSpans', 'lines', 'every line of one whole message (textAfterLastLine)'],
+    ['src/lib/card-turn-blocks.ts', 'cardSpans', 'lines', 'every line of one whole message, its inline openings moved first (messageBlocks)'],
+    ['src/lib/card-turn-blocks.ts', 'readTurnBlocks', 'messages', 'its own definition (the line that names it)'],
+    ['src/lib/card-turn-blocks.ts', 'readCardTurn', 'texts', 'the turn\'s whole messages, each cut where it opens a thread again'],
     ['src/core/sessions/brief-structure.ts', 'cardLinesOf', 'rawLines.map', 'every line of the Brief'],
     ['src/core/sessions/reply-language-count.ts', 'cardLinesOf', 'lines', 'every line of the reply'],
-    ['src/core/org/reply-card.ts', 'readCardTurn', 'turnReplyTexts', 'the turn\'s whole messages as the stream gave them, the reply last (the reply alone with the switch off)'],
-    ['src/core/org/turn-unpaired.ts', 'readCardTurn', 'texts', 'the same messages (turnReplyTexts), for the text outside every part (ReplyTurn.unpaired)'],
-    ['src/core/org/reply-card-stop.ts', 'readCardTags', 'tail', 'the Stop hook\'s shape, tags whole'],
-    ['src/core/org/reply-card-stop.ts', 'readCardTurn', 'texts', 'the turn\'s whole messages so far as the stream gave them (peekTurnReplies), each holding a tag'],
+    ['src/core/org/reply-card.ts', 'readTurnBlocks', 'turnReplyTexts', 'the turn\'s whole messages as the stream gave them, the reply last (the reply alone with the switch off)'],
+    ['src/core/org/turn-unpaired.ts', 'readTurnBlocks', 'turnReplyTexts', 'the same messages (turnReplyTexts), for the text outside every part (ReplyTurn.unpaired)'],
+    ['src/core/org/reply-card-stop.ts', 'readTurnBlocks', 'tail', 'the Stop hook\'s shape, tags whole'],
+    ['src/core/org/reply-card-stop.ts', 'readTurnBlocks', 'texts', 'the turn\'s whole messages so far as the stream gave them (peekTurnReplies), each holding a tag'],
     ['web/src/components/sessions/kept-cards.ts', 'hasCardLine', 'lines', 'the lines Walnut left out of one reply, whole'],
     ['web/src/components/sessions/kept-cards.ts', 'readCardTags', 'lines', 'the same lines, whole'],
     ['web/src/components/sessions/chat-card-reply-model.ts', 'hasCardLine', 'r.hidden', 'one chat row\'s hidden text, whole (did this row write on a card?)'],
-    ['src/core/org/reply-held-decision.ts', 'readCardTags', 'reply', 'the held reply whole, as the Stop check read it'],
-    ['src/core/org/reply-card-earlier.ts', 'readCardTurn', 'messages', 'each whole message of the turn, as the stream gave it'],
+    ['src/core/org/reply-held-decision.ts', 'readTurnBlocks', 'reply', 'the held reply whole, as the Stop check read it'],
+    ['src/core/org/reply-card-earlier.ts', 'readTurnBlocks', 'replies', 'each whole message of the turn, as the stream gave it'],
     ['src/core/org/thread-answer-rows.ts', 'readCardTags', 'row.hidden', 'a transcript row\'s hidden lines, whole (an opening among them?)'],
-    ['src/core/org/thread-for-now.ts', 'readCardTurn', 'turnReplyTexts', 'each whole message of the turn, the reply last, read as the turn end\'s write reads them (a placing line in any of them, wherever it stands)'],
+    ['src/core/org/thread-for-now.ts', 'readTurnBlocks', 'turnReplyTexts', 'each whole message of the turn, the reply last, read as the turn end\'s write reads them (a placing line in any of them, wherever it stands)'],
     ['src/lib/card-only-reply.ts', 'hasCardLine', 'text', 'the whole message (the parser\'s and the stream-convergence sentinel\'s card-only rule)'],
     ['src/core/org/reply-card-unread.ts', 'hasCardLine', 'text', 'each whole message of a turn end that reads no lines, the reply too (a line in any of them is told as not read)'],
     ['src/providers/claude-code-session.ts', 'hasCardLine', 'text', 'a withheld result\'s whole text (is its end said?)'],
@@ -583,7 +586,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/lib/card-lines-out.ts', 'cardSpans', 'lines', 'every line of the reply as written so far (withoutHeldLines: where its held end starts)'],
     ['src/lib/card-held-line.ts', 'cardSpans', 'lines', 'every line of the reply as written so far, its inline openings moved first (heldEndLine)'],
   ]
-  const READER_CALL = /\b(readCardTags|readCardTurn|cardLinesOf|cardSpans|hasCardLine|stripCardTags)\(\s*([A-Za-z_$][\w$]*(?:\.[\w$]+)*)/g
+  const READER_CALL = /\b(readCardTags|readCardTurn|readTurnBlocks|cardLinesOf|cardSpans|hasCardLine|stripCardTags)\(\s*\[?([A-Za-z_$][\w$]*(?:\.[\w$]+)*)/g
   const calls = files.flatMap((f) => codeLines(f).flatMap(([, l]) => [...l.matchAll(READER_CALL)].map((m) => [f, m[1], m[2]] as const)))
 
   it('every call of the reader is listed with what it is given, and none is given one line of a split text', () => {
@@ -614,8 +617,10 @@ describe('7. the opening line is read by one rule, and every reader drops it', (
     // the same pairs (cardPairs `owners`), and keep only the threads the reader reads.
     expect([...new Set(callsOf('cardPairs'))].sort()).toEqual(['src/lib/card-chat-pieces.ts', 'src/lib/card-tag.ts'])
     // Its own module asks it which openings opened nothing, and both readers go by those spans.
-    expect([...new Set(callsOf('openingOf'))].sort()).toEqual(['src/lib/card-chat-pieces.ts', 'src/lib/card-pairs.ts', 'src/lib/card-tag.ts'])
-    expect([...new Set(callsOf('withoutEmptyOpenings'))].sort()).toEqual(['src/lib/card-chat-pieces.ts', 'src/lib/card-tag.ts'])
+    expect([...new Set(callsOf('openingOf'))].sort()).toEqual(['src/lib/card-chat-pieces.ts', 'src/lib/card-pairs.ts', 'src/lib/card-tag.ts', 'src/lib/card-turn-blocks.ts'])
+    expect([...new Set(callsOf('withoutEmptyOpenings'))].sort()).toEqual(['src/lib/card-chat-pieces.ts', 'src/lib/card-tag.ts', 'src/lib/card-turn-blocks.ts'])
+    // The server reads a turn by its blocks only: read by its messages, a second block of one thread was on no card (2026-12-26).
+    expect([...new Set(callsOf('readCardTurn'))].sort()).toEqual(['src/lib/card-stream.ts', 'src/lib/card-turn-blocks.ts'])
     // By pairs, as the turn's end reads with the reply as the card; since stage 3d with every switched attribute too (card-stream.ts CARD_STREAM_READ).
     expect(read('src/lib/card-stream.ts')).toContain('readCardTurn(msgs, CARD_STREAM_READ)')
     // Less underApart (threads_followup_joins), mergeCloses (a merge line closing its target's pair, card-pairs.ts) and

@@ -28,7 +28,9 @@
  * reply in their place (2026-12-05 review, M1: another thread's words never land on a card):
  *  - an opening whose thread has no end line by the turn's end (`last`);
  *  - one thread opened twice in ONE message (the second opening's words and the end line after it
- *    are not read, so the first stays the card: two end lines naming one thread would drop both). An
+ *    are not read, so the first stays the card: two end lines naming one thread would drop both). The
+ *    turn's end cuts such a message in blocks first (card-turn-blocks.ts), so there it is only a block
+ *    below its thread's decision, merge or close line, which stays its last. An
  *    opening in a LATER message of the turn than its thread's last one starts a new pair for it
  *    (2026-12-05, real use: an interim message before the tool calls, then the final reply): its
  *    words are that message's part, and nothing is told; left open, it is an opening left open as
@@ -245,7 +247,7 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
       }
       if (prior >= 0) {
         c.broken = true;
-        faults.push({ thread: o.thread, error: `${o.thread} was opened twice in one reply: only its first words and line were read; give each thread one opening and one line` });
+        faults.push({ thread: o.thread, error: `${o.thread} was opened twice in one reply, the second time below its decision, merge or close line: the words of that later block went on no card; give them again, above that line` });
         if (!c.again.includes(o.thread)) c.again.push(o.thread);
         return;
       }

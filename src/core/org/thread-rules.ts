@@ -61,7 +61,7 @@ export const AGENT_OPENS_TAG_RULE = AGENT_OPENS_MARK + ' a note gives each its n
  * the user asked what the always-loaded Threads block holds and whether it can be cut: it was the
  * largest Walnut block, sent on every call). It keeps only what a session must know before it
  * writes and cannot learn from Walnut's answer. What the reader or the store refuses in words that
- * name the fix is said there, not here: one line per thread, at most 6, at the reply's end, a quote
+ * name the fix is said there, not here: one line per block of words, at most 6, at the reply's end, a quote
  * as &quot;, a merge line alone (lib/card-tag.ts readCardTags), a decision's user_kind and options
  * and a merge's user_words, a line naming no thread Walnut gave
  * (reply-card-told.ts LINE_TOLD_TEXTS), a latest line past its width, a thread_create that waits
@@ -160,7 +160,9 @@ const CARD_RULES = SAY_ONCE
 /** The fixed words that open SAID_RULE, the same way as AGENT_OPENS_MARK (migration-notes.ts). */
 export const SAID_MARK = 'A reply or late result for an earlier request than his newest:';
 export const SAID_RULE = SAID_MARK + ' continues="#57"; '
-  + 'fixing a wrong answer there: replaces="#57". ';
+  + 'fixing a wrong answer there: replaces="#57". '
+  // 2026-12-26: answers to two of his questions were joined into one, under neither. Each block of a card is filed by its own line.
+  + 'Answers to two of his requests on one card: two such blocks, each with its own line. ';
 /**
  * Said right after SAID_RULE while threads_request_response is in force (request-response-switch.ts): what
  * his newest message there asks, by the numbers SAID_RULE names (request-words-write.ts). Tried on the model

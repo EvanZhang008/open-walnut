@@ -27,15 +27,15 @@
  * lines about its threads; tests/core/org/stop-checks-guard.test.ts lists every check and every text.
  */
 import { owesNoLine } from './thread-agent-files.js';
-import { CARD_TAG_NAME, cardTagLine, CARD_TAG_FORM, readCardTags, type CardTag } from '../../lib/card-tag.js';
-import { readCardTurn } from '../../lib/card-turn.js';
+import { CARD_TAG_NAME, cardTagLine, CARD_TAG_FORM, type CardTag } from '../../lib/card-tag.js';
+import { readTurnBlocks } from '../../lib/card-turn-blocks.js';
 import { NO_TURN_WINDOW, turnWindowOf, type TurnWindow } from '../session-hooks/turn-window.js';
 import { cameAfter, reachedTurn, wroteSince } from './reply-turn-reached.js';
 import { asksThreads } from '../sessions/status-threads.js';
 import { log } from '../../logging/index.js';
 import { holdCards, noteStopCheck, readBefore, replyTurnOf } from './reply-card.js';
 import { queuedLines, queuedUnread } from './reply-queued.js';
-import { cardsNow, turnLinesNow, notOpenReason } from './reply-card-decision.js';
+import { cardsNow, lineSlot, turnLinesNow, notOpenReason } from './reply-card-decision.js';
 import { namedLinesNow } from './reply-card-named.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { replyTagOn } from './reply-card-switch.js';
@@ -115,7 +115,8 @@ function turnLinesSoFar(sid: string, win: TurnWindow, file: ThreadsFile, replyIs
     const tagged = win.messages.filter((x) => x.text.includes(`<${CARD_TAG_NAME}`));
     const texts = tagged.map((x) => x.text);
     if (!texts.length) return [];
-    return turnLinesNow(file, readCardTurn(texts, cardReadNow(replyIsCard))).flatMap((r, i) => r.cards.map((card) => ({ card, seq: tagged[i].seq })));
+    const { reads, of } = readTurnBlocks(texts, cardReadNow(replyIsCard));
+    return turnLinesNow(file, reads).flatMap((r, i) => r.cards.map((card) => ({ card, seq: tagged[of[i]!]!.seq })));
   } catch (err) {
     windowLost(sid, err);
     return [];
@@ -180,8 +181,10 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   // threads_reply_is_card: lines are read wherever they stand; the shape holds no words, so no part is kept (the turn's end reads them).
   const replyIsCard = replyIsCardNow();
   // Read with the turn's end's options (card-read-now.ts), so a line the end takes is never held here; state="update" reads as working.
-  const shaped = readCardTags(tail, cardReadNow(replyIsCard));
-  const read = { ...shaped, cards: shaped.cards.map(({ part: _p, ...c }) => c) };
+  const { reads } = readTurnBlocks([tail], cardReadNow(replyIsCard));
+  // Several blocks of one thread: its last line is the thread's, as at the turn's end.
+  const lines = reads.flatMap((r) => r.cards), at = new Map(lines.map((c, i) => [lineSlot(c), i]));
+  const read = { ...reads.at(-1)!, cards: lines.filter((c, i) => at.get(lineSlot(c)) === i).map(({ part: _p, ...c }) => c) };
   const { readThreads } = await import('./threads-store.js');
   const file = await readThreads(taskId);
   // His lines still in the session's queue: this turn never read them (reply-queued.ts).

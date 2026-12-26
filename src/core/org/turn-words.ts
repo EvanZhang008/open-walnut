@@ -178,10 +178,10 @@ function saidOfRequests(on: readonly TurnPiece[]): Partial<CardTag> {
  * neither; and a result named for #36, then a plain line, went to his newest question). The last group is the line's own.
  *  - A line that names none and has a result is for his newest question: a place of its own.
  *  - One that only tells, or says again what a named line said, goes with that line.
- * A decision, a close and a merge's words are never taken apart: they are the line's own. Pure.
+ * A decision, a close and a merge's words are never taken apart: they are the line's own, which is the turn's last. Pure.
  */
 function byRequest(on: readonly TurnPiece[], t: OrgThread | undefined, endedAt?: string): TurnPiece[][] | null {
-  if (!on.some((p) => names(p.c)) || !on.every((p) => ownPiece(p) && !closesNow(p.c))) return null;
+  if (!on.some((p) => names(p.c)) || !on.every((p, i) => ownPiece(p) && (i === on.length - 1 || !closesNow(p.c)))) return null;
   let groups: Array<{ key: string; on: TurnPiece[] }> = [], lead: TurnPiece[] = [];
   for (const p of on) {
     const key = placeKey(p.c, t, endedAt), last = groups.at(-1);
@@ -244,7 +244,7 @@ export function cardsWithWords(after: ThreadsFile, cards: readonly CardTag[], li
     const into = out[k] && groups ? withPlace(out[k]!, on, groups.slice(0, -1)) : out[k];
     if (into && closesNow(into)) {
       for (const thread of new Set(others.map((p) => p.c.thread))) dropped.push({ thread, under: to });
-      if (own.some((p) => !closesNow(p.c))) out[k] = { ...into, ...joined(own), close: 'files' };
+      out[k] = own.some((p) => !closesNow(p.c)) ? { ...into, ...joined(own), close: 'files' } : into;
       continue;
     }
     const left = on.map(leftState).find(Boolean);

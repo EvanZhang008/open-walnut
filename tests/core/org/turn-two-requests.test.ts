@@ -3,7 +3,9 @@
  * line names (continues=, replaces=), on the writer's own card and on a card another task holds. The turn became one line
  * per card, its last one's: two results for two Requests were one reply under one of them, and a result named for an older
  * one, followed by a line with no name, stood under his newest question. Whatever a line names and Walnut cannot take is
- * told. The whole turn's end is run (reply-card.ts applyReplyCards), on both stores. Made-up garden data.
+ * told. The same whether the turn gave them in several messages or as several blocks of one message (its second block was
+ * read by nobody: card-turn-blocks.ts). The whole turn's end is run (reply-card.ts applyReplyCards), on both stores.
+ * Made-up garden data.
  */
 import fsp from 'node:fs/promises'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -58,13 +60,17 @@ async function card(node: string, more: Record<string, unknown> = {}): Promise<s
   return id
 }
 
-/** A message of the turn: its words and the line that ends them. `''`: the line alone. */
-const part = (words: string, attrs: string) => (id: string) => `${words ? `<walnut-card open="${id}"/>\n${words}\n` : ''}<walnut-card thread="${id}" ${attrs} latest="Pond pump: looked at"/>`
+/** A part of the turn: its words and the line that ends them. `''`: the line alone, opened too in a message of several blocks. */
+const part = (words: string, attrs: string) => (id: string, block = false) => `${words || block ? `<walnut-card open="${id}"/>\n` : ''}${words ? `${words}\n` : ''}<walnut-card thread="${id}" ${attrs} latest="Pond pump: looked at"/>`
 
+type Part = ReturnType<typeof part>
 type Kept = OrgThread & { messages: Array<{ req?: number; title?: string; answer?: { text: string }; replies?: Array<{ name: string; kind: string; text: string; told?: true; replaces?: string; acted?: { how: string } }> }> }
 
 describe.each([['JSON files', false], ['the Threads database', true]] as const)('on %s', (_store, db) => {
-  describe.each([['the writer\'s own card', true], ['a card another task holds', false]] as const)('%s', (_whose, own) => {
+  describe.each([
+    ['the writer\'s own card, a message each', true, false], ['a card another task holds, a message each', false, false],
+    ['the writer\'s own card, blocks of one message', true, true], ['a card another task holds, blocks of one message', false, true],
+  ] as const)('%s', (_whose, own, blocks) => {
     let writer = '', holder = '', id = ''
     beforeEach(async () => {
       closeThreadsDb()
@@ -81,12 +87,13 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const waiting = async () => { const t = await kept(); return t.messages.filter((m) => m.id !== 'tm-late' && (status5Of(t as never, Date.now()).unanswered ?? []).includes(m.id)).map((m) => m.req) }
     const ended = ago(1)
     /** The turn's end, read now; the same end again when called twice. */
-    const read = async (texts: Array<(id: string) => string>) => {
-      const said = texts.map((x) => x(id))
+    const messages = (texts: Part[]) => (blocks ? [`Two things.\n\n${texts.map((x) => x(id, true)).join('\n\n')}`] : texts.map((x) => x(id)))
+    const read = async (texts: Part[]) => {
+      const said = messages(texts)
       const res = await applyReplyCards({ task: { id: writer, title: 'Pond', threads_on: true } as never, sessionId: `sid-${n}`, reply: said.at(-1)!, replies: said, endedAt: ended, turn: { after: ago(6), upTo: ended } as never })
       return JSON.stringify([...res.refused, ...res.notes])
     }
-    const turn = async (texts: Array<(id: string) => string>, more?: Record<string, unknown>) => { id = await card(holder, more); return read(texts) }
+    const turn = async (texts: Part[], more?: Record<string, unknown>) => { id = await card(holder, more); return read(texts) }
     /** He writes once more, after the turn's end: a question of its own (#4), or one more line of #3. */
     const writes = (joins: boolean) => store.writeThreadsFor(holder, (cur) => ({ out: undefined, file: { ...cur, threads: cur.threads.map((t) => (t.id !== id ? t : { ...t, messages: [...t.messages, { id: 'tm-late', text: 'Does the seal need grease?', at: new Date().toISOString(), via: 'chat', ...(joins ? { req: 3 } : { req: 4, round: 'D' }) } as never] })) } }))
     const late = async () => (await kept()).messages.find((m) => (m as { id?: string }).id === 'tm-late')!
@@ -140,8 +147,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
     it('a correction beside a new answer replaces the reply it names', async () => {
       await turn([part(PUMP, 'state="done" continues="#1"')])
-      const said = [part('The pump stopped at two.', 'state="done" replaces="#1"')(id), part(FILTER, 'state="done" continues="#2"')(id)]
-      await applyReplyCards({ task: { id: writer, title: 'Pond', threads_on: true } as never, sessionId: `sid-${n}`, reply: said[1]!, replies: said, endedAt: ago(0), turn: { after: ago(1), upTo: ago(0) } as never })
+      const said = messages([part('The pump stopped at two.', 'state="done" replaces="#1"'), part(FILTER, 'state="done" continues="#2"')])
+      await applyReplyCards({ task: { id: writer, title: 'Pond', threads_on: true } as never, sessionId: `sid-${n}`, reply: said.at(-1)!, replies: said, endedAt: ago(0), turn: { after: ago(1), upTo: ago(0) } as never })
       const [first, second] = (await kept()).messages
       expect(first!.replies!.map((r) => [r.name, r.text, r.replaces])).toEqual([['A1', PUMP, undefined], ['A2', 'The pump stopped at two.', 'A1']])
       expect(second!.replies!.map((r) => r.text)).toEqual([FILTER])
@@ -231,6 +238,29 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     it('before a decision line with no words it is what the decision is asked on, under the Request it named', async () => {
       await turn([part(PUMP, 'state="done" continues="#1"'), part('', ASKS)], DECISION)
       expect((await kept()).messages.map((m) => (m.replies ?? []).filter((r) => r.text.includes(PUMP)).map((r) => [r.kind, r.text]))).toEqual([[['ask', PUMP]], [], []])
+    })
+
+    it('three answers, each naming its Request: three replies, all his to read', async () => {
+      await turn([part(PUMP, 'state="done" continues="#1"'), part(FILTER, 'state="done" continues="#2"'), part(SEAL, 'state="done" continues="#3"')])
+      expect(await replies()).toEqual({ 1: [PUMP], 2: [FILTER], 3: [SEAL] })
+      expect((await kept()).messages.flatMap((m) => m.replies ?? []).filter((r) => r.acted || r.told)).toEqual([])
+    })
+
+    it('two parts that name no Request are one answer that goes on', async () => {
+      await turn([part(PUMP, 'state="wip" needs="you"'), part(SEAL, 'state="done"')])
+      expect(await replies()).toEqual({ 1: [], 2: [], 3: [`${PUMP}\n\n${SEAL}`] })
+    })
+
+    it('a named answer, then a close on his words: the answer is under its Request', async () => {
+      await turn([part(PUMP, 'state="done" continues="#1"'), part(SEAL, 'state="done" words="Which seal does it take?"')])
+      expect((await replies())[1]).toEqual([PUMP])
+    })
+
+    it.runIf(blocks)('a block below the decision of its card is on no card and told, the decision stands', async () => {
+      const told = await turn([part('One seal is left. Order a spare?', ASKS), part(PUMP, 'state="done" continues="#1"')])
+      expect(told).toContain('opened twice in one reply, the second time below its decision')
+      expect((await kept()).state).toBe('needs')
+      expect(JSON.stringify(await kept())).not.toContain(PUMP)
     })
   })
 })

@@ -30,7 +30,7 @@ import { log } from '../../logging/index.js';
 import { clearHeld, holdsCards, stopCheckDone, takeHeld } from './reply-card-held.js';
 import { turnDecisions } from './reply-held-decision.js'; import { hostHandOffWait } from '../host-handoff-wait.js';
 import { readCardTags, type CardTag } from '../../lib/card-tag.js';
-import { readCardTurn, turnJoinsRow, turnPairsRow, turnReplyTexts } from '../../lib/card-turn.js';
+import { readTurnBlocks } from '../../lib/card-turn-blocks.js'; import { turnJoinsRow, turnPairsRow, turnReplyTexts } from '../../lib/card-turn.js';
 import { unpairedOf } from './turn-unpaired.js';
 import { cutEnd } from '../text-cut.js';
 import type { Task } from '../types.js';
@@ -220,7 +220,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     await stopCheckDone(sessionId);
     const mine = takeHeld(sessionId, input.now ?? Date.now()); if (mine.cards.length) wrote.held = mine.cards; // the turn end's placing reads them too (thread-for-now.ts ForNowTurn `held`)
     // threads_reply_is_card: every message of the turn is read, oldest first, the reply last; an opening line's words may end in a later one (card-turn.ts).
-    let reads = readCardTurn(turnReplyTexts(input, replyIsCardNow()), cardReadNow(replyIsCardNow()));
+    let reads = readTurnBlocks(turnReplyTexts(input, replyIsCardNow()), cardReadNow(replyIsCardNow())).reads;
     read = reads[reads.length - 1];
     pairsRow = turnPairsRow(reads);
     // Card lines with no check before the turn's end (a Stop hook that timed out, an older hook): one row each, so the gap is counted.

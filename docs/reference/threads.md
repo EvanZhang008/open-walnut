@@ -491,6 +491,9 @@ yet. "Every experiment on" turns it on.
   none of them, and an end read twice files them once. A result that names none, or a place the card does not take, is for his
   newest question; a progress word, or the same words again, goes with the line before it (2026-12-26: two late results were one reply under neither Request).
   The same on a card another task holds, with what the line says of his Requests (`request`, `same`, `follows`).
+  One message may hold several blocks of one card, each its opening, its words and its line: the turn's end reads each as a
+  message of its own (`card-turn-blocks.ts`; until 2026-12-26 only the first was read). Only a block below the card's own
+  decision, merge or close line is not, and the agent is told.
   It acts only with the reply as the card in force (`threads_reply_is_card`;
   `reply-is-card-switch.ts` `replyIsCardNow`, which both the line reader and the store read): with the
   card a separate summary, the chat's answer read files the whole reply under the message the turn
@@ -1213,8 +1216,8 @@ first; one written as `Oak (recommended)` is that one, its label without the mar
 is the `thread_update` into needs; after his message on a thread that waited on him, `since` (what was
 done about it) goes with it, and over a letter's or Board choice's live buttons `decision="same"` or `"new"`. The op's own names read as the
 same attributes (`since_you_wrote`, `user_kind`, `user_kind_why`, `user_words`: one table, `CARD_ALIASES`), since the
-store's refusals name them. One line per thread, at most 6, each a
-line of its own outside a code block with at most 3 other lines after it; a quote inside a value is
+store's refusals name them. One line per thread (one under each block of
+its words, when a reply opens it more than once), at most 6, each a line of its own outside a code block with at most 3 other lines after it; a quote inside a value is
 `&quot;`. A line shown as an example goes in backticks or a code block, where it stays text.
 
 - **The write.** When the turn ends, Walnut reads the lines off the turn's own last words and
