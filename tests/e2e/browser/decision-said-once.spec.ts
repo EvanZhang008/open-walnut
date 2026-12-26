@@ -40,7 +40,7 @@ const OFF = [
 ]
 const WIDTHS = [2504, 1568, 390] as const
 /** Each walk has a card of its own: what its summary is, and how he answers. */
-const WALKS = ['longer', 'typed', 'update', 'own'] as const
+const WALKS = ['longer', 'typed', 'update', 'own', 'reloaded'] as const
 type Walk = (typeof WALKS)[number]
 const BEDS = ['South bed', 'North bed'], Q = 'Which bed takes the bulbs?'
 const NEWS = 'The beds were measured this morning: both take forty bulbs in four rows, and the soil is loose enough to plant today.'
@@ -57,7 +57,7 @@ const card = (w: number, walk: Walk) => {
   const ask = { id: `${rp}2`, name: own ? 'A1' : 'A2', at: ago(20), filedAt: ago(20), kind: 'ask', text: WHY, from: 'line', ask: Q, askId, options: BEDS, n: own ? 1 : 2 }
   return {
     id, title: `Bulbs, ${walk} ${w} ${STAMP}`, titled: true, state: 'needs', ask: Q, askId, needsAt: ago(20), options: BEDS.map((label, i) => ({ id: `bed-${i + 1}`, label })), latest: 'Waiting for the bed',
-    reply: walk === 'longer' || walk === 'typed' ? `${NEWS}\n\n${WHY}` : WHY, replyAt: ago(20), createdAt: ago(200), updatedAt: ago(20), description: 'Choose the bed for the bulbs, so that they are planted before the frost.', messages: [],
+    reply: walk === 'longer' || walk === 'typed' || walk === 'reloaded' ? `${NEWS}\n\n${WHY}` : WHY, replyAt: ago(20), createdAt: ago(200), updatedAt: ago(20), description: 'Choose the bed for the bulbs, so that they are planted before the frost.', messages: [],
     opener: { text: own ? WHY : NEWS, at: ago(own ? 20 : 200), from: 'node', by: `task:${lead}`, req: 1, round: 'A', replies: own ? [ask] : [news, ask] },
   }
 }
@@ -116,7 +116,7 @@ async function watch(page: Page, id: string): Promise<{ moves: () => Promise<str
   return { moves: () => page.evaluate(() => (window as never as { moves: string[] }).moves) }
 }
 
-for (const w of WIDTHS) for (const walk of WALKS) {
+for (const w of WIDTHS) for (const walk of ['longer', 'typed', 'update', 'own'] as const) {
   test(`${w}: the question he answered stands once while he looks and after (${walk})`, async ({ page, request }) => {
     const id = idOf(w, walk)
     await page.setViewportSize({ width: w, height: w === 2504 ? 1363 : 900 })
@@ -173,5 +173,48 @@ for (const w of WIDTHS) for (const walk of WALKS) {
     await expect(c.locator('[data-decision-box]')).toHaveCount(0)
     expect(await said(c), 'the card drawn anew says each once').toEqual({ news: walk === 'own' ? 0 : 1, question: 1, why: 1, choices: 2 })
     await expect(his, 'and his own answer once').toHaveCount(walk === 'typed' ? 1 : 0)
+  })
+}
+
+/** Where each part of the answered question stands on the card, from its top; -1: nowhere. */
+const parts = (c: Locator) => c.evaluate((el, words) => {
+  const top = el.getBoundingClientRect().top, all = [...el.querySelectorAll<HTMLElement>('p, button, .org-thread-q')].filter((x) => x.getClientRects().length)
+  return Object.fromEntries(Object.entries(words).map(([k, w]) => [k, Math.round((all.find((x) => x.textContent!.includes(w))?.getBoundingClientRect().top ?? top - 1) - top)]))
+}, { question: Q, why: WHY, south: BEDS[0]!, north: BEDS[1]!, his: TYPED })
+
+for (const w of WIDTHS) {
+  test(`${w}: he answered in his own words and drew the page anew, and the reply comes right under them`, async ({ page, request }) => {
+    const id = idOf(w, 'reloaded'), shot = (name: string) => page.screenshot({ path: `${SHOTS}/${w}-reloaded-${name}.png` })
+    await page.setViewportSize({ width: w, height: w === 2504 ? 1363 : 900 })
+    await isolateUiPrefs(page); await pinPageFlags(page, ON, OFF); await seedColumns(page, [sid])
+    await loadHome(page)
+    let c = await shown(page, id)
+    const field = c.getByTestId('org-thread-decision-answer').locator('textarea')
+    await field.click(); await field.fill(`slow:500 ${TYPED}`)
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await served(request, id)).state, { timeout: 30_000 }).not.toBe('needs')
+    await loadHome(page)
+    c = await shown(page, id)
+    const his = c.getByText(TYPED).filter({ visible: true }), reply = c.getByText(REPLY).filter({ visible: true })
+    await expect(his).toHaveCount(1, { timeout: 30_000 })
+    await his.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await framesDrawn(page, 60)
+    const was = await parts(c), asked = await said(c), before = (await c.boundingBox())!
+    await shot('1-drawn-anew')
+    expect(Object.values(was).every((y) => y >= 0), JSON.stringify(was)).toBe(true)
+    const res = await request.patch(`/api/v1/tasks/${lead}/threads/${id}`, { data: { reply: REPLY, state: 'answered', latest: 'Planted' }, headers: { 'x-walnut-caller-sid': sid } })
+    expect(res.status(), await res.text()).toBe(200)
+    await expect(reply).toHaveCount(1, { timeout: 30_000 })
+    await framesDrawn(page, 90)
+    await shot('2-replied')
+    const after = (await c.boundingBox())!
+    console.log(`=== ${w} reloaded replied: ${Math.round(before.height)} to ${Math.round(after.height)} px`, JSON.stringify(was), JSON.stringify(await parts(c)))
+    expect.soft(await parts(c), 'the question, its choices and his words stand').toEqual(was)
+    expect.soft(Math.abs(after.y - before.y), 'and the card does').toBeLessThanOrEqual(1)
+    expect.soft(await said(c), 'each said once').toEqual(asked)
+    await expect.soft(his).toHaveCount(1)
+    const [a, b] = [(await his.boundingBox())!, (await reply.boundingBox())!]
+    expect.soft(b.y, 'the reply comes after his words').toBeGreaterThan(a.y)
+    expect.soft(b.y - a.y - a.height, 'and right after them').toBeLessThan(120)
   })
 }

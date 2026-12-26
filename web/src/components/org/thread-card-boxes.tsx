@@ -678,7 +678,8 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const descriptionRow = !describedAbove && (description || ((formal || below) && !compact && !ownDescriptionOf(t))) ? <ThreadDescriptionRow t={t} state={state} description={description} source={threadSummarySource(t)} /> : null;
   if (!drawn.length && !before.length) return descriptionRow;
   // Its room is there from the start: the key comes with the first he is done with, under his own press.
-  const all = inPlace && inLine.some((x) => x.b.kind !== 'decision' && !!headOfBox(heads, x.b)) ? lines.key || <></> : null;
+  // A box that holds only his answer to a decision that stands greyed here is no Request to open: its room came over what he reads as the reply did.
+  const all = inPlace && inLine.some((x) => x.b.kind !== 'decision' && (!pictures.length || standingIn(x.b).length > 0) && !!headOfBox(heads, x.b)) ? lines.key || <></> : null;
   return (<LinesProvider value={lines.value}>
     {descriptionRow}
     <div ref={groundRef} className={['org-thread-boxes-ground', (decision || drawn.some((b) => b.kind === 'decision')) && 'has-decision', placed?.some((x) => x.decided) && 'is-answered', heads && 'is-requests', stacked && 'is-stacked'].filter(Boolean).join(' ')} data-testid="org-thread-boxes" {...(formal ? { 'data-formal': '' } : {})}>
