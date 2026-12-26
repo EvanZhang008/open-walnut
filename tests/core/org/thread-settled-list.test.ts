@@ -148,12 +148,33 @@ describe('one write taken back alone', () => {
     await expect(plan(wrote.at, ['bed-z'])).rejects.toMatchObject({ code: 'nothing_to_take_back', message: expect.stringContaining('bed-z') })
   })
 
+  const reword = async (from: string, to: string) => (await runOneShape({ step: 'reword', dryRunAt: (await runOneShape({ dryRun: true, step: 'reword', reword: [{ thread: A, reply: id(2), from, to }] })).at })).at
+  const unword = async (written: string) => { const o = { step: 'reword', written } as const; return (await takeOneShapeBack('all', { ...o, dryRunAt: (await takeOneShapeBack('all', { ...o, dryRun: true })).at })).messages }
+  const first = async () => said((await stored())[0]!)[0]!.text
+
+  it('of two writes on one message the older, asked first, waits for the newer: then it goes back too', async () => {
+    await lay()
+    const one = await reword('One', 'First'), two = await reword('First', 'Last')
+    expect([await unword(one), await first()]).toEqual([{ back: 0, kept_as_now: 1 }, 'Last.'])
+    expect([(await unword(two)).back, await first()]).toEqual([1, 'First.'])
+    expect([(await unword(one)).back, await first()]).toEqual([1, 'One.'])
+  })
+
+  it.each(['alone', 'with its step'])('a mark that was gone from the text again stays gone when a later step on that same text goes back %s', async (how) => {
+    await lay()
+    const was = await text()
+    await write(3)
+    await fsp.writeFile(file, was)
+    const words = await reword('One', 'First')
+    if (how === 'alone') await unword(words)
+    else await takeOneShapeBack('all', { step: 'reword', dryRunAt: (await takeOneShapeBack('all', { step: 'reword', dryRun: true })).at })
+    expect(said((await stored())[0]!).slice(0, 2)).toEqual([reply(2, 'One.'), reply(3, 'Two.')])
+  })
+
   it('another step made on the very text an undone write left goes back to that text, not to what the undone one made', async () => {
     await lay()
     await undo(await write(2))
-    const words = { dryRun: true, step: 'reword', reword: [{ thread: A, reply: id(2), from: 'One', to: 'First' }] } as const
-    const wrote = await runOneShape({ step: 'reword', dryRunAt: (await runOneShape(words)).at }), o = { step: 'reword', written: wrote.at } as const
-    await takeOneShapeBack('all', { ...o, dryRunAt: (await takeOneShapeBack('all', { ...o, dryRun: true })).at })
+    await unword(await reword('One', 'First'))
     expect(said((await stored())[0]!)[0]).toEqual(reply(2, 'One.'))
   })
 })

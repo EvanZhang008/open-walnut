@@ -535,8 +535,12 @@ async function writtenDown(kept: Kept): Promise<{ counts: BackReport['written_do
   }
   return { counts, nodes, of: async (node, name) => {
     // A step taken back is in the file still: the next step on the same copy was made on the copy, not on what that one left.
+    // So was a step made by its name: when an earlier one stands on the same copy, its change was gone from the text again.
     const { stored, stages } = await stagesAt(node, name), { steps } = madeOn(kept.nodes[node]!, name), threads = new Map(keyed(threadsIn(stored)).filter(([, t]) => isRaw(t)));
-    return { threads, undos: (key) => { const t = threads.get(key); return t ? undosOf(t, key, stages.filter((s) => steps.includes(s.step))) : []; } };
+    return { threads, undos: (key) => { 
+      const t = threads.get(key), its = stages.filter((s) => steps.includes(s.step));
+      return t ? [undosOf(t, key, its.filter((s) => !isByName(s.step))), ...its.filter((s) => isByName(s.step)).map((s) => undosOf(t, key, [s]))].flat() : [];
+    } };
   } };
 }
 
@@ -544,6 +548,7 @@ async function writtenDown(kept: Kept): Promise<{ counts: BackReport['written_do
  * Those nodes (`all`: every one written) with what a step did taken back, and what the steps after it did: they are then as
  * that step found them, what an earlier step made still made. `step` not named: the last one that stands on any node.
  * `written` (with its `step`): only what the write that answered this `at` did, and no other write of any step.
+ * A message is known by how it reads: one a later write brought back to just what this one had made of it goes back too.
  */
 export const takeOneShapeBack = (which: readonly string[] | 'all', o: { dryRun?: boolean; dryRunAt?: string; step?: ShapeStep; written?: string; by?: string } = {}): Promise<BackReport> => alone(async () => {
   const t0 = Date.now(), at = new Date(t0).toISOString(), kept = await readKept();
@@ -627,7 +632,8 @@ export const takeOneShapeBack = (which: readonly string[] | 'all', o: { dryRun?:
     };
     if (o.dryRun) undo(isNow); else {
       await rewriteThreads(n, undo);
-      kept.nodes[n] = left.steps.length || left.copies.length ? left : { ...d, undone: at };
+      // One write whose change a later one covers is still to be taken back, once that later one is.
+      if (written === undefined || !moved.kept) kept.nodes[n] = left.steps.length || left.copies.length ? left : { ...d, undone: at };
       await keep(kept);
     }
     if (moved.back) out.nodes.taken_back++; else out.nodes.none++;
