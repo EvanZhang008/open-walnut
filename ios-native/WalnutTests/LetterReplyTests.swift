@@ -980,6 +980,20 @@ final class LetterReplyFieldSessionTests: XCTestCase {
         XCTAssertEqual(box.text, "ready to go")
     }
 
+    /// A reply box's words on their way: the field stands empty and takes none, and nothing the view does
+    /// meanwhile, a composition written back among it, reaches the words the owner keeps.
+    func testWordsOnTheirWayLeaveTheFieldAndStayWithTheOwner() {
+        let (view, controller, box) = makeField()
+        sessionWrote("Three then", into: view)
+        XCTAssertEqual(controller.readNow(fallback: ""), "Three then")
+        controller.empties(sent: "Three then")
+        XCTAssertEqual(view.text, "")
+        XCTAssertEqual(view.delegate?.textView?(view, shouldChangeTextIn: NSRange(location: 0, length: 0), replacementText: "x"), false)
+        sessionWrote("Three then", into: view)
+        XCTAssertEqual(view.text, "", "the echo stays in the field")
+        XCTAssertEqual(box.text, "Three then", "the words the owner keeps are gone before they were taken")
+    }
+
     func testAnEchoOfTheSentWordsIsDroppedAndNewWordsAreKept() async {
         let (view, controller, box) = makeField()
         sessionWrote("please rerun the tests \u{7136}\u{540E}\u{628A}\u{7ED3}\u{679C}\u{53D1}\u{7ED9}\u{6211}", into: view)

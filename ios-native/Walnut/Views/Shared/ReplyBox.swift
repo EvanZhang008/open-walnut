@@ -10,10 +10,9 @@ import UIKit
 /// box names one (`voiceBox`), and a Send.
 ///
 /// Each box keeps its own draft (`ComposerDrafts`, under `draftKey`), never a composer's, so
-/// words typed here never show up in another box. A Send empties the box at once (2026-12-25: his words
-/// stood on the card and still in the field); one that fails puts its words and pictures back, before
-/// what he typed since: `onSend` answers true once they were taken. It never takes the keyboard by
-/// itself: a page shows many of them.
+/// words typed here never show up in another box. A send that fails keeps its words and its
+/// pictures: `onSend` answers true once they were taken. It never takes the keyboard by itself:
+/// a page shows many of them.
 struct ReplyBox: View {
     let placeholder: String
     /// This box's own draft.
@@ -30,9 +29,9 @@ struct ReplyBox: View {
     var voiceBox: String? = nil
     /// A family of drafts kept by count (`ComposerDrafts.trimDrafts`): the newest `kept` stay.
     var draftFamily: (prefix: String, kept: Int)? = nil
-    /// The card it is on has a send on its way, from this box or another, and shows that itself.
+    /// A send of this draft is on its way from another box (one closed and shown again).
     var busy = false
-    /// The line under the box once a send failed (its words and pictures are back in it).
+    /// The line under the box once a send failed (its words and pictures stay in it).
     var failureNote: String? = nil
     /// Words are the answer (an ask card): pictures go with them, never alone. A thread's
     /// Follow up takes a picture with no words, as the web's card does.
@@ -76,7 +75,12 @@ struct ReplyBox: View {
     @State private var fieldRow = OrgThreadFeedHold.fieldKey(UUID().uuidString)
     @State private var focused = false
     @State private var sending = false
+    /// Drawing only: his words were read and are on their way, so the field stands empty and takes none till
+    /// the answer. They stay in the draft (2026-12-25: a second after Send they stood on the card and here).
+    @State private var onItsWay = false
     @State private var failed = false
+    /// The words that went out while he kept writing: the box kept only what came after them.
+    @State private var sentNote: String?
     @State private var pictureNotice: String?
 
     private func trim() {
@@ -93,8 +97,6 @@ struct ReplyBox: View {
     }
 
     private var blocked: Bool { sending || busy }
-    /// Send was pressed and the words are still being read (a dictation finishing): nothing is added to them.
-    private var reading: Bool { sending && drafts.onWay(draftKey) == nil }
 
     /// The keys beside the field show (always, unless `slim`: only while it is in use).
     private var keysShown: Bool {
@@ -128,7 +130,7 @@ struct ReplyBox: View {
         let _ = OrgThreadsPerf.count(.replyBox)
         VStack(alignment: .leading, spacing: 6) {
             if acceptsPictures {
-                ReplyPictureStrip(images: pictures, notice: $pictureNotice, idPrefix: idPrefix, size: 44)
+                ReplyPictureStrip(images: onItsWay ? .constant([]) : pictures, notice: $pictureNotice, idPrefix: idPrefix, size: 44)
             }
             HStack(alignment: .bottom, spacing: 2) {
                 // Slim at rest, the pictures key takes no room (the field runs the box's width), yet
@@ -136,14 +138,14 @@ struct ReplyBox: View {
                 if acceptsPictures {
                     ReplyPictureButton(
                         images: pictures, notice: $pictureNotice, idPrefix: idPrefix,
-                        disabled: reading, onWillPresent: { field.endEditing() }
+                        disabled: blocked, onWillPresent: { field.endEditing() }
                     )
                     .modifier(ReplyBoxKeyShown(shown: keysShown))
                 }
                 fieldWithMic
                 if keysShown {
                     LetterSendButton(
-                        enabled: canSend || (sending && !busy), waiting: (sending && !busy) || gate.isWaiting,
+                        enabled: canSend || sending, waiting: sending || gate.isWaiting,
                         identifier: "\(idPrefix).send", action: { gate.send { waited in send(waited: waited) } }
                     )
                 }
@@ -176,6 +178,12 @@ struct ReplyBox: View {
                     .foregroundStyle(Theme.needsText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("\(idPrefix).returned")
+            } else if let sentNote {
+                Text(sentNote)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("\(idPrefix).sentPart")
             }
         }
         .dictationSendGate(gate)
@@ -221,7 +229,7 @@ struct ReplyBox: View {
         if let voiceBox {
             VoiceDictationField(
                 text: draft, surface: draftKey, box: voiceBox, placement: .beside,
-                blocked: reading, refocus: { if !letsGo { focused = true } }, away: letsGo, micShown: keysShown
+                blocked: blocked, refocus: { if !letsGo { focused = true } }, away: letsGo, micShown: keysShown
             ) { replyField }
         } else {
             replyField
@@ -229,13 +237,13 @@ struct ReplyBox: View {
     }
 
     private var replyField: some View {
-        let text = sent.flatMap { draft.wrappedValue.isEmpty ? .constant($0) : nil } ?? draft
+        let text = onItsWay ? .constant(sent ?? "") : sent.flatMap { draft.wrappedValue.isEmpty ? .constant($0) : nil } ?? draft
         return LetterReplyField(
             text: text, isFocused: $focused, controller: field, maxLines: 4,
             identifier: "\(idPrefix).input", accessibilityLabel: fieldLabel ?? placeholder,
             onPasteImages: acceptsPictures ? { (images: [UIImage]) in paste(images) } : nil,
             onCaretChange: { text, caret in suggest.update(text: text, caret: caret) },
-            roomBelow: roomBelow
+            roomBelow: roomBelow, takesWords: !onItsWay
         )
         .frame(maxWidth: .infinity)
         .overlay(alignment: .topLeading) {
@@ -268,9 +276,8 @@ struct ReplyBox: View {
     }
 
     /// Send what the field shows. `sending` holds from the tap (a dictation can make the read
-    /// wait), so a second tap is the same send. The words leave the box as they go: what he types from then on
-    /// is his next message. They are kept until the owner says they were taken (`ComposerDrafts.onWay`), and
-    /// stand in the box again when they were not.
+    /// wait), so a second tap is the same send. The words stay in the box until the owner says
+    /// they were taken; words typed while it sent stay too, and only what was sent leaves.
     /// `waited`: it ran after a wait for dictated words, whose field was redrawn meanwhile, so
     /// the stored draft (which the words were just added to) is what goes.
     /// `option`: he pressed an option beside it, which sends these words as part of its answer.
@@ -278,44 +285,67 @@ struct ReplyBox: View {
         guard !sending, option != nil || !busy else { return }
         sending = true
         failed = false
-        let key = draftKey
+        sentNote = nil
         Task { @MainActor in
-            defer { sending = false }
+            defer { sending = false; onItsWay = false }
             let shown = waited ? drafts.draft(draftKey) : await field.commitAndRead(fallback: drafts.draft(draftKey))
             let words = shown.trimmingCharacters(in: .whitespacesAndNewlines)
             let images = acceptsPictures ? drafts.images(draftKey) : []
             guard option != nil || sendable(words: words, pictures: images) else { return }
             suggest.attach(draftKey: draftKey)
-            letGo(shown, images)
+            leaves(words)
             let taken = await (option ?? onSend)(suggest.outgoing(words), images)
             AppLog.info("composer", "reply box sent", ["box": idPrefix, "taken": String(taken), "images": String(images.count)])
-            drafts.answered(key)
             guard taken else {
                 failed = true
-                ComposerBar.restoreRefusedDraft(shown, images, draftKey: key, drafts: drafts)
+                field.returns()
                 return
             }
-            drafts.setReturnNote(nil, key: key)
-            // The references only the sent words held go; the ones the box holds now stay.
-            suggest.forgetRefs(notIn: drafts.draft(key))
+            drafts.setReturnNote(nil, key: draftKey)
+            let after = Self.afterReceipt(
+                sent: shown, sentPictures: images.map(\.id),
+                draft: drafts.draft(draftKey), draftPictures: drafts.images(draftKey).map(\.id))
+            if after.words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, after.pictures.isEmpty {
+                field.clear(sent: words)
+                drafts.clear(draftKey)
+                suggest.reset()
+                return
+            }
+            if after.words != drafts.draft(draftKey) {
+                field.replace(with: after.words, caret: (after.words as NSString).length)
+                drafts.setDraft(after.words, key: draftKey)
+            }
+            // The references only the sent words held go; the ones still in the box stay.
+            suggest.forgetRefs(notIn: after.words)
+            drafts.setImages(drafts.images(draftKey).filter { after.pictures.contains($0.id) }, key: draftKey)
+            if after.remainder { sentNote = "Sent: \u{201C}\(Self.clip(words))\u{201D}. What you wrote after it is still here." }
         }
     }
 
-    /// Empties the box of what goes, the field on screen too, but for what he added after it.
-    private func letGo(_ shown: String, _ images: [SelectedImage]) {
-        let rest = Self.afterSend(sent: shown, draft: drafts.draft(draftKey))
-        field.clear(sent: shown)
-        drafts.sendOff(shown, key: draftKey, rest: rest, pictures: drafts.images(draftKey).filter { p in !images.contains { $0.id == p.id } })
-        if !rest.isEmpty { field.replace(with: rest, caret: (rest as NSString).length) }
-        suggest.closeList()
+    /// The words just read go out of sight till the answer (`onItsWay`).
+    private func leaves(_ words: String) {
+        onItsWay = true
+        field.empties(sent: words)
     }
 
-    /// What the box keeps as `sent` goes: what he wrote after it while a dictation was read, never the part
-    /// that goes (2026-11-08 review, round 3: "Approve" sent, " and ship it" added on the way, and the next
-    /// Send sent "Approve" a second time). Words that do not start with the sent ones are newer and stay whole. Pure.
-    nonisolated static func afterSend(sent: String, draft: String) -> String {
-        guard !sent.isEmpty, draft.hasPrefix(sent) else { return draft }
-        return String(draft.dropFirst(sent.count).drop { $0 == " " || $0 == "\n" || $0 == "\t" })
+    /// What the draft keeps once the owner took `sent`: what he wrote after it, never the part
+    /// that went out (2026-11-08 review, round 3: "Approve" sent, " and ship it" added on the
+    /// way, and the next Send sent "Approve" a second time). Words that do not start with the
+    /// sent ones are newer words of his and stay whole; the pictures that went out leave the
+    /// draft. `remainder`: the draft kept only what came after the sent words.
+    nonisolated static func afterReceipt(sent: String, sentPictures: [UUID], draft: String, draftPictures: [UUID])
+        -> (words: String, pictures: [UUID], remainder: Bool) {
+        let pictures = draftPictures.filter { !sentPictures.contains($0) }
+        guard !sent.isEmpty, draft.hasPrefix(sent) else { return (draft, pictures, false) }
+        let rest = String(draft.dropFirst(sent.count))
+        let trimmed = String(rest.drop { $0 == " " || $0 == "\n" || $0 == "\t" })
+        return (trimmed, pictures, !trimmed.isEmpty)
+    }
+
+    /// The sent words the receipt quotes, never a code or a password (CredentialText).
+    static func clip(_ words: String) -> String {
+        let one = CredentialText.credentialFreeHead(words).trimmingCharacters(in: .whitespacesAndNewlines)
+        return one.count > 60 ? String(one.prefix(60)) + "\u{2026}" : one
     }
 }
 

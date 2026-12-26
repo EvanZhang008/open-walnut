@@ -26,6 +26,7 @@ const CHOKE_POINTS: Array<[file: string, fn: string]> = [
   ['ios-native/Walnut/Views/Org/OrgThreadModel.swift', 'quote'],
   ['ios-native/Walnut/Views/Org/OrgKeysBelow.swift', 'firstWords'],
   ['ios-native/Walnut/Views/Sessions/SavedMessagesStrip.swift', 'oneLine'],
+  ['ios-native/Walnut/Views/Shared/ReplyBox.swift', 'clip'],
   ['ios-native/Walnut/Talk/TalkSession.swift', 'preview'],
   ['ios-native/Walnut/API/ModelsWave2.swift', 'rowText'],
   ['ios-native/Walnut/Demo/DemoServerRoutes.swift', 'titleFrom'],
@@ -147,6 +148,7 @@ describe('credential rule on the phone', () => {
     for (const known of [
       'ios-native/Walnut/Views/Sessions/SavedMessagesStrip.swift#snippet',
       'ios-native/Walnut/Talk/TalkSession.swift#preview',
+      'ios-native/Walnut/Views/Shared/ReplyBox.swift#clip',
       'ios-native/Walnut/Demo/DemoServerRoutes.swift#titleFrom',
     ]) expect([...found]).toContain(known)
     expect(missing, 'apply CredentialText.credentialFreeHead, or list it in NOT_A_MESSAGE_COPY with why').toEqual([])

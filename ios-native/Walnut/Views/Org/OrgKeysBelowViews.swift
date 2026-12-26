@@ -74,7 +74,7 @@ struct OrgDraftWatch: View {
     @State private var drafts = ComposerDrafts.shared
 
     var body: some View {
-        let holds = keys.contains { !drafts.draft($0).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !drafts.images($0).isEmpty || drafts.onWay($0) != nil }
+        let holds = keys.contains { !drafts.draft($0).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !drafts.images($0).isEmpty }
         Color.clear
             .frame(width: 0, height: 0)
             .onChange(of: holds, initial: true) { _, now in onChange(now) }

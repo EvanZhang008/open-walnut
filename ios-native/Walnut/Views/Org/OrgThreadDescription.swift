@@ -110,8 +110,7 @@ struct OrgThreadDescriptionRow: View {
         VStack(alignment: .trailing, spacing: 6) {
             ReplyBox(placeholder: "Describe this thread", draftKey: draftKey, idPrefix: "org.thread.description",
                      acceptsPictures: false, voiceBox: "thread-description",
-                     failureNote: "Not saved. Your words are still here.", letsGo: saving, focusRequest: focus,
-                     sent: saving ? ComposerDrafts.shared.onWay(draftKey) : nil) { written, _ in
+                     failureNote: "Not saved. Your words are still here.", letsGo: saving, focusRequest: focus) { written, _ in
                 if let words = Self.saved(written, from: base) {
                     saving = true
                     defer { saving = false }

@@ -47,6 +47,8 @@ struct LetterReplyField: UIViewRepresentable {
     var onCaretChange: ((String, Int) -> Void)?
     /// The height of what stands under the field and is read with it (`KeyboardRevealing.roomBelow`).
     var roomBelow: CGFloat = 0
+    /// Off: the field keeps the keyboard and lets no word in (the ones it held are on their way).
+    var takesWords = true
 
     func makeUIView(context: Context) -> UITextView {
         let view = PictureTextView()
@@ -94,6 +96,14 @@ struct LetterReplyField: UIViewRepresentable {
         view.followFocus { isFocused }
     }
 
+    /// This field with its words out of sight and none taken.
+    func emptied() -> Self {
+        var field = self
+        field._text = .constant("")
+        field.takesWords = false
+        return field
+    }
+
     /// Top and bottom inset: one line of body text at the default size makes a
     /// 44pt field, the height of the mic and send targets beside it.
     static let verticalInset: CGFloat = 11
@@ -126,6 +136,10 @@ struct LetterReplyField: UIViewRepresentable {
         var settingText = false
 
         init(_ parent: LetterReplyField) { self.parent = parent }
+
+        func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            parent.takesWords
+        }
 
         func textViewDidChange(_ textView: UITextView) {
             if dropEcho(textView) { return }
@@ -320,15 +334,34 @@ final class LetterReplyFieldController {
         return last
     }
 
+    private func dropsEcho(of sent: String) {
+        coordinator?.echoOf = sent
+        coordinator?.echoGuardUntil = Date().addingTimeInterval(Self.echoWindow)
+    }
+
     /// Empty the field (the view itself, not just the binding) and guard it for
     /// `echoWindow` against the sent words being written back.
     func clear(sent: String) {
-        coordinator?.echoOf = sent
-        coordinator?.echoGuardUntil = Date().addingTimeInterval(Self.echoWindow)
+        dropsEcho(of: sent)
         guard let view = textView else { return }
         if view.markedTextRange != nil { view.unmarkText() }
         view.text = ""
         if let coordinator, !coordinator.parent.text.isEmpty { coordinator.parent.text = "" }
+    }
+
+    /// The words just read leave his sight while they are on their way: the owner keeps them, and nothing the
+    /// view does meanwhile reaches them. A composition's input session ends, as after `clear`, so it cannot
+    /// write them back.
+    func empties(sent: String) {
+        dropsEcho(of: sent)
+        if let coordinator { coordinator.parent = coordinator.parent.emptied() }
+        textView?.text = ""
+        if committedComposition { endEditing() }
+    }
+    /// They did not go, and the owner draws them again: they are no echo.
+    func returns() {
+        coordinator?.echoGuardUntil = nil
+        if let view = textView, view.markedTextRange != nil { view.unmarkText() }
     }
 
     /// Where the caret is (UTF-16) when the field on screen shows `text`, for a pick from the
