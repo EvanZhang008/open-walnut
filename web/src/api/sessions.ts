@@ -271,8 +271,6 @@ export interface SessionHistoryResult {
   windowed?: boolean;
   /** The server answered from the page it fetched before the click, with no ask of the chat's host. */
   held?: boolean;
-  /** With `held`: the host's name, for the line that says it is still being read. */
-  heldFrom?: string;
   /** With `held`: the mark of the ask the server made of that host for the question that follows; sent back with it. */
   heldAsk?: string;
   /** The session's TRUE first user message (server computes it from the full
@@ -499,7 +497,6 @@ async function fetchSessionHistoryRaw(
     snapshot?: string;
     windowed?: boolean;
     held?: boolean;
-    heldFrom?: string;
     heldAsk?: string;
     initialUserText?: string;
     total?: number;
@@ -544,7 +541,7 @@ async function fetchSessionHistoryRaw(
     staleReason: res.staleReason,
     ...(typeof res.loading?.from === 'string' ? { loading: { from: res.loading.from } } : {}),
     windowed: res.windowed,
-    ...(res.held ? { held: true, heldFrom: res.heldFrom, heldAsk: res.heldAsk } : {}),
+    ...(res.held ? { held: true, heldAsk: res.heldAsk } : {}),
     firstPaintSource: res.firstPaintSource,
     snapshot: res.snapshot,
     initialUserText: res.initialUserText,

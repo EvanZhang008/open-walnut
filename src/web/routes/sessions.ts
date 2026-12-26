@@ -2055,9 +2055,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     const finishedAgentIdSet = new Set<string>()
     let fromRemote: { L: typeof import('../../core/history-remote/loading.js'); remote: boolean } | null = null
     let copyHeld = false
-    /** With a held answer: the mark of the ask made ahead for the page's question, and its host's name. */
+    /** The mark of the ask made ahead for the page's question, given with a held answer. */
     let heldAsk: string | undefined
-    let heldFrom: Promise<string> | undefined
     // The copy `copyHeld` found (history-copy-first.ts): what a cut read answers, and nothing else.
     let shownCopy: SessionHistoryMessage[] | undefined
     // The arguments of the read below; the copy shown first is the kept answer of the same.
@@ -2131,7 +2130,6 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         : await boundHostRead(record?.host, readHistory, ceiling())
       // Answered from what this side holds: its host is asked now what the page asks it next (history-held-question.ts).
       if (record?.host && steps?.fromHeld() && !res.destroyed) {
-        heldFrom = hostDisplayNameFor(record.host)
         const { mark, ended } = askAhead(sessionId, record.host, Date.now() + requestReadWait(Date.now()).answerByMs, () => readOpenHistory(sessionId, record, { tailed: !!coldRead, turns: 0 }))
         steps.askedAhead(ended)
         heldAsk = mark
@@ -2605,7 +2603,6 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         forkBoundaryIndex: adjustedForkBoundary, earlierInSource, initialUserText, finishedAgentIds,
       }, viewRead)
     }
-    const heldName = await heldFrom
     steps?.mark('shaped')
     res.json({
       // Full payloads carry the flag too — a client that first loads mid-flight must
@@ -2621,8 +2618,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // silently hiding the button (the full fetch it triggers bypasses the
       // windowed cache and does the real read).
       ...(historyWindowed ? { windowed: true } : {}),
-      // Answered with no ask of its host: the page asks for what is new at once, and names the host while that takes long.
-      ...(heldName !== undefined ? { held: true, heldFrom: heldName, heldAsk } : {}),
+      // Answered with no ask of its host: the page asks for what is new at once.
+      ...(heldAsk !== undefined ? { held: true, heldAsk } : {}),
       ...(forkedFromSessionId ? { forkedFromSessionId } : {}),
       ...(adjustedForkBoundary != null ? { forkBoundaryIndex: adjustedForkBoundary } : {}),
       ...(earlierInSource !== undefined ? { earlierInSource } : {}),

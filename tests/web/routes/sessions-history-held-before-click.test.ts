@@ -34,12 +34,6 @@ vi.mock('../../../src/core/sessions/history-held-question.js', async (orig) => {
   const real = await orig<typeof import('../../../src/core/sessions/history-held-question.js')>()
   return { ...real, askAhead: ((sid, host, by, read) => askingAhead.run(true, () => real.askAhead(sid, host, by, read))) as typeof real.askAhead }
 })
-/** Each read of the host's name for a page, and how many asks ahead there were then. */
-const named = vi.hoisted(() => ({ asksThen: [] as number[], asks: () => 0 }))
-vi.mock('../../../src/core/hosts/host-display-name.js', async (orig) => {
-  const real = await orig<typeof import('../../../src/core/hosts/host-display-name.js')>()
-  return { ...real, hostDisplayNameFor: (host: string) => { named.asksThen.push(named.asks()); return real.hostDisplayNameFor(host) } }
-})
 /** A slow disk: the kept copies' load takes this long. */
 const disk = vi.hoisted(() => ({ ms: 0 }))
 vi.mock('../../../src/core/sessions/host-history-kept-disk.js', async (orig) => {
@@ -70,6 +64,7 @@ import { flushKeptAnswers } from '../../../src/core/sessions/host-history-kept-d
 import { DISK_LOAD_MS, heldFromDisk, kept } from '../../../src/core/sessions/host-history-kept.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { ReadProgress, creditCurrentRead, currentReadAsk, runWithReadAsk, runWithReadProgress } from '../../../src/core/hosts/read-progress.js'
+import { POLLED_HOST_READ_MS } from '../../../src/core/hosts/polled-read-wait.js'
 import { resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js'
 import { _resetHistoryViewsForTesting, readHistoryView, readHistoryViewMeta } from '../../../src/core/history-view-snapshot.js'
 import { _resetProbeKeepsForTesting } from '../../../src/core/sessions/host-history-probe-keep.js'
@@ -234,15 +229,14 @@ describe('the open of a chat whose page is held', () => {
     const sid = await opened(await chat())
     const got = await get(sid)
     expect(link.asks()).toEqual([])
-    // Named, for the page to say while its question goes unanswered.
-    expect(got.body).toMatchObject({ held: true, heldFrom: HOST })
+    expect(got.body).toMatchObject({ held: true })
     expect(got.line).toMatchObject({ held: 'used' })
     expect(got.line).not.toHaveProperty('asks')
     expect(got.texts).toEqual(await ofHost(sid))
     link.reset()
     expect((await news(sid, got.body)).body).toMatchObject({ delta: true, messages: [] })
     expect(link.asks()).toHaveLength(1)
-    expect(await get(sid, { tail: '400', turns: '10', loadingOk: '1' }).then((r) => r.body)).not.toHaveProperty('heldFrom')
+    expect(await get(sid, { tail: '400', turns: '10', loadingOk: '1' }).then((r) => r.body)).not.toHaveProperty('held')
   })
 
   describe('the page\'s question after it is answered by the host, as served (an answer stands two seconds for the next read)', () => {
@@ -546,13 +540,29 @@ describe('the page\'s question asked ahead, as the held page is handed over', ()
     })()
     link.holdAnswers()
     const ask = (mark?: string) => request(app).get(`/api/sessions/${sid}/history`).query({ tail: '400', since: String(shown.cursor), loadingOk: '1', staleOk: '1', fromHost: '1', ...(mark ? { ahead: mark } : {}) })
+    const from = Date.now()
     const [joined, own] = await Promise.all([ask(shown.heldAsk), ask()])
+    // No sooner than any read of a chat whose rows are on the page: it is what the page says it by.
+    expect(Date.now() - from).toBeGreaterThanOrEqual(POLLED_HOST_READ_MS - 50)
     expect(joined.body).toMatchObject({ loading: { from: HOST } })
     expect([joined.status, joined.body]).toEqual([own.status, own.body])
     expect(link.asks()).toHaveLength(1)
     ahead.reset()
     link.reset()
   }, 20_000)
+
+  it('a host slow to answer, within what a request waits: the question is given the answer, nothing said of loading', async () => {
+    const { sid, shown } = await (async () => {
+      const id = await opened(await chat())
+      await write(id, 5)
+      const release = ahead.holdAnswers()
+      setTimeout(release, 1_500)
+      return { sid: id, shown: (await click(id)).body }
+    })()
+    const got = await request(app).get(`/api/sessions/${sid}/history`).query({ tail: '400', since: String(shown.cursor), loadingOk: '1', staleOk: '1', fromHost: '1', ahead: shown.heldAsk })
+    expect(got.body.loading).toBeUndefined()
+    expect(got.body.messages).toHaveLength(2)
+  })
 
   it('is asked only after a held page: an open its host answered, an older page of this app, and a chat of this machine have none', async () => {
     const sid = await chat()
@@ -614,13 +624,6 @@ describe('the page\'s question asked ahead, as the held page is handed over', ()
       expect(ahead.asks()).toEqual([])
       expect(_asksAheadForTesting()).toBe(0)
     } finally { disk.ms = 0; server.close() }
-  })
-
-  it('the host\'s name is read beside the ask, not once the rows are ready', async () => {
-    const sid = await opened(await chat())
-    Object.assign(named, { asksThen: [], asks: _asksAheadForTesting })
-    try { expect((await click(sid)).body).toMatchObject({ held: true, heldFrom: HOST }) } finally { named.asks = () => 0 }
-    expect(named.asksThen).toEqual([0])
   })
 
   it('a question still waiting when the server stops: the open\'s line is written all the same', async () => {

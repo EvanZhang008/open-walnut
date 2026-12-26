@@ -61,12 +61,6 @@ async function fetchJoiningLoad(
   }
 }
 
-/** How long the question after a held page may go unanswered before the page says its host is still being read. */
-const HELD_QUIET_MS = 1_000;
-/** The same, for an open whose host's copy the server would have answered in its place, saying so, had it held no
- *  page (COPY_HELD_READ_MS, src/core/hosts/polled-read-wait.ts): it is said as soon, and as seldom. */
-const COPY_QUIET_MS = 400;
-
 /** Whether a row the host answered again says something else than the one held. */
 function revisedDiffer(held: readonly SessionHistoryMessage[], revised: readonly SessionHistoryMessage[] | undefined): boolean {
   // Not by its thread lines, which such an answer carries apart from the row (row-lines.ts).
@@ -755,23 +749,21 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
      * what the server heard and a look at the file moments before. What came since is asked of the host at
      * once, from the rows just handed over (the server asked it ahead, under the mark `heldAsk`). Nothing
      * new: nothing on the page moves. Else the answer itself is laid on them, as a turn end's is: what a
-     * held page lacked comes one trip to the host after the click, as without one. Unanswered for
-     * `quietMs`, the page says its host is still being read.
+     * held page lacked comes one trip to the host after the click, as without one. Its page is on the
+     * screen, so a slow answer is said as for any chat that has its rows: once the server answers
+     * "still loading" at its request ceiling (takeDelta), and never before.
      * The open's line is written once the host said it, and says a page that was short.
      */
-    const landed = (current: OpenCurrentRecorder, result: SessionHistoryResult, before: readonly SessionHistoryMessage[], folded: { messages: SessionHistoryMessage[]; cursor: number }, quietMs: number) => {
+    const landed = (current: OpenCurrentRecorder, result: SessionHistoryResult, before: readonly SessionHistoryMessage[], folded: { messages: SessionHistoryMessage[]; cursor: number }) => {
       const change = rowsChange(before, folded.messages, 'current');
       if (!result.held) { current(change, afterRowsCommit); return; }
       const ask = heldPageRef.current = current.held(change, afterRowsCommit);
-      const from = result.heldFrom;
-      let said = false;
-      const quiet = setTimeout(() => { if (!cancelled && from) { said = true; setLoadingFrom(from); } }, quietMs);
       const rows = folded.messages;
       const anchor = computeHistoryAnchor(rows);
       fetchSessionHistory(sessionId, {
         since: folded.cursor, anchorMsgId: anchor.anchorMsgId, anchorTail: anchor.anchorTail,
         reviseIds: collectUnsettledIds(rows), tail: refreshTail(rows.length), signal: controller.signal, fromHost: true, ahead: result.heldAsk,
-      }).finally(() => { clearTimeout(quiet); if (said && !cancelled) setLoadingFrom(null); }).then((now) => {
+      }).then((now) => {
         if (cancelled) return;
         if (!now.stale) {
           const same = now.delta && now.messages.length === 0 && !revisedDiffer(rows, now.revisedMessages);
@@ -872,7 +864,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           adoptOffset(folded.messages.length, folded.cursor, result.windowed, folded.kept);
           const before = messagesRef.current;
           setMessages(folded.messages);
-          landed(current, result, before, folded, HELD_QUIET_MS);
+          landed(current, result, before, folded);
           setForkBoundaryIndex(foldedBoundary(result, folded));
           setEarlierInSource(foldedEarlier(result, folded));
           if (readable) stage('historyAdopted');
@@ -1038,7 +1030,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
                 noteOlderSource(result, folded);
                 const readable = noteReady(folded.messages, 'network');
                 setMessages(folded.messages);
-                landed(current, result, before, folded, p1Count < HISTORY_TAIL_LIMIT ? COPY_QUIET_MS : HELD_QUIET_MS);
+                landed(current, result, before, folded);
                 if (readable) stage('historyAdopted');
                 setForkBoundaryIndex(foldedBoundary(result, folded));
                 setEarlierInSource(foldedEarlier(result, folded));

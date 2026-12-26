@@ -72,9 +72,9 @@ describe('which reads ask for the replies as written', () => {
   })
 })
 
-it('a page held before the click hands on its host and the mark its question goes back with', async () => {
-  mocks.apiGet.mockImplementation(async () => ({ messages: structuredClone(PLAIN), cursor: 2, held: true, heldFrom: 'shed', heldAsk: 'mark-1' }))
-  expect(await fetchSessionHistory(SID, { tail: 400, heldOk: true })).toMatchObject({ held: true, heldFrom: 'shed', heldAsk: 'mark-1' })
+it('a page held before the click hands on the mark its question goes back with', async () => {
+  mocks.apiGet.mockImplementation(async () => ({ messages: structuredClone(PLAIN), cursor: 2, held: true, heldAsk: 'mark-1' }))
+  expect(await fetchSessionHistory(SID, { tail: 400, heldOk: true })).toMatchObject({ held: true, heldAsk: 'mark-1' })
 })
 
 describe('a chat found to be drawn plain while its whole read is out', () => {

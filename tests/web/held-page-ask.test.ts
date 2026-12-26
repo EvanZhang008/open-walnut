@@ -2,11 +2,12 @@
  * The page's half of a chat held by the server before the click (core/sessions/history-held-before-click.ts):
  * an open says it takes such an answer, and asks the host at once what came since (`held`). Nothing new
  * moves nothing on the page; anything new, or a row that says something else, is laid on it from that one
- * answer. No answer for a moment is said on the page. A read that rebuilds the chat never takes a held answer.
+ * answer. A slow answer is said on the page when the server says it, never before. A read that rebuilds the chat never takes a held answer.
  * Rendered the way tests/web/turn-end-read-hook.test.ts renders the hook.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
+import { POLLED_HOST_READ_MS } from '../../src/core/hosts/polled-read-wait.js'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
@@ -30,7 +31,7 @@ vi.mock('@/api/sessions', () => ({
     if (opts.since !== undefined) return (fake.news.shift() ?? (() => ({ messages: [], cursor: opts.since, delta: true })))()
     if (fake.wholeMs) await new Promise((r) => setTimeout(r, fake.wholeMs))
     if (fake.down) return { messages: fake.open.messages, stale: true, staleReason: 'away' }
-    return { messages: fake.open.messages, cursor: fake.open.messages.length, total: fake.open.messages.length, delta: false, ...(fake.open.held && opts.heldOk ? { held: true, heldFrom: 'the greenhouse', heldAsk: `mark-${fake.asks.length}` } : {}) }
+    return { messages: fake.open.messages, cursor: fake.open.messages.length, total: fake.open.messages.length, delta: false, ...(fake.open.held && opts.heldOk ? { held: true, heldAsk: `mark-${fake.asks.length}` } : {}) }
   },
   fetchSessionHistoryBefore: async () => ({ messages: [], reachedStart: true }),
 }))
@@ -89,6 +90,8 @@ const open = async (sid = 's-1', version = 0) => { await act(async () => { root.
 /** The host's answer, `ms` after it was asked. */
 const after = (ms: number, v: unknown) => () => new Promise((r) => setTimeout(() => r(v), ms))
 const nothingNew = { messages: [], cursor: 2, delta: true }
+/** What the server answers a question its host has not answered by the request ceiling. */
+const stillLoading = after(POLLED_HOST_READ_MS, { messages: [], delta: true, stale: true, staleReason: 'slow', loading: { from: 'the greenhouse' } })
 const deltas = () => fake.asks.filter((a) => a.since !== undefined)
 
 describe('an open answered from a held page', () => {
@@ -145,67 +148,39 @@ describe('an open answered from a held page', () => {
     expect(fake.line).toEqual(['held', 'short', 'read changed'])
   })
 
-  describe('its host quiet', () => {
-    const whole = { messages: [row('u-1'), row('a-1')], cursor: 2, total: 2, delta: false }
-    it('says the chat is still being read, no later than an open with nothing held does, until the answer is in', async () => {
+  describe('its host slow', () => {
+    it.each([
+      ['a chat this page has none of', false, nothingNew],
+      ['a chat this page has a copy of', true, nothingNew],
+      ['a page that lacked rows', false, { messages: [row('u-2')], cursor: 3, delta: true }],
+    ])('an answer that takes a second and a half is said nowhere: %s', async (_what, copy, news) => {
       says = []
-      fake.news = [after(3_000, nothingNew)]
+      if (copy) fake.cached = { messages: [row('u-1'), row('a-1')], msgCount: 2 }
+      fake.news = [after(1_500, news)]
       await open()
-      await wait(250)
-      expect(says.at(-1)).toBe(null)
-      await wait(150)
-      expect(says.at(-1)).toBe('the greenhouse')
+      const before = draws
+      await wait(1_300)
+      expect(draws).toBe(before)
+      await wait(5_000)
+      expect(says).toEqual([null])
+      expect(shown).toHaveLength(2 + news.messages.length)
+      expect(deltas()).toHaveLength(1)
+    })
+
+    it('no answer by the server\'s ceiling: said then, as for any chat with its rows on the page, until the read it joins is in', async () => {
+      says = []
+      fake.news = [stillLoading]
+      await open()
+      await wait(POLLED_HOST_READ_MS - 200)
+      expect(says).toEqual([null])
+      expect(shown).toEqual(['u-1', 'a-1'])
+      fake.wholeMs = 2_000
+      fake.open.messages = [row('u-1'), row('a-1'), row('u-2')]
+      await wait(200)
+      expect(says).toEqual([null, 'the greenhouse'])
       expect(shown).toEqual(['u-1', 'a-1'])
       await wait(3_000)
       expect(says).toEqual([null, 'the greenhouse', null])
-      expect(fake.line).toEqual(['held', 'same'])
-    })
-
-    it('over the page\'s own copy, a second after it asked', async () => {
-      says = []
-      fake.cached = { messages: whole.messages, msgCount: 2 }
-      fake.news = [after(3_000, nothingNew)]
-      await open()
-      await wait(800)
-      expect(says.at(-1)).toBe(null)
-      await wait(200)
-      expect(says.at(-1)).toBe('the greenhouse')
-      await wait(3_000)
-      expect(says.at(-1)).toBe(null)
-    })
-
-    it('is counted from its question: a held page that came late itself says nothing when the answer came in time', async () => {
-      says = []
-      fake.wholeMs = 300
-      fake.news = [after(300, nothingNew)]
-      await open()
-      await wait(2_000)
-      expect(fake.line).toEqual(['held', 'same'])
-      expect(says).toEqual([null])
-    })
-
-    it('says nothing when the answer came in time, nor in a chat left meanwhile', async () => {
-      says = []
-      fake.news = [after(200, nothingNew), after(3_000, nothingNew)]
-      await open()
-      await wait(2_000)
-      expect(says).toEqual([null])
-      await open('s-2')
-      fake.open.held = false
-      await open('s-3')
-      await wait(2_000)
-      expect(says).toEqual([null])
-    })
-
-    it('goes on saying so while the server still waits for it, and the read it joins ends it', async () => {
-      says = []
-      fake.news = [after(1_500, { messages: [], delta: true, stale: true, staleReason: 'slow', loading: { from: 'the greenhouse' } })]
-      await open()
-      fake.open.messages = [row('u-1'), row('a-1'), row('u-2')]
-      await wait(1_300)
-      expect(says.filter((w) => w === null)).toHaveLength(1)
-      await wait(3_000)
-      expect(says.at(-1)).toBe(null)
       expect(shown).toEqual(['u-1', 'a-1', 'u-2'])
       expect(fake.line).toEqual(['held', 'failed', 'read changed'])
     })
@@ -319,12 +294,14 @@ describe('an open answered from a held page', () => {
     expect(fake.line).toEqual(['held', 'failed', 'read changed'])
   })
 
-  it('a turn that ends while its question is out: the turn is read once, none twice, and the loading line goes', async () => {
+  it('a turn that ends while the host is still being read: the turn is shown once, and the loading line goes', async () => {
     says = []
     const both = { messages: [row('u-2'), row('a-2')], cursor: 4, delta: true }
-    fake.news = [after(3_000, both), after(300, both)]
+    // Its question told "still loading", and the whole read that follows out when the turn ends.
+    fake.news = [stillLoading, after(300, both)]
     await open()
-    await wait(500)
+    fake.wholeMs = 3_000
+    await wait(POLLED_HOST_READ_MS)
     expect(says.at(-1)).toBe('the greenhouse')
     await act(async () => { root.render(createElement(Chat, { sid: 's-1', version: 1 })) })
     await wait(400)
@@ -334,6 +311,16 @@ describe('an open answered from a held page', () => {
     await wait(5_000)
     expect(shown).toEqual(['u-1', 'a-1', 'u-2', 'a-2'])
     expect(says.at(-1)).toBe(null)
+    expect(deltas()).toHaveLength(2)
+  })
+
+  it('a turn that ends while its question is still out: the turn is read once, none twice', async () => {
+    const both = { messages: [row('u-2'), row('a-2')], cursor: 4, delta: true }
+    fake.news = [after(1_000, both), after(300, both)]
+    await open()
+    await act(async () => { root.render(createElement(Chat, { sid: 's-1', version: 1 })) })
+    await wait(3_000)
+    expect(shown).toEqual(['u-1', 'a-1', 'u-2', 'a-2'])
     expect(deltas()).toHaveLength(2)
   })
 
