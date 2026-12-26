@@ -106,6 +106,16 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   })
 })
 
+describe('a question asked in its message alone', () => {
+  it('is served as its words, said once, with its choices', () => {
+    const r = { name: 'A1', id: 'rp-1', at: ago(5), filedAt: ago(5), kind: 'ask', from: 'ask', text: `${WHY} ${Q}`, askId: 'ask-1', options: ['Larch', 'Oak'], undecided: true, keptOpen: ago(4) }
+    const t = { id: ID, title: 'Raised bed', state: 'answered', reply: LATER, messages: [{ id: 'tm-1', at: ago(9), text: 'How?', via: 'chat', replies: [r] }] }
+    const s = servedAsking(t) as Raw
+    expect([s.state, s.ask, s.reply, s.options.length]).toEqual(['needs', undefined, `${WHY} ${Q}`, 2])
+    expect(asStored(s)).toEqual(t)
+  })
+})
+
 describe('cards served as they are', () => {
   const r = { name: 'A1', id: 'rp-1', at: ago(5), filedAt: ago(5), kind: 'ask', from: 'ask', text: WHY, ask: Q, askId: 'ask-1', options: ['Larch', 'Oak'], undecided: true, keptOpen: ago(4) }
   const t = { id: ID, title: 'Raised bed', state: 'answered', messages: [{ id: 'tm-1', at: ago(9), text: 'How?', via: 'chat', replies: [r] }] }

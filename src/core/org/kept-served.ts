@@ -36,8 +36,9 @@ export type StoredAs = Record<string, unknown>;
 export function servedAsking<T extends object>(t: T): T {
   const kept = keptQuestion(t as Card);
   if (!kept) return t;
-  const { r } = kept, ask = r.ask?.trim() || r.text.trim();
-  if (!ask) return t;
+  // A question put in its message's words alone has no line of its own (`ask`), as on a card stored in needs: said as one it would stand twice.
+  const { r } = kept, ask = r.ask?.trim() || undefined;
+  if (!ask && !r.text.trim()) return t;
   // The question's own id in each: the app keeps a pressed choice's keys off by its ids, and the next question may offer the same words.
   const options = choicesOf(r).map((c, i) => ({ ...c, id: `${r.id ?? r.at}-${c.id ?? i + 1}` }));
   const says: Record<string, unknown> = {
