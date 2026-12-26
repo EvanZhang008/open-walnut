@@ -130,6 +130,9 @@ export class Edit {
   /** The request of the newest message the node has read, else the first post's: what its words answer when they name nothing. With none read, the newest. */
   latestRead(): string | null { return this.newest((m) => !unreadByNode(m)) ?? this.latest(); }
 
+  /** The request of his newest message by `at`, else the first post's, else his first: where words of that time stand, never under a question he asked after them. */
+  askedBy(at: string): string | null { return this.newest((m) => m.at <= at) ?? this.keys()[0] ?? null; }
+
   private newest(ok: (m: Msg) => boolean): string | null {
     for (let i = this.msgs.length - 1; i >= 0; i--) { const m = this.msgs[i]!; if (m.req !== undefined && ok(m)) return requestKey(m.req, m.reqNode); }
     const o = this.opener;

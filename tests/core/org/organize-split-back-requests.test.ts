@@ -316,10 +316,10 @@ describe('a merge Organize applied, taken back with the requests layer on', () =
     await store.mergeThread(node, FROM, INTO, `task:${node}`, { carry: true, undo: true })
     const filed = everyReply(await threads(node)).find(([, , text]) => text === FIRST)!
     const NEW = 'NEW RESULT: the breaker was replaced and the heater holds.'
-    // The write layer puts new words into the newest unread reply and keeps its id (thread-requests-replies.ts fileOne): here, by hand.
+    // The write layer puts new words into the newest unread reply and keeps its id (thread-requests-replies.ts fileOne), and they are the card's summary: here, by hand.
     const rewrite = (rs?: Reply[]) => rs?.map((r) => (r.id === filed[1] ? { ...r, text: NEW } : r))
     await store.writeThreadsFor(node, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id !== INTO ? t : {
-      ...t, messages: t.messages.map((m) => ({ ...m, ...((m as unknown as { replies?: Reply[] }).replies ? { replies: rewrite((m as unknown as { replies?: Reply[] }).replies) } : {}) })),
+      ...t, reply: NEW, replyAt: new Date().toISOString(), messages: t.messages.map((m) => ({ ...m, ...((m as unknown as { replies?: Reply[] }).replies ? { replies: rewrite((m as unknown as { replies?: Reply[] }).replies) } : {}) })),
     } as OrgThread)) }, out: null }), { move: true })
     expect(everyReply(await threads(node)).filter(([, id]) => id === filed[1]).map(([, , text]) => text)).toEqual([NEW])
     await splitBack(node, INTO, FROM, `task:${node}`)

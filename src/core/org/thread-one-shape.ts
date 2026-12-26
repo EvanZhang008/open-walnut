@@ -143,7 +143,9 @@ export function takenBack(t: Raw, was: Raw, made: Raw, joined: readonly Joined[]
     const replies: unknown[] = h.replies.flatMap((r: unknown): unknown[] => {
       if (!isRaw(r)) return [r];
       const [o, m] = [old, left].map((x) => x.get(placeOf(h.id, r)));
-      if (m && !o) { if (same(r, m)) { back++; return []; } kept++; return [r]; }
+      // A summary's words go only while the summary still says them: once a newer one stands there, this message is all that does.
+      const alone = (): boolean => r.from === 'summary' && r.at === made.replyAt && !same(t.reply, made.reply);
+      if (m && !o) { if (same(r, m) && !alone()) { back++; return []; } kept++; return [r]; }
       if (!o || !m || same(o, m)) return [r];
       if (same(r, m)) { back++; return [o]; }
       if (!same(r, o)) kept++;

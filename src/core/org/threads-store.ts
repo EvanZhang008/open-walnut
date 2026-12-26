@@ -1656,6 +1656,8 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
   const { from, to, threadId, by, why } = input;
   const kind = input.kind ?? 'work';
   if (from.task === to.task) throw new ThreadError('same_node', 409, `Thread ${threadId} is already on ${to.title}'s Threads.`);
+  /** The way back is an Undo, on both nodes. */
+  const undo = input.back ? { back: true as const } : {};
   const step = input.after ?? ((f: ThreadsFile) => f);
   const source = step(await readThreads(from.task)).threads;
   const cur = source.find((t) => t.id === threadId);
@@ -1676,7 +1678,7 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
     const { movedFrom: _way, ...rest } = r.thread;
     const thread: OrgThread = { ...rest, ...moveStands(cur.movedFrom, to.task) };
     return { file: { ...r.file, threads: r.file.threads.map((t) => (t === r.thread ? thread : t)) }, out: thread };
-  }, { move: { from: from.task, ...(input.outOf ? { outOf: input.outOf } : {}) }, identityTold: true });
+  }, { move: { from: from.task, ...(input.outOf ? { outOf: input.outOf } : {}), ...undo }, identityTold: true });
   let left: OrgThread;
   // threads_pop_up: the move changes the owner; only a pointer stays behind (threadHolder follows it).
   const relocate = !!input.back || threadsPopUpNow();
@@ -1689,7 +1691,7 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
       const r = (relocate ? relocateThreadOut : moveThreadOut)(step(f), threadId, to, by, at, why, kind);
       leaving = r.thread;
       return { file: records.length ? { ...r.file, threads: recordsOut(r.file.threads, records, to) } : r.file, out: r.thread };
-    }, { move: {}, identityTold: true });
+    }, { move: undo, identityTold: true });
     left = leaving!;
   } catch (err) {
     // He closed it in between (a move of another server's is not possible: only the primary moves):

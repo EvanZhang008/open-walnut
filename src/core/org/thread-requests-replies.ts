@@ -189,7 +189,8 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const key = here ? place!.key : own;
     const mark = answerMark(a);
     if (m.answerFiled === mark) return;
-    const have = known.get(key) ?? [];
+    // Words that answer none of his are not this answer, though they are the same: said now, that message becomes it (fileOne).
+    const have = (known.get(key) ?? []).filter((r) => !r.noAnswer);
     // Held (a slot from before the mark, or the words of another door): a reply already says it, whole.
     // Marked now, so a split or a merge never files it again.
     // An answer from before the mark that a longer reply holds was filed by an older build's rule: it stays
@@ -562,10 +563,7 @@ function fileOlder(e: Edit, key: string, note: string, newAt: string, at: string
     if (held) { found = { at: held.at, kind: held.kind === 'ask' ? 'update' : held.kind, ...(isTold(held) ? { told: true as const } : {}), text: held.text, from: held.from === 'opener' ? 'summary' : held.from, ...withoutUndef({ sid: held.sid, host: held.host, msgId: held.msgId, write: held.write, acted: held.acted }) }; continue; }
     const said = splitEarlier(descriptionOf(t) ?? '');
     const text = saysNote(said.head, note) ? said.head : said.note && saysNote(said.note, note) ? note : null;
-    if (text) {
-      const since = t.replyAt ?? t.updatedAt;
-      found = { at: since, kind: t.state === 'answered' ? 'answer' : 'update', text, from: 'summary', ...withoutUndef({ sid: t.reply_sid, host: t.reply_host }), ...(summaryUnread(t as unknown as ViewThread) ? {} : { acted: { at: since, how: 'legacy' as const } }) };
-    }
+    if (text) found = summaryAsReply(t, text, t.state === 'answered' ? 'answer' : 'update');
   }
   const head = e.head(key)!;
   // Older words never settle the question that waits on him there (thread-requests.ts standingAsk).
@@ -573,6 +571,25 @@ function fileOlder(e: Edit, key: string, note: string, newAt: string, at: string
   // Older than the new words, by a moment: with the same time the two would read as one turn's (sameWrite) and join.
   const before = new Date((Date.parse(newAt) || Date.parse(at)) - 1).toISOString();
   fileCarried(head, e.round(key, FIRST_ROUND), { ...(found ?? { at: before, kind: 'update', text: note, from: 'summary' }), filedAt: at, placed: true, ...more });
+}
+
+/** The summary `text` of `t` as a message of its own: the time, the session and his read mark it has on the card. */
+function summaryAsReply(t: OrgThread, text: string, kind: 'answer' | 'update'): Omit<ThreadReply, 'name' | 'filedAt'> {
+  const since = t.replyAt ?? t.updatedAt;
+  return { at: since, kind, text, from: 'summary', ...withoutUndef({ sid: t.reply_sid, host: t.reply_host }), ...(summaryUnread(t as unknown as ViewThread) ? {} : { acted: { at: since, how: 'legacy' as const } }) };
+}
+
+/**
+ * The card's summary filed as the message it is, where no message says it (thread-status5.ts summaryUnsaid): as old as it is
+ * and read or not as it stands, under the last thing he had asked by then. A write files the summary it changes (fileReplies);
+ * this one is for a summary that came with a write that only moves things, and for one written before the replies were kept
+ * (thread-summary-said.ts). It is no answer to what stands over it: a question of his waits on as before. Null where it has nothing to put it under.
+ */
+export function fileSummary(e: Edit, more: Pick<ThreadReply, 'carried'> = {}): ThreadReply | null {
+  const whole = descriptionOf(e.t) ?? '', text = (splitEarlier(whole).head || whole).trim();
+  const reply = { ...summaryAsReply(e.t, text, 'update'), ...withoutUndef({ by: e.t.reply_by }) }, key = e.askedBy(reply.at);
+  // It reached him when it was written, not now.
+  return text && key ? fileCarried(e.head(key)!, e.round(key, FIRST_ROUND), { ...reply, noAnswer: true, filedAt: reply.at, placed: true, ...more }) : null;
 }
 
 /**
@@ -731,7 +748,9 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
     const text = textOf(r, ev);
     const says = isTold(ev) && r.kind === 'update' && !r.acted && !sameWrite(r, ev) ? r : merged(r);
     const from = r.from !== 'opener' && (r.kind === 'ask' || ev.kind === 'ask') ? fromBoth(r, ev) : ev.from;
-    replies[i] = sayingNow({ ...r, ...withoutUndef(ev), text, from, name: r.name, filedAt: r.filedAt, at: ev.from === 'answer' || grew(r, ev) ? ev.at : r.at }, says);
+    // Words said now answer him, though those they go into did not.
+    const { noAnswer, ...kept } = r;
+    replies[i] = sayingNow({ ...kept, ...(noAnswer && isTold(ev) ? { noAnswer } : {}), ...withoutUndef(ev), text, from, name: r.name, filedAt: r.filedAt, at: ev.from === 'answer' || grew(r, ev) ? ev.at : r.at }, says);
     // Merged into the reply it replaces (its words grew): no reply replaces itself, and it keeps the
     // one it corrected before (a line's second door resolves its replaces to the reply its first filed).
     if (replies[i]!.replaces === r.name) { const { replaces: _self, ...rest } = replies[i]!; replies[i] = r.replaces ? { ...rest, replaces: r.replaces } : rest; }
@@ -790,6 +809,12 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
     if (again >= 0) {
       // The same words again (a part filed twice): one reply; holding words may now be the result.
       let r = replies[again]!;
+      // Said now as the answer they were not: that message answers him, read or not as it is.
+      if (r.noAnswer && !isTold(ev)) {
+        const { noAnswer: _none, ...rest } = r;
+        replies[again] = r = rest;
+        head.set({ replies: [...replies] });
+      }
       // The node said done of them, and a later write says they are a result: his to read after all.
       if (r.acted?.how === 'done' && now && !ev.acted && !isTold(ev) && !sameWrite(r, ev)) {
         const { acted: _done, ...rest } = r;

@@ -24,7 +24,7 @@
  * Pure: the caller hands the marks it holds and keeps the ones returned.
  */
 import { joinsAfter } from './same-question.js';
-import { askInWords } from './thread-status5.js';
+import { askInWords, summaryUnsaid } from './thread-status5.js';
 import { actMarked, movedAway, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { cardView, exchangesOf, heldForHisAct, sharedAnswers, summaryUnread } from './thread-view.js';
 import { says, standsIn } from './thread-text-stands.js';
@@ -45,7 +45,7 @@ import { waitingDecisions } from './thread-decision-waits.js';
 import { FIRST_ROUND, answeredByHim, isTold, answerMark, answerReply, actSettlesDecision, decisionSettled, askStands, carriesWords, isPointerThread, normalizeRequestFields, openerReply, postReplies, requestKey, requestsOf, roundLetter, standingAsk, validTno, actedOn, type ReplyAct, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
-import { fileCarried, fileReplies, wasAsked, type AskedBy } from './thread-requests-replies.js';
+import { fileCarried, fileReplies, fileSummary, wasAsked, type AskedBy } from './thread-requests-replies.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { saidFor, type SaidLine } from './reply-said.js';
@@ -222,10 +222,27 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   for (const e of live) keepWords(e, curThreads, curThreadOf);
 
   // Each message's number in its thread and each reply's id, on everything the write left (a move too; a merge's closed record says where its first post went).
-  numberItems(edits, cur, { node: o.node, at: o.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o.items ?? null, ...(o.move?.outOf ? { outOf: o.move.outOf } : {}), ...(o.move?.back ? { back: true as const } : {}) });
+  numberItems(edits, cur, { node: o.node, at: o.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o.items ?? null, filed: () => summariesSaid(live, curThreads, o.move?.back), ...(o.move?.outOf ? { outOf: o.move.outOf } : {}), ...(o.move?.back ? { back: true as const } : {}) });
 
   if (!edits.some((e) => e.changed)) return { file: next, marks, refused };
   return { file: { ...next, threads: edits.map((e) => e.t) }, marks, refused };
+}
+
+/**
+ * No write leaves words of the node on a card that no message of it says: one that only moves things can change a summary, or
+ * take the message that says it to another card (a split), and file no reply (a merge's words: thread-requests-replies.ts fileMergedWords). A summary no message said before this
+ * write either stays as it is, for the step that takes a copy first (thread-summary-said.ts): on its thread, on one that
+ * came whole from another task, and on one an Undo (`back`) gives back. Words over a decision that waits are its question.
+ */
+function summariesSaid(live: readonly Edit[], curThreads: ReadonlyMap<string, OrgThread>, back = false): void {
+  if (back) return;
+  for (const e of live) {
+    const before = curThreads.get(e.t.id);
+    if (!before || before.movedTo || before.mergedInto || before === e.t || e.t.reply_by === 'human' || e.t.state === 'needs' || !summaryUnsaid(e.t as never)) continue;
+    if (before.reply === e.t.reply && summaryUnsaid(before as never)) continue;
+    // By its own id: an Undo that gives the words their message back takes this one off (withoutCarried).
+    fileSummary(e, { carried: e.t.id });
+  }
 }
 
 /**

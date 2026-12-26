@@ -428,11 +428,13 @@ describe('review round 1: the cases a diff got wrong', () => {
     expect(r.marks).toEqual({ req: 50, thread: 50 })
   })
 
-  it('a merge (a move write) files no reply from its carried summary (finding 5)', () => {
+  it('a merge (a move write) files nothing for words a message says, and one message for a summary none says, its earlier note left out (finding 5)', () => {
     let f = asked()
     f = write(f, (x) => put(x, withAnswer(get(x, T), ['tm-j00001'], 'Lift them when the foliage has died back fully.', 5)), M, 5).file
-    const r = withRequests(f, put(f, { ...get(f, T), reply: 'Feed the dahlias weekly. **Earlier on this card:** Lift them when the foliage has died back fully.' }), { node: NODE, marks: M, at: at(50), move: {} })
-    expect(requestsOf(get(r.file, T))[0]!.replies.map((x) => x.text)).toEqual(['Lift them when the foliage has died back fully.'])
+    const LIFT = 'Lift them when the foliage has died back fully.', FEED = 'Feed the dahlias weekly.', LABEL = '\n\n**Earlier on this card:** '
+    const moved = (reply: string) => requestsOf(get(withRequests(f, put(f, { ...get(f, T), reply }), { node: NODE, marks: M, at: at(50), move: {} }).file, T))[0]!.replies.map((x) => x.text)
+    expect(moved(`${LIFT}${LABEL}${FEED}`)).toEqual([LIFT])
+    expect(moved(`${FEED}${LABEL}${LIFT}`)).toEqual([LIFT, FEED])
   })
 
   it('a malformed field is taken off, never thrown on (finding 7)', () => {
@@ -539,7 +541,7 @@ describe('review round 2: identity by a mark, moves by any door', () => {
     let f = write(file([]), (x) => put(put(x, thread(T, 1, [msg('tm-k00041', 1, 'Prune the roses?')])), thread(T2, 2, [msg('tm-k00042', 2, 'Feed the dahlias?')]))).file
     f = write(f, (x) => put(put(x, { ...withAnswer(get(x, T), ['tm-k00041'], 'Prune them in March.', 5), state: 'answered', reply: 'Prune them in March.', replyAt: at(5) } as OrgThread), { ...withAnswer(get(x, T2), ['tm-k00042'], 'Feed them weekly.', 6), state: 'answered', reply: 'Feed them weekly.', replyAt: at(6) } as OrgThread), { req: 3, thread: 3 }, 6).file
     // A write of another kind that merges T2 into T, composing T's summary from both.
-    const merged = (x: ThreadsFile) => ({ ...x, threads: [{ ...get(x, T), reply: 'Feed them weekly. **Earlier on this card:** Prune them in March.', replyAt: at(20), messages: [...get(x, T).messages, ...get(x, T2).messages] } as OrgThread] })
+    const merged = (x: ThreadsFile) => ({ ...x, threads: [{ ...get(x, T), reply: 'Feed them weekly.\n\n**Earlier on this card:** Prune them in March.', replyAt: at(20), messages: [...get(x, T).messages, ...get(x, T2).messages] } as OrgThread] })
     const r = write(f, merged, { req: 3, thread: 3 }, 20)
     expect(requestsOf(get(r.file, T)).map((q) => [q.no, q.replies.map((x) => x.text)])).toEqual([[1, ['Prune them in March.']], [2, ['Feed them weekly.']]])
   })

@@ -42,6 +42,7 @@ import { mergedAway, type MergeKept } from './thread-merged-record.js';
 import { branchesAfterUnmerge } from './thread-layers.js';
 import { answeredEmpty } from './thread-answered-readable.js';
 import { filedOf, isFiled, postInAsk, type FiledReply as Reply, type FirstPost } from './thread-first-post-filed.js';
+import { saysSummary, type Status5Thread } from './thread-status5.js';
 import { fallbackTitle, moveStands, ThreadError, threadIdNow, withoutMessages, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { actedOn, FIRST_ROUND, hisOwnAct, type ThreadReply } from './thread-requests.js';
 import { Edit } from './thread-requests-edit.js';
@@ -158,7 +159,10 @@ function keptWordsStay(file: ThreadsFile, intoId: string, fromId: string, kept: 
   // Its summary is part of the kept thread's by the merge, and a write since may have filed that part there: its words, under the kept thread's time.
   const said = new Set(paragraphs(kept?.from.reply));
   const filedSince = (r: Reply & { filedAt?: string }): boolean => !!r.text && r.from === 'summary' && !!mergedAt && (r.filedAt ?? '') >= mergedAt && !others.has(r.id ?? '') && paragraphs(r.text).every((p) => said.has(p));
-  const stays = (r: Reply & { filedAt?: string }): boolean => !!r.id && !filedSince(r) && !mine.some((f) => isFiled(r, f)) && (others.has(r.id) || ((r.from === 'summary' || r.from === 'ask') && !!mergedAt && (r.filedAt ?? '') >= mergedAt));
+  // The kept thread's summary as it reads now, written into a message the merge had filed, and none of what the merged one said: it stays with that summary.
+  const says = (of: unknown, r: Reply): boolean => !!of && saysSummary(of as Status5Thread, r.text!);
+  const itsNow = (r: Reply): boolean => r.from === 'summary' && !!r.text && says(t, r) && !says(kept?.from, r);
+  const stays = (r: Reply & { filedAt?: string }): boolean => !!r.id && !filedSince(r) && !mine.some((f) => isFiled(r, f)) && (others.has(r.id) || ((r.from === 'summary' || r.from === 'ask') && !!mergedAt && (r.filedAt ?? '') >= mergedAt) || itsNow(r));
   const repliesAt = (m: ThreadMessage): Reply[] => (m as unknown as WithReplies).replies ?? [];
   const isGoing = (m: ThreadMessage): boolean => m.mergedFrom === fromId;
   // The merged thread's own summary, filed again on the kept one (its summary holds it): once, on the thread it is of, with his act.

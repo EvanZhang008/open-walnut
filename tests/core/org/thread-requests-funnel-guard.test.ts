@@ -53,7 +53,7 @@ describe('the requests layer sits in the one threads write', () => {
     expect(fn.indexOf('numberItems(edits, cur,')).toBeGreaterThan(fn.indexOf('keepDecisions(e,'))
     expect(fn.indexOf('numberItems(edits, cur,')).toBeLessThan(fn.indexOf('if (!edits.some((e) => e.changed))'))
     // The layer's own reading of a live record and of where each message was, never a copy of them.
-    expect(fn).toMatch(/numberItems\(edits, cur, \{ node: o\.node, at: o\.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o\.items \?\? null, \.\.\.\(o\.move\?\.outOf \? \{ outOf: o\.move\.outOf \} : \{\}\), \.\.\.\(o\.move\?\.back \? \{ back: true as const \} : \{\}\) \}\)/)
+    expect(fn).toMatch(/numberItems\(edits, cur, \{ node: o\.node, at: o\.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o\.items \?\? null, filed: \(\) => summariesSaid\(live, curThreads, o\.move\?\.back\), \.\.\.\(o\.move\?\.outOf \? \{ outOf: o\.move\.outOf \} : \{\}\), \.\.\.\(o\.move\?\.back \? \{ back: true as const \} : \{\}\) \}\)/)
     // The store hands the door's fields to the layer, so the switch that runs the layer is their only brake.
     expect(read('src/core/org/threads-store.ts')).toMatch(/withRequests\(read, made, \{[^}]*items: opts\.items \?\? null, turn \}\)/)
   })

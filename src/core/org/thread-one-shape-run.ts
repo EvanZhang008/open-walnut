@@ -21,6 +21,7 @@
  * - `answered_by` is named alone too: its dry run is given a list of his messages, by id, that read as answered by nobody and are
  *   not (thread-answered-list.ts), and keeps it there; the write puts down which reply answers each, or that it asked for nothing.
  * - `earlier_notes` is named alone too: the copy of an older reply at the end of a newer one is cut, only where that text stands as a message of its own.
+ * - `summary_reply` is named alone too: a card's summary that no message says gets a message of its own (thread-summary-said.ts).
  * - `asked_time` is named alone too, with nothing to look for: a question put otherwise while he was waited on gets its own time.
  * - What each step left of each thread it changed is written down beside the copy (thread-one-shape-back.ts), before the write.
  * - Taken back from there, step by step from the last, after a dry run of its own: each message that still is as this change left it is what it was before; what
@@ -112,6 +113,8 @@ export interface ShapeReport {
   timed?: MessageRef[];
   /** Replies `earlier_notes` cuts the copy of an older one from, how many of them he has not read, on how many threads; and those whose note stands nowhere else and stays. */
   notes?: { cut: Listed<MessageRef>; unread: number; threads: number; left: Listed<MessageRef> };
+  /** Messages `summary_reply` makes of a summary no message says: how many he has not read, on open and on closed threads; and the threads whose summary stays without one, and why. */
+  summaries?: { put: Listed<MessageRef>; unread: number; unread_closed: number; open: number; closed: number; left: Listed<{ node: string; thread: string; why: string }> };
   /** What is gone of the decisions he settled, as this run looked for it (the dry run of `questions` alone), and what of it is put on its thread. */
   questions_lost?: QuestionsReport; questions?: QuestionsPut;
   /** Threads no reader takes: they stay as stored. */
@@ -354,6 +357,14 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
     out.notes = {
       cut: listed(cut.map(({ unread: _u, ...x }) => x)), unread: cut.filter((x) => x.unread).length, threads: its.filter((x) => x.cut.length).length,
       left: listed(its.flatMap(({ on, left }) => left.map((reply) => ({ ...on, reply })))),
+    };
+  }
+  if (asked.includes('summary_reply')) {
+    const put = threads.flatMap(({ at: on, is }) => (is.summary?.put ? [{ on, ...is.summary.put }] : [])), unread = put.filter((x) => x.unread);
+    out.summaries = {
+      put: listed(put.map(({ on, reply }) => ({ ...on, reply }))), unread: unread.filter((x) => x.open).length, unread_closed: unread.filter((x) => !x.open).length,
+      open: put.filter((x) => x.open).length, closed: put.filter((x) => !x.open).length,
+      left: listed(threads.flatMap(({ at: on, is }) => (is.summary?.left ? [{ ...on, why: is.summary.left }] : []))),
     };
   }
   if (asked.includes('asked_time')) out.timed = threads.flatMap(({ at: on, is }) => (is.timed ? [{ reply: is.timed, ...on }] : []));

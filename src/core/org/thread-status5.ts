@@ -29,6 +29,7 @@ import { isOpenerCopy, type ReplySnooze } from './thread-message-fields.js';
 import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import { statusReads } from './reads-nothing.js';
+import { fillsRoom } from './thread-answer-max.js';
 import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { standsIn } from './thread-text-stands.js';
 import { hisOpener, keptReading, setHisByActs, snoozedNow, summaryUnread } from './thread-view.js';
@@ -153,8 +154,8 @@ function placesOf(t: Status5Thread, v: { replies: readonly ThreadReply[] }, ids:
   const placed = (r: ThreadReply) => (r.placed ? home.get(r.name) : undefined);
   const askedAt = new Map(t.messages.map((m) => [m.id, m.at]));
   return {
-    // Words written before his message never answer it, wherever they are stored.
-    answers: (r, i) => i <= (placed(r) ?? ids.length) && !(r.at < (askedAt.get(ids[i]!) ?? '')),
+    // Words written before his message never answer it, wherever they are stored, nor do those that say they answer none.
+    answers: (r, i) => !r.noAnswer && i <= (placed(r) ?? ids.length) && !(r.at < (askedAt.get(ids[i]!) ?? '')),
     drawnIn: (r) => {
       const at = placed(r);
       if (at === undefined) return ids;
@@ -188,7 +189,7 @@ function coveredIn(t: Status5Thread, requests: readonly RequestView[], onItsWay:
     naming.set(key, [...(naming.get(key) ?? []), r]);
   }
   const back = t.state === 'answered' || t.state === 'pending' || t.state === 'needs';
-  const fullAnswers = back ? t.messages.flatMap((m) => validReplies((m as { replies?: unknown }).replies).filter((r) => r.kind === 'answer' || (carriesWords(r) && (t.state !== 'needs' || !!r.acted))).map((r) => ({ r, asked: m.at }))).sort((a, b) => a.r.at.localeCompare(b.r.at)) : [];
+  const fullAnswers = back ? t.messages.flatMap((m) => validReplies((m as { replies?: unknown }).replies).filter((r) => !r.noAnswer && (r.kind === 'answer' || (carriesWords(r) && (t.state !== 'needs' || !!r.acted)))).map((r) => ({ r, asked: m.at }))).sort((a, b) => a.r.at.localeCompare(b.r.at)) : [];
   const under = (r: ThreadReply, id: string) => also.set(r, [...(also.get(r) ?? []), id]);
   for (const v of requests) {
     if (!v.messageIds.length) continue;
@@ -305,13 +306,36 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
   return out;
 }
 
-/** The open thread's summary says words none of its replies says (an older writer's, or one on a thread with no message to file it under), and he has not read it. Pure. */
+/**
+ * The open thread's summary says words none of its replies says, and he has not read it. No write makes one since 2026-12-26
+ * (thread-requests-write.ts summariesSaid); those of before get their reply by the step `summary_reply` (thread-summary-said.ts).
+ * It must stay until that step has run on every store, and while an Undo can still give back a card as it was before the step:
+ * without it such a card would say nothing of words he has not read. Pure.
+ */
 function unreadUnrecorded(t: Status5Thread, requests: ReturnType<typeof requestsOf>): boolean {
-  return !t.closed && !!summaryWords(t) && summaryUnread(t as never) && !requests.some((v) => v.replies.some((r) => saysSummary(t, r.text)));
+  return !t.closed && summaryUnread(t as never) && summaryUnsaid(t, requests);
 }
+/**
+ * The thread holds a summary, read or not, with words none of its messages says. One that is the answers to several of his
+ * questions, joined for the card, is said by them together: each is his to read by itself, and the card's copy asks nothing more. Pure.
+ */
+export function summaryUnsaid(t: Status5Thread, requests: ReturnType<typeof requestsOf> = requestsOf(t)): boolean {
+  const said = requests.flatMap((v) => v.replies.map((r) => r.text));
+  if (!summaryWords(t) || said.some((text) => saysSummary(t, text))) return false;
+  // What fills the card's room can have lost the end of one part (the store's cut, or a joined turn's oldest words): the
+  // message one of whose parts begins with it says it. A short beginning says too little to tell: "No" begins "Not before Monday".
+  const left = partsOf(summaryText(t)).filter((p) => !said.some((text) => standsIn(p, text)));
+  if (left.length !== 1 || !fillsRoom(summaryText(t))) return left.length > 0;
+  const kept = flat(left[0]!).replace(/\u2026$/, '').trimEnd();
+  return kept.length < CUT_PART_MIN || !said.flatMap(partsOf).some((p) => flat(p).startsWith(kept));
+}
+/** The fewest characters of a cut part that tell which message it is the beginning of. */
+const CUT_PART_MIN = 60;
 const own = (text: string): string => flat(splitEarlier(text).head || text);
 /** With the task's question read onto the card (heldAsk), the summary leads with that question: only what the card's own summary says is a summary here. */
-const summaryWords = (t: Status5Thread): string => { const held = (t as { heldAsk?: { reply?: string } }).heldAsk; return own((held ? held.reply : descriptionOf(t as Parameters<typeof descriptionOf>[0])) ?? ''); };
+const summaryText = (t: Status5Thread): string => { const held = (t as { heldAsk?: { reply?: string } }).heldAsk; return (held ? held.reply : descriptionOf(t as Parameters<typeof descriptionOf>[0])) ?? ''; };
+const summaryWords = (t: Status5Thread): string => own(summaryText(t));
+const partsOf = (text: string): string[] => (splitEarlier(text).head || text).split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
 /** `text` says the thread's summary: the same words, or they stand in it, for a decision says the words it came with too. */
 export function saysSummary(t: Status5Thread, text: string): boolean {
   const words = summaryWords(t);

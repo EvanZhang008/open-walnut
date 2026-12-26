@@ -174,14 +174,21 @@ it('made-up threads of every shape, some of their words stored twice: every numb
       ;(under.replies ??= []).push({ ...said, ...(rnd() < 0.5 ? { acted: r.acted } : rnd() < 0.4 ? { acted: { at: r.at, how: pick(['ack', 'legacy']) } } : {}), name: `Z${++n}`, id: `rp-${String(n).padStart(12, '0')}`, text: rnd() < 0.5 ? r.text : half })
     }
     for (const h of [raw.opener, ...raw.messages]) for (const r of h?.replies ?? []) if (r.acted === undefined) delete r.acted
-    const x = inShape(raw, read, MADE_UP_NOW, SHAPE_STEPS, { named: namedOn([raw]) })
+    // A summary no message says gets one of its own by a later step, which joins nothing (thread-summary-said.test.ts).
+    const x = inShape(raw, read, MADE_UP_NOW, SHAPE_STEPS.filter((s) => s !== 'summary_reply'), { named: namedOn([raw]) })
     expect(x.faults, `thread ${i}`).toEqual([])
     // Undone step by step, the last first, as the run does.
     const early = inShape(raw, read, MADE_UP_NOW, SHAPE_STEPS.slice(0, 2), { named: namedOn([raw]) }), last = inShape(early.made, read, MADE_UP_NOW, ['said_once'], { named: namedOn([raw]) })
     expect(last.made).toEqual(x.made)
     expect(takenBack(last.made, early.made, last.made, last.joined).thread, `thread ${i} back`).toEqual(early.made)
     expect(countThread(x.made, read(x.made), MADE_UP_NOW).unread).toBe(early.after.unread - last.joined.filter((j) => j.unread).length)
-    expect(inShape(x.made, read, MADE_UP_NOW, SHAPE_STEPS, { named: namedOn([x.made]) }).changes, `thread ${i} a second time`).toBe(false)
+    const all = inShape(x.made, read, MADE_UP_NOW, SHAPE_STEPS, { named: namedOn([x.made]) })
+    expect(all.changes, `thread ${i} a second time`).toBe(!!all.summary?.put)
+    // The summary's message may hold a read message's words whole: the next run joins those two, he is asked nothing new, and then it is over.
+    const next = inShape(all.made, read, MADE_UP_NOW, SHAPE_STEPS, { named: namedOn([all.made]) })
+    expect(next.joined.filter((j) => j.unread), `thread ${i} a third time`).toEqual([])
+    expect(next.after.unread).toBe(all.after.unread)
+    expect(inShape(next.made, read, MADE_UP_NOW, SHAPE_STEPS, { named: namedOn([next.made]) }).changes, `thread ${i} a fourth time`).toBe(false)
     joined += last.joined.length; unread += last.joined.filter((j) => j.unread).length
     for (const t of last.two) why.add(t.why)
   }

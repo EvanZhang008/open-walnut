@@ -139,6 +139,8 @@ export interface NumberItemsOpts {
   outOf?: string;
   /** The write is an Undo: it puts words back where they were. */
   back?: true;
+  /** What else this write files, once the first posts it carried stand on their card and before anything is numbered. */
+  filed?: () => void;
   /** A new id for the node's message from its seed (default threads-model.ts newReplyId). */
   newId?: (seed: string) => string;
 }
@@ -155,6 +157,7 @@ export function numberItems(edits: readonly Edit[], cur: ThreadsFile, o: NumberI
   const repoint = new Map<string, ItemRef | null>();
   // First, before any number: the first post of a thread this write merged away, filed on the kept card.
   carryFirstPosts(edits, curThreads, repoint, newId, o);
+  o.filed?.();
   const works = new Map<Edit, Work>();
   const workOf = (e: Edit) => works.get(e) ?? works.set(e, new Work(e)).get(e)!;
   const live = edits.filter((e) => o.live(e.t));

@@ -73,6 +73,12 @@ export interface ThreadReply extends ReplyItemFields {
    * unread, no key. An act of his takes that mark's place. Stored as the kind `working` before 2026-12-24.
    */
   told?: true;
+  /**
+   * The card's summary made a message after the fact (thread-requests-replies.ts fileSummary): it stands under what he had
+   * asked by then and answers none of it. No other field tells it: an update from a summary is often his answer (2026-12-26,
+   * counted: read by `kind` and `from`, 67 messages of his would wait again). Said as an answer later, it is one, and this goes.
+   */
+  noAnswer?: true;
   /** Marked unread again by name or id (thread-ack-undo.ts unreadAgain), when and by whom: from then on nothing counts it as `told`; only an act on it reads it. */
   unread?: { at: string; by: ThreadWriter; was?: UnreadWas };
   /** The node's words, whole (capped like an answer). */
@@ -144,7 +150,8 @@ export interface ThreadReply extends ReplyItemFields {
   /**
    * The words of a card's summary, filed by the merge of this thread into another (thread-requests-replies.ts
    * fileMergedWords): that merge's Undo takes it off once the summary says them again. It stays while the merge stands.
-   * The thread's own id: filed by an Undo that put another card's words here, so by no merge that can stand.
+   * The thread's own id: filed by an Undo that put another card's words here, or where a write took the message that said
+   * them away (thread-requests-write.ts summariesSaid), so by no merge that can stand.
    */
   carried?: string;
 }
@@ -357,6 +364,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.keptOpen !== undefined && !isTime(x.keptOpen)) { const { keptOpen: _bad, ...rest } = out; out = rest; }
   if (x.replaces !== undefined && (!isStr(x.replaces) || x.replaces === x.name)) { const { replaces: _bad, ...rest } = out; out = rest; }
   if (x.replacedBy !== undefined && !isStr(x.replacedBy)) { const { replacedBy: _bad, ...rest } = out; out = rest; }
+  if (x.noAnswer !== undefined && x.noAnswer !== true) { const { noAnswer: _bad, ...rest } = out; out = rest; }
   if (x.placed !== undefined && x.placed !== true) { const { placed: _bad, ...rest } = out; out = rest; }
   if (x.carried !== undefined && !isStr(x.carried)) { const { carried: _bad, ...rest } = out; out = rest; }
   if (x.write !== undefined && !isStr(x.write)) { const { write: _bad, ...rest } = out; out = rest; }

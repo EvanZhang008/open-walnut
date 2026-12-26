@@ -27,6 +27,11 @@ export function clipTo(s: string, max: number): string {
   return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}${CUT_MARK}`;
 }
 
+/** The most a cut takes back from the room it has, to end on a word (card-turn-join.ts cutTo) with its mark. */
+const CUT_BACK = 90;
+/** A summary as long as the card's room for one: only such a text can have lost words to a cut. Pure. */
+export const fillsRoom = (text: string): boolean => [THREAD_REPLY_MAX, THREAD_ANSWER_MAX].some((max) => text.length <= max && text.length > max - CUT_BACK);
+
 /**
  * Every cap the store cuts words with (clipTo; threads-model.ts clip, and the held, choice and letter
  * threads): the summary, an answer, a message, an opener, a title, an ask, a label, a quoted answer,

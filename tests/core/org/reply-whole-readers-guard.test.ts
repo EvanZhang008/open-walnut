@@ -95,7 +95,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/human-inbox/sign-in-card.ts descriptionOf': [1, 'the sign-in card: whether it says today\'s sign-ins already, so a list longer than `reply` holds is not written again at each look'],
   'src/core/org/thread-requests.ts descriptionOf': [1, 'threads_requests: a decision from before numbers read as its ask reply, the words the card shows for it'],
   'src/core/org/thread-requests-write.ts descriptionOf': [2, 'threads_requests: the summaries of the threads a merge or split moved messages between, so a carried note is no new reply; and whether the summary he read says the answer he replied to (saidIn)'],
-  'src/core/org/thread-requests-replies.ts descriptionOf': [6, 'threads_requests: the summary filed as a reply (its words, and whether a write changed them), the unread words a write took off the card (replacedWords), the words of the cards a merge made one (fileMergedWords), the card a carried note\'s words are found on, for its time and its session, and a decision\'s words as its ask reply, capped like an answer'],
+  'src/core/org/thread-requests-replies.ts descriptionOf': [7, 'threads_requests: the summary filed as a reply (its words, and whether a write changed them; one no message says, fileSummary), the unread words a write took off the card (replacedWords), the words of the cards a merge made one (fileMergedWords), the card a carried note\'s words are found on, for its time and its session, and a decision\'s words as its ask reply, capped like an answer'],
   'src/core/org/thread-reply-view.ts descriptionOf': [4, 'replyDescription: the card view\'s description (cardView with the reply option); summaryHost: which answer the description is, compared whole; summaryIsMessage: whether it is a message filed again, compared whole, for the head line only; withoutCarriedNote: whether a whole is kept beside the summary, then its note stays'],
   'src/core/org/reply-is-card-switch.ts descriptionOf': [1, 'descriptionNow itself'],
   'src/core/org/reply-earlier-of.ts descriptionOf': [1, 'the earlier part itself, one level only, as the note it keeps (bounded to EARLIER_MAX)'],
@@ -119,7 +119,7 @@ const CALLERS: Record<string, [number, string]> = {
   'web/src/components/org/request-unread-in-view.ts descriptionOf': [1, 'which box says the summary no reply records, where the server says he has not read it (a compare, never handed on)'],
   'web/src/components/org/thread-merged-in-model.ts descriptionOf': [1, 'which merged threads the words on the card name (every other has a line of its own): that line is the last of them, past what `reply` holds of a long text (a compare, never handed on)'],
   'src/core/org/thread-covered.ts descriptionOf': [1, 'whether the summary is one of the replies an answer covers: its head only (splitEarlier), a compare, never handed on'],
-  'src/core/org/thread-status5.ts descriptionOf': [1, 'whether the summary says words none of the replies says and he has not read (unreadUnrecorded): a compare, never handed on'],
+  'src/core/org/thread-status5.ts descriptionOf': [1, 'whether the summary says words none of the replies says (summaryUnsaid) and he has not read them (unreadUnrecorded): a compare, never handed on'],
   'src/core/org/thread-view.ts descriptionOf': [1, 'cardView\'s entries (thread-card-entries.ts, the reply option): the description inside the entry it is, or an entry of its own'],
 }
 

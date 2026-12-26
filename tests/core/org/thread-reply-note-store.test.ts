@@ -117,7 +117,9 @@ describe('new words placed on another request than the newest', () => {
     const under = (t: OrgThread) => t.messages.map((m) => ((m as { replies?: ThreadReply[] }).replies ?? []).map((r) => [r.text, !!r.acted]))
     expect(under(await read(thread.id))).toEqual([[['It leaks at the seal.', false], [NEWS, false]], [[RESULT, false]]])
     // The end of the turn gives the reply its line filed its own words: that reply, never the older one filed in the same write.
-    const file = await store.readThreads(NODE), said = 'The hose leaks at its joint.'
+    const now = await store.readThreads(NODE), said = 'The hose leaks at its joint.'
+    // Its card says those words by then.
+    const file = { ...now, threads: now.threads.map((x) => (x.id === thread.id ? { ...x, reply: said } : x)) }
     const asked = { sid: 'garden', began, since: began, replies: new Map([[thread.id, { ask: false, text: said, under: [] }]]) }
     const t = file.threads.find((x) => x.id === thread.id)!
     const end = withRequests(file, { ...file, threads: file.threads.map((x) => (x === t ? { ...t, updatedAt: new Date().toISOString() } : x)) }, { node: NODE, marks: FIRST_MARKS, at: new Date().toISOString(), asked }).file

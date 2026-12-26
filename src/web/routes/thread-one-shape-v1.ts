@@ -26,6 +26,8 @@
  *     { step: "earlier_notes", dry_run: true }   replies that hold a copy of an older one at their end ("Earlier on this
  *                                                card"), by id; then with dry_run_at the copy is cut, only where that very
  *                                                text stands on the thread as a message of its own
+ *     { step: "summary_reply", dry_run: true }   cards whose summary no message says, by the message each gets; then with
+ *                                                dry_run_at each gets it, as old as the summary and read or not as it is
  *     { step: "asked_time", dry_run: true }   the questions that wait on him and carry the time of an older one's asking,
  *                                                by id; then with dry_run_at given the time they were put
  *                                                `reply: "opener"` is the thread's own first post; { ..., closed: true } one on a closed
