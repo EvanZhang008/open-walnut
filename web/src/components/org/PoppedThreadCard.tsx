@@ -328,7 +328,10 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // picked marked): said there, so never a second time under the card (2026-12-24: the card grew 65 to 82 px at his reply).
   // Only that one: what he sent after it stands under the card.
   const inBox = choiceHeld && !cardHeld ? stays.stays.get(t.id)?.sent?.text : undefined;
-  const justSent = sent.filter((x) => (x.sending ? !cardHeld && (choiceHeld || !!x.box) : !(cardHeld && x.whole)) && x.says !== inBox && !saidThere(x.m)).map((x) => (x.sending ? { ...x.m, sending: true as const } : x.m));
+  // Sent with the press that greyed the card whole, it is said by the line under the field or in its decision's own held field. A card
+  // with neither has emptied its field for his next words: said under the card then, or nothing of it was left (2026-12-26).
+  const wholeSaid = lined || decides || !!letter;
+  const justSent = sent.filter((x) => (x.sending ? !cardHeld && (choiceHeld || !!x.box) : !(cardHeld && x.whole && wholeSaid)) && x.says !== inBox && !saidThere(x.m)).map((x) => (x.sending ? { ...x.m, sending: true as const } : x.m));
   // Where his words go: that task's session, not this node's (both of the card's boxes say it). Beside the
   // decision's held field, never in it: the field keeps only its own room (stay-said.tsx HeldField).
   const goesTo = <GoesTo to={{ task_id: owner.task_id, title: below.title }} />;

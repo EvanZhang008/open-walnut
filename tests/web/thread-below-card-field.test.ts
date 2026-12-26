@@ -106,6 +106,18 @@ describe('the field of a card of a task below', () => {
     expect(boxGreyed(list.greyed, ID, WATERED)).toBe(true)
     expect(boxGreyed(list.greyed, ID, PRUNED)).toBe(false)
   })
+  it('a card with no line under its field, greyed whole by his send: his words stand on it once, and the field is empty for the next', async () => {
+    const was = [...ON]
+    ON.splice(0, ON.length, 'threads_ack_stays', 'threads_ack_clear')
+    try {
+      await draw(READ)
+      await line('Then mulch it')
+      await listHears()
+      expect(cardGreyed(list.greyed, ID)).toBe(true)
+      expect(times('Then mulch it'), host.innerHTML).toBe(1)
+      expect(host.querySelectorAll('[data-testid="org-thread-popped-sent-words"]').length).toBe(1)
+    } finally { ON.splice(0, ON.length, ...was) }
+  })
   it('his answer in words, with the decision open: it is the decision\'s, and names no box', async () => {
     await draw(DECIDES)
     await line('Net it, but not the last tree')

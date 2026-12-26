@@ -93,9 +93,9 @@ test('the box under a task\'s card on the lead says where his reply goes, and hi
   await theirs.getByTestId('org-thread-popped-input').click()
   await page.keyboard.type(words, { delay: 2 })
   await theirs.getByTestId('org-thread-popped-send').click()
-  const sent = theirs.getByTestId('org-thread-popped-sent').filter({ hasText: words })
-  await expect(sent).toBeVisible({ timeout: 20_000 })
-  await expect(sent.getByTestId('org-thread-unread-by-task')).toContainText(TASK)
+  // Once, wherever the card says them: in the line under the field he sent from, or as a message of the card (2026-12-26,
+  // sent-in-place.ts: the line under the card gives them up to the place he sent them from).
+  await expect(theirs.getByText(words).filter({ visible: true })).toHaveCount(1, { timeout: 20_000 })
   // The line drawn is not the server's write: poll the server until it holds his words.
   await expect.poll(async () => ((await (await page.request.get(`/api/v1/tasks/${ids.owner}/threads/${ids.card}`)).json()).thread as { messages: Array<{ text: string }> }).messages.map((m) => m.text), { timeout: 20_000 }).toContain(words)
   // The server has them and the list read it: the card stands greyed where he sent from, his words and the task's name on it.
