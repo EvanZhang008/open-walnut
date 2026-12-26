@@ -360,6 +360,44 @@ describe('an alarm with an owner task goes to it, open or closed, never to a tas
   })
 })
 
+describe('a note of an alarm nobody could be told', () => {
+  const note = { alarmId: 'usage.errors{op=y}', title: 'Real use: A tool keeps failing: y', brief: 'Real use: an alarm rang.' }
+
+  it('is kept on that alarm\'s one task: filed once, then added to it, open or closed; gone: a new one', async () => {
+    const w = world('start')
+    expect(await w.fixes.fileUntold(note, T0)).toBe('fix-1')
+    // Filed only, with fix tasks set to start sessions too, and out of the day's room.
+    expect(w.opened).toEqual([{ ...note, mode: 'record' }])
+    expect(w.state.fixes).toEqual([])
+    expect(await w.fixes.fileUntold(note, T0 + HOUR)).toBe('fix-1')
+    w.open.delete('fix-1')
+    expect(await w.fixes.fileUntold({ ...note, brief: 'It rang again.' }, T0 + 2 * HOUR)).toBe('fix-1')
+    expect(w.reopened.at(-1)).toEqual({ taskId: 'fix-1', text: 'It rang again.', start: false })
+    expect(w.opened).toHaveLength(1)
+    w.open.delete('fix-1'); w.exists.delete('fix-1')
+    expect(await w.fixes.fileUntold(note, T0 + 3 * HOUR)).toBe('fix-2')
+  })
+
+  it.each([['ringing when it was kept', true], ['forgotten by then', false]] as const)('the alarm (%s) comes back with nobody to tell: Health goes on in that task', async (_what, known) => {
+    const def = BUILTIN_ALARMS.find((d) => d.action.then === 'route')!
+    const w = world()
+    const inst = ringing(def, T0, 4)
+    if (known) w.state.alarms[inst.id] = inst
+    const kept = await w.fixes.fileUntold({ ...note, alarmId: inst.id }, T0)
+    await w.fixes.take(def, ringing(def, T0 + HOUR, 5), 'crossed', T0 + HOUR, undefined)
+    expect(w.told.map((t) => t.taskId)).toEqual([kept])
+    expect(w.opened).toHaveLength(1)
+  })
+
+  it('its task cannot be read or reopened: it says so, and files no second one', async () => {
+    const w = world()
+    await w.fixes.fileUntold(note, T0)
+    Object.assign((w.fixes as unknown as { deps: EngineDeps }).deps, { reopenFixTask: async () => { throw new Error('task store busy') } })
+    await expect(w.fixes.fileUntold(note, T0 + HOUR)).rejects.toThrow('task store busy')
+    expect(w.opened).toHaveLength(1)
+  })
+})
+
 describe('no other way to a new fix task', () => {
   it('only fix-tasks.ts files one, and only after it looked for the last one', () => {
     const root = path.resolve(__dirname, '../../../src')
@@ -389,7 +427,12 @@ describe('no other way to a new fix task', () => {
     const body = src.slice(src.indexOf('async fixTask('))
     expect(body.indexOf('this.lastFixOf(')).toBeGreaterThan(0)
     expect(body.indexOf('this.lastFixOf(')).toBeLessThan(body.indexOf('this.deps.openFixTask('))
-    expect(src.match(/this\.deps\.openFixTask\(/g)).toHaveLength(1)
+    // The note of an alarm nobody could be told asks for the last one too, before it files.
+    const untold = src.slice(src.indexOf('async fileUntold('), src.indexOf('private adopt('))
+    expect(untold.indexOf('this.lastFixOf(')).toBeGreaterThan(0)
+    expect(untold.indexOf('this.deps.reopenFixTask(')).toBeGreaterThan(untold.indexOf('this.lastFixOf('))
+    expect(untold.indexOf('this.deps.reopenFixTask(')).toBeLessThan(untold.indexOf('this.deps.openFixTask('))
+    expect(src.match(/this\.deps\.openFixTask\(/g)).toHaveLength(2)
     // Every alarm reaches the fix-task way through take, which asks its owner first.
     const take = src.slice(src.indexOf('async take('), src.indexOf('async toOwner('))
     expect(take.indexOf('this.toOwner(')).toBeGreaterThan(0)

@@ -79,6 +79,18 @@ describe('real-use alarms', () => {
     expect(h.fixes).toHaveLength(0)
   })
 
+  it('a route step may keep a note nobody could be told: it never waits for itself, and its task is on disk', async () => {
+    const kept: string[] = []
+    const h = await harness(async (input) => {
+      kept.push(await h.m.fileUntold({ alarmId: input.inst.id, title: 'Real use: cut', brief: 'Real use: an alarm rang.' }))
+      return { handled: true, delivered: true, taskId: 'gone', detail: 'its task is gone' }
+    })
+    await h.minutes(3, (i) => { if (i === 0) count('usage.op.cut', 1, { op: 'thread_update' }) })
+    expect(kept).toEqual(['fix-1'])
+    await h.m.flushed()
+    expect((await new HealthStore(dir).loadState()).lastFix?.['usage.cut{op=thread_update}']).toMatchObject({ taskId: 'fix-1' })
+  })
+
   it('a count of one reads singular in the note', async () => {
     const { unitFor } = await import('../../../src/core/usage-watch/runtime.js')
     // Every unit of a real-use alarm reads singular for one (no unit ends in an s once it is one).

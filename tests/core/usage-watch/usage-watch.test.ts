@@ -568,12 +568,36 @@ describe('where an alarm goes', () => {
     })
   })
 
-  it('the task that keeps an unheard note is a plain one in the Walnut project: nothing runs', async () => {
-    const { routeDeps } = await import('../../../src/core/usage-watch/runtime.js')
-    const { listTasksByIds } = await import('../../../src/core/task-manager.js')
-    const id = await routeDeps.fileTask({ alarmId: 'usage.errors{op=y}', title: 'Real use: A tool keeps failing: y', brief: 'Real use: an alarm rang.' })
-    const [task] = await listTasksByIds([id])
-    expect(task).toMatchObject({ title: 'Real use: A tool keeps failing: y', project: 'Walnut', phase: 'TODO', description: 'Real use: an alarm rang.' })
+  it('two alarms nobody hears: each on its own task', async () => {
+    putWatch(newWatch({ taskId: 'own', targets: ['op:thread_update', 'op:y', 'op:z'], checks: {}, who: 'this task', shipAt: T0 - H, checkAt: T0 + 20 * H, createdAt: T0 - H }))
+    const tasks: Record<string, { title: string; complete?: boolean }> = { own: { title: 'Threads: card summary' } }
+    const { deps, clock, filed } = fakeDeps({ tasks, leadOf: async () => null })
+    await routeUsageAlarm(cutAlarm(), deps)
+    clock.now = T0 + 10 * 60_000
+    for (const name of ['y', 'z']) await routeUsageAlarm({ ...cutAlarm(clock.now), alarmId: `usage.errors{op=${name}}`, name }, deps)
+    tasks.own!.complete = true
+    clock.now = T0 + 4 * H + 60_000
+    await sendDueNotes(deps)
+    expect(filed.map((f) => f.alarmId)).toEqual(['usage.errors{op=y}', 'usage.errors{op=z}'])
+    expect(filed[0]!.brief).not.toContain(': z.')
+    expect(_sendsForTesting().at(-1)).toMatchObject({ state: 'sent', detail: expect.stringMatching(/: filed as filed-1, filed-2$/) })
+  })
+
+  it('the task that keeps an unheard note is a plain one in the Walnut project, and the next note goes on it', async () => {
+    const [{ FixTasks }, { emptyState }, { openFixTask, reopenFixTask }, { listTasksByIds, updateTask }, { routeDeps }] = await Promise.all([
+      import('../../../src/core/health-monitor/fix-tasks.js'), import('../../../src/core/health-monitor/store.js'), import('../../../src/core/health-monitor/fix-task.js'),
+      import('../../../src/core/task-manager.js'), import('../../../src/core/usage-watch/runtime.js'),
+    ])
+    const state = emptyState()
+    const fixes = new FixTasks({ openFixTask, reopenFixTask } as never, () => state, () => { throw new Error('no brief of its own') })
+    const note = { alarmId: 'usage.errors{op=y}', title: 'Real use: A tool keeps failing: y', brief: 'Real use: an alarm rang.' }
+    const id = await fixes.fileUntold(note, T0)
+    expect((await listTasksByIds([id]))[0]).toMatchObject({ title: note.title, project: 'Walnut', phase: 'TODO', description: note.brief })
+    await updateTask(id, { phase: 'COMPLETE' }, { source: 'agent' })
+    expect(await fixes.fileUntold({ ...note, brief: 'It rang again.' }, T0 + H)).toBe(id)
+    expect((await listTasksByIds([id]))[0]).toMatchObject({ phase: 'TODO', note: expect.stringContaining('It rang again.') })
+    // With Walnut Health away the send says so and is tried again.
+    await expect(routeDeps.fileTask(note)).rejects.toThrow('Walnut Health is not running')
   })
 
   it('a task that cannot be read is not taken for a deleted one: its note is tried again', async () => {

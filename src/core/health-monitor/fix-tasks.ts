@@ -11,7 +11,8 @@
  * task that fixed this alarm last (`StateFile.lastFix`, kept after the alarm itself is forgotten),
  * open or finished: an open one hears the new episode, a finished one is reopened and told it
  * recurred, with the reading when it was filed and the reading now. Only an alarm no task ever
- * fixed, or whose task is gone, gets a new one. Ratchet: tests/core/health-monitor/fix-recurrence.test.ts.
+ * fixed, or whose task is gone, gets a new one. A note of an alarm nobody could be told is kept the
+ * same way (`fileUntold`). Ratchet: tests/core/health-monitor/fix-recurrence.test.ts.
  */
 
 import { log } from '../../logging/index.js'
@@ -199,17 +200,34 @@ export class FixTasks {
     return last && last.taskId !== owner ? last : undefined
   }
 
+  /**
+   * Keeps the note of an alarm nobody could be told (usage-watch/route.ts): on the task that fixed the
+   * alarm last, reopened when it closed, else on a new one; its id. It starts nothing, so it uses no
+   * daily room, and it goes with fix tasks off too, being the alarm's last trace. A read or write that
+   * fails throws: never a second task on a guess.
+   */
+  async fileUntold(note: { alarmId: string; title: string; brief: string }, now: number): Promise<string> {
+    const inst = this.state().alarms[note.alarmId]
+    const last = inst ? this.lastFixOf(inst, undefined) : this.state().lastFix?.[note.alarmId]
+    if (last && !(await this.deps.reopenFixTask({ taskId: last.taskId, text: note.brief, start: false })).gone) return last.taskId
+    const { taskId } = await this.deps.openFixTask({ ...note, mode: 'record' })
+    if (inst) this.adopt(inst, taskId, now)
+    else this.remember(note.alarmId, null, taskId, now)
+    log.obs.info('health monitor: a note nobody could be told is kept as a task', { alarm: note.alarmId, taskId })
+    return taskId
+  }
+
   /** This alarm's fix task from now on: on the instance, and kept in lastFix for when it comes back. */
   private adopt(inst: AlarmInstanceState, taskId: string, now: number): void {
     inst.fixTaskId = taskId
     delete inst.fixTaskIsOwner
-    this.remember(inst, taskId, now)
+    this.remember(inst.id, inst.value, taskId, now)
   }
 
-  private remember(inst: AlarmInstanceState, taskId: string, now: number): void {
+  private remember(alarmId: string, value: number | null, taskId: string, now: number): void {
     const s = this.state()
     const all = (s.lastFix ??= {})
-    all[inst.id] = { taskId, at: now, value: inst.value }
+    all[alarmId] = { taskId, at: now, value }
     const ids = Object.keys(all)
     if (ids.length > LAST_FIX_MAX) {
       ids.sort((a, b) => all[a]!.at - all[b]!.at)

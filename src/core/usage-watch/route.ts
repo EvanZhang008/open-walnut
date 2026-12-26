@@ -51,7 +51,7 @@ export interface RouteDeps {
   leadOf: (project: string) => Promise<{ id: string; title: string } | null>
   /** `gone`: there is no such task any more (never said for a task that could not be read). */
   deliver: (taskId: string, text: string, rowId: string) => Promise<{ ok: boolean; detail: string; gone?: boolean }>
-  /** Files a task holding a note nobody is there to hear (nothing runs); its id. */
+  /** Keeps an alarm's note nobody is there to hear on that alarm's one task, filed if it has none (nothing runs); its id. */
   fileTask: (t: { alarmId: string; title: string; brief: string }) => Promise<string>
   now?: () => number
 }
@@ -192,7 +192,7 @@ async function sendRow(listed: SendRow, deps: RouteDeps, now: number): Promise<b
     // An open recipient nobody can reach (it has no session) hears nothing for an hour: the note is kept as a task.
     if (!r.ok && tries >= MAX_TRIES) {
       try {
-        r = { ok: true, detail: `${r.detail}: filed as ${await fileNote(row.items, deps)}` }
+        r = { ok: true, detail: `${r.detail}: filed as ${await fileNotes(row.items, deps)}` }
       } catch (err) {
         r = { ok: false, detail: `${r.detail}; not filed: ${err instanceof Error ? err.message : String(err)}` }
       }
@@ -213,7 +213,7 @@ async function sendRow(listed: SendRow, deps: RouteDeps, now: number): Promise<b
 
 /**
  * A row whose recipient completed, or was deleted, while it waited: each item joins the next note of
- * whoever hears that alarm now (hearerOf). What nobody hears is filed as a task (fileNote).
+ * whoever hears that alarm now (hearerOf). What nobody hears is filed as a task (fileNotes).
  */
 async function handOn(row: SendRow, was: { title: string } | null, deps: RouteDeps, now: number): Promise<{ ok: boolean; detail: string }> {
   const why = was ? `"${was.title}" is complete` : 'its task is gone'
@@ -228,17 +228,18 @@ async function handOn(row: SendRow, was: { title: string } | null, deps: RouteDe
     to.add(next.recipient)
   }
   const went = to.size ? [`handed to ${[...to].join(', ')}`] : []
-  if (unheard.length) went.push(`filed as ${await fileNote(unheard, deps)}`)
+  if (unheard.length) went.push(`filed as ${await fileNotes(unheard, deps)}`)
   return { ok: true, detail: `${why}: ${went.join(', ')}` }
 }
 
 /**
- * Files a note nobody can be told as a task that runs nothing; its id. Its alarms were taken when they
- * rang and Walnut Health sends an episode no second time.
+ * Files what nobody can be told, each alarm on its own task (one problem, one task); their ids. Walnut
+ * Health handed these alarms over when they rang and sends an episode no second time.
  */
-function fileNote(items: readonly NoteItem[], deps: RouteDeps): Promise<string> {
-  const first = items[0]!
-  return deps.fileTask({ alarmId: first.key.slice(0, first.key.lastIndexOf('@')), title: `Real use: ${first.title}: ${first.name}`, brief: filedText(items) })
+async function fileNotes(items: readonly NoteItem[], deps: RouteDeps): Promise<string> {
+  const ids = new Set<string>()
+  for (const i of items) ids.add(await deps.fileTask({ alarmId: i.key.slice(0, i.key.lastIndexOf('@')), title: `Real use: ${i.title}: ${i.name}`, brief: filedText(i) }))
+  return [...ids].join(', ')
 }
 
 /** Sends every row that is due (each minute). */
@@ -263,12 +264,13 @@ function rangLines(items: readonly NoteItem[]): string[] {
   ]
 }
 
-/** A filed note's text (fileNote): its reader is whoever opens the task, not the one it was meant for. */
-export function filedText(items: readonly NoteItem[]): string {
-  const out = rangLines(items)
-  for (const i of items) out.push(i.ownerTask ? `"${i.ownerTitle ?? i.ownerTask}" (${i.ownerTask}) shipped ${i.target} and watches it.` : `No armed watch names ${i.target}.`)
-  out.push('It is filed here because nobody could be told. Next: fix it here, or hand it to the task that owns that code. Numbers: Settings › Diagnostics › Real Use.')
-  return [...new Set(out)].join('\n')
+/** A filed note's text (fileNotes): its reader is whoever opens the task, not the one it was meant for. */
+function filedText(i: NoteItem): string {
+  return [
+    ...rangLines([i]),
+    i.ownerTask ? `"${i.ownerTitle ?? i.ownerTask}" (${i.ownerTask}) shipped ${i.target} and watches it.` : `No armed watch names ${i.target}.`,
+    'It is filed here because nobody could be told. Next: fix it here, or hand it to the task that owns that code. Numbers: Settings › Diagnostics › Real Use.',
+  ].join('\n')
 }
 
 /** The note's text: what rang with its numbers, why this reader hears it, and what to do. */

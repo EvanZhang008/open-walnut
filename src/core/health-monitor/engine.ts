@@ -518,6 +518,16 @@ export class HealthMonitor {
     this.fixes.record(inst, inst.actions.find((a) => a.kind === 'fix-task'), { ok: false, detail: r.detail }, now)
   }
 
+  /**
+   * A note nobody could be told, kept on its alarm's one fix task (fix-tasks.ts fileUntold); that task's id.
+   * Not one of the steps in line (stepChain): the step that routes an alarm may be what asks it.
+   */
+  async fileUntold(note: { alarmId: string; title: string; brief: string }): Promise<string> {
+    const taskId = await this.fixes.fileUntold(note, this.now())
+    this.save()
+    return taskId
+  }
+
   /** The user's card in the notification center, once per episode. */
   private card(def: AlarmDef, inst: AlarmInstanceState, reason: string, now: number): void {
     if (inst.actions.some((a) => a.kind === 'notify')) return
