@@ -123,6 +123,27 @@ for (const width of WIDTHS) {
     expect(await number(page), 'List').toBe(threads)
   })
 
+  test(`${width}: turned while a Request's title is pinned, the title is as tall as its words are now`, async ({ page }) => {
+    // Before the test under it folds these words.
+    await open(page, width)
+    await view(page, 'list')
+    const it = card(page, HEATER[width]), box = it.getByTestId('org-thread-entry').filter({ hasText: 'Bench 9:' }), title = box.locator('.org-request-title')
+    const tall = async () => Math.round((await title.boundingBox())!.height)
+    await it.scrollIntoViewIfNeeded()
+    await under(page, box.getByText('Bench 9:'), 200)
+    await expect(title).toHaveAttribute('data-one-line', '')
+    const was = await tall()
+    await page.setViewportSize(width === 390 ? { width: 844, height: 700 } : { width: 1100, height: 900 })
+    await under(page, box.getByText('Bench 9:'), 200)
+    await expect(title).toHaveAttribute('data-one-line', '')
+    const pinned = await tall()
+    await still(page, 'turned-1-pinned', width)
+    await under(page, box, 90)
+    await expect(title).not.toHaveAttribute('data-one-line', '')
+    expect(pinned, 'as tall as at its own place').toBe(await tall())
+    if (width === 390) expect(pinned, 'fewer lines than upright').toBeLessThan(was)
+  })
+
   test(`${width}: a Request's title is one line while its words are read and leaves with them; a wide table reaches its last column; Clear all folds what he read`, async ({ page }) => {
     await open(page, width)
     for (const v of ['list', 'thread'] as const) {
@@ -172,35 +193,16 @@ for (const width of WIDTHS) {
     await still(page, 'clear-2-folded', width)
   })
 
-  test(`${width}: turned while a Request's title is pinned, the title is as tall as its words are now`, async ({ page }) => {
-    await open(page, width)
-    await view(page, 'list')
-    const it = card(page, HEATER[width]), box = it.getByTestId('org-thread-entry').filter({ hasText: 'Bench 9:' }), title = box.locator('.org-request-title')
-    const tall = async () => Math.round((await title.boundingBox())!.height)
-    await it.scrollIntoViewIfNeeded()
-    await under(page, box.getByText('Bench 9:'), 200)
-    await expect(title).toHaveAttribute('data-one-line', '')
-    const was = await tall()
-    await page.setViewportSize(width === 390 ? { width: 844, height: 600 } : { width: 1000, height: 900 })
-    await under(page, box.getByText('Bench 9:'), 200)
-    await expect(title).toHaveAttribute('data-one-line', '')
-    const pinned = await tall()
-    await still(page, 'turned-1-pinned', width)
-    await under(page, box, 90)
-    await expect(title).not.toHaveAttribute('data-one-line', '')
-    expect(pinned, 'as tall as at its own place').toBe(await tall())
-    if (width === 390) expect(pinned, 'fewer lines than upright').toBeLessThan(was)
-  })
-
   test(`${width}: the line under a title no longer asks what he has decided`, async ({ page }) => {
     await open(page, width)
     const it = card(page, VAN[width]), line = it.locator('.org-thread-head .org-thread-tldr').first()
     await it.scrollIntoViewIfNeeded()
     await expect(line).toHaveText(LINE)
     const option = it.getByText('On Monday', { exact: true }).filter({ visible: true }).first()
-    await under(page, it, 4)
+    // In the middle of the view, so the press itself scrolls nothing.
+    await under(page, option, 180)
     await framesDrawn(page, 6)
-    const place = async () => ({ option: Math.round((await option.boundingBox())!.y), head: Math.round((await it.locator('.org-thread-head').first().boundingBox())!.height), field: Math.round((await it.boundingBox())!.y) })
+    const place = async () => ({ option: Math.round((await option.boundingBox())!.y), head: Math.round((await it.locator('.org-thread-head').first().boundingBox())!.height), card: Math.round((await it.boundingBox())!.y) })
     const before = await place()
     await still(page, 'decided-0-before', width)
     await option.click()
@@ -209,6 +211,9 @@ for (const width of WIDTHS) {
     await framesDrawn(page, 6)
     await still(page, 'decided-1-list', width)
     expect(await place(), 'what he pressed stands where he pressed it, and the head is as tall as it was').toEqual(before)
+    await under(page, it, 4)
+    await framesDrawn(page, 6)
+    await still(page, 'decided-1-list-top', width)
     await view(page, 'thread')
     // The agent works on it now, so in Time it is under the line at the end.
     const rest = at(page, 'org-threads').getByRole('button', { name: /WIP and Done$/ }).first()
