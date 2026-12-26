@@ -136,8 +136,8 @@ export function useFootSends(t: OrgThread, { slot, sent }: Pick<ReturnType<typeo
     const soon = () => { asked = asked || requestAnimationFrame(() => { asked = 0; look.current(); }); };
     list?.addEventListener('scroll', soon, { passive: true });
     const sized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(soon);
-    sized?.observe(card);
-    if (list) sized?.observe(list);
+    sized?.observe(card, { box: 'border-box' });
+    if (list) sized?.observe(list, { box: 'border-box' });
     return () => { list?.removeEventListener('scroll', soon); sized?.disconnect(); cancelAnimationFrame(asked); };
   }, [far.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps -- the card is one element for as long as it is drawn
   return {

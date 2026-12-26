@@ -64,12 +64,12 @@ interface Sends { cards: number; all: SentInPlace[] }
 const sends = new Map<string, Sends>();
 const of = (thread: string): Sends => sends.get(thread) ?? sends.set(thread, { cards: 0, all: [] }).get(thread)!;
 
-/** Keeps the sends of `thread` while a card of it is on the page. */
+/** Keeps the sends of `thread` while a card of it is on the page: one drawn anew in another group comes in the commit this one goes in. */
 export function useSends(thread: string): void {
   useEffect(() => {
     const d = of(thread);
     d.cards++;
-    return () => { d.cards--; setTimeout(() => { if (!d.cards && sends.get(thread) === d) sends.delete(thread); }, 0); };
+    return () => { d.cards--; queueMicrotask(() => { if (!d.cards && sends.get(thread) === d) sends.delete(thread); }); };
   }, [thread]);
 }
 
