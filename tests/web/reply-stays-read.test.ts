@@ -1,6 +1,6 @@
 /**
  * A message he replied to is read for good: his Reply from any box of a card drawn as Requests, sent as the page names it
- * (thread-box-reply.tsx boxReplyRef) and filed by the store, leaves that message no longer asking him once the page is opened
+ * (box-reply-ref.ts boxReplyRef) and filed by the store, leaves that message no longer asking him once the page is opened
  * anew, and every other message he has not read still his to read (2026-12-25: a message he had replied to said "Needs you"
  * again after a reload). A question of his or a short "ok, thanks" alike. Made-up garden threads, on a temp home.
  */
@@ -21,7 +21,7 @@ import { updateConfig } from '../../src/core/config-manager.js'
 import { status5Of } from '../../src/core/org/thread-status5.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { besideOwn, ownWords } from '../../web/src/components/org/request-more-answers'
-import { boxReplyRef } from '../../web/src/components/org/thread-box-reply'
+import { boxReplyRef } from '../../web/src/components/org/box-reply-ref'
 import { requestPageBoxes, requestSwitches } from '../helpers/request-page.js'
 
 const NODE = 'node-reply-stays-read'
@@ -78,7 +78,7 @@ describe.each(['And how deep is it?', 'ok, thanks'])('his Reply "%s"', (words) =
       const before = await read(id)
       const { t, boxes } = requestPageBoxes(before)
       const b = boxes.open[i]
-      // The message over his Reply key: the last the box shows (thread-box-reply.tsx boxReplyRef).
+      // The message over his Reply key: the last the box shows (box-reply-ref.ts boxReplyRef).
       const his = b && (besideOwn(b).after.at(-1) ?? ownWords(b)).text
       if (!b || !his) continue
       tried += 1

@@ -8,6 +8,7 @@
  * timer (ack-stay.ts), also from the card's last unread box: never the card greyed whole, his new question
  * live, the card in its place until the timer. Invented baking data.
  */
+import { NO_REPLY } from '../../src/core/org/box-ref'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.hoisted(() => {
@@ -128,7 +129,7 @@ describe('what a send from the card\'s field names for its box', () => {
     // The second came while he typed: his words are on the first, and the second stays his to read. Begun on another box: on none here.
     const both = (upTo: string | null) => ({ ...its('It is on.'), more: [{ text: next.text, at: next.at }], ack: null, upTo }) as never
     expect(boxReplyRef(two, both(reply.at))).toEqual({ re: his.id, at: reply.at, reply: reply.id })
-    expect(boxReplyRef(two, both(null))).toEqual({ re: his.id })
+    expect(boxReplyRef(two, both(null))).toEqual({ re: his.id, replies: [NO_REPLY] })
   })
 })
 

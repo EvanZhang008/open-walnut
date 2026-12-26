@@ -39,6 +39,8 @@ export function boxReplyRef(t: OrgThread, b: Box & AsBegun): ThreadBox | undefin
   if (!namesBoxOf(t, ref.re)) return taken(t, { re: 'description' });
   const { before, after } = besideOwn(b), drawn = [...before, ownWords(b), ...after];
   const over = b.upTo === undefined ? drawn.at(-1) : drawn.filter((x) => b.upTo !== null && x.at <= b.upTo!).at(-1);
+  // Of words begun with none of this box before him nothing is read: its name alone would read what he has not seen.
+  if (b.kind !== 'decision' && b.upTo !== undefined && !over) return taken(t, boxUnread(ref.re));
   const one = b.kind === 'decision' || b.live || !over ? undefined : eachOf(t, b, over).reply;
   return taken(t, one ? { ...ref, at: one.at, reply: one.id } : ref);
 }
