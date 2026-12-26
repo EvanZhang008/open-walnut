@@ -363,6 +363,7 @@ describe('the app finds its own controls, never a model\'s', () => {
       'web/src/components/common/PageFind.tsx: [role="menu"], [role="listbox"], [data-tippy-root], .tippy-box': 'overlay roles: model markup keeps none (OVERLAY_ROLES)',
       'web/src/undo/TaskUndoContext.tsx: .wn-context-menu, .task-kebab-menu, [role="menu"]': 'overlay roles: model markup keeps none (OVERLAY_ROLES)',
       'web/src/components/board/kanban/KanbanCardDetail.tsx: .task-kebab-menu, [role="menu"], .lightbox-overlay': 'the app\'s own names, and overlay roles: model markup keeps none (OVERLAY_ROLES)',
+      'web/src/utils/composer-caret-keep.ts: [aria-modal="true"], dialog[open]': 'model markup keeps neither: <dialog> is forbidden (markdown.ts) and aria-modal is taken off (model-names.ts)',
     };
     // The whole page: the document itself, its body or its root element (a model's markup is in the
     // body). The head is not: it holds the app's own links and none of a model's.
