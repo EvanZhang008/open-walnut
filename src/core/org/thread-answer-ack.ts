@@ -339,8 +339,8 @@ export interface AckFields { ack_answer?: string; ack_answer_at?: string; ack_an
 
 /** What the store decided from the card read before the write's lock (threads-store.ts ackLastIsClose): the answers named, as sent, and whether they are the card's close. */
 /** `own`: his own one-box press (ownBoxPress); `skipped`: what the press named that is not read; `none`: it reads nothing. */
-/** `skipped`: what the press named that was not read, and why (`he_has_it`: holding words only his own act reads, threads-model.ts heldNamedOf). */
-export interface AckPlan { seen: AckSeen[]; fields: AckFields; closes: boolean; own?: boolean; skipped?: Array<{ id: string; code: AckRefusal | 'he_has_it' | 'not_reacted' }>; none?: boolean; /** The press named replies: asked again under the lock whether it leaves one unread. */ leaves?: (t: ViewThread) => boolean }
+/** `skipped`: what the press named that was not read, and why (`he_has_it`: holding words only his own act reads, threads-model.ts heldNamedOf; `too_many`: past what one press reads). */
+export interface AckPlan { seen: AckSeen[]; fields: AckFields; closes: boolean; own?: boolean; skipped?: Array<{ id: string; code: AckRefusal | 'too_many' | 'he_has_it' | 'not_reacted' }>; none?: boolean; /** The press named replies: asked again under the lock whether it leaves one unread. */ leaves?: (t: ViewThread) => boolean }
 
 /**
  * The patch of his press as the card is under the write's lock (threads-store.ts patchThread). The

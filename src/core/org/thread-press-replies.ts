@@ -15,11 +15,11 @@ import { sameEnd, twoTurns } from './one-reply.js';
 import { splitEarlier } from './thread-reply-view.js';
 import { norm, standsIn } from './thread-text-stands.js';
 import { statusItemsOf, type Status5Thread } from './thread-status5.js';
-import { actedOn, isTold, replyOfBox, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { ACK_REPLIES_MAX, actedOn, isTold, replyBox, replyOfBox, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
 
 export interface PressedReply { req: number; node?: string; name: string }
-/** Why a name of a press is not read; the last two for a session's alone (`barred`). */
-export type PressRefusal = AckRefusal | 'he_has_it' | 'not_reacted';
+/** Why a name of a press is not read: `too_many`, past what one press reads (the next press reads on); the last two for a session's alone (`barred`). */
+export type PressRefusal = AckRefusal | 'too_many' | 'he_has_it' | 'not_reacted';
 export interface Pressed {
   /** What the old marks still read. */
   answers: AckSeen[];
@@ -86,8 +86,7 @@ export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: 
     const code = there.length ? barred(there[0]!.r)! : box.some((x) => since(x.r)) ? 'thread_changed' : done ? 'already_read' : said?.code ?? 'already_read';
     refused.push({ id: s.id, code, ...(newest ? { at: newest } : {}), ...(said?.code === code ? { message: said.message } : {}) });
   }
-  const told = refused.length ? { refused } : {};
-  if (!replies.length) return { answers, replies, ...told };
+  if (!replies.length) return { answers, replies, ...(refused.length ? { refused } : {}) };
   const marks = seen.filter((s) => !namesReply(s.id));
   // One reply kept under two of his messages is read once: the same words of the same turn's end, wherever they are.
   const has = (r: { no?: number; node?: string }, x: ThreadReply): boolean => r.no !== undefined && added.has(replyKey({ req: r.no, ...(r.node ? { node: r.node } : {}), name: x.name }));
@@ -95,6 +94,9 @@ export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: 
   for (const r of requests) for (const x of r.replies) {
     if (r.no !== undefined && unread(x) && !has(r, x) && read.some((y) => sameEnd(y.at, x.at) && !twoTurns(y, x) && ownWordsOf(y) === ownWordsOf(x))) { const n = { req: r.no, ...(r.node ? { node: r.node } : {}), name: x.name }; added.add(replyKey(n)); replies.push(n); }
   }
+  // One press reads so many: the rest is named back, unread, never dropped without a word, and the card does not end on it.
+  for (const n of replies.splice(ACK_REPLIES_MAX)) refused.push({ id: replyBox(n), code: 'too_many' });
+  const told = refused.length ? { refused } : {};
   // The last of what the thread has for him: his press names the boxes too, so it ends the card as any last Acknowledge does.
   // A message with no answer slot (its answer came by a card line) has nothing the old marks could read: named, it refuses the whole press.
   const slot = new Set(t.messages.flatMap((m) => (m.answer ? [m.id] : [])));

@@ -43,7 +43,7 @@ import { wordsTakenBack } from './thread-take-back.js';
 import { leavesUnread, namesReply, pressedReplies, type Pressed, type PressRefusal } from './thread-press-replies.js';
 import { heldReply, pressActsOn, withRequests, type NamedReply, type RequestActs } from './thread-requests-write.js';
 import { itemsRefusal, type ItemStamps } from './thread-message-fields.js';
-import { ACK_REPLIES_MAX, actedOn, replyBox, type ThreadReply } from './thread-requests.js';
+import { actedOn, replyBox, type ThreadReply } from './thread-requests.js';
 import { noteThreadsWritten } from './threads-written.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
@@ -1252,13 +1252,13 @@ async function repliesOfPress(taskId: string, id: string, rest: ThreadPatch, by:
   if (!replies.length && !none && !seen.some((s) => namesReply(s.id))) return null;
   delete rest.ack_answer; delete rest.ack_answer_at; delete rest.ack_answers;
   if (answers.length) rest.ack_answers = answers; else delete rest.ack_skip_stale;
-  return { replies: replies.slice(0, ACK_REPLIES_MAX), skipped: refused.map(({ id: box, code }) => ({ id: box, code })), ...(none ? { none } : {}) };
+  return { replies, skipped: refused.map(({ id: box, code }) => ({ id: box, code })), ...(none ? { none } : {}) };
 }
 
 /** A press that names what it may not read, or what is not there to read, in words. */
 function pressRefused(threadId: string, no: NonNullable<Pressed['refused']>[number], words: string | undefined): ThreadError {
   const at = `${no.id} in thread ${threadId}`;
-  if (no.message) return new ThreadError(no.code, no.code === 'no_message' ? 404 : 409, no.message);
+  if (no.message && no.code !== 'too_many') return new ThreadError(no.code, no.code === 'no_message' ? 404 : 409, no.message);
   switch (no.code) {
     case 'not_reacted': return notReacted('acknowledged', no.at ?? '', words);
     case 'he_has_it': return new ThreadError('he_has_it', 409, `Thread ${threadId}: the holding words named are his to read on his card; only his own Acknowledge or reply there reads them.`);

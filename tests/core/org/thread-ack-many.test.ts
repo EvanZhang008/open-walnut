@@ -85,6 +85,27 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.patchThread(NODE, id, { unack: { at: rec.at, boxes: [...rec.boxes] } }, 'human')
     expect(await unread(id)).toBe(MANY)
   })
+
+  // 2026-12-26 review: the store cut a press at so many replies and said nothing of the rest.
+  it('a box that holds more replies than one press reads: the rest is named back unread, the card stays, and the next press reads it', async () => {
+    const over = 3, id = await manyAnswered(1), t = await read(id), m = t.messages[0]!
+    const full = { ...t, messages: [{ ...m, replies: Array.from({ length: ACK_REPLIES_MAX + over }, (_, i) => ({ id: `rp-${String(i).padStart(12, '0')}`, n: i + 1, name: `A${i + 1}`, kind: 'answer', text: `Row ${i + 1} is dug.`, at: ago(150), filedAt: ago(150), from: i ? 'summary' : 'answer', placed: true })) }] }
+    await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: [full] as never }, out: null }))
+    const all = await unread(id)
+    expect(all).toBeGreaterThan(ACK_REPLIES_MAX)
+    const press = async () => {
+      const told: Array<{ id: string; code: string }> = []
+      await store.patchThread(NODE, id, { ack_answers: [{ id: m.id, at: ago(1) }] }, 'human', undefined, { told: (s) => told.push(...s) })
+      return told
+    }
+    const told = await press()
+    expect(told.map((x) => x.code)).toEqual(Array.from({ length: all - ACK_REPLIES_MAX }, () => 'too_many'))
+    expect(new Set(told.map((x) => x.id)).size, 'each by its own name').toBe(told.length)
+    expect(await unread(id), 'the named ones are still his to read').toBe(told.length)
+    expect((await read(id)).closed, 'the card does not end on it').toBeFalsy()
+    expect(await press()).toEqual([])
+    expect(await unread(id)).toBe(0)
+  })
 })
 
 it('still refuses a press that names more than any card holds', () => {

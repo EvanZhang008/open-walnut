@@ -278,7 +278,13 @@ type CardRead = { card_note?: string; /** The Requests it titled, a sentence eac
 type PatchAnswer = { thread: ThreadView; merged?: string; merged_on?: { task: string; title: string }; closed_already?: true; skipped?: Array<{ id: string; code: string }> } & CardRead
 
 /** What an acknowledge named that was not read, said in the answer (never a write that read nothing with no word). */
-const skippedNote = (body: PatchAnswer): string | null => (body.skipped?.length ? `Not read: ${body.skipped.map((s) => `${s.id} (${s.code === 'thread_changed' ? 'filed anew since it was drawn: read the thread again' : s.code === 'he_has_it' ? 'holding words with real words: only his own Acknowledge or reply on his card reads them' : s.code})`).join(', ')}.` : null)
+const skippedNote = (body: PatchAnswer): string | null => {
+  const over = (body.skipped ?? []).filter((s) => s.code === 'too_many').length;
+  const said = (body.skipped ?? []).filter((s) => s.code !== 'too_many').map((s) => `${s.id} (${s.code === 'thread_changed' ? 'filed anew since it was drawn: read the thread again' : s.code === 'he_has_it' ? 'holding words with real words: only his own Acknowledge or reply on his card reads them' : s.code})`);
+  // Thousands of names are one count: the same call again reads on.
+  if (over) said.push(`${over} more replies (one call reads ${ACK_REPLIES_MAX}: acknowledge again for the rest)`);
+  return said.length ? `Not read: ${said.join(', ')}.` : null;
+}
 
 /** Thread_update's one write (PATCH the thread, org-threads-v1.ts); thread_split titles the thread it made with it too. */
 async function patchThreadCall(call: OpCall, taskId: string, threadId: string, patch: Record<string, unknown>): Promise<PatchAnswer> {
