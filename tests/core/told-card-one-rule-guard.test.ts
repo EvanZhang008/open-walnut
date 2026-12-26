@@ -7,6 +7,9 @@
  * read it, so a lead's own team was told of its cards by ids alone. The team's half of the rule is in the
  * one helper: a note that asks privacyAllows itself lacks it, and fails here until it calls the helper
  * or is listed with why it is no note about a card.
+ *
+ * 2026-12-26: several more texts had asked nothing at all. So every file that writes one is in WRITERS with how it
+ * asks: a new one fails until it is listed.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -20,15 +23,41 @@ function srcFiles(dir: string): string[] {
   })
 }
 /** Code without comments, so a mention in a doc line is no call. */
-const code = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+const bare = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+const code = (rel: string) => bare(fs.readFileSync(path.join(ROOT, rel), 'utf8'))
 const callsIn = (rel: string) => code(rel).match(/\bprivacyAllows\(/g)?.length ?? 0
-const FILES = [...srcFiles('src/core/sessions'), 'src/core/decision-owner.ts']
+const FILES = [...srcFiles('src/core/sessions'), 'src/core/decision-owner.ts', 'src/core/ask-standing.ts']
 
 /** The files that call privacyAllows, how often, and why each call is no note about a card. */
 const CALLS: Record<string, { calls: number; why: string }> = {
   'src/core/sessions/card-end.ts': { calls: 1, why: 'the one rule itself (mayBeToldIn)' },
   'src/core/sessions/letter-pointer.ts': { calls: 1, why: 'a letter, which no task holds: whether a task may leave its decision to it' },
   'src/core/sessions/owner-reask.ts': { calls: 2, why: 'which asks the pass may read against each other, before a model reads them (readableOf, readMoved): no words go to a task' },
+}
+
+/**
+ * What a text about another task's card or ask is written with: a send into the session of a task that waits
+ * there, the card's name, the call that reads it, or the sentence of a refusal or note about one.
+ */
+const WRITES = /(?<!function )\b(sendPointerNote|noteToLiveSession|cardName|cardFor|readCard|sameAskMessage|repeatLine|endedMarkLine|withdrawnNoteBody|matterNewsBody)\(|thread_get \{"id":"\$\{[^}]*\}","task":"\$\{/
+const writes = (text: string) => WRITES.test(text)
+
+/** Every file that writes such a text. `asks`: the rule; asked before, and the answer kept; a stricter one; none, since nothing of another team is in it; or nothing yet, which no new file may be. */
+const WRITERS: Record<string, { asks: 'the rule' | 'asked before' | 'a stricter one' | 'none needed' | 'nothing yet'; why: string }> = {
+  'src/core/sessions/card-end.ts': { asks: 'the rule', why: 'the rule itself; where a card went (placeFor) and why an own ask is back (pointerEndLine) ask it there' },
+  'src/core/sessions/card-answered.ts': { asks: 'the rule', why: 'once a note, as it is written (newsFor)' },
+  'src/core/sessions/pick-follow.ts': { asks: 'the rule', why: 'once a note (tellPick)' },
+  'src/core/sessions/owner-reask.ts': { asks: 'the rule', why: 'of the owner and of each ask it quotes or names (tellApart); ownerEndLine is given it by pointerEndLine' },
+  'src/core/sessions/ask-answer.ts': { asks: 'the rule', why: 'of the ask a fold was made under (owner-reask.ts foldMayBeTold): a fold is made by one team or one matter, which span projects' },
+  'src/core/sessions/standing-asks.ts': { asks: 'the rule', why: 'as a place ends; the note that two places ask one decision goes only to a pair ask-standing.ts let through' },
+  'src/core/sessions/standing-ended-mark.ts': { asks: 'asked before', why: 'as the place ended, by standing-asks.ts, which keeps it on the mark (`quiet`)' },
+  'src/core/decision-owner.ts': { asks: 'the rule', why: 'of the title of the task a refused same_as names; the card it was merged into is named by its id and the call alone' },
+  'src/core/sessions/letter-answered.ts': { asks: 'a stricter one', why: 'a letter, which no task holds (letter-pointer.ts mayPointAt)' },
+  'src/core/ask-repeat.ts': { asks: 'a stricter one', why: 'an answer or an open ask elsewhere is looked up only where privacyAllows (answersFor)' },
+  'src/core/sessions/owed-note-lines.ts': { asks: 'none needed', why: 'a lead is told of the note of a task under it' },
+  'src/core/same-ask-tree.ts': { asks: 'nothing yet', why: 'the refusal quotes the open ask of the writer\'s own tree, or of another team on the same matter' },
+  'src/core/sessions/ask-withdraw.ts': { asks: 'nothing yet', why: 'an answer taken back is told to a task folded under that ask, with its words' },
+  'src/core/sessions/matter-news.ts': { asks: 'nothing yet', why: 'what another team\'s task said on the same matter is quoted' },
 }
 
 describe('whether a note may tell a task a card is asked in one place', () => {
@@ -42,11 +71,27 @@ describe('whether a note may tell a task a card is asked in one place', () => {
     expect(FILES.filter((f) => /\bprivacyAllows\s*(as\b|:)/.test(code(f)))).toEqual([])
   })
 
-  it('every writer of a note about a card asks the one rule', () => {
-    const asks = FILES.filter((f) => /\bmayBeTold(In)?\(/.test(code(f))).sort()
-    expect(asks).toEqual([
-      'src/core/decision-owner.ts',
-      ...['card-answered', 'card-end', 'owner-reask', 'pick-follow', 'standing-asks', 'standing-pointer'].map((f) => `src/core/sessions/${f}.ts`),
-    ])
+  it('every file that names another task\'s card or ask to a task is listed with how it asks', () => {
+    const found = srcFiles('src').filter((f) => writes(code(f))).sort()
+    expect(found, 'a text for a task about another task\'s card or ask: ask card-end.ts mayBeTold and list it in WRITERS').toEqual(Object.keys(WRITERS).sort())
+  })
+
+  it('and one listed as asking does ask', () => {
+    const silent = Object.entries(WRITERS).filter(([f, w]) => w.asks === 'the rule' && !/\b(mayBeTold(In)?|foldMayBeTold)\(/.test(code(f))).map(([f]) => f)
+    expect(silent).toEqual([])
+  })
+
+  it('no further writer goes unasked', () => {
+    expect(Object.entries(WRITERS).filter(([, w]) => w.asks === 'nothing yet').map(([f]) => f)).toEqual(['src/core/same-ask-tree.ts', 'src/core/sessions/ask-withdraw.ts', 'src/core/sessions/matter-news.ts'])
+  })
+
+  it('the standing pass pairs two asks by the rule, both ways, and the title of the place a task gave way to is judged by it', () => {
+    expect(code('src/core/ask-standing.ts').match(/\bmayBeToldIn\(/g)).toHaveLength(3)
+    expect(code('src/core/sessions/standing-pointer.ts')).toMatch(/\bmayBeTold\(/)
+  })
+
+  it('a new writer is seen by the send, by the name it takes, or by the call it writes out', () => {
+    for (const text of ["await sendPointerNote(task, sid, note, {})", 'say(`The ${cardName(card, node, all)} was closed`)', 'say(`Read it (thread_get {"id":"${id}","task":"${owner.id}"})`)']) expect(writes(bare(text)), text).toBe(true)
+    for (const text of ['/** sendPointerNote(task) */', 'say(`thread_get {"id":"${id}"} reads your own`)', 'export function cardName(card) {}']) expect(writes(bare(text)), text).toBe(false)
   })
 })
