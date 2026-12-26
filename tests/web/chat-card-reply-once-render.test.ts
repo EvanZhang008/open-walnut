@@ -279,7 +279,7 @@ describe('his Reply on a card while the agent still works', () => {
   const draw = async (id: string, his: readonly string[], lines: readonly unknown[], live: ReadonlyArray<Record<string, unknown>> = [], filed = true) => {
     hold.threads = [threadOf(id, his)]
     const { rows, queued } = rowsOf(lines, id, filed)
-    const a = rows.find((m) => m.msgId === 'msg_a1')!
+    const a = rows.find((m) => m.msgId === 'msg_a1') ?? { timestamp: T(5) }
     kept = chatSaidKept(kept, chatSaidOf(rows), [...live, ...queued.map((msg) => ({ kind: 'user', msg }))] as never)
     const el = createElement(ChatThreadCard, { piece: { kind: 'card' as const, thread: id, text: MULCH, closed: true }, rowAt: a.timestamp as string, rowId: 'msg_a1', rowThreads: [{ id, turnAt: a.timestamp as string }], rowStreaming: false, scope: 'card-0', streaming: false, md: {} })
     await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(ReplyThreadContext.Provider, { value: { chat: TASK, showOwn: () => {}, replyField: ChatCardReplyRow } },
@@ -311,6 +311,16 @@ describe('his Reply on a card while the agent still works', () => {
     const id = fresh(), key = pressKey(id, T(5))
     await act(async () => { chatReplies.sending(key, HIS, T(10)) })
     expect(await draw(id, [], start(id), [streamed(OTHER), bubble(id)])).toEqual([HIS])
+  })
+  it('his Enter on a card still streaming, an older card saved above it: never on it, before his send is drawn and after', async () => {
+    const id = fresh(), key = pressKey(id, T(5)), seen: string[][] = []
+    // Card Z saved, card A (his) streaming under it: its row is no saved one yet.
+    const older = [...start(OTHER).slice(0, 3), asst('z1', 'u0', card(OTHER, 'The hose is mended.'), 2)]
+    await act(async () => { chatReplies.sending(key, HIS, T(10)) })
+    for (const live of [[streamed(id, 'msg_a1')], [streamed(id, 'msg_a1'), bubble(id)]]) seen.push(await draw(id, [], older, live))
+    expect(seen).toEqual([[], []])
+    // The other way round: card A saved, the newer one streaming, on the card before his send is drawn too.
+    expect(await draw(id, [], start(id), [streamed(OTHER)])).toEqual([HIS])
   })
   it('taken before any other card: only the chat\'s row right under it, in the queue, once taken, and with a card written after', async () => {
     const id = fresh(), early = [...start(id), sent, done('t1'), ...taken('r1', 12)]

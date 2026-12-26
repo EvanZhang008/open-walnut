@@ -74,6 +74,15 @@ export interface OrgThreadsState {
   catchUp?: number;
 }
 
+/**
+ * Whether the server read nothing of a press that named `named` boxes, by what it said it skipped: THE one count of it.
+ * `too_many` is no such word: a box with more replies than one press reads names each one left, and read the rest. Pure.
+ */
+export function readNothing(skipped: readonly OrgThreadSkip[] | undefined, named: number): boolean {
+  const unread = (skipped ?? []).filter((s) => s.code !== 'too_many').length;
+  return unread > 0 && unread >= named;
+}
+
 /** How a write is made: by him or not, from which control, and who hears what the server skipped. */
 /**
  * How a write is sent: `quiet`, no failure line; `box`, the box whose control sent it (its failure is

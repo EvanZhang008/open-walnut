@@ -18,6 +18,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { paintedBeforeWrite } from '@/utils/write-after-paint';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import type { HeardBox, LeftFailure, OrgThreadsState } from './useOrgThreads';
+import { readNothing } from './org-threads-state';
 import type { AnswerSettle } from './OrgInlineAnswer';
 import { patchLeaves, type LeaveHow } from './thread-left';
 import { ackAnswersPatch } from './thread-card-ack';
@@ -148,7 +149,7 @@ export async function patchCard(state: OrgThreadsState, threadId: string, patch:
   else if (patch.ack_answers) undo = noteOwnEntryAcks(threadId, patch.ack_answers.map((a) => a.id), motion);
   const named = (patch.ack_answers?.length ?? 0) + (patch.ack_answer !== undefined ? 1 : 0);
   let none = false;
-  const ok = await state.update(threadId, patch, card, { ...(box !== undefined ? { box } : {}), ...(owner ? { owner } : {}), ...(saved ? { saved } : {}), skipped: (s) => { none = named > 0 && s.length >= named; } });
+  const ok = await state.update(threadId, patch, card, { ...(box !== undefined ? { box } : {}), ...(owner ? { owner } : {}), ...(saved ? { saved } : {}), skipped: (s) => { none = named > 0 && readNothing(s, named); } });
   // Refused, or read nothing: whatever leaves next is not his (the node's move a moment later is the node's).
   if (!ok || none) undo();
   // Taken: the card his read takes away goes now; one that goes later is the node's (ANSWERED_MS).

@@ -24,6 +24,7 @@ import { useMinuteNow } from '@/utils/minute-clock';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import { onlyRowOwner } from '@/api/thread-owner';
 import type { HeardBox, LeaveSettle, OrgThreadsState, WriteOpts } from './useOrgThreads';
+import { readNothing } from './org-threads-state';
 import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-left';
 import { ackAnswersPatch } from './thread-card-ack';
 import { APPROVED_WORD, DENIED_WORD, REPLIED_WORD } from './stay-words';
@@ -327,7 +328,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const oneBox = !!boxes && !last;
     let moved = false;
     let owed = false;
-    const onSkipped = (s: Parameters<NonNullable<WriteOpts['skipped']>>[0]) => { none = s.length >= seen.length; opts?.skipped?.(s); };
+    const onSkipped = (s: Parameters<NonNullable<WriteOpts['skipped']>>[0]) => { none = readNothing(s, seen.length); opts?.skipped?.(s); };
     // The server's record of this press (OrgThread.ackUndo): what its Undo names (ack-stay.ts pressFiled).
     let filed: FiledPress | undefined;
     const named = patch.ack_answers?.map((a) => a.id) ?? (patch.ack_answer !== undefined ? [patch.ack_answer] : []);

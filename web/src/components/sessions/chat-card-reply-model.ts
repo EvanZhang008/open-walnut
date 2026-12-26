@@ -156,6 +156,8 @@ export function cardTimesKept(prev: ReadonlyMap<string, readonly number[]> | nul
 
 /** Words as one line, however a row wraps them. */
 const flatWords = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();
+/** Words line by line, each line's spaces as one, empty lines out, a line break at both ends: whole lines are found whole in it. */
+const linesOf = (s: string | undefined): string => `\n${(s ?? '').split('\n').map(flatWords).filter(Boolean).join('\n')}\n`;
 
 /**
  * A row of the chat as his words are placed in it: a saved row (`hidden`: the lines Walnut left out of it, a card line among
@@ -168,16 +170,16 @@ interface LiveItem { kind: string; msg?: PlacedRow; block?: { type: string; cont
 /** The row a card is in, by its reply's id (the same while it streams and once it is saved), else by its time. */
 export const cardRowOf = (msgId: string | undefined, at: string | undefined): string => msgId ?? at ?? '';
 
-/** What he said in a row of this chat, as one line, and when; the thread it is filed on (null: none yet), and the nearest row above it that draws a card (`under`, cardRowOf; null: none). */
-export interface OwnWords { thread: string | null; words: string; at: number; under: string | null }
+/** What he said in a row of this chat, as one line, and when; the thread it is filed on (null: none yet), and the nearest row above it that draws a card (`under`, cardRowOf; null: none). `lines`: a row filed on none yet, line by line (linesOf). */
+export interface OwnWords { thread: string | null; words: string; at: number; under: string | null; lines?: string }
 /** His words in the rows of this chat, each with its place among the cards, and the last row that draws a card. */
 export interface ChatSaid { said: readonly OwnWords[]; last: string | null }
 
 /** `into` with `r` read after it: a row that draws a card, or words of his under the last one. */
 function readRow(into: { said: OwnWords[]; last: string | null }, r: PlacedRow): void {
   if (r.role === 'assistant') { if (r.hidden && hasCardLine(r.hidden)) into.last = cardRowOf(r.msgId, r.timestamp); return; }
-  const words = r.role === 'user' || r.role === undefined ? flatWords(r.text) : '';
-  if (words) into.said.push({ thread: r.threadId ?? r.thread?.id ?? null, words, at: ms(r.timestamp), under: into.last });
+  const words = r.role === 'user' || r.role === undefined ? flatWords(r.text) : '', thread = r.threadId ?? r.thread?.id ?? null;
+  if (words) into.said.push({ thread, words, at: ms(r.timestamp), under: into.last, ...(thread === null ? { lines: linesOf(r.text) } : {}) });
 }
 
 /**
@@ -208,24 +210,32 @@ function blockDrawsCard(block: NonNullable<LiveItem['block']>): boolean {
  */
 export function chatSaidKept(prev: ChatSaid | null, saved: ChatSaid, live: readonly LiveItem[] = []): ChatSaid {
   const next = { said: [...saved.said], last: saved.last };
-  // With none of his on its way, no block is read: a card asks where his words stand, and all of them are saved.
-  if (live.some((x) => x.kind === 'user')) for (const x of live) {
+  // Read with none of his on its way too: his Enter asks which card is the last before the chat has drawn his send (2026-12-26
+  // review: his words showed on a card still streaming, and went as his row came right under it).
+  for (const x of live) {
     if (x.msg) readRow(next, x.msg);
     else if (x.block && blockDrawsCard(x.block)) next.last = cardRowOf(x.block.msgId, undefined);
   }
   return prev && prev.last === next.last && prev.said.length === next.said.length
-    && next.said.every((n, i) => { const p = prev.said[i]!; return p.thread === n.thread && p.words === n.words && p.under === n.under && Object.is(p.at, n.at); }) ? prev : next;
+    && next.said.every((n, i) => { const p = prev.said[i]!; return p.thread === n.thread && p.words === n.words && p.lines === n.lines && p.under === n.under && Object.is(p.at, n.at); }) ? prev : next;
 }
 
 /** The store keeps a long message's start only: what of it a row is asked for. */
 const WORDS_ASKED = 200;
-/** How much earlier than its filing a send's row may read: two machines' clocks. */
-const ROW_EARLY_MS = 120_000;
+/** How much earlier than its filing a send's row may read: two machines' clocks. A row filed on no thread yet is as near on the other side too. */
+const ROW_NEAR_MS = 120_000;
+
+/** Whether a row filed on no thread yet is his send all the same: near it in time, and saying just that, or holding it as whole lines (what Walnut and Claude Code add stands on lines of its own). */
+function unfiledSays(o: OwnWords, text: string, words: string, t: number): boolean {
+  if (!(Math.abs(o.at - t) <= ROW_NEAR_MS)) return false;
+  const lines = linesOf(text), long = lines.length > WORDS_ASKED;
+  return o.words === words || !!o.lines?.includes(long ? lines.slice(0, WORDS_ASKED) : lines);
+}
 
 /**
  * The row of this chat that says `text`, his on one of `threads` at `at`: the nearest in time, for he may say the same twice.
  * Never the whole row's text: its row may say more, as Walnut puts what a picture is above his words and its notes under them,
- * and Claude Code takes several sends as one line. A row not filed yet counts: its thread comes with a later read. Pure.
+ * and Claude Code takes several sends as one line. A row not filed yet counts (unfiledSays): its thread comes with a later read. Pure.
  */
 function rowSaying(chat: ChatSaid | null, threads: readonly (string | undefined)[], text: string, at: string): OwnWords | undefined {
   const words = flatWords(text).slice(0, WORDS_ASKED).trim();
@@ -233,7 +243,7 @@ function rowSaying(chat: ChatSaid | null, threads: readonly (string | undefined)
   const t = ms(at), away = (o: OwnWords) => { const d = Math.abs(o.at - t); return Number.isNaN(d) ? Number.POSITIVE_INFINITY : d; };
   let best: OwnWords | undefined;
   for (const o of chat.said) {
-    if ((o.thread !== null && !threads.includes(o.thread)) || o.at < t - ROW_EARLY_MS || !o.words.includes(words)) continue;
+    if (o.thread === null ? !unfiledSays(o, text, words, t) : !threads.includes(o.thread) || o.at < t - ROW_NEAR_MS || !o.words.includes(words)) continue;
     if (!best || away(o) <= away(best)) best = o;
   }
   return best;

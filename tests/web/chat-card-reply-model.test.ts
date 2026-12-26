@@ -433,6 +433,16 @@ describe('his words stand once: the chat shows them, the card does not repeat th
   })
   it('a row of his whose thread is not read yet is his words all the same: they never show on the card and then go', () => {
     expect(said(own(mine('Water at dawn?', null)), 'Water at dawn?')).toBe(true)
+    // As a line of its own among what Walnut and Claude Code add, and a long one by its start.
+    expect(said(own(mine('[Images attached by the user: 1]\n/tmp/garden/bed.png\n\nWater\n  at dawn?\n\n<walnut-hint>filed</walnut-hint>', null)), 'Water\nat dawn?')).toBe(true)
+    const long = 'Water the beds at dawn. '.repeat(400)
+    expect(said(own(mine(`And the plum?\n${long}`, null)), `${long.slice(0, 4000)}\u2026`)).toBe(true)
+  })
+  it('a row filed on no thread that only holds his words inside a longer line, or stands minutes away, is not his send', () => {
+    expect(said(own(mine('Looks ok, water the beds too', null)), 'ok')).toBe(false)
+    expect(said(own(mine('ok', null, 1)), 'ok'), 'the same word four minutes later').toBe(false)
+    expect(said(own(mine('ok', null, 9)), 'ok'), 'and four minutes before').toBe(false)
+    expect(said(own(mine('ok', null, 4)), 'ok')).toBe(true)
   })
   it.each([
     ['a picture\'s lines above them', '[Images attached by the user: 1]\n/tmp/garden/bed.png\n\nWater at dawn?'],

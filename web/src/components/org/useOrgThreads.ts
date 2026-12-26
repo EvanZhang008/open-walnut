@@ -32,7 +32,7 @@ import { threadsWorkBegin } from './threads-work';
 import type { UndoableChange } from '../../../../src/core/org/thread-undoable';
 import { CHANGED_WORDS, ELSEWHERE_WORDS, failureOfPatch, failureWords, takeBackWords, UNDO_LINE, wroteElsewhere } from './thread-write-failure';
 import { withRecord } from './thread-row-merge';
-import type { LeaveSettle, LeftFailure, OrgThreadsState, WriteOpts } from './org-threads-state';
+import { readNothing, type LeaveSettle, type LeftFailure, type OrgThreadsState, type WriteOpts } from './org-threads-state';
 import { marksOnly } from '../../../../src/lib/threads-change';
 
 export type { LeaveSettle, LeftFailure, OrgThreadsState, WriteOpts } from './org-threads-state';
@@ -562,7 +562,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       if (skipped) opts?.skipped?.(skipped);
       opts?.saved?.(saved);
       // Nothing it named was read (filed anew since he saw it): the card is his again, the reason on its box.
-      const readNone = !!skipped?.length && skipped.length >= (patch.ack_answers?.length ?? 1);
+      const readNone = readNothing(skipped, patch.ack_answers?.length ?? 1);
       if (opts?.held && predicted && !readNone && !kept && !shut) mark = markLeft(taskId, threadId, predicted, view, card);
       if (mark && readNone) dropLeft(node, threadId, mark);
       if (mark && readNone && !opts?.quiet) { node.failures.set(threadId, failureOfPatch(patch, CHANGED_WORDS, opts?.box)); notifyLeft(); }

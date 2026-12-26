@@ -6,11 +6,14 @@
  * its write and never taken back. A refused press now takes its note back; an accepted one keeps it;
  * a newer press of his on the same card is never undone by an older refusal.
  */
+import fs from 'node:fs'
+import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
 import { patchCard } from '../../web/src/components/org/useLeaveCard'
+import { readNothing } from '../../web/src/components/org/org-threads-state'
 import { ANSWERED_MS, answersLeftByHimAt, entryLeftByHimAt, leftByHimAt, noteOwnLeave } from '../../web/src/components/org/leave-motion-parts'
 import type { OrgThreadsState } from '../../web/src/components/org/useOrgThreads'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -42,6 +45,28 @@ describe('a press noted as his is taken back when its write is refused', () => {
     const t = row('th-00000000aa03')
     expect(await patchCard(stateOf(t, false), t.id, { close: 'acked' }, true)).toBe(false)
     expect(leftByHimAt([t.id])).toBeNull()
+  })
+
+  // 2026-12-26 review: a box with 1003 replies named the 3 it had no room for, and the press read as one that read nothing.
+  it.each([
+    ['th-00000000aa05', 'the replies past what one press reads', ['too_many', 'too_many', 'too_many'], false],
+    ['th-00000000aa06', 'its entry, filed anew since he saw it', ['thread_changed'], true],
+    ['th-00000000aa07', 'both', ['too_many', 'thread_changed'], true],
+  ])('%s: the server skipped %s', async (id, _what, codes, nothing) => {
+    const t = row(id), skipped = codes.map((code, i) => ({ id: `#1 A${i + 1}`, code }))
+    expect(readNothing(skipped, 1)).toBe(nothing)
+    const state: OrgThreadsState = { ...stateOf(t, true), update: async (_id, _patch, _card, opts) => { opts?.skipped?.(skipped); return true } }
+    await patchCard(state, t.id, { ack_answers: [{ id: 'description', at: at(9) }] }, true)
+    expect(entryLeftByHimAt(t.id, 'description') === null).toBe(nothing)
+  })
+
+  it('one count says a press read nothing, wherever it is asked', () => {
+    expect([readNothing(undefined, 1), readNothing([], 1), readNothing([{ id: 'a', code: 'already_read' }], 2)]).toEqual([false, false, false])
+    for (const f of ['useOrgThreads.ts', 'useAckStay.tsx', 'useLeaveCard.ts']) {
+      const src = fs.readFileSync(path.join(__dirname, '../../web/src/components/org', f), 'utf8')
+      expect(src, f).toMatch(/\breadNothing\(s(kipped)?, /)
+      expect(src, f).not.toMatch(/\bs(kipped)?\.length >=/)
+    }
   })
 
   it('a newer press of his on the card is never undone by an older refusal', async () => {
