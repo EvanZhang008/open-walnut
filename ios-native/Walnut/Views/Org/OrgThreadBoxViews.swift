@@ -771,7 +771,10 @@ struct OrgThreadBoxRow: View {
         .orgPinReplying(box.key, k.canReply && replyOpen)
         if k.canReply, replyOpen {
             k.field(box, readable == nil, replyFocus) { phase in
-                if case .taken = phase { replyTaken = true }
+                guard case .taken = phase else { return }
+                // The words may have left the draft already, at the receipt (`replyWatch` saw them go): it closes
+                // now. Words he wrote since keep it open.
+                if replyHolds { replyTaken = true } else { replyOpen = false; k.holds(box, false) }
             }
             // Its `@` list floats up over the row above it.
             .zIndex(2)
