@@ -1401,6 +1401,12 @@ export interface NotesTreeChangedEvent {
 }
 
 /**
+ * The notes index holds every note and link again. What a page read from it before this may be of an
+ * index with none of the notes, or some: an open page asks again (the list its links are resolved by).
+ */
+export type NotesIndexReadyEvent = Record<string, never>;
+
+/**
  * A memory document's bytes on disk changed. Emitted by every writer of a file
  * under MEMORY_DIR — the /memory editor's own PUT, and `PUT /api/file-content`
  * when the path it saved happens to be a memory file — so the /memory page never
@@ -1726,6 +1732,7 @@ export interface EventPayloadMap {
 
   'notes:updated': NotesUpdatedEvent;
   'notes:tree-changed': NotesTreeChangedEvent;
+  'notes:index-ready': NotesIndexReadyEvent;
   'drawings:updated': DrawingUpdatedEvent;
   'drawings:library-updated': DrawingLibraryUpdatedEvent;
 

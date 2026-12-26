@@ -219,7 +219,7 @@ export const NotesTreePanel = memo(function NotesTreePanel({
   const alert = useAlert();
   // Locked and hidden notes (docs/reference/locked-notes.md) carry a mark in their row; the list says which.
   const notesList = useNotesListCorpus(true);
-  const marks = useMemo(() => protectedNotes(notesList), [notesList]);
+  const marks = useMemo(() => protectedNotes(notesList.notes), [notesList]);
 
   // Reveal-in-tree: expand every ancestor folder of revealPath, then scroll the
   // node into view. Re-fires whenever revealNonce changes (so the locate button

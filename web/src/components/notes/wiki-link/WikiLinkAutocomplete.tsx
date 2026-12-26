@@ -8,14 +8,16 @@ import { createPortal } from 'react-dom';
 import { EmptyState } from '@/components/common/EmptyState';
 import type { Editor } from '@tiptap/core';
 import type { WikiLinkState } from './WikiLinkExtension';
-import type { NoteListItem } from '@/api/notes-v2';
+import type { NoteListItem, NotesList } from '@/api/notes-v2';
+import { NotesNoAnswerRow } from '../NotesNoAnswerRow';
+import { resolveWikiLinkTarget } from './resolve-wiki-link';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import '@/styles/pick-and-nav.css';
 
 interface WikiLinkAutocompleteProps {
   editor: Editor;
   state: WikiLinkState & { phase: 'searching' };
-  notes: NoteListItem[];
+  list: NotesList;
   onClose: () => void;
   onSelect: (note: NoteListItem) => void;
   onCreateNew: (name: string) => void;
@@ -24,7 +26,7 @@ interface WikiLinkAutocompleteProps {
 export function WikiLinkAutocomplete({
   editor,
   state,
-  notes,
+  list,
   onClose,
   onSelect,
   onCreateNew,
@@ -38,11 +40,14 @@ export function WikiLinkAutocomplete({
   // Filter notes by query
   const filtered = useMemo(() => {
     const q = state.query.toLowerCase().trim();
-    if (!q) return notes.slice(0, 10);
-    return notes
-      .filter(n => n.name.toLowerCase().includes(q) || n.path.toLowerCase().includes(q))
+    if (!q) return list.notes.slice(0, 10);
+    return list.notes
+      .filter(n => n.name.toLowerCase().includes(q) || n.path.toLowerCase().includes(q) || n.title?.toLowerCase().includes(q))
       .slice(0, 10);
-  }, [notes, state.query]);
+  }, [list, state.query]);
+  // Offered only for a name no note has, by its title or its file: never while the list cannot say so.
+  const newName = state.query.trim();
+  const showCreateOption = resolveWikiLinkTarget(newName, list).kind === 'unresolved' && newName.length > 0;
 
   // Reset selection when results change
   useEffect(() => { setSelectedIdx(0); }, [filtered]);
@@ -67,12 +72,10 @@ export function WikiLinkAutocomplete({
   const handleSelect = useCallback((idx: number) => {
     if (idx < filtered.length) {
       onSelect(filtered[idx]);
-    } else {
-      // "Create new" option
-      const name = state.query.trim();
-      if (name) onCreateNew(name);
+    } else if (showCreateOption) {
+      onCreateNew(newName);
     }
-  }, [filtered, onSelect, onCreateNew, state.query]);
+  }, [filtered, onSelect, onCreateNew, newName, showCreateOption]);
 
   // Keyboard navigation
   useEffect(() => {
@@ -80,7 +83,7 @@ export function WikiLinkAutocomplete({
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         e.stopPropagation();
-        setSelectedIdx(i => Math.min(i + 1, filtered.length)); // +1 for "create new" option
+        setSelectedIdx(i => Math.min(i + 1, Math.max(0, filtered.length - (showCreateOption ? 0 : 1))));
         return;
       }
 
@@ -106,16 +109,13 @@ export function WikiLinkAutocomplete({
     // editor is focused.
     document.addEventListener('keydown', handleKeyDown, true);
     return () => document.removeEventListener('keydown', handleKeyDown, true);
-  }, [filtered, selectedIdx, handleSelect]);
+  }, [filtered, selectedIdx, handleSelect, showCreateOption]);
 
   // Escape and an outside press close. Focus stays in the editor (no Tab trap: Tab picks a row),
   // and the outside click goes through: a press on the toolbar or the text does what it says.
   useOverlayLayer({ open: true, onClose, refs: [panelRef], trapFocus: false, passOutsideClick: true });
 
   if (!coords) return null;
-
-  const showCreateOption = state.query.trim().length > 0 &&
-    !filtered.some(n => n.name.toLowerCase() === state.query.trim().toLowerCase());
 
   return createPortal(
     <div
@@ -129,7 +129,7 @@ export function WikiLinkAutocomplete({
       }}
     >
       {filtered.length === 0 && !showCreateOption ? (
-        <EmptyState size="row" title="No notes found" />
+        list.unfinished ? <NotesNoAnswerRow why={list.unfinished} testId="wikilink-no-answer" /> : <EmptyState size="row" title="No notes found" />
       ) : (
         <>
           {filtered.map((note, i) => (
@@ -153,9 +153,9 @@ export function WikiLinkAutocomplete({
               data-active={filtered.length === selectedIdx ? 'true' : undefined}
               ref={filtered.length === selectedIdx ? el => el?.scrollIntoView({ block: 'nearest' }) : undefined}
               onMouseEnter={() => setSelectedIdx(filtered.length)}
-              onClick={() => onCreateNew(state.query.trim())}
+              onClick={() => onCreateNew(newName)}
             >
-              <span className="notes-wikilink-create-label">Create "{state.query.trim()}"</span>
+              <span className="notes-wikilink-create-label">Create "{newName}"</span>
             </div>
           )}
         </>

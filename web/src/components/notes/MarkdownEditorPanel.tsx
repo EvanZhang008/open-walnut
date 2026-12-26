@@ -7,7 +7,8 @@ import { NotesFormatToolbar } from './NotesFormatToolbar';
 import { BacklinksPanel } from './BacklinksPanel';
 import { RawMarkdownView } from './RawMarkdownView';
 import { notesListCorpus, useNotesListCorpus, useNoteTagsCorpus } from '@/stores/notes-corpus-store';
-import type { NoteListItem, TagCount } from '@/api/notes-v2';
+import type { NotesList, TagCount } from '@/api/notes-v2';
+import type { FollowLink } from './wiki-link/useFollowWikiLink';
 import type { PendingExternalChange } from '@/hooks/useNoteContent';
 import { flushRawNote } from './raw-note-flush';
 import { bindRawText } from './unsaved-words';
@@ -95,10 +96,10 @@ export interface MarkdownEditorPanelProps {
   /** Read only (the phone's default for a note): see NotesEditor. */
   readOnly?: boolean;
   /** Wiki-link autocomplete corpus. If enableWikiLinks and omitted, the shell fetches it. */
-  wikiLinkNotes?: NoteListItem[];
+  wikiLinkNotes?: NotesList;
   /** #tag autocomplete corpus. If enableWikiLinks and omitted, the shell fetches it. */
   tagSuggestions?: TagCount[];
-  onWikiLinkClick?: (path: string) => void;
+  onWikiLinkClick?: FollowLink;
   /**
    * Vault-relative note path — set ONLY by vault surfaces (/notes, note pop-outs).
    * Routes pasted images into the note's `_attachment/` folder as `![[...]]`

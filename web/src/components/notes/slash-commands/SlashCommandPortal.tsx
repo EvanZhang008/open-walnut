@@ -8,7 +8,8 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import type { Editor } from '@tiptap/core';
 import type { Task } from '@open-walnut/core';
-import type { NoteListItem } from '@/api/notes-v2';
+import type { NotesList } from '@/api/notes-v2';
+import { NO_NOTES_LIST_YET } from '@/stores/notes-corpus-store';
 import type { SlashCommandState, NoteSlashCommand, SlashRange } from './types';
 import { SlashCommandMenu } from './SlashCommandMenu';
 import { TaskSearchPanel } from './TaskSearchPanel';
@@ -24,7 +25,7 @@ interface SlashCommandPortalProps {
   tasks?: Task[];
   focusedTaskId?: string;
   /** Notes for the "Link to note" sub-panel (Obsidian-native [[Title]] insert). */
-  wikiLinkNotes?: NoteListItem[];
+  wikiLinkNotes?: NotesList;
   onClose: () => void;
 }
 
@@ -170,7 +171,7 @@ export function SlashCommandPortal({ editor, state, tasks, focusedTaskId, wikiLi
   } else if (subPanel === 'note-link') {
     panel = (
       <NoteLinkPanel
-        notes={wikiLinkNotes ?? []}
+        list={wikiLinkNotes ?? NO_NOTES_LIST_YET}
         onSelect={handleNoteLinkSelect}
         onBack={handleBack}
       />

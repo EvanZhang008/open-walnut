@@ -29,6 +29,7 @@ import { WikiLinkAutocomplete } from './wiki-link/WikiLinkAutocomplete';
 import { WikiLinkClickExtension, WIKI_LINK_REFRESH } from './wiki-link/WikiLinkClickExtension';
 import { WikiLinkDisambiguation } from './wiki-link/WikiLinkDisambiguation';
 import { resolveWikiLinkTarget } from './wiki-link/resolve-wiki-link';
+import { useFollowWikiLink, type FollowLink } from './wiki-link/useFollowWikiLink';
 import { tableExtensions } from './extensions/table-kit';
 import { ListAutoJoin } from './extensions/list-auto-join';
 import { EmptyAwareTaskItem } from './extensions/empty-task-item';
@@ -54,7 +55,8 @@ import { EditorMic } from '@/components/common/EditorMic';
 import { NoteZoom } from './NoteZoom';
 import { useImageZoom } from './image-zoom';
 import type { TagSuggestion } from './TagAutocomplete';
-import type { NoteListItem } from '@/api/notes-v2';
+import type { NoteListItem, NotesList } from '@/api/notes-v2';
+import { NO_NOTES_LIST_YET } from '@/stores/notes-corpus-store';
 import type { Task } from '@open-walnut/core';
 import { openExternalLink, openInDefaultBrowser } from '@/plugins/link-handlers';
 import { loadsAs } from './editor-keep-source';
@@ -86,11 +88,11 @@ interface NotesEditorProps {
   /** Enable wiki link [[ ]] support */
   enableWikiLinks?: boolean;
   /** Available notes for wiki link autocomplete */
-  wikiLinkNotes?: NoteListItem[];
+  wikiLinkNotes?: NotesList;
   /** A link was drawn as missing: the owner of the notes list may look again (it can lag a bulk write). */
   onWikiLinkMissing?: () => void;
   /** Called when a wiki link is clicked */
-  onWikiLinkClick?: (target: string) => void;
+  onWikiLinkClick?: FollowLink;
   /**
    * Enable the selection format toolbar (bubble menu). Off by default so the
    * compact home-popup surface can opt out.
@@ -245,46 +247,34 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
   const [disambig, setDisambig] = useState<{ target: string; candidates: NoteListItem[] } | null>(null);
   // Stable, so ProseMirror's handleClick (built once) can hold it directly.
   const openTask = useOpenTask();
-  // Refs so the wiki-link click plugin (built once) always sees the latest
-  // note list + navigate callback without rebuilding the editor.
-  const wikiLinkNotesRef = useRef(wikiLinkNotes);
-  wikiLinkNotesRef.current = wikiLinkNotes;
-  const onWikiLinkClickRef = useRef(onWikiLinkClick);
-  onWikiLinkClickRef.current = onWikiLinkClick;
+  // A ref so the wiki-link plugin (built once) always sees the latest note list.
+  const notesList = wikiLinkNotes ?? NO_NOTES_LIST_YET;
+  const notesListRef = useRef(notesList);
+  notesListRef.current = notesList;
 
   /**
-   * Resolve a clicked wiki-link target → navigate, or open a disambiguation
-   * picker for the ambiguous (same-name) case. Mirrors the backend resolution
-   * order (path form first, then title/basename). The id is display-only here;
-   * navigation is by `path` and the id NEVER appears in link text (§2.2/§3.5).
+   * A clicked wiki-link target opens its note, or a disambiguation picker for the ambiguous
+   * (same-name) case. The id is display-only here; navigation is by `path` and the id NEVER
+   * appears in link text (§2.2/§3.5).
    */
-  const handleWikiLinkNavigate = useCallback((target: string) => {
-    const notes = wikiLinkNotesRef.current ?? [];
-    const navigate = onWikiLinkClickRef.current;
-    const res = resolveWikiLinkTarget(target, notes);
-    if (res.kind === 'resolved') {
-      navigate?.(res.note.path);
-    } else if (res.kind === 'ambiguous') {
-      setDisambig({ target, candidates: res.candidates });
-    } else {
-      // Unresolved — navigate by name so the editor can open/create it
-      // (the backend assigns an id on first save; never an id in link text).
-      navigate?.(target.includes('/') ? `${target}.md` : `${target}.md`);
-    }
-  }, []);
+  const handleWikiLinkNavigate = useFollowWikiLink({
+    list: notesList,
+    navigate: onWikiLinkClick,
+    onAmbiguous: useCallback((target: string, candidates: NoteListItem[]) => setDisambig({ target, candidates }), []),
+    onUnknown: onWikiLinkMissing,
+  });
 
-  // A link whose note is not in the vault is drawn as missing. Unknown (null) until the notes list
-  // has loaded, and for a link to a file that is not a note.
+  // A link whose note is not in the vault is drawn as missing. Unknown (null) while the notes list
+  // cannot say so (not loaded, or the notes are being indexed), and for a link to a file that is not
+  // a note.
   const onWikiLinkMissingRef = useRef(onWikiLinkMissing);
   onWikiLinkMissingRef.current = onWikiLinkMissing;
   const isMissingLink = useLeanCallback((target: string): boolean | null => {
-    const notes = wikiLinkNotesRef.current;
-    if (!notes?.length) return null;
     const bare = target.replace(/#.*$/, '').trim();
     if (!bare || /\.(?!md$)[A-Za-z0-9]{1,5}$/i.test(bare)) return null;
-    const missing = resolveWikiLinkTarget(bare, notes).kind === 'unresolved';
-    if (missing) onWikiLinkMissingRef.current?.();
-    return missing;
+    const { kind } = resolveWikiLinkTarget(target, notesListRef.current);
+    if (kind === 'unresolved') onWikiLinkMissingRef.current?.();
+    return kind === 'unknown' ? null : kind === 'unresolved';
   }, []);
 
   // Ref so the paste/drop closures (built once) always see the current path.
@@ -725,7 +715,7 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
     // when the chosen note shares a basename with another note, insert the
     // PATH form [[folder/Title]] so the link is unambiguous (still 100%
     // Obsidian-portable). NEVER write an id into link text.
-    const notes = wikiLinkNotesRef.current ?? [];
+    const { notes } = notesListRef.current;
     const sameName = notes.filter(
       (n) => n.name.toLowerCase() === note.name.toLowerCase(),
     );
@@ -756,8 +746,8 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
       .run();
     handleWikiLinkClose();
     // Navigate to the new note
-    if (onWikiLinkClick) onWikiLinkClick(`${name}.md`);
-  }, [editor, wikiLinkState, handleWikiLinkClose, onWikiLinkClick]);
+    handleWikiLinkNavigate(name);
+  }, [editor, wikiLinkState, handleWikiLinkClose, handleWikiLinkNavigate]);
 
   return (
     <>
@@ -783,7 +773,7 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
           state={slashState}
           tasks={tasks}
           focusedTaskId={focusedTaskId}
-          wikiLinkNotes={wikiLinkNotes}
+          wikiLinkNotes={notesList}
           onClose={handleSlashClose}
         />
       )}
@@ -800,7 +790,7 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
         <WikiLinkAutocomplete
           editor={editor}
           state={wikiLinkState}
-          notes={wikiLinkNotes}
+          list={wikiLinkNotes}
           onClose={handleWikiLinkClose}
           onSelect={handleWikiLinkSelect}
           onCreateNew={handleWikiLinkCreate}
@@ -812,7 +802,7 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
           candidates={disambig.candidates}
           onPick={(note) => {
             setDisambig(null);
-            onWikiLinkClickRef.current?.(note.path);
+            onWikiLinkClick?.(note.path);
           }}
           onClose={() => setDisambig(null)}
         />

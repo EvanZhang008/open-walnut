@@ -12,14 +12,15 @@
  * the server's own change signals: `notes:tree-changed` (a note appeared, moved
  * or vanished) refreshes the list; `notes:updated` (a note was saved, so its
  * title or tags may have changed) refreshes both, debounced past the server's
- * index reconcile. A WebSocket reconnect refreshes both, since events were
- * missed while it was down. Readers always see the last good value while a
+ * index reconcile; `notes:index-ready` (the server's index is whole again: a list read before it
+ * has file names for titles) refreshes both at once. A WebSocket reconnect refreshes both, since
+ * events were missed while it was down. Readers always see the last good value while a
  * refresh is in flight (stale-while-revalidate); nothing ever blocks on it.
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import { wsClient } from '@/api/ws';
 import { askUntilIndexed } from '@/api/notes-index-state';
-import { fetchNotesList, fetchTags, type NoteListItem, type TagCount } from '@/api/notes-v2';
+import { fetchNotesList, fetchTags, type NotesList, type TagCount } from '@/api/notes-v2';
 
 /** A save's index reconcile lands ~300 ms after the `notes:updated` event; wait it out, and coalesce autosave bursts. */
 const UPDATED_REFRESH_DEBOUNCE_MS = 1500;
@@ -39,6 +40,9 @@ class Corpus<T> {
 
   get = (): T | null => this.value;
 
+  /** Someone asked for it, though it may have had no answer. */
+  private wanted = false;
+
   /** Fetch once; later calls return the cached value without a request. */
   ensure(opts?: { priority?: 'low' }): Promise<T> {
     if (this.value) return Promise.resolve(this.value);
@@ -47,6 +51,7 @@ class Corpus<T> {
 
   /** Re-fetch now (single-flight), keeping the old value visible until the new one lands. */
   refetch(opts?: { priority?: 'low' }): Promise<T> {
+    this.wanted = true;
     if (this.inflight) return this.inflight;
     this.inflight = this.load(opts)
       .then((v) => {
@@ -60,11 +65,13 @@ class Corpus<T> {
 
   /** Refresh a little later, coalescing a burst of change events into one request. */
   scheduleRefresh(delayMs: number): void {
-    if (!this.value && !this.inflight) return; // nobody has asked yet; the first reader fetches fresh
+    if (!this.wanted) return; // nobody has asked yet; the first reader fetches fresh
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
     this.refreshTimer = setTimeout(() => {
       this.refreshTimer = null;
-      void this.refetch({ priority: 'low' }).catch(() => {});
+      const again = () => this.refetch({ priority: 'low' });
+      // A request already out may have been answered before the change: another follows it.
+      void (this.inflight ? this.inflight.then(again, again) : again()).catch(() => {});
     }, delayMs);
   }
 
@@ -84,6 +91,7 @@ class Corpus<T> {
   /** Test hook: forget everything. */
   reset(): void {
     this.value = null;
+    this.wanted = false;
     this.lastRecheck = 0;
     this.inflight = null;
     if (this.refreshTimer) { clearTimeout(this.refreshTimer); this.refreshTimer = null; }
@@ -95,7 +103,7 @@ class Corpus<T> {
   }
 }
 
-export const notesListCorpus = new Corpus<NoteListItem[]>((opts) => fetchNotesList(opts));
+export const notesListCorpus = new Corpus<NotesList>((opts) => fetchNotesList(opts));
 export const noteTagsCorpus = new Corpus<TagCount[]>((opts) => fetchTags(opts));
 
 let wired = false;
@@ -110,6 +118,10 @@ export function wireNotesCorpusEvents(): void {
     notesListCorpus.scheduleRefresh(UPDATED_REFRESH_DEBOUNCE_MS);
     noteTagsCorpus.scheduleRefresh(UPDATED_REFRESH_DEBOUNCE_MS);
   });
+  wsClient.onEvent('notes:index-ready', () => {
+    notesListCorpus.scheduleRefresh(0);
+    noteTagsCorpus.scheduleRefresh(0);
+  });
   let wasConnected = wsClient.state === 'connected';
   wsClient.onConnectionChange((state) => {
     const connected = state === 'connected';
@@ -122,18 +134,19 @@ export function wireNotesCorpusEvents(): void {
   });
 }
 
-const EMPTY_NOTES: NoteListItem[] = [];
+/** Before the first list came: it cannot say that a note is not there. */
+export const NO_NOTES_LIST_YET: NotesList = { notes: [], unfinished: 'indexing' };
 const EMPTY_TAGS: TagCount[] = [];
 
 /** The vault's note list, cached for the page lifetime. `enabled` false = never fetch. */
-export function useNotesListCorpus(enabled: boolean): NoteListItem[] {
+export function useNotesListCorpus(enabled: boolean): NotesList {
   const value = useSyncExternalStore(notesListCorpus.subscribe, notesListCorpus.get, notesListCorpus.get);
   useEffect(() => {
     if (!enabled) return;
     wireNotesCorpusEvents();
     void notesListCorpus.ensure().catch(() => {});
   }, [enabled]);
-  return value ?? EMPTY_NOTES;
+  return value ?? NO_NOTES_LIST_YET;
 }
 
 /** The vault's tag counts, cached for the page lifetime. `enabled` false = never fetch. */

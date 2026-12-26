@@ -29,6 +29,7 @@ import { claimPrefKey } from '@/utils/ui-prefs-sync';
 import { usePhoneNoteLayer, replaceUrlKeepingState } from '@/components/notes/usePhoneNoteLayer';
 import { lastPopIsPhoneOverlayLanding } from '@/hooks/usePhoneOverlayHistory';
 import { NoteMissingState } from '@/components/notes/NoteMissingState';
+import type { FollowOptions } from '@/components/notes/wiki-link/useFollowWikiLink';
 import { hasHeldText } from '@/hooks/useNoteGone';
 import { moveUnsavedText, unsavedNotesUnder } from '@/components/notes/departed-note-save';
 import { primaryDoc, requestPageFind } from '@/utils/find-doc';
@@ -703,10 +704,11 @@ export function NotesPage() {
     setAttachmentFind(q ? { path, query: q } : null);
     openInTab(path, 'attachment');
   }, [openInTab]);
-  const handleFollowLink = useLeanCallback((path: string) => {
+  const handleFollowLink = useLeanCallback((path: string, opts?: FollowOptions) => {
     if (path !== activePath) followedLinkRef.current = true;
-    // A link to a note not written yet opens it to write (the wiki way).
-    createPathsRef.current.add(path);
+    // A link to a note not written yet opens it to write (the wiki way); any other followed path that
+    // is not there shows as not here.
+    if (opts?.mayCreate) createPathsRef.current.add(path);
     handleSelect(path);
   }, [handleSelect, activePath]);
 

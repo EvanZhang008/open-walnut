@@ -5697,8 +5697,10 @@ usual (absent → `general`).
   boxes (projection file). `GET /api/v1/sessions/summaries?limit=10` →
   `{ "summaries" }` — parsed session summary markdown (Class A, git-synced).
 - `GET /api/v1/notes/list` → `{ "notes": [{ id, title, path, name }] }` —
-  flat list for `[[` autocomplete (file-walk fallback while the index is
-  cold). `POST /api/v1/notes/tags/rename` body `{ "from", "to" }` →
+  flat list for `[[` autocomplete. While the notes are being indexed, or could
+  not be, it is made from the files and says so with `"unfinished": "indexing" |
+  "index_failed"`: a title is then a file's name, so a title it lacks may still
+  be a note's (never make one by it). `POST /api/v1/notes/tags/rename` body `{ "from", "to" }` →
   `{ "ok", "updated" }` — targeted rewrite of carrying notes (frontmatter +
   inline). Class A.
 - `GET /api/v1/notes/resolve?ref=` → `{ "id", "path", "title", "matchedBy":

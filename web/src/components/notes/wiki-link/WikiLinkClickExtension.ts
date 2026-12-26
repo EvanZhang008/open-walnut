@@ -23,9 +23,9 @@ export interface WikiLinkClickOptions {
   /** Called with the raw target text (before any `|alias`) when a wiki-link is clicked. */
   onLinkClick: (target: string) => void;
   /**
-   * Whether a link's target is a note that does not exist (null: not known yet, e.g. the notes
-   * list has not loaded). Such a link is drawn as missing, so a link to a deleted or never made
-   * note does not look like one that leads somewhere.
+   * Whether a link's target is a note that does not exist (null: not known, e.g. the notes list
+   * has not loaded, or was made while the notes are being indexed). Such a link is drawn as
+   * missing, so a link to a deleted or never made note does not look like one that leads somewhere.
    */
   isMissing?: (target: string) => boolean | null;
 }

@@ -1,0 +1,277 @@
+/**
+ * No note is made for a name the page did not find, while the page cannot know that no note has it.
+ *
+ * Why (2026-12-26): while the server indexes the notes, the page's list of them is made from the files,
+ * so a note is in it by its file name and not by its title. A link written with the title was drawn as
+ * "no note here", and a click on it opened an empty page whose first words made a second note of that
+ * name. "It looks absent" had been taken for "it is absent".
+ *
+ * The class: every way to make a note for a name that was not found. Each is found from the source and
+ * must stand in ENTRIES with how it knows; a new one fails here until it does. The ones that go by the
+ * notes list ask resolveWikiLinkTarget, which answers 'unresolved' for a whole list only, and each is
+ * drawn below with a list of both kinds.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import ts from 'typescript'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { createElement, act, type ComponentType } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
+
+const api = vi.hoisted(() => ({ list: null as unknown, asked: 0, events: new Map<string, Array<() => void>>() }))
+vi.mock('../../web/src/api/client', async (orig) => ({
+  ...(await orig<object>()),
+  apiGet: async (url: string) => {
+    if (url === '/api/notes-v2/list') { api.asked += 1; return api.list }
+    return { results: [], tags: [] }
+  },
+}))
+vi.mock('../../web/src/api/ws', () => ({
+  wsClient: {
+    state: 'connected', offEvent: () => {}, onConnectionChange: () => {}, offConnectionChange: () => {},
+    onEvent: (name: string, cb: () => void) => { api.events.set(name, [...(api.events.get(name) ?? []), cb]) },
+  },
+}))
+vi.mock('../../web/src/hooks/useOverlayLayer', () => ({ useOverlayLayer: () => {} }))
+vi.mock('../../web/src/hooks/useModalOverlay', () => ({ useModalOverlay: () => {} }))
+vi.mock('../../web/src/components/common/MicButton', () => ({ MicButton: () => null }))
+vi.mock('../../web/node_modules/react-dom/index.js', async (orig) => ({ ...(await orig<object>()), createPortal: (el: unknown) => el }))
+
+/** The note "Rose garden", in rg-1.md, as the server lists it from its index and from the files. */
+const WHOLE = { notes: [{ id: 'n_rose', title: 'Rose garden', path: 'plants/rg-1.md', name: 'rg-1' }] }
+const FROM_FILES = { notes: [{ id: '', title: 'rg-1', path: 'plants/rg-1.md', name: 'rg-1' }], unfinished: 'indexing' }
+const listOf = (body: { notes: unknown[]; unfinished?: string }) => ({ notes: body.notes, unfinished: body.unfinished ?? null })
+
+let dom: ReturnType<typeof parseHTML>
+let host: HTMLElement
+let root: ReturnType<typeof createRoot> | null
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.resetModules()
+  dom = parseHTML('<!doctype html><html><body><div id="host"></div></body></html>')
+  const g = globalThis as Record<string, unknown>
+  Object.assign(dom.window, { matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }), setTimeout, clearTimeout, innerWidth: 1000 })
+  g.window = dom.window; g.document = dom.document; g.HTMLElement = dom.HTMLElement; g.Element = dom.Element; g.Node = dom.Node
+  g.IS_REACT_ACT_ENVIRONMENT = true
+  Object.assign(dom.Element.prototype, { scrollIntoView: () => {} })
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} })
+  Object.defineProperty(dom.document, 'visibilityState', { value: 'visible', configurable: true })
+  host = dom.document.getElementById('host') as unknown as HTMLElement
+  root = createRoot(host)
+  Object.assign(api, { list: FROM_FILES, asked: 0, events: new Map() })
+})
+afterEach(async () => {
+  if (root) await act(async () => { root!.unmount() })
+  root = null
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+const draw = (component: unknown, props: Record<string, unknown>) =>
+  act(async () => { root!.render(createElement(component as ComponentType<any>, props)) })
+const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+const words = () => (host.textContent ?? '').replace(/\s+/g, ' ')
+const press = (type: string, init: Record<string, unknown> = {}) =>
+  act(async () => { dom.document.dispatchEvent(Object.assign(new dom.window.Event(type, { bubbles: true }), init)) })
+/** React's own handlers of the one field drawn. */
+const field = () => {
+  const input = host.querySelector('input')! as unknown as Record<string, any>
+  return { input, props: input[Object.keys(input).find((k) => k.startsWith('__reactProps$'))!] }
+}
+async function type(value: string): Promise<void> {
+  const { input, props } = field()
+  await act(async () => { input.value = value; props.onChange({ target: input, currentTarget: input, nativeEvent: {} }) })
+}
+const key = (name: string) => ({ key: name, preventDefault: () => {}, stopPropagation: () => {}, nativeEvent: {} })
+
+describe('a followed [[link]]', () => {
+  /** A place that follows links by `list`, and what it opened. */
+  async function place(first: { notes: unknown[]; unfinished?: string }) {
+    const { useFollowWikiLink } = await import('../../web/src/components/notes/wiki-link/useFollowWikiLink')
+    const opened: unknown[][] = []
+    const asked = vi.fn()
+    let follow!: (target: string) => void
+    const Place = ({ list }: { list: any }) => {
+      follow = useFollowWikiLink({ list, navigate: (...a) => opened.push(a), onAmbiguous: () => {}, onUnknown: asked })
+      return null
+    }
+    const show = (list: { notes: unknown[]; unfinished?: string }) => draw(Place, { list: listOf(list) })
+    await show(first)
+    return { opened, asked, show, click: (target: string) => act(async () => { follow(target) }) }
+  }
+
+  it('opens nothing while the list has no titles, and its note once the list has them', async () => {
+    const p = await place(FROM_FILES)
+    await p.click('Rose garden')
+    expect(p.opened).toEqual([])
+    expect(p.asked).toHaveBeenCalled()
+    await p.show(WHOLE)
+    expect(p.opened).toEqual([['plants/rg-1.md']])
+    await p.show({ ...WHOLE })
+    expect(p.opened, 'followed once').toHaveLength(1)
+  })
+
+  it('opens a name no note has to be written, by a whole list only', async () => {
+    const p = await place({ notes: [], unfinished: 'indexing' })
+    await p.click('A new idea')
+    expect(p.opened).toEqual([])
+    await p.show(WHOLE)
+    expect(p.opened).toEqual([['A new idea.md', { mayCreate: true }]])
+  })
+
+  it('is let go by any other press or key before the list came', async () => {
+    for (const event of ['pointerdown', 'keydown']) {
+      const p = await place(FROM_FILES)
+      await p.click('Rose garden')
+      await press(event)
+      await p.show(WHOLE)
+      expect(p.opened, event).toEqual([])
+    }
+  })
+
+  it('to a heading opens the note it is in', async () => {
+    const p = await place(WHOLE)
+    await p.click('Rose garden#Watering')
+    expect(p.opened).toEqual([['plants/rg-1.md']])
+  })
+})
+
+/** The lists that offer to make a note for the words typed. `chosen`: what each entry made or picked. */
+const OFFERS: Record<string, { open: (chosen: unknown[]) => Promise<void>; enter: () => Promise<void> }> = {
+  'the [[ list': {
+    open: async (chosen) => {
+      const { WikiLinkAutocomplete } = await import('../../web/src/components/notes/wiki-link/WikiLinkAutocomplete')
+      await draw(WikiLinkAutocomplete, {
+        editor: { view: { coordsAtPos: () => ({ left: 0, top: 300, bottom: 310 }) } },
+        state: { phase: 'searching', range: { from: 1, to: 2 }, query: 'Rose garden' }, list: listOf(api.list as typeof WHOLE),
+        onClose: () => {}, onSelect: (n: { path: string }) => chosen.push(n.path), onCreateNew: (name: string) => chosen.push({ make: name }),
+      })
+    },
+    enter: () => press('keydown', { key: 'Enter' }),
+  },
+  'the slash menu, Link to note': {
+    open: async (chosen) => {
+      const { NoteLinkPanel } = await import('../../web/src/components/notes/slash-commands/NoteLinkPanel')
+      await draw(NoteLinkPanel, { list: listOf(api.list as typeof WHOLE), onSelect: (name: string) => chosen.push(name === 'rg-1' ? 'plants/rg-1.md' : { make: name }), onBack: () => {} })
+      if (!field().input.value) await type('Rose garden')
+    },
+    enter: async () => {
+      const panel = host.querySelector('.notes-task-search') as unknown as Record<string, any>
+      const props = panel[Object.keys(panel).find((k) => k.startsWith('__reactProps$'))!]
+      await act(async () => { props.onKeyDown(key('Enter')) })
+    },
+  },
+}
+
+describe('a list that offers to make a note', () => {
+  for (const [name, offer] of Object.entries(OFFERS)) {
+    it(`${name}: no offer while the list has no titles, and it says so`, async () => {
+      const chosen: unknown[] = []
+      await offer.open(chosen)
+      expect(words()).toContain('Indexing notes…')
+      expect(words()).not.toContain('Rose garden"')
+      await offer.enter()
+      expect(chosen).toEqual([])
+      api.list = WHOLE
+      await offer.open(chosen)
+      await offer.enter()
+      expect(chosen, 'the note found by its title').toEqual(['plants/rg-1.md'])
+    })
+  }
+
+  it('the command palette: no offer by a list with no titles, and the list is asked again when the index is whole', async () => {
+    const { CommandPalette } = await import('../../web/src/components/notes/CommandPalette')
+    const made: string[] = []
+    await draw(CommandPalette, { onNavigate: () => {}, onCreate: (title: string) => made.push(title) })
+    await act(async () => { dom.window.dispatchEvent(Object.assign(new dom.window.Event('keydown'), { ctrlKey: true, key: 'k' })) })
+    await type('A new idea')
+    await pass(1_000)
+    const enter = () => act(async () => { field().props.onKeyDown(key('Enter')) })
+    expect(words()).not.toContain('Create note')
+    await enter()
+    expect(made).toEqual([])
+    api.list = WHOLE
+    await act(async () => { for (const cb of api.events.get('notes:index-ready') ?? []) cb() })
+    await pass(0)
+    expect(words()).toContain('Create note A new idea')
+    await enter()
+    expect(made).toEqual(['A new idea'])
+  })
+})
+
+/** Each way to make a note for a name, by the function it is in, with how it knows that no note has it. */
+const ENTRIES: Record<string, string> = {
+  'components/notes/wiki-link/useFollowWikiLink.ts follow: mayCreate': "resolveWikiLinkTarget said 'unresolved'",
+  'components/notes/wiki-link/WikiLinkAutocomplete.tsx WikiLinkAutocomplete: onCreateNew': "resolveWikiLinkTarget said 'unresolved'; the click that follows asks again",
+  'components/notes/CommandPalette.tsx CommandPalette: onCreate': 'its search answered, and the list has titles (list.unfinished)',
+  'pages/NotesPage.tsx handleFollowLink: createPathsRef.add': 'told by the followed link (mayCreate)',
+  'pages/NotesPage.tsx handleQuickCreate: createPathsRef.add': 'the palette asked; its create had no answer',
+  'pages/NotesPage.tsx handleQuickCreate: createNote': 'the palette asked; create-only, so a file with the name is never replaced',
+  'pages/NotesPage.tsx handleNewNote: createNote': 'a new Untitled note: a free name, not one that was looked for',
+  'popout/PopoutNote.tsx handleFollowLink: create': 'told by the followed link (mayCreate)',
+  'hooks/useNoteGone.ts createOnce: createNote': 'the read of that very file said it is not there, or text is kept beside it; create-only',
+}
+
+const WEB_SRC = path.resolve(__dirname, '../../web/src')
+const OFFER_PROPS = new Set(['onCreateNew'])
+
+/** Every place in `source` that makes a note, or lets one be made, by the named function around it. */
+function makes(rel: string, source: string): string[] {
+  const file = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest, true, rel.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+  const found = new Set<string>()
+  const around = (n: ts.Node): string => {
+    for (let at = n.parent; at; at = at.parent) {
+      if (ts.isFunctionDeclaration(at) && at.name) return at.name.text
+      if (ts.isVariableDeclaration(at) && at.initializer && /=>|function/.test(at.initializer.getText()) && at.name.getText() !== 'made') return at.name.getText()
+    }
+    return '(module)'
+  }
+  const outermost = (n: ts.Node): string => {
+    let name = '(module)'
+    for (let at = n.parent; at; at = at.parent) if (ts.isFunctionDeclaration(at) && at.name) name = at.name.text
+    return name
+  }
+  const visit = (n: ts.Node): void => {
+    if (ts.isCallExpression(n)) {
+      const callee = n.expression.getText()
+      if (callee === 'createNote') found.add(`${rel} ${around(n)}: createNote`)
+      if (/createPathsRef\.current\.add$/.test(callee)) found.add(`${rel} ${around(n)}: createPathsRef.add`)
+      if (OFFER_PROPS.has(callee)) found.add(`${rel} ${outermost(n)}: ${callee}`)
+      if (callee === 'onCreate' && rel.startsWith('components/notes/')) found.add(`${rel} ${outermost(n)}: onCreate`)
+      if (/^api(Post|Put)/.test(callee) && /^['"`]\/api\/(v1\/notes|notes-v2\/content\/)['"`$]/.test(n.arguments[0]?.getText() ?? '') && rel !== 'api/notes-v2.ts') found.add(`${rel} ${around(n)}: ${callee}`)
+      if (callee === 'openPopout' && n.arguments[0]?.getText() === "'note'" && /\bcreate\s*:/.test(n.arguments[1]?.getText() ?? '')) found.add(`${rel} ${around(n)}: create`)
+    }
+    if (ts.isPropertyAssignment(n) && n.name.getText() === 'mayCreate' && n.initializer.kind === ts.SyntaxKind.TrueKeyword) found.add(`${rel} ${around(n)}: mayCreate`)
+    ts.forEachChild(n, visit)
+  }
+  visit(file)
+  return [...found]
+}
+
+function sources(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const full = path.join(dir, e.name)
+    if (e.isDirectory()) return e.name === 'node_modules' ? [] : sources(full)
+    return /\.tsx?$/.test(e.name) && !e.name.endsWith('.d.ts') ? [full] : []
+  })
+}
+
+describe('every way to make a note for a name', () => {
+  it('stands in the list above, with how it knows that no note has the name', () => {
+    const all = sources(WEB_SRC).flatMap((f) => makes(path.relative(WEB_SRC, f).split(path.sep).join('/'), fs.readFileSync(f, 'utf8')))
+    expect(all.sort(), 'a new way to make a note: go by resolveWikiLinkTarget (never by "the list does not have it"), then add it to ENTRIES').toEqual(Object.keys(ENTRIES).sort())
+  })
+
+  it('no link that was found carries the right to be made', () => {
+    const found = makes('popout/New.tsx', "const open = (p: string) => { openPopout('note', { path: p, create: 1 }) }\nconst go = () => { void createNote('x.md') }")
+    expect(found, 'the scan sees a new one').toEqual(['popout/New.tsx open: create', 'popout/New.tsx go: createNote'])
+  })
+
+  it('no place takes an empty lookup in the notes list for "no such note" by itself', () => {
+    // 'unresolved' is the one answer that means it, and only resolveWikiLinkTarget gives it.
+    const others = sources(WEB_SRC).filter((f) => /kind: 'unresolved'/.test(fs.readFileSync(f, 'utf8'))).map((f) => path.basename(f))
+    expect(others).toEqual(['resolve-wiki-link.ts'])
+  })
+})

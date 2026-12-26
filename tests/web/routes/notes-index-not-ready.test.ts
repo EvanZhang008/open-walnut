@@ -40,6 +40,7 @@ vi.mock('../../../src/core/search/wiring.js', async (orig) => ({
 }))
 
 import { NOTES_DIR, WALNUT_HOME } from '../../../src/constants.js'
+import { bus, EventNames } from '../../../src/core/event-bus.js'
 import { __resetMentionSourceCaches, resolveSourceRefs } from '../../../src/core/mention-sources/run.js'
 import * as ni from '../../../src/core/notes-index.js'
 import { rebuildIndex, resetNotesIndexer, stopNotesIndexer } from '../../../src/core/notes-indexer.js'
@@ -125,6 +126,13 @@ function check(name: string, form: 'building' | 'whole', got: any): void {
   try { READERS[name]![form](got) } catch (err) {
     throw new Error(`${name} did not answer as ${form === 'whole' ? 'the whole vault' : 'a build that runs'}: ${JSON.stringify(got instanceof Map ? [...got] : got)}`, { cause: err })
   }
+}
+
+/** What open pages are told of the index from now on (until the bus loses its 'web-ui' reader). */
+function tellings(): string[] {
+  const told: string[] = []
+  bus.subscribe('web-ui', (event) => { if (event.name === EventNames.NOTES_INDEX_READY) told.push(event.name) })
+  return told
 }
 
 /** Asks with every reader while a build is held, as a page and as an op, then again once it has ended. */
@@ -298,6 +306,26 @@ describe('reads while the notes index is being built', () => {
     expect(ni.getIndexMeta(ni.REBUILD_UNFINISHED_META)).toBe('0')
   })
 
+  it('the list says that it has no titles while a build runs, and open pages are told when the index is whole', async () => {
+    const told = tellings()
+    try {
+      await askUntilBuilt('/api/notes-v2/tags')
+      told.length = 0
+      let build!: Promise<void>
+      await whileBuildIsHeld(async () => {
+        build = rebuildIndex()
+        const during = (await getJson('/api/notes-v2/list')).body
+        expect(during).toMatchObject({ unfinished: 'indexing', notes: [{ title: 'garden', path: 'garden.md' }, { title: 'shed', path: 'shed.md' }] })
+        expect(told).toEqual([])
+      })
+      await build
+      expect(told).toHaveLength(1)
+      const after = (await getJson('/api/notes-v2/list')).body
+      expect(after).not.toHaveProperty('unfinished')
+      expect(after.notes.map((n: { title: string }) => n.title).sort()).toEqual(['Garden plan', 'Shed'])
+    } finally { bus.unsubscribe('web-ui') }
+  })
+
   it('a build cut short leaves its mark, and runs again at the next start', async () => {
     // A real build that ends half way: it clears the index, writes the second note, and then no write
     // goes through (its transactions: the clear, both notes together, each note on its own, the links).
@@ -313,7 +341,9 @@ describe('reads while the notes index is being built', () => {
     expect(ni.getNoteIdByPath('shed.md')).toBe('n_shed')
     expect(ni.getNoteIdByPath('garden.md')).toBeUndefined()
     expect(ni.getIndexMeta(ni.REBUILD_UNFINISHED_META)).toBe('1')
-    expect(paths((await getJson('/api/notes-v2/list')).body.notes), 'the list after a build that failed').toEqual(['garden.md', 'shed.md'])
+    const list = (await getJson('/api/notes-v2/list')).body
+    expect(paths(list.notes), 'the list after a build that failed').toEqual(['garden.md', 'shed.md'])
+    expect(list.unfinished).toBe('index_failed')
     broken.mockRestore()
 
     await settleIndexBootstrap() // the server stops; the next request is the next start's first
@@ -363,7 +393,13 @@ describe('reads while the notes index is being built', () => {
     await expect(rebuildIndex(), 'a rebuild with no index to write').rejects.toThrow('could not be opened')
     await fs.rmdir(ni.NOTES_INDEX_PATH)
     await fs.rename(`${ni.NOTES_INDEX_PATH}.aside`, ni.NOTES_INDEX_PATH)
+    expect((await getJson('/api/notes-v2/list')).body.unfinished).toBe('index_failed')
     laterThanTheRetryPause()
+    const told = tellings()
+    // The page's own list is enough to try it again, and the pages are told that it opened.
+    expect((await getJson('/api/notes-v2/list')).body).not.toHaveProperty('unfinished')
+    bus.unsubscribe('web-ui')
+    expect(told).toHaveLength(1)
     expect((await getJson('/api/notes-v2/tags')).body.tags).toEqual([{ tag: 'plants', count: 1 }])
     expect(ni.getIndexMeta('last_full_rebuild')).toBe(built)
   })

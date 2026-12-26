@@ -6,7 +6,9 @@
  */
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import type { NoteListItem } from '@/api/notes-v2';
+import type { NotesList } from '@/api/notes-v2';
+import { NotesNoAnswerRow } from '../NotesNoAnswerRow';
+import { resolveWikiLinkTarget } from '../wiki-link/resolve-wiki-link';
 import { MicInput } from '@/components/common/BoxMic';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ICON_ARROW_LEFT } from '@/components/common/Icons';
@@ -16,13 +18,13 @@ import { keyIsTheKeysOwn, pressActs } from '@/components/controls/press-acts';
 const MAX_RESULTS = 15;
 
 interface NoteLinkPanelProps {
-  notes: NoteListItem[];
+  list: NotesList;
   /** Receives the title/name to embed inside [[ ]]. */
   onSelect: (noteName: string) => void;
   onBack: () => void;
 }
 
-export function NoteLinkPanel({ notes, onSelect, onBack }: NoteLinkPanelProps) {
+export function NoteLinkPanel({ list, onSelect, onBack }: NoteLinkPanelProps) {
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -35,14 +37,14 @@ export function NoteLinkPanel({ notes, onSelect, onBack }: NoteLinkPanelProps) {
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return notes.slice(0, MAX_RESULTS);
-    return notes
-      .filter(n => n.name.toLowerCase().includes(q) || n.path.toLowerCase().includes(q))
+    if (!q) return list.notes.slice(0, MAX_RESULTS);
+    return list.notes
+      .filter(n => n.name.toLowerCase().includes(q) || n.path.toLowerCase().includes(q) || n.title?.toLowerCase().includes(q))
       .slice(0, MAX_RESULTS);
-  }, [notes, query]);
+  }, [list, query]);
 
-  const showCreate = query.trim().length > 0 &&
-    !results.some(n => n.name.toLowerCase() === query.trim().toLowerCase());
+  // Offered only for a name no note has, by its title or its file: never while the list cannot say so.
+  const showCreate = query.trim().length > 0 && resolveWikiLinkTarget(query, list).kind === 'unresolved';
 
   // Total selectable rows = results + (create row?)
   const rowCount = results.length + (showCreate ? 1 : 0);
@@ -107,7 +109,7 @@ export function NoteLinkPanel({ notes, onSelect, onBack }: NoteLinkPanelProps) {
       </div>
       <div className="notes-task-search-list" ref={listRef}>
         {rowCount === 0 ? (
-          <EmptyState size="row" title="No notes found" />
+          list.unfinished ? <NotesNoAnswerRow why={list.unfinished} testId="note-link-no-answer" /> : <EmptyState size="row" title="No notes found" />
         ) : (
           <>
             {results.map((note, i) => (

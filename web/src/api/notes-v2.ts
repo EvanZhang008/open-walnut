@@ -2,6 +2,7 @@ import { apiGet, apiPut, apiPost, apiDelete } from './client';
 import { SEND_TIME_UPLOAD_BUDGET_MS, withUploadRetry } from './upload-retry';
 import { noteDocKey, publishDocSaved, rememberDocSave } from '@/stores/file-save-signal';
 import { setWikiLinkMoves } from '@/components/notes/wiki-link/resolve-wiki-link';
+import type { NotesNoAnswer } from './notes-index-state';
 import type { MoveMap } from '../../../src/core/artifacts/unify/map';
 
 export interface NoteTreeNode {
@@ -305,10 +306,21 @@ export async function fetchForwardLinks(notePath: string): Promise<ForwardLink[]
   return res.links ?? [];
 }
 
-export async function fetchNotesList(opts?: CorpusFetchOptions): Promise<NoteListItem[]> {
-  const res = await apiGet<{ notes: NoteListItem[]; moves?: MoveMap | null }>('/api/notes-v2/list', undefined, opts);
+/**
+ * The vault's notes. `unfinished`: why the list cannot say that a note is not there (the server made
+ * it from the files, whose names are not the notes' titles; or no list came yet). Whatever would draw
+ * a note as missing, or make one, for what the list lacks asks `resolveWikiLinkTarget`, which answers
+ * 'unknown' then.
+ */
+export interface NotesList {
+  notes: NoteListItem[];
+  unfinished: NotesNoAnswer | null;
+}
+
+export async function fetchNotesList(opts?: CorpusFetchOptions): Promise<NotesList> {
+  const res = await apiGet<{ notes: NoteListItem[]; moves?: MoveMap | null; unfinished?: 'indexing' | 'index_failed' }>('/api/notes-v2/list', undefined, opts);
   setWikiLinkMoves(res.moves);
-  return res.notes;
+  return { notes: res.notes, unfinished: res.unfinished ?? null };
 }
 
 /** A vault tag with its usage count (frequency-ranked, desc) — §1.2 #11. */

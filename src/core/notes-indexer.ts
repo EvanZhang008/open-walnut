@@ -541,6 +541,11 @@ export function notesIndexUnfinished(): boolean {
   return structureBuild !== null || buildFailure !== null
 }
 
+/** Tell the open pages that the index is whole: what they read from it before may lack notes or links. */
+export function announceNotesIndexReady(): void {
+  bus.emit(EventNames.NOTES_INDEX_READY, {}, ['web-ui'])
+}
+
 /** Why the last build failed, or null (none did, or another runs since). */
 export function notesIndexBuildFailure(): Error | null {
   return buildFailure?.error ?? null
@@ -775,6 +780,7 @@ async function performRebuild(options: RebuildIndexOptions): Promise<void> {
     setIndexMeta(REBUILD_UNFINISHED_META, '0')
     whole = true
     structureEnded()
+    announceNotesIndexReady()
     try {
       await rebuildSemanticIndex(options)
     } catch (err) {

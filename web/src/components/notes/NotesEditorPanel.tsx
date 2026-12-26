@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core';
 import { HeaderEndRow, MarkdownEditorPanel } from './MarkdownEditorPanel';
 import { VAULT_RAW_IO } from './vault-raw-io';
+import type { FollowLink } from './wiki-link/useFollowWikiLink';
 import { EmptyState, UnavailableState } from '@/components/common/EmptyState';
 import { ICON_NOTE } from '@/components/common/Icons';
 import type { PendingExternalChange } from '@/hooks/useNoteContent';
@@ -30,7 +31,7 @@ interface NotesEditorPanelProps {
   updatedAt: string | null;
   saveStatus: 'saved' | 'saving' | 'error' | 'idle';
   onEditorUpdate: (editor: Editor) => void;
-  onNavigate: (path: string) => void;
+  onNavigate: FollowLink;
   /** Locate the current note in the sidebar tree (#1 button). */
   onLocate?: () => void;
   /** Reveal a breadcrumb folder segment in the sidebar tree (#4). */

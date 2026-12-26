@@ -11,13 +11,16 @@
  *        - exactly one  → resolved
  *        - multiple     → ambiguous (caller shows a disambiguation picker)
  *        - none         → unresolved (caller may create / navigate-by-name)
+ *   3. None, in a list that is unfinished (NotesList.unfinished): unknown. The note may be there,
+ *      so nothing is made and nothing is drawn as missing (2026-12-26: a click on such a link
+ *      during an index build made a second note of the same name).
  *
  * Once the notes and artifacts are one tree, a path form written before the move (its old
  * folder) points where that note is now, through the server's move map that rides the notes
  * list (the same lookup the server's resolvers use: src/core/artifacts/unify/map.ts).
  */
 
-import type { NoteListItem } from '@/api/notes-v2';
+import type { NoteListItem, NotesList } from '@/api/notes-v2';
 import { movedPath, type MoveMap } from '../../../../../src/core/artifacts/unify/map';
 
 let linkMoves: MoveMap | null = null;
@@ -29,14 +32,22 @@ export function setWikiLinkMoves(moves: MoveMap | null | undefined): void {
 export type WikiLinkResolution =
   | { kind: 'resolved'; note: NoteListItem }
   | { kind: 'ambiguous'; candidates: NoteListItem[] }
-  | { kind: 'unresolved' };
+  | { kind: 'unresolved' }
+  | { kind: 'unknown' };
 
 /** Strip a trailing `.md` and lowercase for tolerant comparison. */
 function norm(s: string): string {
   return s.replace(/\.md$/i, '').toLowerCase();
 }
 
-export function resolveWikiLinkTarget(target: string, notes: NoteListItem[], moves: MoveMap | null = linkMoves): WikiLinkResolution {
+export function resolveWikiLinkTarget(target: string, list: NotesList, moves: MoveMap | null = linkMoves): WikiLinkResolution {
+  const whole = findTarget(target, list.notes, moves);
+  // `[[Note#Heading]]` leads to the note, as it is drawn; a name with a `#` of its own comes first.
+  const found = whole.kind === 'unresolved' && target.includes('#') ? findTarget(target.replace(/#.*$/, ''), list.notes, moves) : whole;
+  return found.kind === 'unresolved' && list.unfinished ? { kind: 'unknown' } : found;
+}
+
+function findTarget(target: string, notes: NoteListItem[], moves: MoveMap | null): WikiLinkResolution {
   const t = target.trim();
   if (!t) return { kind: 'unresolved' };
 

@@ -52,6 +52,7 @@ import {
   rebuildIndex,
   isRebuilding,
   notesIndexUnfinished,
+  announceNotesIndexReady,
   notesIndexBuildFailure,
   notesIndexBuilt,
   stopNotesIndexer,
@@ -130,9 +131,12 @@ let bootstrapFailure: { error: Error; at: number } | null = null
 const BOOTSTRAP_RETRY_MS = 10_000
 
 function startIndex(): void {
+  const again = bootstrapFailure !== null
   bootstrapFailure = null
   bootstrapWork = import('../../core/notes-indexer.js')
     .then(({ initNotesIndex }) => initNotesIndex())
+    // One that could not be opened and now is, whole as it was: no build says so.
+    .then(() => { if (again && !notesIndexUnfinished()) announceNotesIndexReady() })
     .catch((err) => {
       const error = err instanceof Error ? err : new Error(String(err))
       bootstrapFailure = { error, at: Date.now() }
@@ -1876,21 +1880,31 @@ notesV2Router.post('/folder', async (req: Request, res: Response, next: NextFunc
 
 // ─── List (for wiki-link autocomplete) ─────────────────────────────────────
 
+export interface NotesFlatList {
+  notes: Array<{ id: string; title: string; path: string; name: string; locked?: true; hidden?: true }>
+  moves: MoveMap | null
+  /**
+   * The list was made from the files, for the index is being built or could not be: a title here is a
+   * file's name, so a note this list does not have by its title may still be there. Nothing may be
+   * drawn as missing, or made, for what such a list lacks (`notes:index-ready` says when to ask again).
+   */
+  unfinished?: 'indexing' | 'index_failed'
+}
+
 /**
  * Flat note list with ids (feeds [[ authoring / autocomplete). Shared by
  * GET /api/notes-v2/list and GET /api/v1/notes/list.
  */
-export async function listNotesFlat(): Promise<{ notes: Array<{ id: string; title: string; path: string; name: string; locked?: true; hidden?: true }>; moves: MoveMap | null }> {
-  ensureIndexBootstrap()
-  await bootstrapWork
-  await ensureNotesDir()
+export async function listNotesFlat(): Promise<NotesFlatList> {
   // While a build runs, or after one failed, the index holds none of the notes, or some: every
-  // note comes from the files.
-  const unfinished = notesIndexUnfinished()
-  const rows = unfinished ? [] : await listNotes()
+  // note comes from the files. Asked as every read is, so a failed build is tried again.
+  const why = await notesIndexReady().then(() => null, (err: unknown) => (isNotesIndexBuilding(err) ? 'indexing' as const : 'index_failed' as const))
+  await ensureNotesDir()
+  const rows = why ? [] : await listNotes()
   // The one tree's map: a client that resolves path-form links itself follows an old path with it.
   const moves = noteMoves()
-  if (rows.length > 0 && !notesIndexUnfinished()) {
+  const unfinished = why ?? (notesIndexUnfinished() ? 'indexing' as const : null)
+  if (rows.length > 0 && !unfinished) {
     return {
       moves,
       notes: rows.map((r) => ({
@@ -1904,8 +1918,8 @@ export async function listNotesFlat(): Promise<{ notes: Array<{ id: string; titl
       })),
     }
   }
-  // Index still being built (or an empty vault) — fall back to a file walk so
-  // [[ autocomplete works immediately; ids fill in once the index settles.
+  // Index still being built (or an empty vault): fall back to a file walk so
+  // [[ autocomplete works immediately; titles and ids fill in once the index settles.
   const allFiles = await getAllMdFilesFallback(notesRoot())
   return {
     moves,
@@ -1914,6 +1928,7 @@ export async function listNotesFlat(): Promise<{ notes: Array<{ id: string; titl
       const name = path.basename(relPath, '.md')
       return { id: '', title: name, path: relPath, name }
     }),
+    ...(unfinished ? { unfinished } : {}),
   }
 }
 

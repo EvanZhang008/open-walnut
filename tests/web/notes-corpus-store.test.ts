@@ -126,6 +126,32 @@ describe('notes corpus store', () => {
     expect(api.fetchTags).not.toHaveBeenCalled()
   })
 
+  it('the end of an index build refreshes both, past a request that was out before it', async () => {
+    store.wireNotesCorpusEvents()
+    let early!: (v: unknown) => void
+    api.fetchNotesList.mockImplementationOnce(() => new Promise((r) => { early = r }) as never)
+    const first = store.notesListCorpus.ensure()
+    await store.noteTagsCorpus.ensure()
+    api.fetchTags.mockClear()
+    ws.emit('notes:index-ready')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(api.fetchTags).toHaveBeenCalledTimes(1)
+    early([{ path: 'from-the-files.md', name: 'from-the-files' }])
+    await first
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.notesListCorpus.get()).toEqual([{ path: 'a.md', name: 'a' }])
+  })
+
+  it('a reader whose first request failed gets the list after a reconnect', async () => {
+    store.wireNotesCorpusEvents()
+    api.fetchNotesList.mockImplementationOnce(async () => { throw new Error('the server is restarting') })
+    await expect(store.notesListCorpus.ensure()).rejects.toThrow('restarting')
+    ws.setState('disconnected')
+    ws.setState('connected')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.notesListCorpus.get()).toEqual([{ path: 'a.md', name: 'a' }])
+  })
+
   it('prefetch warms both at low priority and is a no-op once warm', async () => {
     store.prefetchNotesCorpora()
     await vi.advanceTimersByTimeAsync(0)

@@ -172,6 +172,8 @@ export const EventNames = {
   // Notes events
   NOTES_UPDATED: 'notes:updated',
   NOTES_TREE_CHANGED: 'notes:tree-changed',
+  /** The notes index holds every note and link again: a build of it ended, or it opens again. */
+  NOTES_INDEX_READY: 'notes:index-ready',
   /** A drawing scene's bytes changed (any writer: the editor, an agent's edit). */
   DRAWING_UPDATED: 'drawings:updated',
   /** The shared drawing library changed (PUT /api/drawings/library). */

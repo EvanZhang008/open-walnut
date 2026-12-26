@@ -117,10 +117,10 @@ describe('a path-form link from before the move', () => {
   })
 
   it('opens its note from the web client', () => {
-    const notes = [
+    const notes = { unfinished: null, notes: [
       { path: 'projects/Marina/notes/plan.md', name: 'plan' },
       { path: 'notes/tidepool/pier.md', name: 'pier' },
-    ]
+    ] }
     const hit = resolveWikiLinkTarget('marina/plan', notes, map)
     expect(hit.kind === 'resolved' && hit.note.path).toBe('projects/Marina/notes/plan.md')
     expect(resolveWikiLinkTarget('marina/plan', notes, null).kind).toBe('unresolved')

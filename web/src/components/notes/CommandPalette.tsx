@@ -22,7 +22,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo, type ReactNode } from 'react';
 import { stableHtml } from '@/hooks/useStableHtml';
 import { createPortal } from 'react-dom';
-import { fetchNotesList, searchNotesHybrid } from '@/api/notes-v2';
+import { searchNotesHybrid } from '@/api/notes-v2';
+import { notesListCorpus, useNotesListCorpus } from '@/stores/notes-corpus-store';
 import type { NoteListItem, SearchResult, MatchType } from '@/api/notes-v2';
 import { askUntilIndexed, notesNoAnswerOf, type NotesNoAnswer } from '@/api/notes-index-state';
 import { NotesNoAnswerRow } from './NotesNoAnswerRow';
@@ -137,7 +138,8 @@ export function pushRecent(path: string): void {
 export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: CommandPaletteProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [notes, setNotes] = useState<NoteListItem[]>([]);
+  const list = useNotesListCorpus(open);
+  const { notes } = list;
   const [results, setResults] = useState<SearchResult[]>([]);
   // Server-tokenized query words for token-wise title highlighting.
   const [resultTokens, setResultTokens] = useState<string[]>([]);
@@ -172,7 +174,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
     setResults([]);
     setNoAnswer(null);
     setSelectedIdx(0);
-    fetchNotesList().then(setNotes).catch(() => setNotes([]));
+    if (notesListCorpus.get()) notesListCorpus.scheduleRefresh(0);
     const t = setTimeout(() => inputRef.current?.focus(), 10);
     return () => clearTimeout(t);
   }, [open]);
@@ -260,13 +262,14 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
     const exactTitleExists = notes.some((n) => (n.title || n.name).toLowerCase() === lower);
     // Capture row only once the search has settled OR below existing results —
     // never as a lone "Create note" flash while the first fetch is in flight, nor when the search has
-    // no answer (the notes are being indexed, could not be, or nothing came back): the note may be there.
-    const showCreate = !exactTitleExists && !noAnswer && (!searching || results.length > 0);
+    // no answer (the notes are being indexed, could not be, or nothing came back), nor while the list of
+    // titles is one made without them: the note may be there.
+    const showCreate = !exactTitleExists && !noAnswer && !list.unfinished && (!searching || results.length > 0);
     const captureRows: PaletteRow[] = showCreate
       ? [{ kind: 'create' as const, title: q }]
       : [];
     return [...searchRows, ...captureRows];
-  }, [query, notes, results, searching, noAnswer]);
+  }, [query, notes, list.unfinished, results, searching, noAnswer]);
 
   // Reset selection when the row set changes.
   useEffect(() => { setSelectedIdx(0); }, [rows.length, query]);
@@ -327,7 +330,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
       // no-op (results may be about to land; don't create a note by surprise), and so it is when the
       // search has no answer: the note may be there.
       if (rows.length === 0) {
-        if (!searching && !noAnswer && query.trim()) runRow({ kind: 'create', title: query.trim() });
+        if (!searching && !noAnswer && !list.unfinished && query.trim()) runRow({ kind: 'create', title: query.trim() });
         return;
       }
       runRow(rows[selectedIdx]);
@@ -340,7 +343,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
       e.preventDefault();
       setSelectedIdx((i) => Math.max(i - 1, 0));
     }
-  }, [rows, selectedIdx, query, searching, noAnswer, close, runRow, onCreate]);
+  }, [rows, selectedIdx, query, searching, noAnswer, list.unfinished, close, runRow, onCreate]);
 
   if (!open) return null;
 

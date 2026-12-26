@@ -1,3 +1,4 @@
+import type { FollowLink } from './wiki-link/useFollowWikiLink';
 import { HeaderEndRow, MarkdownEditorPanel } from './MarkdownEditorPanel';
 import { CONFLICT_WORDS } from './locked-note-saves';
 import { useLockedNoteEditor } from './useLockedNoteEditor';
@@ -26,7 +27,7 @@ const UNSAVED_WORDS = 'A change to a locked note, not saved';
 
 export interface LockedNotePanelProps {
   notePath: string;
-  onNavigate: (path: string) => void;
+  onNavigate: FollowLink;
   onLocate?: () => void;
   onBreadcrumbNavigate?: (folderPath: string) => void;
   isFavorite?: boolean;

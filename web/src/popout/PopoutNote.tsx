@@ -5,6 +5,7 @@ import { LockedNotePanel } from '@/components/notes/LockedNotePanel';
 import { CoverButton, HiddenNoteCover, useHiddenNoteShown } from '@/components/notes/HiddenNoteCover';
 import { VAULT_RAW_IO } from '@/components/notes/vault-raw-io';
 import { useNoteContent } from '@/hooks/useNoteContent';
+import type { FollowOptions } from '@/components/notes/wiki-link/useFollowWikiLink';
 import { NoteMissingState } from '@/components/notes/NoteMissingState';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 import { ICON_NOTE } from '@/components/common/Icons';
@@ -54,8 +55,8 @@ export function PopoutNote() {
     document.title = `${display} — Walnut`;
   }, [notePath]);
 
-  const handleWikiLinkClick = useCallback((target: string) => {
-    openPopout('note', { path: target, create: 1 });
+  const handleFollowLink = useCallback((path: string, opts?: FollowOptions) => {
+    openPopout('note', { path, ...(opts?.mayCreate ? { create: 1 } : {}) });
   }, []);
   const cover = useHiddenNoteShown(remountKey, protection === 'hidden');
 
@@ -68,7 +69,7 @@ export function PopoutNote() {
   if (protection === 'locked' && !loading) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-        <LockedNotePanel key={notePath} notePath={notePath} onNavigate={(p) => openPopout('note', { path: p, create: 1 })} />
+        <LockedNotePanel key={notePath} notePath={notePath} onNavigate={handleFollowLink} />
       </div>
     );
   }
@@ -81,12 +82,12 @@ export function PopoutNote() {
         saveStatus={saveStatus}
         docId={notePath}
         breadcrumbPath={notePath}
-        onNavigate={(p) => openPopout('note', { path: p, create: 1 })}
+        onNavigate={handleFollowLink}
         autoFocus
         placeholder="Start writing…"
         enableWikiLinks
         enableBlockTools
-        onWikiLinkClick={handleWikiLinkClick}
+        onWikiLinkClick={handleFollowLink}
         attachmentNotePath={notePath}
         showWidthToggle
         showRawToggle
