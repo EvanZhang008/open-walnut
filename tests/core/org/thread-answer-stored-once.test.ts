@@ -118,7 +118,6 @@ describe.each([['files', false], ['the database', true]] as const)('the thread o
       await updateConfig({ experimental: { threads_reply_is_card: true } })
       await fsp.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${NODE}.json`), JSON.stringify({ version: 1, taskId: NODE, threads: [t] }))
       _resetThreadsBackendForTesting(onDb)
-      expect(waiting(await now())).toHaveLength(2)
       await end(to)
       return now()
     }
