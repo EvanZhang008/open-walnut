@@ -962,11 +962,10 @@ describe('task_move', () => {
     expect(fs.existsSync(destTaskDir)).toBe(true);
     expect(String(W.starts[0].message)).toContain(`mkdir -p ${destTaskDir}/marina`);
     // Its steps read the packs on the new host, so those stay, past any sweep while the task is open.
-    await vi.waitFor(async () => expect(await moveFiles('__local__', res.switchId)).toEqual([]));
     expect((await moveFiles('cloud', res.switchId)).filter((f) => f.endsWith('meta.json'))).toHaveLength(2);
     const { moveFilesOn } = await import('../../../src/core/transfer/pack-cleanup.js');
     const now = await getTask(taskId);
-    expect([moveFilesOn(now.engine_switch!, now, new Set(['cloud'])), moveFilesOn(now.engine_switch!, now, new Set(['__local__']))]).toEqual(['waiting', 'settled']);
+    expect([moveFilesOn(now.engine_switch!, now, 'cloud'), moveFilesOn(now.engine_switch!, now, '__local__')]).toEqual(['waiting', undefined]);
   }, 120_000);
 
   it('a failed start puts the task back on its host; the copy stays for a retry', async () => {

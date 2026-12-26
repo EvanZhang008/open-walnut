@@ -4,7 +4,7 @@
  * A task move (task-work.ts, `xf-<id>` for the switch `es-<id>`) packs each piece of the work into
  * `<n>/pack` on the old host and copies it to `<n>/pack` on the new one:
  *   - old host: every pack is a copy of files that are still there, and the new host's copy was checked by
- *     its sha256, so all of them go once the move is done;
+ *     its sha256, so all of them go once the move is done and every piece is set up;
  *   - new host: a piece its Walnut server set up (`applied`: the commit, the changes and the files checked out)
  *     needs its pack no more; one it could not set up is what the new session sets up from, so it stays.
  * A move that failed or was cut short keeps everything: the next run, or a person, may read it.
@@ -41,26 +41,20 @@ export type MoveFiles =
   | 'waiting';
 
 /**
- * The move's files on the machine known by `names` (one machine can have two aliases, and then one folder), by the
- * task's record of it; undefined when the record says nothing: the move failed, or another host's.
+ * The move's files on `host`, by the task's record of it; undefined when nothing says they may go: the move failed,
+ * it is another host's, or it is the old host of one with a piece not set up (two aliases of one machine share one
+ * folder, so its packs may be the ones the new session reads).
  */
-export function moveFilesOn(sw: EngineSwitchState, task: Pick<Task, 'phase' | 'completed_at'>, names: ReadonlySet<string>, now = Date.now()): MoveFiles | undefined {
+export function moveFilesOn(sw: EngineSwitchState, task: Pick<Task, 'phase' | 'completed_at'>, host: string, now = Date.now()): MoveFiles | undefined {
   if (!sw.move) return undefined;
   if (sw.state === 'pending' || sw.state === 'switching') return 'moving';
-  if (sw.state !== 'done') return undefined;
-  // The new host first: when both names are one machine, its rule is the one that keeps.
-  if (!names.has(normalizeHost(sw.to.host))) return sw.from_host !== undefined && names.has(normalizeHost(sw.from_host)) ? 'settled' : undefined;
+  const here = normalizeHost(sw.to.host) === host;
+  if (sw.state !== 'done' || (!here && (sw.from_host === undefined || normalizeHost(sw.from_host) !== host))) return undefined;
   // No lines at all: a boot finished the record of a move a restart cut (engine-switch-watch.ts), which does not know.
   if (sw.moved && !sw.moved.some((line) => line.includes(NOT_SET_UP))) return 'settled';
   // A week after its task is complete nothing sets the piece up any more.
-  return task.phase === 'COMPLETE' && now - Date.parse(task.completed_at ?? '') >= KEEP_TRANSFER_FILES_MS ? 'settled' : 'waiting';
-}
-
-/** Every alias of the machine `host` names, itself included. */
-async function namesOf(host: string): Promise<Set<string>> {
-  const { getConfig } = await import('../config-manager.js');
-  const { sameDaemonAliases } = await import('../hosts/daemon-twins.js');
-  return new Set([host, ...await sameDaemonAliases(host, await getConfig())]);
+  if (task.phase === 'COMPLETE' && now - Date.parse(task.completed_at ?? '') >= KEEP_TRANSFER_FILES_MS) return 'settled';
+  return here ? 'waiting' : undefined;
 }
 
 /** A folder's entries: null when it could not be read or is not there. */
@@ -105,10 +99,9 @@ export async function releasePieces(host: string, moveId: string, keep: readonly
 export async function releaseMove(move: { moveId: string; sourceHost: string; targetHost: string; waiting: readonly string[] }): Promise<void> {
   for (const host of [move.sourceHost, move.targetHost]) {
     try {
-      const target = host === move.targetHost;
-      // Two aliases of one machine share the folder: only the new host's rule holds there.
-      if (!target && (await namesOf(host)).has(move.targetHost)) continue;
-      const keep = target ? move.waiting : [];
+      const keep = host === move.targetHost ? move.waiting : [];
+      // Under another alias this could be the new host's own folder (moveFilesOn).
+      if (host !== move.targetHost && move.waiting.length) continue;
       const removed = await releasePieces(host, move.moveId, keep);
       if (removed) log.session.info('task move: its packs left the host', { moveId: move.moveId, host, removed, kept: keep.length });
     } catch (err) {
@@ -120,10 +113,9 @@ export async function releaseMove(move: { moveId: string; sourceHost: string; ta
 
 async function movesOn(host: string): Promise<Map<string, MoveFiles>> {
   const { taskStoreSnapshot } = await import('../task-manager.js');
-  const names = await namesOf(host);
   const moves = new Map<string, MoveFiles>();
   for (const t of await taskStoreSnapshot()) {
-    const files = t.engine_switch && moveFilesOn(t.engine_switch, t, names);
+    const files = t.engine_switch && moveFilesOn(t.engine_switch, t, host);
     if (files) moves.set(`xf-${t.engine_switch!.id.replace(/^es-/, '')}`, files);
   }
   return moves;

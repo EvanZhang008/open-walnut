@@ -43,9 +43,6 @@ vi.mock('../../../src/core/transfer/daemon-transfer-client.js', () => ({
 }))
 vi.mock('../../../src/providers/daemon-connection.js', () => ({ listConnectedDaemonsByHost: () => new Map([...hosts.keys()].map((h) => [h, []])) }))
 let tasks: unknown[] = []
-let twins: string[] = []
-vi.mock('../../../src/core/hosts/daemon-twins.js', () => ({ sameDaemonAliases: async (host: string) => (twins.includes(host) ? twins : [host]) }))
-vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({}) }))
 vi.mock('../../../src/core/task-manager.js', () => ({ taskStoreSnapshot: async () => tasks }))
 let runs: Array<{ dirs: Array<{ host: string; dir: string }> }> = []
 vi.mock('../../../src/core/subagents/left-runs.js', () => ({ listLeftRuns: () => runs }))
@@ -87,7 +84,7 @@ function record(sw: Record<string, unknown>, task: Record<string, unknown> = {})
 
 beforeEach(() => {
   expect(LOCAL).not.toBe(path.join(process.env.HOME ?? '', '.open-walnut-transfers'))
-  hosts.clear(); removed.length = 0; tasks = []; runs = []; twins = []; flags.ephemeral = false
+  hosts.clear(); removed.length = 0; tasks = []; runs = []; flags.ephemeral = false
 })
 afterEach(() => { fs.rmSync(at(), { recursive: true, force: true }) })
 
@@ -109,7 +106,8 @@ describe('a move that is done', () => {
     await releaseMove({ moveId: MOVE, sourceHost: 'devbox', targetHost: '__local__', waiting: ['1'] })
     expect(has('0')).toBe(false)
     expect(has('1', 'pack', 'repo.bundle')).toBe(true)
-    expect(hosts.get('devbox')!.files.size).toBe(0)
+    // The old host's stay too: nothing here tells whether it is the same machine under another name.
+    expect(hosts.get('devbox')!.files.size).toBe(1)
   })
 
   it('goes on to the other host when one is out of reach, and the sweep takes what was missed', async () => {
@@ -132,11 +130,11 @@ describe('a move that is done', () => {
   })
 
   it('two names of one machine: the shared folder keeps what the new session still sets up', async () => {
-    twins = ['devbox', 'devbox-net']
     there({ [`${REMOTE}/${MOVE}/0/pack/repo.bundle`]: 1, [`${REMOTE}/${MOVE}/1/pack/repo.bundle`]: 1 })
     hosts.set('devbox-net', hosts.get('devbox')!)
     await releaseMove({ moveId: MOVE, sourceHost: 'devbox', targetHost: 'devbox-net', waiting: ['0'] })
     expect([...hosts.get('devbox')!.files.keys()]).toEqual([`${REMOTE}/${MOVE}/0/pack/repo.bundle`])
+    // The sweep knows no alias either.
     record({ to: { engine: 'claude', host: 'devbox-net' }, moved: line(false) })
     await pruneTransfers()
     expect(hosts.get('devbox')!.files.size).toBe(1)
@@ -160,17 +158,17 @@ describe('what the task records of a move says of its files', () => {
     ['failed', { state: 'failed' }, open, undefined, undefined],
     ['an engine switch, not a move', { move: undefined }, open, undefined, undefined],
     ['done, all set up', {}, open, 'settled', 'settled'],
-    ['done, a piece left to the session', { moved: line(false) }, open, 'waiting', 'settled'],
-    ['the same, its task just complete', { moved: line(false) }, { phase: 'COMPLETE', completed_at: new Date().toISOString() }, 'waiting', 'settled'],
-    ['the same, complete at an unknown time', { moved: line(false) }, { phase: 'COMPLETE' }, 'waiting', 'settled'],
-    ['done by a boot after a restart, which does not know what was set up', { moved: undefined }, open, 'waiting', 'settled'],
+    ['done, a piece left to the session', { moved: line(false) }, open, 'waiting', undefined],
+    ['the same, its task just complete', { moved: line(false) }, { phase: 'COMPLETE', completed_at: new Date().toISOString() }, 'waiting', undefined],
+    ['the same, complete at an unknown time', { moved: line(false) }, { phase: 'COMPLETE' }, 'waiting', undefined],
+    ['done by a boot after a restart, which does not know what was set up', { moved: undefined }, open, 'waiting', undefined],
     ['the same, complete for a week', { moved: line(false) }, { phase: 'COMPLETE', completed_at: new Date(Date.now() - 8 * DAY).toISOString() }, 'settled', 'settled'],
   ])('%s', (_name, over, task, onNew, onOld) => {
-    expect(moveFilesOn(sw(over), task as never, new Set(['__local__']))).toBe(onNew)
-    expect(moveFilesOn(sw(over), task as never, new Set(['devbox']))).toBe(onOld)
+    expect(moveFilesOn(sw(over), task as never, '__local__')).toBe(onNew)
+    expect(moveFilesOn(sw(over), task as never, 'devbox')).toBe(onOld)
   })
   it('says nothing of a third host', () => {
-    expect(moveFilesOn(sw({}), open as never, new Set(['third']))).toBeUndefined()
+    expect(moveFilesOn(sw({}), open as never, 'third')).toBeUndefined()
   })
 })
 
