@@ -177,11 +177,12 @@ describe('an older card of a thread, by what the server says of its reply', () =
     expect(live([NEWS[0]!, 0], [NEWS[0]!, 1])).toEqual([0, 1])
   })
   it('a Reply names a reply of several parts on the last card of its turn alone, by the rows, not by the order the words are kept in', () => {
+    const repliesOf = (s: ReturnType<typeof partStandingOf>) => (s.answer?.replies ?? s.replies)?.map((x) => x.id)
     const longer = `${NEWS[0]} Its frame is rotten and must go.`
     const one = served([[0, NEWS[0]!], [15, NEWS[1]!], [300, longer]]), t = threadOf(one.stored)
     expect(one.stored[0]!.text, 'the longer one stands first').toBe(`${longer}\n\n${NEWS[1]}`)
     const cards = one.rows.filter((r) => r.hidden)
-    const named = cards.map((r, i) => partStandingOf(t as never, new Set(), T0 + 10_000_000, { at: r.timestamp, streaming: false, turnAt: r.thread!.turnAt, below: cards.slice(i + 1).map((x) => Date.parse(x.timestamp)) }, { words: r.text, closed: true }, true).replies?.map((x) => x.id))
+    const named = cards.map((r, i) => repliesOf(partStandingOf(t as never, new Set(), T0 + 10_000_000, { at: r.timestamp, streaming: false, turnAt: r.thread!.turnAt, below: cards.slice(i + 1).map((x) => Date.parse(x.timestamp)) }, { words: r.text, closed: true }, true)))
     expect(named).toEqual([undefined, undefined, ['rp-00000000cf00']])
   })
 })

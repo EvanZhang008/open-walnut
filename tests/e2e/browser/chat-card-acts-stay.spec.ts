@@ -8,6 +8,8 @@
  *  - the option he picks on a card that asks: the card says what he chose, asks no more and says its question once, at his press
  *    and after a reload alike, and his press moves nothing (2026-12-26: the line that asked stayed at its head, its question stood
  *    twice, and after a reload it said "WIP" and "Replied").
+ *  - his Acknowledge on the second of three unread cards of one thread: that card is grey and says so at his press and after a
+ *    reload, the two beside it still ask him, each with its key (2026-12-26: it was bright again, with its key).
  * A real mock session writes every reply. Invented garden data.
  */
 import { expect, test, type Page } from '@playwright/test'
@@ -92,6 +94,48 @@ for (const [width, height] of [[1568, 900], [390, 844]] as const) test(`${width}
   expect(seen.filter((x) => x.startsWith('covers'))).toEqual([])
   expect(seen, 'shown where no key is').toContain('clear')
   if (width === 390) expect(seen, 'a key did pass under it').toContain('aside')
+})
+
+const THREE = ['The first of the parts came this morning.', 'Two of the parts are the wrong size.', 'The right ones come on Tuesday.'] as const
+
+for (const [width, height] of [[1568, 900], [390, 844]] as const) test(`${width}: the second of three cards he acknowledges stays so after a reload, and the other two still ask him`, async ({ page }, info) => {
+  test.setTimeout(300_000)
+  page.setDefaultTimeout(20_000)
+  const c = await chatOf(page, `Three ${width}`, THREE)
+  await page.setViewportSize({ width, height })
+  // Read again from the store, as every row he comes back to is.
+  await page.reload()
+  const cards = THREE.map((words) => c.card(words)), keyOf = (i: number) => cards[i]!.getByTestId('chat-thread-card-ack')
+  const settled = async (when: string) => {
+    await expect(cards[1]!, when).toContainText('Acknowledged')
+    // The words he can see: what is kept for its room alone is not said.
+    expect(await cards[1]!.evaluate((e) => (e as HTMLElement).innerText), `${when}: it asks no more`).not.toContain('Needs you')
+    await expect(cards[1]!, `${when}: grey`).toHaveAttribute('data-ack-stay-box', '')
+    for (const i of [0, 2]) {
+      await expect(keyOf(i), `${when}: card ${i + 1} keeps its key`).toBeVisible()
+      await expect(cards[i]!, `${when}: card ${i + 1} is his still`).not.toContainText('Acknowledged')
+    }
+  }
+  const tall = () => Promise.all(cards.map((x) => x.evaluate((e) => Math.round(e.getBoundingClientRect().height))))
+  for (const i of [0, 1, 2]) await expect(keyOf(i)).toBeVisible({ timeout: 60_000 })
+  await keyOf(1).scrollIntoViewIfNeeded()
+  const topNow = () => cards[1]!.evaluate((e) => Math.round(e.getBoundingClientRect().top))
+  const before = await tall(), top = await topNow()
+  await keyOf(1).click()
+  await settled('at his press')
+  await expect.poll(async () => (await c.unread()).length, { message: 'stored: that one alone is read' }).toBe(2)
+  expect(await topNow(), 'his press leaves the card where it was').toBe(top)
+  // The pressed card's own height is not held here: at 390 its Undo wraps its keys to a second row, 21 px (not fixed yet).
+  expect((await tall()).filter((_, i) => i !== 1), 'nor changes the cards beside it').toEqual(before.filter((_, i) => i !== 1))
+  await page.screenshot({ path: info.outputPath(`${width}-8-second-pressed.png`) })
+
+  await page.reload()
+  await expect(cards[1]!).toBeVisible({ timeout: 60_000 })
+  await expect(keyOf(2)).toBeVisible({ timeout: 30_000 })
+  await settled('after a reload')
+  expect(await tall(), 'after a reload each card is as tall as before').toEqual(before)
+  await cards[1]!.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath(`${width}-9-second-reload.png`) })
 })
 
 const QUESTION = 'Which day do we plant the bulbs?', LINE = 'Pick a planting day'

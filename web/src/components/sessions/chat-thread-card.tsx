@@ -427,7 +427,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // Greyed in place (chat-thread-card-grey.ts): his Reply on any kind of card, his press here, or a read
   // the store records (his press here or in the Threads list, or read another way), after a reload too.
   const kind = decides ? null : light ? 'light' : t && !bare ? standing?.foot ?? null : null;
-  const grey = cardGreyOf(kind, { replied: reply.replied || (!!answered && standing?.foot !== 'ack'), pressed: !!press, read: standing?.foot === 'read', acknowledged: standing?.how === 'acknowledged', mark: mark ?? null, earlier, boxFiledAt: standing?.foot === 'ack' ? standing.filedAt ?? null : null });
+  const grey = cardGreyOf(kind, { replied: reply.replied || standing?.how === 'replied' || (!!answered && standing?.foot !== 'ack'), pressed: !!press, read: standing?.foot === 'read', acknowledged: standing?.how === 'acknowledged', mark: mark ?? null, earlier, boxFiledAt: standing?.foot === 'ack' ? standing.filedAt ?? null : null, noBox: !!standing?.noBox });
   const greyed = !!grey;
   // The head's word as it read before his press or his choice: the new one takes its room, so the title beside it wraps as it did.
   // One he chose on, drawn anew: as it stood at his press (chosenLook), unless its thread asks him this again.
@@ -452,7 +452,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // The white card's Acknowledge: its box's (`ack`), else its seen mark's, on its quiet line (chat-thread-card-grey.ts SEEN_BY).
   const markAck = cardAckOf(kind, grey) === 'mark';
   // What he chose on it, as his thread keeps it: said after a reload too.
-  const kept = answered && greyed ? answeredWord(answered.ended) : greyed && !grey.replied && piece.tag?.state === 'needs' && t ? chosenOn(piece.tag.options, t.messages, drawnAt, until) : undefined;
+  const kept = answered && greyed ? answeredWord(answered.ended) : greyed && !reply.replied && piece.tag?.state === 'needs' && t ? chosenOn(piece.tag.options, t.messages, drawnAt, until) : undefined;
   const keptLost = useLostChoice(t && kept !== undefined ? lostChoiceOf(t, piece.tag?.ask, newerAt, undelivered) : null, kept !== undefined);
   const greyWord = kept ?? grey?.word;
   // What the head says of his choice: on this page's own, and after a reload where it did not arrive.

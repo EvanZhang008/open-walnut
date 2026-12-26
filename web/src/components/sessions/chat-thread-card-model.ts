@@ -25,39 +25,21 @@
  */
 import { HUMAN_BY, SEEN_UNDO_MS, boxReadByHim } from '../../../../src/core/org/card-seen';
 import { cardView } from '@open-walnut/thread-view';
-import { SAME_END_MS } from '../../../../src/core/org/one-reply';
-import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
-import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { ReplyThread } from '@open-walnut/reply-thread';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
-import type { ServedStatus5 } from '@/components/org/conversation-status';
 import { drawnKeys, type ReplyRef } from '@/components/org/drawn-keys';
 import { boxesOfCard, type BoxKind, type CardBox } from '@/components/org/thread-card-boxes-model';
-import { CUT_MARK, cutFormsOf } from '../../../../src/core/org/thread-answer-max';
 import { bareHold } from '../../../../src/core/org/thread-answer-facts';
 import type { CardState, CardTag } from '@open-walnut/card-tag';
 import type { WriteFailure } from '@/components/org/thread-write-failure';
 import { groupBadge, type ThreadBadge } from '@/components/org/thread-badge';
-import { ownPart } from '@/components/org/request-runs';
 import { sameWords } from '@/components/org/thread-tldr';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
+import { cardReplyOf, drawn, flat, head, saysPart, type PartRow } from './chat-card-stored-reply';
 
 /** The answer a part is on its thread's card: what its Acknowledge sends (null: nothing to acknowledge), and its box. */
 export interface PartAnswer { box: string; ack: { id: string; at: string; words?: string } | null; /** The same words under another message of his, read by the same press. */ also?: Array<{ id: string; at: string; words?: string }>; /** What a press names where replies record these words (org/drawn-keys.ts), read or not. */ names?: readonly string[]; /** The box's ack id where it is not its key (absent: the key), read or not: the server's Undo record of a press names it (OrgThread.ackUndo). */ ackId?: string; /** With threads_request_response: the replies these words are, by their own ids. */ replies?: readonly ReplyRef[] }
-
-/** Words compared by their start, as the reply index finds an answer's row. */
-const HEAD_CHARS = 80;
-const flat = (text: string) => text.replace(/\s+/gu, ' ').trim();
-const head = (text: string) => flat(text).slice(0, HEAD_CHARS);
-/** A box's words as the card draws a part's: Walnut's own lines taken out (its question tag, its markers). */
-const drawn = (text: string) => flat(stripTurnMarker(stripQuestionTag(text), false));
-
-/**
- * The reply row a part is in: its time, whether it is still written, and `turnAt`, the time the row's
- * entry for this thread says its turn filed it at (ReplyThread.turnAt; absent: the row's own time only).
- */
-export interface PartRow { at: string; streaming: boolean; turnAt?: string | undefined; /** When the thread's cards below it in the chat were written (ms). */ below?: readonly number[] | undefined }
 
 /**
  * Which kinds of box a reply's part can be found in by its words (partAnswerOf), `true`, or why it can
@@ -84,81 +66,6 @@ function foundBoxesOf(t: OrgThread, shared: ReadonlySet<string>, now: number): F
   const boxes = boxesOfCard(t, card, shared, false, now);
   const found = (b: CardBox, open: boolean): Found => ({ b, open, text: PART_BOX_KINDS[b.kind] === true && b.text ? drawn(b.text) : '' });
   return [...boxes.open.map((b) => found(b, true)), ...boxes.earlier.map((b) => found(b, false))];
-}
-
-/**
- * Whether a text, as `drawn` has it, is the part `words`: those very words, or those cut short by the store's own cut (its
- * forms made once for the part, compared only when the length can match). Pure.
- */
-function saysPart(words: string): (text: string) => boolean {
-  const whole = flat(words);
-  let cuts: ReadonlySet<string> | undefined;
-  return (text) => text.length === whole.length
-    ? text === whole
-    : text.length < whole.length && text.endsWith(CUT_MARK) && (cuts ??= cutFormsOf(words, HEAD_CHARS)).has(text);
-}
-
-/** A reply of a thread as a part looks for it: its time and its words as the card draws them, whole and by paragraph. */
-interface KeptReply { r: ThreadReply; ms: number; text: string; paras: readonly string[] }
-const keptReplies = new WeakMap<OrgThread, readonly KeptReply[]>();
-
-/** The replies `t` keeps, under his messages or its first post: read once for a thread as it stands, whichever card asks. */
-function keptRepliesOf(t: OrgThread): readonly KeptReply[] {
-  const known = keptReplies.get(t);
-  if (known) return known;
-  type Holds = { req?: number; replies?: ThreadReply[] };
-  const all = [t.opener as Holds | undefined, ...(t.messages as readonly Holds[])].flatMap((m) => (m?.req === undefined ? [] : m.replies ?? []))
-    .filter((r) => r.id && !isOpenerCopy(r)).map((r): KeptReply => { const own = ownPart(r.text); return { r, ms: Date.parse(r.at), text: drawn(own), paras: own.split(/\n[^\S\n]*\n/u).map(drawn).filter(Boolean) }; });
-  keptReplies.set(t, all);
-  return all;
-}
-
-/** Whether one of several parts of `x` is the words `whole`: a paragraph or more, each whole. Pure. */
-function holdsPart(x: KeptReply, whole: string): boolean {
-  return x.paras.length > 1 && x.paras.some((_, i) => { let said = ''; for (let k = i; k < x.paras.length && said.length < whole.length; k++) said = said ? `${said} ${x.paras[k]!}` : x.paras[k]!; return said === whole; });
-}
-
-/**
- * The reply of `t` that is the part `words`, or that holds it: by its words AND its time (`off`: how far a reply's time is from
- * the part's, null: another moment), never one alone (2026-12-26 review: the same words said 40 minutes before, or other words
- * of that moment, are another reply). The nearest that is these very words first, then one that says them among others: a turn
- * that says two things on one thread draws two cards, and the store keeps both as one reply (core/org/turn-words.ts joined). Pure.
- */
-function replyHolding(t: OrgThread, words: string, off: (ms: number) => number | null, asks: boolean): KeptReply | undefined {
-  const whole = flat(words);
-  if (!whole) return undefined;
-  const says = saysPart(words);
-  let is: KeptReply | undefined, holds: KeptReply | undefined, isOff = Number.POSITIVE_INFINITY, holdsOff = Number.POSITIVE_INFINITY;
-  for (const x of keptRepliesOf(t)) {
-    const d = asks || x.r.kind !== 'ask' ? off(x.ms) : null;
-    if (d === null) continue;
-    if (d < isOff && says(x.text)) { is = x; isOff = d; } else if (!is && d < holdsOff && holdsPart(x, whole)) { holds = x; holdsOff = d; }
-  }
-  return is ?? holds;
-}
-
-/** How far a reply's time is from the nearest of `times`, where one reply's end could be both. */
-const nearOf = (times: readonly (string | undefined)[]) => {
-  const at = times.map((x) => Date.parse(x ?? '')).filter(Number.isFinite);
-  return (ms: number): number | null => { const d = Math.min(...at.map((x) => Math.abs(ms - x))); return d <= SAME_END_MS ? d : null; };
-};
-
-/**
- * The reply a Reply on the part `words` names, whether or not a box of its card still draws it. One reply of several parts is
- * its LAST card's, the one no other card of the thread stands under before the turn's end (`row.below`): he has read down to it.
- * On an earlier card it is none, as there is more of the reply below (2026-12-26). The order is the rows', never that of the
- * words kept: a part said again longer takes its first place in them. Pure.
- */
-function replyOfPart(t: OrgThread, words: string, row: PartRow): ReplyRef | undefined {
-  const x = replyHolding(t, words, nearOf([row.turnAt, row.at]), false);
-  if (!x || (!saysPart(words)(x.text) && row.below?.some((at) => at <= x.ms))) return undefined;
-  return { id: x.r.id!, at: x.r.at };
-}
-
-/** The reply that is the part `words`, or holds it, written from `from` to its turn's end `to` (ms), and whether the server says he is through with it. Undefined: the thread keeps none. Pure. */
-export function partKept(t: OrgThread, words: string, { from, to }: { from: number; to: number }): { id: string; handled: boolean } | undefined {
-  const x = replyHolding(t, words, (ms) => (ms >= from - SAME_END_MS && ms <= to + SAME_END_MS ? Math.abs(ms - from) : null), true);
-  return x && { id: x.r.id!, handled: (t as OrgThread & ServedStatus5).status5?.messages?.[x.r.id!] === 'acknowledged' };
 }
 
 /** The box a part is: filed at the row's time or its entry's (several: by the words' start), else the one whose words ARE the part's. */
@@ -200,7 +107,8 @@ export function partAnswerOf(t: OrgThread, shared: ReadonlySet<string>, now: num
 
 /**
  * Where a part stands on its thread's card, what its foot says (chat-thread-card.tsx):
- *   ack      its box, unread: its Acknowledge
+ *   ack      its box, unread: its Acknowledge. With threads_request_response, the stored reply it is, still his: in a box or
+ *            in none (a newer answer took its place), and `read` once he is through with that reply (chat-card-stored-reply.ts)
  *   read     its box, read by him as the store records it (an answer's known mark, the summary's read):
  *            greyed, said "Acknowledged" where his Acknowledge read it (`how`), else "Read"
  *   replaced its box sits behind Earlier only because newer words replaced it (an earlier update,
@@ -217,7 +125,7 @@ export function partAnswerOf(t: OrgThread, shared: ReadonlySet<string>, now: num
  */
 export type PartFoot = 'ack' | 'read' | 'replaced' | 'kept' | 'updated' | 'missing';
 /** `filedAt`: on an `ack` standing, when its box's words were filed (ms), so a mark of his before it reads the box seen (card-seen.ts replySeen). */
-export interface PartStanding { answer: PartAnswer | null; foot: PartFoot | null; how?: 'acknowledged' | 'read'; filedAt?: number; /** With threads_request_response: the replies of the thread these words are, a box of its card holding them or not (a newer answer took its place): what his Reply here names (chat-card-reply-model.ts). */ replies?: readonly ReplyRef[] }
+export interface PartStanding { answer: PartAnswer | null; foot: PartFoot | null; how?: 'acknowledged' | 'read' | 'replied'; filedAt?: number; /** Of an `ack` one: no open box of the card holds the reply it is. */ noBox?: true; /** With threads_request_response: the replies of the thread these words are, a box of its card holding them or not (a newer answer took its place): what his Reply here names (chat-card-reply-model.ts). */ replies?: readonly ReplyRef[] }
 
 /** The words of the quiet foot lines (PART_FOOTS), written once. */
 export const UPDATED_WORDS = 'Updated';
@@ -349,6 +257,14 @@ export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: n
   if (!row.at || row.streaming || !part.closed) return { answer: null, foot: null };
   const all = foundBoxesOf(t, shared, now);
   const hit = hitOf(all, row, part.words);
+  // The stored reply it is says whether it is still his, at the newest card and above it (chat-card-stored-reply.ts); words no reply records go by their box.
+  const kept = byReply ? cardReplyOf(t, part.words, row) : undefined;
+  if (kept?.named && (kept.done || kept.acks.length)) {
+    const [ack = null, ...also] = kept.acks, { key, ref } = kept.named;
+    const answer: PartAnswer = { box: hit?.b.key ?? key.id, ack, ...(also.length ? { also } : {}), names: [key.id, ...also.map((k) => k.id)], ...(hit && hit.b.ackId !== hit.b.key ? { ackId: hit.b.ackId } : {}), replies: [ref] };
+    if (kept.done) return { answer, foot: 'read', how: kept.done };
+    return { answer, foot: 'ack', ...(hit?.open && (hit.b.ack || hit.b.seen) ? { filedAt: filedAt(hit.b) } : { noBox: true }) };
+  }
   if (hit) {
     // Holding words for him with no Acknowledge of their own (threads_holding_ack not in force) are read
     // by the write the Threads list sends once they were on his screen (the box's `seen`): the same read
@@ -358,8 +274,9 @@ export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: n
     const seen = hit.b.seen ? { id: hit.b.seen.id, at: hit.b.seen.at } : null;
     const named = byReply ? drawnKeys(t, hit.b as CardBox<OrgThreadMessage>) : null;
     const old = hit.open ? hit.b.ack ?? seen : null;
-    const [own, ...also] = named && (old || named.unread) ? named.keys : [];
-    const answer: PartAnswer = { box: hit.b.key, ack: own ?? old, ...(also.length ? { also } : {}), ...(named?.keys.length ? { names: named.keys.map((k) => k.id) } : {}), ...(hit.b.ackId !== hit.b.key ? { ackId: hit.b.ackId } : {}), ...(named ? { replies: named.replies } : {}) };
+    const [own, ...also] = !kept?.done && named && (old || named.unread) ? named.keys : [];
+    const answer: PartAnswer = { box: hit.b.key, ack: kept?.done ? null : own ?? old, ...(also.length ? { also } : {}), ...(named?.keys.length ? { names: named.keys.map((k) => k.id) } : {}), ...(hit.b.ackId !== hit.b.key ? { ackId: hit.b.ackId } : {}), ...(named ? { replies: named.replies } : {}) };
+    if (kept?.done) return { answer, foot: 'read', how: kept.done };
     if (answer.ack) return { answer, foot: 'ack', filedAt: filedAt(hit.b) };
     const ids = [hit.b.ackId, ...(answer.names ?? [])];
     const readAt = (at: number): boolean => ids.some((id) => ackRead(t, id, at));
@@ -378,10 +295,10 @@ export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: n
     if (acked || hit.b.exchange?.known) return { answer, foot: 'read', how: acked ? 'acknowledged' : 'read' };
     return { answer, foot: 'kept' };
   }
+  if (kept?.done) return { answer: null, foot: 'read', how: kept.done };
   const rowAt = Math.max(...[row.at, row.turnAt].map((x) => (x ? Date.parse(x) : Number.NaN)).filter(Number.isFinite));
   const newer = all.some(({ b }) => !!b.text && filedAt(b) > rowAt);
-  const said = byReply ? replyOfPart(t, part.words, row) : undefined;
-  return { answer: null, foot: newer ? 'updated' : 'missing', ...(said ? { replies: [said] } : {}) };
+  return { answer: null, foot: newer ? 'updated' : 'missing', ...(kept?.named ? { replies: [kept.named.ref] } : {}) };
 }
 
 /** A reply row's thread entries as served: its `thread`, then the threads its turn wrote (`wrote`). Pure. */

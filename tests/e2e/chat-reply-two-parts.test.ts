@@ -62,7 +62,12 @@ async function twoParts(told: boolean, ask: string, first: string, then: string)
     const t = served(await read()), r = repliesIn(t as never)[0]!
     return at.flatMap((x, k) => (sentRepliesOf(t, { at: x, box: null, nextAt: at[k + 1], replies: k ? [{ id: r.id, at: r.at }] : [] }, `card-${k}`, new Map()).some((y) => y.m.text === his) ? [k] : []))
   }
-  return { read, reply, under }
+  /** What the foot of each of the two cards says once the page is opened anew. */
+  const feet = async () => {
+    const t = served(await read())
+    return at.map((x, k) => partStandingOf(t, NONE, Date.now(), { at: x, streaming: false, below: at.slice(k + 1).map((y) => Date.parse(y)), ...(told && k ? { turnAt: repliesIn(t as never)[0]!.at } : {}) }, { words: k ? then : first, closed: true }, true).foot)
+  }
+  return { read, reply, under, feet }
 }
 
 /** `told`: the last row names when its turn filed the part, as the history does once it is read again; before that it has its own time alone. */
@@ -74,6 +79,8 @@ describe.each([true, false])('a turn that says two things on one thread, its las
     const his = await t.reply(PARTS[1], 1, 'And who pays for them?')
     expect((his as { replyTo?: { id: string } }).replyTo?.id).toBe(repliesIn(await t.read())[0]!.id)
     expect(unread(await t.read())).toEqual([])
+    // The first card's words are all in the answer he read: it asks for no Acknowledge of its own (2026-12-26).
+    expect(await t.feet()).toEqual(['read', 'read'])
   }, 90_000)
 
   it('his Reply on the first card reads nothing and names nothing; on the last one after it, all of it', async () => {
