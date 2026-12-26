@@ -92,7 +92,7 @@ const waits = (more: Row[] = [], n = 2) => thread(n, [
 
 const POST = 'The beds this winter.'
 /** The agent opened the thread; the record of that first post is gone from a long one (`kept`: it is there). */
-const posted = (replies: Row[], n = 3) => thread(n, [], { opener: { id: 'rp-0a1b2c3d4eff', from: 'node', by: 'agent', at: at(400), text: POST, req: 9, round: 'A', replies } })
+const posted = (replies: Row[], n = 3, read = true) => thread(n, [], { ...(read ? { entriesRead: { opener: at(400) } } : {}), opener: { id: 'rp-0a1b2c3d4eff', from: 'node', by: 'agent', at: at(400), text: POST, req: 9, round: 'A', replies } })
 
 it('a Request that stands whole for a decision in its own box: what he handled in it is a line', async () => {
   await draw(decision())
@@ -127,9 +127,22 @@ it('one that comes while he looks stands whole, and is in the line when the card
 it.each(['list', 'conversation'] as View[])('a first post the thread keeps no record of is a line where something else asks him: %s', async (view) => {
   await draw(posted([told(16, 90, 'The frost came early.'), reply(18, 50, 'The first bed is dug.', { kind: 'update', from: 'summary' })], view === 'list' ? 3 : 4), view)
   expect(whole()).toEqual(['The first bed is dug.'])
-  expect(folds()).toEqual(['Acknowledged \u00b7 1, 1 update'])
+  expect(folds()).toEqual(['2 updates'])
   await click(host.querySelector('[data-testid="org-request-read"]')!)
   expect(whole()).toContain(POST)
+})
+
+it.each(['list', 'conversation'] as View[])('a first post with no record that he has not read stands whole beside the news under it: %s', async (view) => {
+  const n = view === 'list' ? 8 : 9, news = reply(18, 50, 'The first bed is dug.', { kind: 'update', from: 'summary' })
+  await draw(posted([news], n, false), view)
+  expect([folds(), whole()]).toEqual([[], [POST, 'The first bed is dug.']])
+})
+
+it('the line never turns into Acknowledged by an answer that comes: he pressed nothing', async () => {
+  await draw(waits([], 10))
+  expect(folds()).toEqual(['Acknowledged \u00b7 1', '2 updates'])
+  await draw(waits([reply(7, 1, 'It is two feet deep.')], 10))
+  expect(folds()).toEqual(['Acknowledged \u00b7 1', '2 updates'])
 })
 
 it('what he presses in a Request that waits on a decision stays as it is till the card is drawn anew', async () => {

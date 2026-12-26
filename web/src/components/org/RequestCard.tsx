@@ -390,7 +390,7 @@ export const unreadIn = (t: OrgThread, b: Box): Each['acks'] => piecesOf(t, b).f
 /** What he asked last in `b` was met by a question asked for it, which waits for him now or which he has answered: its own box draws that one, and nothing here is still to come. One put to him before he asked it, filed under it since, answers nothing. */
 const askedOn = (t: OrgThread, b: Box): boolean => { const m = lastAsked(b) as (OrgThreadMessage & { replies?: ThreadReply[] }) | undefined, kept = m?.replies ?? []; return kept.some((r) => !r.noAnswer && r.at >= m!.at && (asksNow(r, kept, t) || (r.kind === 'ask' && answeredByHim(r)))); };
 
-const didOf = (x: Each): Did => ({ ...(x.untouched || x.unkept ? { none: true as const } : {}), word: eachWord(x.status ?? 'acknowledged', x.ended, x.replied), ...(x.ended?.pick || x.ended?.lost ? { chose: true } : {}) });
+const didOf = (x: Each): Did => ({ ...(x.untouched || x.unkept || x.passed ? { none: true as const } : {}), word: eachWord(x.status ?? 'acknowledged', x.ended, x.replied), ...(x.ended?.pick || x.ended?.lost ? { chose: true } : {}) });
 /** What he did with each Response of box `b`, for the line it folds to. */
 export const didIn = (t: OrgThread, b: Box): Did[] => piecesOf(t, b).filter((x) => !!x.p.text?.trim()).map((x) => didOf(x.each));
 
@@ -399,8 +399,9 @@ function piecesOf(t: OrgThread, b: Box): Piece[] {
   const { before, after } = besideOwn(b), own = ownWords(b);
   const piece = (p: Box, mine: boolean): Piece => ({ key: `${b.key}/${mine ? 'own' : `${p.at}/${p.text!.length}`}`, b, p, own: mine, each: mine && !b.text && !b.live ? { acks: [] } : eachOf(t, b, p), ...(mine && !b.text && !b.live && askedOn(t, b) ? { asked: true } : {}) });
   const all = [...before.map((p) => piece(p, false)), piece(own, true), ...after.map((p) => piece(p, false))];
-  // Words with no record are what the box asks him to read where nothing else in it is, and his own where he wrote them: neither is done with.
-  const theirs = b.kind !== 'opener' || !hisOpener(t.opener), others = !(b.ack || b.unread) || all.some((x) => x.each.acks.length > 0);
+  // Words with no record are his to read still where the thread knows of no reading of them (a first post nobody read yet), or where nothing else in
+  // the box is what it asks him to read, and his own where he wrote them: none is done with.
+  const theirs = b.exchange?.known !== false && (b.kind !== 'opener' || !hisOpener(t.opener)), others = !(b.ack || b.unread) || all.some((x) => x.each.acks.length > 0);
   return theirs && others ? all : all.map((x) => { if (!x.each.unkept) return x; const { unkept: _unkept, ...each } = x.each; return { ...x, each }; });
 }
 
