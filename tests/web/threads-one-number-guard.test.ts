@@ -155,8 +155,9 @@ describe('source guard: every place that shows the number reads the one count', 
     const core = readFileSync(join(ROOT, 'src', 'core', 'org', 'thread-sweep.ts'), 'utf8')
     expect(core.match(/\.needs\.push\(/g)).toHaveLength(1)
     expect(core).toMatch(/if \(!decides && !counted\) continue;\s*out\.needs\.push\(c\.t\.id\);\s*if \(decides\) out\.decisions\.push/)
-    const makers = readdirSync(ORG).filter((f) => /\.tsx?$/.test(f) && /\bneeds: (?!\[\])[^,;]*(?:\.filter\(|live\()/.test(src(f)))
-    expect(makers).toEqual(['thread-sweep-page-model.ts'])
+    const makers = readdirSync(ORG).filter((f) => /\.tsx?$/.test(f) && /\bneeds: (?!\[\])[^,;]*(?:\.filter\(|live\()/.test(src(f))).sort()
+    // By conversation the page draws conversations, and the number over it is theirs (time-needs.ts, asked by each one's red dot too).
+    expect(makers).toEqual(['thread-sweep-page-model.ts', 'time-needs.ts'])
     // The readers of the count's field are the sweep itself (the bar) and thread-needs-him.ts: every other file asks the latter.
     expect(readdirSync(ORG).filter((f) => /\.tsx?$/.test(f) && /\bcount\.needs\b/.test(src(f))).sort()).toEqual(['thread-needs-him.ts', 'thread-sweep-page-model.ts', 'useThreadSweep.ts'])
   })
@@ -177,7 +178,7 @@ describe('source guard: every place that shows the number reads the one count', 
     expect(list).toMatch(/<OrgThreadsByState [^\n]*\bneeds=\{needs\}/)
     // The bar reads the same rows, stays and groups through the same count (the filter's pick applied to the groups).
     // The Time view draws no groups, so nothing holds them: the bar counts the same ones, unheld.
-    expect(list).toMatch(/useThreadSweep\(\{ node: owner\?\.id, root: rootRef, rows: given\.threads, groups: time \? inGroups : hold\.groups, stays: greyed\.stays, listed: listedIds, triage: triageIds, shared, now: clock,/)
+    expect(list).toMatch(/useThreadSweep\(\{ time: timeNeeds, node: owner\?\.id, root: rootRef, rows: given\.threads, groups: time \? inGroups : hold\.groups, stays: greyed\.stays, listed: listedIds, triage: triageIds, shared, now: clock,/)
     // The Time view draws no groups; its count is still made of them (the filter's pick of the same allGroups).
     expect(list).toMatch(/const inGroups = useMemo\(\(\) => \(allGroups \? origin\.onlyGroups\(allGroups\) : null\)/)
     expect(src('useThreadSweep.ts')).toMatch(/pageSweep\(\{ groups, rows, held: heldBy\(stays\), shown: \(t\) => serverShows\(t, listed\.has\(t\.id\)\), shared, triage \}, since, now\)/)

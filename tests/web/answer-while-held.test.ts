@@ -145,7 +145,7 @@ function Drawn({ t }: { t: Served }) {
   const rows = list.state.threads!
   const item = (x: Thread, more: object) => createElement(ThreadItem, { key: x.id, t: x, all: rows, shared: NOBODY, tasks: [LEAD], state: list!.state, onFollowUp: wrote, name: 'Garden', now: Date.now(), snoozed: false, owner: LEAD, foldable: false, ...more } as never)
   return list.provide(view === 'by conversation'
-    ? createElement(ConversationList, { threads: rows, root: { current: host }, handle: null, name: 'garden', shared: NOBODY, tasks: [LEAD], state: list.state, onFollowUp: wrote, now: Date.now(), owner: LEAD, toCard: () => {}, whole: () => null } as never)
+    ? createElement(ConversationList, { threads: rows, root: { current: host }, handle: null, name: 'garden', shared: NOBODY, tasks: [LEAD], state: list.state, onFollowUp: wrote, now: Date.now(), owner: LEAD, toCard: () => {}, whole: () => null, onNeeds: () => {} } as never)
     : createElement('ul', { className: 'org-threads is-keys-below-list' }, rows.map((x) => item(x, inPane ? { inList: true } : { compact: { onShowAll: () => {}, keysBelow: true } })))) as never
 }
 async function draw(t: Served) {

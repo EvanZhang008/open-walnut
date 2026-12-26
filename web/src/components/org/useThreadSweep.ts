@@ -41,6 +41,7 @@ import { isImeKey } from '@/utils/ime-key';
 import { inputPressedAt } from '@/utils/input-time';
 import { log } from '@/utils/log';
 import { typingGoesOn } from '@/utils/typing-goes-on';
+import { countDrawn, type TimeNeeds } from './time-needs';
 import { SWEEP_ID, sweepWords, type SweepWords } from '../../../../src/core/org/thread-sweep';
 import type { AckStays } from './ack-stay';
 import { listBarOf, scrollCardEndIntoView, scrollCardToTop } from './thread-focus';
@@ -67,6 +68,8 @@ export interface ThreadSweepList {
   triage: ReadonlySet<string>;
   shared: ReadonlySet<string>;
   now: number;
+  /** By conversation: what of its list needs him (time-needs.ts), so the number and its key go by what is drawn. */
+  time?: TimeNeeds | null;
   /** The list's own way to make a card show: its group or its list opens, a card waiting behind a dot lands. */
   reveal: (t: OrgThread) => void;
   /** His last write on a card that did not go, and a call when one comes or goes (the node's thread store). */
@@ -157,15 +160,16 @@ const barFloorOf = (root: HTMLElement | null): number | undefined => (root ? lis
 interface Held { id: string; frame: HTMLElement; shown: number; endSeen: boolean; away: boolean; returned: boolean; back: () => void; stop: () => void }
 
 export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
-  const { node, root, rows, groups, stays, listed, triage, shared, now, reveal, failureOf, subscribeFailures } = list;
+  const { node, root, rows, groups, stays, listed, triage, shared, now, time, reveal, failureOf, subscribeFailures } = list;
   // The flags as one object: the moment the switch came on rides the same read (useExperimental.ts experimentOnAt).
   const switchOn = experimentalEnabled(useExperimentalFlags(), SWEEP_ID);
   const on = switchOn && !!node && !!groups;
   const since = useSweepSince(on, switchOn);
-  const sweep = useMemo(() => {
+  const cards = useMemo(() => {
     if (!on || !rows || !groups) return NO_SWEEP;
     return pageSweep({ groups, rows, held: heldBy(stays), shown: (t) => serverShows(t, listed.has(t.id)), shared, triage }, since, now);
   }, [on, rows, groups, stays, listed, triage, shared, since, now]);
+  const sweep = useMemo(() => (on ? countDrawn(cards, time) : cards), [on, cards, time]);
   const words = on && rows ? sweepWords(sweep.count.needs.length) : NO_WORDS;
 
   const [note, setNote] = useState<string | null>(null);

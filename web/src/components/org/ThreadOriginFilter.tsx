@@ -45,11 +45,12 @@ export function useThreadOrigin(node: string, threads: readonly OrgThread[] | nu
   }, [choices, pick, setPick]);
 }
 
-export function ThreadOriginFilter({ choices, pick, onPick }: { choices: readonly OriginChoice[]; pick: string; onPick: (pick: string) => void }) {
+/** `counts`: each says how many threads of it need him; not over a list of conversations, whose number is another (time-needs.ts). */
+export function ThreadOriginFilter({ choices, pick, counts = true, onPick }: { choices: readonly OriginChoice[]; pick: string; counts?: boolean; onPick: (pick: string) => void }) {
   return (
     <ChipGroup strip className="org-threads-origin" role="group" aria-label="Show the threads from" data-testid="org-threads-origin">
       {choices.map((c) => (
-        <Chip key={c.id} pressed={pick === c.id} count={c.count > 0 ? c.count : undefined} title={c.hover}
+        <Chip key={c.id} pressed={pick === c.id} count={counts && c.count > 0 ? c.count : undefined} title={c.hover}
           data-testid="org-threads-origin-chip" data-origin={c.id} onClick={() => onPick(c.id)}>
           {c.label}
         </Chip>

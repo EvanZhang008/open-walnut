@@ -51,6 +51,7 @@ import { boxesIn, byConversation, placed, withBoxes, withAnswered, withPicks, wi
 import { quietTitle } from '@/components/approvals/thread-approvals';
 import { filedAs, type SentInPlace } from './sent-in-place';
 import { restWords, useForHim } from './time-for-him';
+import { needsHimIn, timeNeeds, useSayNeeds, type TimeNeeds } from './time-needs';
 import type { OrgThreadsState } from './useOrgThreads';
 import type { OnFollowUp } from './thread-follow-up-send';
 import '@/styles/thread-time.css';
@@ -104,7 +105,7 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp, tasks, now, toC
   return (<>
     <div className="thread-time-head" data-fit-header="" data-fit-top="">
       {/* Red, as the status under it says (ThreadState.tsx). */}
-      {!c.read && !c.his && !greyed && <i className="task-unread-dot" aria-hidden="true" title="Not read yet" data-testid="thread-time-unread" />}
+      {needsHimIn(c, greyed) && <i className="task-unread-dot" aria-hidden="true" title="Not read yet" data-testid="thread-time-unread" />}
       {folds && <DisclosureButton expanded className="thread-time-fold" data-testid="thread-time-fold" aria-label="Show less" title="Show less" onClick={() => onOpen(c.id, false)} />}
       <span className="thread-time-name wn-title" data-fit-title=""><button type="button" className="btn btn-link btn-link-title" data-testid="thread-time-card" title="Go to its card in the list" onClick={(e) => toCard(t, { id: c.id, key: e.currentTarget.closest(ITEM) })}>{t.title}</button></span>
       <span className="thread-time-when" data-fit-sub="" title={fullTime(c.at)}>{timeAgo(c.at, { now })}</span>
@@ -188,8 +189,8 @@ export interface TimeListHandle { /** Brings a thread's newest conversation for 
 /** What the model asks of a card here. */
 const factsOf = (a: Parameters<typeof decisionOf>[1], everyAck: boolean, once: boolean, status: boolean): CardFacts => ({ everyAck, once, status, decision: (t) => { const d = decisionOf(t, a); return { stored: d.stored, decides: decidesAs(d.kind) }; } });
 
-export function ConversationList({ threads, root, handle, from, name, waiting, ...item }: Omit<ItemProps, 'c' | 'open' | 'kept' | 'onOpen' | 'onStood'> & {
-  threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; handle: Ref<TimeListHandle>; /** The conversation he read as the list left the page: drawn to at once when it is back. */ from?: string; /** Which list this is: its node, and what of it he picked to see. */ name: string; /** Approvals waiting on its threads. */ waiting: number; whole: (t: OrgThread) => ReactNode;
+export function ConversationList({ threads, root, handle, from, name, waiting, onNeeds, ...item }: Omit<ItemProps, 'c' | 'open' | 'kept' | 'onOpen' | 'onStood'> & {
+  threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; handle: Ref<TimeListHandle>; /** The conversation he read as the list left the page: drawn to at once when it is back. */ from?: string; /** Which list this is: its node, and what of it he picked to see. */ name: string; /** Approvals waiting on its threads. */ waiting: number; /** Told which of them need him: the number over the list. */ onNeeds: (n: TimeNeeds | null) => void; whole: (t: OrgThread) => ReactNode;
 }) {
   const { shared, now, owner } = item;
   // The read ones he opened, this visit only.
@@ -233,8 +234,9 @@ export function ConversationList({ threads, root, handle, from, name, waiting, .
   // One his press greyed is under it from the next visit on, though the list still holds the press.
   const greys = useAckStaysOf((m) => (m.stays.size ? list.filter((c) => (c.b ? greyedIn(m, c) : cardGreyed(m, c.t.id))).map((c) => c.id).join('\n') : ''));
   const greyed = useMemo(() => new Set(greys.split('\n')), [greys]);
+  useSayNeeds(useMemo(() => timeNeeds(list, greyed), [list, greyed]), onNeeds);
   const sentHere = sent.current.order === order ? sent.current.from : NONE;
-  const { top, rest, open: restOpen, setOpen: openRest } = useForHim(name, turn, list, itemId, (c) => (!greyed.has(c.id) && (!c.b || !(c.read || c.his))) || sentHere.some((x) => x.thread === c.t.id && boxesIn(c).some((b) => b.messages.some((m) => filedAs(x.s, m)))));
+  const { top, rest, open: restOpen, setOpen: openRest } = useForHim(name, turn, list, itemId, (c) => needsHimIn(c, greyed.has(c.id)) || sentHere.some((x) => x.thread === c.t.id && boxesIn(c).some((b) => b.messages.some((m) => filedAs(x.s, m)))));
   const place = placed(was.current, top);
   const restWas = useRef<Placed | null>(null);
   const restPlace = restOpen ? placed(restWas.current, rest) : null;
