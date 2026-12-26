@@ -18,6 +18,7 @@ import { cardView } from '../../src/core/org/thread-view.js'
 import type { ThreadsFile } from '../../src/core/org/threads-model.js'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { asAsked, boxesAsking } from '../../web/src/components/org/kept-question'
+import { requestBoxes } from '../../web/src/components/org/request-one-answer'
 import { storedOfHeld } from '../../web/src/components/org/thread-card-boxes-model'
 import { heldDecisionOf } from '../../web/src/components/org/thread-decision-words'
 
@@ -57,7 +58,8 @@ const drawn = (t: Loose) => {
   const stored = (held ? storedOfHeld(t as never, held.boxReply ?? null) : t) as OrgThread
   const asks = asAsked(t as OrgThread)
   const b = boxesAsking(stored, cardView(stored, NONE, { reply: true }), NONE, asks.state === 'needs' ? (held ? 'after' : true) : false, NOW)
-  return { ask: asks.state === 'needs' ? asks.ask : undefined, options: (asks.options ?? []).map((o) => o.label), says: held ? held.detail : b.decision?.text, others: [...b.open, ...b.earlier].flatMap((x) => (x.text ? [x.text] : [])) }
+  const texts = (bs: readonly { text?: string }[]) => bs.flatMap((x) => (x.text ? [x.text] : [])), r = requestBoxes(b as never, stored)
+  return { request: { says: held?.detail ?? r.decision?.text, others: texts([...r.open, ...r.earlier]) }, ask: asks.state === 'needs' ? asks.ask : undefined, options: (asks.options ?? []).map((o) => o.label), says: held ? held.detail : b.decision?.text, others: texts([...b.open, ...b.earlier]) }
 }
 const OWN = { ask: Q, options: PICKS, says: WHY }
 
@@ -99,5 +101,35 @@ describe('a question with no message of its own on the card', () => {
   it('its newest reply asks the question itself: those are its words', () => {
     const both = `${WHY}\n\n${Q}`
     expect(drawn(bare(9, both)).says).toBe(both)
+  })
+})
+
+/**
+ * The question has a message of its own with a long explanation, and the agent said more on the card since (2026-12-26, a live
+ * card: its box showed the title and two choices, the explanation was nowhere). `slot`: the later words are the card's newest.
+ */
+describe('a question with its own message, an update since: its explanation is in its box', () => {
+  const LONG = 'Larch costs a third less and is in stock.\n\nOak lasts twice as long, and has to be ordered from the mill.'
+  const NEWS = 'The mill is closed until Monday.'
+  const asking = (t: Loose) => write(t, { state: 'needs', needsAt: at(5), ask: Q, askId: ID, options, reply: LONG, replyAt: at(5), reply_by: 'task:bed' }, 5, 'r-5')
+  const later = (o: { kind: string; acted: boolean; told: boolean; opener?: boolean }): Loose => ({ name: 'A9', id: 'rp-0000000000c9', at: at(6), filedAt: at(6), kind: o.kind, from: 'summary', text: NEWS, placed: true, write: 'r-6', by: 'task:bed', ...(o.told ? { told: true } : {}), ...(o.acted ? { acted: { at: at(7), how: 'ack' } } : {}) })
+  const WAITS: Record<string, (t: Loose) => { t: Loose; held?: boolean }> = {
+    'in needs': (t) => ({ t: asking(t) }),
+    'kept open': (t) => ({ t: { ...asking(t), state: 'answered', ask: undefined, options: undefined, needsAt: undefined, kept: true } }),
+    'placed by the report': (t) => ({ t: { ...place(asking(t), ID), state: 'answered', ask: undefined, askId: undefined, options: undefined, needsAt: undefined }, held: true }),
+  }
+  const cases = Object.keys(WAITS).flatMap((waits) => ['answer', 'update'].flatMap((kind) => [true, false].flatMap((acted) => [true, false].flatMap((told) => [true, false].map((slot) => [waits, kind, acted ? 'handled' : 'not handled', told ? 'told' : 'whole', slot ? 'the newest words' : 'not the newest words', { kind, acted, told, slot }] as const)))))
+  it.each(cases)('%s, %s, %s, %s, %s', (waits, _k, _a, _t, _s, o) => {
+    const made = WAITS[waits]!(card(ONE)), open = !!made.t.kept
+    delete made.t.kept
+    const t: Loose = { ...made.t, messages: made.t.messages.map((m: Loose) => ({ ...m, replies: [...(m.replies ?? []).map((r: Loose) => (r.kind === 'ask' && open ? { ...r, undecided: true, keptOpen: at(6) } : r)), later(o)] })), ...(o.slot ? { reply: NEWS, replyAt: at(6) } : {}) }
+    const [x] = made.held ? served([t], ID) : [t]
+    expect(!!x!.heldAsk).toBe(!!made.held)
+    const d = drawn(x!)
+    expect(d.ask).toBe(Q)
+    expect(d.says).toBe(LONG)
+    expect(d.others).not.toContain(LONG)
+    expect(d.request.says).toContain(LONG)
+    expect(d.request.others).not.toContain(LONG)
   })
 })

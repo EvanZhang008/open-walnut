@@ -8,6 +8,7 @@
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { choicesOf } from '../../../../src/core/org/thread-ask-choices';
+import { decisionsSaid, inDecision } from '../../../../src/core/org/choice-reads';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { CardView } from '../../../../src/core/org/thread-view';
 import { asksNow } from './decision-ended';
@@ -81,5 +82,8 @@ export function boxesAsking(t: OrgThread, card: CardView<OrgThreadMessage>, shar
   const kept = decision ? keptQuestionOf(t) : undefined;
   if (!kept) return boxesOfCard(t, card, shared, decision, now);
   const says = kept.words && !repeatsTitle(kept.words, { title: '', question: kept.ask });
-  return { ...boxesOfCard(t, card, shared, false, now), decision: { key: 'decision', ackId: 'description', kind: 'decision', messages: [], at: kept.at, ack: null, ...(says ? { text: kept.words } : {}) } };
+  const boxes = boxesOfCard(t, card, shared, false, now), own = decisionsSaid(t).find(({ reply: r }) => r.kind === 'ask' && r.at === kept.at && kept.box.replies?.includes(r.name));
+  // The card's own summary is that question's words still where the agent wrote none since: said in its box alone.
+  const rest = (bs: typeof boxes.open) => (own ? bs.filter((b) => b.messages.length > 0 || !inDecision(b.text, b.messages, own)) : bs);
+  return { ...boxes, open: rest(boxes.open), earlier: rest(boxes.earlier), decision: { key: 'decision', ackId: 'description', kind: 'decision', messages: [], at: kept.at, ack: null, ...(says ? { text: kept.words } : {}) } };
 }

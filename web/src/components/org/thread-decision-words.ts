@@ -15,11 +15,13 @@
  *    task asked, stays in the card's boxes, where it was before the task asked (thread-card-boxes-model.ts);
  *    the decision then keeps its own words: the thread's reply that set needs, else the ask's detail.
  *    What counts is when the task asked, never an answer that came since.
+ *    A question with a message of its own on the card (questionMessage) is explained by that one, whatever the summary is.
  *    So does one another message says, or written since the task asked: it is no question's words (anothersWords).
  */
 import { exchangesOf } from '@open-walnut/thread-view';
-import { anothersWords } from '../../../../src/core/org/choice-reads';
+import { anothersWords, questionMessage } from '../../../../src/core/org/choice-reads';
 import { heldReplyHost } from '../../../../src/core/org/thread-reply-view';
+import { standsIn } from '../../../../src/core/org/thread-text-stands';
 import type { OrgThread } from '@/api/org-threads';
 import { questionSaidByTitle } from '../../../../src/core/org/title-said';
 export { questionSaidByTitle };
@@ -71,7 +73,13 @@ function decisionReplyOf(t: OrgThread): string | undefined {
  */
 export function heldDecisionOf(t: OrgThread, question: string, shared: ReadonlySet<string> = new Set()): HeldDecision {
   const held = t.heldAsk!;
-  const reply = decisionReplyOf(t);
+  const reply = decisionReplyOf(t), questionInTitle = questionSaidByTitle(t.title, question, t.reportAsk?.ask);
+  // Asked by a message of its own on the card, that is what explains it; what the node said since stays in its box.
+  const own = questionMessage(t, held.id)?.text;
+  if (own) {
+    const same = !reply || flat(reply) === flat(own) || standsIn(reply, own);
+    return { questionInTitle, detail: own, summaryHere: same, ...(same ? {} : { boxReply: reply }) };
+  }
   // Judged by when the task asked (its place's time), never by an answer that came since (2026-12-08
   // review, C1): his follow-up in a box, answered after the ask, leaves the decision's words where they were.
   const askedAt = t.reportAsk?.at;
@@ -89,7 +97,7 @@ export function heldDecisionOf(t: OrgThread, question: string, shared: ReadonlyS
   // A summary that stays in its box never takes the decision's words with it (2026-12-08, B2): the
   // decision keeps its own, the reply that set needs (above) or else the ask's detail.
   const detail = summaryHere ? reply : more;
-  return { questionInTitle: questionSaidByTitle(t.title, question, t.reportAsk?.ask), ...(detail ? { detail } : {}), summaryHere, ...(inBox ? { boxReply: reply } : {}) };
+  return { questionInTitle, ...(detail ? { detail } : {}), summaryHere, ...(inBox ? { boxReply: reply } : {}) };
 }
 
 /** The words the decision's own field shows while empty (its decision box's, thread-card-answer.tsx DecisionChoices). */

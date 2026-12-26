@@ -21,7 +21,7 @@ import { eachMessageRead } from './reads-nothing.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 import { cardView, joinedNoteUnread, seenFrom, summaryAt, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf, flat, splitEarlier, type Described } from './thread-reply-view.js';
-import { requestsOf, standingAsk, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { decisionSettled, requestsOf, standingAsk, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { standsIn } from './thread-text-stands.js';
 
 /**
@@ -73,12 +73,20 @@ export function decisionsSaid(t: DecisionShape & { title?: string; messages?: re
 }
 /** The texts of one message (at most two), each word once: the longer when it says the other. */
 const oneText = ([a, b]: string[]): string | undefined => (a === undefined || b === undefined ? a : standsIn(a, b) ? b : standsIn(b, a) ? a : `${a.trim()}\n\n${b.trim()}`);
-/** The decision `t` asks him now. None for a task's ask it holds, which is drawn from that. Pure. */
+/**
+ * The message on `t` that asked the decision `id` and that he has not answered, the newest one: what explains it, whatever the
+ * agent said on the card since (2026-12-26: an update came a minute after the question, and its explanation was nowhere on the
+ * card). None when it says no more than the question. Pure.
+ */
+export function questionMessage(t: Parameters<typeof decisionsSaid>[0], id: string | undefined): DecisionSaid | undefined {
+  return !id ? undefined : decisionsSaid(t).filter(({ reply: r, text }) => r.kind === 'ask' && r.askId === id && !decisionSettled(r) && flat(text) !== flat(r.ask ?? '')).sort((a, b) => a.reply.at.localeCompare(b.reply.at)).pop();
+}
+/** The decision `t` asks him now: the message that stands, else the one its own question was put with (questionMessage). None for a task's ask it holds, which is drawn from that. Pure. */
 export function decisionMessage(t: DecisionShape & { messages?: readonly unknown[] }): DecisionSaid | null {
   if (t.closed || t.state !== 'needs' || t.heldAsk || t.reportAsk) return null;
   const x = t as unknown as RequestThread;
   const a = requestsOf(x).map((v) => standingAsk(v.replies, x)).find((r) => !!r);
-  return (a && decisionsSaid(x).find(({ reply: r }) => r.name === a.name && r.at === a.at && r.askId === a.askId)) ?? null;
+  return (a ? decisionsSaid(x).find(({ reply: r }) => r.name === a.name && r.at === a.at && r.askId === a.askId) : questionMessage(x, x.askId)) ?? null;
 }
 /** When what `t` asks him now was put: its own time once it was put otherwise while he was waited on (`needsAt` keeps since when that is). Pure. */
 export function questionAt(t: DecisionShape & { messages?: readonly unknown[] }): string | undefined {

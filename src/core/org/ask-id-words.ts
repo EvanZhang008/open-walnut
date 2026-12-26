@@ -194,6 +194,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-unmerge.ts#unmergeThread': { how: 'own', why: 'the kept card still asks what it asked when the merge was made: its id now against the one the record kept' },
   'src/core/org/thread-popup-rules.ts#stampAskIds': { how: 'own', why: 'keeps or mints the card\'s own id' },
   'src/core/org/thread-popup-rules.ts#keepThreadDecisions': { how: 'own', why: 'the same card asking another question gets a new id' },
+  'src/core/org/choice-reads.ts#questionMessage': { how: 'own', why: 'the card\'s own message that asked the question it shows, by that question\'s id' },
   'src/core/org/ask-alike.ts#decisionsAsked': { how: 'own', why: 'the ids of the card\'s own questions, each handed on with its mark: holdsDecisionId judges them' },
   'src/core/org/card-decision.ts#cardDecision': { how: 'own', why: 'a card asking its own question again keeps its id, with how it was given (askIdHow)' },
   'src/core/org/card-decision.ts#giveOwnCardsDecisions': { how: 'own', why: 'whether the card holds a decision id of its own already' },
