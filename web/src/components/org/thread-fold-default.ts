@@ -12,6 +12,7 @@ import { holdingAckRead, summaryUnread, unreadReplies, waitsForAnswer, type View
 import type { ThreadBadge } from './thread-badge';
 import { TRIAGE_LABEL } from './thread-triage';
 import { ackEveryCard } from './ack-every-card';
+import { needsHimBy, type HeadStatus } from './conversation-status';
 
 /**
  * The word a card shows, one per kind threadBadge returns: its group's, a card drawn for him for a
@@ -71,10 +72,11 @@ export const OPEN_GROUPS: readonly ThreadGroup[] = ['read', 'needs'];
  * "Need you to read" and was one line (2026-12-24, the user: "why is there this one that auto collapses in the
  * middle"; 2026-12-23: only his Acknowledge folds, never what he has not read). Pure but for the switch.
  */
-export function cardStartsFolded(b: ThreadBadge, place: FoldPlace = {}, held = false, status?: string | null): boolean {
+export function cardStartsFolded(b: ThreadBadge, place: FoldPlace = {}, held = false, status?: HeadStatus | null): boolean {
   if (place.approval || (place.stay && held)) return false;
-  // One rule with what its head says: what he has to read or decide is open, whatever group its work puts it in.
-  if (status) return status !== 'read' && status !== 'decide';
+  // One rule with what its head says: what needs him is open, whatever group its work puts it in, and whether the server
+  // served the thread's status or the page read it from its Requests (2026-12-26: "Needs you" on sixteen cards of one line).
+  if (status) return !needsHimBy(status);
   if (place.triage) return false;
   if ((holdingAckRead() || ackEveryCard()) && OPEN_GROUPS.includes(b.group)) return false;
   return CARD_STARTS[cardWord(b)] === 'folded';

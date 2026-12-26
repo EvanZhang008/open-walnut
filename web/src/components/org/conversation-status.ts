@@ -236,6 +236,8 @@ export function withWhatCame(held: ThreadConversations | null, now: ThreadConver
 /** The statuses that ask something of him, the five-status' and today's rule's, a card's or a message's; and those of an answer on its way. */
 const ASKS_HIM: ReadonlySet<HeadStatus | BoxStatus> = new Set<HeadStatus | BoxStatus>(['decide', 'read', 'needs', 'fyi']);
 const AT_WORK: ReadonlySet<BoxStatus> = new Set<BoxStatus>(['wip', 'working']);
+/** Whether a head or a message with this status needs him: the one set, for the fold of a card too (thread-fold-default.ts). Pure. */
+export const needsHimBy = (status: HeadStatus | BoxStatus): boolean => ASKS_HIM.has(status);
 
 /**
  * threads_keys_below: he is done with box `b` (acknowledged, put aside), so it is one line till he opens it. A
