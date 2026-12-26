@@ -1920,7 +1920,7 @@ private struct TimelineTableView: View {
         let columns = table.columnWidths.count
         ScrollView(.horizontal, showsIndicators: table.overflows) {
             Grid(alignment: .topLeading,
-                 horizontalSpacing: TimelineMetrics.tableColSpacing,
+                 horizontalSpacing: table.columnSpacing,
                  verticalSpacing: TimelineMetrics.tableRowSpacing) {
                 cells(table.header, height: table.rowHeights[0], font: .subheadline.weight(.semibold))
                 MarkdownTableRule()

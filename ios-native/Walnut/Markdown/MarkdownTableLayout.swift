@@ -8,8 +8,9 @@ import UIKit
 /// not, a column narrower than an even share keeps its own width and the wide ones
 /// share what is left in proportion to their content, so their cells WRAP; no column
 /// shrinks below its longest word, nor below `minColumnWidth` where there is room for
-/// that. Only a table whose words do not fit side by side is wider than the screen:
-/// that one scrolls sideways, and the edge with more behind it fades (`tableEdgeFades`).
+/// that. Only a table whose words do not fit side by side, its columns drawn closer
+/// too, is wider than the screen: that one scrolls sideways, the edge with more behind
+/// it fades (`tableEdgeFades`) and shows enough of the next column to be read as one.
 ///
 /// 2026-10-27: every cell was laid out on one unwrapped line, so a two-column table of
 /// task lists ran off the right edge with half a word showing, and with no line
@@ -46,6 +47,59 @@ enum MarkdownTableLayout {
         let lacking = zip(natural, floors).map { $0 - $1 }
         let total = max(1, lacking.reduce(0, +))
         return zip(floors, lacking).map { ($0 + (room - floor) * $1 / total).rounded(.down) }
+    }
+
+    /// The least room between columns, where that is what keeps the whole table on the page.
+    static let tightSpacing: CGFloat = 8
+
+    /// The columns of a table and the room between them: as `columnWidths` has them where they fit, closer
+    /// together where that makes them fit. One that must scroll, its page ending `margin` past `available`, cuts
+    /// no column to less than a third, else none (2026-12-26: the column he had asked about showed half a letter).
+    static func fitted(natural: [CGFloat], words: [CGFloat] = [], available: CGFloat, margin: CGFloat,
+                       spacing: CGFloat, minColumnWidth: CGFloat) -> (widths: [CGFloat], spacing: CGFloat) {
+        func at(_ spacing: CGFloat) -> [CGFloat] {
+            columnWidths(natural: natural, words: words, available: available, spacing: spacing, minColumnWidth: minColumnWidth)
+        }
+        let widths = at(spacing)
+        if contentWidth(widths, spacing: spacing) <= available + 0.5 { return (widths, spacing) }
+        let tight = at(tightSpacing)
+        if contentWidth(tight, spacing: tightSpacing) <= available + 0.5 { return (tight, tightSpacing) }
+        let floors = words.count == natural.count ? zip(widths, words).map { min($0, $1) } : widths
+        for (widths, spacing) in [(widths, spacing), (tight, tightSpacing)] {
+            if let shows = showingTheNext(widths, floors: floors, edge: available + margin, spacing: spacing) { return (shows, spacing) }
+        }
+        return (hidingTheNext(widths, edge: available + margin, spacing: spacing), spacing)
+    }
+
+    /// `widths` with the column that `edge` cuts pushed whole past it, the one before it taking that room: the page
+    /// ends where a column does, never on a sliver of the next. Pure.
+    static func hidingTheNext(_ widths: [CGFloat], edge: CGFloat, spacing: CGFloat) -> [CGFloat] {
+        var out = widths, left: CGFloat = 0
+        for c in widths.indices {
+            if c > 0, left + widths[c] > edge {
+                out[c - 1] += max(0, edge - left)
+                break
+            }
+            left += widths[c] + spacing
+        }
+        return out
+    }
+
+    /// `widths` with a third or more of the column that `edge` cuts in sight, the ones before it narrower where
+    /// that takes it, none under its `floors`; nil where they have not that much to give. Pure.
+    static func showingTheNext(_ widths: [CGFloat], floors: [CGFloat], edge: CGFloat, spacing: CGFloat) -> [CGFloat]? {
+        var left: CGFloat = 0
+        for c in widths.indices {
+            defer { left += widths[c] + spacing }
+            guard left + widths[c] > edge else { continue }
+            let short = (widths[c] / 3).rounded(.up) - (edge - left)
+            guard short > 0 else { return widths }
+            let gives = (0..<c).map { widths[$0] - floors[$0] }, all = gives.reduce(0, +)
+            guard all >= short else { return nil }
+            // Never rounded: a column at its longest word has no point to spare.
+            return widths.indices.map { $0 < c ? widths[$0] - gives[$0] * short / all : widths[$0] }
+        }
+        return widths
     }
 
     private static func shared(natural: [CGFloat], floors: [CGFloat], room: CGFloat) -> [CGFloat] {

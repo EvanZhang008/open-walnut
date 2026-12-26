@@ -8,6 +8,7 @@ struct TimelineTable: Hashable {
     let header: [AttributedString]
     let rows: [[AttributedString]]
     let columnWidths: [CGFloat]
+    let columnSpacing: CGFloat
     /// The header's height first, then one per body row.
     let rowHeights: [CGFloat]
     /// Body rows past `maxRenderedTableRows`, named in one caption line.
@@ -48,8 +49,8 @@ struct TimelineTable: Hashable {
                 MarkdownTableLayout.naturalWidth(
                     MarkdownTableLayout.measurable($0, font: font, weight: .semibold))
             }
-        let widths = MarkdownTableLayout.columnWidths(
-            natural: measured.natural, words: words, available: available,
+        let (widths, spacing) = MarkdownTableLayout.fitted(
+            natural: measured.natural, words: words, available: available, margin: TimelineMetrics.tablePadding,
             spacing: TimelineMetrics.tableColSpacing,
             minColumnWidth: TimelineTextStyler.scaled(MarkdownTableLayout.baseMinColumnWidth,
                                                       relativeTo: .subheadline))
@@ -79,11 +80,11 @@ struct TimelineTable: Hashable {
         }
         let heights = (0...rendered.count).map(height)
         return TimelineTable(
-            header: header, rows: rendered, columnWidths: widths, rowHeights: heights,
+            header: header, rows: rendered, columnWidths: widths, columnSpacing: spacing, rowHeights: heights,
             omitted: rows.count - rendered.count,
             omittedHeight: ceil(TimelineTextStyler.captionFont.lineHeight),
             overflows: MarkdownTableLayout.contentWidth(
-                widths, spacing: TimelineMetrics.tableColSpacing) > available + 0.5
+                widths, spacing: spacing) > available + 0.5
         )
     }
 }

@@ -45,7 +45,7 @@ struct MarkdownTableView: View {
     private func grid(fits: Bool) -> some View {
         MarkdownTableGrid(
             columns: columns, columnSpacing: Self.columnSpacing, rowSpacing: Self.rowSpacing,
-            minColumnWidth: minColumnWidth, fits: fits
+            minColumnWidth: minColumnWidth, margin: Self.padding, fits: fits
         ) {
             // Never drawn: what the layout measures each column's longest word with.
             ForEach(Array(MarkdownTableLayout.longestWords(header: header, rows: rows, columns: columns)
@@ -54,6 +54,11 @@ struct MarkdownTableView: View {
                     .font(.subheadline.weight(.semibold))
                     .hidden()
                     .layoutValue(key: MarkdownTablePart.self, value: .words(column: c))
+            }
+            if !fits {
+                // As wide as the page the table scrolls in: where that cuts it.
+                Color.clear.frame(height: 0).containerRelativeFrame(.horizontal)
+                    .layoutValue(key: MarkdownTablePart.self, value: .page)
             }
             cells(header, row: 0, font: .subheadline.weight(.semibold))
             rule
@@ -98,6 +103,8 @@ enum MarkdownTablePart: LayoutValueKey {
         case caption
         /// A column's longest words, one a line: measured, never drawn.
         case words(column: Int)
+        /// The page a table too wide for it scrolls in: measured, never drawn.
+        case page
         /// Not one of the table's parts: not drawn.
         case other
     }
@@ -106,16 +113,17 @@ enum MarkdownTablePart: LayoutValueKey {
 }
 
 /// Rows of cells, with rules and a caption between and under them, in the order given.
-/// Column widths come from `MarkdownTableLayout.columnWidths` for the width proposed;
-/// no width proposed (asked for its ideal size) means the narrowest it can be: with
-/// `fits`, the least the page must have for it, each column at its longest word; without,
-/// each at its floor too, which is how a table too wide for the page draws inside its scroll.
+/// Column widths come from `MarkdownTableLayout.fitted` for the width proposed. No width
+/// proposed: with `fits` (asked for its ideal size) the least the page must have for it,
+/// each column at its longest word; without, for the page it scrolls in (`.page`).
 struct MarkdownTableGrid: Layout {
     let columns: Int
     let columnSpacing: CGFloat
     let rowSpacing: CGFloat
     /// Scaled with the text size, so a new size is a new layout and its cells are measured again.
     let minColumnWidth: CGFloat
+    /// The table's own room at each side of it.
+    let margin: CGFloat
     /// It is drawn only where it fits: its ideal width says whether it does.
     let fits: Bool
 
@@ -124,6 +132,8 @@ struct MarkdownTableGrid: Layout {
         var natural: [CGFloat]
         /// Each column's longest word.
         var words: [CGFloat]
+        /// How wide the page it scrolls in is, its margins off; 0 for one that is not in a scroll.
+        var page: CGFloat = 0
         /// Each width this table answered, with the frames behind it, so it is placed with
         /// the very frames it was measured with and its cells are not measured again.
         var answered: [Answer] = []
@@ -172,34 +182,37 @@ struct MarkdownTableGrid: Layout {
     private func measured(_ subviews: Subviews) -> Cache {
         var natural = [CGFloat](repeating: 0, count: columns)
         var words = [CGFloat](repeating: 0, count: columns)
+        var page: CGFloat = 0
         for subview in subviews {
             switch subview[MarkdownTablePart.self] {
             case .cell(_, let c) where c < columns:
                 natural[c] = max(natural[c], ceil(subview.sizeThatFits(.unspecified).width))
             case .words(let c) where c < columns:
                 words[c] = ceil(subview.sizeThatFits(.unspecified).width)
+            case .page: page = max(0, subview.sizeThatFits(.unspecified).width - 2 * margin)
             default: break
             }
         }
-        return Cache(natural: natural, words: words)
+        return Cache(natural: natural, words: words, page: page)
     }
 
     private func layout(_ proposal: ProposedViewSize, _ subviews: Subviews, _ cache: Cache) -> Answer {
-        let widths = proposal.width == nil && fits ? zip(cache.natural, cache.words).map { min($0, $1) }
-            : MarkdownTableLayout.columnWidths(
-                natural: cache.natural, words: cache.words, available: proposal.width ?? 0,
+        let (widths, spacing) = proposal.width == nil && fits
+            ? (zip(cache.natural, cache.words).map { min($0, $1) }, MarkdownTableLayout.tightSpacing)
+            : MarkdownTableLayout.fitted(
+                natural: cache.natural, words: cache.words, available: proposal.width ?? cache.page, margin: margin,
                 spacing: columnSpacing, minColumnWidth: minColumnWidth)
-        let width = MarkdownTableLayout.contentWidth(widths, spacing: columnSpacing)
-        let laid = frames(widths, width: width, subviews)
+        let width = MarkdownTableLayout.contentWidth(widths, spacing: spacing)
+        let laid = frames(widths, width: width, spacing: spacing, subviews)
         return Answer(width: width, frames: laid.frames, height: laid.height)
     }
 
     /// Every child's frame, in the order given, and the height of them all.
-    private func frames(_ widths: [CGFloat], width: CGFloat,
+    private func frames(_ widths: [CGFloat], width: CGFloat, spacing: CGFloat,
                         _ subviews: Subviews) -> (frames: [CGRect], height: CGFloat) {
         var lefts: [CGFloat] = []
         var x: CGFloat = 0
-        for w in widths { lefts.append(x); x += w + columnSpacing }
+        for w in widths { lefts.append(x); x += w + spacing }
         // A row's height is its tallest cell at its column's width.
         var rowHeight: [Int: CGFloat] = [:]
         for subview in subviews {
@@ -236,7 +249,7 @@ struct MarkdownTableGrid: Layout {
                 closeRow(&openRow, &y, rowHeight)
                 let h = ceil(subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height)
                 frames[index] = CGRect(x: 0, y: next(h), width: width, height: h)
-            case .words, .other:
+            case .words, .page, .other:
                 continue
             }
         }

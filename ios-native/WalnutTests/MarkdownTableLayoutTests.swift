@@ -89,6 +89,47 @@ final class MarkdownTableLayoutTests: XCTestCase {
     }
 
     /// By the screen's left and right, in a table read from the right too.
+    // MARK: - One a little too wide, and one that is cut (2026-12-26)
+
+    private func fitted(_ natural: [CGFloat], _ words: [CGFloat], _ available: CGFloat) -> (widths: [CGFloat], spacing: CGFloat) {
+        MarkdownTableLayout.fitted(natural: natural, words: words, available: available, margin: 12, spacing: 16, minColumnWidth: 96)
+    }
+
+    func testColumnsComeCloserBeforeTheTableScrolls() {
+        let wide = fitted([100, 100, 100], [60, 60, 60], 212)
+        XCTAssertEqual(wide.spacing, 16, "it fits with its room")
+        let tight = fitted([100, 100, 100], [64, 64, 64], 210)
+        XCTAssertEqual(tight.spacing, 8)
+        XCTAssertLessThanOrEqual(MarkdownTableLayout.contentWidth(tight.widths, spacing: 8), 210)
+        XCTAssertTrue(tight.widths.allSatisfy { $0 >= 64 }, "no word is cut in two: \(tight.widths)")
+    }
+
+    /// The ferry timetable on a thread card: Boat, Leaves, Lands, Days, Bikes, Fare.
+    func testTheCutLeavesAThirdOfTheNextColumnInSight() {
+        let natural: [CGFloat] = [54, 52, 46, 150, 160, 44], words: [CGFloat] = [54, 52, 46, 66, 46, 44]
+        let t = fitted(natural, words, 301)
+        XCTAssertGreaterThan(MarkdownTableLayout.contentWidth(t.widths, spacing: t.spacing), 301, "it still scrolls")
+        var left: CGFloat = 0
+        for (w, word) in zip(t.widths, words) {
+            XCTAssertGreaterThanOrEqual(w, word - 0.01, "a word is cut in two")
+            if left < 313, left + w > 313 { XCTAssertGreaterThanOrEqual(313 - left, w / 3 - 0.01, "the cut shows \(313 - left) of \(w)") }
+            left += w + t.spacing
+        }
+    }
+
+    func testTheColumnsBeforeTheCutGiveOnlyWhatTheyHave() {
+        XCTAssertEqual(MarkdownTableLayout.showingTheNext([100, 100, 90], floors: [70, 90, 90], edge: 226, spacing: 8), [85, 95, 90])
+        XCTAssertEqual(MarkdownTableLayout.showingTheNext([100, 100, 90], floors: [70, 90, 90], edge: 250, spacing: 8), [100, 100, 90], "enough of it shows")
+        XCTAssertNil(MarkdownTableLayout.showingTheNext([100, 100, 90], floors: [98, 100, 90], edge: 226, spacing: 8))
+    }
+
+    /// No room for a third of the last column at either spacing: the page ends with the one before it.
+    func testWithNoThirdToShowThePageEndsAtAColumn() {
+        let wide: [CGFloat] = [170, 140, 80], t = fitted(wide, wide, 331)
+        XCTAssertEqual(t.widths, [170, 141, 80])
+        XCTAssertEqual(t.widths[0] + t.widths[1] + 2 * t.spacing, 343, "one point of the last column showed")
+    }
+
     func testTheFadeStandsAtTheEdgeWithMoreBehindIt() {
         // The right edge's own space: the content goes on 200 points past what is seen.
         let right = TableEdgeFade.place(right: true, width: 32, seen: CGRect(x: -468, y: 0, width: 300, height: 90))
@@ -206,7 +247,7 @@ final class MarkdownTableLayoutTests: XCTestCase {
         let table = try XCTUnwrap(built)
         XCTAssertFalse(table.overflows, "two columns fit a phone: nothing scrolls, nothing is cut")
         let content = MarkdownTableLayout.contentWidth(table.columnWidths,
-                                                       spacing: TimelineMetrics.tableColSpacing)
+                                                       spacing: table.columnSpacing)
         XCTAssertLessThanOrEqual(content, TimelineMetrics.tableContentWidth(pageWidth))
         // Several tasks per cell, each now on one line or more: taller than its breaks.
         XCTAssertGreaterThan(table.rowHeights[2], table.rowHeights[1])
