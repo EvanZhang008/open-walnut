@@ -29,15 +29,17 @@ import { walk, scanCss, type Decl } from './css-scan'
 const ROOT = join(__dirname, '..', '..')
 const WEB = join(ROOT, 'web', 'src')
 
-interface Line { name: string; row: string; words: string; rule: string; dashed?: boolean }
+interface Line { name: string; row: string; words: string; rule: string; dashed?: boolean; phoneSheet?: string }
 /** Every line with words: its row (the flex line), the element that sets the words, the rule. */
 const LINES: Line[] = [
   { name: 'a fork', row: '.session-fork-divider', words: '.session-fork-divider-label', rule: '.session-fork-divider::before' },
   { name: 'a stretch left out', row: '.session-gap-divider', words: '.session-gap-divider-label', rule: '.session-gap-divider::before', dashed: true },
   { name: 'an earlier session', row: '.chat-earlier-divider', words: '.chat-earlier-divider span', rule: '.chat-earlier-divider::before' },
   { name: 'a compaction', row: '.chat-compaction-divider-header', words: '.chat-compaction-divider-text', rule: '.chat-compaction-divider-line' },
-  { name: "a topic's time", row: '.topic-time', words: '.topic-time', rule: '.topic-time::before' },
-  { name: "Walnut's line in a topic", row: '.topic-msg.is-walnut', words: '.topic-msg.is-walnut', rule: '.topic-msg.is-walnut::before' },
+  // A topic's page may never load a session's panel, whose chunk carries phone-session.css: the
+  // phone step of its two lines is in the sheet that draws them (2026-12-26: it was not, for a land).
+  { name: "a topic's time", row: '.topic-time', words: '.topic-time', rule: '.topic-time::before', phoneSheet: 'web/src/styles/topics.css' },
+  { name: "Walnut's line in a topic", row: '.topic-msg.is-walnut', words: '.topic-msg.is-walnut', rule: '.topic-msg.is-walnut::before', phoneSheet: 'web/src/styles/topics.css' },
 ]
 /** A `::before`/`::after` of this shape that is not a line with words, and what it is. */
 const OTHER_SHAPES: Record<string, string> = {
@@ -71,8 +73,9 @@ describe('a line that crosses a conversation with words in its middle is one loo
   it.each(LINES)('$name: on a phone its words take the phone step, 12 px', (line) => {
     const stepped = decls.some((d) => d.prop === 'font-size' && d.value === 'var(--font-size-sm)'
       && d.atRules.some((a) => /max-width:\s*768px/.test(a))
-      && d.selectors.some((s) => s.startsWith('.app-shell-navigation') && s.includes(line.words)))
-    expect(stepped, `${line.words} is 12 px under .app-shell-navigation in the phone layout (phone-session.css)`).toBe(true)
+      && d.selectors.some((s) => s.startsWith('.app-shell-navigation') && s.includes(line.words))
+      && (!line.phoneSheet || d.file === line.phoneSheet))
+    expect(stepped, `${line.words} is 12 px under .app-shell-navigation in the phone layout, in ${line.phoneSheet ?? 'a sheet its view loads'}`).toBe(true)
   })
 
   it('every rule that draws such a line is on the list', () => {

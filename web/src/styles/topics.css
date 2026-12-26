@@ -135,6 +135,12 @@
 .topic-msg.is-walnut:hover { background: none; }
 .topic-msg.is-walnut::before, .topic-msg.is-walnut::after { content: ""; flex: 1; min-width: 24px; height: 1px; background: var(--border); }
 .topic-msg.is-walnut > span { max-width: 70%; }
+/* On a phone the two lines with words take one step up, as a chat's lines do (phone-session.css,
+   tests/web/words-line-guard.test.ts). Here, not there: that sheet comes with a session's panel,
+   which a topic's page may never load. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .app-shell-navigation :is(.topic-time, .topic-msg.is-walnut) { font-size: var(--font-size-sm); }
+}
 .topic-composer { padding: 4px 16px 16px; }
 .topic-composer-refused { margin-top: 6px; font-size: var(--font-size-sm); color: var(--error); }
 

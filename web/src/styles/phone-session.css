@@ -658,11 +658,9 @@
 
   /* The lines that cross a conversation with words in their middle take the phone's step as one
      (tests/web/words-line-guard.test.ts). 2026-12-26: only the earlier-session line's words were
-     stepped (above), so a fork and a stretch left out drew 11 px beside its 12. */
-  .app-shell-navigation :is(
-    .session-fork-divider-label, .session-gap-divider-label, .chat-compaction-divider-text,
-    .topic-time, .topic-msg.is-walnut
-  ) {
+     stepped (above), so a fork and a stretch left out drew 11 px beside its 12. A topic's two
+     lines take the step in topics.css: this sheet is loaded with a session's panel only. */
+  .app-shell-navigation :is(.session-fork-divider-label, .session-gap-divider-label, .chat-compaction-divider-text) {
     font-size: var(--font-size-sm);
   }
 }
