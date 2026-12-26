@@ -192,6 +192,10 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(rewordList(wood({ [k]: v }), list([{}]))).toMatchObject({ done: [], refused: [{ reply: rp(20), why: 'decision' }] })
   })
 
+  it.each([['letter', { id: 'lt-00000001', done: true }], ['choice', { board: 'b', id: 'c', done: true }]])('a %s that is over holds nothing of what the card asks now: changed', (k, v) => {
+    expect(rewordList(wood({ [k]: v }), list([{}]))).toMatchObject({ done: [{ reply: rp(20) }], refused: [] })
+  })
+
   it('a question or a choice that says those words itself is named, not changed', () => {
     const t = wood({ ask: `${FROM} pick.` }, { ask: `${FROM} pick.`, choices: [{ label: 'Oak', detail: `${FROM} saw it.` }, { label: 'Pine' }] })
     const { made, done } = rewordList(t, list([{}])), r = (made.messages as Raw[])[0]!.replies[0]

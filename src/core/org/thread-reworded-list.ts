@@ -40,8 +40,9 @@ export function rewordList(kept: Raw, items: ReadonlyArray<Omit<RewordItem, 'thr
   return out;
 }
 
-/** What says a card's decision is held in another record too: its task's report (or the one of the task it names), a letter, a Board choice. */
+/** What says a card's decision is held in another record too: its task's report (or the one of the task it names), a letter, a Board choice. One that is over (`done`: a card that began as a letter he answered) holds nothing of what is asked now. */
 const HELD = ['reportAsk', 'askThread', 'heldAsk', 'askOwner', 'letter', 'choice'] as const;
+const holds = (x: unknown): boolean => x !== undefined && !(isRaw(x) && x.done === true);
 const isText = (x: unknown): x is string => typeof x === 'string';
 const ownOf = (text: string): string => splitEarlier(text).head;
 /** The same message: the same words, or one the store's own cut of the other. An older note under either is no part of it. */
@@ -54,7 +55,7 @@ function reworded(t: Raw, { reply, from, to }: Omit<RewordItem, 'thread'>): { ma
   const text = isText(r.text) ? r.text : '', onPost = isPost || r.from === 'opener';
   if (r.by === 'human' || (r.from === 'summary' && t.reply_by === 'human' && r.at === t.replyAt)) return 'his_words';
   const asks = r.kind === 'ask' || !!r.ask;
-  if (asks && HELD.some((k) => t[k] !== undefined)) return 'decision';
+  if (asks && HELD.some((k) => holds(t[k]))) return 'decision';
   const at = text.indexOf(from);
   if (at < 0) return 'not_there';
   if (text.indexOf(from, at + 1) >= 0) return 'more_than_once';
