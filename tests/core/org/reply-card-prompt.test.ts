@@ -99,7 +99,7 @@ describe('on: the hint gives the card line that ends the reply', () => {
       const read = readCardTags('Done.\n<walnut-card thread="th-aaaaaa02" state="done" request="new" title="Spring seed order"/>', { request: true })
       expect(read.errors).toEqual([])
       expect(read.cards[0]).toMatchObject({ request: 'new', requestTitle: 'Spring seed order' })
-      const { untitled: _, ...titled } = fresh
+      const { untitled: _, ...titled } = { ...fresh, created: false, followUp: true }
       expect(threadHintText(titled)).not.toContain('request=')
     })
 
