@@ -41,13 +41,16 @@ async function phoneHome(page: Page): Promise<void> {
  * the fixture's open tasks as opens: top-level ones first, in the list's own order, since
  * R3-04's route dresses up the first of those.
  */
-async function seedRecentWithOpenTasks(page: Page): Promise<void> {
+async function openTaskIds(page: Page): Promise<string[]> {
   const listed = await (await page.request.get('/api/tasks', { params: { fields: 'list' } })).json() as {
     tasks: Array<{ id: string; status?: string; phase?: string; parent_task_id?: string }>
   }
   const open = listed.tasks.filter((t) => t.phase !== 'COMPLETE' && t.status !== 'done')
   const ordered = [...open.filter((t) => !t.parent_task_id), ...open.filter((t) => t.parent_task_id)]
-  await seedRecentOpened(page, ordered.slice(0, 30).map((t) => t.id))
+  const ids = ordered.map((t) => t.id)
+  // The fixture's own tasks first: a task another spec left behind may be gone or hidden a moment later.
+  const own = ids.filter((id) => id.startsWith('pw-task-'))
+  return [...own, ...ids.filter((id) => !own.includes(id))].slice(0, 30)
 }
 
 /**
@@ -167,7 +170,7 @@ for (const size of TAB_SIZES) {
     })
     await page.setViewportSize(size.viewport)
     await page.goto('/')
-    await seedRecentWithOpenTasks(page)
+    await seedRecentOpened(page, await openTaskIds(page))
     const tab = page.locator('.todo-section-tabs .todo-section-tab').filter({ hasText: 'Recent' }).first()
     await expect(tab).toBeVisible({ timeout: 30_000 })
     await tab.click()
@@ -228,14 +231,16 @@ test('R3-04: a card with Needs you, a Leader pill and tags keeps most of the row
     } catch { /* storage off */ }
   })
   const TITLE = 'Reorder the greenhouse shelves before the frost week'
+  const recent = await openTaskIds(page)
   // Page-local: one open task becomes a leader with two workers, waits on the user and carries tags.
   await page.route(/\/api\/tasks(\?|$)/, async (route) => {
     const req = route.request()
     if (req.method() !== 'GET' || new URL(req.url()).searchParams.has('ids')) { await route.fallback(); return }
     const res = await route.fetch()
     const body = await res.json() as { tasks?: Array<Record<string, unknown>> }
-    const open = (body.tasks ?? []).filter((t) => t.phase !== 'COMPLETE' && t.status !== 'done' && !t.parent_task_id)
-    const seed = open[0]
+    // The same three tasks in every answer: a list of only what changed starts with another task.
+    const [leaderId, ...workerIds] = recent.slice(0, 3)
+    const seed = (body.tasks ?? []).find((t) => t.id === leaderId)
     if (seed) {
       // Its user status too: every surface reads that one value when the server has derived
       // it, and the shared fixture's first open task often carries one that is not Needs you
@@ -244,12 +249,13 @@ test('R3-04: a card with Needs you, a Leader pill and tags keeps most of the row
         title: TITLE, phase: 'NEED_ACTION', user_status: { state: 'needs', ask: 'Pick the shelf order', source: 'session' },
         tags: ['greenhouse', 'frost'], updated_at: new Date().toISOString(),
       })
-      for (const w of open.slice(1, 3)) w.parent_task_id = seed.id
+      delete seed.parent_task_id
     }
+    for (const w of (body.tasks ?? []).filter((t) => workerIds.includes(String(t.id)))) w.parent_task_id = leaderId
     await route.fulfill({ response: res, json: body })
   })
   await page.goto('/')
-  await seedRecentWithOpenTasks(page)
+  await seedRecentOpened(page, recent)
   const tab = page.locator('.todo-section-tabs .todo-section-tab').filter({ hasText: 'Recent' }).first()
   await expect(tab).toBeVisible({ timeout: 30_000 })
   await tab.click()

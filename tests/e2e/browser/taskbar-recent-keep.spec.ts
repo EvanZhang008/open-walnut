@@ -23,6 +23,13 @@ const pill = (page: Page, sid: string) => bar(page).locator(`.session-taskbar-re
 const column = (page: Page, sid: string) => page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
 const chipOrder = (page: Page) => chips(page).evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.sessionId))
 
+/** The chips stand where they stood 200 ms before: a full bar scrolls by itself while a drag is near its edge. */
+async function chipsRest(page: Page) {
+  const at = () => chips(page).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().x)).join())
+  let before = await at()
+  await expect.poll(async () => { const now = await at(); const still = now === before; before = now; return still }, { intervals: [200] }).toBe(true)
+}
+
 async function sessions(page: Page, n: number): Promise<string[]> {
   const { tasks } = await (await page.request.get('/api/tasks')).json() as { tasks: Array<{ id: string; session_id?: string; phase?: string }> }
   const withSession = tasks.filter((t) => t.session_id && t.phase !== 'COMPLETE')
@@ -127,7 +134,10 @@ test('a Recent session goes to the minimized bar by its key, by a drag onto a ch
   await page.mouse.move(lastChip.x + lastChip.width * 0.8, box.y + box.height / 2, { steps: 4 })
   await expect(chips(page).last()).toHaveClass(/is-landing-after/)
   await beat(page)
-  // The left half of the second chip: the mark before it instead.
+  // The left half of the second chip: the mark before it instead. The bar scrolled to its end under
+  // the pointer: brought to its start and at rest first, or the place read is one it has left.
+  await page.mouse.move(box.x + 6, box.y + box.height / 2, { steps: 8 })
+  await chipsRest(page)
   const second = (await chips(page).nth(1).boundingBox())!
   await page.mouse.move(second.x + 10, second.y + second.height / 2, { steps: 8 })
   await expect(chips(page).nth(1)).toHaveClass(/is-landing-before/)

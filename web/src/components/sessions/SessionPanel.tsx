@@ -2287,7 +2287,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   useEffect(() => { primeKnownServiceHosts(); }, []);
   // The servers this session started, listed in the Web view: asked only while it is open.
   // Slowly while the panel shows (the menu's count starts from it), every few seconds in the Web view.
-  const webServers = useSessionServers(sessionId, { enabled: !inset, fast: activeView === 'web' });
+  const webServers = useSessionServers(sessionId, { enabled: !inset && !missing, fast: activeView === 'web' });
   // The task's tabs in the person's browser, read once for the header pill and the phone's.
   const browserView = useBrowserView(!inset && !plainChat ? session?.taskId : undefined);
   // The page the Web view shows, by its port: the title row's server card marks it.
@@ -2668,7 +2668,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     });
   }, [notify, sessionId]);
 
-  const supervisionSnapshot = useSessionSupervision(sessionId, session?.host);
+  const supervisionSnapshot = useSessionSupervision(sessionId, session?.host, missing);
   const [cronDetailOpen, setCronDetailOpen] = useState(false);
   useResetOnChange(sessionId, () => { setCronDetailOpen(false); });
   const terminateBusy = supervisionSnapshot.writing;

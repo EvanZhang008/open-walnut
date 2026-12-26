@@ -61,7 +61,8 @@ async function holdTaskNote(request: APIRequestContext, fromSid: string, taskId:
 
 async function holdNote(request: APIRequestContext, taskId: string, title: string, sender = SENDER['x-walnut-sender']): Promise<void> {
   const r = await request.post('/api/v1/messages', {
-    headers: { ...SENDER, 'x-walnut-sender': sender },
+    // The server lets one host send ten a minute (peer-throttle.ts): a host per task, so a retry of a test starts anew.
+    headers: { ...SENDER, 'x-walnut-sender': sender, 'x-walnut-caller-host': `dev-desktop-${taskId}` },
     data: { to: taskId, title, text: `${title}.\nFrom the team channel digest. No reply needed.`, wake: false, expect_reply: false },
   })
   expect(r.ok(), await r.text()).toBe(true)

@@ -126,6 +126,21 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
+describe('a session no server record answers', () => {
+  it('stops the supervision poll once it is known gone, and no event or reconnect starts it again', async () => {
+    const Probe = ({ gone }: { gone: boolean }) => { useSessionSupervision(sid, undefined, gone); return null; };
+    await act(async () => { root!.render(createElement(Probe, { gone: false })); });
+    await tick(16_000);
+    const asked = sessionsApi.fetchSessionSupervision.mock.calls.length;
+    expect(asked).toBeGreaterThan(1);
+    await act(async () => { root!.render(createElement(Probe, { gone: true })); });
+    await emit('session:status-changed', { sessionId: sid, process_status: 'stopped' });
+    await emit('_ws:reconnected', {});
+    await tick(60_000);
+    expect(sessionsApi.fetchSessionSupervision).toHaveBeenCalledTimes(asked);
+  });
+});
+
 describe('session servers off the page on show', () => {
   it('a panel on the hidden Home page asks nothing for a minute, through tab visibility changes', async () => {
     await draw(home('servers', false));
