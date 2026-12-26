@@ -130,8 +130,8 @@ for (const [width, height] of [[1568, 900], [390, 844]] as const) test(`${width}
   await settled('at his press')
   await expect.poll(async () => (await c.unread()).length, { message: 'stored: that one alone is read' }).toBe(2)
   expect(await topNow(), 'his press leaves the card where it was').toBe(top)
-  // The pressed card's own height is not held here: at 390 its Undo wraps its keys to a second row, 21 px (not fixed yet).
-  expect((await tall()).filter((_, i) => i !== 1), 'nor changes the cards beside it').toEqual(before.filter((_, i) => i !== 1))
+  // At 390 its Undo went to a second row, 21 px, and the chat, at its end, moved up by that (2026-12-26: chat-thread-card-foot.tsx FootRoom).
+  expect(await tall(), 'nor makes it, or a card beside it, taller or shorter').toEqual(before)
   await page.screenshot({ path: info.outputPath(`${width}-8-second-pressed.png`) })
 
   await page.reload()

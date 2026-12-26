@@ -92,7 +92,7 @@ import { threadNow } from './hidden-card-lines-model';
 import { useThreadElsewhere } from './thread-elsewhere';
 import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone, type WriteFailure } from '@/components/org/thread-write-failure';
 import { AWAY_FOOTS, GONE_TITLE, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, pressNames, pressUndoOf, type ChatPress, type PartAnswer } from './chat-thread-card-model';
-import { CHAT_CARD_ROWS, FootLine, FootStanding } from './chat-thread-card-foot';
+import { CHAT_CARD_ROWS, FootLine, FootRoom, FootStanding } from './chat-thread-card-foot';
 import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
 import { ChatCardHoldContext, useCardReply } from './chat-card-reply';
@@ -535,7 +535,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
         {!inLine && (footAck || ((failed || markFailed) && !line) || (!line && (replyKey || ownStatus || wordsHere))) && (
           <div className="org-thread-entry-meta chat-thread-card-foot" data-replies={replyKey ? '' : undefined}>
             {/* Over the room of a status that left; beside one he still reads (a follow-up another task filed greys nothing). */}
-            {!line && (plain || !wordsHere) && ownStatus}
+            {!line && (plain || !wordsHere) && (ownStatus && !plain && footAck && grey?.seat === 'foot' ? <FootRoom status={ownStatus} reply={!!replyKey} /> : ownStatus)}
             {!line && wordsHere && <FootStanding over={plain ? null : ownStatus}>{wordsHere}</FootStanding>}
             <span className="org-thread-box-end">
               {/* A write of his here that did not go, and why, beside the key he pressed (thread-write-failure.tsx). */}

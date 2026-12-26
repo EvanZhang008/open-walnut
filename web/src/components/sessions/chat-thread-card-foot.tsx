@@ -130,6 +130,16 @@ function SeatRoom({ reply }: { reply: boolean }) {
 }
 
 /**
+ * The foot as it stood before his Acknowledge, its status, Reply and Acknowledge, kept hidden under the keys drawn since: Undo
+ * and "Acknowledged" are wider than the key he pressed, and beside the status's room they went to a second row (2026-12-26: at
+ * 390 px the card grew 21 px, and a chat at its end moved up by that). So the foot wraps as it did, at every width
+ * (chat-thread-card.css .chat-thread-card-foot-room), never read or pressed.
+ */
+export function FootRoom({ status, reply }: { status: ReactNode; reply: boolean }) {
+  return <span className="chat-thread-card-foot-room" aria-hidden="true">{status}<span className="org-thread-box-end">{reply && <span className={MESSAGE_KEYS.reply}>{REPLY_WORDS}</span>}<span className={MESSAGE_KEYS.ack}>Acknowledge</span></span></span>;
+}
+
+/**
  * Where a greyed card's label stands in the flow of a row that has no Acknowledge's room to stand over
  * (a quiet foot line, the light card's row: chat-thread-card-grey.ts REPLIED_SEATS): one key tall, so
  * the row keeps its height (chat-thread-card.css .chat-thread-card-stay).

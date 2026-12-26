@@ -177,6 +177,8 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/styles/thread-ack-stay.css :: [data-ack-stay-box] :is(.org-thread-entry-ack, .org-thread-box-menu, .org-thread-box-choices)': CONTROL,
   // The seat of a chat card's quiet-line Acknowledge: a hidden copy of the stay's label and Undo, kept only for its width (chat-thread-card-foot.tsx SeatRoom).
   'web/src/styles/chat-thread-card.css :: .chat-thread-card-seat-room': CONTROL,
+  // The foot of a chat card as it stood before his Acknowledge, kept under the keys drawn since (chat-thread-card-foot.tsx FootRoom).
+  'web/src/styles/chat-thread-card.css :: .chat-thread-card-foot-room': CONTROL,
   // A decision held greyed by his reply (stay-said.tsx HeldField): the field under his words, its room kept; his words are drawn over it.
   'web/src/styles/thread-stay-field.css :: .thread-stay-under': 'a field kept under the words drawn over it: no painter marks a field',
   'web/src/styles/thread-stay-field.css :: :is(.is-request > .org-thread-box-reply, .org-thread-box-reply[data-ready], .chat-thread-card-reply-row)[data-stays]': 'the empty field he sent from, or one ready for his next words, out of sight with his focus in it: no painter marks a field',
