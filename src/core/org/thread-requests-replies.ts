@@ -314,13 +314,13 @@ function filedBefore(e: Edit, whole: Filing): { key: string; r: ThreadReply } | 
  * read) has its reply moved here, as it is: its id, its acts and its time. One that corrects a reply stays by the reply
  * it corrects. Every message it was filed for is named, one with an earlier answer too: no door's word is dropped here. The
  * place a card's reply took for want of a better one is put right before, by its turn's end (placeCardReply). A request
- * another node numbered has no name in `for`.
+ * another node numbered has no name in `for`. A message that answers none of his (`noAnswer`) says nothing of the one it is on.
  */
 function storedOnce(e: Edit, ev: Filing, keys: readonly string[]): [string, Filing] {
   const last = keys[keys.length - 1]!, order = e.keys();
   const keysOf = (r: { for?: number[] }, key: string): string[] => [...(r.for ?? []).map((n) => requestKey(n, splitRequestKey(key).node || undefined)), key];
   const was = filedBefore(e, ev);
-  const all = new Set([...keys, ...keysOf(ev, last), ...(was ? keysOf(was.r, was.key) : [])]);
+  const all = new Set([...keys, ...keysOf(ev, last), ...(was && !was.r.noAnswer ? keysOf(was.r, was.key) : [])]);
   const newest = order.filter((k) => all.has(k)).pop() ?? last;
   const key = ev.replaces ? last : was?.r.replaces ? was.key : was ? newest : last;
   const node = splitRequestKey(key).node;

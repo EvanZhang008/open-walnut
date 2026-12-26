@@ -108,6 +108,25 @@ describe.each([['files', false], ['the database', true]] as const)('the thread o
     expect(requestsOf(t as never).find((v) => v.no === 128)!.replies.map((r) => r.text)).toEqual(['The compost is in.'])
   })
 
+  // Such a message answers none of his (thread-requests-replies.ts fileSummary); said as the answer to one, it answers that one alone.
+  it.each([['a later one', A, B, 126], ['an earlier one', B, A, 125]] as const)('the summary made a message under one of his, then said as the answer to %s: it answers that one, as with no such message', async (_what, under, to, no) => {
+    const own = reply(60, { name: 'A2', text: ANSWER, from: 'summary', noAnswer: true })
+    const answered = async (on?: string) => {
+      const t = { ...thread([msg(A, 1, 125, on === A ? [own] : []), msg(B, 5, 126, on === B ? [own] : [])]), state: 'answered', reply: ANSWER, replyAt: at(60), reply_by: `task:${NODE}` } as OrgThread
+      closeThreadsDb(); _resetThreadsBackendForTesting(false)
+      await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(path.join(WALNUT_HOME, 'org', 'threads'), { recursive: true })
+      await updateConfig({ experimental: { threads_reply_is_card: true } })
+      await fsp.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${NODE}.json`), JSON.stringify({ version: 1, taskId: NODE, threads: [t] }))
+      _resetThreadsBackendForTesting(onDb)
+      expect(waiting(await now())).toHaveLength(2)
+      await end(to)
+      return now()
+    }
+    const bare = await answered(), is = await answered(under)
+    expect([stored(bare), stored(is)]).toEqual([[{ under: no, for: [] }], [{ under: no, for: [] }]])
+    expect(waiting(is)).toEqual(waiting(bare))
+  })
+
   // #128 has an earlier answer; the line named it for this one too, so it is named and never dropped.
   it.each([
     ['its line names #128, the turn\'s end two older ones', async () => { await summary(128); await end(B, C) }, [126, 127]],
