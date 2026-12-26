@@ -9,8 +9,8 @@
  * box of the thread still holds it or a newer one took its place, so the server reads that one alone
  * (2026-12-25: naming the box only, the two cards he had replied on asked him again after a reload, and
  * the newest, which he never touched, said Replied; 2026-12-26: an answer a newer one had replaced named
- * the newest box, and stayed unread). Words the thread does not hold name its newest open box, with no
- * time: the server reads nothing with it. On a closed thread his words on such an answer open it again
+ * the newest box, and stayed unread). Words the thread does not hold name its newest open box and no
+ * reply of it: the server reads nothing. On a closed thread his words on such an answer open it again
  * and stand under it; naming none, they are filed as any Follow up there (threads-model.ts fileMessage).
  *
  * After the send, the card shows his words under it: those that name its reply (`replyTo`), and, naming
@@ -30,7 +30,7 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { boxesOfCard } from '@/components/org/thread-card-boxes-model';
 import { isLocalWords } from '@/components/org/thread-drawn-now';
 import type { ReplyRef } from '@/components/org/drawn-keys';
-import { boxReplyRef, replyRefBox } from '@/components/org/box-reply-ref';
+import { boxReplyRef, boxUnread, replyRefBox } from '@/components/org/box-reply-ref';
 import type { ThreadBox } from '@/components/org/thread-follow-up-send';
 import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { toldWaits } from '../../../../src/core/org/still-waits';
@@ -61,7 +61,7 @@ export function replyTargetOf(t: OrgThread, shared: ReadonlySet<string>, now: nu
   const named = (b: { ackId: string }) => namesBoxOf(t, b.ackId);
   const own = box ? [...boxes.open, ...boxes.earlier].find((b) => b.key === box && named(b)) : undefined;
   const newest = takesBoxInput(t) ? [...boxes.open].reverse().find(named) : undefined;
-  const ref = own ? boxReplyRef(t, own) : (replies[0] && replyRefBox(t, replies[0])) || (newest && { re: newest.ackId });
+  const ref = own ? boxReplyRef(t, own) : (replies[0] && replyRefBox(t, replies[0])) || (newest && boxUnread(newest.ackId));
   return { threadId: t.id, ...(ref ? { box: ref } : {}) };
 }
 

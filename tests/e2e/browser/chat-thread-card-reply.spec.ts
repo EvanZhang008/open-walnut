@@ -240,7 +240,7 @@ test('a send the server does not take keeps the field open with his words and sa
   expect(errors).toEqual([])
 })
 
-test('Reply: a key first; Enter files his words on the thread, reading nothing; the card greys in place; the wait shows, after a reload too; a second Reply goes', async ({ page, request }) => {
+test('Reply: a key first; Enter files his words on the thread and reads the answer they are on; the card greys in place; the wait shows, after a reload too; a second Reply goes', async ({ page, request }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   const { hist, errors } = await openChat(page)
   const drip = cardOf(hist, T.drip)
@@ -292,7 +292,7 @@ test('Reply: a key first; Enter files his words on the thread, reading nothing; 
   expect(Math.abs((await settledTop(drip)) - topBefore)).toBeLessThanOrEqual(1)
   await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0, { timeout: 20_000 })
   await expect(key).toBeFocused()
-  // Filed on the thread, naming the card's box, reading nothing: his Acknowledge is still there.
+  // Filed on the thread, naming the card's box, which his words read.
   await expect.poll(async () => (await stored(request, T.drip))?.messages.find((m) => m.text.includes('CR_REPLY'))?.re ?? '', { timeout: 20_000 }).toBe('description')
   const sent = drip.getByTestId('chat-thread-card-sent')
   await saidOnce(hist, drip, 'CR_REPLY')
@@ -305,8 +305,8 @@ test('Reply: a key first; Enter files his words on the thread, reading nothing; 
     const gap = s ? parseFloat(getComputedStyle(el).rowGap) || 0 : 0
     return Math.abs(el.getBoundingClientRect().height - before - (s?.getBoundingClientRect().height ?? 0) - gap)
   }, heightBefore), { timeout: 5_000 }).toBeLessThanOrEqual(1)
-  await expect(drip).toHaveAttribute('data-foot', 'ack')
-  expect((await stored(request, T.drip))?.entriesRead?.description).toBeUndefined()
+  await expect(drip).toHaveAttribute('data-foot', 'read')
+  expect((await stored(request, T.drip))?.entriesRead?.description).toBeTruthy()
   await shot(page, drip, 'reply-sent')
   await shot(page, drip, 'replied-greyed-1280')
   // After a reload: the same, read from the stored thread.

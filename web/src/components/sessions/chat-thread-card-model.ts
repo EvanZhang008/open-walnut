@@ -25,9 +25,11 @@
  */
 import { HUMAN_BY, SEEN_UNDO_MS, boxReadByHim } from '../../../../src/core/org/card-seen';
 import { cardView } from '@open-walnut/thread-view';
+import { sameEnd } from '../../../../src/core/org/one-reply';
+import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
+import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { ReplyThread } from '@open-walnut/reply-thread';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
-import { replySaying } from '@/components/org/box-reply-ref';
 import { drawnKeys, type ReplyRef } from '@/components/org/drawn-keys';
 import { boxesOfCard, type BoxKind, type CardBox } from '@/components/org/thread-card-boxes-model';
 import { CUT_MARK, cutFormsOf } from '../../../../src/core/org/thread-answer-max';
@@ -35,6 +37,7 @@ import { bareHold } from '../../../../src/core/org/thread-answer-facts';
 import type { CardState, CardTag } from '@open-walnut/card-tag';
 import type { WriteFailure } from '@/components/org/thread-write-failure';
 import { groupBadge, type ThreadBadge } from '@/components/org/thread-badge';
+import { ownPart } from '@/components/org/request-runs';
 import { sameWords } from '@/components/org/thread-tldr';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
@@ -82,6 +85,34 @@ function foundBoxesOf(t: OrgThread, shared: ReadonlySet<string>, now: number): F
   return [...boxes.open.map((b) => found(b, true)), ...boxes.earlier.map((b) => found(b, false))];
 }
 
+/**
+ * Whether a text, as `drawn` has it, is the part `words`: those very words, or those cut short by the store's own cut (its
+ * forms made once for the part, compared only when the length can match). Pure.
+ */
+function saysPart(words: string): (text: string) => boolean {
+  const whole = flat(words);
+  let cuts: ReadonlySet<string> | undefined;
+  return (text) => text.length === whole.length
+    ? text === whole
+    : text.length < whole.length && text.endsWith(CUT_MARK) && (cuts ??= cutFormsOf(words, HEAD_CHARS)).has(text);
+}
+
+/**
+ * The reply of `t` that is the part `words` written at one of `times`, whether or not a box of its card still draws it: any
+ * reply the thread keeps, under his messages or its first post, by its words AND its time, never one alone (2026-12-26
+ * review: the same words said 40 minutes before, or other words of that moment, are another reply). Several: the nearest. Pure.
+ */
+function replyOfPart(t: OrgThread, words: string, times: readonly (string | undefined)[]): ReplyRef | undefined {
+  type Holds = { req?: number; replies?: ThreadReply[] };
+  if (!flat(words)) return undefined;
+  const says = saysPart(words), at = times.filter((x): x is string => !!x);
+  const off = (r: ThreadReply) => Math.min(...at.map((x) => Math.abs(Date.parse(x) - Date.parse(r.at))));
+  const all = [t.opener as Holds | undefined, ...(t.messages as readonly Holds[])].flatMap((m) => (m?.req === undefined ? [] : m.replies ?? []))
+    .filter((r) => r.id && r.kind !== 'ask' && !isOpenerCopy(r) && at.some((x) => sameEnd(x, r.at)) && says(drawn(ownPart(r.text))));
+  const r = all.sort((x, y) => off(x) - off(y))[0];
+  return r && { id: r.id!, at: r.at };
+}
+
 /** The box a part is: filed at the row's time or its entry's (several: by the words' start), else the one whose words ARE the part's. */
 function hitOf(all: Found[], row: PartRow, words: string): Found | undefined {
   // By their milliseconds, never as strings: two spellings of one instant are one time.
@@ -91,8 +122,7 @@ function hitOf(all: Found[], row: PartRow, words: string): Found | undefined {
   const said = head(words);
   const timed = filed.length === 1 ? filed[0] : said ? filed.find(({ b }) => !!b.text && head(b.text) === said) : undefined;
   if (timed) return timed;
-  // By its words: the very words this card draws, or those cut short by the store's own cut (its
-  // forms made once for the part; a box's words flattened once, compared only when the length can match).
+  // By its words: the very words this card draws, or those cut short by the store's own cut (saysPart).
   const whole = flat(words);
   if (!whole || !times.size) return undefined;
   const rowAt = Math.min(...times);
@@ -107,11 +137,8 @@ function hitOf(all: Found[], row: PartRow, words: string): Found | undefined {
     const ms = Date.parse(a.at);
     return Number.isFinite(ms) && ms >= rowAt && ms <= turnEnd;
   };
-  let cuts: ReadonlySet<string> | undefined;
-  const sameWords = (text: string) => text.length === whole.length
-    ? text === whole
-    : text.length < whole.length && text.endsWith(CUT_MARK) && (cuts ??= cutFormsOf(words, HEAD_CHARS)).has(text);
-  const same = all.filter(({ b, text }) => !!text && inTurn(b) && sameWords(text));
+  const says = saysPart(words);
+  const same = all.filter(({ b, text }) => !!text && inTurn(b) && says(text));
   if (same.length <= 1) return same[0];
   // Several: the one filed nearest at or after the row's time, else (the node's own boxes) the newest.
   const after = same.filter(({ b }) => filedAt(b) >= rowAt).sort((x, y) => filedAt(x.b) - filedAt(y.b));
@@ -305,7 +332,7 @@ export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: n
   }
   const rowAt = Math.max(...[row.at, row.turnAt].map((x) => (x ? Date.parse(x) : Number.NaN)).filter(Number.isFinite));
   const newer = all.some(({ b }) => !!b.text && filedAt(b) > rowAt);
-  const said = byReply ? replySaying(t, part.words, [row.turnAt, row.at]) : undefined;
+  const said = byReply ? replyOfPart(t, part.words, [row.turnAt, row.at]) : undefined;
   return { answer: null, foot: newer ? 'updated' : 'missing', ...(said ? { replies: [said] } : {}) };
 }
 

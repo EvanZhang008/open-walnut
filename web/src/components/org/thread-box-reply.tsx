@@ -44,8 +44,6 @@ import { decisionOf, firstWords, lockOf, parsedLock, sameLock } from './card-fie
 import { Pictures } from '@/components/common/PictureStrip';
 import { boxReplyDraftKey, broughtTo, cardDraftKey, cardTargetKey, draftIn, endsIn, repliesIn } from './thread-box-draft';
 import { useKeysBelow } from './keys-below';
-import { eachOf } from './request-each';
-import { besideOwn, ownWords } from './request-more-answers';
 import { MESSAGE_KEYS } from './message-keys';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useAckStaysList, useAckStaysOf } from './ack-stay-store';

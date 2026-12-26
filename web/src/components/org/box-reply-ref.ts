@@ -6,6 +6,7 @@
  * imports it.
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { NO_REPLY } from '../../../../src/core/org/box-ref';
 import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { eachOf } from './request-each';
 import { besideOwn, ownWords } from './request-more-answers';
@@ -37,18 +38,12 @@ export function boxReplyRef(t: OrgThread, b: Box): ThreadBox | undefined {
   return taken(t, one ? { ...ref, at: one.at, reply: one.id } : ref);
 }
 
-/** The reply of `t` that says `words`, written at one of `times` (the first that fits), whether or not a box of its card still draws them. Pure. */
-export function replySaying(t: OrgThread, words: string, times: readonly (string | undefined)[]): ReplyRef | undefined {
-  for (const at of times) {
-    const r = at ? eachOf(t, { messages: [] }, { text: words, at }).reply : undefined;
-    if (r) return r;
-  }
-  return undefined;
-}
-
 /** What a reply on the one reply `r` of `t` names: the message of his it is under, else the first post. Undefined: the thread holds it no more. Pure. */
 export function replyRefBox(t: OrgThread, r: ReplyRef): ThreadBox | undefined {
   const holds = (x: unknown): boolean => ((x as { replies?: Array<{ id?: string }> } | undefined)?.replies ?? []).some((y) => y.id === r.id);
   const re = t.messages.find(holds)?.id ?? (holds(t.opener) ? 'opener' : undefined);
   return re ? taken(t, { re, at: r.at, reply: r.id }) : undefined;
 }
+
+/** What a reply names from box `re` where the thread does not hold the words he replied on: the box, and no reply of it, so the server reads nothing there. Pure. */
+export const boxUnread = (re: string): ThreadBox => ({ re, replies: [NO_REPLY] });

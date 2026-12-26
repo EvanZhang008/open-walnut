@@ -39,9 +39,9 @@ describe('where a chat card\'s Reply is filed', () => {
     expect(replyTargetOf(t, EMPTY, NOW, box)).toEqual({ threadId: 'th-00000000dd01', box: { re: 'tm-00000000dd11', at: ROW_AT } })
   })
 
-  it('words the thread does not hold: the card\'s newest open box, with no time, so the server reads nothing with it', () => {
+  it('words the thread does not hold: the card\'s newest open box and no reply of it, so the server reads nothing', () => {
     const t = thread('th-00000000dd01', [ASKED], { reply: 'The pump is primed again.', replyAt: at(5), by: 'agent' })
-    expect(replyTargetOf(t, EMPTY, NOW, null)).toEqual({ threadId: 'th-00000000dd01', box: { re: 'description' } })
+    expect(replyTargetOf(t, EMPTY, NOW, null)).toEqual({ threadId: 'th-00000000dd01', box: { re: 'description', replies: ['A0'] } })
   })
 
   it('a closed thread that holds no reply by its id: his Reply names the thread alone, as the list\'s Follow up there does', () => {

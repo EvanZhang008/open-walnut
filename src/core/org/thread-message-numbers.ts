@@ -30,6 +30,7 @@
  * and id, each field well-formed, is skipped.
  * A malformed field (a hand edit, a bad sync) is dropped, never thrown on. Pure but for the ids.
  */
+import { NO_REPLY } from './box-ref.js';
 import { newReplyId, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { FIRST_ROUND, actedOn, decisionSettled, askStands, postAsk, postReplies, saysAsKept, standingAsk, type ThreadReply } from './thread-requests.js';
 import { fileCarried, fileMergedWords, wasAsked } from './thread-requests-replies.js';
@@ -410,6 +411,8 @@ function newWords(w: Work, was: OrgThread | undefined, hadId: ReadonlySet<Item>,
  * the box's own message (his message, or the first post). Pure.
  */
 function boxTarget(w: Work, m: Msg): ItemRef | null {
+  // Words on a text this thread does not hold: about no reply of it, never the newest one there.
+  if (m.reReplies?.includes(NO_REPLY)) return null;
   const tid = w.e.t.id;
   const ref = (id: string | undefined): ItemRef | null => (id ? { thread: tid, id } : null);
   const said = (rs: readonly ThreadReply[] | undefined, ok: (r: ThreadReply) => boolean = () => true) => (rs ?? []).filter((r) => !isOpenerCopy(r) && !!r.id && r.at <= m.at && ok(r)).reduce<ThreadReply | null>((a, r) => (!a || r.at >= a.at ? r : a), null);
