@@ -1,0 +1,57 @@
+/**
+ * On a narrow list the row under a card's name goes as he scrolls, and the head keeps its height, so nothing under it moves
+ * (web/src/components/org/pinned-line.ts). The browser walk sees it drawn; here is what the head is told.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { letLineGo, lineRow } from '../../../web/src/components/org/pinned-line'
+
+// The suite's DOM lends only some of its globals.
+vi.stubGlobal('getComputedStyle', () => ({ paddingBottom: '10px', getPropertyValue: (name: string) => (name === '--line-goes' && narrowList ? '1' : '') }))
+vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0))
+const rect = (el: Element, top: number, height: number) => {
+  const box = { top, height, bottom: top + height, left: 0, right: 350, width: 350 }
+  Object.defineProperty(el, 'getBoundingClientRect', { configurable: true, value: () => box })
+  Object.defineProperty(el, 'getClientRects', { configurable: true, value: () => [box] })
+}
+let narrowList = true
+const frame = () => new Promise((r) => setTimeout(r, 1))
+function card(narrow: boolean) {
+  narrowList = narrow
+  document.body.innerHTML = `<ul><li class="org-thread"><div class="org-thread-head"><span class="org-thread-title">Bed 3</span><span class="org-thread-tldr">Dug over</span></div></li></ul>`
+  const li = document.querySelector<HTMLElement>('.org-thread')!, head = document.querySelector<HTMLElement>('.org-thread-head')!
+  // 12 above, a name of two lines (46), 2 between, a row of 20, 10 under.
+  rect(li, 100, 900); rect(head, 100, 90); rect(head.querySelector('.org-thread-tldr')!, 160, 20)
+  return { li, head }
+}
+const gone = (head: HTMLElement) => head.style.getPropertyValue('--line-gone') || ''
+const scrolled = async (li: HTMLElement, to: number) => { rect(li, to, 900); const e = document.createEvent('Event'); e.initEvent('scroll', true); li.dispatchEvent(e); await frame() }
+let done = () => {}
+afterEach(() => { done(); done = () => {} })
+
+describe('the row under a pinned name', () => {
+  it('is told how much of it has gone, never more than it has, and is whole again at the top', async () => {
+    const { li, head } = card(true)
+    expect(lineRow(head)).toBe(20)
+    letLineGo(head, li, 20); done = () => letLineGo(head, li, 0)
+    await frame()
+    expect(gone(head)).toBe('')
+    await scrolled(li, 92)
+    expect(gone(head)).toBe('8px')
+    await scrolled(li, -400)
+    expect(gone(head)).toBe('20px')
+    await scrolled(li, 100)
+    expect(gone(head)).toBe('')
+  })
+
+  it('stays where the list is wide, and is let go of as its card leaves', async () => {
+    expect(lineRow(card(false).head)).toBe(0)
+    const { li, head } = card(true)
+    letLineGo(head, li, 20)
+    await scrolled(li, 0)
+    expect(gone(head)).toBe('20px')
+    letLineGo(head, li, 0)
+    expect(gone(head)).toBe('')
+    await scrolled(li, -50)
+    expect(gone(head)).toBe('')
+  })
+})

@@ -309,6 +309,12 @@
   .org-thread:not(.top-row-float *).is-keys-below.is-keys-below.is-keys-below > :is(.org-thread-follow.is-card-field, .ask-card-answer, .ask-card.org-thread-ask)::before,
   .org-thread:not(.top-row-float *).is-keys-below.is-popped > .ask-card > .ask-card-answer.ask-card-answer::before { content: none; }
   .org-thread.is-keys-below > .org-thread-head { margin-inline: -8px; width: calc(100% + 16px); padding-inline: 14px 36px; }
+  /* Pinned, the head is its name alone, two lines at most, with the status beside the first: the row under it goes as he scrolls (pinned-line.ts tells how much of it has). */
+  .org-thread.is-keys-below > .org-thread-head,
+  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question { --line-goes: 1; clip-path: inset(0 0 var(--line-gone, 0px) 0); }
+  .org-thread.is-keys-below > .org-thread-head > :is(.org-thread-tldr, .org-thread-meta),
+  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question > .org-thread-tldr { clip-path: inset(0 0 var(--line-gone, 0px) 0); }
+  .org-thread.is-keys-below :is(.org-thread-head, .ask-card-question) > .org-thread-title:not(:has(textarea, input)) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .org-thread.is-keys-below > .org-thread-head > .org-thread-tldr { grid-column: 1 / -1; }
   .org-thread.is-keys-below > .org-thread-head > .org-thread-meta:not(.has-writer) { display: none; }
   /* Who wrote last on it, when that is another task: in the head's own room over the status. Beside the card's line it took
@@ -363,12 +369,8 @@
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer > .org-thread-field-line { order: 1; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer > .org-thread-field-line > :is(.org-thread-goes-to, .org-thread-field-target) { margin-block: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
-/* Narrower still, a side panel: beside the status the name has half the card's width. Its first line ends before the status, and the lines
-   under it have the whole width (a line of its own for the status kept 28 px more of the view: 2026-12-25). The room is as wide as the longest status. */
+/* Narrower still, a side panel: a card of a task below says where it is from beside its status, so its name goes under them, on its own line. */
 @container thread-cards (max-width: 350px) {
-  .org-thread.is-keys-below > .org-thread-head { grid-template-columns: minmax(0, 1fr); }
-  .org-thread.is-keys-below > .org-thread-head > .org-thread-state { grid-column: 1; justify-self: end; align-self: start; margin: 2px 4px 0 0; }
-  .org-thread.is-keys-below > .org-thread-head > .org-thread-title::before { content: ''; float: right; width: 124px; height: 1lh; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question { padding-top: 42px; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question > .org-thread-title { padding-right: 0; }
 }

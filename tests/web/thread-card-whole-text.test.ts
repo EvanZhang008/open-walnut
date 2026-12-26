@@ -77,6 +77,8 @@ const lastCompound = (sel: string): string => {
 const FOLD_SCOPE = /\[data-text-fold\]|\.org-thread-fold\b|\.is-folded\b|\.is-whole\b|\.top-thread|\.session-top\b/
 /** The words he just sent, standing in the field he wrote them in, at its height: longer ones scroll there as they did while he wrote (so nothing under his Send moves), and the thread's own box shows them whole. */
 const SENT_IN_FIELD = ['.org-thread.is-keys-below .org-thread-box-sent', '.is-by-time .org-thread-box-sent > .org-thread-box-sent-words', '[data-in-room] .org-thread-q']
+/** On a narrow list the name of a card, which stays pinned while he scrolls: two lines, then an ellipsis (2026-12-26: a name of three lines took a phone's page). A name, never his or the node's words. */
+const NAME_ON_NARROW = ['.org-thread.is-keys-below :is(.org-thread-head, .ask-card-question) > .org-thread-title:not(:has(textarea, input))']
 
 describe('an open thread card shows its words whole', () => {
   it('finds the files that draw a card', () => {
@@ -136,7 +138,7 @@ describe('an open thread card shows its words whole', () => {
         if (!clips || /overflow(-y)?\s*:\s*(auto|scroll)/.test(body) || /text-overflow\s*:\s*ellipsis|white-space\s*:\s*(pre|nowrap)\b/.test(body)) continue
         for (const one of selectors(sel)) {
           const named = [...lastCompound(one).matchAll(/\.([\w-]+)/g)].map((m) => m[1])
-          if (named.some((c) => classes.has(c)) && !FOLD_SCOPE.test(one)) bad.push(`${f}: ${one}`)
+          if (named.some((c) => classes.has(c)) && !FOLD_SCOPE.test(one) && !NAME_ON_NARROW.includes(one)) bad.push(`${f}: ${one}`)
         }
       }
     }

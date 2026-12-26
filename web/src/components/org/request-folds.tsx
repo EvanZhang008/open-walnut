@@ -19,6 +19,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { insideAwayHome } from '@/utils/home-away';
 import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
 import { drawAnew, foldBoxes } from './drawn-open';
+import { letLineGo, lineRow } from './pinned-line';
 
 interface Line { open: boolean; /** Drawn as a line, and opened. */ opened: boolean; set: (open: boolean) => void }
 /** Each line of a card, by its key: whether it is open, and how to turn it. */
@@ -278,8 +279,9 @@ const cardOfName = new WeakMap<Element, HTMLElement>();
 let names: ResizeObserver | null = null;
 /** One watch for every card's name, every name read before any write: card by card, each write made the next read lay the page out again (2026-12-25, as box-last.tsx). */
 const nameSizes = (): ResizeObserver => (names ??= new ResizeObserver((entries) => {
-  const read = entries.map((e) => ({ card: cardOfName.get(e.target), px: Math.floor(e.target.getBoundingClientRect().height) }));
-  for (const { card, px } of read) card?.style.setProperty('--thread-head', `${px}px`);
+  const read = entries.map((e) => { const head = e.target as HTMLElement; return { head, card: cardOfName.get(head), px: Math.floor(head.getBoundingClientRect().height), row: lineRow(head) }; });
+  // On a narrow list the row under the name goes as he scrolls: a Request's name pins under the name alone.
+  for (const { head, card, px, row } of read) if (card) { card.style.setProperty('--thread-head', `${px - row}px`); letLineGo(head, card, row); }
 }));
 
 /** Tells the card's CSS how tall its pinned name is (`--thread-head`), so a Request's title pins right under it. Told by the watch's first answer, before the card's first paint. */
@@ -291,6 +293,6 @@ export function usePinnedName(ground: RefObject<HTMLElement | null>, on: boolean
     const size = nameSizes();
     cardOfName.set(head, card);
     size.observe(head);
-    return () => { size.unobserve(head); card.style.removeProperty('--thread-head'); };
+    return () => { size.unobserve(head); letLineGo(head, card, 0); card.style.removeProperty('--thread-head'); };
   }, [ground, on]);
 }

@@ -16,6 +16,13 @@ export function stripMore(el: { scrollLeft: number; clientWidth: number; scrollW
   return [left ? 'left' : '', right ? 'right' : ''].filter(Boolean).join(' ')
 }
 
+/** Says on `strip` which of its edges has more past it. */
+export function markStripMore(strip: HTMLElement): void {
+  const more = stripMore(strip);
+  if (more) strip.setAttribute('data-strip-more', more);
+  else strip.removeAttribute('data-strip-more');
+}
+
 /** How far from an edge a pick must sit: past the 36 px fade (choice-controls.css), so no part of it is faded. */
 export const PICK_MARGIN = 40;
 
@@ -38,11 +45,7 @@ export function useStripEdges(stripRef: RefObject<HTMLElement | null>, pickedSel
     // new pick. A scroll event shortly after the hook's own write is the hook's.
     let ownUntil = 0;
     let theirs = false;
-    const read = () => {
-      const more = stripMore(strip);
-      if (more) strip.setAttribute('data-strip-more', more);
-      else strip.removeAttribute('data-strip-more');
-    };
+    const read = () => markStripMore(strip);
     const show = (item: HTMLElement | null) => {
       if (!item || strip.scrollWidth <= strip.clientWidth) return;
       while (item.parentElement && item.parentElement !== strip) item = item.parentElement;

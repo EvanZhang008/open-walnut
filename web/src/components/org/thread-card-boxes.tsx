@@ -119,6 +119,7 @@ import '@/styles/thread-card-boxes.css';
 import '@/styles/thread-keys-below.css';
 import { BoxLast } from './box-last';
 import { footIn, useSends, type SentInPlace } from './sent-in-place';
+import { useTableEdges } from './table-edges';
 
 type Box = CardBox<OrgThreadMessage>;
 /** A box as the card draws it: `earlier`, one he read. */
@@ -510,6 +511,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const lines = useLines();
   const foldThese = useFoldAway(t.id, groundRef, inPlace), late: string[] = [];
   usePinnedName(groundRef, !!heads);
+  useTableEdges(groundRef);
   const quietOf = (b: Box, earlier: boolean): boolean => folds && quietBox(conv, boxes, b, earlier) && !!first?.lines.has(b.key);
   // One his press greyed in this visit is drawn as at the press, key and all: he is done with it all the same, once no other
   // answer in it is his to read (2026-12-25: "Acknowledged" stood at the name of a Request with two unread).

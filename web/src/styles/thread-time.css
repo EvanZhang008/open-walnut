@@ -84,17 +84,6 @@
   .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-meta > .org-thread-time { display: block; }
   .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-meta ~ .org-thread-tldr { grid-column: 1; }
 }
-/* Narrower still, where the status has a line of its own: the time ends that line, so neither floats alone. */
-@container thread-cards (max-width: 350px) {
-  .is-by-time .org-thread.is-keys-below > .org-thread-head { grid-template-columns: minmax(0, 1fr) auto; }
-  .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-state { justify-self: start; margin: 2px 0 6px; }
-  .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-meta.org-thread-meta { grid-column: 2; grid-row: 1; }
-  .is-by-time .org-thread.is-keys-below > .org-thread-head > :is(.org-thread-title, .org-thread-meta ~ .org-thread-tldr) { grid-column: 1 / -1; }
-  /* The name is under that line here, never beside the status (thread-keys-below.css). */
-  .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-title.org-thread-title { grid-row: 2; }
-  .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-title.org-thread-title::before { content: none; }
-  .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-meta ~ .org-thread-tldr { grid-row: 3; }
-}
 /* What he sent from the card's own field, in the one line under it: a bubble there too, no taller than that line. */
 .is-by-time .org-thread-sending { justify-content: flex-end; }
 .is-by-time .org-thread-sending-words { padding: 0 12px; border-radius: var(--radius-lg); background: var(--ack-stay-line); }
