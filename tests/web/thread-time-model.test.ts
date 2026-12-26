@@ -53,6 +53,32 @@ describe('an answer the node wrote on the thread', () => {
     const list = once(shed);
     expect(list.map((c) => [c.at, c.said])).toEqual([[ago(10), ago(10)]]);
   });
+  // 2026-12-26: "ok, thanks" from a Reply stood apart as "Message, No reply yet", and two of them shared one grey card.
+  describe('his short word on an answer is in the item of what it is about, as in the List', () => {
+    const ok = (id: string, min: number, text: string, req: number, more: object = {}) => ({ ...said(id, min, text), reactsTo: { req }, ...more });
+    const itemsOf = (t: OrgThread, decides = false) => byConversation([t], NONE, NOW, { ...FACTS, once: true, status: true, decision: (x) => ({ stored: x, decides }) });
+    const words = (list: readonly Conversation[]) => list.map((c) => [...c.b!.messages.map((m) => m.text), ...(c.b!.text ? [`> ${c.b!.text}`] : [])]).sort((a, b) => (a[0]! < b[0]! ? -1 : 1));
+    const beans = { ...asked('tm-1', 60, 'When do the beans go in?', [reply('A1', 55, 'On Sunday.')]), req: 1, round: 'A' };
+    const hose = { ...asked('tm-2', 50, 'Is the hose mended?', [reply('A1', 45, 'It is, both taps run.')]), req: 2, round: 'B' };
+
+    it('two in a row on two Requests, each in its own', () => {
+      const t = thread('beds', [beans, hose, ok('tm-3', 10, 'ok, thanks', 1, { re: 'tm-1' }), ok('tm-4', 9, 'great, noted', 2, { re: 'tm-2' })]);
+      expect(words(itemsOf(t))).toEqual([['Is the hose mended?', 'great, noted', '> It is, both taps run.'], ['When do the beans go in?', 'ok, thanks', '> On Sunday.']]);
+    });
+    it('they stay there once he asks the next question in the first', () => {
+      const t = thread('beds', [beans, hose, ok('tm-3', 10, 'ok, thanks', 1, { re: 'tm-1' }), ok('tm-4', 9, 'great, noted', 2, { re: 'tm-2' }), { ...said('tm-5', 5, 'And how deep?'), req: 1, round: 'C', re: 'tm-1' }], { state: 'working' });
+      expect(words(itemsOf(t))).toEqual([['And how deep?'], ['Is the hose mended?', 'great, noted', '> It is, both taps run.'], ['When do the beans go in?', 'ok, thanks', '> On Sunday.']]);
+    });
+    it('beside an open decision of that Request it is with the answer, and the decision keeps its own item', () => {
+      const ask = 'Oak or pine for the gate post?';
+      const gate = { ...asked('tm-6', 60, 'Look at the gate post', [reply('A1', 55, 'It is rotten at the foot.'), { ...reply('A2', 40, 'Oak lasts, pine is half the price.', 'ask'), from: 'ask', ask, askId: 'ask-6', options: ['Oak', 'Pine'] }]), req: 1, round: 'A' };
+      const t = thread('gate', [gate, ok('tm-7', 5, 'ok, thanks', 1, { re: 'tm-6' })], { state: 'needs', needsAt: ago(40), askId: 'ask-6', ask, options: [{ id: 'o1', label: 'Oak' }, { id: 'o2', label: 'Pine' }] });
+      const list = itemsOf(t, true);
+      expect(list.filter((c) => c.b!.messages.some((m) => m.id === 'tm-7')).map((c) => [c.b!.kind, c.b!.messages.map((m) => m.id), c.b!.text])).toEqual([['answer', ['tm-6', 'tm-7'], 'It is rotten at the foot.']]);
+      expect(list.filter((c) => c.b!.kind === 'decision')).toHaveLength(1);
+    });
+  });
+
   it('a decision under his question is an item beside his words with the answer they had', () => {
     const words = 'Please decide: does the order go today?';
     const order = thread('order', [{ ...asked('m9', 90, 'So many orders, put them together', [reply('A1', 80, 'Six orders became two.'), { ...reply('A2', 5, words), ask: 'Does the order go today?' }]), answer: { text: words, at: ago(5), part: true } }],
