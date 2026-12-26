@@ -108,7 +108,7 @@ vi.mock('@/components/notes/editor-keep-source', async () => {
   return { markdownKeepingSource: (ed: { md: string }) => { settleRawText(ed as never); return ed.md; }, loadsAs: () => false };
 });
 vi.mock('@/hooks/usePhoneLayout', () => ({ isPhoneLayout: () => false, usePhoneLayout: () => false }));
-vi.mock('@/stores/notes-corpus-store', () => ({ notesListCorpus: { recheck: () => {} }, useNotesListCorpus: () => [], useNoteTagsCorpus: () => [] }));
+vi.mock('@/stores/notes-corpus-store', () => ({ notesListCorpus: { recheck: () => {} }, renewListAfterScan: () => {}, useNotesListCorpus: () => [], useNoteTagsCorpus: () => [] }));
 vi.mock('../../web/src/components/notes/NotesFormatToolbar', () => ({ NotesFormatToolbar: () => null }));
 vi.mock('../../web/src/components/notes/BacklinksPanel', () => ({ BacklinksPanel: () => null }));
 vi.mock('../../web/src/components/notes/NotesEditor', async () => {
