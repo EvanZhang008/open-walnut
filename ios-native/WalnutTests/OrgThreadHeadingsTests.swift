@@ -8,9 +8,13 @@ final class OrgThreadHeadingsTests: XCTestCase {
     private let shelf = OrgThreadRequest(ids: ["tm-1", "tm-3"], title: "Shelf for the hall", about: "One that takes the boots")
     private let paint = OrgThreadRequest(ids: ["tm-2"], title: "Paint")
 
-    private func box(_ ids: String..., said: String = "his words", text: String? = "The oak one.", key: String? = nil, under re: String? = nil) -> Box {
-        var b = Box(key: key ?? ids[0], kind: ids.isEmpty ? .update : .answer,
-                    messages: ids.map { OrgThreadMessage(id: $0, at: "2026-12-25T09:00:00.000Z", text: said) }, text: text, at: "2026-12-25T09:05:00.000Z")
+    private func box(_ ids: String..., said: String = "his words", asks: String? = nil, text: String? = "The oak one.", key: String? = nil, under re: String? = nil) -> Box {
+        let his = ids.map { id -> OrgThreadMessage in
+            var m = OrgThreadMessage(id: id, at: "2026-12-25T09:00:00.000Z", text: said)
+            m.asks = asks
+            return m
+        }
+        var b = Box(key: key ?? ids[0], kind: ids.isEmpty ? .update : .answer, messages: his, text: text, at: "2026-12-25T09:05:00.000Z")
         if let re { b.named = .init(re: re, reply: "A2") }
         return b
     }
@@ -59,8 +63,7 @@ final class OrgThreadHeadingsTests: XCTestCase {
     }
 
     func testANextBoxOfItNeverSaysTheTitleAgain() {
-        var b = box("tm-3")
-        b.messages[0].asks = "Shelf for the hall"
+        var b = box("tm-3", asks: "Shelf for the hall")
         XCTAssertEqual(drawn(b, shelf, heads: false), .init(title: nil, text: "The oak one."))
         b.text = "You asked: Does the oak one fit?\n\nIt does."
         XCTAssertEqual(drawn(b, shelf, heads: false), .init(title: "Does the oak one fit?", text: "It does."), "its own question is still over its answer")
