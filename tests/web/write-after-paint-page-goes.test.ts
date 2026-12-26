@@ -140,6 +140,17 @@ it('a card in a chat drawn anew in the frame after his press comes back greyed (
   expect(greyed()).toEqual([BEANS.id])
 })
 
+it('a list named anew keeps a press under its new name, never the one it started with', async () => {
+  const draw = (key: string, keep: string) => act(async () => { root.render(createElement(List, { key, keep })) })
+  await draw('one', 'first words')
+  await draw('one', 'all the words')
+  await act(async () => { void list.update(BEANS.id, { close: 'acked' }) })
+  await draw('two', 'first words')
+  expect(greyed(), 'the old name').toEqual([])
+  await draw('three', 'all the words')
+  expect(greyed()).toEqual([BEANS.id])
+})
+
 describe('the one place (writeAfterPaint)', () => {
   it('sends what waits in the order asked for, with what one of them leaves waiting', async () => {
     const got: string[] = []

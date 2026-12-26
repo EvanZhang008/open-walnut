@@ -17,6 +17,7 @@ const DRAWS_ONLY: Record<string, string> = {
   'web/src/components/sessions/written-replies.tsx': 'a chat\'s replies as written, the rows above the window drawn after those in it, then a read of what is left',
   'web/src/components/tasks/FirstListAfterPaint.tsx': 'the rest of the first list',
   'web/src/contexts/TasksContext.tsx': 'the away tasks drawn again',
+  'web/src/hooks/useModalOverlay.ts': 'which panel a dialog opened, read once it is on screen, and where the keyboard goes back to',
   'web/src/utils/press-served.ts': 'the end of the hold a press puts on background work',
   'web/src/utils/typing-now.ts': 'whether he still types',
 }
