@@ -247,25 +247,21 @@ for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear'
     const before = await say('4 before his words')
     const words = `${sayDirective(ANSWER2, gate)} And does it drain well enough for basil?`
     const key = here.getByTestId('org-thread-box-reply')
-    const boxField = kind === 'box' && (await key.count()) > 0
-    if (boxField) {
-      await key.last().click()
-      const field = here.getByTestId('org-thread-box-reply-field').last()
-      await field.locator('textarea').fill(words)
-      console.log(`[${walk}] box field: ${await field.evaluate((el) => Array.from(el.querySelectorAll('[data-testid]')).map((e) => (e as HTMLElement).dataset.testid).join(' '))}`)
-      await typed()
-      await field.locator('textarea').press('Enter')
-    } else {
-      if (kind === 'box') console.log(`[${walk}] no box Reply key on the card: the card's own field`)
-      await typeAndSend(here, words, typed)
-    }
+    // The decision he answered is closed (bee29425ec): his next words go by a box's Reply. From the decision itself in the `foot` walk, else from
+    // the answer under it, the last box.
+    await expect(here.getByTestId('org-thread-follow-input').filter({ visible: true }), 'the closed decision offers no field').toHaveCount(0)
+    await (kind === 'foot' ? key.first() : key.last()).click()
+    const field = here.getByTestId('org-thread-box-reply-field').filter({ visible: true })
+    await expect(field, 'one field, where he pressed').toHaveCount(1)
+    await field.locator('textarea').fill(words)
+    await typed()
+    await field.locator('textarea').press('Enter')
     await expect.poll(async () => ((await threadOf(request, w.lead, w.pot))?.messages as Array<{ text: string }> | undefined)?.some((m) => m.text.includes('drain well')) ?? false, { timeout: 30_000 }).toBe(true)
     await still(page, w.pot, 2, (seen) => seen.drainN > 0)
     const after = await say('4 sent')
     const went = moved('4 sent', after)
-    // His words from a box's own field are a new box at the card's end (the card grows below). From the card's field they stand as a
-    // message over that field, and the list scrolls by as much: the field he sent them from and all under it stay where he sees them.
-    if (kind === 'foot') expect.soft(went.seen.every((y) => Math.abs(y) <= 1), `the cards below at his words, where he sees them: ${JSON.stringify(went.seen)}`).toBe(true)
+    // The field he sent from, and all under it, stays where he sees it.
+    expect.soft(went.seen.every((y) => Math.abs(y) <= 1), `the cards below at his words, where he sees them: ${JSON.stringify(went.seen)}`).toBe(true)
     await shot(page, `${kind}-${WIDTH}-4-sent`)
     expect.soft(sameGroup(after.group, before.group), `group after his words: ${after.group}`).toBe(true)
     expect.soft(after.top - before.top, 'top after his words').toBe(0)
