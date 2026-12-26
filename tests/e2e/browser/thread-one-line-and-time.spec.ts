@@ -103,6 +103,15 @@ const wordsStored = (request: APIRequestContext, task: string, id: string, words
   const { threads } = (await (await request.get(`/api/v1/tasks/${task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string }> }> }
   return threads.find((t) => t.id === id)?.messages.some((m) => m.text === words)
 }, { timeout: 20_000 }).toBe(true)
+/**
+ * His pick is on the thread, by whatever route the page sent it: the option in his words, and the thread waits on him no more.
+ * The walk waited for a PATCH, and a pick goes to the session as his words do (2026-12-26): what must hold is that it is kept.
+ */
+const pickStored = (request: APIRequestContext, task: string, id: string, label: string) => expect.poll(async () => {
+  const { threads } = (await (await request.get(`/api/v1/tasks/${task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; state: string; messages: Array<{ text: string }> }> }
+  const t = threads.find((x) => x.id === id)
+  return { waits: t?.state === 'needs', kept: t?.messages.some((m) => m.text.includes(label)) }
+}, { timeout: 20_000, message: `his pick "${label}" is kept` }).toEqual({ waits: false, kept: true })
 /** The handled lines of a card and its Requests drawn as one line each, as drawn. */
 const linesOf = (card: Locator) => card.evaluate((el) => {
   const drawn = (x: Element) => (x as HTMLElement).offsetParent !== null
@@ -132,17 +141,20 @@ for (const s of SIZES) test(`a decision asked through the server stays whole and
   await pane.getByTestId('org-threads-view-list').first().click()
   const card = cardOf(pane, id), pine = card.getByTestId('org-answer-option').filter({ hasText: 'Pine' }).first()
   await expect(pine).toBeVisible()
-  await expect(card, 'a decision that waits never says Acknowledged').not.toContainText('Acknowledged')
-  const before = await linesOf(card)
-  expect([before.folds.length, before.entries.filter((e) => e.line).length], 'in no line').toEqual([0, 0])
-  const box = '[data-kind="decision"]', was = await rest(card, box)
-  const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(id) && r.ok())
+  // The question stands in a box of its own, which says it needs him. The Request it was asked in holds only his handled words, so
+  // it is one line beside it that says so (2026-12-26: it said Needs you over nothing he could answer).
+  const box = '[data-kind="decision"]'
+  await expect(card.locator(box)).toContainText('Needs you')
+  await expect(card.locator(box), 'a decision that waits never says Acknowledged').not.toContainText('Acknowledged')
+  const before = await linesOf(card), was = await rest(card, box)
+  expect(before.folds, 'the question in no line').toEqual([])
   await pine.click()
-  await answered
+  await pickStored(request, lead.task, id, 'Pine')
   const after = await rest(card, box)
   expect(Math.abs(after.top - was.top), 'the decision stands still').toBeLessThan(STILL_PX)
   expect(after.range, 'and did on the way').toBeLessThan(STILL_PX)
-  expect((await linesOf(card)).entries.filter((e) => e.n === '1' && !e.line), 'its Request stays whole').toHaveLength(1)
+  const pressed = await linesOf(card)
+  expect([pressed.folds, pressed.entries.filter((e) => e.n === '1')], 'its Request folds or opens nothing at his pick').toEqual([[], before.entries.filter((e) => e.n === '1')])
 })
 
 for (const s of SIZES) for (const [g, way] of WAYS.entries()) test(`Time by ${way}: his words stay once, and once all is handled it says so, ${s.w}`, async ({ page, request }) => {
@@ -170,12 +182,11 @@ for (const s of SIZES) for (const [g, way] of WAYS.entries()) test(`Time by ${wa
 
   await item(0).getByRole('button', { name: 'Acknowledge', exact: true }).first().click()
   await expect(item(0)).toContainText('Acknowledged')
-  const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(id(2)) && r.ok())
   await item(2).getByTestId('org-answer-option').filter({ hasText: 'Slate' }).first().click()
-  await answered
+  await pickStored(request, lead.task, id(2), 'Slate')
   // No Clear all: the next visit of Time starts without what he handled.
   await pane.getByTestId('org-threads-view-list').first().click()
-  await expect(pane.getByTestId('org-threads-view-list').first()).toHaveAttribute('aria-pressed', 'true')
+  await expect(pane.getByTestId('org-threads-view-list').first()).toHaveAttribute('aria-checked', 'true')
   await pick()
   await expect(items, 'nothing drawn').toHaveCount(0)
   await expect(pane.getByText('Nothing for you now')).toBeVisible()
