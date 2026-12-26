@@ -37,7 +37,7 @@ import { parkAfterSend } from '@/utils/composer-caret-keep';
 import { typingOutside } from '@/utils/focus-unless-typing';
 import { insideAwayHome } from '@/utils/home-away';
 import { STAY_LIVE } from '@/utils/stay-live';
-import { boxReplyRef } from './box-reply-ref';
+import { boxReplyRef, readsNone } from './box-reply-ref';
 import type { WordsSend } from './answer-fields';
 import { CardFieldSlotContext } from './card-field-slot';
 import { decisionOf, firstWords, lockOf, parsedLock, sameLock } from './card-field-target';
@@ -80,7 +80,7 @@ export interface BoxReplyTo {
 export function replyFromBox(leave: CardLeave, t: OrgThread, b: Box & AsBegun, text: string, send: (box?: ThreadBox) => Promise<boolean>): Promise<boolean> {
   const ref = boxReplyRef(t, b);
   return ref
-    ? leave.boxWords({ re: ref.re, seen: ref.at === undefined && !ref.replies?.length ? null : b.ack, key: b.key }, text, () => send(ref))
+    ? leave.boxWords({ re: ref.re, seen: readsNone(ref) || (ref.at === undefined && !ref.replies?.length) ? null : b.ack, key: b.key }, text, () => send(ref))
     : leave.words('follow-up', text, () => send());
 }
 

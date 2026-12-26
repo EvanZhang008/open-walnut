@@ -132,6 +132,13 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    * take-back of them, before anything read them, puts back (thread-take-back.ts). Additive: an older release keeps it unread.
    */
   took?: TookDecision;
+  /**
+   * The question he had before him in the place he wrote these words, recorded once as they are filed (fileMessage): where
+   * they belong (same-question.ts placeOf) and which question they answered (answeredAsk), never read off the thread later.
+   * `took` is no such record: on a card that showed its task's question it holds an older decision's id. Empty: none was
+   * open. Absent on a row from before 2026-12-26, which reads as it did. Additive: an older release keeps it unread.
+   */
+  onQuestion?: OnQuestion;
   /** His pick on a decision, changed by these words: what it was (thread-repick.ts). Additive: an older release keeps it unread. */
   repick?: Repick;
   /**
@@ -155,6 +162,9 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
  * `state`: the thread showed the task's own question while it stood there; absent, it waited on him (needs).
  */
 export interface TookDecision { state?: ThreadState; ask?: string; options?: AskOption[]; askId?: string; askIdByWords?: string; needsAt?: string }
+
+/** A question he wrote on (ThreadMessage.onQuestion): its own id, or for one with none his message it stood under. `thanks`: he only thanked for it, which stands with it and answers nothing. */
+export interface OnQuestion { askId?: string; under?: string; thanks?: true }
 
 /**
  * A reply's way to the owner's session (experiment threads_pop_up): `pending` (filed, not sent

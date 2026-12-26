@@ -41,7 +41,7 @@ export function boxReplyRef(t: OrgThread, b: Box & AsBegun): ThreadBox | undefin
   const over = b.upTo === undefined ? drawn.at(-1) : drawn.filter((x) => b.upTo !== null && x.at <= b.upTo!).at(-1);
   // Of words begun with none of this box before him nothing is read: its name alone would read what he has not seen.
   if (b.kind !== 'decision' && b.upTo !== undefined && !over) return taken(t, boxUnread(ref.re));
-  const one = b.kind === 'decision' || b.live || !over ? undefined : eachOf(t, b, over).reply;
+  const one = b.kind === 'decision' || b.live || readsNone(ref) || !over ? undefined : eachOf(t, b, over).reply;
   return taken(t, one ? { ...ref, at: one.at, reply: one.id } : ref);
 }
 
@@ -51,6 +51,9 @@ export function replyRefBox(t: OrgThread, r: ReplyRef): ThreadBox | undefined {
   const re = t.messages.find(holds)?.id ?? (holds(t.opener) ? 'opener' : undefined);
   return re ? taken(t, { re, at: r.at, reply: r.id }) : undefined;
 }
+
+/** `ref` names a place alone: nothing there is read by it (NO_REPLY). Pure. */
+export const readsNone = (ref: Pick<ThreadBox, 'replies'>): boolean => !!ref.replies?.includes(NO_REPLY);
 
 /** What a reply names from box `re` where the thread does not hold the words he replied on: the box, and no reply of it, so the server reads nothing there. Pure. */
 export const boxUnread = (re: string): ThreadBox => ({ re, replies: [NO_REPLY] });

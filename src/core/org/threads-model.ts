@@ -62,7 +62,7 @@ import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { forNowMark, joinRefusal, waitsOnHisDecision, withoutEarlier } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, lacksOptions, NEEDS_OPTIONS_MESSAGE, threadOptionsOf } from './thread-options.js';
-import { tookOf, validTook } from './thread-take-back.js';
+import { tookOf, validOnQuestion, validTook } from './thread-take-back.js';
 import { repickBy, validRepick, type RepickThread } from './thread-repick.js';
 import { homeOf } from './thread-home.js';
 import { asStored, changedFields } from './thread-kept-fields.js';
@@ -80,7 +80,7 @@ import { decisionBoxSeen } from './choice-reads.js';
 import { decisionReadOn, decisionReads, repeatsSeen } from './choice-reads-seen.js';
 import { heldAskSeen } from './held-marks.js';
 import { choiceReadsNow } from './choice-reads-switch.js';
-import { taskAskWaits, waitingDecisions } from './thread-decision-waits.js';
+import { questionOn, taskAskWaits, waitingDecisions } from './thread-decision-waits.js';
 import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-box-follow-up.js';
 import { marksAskId } from './ask-id-words.js';
 import { BRANCH_OUT } from './box-ref.js';
@@ -461,6 +461,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   if (next.act !== undefined && next.act !== true) delete next.act;
   if (next.asksNothing !== undefined && next.asksNothing !== true) delete next.asksNothing;
   if (next.took !== undefined) { const took = validTook(next.took); if (took) next.took = took; else delete next.took; }
+  if (next.onQuestion !== undefined) { const on = validOnQuestion(next.onQuestion); if (on) next.onQuestion = on; else delete next.onQuestion; }
   if (next.repick !== undefined) { const repick = validRepick(next.repick); if (repick) next.repick = repick; else delete next.repick; }
   if (next.delivery?.earlierRows !== undefined && !(Array.isArray(next.delivery.earlierRows) && next.delivery.earlierRows.every(isStr))) {
     const { earlierRows: _bad, ...delivery } = next.delivery;
@@ -1163,7 +1164,11 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     if (reopened) { delete unasked.doneAt; delete unasked.lineState; }
     // The letter it held ended with these words and says so in its summary: now his message says them, once.
     if (reopened && endedInHisWords(unasked, message.text)) { delete unasked.reply; delete unasked.replyAt; delete unasked.reply_by; }
-    if (!notHis && !keepsDecision && !(inBox && !answers) && asksThere(target)) message.took = tookOf(target);
+    if (!notHis && !keepsDecision && !(inBox && !answers) && asksThere(target)) {
+      message.took = tookOf(target);
+      // His bare thanks stands with the question and answers it not: with threads_answer_before_ask on it ends all the same, as any reply ends it.
+      message.onQuestion = questionOn(target, !images.length && readsAsThanks(text) && !picksChoice(target, text));
+    }
     const rest = keepsDecision && target.options ? { ...unasked, options: target.options } : unasked;
     // A message that reads nothing there writes no receipt on what came before it (readsNothingNow); a
     // Follow up typed on this card does, its mark kept for the node's other threads (reads-nothing.ts).

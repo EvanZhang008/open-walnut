@@ -28,7 +28,9 @@ import { withRequestWords } from '../../../src/core/org/request-words-write.js'
 import { requestHomes } from '../../../src/core/org/thread-requests-said.js'
 import { withinThread } from '../../../src/core/org/request-apart.js'
 import { requestHeads } from '../../../web/src/components/org/request-runs'
-import { askedUnder } from '../../../src/core/org/same-question.js'
+import { answeredAsk, askingUnder } from '../../../src/core/org/same-question.js'
+import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
+import { boxReplyRef } from '../../../web/src/components/org/box-reply-ref'
 import { heardOn } from '../../../web/src/components/org/thread-drawn-now'
 
 let NODE = 'garden', n = 0
@@ -188,7 +190,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       if (later) await store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, messages: [...t.messages, { id: 'tm-00000000b1', at: ago(10), text: TWO, via: 'chat' }] } as unknown as typeof t : t)) } }))
       const asked = later ? 2 : 1
       expect((await read(id)).state).toBe('needs')
-      expect(askedUnder((await read(id)).messages as never, 'ask-pears-1')).toBe(one)
+      expect(askingUnder(await read(id) as never)).toBe(one)
       await write(id, 'Start at the low branches, and mind the nest')
       expect((await read(id)).state, 'his words answered it').not.toBe('needs')
       await write(id, 'Use the green net', one)
@@ -200,6 +202,85 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       const t = await read(id), mine = t.messages[asked]!.id, apart = withinThread(t, mine, 'apart')
       expect(requestHeads(apart as never).get(mine)!.id).toBe(mine)
       expect(requestHeads(withinThread(apart, mine, 'back') as never).get(mine)!.id).toBe(one)
+    })
+
+    type Reply = { id: string; name: string; at: string; filedAt: string; kind: string; from: string; text: string; ask?: string; askId?: string; acted?: { how: string } }
+    const reply = (k: number, more: Partial<Reply>): Reply => ({ id: `rp-0c000000000${k}`, name: `A${k}`, at: ago(45 - k), filedAt: ago(45 - k), kind: 'answer', from: 'answer', text: `Note ${k} on the pears.`, ...more })
+    const edit = (id: string, f: (t: Record<string, unknown> & { messages: Array<Record<string, unknown>> }) => object) => store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? f(t as never) as typeof t : t)) } }))
+    const acts = async (id: string, i = 0) => Object.fromEntries((((await read(id)).messages[i] as unknown as { replies?: Reply[] }).replies ?? []).map((r) => [r.name, r.acted?.how]))
+    const last = async (id: string) => (await read(id)).messages.at(-1) as unknown as { id: string; req?: number; sameAs?: string; reactsTo?: { req: number }; took?: object; onQuestion?: object }
+    /** Request 1 with two answers he has not read, titled, and the decision asked in it. */
+    async function pears(): Promise<{ id: string; one: string }> {
+      const first = await store.fileThreadMessage(NODE, { text: ONE, via: 'chat', at: ago(60) }), id = first.thread.id, one = first.message.id
+      await store.setThreadAnswers(NODE, new Map([[one, { text: 'Note 2 on the pears.', at: ago(43) }]]))
+      await edit(id, (t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, asks: 'The pears', replies: [reply(1, {}), reply(2, {})] })) }))
+      await ask(id, 'ask-pears-1')
+      return { id, one }
+    }
+    /** What the page's Reply on that decision names, once he answered it. */
+    const fromReply = async (id: string, one: string) => boxReplyRef(await read(id) as never, { key: 'd', ackId: 'description', ack: null, kind: 'answer', at: '', text: '', messages: [], under: one } as never)!
+
+    it('a line he sends from its Reply after his answer joins the answer and reads nothing beside it', async () => {
+      const { id, one } = await pears()
+      await write(id, 'Start at the low branches, and mind the nest')
+      const answer = await last(id), box = await fromReply(id, one)
+      await write(id, 'Use the green net', box.re, box.replies)
+      expect(await acts(id)).toEqual({ A1: undefined, A2: undefined, A3: undefined })
+      await write(id, 'And the long ladder', box.re, box.replies)
+      expect((await drawn(id)).slice(1).map((m) => [m.req, m.under])).toEqual(Array(3).fill([answer.req, ONE]))
+    })
+
+    it.each([['no message of his holds that question', false], ['it was put under his second question', true]] as const)('his answer to a later question of the task is never placed by the decision he answered before: %s', async (_what, held) => {
+      const { id } = await pears()
+      await write(id, 'Start at the low branches, and mind the nest')
+      await store.setThreadAnswers(NODE, new Map([[(await last(id)).id, { text: 'Netted.', at: ago(-1) }]]))
+      const two = await store.fileThreadMessage(NODE, { text: TWO, via: 'follow-up', at: ago(-2), threadId: id })
+      await store.setThreadAnswers(NODE, new Map([[two.message.id, { text: 'In August.', at: ago(-3) }]]))
+      const plums = { id: 'ask-plums-1', ask: 'Buy baskets for the plums?', at: ago(-4) }
+      await edit(id, (t) => ({ ...t, state: 'answered', reportAsk: plums, messages: t.messages.map((m) => (held && m.id === two.message.id ? { ...m, replies: [...(m.replies as Reply[]), reply(9, { kind: 'ask', from: 'ask', at: plums.at, filedAt: plums.at, text: plums.ask, ask: plums.ask, askId: plums.id })] } : m)) }))
+      expect((await read(id)).askId, 'the older decision left its id there').toBe('ask-pears-1')
+      const words = 'Get six of them, the wide ones with a lid'
+      await write(id, words)
+      expect(answeredAsk(await last(id))).toBe('ask-plums-1')
+      expect((await drawn(id)).at(-1)).toMatchObject({ text: words, under: held ? TWO : words })
+    })
+
+    it('a line in no box right after his answer is a question of its own, and no title for it goes over the title of that Request', async () => {
+      const { id, one } = await pears()
+      await write(id, 'Start at the low branches, and mind the nest')
+      const box = await fromReply(id, one)
+      const title = (t: Awaited<ReturnType<typeof read>>, said: object) => withRequestWords(t, said as never, () => true, () => requestHomes([t]))
+      const titles = (t: object) => [...new Set([...requestHeads(t as never).values()].map((h) => h.title))]
+      const NEW = { request: 'new', requestTitle: 'When the plums come' }
+      // His newest words are part of the first Request: "new" names none there, its own number does.
+      const answered = await read(id), kept = title(answered, NEW)
+      expect(kept.t).toBe(answered)
+      expect(kept.refused).toMatchObject([{ what: 'request', why: expect.stringContaining('request="#1"') }])
+      expect(titles(title(answered, { request: 1, requestTitle: 'The pears, netted' }).t)).toEqual(['The pears, netted'])
+      for (const more of [false, true]) {
+        if (more) await write(id, 'Use the green net', box.re, box.replies)
+        await write(id, TWO)
+        const now = await drawn(id), t = await read(id)
+        expect(now.at(-1)).toMatchObject({ text: TWO, under: TWO })
+        expect(now.at(-1)!.req).not.toBe(now.at(-2)!.req)
+        expect(titles(title(t, NEW).t)).toEqual(['The pears', 'When the plums come'])
+      }
+    })
+
+    it.each([['off', false, undefined], ['on, where any reply ends the question', true, 'legacy']] as const)('his "ok, thanks" on it stands in its Request, reads nothing and answers it not: threads_answer_before_ask %s', async (_on, first, ended) => {
+      setAnswerBeforeAsk(first)
+      try {
+        const { id } = await pears()
+        // A newer question of his, answered: his thanks is no word on that one.
+        await edit(id, (t) => ({ ...t, messages: [...t.messages, { id: 'tm-00000000b1', at: ago(10), text: TWO, via: 'chat', answer: { text: 'In August.', at: ago(9) } }] }))
+        await write(id, 'ok, thanks')
+        const mine = await last(id)
+        expect(mine).toMatchObject({ reactsTo: { req: 1 }, onQuestion: { askId: 'ask-pears-1', thanks: true } })
+        expect(answeredAsk(mine)).toBeUndefined()
+        expect((await drawn(id)).at(-1)).toMatchObject({ text: 'ok, thanks', under: ONE })
+        expect(await acts(id)).toEqual({ A1: undefined, A2: undefined, A3: ended })
+        expect(Object.values(await acts(id, 1))).toEqual([undefined])
+      } finally { setAnswerBeforeAsk(false) }
     })
   })
 })

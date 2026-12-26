@@ -13,6 +13,8 @@ import { repliedSinceAsk } from './ask-threads.js';
 import { heldAskSeen } from './held-marks.js';
 import { heldOn } from './held-ask-view.js';
 import { isOpenerCopy } from './thread-message-fields.js';
+import { askingUnder } from './same-question.js';
+import type { OnQuestion } from './thread-message-types.js';
 import type { ThreadReply } from './thread-requests.js';
 import { statusItemsOf, type Status5Thread } from './thread-status5.js';
 import { exchangesOf, openNotWaiting } from './thread-view.js';
@@ -31,6 +33,13 @@ export interface WaitingDecisions {
 /** The question of the task's report waits on him on `t`, which may be stored in another state: he answered it not yet, or not before `at` (when given: his words from then on are what is being judged). Pure. */
 export function taskAskWaits(t: OrgThread, at?: string): boolean {
   return !!t.reportAsk && openNotWaiting(t) && !repliedSinceAsk(at === undefined ? t : { messages: t.messages.filter((m) => m.at < at) }, t.reportAsk.at);
+}
+
+/** The question `t` asks him now, as his words on it keep it (ThreadMessage.onQuestion): the thread's own while it waits on him, else its task's while that one does; never the id an older decision left there. `thanks`: they only thank for it. Pure. */
+export function questionOn(t: OrgThread, thanks: boolean): OnQuestion {
+  const own = t.state === 'needs', askId = own ? t.askId : taskAskWaits(t) ? t.reportAsk!.id : undefined;
+  const under = own && !askId ? askingUnder(t) : undefined;
+  return { ...(askId ? { askId } : {}), ...(under ? { under } : {}), ...(thanks && (askId || under) ? { thanks: true as const } : {}) };
 }
 
 /** `t` with its task's question as his card shows it while it waits on him (taskAskWaits). */

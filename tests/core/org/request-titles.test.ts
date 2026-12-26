@@ -58,9 +58,11 @@ describe('a card line titles the Request of his newest message', () => {
   })
   it('put with an earlier one it is that Request, titled on the message it stands on; taken apart, its own title is back', () => {
     const apart = thread([{ id: 'm1', req: 1, asks: 'Tulip depth' }, { id: 'm2', req: 2, asks: 'Depth again', asksAbout: 'The wall bed' }, { id: 'm3', req: 3 }])
-    const one = line(line(apart, { same: [1, 2] }), { request: 'new', requestTitle: 'Depth of the bulbs' })
+    const one = line(apart, { same: [1, 2], request: 'new', requestTitle: 'Depth of the bulbs' })
     expect(titles(one)).toEqual(['Depth of the bulbs', 'Depth again | The wall bed', null])
     expect(drawn(one)).toEqual(['1 Depth of the bulbs [m1 m2 m3]'])
+    // A later line that names no message of it writes no title over it (2026-12-26).
+    expect(line(one, { request: 'new', requestTitle: 'The hose' })).toBe(one)
     expect(drawn(line(one, { same: [] }))).toEqual(['1 Depth of the bulbs [m1]', '2 Depth again [m2]', '0 [m3]'])
     expect(titles(line(thread([{ id: 'm1', req: 1 }, { id: 'm2', req: 2 }]), { same: [1], request: 'new', requestTitle: 'Depth of the bulbs', requestAbout: 'For the wall bed' }))).toEqual(['Depth of the bulbs | For the wall bed', null])
   })

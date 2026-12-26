@@ -18,6 +18,7 @@ import { yieldLoopTurn } from '../task-store-load.js';
 import { choicesIn, storedChoices, type AskChoice } from './thread-ask-choices.js';
 import type { LostInput } from './thread-merged-lost.js';
 import { isRaw, refOf, repliesIn, withHeads, type Raw } from './thread-one-shape.js';
+import { answeredAsk } from './same-question.js';
 import type { HeldKind } from './held-marks.js';
 import type { ItemAnswer } from './thread-item-answers.js';
 import { pickedIn, pickOn } from './thread-picked.js';
@@ -77,7 +78,7 @@ const itemOf = (t: Raw, asked?: { ask?: unknown; at?: unknown }): AskChoice[] =>
  * was asked until it was asked again, one sent in time before one Walnut took as late (`stale`). One he took back before it went is none.
  */
 function saidOn(t: Raw, id: string | undefined, asking: { from?: unknown; until?: string; acted?: unknown }): Raw | undefined {
-  const from = isStr(asking.from) ? asking.from : '', its = id === undefined ? [] : messagesOf(t).filter((m) => (idOf(raw(m.answers).ask_id) ?? idOf(raw(m.took).askId) ?? idOf(raw(m.repick).askId)) === id
+  const from = isStr(asking.from) ? asking.from : '', its = id === undefined ? [] : messagesOf(t).filter((m) => (idOf(answeredAsk(m as never)) ?? idOf(raw(m.repick).askId)) === id
     && raw(m.delivery).withdrawn !== true && isStr(m.at) && m.at >= from && (asking.until === undefined || m.at < asking.until));
   const late = (m: Raw): boolean => raw(m.answers).stale === true;
   return its.find((m) => m.at === asking.acted) ?? its.reduce<Raw | undefined>((a, b) => (a && (late(a) === late(b) ? String(a.at) > String(b.at) : late(b)) ? a : b), undefined);

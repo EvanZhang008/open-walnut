@@ -23,7 +23,7 @@
  *    reply its id (thread-message-numbers.ts), and what a door named by id (`items`) is set.
  * Pure: the caller hands the marks it holds and keeps the ones returned.
  */
-import { joinsAfter, typedAt } from './same-question.js';
+import { joinsAfter, placeOf, typedAt } from './same-question.js';
 import { askInWords, summaryUnsaid } from './thread-status5.js';
 import { actMarked, movedAway, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { cardView, exchangesOf, heldForHisAct, sharedAnswers, summaryUnread } from './thread-view.js';
@@ -277,7 +277,7 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
   if (!(his && leftNeeds) && !takenOff) return;
   // Words of his since it was asked, that left it open (about another message): the node's line answers those and takes nothing back.
   const history = answerBeforeAskNow() && leftNeeds && (his || !wroteSinceNeeds(before));
-  // The words of his that ended it are his answer to it, whichever door they came through.
+  // The words of his that ended it are his answer to it, whichever door they came through; his bare thanks is none, so it ends as history.
   const answer = history && his ? answerOf(e, before) : undefined;
   for (const key of e.keys()) {
     const head = e.head(key);
@@ -287,7 +287,7 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
     const next = replies.map((r) => {
       if (r.kind !== 'ask') return r;
       if (takenOff) {
-        if (answer && !r.keptOpen && askStands(r, before)) { changed = true; return settledBy(r, answer); }
+        if (answer && !answer.onQuestion?.thanks && !r.keptOpen && askStands(r, before)) { changed = true; return settledBy(r, answer); }
         // It asks nothing any more, so it is no longer his to read either (2026-12-24, the user's own card: a
         // question the node had taken back, its choices gone, still read "Need you to read" above the words that took it back).
         if (history && !r.acted && !r.keptOpen && askStands(r, before)) { changed = true; return wasAsked(r, at); }
@@ -506,7 +506,7 @@ function boxAsk(e: Edit, m: Msg): { key: string; name: string } | null {
   return key && r ? { key, name: r.name } : null;
 }
 
-/** The question his words `m` were typed in the box of, or whose decision they answered (same-question.ts typedAt): his message there they are read under (`sameAs`, headsOf); none for a box of the node's own words, or once the agent said what they are. Pure. */
+/** The question his words `m` were typed in the box of, or wrote on the question of (same-question.ts typedAt): his message there they are read under (`sameAs`, headsOf); none for a box of the node's own words, or once the agent said what they are. Pure. */
 function askedIn(e: Edit, m: Msg): Pick<Msg, 'sameAs'> {
   const { re } = typedAt(e.msgs, m);
   const box = re && !m.sameAs && !m.followsTo && !m.apartFrom ? e.msgs.find((x) => x.id === re && x.id !== m.id && !x.reactsTo) : undefined;
@@ -543,17 +543,17 @@ function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMa
       if (named) { reactions.push({ e, id: m.id, how: 'choice', ask: named.reply ? { ...named.reply, ...(named.askId ? { askId: named.askId } : {}) } : { ...(named.askId ? { askId: named.askId } : {}) } }); pending = null; return; }
       const how = reactionOf(m, earlierSpoke);
       if (how) { reactions.push({ e, id: m.id, how }); pending = null; return; }
-      const prev = e.msgs[i - 1], at = typedAt(e.msgs, m);
+      const prev = e.msgs[i - 1];
       // His words from one card of the retired request view (a Reply, a Follow up, a Branch out: `reReplies`)
       // are a request of their own, never the tail of another request before them (it may be one he has
       // no answer to yet): they say which request they follow up. His lines in a row on the same card
       // (the same box and replies) are one request, as his lines in a row always are.
-      if (prev && prev.req !== undefined && joinsAfter(typedAt(e.msgs, prev), at) && sameAnswer(prev.answer, m.answer) && (prev.answer || !replied.has(requestKey(prev.req, prev.reqNode)))) {
+      if (prev && prev.req !== undefined && joinsAfter(e.msgs, prev, m) && sameAnswer(prev.answer, m.answer) && (prev.answer || !replied.has(requestKey(prev.req, prev.reqNode)))) {
         e.setMessage(i, { req: prev.req, ...(prev.reqNode ? { reqNode: prev.reqNode } : {}) });
         return;
       }
       const last = pending ? e.msgs[pending.msgs[pending.msgs.length - 1]!]! : null;
-      if (pending && last && joinsAfter(typedAt(e.msgs, last), at) && sameAnswer(last.answer, m.answer)) { pending.msgs.push(i); return; }
+      if (pending && last && joinsAfter(e.msgs, last, m) && sameAnswer(last.answer, m.answer)) { pending.msgs.push(i); return; }
       pending = { e, at: m.at, msgs: [i], opener: false };
       groups.push(pending);
     });
@@ -619,7 +619,8 @@ function nextRound(g: NewGroup, roundsOf: Map<Edit, { used: Set<string>; count: 
 
 /**
  * His message is no request when it only acts on what the node said: a choice on a decision, or a
- * plain "ok, thanks" (plain-reaction.ts) after the node said something, with no picture. One the node
+ * plain "ok, thanks" (plain-reaction.ts) after the node said something, with no picture. On a waiting decision the thanks
+ * answers it not (ThreadMessage.onQuestion `thanks`): it stands in the Request of that decision (request-groups.ts). One the node
  * answered is a request (it was taken as one), but his act on an answered card (ThreadMessage.act, read by
  * actMarked): a reaction, answered or not (review r31 r1, M1).
  */
@@ -690,7 +691,8 @@ function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<str
       const askId = m.answers?.ask_id ?? (r.ask && 'askId' in r.ask ? r.ask.askId : undefined);
       if (r.ask && 'key' in r.ask) key = r.ask.key;
       else if (askId) key = e.keys().find((k) => e.head(k)?.replies().some((x) => x.kind === 'ask' && x.askId === askId)) ?? null;
-      if (!key && m.re) key = boxKey(e, m.re);
+      const place = m.re ?? placeOf(e.msgs, m);
+      if (!key && place) key = boxKey(e, place);
       if (!key) key = r.how === 'reaction' ? newestReplied ?? newest : newest;
       if (!key) return;
       const at = key.lastIndexOf('#');
@@ -706,7 +708,8 @@ function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<str
       // His "ok, thanks" typed in that box reads what a reply there reads (actOn): what the box said when he began it, never
       // words that came since. One anywhere else never acts on holding words with real words, which only his own act on
       // their box reads (heldReply; the read mark: recordReaction).
-      else if (readsNamed(e, m, 'reaction')) return;
+      // On a question that waited it has that place alone, and reads nothing there.
+      else if (readsNamed(e, m, 'reaction') || (!m.re && place)) return;
       else if (m.re && (m.re === 'description' || boxKey(e, m.re) === key)) actOn(e, [{ id: m.re, at: m.at }], m.at, 'reaction', shared);
       else stampRequest(e, key, m.at, m.at, 'reaction', (x) => !heldReply(x));
     });

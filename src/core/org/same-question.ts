@@ -14,6 +14,9 @@
  * is its own head, and the stored field stays. Pure, browser-safe.
  */
 
+import { NO_REPLY } from './box-ref.js';
+import type { OnQuestion } from './thread-message-types.js';
+
 /** What this reads of his message. */
 export interface AskedMessage { id: string; req?: number; reqNode?: string; reactsTo?: unknown; sameAs?: string }
 
@@ -55,36 +58,61 @@ export function headsOf(messages: readonly AskedMessage[]): ReadonlyMap<string, 
 
 /** Where he typed a message: the box and the replies of it he named. */
 interface TypedIn { re?: string; reReplies?: readonly string[] }
-/** What a message says of the decision its words answered (ThreadMessage.took), and the questions put to him under it. */
-interface WithAsks extends AskedMessage, TypedIn { took?: { askId?: string }; replies?: ReadonlyArray<{ kind?: string; at?: string; askId?: string }> }
-/**
- * His message the decision `askId` was asked under, the newest asking of it (no id kept: the newest question with none):
- * the Request the decision stands in. None for one no message of his holds. Pure.
- */
-export function askedUnder(messages: readonly WithAsks[], askId: string | undefined): string | undefined {
+/** What a message keeps of the question he wrote it on (ThreadMessage.onQuestion; `answers`: the id his send named), and the questions put to him under it. */
+interface WithAsks extends AskedMessage, TypedIn {
+  onQuestion?: OnQuestion; answers?: { ask_id?: string }; took?: { askId?: string; state?: string };
+  replies?: ReadonlyArray<{ kind?: string; at?: string; askId?: string; acted?: unknown }>;
+}
+/** His message the newest of the questions `is` keeps was put under. */
+function lastUnder(messages: readonly WithAsks[], is: (r: NonNullable<WithAsks['replies']>[number]) => boolean): string | undefined {
   let found: { id: string; at: string } | undefined;
-  for (const m of messages) if (!m.reactsTo) for (const r of m.replies ?? []) if (r.kind === 'ask' && r.askId === askId && (r.at ?? '') >= (found?.at ?? '')) found = { id: m.id, at: r.at ?? '' };
+  for (const m of messages) if (!m.reactsTo) for (const r of m.replies ?? []) if (r.kind === 'ask' && is(r) && (r.at ?? '') >= (found?.at ?? '')) found = { id: m.id, at: r.at ?? '' };
   return found?.id;
 }
+/** His message the question `t` asks him now was put under, whose Request it stands in: by its id, else (none kept) the newest with none that he has not answered. None where no message of his holds it. Pure. */
+export function askingUnder(t: { messages: readonly WithAsks[]; askId?: string }): string | undefined {
+  return lastUnder(t.messages, (r) => (t.askId ? r.askId === t.askId : !r.askId && !r.acted));
+}
+/** The question his words `m` answered, by its id: as his send or the filing named it; a row with no record as before, by what it took off the thread. None for his thanks. Pure. */
+export function answeredAsk(m: Pick<WithAsks, 'answers' | 'onQuestion' | 'took'>): string | undefined {
+  const { onQuestion: on } = m;
+  return m.answers?.ask_id ?? (on ? (on.thanks ? undefined : on.askId) : m.took?.askId);
+}
 /**
- * Where his message `m` was typed: the box it names, else the decision its words answered, in the Request that asked it
- * (2026-12-26: his answer in his own words, and what he typed on under it, were each a "Message" of no Request after a
- * reload). The number it gets, the question it is read under and the page's guess of both ask here. Pure.
+ * His message whose Request the words `m` belong in, by the question he wrote them on: the one place his words on a decision
+ * have, asked by the server's numbering, the grouping and the page. A place only: nothing there is read by it. None where
+ * no message of his holds that question, and on an older row that took its task's question (its id may be another's). Pure.
+ */
+export function placeOf(messages: readonly WithAsks[], m: WithAsks): string | undefined {
+  const on = m.answers?.ask_id ? { askId: m.answers.ask_id } : m.onQuestion ?? (m.took && !m.took.state ? { askId: m.took.askId } : undefined);
+  const at = on?.askId ? lastUnder(messages, (r) => r.askId === on.askId) : messages.find((x) => !!x.id && x.id === (on as OnQuestion | undefined)?.under && !x.reactsTo)?.id;
+  return at === m.id ? undefined : at;
+}
+/**
+ * `m` as typed in the box it names, else in the Request of the question he wrote it on (placeOf; 2026-12-26: his answer in his
+ * own words, and what he typed on under it, were each a "Message" of no Request after a reload). The number it gets, the
+ * question it is read under and the page's guess of both ask here. Pure.
  */
 export function typedAt<M extends WithAsks>(messages: readonly WithAsks[], m: M): M {
-  const re = m.re || !m.took ? undefined : askedUnder(messages, m.took.askId);
-  return re && re !== m.id ? { ...m, re } : m;
+  const re = m.re ?? placeOf(messages, m);
+  return re && re !== m.re ? { ...m, re } : m;
 }
+/** The replies his words name: a Reply that reads none (NO_REPLY) names none. */
+const named = (m: TypedIn): readonly string[] => (m.reReplies ?? []).filter((n) => n !== NO_REPLY);
 /**
  * His message `m` may join the request of `prev` right before it: a line typed in no box, which goes by time, or one
  * typed in `prev`'s own box, or in the same box as `prev` (same `re` and the same reply names). Words typed in another
  * box belong to the question of that box, whatever stands before them (2026-12-26: his Reply in Request 1 went under
- * Request 2, asked later and not answered yet). Pure.
+ * Request 2, asked later and not answered yet). After his words on a decision time says nothing: they are in the Request
+ * that asked it, and what he types next in no box may be anything. Pure.
  */
-export function joinsAfter(prev: TypedIn & { id: string }, m: TypedIn): boolean {
-  if (!m.re) return !m.reReplies?.length;
-  const a = prev.reReplies ?? [], b = m.reReplies ?? [];
-  return (prev.id === m.re && !b.length) || (prev.re === m.re && a.length === b.length && b.every((n) => a.includes(n)));
+export function joinsAfter(messages: readonly WithAsks[], prev: WithAsks, m: WithAsks): boolean {
+  const [was, now] = [typedAt(messages, prev), typedAt(messages, m)];
+  // His words on a decision: his answer, or a line from its Reply after it, which names the place alone.
+  const onAsk = (x: WithAsks): boolean => !!x.reReplies?.includes(NO_REPLY) || !!placeOf(messages, x);
+  if (!now.re) return !now.reReplies?.length && !messages.some((x) => (x === prev || (prev.req !== undefined && x.req === prev.req && x.reqNode === prev.reqNode)) && onAsk(x));
+  const a = named(was), b = named(now);
+  return (was.id === now.re && !now.reReplies?.length) || (was.re === now.re && a.length === b.length && b.every((n) => a.includes(n)));
 }
 
 /** What the page knows of the messages on a thread when he sends another. */
@@ -98,6 +126,6 @@ type OnThread = WithAsks & { answer?: unknown };
 export function requestToBe(messages: readonly OnThread[], m: TypedIn): { req: number; reqNode?: string; joins?: true } {
   const prev = messages[messages.length - 1];
   const waits = (r: OnThread) => !messages.some((x) => x.req === r.req && x.reqNode === r.reqNode && (!!x.answer || !!x.replies?.length));
-  if (prev?.req !== undefined && !prev.reactsTo && joinsAfter(typedAt(messages, prev), m) && waits(prev)) return { joins: true, req: prev.req, ...(prev.reqNode ? { reqNode: prev.reqNode } : {}) };
+  if (prev?.req !== undefined && !prev.reactsTo && joinsAfter(messages, prev, { id: '', ...m }) && waits(prev)) return { joins: true, req: prev.req, ...(prev.reqNode ? { reqNode: prev.reqNode } : {}) };
   return { req: Math.max(0, ...messages.map((x) => x.req ?? 0)) + 1 };
 }

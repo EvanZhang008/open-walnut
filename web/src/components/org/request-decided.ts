@@ -17,6 +17,8 @@ import { optionNamedBy } from '../../../../src/core/ask-options';
 import { sameEnd } from '../../../../src/core/org/one-reply';
 import { choicesOf, type AskChoice } from '../../../../src/core/org/thread-ask-choices';
 import type { Chose } from '../../../../src/core/org/thread-repick';
+import { answeredAsk } from '../../../../src/core/org/same-question';
+import type { OnQuestion } from '../../../../src/core/org/thread-message-types';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { MessageStatus5 } from '../../../../src/core/org/thread-status5';
 import { replyStatusOf } from './conversation-status';
@@ -28,7 +30,7 @@ import { flat, type CardBoxes } from './thread-card-boxes-model';
 
 interface Asked { ask: string; text: string; first?: true; /** Put otherwise since, and all of it stands in those words. */ within?: true; words: string; at: string; under?: string; chose?: Chose }
 type Keeps = { id?: string; replies?: ThreadReply[] };
-type Said = { at: string; text?: string; answers?: { ask_id: string }; took?: { askId?: string } };
+type Said = { at: string; text?: string; answers?: { ask_id: string }; took?: { askId?: string }; onQuestion?: OnQuestion };
 
 /** What an option is known by: its id, else its label. */
 const keyOf = (c: AskChoice): string => c.id ?? c.label;
@@ -49,7 +51,7 @@ function choseOn(r: ThreadReply, beside: readonly ThreadReply[], messages: reado
   const kept = act?.pick;
   const byWords = (): AskChoice | undefined => {
     const named = (m: Said): string | undefined => optionNamedBy(m.text ?? '', options.map((c) => ({ value: keyOf(c), label: c.label })));
-    const his = r.askId ? messages.filter((m) => m.answers?.ask_id === r.askId || m.took?.askId === r.askId) : [];
+    const his = r.askId ? messages.filter((m) => answeredAsk(m) === r.askId) : [];
     const near = act?.how === 'choice' ? messages.filter((m) => m.at >= r.at && Math.abs(Date.parse(m.at) - Date.parse(act.at)) < 60_000) : [];
     const key = [...his, ...near].map(named).find(Boolean);
     return options.find((c) => keyOf(c) === key);
@@ -84,7 +86,7 @@ export function decidedOn(t: OrgThread, ask: string | undefined, { from, until =
   // A server from before says no end: what the question keeps of his act does.
   if (end ? end.how !== 'replied' : !chose) return undefined;
   const pick = chose?.pick ?? end?.pick;
-  const his = (x: OrgThreadMessage & Said): boolean => !x.delivery?.withdrawn && (x.at === r.acted?.at || (!!r.askId && (x.answers?.ask_id === r.askId || x.took?.askId === r.askId)));
+  const his = (x: OrgThreadMessage & Said): boolean => !x.delivery?.withdrawn && (x.at === r.acted?.at || (!!r.askId && answeredAsk(x) === r.askId));
   const said = (t.messages as Array<OrgThreadMessage & Said>).filter(his).at(-1);
   return { ask: flat(r.ask ?? ''), ended: { how: 'replied', ...(pick ? { pick } : {}) }, ...(chose ? { chose } : {}), ...(said && flat(said.text) !== flat(pick ?? '') ? { said } : {}) };
 }

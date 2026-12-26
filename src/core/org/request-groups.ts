@@ -6,17 +6,18 @@
  *   - messages that share a number are one, and so are those an agent said ask one question (same-question.ts headsOf);
  *   - he often says one thing in a few lines before anything comes back: a line with no reply of its own, which no agent
  *     made a Request of, is in the one after it (2026-12-24, the user, of two heads on one card: "why 2 request").
- *   - his answer to a decision is in the Request that asked it: by its pointer (same-question.ts typedAt), or stored as an act
- *     on that Request (`reactsTo`) where it named the decision; his "ok, thanks" is an act too, and in none.
+ *   - his words on a decision are in the Request that asked it, by the question they were filed on (same-question.ts placeOf): a
+ *     numbered message by its pointer from then on; a choice, or his "ok, thanks" there (which answers nothing), is numbered in
+ *     no request (`reactsTo`) and read here. His thanks anywhere else is in none.
  *
  * `head` is the message the group stands on: its title is stored there, so no line that only leans on it leaves the group
  * because a title came. Pure, browser-safe.
  */
-import { headsOf } from './same-question.js';
+import { headsOf, placeOf } from './same-question.js';
 import { tldrSaid } from './title-said.js';
 import { requestsOf, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
 
-type Msg = { id: string; answer?: { text?: string }; re?: string; took?: unknown; answers?: unknown } & RequestFields & { replies?: ThreadReply[] };
+type Msg = { id: string; answer?: { text?: string }; re?: string } & Omit<Parameters<typeof placeOf>[1], 'replies'> & RequestFields & { replies?: ThreadReply[] };
 
 export interface RequestGroup {
   /** Its messages in the thread's order. */
@@ -54,8 +55,8 @@ export function requestGroups(t: RequestThread, filed: RequestThread = t): Reque
     if (!own) g.times++;
   }
   for (const m of msgs) {
-    const on = m.took || m.answers ? m.reactsTo : undefined, asker = on && msgs.find((x) => !x.reactsTo && x.req === on.req && x.reqNode === on.reqNode);
-    if (asker) [...groups.values()].find((g) => g.ids.includes(asker.id))?.ids.push(m.id);
+    const place = m.reactsTo && placeOf(msgs, m);
+    if (place) [...groups.values()].find((g) => g.ids.includes(place))?.ids.push(m.id);
   }
   return [...groups.values()].map((g) => ({ ...g, ids: g.ids.sort((a, b) => place.get(a)! - place.get(b)!) })).sort((a, b) => place.get(a.ids[0]!)! - place.get(b.ids[0]!)!);
 }

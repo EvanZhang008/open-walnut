@@ -99,7 +99,7 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   more?: Array<{ at: string; text: string; sid?: string; host?: string; whole?: true; note?: true; decided?: string; chose?: Chose; asks?: true }>;
   /** The question of a decision he made, over the words that asked it (web request-decided.ts). */
   decided?: string;
-  /** A decision's: his message it was asked under (same-question.ts askedUnder), whose Request what he types under it is in. */
+  /** A decision's: his message it was asked under (same-question.ts askingUnder), whose Request what he types under it is in. */
   under?: string;
   /** That decision's choices, and the one he picked (none: his own words): drawn under its words for good, greyed (threads_request_response). */
   chose?: Chose;

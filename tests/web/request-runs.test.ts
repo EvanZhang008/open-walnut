@@ -41,11 +41,19 @@ describe('the Requests of a thread', () => {
     expect(heads.get('m4')).toBeUndefined()
     expect(headOfBox(heads, box('m4', t))).toBeUndefined()
   })
-  // 2026-12-26: on a card of a task below his answer names the decision by its id, so it has no number: a "Message" beside the Request after a reload.
-  it('his answer to a decision, stored as an act on the Request that asked it, is in that Request, asked no second time; his thanks is not', () => {
-    const answered = thread([m('m1', 57, { asks: 'The heater' }), m('m2', 58, { asks: 'The pump' }), m('m3', undefined, { reactsTo: { req: 57 }, answers: { ask_id: 'ask-1' } }), m('m4', undefined, { reactsTo: { req: 58 }, took: { askId: 'ask-2' } }), m('m5', undefined, { reactsTo: { req: 58 } })])
+  // 2026-12-26: a choice, or his thanks on a decision, has no number: a "Message" beside the Request after a reload. Its place is the question it was filed on, never a guess.
+  it('his words on a decision that have no number are in the Request that asked it, asked no second time; with no sure record of the question they are in none', () => {
+    const ask = (askId: string) => ({ replies: [{ id: `rp-${askId}`, name: 'A1', at: '2026-01-05T08:00:00.000Z', filedAt: '2026-01-05T08:00:00.000Z', kind: 'ask', text: 'Now?', ask: 'Now?', from: 'ask', askId }] })
+    const act = { reactsTo: { req: 58 } }
+    const answered = thread([m('m1', 57, { asks: 'The heater', ...ask('ask-1') }), m('m2', 58, { asks: 'The pump', ...ask('ask-2') }),
+      m('m3', undefined, { ...act, answers: { ask_id: 'ask-1' } }), m('m4', undefined, { ...act, onQuestion: { askId: 'ask-1', thanks: true } }), m('m5', undefined, { ...act, onQuestion: { under: 'm1' } }), m('m6', undefined, { ...act, took: { askId: 'ask-1' } }),
+      // The task's own question took the older decision's id on a row from before; one no message holds; his plain thanks.
+      m('m7', undefined, { ...act, took: { askId: 'ask-1', state: 'answered' } }), m('m8', undefined, { ...act, answers: { ask_id: 'ask-9' } }), m('m9', undefined, act),
+      // His own words on it from before, numbered: as they were drawn.
+      m('m10', 59, { took: { askId: 'ask-1' } })])
     const h = requestHeads(answered)
-    expect(['m3', 'm4', 'm5'].map((id) => h.get(id)?.id)).toEqual(['m1', 'm2', undefined])
+    expect(['m3', 'm4', 'm5', 'm6'].map((id) => h.get(id)?.id)).toEqual(['m1', 'm1', 'm1', 'm1'])
+    expect(['m7', 'm8', 'm9', 'm10'].map((id) => h.get(id)?.id)).toEqual([undefined, undefined, undefined, 'm10'])
     expect(h.get('m1')).toMatchObject({ n: 1, times: 1, title: 'The heater' })
   })
   it('says how often he asked', () => {

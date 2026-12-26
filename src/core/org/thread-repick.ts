@@ -10,7 +10,9 @@
  */
 import { optionNamedBy } from '../ask-options.js';
 import { personsReply } from './thread-answer-facts.js';
+import { answeredAsk } from './same-question.js';
 import type { AskChoice } from './thread-ask-choices.js';
+import type { OnQuestion } from './thread-message-types.js';
 import type { ThreadReply } from './thread-requests.js';
 
 /** On his message: the decision whose pick it changes, the choices that stood there, and the one he had picked. */
@@ -19,7 +21,7 @@ export interface Repick { was: string; options: string[]; askId?: string }
 /** A decision he made, as its options are drawn, each with its detail: the one he picked, by its label, and where another goes while it can still be his (repickAt). */
 export interface Chose { options: AskChoice[]; pick?: string; change?: { re: string; replies: string[] } }
 
-type Said = { id: string; at: string; text?: string; via?: string; answers?: { ask_id: string }; took?: { askId?: string }; repick?: Repick; delivery?: { withdrawn?: true; by?: string }; answer?: { at: string }; replies?: ThreadReply[] };
+type Said = { id: string; at: string; text?: string; via?: string; answers?: { ask_id: string }; took?: { askId?: string }; onQuestion?: OnQuestion; repick?: Repick; delivery?: { withdrawn?: true; by?: string }; answer?: { at: string }; replies?: ThreadReply[] };
 export interface RepickThread { messages: readonly Said[]; opener?: { replies?: ThreadReply[] }; state?: string; closed?: unknown; replyAt?: string; reply_by?: string; by?: string; updatedAt?: string }
 
 /** `repick` as read from disk; undefined when it is no such record. Pure. */
@@ -44,7 +46,7 @@ export function pickOf(r: ThreadReply, messages: readonly Said[]): { label: stri
   const { acted, options } = r;
   const by = settledIt(r, messages), said = by && (acted.pick?.label ?? optionOf(by.text, options));
   if (by) return said ? { label: said, by } : undefined;
-  const names = (m: Said): boolean => !!r.askId && [m.answers?.ask_id, m.took?.askId, m.repick?.askId].includes(r.askId);
+  const names = (m: Said): boolean => !!r.askId && [answeredAsk(m), m.repick?.askId].includes(r.askId);
   const near = (m: Said): boolean => acted.how === 'choice' && m.at >= r.at && Math.abs(Date.parse(m.at) - Date.parse(acted.at)) < 60_000;
   const picks = (of: (m: Said) => boolean) => messages.flatMap((m) => { const label = !m.delivery?.withdrawn && personsReply(m) && of(m) ? optionOf(m.text, options) : undefined; return label ? [{ label, by: m }] : []; });
   const newest = (list: ReturnType<typeof picks>) => list.reduce<(typeof list)[number] | undefined>((a, b) => (!a || b.by.at >= a.by.at ? b : a), undefined);

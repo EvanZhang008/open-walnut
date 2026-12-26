@@ -14,7 +14,8 @@
  * - request="new" title="..." about="...": the title and description of the Request his message is in, after what same said
  *   of it (request-titles.ts): it opens that Request, or titles it again. request="#57" titles the one #57 is in, as often as
  *   its title no longer fits. A line for an earlier request (continues, replaces) names that one by its number: with "new" its
- *   title goes nowhere, for his newest message is another matter, and the note says so.
+ *   title goes nowhere, for his newest message is another matter, and the note says so. So with "new" where his newest message is
+ *   in a Request an earlier one of his opened: that title is written over only by a line that names a message of that Request.
  *   asks="..." is an older prompt's title: written once, only where that Request has none.
  * - "His newest message" is the newest one of his the reply saw (reply-card.ts sawMessage): one he sent
  *   while the turn ran, or still queued, is never spoken for by a line that did not read it.
@@ -26,7 +27,7 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { headsOf } from './same-question.js';
 import { requestResponseNow } from './request-response-switch.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
-import { askedKey, groupOf, titleRequest, writeTitles } from './request-titles.js';
+import { askedKey, groupOf, titledNow, titleRequest, writeTitles } from './request-titles.js';
 import { isPointerThread, splitRequestKey } from './thread-requests.js';
 import { keyOf, notHere, requestHomes, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
 import { ThreadError, threadIdNow, type OrgThread, type ThreadMessage } from './threads-model.js';
@@ -73,7 +74,10 @@ export function withTitleWords(t: OrgThread, said: RequestWords, saw: Saw, homes
     const late = said.continues?.at(-1) ?? said.replaces?.req;
     if (late !== undefined) return { code: 'own', why: `the line answers #${late}, not his newest: request="#${late}" titles that one` };
     if (!newest || !askedKey(newest)) return noneSeen(t);
-    return titleRequest(e, groupOf(e, newest, true), w) ? e.t : { code: 'nothing', why: 'title="..." is what opens a Request' };
+    const g = groupOf(e, newest, true), has = titledNow(e, g), key = askedKey(has);
+    if (has && key !== askedKey(newest) && has.asks !== w.title && !said.same?.some((n) => g.ids.some((id) => askedKey(e.msgs.find((m) => m.id === id)) === keyOf(e, n))))
+      return { code: 'own', why: `his newest there is in the Request ${JSON.stringify(has.asks)}, which has its title: request="#${splitRequestKey(key!).req}" titles that one again` };
+    return titleRequest(e, g, w) ? e.t : { code: 'nothing', why: 'title="..." is what opens a Request' };
   }
   const key = keyOf(e, said.request);
   if (!key) return notHere(e, said.request, homes);
@@ -208,10 +212,9 @@ export async function writeRequestWords(taskId: string, cards: readonly CardTag[
     if (!titles(said)) continue;
     let no: SaidRefusal[] = [];
     await writeTitles(taskId, thread, (home, read) => {
-      const { same: _same, follows: _follows, ...title } = said;
-      const got = withRequestWords(home, title, saw, () => requestHomes(read.threads), closing.has(thread));
-      no = got.refused.map((r) => refusalOf(home.id, said, r));
-      return new Map(got.t === home ? [] : [[home, got.t]]);
+      const got = withTitleWords(home, said, saw, () => requestHomes(read.threads), closing.has(thread));
+      no = isWhy(got) ? [refusalOf(home.id, said, { what: 'request', ...got })] : [];
+      return new Map(isWhy(got) || got === home ? [] : [[home, got]]);
     }, { closedToo: true }).catch(noThread);
     refused.push(...no);
   }

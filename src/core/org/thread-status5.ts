@@ -24,6 +24,7 @@
  * and keeps a thread's own status apart from the most urgent of everything below it. Browser-safe and pure.
  */
 import { holdsItem, holdsItsAsk, liveHeld, type HeldKind, type HeldMark } from './held-marks.js';
+import { answeredAsk } from './same-question.js';
 import { decisionSettled, carriesWords, hisOwnAct, isPointerThread, isTold, postAsk, requestKey, requestsOf, standingAsk, validReplies, wasQuestion, type ReplyKind, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { isOpenerCopy, type ReplySnooze } from './thread-message-fields.js';
 import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
@@ -95,11 +96,11 @@ export interface Status5 {
 /** A question that waits no more: he answered it (`replied`: a choice, his words), or it was taken back or replaced with no answer of his (`history`). */
 export type AskEnd = 'replied' | 'history';
 /** How the question `r`, which stands no more, ended; none for one he acknowledged or closed himself. Pure. */
-function askEnd(r: ThreadReply, messages: ReadonlyArray<{ answers?: { ask_id?: string }; took?: { askId?: string } }>): AskEnd | undefined {
+function askEnd(r: ThreadReply, messages: ReadonlyArray<Parameters<typeof answeredAsk>[0]>): AskEnd | undefined {
   const how = r.acted?.how;
   if (how === 'choice' || how === 'reply' || how === 'reaction') return 'replied';
   // Kept as read by the rules before his words were stored on the question they answered: the message of his that ended it says so.
-  if (how === 'legacy' && r.askId && messages.some((m) => m.answers?.ask_id === r.askId || (!!m.took && m.took.askId === r.askId))) return 'replied';
+  if (how === 'legacy' && r.askId && messages.some((m) => answeredAsk(m) === r.askId)) return 'replied';
   return how === 'ack' || how === 'close' ? undefined : 'history';
 }
 

@@ -12,7 +12,7 @@
  */
 import { storedOptions } from '../ask-options.js';
 import { THREAD_STATES } from './threads-model-facts.js';
-import type { ThreadMessage, TookDecision } from './thread-message-types.js';
+import type { OnQuestion, ThreadMessage, TookDecision } from './thread-message-types.js';
 import { pickBefore } from './thread-picked.js';
 import type { ThreadReply } from './thread-requests.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
@@ -34,6 +34,13 @@ export function validTook(raw: unknown): TookDecision | undefined {
   const options = x.options === undefined ? undefined : storedOptions(x.options);
   const state = THREAD_STATES.find((v) => v === x.state);
   return { ...(state ? { state } : {}), ...(str(x.ask) ? { ask: x.ask } : {}), ...(options ? { options } : {}), ...(str(x.askId) ? { askId: x.askId } : {}), ...(str(x.askIdByWords) ? { askIdByWords: x.askIdByWords } : {}), ...(str(x.needsAt) ? { needsAt: x.needsAt } : {}) };
+}
+
+/** `onQuestion` as read from disk; undefined when it is no such record, an empty one kept (none was open). Pure. */
+export function validOnQuestion(raw: unknown): OnQuestion | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const x = raw as Record<string, unknown>;
+  return { ...(str(x.askId) ? { askId: x.askId } : {}), ...(str(x.under) ? { under: x.under } : {}), ...(x.thanks === true ? { thanks: true as const } : {}) };
 }
 
 /** The thread still asks nothing newer than what message `m` ended: its own decision's id and time, or the task's question it shows. Pure. */
