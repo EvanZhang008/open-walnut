@@ -99,6 +99,8 @@ export interface CardTag {
    * than this line's, each with its own words and the Request it names. Each is a reply of its own there.
    */
   also?: CardTag[];
+  /** Set by core/org/thread-requests-also.ts ownPlaces only: the line named no Request, `continues` is where Walnut keeps its words. */
+  kept?: true;
   /** Set by core/org/turn-words.ts cardsWithWords only, on a close that ends what earlier lines of its thread said this turn: this line's words, theirs too, are filed with it. */
   close?: 'files';
   /**

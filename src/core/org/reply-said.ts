@@ -38,6 +38,8 @@ export interface SaidLine extends ReplySays {
   reqs?: number[];
   /** The request whose answer it corrects, and the reply named there (replaces="#57 A2"). */
   replaces?: { req: number; name?: string };
+  /** The line named no Request itself (CardTag `kept`): `reqs` is where Walnut keeps its words. */
+  kept?: true;
   /**
    * The turn answered no message of his on this thread (reply-part.ts hisInTurn), set at the turn's
    * end for its line's state write (reply-card.ts): with no place named, its words may be the node's
@@ -50,6 +52,8 @@ export interface SaidLine extends ReplySays {
   op?: true;
   /** What was read of his messages before the turn whose end writes this line began (thread-question.ts ReplyTurn `after`), when known. */
   readTo?: string;
+  /** These words stand on the card already, filed as the turn's end found it, for he wrote there since (thread-requests-also.ts writeAlso): this write files them no more. */
+  stored?: true;
   /** What a merge leaves open (thread-merge-left.ts), Walnut's own write: news for him whatever the switch, never words that only tell. */
   left?: true;
 }
@@ -61,7 +65,7 @@ const SAYS_OF_STATE: Readonly<Record<string, ReplySays>> = { working: TOLD, wait
 export function saidOfLine(c: CardTag): SaidLine | null {
   const says: ReplySays | undefined = c.update ? { kind: 'update' } : c.state ? SAYS_OF_STATE[c.state] : undefined;
   if (!says || c.merge) return null;
-  return { thread: c.thread, ...says, ...(c.state === 'done' ? { done: true as const } : {}), ...(c.continues?.length ? { reqs: [...c.continues] } : {}), ...(c.replaces ? { replaces: { ...c.replaces } } : {}) };
+  return { thread: c.thread, ...says, ...(c.state === 'done' ? { done: true as const } : {}), ...(c.continues?.length ? { reqs: [...c.continues] } : {}), ...(c.kept ? { kept: true as const } : {}), ...(c.replaces ? { replaces: { ...c.replaces } } : {}) };
 }
 
 /** The lines' words, one per thread (the last line naming one wins). Pure. */
@@ -93,6 +97,9 @@ export function saidOfPatch(thread: string, p: { state?: string; done?: true }):
 export function saidFor(said: readonly SaidLine[] | null | undefined, thread: string): SaidLine | null {
   return said?.find((s) => s.thread === thread) ?? null;
 }
+
+/** The lines' words, each marked `stored` where they stand already (`on`: those threads). Pure. */
+export const withStored = (said: SaidLine[] | undefined, on: ReadonlySet<string>): SaidLine[] | undefined => (on.size ? said?.map((s) => (on.has(s.thread) ? { ...s, stored: true as const } : s)) : said);
 
 /** The lines' words, each marked `answeredNone` where the turn answered no message of his on its thread (`answered` says no). Pure. */
 export function withAnswered(said: readonly SaidLine[] | undefined, answered: (thread: string) => boolean): SaidLine[] | undefined {

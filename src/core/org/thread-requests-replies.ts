@@ -65,7 +65,7 @@ import { isOpenerCopy } from './thread-message-fields.js';
 
 interface ReplyEvent { at: string; text: string; kind: ReplyKind; told?: true; from: ThreadReply['from']; ask?: string; options?: string[]; choices?: AskChoice[]; askId?: string; sid?: string; host?: string; msgId?: string; for?: number[]; replaces?: string; corrects?: true; said?: true; write?: string; acted?: ThreadReply['acted']; noAnswer?: true }
 /** `now`: this write put the words there (an older slot only filed now is no door of it). `to`: the message of his they answer, when they are on one. `named`: the line named the requests they answer. */
-type Filing = ReplyEvent & { now?: true; to?: number; named?: true };
+export type Filing = ReplyEvent & { now?: true; to?: number; named?: true };
 
 /**
  * The kind of words this write put on the thread: the line's word when it gave one (`said`), else
@@ -196,6 +196,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const key = here ? place!.key : own;
     const mark = answerMark(a);
     if (m.answerFiled === mark) return;
+    if (said?.stored && wroteSlot(m)) { e.setMessage(i, { answerFiled: mark }); return; }
     // Words that answer none of his are not this answer, though they are the same: said now, that message becomes it (fileOne).
     const have = (known.get(key) ?? []).filter((r) => !r.noAnswer);
     // Held (a slot from before the mark, or the words of another door): a reply already says it, whole.
@@ -261,7 +262,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const put = !!words?.trim() && (t.reply !== base.reply || words !== prev) && !(carried && onlyCarried(words, carried));
     // The words it wrote before: the line names now which they answer, or says them again for one of his that waits.
     const named = !!words && !put && !!place && namesNow(e, { at, text: words, kind: 'answer', from: 'summary', named: true, ...(t.reply_sid ? { sid: t.reply_sid } : {}) }, place, spoke && !!was && said?.kind === 'answer' && stillWaiting(was).some((w) => w.req !== undefined && requestKey(w.req, w.node) === place.key));
-    if (words && (put || named || (spoke && isResultNow(e, words, said, place?.key ?? latest)))) {
+    if (words && !(said?.stored && put) && (put || named || (spoke && isResultNow(e, words, said, place?.key ?? latest)))) {
       // How an item nobody answers any more ended, in Walnut's own words, only tells.
       const guess: ReplySays = t.reply_by !== 'human' && endedMoot(base, t) ? TOLD : t.state === 'needs' ? { kind: 'ask' } : t.state === 'answered' ? { kind: 'answer' } : madeHere && TELLS.has(t.state) ? TOLD : { kind: 'update' };
       const told = kindSaid(said, guess, at);
@@ -294,7 +295,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       push(...askedAt({ at: anew ? at : t.needsAt ?? (before ? undefined : e.opener?.at) ?? at, text: descriptionOf(t) ?? t.ask ?? '', kind: 'ask', from: 'ask', ...wrote, ...askOf(t, 'ask') }));
     }
     // The very words it holds already, sent as an answer or a decision again with no name: nothing is filed, and it is told so.
-    again = spoke && !put && !place && !!words && !events.size && (t.state === 'answered' || t.state === 'needs') && !t.closed && !(said && isTold(said));
+    again = spoke && !put && !place && !said?.stored && !!words && !events.size && (t.state === 'answered' || t.state === 'needs') && !t.closed && !(said && isTold(said));
   }
   const filed: Array<{ key: string; name: string }> = [];
   // The replaced words stand on the newest request whatever request the new ones are placed on.
@@ -312,7 +313,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   }
   if (place && !place.replaces && said?.kind === 'ask') askToItsPlace(e, place, at, filed);
   if (before && filed.length) keepAsWaited(e, before as unknown as RequestThread, at, readTo);
-  return tellWaiting(e, was, filed, { none, again }, at, asked?.began);
+  return tellWaiting(e, was, filed, { none, again, named: !!place && !none && !said?.kept }, at, asked?.began);
 }
 
 /** The line names what the decision it puts again answers (`place`): that decision goes there as filed, its id and its choices with it, where it stood under another request or answered none. */
@@ -329,15 +330,15 @@ function askToItsPlace(e: Edit, place: SaidPlace, at: string, filed: Array<{ key
 }
 
 /** What the agent is told once its words are filed (WaitingSaid), noted on the replies that say them: a Request that waits is told of once, but words that answer none each time. */
-function tellWaiting(e: Edit, was: RequestThread | undefined, filed: ReadonlyArray<{ key: string; name: string }>, is: { none: boolean; again: boolean }, at: string, began: string | undefined): WaitingSaid | null | undefined {
+export function tellWaiting(e: Edit, was: RequestThread | undefined, filed: ReadonlyArray<{ key: string; name: string; named?: boolean }>, is: { none: boolean; again: boolean; named?: boolean }, at: string, began: string | undefined): WaitingSaid | null | undefined {
   if (!was || (!filed.length && !is.again) || e.t.closed) return undefined;
   const now = e.t as unknown as RequestThread, which = stillWaiting(now);
   if (!which.length) return null;
   const told = toldAt(was, began), fresh = stillWaiting(now, told), mark = is.none || fresh.length ? at : told;
   const on = new Set<string>();
   for (const key of new Set(filed.map((f) => f.key))) {
-    const names = new Set(filed.filter((f) => f.key === key).map((f) => f.name)), head = e.head(key)!;
-    head.set({ replies: head.replies().map((r) => (names.has(r.name) ? { ...r, othersWaited: mark } : r)) });
+    const its = filed.filter((f) => f.key === key), names = new Set(its.map((f) => f.name)), byName = new Set(its.filter((f) => is.named || f.named).map((f) => f.name)), head = e.head(key)!;
+    head.set({ replies: head.replies().map((r) => (names.has(r.name) ? { ...r, othersWaited: mark, ...(byName.has(r.name) ? { byName: true as const } : {}) } : r)) });
     for (const r of head.replies()) if (names.has(r.name) && !r.noAnswer) for (const n of [...(r.for ?? []), splitRequestKey(key).req]) on.add(String(n));
   }
   if (is.none) return { which, how: 'none' };
@@ -359,7 +360,7 @@ function namesNow(e: Edit, ev: Filing, place: SaidPlace, owed: boolean): boolean
  * others; an answer they only go on from (`grown`) grows where it stands and names them. Standing for none, they are kept
  * under `kept`, his newest request or where they were said before, and answer nothing there (`noAnswer`).
  */
-function unnamedPlace(e: Edit, ev: Filing, to: readonly string[], grown: string | undefined, kept: string): [string, Filing] {
+export function unnamedPlace(e: Edit, ev: Filing, to: readonly string[], grown: string | undefined, kept: string): [string, Filing] {
   const at = to.flatMap((id) => { const i = e.msgs.findIndex((m) => m.id === id), on = i < 0 ? undefined : requestOn(e.msgs[i]!), key = on && requestKey(on.req, on.reqNode); return key && e.head(key) ? [{ key, i }] : []; });
   const keys = [...new Set(at.map((x) => x.key))];
   // What he did on a request with no number of its own holds no words of the agent's: they stand under the last message there.
@@ -381,8 +382,12 @@ function answeredIn(events: ReadonlyMap<string, readonly Filing[]>, summary: Fil
 
 /** Words of the node that answered none of his, and that he has not read; short ones ("Done.") are said of many things. */
 const saidOfNone = (r: ThreadReply): boolean => !!r.noAnswer && hisYet(r);
-/** The same of words filed while another Request of his waited: a line that says them again names the ones they answer. */
-const unnamed = (r: ThreadReply): boolean => !!r.othersWaited && hisYet(r);
+/** The same of words filed with no name while another Request of his waited: a line that says them again names the ones they answer. One a line named never leaves its Request. */
+const unnamed = (r: ThreadReply): boolean => !!r.othersWaited && !r.byName && hisYet(r);
+/** Those very words, short or not, that stand for none of his: the line that names now what they answer takes nothing from any other. */
+const saysNow = (r: ThreadReply, ev: Filing): boolean => !!ev.named && !!r.noAnswer && !actedOn(r) && norm(r.text) === norm(withoutNote(ev).ev.text);
+/** Not another session's; a state line's own words are stored with none (reply-card.ts writeCards). */
+const mayBeIts = (r: { sid?: string }, ev: { sid?: string }): boolean => !r.sid || !ev.sid || r.sid === ev.sid;
 const hisYet = (r: ThreadReply): boolean => (!actedOn(r) || r.acted?.how === 'done') && norm(r.text).length >= CUT_MIN;
 
 /**
@@ -395,7 +400,7 @@ function filedBefore(e: Edit, whole: Filing): { key: string; r: ThreadReply } | 
   const { ev } = withoutNote(whole);
   const long = (x: ThreadReply) => Math.min(norm(x.text).length, norm(ev.text).length) >= CUT_MIN;
   for (const key of [...e.keys()].reverse()) {
-    const r = e.head(key)!.replies().filter((x) => x.kind !== 'ask' && x.from !== 'opener' && (sameWrite(x, ev) || ((saidOfNone(x) || (!!ev.named && unnamed(x))) && sameSession(x, ev))) && (same(x.text, ev.text) || (long(x) && sameDoor(x, ev) && partOf(x.text, ev.text)))).pop();
+    const r = e.head(key)!.replies().filter((x) => x.kind !== 'ask' && x.from !== 'opener' && (sameWrite(x, ev) || ((saidOfNone(x) || saysNow(x, ev) || (!!ev.named && unnamed(x))) && (ev.named ? mayBeIts(x, ev) : sameSession(x, ev)))) && (same(x.text, ev.text) || (long(x) && sameDoor(x, ev) && partOf(x.text, ev.text)))).pop();
     if (r) return { key, r };
   }
   return postCopy(e, ev);
@@ -427,7 +432,7 @@ function postCopy(e: Edit, ev: Filing): { key: string; r: ThreadReply } | undefi
  * The first post's copy (postCopy) is no answer to the request the post is: it goes under what he asked, with his act on it, and
  * the post counts as read with it (2026-12-26: one write stood under both, read in one place and his to read in the other).
  */
-function storedOnce(e: Edit, ev: Filing, keys: readonly string[]): [string, Filing] {
+export function storedOnce(e: Edit, ev: Filing, keys: readonly string[]): [string, Filing] {
   const last = keys[keys.length - 1]!, order = e.keys();
   const keysOf = (r: { for?: number[] }, key: string): string[] => [...(r.for ?? []).map((n) => requestKey(n, splitRequestKey(key).node || undefined)), key];
   const was = filedBefore(e, ev);
@@ -478,7 +483,7 @@ function moveReply(e: Edit, was: { key: string; r: ThreadReply }, key: string, r
  */
 export function placedUnder(t: OrgThread, from: string, to: string, id: string, on: string): OrgThread {
   const e = new Edit(t), r = e.head(from)!.replies().find((x) => x.id === id)!, i = e.msgs.findIndex((m) => m.id === on);
-  const { noAnswer: _none, othersWaited: _told, ...said } = r;
+  const { noAnswer: _none, othersWaited: _told, byName: _named, ...said } = r;
   moveReply(e, { key: from, r }, to, { ...said, for: r.for?.filter((n) => requestKey(n, splitRequestKey(to).node || undefined) !== to) }, i);
   const slot = e.msgs.find((m) => m.req !== undefined && requestKey(m.req, m.reqNode) === from && m.answer && says(m.answer.text, r.text));
   if (slot && !e.msgs[i]!.answer && answerMayAttach(e.msgs[i]!, slot.answer!)) {

@@ -19,7 +19,7 @@
 import { readBefore } from './reply-turn-read.js';
 import { writtenByTurn } from './turn-wrote.js';
 import { replyPartText } from './reply-part.js';
-import { saidLinesNow, type SaidLine } from './reply-said.js';
+import { saidLinesNow, withStored, type SaidLine } from './reply-said.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { type SaidRefusal } from './thread-requests-said.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
@@ -153,7 +153,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
       // What the line says of its reply goes with the write (saidThere): without it the store guessed news from the length.
       const saidOut: SaidRefusal[] = [];
       // The turn's answers there for other Requests than the line's: before it, or after a line that opens a closed card.
-      const alsoOpened = await writtenByTurn(mark, () => writeAlso(node, [{ ...c, thread: t.id }], mark.at, { said: saidOut }, { newsOnly: true, ...(readTo ? { readTo } : {}) }));
+      const also = await writtenByTurn(mark, () => writeAlso(node, [{ ...c, thread: t.id }], mark.at, { said: saidOut }, { newsOnly: true, ...(readTo ? { readTo } : {}) }));
       if (c.merge) {
         const file = await store.readThreads(node);
         const intoId = threadIdNow(file, c.merge);
@@ -173,9 +173,9 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
       } else {
         const wrong = c.until ? untilError(c.until, mark.at) : null;
         const patch = belowPatchOn(t, wrong ? { ...c, until: undefined } : c, opts.op);
-        if (!patch || !Object.keys(patch).length) { await writtenByTurn(mark, alsoOpened); refuse(...saidOut.map(refusal.said)); continue; }
+        if (!patch || !Object.keys(patch).length) { await writtenByTurn(mark, also.opened); await writtenByTurn(mark, also.kept); refuse(...saidOut.map(refusal.said)); continue; }
         if (c.also) [c] = ownPlaces((await store.readThreads(node)).threads, [{ ...c, thread: t.id }], mark.at, saidOut) as [CardTag];
-        const said = saidThere(c, t.id, !!patch.reply);
+        const said = withStored(saidThere(c, t.id, !!patch.reply), new Set([...also.stored].map(() => t.id)));
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, patch, by, source, { author: true, ...(said ? { said, saidOut } : {}) }));
         if (c.state === 'needs') noteLineWrote([after]);
         if (wrong) refuse(refusal.until(c, wrong, after.snoozed?.until));
@@ -184,7 +184,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         if (raised) refuse(refusal.shortUntil(c, raised));
         const his = hisSnoozeNote(after, patch.snooze, by);
         if (his) refuse(refusal.hisSnooze(c, his));
-        await writtenByTurn(mark, alsoOpened);
+        await writtenByTurn(mark, also.opened); await writtenByTurn(mark, also.kept);
         // What the line says of his newest message there (its title, the question it asks again), as on the writer's own card.
         if (saysOfHis(c)) saidOut.push(...await writtenByTurn(mark, () => writeRequestWords(node, [{ ...c, thread: t.id }], (_t, m) => Date.parse(m.at) <= Date.parse(mark.at))));
         await tellHolder(node, task.id, t, after);

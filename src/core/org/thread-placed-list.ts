@@ -79,7 +79,7 @@ function place(t: Raw, reply: string, message: string, read: ReadBy, now: number
 /** The stored thread without the reply, and without what goes with it: the answer slots and their read marks. */
 const apartFrom = (t: Raw, reply: string): Raw => withHeads(t, (head) => { const { answer: _a, answerFiled: _f, readAt: _r, ...h } = head; return { ...h, replies: repliesIn(head).filter((r) => r.id !== reply) }; });
 /** The reply as it is wherever it stands: all but its name there, what it corrects there, and whom it answers. */
-const asSaid = (t: Raw, reply: string): unknown[] => { const out: unknown[] = []; withHeads(t, (h) => { for (const { name: _n, replaces: _r, for: _for, noAnswer: _no, othersWaited: _o, ...r } of repliesIn(h)) if (r.id === reply) out.push(r); return h; }); return out; };
+const asSaid = (t: Raw, reply: string): unknown[] => { const out: unknown[] = []; withHeads(t, (h) => { for (const { name: _n, replaces: _r, for: _for, noAnswer: _no, othersWaited: _o, byName: _b, ...r } of repliesIn(h)) if (r.id === reply) out.push(r); return h; }); return out; };
 
 /** How every message of the node reads, this one too, and which of his wait but for those of the two Requests. */
 function readsAs(t: OrgThread, requests: readonly string[], now: number): unknown {

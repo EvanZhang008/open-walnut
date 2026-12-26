@@ -101,7 +101,10 @@ const PAIRING: Record<string, Record<string, string>> = {
     'src/core/org/reply-part-answers.ts > partAnswers': 'the messages a part is filed under, with the saw predicate its caller hands it',
     'web/src/components/org/card-live-thread.ts > liveAnswers': 'the messages the words being written go under on the live card, never one the session\'s queue still holds (the thread\'s `queued`)',
   },
-  hisInTurn: { 'src/core/org/reply-card.ts > cardLines': 'whether a line\'s words are a reply to him, read with sawMessage' },
+  hisInTurn: {
+    'src/core/org/reply-card.ts > cardLines': 'whether a line\'s words are a reply to him, read with sawMessage',
+    'src/core/org/reply-card.ts > writeCards': 'whether a card he wrote on after the turn has a message the turn answered, whose words the part answers file, read with sawMessage',
+  },
   partAnswers: { 'src/core/org/reply-part-answers.ts > filePartAnswers': 'the parts filed as answers, with the saw predicate reply-card.ts hands it (sawMessage)' },
   noteRead: {
     'src/core/org/reply-card.ts > applyReplyCards': 'the read mark the next turn starts after, moved only by messages sawMessage says the turn read',
@@ -156,9 +159,11 @@ const QUEUED_READERS: Record<string, Record<string, string>> = {
   },
   // The live card's own reading: only what certainly waits (review 1206 livebox r1, F2); the fence above keeps "unsure waits".
   surelyQueued: {
+    'src/core/org/reply-card.ts > writeCards': 'the card as the turn could read it: the unsure stay on it, or its words would go under an older question of his',
     'src/core/org/turn-queued.ts > queuedOnThreads': 'the session\'s lines certainly waiting, the unsure and the fence over every thread left out, for the live card',
   },
   surelyWaiting: {
+    'src/core/org/reply-card.ts > writeCards': 'his messages the turn had certainly not read, so no answer of its own stands under them (thread-requests-also.ts asTurnRead)',
     'src/core/org/turn-queued.ts > queuedOnThreads': 'which of a thread\'s messages certainly wait in the queue, per message, for the live card',
   },
   // Whether the CLI took his message's row: the fence's own placement, never a second reading of the queue.

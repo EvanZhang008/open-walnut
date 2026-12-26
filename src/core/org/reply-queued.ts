@@ -254,6 +254,9 @@ export function surelyWaiting(t: Pick<OrgThread, 'id' | 'messages'>, sure: Queue
   return placementIn(t, sure).waiting.has(m.id);
 }
 
+/** Whether nothing says which of his lines on `thread` the CLI took: it is fenced whole (host-held-lines.ts), or a line of it is `unsure`. Pure. */
+export const queueUnsure = (queued: QueuedLines, thread: string): boolean => queued.has(ALL_THREADS) || !!queued.get(thread)?.some((l) => !l.id || l.unsure);
+
 export type QueueFate = 'taken' | 'waiting' | 'unsure';
 
 /**
