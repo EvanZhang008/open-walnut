@@ -36,7 +36,7 @@ class FakeDoc {
 // The module checks `instanceof HTMLTextAreaElement` and `instanceof Node`.
 Object.assign(globalThis, { HTMLTextAreaElement: FakeBox, Node: Object })
 
-const { initComposerCaretKeep, caretBackOnMount, parkAfterSend, KEEP_MS } = await import('../../web/src/utils/composer-caret-keep')
+const { initComposerCaretKeep, caretBackOnMount, parkAfterSend, sentFrom, KEEP_MS } = await import('../../web/src/utils/composer-caret-keep')
 
 let stop: (() => void) | null = null
 afterEach(() => { stop?.(); stop = null })
@@ -130,6 +130,34 @@ describe('a box taken away with the focus put on a button in its place', () => {
   it('the next letter goes to the box that took its place, unless he pressed that button', () => {
     expect(taken(false)).toBe(true)
     expect(taken(true)).toBe(false)
+  })
+})
+
+describe('the box he sent from is gone (sentFrom)', () => {
+  /** He sends from a card's Reply, the page draws the card without it, and he types on. `page`: the fields there, by the query that finds them. */
+  function gone(opts: { state?: string; between?: (doc: FakeDoc) => void; late?: boolean }) {
+    const doc = new FakeDoc()
+    stop = initComposerCaretKeep({ doc: doc as unknown as Document, now: () => 0 })
+    const box = new FakeBox(doc, 'reply:a'), own = new FakeBox(doc, 'card:a'), composer = new FakeBox(doc, 'chat:s')
+    Object.assign(box, { closest: (q: string) => (q === '[inert]' ? null : { getAttribute: () => (q.includes('thread') ? 'th-a' : 's-1') }) })
+    Object.assign(doc, { querySelectorAll: (q: string) => (q.includes('th-a') ? (opts.state === 'needs' && q.includes(':not([data-state="needs"])') ? [] : [own]) : q.includes('s-1') ? [composer] : [own, composer]) })
+    doc.fire('input', box, { type: 'input' })
+    if (opts.late) opts.between?.(doc)
+    sentFrom(box as unknown as HTMLTextAreaElement)
+    if (!opts.late) opts.between?.(doc)
+    box.isConnected = false
+    doc.activeElement = { tagName: 'SPAN' }
+    doc.fire('keydown', doc.activeElement, { key: 'a' })
+    return own.focused ? 'the card' : composer.focused ? 'the composer' : 'nowhere'
+  }
+  const press = (doc: FakeDoc) => doc.fire('pointerdown', { tagName: 'DIV' })
+  it('his words go on in the card, never as an answer to a question that waits on it', () => {
+    expect(gone({})).toBe('the card')
+    expect(gone({ state: 'needs' })).toBe('the composer')
+  })
+  it('not once he pressed elsewhere, before the send went or after it', () => {
+    expect(gone({ between: press })).toBe('nowhere')
+    expect(gone({ between: press, late: true })).toBe('nowhere')
   })
 })
 

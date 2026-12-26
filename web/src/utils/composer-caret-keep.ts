@@ -44,6 +44,7 @@
  */
 
 import { isTypingPlace } from './focus-unless-typing';
+import { hasOpenOverlayLayer } from '@/hooks/useOverlayLayer';
 
 /** Keys within this long after typing in a box still belong to it. */
 export const KEEP_MS = 2_000;
@@ -64,21 +65,27 @@ let onRestore: ((via: 'mount' | 'key', key: string, kept: boolean) => void) | nu
 let parked: { key: HTMLElement; field: () => HTMLTextAreaElement | null | undefined } | null = null;
 /** The box his last send went from. */
 let sent: Box | null = null;
+/** He pressed somewhere, Tab or Escape since he last wrote or pressed Send: a send that goes only now (a picture still on its way, words still being dictated) brings nothing back. */
+let moved = false;
 
 /** What a box stands in, as a place to find it or its neighbour again: a thread's card, then the panel around it. */
 const AROUND = ['data-thread-id', 'data-session-id'] as const;
 
 /** Every input box says here that his words went from it, at his send (ChatInput.tsx). */
 export function sentFrom(box: HTMLTextAreaElement | null | undefined): void {
-  if (box) sent = { box, key: box.dataset.draftKey ?? '', around: aroundOf(box) };
+  if (box && !moved) sent = { box, key: box.dataset.draftKey ?? '', around: aroundOf(box) };
 }
 const aroundOf = (box: HTMLTextAreaElement): string[] => AROUND.flatMap((a) => { const v = box.closest?.(`[${a}]`)?.getAttribute(a); return v ? [`[${a}="${v.replace(/["\\]/g, '\\$&')}"]:not([data-copy])`] : []; });
 
+const fieldsIn = (doc: Document, q: string) => [...doc.querySelectorAll<HTMLTextAreaElement>(q)].filter(canTakeCaret);
+/** The box with the draft key `key` on the page now. */
+const boxOfKey = (doc: Document, key: string) => (key ? fieldsIn(doc, 'textarea[data-draft-key]').find((b) => b.dataset.draftKey === key) : undefined);
+/** A card whose question still waits on him: its own field answers that, so words that went on from somewhere else never go there. */
+const ASKING = '[data-state="needs"]';
+
 /** The box `was` now: the one with its draft key, else the last field of what it stood in (a card's own field, a panel's composer). */
 function boxNow(doc: Document, was: Box): HTMLTextAreaElement | null {
-  const all = (q: string) => [...doc.querySelectorAll<HTMLTextAreaElement>(q)].filter(canTakeCaret);
-  const same = was.key ? all('textarea[data-draft-key]').find((b) => b.dataset.draftKey === was.key) : undefined;
-  return same ?? was.around.map((q) => all(`${q} textarea[data-draft-key]`).at(-1)).find((b) => !!b) ?? null;
+  return boxOfKey(doc, was.key) ?? was.around.map((q) => fieldsIn(doc, `${q}:not(${ASKING}) textarea[data-draft-key]`).at(-1)).find((b) => !!b) ?? null;
 }
 
 /**
@@ -102,7 +109,7 @@ function afterSend(doc: Document): HTMLTextAreaElement | null {
 
 /** A printable key after his send that reaches no text box: into the field his words go on in, at its end. Space on a key presses it, as on any. */
 function backToSentField(k: KeyboardEvent, doc: Document): boolean {
-  if (!parked && !sent) return false;
+  if ((!parked && !sent) || hasOpenOverlayLayer()) return false;
   const active = doc.activeElement;
   if (k.key === ' ' && active?.matches?.('button, a, summary, [role="button"], [role="menuitem"], [role="option"]')) return false;
   const box = afterSend(doc);
@@ -238,7 +245,7 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
   installed = true;
   const now = opts.now ?? (() => performance.now());
   onRestore = opts.restored ?? null;
-  const onInput = (e: Event) => { if (e.type === 'input' && typeof (e as InputEvent).isComposing === 'boolean') composing = (e as InputEvent).isComposing; note(e.target, now()); };
+  const onInput = (e: Event) => { if (e.type === 'input' && typeof (e as InputEvent).isComposing === 'boolean') composing = (e as InputEvent).isComposing; if (e.type === 'input') { parked = null; sent = null; moved = false; } note(e.target, now()); };
   // The person moves the caret themself: a press anywhere outside the box (a button, another
   // box, the page), Tab or Escape. A remount after it gives nothing back either. 2026-11-12: the
   // extension's Save as task re-keyed its composer after the click on Save, and the new box took
@@ -256,6 +263,7 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
     if (e.type === 'pointerdown') mouse = (e as PointerEvent).pointerType === 'mouse';
     parked = null;
     sent = null;
+    moved = !isSendKey(at);
     const t = typed;
     // The caret stays in his words, so the box stays his too: one drawn anew by the send takes it back, as after Enter.
     const sends = boxOfSend(at);
@@ -276,7 +284,7 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
   const onKey = (e: Event) => {
     const k = e as KeyboardEvent;
     if (typeof k.key !== 'string') return;
-    if (k.key === 'Tab' || k.key === 'Escape') { typed = null; parked = null; sent = null; return; }
+    if (k.key === 'Tab' || k.key === 'Escape') { typed = null; parked = null; sent = null; moved = true; return; }
     if (k.key.length !== 1 || k.metaKey || k.ctrlKey || k.altKey || k.isComposing) return;
     if (isTypingPlace(k.target as Element | null)) return;
     if (backToSentField(k, doc)) return;
@@ -287,7 +295,7 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
       if (canTakeCaret(t.box)) giveBack(t.box, 'key');
       return;
     }
-    const box = boxNow(doc, t);
+    const box = boxOfKey(doc, t.key);
     if (box) giveBack(box, 'key');
   };
   doc.addEventListener('input', onInput, true);

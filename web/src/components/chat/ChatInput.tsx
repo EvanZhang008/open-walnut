@@ -1278,7 +1278,6 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   // that send asynchronously pass keepDraft=true so the draft survives until the
   // send is confirmed successful (otherwise a failed send loses the user's text).
   const resetInput = (keepDraft = false) => {
-    sentFrom(textareaRef.current);
     setValue('');
     valueRef.current = '';
     replaceBox(dictationRef, shownTextRef, '', compositionEndRef);
@@ -1346,6 +1345,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     /** 'save': the words are put aside (Save for later), not sent: ↑ recall does not offer them. */
     kind: 'send' | 'save' = 'send',
   ) => {
+    if (kind === 'send') sentFrom(textareaRef.current);
     const imgs = sentImages(sent);
     // The files go as words: the header naming where each one was saved.
     const message = withAttachmentText(text, sent);
