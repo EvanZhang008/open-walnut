@@ -17,6 +17,7 @@ import type { ImageAttachment } from '@/api/chat';
 import { useStoreTask } from '@/contexts/TasksContext';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { jumpTo } from '@/hooks/scroll-jump';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { log } from '@/utils/log';
@@ -47,6 +48,19 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, open, stays,
   // The focus goes to the field at each press of the key that opens it (the composer never takes it by
   // itself), and after a refusal while he had not moved on.
   useEffect(() => { fieldIn(ref.current)?.focus({ preventScroll: true }); }, [opened, refocus]);
+  // His words wrap and the row grows: it stays whole in sight, as it came (2026-12-26: at 390 a composed sentence put its second line under the chat's box).
+  useEffect(() => {
+    const row = ref.current;
+    if (!open || !row || typeof ResizeObserver === 'undefined') return undefined;
+    let high = row.offsetHeight;
+    const grows = new ResizeObserver(() => {
+      const now = row.offsetHeight;
+      if (now > high && row.contains(document.activeElement)) jumpTo(row, { block: 'nearest' });
+      high = now;
+    });
+    grows.observe(row);
+    return () => grows.disconnect();
+  }, [open]);
   // The row leaves at his Enter and keeps the focus, unseen (utils/composer-caret-keep.ts): whatever comes into it, by
   // any keyboard, voice or paste, opens it again, the same field. Words the composer writes itself (its own microphone) come by `onWords`.
   const again = () => { if (!open) onReopen(); };

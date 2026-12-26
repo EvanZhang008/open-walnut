@@ -439,7 +439,8 @@ async function repliesUnder(page: Page, request: APIRequestContext, card: Locato
   await expect.poll(async () => (await stored(request, task, id)).messages.find((m) => m.text === words)?.re, { timeout: 30_000 }).toBe(re)
   expect((await stored(request, task, id)).messages.find((m) => m.text === words)!.answers, 'never the decision\'s answer').toBeUndefined()
   await expect(card.getByText(words).first()).toBeVisible()
-  await expect(replyField(boxOf(card, re)), 'sent: its field closes').toHaveCount(0)
+  // The one his next words go to stays till he leaves it, unseen (`data-stays`).
+  await expect(replyField(boxOf(card, re)).and(page.locator(':not([data-stays] *)')), 'sent: no field of it in sight').toHaveCount(0)
   await decisionOpen(request, card, task, id)
 }
 
