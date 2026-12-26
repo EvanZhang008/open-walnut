@@ -20,6 +20,7 @@
  *   - an answer to it came through this host from a leader (leader.deliverText);
  *   - its asker's task was closed by a call relayed through this host (the leader withdraws it);
  *   - it is a day old, or the oldest past 200 of one Walnut.
+ * One an answer ended is not brought back by its opening call's own answer, arriving after it.
  * Answered here it stays, marked in the journal (settledCopies), so a second answer is refused.
  *
  * In memory only. A restart of this process between a request and its answer is rare (the leader must
@@ -67,11 +68,18 @@ export interface OpenedRequest {
   deadlineAt: number
   /** It carries another request (hands_on): its answer may go past its asker, so online the leader routes it. */
   carries?: true
-  /** When the leader's answer came, on the leader's clock as far as this host knows it. */
+  /** When the leader's answer came (createdAt), on the leader's clock as far as this host knows it now. */
   openedAt: number
   /** A slice named it: the first one that does not says it is settled. */
   listed?: true
 }
+
+/** As noted: `openedAt` is read from what is known of the leader's clock when it is asked. */
+type Noted = Omit<OpenedRequest, 'openedAt'>
+/** A reading of the leader's clock this much under the best one says a clock was set, not that it came late. */
+const CLOCK_SET_MS = 60_000
+/** Ids no answer of an opening call brings back, kept per Walnut at most, the newest. */
+const GONE_MAX = 400
 
 type Obj = Record<string, unknown>
 const objOf = (v: unknown): Obj => (v && typeof v === 'object' && !Array.isArray(v) ? v as Obj : {})
@@ -115,10 +123,26 @@ export function answeredByCall(payload: Obj): string[] {
 }
 
 export function createOpenedRequests(deps: { now(): number }) {
-  const byHome = new Map<string, Map<string, OpenedRequest>>()
+  const byHome = new Map<string, Map<string, Noted>>()
+  /** The leader's clock minus this host's, per Walnut (heardAt). */
+  const offsets = new Map<string, number>()
+  /** Requests answered through the leader (forget): their opening call's answer may still be on its way. */
+  const gone = new Map<string, Set<string>>()
+
+  /**
+   * The leader said something it stamped `at` (a list, a probe of one, an ack), just now. The way here
+   * makes each reading short, never long, so the largest is the best one, unless a clock was set since.
+   */
+  function heardAt(home: string, at: unknown): void {
+    if (typeof at !== 'number' || !Number.isFinite(at)) return
+    const heard = Math.round(at - deps.now())
+    const best = offsets.get(home)
+    if (best === undefined || heard > best || best - heard > CLOCK_SET_MS) offsets.set(home, heard)
+  }
+  const openedAt = (home: string, r: Noted): number => Date.parse(r.createdAt) + (offsets.get(home) ?? 0)
 
   /** The entries of `home` that still stand by age. */
-  function entries(home: string): Map<string, OpenedRequest> | undefined {
+  function entries(home: string): Map<string, Noted> | undefined {
     const m = byHome.get(home)
     if (!m) return undefined
     for (const [id, r] of m) if (deps.now() - Date.parse(r.createdAt) > OPENED_REQUEST_MAX_AGE_MS) m.delete(id)
@@ -126,10 +150,10 @@ export function createOpenedRequests(deps: { now(): number }) {
     return m
   }
 
-  function note(home: string, r: OpenedRequest): void {
-    const m = byHome.get(home) ?? new Map<string, OpenedRequest>()
+  function note(home: string, r: Noted): void {
+    const m = byHome.get(home) ?? new Map<string, Noted>()
     // The same call answered again (a retry): what a slice said of it since stands.
-    if (m.has(r.id)) return
+    if (m.has(r.id) || gone.get(home)?.has(r.id)) return
     m.set(r.id, r)
     while (m.size > OPENED_REQUESTS_MAX) m.delete(m.keys().next().value as string)
     byHome.set(home, m)
@@ -138,13 +162,17 @@ export function createOpenedRequests(deps: { now(): number }) {
   function forget(home: string, ids: readonly string[]): void {
     const m = byHome.get(home)
     if (m) for (const id of ids) m.delete(id)
+    const g = gone.get(home) ?? new Set<string>()
+    for (const id of ids) g.add(id)
+    while (g.size > GONE_MAX) g.delete(g.values().next().value as string)
+    if (g.size) gone.set(home, g)
   }
 
   /** The leader's list of the pending requests, made at `asOf` (its clock): see the header. */
   function told(home: string, list: { asOf: number; pending: ReadonlySet<string> }): void {
     for (const [id, r] of entries(home) ?? []) {
       if (list.pending.has(id)) r.listed = true
-      else if (r.listed || list.asOf > r.openedAt) byHome.get(home)?.delete(id)
+      else if (r.listed || list.asOf > openedAt(home, r)) byHome.get(home)?.delete(id)
     }
   }
 
@@ -157,13 +185,21 @@ export function createOpenedRequests(deps: { now(): number }) {
   }
 
   return {
-    note, forget, told, closedBy, openedByAnswer, answeredByCall,
-    find: (home: string, id: string): OpenedRequest | undefined => entries(home)?.get(id),
-    list: (home: string): OpenedRequest[] => [...(entries(home)?.values() ?? [])],
+    note, forget, told, heardAt, closedBy, openedByAnswer, answeredByCall,
+    find: (home: string, id: string): OpenedRequest | undefined => {
+      const r = entries(home)?.get(id)
+      return r && { ...r, openedAt: openedAt(home, r) }
+    },
+    list: (home: string): OpenedRequest[] => [...(entries(home)?.values() ?? [])].map((r) => ({ ...r, openedAt: openedAt(home, r) })),
     /** `from` became an alias of `to`. */
     foldHome(from: string, to: string): void {
       const m = byHome.get(from)
       byHome.delete(from)
+      const offset = offsets.get(from)
+      offsets.delete(from)
+      if (offset !== undefined && !offsets.has(to)) offsets.set(to, offset)
+      forget(to, [...(gone.get(from) ?? [])])
+      gone.delete(from)
       for (const r of m?.values() ?? []) note(to, r)
     },
   }

@@ -46,7 +46,7 @@ import { createTriggerWatches, type TriggerWatches } from '../core/routines/trig
 import { pickHostTriggerTarget, type HostTriggerSession, type HostTriggerTarget } from '../core/routines/host-trigger-target.js'
 // Which calls close which task, read as the op executor reads them: one rule with the companion and the Mac.
 import { requestIdOfMessage } from '../lib/op-call-id.js'
-import { createOpenedRequests, type OpenedRequest } from './opened-requests-core.js'
+import { createOpenedRequests } from './opened-requests-core.js'
 import { CLOSE_OPS, bulkWithout, closesOfCall, readAsExecutor, type CloseRow } from '../ops/close-call.js'
 
 /**
@@ -787,6 +787,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   const HELD_READ_KEYS = [
     'task', 'id', 'action', 'description', 'content', 'edits', 'delete', 'lane', 'summary', 'waiting_on', 'send', 'at', 'since',
     'off', 'every', 'title', 'status', 'tasks', 'latest', 'next', 'waiting', 'meta', 'snooze', 'mode', 'file', 'wait', 'wait_until',
+    'in_reply_to',
   ]
   const HELD_ARG_ALIASES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     agent_memory_write: { text: 'content' },
@@ -980,8 +981,6 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   const heldClosesTaken = new Map<string, Set<number>>()
   /** The requests this host's sessions opened at a leader, until the leader's list names or settles them (opened-requests-core.ts). */
   const openedRequests = deps.openedRequests?.({ now: deps.now })
-  /** The leader's clock now, as far as this host knows it (its last ack said). */
-  const leaderNow = (home: string): number => deps.now() + (leaderOffsets.get(home) ?? 0)
 
   function fail(code: string, message: string, extra?: { retryAfterMs?: number; detail?: unknown }): GatewayResult {
     return { ok: false, error: { code, message, ...(extra ?? {}) } }
@@ -1152,6 +1151,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     journal.adopt(slice.home)
     const j = journalOf(slice.home)
     const pending = new Set(slice.requests.map((r) => r.id))
+    openedRequests?.heardAt(slice.home, slice.asOf)
     openedRequests?.told(slice.home, { asOf: Number(slice.asOf ?? 0), pending })
     if (j.settledCopies.length) {
       // One no list names stays marked while its settle still waits here (the server does not know of
@@ -1176,6 +1176,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const held = home && hash ? slices.get(home) : undefined
     if (!held || held.hash !== hash) return false
     if (typeof asOf === 'number' && Number.isFinite(asOf) && asOf > Number(held.asOf ?? 0)) { held.asOf = asOf; persistAsOf(held) }
+    openedRequests?.heardAt(home, asOf)
     openedRequests?.told(home, { asOf: Number(held.asOf ?? 0), pending: new Set(held.requests.map((r) => r.id)) })
     return true
   }
@@ -1568,7 +1569,10 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const asked = typeof req === 'number' ? { upTo: req } : (req ?? {})
     if (typeof asked.upTo !== 'number' && !Array.isArray(asked.seqs)) return { remaining: recordsOf(home).length }
     const leaderNow = (asked as { leaderNow?: unknown }).leaderNow
-    if (typeof leaderNow === 'number' && Number.isFinite(leaderNow)) leaderOffsets.set(home, Math.round(leaderNow - deps.now()))
+    if (typeof leaderNow === 'number' && Number.isFinite(leaderNow)) {
+      leaderOffsets.set(home, Math.round(leaderNow - deps.now()))
+      openedRequests?.heardAt(home, leaderNow)
+    }
     const r = journal.ack(home, { ...(Array.isArray(asked.seqs) ? { seqs: asked.seqs } : {}), ...(typeof asked.upTo === 'number' ? { upTo: asked.upTo } : {}) })
     // WP11: a note the Mac took stays held here until a copy round from after this ack.
     notesAcked(home, r.acked as unknown as Array<Record<string, unknown>>, typeof leaderNow === 'number' && Number.isFinite(leaderNow) ? leaderNow : deps.now() + (leaderOffsets.get(home) ?? 0))
@@ -1931,9 +1935,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       if (!o || !from || from === 'external') return
       const fromTaskId = callerIdentity(home, from).taskId
       const at = deps.now()
-      const row: OpenedRequest = {
+      const row: Parameters<typeof openedRequests.note>[1] = {
         id: o.id, fromSessionId: from, ...(fromTaskId ? { fromTaskId } : {}), ...(o.toSessionId ? { toSessionId: o.toSessionId } : {}), ...(o.toTaskId ? { toTaskId: o.toTaskId } : {}),
-        preview: kit.requestPreview(o.words), status: 'pending', createdAt: new Date(at).toISOString(), openedAt: leaderNow(home),
+        preview: kit.requestPreview(o.words), status: 'pending', createdAt: new Date(at).toISOString(),
         deadlineAt: at + replySecs(home, o.args.reply_timeout, o.args.expect_reply === undefined, o.toTaskId) * 1000,
         ...(o.carries ? { carries: true as const } : {}),
       }
@@ -2178,6 +2182,27 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       outcome: `This answer to ${id} was sent once already; it was not sent again. Do NOT resend.`,
       next: 'Nothing else is required.',
     })
+  }
+
+  /** The answer to request `id` this host is writing or relaying right now (answerOnce). */
+  const answeringNow = (home: string, id: string) => answering.get(`${walnutOf(home)}\n${id}`)
+
+  /** Whether this host gave request `id` an answer already: under message id `mid`, or by another call. */
+  function hasAnswer(home: string, id: string, mid: string): boolean {
+    return !!answerSentHere(home, id, mid) || !answerableHere(home, id, journalOf(home).rows[id])
+  }
+
+  /**
+   * One answer to the requests `ids`, about to be held for the leader: `open`, those it still answers
+   * (its replay would reach the asker of any other a second time), or `said`, what the call hears when
+   * this host answered every one of them, or is answering it now.
+   */
+  function openOfAnswer(home: string, ids: readonly string[], mid: string): { open: string[] } | { said: GatewayResult } {
+    const open = brokenOff.has(mid) ? [] : ids.filter((id) => !answeringNow(home, id) && !hasAnswer(home, id, mid))
+    if (open.length) return { open }
+    const said = answeredHere(home, ids.find((id) => answerSentHere(home, id, mid)) ?? ids[0]!, mid)
+    if (said && (said.ok || said.error.code !== 'already_answered' || ids.length === 1)) return { said }
+    return { said: said ? fail('already_answered', repliesAnsweredElsewhereWords(ids)) : fail('already_answering', answeringWords(ids.join(', '))) }
   }
 
   /**
@@ -2477,9 +2502,17 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   async function opReplies(home: string, callerSid: string, args: Record<string, unknown>, text: string, ids: readonly string[]): Promise<GatewayResult> {
     const me = callerIdentity(home, callerSid)
     const byAsker = new Map<string, string[]>()
+    // One message id per asker's delivery: a queue that dedups by message id must not take the
+    // second asker's answer for a retry of the first's.
+    const mid = messageId(args.messageId)
+    // Refused because another call answered it, or is answering it now: settled elsewhere, never told to be resent.
+    const alreadyAnswered: string[] = []
+    let firstElsewhere: GatewayResult | undefined
     for (const id of ids) {
       const { own, copy } = findRequest(home, id)
       const row = own ?? copy
+      // Answered here and no longer listed (opReply): the others still get their answer.
+      if (!row && hasAnswer(home, id, mid)) { alreadyAnswered.push(id); continue }
       if (!row) return needsServer(`Request ${id} is not held by this host; answering it`)
       if (!(row.toSessionId === callerSid || (!!row.toTaskId && row.toTaskId === me.taskId))) return fail('bad_request', `request ${id} was not addressed to this session`)
       byAsker.set(row.fromSessionId, [...(byAsker.get(row.fromSessionId) ?? []), id])
@@ -2492,27 +2525,32 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // Sent through the companion with no word back in time (hub_timeout): it may be in its asker's
     // session already, so it is neither settled nor told to be sent again (relayMayHaveRunWords).
     const mayHaveGone: string[] = []
-    // Refused because another call answered it, or is answering it now: settled elsewhere, never told to be resent.
-    const alreadyAnswered: string[] = []
-    // One message id per asker's delivery: a queue that dedups by message id must not take the
-    // second asker's answer for a retry of the first's.
-    const mid = messageId(args.messageId)
+    if (!byAsker.size) { const all = openOfAnswer(home, ids, mid); if ('said' in all) return all.said }
     let n = 0
-    for (const group of byAsker.values()) {
+    for (const asked of byAsker.values()) {
+      const part = n++ ? `qm-${mid.slice(3, 63)}-${n}` : mid
+      // Those of this asker another call answered are left out of this answer. All answered, or this
+      // very answer went already or is on its way (a retry): the first one's record speaks for the group (opReply).
+      const sentLead = asked.find((id) => answerSentHere(home, id, part) || answeringNow(home, id)?.mid === part)
+      const open = sentLead ? [] : asked.filter((id) => !answeringNow(home, id) && !hasAnswer(home, id, part))
+      const group = open.length ? open : sentLead ? [sentLead, ...asked.filter((id) => id !== sentLead)] : asked
+      alreadyAnswered.push(...asked.filter((id) => !group.includes(id)))
       const [lead, ...rest] = group
       const named = rest.length ? `${text}\n\n(This one answer also settles ${rest.join(', ')}: nothing more comes for ${rest.length === 1 ? 'it' : 'them'}.)` : text
-      const sent = await opReply(home, callerSid, { ...args, in_reply_to: lead, messageId: n++ ? `qm-${mid.slice(3, 63)}-${n}` : mid }, named)
+      const sent = await opReply(home, callerSid, { ...args, in_reply_to: lead, messageId: part }, named)
       if (!sent.ok && sent.error.code === 'hub_timeout') {
         firstGone ??= sent
         mayHaveGone.push(...group)
         continue
       }
-      // Nothing sent yet: the whole call goes on as it is (to the companion or the server, or held).
-      if (!sent.ok && !first && !firstGone) return sent
       if (!sent.ok && (sent.error.code === 'already_answered' || sent.error.code === 'already_answering')) {
+        firstElsewhere ??= sent
         alreadyAnswered.push(...group)
         continue
       }
+      // Nothing sent yet: the whole call goes on as it is (to the companion or the server, or held for
+      // those with no answer: openOfAnswer).
+      if (!sent.ok && !first && !firstGone) return sent
       if (!sent.ok) {
         // Not hidden behind an earlier group's success: told below, by id.
         firstFailure ??= sent
@@ -2532,6 +2570,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // Something may have gone, nothing answered for sure: never a refusal the call is held or sent
     // on for whole (that would answer the asker it reached a second time).
     if (!first || !first.ok) {
+      if (!firstGone && firstElsewhere && !firstElsewhere.ok) return fail(firstElsewhere.error.code, elsewhere)
       if (!firstGone || firstGone.ok) return fail('internal', 'nothing answered')
       return fail('hub_timeout', [firstGone.error.message, gone, elsewhere, resend].filter(Boolean).join(' '), { detail: { mayHaveGone, ...(notAnswered.length ? { notAnswered } : {}), ...(alreadyAnswered.length ? { alreadyAnswered } : {}) } })
     }
@@ -3939,18 +3978,27 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         const sent = mid ? doneBefore(home, callerSid, mid, false) : null
         if (sent) return sent
       }
-      // Nor is an answer this host gave already, whatever names its request now: its replay would reach the asker again.
-      const answers = isMessageOp(name) ? (payload.args as { in_reply_to?: unknown } | undefined)?.in_reply_to : undefined
-      const only = Array.isArray(answers) && answers.length === 1 ? answers[0] : answers
-      if (typeof only === 'string') {
-        const given = (payload.args as { messageId?: unknown }).messageId
-        const said = answeredHere(home, only, typeof given === 'string' ? given : messageIdOfCallId(payload.callId))
-        if (said) return said
-      }
       const raw = (payload.args && typeof payload.args === 'object' && !Array.isArray(payload.args) ? payload.args : {}) as Record<string, unknown>
       // A time atCallTime sets or a park it drops, spelled otherwise, is put under its own key (the executor reads it so).
       const args: Record<string, unknown> = asOpReads(name, raw, true)
       let note = ''
+      // Nor is an answer held for a request this host answered already, whatever names it now, alone or
+      // in a list: the replay would reach its asker again. Those of a list with no answer yet are held.
+      const answers = isMessageOp(name) ? asOpReads(name, raw).in_reply_to : undefined
+      const ids = [...new Set(Array.isArray(answers) ? answers : [answers])].filter((x): x is string => typeof x === 'string' && !!x)
+      if (ids.length) {
+        const mid = typeof raw.messageId === 'string' ? raw.messageId : messageIdOfCallId(payload.callId)
+        const left = openOfAnswer(home, ids, mid)
+        if ('said' in left) return left.said
+        const given = ids.filter((id) => !left.open.includes(id))
+        if (given.length) {
+          for (const k of Object.keys(args)) if (readAs(name, k) === 'in_reply_to') delete args[k]
+          args.in_reply_to = left.open
+          // The answer that went carries this message id: its asker's queue must not take this one for it.
+          if (given.some((id) => answerSentHere(home, id, mid))) args.messageId = `qm-${mid.slice(3, 60)}-rest`
+          note = ` It is held for ${left.open.join(', ')} only: ${repliesAnsweredElsewhereWords(given)}`
+        }
+      }
       // A read, or a call with nothing to write (HELD_CALL_WRITES), is never held.
       const writes = HELD_CALL_WRITES[name]
       if (writes === undefined || (writes !== true && !writes(asOpReads(name, args)))) return null
@@ -4114,7 +4162,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     }
     return {
       ...head,
-      outcome: `Queued on this host: the Walnut server is away, and when it is back it ${message ? 'delivers this message' : 'makes this write'}, once. ${offlineNote(home)} Do NOT resend.`,
+      outcome: `Queued on this host: the Walnut server is away, and when it is back it ${message ? 'delivers this message' : 'makes this write'}, once.${message ? note : ''} ${offlineNote(home)} Do NOT resend.`,
       next: message
         ? (args.in_reply_to !== undefined ? 'Nothing else is required.' : 'A reply you asked for arrives in your session once it is delivered; do not poll.')
         : 'Nothing else is required.',

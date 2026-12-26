@@ -83,22 +83,40 @@ const notHere = (ctx: ReplyContext, why: string, mayHold: boolean, code: NotDeli
 /** What `opened` of `follower.pending` holds of a request (opened-requests-core.ts OpenedRequest). */
 interface OpenedHere extends FoundRequest { openedAt: number }
 type Lookup = { row: FoundRequest; own: boolean } | { none: NotDeliveredWhy }
+/** A request looked up by id, and what this host's journal says of an answer it gave it already. */
+interface Requests {
+  find(id: string): Promise<Lookup>
+  /** Answered from this host while the Mac is away (once `find` was asked). `mid`: by this very message, asked again. */
+  given(id: string): { mids: ReadonlySet<string> } | undefined
+}
 
 /**
  * The request `id` as this host holds it: its journal's own row first (the latest record of it), else
  * the copy's, else, away, one a session here opened at the Mac that the copy is too old to name.
  */
-function requestLookup(ctx: ReplyContext): (id: string) => Promise<Lookup> {
+function requestLookup(ctx: ReplyContext): Requests {
   let own: Map<string, FoundRequest> | null = null
   const opened = new Map<string, OpenedHere>()
-  return async (id) => {
+  const answers = new Map<string, { mids: Set<string> }>()
+  // A `settle` or a replied `row` says it was answered; the `delivery`, or `relayed`, under which message id.
+  const noteAnswer = (x: Record<string, unknown>) => {
+    const row = x.row as { id?: unknown; status?: unknown } | undefined
+    const id = x.kind === 'row' ? (row?.status === 'replied' ? row.id : undefined) : x.kind === 'settle' || (x.kind === 'delivery' && x.reply === true) ? x.requestId : undefined
+    if (typeof id !== 'string') return
+    const mid = x.kind === 'delivery' ? x.messageId : (x.relayed as { messageId?: unknown } | undefined)?.messageId
+    const known = answers.get(id) ?? { mids: new Set<string>() }
+    if (typeof mid === 'string') known.mids.add(mid)
+    answers.set(id, known)
+  }
+  const find = async (id: string): Promise<Lookup> => {
     if (!own) {
       own = new Map()
       try {
         const r = await ctx.deps.request('follower.pending', { sinceSeq: 0 }, PENDING_TIMEOUT_MS)
-        const records = (Array.isArray(r.records) ? r.records as Array<Record<string, unknown>> : [])
-          .filter((x) => x && x.kind === 'row').sort((a, b) => Number(a.seq) - Number(b.seq))
+        const records = (Array.isArray(r.records) ? r.records as Array<Record<string, unknown>> : []).filter(Boolean).sort((a, b) => Number(a.seq) - Number(b.seq))
+        if (!ctx.online) records.forEach(noteAnswer)
         for (const x of records) {
+          if (x.kind !== 'row') continue
           const row = x.row as FoundRequest | undefined
           if (row && typeof row.id === 'string') own.set(row.id, row)
         }
@@ -124,12 +142,13 @@ function requestLookup(ctx: ReplyContext): (id: string) => Promise<Lookup> {
     if (mem && (ctx.deps.requestsAsOf?.() ?? 0) <= mem.openedAt) return { row: mem, own: false }
     return { none: 'request_not_held' }
   }
+  return { find, given: (id) => answers.get(id) }
 }
 
 const isLive = (s: HostSession | undefined) => !!s && (s.state === 'working' || s.state === 'idle')
 
 /** One answer written into its asker's session; `rest`: the same asker's other ids it settles. */
-async function replyOne(ctx: ReplyContext, find: ReturnType<typeof requestLookup>, id: string, words: string, mid: string, part: number, rest: string[]): Promise<PortAnswer> {
+async function replyOne(ctx: ReplyContext, { find }: Requests, id: string, words: string, mid: string, part: number, rest: string[]): Promise<PortAnswer> {
   const { b, me, sid, online, deps } = ctx
   const mayHold = part === 0
   const hit = await find(id)
@@ -246,11 +265,17 @@ export async function replyTo(ctx: ReplyContext, text: string): Promise<PortAnsw
   // The structured fields as sections of the words (the server's composeReplyText): nothing of them is lost.
   const words = composeReplyText(text, readStructuredReply(b))
   if (!words) return refusalAnswer('bad_request', 'text must be a non-empty string')
-  const find = requestLookup(ctx)
-  if (ids.length === 1) return replyOne(ctx, find, ids[0] as string, words, ctx.mid, 0, [])
+  const requests = requestLookup(ctx)
+  if (ids.length === 1) return replyOne(ctx, requests, ids[0] as string, words, ctx.mid, 0, [])
   const byAsker = new Map<string, string[]>()
+  // Refused because another call answered it, or is answering it now (the daemon's already_answered,
+  // already_answering): settled elsewhere, so never in notAnswered either.
+  const alreadyAnswered: string[] = []
+  let elsewhere: PortAnswer | undefined
   for (const id of ids as string[]) {
-    const hit = await find(id)
+    const hit = await requests.find(id)
+    // Answered here and listed nowhere any more: the others still get their answer.
+    if ('none' in hit && requests.given(id)) { alreadyAnswered.push(id); continue }
     if ('none' in hit) return notHere(ctx, `Request ${id} is not held by this host`, true, hit.none)
     if (!(hit.row.toSessionId === ctx.sid || (!!hit.row.toTaskId && hit.row.toTaskId === ctx.me.taskId))) {
       return refusalAnswer('bad_request', `request ${id} was not addressed to this session`)
@@ -265,17 +290,25 @@ export async function replyTo(ctx: ReplyContext, text: string): Promise<PortAnsw
   // Relayed through the companion with no word back in time (hub_timeout): it may be in its asker's
   // session already, so it is never in notAnswered, which tells the caller to send it again.
   const mayHaveGone: string[] = []
-  // Refused because another call answered it, or is answering it now (the daemon's already_answered,
-  // already_answering): settled elsewhere, so never in notAnswered either.
-  const alreadyAnswered: string[] = []
+  // All of them answered here: the daemon says what the call hears, from its record (holdWrite), and holds nothing.
+  if (!byAsker.size) {
+    const id = alreadyAnswered[0]
+    return notHere(ctx, `Request ${id} is not held by this host`, true, 'request_not_held')
+  }
   let n = 0
-  for (const group of byAsker.values()) {
+  for (const asked of byAsker.values()) {
+    // The daemon's rule (opReplies): those of this asker another call answered are left out; a retry of
+    // the answer that went is led by the one it went for.
+    const midHere = n ? `qm-${ctx.mid.slice(3, 63)}-${n + 1}` : ctx.mid
+    const sentLead = asked.find((id) => requests.given(id)?.mids.has(midHere))
+    const open = sentLead ? [] : asked.filter((id) => !requests.given(id))
+    const group = open.length ? open : sentLead ? [sentLead, ...asked.filter((id) => id !== sentLead)] : asked
+    alreadyAnswered.push(...asked.filter((id) => !group.includes(id)))
     const [lead, ...rest] = group as [string, ...string[]]
     const named = rest.length ? `${words}\n\n(This one answer also settles ${rest.join(', ')}: nothing more comes for ${rest.length === 1 ? 'it' : 'them'}.)` : words
     // One message id per asker's delivery (the daemon's rule): a queue that dedups by id never takes the second for a retry of the first.
-    const part = n
-    const mid = n++ ? `qm-${ctx.mid.slice(3, 63)}-${n}` : ctx.mid
-    const sent = await replyOne(ctx, find, lead, named, mid, part, rest)
+    const part = n++
+    const sent = await replyOne(ctx, requests, lead, named, midHere, part, rest)
     const ok = !sent.answered && sent.status < 300
     const error = sent.answered ? undefined : sent.body.error as { code?: unknown; message?: unknown } | undefined
     if (!ok && error?.code === 'hub_timeout') {
@@ -283,18 +316,22 @@ export async function replyTo(ctx: ReplyContext, text: string): Promise<PortAnsw
       mayHaveGone.push(...group)
       continue
     }
-    // Nothing sent yet: the whole call goes on as it is (held, or to the Mac).
-    if (!ok && !first && firstGone === undefined) return sent
     if (!ok && (error?.code === 'already_answered' || error?.code === 'already_answering')) {
+      elsewhere ??= sent
       alreadyAnswered.push(...group)
       continue
     }
+    // Nothing sent yet: the whole call goes on as it is (held, or to the Mac).
+    if (!ok && !first && firstGone === undefined) return sent
     if (!ok) {
       firstFailure ??= typeof error?.message === 'string' ? error.message : 'it could not be delivered'
       notAnswered.push(...group)
       continue
     }
-    first ??= (sent as { body: Record<string, unknown> }).body
+    const body = (sent as { body: Record<string, unknown> }).body
+    // The first asker's could not go from here: the whole call is held (replyOne, part 0), so none of it is sent here too.
+    if (body.held === true) return sent
+    first ??= body
     answered.push(...group)
   }
   const why = (firstFailure ?? '').slice(0, 300)
@@ -302,10 +339,10 @@ export async function replyTo(ctx: ReplyContext, text: string): Promise<PortAnsw
   // Something may have gone and nothing went for sure: never an answer the call is held or sent on
   // for whole (it would reach the asker it reached a second time). The words say which may be there.
   if (!first) {
-    if (firstGone === undefined) return refusalAnswer('internal', 'nothing answered')
+    if (firstGone === undefined) return elsewhere ?? refusalAnswer('internal', 'nothing answered')
     const resend = notAnswered.length ? ` It did NOT settle ${notAnswered.join(', ')} (${why.slice(0, 160)}): send the answer again with in_reply_to ${JSON.stringify(notAnswered)} only.` : ''
-    const elsewhere = alreadyAnswered.length ? ` ${alreadyAnsweredWords(alreadyAnswered)}` : ''
-    return refusalAnswer('hub_timeout', `${firstGone} (${mayHaveGone.join(', ')})${elsewhere}${resend}`.trim())
+    const others = alreadyAnswered.length ? ` ${alreadyAnsweredWords(alreadyAnswered)}` : ''
+    return refusalAnswer('hub_timeout', `${firstGone} (${mayHaveGone.join(', ')})${others}${resend}`.trim())
   }
   return { answered: false, status: 202, body: { ...first, answered, ...told } }
 }

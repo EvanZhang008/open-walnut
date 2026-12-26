@@ -20,8 +20,10 @@ const listed = (id = RQ, o: Partial<OfflineSliceRequest> = {}): OfflineSliceRequ
 
 afterEach(() => cleanupJournalDirs())
 
-function setup(o: { dir?: string } = {}) {
-  const clock = { now: T0 }
+function setup(o: { dir?: string; skew?: number } = {}) {
+  // `skew`: this host's clock minus the leader's. The first copy arrives as it is made, a minute before.
+  const skew = o.skew ?? 0
+  const clock = { now: T0 - 60_000 + skew }
   const dir = o.dir ?? journalTmpDir()
   const h = journalHost(dir, clock, { drains: [...JOURNAL_V2_DRAINS, 'held-op'] })
   const delivered: Array<{ sid: string; text: string; messageId: string }> = []
@@ -31,12 +33,15 @@ function setup(o: { dir?: string } = {}) {
     deliver: async (sid, text, messageId) => { delivered.push({ sid, text, messageId }); return { ok: true } },
   })
   host.configure(jslice(at(-60_000)))
+  clock.now = T0 + skew
+  /** A slice the leader made at T0 + ms comes the moment it is made. */
+  const copyAt = (ms: number) => { clock.now = T0 + skew + ms; host.configure(jslice(at(ms))) }
   /** The leader's answer to a task_send of A, relayed by this host. */
   const opens = (id = RQ, result: Record<string, unknown> = {}, args: Record<string, unknown> = {}, name = 'task_send') => host.noteLeaderAnswer(JHOME, SID_A, 'tools.call',
     { name, args: { to: TASK_B, text: 'count the seed trays', ...args } }, { delivery: 'queued', requestId: id, targetSessionId: SID_B, targetTaskId: TASK_B, messageId: 'qm-1', ...result })
   const answer = (messageId = 'qm-answer-1', id: unknown = RQ) => gatewayCall(host, SID_B, 'task_send', { in_reply_to: id, text: 'forty trays', messageId })
   const kinds = () => h.journal.records(JHOME).map((r) => r.kind)
-  return { clock, dir, host, journal: h.journal, delivered, opens, answer, kinds }
+  return { clock, dir, host, journal: h.journal, delivered, opens, answer, kinds, copyAt }
 }
 const notHeld = { ok: false, error: { code: 'hub_unreachable', message: expect.stringContaining('is not held by this host') } }
 
@@ -102,13 +107,14 @@ describe('it stands only until the leader\'s list can speak for it', () => {
   it('a slice made after it was opened that does not name it: the leader settled it', async () => {
     const h = setup()
     h.opens()
-    h.host.configure(jslice(at(1)))
+    h.copyAt(1)
     expect(await h.answer()).toMatchObject(notHeld)
   })
 
   it('the same said by a probe of the copy held here', async () => {
     const h = setup()
     h.opens()
+    h.clock.now = T0 + 5_000
     expect(h.host.holdsSlice(JHOME, 'h-60000', T0 + 5_000)).toBe(true)
     expect(await h.answer()).toMatchObject(notHeld)
   })
@@ -137,6 +143,29 @@ describe('it stands only until the leader\'s list can speak for it', () => {
     h.opens()
     h.host.configure(jslice(at(20_000)))
     expect(await h.answer()).toMatchObject({ ok: true })
+  })
+
+  // This host's clock minutes off, and no ack yet since this process started: the copies themselves say the leader's time.
+  it.each([['ahead', 300_000], ['behind', -300_000]])('a clock five minutes %s changes neither rule', async (_what, skew) => {
+    const h = setup({ skew })
+    h.opens()
+    expect(h.host.pendingFor(JHOME, 0)).toMatchObject({ opened: [{ id: RQ, openedAt: T0 }] })
+    h.clock.now += 2_000
+    h.host.configure(jslice(at(-1_000)))
+    expect(h.host.pendingFor(JHOME, 0)).toMatchObject({ opened: [{ id: RQ }] })
+    h.host.configure(jslice(at(1_000)))
+    expect(h.host.pendingFor(JHOME, 0)).not.toHaveProperty('opened')
+    expect(await h.answer()).toMatchObject(notHeld)
+  })
+
+  it('a clock set since is read anew', async () => {
+    const h = setup()
+    h.clock.now += 600_000
+    h.host.configure(jslice(at(1_000)))
+    h.opens()
+    h.clock.now += 1_000
+    h.host.configure(jslice(at(2_000)))
+    expect(h.host.pendingFor(JHOME, 0)).not.toHaveProperty('opened')
   })
 
   it('a day old, or the oldest past the cap, it is forgotten', async () => {
@@ -183,14 +212,74 @@ describe('an answer given never reaches its asker twice', () => {
     expect(again.delivered).toEqual([])
   })
 
+  // Every shape an answer is held in, after a restart: 2026-12-26, a list was held whole, and its asker read it twice.
+  const RQ2 = 'rq-0b0b0b0b0b0b'
+  const OPEN = 'rq-0c0c0c0c0c0c'
+  const holdOf = (h: ReturnType<typeof setup>, args: Record<string, unknown>, callId?: string) => h.host.holdWrite(JHOME, SID_B, 'tools.call', { name: 'task_send', args: { text: 'forty trays', ...args }, ...(callId ? { callId } : {}) }, 'op-hold-l')
+  it.each([
+    ['one id', { in_reply_to: RQ }], ['a list of one', { in_reply_to: [RQ] }], ['a list', { in_reply_to: [RQ, RQ2] }],
+    ['a list, the other way round', { in_reply_to: [RQ2, RQ] }], ['a list under the key\'s other spelling', { inReplyTo: [RQ, RQ2] }],
+  ])('an answer that went already is never held again after a restart: %s', async (_what, args) => {
+    const h = setup()
+    h.opens(); h.opens(RQ2)
+    expect(await h.answer('qm-list-1', [RQ, RQ2])).toMatchObject({ ok: true })
+    expect(h.delivered).toHaveLength(1)
+    const again = setup({ dir: h.dir })
+    const before = again.kinds()
+    expect(holdOf(again, { ...args, messageId: 'qm-list-1' })).toMatchObject({ ok: true, result: { duplicate: true, targetSessionId: SID_A } })
+    expect(holdOf(again, { ...args, messageId: 'qm-list-2' })).toMatchObject({ ok: false, error: { code: 'already_answered' } })
+    expect(await again.answer('qm-list-1', [RQ, RQ2])).toMatchObject({ ok: true, result: { duplicate: true } })
+    expect(await again.answer('qm-list-3', [RQ, RQ2])).toMatchObject({ ok: false, error: { code: 'already_answered' } })
+    expect(again.kinds()).toEqual(before)
+    expect(again.delivered).toEqual([])
+  })
+
+  it('of a list, only the ones with no answer yet are held, and the call says so', async () => {
+    const h = setup()
+    h.opens()
+    await h.answer('qm-first-1')
+    const held = holdOf(h, { in_reply_to: [RQ, OPEN], messageId: 'qm-both-1' })
+    expect(held).toMatchObject({ ok: true, result: { held: true, messageId: 'qm-both-1', outcome: expect.stringMatching(new RegExp(`held for ${OPEN} only.*${RQ} already had an answer`)) } })
+    expect(h.journal.records(JHOME).filter((x) => x.kind === 'op')).toMatchObject([{ args: { in_reply_to: [OPEN], text: 'forty trays' } }])
+  })
+
+  it('the rest of a call whose first part went is held under another message id, once', async () => {
+    const h = setup()
+    h.opens()
+    await h.answer('qm-host-feedface01')
+    const args = { in_reply_to: [RQ, OPEN] }
+    expect(holdOf(h, args, 'oc-feedface01')).toMatchObject({ ok: true, result: { held: true, messageId: 'qm-host-feedface01-rest' } })
+    expect(holdOf(h, args, 'oc-feedface01')).toMatchObject({ ok: true, result: { held: true, duplicate: true } })
+    expect(h.kinds().filter((k) => k === 'op')).toHaveLength(1)
+  })
+
+  it('in a list, one answered already does not keep the words from the open one', async () => {
+    const h = setup()
+    h.opens(); h.opens(RQ2)
+    await h.answer('qm-first-1')
+    expect(await h.answer('qm-both-1', [RQ, RQ2])).toMatchObject({ ok: true, result: { repliedTo: RQ2, answered: [RQ2], alreadyAnswered: [RQ] } })
+    expect(h.delivered).toHaveLength(2)
+    expect(h.delivered[1]!.text).not.toContain(RQ)
+    expect(await h.answer('qm-both-1', [RQ, RQ2])).toMatchObject({ ok: true, result: { duplicate: true } })
+    expect(h.delivered).toHaveLength(2)
+  })
+
+  it('the answer of its opening call, coming after its answer was relayed, does not bring it back', async () => {
+    const h = setup()
+    h.host.noteAnswerRelayed(JHOME, 'tools.call', { name: 'task_send', args: { in_reply_to: RQ, text: 'forty' } })
+    h.opens()
+    expect(h.host.pendingFor(JHOME, 0)).not.toHaveProperty('opened')
+    expect(await h.answer()).toMatchObject(notHeld)
+  })
+
   it('a slice from before the leader took the settle does not lift the mark; one after it does', async () => {
     const h = setup()
     h.opens()
     await h.answer()
-    h.host.configure(jslice(at(60_000)))
+    h.copyAt(60_000)
     expect(await h.answer('qm-answer-2')).toMatchObject({ ok: false, error: { code: 'already_answered' } })
     h.host.ack(JHOME, { seqs: h.host.drain(JHOME, [...JOURNAL_V2_DRAINS]).records.map((r) => r.seq) })
-    h.host.configure(jslice(at(61_000)))
+    h.copyAt(61_000)
     expect(h.host.journal.state(JHOME)).toMatchObject({ settledCopies: [] })
   })
 

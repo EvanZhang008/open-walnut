@@ -255,8 +255,10 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     if (keptLocal && raw.kind === 'refused' && raw.code === 'needs_leader') return refusalAnswer(KEPT_LOCAL_CODE, KEPT_LOCAL_SEND_WORDS, { why: KEPT_LOCAL_CODE })
     const r = peerAnswer(raw)
     if (!r.ok) return r.answer
-    deps.log('info', 'replica: a message was not delivered here, and is held for the Mac', { sessionId: sid, why, seq: r.reply.seq, opId: w.opId })
-    return { answered: false, status: 202, body: { ...r.reply, delivery: 'queued', targetSessionId: null } }
+    // Not held: this host gave that answer once already, and its record speaks (offline-host-core.ts holdWrite).
+    const held = r.reply.held === true
+    deps.log('info', held ? 'replica: a message was not delivered here, and is held for the Mac' : 'replica: an answer this host gave already was asked again; nothing was sent or held', { sessionId: sid, why, seq: r.reply.seq, opId: w.opId })
+    return { answered: false, status: 202, body: { ...r.reply, delivery: 'queued', targetSessionId: held ? null : r.reply.targetSessionId ?? null } }
   }
 
   async function send(req: Request, w: ReplicaWrite, sid: string): Promise<PortAnswer> {

@@ -157,6 +157,41 @@ describe('a message from this host, the follower\'s own rules', () => {
     expect(h.calls[0]).toMatchObject({ toSessionId: A, requestId: 'rq-aaaaaa000001', messageId: 'qm-host-feedfacefeedface' })
   })
 
+  it('one answer to two askers, the first not running here: the whole call is held, and nothing of it is sent here too', async () => {
+    const row = (id: string, from: string) => ({ kind: 'row', seq: 1, row: { id, fromSessionId: from, toSessionId: B, toTaskId: 'tb', preview: 'p', status: 'pending' } })
+    const h = harness({}, {
+      pending: [row('rq-aaaaaa000002', 'ffffffff-0000-4000-8000-000000000000'), row('rq-aaaaaa000001', A)],
+      peer: (p) => ({ kind: 'applied', reply: p.kind === 'hold' ? { queued: true, held: true, seq: 9 } : { delivered: true } }),
+    })
+    const r = await h.post({ in_reply_to: ['rq-aaaaaa000002', 'rq-aaaaaa000001'], text: 'both done' })
+    expect(r.body).toMatchObject({ held: true, targetSessionId: null })
+    expect(h.calls.map((c) => c.kind)).toEqual(['hold'])
+  })
+
+  it('of a list, a request this host answered already is left out and the open one is answered', async () => {
+    const row = (seq: number, id: string, status: string) => ({ kind: 'row', seq, row: { id, fromSessionId: A, toSessionId: B, toTaskId: 'tb', preview: 'p', status } })
+    const settled = { kind: 'settle', seq: 3, requestId: 'rq-aaaaaa000003', status: 'replied' }
+    const pending = [row(1, 'rq-aaaaaa000001', 'replied'), row(2, 'rq-aaaaaa000002', 'pending'), settled]
+    const h = harness({}, { pending })
+    const r = await h.post({ in_reply_to: ['rq-aaaaaa000001', 'rq-aaaaaa000003', 'rq-aaaaaa000002'], text: 'all done' })
+    expect(r.body).toMatchObject({ answered: ['rq-aaaaaa000002'] })
+    expect([...r.body.alreadyAnswered].sort()).toEqual(['rq-aaaaaa000001', 'rq-aaaaaa000003'])
+    expect(h.calls).toEqual([expect.objectContaining({ kind: 'reply', requestId: 'rq-aaaaaa000002', messageId: 'qm-host-feedfacefeedface' })])
+    expect(h.calls[0]).not.toHaveProperty('alsoSettle')
+    // Asked again, the answer that went leads, so the daemon knows it for the same one.
+    const again = harness({}, { pending: [...pending, { kind: 'settle', seq: 4, requestId: 'rq-aaaaaa000002', status: 'replied' }, { kind: 'delivery', seq: 5, reply: true, requestId: 'rq-aaaaaa000002', messageId: 'qm-host-feedfacefeedface' }] })
+    await again.post({ in_reply_to: ['rq-aaaaaa000001', 'rq-aaaaaa000003', 'rq-aaaaaa000002'], text: 'all done' })
+    expect(again.calls[0]).toMatchObject({ kind: 'reply', requestId: 'rq-aaaaaa000002' })
+  })
+
+  it('a hold answered from an earlier answer\'s record is never logged as held', async () => {
+    const h = harness({}, { peer: () => ({ kind: 'applied', reply: { duplicate: true, targetSessionId: A, seq: 4 } }) })
+    const r = await h.post({ in_reply_to: 'rq-abcdef000000', text: 'again' })
+    expect(r.body).toMatchObject({ duplicate: true, targetSessionId: A })
+    expect(h.logs.map((l) => l.msg).join('\n')).toMatch(/nothing was sent or held/)
+    expect(h.logs.map((l) => l.msg).join('\n')).not.toMatch(/is held for the Mac/)
+  })
+
   it('an answer to a request this host does not hold is held for the Mac, the whole call', async () => {
     const h = harness()
     await h.post({ in_reply_to: 'rq-abcdef000000', text: 'late answer' })

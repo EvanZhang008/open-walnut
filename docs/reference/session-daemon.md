@@ -721,6 +721,10 @@ host, a day, and 200 newer ones. An op whose answer can name a request joins `RE
 (guard: `tests/providers/opened-requests-ops.test.ts`). Away, a request the Mac settled WITHOUT an answer
 (`notified`: the target's turn ended with none; `expired`) still takes one here, as it does on the Mac;
 `replied` and `withdrawn` stay the Mac's.
+An answer this host gave already is never held, alone or in a list and also after a restart, since its
+replay would reach the asker again: of a list only the requests with no answer yet are sent or held
+(`openOfAnswer`, `opReplies`; the server's twin `replyTo`). The leader's clock is read from every slice,
+probe and ack (`heardAt`), so a host whose clock is minutes off keeps the same rule.
 
 **Why this host's own server did not deliver a message is a code too** (`src/replica/not-delivered-why.ts`),
 on its "a message was not delivered here" line, whether the call was then held for the Mac or, while the
