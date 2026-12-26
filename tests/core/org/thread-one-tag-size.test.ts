@@ -53,7 +53,7 @@ describe('the Threads rules stay short', () => {
       for (const words of [
         AGENT_OPENS_TAG_RULE, SAY_ONCE, LINE_FACTS,
         // 2026-12-24: one matter, one card: the other card's void ask is taken back without words, handed work is its task's.
-        'on one card: thread_update adds no words, only ends asks his words void elsewhere (outdated=why, close_why, new ask; never done); a handed task writes it.',
+        'on one card: thread_update adds no words, only ends asks his words void elsewhere (outdated=why, close_why, new ask; not a done line); handed tasks write it.',
         `Open each thread's words with ${CARD_OPEN_FORM}, end them with its line (hidden; they draw its card); every line carries latest`,
         '<walnut-card thread="th-..." state="done" latest="..."/>', 'Use only a thread id Walnut gave you.', 'proof\'s path or URL',
         'Never tell him what you did to a thread', 'Write each line bare.', 'state="done" words="<his words, exactly>"',
@@ -101,7 +101,7 @@ describe('the Threads rules stay short', () => {
       const cut = CARD_READ_SWAPS.reduce((n, [was, now]) => n + (text.includes(was) ? bytes(was) - bytes(now) : 0), 0)
       expect(bytes(text) - bytes(on), name).toBe(cut)
       // The card read sees the card, never the chat: only this sentence says a thing once (2026-12-23), so it stays.
-      expect(on, name).toContain('Say a thing once, in your reply')
+      expect(on, name).toContain('Say a thing once, in a reply')
       expect(on, name).toContain('Answers, decisions read alone (the proof')
     }
     // Through the prompt: the switch read as the prompt reads it.

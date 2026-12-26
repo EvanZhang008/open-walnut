@@ -117,7 +117,7 @@ describe('every way he answers a task\'s question is listed with its settle case
     expect(filing).toMatch(/const standing = [^\n]*await standingAskOf\(taskId\)/)
     expect(filing.indexOf('standingAskOf(taskId)')).toBeLessThan(filing.indexOf('mutateThreads('))
     expect(filing).toMatch(/fileAfterHisMessage\(input, r, was, standing\)/)
-    expect(read('src/core/org/one-decision-answered.ts')).toMatch(/settleSameDecision\(r\.file, was, r\.thread, input\.at, answersStanding\(standing, r\.message\)\)/)
+    expect(read('src/core/org/one-decision-answered.ts')).toMatch(/settleSameDecision\(r\.file, was, r\.thread, input\.at, answersStanding\(standing, r\.message\), r\.message\)/)
   })
 })
 

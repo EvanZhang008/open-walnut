@@ -20,3 +20,9 @@ export function DecidedQuestion({ text }: { text: string }) {
   const said = useCardIds()(text).trim();
   return said ? <p className="org-thread-decided-question" data-testid="org-thread-decided-question">{said}</p> : null;
 }
+
+/** Why the agent took the question over it back, in its own words. */
+export function TakenBack({ text }: { text: string }) {
+  const said = useCardIds()(text).trim();
+  return said ? <p className="org-thread-taken-back" data-testid="org-thread-taken-back">{said}</p> : null;
+}

@@ -359,7 +359,8 @@ describe('his chat message is chat until the node tracks it', () => {
     // turn's own needs line does not leave his message as chat (QA 2026-12-18).
     const one = read('src/core/org/thread-one-matter.ts')
     const decidedFor = one.slice(one.indexOf('export function waitsOnHisDecisionFor('), one.indexOf('\n}\n', one.indexOf('export function waitsOnHisDecisionFor(')))
-    expect(decidedFor).toMatch(/m\.at < into\.needsAt/)
+    expect(decidedFor).toMatch(/m\.at < asked/)
+    expect(decidedFor).toMatch(/before\(into\.needsAt\)/)
     expect(decidedFor).not.toMatch(/Date\.|\.text\b/)
   })
 

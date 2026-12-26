@@ -125,7 +125,9 @@ for (const w of WIDTHS) {
     expect(flagged.status(), await flagged.text()).toBe(200)
     await expect(pressable(isVoid)).toHaveCount(0, { timeout: 30_000 })
     await expect(isVoid.getByTestId('org-thread-outdated')).toContainText('The bulbs were sold')
-    await isVoid.getByTestId('org-thread-outdated').scrollIntoViewIfNeeded()
+    // Its reason stands in the question's own box, not only at the top of the card.
+    await expect(isVoid.locator('[data-decision-box]')).toContainText('No longer asked: The bulbs were sold. Moved to')
+    await isVoid.locator('[data-decision-box]').scrollIntoViewIfNeeded()
     await shot(isVoid, '6-void')
 
     const next = await shown(page, w, 'next')
@@ -143,5 +145,18 @@ for (const w of WIDTHS) {
     await expect(pressable(at(page, w, 'close'))).toHaveCount(0, { timeout: 30_000 })
     await page.screenshot({ path: `${SHOTS}/${w}-9-closed-with-its-reason.png` })
     for (const [c, says5] of [['void', false], ['close', false], ['next', true]] as const) expect(await says(request, w, c) === 'decide', c).toBe(says5)
+
+    // It is kept with the question: the agent writes on, its line at the top goes, and the page is drawn anew.
+    await agentWrites(request, w, 'void', { state: 'answered', reply: 'The empty bed is raked.' })
+    await loadHome(page)
+    const later = await shown(page, w, 'void')
+    await expect(later).toContainText('The empty bed is raked.', { timeout: 30_000 })
+    await expect(later.getByTestId('org-thread-outdated')).toHaveCount(0)
+    // The page drawn anew folds what is over into one line.
+    await later.getByRole('button', { name: /^Acknowledged/ }).first().click()
+    await expect(later.getByTestId('org-thread-taken-back')).toHaveText(/: The bulbs were sold$/)
+    await expect(later).toContainText(Q)
+    await later.getByTestId('org-thread-taken-back').scrollIntoViewIfNeeded()
+    await shot(later, '10-void-later')
   })
 }

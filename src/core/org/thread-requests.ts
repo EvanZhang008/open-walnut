@@ -120,6 +120,8 @@ export interface ThreadReply extends ReplyItemFields {
   undecided?: true;
   /** With `undecided`: its id was given by likeness of words (ask-id-words.ts), so it is no other card's question for certain (undecided-write.ts). */
   askIdAlike?: true;
+  /** The agent said this question is void, on a card that stays open, and this is why, in its words: said beside the question for as long as it is kept (the card's own `outdated` line goes at the agent's next words). */
+  voidWhy?: string;
   /**
    * One reply that answers several requests of his (lines he sent in a row the node answered at once, in
    * two requests): stored once, under the newest, naming the others (numbers of the same node). Each of
@@ -373,6 +375,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.options !== undefined && !(Array.isArray(x.options) && x.options.every(isStr))) { const { options: _bad, ...rest } = out; out = rest; }
   if (x.choices !== undefined && !storedChoices(x.choices)) { const { choices: _bad, ...rest } = out; out = rest; }
   if (x.undecided !== undefined && x.undecided !== true) { const { undecided: _bad, ...rest } = out; out = rest; }
+  if (x.voidWhy !== undefined && !isStr(x.voidWhy)) { const { voidWhy: _bad, ...rest } = out; out = rest; }
   if (x.keptOpen !== undefined && !isTime(x.keptOpen)) { const { keptOpen: _bad, ...rest } = out; out = rest; }
   if (x.replaces !== undefined && (!isStr(x.replaces) || x.replaces === x.name)) { const { replaces: _bad, ...rest } = out; out = rest; }
   if (x.replacedBy !== undefined && !isStr(x.replacedBy)) { const { replacedBy: _bad, ...rest } = out; out = rest; }

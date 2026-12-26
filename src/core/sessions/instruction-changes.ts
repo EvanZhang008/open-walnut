@@ -82,7 +82,7 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   { on: '2026-12-26', meaning: '86af5c4aa3ad', why: 'a later time or version number from another task had his whole card written anew, and each stood unread' },
   { on: '2026-12-26', wording: ['99f7d12d6186', 'c928190eb00f'] },
   // SAY_ONCE (org/thread-rules.ts): what ends an ask; "Twice hides what's new" is said once, at the end of the next sentence.
-  { on: '2026-12-26', meaning: 'a2c16b21e537', why: 'a done line took a question he had not decided off his card; now it stays until one of these' },
+  { on: '2026-12-26', meaning: '59f1242ae14e', why: 'a done line took a question he had not decided off his card; now it stays until one of these' },
   { on: '2026-12-26', wording: ['ed92ff2dc982', '76d251f6edfb'] },
   { on: '2026-12-26', wording: ['78cf4dda1c5c', '76d251f6edfb'] },
   { on: '2026-12-26', wording: ['86af5c4aa3ad', 'ac1a79e84d01'] },

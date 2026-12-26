@@ -22,14 +22,14 @@ import type { OnQuestion } from '../../../../src/core/org/thread-message-types';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { MessageStatus5 } from '../../../../src/core/org/thread-status5';
 import { replyStatusOf } from './conversation-status';
-import { asksNow, endedOf, sameQuestion, type Ended, type EndedHow } from './decision-ended';
+import { NO_LONGER_ASKED, asksNow, endedOf, sameQuestion, type Ended, type EndedHow } from './decision-ended';
 import { openerBoxOf } from './request-more-answers';
 import { keptQuestionOf } from './kept-question';
 import { ownPart } from './request-runs';
 import { standsIn } from '../../../../src/core/org/thread-text-stands';
 import { flat, type CardBoxes } from './thread-card-boxes-model';
 
-interface Asked { ask: string; text: string; first?: true; /** Put otherwise since, and all of it stands in those words. */ within?: true; words: string; at: string; under?: string; chose?: Chose }
+interface Asked { ask: string; text: string; first?: true; /** Put otherwise since, and all of it stands in those words. */ within?: true; words: string; at: string; under?: string; chose?: Chose; /** The agent took it back, and why. */ over?: string }
 type Keeps = { id?: string; replies?: ThreadReply[] };
 type Said = { at: string; text?: string; answers?: { ask_id: string }; took?: { askId?: string }; onQuestion?: OnQuestion };
 
@@ -116,19 +116,22 @@ function withFirstQuestion<B extends CardBoxes<OrgThreadMessage>>(boxes: B, firs
   return { ...boxes, open: [...boxes.open.slice(0, n), box, ...boxes.open.slice(n)] };
 }
 
-/** `boxes` with the question of each decision he made on the words that asked it. Itself when none did. */
+/** The status of a question taken back says that it is; the reason under it, then, only why. */
+const REASON = 'Reason';
+
+/** `boxes` with the question of each decision he made, or that the agent took back, on the words that asked it. Itself when none did. */
 export function withDecidedQuestions<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {
   const asked = [t.opener as Keeps | undefined, ...(t.messages as Keeps[])].flatMap((m) => (m?.replies ?? []).flatMap((r): Asked[] => (
-    r.kind === 'ask' && (r.ask?.trim() || choicesOf(r).length) && !asksNow(r, m?.replies ?? [], t) ? [{ ask: (r.ask ?? '').replace(/\s+/g, ' ').trim(), text: r.text, ...(m === t.opener ? { first: true as const } : {}), ...(standsIn(bare(r.text), bare(otherwise(r, m?.replies ?? [])?.text ?? '')) ? { within: true as const } : {}), words: flat(ownPart(r.text)), at: r.at, ...(m?.id ? { under: m.id } : {}), chose: otherwise(r, m?.replies ?? []) ? undefined : choseOn(r, m?.replies ?? [], t.messages as readonly Said[], endedOf(t, r.id ?? (r.from === 'opener' ? m?.id : undefined), r)?.how) }] : [])));
+    (r.kind === 'ask' || r.voidWhy) && (r.ask?.trim() || r.voidWhy || choicesOf(r).length) && !asksNow(r, m?.replies ?? [], t) ? [{ ask: (r.ask ?? '').replace(/\s+/g, ' ').trim(), text: r.text, ...(m === t.opener ? { first: true as const } : {}), ...(standsIn(bare(r.text), bare(otherwise(r, m?.replies ?? [])?.text ?? '')) ? { within: true as const } : {}), words: flat(ownPart(r.text)), at: r.at, ...(m?.id ? { under: m.id } : {}), ...(r.voidWhy ? { over: `${r.kind === 'ask' ? REASON : NO_LONGER_ASKED}: ${r.voidWhy}` } : {}), chose: r.kind !== 'ask' || otherwise(r, m?.replies ?? []) ? undefined : choseOn(r, m?.replies ?? [], t.messages as readonly Said[], endedOf(t, r.id ?? (r.from === 'opener' ? m?.id : undefined), r)?.how) }] : [])));
   if (!asked.length) return boxes;
   type Box = B['open'][number];
   // Its words, and where they stand: under the message they answer; on a box of the node's words alone, by when they were said.
-  const of = <X extends { text?: string; at: string; decided?: string; chose?: Asked['chose'] }>(x: X, b: Box): X => {
+  const of = <X extends { text?: string; at: string; decided?: string; chose?: Asked['chose']; over?: string }>(x: X, b: Box): X => {
     const words = flat(ownPart(x.text ?? ''));
     const hit = words ? asked.find((a) => a.words === words && (b.messages.length ? b.messages.some((m) => m.id === a.under) : sameEnd(a.at, x.at))) : undefined;
     if (!hit) return x;
     const names = !!hit.ask && !flat(x.text!).includes(hit.ask);
-    return names || hit.chose ? { ...x, ...(names ? { decided: hit.ask } : {}), ...(hit.chose ? { chose: hit.chose } : {}) } : x;
+    return names || hit.chose || hit.over ? { ...x, ...(names ? { decided: hit.ask } : {}), ...(hit.chose ? { chose: hit.chose } : {}), ...(hit.over ? { over: hit.over } : {}) } : x;
   };
   const one = (b: Box): Box => {
     const own = of(b, b);

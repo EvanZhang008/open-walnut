@@ -231,5 +231,18 @@ describe.each(KINDS)('%s', (kind) => {
     await draw(withEnded(after, 'history'), true)
     await openAll()
     expect(decision(), 'history').toMatchObject({ options: [], picked: [], word: kind === 'a Board choice' ? '' : 'No longer asked' })
+
+    // The agent said it is void, and why: said under the question itself, and with his words yet to read too (then it is an answer of the agent's).
+    const why = 'The bed was sold.', isAsk = (r: Record<string, unknown>) => r.kind === 'ask'
+    const took = (h: Record<string, unknown>, as: Record<string, unknown>) => ({ ...h, ...(Array.isArray(h.replies) ? { replies: (h.replies as Array<Record<string, unknown>>).map((r) => (isAsk(r) ? { ...r, ...as } : r)) } : {}) })
+    const taken = (as: Record<string, unknown>) => { const t = withEnded(after, 'history') as unknown as Record<string, unknown>; return { ...t, ...(t.opener ? { opener: took(t.opener as Record<string, unknown>, as) } : {}), messages: (t.messages as Array<Record<string, unknown>>).map((m) => took(m, as)) } as unknown as Row }
+    // A Board choice ends by its own item, never so.
+    if (!isBoard(kind)) {
+      for (const [as, says] of [[{ voidWhy: why }, `Reason: ${why}`], [{ voidWhy: why, kind: 'answer' }, `No longer asked: ${why}`]] as const) {
+        await draw(taken(as), true)
+        await openAll()
+        expect([...document.querySelectorAll('[data-testid="org-thread-taken-back"]')].map((x) => x.textContent), says).toEqual([says])
+      }
+    }
   })
 })

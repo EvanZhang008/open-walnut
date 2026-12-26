@@ -19,13 +19,13 @@ const same = (a: ThreadReply, b: ThreadReply): boolean => (a.id && b.id ? a.id =
 /**
  * A decision he has not made stays through a write of the agent that says nothing of it (undecided.ts): the ones that waited
  * before it, and that it neither answered, replaced (askedHere) nor called void, are left open, whatever state it gives the
- * thread. His own words on the thread (`answer`: which they are, and what they make of it) end the one left open there; with
+ * thread; one called void keeps why beside it. His own words on the thread (`answer`: which they are, and what they make of it) end the one left open there; with
  * several they say not which, so each waits for its own. On a card this write opens again, a close had ended them: the agent's
  * write leaves them so (`shut`), and his words answer one as they do on an open card.
  */
 export function keepUndecided(e: Edit, before: OrgThread, at: string, his: boolean, answer: { words: (since: string) => Msg | undefined; settle: (r: ThreadReply, m: Msg) => ThreadReply }): void {
   if (!eachMessageRead()) return;
-  const was = new Edit(before), shut = !!before.closed, kept = shut ? heldOnClose(before) : keptDecisions(before), isVoid = shut ? !his : saysVoid(before, e.t);
+  const was = new Edit(before), shut = !!before.closed, kept = shut ? heldOnClose(before) : keptDecisions(before), isVoid = shut ? !his : saysVoid(before, e.t), why = shut ? undefined : e.t.outdated?.why;
   // Words of his filed here by the agent (they came by chat) are his answer as those he typed on the card are.
   const own = before.state !== 'needs' || !kept[0]?.askId || !before.askId || kept[0].askId === before.askId;
   const said = own && kept.length === 1 ? answer.words(kept[0]!.at) : undefined;
@@ -36,7 +36,7 @@ export function keepUndecided(e: Edit, before: OrgThread, at: string, his: boole
       if (r.kind !== 'ask' || decisionSettled(r)) return r;
       if (said && same(r, kept[0]!)) return answer.settle(r, said);
       // Asked again by this very write, it has lost its mark (askedHere): the question of the card once more.
-      if (isVoid && ((stood && same(r, stood)) || (kept.some((k) => same(r, k)) && (!shut || r.undecided)))) return wasAsked(r, at);
+      if (isVoid && ((stood && same(r, stood)) || (kept.some((k) => same(r, k)) && (!shut || r.undecided)))) return { ...wasAsked(r, at), ...(why ? { voidWhy: why } : {}) };
       return !his && stood && same(r, stood) && standingAsk(replies, e.t) !== r ? leftOpen(r, at, alike(r, before)) : r;
     });
     if (next.some((r, i) => r !== replies[i])) head!.set({ replies: next });

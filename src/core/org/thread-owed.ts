@@ -86,7 +86,7 @@ export function decisionRefusal(t: DecisionThread, what: string): OwedRefusal | 
   // A letter or Board choice is settled by its own answer; a plain decision the node may take off its card.
   const item = liveHeld(t, 'letter') || liveHeld(t, 'choice');
   // Where a plain reply leaves the decision (undecided.ts), only the reason it is void takes it off.
-  const off = item ? '' : eachMessageRead() ? '; void? close with close_why, saying why' : `; a decision no longer wanted: ${answerCall(t.id, '<what changed>')} first`;
+  const off = item ? '' : eachMessageRead() ? '; void? outdated=why, or close with close_why' : `; a decision no longer wanted: ${answerCall(t.id, '<what changed>')} first`;
   return { code: 'not_reacted', status: 409, message: `Not ${what}: thread ${t.id} ${HIS_DECISION_WORDS} (${held}). His answer, or his words asking to close it (user_words), settles it${off}.` };
 }
 

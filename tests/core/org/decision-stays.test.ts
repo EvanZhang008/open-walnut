@@ -116,6 +116,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       await put([card(ID, 1, 'Raised bed')])
       await ask(); if (left) await node({ state: 'answered', done: true, reply: 'The soil came today.' })
       await expect(node({ close: 'dropped' })).rejects.toThrow('Not closed')
+      await expect(node({ close: 'dropped' }), 'both ways to say so are named').rejects.toThrow('void? outdated=why, or close with close_why')
       await expect(node({ close: 'dropped', close_why: '  ' })).rejects.toThrow('close_why is empty')
       expect((await waits()).decide).toBe(1)
       await node({ close: 'dropped', close_why: 'The bed was sold.' })
@@ -127,6 +128,9 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       await ask(); if (left) await node({ state: 'answered', done: true, reply: 'The soil came today.' })
       await node({ outdated: 'The bed was sold.' })
       expect([(await thread()).closed, (await waits()).decide, (await thread()).outdated.why]).toEqual([undefined, 0, 'The bed was sold.'])
+      // The reason is the question's, kept past the card's own line, which goes at the agent's next words.
+      await node({ state: 'answered', done: true, reply: 'The boards went back to the shop.' })
+      expect([(await thread()).outdated, (await asks()).filter((r) => r.ask).map((r) => r.voidWhy)]).toEqual([undefined, ['The bed was sold.']])
     }
   })
 

@@ -44,6 +44,14 @@ describe('the moved line names the group the list draws the card in', () => {
     expect(goneShort(WORKS, at, BEANS, { working, node })).toBe('Moved')
   })
 
+  it('a question the agent took back says why, before where the card went; one it took back before says nothing more', () => {
+    const asks = (voidWhy?: string) => ({ ...BEANS, opener: { id: 'tm-0', at: iso(0), text: 'Beans?', replies: [{ name: 'A1', at: iso(0), filedAt: iso(0), from: 'ask', kind: voidWhy ? 'answer' : 'ask', text: 'Beans?', ...(voidWhy ? { voidWhy } : {}) }] } }) as unknown as OrgThread
+    const by = { working: new Set([NODE]), node: NODE }
+    const now = { ...WORKS, opener: asks('The seeds were sold').opener } as OrgThread
+    expect(goneWords(now, W, at, asks(), by)).toBe('No longer asked: The seeds were sold. Moved to WIP by Garden plot')
+    expect(goneWords(now, W, at, now === asks() ? now : asks('The seeds were sold'), by)).toBe('Moved to WIP by Garden plot')
+  })
+
   it('a card closed or snoozed names no group here: its own words say where it went', () => {
     const by = { working: new Set([NODE]), node: NODE }
     expect(movedGroup({ ...WORKS, closed: { how: 'acked', at: iso(1), by: `task:${NODE}` } } as OrgThread, at, by)).toBeNull()

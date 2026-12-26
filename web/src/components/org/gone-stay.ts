@@ -27,6 +27,7 @@ import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import { ACK_STAY_MS, placeOnly, pressKey, readBase, rowOf, takenBy, type AckStays } from './ack-stay';
 import { closedReason, whoDid, type Writers } from './closed-reason';
 import { STATUS_LOOK, cardHeadStatus, threadStatusOf, type ServedStatus5 } from './conversation-status';
+import { NO_LONGER_ASKED, takenBackWhy } from './decision-ended';
 import { backAt } from './OrgThreadSnooze';
 import { CLOSED_WORD, GONE_SHORT, GONE_WORD, MERGED_SHORT, MOVED_SHORT, MOVED_WORD, REOPEN_WORD, SHOW_WORD, SNOOZED_WORD, UNSNOOZE_WORD } from './stay-words';
 
@@ -99,22 +100,26 @@ export function movedGroup(t: OrgThread, now: number, by: ListGroups): ReturnTyp
   return FOR_HIM_GROUPS.includes(g) ? null : g;
 }
 
+/** A reason as a sentence, for the words after it. */
+const ended = (why: string): string => `${why}${/[.!?\u2026]$/.test(why) ? '' : '.'}`;
+
 /**
  * What a card that left the list says: "Closed by Garden lead: <reason>. Moved to Done", "Moved to Seeds by Garden lead",
- * "Snoozed until <time> by Garden lead", "Moved to Working by Garden lead". `row`: the card as it stood (the stay's row);
+ * "Snoozed until <time> by Garden lead", "Moved to Working by Garden lead", "No longer asked: <reason>. Moved to Done by Garden lead". `row`: the card as it stood (the stay's row);
  * the same row as `t` means nothing says where it went; `by`: how its list groups it, so the group named is the one
  * the card is drawn in after the stay. Pure but for the Done switch.
  */
 export function goneWords(t: OrgThread, w: Writers, now: number, row?: OrgThread, by: ListGroups = {}): string {
   if (closedHere(t)) {
     const why = closedReason(t, w);
-    return `${why}${/[.!?\u2026]$/.test(why) ? '' : '.'} ${MOVED_WORD} ${groupLabel(goneGroup(t))}`;
+    return `${ended(why)} ${MOVED_WORD} ${groupLabel(goneGroup(t))}`;
   }
   // A merge names who made it already, and the task that took the thread itself is named once.
   if (t.closed) return t.mergedInto || t.movedTo!.by === `task:${t.movedTo!.task}` ? closedReason(t, w) : `${closedReason(t, w)} by ${whoDid(t.movedTo!.by, w)}`;
   if (snoozedNow(t, now)) return `${SNOOZED_WORD} until ${backAt(t.snoozed!.until, now)} by ${whoDid(t.snoozed!.by, w)}`;
   const to = row && row !== t ? movedGroup(t, now, by) : null;
-  return to ? `${MOVED_WORD} ${groupLabel(to)} by ${whoDid(t.by, w)}` : GONE_WORD;
+  const why = to ? takenBackWhy(row!, t) : undefined;
+  return to ? `${why ? `${NO_LONGER_ASKED}: ${ended(why)} ` : ''}${MOVED_WORD} ${groupLabel(to)} by ${whoDid(t.by, w)}` : GONE_WORD;
 }
 
 /**

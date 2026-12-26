@@ -83,6 +83,8 @@
 .org-thread.is-keys-below .is-requests .org-thread-decision-question { font-size: var(--font-size-md); line-height: 20px; }
 /* What a decision he made decided, over the words that asked it (request-decided.ts). */
 .org-thread-decided-question { margin: 0 0 4px; font-weight: 600; overflow-wrap: anywhere; }
+/* Why the agent asks it no more, under it. */
+.org-thread-taken-back { margin: 4px 0 0; color: var(--fg-muted); overflow-wrap: anywhere; }
 /* What it offered, none to press, as far apart as while it waited (its rows: actions/ask-card.css). */
 .org-decided-options { margin-top: 8px; }
 .org-decided-options > .org-answer-options { display: flex; flex-wrap: wrap; gap: 8px; }

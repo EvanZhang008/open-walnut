@@ -41,7 +41,8 @@ Two more rules the user set and every part below serves:
 - **A decision he has not made never leaves by itself** (2026-12-26, `threads_request_response`): a plain
   reply of the agent, whatever state it gives the card, leaves the question and its choices waiting. It ends
   in three ways: he picks or writes an answer (or closes the card); the agent says it is void and why
-  (`close` with `close_why`, or `outdated` on a card that stays open); the agent asks another in its place
+  (`close` with `close_why`, or `outdated` on a card that stays open: that reason is kept with the question,
+  `voidWhy`, and stands beside it); the agent asks another in its place
   (on the card, or by `supersedes`). What the write stores says so (`undecided` beside `keptOpen` on the
   question's reply), so a question that left him before stays gone. A card closed on its question opens
   again in one of two ways: as a new hand-over that names its kind (`reopen` with any state and no new result),
@@ -49,6 +50,11 @@ Two more rules the user set and every part below serves:
   open; words that name neither end neither. A letter, a Board choice and a report's question end by their
   own item. `src/core/org/undecided.ts`, `src/core/org/undecided-write.ts`;
   `tests/core/org/decision-stays.test.ts`, `tests/e2e/browser/decision-stays.spec.ts`.
+- **One decision is asked once, wherever it is asked** (2026-12-26): every write ends with one look
+  (`endDecided`): his answer to a decision (the same id, for certain) ends it on every card that holds it, left
+  open or not; a card that only points at a task's question (`askedIn`) never keeps it as its own; a merge or
+  a split leaves it on one card. An agent's void on one card says nothing of another. Whoever asks "does he
+  still owe a decision" asks `asksDecision`, never the state alone (`tests/core/org/state-needs-readers-guard.test.ts`).
 - **A card reads alone**: its title and summary say the result or the question itself, for someone
   who never saw the chat (2026-11-23: "the thread should be readable self contained"), and never
   say his own message back to him ("my words are sometimes messy; summarize it, or just say the matter").

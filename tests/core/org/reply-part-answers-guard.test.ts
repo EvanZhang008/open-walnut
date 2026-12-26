@@ -292,6 +292,7 @@ describe('every answer filed under a message goes through the rule that keeps a 
     'src/core/org/thread-complete-close-run.ts closeOne': 'the completed-task close\'s options (tasks by id)',
     'src/core/org/thread-settle-run.ts settleNode': 'the settle\'s options (tasks by id)',
     'src/core/org/thread-handed-on.ts noteHandedOn': 'the hand-off record itself',
+    'src/core/org/node-view-compute.ts pointersOf': 'a card\'s own list handed to the pointer rule (thread-task-ask.ts) as it is, stored nowhere',
     'src/core/org/node-view-compute.ts computeNodeView': 'the quiet tasks a view read his word to (its inputs): not a thread\'s list',
     'src/core/org/node-view.ts takeRows': 'the same quiet tasks, their new rows taken into a kept view\'s inputs: not a thread\'s list',
     'src/core/org/thread-popup.ts poppedIndex': 'the task list handed to the shared view (node-view.ts): not a thread\'s list',

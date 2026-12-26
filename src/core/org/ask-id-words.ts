@@ -110,6 +110,7 @@ export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' 
   'thread-report-ask.ts#declareTaskDecision': { how: 'certain', why: 'the session named it: a line already up, given again with decision="ask-..."' },
   'thread-report-ask.ts#askNowOnThread': { how: 'certain', why: 'the card asks the report\'s question with its choices word for word (ask-alike.ts sameDecisionExactly): the same decision; a card found only by the id it holds (needsThreadOf) is upgraded by that test alone, never by the report\'s ask_said' },
   'ask-on-reply.ts#askOnTurnReply': { how: 'certain', why: 'the card asks the report\'s own question, put there word for word in the same step: the same decision' },
+  'node-view-compute.ts#pointersOf': { how: 'view', why: 'a question left open on a card, put to the pointer rule (thread-task-ask.ts threadAskedIn) as the ask it is; never stored' },
   'held-ask-view.ts#heldOn': { how: 'view', why: 'the task\'s own question read on the card that holds its place; never stored' },
   'reply-card-decision.ts#applyNeedsCard': { how: 'carries', why: 'stores what cardDecision decided, with its how' },
   'thread-merge-way.ts#carriedDecision': { how: 'carries', why: 'the moving card\'s id and mark go onto the card that stays' },

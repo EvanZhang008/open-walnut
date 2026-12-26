@@ -164,15 +164,18 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/thread-unmerge.ts': ['state:new'],
   'src/core/org/threads-model.ts': ['state:new', 'state:working', 'closed.how:acked', 'closed.by:agent', 'closed.by:human', 'closed.onHisWord', 'closed.merged', 'movedTo:carried there', 'snoozed.by:agent', 'snoozed.by:human'],
   'src/core/org/threads-store.ts': ['state:answered', 'state:pending', 'state:working', 'askOwner'],
+  // His answer to the same decision on another card, or in the task it points at: the card waits on him no more.
+  'src/core/org/undecided-write.ts': ['state:working'],
   'src/core/org/turn-words.ts': ['state:answered'], // a card line of a turn that gave him news first, written by the state lines' own rule
   'src/core/sessions/status-thread-line.ts': ['state:answered', 'state:working'],
   'src/core/sessions/status-threads.ts': ['state:working'],
 }
 /** A write of a card out of needs, as the files above write one. */
 const WRITE = /state: '(?:new|working|answered|pending)'|closed: \{ how|const closed: ThreadClosed|\.snoozed = \{|const movedTo: ThreadMove|\baskOwner: (?!_)\w/
-/** Files under src/core whose matching writes are another store's states, never a thread's (ask-id-words.ts: askOwner named in a registry string; thread-view.ts: the shared view, which asks what the card would show in another state and writes nothing). */
+/** Files under src/core whose matching writes are another store's states, never a thread's (ask-id-words.ts: askOwner named in a registry string; thread-view.ts: the shared view, which asks what the card would show in another state and writes nothing; node-view-compute.ts: asks the pointer rule of a question left open, and writes nothing). */
 const NOT_THREADS = new Set([
   'src/core/org/thread-view.ts',
+  'src/core/org/node-view-compute.ts',
   'src/core/org/ask-id-words.ts',
   'src/core/cloud-chat-outbox.ts', 'src/core/hosts/exec-grants.ts', 'src/core/hosts/host-exec-grant.ts', 'src/core/human-inbox/replica-state.ts',
   'src/core/leader/switch/home-sessions.ts', 'src/core/offline-handover.ts', 'src/core/peers/envelope-kit.ts', 'src/core/plugin-jobs/manager.ts',
