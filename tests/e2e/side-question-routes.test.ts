@@ -202,6 +202,8 @@ describe('side-question routes', () => {
     const attached = {
       sessionId: ALIVE_SID,
       hasPipe: true,
+      // The attach step tells the CLI a mode saved before it could be told (untold-mode.ts); none is here.
+      settleUntoldMode: () => {},
       askSideQuestion: vi.fn(async (_q: string) => 'attached-on-demand answer'),
       detach: () => {},
       kill: () => {},
