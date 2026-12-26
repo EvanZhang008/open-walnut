@@ -53,12 +53,8 @@ final class ThreadInstantUITests: ThreadPushUITestCase {
         let menu = app.buttons.matching(NSPredicate(format: "identifier IN %@", ["chat.session.menu", "chat.menu"])).firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 10), "the VP chat has no sidebar button")
         menu.tap()
-        let picker = app.segmentedControls["chat.drawer.viewSwitch"]
-        if picker.waitForExistence(timeout: 5), picker.buttons["Org"].exists, !picker.buttons["Org"].isSelected {
-            picker.buttons["Org"].tap()
-        }
-        let row = app.buttons["chat.drawer.org.project:growth"]
-        XCTAssertTrue(row.waitForExistence(timeout: 15), "no Growth row in the drawer")
+        let row = app.drawerOrgRow("chat.drawer.org.project:growth", timeout: 20)
+        XCTAssertTrue(row.exists, "no Growth row in the drawer")
         XCTAssertTrue(waitLabel(row, 1.5) { $0.hasSuffix("\(total - 1) threads") }, "the drawer row reads \(row.label)")
         shot("drawer-write-held")
 

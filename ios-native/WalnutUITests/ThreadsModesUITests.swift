@@ -490,10 +490,8 @@ final class ThreadsModesUITests: XCTestCase {
         let menu = app.buttons["chat.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 30), "the chat has no drawer key")
         menu.tap()
-        let picker = app.segmentedControls["chat.drawer.viewSwitch"]
-        if picker.waitForExistence(timeout: 5), picker.buttons["Org"].exists { picker.buttons["Org"].tap() }
-        let ceo = app.buttons["chat.drawer.org.ceo"]
-        XCTAssertTrue(ceo.waitForExistence(timeout: 30), "no Main row in the drawer")
+        let ceo = app.drawerOrgRow("chat.drawer.org.ceo", timeout: 35)
+        XCTAssertTrue(ceo.exists, "no Main row in the drawer")
         ceo.tap()
         XCTAssertTrue(element(app, "org.bar.tasks").waitForExistence(timeout: 40), "Main's chat has no bar")
         XCTAssertFalse(element(app, "org.bar.threads").exists, "Main turned off still has a Threads button")

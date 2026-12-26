@@ -141,10 +141,8 @@ final class ViewMemoryUITests: XCTestCase {
             if !menu.waitForExistence(timeout: 30) { dump(app, "no chat menu on the Chat tab") }
             XCTAssertTrue(menu.exists, "no chat menu on the Chat tab")
             menu.tap()
-            let picker = app.segmentedControls["chat.drawer.viewSwitch"]
-            if picker.waitForExistence(timeout: 5), picker.buttons["Org"].exists { picker.buttons["Org"].tap() }
-            let ceo = app.buttons["chat.drawer.org.ceo"]
-            XCTAssertTrue(ceo.waitForExistence(timeout: 30), "no Main row in the drawer's Org view")
+            let ceo = app.drawerOrgRow("chat.drawer.org.ceo", timeout: 35)
+            XCTAssertTrue(ceo.exists, "no Main row in the drawer's Org view")
             ceo.tap()
         }
         XCTAssertTrue(bar.waitForExistence(timeout: 30), "Main's chat has no Threads, Tasks and Brief bar")

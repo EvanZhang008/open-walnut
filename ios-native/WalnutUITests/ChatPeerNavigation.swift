@@ -33,13 +33,23 @@ extension XCUIApplication {
         let menu = buttons.matching(NSPredicate(format: "identifier IN %@", ["chat.session.menu", "chat.menu"])).firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 10), "the chat has no sidebar button", file: file, line: line)
         menu.tap()
-        let picker = segmentedControls["chat.drawer.viewSwitch"]
-        if picker.waitForExistence(timeout: 5), picker.buttons["Org"].exists, !picker.buttons["Org"].isSelected {
-            picker.buttons["Org"].tap()
-        }
-        let row = buttons[identifier]
-        XCTAssertTrue(row.waitForExistence(timeout: 15), "no \(identifier) in the drawer's Org view", file: file, line: line)
+        let row = drawerOrgRow(identifier, timeout: 20)
+        XCTAssertTrue(row.exists, "no \(identifier) in the drawer's Org view", file: file, line: line)
         row.tap()
+    }
+
+    /// The row `identifier` of the open chat drawer's Org view, waited for up to `timeout`; the
+    /// caller asserts it is there. The Org tab is picked whenever the drawer first shows it: one
+    /// look 5 s after the menu's tap missed a drawer that opened late, the walk went on in the
+    /// Chats view, and the row never came (CI run 51880063562: the tap itself took 70 s).
+    func drawerOrgRow(_ identifier: String, timeout: TimeInterval) -> XCUIElement {
+        let row = buttons[identifier]
+        let org = segmentedControls["chat.drawer.viewSwitch"].buttons["Org"]
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if org.exists, !org.isSelected { org.tap() }
+        } while !row.waitForExistence(timeout: 1) && Date() < deadline
+        return row
     }
 
     /// Main's chat (the org's CEO node) with its Threads, Tasks and Brief bar, opened from the
@@ -53,10 +63,8 @@ extension XCUIApplication {
         let menu = buttons["chat.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 60), "the chat never appeared", file: file, line: line)
         menu.tap()
-        let picker = segmentedControls["chat.drawer.viewSwitch"]
-        if picker.waitForExistence(timeout: 5), picker.buttons["Org"].exists { picker.buttons["Org"].tap() }
-        let ceo = buttons["chat.drawer.org.ceo"]
-        XCTAssertTrue(ceo.waitForExistence(timeout: 30), "no Main row in the drawer's Org view", file: file, line: line)
+        let ceo = drawerOrgRow("chat.drawer.org.ceo", timeout: 35)
+        XCTAssertTrue(ceo.exists, "no Main row in the drawer's Org view", file: file, line: line)
         ceo.tap()
         guard !bar.waitForExistence(timeout: 30) else { return }
         let notice = descendants(matching: .any)["chat.orgOpenNotice"].firstMatch
