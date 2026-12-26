@@ -33,25 +33,28 @@
  *
  * Out of view, the same (watchMotionInView). A chat's rows are drawn whole whether he sees them or not
  * (globals.css .session-msg says why they have no content-visibility), so a Working dot scrolled out of
- * its chat breathed on. Chromium gives an animation nobody can see no compositor layer: it ran on the
+ * its chat breathed on. Chromium gives an animation far out of view no compositor layer: it ran on the
  * main thread, and with some of them on the page every frame built the page's list of layers again, so
  * a page with many, most of them out of view, kept the main thread at work at rest. An
- * IntersectionObserver says of each element that carries an endless animation whether it is in view,
- * and it is marked while it is not; its mark says so (OUT_OF_VIEW).
+ * IntersectionObserver says of each element that carries an endless animation whether it is far out,
+ * and it is marked while it is; its mark says so (OUT_OF_VIEW). How far is far goes by what plays it
+ * (COMPOSITED_MARGIN_PX, PAINTED_MARGIN_PX).
  * The observer works out the place of all it watches at every frame, and these animations draw frames
  * without end, so it watches only what is held: that it comes in may not be missed. One in view is
  * told of once and let be, and asked about again when a place may have changed (askRunningSoon). One
  * that left with none of those signs runs on until the next, which costs work and stops nothing.
- * What he can see does not stand still: the observer's view reaches past the edge (VIEW_MARGIN_PX), so
+ * What he can see does not stand still: the observer's view reaches past the edge by that margin, so
  * the mark is off before the element comes in. The observer may tell late, so what could bring one in
  * takes the marks off itself, before the frame is drawn: a scroll that went far enough since the last
- * look, in one step or in many (onScroll), and a change of size in a scroller that holds one, or of its
- * rows (onSizes: the window, a block that closes above). A scroll that script makes inside a frame's
+ * look, in one step or in many (onScroll), and a change of size at once in a scroller that holds one, or
+ * of its rows (onSizes: the window, a block that closes above). A scroll that script makes inside a frame's
  * own callbacks has its event only in the next frame, so where the scrollers stand is read at the end
  * of the frame too (scrolledInFrame), when one is to be expected: after content moved, as a keeper of
  * his place scrolls then, and in the few frames after that or after a press or key of his that types
  * nothing (lookAhead). Left: a jump script makes in a frame's callback out of the blue, after which a
- * dot stands still for that frame.
+ * dot stands still for that frame; and content that moves by small steps, which is the observer's: told
+ * late by many frames, it leaves a line held near the edge still for them; a dot is held so far out that
+ * it has the time.
  *
  * Let go, an endless animation is where it would be had it never stood still: what shows together moves
  * together, whoever was out of view a while. Its start time, which a pause takes from it, is put back
@@ -157,7 +160,7 @@ function drop(el: Element): void {
 /** Lets go of the ones that left the page, so a long hide keeps no removed rows alive. */
 function prune(): void {
   for (const el of held.keys()) if (!el.isConnected) drop(el);
-  for (const el of watched) if (!el.isConnected) drop(el);
+  for (const el of watched.keys()) if (!el.isConnected) drop(el);
 }
 
 /** Marks each element in `el`, itself too, that carries a running endless animation, or one the view held already. */
@@ -192,7 +195,7 @@ function listen(on: boolean): void {
   if (!doc) return;
   const fn = on ? doc.addEventListener.bind(doc) : doc.removeEventListener.bind(doc);
   fn('animationstart', onAnimationStart, true);
-  if (on || !view) fn('animationcancel', onAnimationGone, true);
+  if (on || !views) fn('animationcancel', onAnimationGone, true);
 }
 
 /** Every marked element that no hidden box holds any more loses its mark: its animations play on. */
@@ -222,17 +225,40 @@ export function holdMotion(box: Element): () => void {
 }
 
 /**
- * How far past the edge of what he sees an element still counts as in view, px. The observer tells
- * after the frame it looked at, and on a busy page long after: under a key held down, seconds. So it is
- * not relied on for what he sees. What is held stood at least this far out when its scroller was last
- * looked at, and the scroller is looked at again, in the frame itself, before it moved by half of this.
+ * How far past the edge of what he sees an element still counts as in view, px, when the compositor can
+ * play all that moves on it. On a busy page the compositor scrolls on with the last picture the page
+ * gave it, so what is held in that picture comes in standing still, whatever the page does meanwhile: the
+ * margin has to be more than he scrolls until the next one. Chromium draws what lies within a few
+ * thousand px of a scroller's edge ahead of time, and plays the dots there on the compositor: running,
+ * they cost next to nothing and keep their beat however late the page is. Farther out nothing is drawn:
+ * what the page has not come to yet shows blank. So the hold begins just inside of where that ends.
+ * No larger: one that runs between there and the margin would have no layer, and one alone has every frame
+ * build the page's list of layers again, which is the whole of what the hold saves. The guard in
+ * hidden-animations.spec.ts asks Chromium that no dot nearer than this is refused a layer.
  */
-const VIEW_MARGIN_PX = 600;
-const LOOK_AGAIN_PX = VIEW_MARGIN_PX / 2;
+const COMPOSITED_MARGIN_PX = 3_500;
+/**
+ * The same for what only the main thread can play (a flowing line, a color): seen or not, it asks for
+ * every frame, so it is held close to the edge. In a picture the page gave late it stands still anyway.
+ */
+const PAINTED_MARGIN_PX = 600;
+/**
+ * The observer tells after the frame it looked at, and on a busy page long after: under a key held down,
+ * seconds. So it is not relied on for what he sees. What is held stood at least its margin out when its
+ * scroller was last looked at, or as the observer told of it at least as far as that may still go (stillOut),
+ * and the scroller is looked at again, in the frame itself, once it went this far.
+ */
+const LOOK_AGAIN_PX = PAINTED_MARGIN_PX / 2;
 
-let view: IntersectionObserver | null = null;
-/** The elements known to carry an endless animation. The view's observer has the held ones of them (outOfView), and any it has still to answer for. */
-const watched = new Set<Element>();
+/** What the compositor can play by itself. */
+const COMPOSITED = new Set(['opacity', 'transform', 'translate', 'rotate', 'scale']);
+const NOT_A_PROPERTY = new Set(['offset', 'computedOffset', 'easing', 'composite']);
+
+/** An observer for each margin. */
+interface View { margin: number; io: IntersectionObserver }
+let views: { composited: View; painted: View } | null = null;
+/** The elements known to carry an endless animation, each with the view it is told of by. That one's observer has the held ones (outOfView), and any it has still to answer for. */
+const watched = new Map<Element, View>();
 /** What each of them carries, as read when one last started there: asked for again at each hold, it would cost a scroll through many of them. */
 const endlessOf = new Map<Element, Animation[]>();
 /** How long after a sign that places changed the running ones are asked about, ms: a long scroll asks a few times a second, never at each frame. */
@@ -241,34 +267,46 @@ let askTimer: ReturnType<typeof setTimeout> | null = null;
 /** Elements on which an animation started, read together in the frame's callbacks. */
 const started = new Set<Element>();
 let startedFrame = 0;
-/**
- * Of each scroller with something held in it, since it was last looked at: where it stood then, how far
- * from there it was last seen, by how much it and its rows changed size, and which of them did.
- */
-const looked = new Map<Element, { top: number; left: number; off: number; grown: number; changed: Set<Element> }>();
+/** When a sign last came that places changed, on the clock of the observer's answers. */
+let signAt = 0;
+/** Of each scroller with something held in it, where it stood when it was last looked at, and how far from there it was last seen. */
+const looked = new Map<Element, { top: number; left: number; off: number }>();
+
+/** The view `el` is told of by, by what its endless animations `anims` move. */
+function viewFor(el: Element, anims: Animation[]): View {
+  const { composited, painted } = views!;
+  // A shape inside an SVG has no layer of its own.
+  if ((el as SVGElement).ownerSVGElement) return painted;
+  const moves = anims.flatMap((a) => (a.effect as KeyframeEffect).getKeyframes().flatMap((frame) => Object.keys(frame)));
+  return moves.every((name) => COMPOSITED.has(name) || NOT_A_PROPERTY.has(name)) ? composited : painted;
+}
 
 /** Has the observer say where each running one is now. One that left the page is dropped: it is not watched, so nothing else tells. */
 function askRunning(): void {
   prune();
-  for (const el of watched) if (!outOfView.has(el)) view?.observe(el);
+  for (const [el, { io }] of watched) if (!outOfView.has(el)) io.observe(el);
 }
 
 /** The same, soon: once for all the signs that come meanwhile. */
 function askRunningSoon(): void {
+  signAt = performance.now();
   if (watched.size > 0) askTimer ??= setTimeout(() => { askTimer = null; askRunning(); }, ASK_AGAIN_MS);
 }
 
 /** Has the observer say again where `el` is, though it watches it already: it tells changes only. */
 function ask(el: Element): void {
-  view?.unobserve(el);
-  view?.observe(el);
+  const io = watched.get(el)?.io;
+  io?.unobserve(el);
+  io?.observe(el);
 }
 
 function unwatch(el: Element): void {
-  if (!watched.delete(el)) return;
+  const io = watched.get(el)?.io;
+  if (!io) return;
+  watched.delete(el);
   endlessOf.delete(el);
   comeIn(el);
-  view?.unobserve(el);
+  io.unobserve(el);
 }
 
 /** The boxes around each element out of view that cut it off, and so may scroll, inmost first, and what is out of view in each. */
@@ -331,7 +369,12 @@ function comeIn(el: Element): void {
 
 /** `box` is looked at now: how far it goes is told from here on. */
 function lookedAt(box: Element): void {
-  looked.set(box, { top: box.scrollTop, left: box.scrollLeft, off: 0, grown: 0, changed: new Set() });
+  looked.set(box, { top: box.scrollTop, left: box.scrollLeft, off: 0 });
+}
+
+/** How far `r` is past the edge `edge`, px: 0 or less, and he can see some of it. */
+function past(r: DOMRect, edge: DOMRect): number {
+  return Math.max(edge.top - r.bottom, r.top - edge.bottom, edge.left - r.right, r.left - edge.right);
 }
 
 /** Lets go of what is out of view in `box` and near its edges now, and has the observer say again where each is. */
@@ -339,45 +382,38 @@ function letGoNear(box: Element): void {
   lookedAt(box);
   const edge = box.getBoundingClientRect();
   // Every place is read before any mark comes off.
-  const near = [...outIn.get(box) ?? []].filter((el) => {
-    const r = el.getBoundingClientRect();
-    return r.bottom >= edge.top - VIEW_MARGIN_PX && r.top <= edge.bottom + VIEW_MARGIN_PX && r.right >= edge.left - VIEW_MARGIN_PX && r.left <= edge.right + VIEW_MARGIN_PX;
-  });
+  const near = [...outIn.get(box) ?? []].filter((el) => past(el.getBoundingClientRect(), edge) <= watched.get(el)!.margin);
   for (const el of near) comeIn(el);
   settle(near);
   for (const el of near) ask(el);
 }
 
 /**
- * Content that moved with no scroll: once a scroller and its rows changed by as much as the margin
- * leaves room for, at once or step by step, it is looked at in the frame itself.
+ * Content that moved with no scroll. A frame in which a scroller and its rows changed by less than the
+ * margin leaves room for is the observer's (text that streams in, at every frame); one that changed
+ * them by more is looked at here, in the frame itself.
  */
 function onSizes(entries: ResizeObserverEntry[]): void {
-  /** By how much each scroller and its rows changed in this frame. */
-  const now = new Map<Element, number>();
-  const changed = (box: Element, part: Element, by: number): void => {
-    const since = looked.get(box);
-    if (!since) return;
-    since.grown += by;
-    since.changed.add(part);
-    now.set(box, (now.get(box) ?? 0) + by);
-  };
-  for (const [box, by] of taken) changed(box, box, by);
+  const moved = new Map(taken);
   taken.clear();
+  /** What changed in each scroller: it, or rows of it. */
+  const parts = new Map<Element, Element[]>();
   for (const { target: el, borderBoxSize: [{ inlineSize: w, blockSize: h }] } of entries) {
     const was = sizeOf.get(el);
     sizeOf.set(el, { w, h });
     if (!was) continue;
     const by = Math.abs(w - was.w) + Math.abs(h - was.h);
-    if (by > 0) for (const box of [el, el.parentElement]) if (box) changed(box, el, by);
+    for (const box of [el, el.parentElement]) if (box && outIn.has(box)) {
+      moved.set(box, (moved.get(box) ?? 0) + by);
+      (parts.get(box) ?? parts.set(box, []).get(box)!).push(el);
+    }
   }
-  for (const [box, by] of now) {
-    const atOnce = by >= LOOK_AGAIN_PX;
+  for (const [box, by] of moved) {
+    if (by < LOOK_AGAIN_PX) continue;
     // Whoever keeps his place scrolls in this same delivery, after this: looked at once more behind them.
-    const inner = atOnce ? deepIn(box) : null;
+    const inner = deepIn(box);
     if (inner) frameEnd?.observe(inner);
-    if (mayHaveCome(box) >= LOOK_AGAIN_PX) letGoNear(box);
-    if (!atOnce) continue;
+    if (movesHeld(box, parts.get(box) ?? [box])) letGoNear(box);
     // What it pushed out of view runs on till asked about.
     askRunningSoon();
     // Something came in, and a jump to it can follow.
@@ -385,23 +421,7 @@ function onSizes(entries: ResizeObserverEntry[]): void {
   }
 }
 
-/**
- * How far what is held in `box` may have come since it was last looked at: as far as that scrolled, and
- * as much as what can move it changed size. A row below all of it, as the last one where an answer
- * streams in, moves none of it. That is asked once the sizes add up, never at each frame of a stream,
- * and what moved nothing is forgotten, so a stream has no place read however long it runs.
- */
-function mayHaveCome(box: Element): number {
-  const since = looked.get(box);
-  if (!since) return 0;
-  if (since.grown > 0 && since.off + since.grown >= LOOK_AGAIN_PX && !movesHeld(box, [...since.changed])) {
-    since.grown = 0;
-    since.changed.clear();
-  }
-  return since.off + since.grown;
-}
-
-/** Whether what changed in `box` moves anything held there: a row moves what is in it and after it. */
+/** Whether what changed in `box` moves anything held there: a row moves what is in it and after it. The last one, where text streams in, moves nothing. */
 function movesHeld(box: Element, changed: Element[]): boolean {
   return changed.includes(box) || [...outIn.get(box) ?? []].some((el) => changed.some((row) => row.contains(el) || (row.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0));
 }
@@ -415,15 +435,14 @@ function deepIn(box: Element): Element | null {
 }
 
 /**
- * Reads where `box` stands, and says whether what is held in it may have come as far since it was last
- * looked at as the margin leaves room for: in one jump, or in the many small steps of a key held down,
- * a dragged scrollbar or a touchpad's glide.
+ * Whether `box` has scrolled as far from where it was last looked at as the margin leaves room for: in
+ * one jump, or in the many small steps of a key held down, a dragged scrollbar or a touchpad's glide.
  */
 function wentFar(box: Element): boolean {
   const at = looked.get(box);
   if (!at) return false;
   at.off = Math.max(Math.abs(box.scrollTop - at.top), Math.abs(box.scrollLeft - at.left));
-  return mayHaveCome(box) >= LOOK_AGAIN_PX;
+  return at.off >= LOOK_AGAIN_PX;
 }
 
 /** The end of a frame's callbacks: a scroller that jumped in them has its event in the next frame, so it is looked at here. */
@@ -505,46 +524,38 @@ function startsLater(el: Element): boolean {
   return (endlessOf.get(el) ?? []).some((a) => a.startTime === null && a.playState === 'running');
 }
 
-/** Where each one whose answer was too old stood as it came, and when that was. */
-const askedAt = new WeakMap<Element, { place: DOMRectReadOnly; time: number }>();
-
 /**
- * Whether the answer that `el` is out of view is too old to hold it by: told late, what was far out may
- * be in sight by now. It has to be out by what its scrollers may still go before they are looked at
- * again, back past where they were looked at too.
- * An answer given since the last one that was too old is measured from where `el` stood here then: WebKit
- * gives for a line inside an SVG the place of the SVG's corner, and measured from that a line at rest
- * could look moved for good.
+ * Whether `el`, which the observer said is out of view, is so now, by its own place. An answer from
+ * before the last sign that places changed is not enough: told late, what was far out may be in sight by
+ * now. It has to be out by what its scroller may still go before it is looked at again, back past where it
+ * was looked at too.
  */
-function answerIsOld(el: Element, { boundingClientRect, time }: IntersectionObserverEntry, boxes: Element[]): boolean {
-  const now = el.getBoundingClientRect(), asked = askedAt.get(el);
-  const from = asked && time >= asked.time ? asked.place : boundingClientRect;
-  const moved = Math.max(Math.abs(now.top - from.top), Math.abs(now.left - from.left));
-  const old = moved + Math.max(0, ...boxes.map((box) => looked.get(box)?.off ?? 0)) >= LOOK_AGAIN_PX;
-  if (old) askedAt.set(el, { place: now, time: performance.now() }); else askedAt.delete(el);
-  return old;
+function stillOut(el: Element, boxes: Element[]): boolean {
+  const r = el.getBoundingClientRect();
+  return boxes.some((box) => past(r, box.getBoundingClientRect()) >= LOOK_AGAIN_PX + (looked.get(box)?.off ?? 0));
 }
 
 function onView(entries: IntersectionObserverEntry[]): void {
   const told = new Set<Element>();
   const cache: ClipFactsCache = new Map();
   for (const entry of entries) {
-    const { target: el, isIntersecting } = entry;
-    if (!watched.has(el)) continue;
+    const { target: el, isIntersecting, time } = entry;
+    const io = watched.get(el)?.io;
+    if (!io) continue;
     if (!el.isConnected) { drop(el); continue; }
     // In a hidden box, out of view says nothing of the element's own place: asked again when the box shows (release).
     if (isIntersecting || insideHidden(el)) {
       comeIn(el);
-      view?.unobserve(el);
+      io.unobserve(el);
     } else if (!outOfView.has(el)) {
       const boxes = boxesAround(el, cache);
-      if (startsLater(el) || answerIsOld(el, entry, boxes)) {
-        view?.unobserve(el);
+      if (startsLater(el) || (time < signAt && !stillOut(el, boxes))) {
+        io.unobserve(el);
         askRunningSoon();
       } else goOut(el, boxes);
     }
     // Watched for as long as it is held, also when an older answer had let it go.
-    if (outOfView.has(el)) view?.observe(el);
+    if (outOfView.has(el)) io.observe(el);
     told.add(el);
   }
   settle(told);
@@ -570,10 +581,13 @@ function takeStarted(): void {
   for (const el of started) {
     if (!el.isConnected) continue;
     const own = endlessOn(el);
-    if (own.length > 0) endlessOf.set(el, own);
-    if (own.length === 0 || watched.has(el)) continue;
-    watched.add(el);
-    view?.observe(el);
+    if (own.length === 0) continue;
+    endlessOf.set(el, own);
+    const view = viewFor(el, own), was = watched.get(el);
+    if (view === was) continue;
+    was?.io.unobserve(el);
+    watched.set(el, view);
+    view.io.observe(el);
     // A new one can have moved others.
     askRunningSoon();
   }
@@ -593,9 +607,9 @@ function onStartedAnywhere(e: Event): void {
  * once the element shows, so there nothing is held and all runs as it did.
  */
 export function watchMotionInView(): () => void {
-  if (view || typeof IntersectionObserver === 'undefined' || !('scrollMargin' in IntersectionObserver.prototype)) return () => {};
-  const margin = `${VIEW_MARGIN_PX}px`;
-  view = new IntersectionObserver(onView, { rootMargin: margin, scrollMargin: margin } as IntersectionObserverInit);
+  if (views || typeof IntersectionObserver === 'undefined' || !('scrollMargin' in IntersectionObserver.prototype)) return () => {};
+  const viewOf = (margin: number): View => ({ margin, io: new IntersectionObserver(onView, { rootMargin: `${margin}px`, scrollMargin: `${margin}px` } as IntersectionObserverInit) });
+  views = { composited: viewOf(COMPOSITED_MARGIN_PX), painted: viewOf(PAINTED_MARGIN_PX) };
   if (typeof ResizeObserver !== 'undefined') { sizes = new ResizeObserver(onSizes); frameEnd = new ResizeObserver(scrolledInFrame); }
   if (typeof MutationObserver !== 'undefined') rows = new MutationObserver(onRows);
   document.addEventListener('animationstart', onStartedAnywhere, true);
@@ -616,13 +630,13 @@ export function watchMotionInView(): () => void {
     if (startedFrame) cancelAnimationFrame(startedFrame);
     startedFrame = 0;
     started.clear();
-    const all = [...watched];
+    const all = [...watched.keys()];
     for (const el of all) unwatch(el);
     settle(all);
     for (const o of [sizes, frameEnd, rows]) o?.disconnect();
     sizes = frameEnd = rows = null;
-    view?.disconnect();
-    view = null;
+    for (const { io } of Object.values(views ?? {})) io.disconnect();
+    views = null;
   };
 }
 

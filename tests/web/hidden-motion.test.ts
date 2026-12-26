@@ -31,7 +31,7 @@ class FakeAnimation {
   /** Every start time script wrote, with what the animation did then. */
   writes: Array<{ to: number; while: string }> = [];
   private start: number;
-  constructor(public effect: { target: FakeElement; getComputedTiming: () => { iterations: number } }, began = 1_000) { this.start = began; }
+  constructor(public effect: { target: FakeElement; getComputedTiming: () => { iterations: number }; getKeyframes: () => object[] }, began = 1_000) { this.start = began; }
   /** As the engine has it: a paused one has none, and one let go has none until its clock starts. */
   get startTime(): number | null { return this.playState === 'running' && !this.waits ? this.start : null; }
   set startTime(to: number | null) { this.writes.push({ to: to!, while: this.playState }); this.start = to!; this.waits = false; }
@@ -89,9 +89,9 @@ class FakeElement {
   removeAttribute(name: string): void { this.attrs.delete(name); }
   hasAttribute(name: string): boolean { return this.attrs.has(name); }
   getAnimations(_opts?: { subtree?: boolean }): FakeAnimation[] { return [...this.own.filter((a) => !a.gone), ...this.children.flatMap((c) => c.getAnimations({ subtree: true }))]; }
-  /** An animation starts on this element, and the page hears its start event. */
-  start(iterations = Infinity, began = 1_000): FakeAnimation {
-    const a = new FakeAnimation({ target: this, getComputedTiming: () => ({ iterations }) }, began);
+  /** An animation starts on this element, and the page hears its start event. It moves what only the main thread can play, unless `moves` says other. */
+  start(iterations = Infinity, began = 1_000, moves = 'strokeDashoffset'): FakeAnimation {
+    const a = new FakeAnimation({ target: this, getComputedTiming: () => ({ iterations }), getKeyframes: () => [0, 1].map((offset) => ({ offset, computedOffset: offset, easing: 'linear', composite: 'auto', [moves]: `${offset}` })) }, began);
     this.own.push(a);
     onPage.push(a);
     send('animationstart', this);
@@ -272,7 +272,9 @@ describe('endless motion out of view is held', () => {
   let frames: Array<() => void> = [];
   const frame = () => { for (const run of frames.splice(0)) run(); };
   let stop: () => void = () => {};
+  /** The observer of what only the main thread can play, and the one of what the compositor can. */
   const view = () => FakeViewObserver.made.at(-1)!;
+  const compositedView = () => FakeViewObserver.made.at(-2)!;
   const watching = () => { stop = watchMotionInView(); return view(); };
   /** The observer of sizes, and the one that tells at the end of a frame's callbacks. */
   const sizesOf = () => FakeSizes.made.at(-2)!;
@@ -375,9 +377,78 @@ describe('endless motion out of view is held', () => {
   });
 
   it('the observer looks past the edge of the window and of each scroller', () => {
-    const { options } = watching();
-    expect(Number.parseInt(options.rootMargin!, 10)).toBeGreaterThan(0);
-    expect(options.scrollMargin).toBe(options.rootMargin);
+    watching();
+    for (const { options } of [view(), compositedView()]) {
+      expect(Number.parseInt(options.rootMargin!, 10)).toBeGreaterThan(0);
+      expect(options.scrollMargin).toBe(options.rootMargin);
+    }
+  });
+
+  /** A chat 800 px high with an animation of each kind at the same place, `at` px below its edge. */
+  const pair = (at: number) => {
+    const { chat, dot } = page();
+    const line = chat.add(new FakeElement());
+    watching();
+    chat.at = [0, 800];
+    dot.at = line.at = [800 + at, 810 + at];
+    const plays = { dot: dot.start(Infinity, 1_000, 'opacity'), line: line.start(Infinity, 1_000, 'strokeDashoffset') };
+    frame();
+    /** Each observer tells as it looks: in view is what is nearer than its own margin. */
+    const tell = () => { for (const [io, el] of [[compositedView(), dot], [view(), line]] as const) io.say(el.at[0] - 800 < Number.parseInt(io.options.rootMargin!, 10), el); };
+    const states = () => ({ dot: plays.dot.playState, line: plays.line.playState });
+    return { chat, dot, line, tell, states };
+  };
+
+  it('what the compositor can play is held only far out, just inside of where the engine stops drawing ahead; what only the main thread can play is held close to the edge', () => {
+    for (const [at, held] of [[500, { dot: 'running', line: 'running' }], [700, { dot: 'running', line: 'paused' }], [3_400, { dot: 'running', line: 'paused' }], [3_600, { dot: 'paused', line: 'paused' }]] as const) {
+      const { tell, states } = pair(at);
+      tell();
+      expect(states(), `${at} px out`).toEqual(held);
+      stop();
+    }
+  });
+
+  it('a scroll lets each go at its own margin though the observers never tell', () => {
+    const { chat, dot, line, tell, states } = pair(9_000);
+    tell();
+    expect(states()).toEqual({ dot: 'paused', line: 'paused' });
+    const to = (at: number) => { chat.scrollTop += dot.at[0] - 800 - at; dot.at = line.at = [800 + at, 810 + at]; send('scroll', chat); return states(); };
+    expect(to(3_600)).toEqual({ dot: 'paused', line: 'paused' });
+    expect(to(3_200)).toEqual({ dot: 'running', line: 'paused' });
+    expect(to(900)).toEqual({ dot: 'running', line: 'paused' });
+    expect(to(500)).toEqual({ dot: 'running', line: 'running' });
+  });
+
+  it('every property the compositor plays counts, one beside it that it cannot does not, and a shape inside an SVG never', () => {
+    const which = (moves: string[], inSvg = false) => {
+      const { dot } = page();
+      watching();
+      if (inSvg) Object.assign(dot, { ownerSVGElement: {} });
+      for (const name of moves) dot.start(Infinity, 1_000, name);
+      frame();
+      const by = [compositedView(), view()].map((io) => io.watching.has(dot));
+      stop();
+      return by[0] && !by[1] ? 'compositor' : by[1] && !by[0] ? 'main thread' : 'both or none';
+    };
+    for (const name of ['opacity', 'transform', 'translate', 'rotate', 'scale']) expect(which([name]), name).toBe('compositor');
+    for (const name of ['backgroundColor', 'backgroundPosition', 'strokeDashoffset', 'color', 'filter']) expect(which([name]), name).toBe('main thread');
+    expect(which(['opacity', 'transform'])).toBe('compositor');
+    expect(which(['opacity', 'backgroundColor'])).toBe('main thread');
+    expect(which(['opacity'], true)).toBe('main thread');
+  });
+
+  it('one that takes up a second animation the compositor cannot play goes over to the other margin', () => {
+    const { dot } = page();
+    watching();
+    const pulse = dot.start(Infinity, 1_000, 'opacity');
+    frame();
+    compositedView().say(false, dot);
+    dot.start(Infinity, 1_000, 'backgroundColor');
+    frame();
+    expect([compositedView().watching.has(dot), view().watching.has(dot)]).toEqual([false, true]);
+    expect(pulse.playState, 'held till the other tells').toBe('paused');
+    view().say(true, dot);
+    expect(pulse.playState).toBe('running');
   });
 
   it('watches no element whose animations all have an end', () => {
@@ -492,7 +563,7 @@ describe('endless motion out of view is held', () => {
     io.say(false, far);
     vi.runAllTimers();
     // It was well out as the observer looked, and is in sight as it tells.
-    const old = io.look(dot, false);
+    const old = { ...io.look(dot, false), time: performance.now() - 1 };
     to(1_500);
     const before = io.asked.length;
     io.sayLate(old);
@@ -502,37 +573,27 @@ describe('endless motion out of view is held', () => {
     expect(pulse.playState, 'in sight, told twice').toBe('running');
     vi.runAllTimers();
     expect(io.asked.slice(before)).toEqual([dot]);
-    // Told at once, but the scroller may still go back past where it was looked at, and as far again.
+    // Out as it is told, but the scroller may still go back past where it was looked at, and as far again.
     to(1_500 + 280);
-    dot.at = [-700, -690];
-    const near = io.look(dot, false);
-    dot.at = [-650, -640];
-    io.sayLate(near);
+    dot.at = [-560, -550];
+    io.sayLate(old);
     expect(pulse.playState, 'not far enough out for that').toBe('running');
     vi.runAllTimers();
     to(1_500);
-    dot.at = [-700, -690];
-    io.say(false, dot);
+    dot.at = [-560, -550];
+    io.sayLate(old);
     expect(pulse.playState, 'back where it was looked at').toBe('paused');
   });
 
-  it('one whose place the engine gives wrong is held at the second answer, once it stands still', () => {
+  it('an answer from after the last sign that places changed is taken as told: no place is read, whatever the engine gives for it', () => {
     const { chat, dot } = page();
     const io = watching();
     const pulse = dot.start();
     frame();
-    chat.at = [0, 800];
-    dot.at = [3_000, 3_010];
-    const wrong = () => { const look = io.look(dot, false); look.boundingClientRect.left = -400; return look; };
-    io.sayLate(wrong());
-    expect(pulse.playState).toBe('running');
+    send('scroll', chat);
     vi.runAllTimers();
-    // It moves between the two: not yet.
-    dot.at = [2_600, 2_610];
-    io.sayLate(wrong());
-    expect(pulse.playState).toBe('running');
-    vi.runAllTimers();
-    io.sayLate(wrong());
+    dot.getBoundingClientRect = () => { throw new Error('its place was read'); };
+    io.sayLate({ target: dot, isIntersecting: false, boundingClientRect: { top: 0, left: -400 }, time: performance.now() + 1 });
     expect(pulse.playState).toBe('paused');
   });
 
@@ -607,37 +668,7 @@ describe('endless motion out of view is held', () => {
     expect(pulse.playState).toBe('running');
   });
 
-  it('content above that grows by small steps lets go of what it brings near though the observer never tells, with what he scrolled counted in', () => {
-    for (const scrolls of [0, 10]) {
-      const { chat } = page();
-      const above = chat.add(new FakeElement());
-      const dot = chat.add(new FakeElement()).add(new FakeElement());
-      const io = watching();
-      const pulse = dot.start();
-      frame();
-      chat.at = [0, 800];
-      dot.at = [-3_000, -2_990];
-      io.say(false, dot);
-      const sizes = sizesOf();
-      sizes.say([above, 100]);
-      let reads = 0;
-      const read = dot.getBoundingClientRect.bind(dot);
-      dot.getBoundingClientRect = () => { reads++; return read(); };
-      let steps = 0;
-      for (; pulse.playState === 'paused' && steps < 100; steps++) {
-        chat.scrollTop -= scrolls;
-        dot.at = [dot.at[0] + 40 + scrolls, dot.at[1] + 40 + scrolls];
-        if (scrolls > 0) send('scroll', chat);
-        sizes.say([above, 140 + steps * 40]);
-        if (dot.at[1] > 0) expect(pulse.playState, `in sight at ${dot.at[0]} px`).toBe('running');
-      }
-      expect(pulse.playState).toBe('running');
-      expect(reads, `looks in ${steps} steps`).toBeLessThan(steps / 4);
-      stop();
-    }
-  });
-
-  it('an answer that streams into the last row, however long, has no place read, and what is held asked about once for many steps', () => {
+  it('an answer that streams into the last row, however long, has no place read, and what is held is not asked about', () => {
     const { chat } = page();
     const dot = chat.add(new FakeElement()).add(new FakeElement());
     const last = chat.add(new FakeElement());
@@ -653,7 +684,7 @@ describe('endless motion out of view is held', () => {
     const sizes = sizesOf();
     for (let i = 0; i < 200; i++) sizes.say([last, 100 + i * 40]);
     expect([reads, pulse.playState]).toEqual([0, 'paused']);
-    expect(asked, 'times what is held was asked about, in 200 steps').toBeLessThan(30);
+    expect(asked, 'times what is held was asked about, in 200 steps').toBe(0);
   });
 
   it('a keeper that scrolls behind the look at what moved has the frame looked at once more, before it is drawn', () => {

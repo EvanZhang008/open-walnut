@@ -27,9 +27,12 @@
  * full screen, and sessions that stop and start (PW_MOTION_WALK_SEEDS, PW_MOTION_WALK_STEPS).
  *
  * Out of view is hidden too: with many endless animations scrolled out of their chat, Chromium's main
- * thread stayed at work with nothing happening. So an endless animation scrolled out of what its
- * scroller and the window show stands still soon after, and one he can see, or just past the edge, does
- * not: not in the frame it comes in either, by the wheel or by a jump made before the frame.
+ * thread stayed at work with nothing happening. So an endless animation scrolled far out of what its
+ * scroller and the window show stands still soon after, and one he can see, or nearer than that, does
+ * not: not in the frame it comes in either, by the wheel or by a jump made before the frame. How far is
+ * far goes by what plays it (MARGINS): what the compositor can play is let run as far as Chromium draws
+ * ahead of time, for a picture the page gave late to have it moving, and one case asks Chromium that it
+ * plays all of those itself.
  *
  * The hold is a mark on the element (data-motion-held, web/src/utils/hidden-motion.ts) that one
  * style rule turns into a pause. Read with the rule above, every time: each marked element sits in
@@ -323,18 +326,23 @@ test('no animation without end runs in Home while it is hidden behind /org', asy
   await noHiddenRunning(page, 'Home again')
 })
 
-/** Farther out than the view's observer looks (hidden-motion.ts VIEW_MARGIN_PX), px: what runs past this runs where nobody can see it. */
-const WELL_OUT = 700
-/** Nearer than the observer looks, px: what is this close past the edge plays on, so it moves when it comes in. */
-const JUST_OUT = 500
+/**
+ * Around how far out an animation is held (hidden-motion.ts COMPOSITED_MARGIN_PX for a dot, PAINTED_MARGIN_PX for
+ * what only the main thread can play), px. `well`: farther out, where nothing runs. `just`: nearer, where all
+ * plays on, so it moves when it comes in.
+ */
+const MARGINS = { dot: { well: 3_700, just: 3_300 }, painted: { well: 700, just: 500 } }
+type Kind = keyof typeof MARGINS
 const DOT = '[data-pw-dot] .task-working-pulse'
 
 /**
  * Puts Working dots into the first working chat as a thread's task chips draw them (ThreadTaskChips.tsx):
- * `up` of them spread over all its messages, `end` in its last one; the chat stands at its end.
+ * `up` of them spread over all its messages, `end` in its last one; the chat stands at its end. The dots
+ * of kind 'painted' breathe by their color, which only the main thread can play.
  */
-async function dotsInChat(page: Page, up: number, end: number): Promise<void> {
-  const made = await page.evaluate(({ up, end, sel }) => {
+async function dotsInChat(page: Page, up: number, end: number, kind: Kind): Promise<void> {
+  const made = await page.evaluate(({ up, end, sel, painted }) => {
+    if (painted) document.head.append(Object.assign(document.createElement('style'), { textContent: '@keyframes pw-painted { 50% { background-color: transparent } } [data-pw-dot] .task-working-pulse { animation-name: pw-painted }' }))
     const chat = document.querySelector<HTMLElement>(sel)!
     const messages = [...chat.querySelectorAll('.session-msg .markdown-body')]
     const chip = (to: Element) => {
@@ -348,7 +356,7 @@ async function dotsInChat(page: Page, up: number, end: number): Promise<void> {
     for (let i = 0; i < end; i++) chip(messages.at(-1)!)
     chat.scrollTop = chat.scrollHeight
     return document.querySelectorAll('[data-pw-dot]').length
-  }, { up, end, sel: CHAT })
+  }, { up, end, sel: CHAT, painted: kind === 'painted' })
   expect(made, 'dots put into the chat').toBe(up + end)
 }
 const CHAT = `.session-panel[data-session-id="${WORKING_COLUMNS[0]}"] .session-history`
@@ -408,15 +416,16 @@ const countAnew = (page: Page) => page.evaluate(() => {
  * A case for each way of scrolling, not one for all: WebKit draws few frames here, so the turns of
  * the wheel take most of the time a case has.
  */
-async function chatOfDots(page: Page): Promise<{ dots: () => Promise<Array<{ state: string; past: number }>>; turn: (dy: number, turns: number) => Promise<void>; settled: (where: string) => Promise<void>; ended: () => Promise<void> } | null> {
+async function chatOfDots(page: Page, kind: Kind = 'dot'): Promise<{ dots: () => Promise<Array<{ state: string; past: number }>>; turn: (dy: number, turns: number) => Promise<void>; settled: (where: string) => Promise<void>; ended: () => Promise<void> } | null> {
   await watchAnimationWrites(page)
   await serveProductionBundle(page)
   await openWorkingHome(page)
   // An engine whose observer cannot look past a scroller's edge holds nothing out of view (hidden-motion.ts watchMotionInView).
   const holds = await page.evaluate(() => 'scrollMargin' in IntersectionObserver.prototype)
-  await dotsInChat(page, 30, 3)
+  const { well, just } = MARGINS[kind]
+  await dotsInChat(page, 30, 3, kind)
   const dots = async () => (await infiniteAnimations(page, DOT)).map(({ state, past }) => ({ state, past }))
-  const far = (all: Array<{ past: number }>) => all.filter((d) => d.past > WELL_OUT)
+  const far = (all: Array<{ past: number }>) => all.filter((d) => d.past > well)
   // Members: dots well out of view, and dots he can see.
   await expect.poll(async () => { const all = await dots(); return [far(all).length > 10, all.filter((d) => d.past === 0).length > 0] }, { message: 'dots well out of view, and dots on show' }).toEqual([true, true])
   if (!holds) {
@@ -425,8 +434,8 @@ async function chatOfDots(page: Page): Promise<{ dots: () => Promise<Array<{ sta
     return null
   }
   const settled = async (where: string) => {
-    await expect.poll(async () => far(await dots()).filter((d) => d.state === 'running').length, { timeout: 15_000, message: `${where}: Working dots running more than ${WELL_OUT} px out of view` }).toBe(0)
-    expect((await dots()).filter((d) => d.past < JUST_OUT && d.state !== 'running'), `${where}: dots on show, or just past the edge, that stand still`).toEqual([])
+    await expect.poll(async () => far(await dots()).filter((d) => d.state === 'running').length, { timeout: 15_000, message: `${where}: Working dots running more than ${well} px out of view` }).toBe(0)
+    expect((await dots()).filter((d) => d.past < just && d.state !== 'running'), `${where}: dots on show, or no farther out than ${just} px, that stand still`).toEqual([])
     await noHiddenRunning(page, where)
   }
   await settled('the chat at its end')
@@ -478,7 +487,7 @@ test('no animation without end runs scrolled out of view, and none he can see st
     await threeFrames(page)
     await chat.settled(`after a jump to ${where}`)
     // A member of the margin: out of view, and playing.
-    if (where === 'just past the first dot') expect((await chat.dots()).filter((d) => d.past > 0 && d.past < JUST_OUT).map((d) => d.state), 'dots just past the edge').toContain('running')
+    if (where === 'just past the first dot') expect((await chat.dots()).filter((d) => d.past > 0 && d.past < MARGINS.dot.just).map((d) => d.state), 'dots just past the edge').toContain('running')
   }
   await chat.ended()
 })
@@ -490,8 +499,9 @@ const dotAt = (page: Page, n: number, down: number) => page.evaluate(({ sel, n, 
 }, { sel: CHAT, n, down })
 
 /** What brings a dot in from far out of view with no scroll: each does it a few times and waits between. */
-const BROUGHT_IN: Array<{ how: string; bring: (page: Page, settled: (where: string) => Promise<void>) => Promise<void> }> = [
-  { how: 'the window made low and tall again', bring: async (page, settled) => {
+const BROUGHT_IN: Array<{ how: string; kind?: Kind; bring: (page: Page, settled: (where: string) => Promise<void>) => Promise<void> }> = [
+  // No window is as tall as a dot is let run past: what is held near the edge is what this brings in.
+  { how: 'the window made low and tall again', kind: 'painted', bring: async (page, settled) => {
     const tall = async () => (await page.locator(CHAT).boundingBox())!.height
     const full = { width: page.viewportSize()!.width, height: 1363 }
     await page.setViewportSize(full)
@@ -499,7 +509,7 @@ const BROUGHT_IN: Array<{ how: string; bring: (page: Page, settled: (where: stri
     for (let i = 0; i < 2; i++) {
       await page.setViewportSize({ width: full.width, height: 320 })
       // Farther out than the low window looks, and on show in the tall one.
-      const least = await tall() + WELL_OUT
+      const least = await tall() + MARGINS.painted.well
       expect(most, 'the tall chat shows more than the low one looks past its edge').toBeGreaterThan(least + 100)
       await dotAt(page, 12 + i, (least + most) / 2)
       await settled('the window low')
@@ -514,7 +524,7 @@ const BROUGHT_IN: Array<{ how: string; bring: (page: Page, settled: (where: stri
       document.querySelectorAll(`${sel} [data-pw-dot]`)[15]!.before(block)
     }, CHAT)
     for (let i = 0; i < 2; i++) {
-      await page.evaluate(() => { document.getElementById('pw-block')!.style.height = '2500px' })
+      await page.evaluate(() => { document.getElementById('pw-block')!.style.height = '5000px' })
       await observersTold(page)
       await page.evaluate(({ sel, i }) => { const chat = document.querySelector<HTMLElement>(sel)!; chat.scrollTop += document.getElementById('pw-block')!.getBoundingClientRect().top - chat.getBoundingClientRect().top - 60 - 20 * i }, { sel: CHAT, i })
       await settled('the block open')
@@ -533,7 +543,7 @@ const BROUGHT_IN: Array<{ how: string; bring: (page: Page, settled: (where: stri
         while (row.parentElement !== chat) row = row.parentElement!
         const block = document.createElement('div')
         block.id = 'pw-row'
-        block.style.height = '2500px'
+        block.style.height = '5000px'
         row.before(block)
       }, CHAT)
       await observersTold(page)
@@ -550,7 +560,7 @@ const BROUGHT_IN: Array<{ how: string; bring: (page: Page, settled: (where: stri
     await page.evaluate((sel) => {
       const chat = document.querySelector<HTMLElement>(sel)!, dot = chat.querySelectorAll('[data-pw-dot]')[15]!
       const text = document.createElement('div')
-      text.style.paddingTop = `max(0px, calc(${2500 + 12.5 * dot.parentElement!.clientWidth}px - 1250%))`
+      text.style.paddingTop = `max(0px, calc(${5000 + 25 * dot.parentElement!.clientWidth}px - 2500%))`
       dot.before(text)
       chat.scrollTop += text.getBoundingClientRect().top - chat.getBoundingClientRect().top - 60
     }, CHAT)
@@ -565,12 +575,12 @@ const BROUGHT_IN: Array<{ how: string; bring: (page: Page, settled: (where: stri
     await page.evaluate((sel) => {
       const chat = document.querySelector<HTMLElement>(sel)!, block = document.createElement('div')
       block.id = 'pw-block'
-      block.style.height = '2500px'
+      block.style.height = '5000px'
       chat.querySelectorAll('[data-pw-dot]')[15]!.before(block)
       new ResizeObserver(() => { chat.scrollTop += chat.querySelectorAll('[data-pw-dot]')[block.offsetHeight > 0 ? 6 : 24]!.getBoundingClientRect().top - chat.getBoundingClientRect().top - 100 }).observe(block)
     }, CHAT)
     await settled('the block open')
-    for (const height of ['0px', '2500px', '0px', '2500px', '0px', '2500px']) {
+    for (const height of ['0px', '5000px', '0px', '5000px', '0px', '5000px']) {
       await page.evaluate((height) => { document.getElementById('pw-block')!.style.height = height }, height)
       await settled(`the block ${height} high`)
     }
@@ -600,9 +610,9 @@ const BROUGHT_IN: Array<{ how: string; bring: (page: Page, settled: (where: stri
     }
   } },
 ]
-for (const { how, bring } of BROUGHT_IN) {
+for (const { how, kind, bring } of BROUGHT_IN) {
   test(`a dot brought into view with no scroll moves in the frame it comes in: ${how}`, async ({ page }) => {
-    const chat = await chatOfDots(page)
+    const chat = await chatOfDots(page, kind)
     if (!chat) return
     await chat.turn(-120, 5)
     await dotAt(page, 12, 100)
@@ -667,7 +677,9 @@ for (const { how, scroll } of BY_STEPS) {
     await page.mouse.click(box.x + 3, box.y + box.height / 2)
     await observerLate(page, LATE_MS)
     await countAnew(page)
-    for (const down of [false, true, true, false]) {
+    // WebKit draws few frames on a busy host: there and back once more until there are enough to judge by.
+    for (let i = 0; i < 16 && (i % 4 > 0 || i === 0 || (await framesSeen(page)).frames <= 20); i++) {
+      const down = [false, true, true, false][i % 4]!
       const top = () => page.evaluate((sel) => document.querySelector(sel)!.scrollTop, CHAT)
       const from = await top()
       await scroll(page, down)
@@ -697,15 +709,89 @@ test('none he can see stands still as a long block above closes by small steps w
   await chat.settled('dots about the middle of the chat')
   await countAnew(page)
   for (let i = 0; i < 3; i++) {
-    await height(2_400)
+    await height(5_000)
     await chat.settled('the block open')
     await observerLate(page, LATE_MS)
-    for (let px = 2_360; px >= 0; px -= 40) await height(px)
+    for (let px = 4_960; px >= 0; px -= 40) await height(px)
     await observerLate(page, 0)
     await chat.settled('the block closed')
   }
   await chat.ended()
   expect(await startsPutBack(page), 'held dots let go').toBeGreaterThan(0)
+})
+
+/** A dot and a flowing line in the same place, put step by step farther above the chat's top edge and back. */
+test('a dot runs on past where a flowing line is held, up to where the browser stops drawing ahead', async ({ page }) => {
+  const chat = await chatOfDots(page)
+  if (!chat) return
+  await chat.turn(-120, 5)
+  await page.evaluate((sel) => {
+    const chat = document.querySelector<HTMLElement>(sel)!, pair = document.createElement('div')
+    pair.dataset.pwPair = ''
+    pair.innerHTML = '<i class="wn-fixed task-working-pulse" style="background: var(--success)"></i><div class="wf-stage-link wf-stage-link--v wf-stage-link--stream"><svg class="wf-stage-link-lines" viewBox="0 0 100 28" preserveAspectRatio="none"><path d="M33,0 C33,14 50,14 50,28" vector-effect="non-scaling-stroke"></path></svg></div>'
+    chat.querySelectorAll('[data-pw-dot]')[6]!.before(pair)
+  }, CHAT)
+  const pair = async () => {
+    const all = await infiniteAnimations(page, '[data-pw-pair]')
+    const of = (name: string) => { const { past, state } = all.find((a) => a.name === name)!; return { past, state } }
+    return { dot: of('task-working-pulse'), line: of('wf-stage-flow') }
+  }
+  for (const [far, dot, line] of [[-200, 'running', 'running'], [400, 'running', 'running'], [900, 'running', 'paused'], [3_200, 'running', 'paused'], [3_900, 'paused', 'paused'], [900, 'running', 'paused'], [-200, 'running', 'running']] as const) {
+    await page.evaluate(({ sel, far }) => {
+      const chat = document.querySelector<HTMLElement>(sel)!
+      chat.scrollTop += document.querySelector('[data-pw-pair]')!.getBoundingClientRect().top - chat.getBoundingClientRect().top + far
+    }, { sel: CHAT, far })
+    await expect.poll(async () => { const { dot, line } = await pair(); return [dot.state, line.state] }, { message: `the dot and the line ${far} px above the chat's top edge` }).toEqual([dot, line])
+    await observersTold(page)
+    const at = await pair()
+    expect([at.dot.state, at.line.state], `the same once the observers told, at ${JSON.stringify(at)}`).toEqual([dot, line])
+    if (far > 0) expect(Math.abs(at.dot.past - far), 'px from where it was put').toBeLessThan(100)
+  }
+})
+
+/**
+ * The margin of a dot is as wide as Chromium lets it be. A dot that runs farther out than Chromium draws
+ * ahead gets no layer, and one alone has every frame build the page's list of layers again. So of the dots
+ * let run, none may be refused: a Chromium that draws less ahead is told of here. How far it draws goes by
+ * the screen's pixels, which only a real screen of more has, so this reads the narrowest, one to one.
+ */
+test('no dot that is let run is refused a layer by the browser, and one farther out would be', async ({ page, browser }, info) => {
+  test.skip(info.project.name !== 'chromium', 'Chromium alone says which animations its compositor plays')
+  const chat = await chatOfDots(page)
+  if (!chat) return
+  await chat.turn(-120, 5)
+  await dotAt(page, 14, -3_000)
+  await chat.settled('a dot let run far above the chat')
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('DOM.enable')
+  const { root } = await cdp.send('DOM.getDocument', { depth: 0 })
+  const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: `${CHAT} [data-pw-dot] i` })
+  const ids = await Promise.all(nodeIds.map(async (nodeId) => (await cdp.send('DOM.describeNode', { nodeId })).node.backendNodeId))
+  // Each begins anew, the hold set aside, and Chromium says of each who plays it.
+  await browser.startTracing(page, { categories: ['blink.animations', 'devtools.timeline', 'disabled-by-default-devtools.timeline'] })
+  const past = await page.evaluate(async ({ sel, HELD }) => {
+    const chat = document.querySelector(sel)!, q = chat.getBoundingClientRect(), dots = [...chat.querySelectorAll<HTMLElement>('[data-pw-dot] i')]
+    const frames = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
+    document.head.append(Object.assign(document.createElement('style'), { id: 'pw-anew', textContent: `[data-pw-dot] i { animation-name: none !important }` }))
+    await frames()
+    document.getElementById('pw-anew')!.textContent = `[data-pw-dot] i[${HELD}] { animation-play-state: running !important }`
+    await frames(); await frames()
+    return dots.map((el) => { const r = el.getBoundingClientRect(); return Math.round(Math.max(0, q.top - r.bottom, r.top - q.bottom)) })
+  }, { sel: CHAT, HELD })
+  const { traceEvents } = JSON.parse((await browser.stopTracing()).toString('utf8')) as { traceEvents: Array<{ name: string; id2?: { local?: string }; args?: { data?: { nodeId?: number; compositeFailed?: number } } }> }
+  const nodeOf = new Map<string, number>(), refused = new Map<number, boolean>()
+  for (const { name, id2, args } of traceEvents) {
+    const id = id2?.local, data = args?.data
+    if (name !== 'Animation' || !id || !data) continue
+    if (data.nodeId !== undefined) nodeOf.set(id, data.nodeId)
+    if (data.compositeFailed !== undefined && nodeOf.has(id)) refused.set(nodeOf.get(id)!, data.compositeFailed !== 0)
+  }
+  const dots = ids.map((id, i) => ({ past: past[i]!, refused: refused.get(id) })).sort((a, b) => a.past - b.past)
+  console.log(`HIDDEN-MOTION-LAYERS ${JSON.stringify(dots)}`)
+  const near = dots.filter((d) => d.past < MARGINS.dot.just)
+  expect(near.filter((d) => d.past > 2_000).length, 'dots let run far out (the case has members)').toBeGreaterThan(0)
+  expect(near.filter((d) => d.refused !== false), 'dots let run that Chromium gave no layer').toEqual([])
+  expect(dots.some((d) => d.refused), 'dots farther out that Chromium refuses: there the hold is worth it').toBe(true)
 })
 
 test('an animation whose start time was put back is still the style\'s: the mark holds it again, and it ends with its rule', async ({ page }) => {
@@ -766,8 +852,8 @@ test('the flowing lines between two stages of a workflow move while he can see t
   const box = (await page.locator(CHAT).boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   const wheelTo = async (dy: number, there: () => Promise<boolean>) => { for (let i = 0; i < 60 && !await there(); i++) { await page.mouse.wheel(0, dy); await threeFrames(page) } }
-  await wheelTo(-250, async () => (await lines()).every((l) => l.past > WELL_OUT))
-  expect((await lines()).map((l) => l.past > WELL_OUT), 'both lines scrolled well out of view').toEqual([true, true])
+  await wheelTo(-250, async () => (await lines()).every((l) => l.past > MARGINS.painted.well))
+  expect((await lines()).map((l) => l.past > MARGINS.painted.well), 'both lines scrolled well out of view').toEqual([true, true])
   await expect.poll(async () => (await lines()).map((l) => l.state), { message: 'scrolled well out of view' }).toEqual(holds ? ['paused', 'paused'] : ['running', 'running'])
   await wheelTo(250, async () => (await lines()).every((l) => l.past === 0))
   expect(await lines(), 'on show again').toEqual(moving)
