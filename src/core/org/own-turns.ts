@@ -22,8 +22,8 @@ const MAX_TIMES = 20;
 const LATE_SEND_MS = 30_000;
 
 type Row = Pick<Task, 'id' | 'phase' | 'parent_task_id' | 'phase_changed_at' | 'user_status' | 'status_report'>;
-/** One wait on the lead: each phase_changed_at it had, what it asks (asksOf) by its report of `reportAt`, and that report's own words (`on`). `open`: a turn of its own runs, or its report is not in. */
-interface OneWait { times: string[]; asks: string; on?: string; reportAt?: string; open: boolean; at: number }
+/** One wait on the lead: each phase_changed_at it had, what it asks (asksOf) by its report of `reportAt`, and that report's own words (`on`). `open`: a turn of its own runs, or its report is not in, or no status was read from it yet; `settledBy`: the report (its time) that ended the last one. */
+interface OneWait { times: string[]; asks: string; on?: string; reportAt?: string; settledBy?: string; open: boolean; at: number }
 const waits = new Map<string, OneWait>();
 /** Waits a turn just ended whose message is not known yet: a turn's start may be read before its send is (phase.ts). */
 const started = new Map<string, OneWait>();
@@ -114,16 +114,26 @@ export function ownTurnSettled(task: Row, nowMs = Date.now()): string[] | null {
   const w = known(task.id, nowMs);
   if (!w) return null;
   if (task.phase === 'COMPLETE') { waits.delete(task.id); return null; }
+  // The move that report itself makes (report-phase.ts), after its status was read, gives the wait a new time, not a new wait.
+  const r = task.status_report, own = r?.own_move, moved = task.phase_changed_at;
+  if (!w.open && moved && r?.at === w.settledBy && own?.report === r?.at && own?.moved === moved && !w.times.includes(moved)) return keepTime(w, moved);
   // Its status may still read as it did before the turn: only a report written since, once the turn is over, counts.
   if (!w.open || task.phase === 'IN_PROGRESS' || task.status_report?.at === w.reportAt) return null;
   const reported = !!task.phase_changed_at && reportIsCurrent({ report: task.status_report, phaseChangedAt: task.phase_changed_at });
   const work = workStatusOf(task);
   if (!reported || !work || work.state === 'working' || task.user_status?.transient) return null;
+  // And only the status read from that report says on whom it waits (user-status.ts words: it carries its report's time). One
+  // read between the turn's phase move and its report says "not started" or "a message" (2026-12-26: the wait was forgotten on it).
+  if (task.user_status?.at !== r?.at) return null;
   if (!onItsLead(task) || asksOf(task) !== w.asks) { waits.delete(task.id); return null; }
   const now = task.phase_changed_at!;
   if (w.times.includes(now)) return null; // the row as it was before the turn's own phase move
-  w.times = [...w.times, now].slice(-MAX_TIMES);
   w.open = false;
+  w.settledBy = r?.at;
+  return keepTime(w, now);
+}
+function keepTime(w: OneWait, time: string): string[] {
+  w.times = [...w.times, time].slice(-MAX_TIMES);
   return w.times;
 }
 

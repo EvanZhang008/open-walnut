@@ -36,8 +36,15 @@ const LEAD_WAIT = { state: 'waiting', kind: 'lead', waitingOn: 'Its lead, to che
 /** Its turn ends, its report comes: it waits on its lead. */
 const endOnLead = (report: Partial<NonNullable<Task['status_report']>> = {}) => {
   move({ phase: 'NEED_ACTION', user_status: { state: 'working', at: stamp() } })
-  move({ phase_changed_at: worker().phase_changed_at, status_report: { state: 'done', now: `Done at ${stamp()}`, at: stamp(), ...report } as Task['status_report'], user_status: { ...LEAD_WAIT!, at: stamp() } })
+  reportLands(report)
+  statusRead()
 }
+/** Its report is stored; the status on the row is still the one read before it. */
+const reportLands = (report: Partial<NonNullable<Task['status_report']>> = {}) =>
+  move({ phase_changed_at: worker().phase_changed_at, status_report: { state: 'done', now: `Done at ${stamp()}`, at: stamp(), ...report } as Task['status_report'] })
+/** The status is read from the row as it is now: it carries its report's time, as every one does (user-status.ts words). */
+const statusRead = (status: Partial<NonNullable<Task['user_status']>> = LEAD_WAIT!) =>
+  move({ phase_changed_at: worker().phase_changed_at, user_status: { ...status, at: worker().status_report!.at } as Task['user_status'] })
 /** A message into it, as every send reaches phase.ts, then the turn it opens. */
 async function turn(source: string): Promise<void> {
   await adoptOnInput(worker().id, source, 'test', worker())
@@ -89,6 +96,35 @@ describe('turns the task opened itself', () => {
     expect(await listed()).toBe(false)
   })
 
+  // 2026-12-26, seen on a busy host: the status was read between the turn's phase move and its report, so it said "not started"
+  // from the report before; the new report was judged by it, the wait was forgotten, and the lead was woken for it again.
+  it.each([
+    ['of the report before', { state: 'waiting', kind: 'not-started', waitingOn: 'Not started yet' }, true],
+    ['with no report of its own', { state: 'waiting', kind: 'other', waitingOn: 'A message (parked with no clock or watch)' }, false],
+  ] as const)('a status read between the turn\'s end and its report, %s, does not end the wait', async (_what, status, dated) => {
+    await turn('routine-trigger')
+    move({ phase: 'WAITING' })
+    if (dated) statusRead(status)
+    else move({ phase_changed_at: worker().phase_changed_at, user_status: { ...status } as Task['user_status'] })
+    reportLands()
+    expect(await listed(), 'its status is not read yet').toBe(false)
+    statusRead()
+    expect(await listed()).toBe(false)
+    await settled()
+  })
+
+  it('the phase move its own report makes is the same wait, also when the status was read before the move', async () => {
+    await turn('routine-trigger')
+    move({ phase: 'NEED_ACTION' })
+    reportLands()
+    statusRead()
+    // The report's own move, seconds later (report-phase.ts applyReportPhase), marked on it (user-status.ts reportWithOwnMove).
+    const at = stamp(), report = worker().status_report!
+    move({ phase: 'WAITING', phase_changed_at: at, status_report: { ...report, own_move: { moved: at, report: report.at } } as Task['status_report'] })
+    expect(await listed()).toBe(false)
+    await settled()
+  })
+
   it('a fire into the turn another fire opened changes nothing', async () => {
     await turn('routine-trigger')
     await adoptOnInput('w-1', 'routine-trigger', 'test', worker())
@@ -130,7 +166,9 @@ describe('every other way to a wait on the lead is a new one', () => {
 
   it('it waited on something else in between', async () => {
     await turn('routine-trigger')
-    move({ phase: 'WAITING', status_report: { state: 'waiting', at: new Date(clock + 120_000).toISOString() } as Task['status_report'], user_status: { state: 'waiting', kind: 'outside', waitingOn: 'CI', at: stamp() } as Task['user_status'] })
+    move({ phase: 'WAITING' })
+    reportLands({ state: 'waiting' })
+    statusRead({ state: 'waiting', kind: 'outside', waitingOn: 'CI' })
     await turn('routine-trigger')
     endOnLead()
     expect(await listed()).toBe(true)

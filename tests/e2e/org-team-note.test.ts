@@ -260,7 +260,8 @@ describe('what reaches the lead without a message from anyone', () => {
     } finally {
       doors.setOutwardDoorChecker(null)
     }
-    expect(asked).toEqual([`session-wake lead-wait:${leadId}`])
+    // Other doors may be asked meanwhile (an upload of a task to the companion): only a wake counts here.
+    expect(asked.filter((a) => a.startsWith('session-wake '))).toEqual([`session-wake lead-wait:${leadId}`])
     expect((await getQueue(LEAD_SID)).find((m) => m.message.includes('Waiting on you:'))).toBeUndefined()
     // With it, the same wake goes, once.
     expect(await tellLead(leadId)).toBe(true)
