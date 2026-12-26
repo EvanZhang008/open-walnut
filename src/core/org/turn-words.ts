@@ -16,7 +16,10 @@ import { plainStateLine } from '../../lib/card-merge-line.js';
 import { cardsNow, lineSlot, mergeDoneAlready, saysTheDecision } from './reply-card-decision.js';
 import { REPLY_PART_MAX, replyPartText } from './reply-part.js';
 import { mergeLineRefused } from './thread-agent-files-switch.js';
-import { threadIdNow, type ThreadsFile } from './threads-model.js';
+import { Edit } from './thread-requests-edit.js';
+import { validateSaid } from './thread-requests-said.js';
+import { threadIdNow, type OrgThread, type ThreadsFile } from './threads-model.js';
+import { says } from './thread-text-stands.js';
 
 /** One line of the turn, as the threads were before its merges: its message (`msg`) and its place in the turn (`at`). */
 export interface TurnLine { c: CardTag; msg: number; at: number }
@@ -144,25 +147,101 @@ function saysOfAll(into: CardTag, on: readonly TurnPiece[]): Partial<CardTag> {
   return on.some((p) => isNews(p) || (!p.c.merge && (p.c.state === 'done' || p.c.state === 'needs'))) ? { update: true } : {};
 }
 
+/** Whether a line names Requests for its words (continues, replaces), one of the thread's or not. */
+const names = (c: Partial<CardTag>): boolean => !!c.continues?.length || !!c.replaces;
+/**
+ * The place a line's words take on `t`, as one key; '' for a line that names none, or none `t` takes (validateSaid): a
+ * refused place is no place, so those words belong with the ones that name none. As written on a thread not known here.
+ * `endedAt`: the turn's end. A correction names a reply said before it, so the same end read again reads as it did.
+ */
+function placeKey(c: CardTag, t: OrgThread | undefined, endedAt = ''): string {
+  if (!names(c)) return '';
+  if (!t || t.movedTo) return JSON.stringify([[...(c.continues ?? [])].sort((a, b) => a - b), c.replaces ?? null]);
+  const had = <T extends object>(x: T): T => ({ ...x, replies: (x as { replies?: Array<{ at: string }> }).replies?.filter((r) => r.at < endedAt) });
+  const then = c.replaces && endedAt ? { ...t, messages: t.messages.map(had), ...(t.opener ? { opener: had(t.opener) } : {}) } : t;
+  const { place } = validateSaid(new Edit(then), { thread: t.id, kind: 'answer', ...(c.continues ? { reqs: c.continues } : {}), ...(c.replaces ? { replaces: c.replaces } : {}) }, undefined, () => new Map());
+  return place ? JSON.stringify(place) : '';
+}
+/** Words that only tell how the work goes: they have no place of their own. */
+const onlyTells = (c: CardTag): boolean => (c.state === 'working' || c.state === 'waiting') && !c.update;
+/** What the lines say of the Requests, their words' and his newest message's, the last one's of each; every number a line continues, so one that is none is told. */
+function saidOfRequests(on: readonly TurnPiece[]): Partial<CardTag> {
+  const continues = [...new Set(on.flatMap((p) => p.c.continues ?? []))];
+  const all = on.map(({ c: { replaces, same, follows, asks, request, requestTitle, requestAbout } }) => Object.fromEntries(Object.entries({ replaces, same, follows, asks, request, requestTitle, requestAbout }).filter(([, v]) => v !== undefined)));
+  return Object.assign({}, ...all, continues.length ? { continues } : {});
+}
+
+/**
+ * The turn's words on one thread (`t`; `on`: its pieces, in order) by the Request each line names, or null when no line
+ * names one, as nearly always. A turn is one line per thread, its last one's, so an earlier line's continues was lost and its
+ * words went where the last line's did (2026-12-26: a late result for #28, then the answer to #80, were one reply under
+ * neither; and a result named for #36, then a plain line, went to his newest question). The last group is the line's own.
+ *  - A line that names none and has a result is for his newest question: a place of its own.
+ *  - One that only tells, or says again what a named line said, goes with that line.
+ * A decision, a close and a merge's words are never taken apart: they are the line's own. Pure.
+ */
+function byRequest(on: readonly TurnPiece[], t: OrgThread | undefined, endedAt?: string): TurnPiece[][] | null {
+  if (!on.some((p) => names(p.c)) || !on.every((p) => ownPiece(p) && !closesNow(p.c))) return null;
+  let groups: Array<{ key: string; on: TurnPiece[] }> = [], lead: TurnPiece[] = [];
+  for (const p of on) {
+    const key = placeKey(p.c, t, endedAt), last = groups.at(-1);
+    const again = groups.find((g) => (!key || !g.key) && g.on.some((x) => says(x.text, p.text) || says(p.text, x.text)));
+    const its = again ?? (key || !onlyTells(p.c) ? groups.find((g) => g.key === key) : last);
+    if (!its && !key && onlyTells(p.c)) { lead.push(p); continue; }
+    if (its) groups = [...groups.filter((g) => g !== its), { key: its.key || key, on: [...its.on, p] }];
+    else { groups.push({ key, on: [...lead, p] }); lead = []; }
+  }
+  if (!groups.length || groups.slice(0, -1).some((g) => g.on.some((p) => p.c.state === 'needs'))) return null;
+  groups.at(-1)!.on.push(...lead);
+  return groups.map((g) => g.on);
+}
+
+/** The turn's answer for one Request, beside the line written: its words with what their lines say of them. */
+function besideLine(on: readonly TurnPiece[]): CardTag {
+  const { c } = on.at(-1)!;
+  return { thread: c.thread, state: c.state, ...(c.update ? { update: true as const } : {}), ...saysOfAll(c, on), ...saidOfRequests(on), ...joined(on) };
+}
+
+/** The line written on the thread, with the place its words (`on`) name and the turn's other answers there. What it says of his newest message itself comes first. */
+function withPlace(c: CardTag, on: readonly TurnPiece[], others: ReadonlyArray<readonly TurnPiece[]>): CardTag {
+  const its = saidOfRequests(on), { continues, replaces } = names(its) ? its : c;
+  const { continues: _c, replaces: _r, ...rest } = c;
+  return { ...its, ...rest, ...(continues ? { continues } : {}), ...(replaces ? { replaces } : {}), ...(others.length ? { also: others.map(besideLine) } : {}) };
+}
+
+/** `c`, a line for `t` that was read before `t` was known (another task holds it), with the turn's answers there by the Requests `t` has. Pure. */
+export function placedOn(t: OrgThread, c: CardTag, endedAt?: string): CardTag {
+  if (!c.also) return c;
+  const { also, ...line } = c, own = replyPartText(c.part);
+  const pieces = [...also, line].flatMap((x, at): TurnPiece[] => { const text = replyPartText(x.part); return text ? [{ c: { ...x, thread: t.id }, msg: 0, at, to: t.id, text }] : []; });
+  const groups = byRequest(pieces, t, endedAt);
+  if (!groups) return c;
+  if (!own) return { ...line, also: groups.map(besideLine) };
+  const on = groups.at(-1)!;
+  return { ...withPlace(line, on, groups.slice(0, -1)), ...saysOfAll(line, on), ...joined(on) };
+}
+
 /**
  * `cards` (the lines to write, one per thread besides its merge lines) with the turn's words: each line has every piece
  * that lands on its thread, whatever its state. Pieces that land where no line takes them (takesTurnWords: a decision with
  * no words of its own keeps the description it has; no line at all) are one line of that thread with no state, his
  * question's answer and nothing else. A close on his words ends what the turn's earlier lines of its thread said: it is
  * made, and files those words with its own (CardTag `close` files). Words of another thread that meet a close file no
- * part: `dropped` names them. Pure.
+ * part: `dropped` names them. Words the turn gave for other Requests than the line's stand apart (byRequest, CardTag `also`),
+ * all of them beside a line that takes no words. Pure.
  */
-export function cardsWithWords(after: ThreadsFile, cards: readonly CardTag[], lines: readonly TurnLine[], merged?: ReadonlySet<string>): { cards: CardTag[]; dropped: Array<{ thread: string; under: string }> } {
-  const out = [...cards];
+export function cardsWithWords(after: ThreadsFile, cards: readonly CardTag[], lines: readonly TurnLine[], merged?: ReadonlySet<string>, endedAt?: string): { cards: CardTag[]; dropped: Array<{ thread: string; under: string }> } {
+  const out: CardTag[] = cards.map((c) => { if (!c.also) return c; const { also: _also, ...line } = c; return line; });
   const dropped: Array<{ thread: string; under: string }> = [];
   const pieces = turnPieces(after, lines, cards, merged);
   for (const to of new Set(pieces.map((p) => p.to))) {
-    const on = pieces.filter((p) => p.to === to);
+    const every = pieces.filter((p) => p.to === to), groups = byRequest(every, after.threads.find((t) => t.id === to), endedAt);
+    const on = groups?.at(-1) ?? every;
     const own = on.filter(ownPiece);
     const others = on.filter((p) => !ownPiece(p));
     const line = (stated: boolean) => cards.findIndex((c) => !c.merge && c.thread === to && !!c.state === stated);
     const [k, bare] = line(true) >= 0 ? [line(true), line(false)] : [line(false), -1];
-    const into = cards[k];
+    const into = out[k] && groups ? withPlace(out[k]!, on, groups.slice(0, -1)) : out[k];
     if (into && closesNow(into)) {
       for (const thread of new Set(others.map((p) => p.c.thread))) dropped.push({ thread, under: to });
       if (own.some((p) => !closesNow(p.c))) out[k] = { ...into, ...joined(own), close: 'files' };
@@ -175,6 +254,7 @@ export function cardsWithWords(after: ThreadsFile, cards: readonly CardTag[], li
       const { turnTotal: _t, ...rest } = into;
       out[k] = { ...rest, ...saysOfAll(into, on), ...joined(on), ...(into.state ? {} : carried) };
     } else if (into || others.length) {
+      if (into && groups) { out[k] = { ...out[k]!, also: groups.map(besideLine) }; continue; }
       const words: CardTag = { thread: to, ...joined(on), ...carried };
       if (bare >= 0) out[bare] = words;
       else out.push(words);

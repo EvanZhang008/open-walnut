@@ -73,7 +73,7 @@ type Filing = ReplyEvent & { now?: true; to?: number; named?: true };
  * place (reply-part-answers.ts, fate unsure): the rule's too. A result said done holds nothing new for
  * him: stored acknowledged, at the write's time `at`. Pure.
  */
-function kindSaid(said: SaidLine | null, guess: ReplySays, at: string, interim = false): ReplySays & { said?: true; acted?: ThreadReply['acted'] } {
+export function kindSaid(said: SaidLine | null, guess: ReplySays, at: string, interim = false): ReplySays & { said?: true; acted?: ThreadReply['acted'] } {
   if (!said || said.kind === 'ask' || guess.kind === 'ask') return guess;
   // Done over words that only hold the work (the Done check read them as handed on): no news for him either way.
   if (interim && said.kind === 'answer') return said.done ? { ...TOLD, said: true } : guess;
@@ -879,7 +879,7 @@ function findLast<T>(xs: readonly T[], f: (x: T) => boolean): number { for (let 
  * only then; with it off the mark is kept and ignored, so every kind follows today's rule. `post`: the
  * thread's first post, when this is its request.
  */
-function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidOn: boolean, his: () => readonly string[], post?: { text: string; at: string }): void {
+export function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidOn: boolean, his: () => readonly string[], post?: { text: string; at: string }): void {
   const merged = (r: ThreadReply): ReplySays => mergedSays(saidOn ? r : { kind: r.kind, told: r.told }, ev);
   const { now, to, named: _named, ...whole } = filing;
   // Capped like an answer slot (the chat keeps the whole reply).
@@ -987,7 +987,8 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
       const part = (r: ThreadReply): boolean => (here(r) ? partOf(r.text, ev.text) && (sameSession(r, ev) || sameWrite(r, ev))
         : to === undefined ? sameSession(r, ev) && grewFrom(r.text, ev.text) : sameWrite(r, ev) && partOf(r.text, ev.text));
       let i = findLast(replies, (r) => open(r) && part(r));
-      if (i < 0) i = findLast(replies, (r) => (r.kind === 'ask' ? !actedOn(r) && !isOpenerCopy(r) && (here(r) || !carriesWords(r)) : open(r) && here(r)) && sameWrite(r, ev) && !rewordsPost(r) && !heldBeside(r, ev) && fits(r, ev));
+      // A correction is a reply of its own, beside the one it corrects, though one turn said both.
+      if (i < 0) i = findLast(replies, (r) => !(ev.corrects && r.name === ev.replaces) && (r.kind === 'ask' ? !actedOn(r) && !isOpenerCopy(r) && (here(r) || !carriesWords(r)) : open(r) && here(r)) && sameWrite(r, ev) && !rewordsPost(r) && !heldBeside(r, ev) && fits(r, ev));
       if (i >= 0) merge(i);
       // The question that waits there says these words already (a line's words went into it): stored once.
       else if (!replies.some((r) => r.kind === 'ask' && !actedOn(r) && here(r) && sameSession(r, ev) && standsIn(ev.text, r.text))) append();

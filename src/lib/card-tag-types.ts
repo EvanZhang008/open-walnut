@@ -94,6 +94,11 @@ export interface CardTag {
    * messages, were this many characters and `part` holds them cut to the card's cap (the newest whole).
    */
   turnTotal?: number;
+  /**
+   * Set by core/org/turn-words.ts cardsWithWords only: what the turn's earlier lines of this thread said for other Requests
+   * than this line's, each with its own words and the Request it names. Each is a reply of its own there.
+   */
+  also?: CardTag[];
   /** Set by core/org/turn-words.ts cardsWithWords only, on a close that ends what earlier lines of its thread said this turn: this line's words, theirs too, are filed with it. */
   close?: 'files';
   /**

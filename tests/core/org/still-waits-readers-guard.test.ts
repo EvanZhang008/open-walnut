@@ -78,6 +78,7 @@ const THROUGH: Record<string, { field: RegExp; setBy: string; set: RegExp }> = {
 const RECORD: Record<string, string> = {
   'src/core/org/ask-threads.ts': 'closes an ask thread nothing is owed on: a state move',
   'src/core/org/reply-part-answers.ts': 'a writer: which of his messages a turn\'s part is filed under',
+  'src/core/org/thread-requests-also.ts': 'a writer: which of his messages a turn\'s answer to another Request is filed under',
   'src/core/org/reply-part.ts': 'a writer: whether a part is the newest message\'s answer',
   'src/core/org/thread-answer-write.ts': 'a writer: what a new answer may replace',
   'src/core/org/organize/merge.action.ts': 'a merge decision (his Apply of an Organize proposal): it moves data, so it reads the record',

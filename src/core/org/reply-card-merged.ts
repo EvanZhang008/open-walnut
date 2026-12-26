@@ -62,7 +62,7 @@ function withSaidOf(into: CardTag, from: CardTag): CardTag {
  * them, `cards` in the order given. `untitled`: the moved lines that titled a Request, which is written on none. `dropped`: what no line takes (words meeting a close on his words, a
  * summary with no words of the reply), told once by the caller. Pure.
  */
-export function linesAfterMerges(after: ThreadsFile, cards: readonly CardTag[], merged: ReadonlySet<string>, lines: readonly TurnLine[] = linesInOrder(cards)): { cards: CardTag[]; dropped: Array<{ thread: string; under: string }>; untitled?: CardTag[] } {
+export function linesAfterMerges(after: ThreadsFile, cards: readonly CardTag[], merged: ReadonlySet<string>, lines: readonly TurnLine[] = linesInOrder(cards), endedAt?: string): { cards: CardTag[]; dropped: Array<{ thread: string; under: string }>; untitled?: CardTag[] } {
   const target = (c: CardTag): string | undefined => {
     if (!plainStateLine(c) || !merged.has(c.thread)) return undefined;
     const to = threadIdNow(after, c.thread);
@@ -86,7 +86,7 @@ export function linesAfterMerges(after: ThreadsFile, cards: readonly CardTag[], 
     if (replyPartText(moved.part) ? takesTurnWords(into) : plainStateLine(into) && !worded(into)) out[k] = withSaidOf(into, moved);
     else if (!replyPartText(moved.part)) dropped.push({ thread: c.thread, under: to });
   });
-  const said = cardsWithWords(after, out.filter((c): c is CardTag => !!c), lines, merged);
+  const said = cardsWithWords(after, out.filter((c): c is CardTag => !!c), lines, merged, endedAt);
   return { cards: said.cards, dropped: [...dropped, ...said.dropped], ...(untitled.length ? { untitled } : {}) };
 }
 
@@ -102,7 +102,7 @@ export function linesAfterMerges(after: ThreadsFile, cards: readonly CardTag[], 
  * the turn's answer nowhere). A decision the line carried (`rides`) is its own thread's too: his message stays there, so
  * he is asked there, never on the target he did not write in. Pure but for `refuse`.
  */
-export function turnWordsNow(file: ThreadsFile, given: readonly CardTag[], reads: ReadonlyArray<{ cards: readonly CardTag[] }>, refuse: (...rs: LineRefusal[]) => void): CardTag[] {
+export function turnWordsNow(file: ThreadsFile, given: readonly CardTag[], reads: ReadonlyArray<{ cards: readonly CardTag[] }>, refuse: (...rs: LineRefusal[]) => void, endedAt?: string): CardTag[] {
   const lines = withGivenWords(file, turnLines(file, reads), given, reads.length);
   const off = given.filter(mergeLineRefused);
   const refused = new Map(off.map((c) => [c.thread, c.merge]));
@@ -113,7 +113,7 @@ export function turnWordsNow(file: ThreadsFile, given: readonly CardTag[], reads
     if (c.rides && mergeDoneAlready(file, { thread: c.rides, merge: c.thread })) return [unridden(c, c.thread)];
     return [c.rides && refused.get(c.rides) === c.thread ? unridden(c, c.rides) : c];
   });
-  const now = cardsWithWords(file, cards, lines);
+  const now = cardsWithWords(file, cards, lines, undefined, endedAt);
   refuse(...now.dropped.filter((d) => !refused.has(d.thread)).map(droppedOnMerge));
   for (const c of off) {
     const words = lines.some((l) => l.c.thread === c.thread && !l.c.state && replyPartText(l.c.part));
@@ -136,7 +136,7 @@ export const droppedOnMerge = (d: { thread: string; under: string }): LineRefusa
  * lines by message (turnLines, read before the merges). Words cut to what a card holds are told here for a line no
  * state write tells (reply-card.ts cardLines tells its own): a decision's, and an answer's with no state.
  */
-export async function afterMerges(taskId: string, given: readonly CardTag[], every: readonly CardTag[], merged: ReadonlySet<string>, refuse: (...rs: LineRefusal[]) => void, lines?: readonly TurnLine[], unridden: ReadonlySet<string> = new Set()): Promise<{ cards: CardTag[]; all: CardTag[] }> {
+export async function afterMerges(taskId: string, given: readonly CardTag[], every: readonly CardTag[], merged: ReadonlySet<string>, refuse: (...rs: LineRefusal[]) => void, lines?: readonly TurnLine[], unridden: ReadonlySet<string> = new Set(), endedAt?: string): Promise<{ cards: CardTag[]; all: CardTag[] }> {
   // A decision a merge line carried whose merge did not go through here (writeMerges `unridden`) is not written.
   const [rode, all] = [given, every].map((cs) => cs.filter((c) => !c.rides || !unridden.has(c.rides)));
   // A line through a merged id writes no title, and one kept apart nothing; its words still file from `all` (reply-card-named.ts).
@@ -147,9 +147,9 @@ export async function afterMerges(taskId: string, given: readonly CardTag[], eve
   };
   if (!merged.size && !cards.some((c) => c.merge)) return told({ cards: [...cards], all: [...all!] });
   const after = await (await import('./threads-store.js')).readThreads(taskId);
-  const now = linesAfterMerges(after, cards, merged, lines);
+  const now = linesAfterMerges(after, cards, merged, lines, endedAt);
   refuse(...now.dropped.filter((d) => merged.has(d.thread)).map(droppedOnMerge), ...(now.untitled ?? []).map((c) => refusal.unread(namedRequestWhy(c), c.thread)));
-  return told({ cards: now.cards, all: linesAfterMerges(after, all!, merged, lines).cards });
+  return told({ cards: now.cards, all: linesAfterMerges(after, all!, merged, lines, endedAt).cards });
 }
 
 /**

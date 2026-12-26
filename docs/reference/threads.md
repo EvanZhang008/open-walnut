@@ -484,6 +484,12 @@ yet. "Every experiment on" turns it on.
   refuses is dropped, the reply filed by the rule, and the session told once at the turn's end
   (one riding item per attribute). A refused place reaches the turn's end through each door's
   explicit list (`WriteOpts.saidOut`).
+  A turn is one line per card, its last one's, but each answer keeps the place its own line names: those for other
+  Requests than that line's ride with it (`CardTag.also`, `turn-words.ts` byRequest) and are filed as replies of their own,
+  before that line is written (`thread-requests-also.ts`). They are of the turn's end: a message he sent since is answered by
+  none of them, and an end read twice files them once. A result that names none, or a place the card does not take, is for his
+  newest question; a progress word, or the same words again, goes with the line before it (2026-12-26: two late results were one reply under neither Request).
+  The same on a card another task holds, with what the line says of his Requests (`request`, `same`, `follows`).
   It acts only with the reply as the card in force (`threads_reply_is_card`;
   `reply-is-card-switch.ts` `replyIsCardNow`, which both the line reader and the store read): with the
   card a separate summary, the chat's answer read files the whole reply under the message the turn

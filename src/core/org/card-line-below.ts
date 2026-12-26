@@ -16,12 +16,14 @@
  * notOpenReason). The names say "below" for where this began (threads_explicit_open: a lead's line on
  * its task below).
  */
+import { readBefore } from './reply-turn-read.js';
 import { writtenByTurn } from './turn-wrote.js';
 import { replyPartText } from './reply-part.js';
 import { saidLinesNow, type SaidLine } from './reply-said.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { type SaidRefusal } from './thread-requests-said.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
+import { saysOfHis, writeRequestWords } from './request-words-write.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { noteLineWrote, type TurnBound } from './reply-card-op.js';
 import { movedAway, threadIdNow, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
@@ -29,7 +31,8 @@ import { closedWhy, closeReply, closesNow, needsPatch, notOpenReason } from './r
 import { mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.js';
 import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { descriptionOf } from './thread-reply-view.js';
-import { carrierOf } from './turn-words.js';
+import { ownPlaces, writeAlso } from './thread-requests-also.js';
+import { carrierOf, placedOn } from './turn-words.js';
 import { untilError } from './reply-card-until.js';
 import { hisSnoozeNote, snoozeRaisedNote } from './thread-snooze-times.js';
 import { defaultWaitWords, waitNote } from './thread-wait-time.js';
@@ -126,6 +129,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
   const by = `task:${task.id}` as const;
   const mark = { sid: sessionId, at: opts.at ?? new Date().toISOString() };
   const now = opts.at ? Date.parse(opts.at) : Date.now();
+  const readTo = readBefore(sessionId); // this turn's own reading is noted once its lines are written
   const taken = new Set<CardTag>();
   // What a merge there carried: its words, filed as his answer on the thread it went into, and a decision it carried, written there (as reply-card-merged.ts writeMerges does on this node).
   const after: CardTag[] = [];
@@ -134,11 +138,12 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
     if (rider) { taken.add(rider); after.push((({ rides: _r, ...d }) => d as CardTag)(rider)); }
     if (replyPartText(c.part)) after.push(carrierOf(c, c.merge!));
   };
-  for (const c of foreign) {
-    const hit = holders.get(c.thread);
+  for (const given of foreign) {
+    const hit = holders.get(given.thread);
     if (!hit) continue;
-    taken.add(c);
+    taken.add(given);
     const { node, thread: t } = hit;
+    let c = placedOn(t, given, mark.at);
     if (opts.outrun) { refuse(refusal.gone(c, `${c.thread} is on the Threads of ${node}, and this turn's end was read after a newer one: its line was not written there; give it again in your next reply if it still stands`, false)); continue; }
     const no = belowRefusal(t, c);
     if (no) { refuse(refusal.gone(c, no.why, true, no.standing)); continue; }
@@ -147,6 +152,8 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
       const hisWords = c.words ? await elsewhere.hisWordsOn(task.id, c.words) : undefined;
       // What the line says of its reply goes with the write (saidThere): without it the store guessed news from the length.
       const saidOut: SaidRefusal[] = [];
+      // The turn's answers there for other Requests than the line's: before it, or after a line that opens a closed card.
+      const alsoOpened = await writtenByTurn(mark, () => writeAlso(node, [{ ...c, thread: t.id }], mark.at, { said: saidOut }, { newsOnly: true, ...(readTo ? { readTo } : {}) }));
       if (c.merge) {
         const file = await store.readThreads(node);
         const intoId = threadIdNow(file, c.merge);
@@ -166,7 +173,8 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
       } else {
         const wrong = c.until ? untilError(c.until, mark.at) : null;
         const patch = belowPatchOn(t, wrong ? { ...c, until: undefined } : c, opts.op);
-        if (!patch || !Object.keys(patch).length) continue;
+        if (!patch || !Object.keys(patch).length) { await writtenByTurn(mark, alsoOpened); refuse(...saidOut.map(refusal.said)); continue; }
+        if (c.also) [c] = ownPlaces((await store.readThreads(node)).threads, [{ ...c, thread: t.id }], mark.at, saidOut) as [CardTag];
         const said = saidThere(c, t.id, !!patch.reply);
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, patch, by, source, { author: true, ...(said ? { said, saidOut } : {}) }));
         if (c.state === 'needs') noteLineWrote([after]);
@@ -176,6 +184,9 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         if (raised) refuse(refusal.shortUntil(c, raised));
         const his = hisSnoozeNote(after, patch.snooze, by);
         if (his) refuse(refusal.hisSnooze(c, his));
+        await writtenByTurn(mark, alsoOpened);
+        // What the line says of his newest message there (its title, the question it asks again), as on the writer's own card.
+        if (saysOfHis(c)) saidOut.push(...await writtenByTurn(mark, () => writeRequestWords(node, [{ ...c, thread: t.id }], (_t, m) => Date.parse(m.at) <= Date.parse(mark.at))));
         await tellHolder(node, task.id, t, after);
       }
       refuse(...saidOut.map(refusal.said));

@@ -55,6 +55,10 @@ export function withRequestWords(t: OrgThread, said: RequestWords, saw: Saw, hom
   return { t: now, refused };
 }
 
+/** Whether a line groups or titles his messages, itself or by what it holds for another Request. */
+const titlesOrGroups = (c: RequestWords): boolean => !!c.same || !!c.follows || titles(c);
+export const saysOfHis = (c: CardTag): boolean => [c, ...(c.also ?? [])].some(titlesOrGroups);
+
 /** Whether a line titles a Request. */
 const titles = (c: RequestWords): boolean => c.request !== undefined || !!c.requestAbout || !!c.asks;
 
@@ -197,7 +201,9 @@ const isWhy = (x: OrgThread | Why): x is Why => 'why' in x && 'code' in x;
 /** Write what the turn's lines say of his messages, each line once (the last line naming a thread wins); answers what was refused. `closing`: the threads this turn's lines closed. */
 export async function writeRequestWords(taskId: string, cards: readonly CardTag[], saw: Saw, closing: ReadonlySet<string> = new Set()): Promise<SaidRefusal[]> {
   if (!requestResponseNow()) return [];
-  const by = new Map(cards.filter((c) => (c.same || c.follows || titles(c)) && !c.merge).map((c) => [c.thread, c]));
+  // The last line of each thread, after what the turn said there for other Requests (CardTag `also`).
+  const by = [...new Map(cards.filter((c) => saysOfHis(c) && !c.merge).map((c) => [c.thread, c])).entries()]
+    .flatMap(([thread, c]) => [...(c.also ?? []), c].filter(titlesOrGroups).map((x) => [thread, x] as const));
   const refused: SaidRefusal[] = [];
   const { writeThreadsFor } = await import('./threads-store.js');
   for (const [thread, said] of by) {

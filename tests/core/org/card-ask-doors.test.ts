@@ -23,6 +23,7 @@ const DOORS: Array<[string, string]> = [
   ['core/human-inbox/letter-to-thread.ts: patchThread({ reply, ...(hit.state === \'needs\' ? { decision: \'same\' as c)', ASKED],
   ['core/org/card-line-below.ts: patchThread(patch)', 'a line on a thread another node holds, never while it waits on him and never a decision line (card-line-below.ts belowPatch drops needs); no ask read, which goes with threads_card_full like its card-full read (card-full-doors.test.ts)'],
   ['core/org/thread-merge-back.ts: writeThreadsFor((cur) => ...)', 'the Undo of a merge: each thread gets back the summary it held before the merge, words read when they were written; no session writes one here'],
+  ['core/org/thread-requests-also.ts: writeThreadsFor((cur) => ...)', 'files the reply\'s own words for another of his Requests as the answer under that message: he saw them in the chat, and no card moves to needs'],
   ['core/org/request-words-write.ts: writeThreadsFor((cur) => ...)', 'what a line says of his own message (the question in one line, the earlier question it repeats or goes on from): written on his message alone (withRequestWords), never a summary or a state; the scan reads the word in its comment, "reply-card.ts"'],
   ['core/org/reply-card-decision.ts: openNodeThread(input)', NEEDS],
   ['core/org/reply-card-decision.ts: openNodeThreadChecks(input)', NEEDS],
