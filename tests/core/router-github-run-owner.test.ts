@@ -391,6 +391,15 @@ describe('routeNamedOwners (the wake\'s first step)', () => {
     expect(await pass('610', own('610'), { total_count: 2, jobs: [waited, ...jobs(200, 2, ['failure']).jobs] })).toEqual([expect.objectContaining({ taskId: UUID })])
   })
 
+  // "Fresh Mac join", 2026-12-26: each cancelled attempt was run again before its mail was read.
+  it('reads past a rerun still going, which mails its own end, and never past a failure before it', async () => {
+    const rerun = (first: string) => ({ total_count: 3, jobs: [...jobs(100, 1, ['success', first]).jobs, ...jobs(200, 2, [null]).jobs] })
+    expect(await pass('611', gate('611'), rerun('cancelled'), GATE_SUBJECT)).toEqual([expect.objectContaining({ notRouted: true, keepInMail: true })])
+    expect(await pass('612', own('612'), rerun('failure'))).toEqual([expect.objectContaining({ taskId: UUID })])
+    // A run whose first attempt is all that goes on has said nothing yet.
+    expect(await pass('613', own('613'), jobList(null))).toEqual([expect.objectContaining({ taskId: UUID })])
+  })
+
   it('takes only a GitHub run address as a run that was read', () => {
     expect(runUrlOf(` ${runUrl('9')} `)).toBe(runUrl('9'))
     for (const bad of [undefined, 9, '', 'https://example.invalid/a/b/actions/runs/9', `${runUrl('9')}/job/1`, `https://github.com/${REPO}/pull/9`]) expect(runUrlOf(bad)).toBeNull()

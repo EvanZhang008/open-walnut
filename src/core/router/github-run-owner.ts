@@ -249,7 +249,9 @@ export function runReadBy(runUrl: string, now = Date.now()): string | undefined 
  * - Every job that did not pass was only cancelled (by someone, or because GitHub had no runner for
  *   it) and no job was skipped: nothing failed, and nothing that was to follow was left out. A release
  *   whose build is cancelled skips its publish job, so somebody has to start it again and the mail
- *   goes on; so does one with a failure or a time limit among its jobs.
+ *   goes on; so does one with a failure or a time limit among its jobs. A rerun still going is no part
+ *   of this mail: how it ends comes in a mail of its own (2026-12-26: a run rerun by itself after each
+ *   cancel started a router turn for each of its first four mails).
  * A run GitHub does not answer for, or describes as another than the mail does, is never one of these,
  * and a run that was run again is never the read one: a failure nobody saw must not stay in the mailbox.
  */
@@ -262,7 +264,8 @@ export async function whyRunNeedsNobody(notice: GithubRunNotice, found: { owner?
   if (found.owner && runReadBy(notice.runUrl, now) === found.owner.taskId && jobs.every((job) => job.attempt === 1)) {
     return `${run}: task ${found.owner.taskId} started it, waited for it and has read its result, so this mail tells it nothing. Left in Mail.`;
   }
-  const unpassed = jobs.filter((job) => !JOB_PASSED.has(job.conclusion));
+  const going = Math.max(...jobs.map((job) => job.attempt));
+  const unpassed = jobs.filter((job) => !JOB_PASSED.has(job.conclusion) && !(job.conclusion === '' && job.attempt === going && going > 1));
   if (jobs.some((job) => job.conclusion === 'skipped') || !await onlyCancelled(notice.repo, unpassed, deps)) return undefined;
   const names = unpassed.slice(0, 3).map((job) => job.name).join(', ').slice(0, 200);
   return `${run}: nothing failed, the only jobs that did not pass were cancelled (${names}${unpassed.length > 3 ? ` and ${unpassed.length - 3} more` : ''}). Left in Mail.`;
