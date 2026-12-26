@@ -213,13 +213,15 @@ describe('the open of a chat whose page is held', () => {
     const sid = await opened(await chat())
     const got = await get(sid)
     expect(link.asks()).toEqual([])
-    expect(got.body.held).toBe(true)
+    // Named, for the page to say while its question goes unanswered.
+    expect(got.body).toMatchObject({ held: true, heldFrom: HOST })
     expect(got.line).toMatchObject({ held: 'used' })
     expect(got.line).not.toHaveProperty('asks')
     expect(got.texts).toEqual(await ofHost(sid))
     link.reset()
     expect((await news(sid, got.body)).body).toMatchObject({ delta: true, messages: [] })
     expect(link.asks()).toHaveLength(1)
+    expect(await get(sid, { tail: '400', turns: '10', loadingOk: '1' }).then((r) => r.body)).not.toHaveProperty('heldFrom')
   })
 
   describe('the page\'s question after it is answered by the host, as served (an answer stands two seconds for the next read)', () => {

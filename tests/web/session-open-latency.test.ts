@@ -598,6 +598,30 @@ describe('the chat-current budgets', () => {
       expect(samples('chatCurrent')).toEqual([1_240]);
     });
 
+    it('what it lacked in before it was drawn itself: current when that is drawn, never at the page\'s own draw', () => {
+      for (const later of [false, true]) {
+        vi.mocked(log.info).mockClear(); budgetRecord.mockClear();
+        const sid = `held-early-${later}`;
+        const h = harness();
+        paints.queue = [];
+        beginSessionOpen(sid, 'home-column');
+        stops.push(observeSessionOpen(h.panel, sid, () => 'claude'));
+        const read = sessionOpenCurrentRecorder(sid);
+        h.show(); h.paint(100); h.paint(116); h.paint(300);
+        const ask = read.held(change, (then) => then())!;
+        h.paint(320); ask.asked('short');
+        // The whole chat may be read for it: the page's own draw comes between.
+        if (!later) ask.read(true, (then) => then());
+        const own = paints.queue!.splice(0, 1);
+        h.paint(340); own[0]!();
+        expect(rows('current')).toEqual([]);
+        if (later) { h.paint(900); ask.read(true, (then) => then()); }
+        const at = later ? 940 : 360;
+        h.paint(at); paints.queue!.splice(0).forEach(run => run());
+        expect(rows('current')).toEqual([expect.objectContaining({ currentMs: at, drawnMs: at, held: true, heldShort: true, heldLandedMs: 300 })]);
+      }
+    });
+
     it('its host did not say: nothing is claimed until a read reaches it', () => {
       const back = heldOpen('held-back');
       back.h.paint(800); back.ask.asked('failed');

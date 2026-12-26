@@ -271,6 +271,8 @@ export interface SessionHistoryResult {
   windowed?: boolean;
   /** The server answered from the page it fetched before the click, with no ask of the chat's host. */
   held?: boolean;
+  /** With `held`: the host's name, for the line that says it is still being read. */
+  heldFrom?: string;
   /** The session's TRUE first user message (server computes it from the full
    *  parse before tail-slicing). The pinned "Initial Prompt" bubble must use
    *  this, never the head of the tail-sliced window. Absent on deltas and on
@@ -362,7 +364,7 @@ export async function fetchSessionHistory(
      *  a copy answers it within a moment (COPY_HELD_READ_MS) and the fresh rows on the next ask. */
     copyOk?: boolean;
     /** A chat's open: a server holding the chat's page, proven to be its host's still, answers it with
-     *  no ask of the host and says so (`held`); the caller asks for what is new once it drew it. */
+     *  no ask of the host and says so (`held`); the caller asks for what is new at once. */
     heldOk?: boolean;
     /** That question (`since`): the host itself answers it, not what the server heard of it moments ago. */
     fromHost?: boolean;
@@ -493,6 +495,7 @@ async function fetchSessionHistoryRaw(
     snapshot?: string;
     windowed?: boolean;
     held?: boolean;
+    heldFrom?: string;
     initialUserText?: string;
     total?: number;
   }>(
@@ -536,7 +539,7 @@ async function fetchSessionHistoryRaw(
     staleReason: res.staleReason,
     ...(typeof res.loading?.from === 'string' ? { loading: { from: res.loading.from } } : {}),
     windowed: res.windowed,
-    ...(res.held ? { held: true } : {}),
+    ...(res.held ? { held: true, heldFrom: res.heldFrom } : {}),
     firstPaintSource: res.firstPaintSource,
     snapshot: res.snapshot,
     initialUserText: res.initialUserText,

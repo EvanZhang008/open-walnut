@@ -68,8 +68,8 @@ describe('the speed budgets are wired', () => {
     // Four that kept the rows they had, and the two of landed(): a read from the host, and one from
     // a page held before the click. Both of the hook's whole reads end in landed().
     expect(answers.length).toBe(6);
-    expect(hook.match(/\blanded\(current, result, before, folded\.messages\);/g)?.length).toBe(2);
-    expect(hook).toMatch(/const change = rowsChange\(before, after, 'current'\);/);
+    expect(hook.match(/\blanded\(current, result, before, folded, [^;]*\);/g)?.length).toBe(2);
+    expect(hook).toMatch(/const change = rowsChange\(before, folded\.messages, 'current'\);/);
     // A held page's repair is drawn when its commit is, like any answer.
     expect(hook).toMatch(/heldPageRef\.current\?\.read\(changed, afterRowsCommit\)/);
     for (const call of answers) expect(call, call).toMatch(/, afterRowsCommit\);$/);

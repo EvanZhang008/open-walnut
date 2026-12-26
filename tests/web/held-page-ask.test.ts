@@ -1,8 +1,8 @@
 /**
  * The page's half of a chat held by the server before the click (core/sessions/history-held-before-click.ts):
- * an open says it takes such an answer, and once it drew one (`held`) asks the host what came since.
- * Nothing new moves nothing on the page; anything new, a row that says something else, or no answer is
- * read on as at a turn's end. A read that rebuilds the chat never takes a held answer.
+ * an open says it takes such an answer, and asks the host at once what came since (`held`). Nothing new
+ * moves nothing on the page; anything new, or a row that says something else, is laid on it from that one
+ * answer. No answer for a moment is said on the page. A read that rebuilds the chat never takes a held answer.
  * Rendered the way tests/web/turn-end-read-hook.test.ts renders the hook.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,6 +18,7 @@ const fake = vi.hoisted(() => ({
   news: [] as Array<(() => unknown)>,
   line: [] as string[],
   down: false,
+  wholeMs: 0,
 }))
 vi.mock('@/api/sessions', () => ({
   HISTORY_TAIL_LIMIT: 400,
@@ -27,8 +28,9 @@ vi.mock('@/api/sessions', () => ({
     fake.asks.push({ sid, ...opts })
     if (opts.source) return { messages: fake.open.messages.slice(-1), total: fake.open.messages.length }
     if (opts.since !== undefined) return (fake.news.shift() ?? (() => ({ messages: [], cursor: opts.since, delta: true })))()
+    if (fake.wholeMs) await new Promise((r) => setTimeout(r, fake.wholeMs))
     if (fake.down) return { messages: fake.open.messages, stale: true, staleReason: 'away' }
-    return { messages: fake.open.messages, cursor: fake.open.messages.length, total: fake.open.messages.length, delta: false, ...(fake.open.held && opts.heldOk ? { held: true } : {}) }
+    return { messages: fake.open.messages, cursor: fake.open.messages.length, total: fake.open.messages.length, delta: false, ...(fake.open.held && opts.heldOk ? { held: true, heldFrom: 'the greenhouse' } : {}) }
   },
   fetchSessionHistoryBefore: async () => ({ messages: [], reachedStart: true }),
 }))
@@ -55,7 +57,7 @@ beforeAll(() => {
 const row = (id: string, o: Record<string, unknown> = {}) => ({ role: id.startsWith('u') ? 'user' : 'assistant', text: id, msgId: id, ...o })
 let root: ReturnType<typeof createRoot>
 beforeEach(() => {
-  Object.assign(fake, { asks: [], open: { messages: [row('u-1'), row('a-1')], held: true }, cached: undefined, news: [], line: [], down: false })
+  Object.assign(fake, { asks: [], open: { messages: [row('u-1'), row('a-1')], held: true }, cached: undefined, news: [], line: [], down: false, wholeMs: 0 })
   vi.useFakeTimers()
   vi.stubGlobal('requestAnimationFrame', (cb: (t: number) => void) => setTimeout(() => cb(performance.now()), 16))
   vi.stubGlobal('cancelAnimationFrame', (id: ReturnType<typeof setTimeout>) => clearTimeout(id))
@@ -69,9 +71,11 @@ afterEach(async () => {
 let shown: unknown[] = []
 let draws = 0
 let stale: unknown = null
+let says: Array<string | null> = []
 let rows: Array<Record<string, unknown>> = []
 function Chat({ sid, version = 0 }: { sid: string; version?: number }) {
-  const { messages, stale: now } = useSessionHistory(sid, version, true)
+  const { messages, stale: now, loadingFrom } = useSessionHistory(sid, version, true)
+  if (says.at(-1) !== loadingFrom) says.push(loadingFrom)
   rows = messages as never
   stale = now
   shown = messages.map((m) => m.text)
@@ -80,17 +84,21 @@ function Chat({ sid, version = 0 }: { sid: string; version?: number }) {
 }
 const wait = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
 const open = async (sid = 's-1', version = 0) => { await act(async () => { root.render(createElement(Chat, { sid, version })) }); await wait(100) }
+/** The host's answer, `ms` after it was asked. */
+const after = (ms: number, v: unknown) => () => new Promise((r) => setTimeout(() => r(v), ms))
+const nothingNew = { messages: [], cursor: 2, delta: true }
 const deltas = () => fake.asks.filter((a) => a.since !== undefined)
 
 describe('an open answered from a held page', () => {
-  it('asks once for what is new, after its rows are drawn, and draws nothing when there is none', async () => {
+  it('asks once for what is new, as its rows are handed over, and draws nothing when there is none', async () => {
+    fake.news = [after(300, nothingNew)]
     await open()
     expect(fake.asks.filter((a) => !a.source && a.since === undefined).map((a) => a.heldOk)).toEqual([true])
     expect(shown).toEqual(['u-1', 'a-1'])
-    expect(deltas()).toEqual([])
+    expect(deltas().map((a) => [a.since, a.fromHost])).toEqual([[2, true]])
     const before = draws
     await wait(2_000)
-    expect(deltas().map((a) => [a.since, a.fromHost])).toEqual([[2, true]])
+    expect(deltas()).toHaveLength(1)
     expect(draws).toBe(before)
     expect(fake.line).toEqual(['held', 'same'])
   })
@@ -110,37 +118,111 @@ describe('an open answered from a held page', () => {
     expect(fake.line).toEqual(['current'])
   })
 
-  it('rows it lacked are read on, and shown', async () => {
-    const news = () => ({ messages: [row('u-2'), row('a-2')], cursor: 4, delta: true })
-    fake.news = [news, news]
+  it('rows it lacked are shown from that one answer: its host is asked no second time', async () => {
+    fake.news = [after(300, { messages: [row('u-2'), row('a-2')], cursor: 4, delta: true })]
     await open()
-    await wait(2_000)
+    expect(shown).toEqual(['u-1', 'a-1'])
+    await wait(320)
     expect(shown).toEqual(['u-1', 'a-1', 'u-2', 'a-2'])
+    await wait(2_000)
+    expect(deltas()).toHaveLength(1)
     expect(fake.line).toEqual(['held', 'short', 'read changed'])
-    // Both of the host itself: what another window read moments before may lack what was just said.
-    expect(deltas().map((a) => a.fromHost)).toEqual([true, true])
+    // A turn's end after it reads on from there, as ever.
     await act(async () => { root.render(createElement(Chat, { sid: 's-1', version: 1 })) })
     await wait(100)
-    expect(deltas()).toHaveLength(3)
-    expect(deltas()[2]!.fromHost, 'a turn\'s end after it reads as ever').toBeUndefined()
+    expect(deltas().map((a) => [a.since, a.fromHost])).toEqual([[2, true], [4, undefined]])
+  })
+
+  it('rows it lacked come with the whole chat when the host cannot answer by the rows held', async () => {
+    fake.news = [after(300, { messages: [row('u-1'), row('a-1', { text: 'said anew' }), row('a-2')], cursor: 3, total: 3, delta: false })]
+    await open()
+    await wait(2_000)
+    expect(shown).toEqual(['u-1', 'said anew', 'a-2'])
+    expect(fake.asks.filter((a) => !a.source)).toHaveLength(2)
+    expect(fake.line).toEqual(['held', 'short', 'read changed'])
+  })
+
+  describe('its host quiet', () => {
+    const whole = { messages: [row('u-1'), row('a-1')], cursor: 2, total: 2, delta: false }
+    it('says the chat is still being read, no later than an open with nothing held does, until the answer is in', async () => {
+      says = []
+      fake.news = [after(3_000, nothingNew)]
+      await open()
+      await wait(250)
+      expect(says.at(-1)).toBe(null)
+      await wait(150)
+      expect(says.at(-1)).toBe('the greenhouse')
+      expect(shown).toEqual(['u-1', 'a-1'])
+      await wait(3_000)
+      expect(says).toEqual([null, 'the greenhouse', null])
+      expect(fake.line).toEqual(['held', 'same'])
+    })
+
+    it('over the page\'s own copy, a second after it asked', async () => {
+      says = []
+      fake.cached = { messages: whole.messages, msgCount: 2 }
+      fake.news = [after(3_000, nothingNew)]
+      await open()
+      await wait(800)
+      expect(says.at(-1)).toBe(null)
+      await wait(200)
+      expect(says.at(-1)).toBe('the greenhouse')
+      await wait(3_000)
+      expect(says.at(-1)).toBe(null)
+    })
+
+    it('is counted from its question: a held page that came late itself says nothing when the answer came in time', async () => {
+      says = []
+      fake.wholeMs = 300
+      fake.news = [after(300, nothingNew)]
+      await open()
+      await wait(2_000)
+      expect(fake.line).toEqual(['held', 'same'])
+      expect(says).toEqual([null])
+    })
+
+    it('says nothing when the answer came in time, nor in a chat left meanwhile', async () => {
+      says = []
+      fake.news = [after(200, nothingNew), after(3_000, nothingNew)]
+      await open()
+      await wait(2_000)
+      expect(says).toEqual([null])
+      await open('s-2')
+      fake.open.held = false
+      await open('s-3')
+      await wait(2_000)
+      expect(says).toEqual([null])
+    })
+
+    it('goes on saying so while the server still waits for it, and the read it joins ends it', async () => {
+      says = []
+      fake.news = [after(1_500, { messages: [], delta: true, stale: true, staleReason: 'slow', loading: { from: 'the greenhouse' } })]
+      await open()
+      fake.open.messages = [row('u-1'), row('a-1'), row('u-2')]
+      await wait(1_300)
+      expect(says.filter((w) => w === null)).toHaveLength(1)
+      await wait(3_000)
+      expect(says.at(-1)).toBe(null)
+      expect(shown).toEqual(['u-1', 'a-1', 'u-2'])
+      expect(fake.line).toEqual(['held', 'failed', 'read changed'])
+    })
   })
 
   it('a row still open when it was held, answered again: the same words draw nothing, others are shown', async () => {
     const tool = (done: boolean) => row('a-1', { unsettled: true, tools: [{ id: 't', name: 'Bash', ...(done ? { result: 'done' } : {}) }] })
     fake.open.messages = [row('u-1'), tool(false)]
-    fake.news = [() => ({ messages: [], revisedMessages: [tool(false)], cursor: 2, delta: true })]
+    fake.news = [after(300, { messages: [], revisedMessages: [tool(false)], cursor: 2, delta: true })]
     await open()
     const before = draws
     await wait(2_000)
     expect(deltas()).toHaveLength(1)
     expect(deltas()[0]!.reviseIds).toEqual(['a-1'])
     expect(draws).toBe(before)
-    const later = () => ({ messages: [], revisedMessages: [tool(true)], cursor: 2, delta: true })
-    fake.news = [later, later]
+    fake.news = [after(300, { messages: [], revisedMessages: [tool(true)], cursor: 2, delta: true })]
     fake.asks = []
     await open('s-2')
     await wait(2_000)
-    expect(deltas()).toHaveLength(2)
+    expect(deltas()).toHaveLength(1)
     expect(rows.at(-1)).toMatchObject({ tools: [{ id: 't', result: 'done' }] })
   })
 
@@ -155,7 +237,7 @@ describe('an open answered from a held page', () => {
   })
 
   it('news that does not fit the rows held: the chat is read whole again, from its host', async () => {
-    fake.news = [() => ({ messages: [row('u-2')], cursor: 3, delta: true }), () => ({ messages: [row('u-2')], cursor: 50, delta: true })]
+    fake.news = [after(300, { messages: [row('u-2')], cursor: 50, delta: true })]
     await open()
     fake.open.messages = [row('u-1'), row('a-1'), row('u-2'), row('a-2')]
     await wait(2_000)
@@ -168,7 +250,7 @@ describe('an open answered from a held page', () => {
 
   it('after a short page, the same panel moved to another chat begins it as any open', async () => {
     const more = () => ({ messages: [row('u-2'), row('a-2')], cursor: 4, delta: true })
-    fake.news = [more, more]
+    fake.news = [more]
     await open('s-1', 1)
     await wait(2_000)
     expect(shown).toHaveLength(4)
@@ -177,13 +259,13 @@ describe('an open answered from a held page', () => {
     await act(async () => { root.render(createElement(Chat, { sid: 's-2', version: 1 })) })
     await act(async () => { root.render(createElement(Chat, { sid: 's-2', version: 0 })) })
     await wait(100)
-    expect(fake.asks.every((a) => a.since === undefined)).toBe(true)
-    expect(fake.asks.at(-1)).toMatchObject({ sid: 's-2', heldOk: true })
+    // Its whole read, then the question after it, at each of the two draws: no turn end's delta.
+    expect(fake.asks.map((a) => [a.sid, a.heldOk ? 'whole' : a.fromHost ? 'question' : 'turn end']).flat()).toEqual(['s-2', 'whole', 's-2', 'question', 's-2', 'whole', 's-2', 'question'])
   })
 
   it('after a short page, a chat left and come back to begins as any open', async () => {
     const more = () => ({ messages: [row('u-2'), row('a-2')], cursor: 4, delta: true })
-    fake.news = [more, more]
+    fake.news = [more]
     await open()
     await wait(2_000)
     expect(shown).toHaveLength(4)
@@ -197,34 +279,35 @@ describe('an open answered from a held page', () => {
     expect(fake.asks.every((a) => a.since === undefined)).toBe(true)
   })
 
-  it('a host that does not answer: read on as at a turn\'s end, which says the chat may be old', async () => {
+  it('a host that does not answer: the page says the chat may be old, as at a turn\'s end', async () => {
     const refused = () => { throw Object.assign(new Error('the host does not answer'), { status: 503 }) }
     ;(window as unknown as { __staleBannerGraceMs?: number }).__staleBannerGraceMs = 0
     for (const [sid, away] of [['s-1', () => ({ messages: [], delta: true, stale: true, staleReason: 'away' })], ['s-2', refused]] as const) {
-      Object.assign(fake, { news: [away, away], asks: [], line: [] })
+      Object.assign(fake, { news: [async () => { await new Promise((r) => setTimeout(r, 300)); return away() }], asks: [], line: [] })
       await open(sid)
       expect(stale).toBe(null)
       fake.down = true
       await wait(500)
-      expect(deltas()).toHaveLength(2)
+      expect(deltas().map((a) => a.fromHost)).toEqual([true])
       expect(shown).toEqual(['u-1', 'a-1'])
       expect(stale).toBeTruthy()
-      expect(fake.line).toEqual(['held', 'failed', 'failed'])
-      expect(deltas().map((a) => a.fromHost)).toEqual([true, true])
+      expect(fake.line).toEqual(['held', 'failed'])
       // The banner's own retry reads whole, from the host: told as the read that reached it.
       fake.down = false
       await wait(12_000)
       expect(stale).toBe(null)
-      expect(fake.line).toEqual(['held', 'failed', 'failed', 'read same'])
+      expect(fake.line).toEqual(['held', 'failed', 'read same'])
       expect(fake.asks.at(-1)!.heldOk).toBeUndefined()
     }
   })
 
-  it('a chat left before the ask sends none', async () => {
+  it('a chat left while its ask is out takes nothing from it', async () => {
+    fake.news = [after(500, { messages: [row('u-2')], cursor: 3, delta: true })]
     await open()
-    fake.open.held = false
+    Object.assign(fake.open, { held: false, messages: [row('u-9')] })
     await open('s-2')
     await wait(2_000)
-    expect(deltas().filter((a) => a.sid === 's-1')).toEqual([])
+    expect(shown).toEqual(['u-9'])
+    expect(fake.line).toEqual(['held', 'current'])
   })
 })

@@ -45,6 +45,8 @@ interface OpenWait {
   settledMs?: number;
   growth?: OpenGrowth;
   held?: HeldPage;
+  /** How many times rows were handed over for it: once, twice when a held page was short. */
+  rowsGiven?: number;
   timer?: ReturnType<typeof setTimeout>;
 }
 /**
@@ -221,6 +223,8 @@ function tryCurrent(wait: OpenWait): void {
   }
   // A held page: when it was drawn is kept, and the row is written once its host said nothing is new.
   if (wait.held?.state === 'asking' || wait.held?.state === 'failed') { wait.held.readyMs ??= currentAt(wait); return; }
+  // Short, and what it lacked still on its way: the page's own draw is not the end.
+  if (wait.held?.state === 'short') return;
   endDrawn(wait);
 }
 
@@ -445,8 +449,10 @@ function landWait(wait: OpenWait, change: OpenCurrentChange, afterCommit?: (then
 
 /** The rows just handed over are drawn at the frame after their commit. */
 function drawnNext(wait: OpenWait, afterCommit?: (then: () => void) => void): void {
+  // What a held page lacked may come before the page itself is drawn: the draw of the last rows counts.
+  const rows = wait.rowsGiven = (wait.rowsGiven ?? 0) + 1;
   const drawn = () => clientBudgets().afterPaint((at) => {
-    if (wait.done) return;
+    if (wait.done || wait.rowsGiven !== rows) return;
     wait.drawnMs = Math.round(at - wait.at);
     // No first content yet: the open's first-content end decides (with nothing to show, now).
     tryCurrent(wait);

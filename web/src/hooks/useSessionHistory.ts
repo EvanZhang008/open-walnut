@@ -61,8 +61,11 @@ async function fetchJoiningLoad(
   }
 }
 
-/** From a held page's rows in hand to the ask of its host for what is new: after the frames that draw them. */
-const HELD_ASK_AFTER_MS = 250;
+/** How long the question after a held page may go unanswered before the page says its host is still being read. */
+const HELD_QUIET_MS = 1_000;
+/** The same, for an open whose host's copy the server would have answered in its place, saying so, had it held no
+ *  page (COPY_HELD_READ_MS, src/core/hosts/polled-read-wait.ts): it is said as soon, and as seldom. */
+const COPY_QUIET_MS = 400;
 
 /** Whether a row the host answered again says something else than the one held. */
 function revisedDiffer(held: readonly SessionHistoryMessage[], revised: readonly SessionHistoryMessage[] | undefined): boolean {
@@ -312,18 +315,11 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   const shownSignal = useShownSignal(enabled);
   /** The read the load held back while not shown; run once it is (the effect after the load). */
   const heldReadRef = useRef<(() => void) | null>(null);
-  /** A held delta is the load run again: once shown (its first screen is already in), or when a page the
-   *  server held before the click lacked what its host has (`landed`). */
-  const [heldDeltaRuns, setHeldDeltaRuns] = useState<{ sid: string | null; n: number }>({ sid: null, n: 0 });
-  // Of this chat alone: one that moves on to another chat begins it as any first load.
-  const heldDeltaRun = heldDeltaRuns.sid === sessionId ? heldDeltaRuns.n : 0;
-  const runHeldDelta = () => setHeldDeltaRuns((r) => ({ sid: sessionId, n: r.sid === sessionId ? r.n + 1 : 1 }));
+  /** A held delta is the load run again, once shown: its first screen is already in. */
+  const [heldDeltaRun, setHeldDeltaRun] = useState(0);
   /** The open's line while it waits for what its host says after a held page: told by the read that reaches the host. */
   const heldPageRef = useRef<HeldPageAsk | null>(null);
   const heldPageRead = (changed: boolean) => { heldPageRef.current?.read(changed, afterRowsCommit); heldPageRef.current = null; };
-  /** Set from the question after a held page to a delta its host answered: each delta between is asked of the host
-   *  itself, as another window's answer of moments ago may lack what the host just said. */
-  const askHostRef = useRef(false);
   // Lazy tail load: how many messages exist BEFORE messages[0] at the source
   // (`?tail=` slice). cursor space includes them; planDeltaMerge gets this as
   // baseOffset so its length guard still adds up.
@@ -509,10 +505,6 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       // session's cursor and anchor (tests/web/turn-end-read-hook.test.ts).
       cursorRef.current = 0;
       cursorKnownRef.current = false;
-      // Nor does a chat left keep its count: back on it, its load is a first one (one of this chat is not
-      // dropped here, which would run this load twice).
-      setHeldDeltaRuns((r) => (r.sid === null || r.sid === sessionId ? r : { sid: null, n: 0 }));
-      askHostRef.current = false;
       // Once per session, never again when an offscreen column comes back into
       // view: what it already showed must not leave the screen while it re-checks.
       setFirstCheckPending(true);
@@ -528,6 +520,152 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     // Track session so global cache accumulates its events in background
     trackSession(sessionId);
 
+    // What a delta's answer does to the rows held: a turn end's (below), and the question after a held page (`landed`).
+    // A full read replaces what we hold (tail-sliced, never shorter). It joins a
+    // read the host is still sending (fetchJoiningLoad), which a delta cannot.
+    // Its answer, not the delta's, is the first check (`firstCheckPending`).
+    let rebuilding = false;
+    const rebuildFull = () => {
+      rebuilding = true;
+      fetchJoiningLoad(sessionId, { tail: refreshTail(messagesRef.current.length), signal: controller.signal },
+        (from) => { if (!cancelled) setLoadingFrom(from); }, () => cancelled)
+        .then((full) => {
+          full = keptOverUnread(full);
+          if (cancelled) return;
+          setLoadingFrom(null);
+          // A stale rebuild would replace a fresher local view with the
+          // server's old parse AND corrupt the cursor: skip it, the next
+          // healthy turn retries the rebuild.
+          if (full.stale) { heldPageRef.current?.asked('failed'); setStale(full.staleReason ?? 'live read failed'); return; }
+          setStale(null);
+          const heldLen = messagesRef.current.length;
+          const before = messagesRef.current;
+          // The rows held here came from this chat's own reads: none are dropped (heldFor is for an open).
+          const folded = foldFullPayload(before, full, foldOpts());
+          noteOlderSource(full, folded);
+          setMessages(folded.messages);
+          if (heldPageRef.current) heldPageRead(rowsDiffer(before, folded.messages));
+          setForkBoundaryIndex(foldedBoundary(full, folded));
+          setEarlierInSource(foldedEarlier(full, folded));
+          adoptInitialUserText(full);
+          adoptCursor(folded.cursor);
+          noteGapFold(folded, heldLen);
+          adoptOffset(folded.messages.length, folded.cursor, full.windowed, folded.kept);
+          setHistoryCache(sessionId, {
+            messages: folded.messages,
+            forkBoundaryIndex: foldedBoundary(full, folded),
+            earlierInSource: foldedEarlier(full, folded),
+            msgCount: folded.cursor,
+            baseOffset: Math.max(0, folded.cursor - folded.messages.length),
+            initialUserText: full.initialUserText ?? initialUserTextRef.current,
+            gaps: folded.gaps,
+          });
+        })
+        .catch(() => { if (!cancelled) { heldPageRef.current?.asked('failed'); setLoadingFrom(null); } /* keep current view; next turn retries */ })
+        .finally(() => { if (!cancelled) setFirstCheckPending(false); });
+    };
+    /** Lays a delta's answer on the rows held; `linesServed`: it carried their thread lines too. */
+    const takeDelta = (result: SessionHistoryResult, linesServed?: () => void) => {
+      if (result.stale) heldPageRef.current?.asked('failed');
+      // A fetch that SUCCEEDED clears any previous failure. Without this the
+      // error was only reset on session switch / version bump, so a single
+      // transient answer (notably the startup-window "history unavailable")
+      // stuck on screen for the life of the session even though every later
+      // fetch was healthy.
+      setError(null);
+      // The host still sends (the delta was cut at its request ceiling): say so, not that
+      // the link is down, and join the full read that goes on server-side.
+      if (result.stale && result.loading) {
+        setLoadingFrom(result.loading.from);
+        rebuildFull();
+        return;
+      }
+      // The host is not reachable now: nothing new is known. Keep the timeline and
+      // cursor; the stale banner's quick full re-reads catch up once it is back.
+      if (result.stale) {
+        setStale(result.staleReason ?? 'live read failed');
+        return;
+      }
+      if (result.delta) {
+        linesServed?.();
+        // Fold the delta via the SHARED merge planner (history-merge.ts) —
+        // session-cache uses the same function, so the two mirrors can't
+        // drift apart again (drifted guards are how the sliding-window bug
+        // survived undetected; inc-1785993576822).
+        const plan = planDeltaMerge(messagesRef.current, result, cursorRef.current,
+          { baseOffset: baseOffsetRef.current });
+        if (plan.kind === 'rebuild') {
+          log.warn('session-history', `delta merge inconsistent — rebuilding (${plan.reason}, had=${messagesRef.current.length} +delta=${result.messages.length})`, { sessionId });
+          rebuildFull();
+          return;
+        }
+        const earlier = earlierAfterDelta(result, earlierInSourceRef.current);
+        setEarlierInSource(earlier);
+        adoptInitialUserText(result);
+        if (plan.kind === 'merged') {
+          const boundary = boundaryAfterDelta(result, plan.messages.length, forkBoundaryRef.current);
+          setMessages(plan.messages);
+          setForkBoundaryIndex(boundary);
+          setHistoryCache(sessionId, {
+            messages: plan.messages,
+            forkBoundaryIndex: boundary,
+            earlierInSource: earlier,
+            msgCount: plan.cursor,
+            baseOffset: baseOffsetRef.current,
+            initialUserText: initialUserTextRef.current,
+            gaps: liveGaps(plan.messages, gapsRef.current),
+          });
+        }
+        // Advance cursor even on an empty delta (nothing new yet — archive lagging).
+        adoptCursor(plan.cursor);
+        heldPageRead(plan.kind === 'merged');
+      } else {
+        // Server rebuilt (since out of range) → full replace (tail-sliced).
+        diagnoseOrdering('refetch-full', sid, result.messages);
+        const heldLen = messagesRef.current.length;
+        const before = messagesRef.current;
+        const folded = foldFullPayload(before, result, foldOpts());
+        noteOlderSource(result, folded);
+        setMessages(folded.messages);
+        if (heldPageRef.current) heldPageRead(rowsDiffer(before, folded.messages));
+        setForkBoundaryIndex(foldedBoundary(result, folded));
+        setEarlierInSource(foldedEarlier(result, folded));
+        adoptInitialUserText(result);
+        adoptCursor(folded.cursor);
+        noteGapFold(folded, heldLen);
+        adoptOffset(folded.messages.length, folded.cursor, result.windowed, folded.kept);
+        setHistoryCache(sessionId, {
+          messages: folded.messages,
+          forkBoundaryIndex: foldedBoundary(result, folded),
+          earlierInSource: foldedEarlier(result, folded),
+          msgCount: folded.cursor,
+          baseOffset: Math.max(0, folded.cursor - folded.messages.length),
+          initialUserText: result.initialUserText ?? initialUserTextRef.current,
+          gaps: folded.gaps,
+        });
+      }
+    };
+    /** A delta that brought nothing: what is held stays, under the loading line or the stale banner. */
+    const deltaFailed = (e: Error) => {
+      heldPageRef.current?.asked('failed');
+      // A 5xx or timed-out delta means the live read failed (daemon or SSH not
+      // answering). Keep the timeline we hold and show the stale banner, whose
+      // full-fetch retry replaces it once the read works again.
+      const status = (e as { status?: unknown }).status;
+      const timedOut = e.name === 'TimeoutError';
+      // The host is still sending (a slow link that answers): say so, not that
+      // the link is down, and join the full read that goes on server-side.
+      const loadingBody = (e as { body?: { loading?: { from?: unknown } } }).body?.loading;
+      if (typeof loadingBody?.from === 'string') {
+        setLoadingFrom(loadingBody.from);
+        rebuildFull();
+        return;
+      }
+      if (timedOut || (typeof status === 'number' && status >= 500)) {
+        setStale(timedOut ? 'history read timed out' : (e.message || 'live read failed'));
+      } else setError(e.message);
+    };
+
     // Re-fetch (version > 0): turn boundary. DELTA path — fetch only messages after
     // our cursor (a few KB, not the full 6.4MB), APPEND them (don't replace), and
     // publish the delta so the consumer promotes matching streaming blocks by
@@ -542,11 +680,10 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     // A cursor a read answered is the mark, 0 included (an empty session reads its
     // turn end as a delta; turn-end-read.ts): Phase 1's rows carry none, so a bump
     // between Phase 1 and Phase 2 (a turn end, an error) is still the first load too.
-    // An answer from a held page that turned out short is read on from as a turn's end is (`landed`).
-    if (bumpReadOf(version + heldDeltaRun, { at: cursorRef.current, known: cursorKnownRef.current }) === 'delta') {
+    if (bumpReadOf(version, { at: cursorRef.current, known: cursorKnownRef.current }) === 'delta') {
       if (!shown()) {
         setFirstCheckPending(false);
-        holdUntilShown(runHeldDelta, false);
+        holdUntilShown(() => setHeldDeltaRun((n) => n + 1), false);
         return () => { cancelled = true; if (heldReadRef.current === held) heldReadRef.current = null; controller.abort(); };
       }
       setLoading(true);
@@ -562,49 +699,6 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       // Re-ask for the rows we hold an unsettled copy of. The server can't infer these
       // (its own copy is already settled by now), so the client must name them.
       const reviseIds = collectUnsettledIds(messagesRef.current);
-      // A full read replaces what we hold (tail-sliced, never shorter). It joins a
-      // read the host is still sending (fetchJoiningLoad), which a delta cannot.
-      // Its answer, not the delta's, is the first check (`firstCheckPending`).
-      let rebuilding = false;
-      const rebuildFull = () => {
-        rebuilding = true;
-        fetchJoiningLoad(sessionId, { tail: refreshTail(messagesRef.current.length), signal: controller.signal },
-          (from) => { if (!cancelled) setLoadingFrom(from); }, () => cancelled)
-          .then((full) => {
-            full = keptOverUnread(full);
-            if (cancelled) return;
-            setLoadingFrom(null);
-            // A stale rebuild would replace a fresher local view with the
-            // server's old parse AND corrupt the cursor: skip it, the next
-            // healthy turn retries the rebuild.
-            if (full.stale) { heldPageRef.current?.asked('failed'); setStale(full.staleReason ?? 'live read failed'); return; }
-            setStale(null);
-            const heldLen = messagesRef.current.length;
-            const before = messagesRef.current;
-            // The rows held here came from this chat's own reads: none are dropped (heldFor is for an open).
-            const folded = foldFullPayload(before, full, foldOpts());
-            noteOlderSource(full, folded);
-            setMessages(folded.messages);
-            if (heldPageRef.current) heldPageRead(rowsDiffer(before, folded.messages));
-            setForkBoundaryIndex(foldedBoundary(full, folded));
-            setEarlierInSource(foldedEarlier(full, folded));
-            adoptInitialUserText(full);
-            adoptCursor(folded.cursor);
-            noteGapFold(folded, heldLen);
-            adoptOffset(folded.messages.length, folded.cursor, full.windowed, folded.kept);
-            setHistoryCache(sessionId, {
-              messages: folded.messages,
-              forkBoundaryIndex: foldedBoundary(full, folded),
-              earlierInSource: foldedEarlier(full, folded),
-              msgCount: folded.cursor,
-              baseOffset: Math.max(0, folded.cursor - folded.messages.length),
-              initialUserText: full.initialUserText ?? initialUserTextRef.current,
-              gaps: folded.gaps,
-            });
-          })
-          .catch(() => { if (!cancelled) { heldPageRef.current?.asked('failed'); setLoadingFrom(null); } /* keep current view; next turn retries */ })
-          .finally(() => { if (!cancelled) setFirstCheckPending(false); });
-      };
       // The held rows' thread lines, only when a turn's write asked for them (useTurnWroteRefresh.ts).
       const ask = linesAsk?.current;
       const linesAsked = ask && ask.asked > ask.served ? ask.asked : 0;
@@ -620,112 +714,17 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
         // — but must not be SHORTER than what we hold either (refreshTail).
         tail: refreshTail(messagesRef.current.length),
         signal: controller.signal,
-        ...(askHostRef.current ? { fromHost: true } : {}),
       })
         .then((result) => {
           result = keptOverUnread(result);
           if (cancelled) return;
-          if (!result.stale) askHostRef.current = false;
-          else if (!result.loading) heldPageRef.current?.asked('failed');
           endP2(`+${result.messages.length} msgs (delta=${result.delta})`);
-          // A fetch that SUCCEEDED clears any previous failure. Without this the
-          // error was only reset on session switch / version bump, so a single
-          // transient answer (notably the startup-window "history unavailable")
-          // stuck on screen for the life of the session even though every later
-          // fetch was healthy.
-          setError(null);
-          // The host still sends (the delta was cut at its request ceiling): say so, not that
-          // the link is down, and join the full read that goes on server-side.
-          if (result.stale && result.loading) {
-            setLoadingFrom(result.loading.from);
-            rebuildFull();
-            return;
-          }
-          // The host is not reachable now: nothing new is known. Keep the timeline and
-          // cursor; the stale banner's quick full re-reads catch up once it is back.
-          if (result.stale) {
-            setStale(result.staleReason ?? 'live read failed');
-            return;
-          }
-          if (result.delta) {
-            if (ask && linesAsked) ask.served = Math.max(ask.served, linesAsked);
-            // Fold the delta via the SHARED merge planner (history-merge.ts) —
-            // session-cache uses the same function, so the two mirrors can't
-            // drift apart again (drifted guards are how the sliding-window bug
-            // survived undetected; inc-1785993576822).
-            const plan = planDeltaMerge(messagesRef.current, result, cursorRef.current,
-              { baseOffset: baseOffsetRef.current });
-            if (plan.kind === 'rebuild') {
-              log.warn('session-history', `delta merge inconsistent — rebuilding (${plan.reason}, had=${messagesRef.current.length} +delta=${result.messages.length})`, { sessionId });
-              rebuildFull();
-              return;
-            }
-            const earlier = earlierAfterDelta(result, earlierInSourceRef.current);
-            setEarlierInSource(earlier);
-            adoptInitialUserText(result);
-            if (plan.kind === 'merged') {
-              const boundary = boundaryAfterDelta(result, plan.messages.length, forkBoundaryRef.current);
-              setMessages(plan.messages);
-              setForkBoundaryIndex(boundary);
-              setHistoryCache(sessionId, {
-                messages: plan.messages,
-                forkBoundaryIndex: boundary,
-                earlierInSource: earlier,
-                msgCount: plan.cursor,
-                baseOffset: baseOffsetRef.current,
-                initialUserText: initialUserTextRef.current,
-                gaps: liveGaps(plan.messages, gapsRef.current),
-              });
-            }
-            // Advance cursor even on an empty delta (nothing new yet — archive lagging).
-            adoptCursor(plan.cursor);
-            heldPageRead(plan.kind === 'merged');
-          } else {
-            // Server rebuilt (since out of range) → full replace (tail-sliced).
-            diagnoseOrdering('refetch-full', sid, result.messages);
-            const heldLen = messagesRef.current.length;
-            const before = messagesRef.current;
-            const folded = foldFullPayload(before, result, foldOpts());
-            noteOlderSource(result, folded);
-            setMessages(folded.messages);
-            if (heldPageRef.current) heldPageRead(rowsDiffer(before, folded.messages));
-            setForkBoundaryIndex(foldedBoundary(result, folded));
-            setEarlierInSource(foldedEarlier(result, folded));
-            adoptInitialUserText(result);
-            adoptCursor(folded.cursor);
-            noteGapFold(folded, heldLen);
-            adoptOffset(folded.messages.length, folded.cursor, result.windowed, folded.kept);
-            setHistoryCache(sessionId, {
-              messages: folded.messages,
-              forkBoundaryIndex: foldedBoundary(result, folded),
-              earlierInSource: foldedEarlier(result, folded),
-              msgCount: folded.cursor,
-              baseOffset: Math.max(0, folded.cursor - folded.messages.length),
-              initialUserText: result.initialUserText ?? initialUserTextRef.current,
-              gaps: folded.gaps,
-            });
-          }
+          takeDelta(result, () => { if (ask && linesAsked) ask.served = Math.max(ask.served, linesAsked); });
         })
         .catch((e: Error) => {
           if (cancelled) return;
           endP2('error');
-          // A 5xx or timed-out delta means the live read failed (daemon or SSH not
-          // answering). Keep the timeline we hold and show the stale banner, whose
-          // full-fetch retry replaces it once the read works again.
-          const status = (e as { status?: unknown }).status;
-          const timedOut = e.name === 'TimeoutError';
-          // The host is still sending (a slow link that answers): say so, not that
-          // the link is down, and join the full read that goes on server-side.
-          const loadingBody = (e as { body?: { loading?: { from?: unknown } } }).body?.loading;
-          if (typeof loadingBody?.from === 'string') {
-            setLoadingFrom(loadingBody.from);
-            rebuildFull();
-            return;
-          }
-          heldPageRef.current?.asked('failed');
-          if (timedOut || (typeof status === 'number' && status >= 500)) {
-            setStale(timedOut ? 'history read timed out' : (e.message || 'live read failed'));
-          } else setError(e.message);
+          deltaFailed(e);
         })
         .finally(() => {
           if (!cancelled) { setLoading(false); setPhase2Pending(false); if (!rebuilding) setFirstCheckPending(false); }
@@ -750,31 +749,34 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     const sentFor = () => { const r = sessionOpenCurrentRecorder(sessionId); recorders.push(r); paid(); return r; };
     /**
      * A whole answer the server held from before the click (`held`) was proven to be the host's still, by
-     * what the server heard and a look at the file moments before. What came since is asked of the host
-     * once that answer is drawn. Nothing new: nothing on the page moves. Else the chat reads on as at a
-     * turn's end. The open's line is written once the host said it, and says a page that was short.
+     * what the server heard and a look at the file moments before. What came since is asked of the host at
+     * once, from the rows just handed over. Nothing new: nothing on the page moves. Else the answer itself is
+     * laid on them, as a turn end's is: what a held page lacked comes one trip to the host after the click, as
+     * without one. Unanswered for `quietMs`, the page says its host is still being read.
+     * The open's line is written once the host said it, and says a page that was short.
      */
-    const landed = (current: OpenCurrentRecorder, result: SessionHistoryResult, before: readonly SessionHistoryMessage[], after: readonly SessionHistoryMessage[]) => {
-      const change = rowsChange(before, after, 'current');
+    const landed = (current: OpenCurrentRecorder, result: SessionHistoryResult, before: readonly SessionHistoryMessage[], folded: { messages: SessionHistoryMessage[]; cursor: number }, quietMs: number) => {
+      const change = rowsChange(before, folded.messages, 'current');
       if (!result.held) { current(change, afterRowsCommit); return; }
       const ask = heldPageRef.current = current.held(change, afterRowsCommit);
-      setTimeout(() => {
+      const from = result.heldFrom;
+      let said = false;
+      const quiet = setTimeout(() => { if (!cancelled && from) { said = true; setLoadingFrom(from); } }, quietMs);
+      const rows = folded.messages;
+      const anchor = computeHistoryAnchor(rows);
+      fetchSessionHistory(sessionId, {
+        since: folded.cursor, anchorMsgId: anchor.anchorMsgId, anchorTail: anchor.anchorTail,
+        reviseIds: collectUnsettledIds(rows), tail: refreshTail(rows.length), signal: controller.signal, fromHost: true,
+      }).finally(() => { clearTimeout(quiet); if (said && !cancelled) setLoadingFrom(null); }).then((now) => {
         if (cancelled) return;
-        const rows = messagesRef.current;
-        const anchor = computeHistoryAnchor(rows);
-        fetchSessionHistory(sessionId, {
-          since: cursorRef.current, anchorMsgId: anchor.anchorMsgId, anchorTail: anchor.anchorTail,
-          reviseIds: collectUnsettledIds(rows), tail: refreshTail(rows.length), signal: controller.signal, fromHost: true,
-        }).then((now) => {
-          if (cancelled) return;
-          const same = now.delta && !now.stale && now.messages.length === 0 && !revisedDiffer(rows, now.revisedMessages);
-          ask?.asked(same ? 'same' : now.stale ? 'failed' : 'short');
+        if (!now.stale) {
+          const same = now.delta && now.messages.length === 0 && !revisedDiffer(rows, now.revisedMessages);
+          ask?.asked(same ? 'same' : 'short');
           if (same) return;
-          if (!now.stale) log.info('session-open', 'held page was short', { sessionId, rows: now.messages.length, revised: now.revisedMessages?.length ?? 0, delta: !!now.delta });
-          askHostRef.current = true;
-          runHeldDelta();
-        }).catch(() => { if (!cancelled) { ask?.asked('failed'); askHostRef.current = true; runHeldDelta(); } });
-      }, HELD_ASK_AFTER_MS);
+          log.info('session-open', 'held page was short', { sessionId, rows: now.messages.length, revised: now.revisedMessages?.length ?? 0, delta: !!now.delta });
+        }
+        takeDelta(keptOverUnread(now));
+      }).catch((e: Error) => { if (!cancelled) deltaFailed(e); });
     };
     const dropRecorders = () => { for (const r of recorders) r.drop(); heldPageRef.current?.drop(); };
     stage('historyEffect');
@@ -866,7 +868,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           adoptOffset(folded.messages.length, folded.cursor, result.windowed, folded.kept);
           const before = messagesRef.current;
           setMessages(folded.messages);
-          landed(current, result, before, folded.messages);
+          landed(current, result, before, folded, HELD_QUIET_MS);
           setForkBoundaryIndex(foldedBoundary(result, folded));
           setEarlierInSource(foldedEarlier(result, folded));
           if (readable) stage('historyAdopted');
@@ -1032,7 +1034,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
                 noteOlderSource(result, folded);
                 const readable = noteReady(folded.messages, 'network');
                 setMessages(folded.messages);
-                landed(current, result, before, folded.messages);
+                landed(current, result, before, folded, p1Count < HISTORY_TAIL_LIMIT ? COPY_QUIET_MS : HELD_QUIET_MS);
                 if (readable) stage('historyAdopted');
                 setForkBoundaryIndex(foldedBoundary(result, folded));
                 setEarlierInSource(foldedEarlier(result, folded));

@@ -930,6 +930,7 @@ import {
 import { SessionControlError } from '../../core/sessions/session-controls.js'
 import { historyNotWrittenYet, transcriptNotWrittenYet } from '../../core/sessions/history-not-written.js'
 import { historyChangeSeq } from '../../core/sessions/host-history-inflight.js'
+import { hostDisplayNameFor } from '../../core/hosts/host-display-name.js'
 import { HOST_RECONNECTING, HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, hostAwayAnswer, hostReadFailureLevel, isRemoteHost } from '../../core/hosts/remote-read-bound.js'
 import { runAsHeldOpen, runAsHostAsk } from '../../core/sessions/history-held-proof.js'
 import { noteHeldOpened } from '../../core/sessions/history-held-before-click.js'
@@ -2066,7 +2067,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // degraded: this request never waits out a dial (remote-read-bound.ts).
       let ownRead: CountedRead | undefined
       // A page's open of a host's chat (`heldOk`): it may be answered from what this side fetched before
-      // the click (history-held-before-click.ts), and the page asks for what is new once it drew it.
+      // the click (history-held-before-click.ts), and the page asks for what is new at once.
       const heldOk = !!steps && !!record && isRemoteHost(record.host) && req.query.heldOk === '1'
       const readHistory = () => countedRead(
         // The older turns of a windowed answer come with a whole read only (`turns` 0 for a delta).
@@ -2589,6 +2590,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         forkBoundaryIndex: adjustedForkBoundary, earlierInSource, initialUserText, finishedAgentIds,
       }, viewRead)
     }
+    const heldFrom = record?.host && steps?.fromHeld() ? await hostDisplayNameFor(record.host) : undefined
     steps?.mark('shaped')
     res.json({
       // Full payloads carry the flag too — a client that first loads mid-flight must
@@ -2604,8 +2606,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // silently hiding the button (the full fetch it triggers bypasses the
       // windowed cache and does the real read).
       ...(historyWindowed ? { windowed: true } : {}),
-      // Answered with no ask of its host: the page asks for what is new once it has drawn it.
-      ...(steps?.fromHeld() ? { held: true } : {}),
+      // Answered with no ask of its host: the page asks for what is new at once, and names the host while that takes long.
+      ...(heldFrom !== undefined ? { held: true, heldFrom } : {}),
       ...(forkedFromSessionId ? { forkedFromSessionId } : {}),
       ...(adjustedForkBoundary != null ? { forkBoundaryIndex: adjustedForkBoundary } : {}),
       ...(earlierInSource !== undefined ? { earlierInSource } : {}),

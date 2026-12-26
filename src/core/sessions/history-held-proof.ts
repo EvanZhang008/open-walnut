@@ -14,7 +14,7 @@
  *
  * history-held-before-click.ts fetches the pages and looks at the files; host-history-reads.ts asks
  * here at a read. Only an open's read is answered this way (runAsHeldOpen), never a read of what is
- * new, and the page asks its host for what is new once it has drawn such an answer.
+ * new, and the page asks its host for what is new as soon as it has such an answer.
  *
  * A proof names each host read the open makes (the newest part, the size probe and the window of
  * older turns) by its key and the version the host gave it. The rows stay in the kept answers' own
