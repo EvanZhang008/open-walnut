@@ -180,6 +180,8 @@ export interface OrgThread {
   choice?: { board: string; id: string; task?: string; options: Array<{ value: string; label: string }>; recommended?: string; off?: true; done?: true };
   /** He acknowledged it, so it went to Acknowledged instead of closing (experiment ack_means_known, core/org/thread-known.ts). */
   ackedAt?: string;
+  /** News for him opened it again after an agent or Walnut closed it: when, and the close it had (core/org/news-opens-card.ts). */
+  openedAgain?: { at: string; was: NonNullable<OrgThread['closed']> };
   /** When nothing held that thread any more: it settles a few minutes later. */
   ackDone?: string;
   /** Where it went from Acknowledged, who placed it (the node's AI, or Walnut's rule after 10 minutes) and why (core/org/thread-known.ts). */

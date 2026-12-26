@@ -88,16 +88,13 @@ describe('with the switch on, a line with news opens again a card Walnut closed 
     expect(shownToHim(t)).toBe(true)
   })
 
-  it('a waiting line: open, hidden (pending), its words on the card', async () => {
+  it('a waiting line: it only tells, so the card stays closed with the answer he read, its words the latest line', async () => {
     setLineWordsCurrent(true)
     const words = 'Waiting on the shade box, due on Friday.'
     const r = await apply(lineOf(SETTLED, 'waiting', words))
     expect(r.outcomes.map((o) => o.why)).toEqual(['written'])
     const t = await get(SETTLED)
-    expect(t.closed).toBeUndefined()
-    expect(t).toMatchObject({ state: 'pending', reply: words })
-    expect(t.lineState).toBeTruthy()
-    expect(shownToHim(t)).toBe(false)
+    expect(t).toMatchObject({ closed: { settled: 'chat' }, reply: RESULT, latest: words })
   })
 
   // Review r1, item 3: he answered "ok thanks", Walnut settled the card, and a bare working line opened it again.

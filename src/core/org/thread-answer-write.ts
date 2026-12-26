@@ -7,7 +7,6 @@
  */
 import { oneMatterOpenNow } from './thread-one-object-switch.js';
 import type { ThreadMessage, ThreadsFile } from './threads-model.js';
-import { hasThreadNews } from './thread-view.js';
 import { answerMayAttach } from './thread-answer-off.js';
 import { isInterim, mayFillHeld, resultOfHandOff } from './thread-answer-facts.js';
 import { handOffHold } from './thread-handed-on.js';
@@ -96,9 +95,7 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
     const hit = messages.some((m, i) => m !== t.messages[i]);
     if (!hit) return t;
     changed.push(t.id);
-    const next = { ...t, messages };
-    if (next.closed?.reacted && hasThreadNews(next)) delete next.closed;
-    return next;
+    return { ...t, messages };
   });
   return changed.length ? { file: { ...file, threads }, changed, skipped } : { file, changed, skipped };
 }

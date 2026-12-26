@@ -117,7 +117,7 @@ export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifie
 export { deliveryOpen, personsReply } from './thread-answer-facts.js';
 import { cardAsksHim, closeSettles, namingOpenSubCards, reopenSettled, settledByWalnut } from './thread-settle.js';
 import { endedInHisWords } from './held-thread-model.js';
-import { closedByHim, closeStillOpens, opensForLine, reopened, reopenedState, settledUpdate } from './thread-closed-by.js';
+import { closedByHim, closedUpdate, closeGivesWay, reopened, reopenedState } from './thread-closed-by.js';
 import { withoutOpeningTagsIn } from './thread-open-tags.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused } from './thread-layers.js';
 import { parentIds } from './thread-layers-view.js';
@@ -1690,17 +1690,17 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // A node's finished close (close with close_why, thread-node-close.ts) of a thread that is closed already.
   // A closed thread still reads its last state (answered), so a node may well close it again (2026-12-17:
   // such a close of a thread the node had dropped an hour before went down the reaction path, was refused
-  // not_reacted, and the hint offered the very call it had sent). A close a later write of the node's
-  // would undo (thread-closed-by.ts closeStillOpens) is replaced by this one, with its reason, further
+  // not_reacted, and the hint offered the very call it had sent). A close nobody chose for it
+  // (thread-closed-by.ts closeGivesWay) is replaced by this one, with its reason, further
   // down. Any other close stands: nothing is left to close, so the call is read as if it named no close
-  // at all, and what else it carries meets every rule of a write on a closed thread (he closed it, Walnut
-  // settled it over a day ago, it moved or was merged away). Nothing else in it: nothing is written.
+  // at all, and what else it carries meets every rule of a write on a closed thread (he closed it, words for
+  // him open it, it moved or was merged away). Nothing else in it: nothing is written.
   // The finished close is asked for: close with close_why by a node, while its switch is on. Off, close_why means nothing.
   const finishedAsked = !!patch.close && patch.close_why !== undefined && by !== 'human' && (opts.nodeCloses ?? nodeClosesNow());
   if (finishedAsked && cur.closed) {
     const why = closeWhyOf(patch.close_why);
     if (typeof why !== 'string') throw new ThreadError(why.code, why.status, why.message);
-    if (!closeStillOpens(cur, Date.parse(at))) {
+    if (!closeGivesWay(cur)) {
       const { close: _c, close_why: _w, user_words: _u, ...rest } = patch;
       patch = rest;
       if (!Object.values(patch).some((v) => v !== undefined)) return { file, thread: cur };
@@ -1713,36 +1713,29 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     return { file: replace(file, next, cur.updatedAt), thread: next };
   }
   // A close goes through with or without a TL;DR (the user, 12-21: freedom first; a close once needed one).
-  // A node's close that closes nothing (the thread is closed that way already) frees no write from the
-  // rules of a thread he closed or Walnut settled over a day ago (review of 2026-12-17: the same words
-  // with no close were refused, with it they were written on his closed card).
-  const closesNothing = by !== 'human' && !!patch.close && cur.closed?.how === patch.close && !finishedAsked;
-  // A thread Walnut closed by itself (thread-closed-by.ts): a card line comes reopened by its own rule
-  // (status-thread-line.ts lineOutcome); a thread_update meets the same rule there (settledUpdate): news
-  // within the day opens it, a state alone or a short progress update is its latest line only, the
-  // answer he read kept, and past the day only an explicit reopen opens it. One he closed, or one dropped, keeps its close and the checks below.
-  if (by !== 'human' && opts.line && !patch.close && !patch.reopen && opensForLine(cur, Date.parse(at)) && (patch.state !== undefined || (isStr(patch.reply) && patch.reply !== cur.reply))) patch = { ...patch, reopen: true };
-  // A session's own write (by task, or `author`: its door's, threads-store.ts ThreadDoor, which a session Walnut
-  // cannot place writes as 'agent' too): Walnut's own writes ('agent', no door) on its closed threads stay as they were.
-  if (by !== 'human' && (by !== 'agent' || opts.author) && !opts.line) {
-    const { close: _same, ...noClose } = patch;
-    const settled = settledUpdate(cur, closesNothing ? noClose : patch, Date.parse(at));
-    if (settled && 'refused' in settled) throw new ThreadError('thread_closed', 409, `Thread ${id} ${settled.refused}`);
-    // Within the day such a write is as it was: its words on the card, the close kept.
-    if (settled && !closesNothing) {
-      patch = settled.patch;
-      // Nothing left for the card (a state alone): it stays as he left it.
-      if (!Object.values(patch).some((v) => v !== undefined)) return { file, thread: cur };
-    }
-  }
   // A status line never shows him again what he already has (thread-known.ts lineMay): every line path goes through here.
   if (opts.line && !lineMay(cur, patch)) {
     throw new ThreadError('he_has_it', 409, `Thread ${id}: he acknowledged its result. A status line only closes it (done); something new for him is your thread_update.`);
   }
-  // Nor a node's own words that say again what he acknowledged (a close carrying them, a reopen on news).
+  // Nor a node's own words that say again what he acknowledged (a close carrying them, a reopen on news), on a card closed since too.
   if (by !== 'human' && !opts.line && !patch.close && isStr(patch.reply) && patch.state !== 'needs') {
     const again = repeatsAcknowledged(cur, patch.reply);
     if (again) throw new ThreadError('he_has_it', 409, `Thread ${id}: ${again}`);
+  }
+  // A node's write on a card that is closed: news for him opens it, however long ago it was closed; a state alone or words
+  // that only tell how the work goes are its latest line, the answer he read kept (thread-closed-by.ts closedUpdate). One he
+  // closed keeps its close and the checks below. A close that closes nothing (the thread is closed that way already) with
+  // words is read as those words alone (review of 2026-12-17: with it they were written on his closed card). A card line
+  // comes judged by the same rule (status-thread-line.ts lineOutcome). A session's own write is by task, or `author`: its
+  // door's (threads-store.ts ThreadDoor), which a session Walnut cannot place writes as 'agent' too.
+  if (cur.closed && by !== 'human' && (by !== 'agent' || opts.author) && !opts.line) {
+    const { close: _again, ...noClose } = patch;
+    const shut = closedUpdate(cur, patch.close === cur.closed.how && !finishedAsked && isStr(patch.reply) ? noClose : patch);
+    if (shut) {
+      patch = shut;
+      // Nothing left for the card (a state alone): it stays as he left it.
+      if (!Object.values(patch).some((v) => v !== undefined)) return { file, thread: cur };
+    }
   }
   // A thread that moved lives on at the other node: it is changed there, never opened again here.
   if (movedAway(cur) && (patch.reopen || patch.watch)) {
@@ -1979,8 +1972,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   // Reopening preserves read receipts: the view still requires news.
   if (patch.reopen) next.state = reopenedState(next.state, patch.state !== undefined);
-  // Only a system reaction-close may reopen on actual news, never an explicit user close.
-  if (!patch.close && next.closed?.reacted && (next.state === 'needs' || hasThreadNews(next))) delete next.closed;
+  // A close made for him by a reaction elsewhere gives way to a decision put on the card (news on it opens it in the store's write: news-opens-card.ts).
+  if (!patch.close && next.closed?.reacted && next.state === 'needs') delete next.closed;
   if (next.closed) delete next.options;
   // A line given with a move of the state is that state's line: its time moves with it (review round 1, S3).
   if (patch.latest !== undefined && next.latest && next.state !== cur.state) next.latest_at = at;

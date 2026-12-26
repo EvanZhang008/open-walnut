@@ -4,8 +4,8 @@
  *
  * 2026-12-17: a finished close (close with close_why) of a thread closed already was first refused
  * with a hint that offered the same call, then made a no-op; a review found that the fields beside
- * it (reply, state, latest, ask, options) were then written on a card he had closed himself, on one
- * Walnut settled over a day ago and on one moved away, because each rule that keeps such a card
+ * it (reply, state, latest, ask, options) were then written on a card he had closed himself
+ * and on one moved away, because each rule that keeps such a card
  * unwritten asked only "does the call name no close".
  *
  * Every closer (thread-closed-by.ts CLOSED_BY) has a fixture here, and every field the model counts
@@ -17,7 +17,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import * as model from '../../../src/core/org/threads-model.js'
-import { CLOSED_BY, closedBy, closeStillOpens, type ClosedBy } from '../../../src/core/org/thread-closed-by.js'
+import { CLOSED_BY, closedBy, closeGivesWay, type ClosedBy } from '../../../src/core/org/thread-closed-by.js'
 import { forgetNodeCloses, setNodeCloses } from '../../../src/core/org/thread-node-close.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -39,12 +39,12 @@ const base = (extra: Partial<model.OrgThread>): model.ThreadsFile => ({ version:
 const HOUR_AGO = new Date(Date.parse(NOW) - 3600_000).toISOString()
 const LONG_AGO = at(10)
 
-/** A closed thread per closer; `soft`: a close a later write of the node's would undo, which the finished close replaces. */
+/** A closed thread per closer; `soft`: a close nobody chose for it, which the finished close replaces. */
 const CLOSED: ReadonlyArray<{ name: string; kind: ClosedBy; soft?: true; thread: Partial<model.OrgThread> }> = [
   { name: 'he acknowledged it', kind: 'him', thread: { closed: { how: 'acked', at: LONG_AGO, by: 'human' } } },
   { name: 'he dropped it', kind: 'him', thread: { closed: { how: 'dropped', at: LONG_AGO, by: 'human' } } },
   { name: 'a node closed it on his word', kind: 'him', thread: { closed: { how: 'acked', at: LONG_AGO, by, onHisWord: true } } },
-  { name: 'Walnut settled it over a day ago', kind: 'walnut', thread: { closed: { how: 'acked', at: LONG_AGO, by: 'agent', settled: 'chat' } } },
+  { name: 'Walnut settled it over a day ago', kind: 'walnut', soft: true, thread: { closed: { how: 'acked', at: LONG_AGO, by: 'agent', settled: 'chat' } } },
   { name: 'Walnut settled it an hour ago', kind: 'walnut', soft: true, thread: { closed: { how: 'acked', at: HOUR_AGO, by: 'agent', settled: 'chat' } } },
   { name: 'the node dropped it itself', kind: 'session', thread: { closed: { how: 'dropped', at: LONG_AGO, by, told: true } } },
   { name: 'the node closed it as finished', kind: 'session', thread: { closed: { how: 'acked', at: LONG_AGO, by, why: 'Potted.' } } },
@@ -87,7 +87,7 @@ describe('class guard: a close of a thread that is closed already frees no write
     for (const c of CLOSED) {
       const t = base(c.thread).threads[0]!
       expect(closedBy(t), c.name).toBe(c.kind)
-      expect(closeStillOpens(t, Date.parse(NOW)), c.name).toBe(!!c.soft)
+      expect(closeGivesWay(t), c.name).toBe(!!c.soft)
     }
   })
 
@@ -133,12 +133,12 @@ describe('class guard: a close of a thread that is closed already frees no write
     }
   })
 
-  it('what he closed and what Walnut settled over a day ago take no card field at all, with a close or without, the switch on or off', () => {
+  it('what he closed takes no card field at all, with a close or without, the switch on or off', () => {
     // Review round 2 (2026-12-17): with the switch off, close_why means nothing, yet a call that carried it was
     // read as a real close and its words were written on a card he had closed.
     for (const door of [true, false]) {
       setNodeCloses(door)
-      for (const c of hard.filter((x) => x.kind === 'him' || x.kind === 'walnut')) {
+      for (const c of hard.filter((x) => x.kind === 'him')) {
         const same = c.thread.closed!.how
         for (const field of Object.keys(CARD_FIELDS).filter((k) => k !== 'latest')) {
           const f = CARD_FIELDS[field]!
@@ -154,7 +154,7 @@ describe('class guard: a close of a thread that is closed already frees no write
     // The closed card's TL;DR goes on whoever closed it (thread-latest-write.ts closedLabelOnly); a finished close of
     // a thread closed already is read as no close at all, so the same TL;DR beside it is that label write too.
     setNodeCloses(true)
-    for (const c of hard.filter((x) => x.kind === 'him' || x.kind === 'walnut')) {
+    for (const c of hard.filter((x) => x.kind === 'him')) {
       for (const patch of [CARD_FIELDS.latest!, { ...CARD_FIELDS.latest!, close: c.thread.closed!.how, close_why: WHY }]) {
         const r = outcome(base(c.thread), patch)
         expect(r, `${c.name}: ${JSON.stringify(Object.keys(patch))}`).toMatchObject({ wrote: true, thread: { latest: 'Potted and watered in.', latest_at: NOW, closed: c.thread.closed, state: 'answered', updatedAt: at(5) } })
@@ -183,7 +183,7 @@ describe('class guard: a close of a thread that is closed already frees no write
     }
   })
 
-  it.each(CLOSED.filter((c) => c.soft).map((c) => [c.name, c] as const))('%s: the finished close replaces a close the node\'s next write would undo', (_n, c) => {
+  it.each(CLOSED.filter((c) => c.soft).map((c) => [c.name, c] as const))('%s: the finished close replaces a close nobody chose for it', (_n, c) => {
     setNodeCloses(true)
     const r = outcome(base(c.thread), { close: 'acked', close_why: WHY })
     expect('thread' in r && r.thread.closed).toEqual({ how: 'acked', at: NOW, by, why: WHY, unread: [] })

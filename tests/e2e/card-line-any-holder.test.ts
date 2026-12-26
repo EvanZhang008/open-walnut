@@ -195,12 +195,13 @@ describe('a task writes a thread another, unrelated task holds', () => {
     expect((await on(otherId, PADS)).closed).toBeUndefined()
   })
 
-  it('the holder hears what the writer did, and its next line on the thread the writer closed reads who closed it', async () => {
+  it('the holder hears what the writer did, and its next wip line on the thread the writer closed is that card\'s latest line, the close kept', async () => {
     expect(ridingLine(SID2, holderToldKey(PUMP))).toContain(`wrote your thread ${PUMP} "Pond pump"`)
     fresh()
     const other = await getTask(otherId) as Task
     const done = await applyReplyCards({ task: other, sessionId: SID2, reply: `<walnut-card thread="${PUMP}" state="working" summary="Checking the pump again."/>` })
-    expect(done.refused.find((r) => r.thread === PUMP)?.reason).toContain(`${PUMP} is closed by task ${taskId} (The pump runs again; nothing is left to decide)`)
+    expect(done.refused.filter((r) => r.thread === PUMP)).toEqual([])
+    expect(await on(otherId, PUMP)).toMatchObject({ closed: { by: `task:${taskId}`, why: expect.stringContaining('The pump runs again') }, latest: 'Checking the pump again.' })
   })
 
   it('a close on his words by line: his words, said in the writer\'s chat, close the other task\'s thread', async () => {

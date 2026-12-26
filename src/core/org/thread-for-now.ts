@@ -31,20 +31,20 @@ import type { CardTag } from '../../lib/card-tag.js';
 import type { Said } from './thread-chat-first.js';
 import type { ReplyTurn } from './thread-question.js';
 import type { OrgThread, ThreadApart, ThreadsFile } from './threads-model.js';
-import { opensForLine, settledByWalnut } from './thread-closed-by.js';
+import { closedToday, settledByWalnut } from './thread-closed-by.js';
 
 /** The shortest reason a line may give for keeping his message's thread apart. */
 export const APART_MIN = 10;
 /**
  * C: the threads `t` could belong to, newest first: open on this node, not `t`, not one waiting on
  * his decision. The one place the list is made: a thread Walnut closed as settled joins it here,
- * within the day of its close (thread-closed-by.ts opensForLine: no card from
+ * within the day of its close (thread-closed-by.ts closedToday: no card from
  * Archived), or at any age when the line names it (`named`: his follow-up a session joins to it,
  * thread-followup-joins.ts; his message on it opens it at any age). Pure.
  */
 export function joinCandidates(threads: readonly OrgThread[], t: Pick<OrgThread, 'id'>, now: number = Date.now(), named = false): OrgThread[] {
   return threads
-    .filter((x) => x.id !== t.id && (!x.closed || (named ? settledByWalnut(x) : opensForLine(x, now))) && !x.movedTo && !x.mergedInto && !waitsOnHisDecision(x))
+    .filter((x) => x.id !== t.id && (!x.closed || (named ? settledByWalnut(x) : closedToday(x, now))) && !x.movedTo && !x.mergedInto && !waitsOnHisDecision(x))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 

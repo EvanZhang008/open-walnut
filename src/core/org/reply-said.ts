@@ -27,6 +27,7 @@
  * card a separate summary, the chat's answer read files the whole reply where no line's place reaches.
  */
 import type { CardTag } from '../../lib/card-tag.js';
+import { TELLS } from './threads-model-facts.js';
 import { TOLD, type ReplySays } from './thread-requests.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 
@@ -72,8 +73,7 @@ export function saidLinesNow(cards: readonly CardTag[], asks?: ReadonlySet<strin
   return saidOfLines(cards).map((s) => { if (!s.done || !asks?.has(s.thread)) return s; const { done: _d, ...rest } = s; return rest; });
 }
 
-/** The states that only tell how the work goes (wip, snoozed). */
-export const TELLS: ReadonlySet<string> = new Set(['working', 'pending']);
+export { TELLS };
 
 /**
  * What a thread_update says of the words it writes, in the line's own terms, so both doors read one way:

@@ -188,11 +188,10 @@ task once asked (`askOwner`) on a thread no longer in needs. Now both ask
   closed already (2026-12-17: such a call was refused `not_reacted`, with a hint that offered the
   call again). What else the call carries is read as a call with no close, so it meets every rule
   of a write on a closed thread: nothing is written on a thread he closed (whatever close the call
-  names) or on one Walnut settled over a day ago (unless the call says `reopen: true`: a matter that is not
-  finished opens again while its record is kept, 2026-12-24), the switch on or off (guard `tests/core/org/thread-closed-close-guard.test.ts`,
-  every closer by every card field). Only a close the node's next write would undo (Walnut's
-  settle inside its day, a close made for him by a reaction of his elsewhere:
-  `thread-closed-by.ts closeStillOpens`) is replaced by the node's close with its reason. The call a refusal offers is
+  names), and words that are his to read open one Walnut or an agent closed (`news-opens-card.ts`), the switch on or off (guard `tests/core/org/thread-closed-close-guard.test.ts`,
+  every closer by every card field). Only a close nobody chose for that thread (Walnut's
+  own, a close made for him by a reaction of his elsewhere:
+  `thread-closed-by.ts closeGivesWay`) is replaced by the node's close with its reason. The call a refusal offers is
   never the call that was refused (`src/ops/thread-corrected-call.ts`, one table; guard
   `tests/ops/corrected-call-guard.test.ts`).
 - The Known and plain closes refuse a question of his by the same rule (`threads-model.ts`
@@ -1472,15 +1471,23 @@ over an older one he had not). The Organize key's close and a completed task's c
 A thread Walnut closed by itself takes his words again (`settledByWalnut`, `reopenSettled`: its
 close goes, its messages and known marks stay): his message in it (a Follow up, `fileMessage`;
 since 2026-12-19 his reply opens any closed card, whoever closed it), a join of its subject (`mergeThreads`; for a day it is one of the join's candidates,
-`thread-for-now.ts` `joinCandidates`), or a node's news on it opens it again: a `thread_update` with
-a new state or new words, and, with `threads_line_words_current` on, a status line (a card line or a
-line of the status answer) with words the card does not say (a line with no words, or the card's
-own words again, leaves it closed whatever its state: a bare working line after he said "ok thanks"
-is no news; `status-thread-line.ts` `lineOutcome`). The line write (`threads-store.ts`
+`thread-for-now.ts` `joinCandidates`), or a node's news on it.
+
+**An answer never lands where he does not see it** (`news-opens-card.ts`, 2026-12-26). A card Walnut or an agent closed,
+however long ago, opens again when a write files a message on it that is his to read or decide by the status rule
+(`thread-status5.ts` `messageStatus`): a `thread_update`, a card line, the chat's late answer, a hand-off's result. It is
+decided once, in the store's one write step (`threads-store.ts` `mutateThreads`), so no writer has a rule of its own. Before, a
+late answer or a hand-off's result was stored unread on a card that stayed closed and was drawn nowhere, and after a day
+Walnut's closed cards refused the words. What only tells how the work goes (wip, snoozed), the card's own words again and a
+state alone open nothing: the words are the card's latest line, the answer he read kept (`thread-closed-by.ts`
+`closedUpdate`, `status-thread-line.ts` `lineOutcome`: the same word before the write). The card keeps when it was opened
+and the close it had (`openedAgain`). A card he closed himself, or closed on his word, stays closed: a `thread_update` and a card line are refused and their session is told; an answer Walnut files there by
+itself is kept on the card. Test and guard: `tests/core/org/news-opens-card.test.ts` (every writer by every closer).
+
+A line needs `threads_line_words_current` on to open one. The line write (`threads-store.ts`
 `writeOwnThreads`) makes no other reopen and no needs: until 2026-12-01 it dropped this one too, so a
 line on such a card wrote nothing (with the switch off it still does, counted as `store_refused`). An
-answered line puts it back in his sight with its words; a working or waiting line opens it hidden,
-its words on it; his known marks stay. One he closed or acknowledged, or one dropped, stays
+answered line puts it back in his sight with its words; his known marks stay. One he closed or acknowledged stays
 closed to a node's news and a join (his own reply on it opens it). A node's own close (`close: acked`, a done line) of a thread
 that meets all four is no longer refused for want of his reaction (`closeSettles` in
 `threads-model.ts` `updateThread`); every other close is checked as before. Tests:

@@ -3,6 +3,8 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import * as model from '../../../src/core/org/threads-model.js';
 import { shownToHim, cardView } from '../../../src/core/org/thread-view.js';
+import { withNewsOpening } from '../../../src/core/org/news-opens-card.js';
+import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write.js';
 import { settleHeldThread } from '../../../src/core/org/held-thread-model.js';
 
 const at = (n: number) => new Date(Date.UTC(2026, 10, 14, 6, n)).toISOString();
@@ -114,7 +116,9 @@ describe('a reaction is durable news provenance, not a state', () => {
     const s = model.splitThreadMessage(r.file, r.thread.id, r.message.id, by, at(4));
     const missing = { ...s.file, threads: s.file.threads.map((t) => t.id === s.from.id ? { ...t, messages: t.messages.map(({ answer, ...m }) => m) } : t) };
     const late = model.setAnswers(missing, new Map([['tm-aaaaaa', { text: 'A new late answer.', at: at(5) }]]));
-    const u = model.updateThread(late.file, s.from.id, { state: 'answered' }, by, at(6));
+    // As the store's one write step leaves it: the answer filed as a reply, and news for him opening the card (news-opens-card.ts).
+    const filed = withNewsOpening(missing, withRequests(missing, late.file, { node: 'lead', marks: FIRST_MARKS, at: at(5) }).file, at(5));
+    const u = model.updateThread(filed, s.from.id, { state: 'answered' }, by, at(6));
     expect(u.thread.closed).toBeUndefined();
     expect(shownToHim(u.thread)).toBe(true);
   });

@@ -428,6 +428,8 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
    * older build keeps it unread.
    */
   ackedAt?: string;
+  /** News for him opened this card again after an agent or Walnut closed it (news-opens-card.ts): when, and the close it had. The next reopen takes it off. */
+  openedAgain?: { at: string; was: Omit<ThreadClosed, 'unread' | 'told' | 'quoted'> };
   /**
    * Whether what he acknowledged held its result (thread-known.ts ackHoldsResult): true when it
    * stood answered or needs then, and no status line writes it again; false when he acknowledged it

@@ -57,8 +57,7 @@ import { handedThisTurn } from './thread-handed-on.js';
 import { noteLinesSpoken } from './lines-spoken.js';
 import { writtenAsOne } from './thread-filings.js';
 import { keepsThreads } from './keeps-threads.js';
-import { settledByWalnut } from './thread-settle.js';
-import { closedByHim } from './thread-closed-by.js';
+import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { threadTitleOf } from './request-titles.js';
 import { goesOnAsks, readByHisWords } from './thread-goes-on.js';
 import { resetDoneReadsShared } from './done-read.js';
@@ -133,19 +132,19 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     // A thread he closed himself is told once, not every turn the line comes again (thread-closed-by.ts closedByHim).
     if (why || !t) { refused.push(refusal.gone(c, why ?? c.thread, !!t?.closed && !t.movedTo, !!t && closedByHim(t))); continue; }
     if (newer?.has(t.id)) { refused.push(refusal.newer(t.id)); continue; }
-    // One Walnut closed by itself (within the day: notOpenReason) is read as open: its line reopens it when it brings news (status-thread-line.ts lineOutcome).
+    // One Walnut or an agent closed (notOpenReason) is read as open: its line reopens it when it brings news (status-thread-line.ts lineOutcome).
     // A thread waiting on his decision takes a line too (2026-12-21: the node moves its card as it sees fit).
-    const settled = settledByWalnut(t);
+    const shut = opensForNews(t);
     const upTo = seenUpTo(t, saw);
     const mark = { id: t.id, upTo, hisAt };
     // threads_reply_is_card: the reply's part is the description, the summary or latest its latest line (reply-part.ts).
     const his = hisInTurn(t, turn, (m) => sawMessage(t, m, saw));
     if (!his) noneOfHis.push(t.id);
-    // One Walnut closed by itself opens again only for words (status-thread-line.ts lineOutcome). A working or
+    // Such a one opens again only for words (status-thread-line.ts lineOutcome). A working or
     // waiting line whose part only says the work waits (bareHold) never opens it nor replaces the answer he
     // read: its words are the card's latest line, as on an open card, never stored nowhere (review r1 of 2026-12-11).
     const read = replyIsCardNow() ? partWords(c, his, max ?? PROGRESS_MAX) : null;
-    const hold = settled && read && !read.part && !read.progress && !read.latest ? replyPartText(c.part) : '';
+    const hold = shut && read && !read.part && !read.progress && !read.latest ? replyPartText(c.part) : '';
     const words = hold ? { ...read, latest: hold } : read;
     // Words above a working or waiting line in the turn that handed his request on are the hand-off's row
     // under his message (reply-part-answers.ts), never the card's description, whatever their length:
@@ -174,7 +173,7 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
       // The Done check's verdict on the words it read (the reply's part or its summary: reply-part.ts doneLines) wins: read `handed`, they hold the work (`held`: told there).
       const doneHeld = doneHeldLine(file.taskId, t.id, (replyIsCardNow() ? replyPartText(c.part) : '') || c.summary) && !!held?.add(t.id);
       const state = (c.aside ? 'waiting' : c.state) as ThreadLineState;
-      threads.push({ ...mark, title: t.title, state, ...(progress ? { progress } : {}), ...(part?.part ? { part: true as const } : {}), ...(latest ? { latest } : {}), ...(said && his && !progress && endsMatter(c.state) ? { filed: true as const } : {}), ...(doneHeld ? { doneHeld: true as const } : {}) });
+      threads.push({ ...mark, title: t.title, state, ...(progress ? { progress } : {}), ...(part?.part ? { part: true as const } : {}), ...(c.update ? { update: true as const } : {}), ...(latest ? { latest } : {}), ...(said && his && !progress && endsMatter(c.state) ? { filed: true as const } : {}), ...(doneHeld ? { doneHeld: true as const } : {}) });
     }
     // A line's title is written whenever it says another one (2026-12-21: no subject is kept from a rename).
     // A Request's title names an untitled thread too, and no other (request-titles.ts).

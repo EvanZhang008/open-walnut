@@ -115,6 +115,7 @@ const FACTS: Record<string, (f: ThreadsFile, id: string) => ThreadsFile> = {
   'own pending': (f, id) => put(f, id, (t) => { const { lineState: _l, ...rest } = t; return { ...rest, state: 'pending' } }),
   'waits on him': (f, id) => put(f, id, (t) => ({ ...t, state: 'needs', needsAt: at(4) })),
   closed: (f, id) => put(f, id, (t) => ({ ...t, closed: { how: 'dropped', at: at(4), by: NODE } })),
+  'closed by him': (f, id) => put(f, id, (t) => ({ ...t, closed: { how: 'dropped', at: at(4), by: 'human' } })),
   // Read as open by a line with news, which plans a reopen; the store makes it with the switch on (writeOwnThreads reopensSettled).
   'closed by Walnut as settled': (f, id) => put(f, id, (t) => ({ ...t, closed: { how: 'acked', at: at(4), by: 'agent', settled: 'chat' } })),
   'he wrote since': (f, id) => fileMessage(f, { text: 'and the mint?', via: 'follow-up', at: at(6), threadId: id }).file,
@@ -163,9 +164,16 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
     const o = outcomes[0]
     seen.add(o.why)
     const t = (await readThreads(task)).threads.find((x) => x.id === b.id)!
-    // A card Walnut closed itself opens again for a line with news: its words end on it.
-    if (fact === 'closed by Walnut as settled' && line !== 'done' && state !== 'needs') expect(o.why).toBe('written')
+    // A card Walnut or an agent closed opens again for a line with news: its words end on it. Words that only tell are its latest line, the card closed.
+    const shut = fact === 'closed' || fact === 'closed by Walnut as settled';
+    if (shut && line !== 'done' && state !== 'needs') expect(o.why).toBe('written')
+    if (shut && (line === 'working' || line === 'waiting')) {
+      expect(flat(t.latest)).toBe(flat(NEW))
+      expect([t.reply, !!t.closed]).toEqual([before.reply, true])
+      return
+    }
     if (o.why === 'written') {
+      if (shut) expect(t.closed).toBeUndefined()
       expect(flat(t.reply), 'the words end on the card').toContain(flat(NEW))
       // A progress line never takes off what he has not read.
       if (unread && (line === 'working' || line === 'waiting')) {

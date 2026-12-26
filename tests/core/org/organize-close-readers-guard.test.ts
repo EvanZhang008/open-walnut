@@ -32,7 +32,7 @@ import { exchangesOf, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
-import { closedBy, closedByHim, opensForLine, reopened, settledByWalnut } from '../../../src/core/org/thread-closed-by.js'
+import { closedBy, closedByHim, opensForNews, reopened, settledByWalnut } from '../../../src/core/org/thread-closed-by.js'
 import { closedOnHisWord } from '../../../src/core/org/thread-report-ask.js'
 import { closedAsFinished } from '../../../src/core/org/thread-groups.js'
 import { closedKept, normalizeThreads, type OrgThread, type ThreadWriter } from '../../../src/core/org/threads-model.js'
@@ -188,7 +188,7 @@ describe.each(PRESSERS)('a thread Organize closed when %s pressed the key', (pre
 
   it('reads to every rule as a close Walnut made by rule, never as his own', () => {
     const t = organizeClosed(thread([q(90, 'Turned?', 'Turned.', true)]), presser, ago(5))
-    expect([closedBy(t), closedByHim(t), settledByWalnut(t), opensForLine(t, NOW)]).toEqual(['walnut', false, true, true])
+    expect([closedBy(t), closedByHim(t), settledByWalnut(t), opensForNews(t)]).toEqual(['walnut', false, true, true])
     expect(closedOnHisWord(t)).toBe(false)
     expect(closedAsFinished(t)).toBe(true)
     // The Threads benchmark counts it among the closes Walnut made, whoever pressed the key.

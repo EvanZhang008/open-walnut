@@ -154,9 +154,9 @@ describe('what a line may not write', () => {
   it('a thread that is closed, moved or not the task\'s is refused with one reason', () => {
     let f = twoThreads()
     const [fence, seeds] = f.threads
-    f = updateThread(f, fence.id, { close: 'acked', latest: 'Orchard fence: two metres, done.' }, 'user', at(6)).file
+    f = updateThread(f, fence.id, { close: 'acked', latest: 'Orchard fence: two metres, done.' }, 'human', at(6)).file
     f = { ...f, threads: f.threads.map((t) => (t.id === seeds.id ? { ...t, movedTo: { task: 't-9', title: 'Seed team' } } as OrgThread : t)) }
-    expect(notOpenReason(f, fence.id)).toMatch(/is closed: a new ask about it is a new thread/)
+    expect(notOpenReason(f, fence.id)).toMatch(/is closed \(he closed it himself\): a new ask about it is a new thread/)
     expect(notOpenReason(f, seeds.id)).toMatch(/moved to Seed team \(t-9\) with its work/)
     expect(notOpenReason(f, 'th-0000000000ff')).toMatch(/is no thread Walnut holds/)
     const tagged = viaReply(f, [`<walnut-card thread="${fence.id}" state="done"/>`, `<walnut-card thread="${seeds.id}" state="working"/>`, '<walnut-card thread="th-0000000000ff" state="working"/>'])

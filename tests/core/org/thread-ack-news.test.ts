@@ -11,6 +11,8 @@
 import { describe, expect, it } from 'vitest'
 import { ackKnown, ackPlace } from '../../../src/core/org/thread-ack.js'
 import { emptyThreads, fileMessage, setAnswers, updateThread, ThreadError, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { withNewsOpening } from '../../../src/core/org/news-opens-card.js'
+import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write.js'
 import { shownToHim } from '../../../src/core/org/thread-view.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 10, 24, 12, min)).toISOString()
@@ -31,6 +33,9 @@ function placedClosed(): { file: ThreadsFile; id: string } {
   const t = ackPlace(file.threads[0], 'closed', 'walnut', undefined, at(20))
   return { file: { ...file, threads: [t] }, id }
 }
+
+/** `after` as the store's one write step leaves it: its answers filed as replies, and news for him opening a closed card (news-opens-card.ts). */
+const filed = (before: ThreadsFile, after: ThreadsFile, when: string): ThreadsFile => withNewsOpening(before, withRequests(before, after, { node: before.taskId, marks: FIRST_MARKS, at: when }).file, when)
 
 const write = (f: ThreadsFile, id: string, reply: string, extra: Record<string, unknown> = {}) =>
   updateThread(f, id, { reply, state: 'answered', ...extra } as never, 'task:lead-1', at(30))
@@ -71,9 +76,9 @@ describe('a node\'s words on a card he acknowledged', () => {
     file = { ...file, threads: [{ ...file.threads[0], messages: [{ ...m, answer: undefined }] }] }
     const got = setAnswers(file, new Map([[m.id, { text: 'Two metres keeps the deer out.', at: at(4) }]]))
     expect(got.changed).toEqual([id])
-    expect(got.file.threads[0].closed).toBeTruthy()
+    expect(filed(file, got.file, at(41)).threads[0].closed).toBeTruthy()
     // An answer the node gave after his Acknowledge is news: the card comes back with it.
     const later = setAnswers(file, new Map([[m.id, { text: 'The gate is on order too, 1.2 m wide.', at: at(40) }]]))
-    expect(later.file.threads[0].closed).toBeUndefined()
+    expect(filed(file, later.file, at(41)).threads[0].closed).toBeUndefined()
   })
 })

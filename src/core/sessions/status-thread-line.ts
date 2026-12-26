@@ -22,7 +22,8 @@ import type { OwnThreadOpen, OwnThreadWrite, OwnWriteRefused } from '../org/thre
 import { hasThreadNews, staysToRead } from '../org/thread-view.js';
 import { reactedOnItsCard, standsAfterAct } from '../org/thread-settle.js';
 import { ackHoldsResult, lineMay } from '../org/thread-known.js';
-import { opensForLine } from '../org/thread-closed-by.js';
+import { opensForNews } from '../org/thread-closed-by.js';
+import { TELLS } from '../org/threads-model-facts.js';
 import { doneKind } from '../org/thread-done-kind.js';
 import { stillHis } from '../org/thread-requests.js';
 import { doneReadKind } from '../org/done-has-result.js';
@@ -127,30 +128,29 @@ const nodeOpened = (t: OrgThread): boolean => !!t.opener && t.opener.by !== 'hum
 /** The thread state each line writes; done is a close, or answered (lineOutcome). */
 const TARGET: Record<Exclude<ThreadLineState, 'done'>, OrgThread['state']> = { working: 'working', waiting: 'pending', answered: 'answered' };
 
-/** The write one line makes on its thread at `now`, or null for none (lineOutcome says why). Pure but for the Done check's read. */
-export function patchForLine(t: OrgThread, line: StatusThreadLine, taskId?: string, now: number = Date.now()): ThreadPatch | null {
-  return lineOutcome(t, line, taskId, false, now).patch;
+/** The write one line makes on its thread, or null for none (lineOutcome says why). Pure but for the Done check's read. */
+export function patchForLine(t: OrgThread, line: StatusThreadLine, taskId?: string): ThreadPatch | null {
+  return lineOutcome(t, line, taskId).patch;
 }
 
 /**
  * The write one line makes on its thread, or none and why. A thread the node had said done on
  * (`doneAt`, org/thread-done-kind.ts) is the ordinary kind again after any other line: answered,
  * working or waiting, even one that writes nothing else (`line_done: false`). `taskId`: the node,
- * for the Done check's read of the line (org/done-has-result.ts doneReadKind). `now`: the write's time, which the
- * reopen window is judged at (the caller's clock, never a read of its own: tests and replays write at their own
- * time; tests/core/org/reopen-window-clock-guard.test.ts). Pure but for that read.
+ * for the Done check's read of the line (org/done-has-result.ts doneReadKind). Pure but for that read.
  */
-export function lineOutcome(t: OrgThread, line: StatusThreadLine, taskId?: string, settled = false, now: number = Date.now()): LinePlan {
-  // A thread Walnut closed by itself within the day (org/thread-closed-by.ts opensForLine) opens again
-  // only for a line whose words the card does not say, and only when they go on it. A done line, no
-  // words, or the card's own words again leave it closed, whatever the state (review r1: he answered
-  // "ok thanks", Walnut settled it, and a bare working line opened it again); a latest line alone
-  // still goes on (withReplyMarks), the card closed. Older: closed, as any other close.
-  if (opensForLine(t, now)) {
+export function lineOutcome(t: OrgThread, line: StatusThreadLine, taskId?: string, settled = false): LinePlan {
+  // A thread Walnut or an agent closed (org/thread-closed-by.ts opensForNews) opens again only for a line whose words are
+  // his to read and the card does not say, and only when they go on it. A done line, no words, or the card's own words
+  // again leave it closed, whatever the state (review r1: he answered "ok thanks", Walnut settled it, and a bare working
+  // line opened it again); a latest line alone still goes on (withReplyMarks), the card closed.
+  if (opensForNews(t)) {
     if (line.state === 'done' || !newWords(t, line.progress)) return { patch: null, why: 'same' };
+    // Words that only tell how the work goes are its latest line, the answer he read kept.
+    if (TELLS.has(TARGET[line.state]) && !line.update) return { patch: { latest: line.latest ?? line.progress }, why: 'written' };
     const { closed: _c, ...open } = t;
     // Its result was settled by his own word: the line's news replaces it (lineSummary keeps none).
-    const p = lineOutcome(open, line, taskId, true, now);
+    const p = lineOutcome(open, line, taskId, true);
     if (!p.patch) return p;
     const onCard = p.patch.reply !== undefined && p.patch.reply !== descriptionNow(t);
     return onCard ? { patch: { ...p.patch, reopen: true }, why: 'written' } : { patch: null, why: 'same' };
@@ -436,7 +436,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     const reacted = reactedOnItsCard(t);
     const own = !t.closed && line.state === 'done' && !ackHoldsResult(t) && (seen.has(t.id) || reacted) && !wroteSinceQuestion(file, line.hisAt) && (t.state === 'answered' || reacted) && !nodeOpened(t);
     const words = line.progress || undefined;
-    const planned: LinePlan = own ? wrote({ close: 'acked', ...(t.state !== 'answered' ? { state: 'answered' as const } : {}), ...(words ? { reply: words } : {}) }) : lineOutcome(t, line, file.taskId, false, now);
+    const planned: LinePlan = own ? wrote({ close: 'acked', ...(t.state !== 'answered' ? { state: 'answered' as const } : {}), ...(words ? { reply: words } : {}) }) : lineOutcome(t, line, file.taskId);
     const plan = readablePlan(t, line, replyIsCard ? withReplyMarks(t, line, planned) : planned);
     if (plan === 'nothing_to_read') { outcomes.push({ id: t.id, why: 'nothing_to_read', news: true }); continue; }
     if (!plan.patch) {

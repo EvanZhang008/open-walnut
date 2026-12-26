@@ -16,6 +16,8 @@ export interface StatusThreadLine {
   id: string; title: string; state: ThreadLineState; progress?: string; upTo?: string; hisAt?: string;
   /** threads_reply_is_card: `progress` is the session's chat reply itself, the description whole (org/reply-part.ts): never judged as a summary, never composed above a result. */
   part?: true;
+  /** The line said update: a working line whose words are news for him (lib/card-tag.ts), never only how the work goes. */
+  update?: true;
   /** threads_reply_is_card: the card's one line of what is newest (org/thread-latest-write.ts). */
   latest?: string;
   /**

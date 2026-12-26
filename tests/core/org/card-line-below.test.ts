@@ -126,7 +126,7 @@ describe('a line for a thread another node holds', () => {
       expect(JSON.stringify(t)).not.toContain('"how":"done"')
     })
 
-    it('a progress line on a thread Walnut settled within the day: a bare one moves its TL;DR, more words open it, the answer he read stays', async () => {
+    it('a progress line on a thread Walnut settled moves its TL;DR alone, however much it says, and the answer he read stays', async () => {
       const settled = { how: 'acked', at: at(2), by: 'agent', settled: 'answered' }
       const close = async (id: string) => writeThreadsFor(CHILD, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, state: 'answered', reply: table, closed: settled } as unknown as OrgThread : t)) }, out: undefined }))
       const bare = await childThread(); await close(bare)
@@ -134,8 +134,11 @@ describe('a line for a thread another node holds', () => {
       expect(await threadOf(CHILD, bare)).toMatchObject({ reply: table, latest: 'Pond pump: a second look at the seal', closed: { settled: 'answered' } })
       const more = await childThread(); await close(more)
       await write([{ thread: more, part: step, latest: 'Pond pump: the seal leaks again', state: 'working' }])
+      expect(await threadOf(CHILD, more)).toMatchObject({ reply: table, latest: 'Pond pump: the seal leaks again', state: 'answered', closed: { settled: 'answered' } })
+      // The result opens it, with the answer he reads next.
+      await write([{ thread: more, part: step, state: 'answered' }])
       const t = await threadOf(CHILD, more)
-      expect(t).toMatchObject({ reply: table, latest: 'Pond pump: the seal leaks again', state: 'working' })
+      expect(t).toMatchObject({ state: 'answered' })
       expect(t.closed).toBeUndefined()
     })
   })

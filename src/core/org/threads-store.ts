@@ -73,6 +73,7 @@ import { waitingDecisions } from './thread-decision-waits.js';
 import { fileAfterHisMessage, standingAskOf } from './one-decision-answered.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { withNewsEndingSnooze } from './news-ends-snooze.js';
+import { withNewsOpening } from './news-opens-card.js';
 import { askThreadsView, askThreadsWriteView, type AskScope } from './ask-threads.js';
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
 import { giveOwnCardsDecisions } from './card-decision.js';
@@ -88,7 +89,7 @@ import type { AskReadMark } from './ask-read-mark.js';
 import { askFaceFor, askFaceIn, faceFlagsNow } from './card-face.js';
 import { mergeFullTold } from './card-full-told.js';
 import { lineWordsCurrentNow } from './thread-words-over.js';
-import { opensForLine } from './thread-closed-by.js';
+import { opensForNews } from './thread-closed-by.js';
 import { noteTurnMarked, onlyMarksMoved, turnMarkedBy, turnWritingNow, withTurnWrites } from './turn-wrote.js';
 import { THREADS_MARKED } from '../../lib/threads-change.js';
 import { identityChange, type IdentityChange } from './thread-identity-change.js';
@@ -408,7 +409,10 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     // The write's answer is the thread as stored, its numbers and replies on it. A door that needs
     // the thread as it was before its own change keeps it from inside its mutate (moveThreadNow `left`).
     const stamped = new Date().toISOString();
-    const quiet = withQuietRead(read, withCloseHandled(read, opts.covers ? opts.covers(r.file, stamped) : r.file, stamped), stamped);
+    // What he has to read or decide opens a closed card, whichever door filed it (news-opens-card.ts), before what its close had
+    // handled is his to read again (thread-close-handled.ts).
+    const filed = opts.covers ? opts.covers(r.file, stamped) : r.file;
+    const quiet = withQuietRead(read, withCloseHandled(read, withNewsOpening(read, filed, stamped), stamped), stamped);
     out = freshOut(out, quiet);
     return quiet;
   };
@@ -1905,10 +1909,10 @@ export async function writeOwnThreads(
   // With no line's own word, each line says by its state whether its words only tell (reply-said.ts saidOfPatch).
   const saidNow: SaidLine[] | undefined = said ? undefined : [];
   const handsToUser = (p: ThreadPatch) => p.state === 'needs' || !!p.reopen;
-  // threads_line_words_current: a line with news opens again a thread Walnut closed by itself within the day (thread-closed-by.ts opensForLine), as a
+  // threads_line_words_current: a line with news opens again a thread Walnut or an agent closed (thread-closed-by.ts opensForNews), as a
   // node's thread_update does (threads-model.ts updateThread), read as the thread is under the lock.
   // Any other reopen, and any needs, is still never made here.
-  const reopensSettled = (file: ThreadsFile, id: string, p: ThreadPatch) => lineWordsCurrentNow() && !!p.reopen && p.state !== 'needs' && file.threads.some((t) => t.id === id && opensForLine(t, Date.parse(at)));
+  const reopensSettled = (file: ThreadsFile, id: string, p: ThreadPatch) => lineWordsCurrentNow() && !!p.reopen && p.state !== 'needs' && file.threads.some((t) => t.id === id && opensForNews(t));
   let opened = 0;
   const changed = await mutateThreads(taskId, (cur) => {
     opened = 0;

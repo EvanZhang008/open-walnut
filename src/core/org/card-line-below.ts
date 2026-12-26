@@ -20,14 +20,13 @@ import { writtenByTurn } from './turn-wrote.js';
 import { replyPartText } from './reply-part.js';
 import { saidLinesNow, type SaidLine } from './reply-said.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
-import { bareHold } from './thread-answer-facts.js';
 import { type SaidRefusal } from './thread-requests-said.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { movedAway, threadIdNow, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 import { closedWhy, closeReply, closesNow, needsPatch, notOpenReason } from './reply-card-decision.js';
 import { mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.js';
-import { closedByHim, opensForLine } from './thread-closed-by.js';
+import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { carrierOf } from './turn-words.js';
 import { untilError } from './reply-card-until.js';
@@ -76,27 +75,28 @@ export interface BelowRefusal { why: string; standing: boolean }
 /**
  * Why a line for `t`, a thread another node holds, is not written there, or null, in the order the
  * holder's own line meets them (reply-card.ts cardLines, the Stop check): a closed thread takes no line
- * (`standing`: he closed it himself, told once), unless Walnut settled it within the day; a close on
+ * (`standing`: he closed it himself, told once), unless Walnut or an agent closed it; a close on
  * his own words, a decision line and a merge are the store's to judge, as for the holder. Pure.
  */
-export function belowRefusal(t: OrgThread, c: CardTag, now: number = Date.now()): BelowRefusal | null {
-  if (t.closed && !opensForLine(t, now)) return { why: closedWhy(t), standing: closedByHim(t) };
+export function belowRefusal(t: OrgThread, c: CardTag): BelowRefusal | null {
+  if (t.closed && !opensForNews(t)) return { why: closedWhy(t), standing: closedByHim(t) };
   return null;
 }
 
 /**
  * The patch for `t` a line makes: a decision line's as the holder's own (needsPatch), else belowPatch,
- * its state as the line says it. A thread Walnut settled within the day opens again only for a line
- * whose words the card does not say (status-thread-line.ts lineOutcome); else none.
+ * its state as the line says it. A thread Walnut or an agent closed opens again only for a line
+ * whose words are his to read and the card does not say (status-thread-line.ts lineOutcome); else none.
  */
-export function belowPatchOn(t: OrgThread, c: CardTag, now: number = Date.now()): ThreadPatch | null {
+export function belowPatchOn(t: OrgThread, c: CardTag): ThreadPatch | null {
   if (c.state === 'needs' && !c.merge && !t.closed) return needsPatch(t, c);
   const p = belowPatch(c);
   if (!p) return null;
   if (t.closed) {
-    // A progress line opens it as the holder's own would (thread-closed-by.ts): with words that are more than a bare hold, and the answer he read stays.
-    if (noNews(c) && opensForLine(t, now)) return !bareHold(wordsOf(c)) ? { ...p, reopen: true } as ThreadPatch : p.latest ? { latest: p.latest } as ThreadPatch : null;
-    if (!opensForLine(t, now) || c.state === 'done' || !p.reply?.trim() || p.reply.trim() === descriptionOf(t)?.trim()) return null;
+    if (!opensForNews(t)) return null;
+    // A progress line only tells: its words are the TL;DR, and the answer he read stays.
+    if (noNews(c)) { const latest = p.latest ?? wordsOf(c); return latest ? { latest } as ThreadPatch : null; }
+    if (c.state === 'done' || !p.reply?.trim() || p.reply.trim() === descriptionOf(t)?.trim()) return null;
     return { ...p, reopen: true } as ThreadPatch;
   }
   return p;
@@ -139,7 +139,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
     taken.add(c);
     const { node, thread: t } = hit;
     if (opts.outrun) { refuse(refusal.gone(c, `${c.thread} is on the Threads of ${node}, and this turn's end was read after a newer one: its line was not written there; give it again in your next reply if it still stands`, false)); continue; }
-    const no = belowRefusal(t, c, now);
+    const no = belowRefusal(t, c);
     if (no) { refuse(refusal.gone(c, no.why, true, no.standing)); continue; }
     // Each write is this task's, as its thread_update on that thread would be, and its turn wrote it.
     try {
@@ -164,7 +164,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         await tellHolder(node, task.id, t, after);
       } else {
         const wrong = c.until ? untilError(c.until, mark.at) : null;
-        const patch = belowPatchOn(t, wrong ? { ...c, until: undefined } : c, now);
+        const patch = belowPatchOn(t, wrong ? { ...c, until: undefined } : c);
         if (!patch || !Object.keys(patch).length) continue;
         const said = saidThere(c, t.id, !!patch.reply);
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, patch, by, source, { author: true, ...(said ? { said, saidOut } : {}) }));

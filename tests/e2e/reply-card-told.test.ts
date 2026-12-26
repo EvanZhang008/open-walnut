@@ -78,7 +78,7 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
       `<walnut-card thread="${shed}" state="done" title="Shed paint"/>`,
     ].join('\n')))
     // He closes the shed thread on his card.
-    await writeThreadsFor(flow.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === shed ? { ...t, closed: { how: 'acked', at: new Date().toISOString(), by: 'user' } } : t)) } as typeof cur, out: undefined }))
+    await writeThreadsFor(flow.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === shed ? { ...t, closed: { how: 'acked', at: new Date().toISOString(), by: 'human' } } : t)) } as typeof cur, out: undefined }))
     expect((await readThreads(flow.taskId)).threads.find((t) => t.id === shed)?.closed).toBeTruthy()
   }, 60_000)
 

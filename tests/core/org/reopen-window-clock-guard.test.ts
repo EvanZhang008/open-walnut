@@ -1,10 +1,9 @@
 /**
- * The reopen window (org/thread-closed-by.ts opensForLine: a thread Walnut closed by itself takes a line
- * again within the day) is judged at the time of the write that asks, passed in by its caller, never at
- * a clock the deciding code reads for itself. 2026-12-11: status-thread-line.ts lineOutcome asked
- * opensForLine(t, Date.now()), so a test (and any replay) writing at its own time saw every close as
- * older than a day, and main's CI went red. This scan fails when a call of opensForLine reads the clock
- * inline, in any file.
+ * The day a card Walnut closed still counts as today's (org/thread-closed-by.ts closedToday) is judged at the time of the
+ * write that asks, passed in by its caller, never at a clock the deciding code reads for itself. 2026-12-11:
+ * status-thread-line.ts lineOutcome read the clock inline, so a test (and any replay) writing at its own time saw every
+ * close as older than a day, and main's CI went red. Since 2026-12-26 news opens a closed card at any age, so a line asks
+ * for no time. This scan fails when a call of closedToday reads the clock inline, in any file.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -17,21 +16,14 @@ function walk(dir: string): string[] {
   })
 }
 
-describe('the reopen window reads the caller\'s time', () => {
-  it('no call of opensForLine reads the clock inline', () => {
+describe('the window of a day reads the caller\'s time', () => {
+  it('no call of closedToday reads the clock inline', () => {
     const calls = walk('src').flatMap((f) =>
       fs.readFileSync(f, 'utf8').split('\n').flatMap((line, i) =>
-        /opensForLine\(/.test(line) && !/function opensForLine\(/.test(line) ? [{ at: `${f}:${i + 1}`, line: line.trim() }] : []))
+        /closedToday\(/.test(line) && !/function closedToday\(/.test(line) ? [{ at: `${f}:${i + 1}`, line: line.trim() }] : []))
     // Every call names a time its caller was given (now, at); the scan found the calls at all.
-    expect(calls.length).toBeGreaterThan(3)
-    const inline = calls.filter((c) => /opensForLine\([^)]*(Date\.now\(\)|new Date\(\))/.test(c.line))
+    expect(calls.length).toBeGreaterThan(1)
+    const inline = calls.filter((c) => /closedToday\([^)]*(Date\.now\(\)|new Date\(\))/.test(c.line))
     expect(inline).toEqual([])
-  })
-
-  it('the status line takes the write\'s time from its caller', () => {
-    const src = fs.readFileSync('src/core/sessions/status-thread-line.ts', 'utf8')
-    expect(src).toContain('opensForLine(t, now)')
-    expect(src).toMatch(/export function lineOutcome\([^)]*now: number/)
-    expect(src).toMatch(/export function patchForLine\([^)]*now: number/)
   })
 })

@@ -17,7 +17,7 @@ import type { CardRead, CardTag } from '../../lib/card-tag.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { answerFirstWords, lastHisMessage, owedSinceAsk, returnLack, wroteSinceNeeds } from './thread-return.js';
 import { linesNow, patchHandsToUser, THREAD_ASK_MAX, THREAD_TITLE_MAX, threadIdNow, ThreadError, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
-import { closedByHim, opensForLine } from './thread-closed-by.js';
+import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { noteLineWrote, opWroteThisTurn, type TurnBound } from './reply-card-op.js';
 import { descriptionNow, replyIsCardNow } from './reply-is-card-switch.js';
 import { endsMatter, replyPartText } from './reply-part.js';
@@ -125,15 +125,15 @@ export function closedWhy(t: Pick<OrgThread, 'id' | 'closed'>, reader?: string):
  * Why a line names no thread a line can write here, or null. A thread another node holds is written
  * where it lives before this is asked (card-line-below.ts linesForBelow; the Stop check alike): any
  * task may write any thread (2026-12-19, the user: "every task can change the thread status"), so
- * what reaches here as missing is an id no node holds. Pure but for the clock (`now`).
+ * what reaches here as missing is an id no node holds. Pure.
  */
-export function notOpenReason(file: ThreadsFile, id: string, now: number = Date.now()): string | null {
+export function notOpenReason(file: ThreadsFile, id: string): string | null {
   const t = file.threads.find((x) => x.id === id);
   // 2026-12-18 (a line's words went on another thread the hint had named, which then took his next messages): say where they never go.
   if (!t) return `${id} is no thread Walnut holds: a card line names a thread by the id you were given, never another thread's id for its words`;
   if (t.movedTo) return `${id} moved to ${t.movedTo.title} (${t.movedTo.task}) with its work, and no node holds it now: your line was not written`;
-  // One Walnut closed by itself within the day takes a line with news: it opens again (thread-closed-by.ts opensForLine).
-  if (t.closed && !opensForLine(t, now)) return closedWhy(t, file.taskId);
+  // One Walnut or an agent closed takes a line with news: it opens again (thread-closed-by.ts opensForNews).
+  if (t.closed && !opensForNews(t)) return closedWhy(t, file.taskId);
   return null;
 }
 

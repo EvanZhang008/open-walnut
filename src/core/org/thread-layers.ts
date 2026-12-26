@@ -42,7 +42,7 @@ export { branchViaOf, PARENT_ID_RE, rootOf, WALNUT_WRITER, type BranchFrom, type
 import { branchKeepsParentNow, threadsLayersFlag, threadsLayersNow, threadsLayersOn } from './thread-layers-switch.js';
 import { oneMatterOpenNow } from './thread-one-object-switch.js';
 import { sharedObject } from './thread-one-object.js';
-import { opensForLine, reopened } from './thread-closed-by.js';
+import { closedToday, reopened } from './thread-closed-by.js';
 import type { ThreadBranchRefused } from './thread-mark-types.js';
 export type { ThreadBranchRefused } from './thread-mark-types.js';
 
@@ -152,7 +152,7 @@ export function branchFor(file: Pick<ThreadsFile, 'threads'>, threadId: string, 
 
 /**
  * threads_branch_keeps_parent: a session's thread just hung under a card Walnut closed by itself as
- * settled, within the day of its close (thread-closed-by.ts opensForLine): that card opens again in the same write (the one reopen
+ * settled, within the day of its close (thread-closed-by.ts closedToday): that card opens again in the same write (the one reopen
  * write, `reopened`), so the new sub-card never hangs hidden under a closed one. 2026-12-12, a walk
  * with threads_followup_joins on: a second piece of work of his matter, put under its card by the
  * line's under= with apart=, became a sub-card while the matter card stayed closed. Only a session's
@@ -165,7 +165,7 @@ export function openedForBranch(file: ThreadsFile, threadId: string, at: string)
   if (!branchKeepsParentNow()) return { file, opened: null };
   const t = file.threads.find((x) => x.id === threadId);
   const parent = t && !t.closed && t.branchOf?.via === 'said' ? file.threads.find((x) => x.id === t.branchOf!.id) : undefined;
-  if (!parent?.closed || !opensForLine(parent, Date.parse(at))) return { file, opened: null };
+  if (!parent?.closed || !closedToday(parent, Date.parse(at))) return { file, opened: null };
   return { file: { ...file, threads: file.threads.map((x) => (x === parent ? reopened(x, at) : x)) }, opened: parent.id };
 }
 

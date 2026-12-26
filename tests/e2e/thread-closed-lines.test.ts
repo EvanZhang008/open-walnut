@@ -9,15 +9,16 @@
  * the thread_create door) x {closed by Walnut's
  * settle, closed by him, closed by a session, gone into another thread} x threads_followup_joins on
  * and off, one test each, with the production switches:
- *   - closed by Walnut (today): a line with something for him to read opens it again (a state line's
- *     words, a decision with its question and options); a merge
- *     line merges nothing (merges are calls) and is told; a bare progress
- *     line keeps it closed with its words as the latest line and the answer he read; a thread put
+ *   - closed by Walnut or by an agent, however long ago: a line with something for him to read opens it again (a state
+ *     line's words, a decision with its question and options); a merge
+ *     line merges nothing (merges are calls) and is told; a progress
+ *     line keeps it closed with its words as the latest line and the answer he read;
+ *   - closed by Walnut: a thread put
  *     under it leaves it closed (its own card, with its Parent: link), and with
  *     threads_branch_keeps_parent on opens it again, the sub-card under it (2026-12-12, thread-layers.ts
- *     openedForBranch); older than the window, a line is told;
+ *     openedForBranch), for a day; closed by an agent, a thread put under it is refused and told;
  *   - closed by him: it stays closed and unchanged, a line and a thread_update alike refused, told
- *     once per thread (not every turn); closed by a session: stays closed, told as before;
+ *     once per thread (not every turn);
  *   - nothing is stored nowhere: every line is written, or told.
  * Each case asserts the state, the group and the news of the closed thread afterwards.
  * A new kind in card-tag.ts fails the first test until it has a case here.
@@ -120,7 +121,7 @@ const NEWS = 'The soil test came back from the lab this morning: the bed needs a
 /**
  * One case per kind: the reply (or the op) aimed at closed thread `p` in the turn that answered his
  * follow-up `f`. `follow`: the line is his follow-up's own (it names `p` as where it goes). `opens`:
- * what a Walnut-closed card becomes ('open': opened again with `view`; 'latest': stays closed, the
+ * what a card Walnut closed becomes, and one an agent closed but for a sub-card put under it ('open': opened again with `view`; 'latest': stays closed, the
  * line's words its latest line; 'shut': stays closed and unchanged).
  */
 interface Case {
@@ -128,11 +129,10 @@ interface Case {
   walnut: (joins: boolean, keeps: boolean) => { opens: 'open' | 'latest' | 'shut'; view?: Partial<ReturnType<typeof seen>>; words?: RegExp }
 }
 const CASES: Record<string, Case> = {
-  // Bare progress words (under bareHold's cut): never open the card, never replace the answer he read.
+  // Progress words only tell: they never open the card, never replace the answer he read, however much they say.
   working: { reply: (p, f) => `${own(f)}\nSowing a test row of seed to see what comes up.\n<walnut-card thread="${p}" state="working"/>`, walnut: () => ({ opens: 'latest', words: /test row/ }) },
   waiting: { reply: (p, f) => `${own(f)}\nStill on it.\n<walnut-card thread="${p}" state="waiting"/>`, walnut: () => ({ opens: 'latest', words: /Still on it/ }) },
-  // Progress with something for him to read: opens it, out of his sight while the work goes on.
-  working_news: { reply: (p, f) => `${own(f)}\n${NEWS}\n<walnut-card thread="${p}" state="working"/>`, walnut: () => ({ opens: 'open', view: { state: 'working', group: 'working' }, words: /bucket of lime/ }) },
+  working_news: { reply: (p, f) => `${own(f)}\n${NEWS}\n<walnut-card thread="${p}" state="working"/>`, walnut: () => ({ opens: 'latest', words: /soil test/ }) },
   answered: { reply: (p, f) => `${own(f)}\nThe soil test came back: the bed needs lime before sowing.\n<walnut-card thread="${p}" state="answered"/>`, walnut: () => ({ opens: 'open', view: { state: 'answered', group: 'read', news: true }, words: /lime/ }) },
   done: { reply: (p, f) => `${own(f)}\n<walnut-card thread="${p}" state="done" needs="nothing"/>`, walnut: () => ({ opens: 'shut' }) },
   needs: {
@@ -160,11 +160,12 @@ const CASES: Record<string, Case> = {
   // The opening line alone: it pairs with no line, so it writes nothing anywhere and is told.
   open: { reply: (p, f) => `${own(f)}\n<walnut-card open="${p}"/>\nThe seed shop answered: the stock is back next week.`, walnut: () => ({ opens: 'shut' }) },
   open_answered: { reply: (p, f) => `${own(f)}\n<walnut-card open="${p}"/>\nThe seed shop answered: the stock is back next week.\n<walnut-card thread="${p}" state="answered"/>`, walnut: () => ({ opens: 'open', view: { state: 'answered', group: 'read', news: true }, words: /stock is back/ }) },
-  // The op meets the card line's rule (thread-closed-by.ts settledUpdate): short progress words are the latest line only,
+  // The op meets the card line's rule (thread-closed-by.ts closedUpdate): progress words are the latest line only,
   // a state alone changes nothing he sees, and news opens it, as the same words in a line would.
   thread_update: { door: (p) => asSession('thread_update', { id: p, state: 'working', reply: 'Sowing a test row to see what comes up.' }), walnut: () => ({ opens: 'latest', words: /test row/ }) },
   thread_update_state: { door: (p) => asSession('thread_update', { id: p, state: 'working' }), walnut: () => ({ opens: 'shut' }) },
-  thread_update_news: { door: (p) => asSession('thread_update', { id: p, state: 'working', reply: NEWS }), walnut: () => ({ opens: 'open', view: { state: 'working' }, words: /bucket of lime/ }) },
+  thread_update_news: { door: (p) => asSession('thread_update', { id: p, state: 'working', reply: NEWS }), walnut: () => ({ opens: 'latest', words: /soil test/ }) },
+  thread_update_result: { door: (p) => asSession('thread_update', { id: p, state: 'done', reply: NEWS }), walnut: () => ({ opens: 'open', view: { state: 'answered', group: 'read', news: true }, words: /bucket of lime/ }) },
   thread_create: { door: (p) => asSession('thread_create', { title: 'Seed shop order', text: 'The seed shop wrote that the order is ready.', from: 'mail', state: 'answered', reply: 'The order is ready to collect at the shop.', branch_of: p }), walnut: (_joins, keeps) => subCard(keeps) },
 }
 /** The attributes that only ride on a kind above (a title, words, a decision's parts): no case of their own. */
@@ -280,16 +281,20 @@ describe('a line aimed at a closed thread', () => {
     expect(B.latest).toBe('Still on it.')
   }, 120_000)
 
-  it('closed by Walnut longer ago than the window: a thread_update with news is refused as its line is', async () => {
+  for (const who of ['walnut', 'session'] as const) it(`closed by ${who} three days ago: a thread_update with news opens it as it does today's, and so does its line`, async () => {
+    const old = 3 * 24 * 60
     await switches(false)
-    const { id: p } = await closedThread('walnut', 'Bed of kale', Math.ceil(REOPEN_WINDOW_MS / 60_000) + 60)
-    const before = await thread(p)
+    const { id: p } = await closedThread(who, 'Bed of kale', old)
     const { op } = await turn(p, own, () => asSession('thread_update', { id: p, reply: NEWS }))
-    expect(op!.ok).toBe(false)
-    expect(op!.message ?? '').toMatch(/closed/)
+    expect(op!.ok, op!.message).toBe(true)
     const P = await thread(p)
-    expect(seen(P)).toMatchObject({ closed: true, news: false })
-    expect(P.reply ?? '').toBe(before.reply ?? '')
+    expect(seen(P)).toMatchObject({ closed: false, news: true })
+    expect(P.reply ?? '').toMatch(/bucket of lime/)
+    expect(P.openedAgain?.was).toMatchObject({ at: expect.any(String), by: who === 'walnut' ? 'agent' : `task:${flow.taskId}` })
+    const { id: b } = await closedThread(who, 'Bed of beans', old)
+    const one = await turn(b, (f) => `${own(f)}\nThe soil test came back: the bed needs lime before sowing.\n<walnut-card thread="${b}" state="answered"/>`)
+    expect(seen(await thread(b))).toMatchObject({ closed: false, news: true })
+    expect(toldOf(one.told, b)).toEqual([])
   }, 120_000)
 
   it('closed by Walnut longer ago than the window, its matter not finished: an explicit reopen opens it, with its words', async () => {
@@ -302,16 +307,6 @@ describe('a line aimed at a closed thread', () => {
     const P = await thread(p)
     expect(P.closed).toBeUndefined()
     expect(P).toMatchObject({ title, state: 'pending', reply: LEFT })
-  }, 120_000)
-
-  it('closed by Walnut longer ago than the window: a state line is told and writes nothing', async () => {
-    const old = Math.ceil(REOPEN_WINDOW_MS / 60_000) + 60
-    await switches(false)
-    const a = (await closedThread('walnut', 'Bed of beans', old)).id
-    const one = await turn(a, (f) => `${own(f)}\nThe soil test came back: the bed needs lime before sowing.\n<walnut-card thread="${a}" state="answered"/>`)
-    expect((await thread(a)).closed, 'stays closed').toBeDefined()
-    expect((await thread(a)).reply).toBeUndefined()
-    expect(toldOf(one.told, a).length).toBeGreaterThan(0)
   }, 120_000)
 
   // Every kind with threads_branch_keeps_parent off (as on main), then the kinds that hang a sub-card with it on, closed by Walnut.
@@ -335,8 +330,9 @@ describe('a line aimed at a closed thread', () => {
         const now = toldOf(told, id)
         expect(new Set(now.map((r) => `${r.thread}:${r.kind}`)).size, `${id} told once`).toBe(now.length)
       }
+      const takesNews = who === 'walnut' || (who === 'session' && !SUB_CARD_KINDS.includes(kind))
       // A decision always carries its question and options, wherever it hangs.
-      const decision = kind === 'needs_under' ? F : kind === 'needs' && who === 'walnut' ? P : null
+      const decision = kind === 'needs_under' ? F : kind === 'needs' && takesNews ? P : null
       if (decision) {
         expect(decision.state).toBe('needs')
         expect(decision.ask).toBe('Which seed mix for the bed?')
@@ -349,7 +345,7 @@ describe('a line aimed at a closed thread', () => {
         expect(F.mergedInto ?? F.branchOf).toBeUndefined()
         return
       }
-      if (who === 'walnut') {
+      if (takesNews) {
         const want = c.walnut(joins, keeps)
         if (op) expect(op.ok, op.message).toBe(true)
         if (want.opens === 'open') {
@@ -379,11 +375,10 @@ describe('a line aimed at a closed thread', () => {
         }
         return
       }
-      // Closed by him, by a session, or gone: it stays closed, and as it was (but a session's own thread_update, below).
+      // Closed by him, or gone, or a sub-card put under one an agent closed: it stays closed, and as it was.
       expect(P.closed, 'stays closed').toBeDefined()
       expect(closedBy(P)).toBe(who)
-      const ownDoor = who === 'session' && kind.startsWith('thread_update')
-      if (who !== 'gone' && !ownDoor) expect(seen(P)).toEqual(SHUT)
+      if (who !== 'gone') expect(seen(P)).toEqual(SHUT)
       if (kind === 'done') return
       if (op && who === 'gone' && kind === 'thread_update') {
         // Refused with the thread it went into named, this one as it was: never words on no card.
@@ -393,18 +388,9 @@ describe('a line aimed at a closed thread', () => {
         return
       }
       if (op) {
-        if (ownDoor) {
-          // As before: a node's own closed thread takes its words, the outcome naming the close.
-          expect(op.ok, op.message).toBe(true)
-          expect(op.result?.outcome ?? '').toMatch(/: closed \(/)
-          const wrote = c.walnut(joins, keeps).words
-          if (wrote) expect(P.reply ?? '').toMatch(wrote)
-          else expect(P.reply ?? '').toBe(before.reply ?? '')
-        } else {
-          expect(op.ok).toBe(false)
-          expect(op.message ?? '').toMatch(/closed|merged|moved/i)
-          expect(P.reply ?? '').toBe(before.reply ?? '')
-        }
+        expect(op.ok).toBe(false)
+        expect(op.message ?? '').toMatch(/closed|merged|moved/i)
+        expect(P.reply ?? '').toBe(before.reply ?? '')
         return
       }
       expect(P.reply ?? '').toBe(before.reply ?? '')

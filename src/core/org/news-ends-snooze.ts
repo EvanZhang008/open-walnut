@@ -26,16 +26,19 @@ const repliesOf = (t: OrgThread): ThreadReply[] => [t.opener, ...t.messages].fla
  * its own, filed as one only now with the time it had (thread-requests-replies.ts fileOlder). By the time alone a result
  * filed late, its turn's end heard after a restart, would be taken for one.
  */
-function stoodBefore(r: ThreadReply, was: OrgThread, snoozedAt: string): boolean {
-  if (r.at > snoozedAt && r.at > was.updatedAt) return false;
+function stoodBefore(r: ThreadReply, was: OrgThread, since: string): boolean {
+  if (r.at > since && r.at > was.updatedAt) return false;
   return [descriptionOf(was), ...was.messages.map((m) => m.answer?.text)].some((held) => !!held && saysNote(held, r.text));
 }
 
-/** What this write filed on `t` (`was` before it) for him: replies by none of the ids in `had`, but one that was only told him and is his to read now. */
-const filedForHim = (t: OrgThread, was: OrgThread, had: ReadonlyMap<string, ThreadReply>): boolean => repliesOf(t).some((r) => {
+/** Every reply `threads` hold, by its id: what a write found there. */
+export const repliesById = (threads: readonly OrgThread[]): ReadonlyMap<string, ThreadReply> => new Map(threads.flatMap(repliesOf).flatMap((r) => (r.id ? [[r.id, r] as const] : [])));
+
+/** What a write filed on `t` (`was` before it) for him since `since`: replies by none of the ids in `had`, but one that was only told him and is his to read now. Pure. */
+export const filedForHim = (t: OrgThread, was: OrgThread, had: ReadonlyMap<string, ThreadReply>, since: string): ThreadReply[] => repliesOf(t).filter((r) => {
   if (r.acted || isTold(r)) return false;
   const same = r.id ? had.get(r.id) : undefined;
-  return same ? isTold(same) : r.filedAt > t.snoozed!.at && !stoodBefore(r, was, t.snoozed!.at);
+  return same ? isTold(same) : r.filedAt > since && !stoodBefore(r, was, since);
 });
 
 /** This write ended the letter or Board choice `t` held (held-thread-model.ts settleHeldThread; one he ended closed with it, one nobody needs lost its snooze there). */
@@ -50,10 +53,10 @@ export function withNewsEndingSnooze(before: ThreadsFile, after: ThreadsFile, at
     return !!b && (!s.by || s.by === 'human') && !s.ended && s.at === b.at && s.until === b.until && !t.closed && Date.parse(s.until) > now && !itemEnded(prior!, t);
   });
   if (!his.length) return after;
-  const had = new Map(before.threads.flatMap(repliesOf).flatMap((r) => (r.id ? [[r.id, r] as const] : [])));
+  const had = repliesById(before.threads);
   // The task's question standing on another card in his sight moves its place, and is not put aside with this one.
   const asidePlaces = new Set(before.threads.filter((t) => t.reportAsk && snoozedNow(t, now)).map((t) => t.reportAsk!.id));
-  const news = new Set(his.filter((t) => filedForHim(t, was.get(t.id)!, had) || (!!t.reportAsk && !asidePlaces.has(t.reportAsk.id))));
+  const news = new Set(his.filter((t) => filedForHim(t, was.get(t.id)!, had, t.snoozed!.at).length > 0 || (!!t.reportAsk && !asidePlaces.has(t.reportAsk.id))));
   if (!news.size) return after;
   return { ...after, threads: after.threads.map((t) => { if (!news.has(t)) return t; const { snoozed: _s, ...rest } = t; return rest as OrgThread; }) };
 }

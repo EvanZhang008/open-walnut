@@ -13,3 +13,5 @@ export const THREAD_TITLE_MAX = 120;
 /** A thread's own description (OrgThread.description, threads_explicit_open): the store's message cap (thread-answer-max.ts STORE_CUT_CAPS). */
 export const THREAD_DESCRIPTION_MAX = 8000;
 
+/** The states that only tell how the work goes (wip, snoozed). */
+export const TELLS: ReadonlySet<string> = new Set(['working', 'pending']);
