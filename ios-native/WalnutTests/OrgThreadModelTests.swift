@@ -64,6 +64,20 @@ final class OrgThreadModelTests: XCTestCase {
         XCTAssertEqual(OrgThreadModel.afterHisFollowUp(closed), closed)
     }
 
+    /// His choice reads the decision alone (server 2026-12-25): an answer beside it he has not read keeps the
+    /// card in his view and in the count, so the number never drops and comes back.
+    func testHisChoiceLeavesACardWithAnotherAnswerToReadInHisViewAndCounted() throws {
+        var th = try t("d", state: "needs", messages: answeredOnce)
+        th.shown = true
+        th.counted = true
+        th.status5 = .init(thread: "decide", messages: ["rp-1": "read", "decision": "decide"])
+        let after = OrgThreadModel.afterHisFollowUp(th)
+        XCTAssertEqual([after.shown, after.counted], [true, true])
+        XCTAssertTrue(OrgThreadModel.inView(after, shared: [], now: Self.now))
+        th.status5 = .init(thread: "decide", messages: ["rp-1": "acknowledged", "decision": "decide"])
+        XCTAssertEqual(OrgThreadModel.afterHisFollowUp(th).counted, false)
+    }
+
     func testAnAnswerIsNewsUntilHeReactsAfterIt() throws {
         let fresh = try t("a", messages: answeredOnce)
         XCTAssertEqual(OrgThreadModel.unread(fresh).map(\.n), [1])

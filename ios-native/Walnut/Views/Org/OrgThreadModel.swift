@@ -207,15 +207,17 @@ enum OrgThreadModel {
     }
 
     /// The thread once his Follow up went in, before the next read: an answered, needs or pending
-    /// thread is the node's move again (threads-model.ts files his message so), out of his view.
+    /// thread is the node's move again (threads-model.ts files his message so), out of his view. A choice or a
+    /// reply reads what it answers alone: with a message left to read the card stays his, and counted.
     static func afterHisFollowUp(_ t: OrgThread) -> OrgThread {
         var t = t
         if t.closed != nil { return t }
         if ["answered", "needs", "pending"].contains(t.state) { t.state = "working" }
-        t.shown = false
         // The server's group was drawn before his message: the phone's own rule reads it until the next read.
         t.group = nil
+        if t.status5?.messages?.values.contains(OrgKeysBelow.Status.read.rawValue) == true { return t }
         // The node's move now: never counted (server thread-groups.ts threadsForHim).
+        t.shown = false
         t.counted = false
         return t
     }
