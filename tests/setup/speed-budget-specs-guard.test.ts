@@ -100,6 +100,7 @@ const BUDGET_TESTS_IN: Record<string, readonly string[]> = {
 
 /** Found by a rule, and not a speed budget. */
 const NOT_SPEED: Record<string, string> = {
+  'chat-card-reply-reads.spec.ts': 'reads is which answer a Reply counts as read by him, not a count of requests',
   'ledger-cost-probe.spec.ts': 'cost is money: a session ledger probe',
   'pinned-drag-storm.spec.ts': 'storm is a burst of task updates during a drag: a regression test of a crash',
   'session-cost-picker.spec.ts': 'cost is money: the model picker shows a session cost',

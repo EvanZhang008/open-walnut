@@ -24,7 +24,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
-import { holdServerFlags, type RestoreServerFlags, serverFlags } from './server-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { loadHome } from './draft-helpers'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
@@ -37,6 +37,9 @@ const SHOTS = process.env.CONVSTATUS_SHOTS ?? 'test-results/convstatus'
 const made: string[] = []
 const lead = { task: '' }
 let releaseServer: RestoreServerFlags | null = null
+/** The switches the chat cards' statuses are served with, held from the chat's own test on. */
+let releaseCards: RestoreServerFlags | null = null
+let home = ''
 // Ids as the store makes them, hex only (card-tag.ts THREAD_ID): a reply's card lines naming any other id are no card lines.
 const T = 'th-00000000c501'
 const M = { done: 'tm-00000000c511', fyi: 'tm-00000000c512', working: 'tm-00000000c513' }
@@ -86,6 +89,7 @@ test.beforeAll(async ({ request }) => {
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  home = walnutHome
   // Chat cards draw from the server's layered threads, held on before the threads file's first read,
   // as chat-thread-cards.spec.ts holds them.
   releaseServer = await holdServerFlags(request, walnutHome, { threads_layers: true, threads_ack_stays: true })
@@ -108,11 +112,9 @@ test.beforeAll(async ({ request }) => {
   }])
 })
 
-/** The switches the chat cards' statuses are served with. */
-const served = serverFlags()
 test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
-  await served.restore(request)
+  if (releaseCards) await releaseCards(request)
   if (releaseServer) await releaseServer(request)
 })
 
@@ -186,7 +188,7 @@ test('the old Threads list: each conversation its own status, the head the threa
 test('the chat cards: the head of one he has not read says Needs you, once, also after a later message of his; acknowledged, it no longer asks', async ({ page, request }) => {
   // The statuses are the server's to serve: without them the page falls back to an older rule no build draws by (2026-12-26: a
   // greyed card said "Read" and "Needs you" of one answer). The older list above is drawn without them.
-  await served.set(request, { threads_conversation_status: true, threads_requests: true, threads_reply_is_card: true, threads_card_boxes: true })
+  releaseCards = await holdServerFlags(request, home, { threads_conversation_status: true, threads_requests: true, threads_reply_is_card: true, threads_card_boxes: true })
   await page.setViewportSize({ width: 1440, height: 900 })
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
