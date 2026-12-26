@@ -245,7 +245,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     if (replyIsCardNow() && !input.wordless && input.replies?.length) ({ cards, reads } = (await import('./reply-card-earlier.js')).withMergeWords(cards, reads, input.replies, nowFile));
     cards = (await import('./reply-card-merged.js')).turnWordsNow(nowFile, cards, reads, refuse);
     // threads_reply_is_card: a card with no words of its own takes the words the turn gave its thread, from the turn's messages its end hook carries (reply-card-earlier.ts).
-    if (replyIsCardNow() && !input.wordless && input.replies?.length) cards = (await import('./reply-card-earlier.js')).withEarlierParts(cards, input.replies, nowFile); cards = await (await import('./card-line-below.js')).linesForBelow(task, sessionId, cards, refuse, { ...(input.endedAt ? { at: input.endedAt } : {}), ...(input.outrun ? { outrun: true } : {}) }); // threads_explicit_open: a line for a thread below is written there
+    if (replyIsCardNow() && !input.wordless && input.replies?.length) cards = (await import('./reply-card-earlier.js')).withEarlierParts(cards, input.replies, nowFile); cards = await (await import('./card-line-below.js')).linesForBelow(task, sessionId, cards, refuse, { ...(input.endedAt ? { at: input.endedAt } : {}), ...(input.outrun ? { outrun: true } : {}), op: turnBound(sessionId, input.prevEndedAt) }); // threads_explicit_open: a line for a thread below is written there
     // A decision line that could not be read is named by every status question too, until a line for it is written (status-thread-asked.ts).
     if (read.unread.length) (await import('./reply-card-stop.js')).noteUnreadDecisions(task.id, nowFile, read.unread, new Set(cards.map((c) => c.thread)));
     // What this turn's end saw of his messages: its lines are written from it, and the next turn's check owes none for them.
@@ -345,9 +345,9 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
     // The turn's bound: a line yields to the session's own op of this turn (reply-card-op.ts), after a restart too.
     const bound = turnBound(sessionId, x.prevEndedAt);
     const yielded: string[] = [];
-    const saidByAsk = new Set(needs.filter((c) => current.some((t) => t.id === c.thread && asksStanding(t, c))).map((c) => c.thread)); // that decision again: these words went into it
+    const saidByAsk = new Set(needs.filter((c) => current.some((t) => t.id === c.thread && asksStanding(t, c, bound))).map((c) => c.thread)); // that decision again: these words went into it
     for (const c of turnDecisions(mine, needs, current, (t, m) => sawMessage(t, m, x.saw), applied, refuse)) {
-      if (mine.asked.has(needsKey(c)) || upAlready(current, c)) {
+      if (mine.asked.has(needsKey(c)) || upAlready(current, c, bound)) {
         // Up already: no mark of a refusal stays; naming the task's decision id (ask-alike.ts declaresTaskDecision) one card.
         noteLineAsks(task.id, [], [c.thread]); if (c.decisionId) await (await import('./thread-report-ask.js')).declareTaskDecision(task.id, c);
         applied.push(c.thread);

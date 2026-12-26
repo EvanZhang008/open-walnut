@@ -73,7 +73,7 @@ export function askHeldDecisions(input: { sid: string; reply: string | undefined
         if (t && sameAskAs(t, c) && settledSince(t, t.needsAt)) continue;
         note = noteAskedEarly(sid, c.thread, needsKey(c), at);
         // Up already from an earlier turn: he may answer it now, and the turn's end must know as much.
-        if (upAlready(file.threads, c)) continue;
+        if (upAlready(file.threads, c, bound)) continue;
         const saidOut = note.said;
         const put = await writtenByTurn({ sid, at }, () => applyNeedsCard(taskId, sid, c, bound, saidOut));
         if (put.yielded) { note.undo(); continue; }

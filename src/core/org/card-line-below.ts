@@ -23,6 +23,7 @@ import { replyIsCardNow } from './reply-is-card-switch.js';
 import { type SaidRefusal } from './thread-requests-said.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import type { CardTag } from '../../lib/card-tag.js';
+import { noteLineWrote, type TurnBound } from './reply-card-op.js';
 import { movedAway, threadIdNow, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 import { closedWhy, closeReply, closesNow, needsPatch, notOpenReason } from './reply-card-decision.js';
 import { mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.js';
@@ -88,8 +89,8 @@ export function belowRefusal(t: OrgThread, c: CardTag): BelowRefusal | null {
  * its state as the line says it. A thread Walnut or an agent closed opens again only for a line
  * whose words are his to read and the card does not say (status-thread-line.ts lineOutcome); else none.
  */
-export function belowPatchOn(t: OrgThread, c: CardTag): ThreadPatch | null {
-  if (c.state === 'needs' && !c.merge && !t.closed) return needsPatch(t, c);
+export function belowPatchOn(t: OrgThread, c: CardTag, op?: TurnBound): ThreadPatch | null {
+  if (c.state === 'needs' && !c.merge && !t.closed) return needsPatch(t, c, op);
   const p = belowPatch(c);
   if (!p) return null;
   if (t.closed) {
@@ -107,7 +108,7 @@ export function belowPatchOn(t: OrgThread, c: CardTag): ThreadPatch | null {
  * there, its refusal to `refuse`. `at`: the turn's end, which places its mark (turn-wrote.ts). An
  * outrun end (a newer one was read first) writes none there and says so.
  */
-export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, cards: CardTag[], refuse: (...rs: LineRefusal[]) => void, opts: { at?: string; outrun?: boolean } = {}): Promise<CardTag[]> {
+export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, cards: CardTag[], refuse: (...rs: LineRefusal[]) => void, opts: { at?: string; outrun?: boolean; op?: TurnBound } = {}): Promise<CardTag[]> {
   if (!cards.length) return cards;
   const store = await import('./threads-store.js');
   // A thread handed on keeps a moved copy here: it is written where it lives now (review 2026-12-18 F4).
@@ -164,10 +165,11 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         await tellHolder(node, task.id, t, after);
       } else {
         const wrong = c.until ? untilError(c.until, mark.at) : null;
-        const patch = belowPatchOn(t, wrong ? { ...c, until: undefined } : c);
+        const patch = belowPatchOn(t, wrong ? { ...c, until: undefined } : c, opts.op);
         if (!patch || !Object.keys(patch).length) continue;
         const said = saidThere(c, t.id, !!patch.reply);
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, patch, by, source, { author: true, ...(said ? { said, saidOut } : {}) }));
+        if (c.state === 'needs') noteLineWrote([after]);
         if (wrong) refuse(refusal.until(c, wrong, after.snoozed?.until));
         else if (waitNote(after, patch, by)) refuse(refusal.noUntil(c, defaultWaitWords(after.snoozed!.byDefault!)));
         const raised = snoozeRaisedNote(after, patch.snooze, by);

@@ -3,8 +3,10 @@
  * asksStanding, needsPatch). 2026-12-26: an agent wrote a decision whole with thread_update (its link, what each choice
  * leads to) and ended its reply with a line of the same choices, so the chat draws the card. The line, which names no
  * question of its own, put a second ask with the question alone, and the whole one was read: he opened the card and saw
- * neither the link nor the choices' words. Whoever wrote the first ask, in whatever turn, on this task's thread or
- * another's: one message, with every word of both. Through the turn end's own write, on both stores. Garden data.
+ * neither the link nor the choices' words. In the turn that put the decision, whoever wrote it, on this task's thread or
+ * another's: one message, with every word of both. In a later turn the same choices alone are no sign: a new asking takes
+ * its place, as before, but one he only wrote on is asked again whole. Through the turn end's own write, on both stores.
+ * Garden data.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -24,6 +26,7 @@ import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import type { ThreadPatch } from '../../../src/core/org/thread-patch-types.js'
 
@@ -37,8 +40,13 @@ const QUESTION = 'How do you want the clay broken up?', NEWS = 'The digger costs
 const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
 const all = async (id: string) => requestsOf(await read(id)).flatMap((r) => r.replies)
 const asks = async (id: string) => (await all(id)).filter((r) => r.kind === 'ask').map((r) => ({ text: r.text, acted: r.acted?.how ?? null }))
-/** What is his to read or decide there. */
-const waits = async (id: string) => (await all(id)).filter((r) => !r.acted).map((r) => r.text)
+/** What is his to read or decide there, as the card counts it. */
+const waits = async (id: string) => {
+  const t = await read(id), s = status5Of(t as never, Date.now()).messages
+  const texts = (await all(id)).filter((r) => ['read', 'decide'].includes(s[r.id!]!)).map((r) => r.text)
+  // A decision an answer came after on the card stands under the card's own key, with the card's words.
+  return s.decision === 'decide' ? [...texts, t.reply!] : texts
+}
 const line = (id: string, more = '', options = LABELS) => `<walnut-card thread="${id}" needs="you" options="${options.join('; ')}" kind="user_own" why="The digger costs him money." latest="Clay: how to break it up"${more}/>`
 /** `prev`: when the session's turn before ended, minutes ago (none given: before his message). */
 const ends = (reply: string, o: { prev?: number; task?: string; min?: number } = {}) => {
@@ -83,11 +91,10 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
   describe.each([
     ['this session, this turn', SID, {}],
-    ['this session, the turn before', SID, { prev: 3 }],
     ['a call that names no session', undefined, {}],
     ['another session of the task', OTHER, {}],
     ['its own task, the line another task\'s', SID, { task: 'node-other' }],
-  ] as const)('the decision put by %s', (_name, sid, turn) => {
+  ] as const)('the decision put in this turn by %s', (_name, sid, turn) => {
     it.each([['no words', ''], ['words the decision says', 'By hand takes two evenings.\n\n']])('a line under %s changes nothing', async (_w, words) => {
       await put({}, 5, sid)
       await ends(`${words}${line(id)}`, turn)
@@ -97,8 +104,9 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await put({}, 5, sid)
       await ends(`${words}\n\n${line(id)}`, turn)
       await whole(`${WHOLE}\n\n${words}`)
-      // The end of the same turn read again adds nothing.
+      // Said again, in this turn or a later one, it adds nothing.
       await ends(`${words}\n\n${line(id)}`, turn)
+      await ends(`${words}\n\n${line(id)}`, { ...turn, prev: 1, min: 0 })
       await whole(`${WHOLE}\n\n${words}`)
     })
   })
@@ -111,9 +119,51 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
   it('the choices in another order are the same choices, and the first is its pick now', async () => {
     await put()
-    await ends(line(id, '', [...LABELS].reverse()), { prev: 3 })
+    await ends(line(id, '', [...LABELS].reverse()))
     expect(await asks(id)).toEqual([{ text: WHOLE, acted: null }])
     expect((await read(id)).options?.map((o) => [o.label, o.detail, !!o.recommended])).toEqual([['Hire the digger', 'One day, 90 euros.', true], ['By hand', 'Two evenings, no cost.', false]])
+  })
+
+  it('words that do not fit beside the ones that stand: the whole ones stay the decision, the others are his to read', async () => {
+    await put()
+    const long = Array.from({ length: 900 }, (_x, i) => `Trench ${i} is wet.`).join(' ').slice(0, 15_950).replace(/[^.]*$/, '')
+    await ends(`${long}\n\n${line(id)}`)
+    expect(await asks(id)).toEqual([{ text: WHOLE, acted: null }])
+    expect((await waits(id)).sort()).toEqual([long, WHOLE].sort())
+  })
+
+  it('another question with the same two choices, in a later turn, takes its place and is never joined to it', async () => {
+    const YES = ['Yes', 'No'], SHED = 'Shall I paint the shed green?', COMPOST = 'Shall I also order the compost? It costs 90 euros and cannot go back.'
+    await put({ ask: SHED, reply: SHED, options: YES.map((label) => ({ label })) })
+    await ends(`${COMPOST}\n\n${line(id, '', YES)}`, { prev: 3 })
+    const t = await read(id)
+    expect([t.reply, t.ask]).toEqual([COMPOST, 'Clay: how to break it up'])
+    expect(await asks(id)).toEqual([{ text: SHED, acted: 'legacy' }, { text: COMPOST, acted: null }])
+  })
+
+  it('the very same question in a later turn is that decision: its new words stand in it', async () => {
+    await put()
+    await ends(`${NEWS}\n\n${line(id, ` ask="${ASK}"`)}`, { prev: 3 })
+    await whole(`${WHOLE}\n\n${NEWS}`)
+  })
+
+  describe.each([['this session', {}], ['another task', { task: 'node-other' }]] as const)('he asks about the decision, and the answer ends with the same line, by %s', (_name, turn) => {
+    const HIS = 'Does the digger fit through the gate?', ANSWER = 'Yes, with ten centimetres to spare.'
+    const asksBack = async (text = HIS) => { vi.setSystemTime(NOW - 4 * 60_000); await store.fileThreadMessage(NODE, { text, via: 'chat', at: ago(4), threadId: id }) }
+    it('it is asked again whole: the answer, then its own words, its choices with what each leads to', async () => {
+      await put()
+      await asksBack()
+      await ends(`${ANSWER}\n\n${line(id)}`, { prev: 4.5, ...turn })
+      const t = await read(id), text = `${ANSWER}\n\n${WHOLE}`
+      expect({ state: t.state, reply: t.reply, details: t.options?.map((o) => o.detail) }).toEqual({ state: 'needs', reply: text, details: ['Two evenings, no cost.', 'One day, 90 euros.'] })
+      expect(await waits(id)).toEqual([text])
+    })
+    it.each([['other choices', '', ['Now', 'In spring'], ANSWER], ['words about another thing', '', LABELS, 'The hedge is next: https://garden.example/hedge.']])('with %s it is another decision, as before', async (_n, more, options, words) => {
+      await put()
+      await asksBack()
+      await ends(`${words}\n\n${line(id, more, options)}`, { prev: 4.5, ...turn })
+      expect((await read(id)).reply).toBe(words)
+    })
   })
 
   it.each([
@@ -141,7 +191,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await put()
     vi.setSystemTime(NOW - 4 * 60_000)
     const req = requestsOf(await read(id))[0]!.no
-    await ends(`${QUESTION}\n\n${line(id, ` continues="#${req}"`)}`, { prev: 3 })
+    await ends(`${QUESTION}\n\n${line(id, ` continues="#${req}"`)}`)
     await whole(`${WHOLE}\n\n${QUESTION}`)
   })
 })

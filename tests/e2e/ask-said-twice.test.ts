@@ -46,6 +46,8 @@ const update = async (args: Record<string, unknown>) => {
 const tells = (id: string, state = 'answered') => update({ id, state, reply: UPDATE })
 const asks = (id: string) => update({ id, state: 'needs', ask: ASK, reply: DECISION, options: [{ label: LABELS[0], recommended: true, detail: 'Two evenings, no cost.' }, { label: LABELS[1], detail: 'One day, 90 euros.' }], user_kind: 'user_own', user_kind_why: 'The digger costs him money he has not set aside' })
 const askLine = (id: string, more = '') => `<walnut-card thread="${id}" state="needs" needs="you" ask="${ASK}" options="${LABELS.join('; ')}" kind="user_own" why="The digger costs him money he has not set aside" latest="Clay under the bed"${more}/>`
+/** The line as agents are taught it: it names no question. */
+const taught = (id: string) => `<walnut-card thread="${id}" needs="you" options="${LABELS.join('; ')}" kind="user_own" why="The digger costs him money he has not set aside" latest="Clay: how to break it up"/>`
 const line = (id: string, state: string) => `<walnut-card thread="${id}" state="${state}" latest="Clay under the bed"/>`
 
 async function asked(question: string) {
@@ -96,15 +98,27 @@ describe('a turn that asks by its reply\'s line', () => {
     expect((await said(id)).map((x) => [x.text, x.acted])).toEqual([[`${DECISION}\n\n${UPDATE}`, null]])
   }, 90_000)
 
-  it.each([['the same turn', false], ['the turn after', true]])('the line as agents are taught it, with no question of its own, in %s: the whole decision stays the one he reads', async (_name, later) => {
-    const { rows, id } = await asked(`How wide is the pear bed, ${later}?`)
+  it('the line as agents are taught it, with no question of its own: the whole decision stays the one he reads', async () => {
+    const { rows, id } = await asked('How wide is the pear bed?')
     await asks(id)
-    const reply = `How do you want it broken up?\n\n<walnut-card thread="${id}" needs="you" options="${LABELS.join('; ')}" kind="user_own" why="The digger costs him money he has not set aside" latest="Clay: how to break it up"/>`
-    if (later) await questionAfter(await turnEnds(rows, 'It is on the card.'))
-    await questionAfter(later ? await noticeTurnEnds(NOTICE, reply) : await turnEnds(rows, reply))
+    await questionAfter(await turnEnds(rows, `How do you want it broken up?\n\n${taught(id)}`))
     await settled()
     expect((await decides(id)).options?.map((o) => o.detail)).toEqual(['Two evenings, no cost.', 'One day, 90 euros.'])
     expect((await said(id)).filter((x) => x.ask)).toMatchObject([{ text: `${DECISION}\n\nHow do you want it broken up?`, acted: null }])
+  }, 90_000)
+
+  it('he asks about it, and the answer ends with that line: it is asked again whole', async () => {
+    const { rows, id } = await asked('How deep is the pear bed?')
+    await asks(id)
+    await questionAfter(await turnEnds(rows, 'It is on the card.'))
+    await say('Does the digger fit through the gate?', id)
+    const next = await cliTakes()
+    cliStarts(next)
+    await questionAfter(await turnEnds(next, `Yes, with ten centimetres to spare.\n\n${taught(id)}`))
+    await settled()
+    const t = await card(id)
+    expect([t.state, t.reply, ...(t.options ?? []).map((o) => o.detail)]).toEqual(['needs', `Yes, with ten centimetres to spare.\n\n${DECISION}`, 'Two evenings, no cost.', 'One day, 90 euros.'])
+    expect(await unread(id)).toEqual([`decides: ${t.reply}`])
   }, 90_000)
 
   it('the same while another message of his there waited too: the reply is in the one message, both of his are answered, and nothing is told', async () => {

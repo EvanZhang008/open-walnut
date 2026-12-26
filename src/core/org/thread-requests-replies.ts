@@ -742,7 +742,7 @@ export function fileSummary(e: Edit, more: Pick<ThreadReply, 'carried'> = {}): T
 /**
  * The thread asks one decision at a time, so the one asked now takes over each other asking he has not
  * answered: the same decision under an older request of his (his question about it came between), and
- * one with another id, on any request. Each stays, history, read (askStands ends it by its id too, but
+ * one with another id, on any request, also when the new one has none (another task's line, 2026-12-26: he had two to decide). Each stays, history, read (askStands ends it by its id too, but
  * only while the new id is on the thread). Both open, one decision counted as two (2026-12-23). `own`: the id of the
  * decision the thread asked before this one.
  */
@@ -754,7 +754,7 @@ function askedHere(e: Edit, key: string, ev: ReplyEvent, at: string, own?: strin
     const head = e.head(k);
     const replies = head?.replies() ?? [];
     const over = (r: ThreadReply) => r.kind === 'ask' && !decisionSettled(r) && !apart(r)
-      && (r.askId && ev.askId ? k !== key || r.askId !== ev.askId : k !== key && same(r.ask ?? r.text, ev.ask ?? ev.text));
+      && (r.askId && ev.askId ? k !== key || r.askId !== ev.askId : r.askId ? k !== key || !same(r.text, ev.text) : k !== key && same(r.ask ?? r.text, ev.ask ?? ev.text));
     words ||= replies.some((r) => over(r) && takesWords(r, ev.text));
     if (head && replies.some(over)) head.set({ replies: replies.map((r) => (over(r) ? wasAsked(r, at, ev.text) : r)) });
   }

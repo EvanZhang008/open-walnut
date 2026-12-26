@@ -18,7 +18,7 @@ import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { answerFirstWords, lastHisMessage, owedSinceAsk, returnLack, wroteSinceNeeds } from './thread-return.js';
 import { linesNow, patchHandsToUser, THREAD_ASK_MAX, THREAD_TITLE_MAX, threadIdNow, ThreadError, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 import { closedByHim, opensForNews } from './thread-closed-by.js';
-import { noteLineWrote, opWroteThisTurn, type TurnBound } from './reply-card-op.js';
+import { noteLineWrote, opAskedThisTurn, opWroteThisTurn, type TurnBound } from './reply-card-op.js';
 import { descriptionNow, replyIsCardNow } from './reply-is-card-switch.js';
 import { endsMatter, replyPartText } from './reply-part.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
@@ -27,6 +27,10 @@ import { asksHim } from './ask-alike.js';
 import { slotsAmong } from '../../lib/card-merge-line.js';
 import { saidLinesNow } from './reply-said.js';
 import { wordsThenAsk } from './thread-requests-replies.js';
+import { validReplies, type ThreadReply } from './thread-requests.js';
+import { choicesOf } from './thread-ask-choices.js';
+import { standsIn } from './thread-text-stands.js';
+import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import { threadTitleOf } from './request-titles.js';
 import { type SaidRefusal } from './thread-requests-said.js';
 
@@ -139,7 +143,7 @@ export function notOpenReason(file: ThreadsFile, id: string): string | null {
 }
 
 /** What a decision line reads of its thread. */
-type DecisionThread = Pick<OrgThread, 'title' | 'titled' | 'state' | 'closed'> & Partial<Pick<OrgThread, 'ask' | 'reply' | 'options' | 'needsAt' | 'replyAt' | 'messages' | 'letter'>>;
+type DecisionThread = Pick<OrgThread, 'id' | 'title' | 'titled' | 'state' | 'closed'> & Partial<Pick<OrgThread, 'ask' | 'reply' | 'lineReplyAt' | 'reply_sid' | 'reportAsk' | 'reportAskedAt' | 'opener' | 'options' | 'needsAt' | 'replyAt' | 'messages' | 'letter'>>;
 
 const ms = (iso: string | undefined): number => { const n = Date.parse(iso ?? ''); return Number.isFinite(n) ? n : 0; };
 
@@ -180,25 +184,27 @@ export const saysTheDecision = (t: DecisionThread | undefined, line: Pick<CardTa
  * what was done since his words included. Choices the line names again as the thread keeps
  * them, its pick still first, stay as stored, with the line each has under it. A line that asks the
  * decision the card asks already (asksStanding) puts no second one: that one's question, words, choices
- * and kind stay, and what the line's words say beyond them is added to it. Every
+ * and kind stay, and what the line's words say beyond them is added to it; one he wrote on is asked
+ * again whole (askedAgainWhole). Every
  * field the store's refusal of a return reads is carried here or named in
  * tests/core/org/reply-card-carries-guard.test.ts. Pure.
  */
-export function needsPatch(t: DecisionThread, c: CardTag): ThreadPatch {
+export function needsPatch(t: DecisionThread, c: CardTag, op?: TurnBound): ThreadPatch {
   const ask = cut(c.ask ?? '', THREAD_ASK_MAX);
   // threads_reply_is_card: with no summary of its own, the reply's words above the line are the decision's description (reply-part.ts).
   const replyIsCard = replyIsCardNow();
   const title = threadTitleOf(c, t);
-  if (asksStanding(t, c)) {
+  if (asksStanding(t, c, op)) {
     return { state: 'needs', ask: t.ask?.trim() ? t.ask : ask, ...standingNews(t, c), ...(replyIsCard && c.latest ? { latest: c.latest } : {}), ...(title ? { title: cut(title, THREAD_TITLE_MAX) } : {}) };
   }
   const part = replyIsCard && !c.summary?.trim() ? replyPartText(c.part) : '';
   const stored = t.options ?? [];
+  const again = askedAgainWhole(t, c);
   const kept = JSON.stringify(stored.map((o) => o.label)) === JSON.stringify(c.options ?? []) && stored.findIndex((o) => o.recommended) <= 0;
   return {
-    state: 'needs', ask, ...(c.summary?.trim() ? { reply: c.summary } : part ? { reply: part, reply_is: 'reply' as const } : summaryIsTheDecisions(t) ? {} : { reply: '' }),
+    state: 'needs', ask, ...(c.summary?.trim() ? { reply: c.summary } : part ? { reply: part, reply_is: 'reply' as const } : summaryIsTheDecisions(t) ? {} : { reply: '' }), ...again,
     ...(replyIsCard && c.latest ? { latest: c.latest } : {}),
-    ...(c.options?.length && !kept ? { options: c.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
+    ...(c.options?.length && !kept && !again ? { options: c.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
     ...(c.kind ? { user_kind: c.kind } : {}), ...(c.why ? { user_kind_why: c.why } : {}),
     ...(c.since ? { since_you_wrote: c.since } : {}), ...(c.decision ? { decision: c.decision } : {}),
     ...(title ? { title: cut(title, THREAD_TITLE_MAX) } : {}),
@@ -229,28 +235,58 @@ const sameChoices = (t: Pick<OrgThread, 'options'>, c: Pick<CardTag, 'options'>)
 /** The words a decision line gives: its summary, else those above it. */
 const lineWords = (c: CardTag): string => c.summary?.trim() || replyPartText(c.part);
 
+/** The line names no question of its own: lib/card-tag.ts took its latest line, or its title, for one. */
+const asksNothingNew = (c: CardTag): boolean => c.decision !== 'new' && (c.ask === c.latest || c.ask === c.title);
+
+/** The line gives these choices, in any order. */
+const theseChoices = (labels: readonly string[], c: CardTag): boolean =>
+  !!labels.length && JSON.stringify([...labels].sort()) === JSON.stringify([...(c.options ?? [])].sort());
+
 /**
  * The line asks the decision its card waits on him for already, so it only draws the card (2026-12-26: the ask a
- * thread_update wrote whole, link and all, was replaced by the question alone). Known by what the two say, never by who
- * wrote the first or in which turn: the same choices, in any order, and the same question, or none of the line's own
- * (lib/card-tag.ts takes its latest line then). A line that asks something else says so: its own ask, other choices,
- * decision="new", or words that name another order, review or link (pointsElsewhere). Pure.
+ * thread_update wrote whole, link and all, was replaced by the question alone). The same choices, and: the very same
+ * question; or words that decision says; or no question of its own in the turn (`op`) that put the decision, whichever
+ * task or call wrote it. The same choices alone are no sign: "Yes; No" fits any question, and his Yes to one would
+ * stand under both. So is a line of a later turn a new asking, and one whose words name another order, review or link
+ * (pointsElsewhere), or do not fit beside the ones that stand. A question a report asked keeps its own rule. Pure.
  */
-export function asksStanding(t: DecisionThread, c: CardTag): boolean {
-  if (t.closed || t.state !== 'needs' || c.decision === 'new' || !c.options?.length) return false;
-  const labels = (xs: readonly string[]): string => JSON.stringify([...xs].sort());
-  if (labels((t.options ?? []).map((o) => o.label)) !== labels(c.options)) return false;
-  return sameAskAs(t, c) || ((c.ask === c.latest || c.ask === c.title) && !pointsElsewhere(`${t.ask ?? ''}\n${descriptionNow(t) ?? ''}`, `${c.ask ?? ''}\n${lineWords(c)}`));
+export function asksStanding(t: DecisionThread, c: CardTag, op?: TurnBound): boolean {
+  if (t.closed || t.state !== 'needs' || t.reportAsk || c.decision === 'new' || !theseChoices((t.options ?? []).map((o) => o.label), c)) return false;
+  const said = descriptionNow(t) ?? '', words = lineWords(c);
+  const same = sameAskAs(t, c) || (asksNothingNew(c) && ((!!words && standsIn(words, said))
+    || ((opAskedThisTurn(t, op) || opWroteThisTurn(t, op)) && !pointsElsewhere(`${t.ask ?? ''}\n${said}`, `${c.ask ?? ''}\n${words}`))));
+  return same && wordsThenAsk(said, words).length <= THREAD_ANSWER_MAX;
 }
 
 /** What this line adds to the decision that stands on `t`: its words after that one's, and its pick when it is another choice. Nothing: the card says it all. */
 function standingNews(t: DecisionThread, c: CardTag): Pick<ThreadPatch, 'reply' | 'reply_is' | 'options'> {
-  const said = descriptionNow(t) ?? '', words = lineWords(c), stored = t.options ?? [], labels = c.options ?? [];
+  const said = descriptionNow(t) ?? '', words = lineWords(c), stored = t.options ?? [];
   const reply = !words || words === t.ask?.trim() ? said : wordsThenAsk(said, words);
   return {
     ...(reply === said ? {} : { reply, reply_is: 'reply' as const }),
-    ...((stored.find((o) => o.recommended) ?? stored[0])?.label === labels[0] ? {} : { options: labels.map((label, i) => { const detail = stored.find((o) => o.label === label)?.detail; return { label, ...(detail ? { detail } : {}), ...(i === 0 ? { recommended: true } : {}) }; }) }),
+    ...((stored.find((o) => o.recommended) ?? stored[0])?.label === c.options?.[0] ? {} : { options: withDetails(c, stored) }),
   };
+}
+
+/** The line's choices, its pick first, each with what `stored` says it leads to. */
+const withDetails = (c: CardTag, stored: ReadonlyArray<{ label: string; detail?: string }>): NonNullable<ThreadPatch['options']> => (c.options ?? []).map((label, i) => {
+  const detail = stored.find((o) => o.label === label)?.detail;
+  return { label, ...(detail ? { detail } : {}), ...(i === 0 ? { recommended: true } : {}) };
+});
+
+/**
+ * The decision he wrote on and did not make, asked again by the first line after his words: a new asking, with the
+ * line's words, which answer him, over that decision's own, so its link and what each choice leads to stay before him
+ * (2026-12-26). His words took it off the thread with its choices: they are read from the message that asked it. Pure.
+ */
+function askedAgainWhole(t: DecisionThread, c: CardTag): Pick<ThreadPatch, 'reply' | 'reply_is' | 'options'> | undefined {
+  if (t.state === 'needs' || !(asksNothingNew(c) || sameAskAs(t, c))) return undefined;
+  const asked = [t.opener, ...(t.messages ?? [])].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter((r) => r.kind === 'ask').reduce<ThreadReply | undefined>((a, r) => (a && a.at > r.at ? a : r), undefined);
+  const stored = asked ? choicesOf(asked) : [];
+  if (!theseChoices(stored.map((o) => o.label), c) || !summaryIsTheDecisions({ ...t, options: stored as never })) return undefined;
+  const said = descriptionNow(t) ?? '', words = lineWords(c), reply = wordsThenAsk(words, said);
+  if (pointsElsewhere(said, `${c.ask ?? ''}\n${words}`)) return undefined;
+  return { ...(words && reply !== said && reply.length <= THREAD_ANSWER_MAX ? { reply, reply_is: 'reply' as const } : {}), options: withDetails(c, stored) };
 }
 
 /**
@@ -276,9 +312,11 @@ async function giveLineQuestion(taskId: string, card: CardTag): Promise<string |
 }
 
 /** The line's decision is up already: on its thread, or (a new decision) on the thread Walnut opened for it. Pure. */
-export function upAlready(threads: readonly OrgThread[], c: CardTag): boolean {
+export function upAlready(threads: readonly OrgThread[], c: CardTag, op?: TurnBound): boolean {
   const own = threads.find((t) => t.id === c.thread);
-  if (own && (asksStanding(own, c) ? !!own.ask?.trim() && !Object.keys(standingNews(own, c)).length : askedAlready(own, c))) return true;
+  if (own && asksStanding(own, c, op)) { if (own.ask?.trim() && !Object.keys(standingNews(own, c)).length) return true; }
+  // The very question with words that do not fit beside the ones that stand is asked anew, never dropped.
+  else if (own && askedAlready(own, c) && (own.reportAsk || c.decision === 'new')) return true;
   return c.decision === 'new' && threads.some((t) => askedAlready(t, c));
 }
 
@@ -341,7 +379,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   if (why) throw new Error(why);
   // Only over a decision: what the op told or answered this turn asks him nothing, so the line's decision goes up beside it (2026-12-25: it was lost, its words filed as an answer).
   const own = file.threads.find((t) => t.id === card.thread)!;
-  if (own.state === 'needs' && opWroteThisTurn(own, op) && !asksStanding(own, card)) {
+  if (own.state === 'needs' && opWroteThisTurn(own, op) && !asksStanding(own, card, op)) {
     const question = await giveLineQuestion(taskId, card);
     return { yielded: true, ...(question ? { question } : {}) };
   }
@@ -350,7 +388,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   const before = file.threads.find((t) => t.id === card.thread)!;
   const report = (await (await import('../task-manager.js')).getTask(taskId).catch(() => null))?.status_report;
   const by = `task:${taskId}` as const;
-  const patch = needsPatch(before, card);
+  const patch = needsPatch(before, card, op);
   // threads_answer_before_ask: the reply's words above the line answer his message in the same turn, unless this session has not read it yet.
   const words = answerBeforeAskNow() ? replyPartText(card.part) : '';
   const withAnswer = !!words && await readAllSinceAsk(before, sessionId);

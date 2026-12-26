@@ -201,6 +201,14 @@ function noteCardReply(replies: Map<string, CardReply>, c: CardLine, groups: rea
   replies.set(c.thread, { ask: c.state === 'needs', text: text.slice(0, cutEnd(text, REPLY_PART_MAX)), under: [...under] });
 }
 
+/** A decision asked again whole (reply-card-decision.ts askedAgainWhole) says more than this turn did: its own words stay after the turn's. */
+function keepAskedWords(replies: Map<string, CardReply>, file: ThreadsFile, cards: readonly CardTag[]): void {
+  for (const [id, r] of replies) {
+    const said = r.ask ? replyPartText(cards.find((c) => c.thread === id && c.state === 'needs')?.part) : '', whole = file.threads.find((t) => t.id === id)?.reply ?? '';
+    if (said && whole.length > said.length && whole.startsWith(said)) replies.set(id, { ...r, text: r.text + whole.slice(said.length) });
+  }
+}
+
 /**
  * The parts of this turn's lines as answers. `saw`: the reply saw that message of his (reply-card.ts
  * sawMessage); `turn`: the turn that ends (thread-question.ts ReplyTurn); `at`: when it ended. A
@@ -398,6 +406,7 @@ export async function filePartAnswers(x: {
   const held = cardStreamNow() ? heldBackAnswers(x.file, x.cards, new Set(parts.map((p) => p.thread)), x.queued, turn, turn.upTo) : [];
   if (held.length) log.task.info('reply card lines: words of threads read as still queued, filed under his message', { taskId, sessionId, threads: held.map((p) => p.thread) });
   for (const p of held) { const c = x.cards.find((y) => y.thread === p.thread && !y.merge && !closesNow(y)); if (c) noteCardReply(replies, c, [{ line: c, pieces: [] }], new Map([[c, p.messages]])); }
+  keepAskedWords(replies, x.file, x.cards);
   const outside = outsideAnswer(x.file, x.cards, turn.unpaired, new Set([...parts, ...held].flatMap((p) => p.messages)), x.saw, turn, turn.upTo);
   if (outside.length) log.task.info('reply card lines: words outside every card filed under his message', { taskId, sessionId, threads: outside.map((p) => p.thread) });
   const all = [...parts, ...held, ...outside];
