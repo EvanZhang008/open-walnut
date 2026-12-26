@@ -582,7 +582,7 @@ export function readRecapTipFields(
 }
 
 /** Longest FOR_USER_* line kept: one sentence, as the Board shows it. */
-const FOR_USER_FIELD_MAX = 240;
+export const STATUS_FIELD_MAX = 240;
 
 /** The FOR_USER_* lines as the task's status report, or null when the session did not
  *  answer FOR_USER_STATE (an older prompt, a malformed report): no state is ever guessed. */
@@ -600,7 +600,7 @@ export function readStatusReport(report: string, now: Date = new Date()): Status
   const read = (label: string): string | undefined => {
     const text = extractField(report, label).replace(/\s+/g, ' ').trim();
     if (!text || /^(none|n\/a|unchanged)\b\.?$/i.test(text)) return undefined;
-    return text.slice(0, cutEnd(text, FOR_USER_FIELD_MAX));
+    return text.slice(0, cutEnd(text, STATUS_FIELD_MAX));
   };
   const stateWord = (read('FOR_USER_STATE') ?? '').toLowerCase();
   const state = stateWord.startsWith('needs') ? 'needs'

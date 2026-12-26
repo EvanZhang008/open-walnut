@@ -19,12 +19,13 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-own-ask'))
 import { WALNUT_HOME } from '../../src/constants.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { setTaskReport } from '../../src/core/sessions/report-set.js'
-import { keepOwnAskWrite } from '../../src/core/sessions/own-ask-write.js'
+import { cardForOwnAsk, keepOwnAskWrite } from '../../src/core/sessions/own-ask-write.js'
 import { noteTurnEnd, resetTurnEnds } from '../../src/core/sessions/turn-ends.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import type { StatusReport } from '../../src/core/user-status.js'
 import { askDecisionQuestion } from '../../src/core/ask-decision.js'
+import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -213,6 +214,16 @@ describe('keepOwnAskWrite', () => {
     expect(keepOwnAskWrite(other, prev, SID)).toBe(other)
     expect(keepOwnAskWrite({ ...answer, ask_id: 'ask-1a2b' }, prev, SID).ask_more).toBe(MESSAGE)
   })
+  it('"different" of an answer that still asks it takes a card it was pointed at by mistake back; any other answer keeps the pointer', () => {
+    const pointed: StatusReport = { ...prev, same_as: 'task-above', decision_owner: { taskId: 'task-above', askKey: 'k', thread: 'th-0a0b0c0d' } }
+    const answer: StatusReport = { state: 'needs', ask: 'Send it?', at: iso(2) }
+    const apart = keepOwnAskWrite({ ...answer, ask_distinct: true }, pointed, SID)
+    expect(apart).toMatchObject({ ask: 'Send it?', ask_more: MESSAGE, ask_id: 'ask-1a2b', ask_by_self: true, ask_distinct: true })
+    expect([apart.same_as, apart.decision_owner]).toEqual([undefined, undefined])
+    const still = keepOwnAskWrite(answer, pointed, SID)
+    expect(still).toMatchObject({ same_as: 'task-above', decision_owner: pointed.decision_owner })
+    expect(still.ask_distinct).toBeUndefined()
+  })
   it('after he wrote since the ask was shown, only an answer that asks, or names the decision, keeps it', () => {
     const wrote = iso(5)
     const nothing: StatusReport = { state: 'needs', now: 'Replied to him', at: iso(9) }
@@ -229,6 +240,37 @@ describe('keepOwnAskWrite', () => {
     const later = { ...prev, ask_since: iso(1), at: iso(8) }
     expect(keepOwnAskWrite(nothing, later, SID, wrote)).toBe(nothing)
     expect(keepOwnAskWrite(nothing, { ...later, ask_since: iso(6) }, SID, wrote).ask_more).toBe(MESSAGE)
+  })
+})
+
+describe('cardForOwnAsk: a card the turn\'s end names is taken for the own ask only when the answer asks that very ask', () => {
+  const CARD = 'th-0a0b0c0d'
+  const own = (ask: string, over: Partial<StatusReport> = {}): StatusReport => ({ state: 'needs', ask, ask_id: 'ask-1a2b', ask_by_self: true, at: iso(1), session_id: 'sid-own', ...over })
+  const names = (ask: string, over: Partial<StatusReport> = {}): StatusReport => ({ state: 'needs', ask, same_as: CARD, at: iso(2), ...over })
+  const ORDER = 'Order forty new seed trays for the spring sowing?'
+
+  it('the same words, or its decision\'s id with any words', async () => {
+    expect(await cardForOwnAsk('no-such-task', own(ORDER), names(ORDER))).toEqual({ card: CARD })
+    expect(await cardForOwnAsk('no-such-task', own('Can I do it?'), names('Is this ok?', { ask_id: 'ask-1a2b' }))).toEqual({ card: CARD })
+  })
+
+  // Too few content words to say anything: such asks have the same key, or an empty one, whatever they are about.
+  it.each([
+    ['two questions with no content word', 'Can I do it?', 'Is this ok?'],
+    ['one of a single word', 'Merge it?', 'Merge it?'],
+    ['two of another script, framing words alone', '\u53ef\u4ee5\u5417\uff1f', '\u597d\u5417\uff1f'],
+  ])('%s and no id: not taken, and the session is told', async (_what, mine, said) => {
+    expect(await cardForOwnAsk('no-such-task', own(mine), names(said))).toEqual({ unused: expect.stringContaining(`The card ${CARD} you named was not used`) })
+  })
+
+  it('one longer than a status line holds, said word for word, is that ask; another beginning is not', async () => {
+    const long = `Order ${Array.from({ length: 31 }, (_, i) => `tray${i + 10}`).join(', ')} for the spring sowing in the lower greenhouse?`
+    expect(long.length).toBeGreaterThan(280)
+    expect(long.length).toBeLessThanOrEqual(300)
+    const line = (ask: string) => readStatusReport(`FOR_USER_STATE: needs-you\nFOR_USER_ASK: ${ask}\nFOR_USER_ASK_OWN: spending: it buys trays\nFOR_USER_ASK_SAME: ${CARD}`)!
+    expect(line(long).ask!.length).toBeLessThan(long.length)
+    expect(await cardForOwnAsk('no-such-task', own(long), line(long))).toEqual({ card: CARD })
+    expect(await cardForOwnAsk('no-such-task', own(long), line(long.replace('tray10', 'pot10')))).toHaveProperty('unused')
   })
 })
 

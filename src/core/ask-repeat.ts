@@ -96,7 +96,7 @@ import { tasksByIdOf } from './task-tree-index.js';
 import { log } from '../logging/index.js';
 import { markerRe, wordOnAll } from './sessions/status-marker.js';
 import type { ProjectRecord, Task } from './types.js';
-import { THREAD_ID_RE, type OrgThread } from './org/threads-model.js';
+import { THREAD_ID_RE, threadIdNow, type OrgThread } from './org/threads-model.js';
 import { decisionNamedIn, decisionReply } from './org/thread-answer-facts.js';
 import { holdsDecisionId, holdsDecisionIdCertainly, wordsOnlyAskId } from './org/ask-id-words.js';
 import { ASK_ANSWER_HOLD_MS, SAME_ASK_REASON_MIN, SameAskError, askKey, askWords, outletVerb, sameAskText, type AskOutlet, type TreeAsk } from './same-ask.js';
@@ -606,6 +606,13 @@ async function tellPointed(taskId: string, sessionId: string, ask: string, found
   await rideWaitsOn(sessionId, taskId, found.answer.threadId, `- Your ask to the user "${clip(ask, 160)}" waits on the card "${clip(found.answer.title, 60)}" (${found.answer.threadId}) of ${clip(found.nodeTitle, 40)} (${found.answer.node}), which you named as the same decision: he answers it there, and you are told his answer.`);
 }
 
+/** Whether `card` is one of the task's own cards, by the id it has now; undefined: its Threads could not be read. */
+export async function isOwnCard(taskId: string, card: string): Promise<boolean | undefined> {
+  const { readThreads } = await import('./org/threads-store.js');
+  const mine = await readThreads(taskId).catch(() => null);
+  return mine ? mine.threads.some((t) => t.id === threadIdNow(mine, card)) : undefined;
+}
+
 /**
  * The turn-end door's part (see the file's comment): the report to keep, with the second answer's
  * own text (`lines`) when that one is kept; or null: the answer is not stored (it was asked for while a turn
@@ -633,8 +640,9 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     if (r.state !== 'needs' || !r.ask?.trim()) return keep;
     // One it left to a card is not one he is shown: said again with no card named, it is read against the open places as a new one.
     const left = !!opts.prev?.decision_owner?.thread && !opts.prev.decision_owner.apart;
-    // Nor is one that names a card now: he may have answered that card since it asked.
-    const standing = opts.prev?.state === 'needs' && askKey(opts.prev.ask) === askKey(r.ask) && !left && !THREAD_ID_RE.test(r.same_as ?? '');
+    // Nor is one that names a card of another task now: he may have answered that card since it asked.
+    const standing = opts.prev?.state === 'needs' && askKey(opts.prev.ask) === askKey(r.ask) && !left
+      && (!THREAD_ID_RE.test(r.same_as ?? '') || !!await isOwnCard(opts.taskId, r.same_as!.toLowerCase()));
     const options = (r.ask_options ?? []).map((o) => o.label).filter((o): o is string => typeof o === 'string' && !!o.trim());
     const found = await repeatOf(opts.taskId, [
       { text: r.ask, ...(options.length ? { options } : {}), decisionId: r.ask_id ?? null },
@@ -664,7 +672,8 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     // It says it is another decision, its question left out or cut short: the one it asked first stands.
     const apart = !pointed && !!word.apart && unsaidAsk(said);
     // It asks it still, only its kind cannot be read, and says nothing of the card: nobody read the two as one, so the one it asked first stands too.
-    const unread = !pointed && !!said?.kindless_ask;
+    // Beside a card above it, so with its question left out: only told of an answer of his is it asked to leave that out.
+    const unread = !pointed && (!!said?.kindless_ask || (!!found.inTree && unsaidAsk(said)));
     // Its word on the card counts though its answer left the question out: that is then the one it asked first.
     const reread: R | null = pointed && !said?.ask ? { ...r, same_as: card } : said;
     const stillAsks = !!reread && reread.state === 'needs' && !!reread.ask?.trim();

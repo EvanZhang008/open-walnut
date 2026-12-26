@@ -34,13 +34,16 @@
  *
  * Naming a card of another task as the place that already asks him that decision (FOR_USER_ASK_SAME) is
  * the one word of the answer that moves its own ask too: it then waits on that card, as it wrote it
- * (cardForOwnAsk; before 2026-12-26 it had no effect, and he had both).
+ * (cardForOwnAsk; before 2026-12-26 it had no effect, and he had both). A card named by mistake is taken back
+ * the same way: an answer that still asks the ask and says it is another decision than every one it was
+ * told of (FOR_USER_ASK_SAME: different) puts it before him again (keepOwnAskWrite).
  */
 import type { StatusReport } from '../user-status.js';
 import { readDeclared } from '../ask-decision.js';
 import type { TurnBound } from '../org/reply-card-op.js';
-import { THREAD_ID_RE, threadIdNow } from '../org/threads-model.js';
-import { askKey } from '../same-ask.js';
+import { THREAD_ID_RE } from '../org/threads-model.js';
+import { sameAskText } from '../same-ask.js';
+import { cutEnd } from '../text-cut.js';
 
 /** A turn end asked again for the same turn reads it within this of the first (report-phase.ts turnAnsweredPerson). */
 const SAME_TURN_MS = 5_000;
@@ -110,22 +113,43 @@ export function keepOwnAskWrite(report: StatusReport, prev: StatusReport | null 
   const kept: StatusReport = report.state === 'needs' ? { ...report } : { ...rest, state: 'needs' };
   for (const f of OWN_ASK_FIELDS) delete kept[f];
   for (const f of OWN_ASK_FIELDS) if (prev[f] !== undefined) (kept as unknown as Record<string, unknown>)[f] = prev[f];
+  // "Different" of every ask it is told of: the place it was pointed at is none of them, so the ask is his again.
+  if (report.ask_distinct) {
+    delete kept.same_as;
+    delete kept.decision_owner;
+    kept.ask_distinct = true;
+  }
   return kept;
+}
+
+/** Whether the answer's ask is `own`'s, by their words alone: a status line holds less than a report does, so both are cut as the line is. */
+async function saysTheAsk(answer: string | undefined, own: string): Promise<boolean> {
+  const { STATUS_FIELD_MAX } = await import('../session-hooks/builtins.js');
+  const line = (s: string): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.slice(0, cutEnd(t, STATUS_FIELD_MAX)); };
+  return sameAskText(line(answer ?? ''), line(own));
 }
 
 /**
  * The card of another task that `answer` names for `own`, the ask the session wrote itself as a turn end
- * stores it. Only when the answer asks that very ask, in its words or by its decision's id: one that names
- * the card for something else it asks says nothing of this one, which would leave him unread. Never a card
- * of its own (org/own-card-asks.ts) nor over a place it points at already. Whether the card asks him now is
- * the binding's to say (decision-owner.ts bindDecisionOwnerNow).
+ * stores it. Only when the answer asks that very ask, by its decision's id or in its words (sameAskText: a
+ * few words are no evidence): one that names the card for something else it asks says nothing of this one,
+ * which would leave him unread. Never a card of its own (org/own-card-asks.ts) nor over a card it waits on
+ * already. `unused`: the card is not taken, and the line that tells the session so. Whether the card asks
+ * him now is the binding's to say (decision-owner.ts bindDecisionOwnerNow).
  */
-export async function cardForOwnAsk(taskId: string, own: StatusReport, answer: StatusReport): Promise<string | undefined> {
+export async function cardForOwnAsk(taskId: string, own: StatusReport, answer: StatusReport): Promise<{ card?: string; unused?: string }> {
   const card = answer.same_as?.toLowerCase();
-  if (!card || !THREAD_ID_RE.test(card) || !own.ask_by_self || own.state !== 'needs' || !own.ask || own.same_as) return undefined;
+  if (!card || !THREAD_ID_RE.test(card) || !own.ask_by_self || own.state !== 'needs' || !own.ask) return {};
+  if (await (await import('../ask-repeat.js')).isOwnCard(taskId, card) !== false) return {};
+  const unused = (why: string): { unused: string } => ({ unused: `- The card ${card} you named was not used: ${why} If that card asks the same decision, send yours again with same_as "${card}" (task_report_set).` });
+  if (own.same_as) {
+    const at = own.decision_owner;
+    if (!at?.thread || at.apart || at.told_at) return {};
+    const [{ readThreads }, { pointsAtCard }] = await Promise.all([import('../org/threads-store.js'), import('../org/card-pointer.js')]);
+    const rows = (await readThreads(at.taskId).catch(() => null))?.threads;
+    return !rows || pointsAtCard(at, at.taskId, card, rows) ? {} : unused(`your ask waits on the card ${at.thread}, which you named before.`);
+  }
   const said = readDeclared(answer.ask_id, answer.ask_new);
-  if (said.isNew || (said.id ? said.id !== own.ask_id : askKey(answer.ask) !== askKey(own.ask))) return undefined;
-  const { readThreads } = await import('../org/threads-store.js');
-  const mine = await readThreads(taskId).catch(() => null);
-  return !mine || mine.threads.some((t) => t.id === threadIdNow(mine, card)) ? undefined : card;
+  if (!said.isNew && (said.id ? said.id === own.ask_id : await saysTheAsk(answer.ask, own.ask))) return { card };
+  return unused('the ask you named it for could not be told, by its words or its id, to be the one you put up yourself, which is before him now.');
 }
