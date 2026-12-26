@@ -52,7 +52,7 @@ function count(re: RegExp, only?: RegExp): Record<string, number> {
 /** Each place a close is stored whole, and why it is not a node's close without his reaction (or that it applies the rule). */
 const DIRECT_DOORS: Record<string, { n: number; what: string }> = {
   'src/core/org/threads-model.ts': { n: 7, what: 'normalizeThread (2, an older file read as written), his reaction close (preserveReaction), the finished close (the rule itself), the ordinary close after every reaction check, a move to another node, and the told mark' },
-  'src/core/org/ask-threads.ts': { n: 1, what: 'Walnut closes the thread of a task question its report ended' },
+  'src/core/org/ask-threads.ts': { n: 1, what: 'Walnut closes the thread of a task question that ended, with how it ended, and by the task when the task ended it (open-ask-kept.ts)' },
   'src/core/human-inbox/sign-in-card.ts': { n: 2, what: 'the sign-in card: his own press on it, or nothing left to sign in to (Walnut\'s own card, no words of a node on it)' },
   'src/core/org/held-thread-model.ts': { n: 3, what: 'a held letter or choice: its mark taken off, his own answer, or the decision gone moot (Walnut\'s rule on what it held)' },
   'src/core/org/thread-acked-since.ts': { n: 1, what: 'a thread an Undo brings back, all of it acknowledged by him while it was merged: rests on his act' },
@@ -104,10 +104,10 @@ function objectAt(code: string, at: number): string {
   return code.slice(at);
 }
 
-/** How many closes stored whole in `text` (DIRECT) say `by: 'agent'` inside their object, on one line or several. */
+/** How many closes stored whole in `text` (DIRECT) say `by: 'agent'` inside their object, on one line or several: also where it is Walnut's unless the task said so (`x ?? 'agent'`). */
 function closesByAgent(text: string): number {
   const code = text.split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n');
-  return [...code.matchAll(DIRECT)].filter((m) => /\bby:\s*'agent'/.test(objectAt(code, m.index! + m[0].length - 1))).length;
+  return [...code.matchAll(DIRECT)].filter((m) => /\bby:\s*(?:\([\w?.]+ \?\? )?'agent'/.test(objectAt(code, m.index! + m[0].length - 1))).length;
 }
 
 describe('every close door is named, and a node\'s own close takes the finished-close rule', () => {
@@ -132,6 +132,7 @@ describe('every close door is named, and a node\'s own close takes the finished-
     expect(closesByAgent("t.closed = { how: 'acked', at, by: 'agent' };")).toBe(1);
     expect(closesByAgent("return {\n  ...t,\n  closed: {\n    how: 'acked',\n    at,\n    by: 'agent',\n  },\n};")).toBe(1);
     expect(closesByAgent("const x = { closed: { how: 'acked', at, by: 'human' }, owner: { by: 'agent' } };")).toBe(0);
+    expect(closesByAgent("const x = { closed: { how: 'dropped', at, by: (its?.by ?? 'agent') as Writer } };")).toBe(1);
     expect(closesByAgent("// closed: { by: 'agent' }")).toBe(0);
   });
 

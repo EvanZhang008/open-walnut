@@ -61,7 +61,7 @@ export async function openAskThreadAsReport(task: Task, input: AskThreadOpenInpu
   const asked = reportAskOf(report);
   if (!asked) return { thread: null, task: stored };
   const ask = report?.ask_more?.trim() ? { ...asked, more: report.ask_more.trim() } : asked;
-  await store.placeTaskAsk(task.id, ask, askScopeOf(stored, report?.at));
+  await store.placeTaskAsk(task.id, ask, askScopeOf(stored, report));
   const thread = (await store.readThreads(task.id)).threads.find((t) => t.reportAsk?.id === ask.id && !t.closed) ?? null;
   return { thread, task: stored };
 }

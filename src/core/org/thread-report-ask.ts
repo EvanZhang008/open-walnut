@@ -35,7 +35,7 @@ import type { AskOption, StatusReport, UserStatus } from '../user-status.js';
 import type { Task } from '../types.js';
 import { openNotWaiting, snoozedNow, type ThreadHeldAsk } from './thread-view.js';
 import { threadIdNow, type OrgThread, type ThreadReportAsk, type ThreadsFile } from './threads-model.js';
-import { isDecisionId, readDeclared, sameOwnDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
+import { ASK_OVER, isDecisionId, readDeclared, sameOwnDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
 import { declaresTaskDecision, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { asksHim, asksOwn, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
 import { endedUnanswered } from './thread-return.js';
@@ -43,12 +43,13 @@ import { ownItemOf } from '../action-needed.js';
 import { answerContextOf, answerFor, answersOf } from '../same-ask.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { mayPlaceAsk } from './ask-place-brake.js';
-import { askNotPlaced, askScopeOf, closeEndedAskThreads, repliedSinceAsk, reportOwnDecision, standingAskId, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
+import { askedElsewhere, askNotPlaced, askScopeOf, closeEndedAskThreads, repliedSinceAsk, reportOwnDecision, standingAskId, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
 
 export { repliedSinceAsk };
 import { askThreadsNow } from './keeps-threads.js';
 import { personsReply } from './thread-answer-facts.js';
 import { heldOn } from './held-ask-view.js';
+import { COMPLETE_CLOSE_WHY } from './thread-complete-close.js';
 import { notItsItem } from './held-over.js';
 import { askSinceOf } from '../sessions/user-spoke.js';
 import { log } from '../../logging/index.js';
@@ -294,7 +295,7 @@ export function placeOnThreads(
   }
   for (const t of placed.threads) if (!inPool.has(t.id)) threads.push(t);
   const merged = changed ? { ...file, threads } : file;
-  return closeEndedAskThreads(merged, scope.reportAt, at);
+  return closeEndedAskThreads(merged, scope, ask ? (asked ? ASK_OVER.replaced : ASK_OVER.elsewhere) : ASK_OVER.unasked, at);
 }
 
 /**
@@ -470,7 +471,8 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     const placed = ask && !carried ? ask : null;
     const placeKey = task.status_report?.at ?? '';
     // ask_threads (ask-threads.ts): the same rule, run on the file as read, says whether anything moves.
-    const scope = askScopeOf(task, task.status_report?.at);
+    const own = askScopeOf(task, task.status_report);
+    const scope = carried ? askedElsewhere(own, ask!.id, placeKey) : own;
     if (scope) {
       const file: ThreadsFile = { version: 1, taskId: task.id, threads: [...(await read())] };
       const next = store.askThreadsPlaced(task.id, file, placed, new Date().toISOString(), undefined, scope);
@@ -486,6 +488,13 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     rethrowFrozenWrite(err);
     return false;
   }
+}
+
+/** The question a completed task asked him is moot: off its cards, the one opened for it closed with that as its reason. Never throws. */
+export async function endAskOnCompletion(task: Pick<Task, 'id' | 'org_role' | 'threads_on' | 'status_report'>): Promise<boolean> {
+  const id = task.status_report?.ask_id, scope = askScopeOf(task, task.status_report);
+  if (!scope || !id) return false;
+  return (await import('./threads-store.js')).placeTaskAsk(task.id, null, { ...scope, over: { id, why: COMPLETE_CLOSE_WHY, at: new Date().toISOString() } });
 }
 
 /**
@@ -608,7 +617,7 @@ export async function askNowOnThread(taskId: string, only?: (t: OrgThread) => bo
     // with its choices word for word: the report's ask_said says nothing about the card (review round 3, R1).
     const id = was.ask_id;
     if (isDecisionId(id) && (!holdsDecisionId(held, id) || (!holdsDecisionIdCertainly(held, id) && sameDecisionExactly(threadWords(held), reportWords(was, id))))) await markThreadDecision(taskId, held.id, id, 'certain');
-    await store.placeTaskAsk(taskId, null, askScopeOf(task, was.at));
+    await store.placeTaskAsk(taskId, null, askedElsewhere(askScopeOf(task, was), was.ask_id, was.at));
     return true;
   } catch {
     return false;

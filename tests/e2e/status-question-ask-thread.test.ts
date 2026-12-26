@@ -139,22 +139,29 @@ describe('the task\'s ask lives on its thread', () => {
     expect(threads.find((t) => t.id === PRACTICE)?.heldAsk).toBeUndefined()
   })
 
-  it('the next answer asks nothing: the thread reads what its line says', async () => {
-    await updateTaskRaw(taskId, { phase: 'IN_PROGRESS' }, { source: 'test' })
-    fakeSession((q) => [
+  it('the next answer asks nothing: his question stands on the thread, until an answer says it is over and why', async () => {
+    const id = (await getTask(taskId)).status_report!.ask_id
+    const next = async (...more: string[]) => {
+      await updateTaskRaw(taskId, { phase: 'IN_PROGRESS' }, { source: 'test' })
+      await settleStatusQuestion(SID, 10_000)
+      fakeSession((q) => says(q, more))
+      expect(await askStatus(taskId, SID, Date.now())).toBe(true)
+      await derive()
+      return threadsRead()
+    }
+    const says = (q: string, more: string[]) => [
       'FOR_USER_STATE: working',
+      ...more,
       'FOR_USER_NOW: Reviewing the tables he sent.',
       `FOR_USER_THREAD: ${refOf(q, 'Reading list for the week')} | working | Reading the tables.`,
-    ].join('\n'))
-    await settleStatusQuestion(SID, 10_000)
-    expect(await askStatus(taskId, SID, Date.now())).toBe(true)
-    await derive()
-    const threads = await threadsRead()
+    ].join('\n')
+    expect((await next()).find((t) => t.id === READING)).toMatchObject({ state: 'needs', askId: id, heldAsk: { id, ask: ASK } })
+    const threads = await next('FOR_USER_ASK_CLOSE_WHY: He picked it with his tutor.')
     const was = threads.find((t) => t.id === READING)!
     expect(was.state).toBe('working')
     expect(was.heldAsk).toBeUndefined()
     expect(threads.filter((t) => t.state === 'needs')).toEqual([])
-    // It asks nothing now: the place is taken off (asked again later, the rule places it again).
+    // It is over: the place is taken off (asked again later, the rule places it again).
     expect((await readThreads(taskId)).threads.filter((t) => t.reportAsk)).toEqual([])
   })
 

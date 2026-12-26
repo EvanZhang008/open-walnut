@@ -254,6 +254,8 @@ export interface StatusReport {
   /** needs: the session itself named this decision this turn (FOR_USER_ASK_ID: <its id>), not Walnut
    *  from the words. Only then does the id alone keep an answer given above (same-ask.ts answerHolds). */
   ask_said?: true;
+  /** As said only, on a report that asks nothing: why its open question is over (open-ask-kept.ts); never stored. */
+  close_why?: string;
   /** Any other report: the decision the task last asked, so asking it again soon keeps its id. */
   last_ask?: AskMemory;
   /** Its word on each of its threads (FOR_USER_THREAD, sessions/status-threads.ts): written to the threads, never stored here. */

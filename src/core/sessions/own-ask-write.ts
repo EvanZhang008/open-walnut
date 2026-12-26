@@ -7,8 +7,9 @@
  * not the message. The session's own write is the deliberate one: report-set marks it
  * (`ask_by_self`), and every report a turn end stores (saveStatusAnswer, status-question.ts, for the
  * status question, the summary with status lines and a watch's mid-turn ask) keeps its ask while
- * the answer still asks and names no other decision. An answer that stops asking, or says the ask
- * is another decision (FOR_USER_ASK_ID: new, or another id), replaces it, and the mark goes with it.
+ * the answer still asks and names no other decision. An answer that says the ask is another decision
+ * (FOR_USER_ASK_ID: new, or another id) replaces it, and the mark goes with it. One that stops asking ends
+ * no question he has not answered, whoever wrote it: that is open-ask-kept.ts, run after this.
  *
  * Once he wrote in the task after the report that showed him the ask, a turn end that asks nothing
  * is no longer that ask (2026-11-26, replaying one of his cases: he answered the ask, the session

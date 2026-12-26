@@ -168,6 +168,8 @@ function onEvent(event: BusEvent): void {
       .catch((err) => log.notif.warn('human-inbox: archiving a completed task\'s letters failed', { taskId: data.task!.id, error: String(err) })),
     settleOnCompletion(data.task)
       .catch((err) => log.notif.warn('human-inbox: settling a completed task\'s decision letters failed', { taskId: data.task!.id, error: String(err) })),
+    import('../org/thread-report-ask.js').then((m) => m.endAskOnCompletion(data.task!))
+      .catch((err) => log.task.warn('a completed task\'s question was not taken off its cards', { taskId: data.task!.id, error: String(err) })),
   ]).then(() => undefined));
 }
 

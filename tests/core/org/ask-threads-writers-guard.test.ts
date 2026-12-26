@@ -27,12 +27,12 @@ describe('every report ask reaches the placement that opens', () => {
     const writers = srcFiles().filter((f) => /[{,]\s*status_report\s*:/.test(code(f))).sort()
     const PLACED: Record<string, { why: string; file: string; re: RegExp }> = {
       // The turn-end answer places its ask in the same call that writes its thread lines.
-      'src/core/sessions/status-question.ts': { why: 'applyThreadLines with the scope', file: 'src/core/sessions/status-question.ts', re: /applyThreadLines\([^\n]*holdsAsk \? report : null[^\n]*askScopeOf\(current, report\.at\)(\)|, undefined, bound\))/ },
+      'src/core/sessions/status-question.ts': { why: 'applyThreadLines with the scope', file: 'src/core/sessions/status-question.ts', re: /applyThreadLines\([^\n]*holdsAsk \? report : null[^\n]*askScopeOf\(current, report\)(\)|, undefined, bound\))/ },
       // task_report_set and PUT /tasks/:id/report: the status sync places it when the status it derives changes (or stops asking).
       'src/core/sessions/report-set.ts': { why: 'the status write runs keepAskOnThread', file: 'src/core/user-status-sync.ts', re: /askThreadsNow\(\) && \(prior\?\.state === 'needs' \|\| \(!prior && !!task\.reopens\)\)[^\n]*\n[^\n]*keepAskOnThread\(\{ \.\.\.task, user_status: next \}\)/ },
       // It takes an ask off (a thread in needs already asks it): its places go, with the scope, so an ask thread closes.
       // The ask it brings back (askTakenBack) is placed as task_report_set's is: its status write runs keepAskOnThread.
-      'src/core/org/thread-report-ask.ts': { why: 'askNowOnThread takes the places off with the scope', file: 'src/core/org/thread-report-ask.ts', re: /placeTaskAsk\(taskId, null, askScopeOf\(task, was\.at\)\)/ },
+      'src/core/org/thread-report-ask.ts': { why: 'askNowOnThread takes the places off with the scope', file: 'src/core/org/thread-report-ask.ts', re: /placeTaskAsk\(taskId, null, askedElsewhere\(askScopeOf\(task, was\), was\.ask_id, was\.at\)\)/ },
     }
     expect(writers, 'a new writer of task.status_report: say how its ask reaches the placement (ask-threads.ts), or route it through one listed here').toEqual(Object.keys(PLACED).sort())
     for (const [f, p] of Object.entries(PLACED)) expect(code(p.file), `${f}: ${p.why}`).toMatch(p.re)
@@ -40,7 +40,7 @@ describe('every report ask reaches the placement that opens', () => {
 
   it('keepAskOnThread places with the scope, and the status sync reads its files on every path that may open', () => {
     const ask = code('src/core/org/thread-report-ask.ts')
-    expect(ask).toMatch(/export async function keepAskOnThread[\s\S]*?askScopeOf\(task, task\.status_report\?\.at\)[\s\S]*?placeTaskAsk\(task\.id, placed, scope\)/)
+    expect(ask).toMatch(/export async function keepAskOnThread[\s\S]*?askScopeOf\(task, task\.status_report\)[\s\S]*?placeTaskAsk\(task\.id, placed, scope\)/)
     const sync = code('src/core/user-status-sync.ts')
     expect(sync).toMatch(/nodeThreadRows[\s\S]*?keepAskOnThread\(t, threads\)/)
     expect(sync).toMatch(/holdsAskThreadsOnly\(x\) && asksNow\(x\)[\s\S]*?nodeThreadRows\(t\)/)

@@ -135,6 +135,11 @@ async function turnEndReport(
   // The ask the session wrote itself in an earlier turn (task_report_set) stays its ask (own-ask-write.ts).
   const { keepOwnAskWrite, cardForOwnAsk } = await import('./own-ask-write.js');
   report = keepOwnAskWrite(report, prev, sessionId, rec?.humanInputAt);
+  // A question he has not answered outlives an answer that asks nothing, whoever wrote it (open-ask-kept.ts).
+  const { askFactsOf, leavesQuestion, withAskOver, withOpenQuestion } = await import('../open-ask-kept.js');
+  const facts = leavesQuestion(report, prev) ? await askFactsOf(current, prev, rec?.chatInputAt) : {};
+  const { over, ...open } = withOpenQuestion(report, prev, facts, `task:${taskId}`, report.at);
+  report = open.report;
   const { card, unused } = await cardForOwnAsk(taskId, report, settled);
   // Naming the place the standing pass told it to leave the decision to, a letter, or a card of another task for that very ask, gives way that earlier ask too.
   if (settled.same_as && !report.same_as && (card || (await import('./letter-pointer.js')).letterIdOf(settled.same_as) || (await import('./standing-pointer.js')).namesFollowed(current, settled.same_as))) report = { ...report, same_as: settled.same_as };
@@ -156,7 +161,7 @@ async function turnEndReport(
   if (needsSince) report = { ...report, needs_since: needsSince };
   // The decision it asks keeps its id across rewordings (ask-decision.ts).
   const { stampSaidDecision } = await import('../ask-decision.js');
-  report = stampSaidDecision(report, prev);
+  report = withAskOver(stampSaidDecision(report, prev), prev, over);
   // ...and when that decision began to be asked: his words for it must follow (user-spoke.ts).
   const { askSinceStamp } = await import('./user-spoke.js');
   const askSince = askSinceStamp(report, prev);
@@ -277,8 +282,8 @@ async function saveStatusAnswer(
   // with ask_threads on in a thread opened for it when none takes it (org/ask-threads.ts).
   const { askScopeOf } = await import('../org/ask-threads.js');
   // The turn's own reply on that card is the question's text: the card asks it then, and the place finds it there (org/ask-on-reply.ts).
-  if (holdsAsk && !opts.midTurn) await (await import('../org/ask-on-reply.js')).askOnTurnReply({ taskId, sid: sessionId, report, turn: bound.since ? { since: bound.since, endedMs: turnEndOf(sessionId, rec, turnEndedMs) } : undefined, scope: askScopeOf(current, report.at), lines: threadFields.threads });
-  await applyThreadLines(taskId, threadFields, holdsAsk ? report : null, undefined, sessionId, askScopeOf(current, report.at), undefined, bound);
+  if (holdsAsk && !opts.midTurn) await (await import('../org/ask-on-reply.js')).askOnTurnReply({ taskId, sid: sessionId, report, turn: bound.since ? { since: bound.since, endedMs: turnEndOf(sessionId, rec, turnEndedMs) } : undefined, scope: askScopeOf(current, report), lines: threadFields.threads });
+  await applyThreadLines(taskId, threadFields, holdsAsk ? report : null, undefined, sessionId, askScopeOf(current, report), undefined, bound);
   // A card line that put this decision up after askOnNeedsThread read the threads (a write past the
   // question's wait): read again now that the answer is stored, so the two meet without waiting for
   // the next status answer (org/thread-report-ask.ts askNowOnThread; review 2026-11-25).

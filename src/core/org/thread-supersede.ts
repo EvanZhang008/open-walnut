@@ -33,7 +33,7 @@ import { holdsForHim, type Status5Thread } from './thread-status5.js';
 import { askStands, validReplies, type RequestThread } from './thread-requests.js';
 import { wasAsked } from './thread-requests-replies.js';
 import { answerFirstWords, endedUnanswered } from './thread-return.js';
-import { oneDecision } from '../ask-decision.js';
+import { ASK_OVER, oneDecision } from '../ask-decision.js';
 import type { HeldKind } from './held-marks.js';
 import { endItem, itemKey } from './held-over.js';
 import { namedHeldWhy, namedVerdict, writerTask, type NamedRefusedWhy } from './thread-named-verdict.js';
@@ -289,7 +289,7 @@ function askElsewhere(t: OrgThread, now: string, by: ThreadWriter, at: string, s
   const open: OrgThread = { ...rest, state: 'answered', updatedAt: at, messages: t.messages.map(ended), ...(t.opener ? { opener: ended(t.opener) } : {}) };
   if (stays || holdsForHim(open as unknown as Status5Thread, Date.parse(at))) return open;
   const { snoozed: _s, ...over } = open;
-  return { ...over, closed: { how: 'dropped', at, by, told: true } };
+  return { ...over, closed: { how: 'dropped', at, by, why: ASK_OVER.elsewhere, told: true } };
 }
 
 /** What became of a card named in `supersedes`: closed, open with what is still his on it, or not one that waits on him. */

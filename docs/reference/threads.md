@@ -1119,7 +1119,9 @@ question is on a thread of that task. The place rule picks the thread as before
 stored `pending` and marked `askThread` with its decision id, so it never enters needs and buzzes
 nothing. One decision is one thread: the same decision asked again goes back on it, another gets
 its own, and one whose place came off and holds nothing else open closes by itself
-(`ask-threads.ts closeEndedAskThreads`). The ask stays the task's own (`source: 'session'`, its
+(`ask-threads.ts closeEndedAskThreads`), with why in `closed.why`. A report that asks nothing takes no
+place off: an open question ends only by his answer, a reason (`close_why`), a new question or the
+task's completion (`src/core/open-ask-kept.ts`, 2026-12-26). The ask stays the task's own (`source: 'session'`, its
 `ask` item, its re-check, answers_ask, the fold); the item names the thread (`threadId`), and the
 row, the lead's Tasks page and the strip above the chat draw that thread's card in its place. A
 task with Threads off holds only these threads: its routes serve and file on them alone, nothing

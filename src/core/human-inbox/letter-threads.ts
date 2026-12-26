@@ -76,7 +76,7 @@ export function letterHisWords(l: Pick<LetterRecord, 'id' | 'subject' | 'answere
 export function letterOutcome(l: LetterRecord, withdrawnId: string): LetterOutcome | null {
   const a = l.answered;
   if (a) {
-    if (a.actionId === withdrawnId) return { kind: 'moot', words: 'Withdrawn by the task that asked: nothing to decide.' };
+    if (a.actionId === withdrawnId) return { kind: 'moot', words: `Withdrawn by the task that asked: ${clip(a.freeText?.trim() || 'nothing to decide.', 300)}` };
     const said = `${a.label}${a.freeText?.trim() ? ` (${clip(a.freeText, 300)})` : ''}`;
     return a.by?.sessionId
       ? { kind: 'for_him', words: `Answered for you by ${a.by.name || 'another task'}: ${said}` }

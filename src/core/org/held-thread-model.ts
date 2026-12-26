@@ -11,6 +11,7 @@
 import crypto from 'node:crypto';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { hasOtherChoices } from './held-over.js';
+import { closeWhyOf } from './thread-node-close.js';
 import { clipTo as clip } from './thread-answer-max.js';
 import { holdsHeld, liveHeld, markOf, type HeldKind, type Marks } from './held-marks.js';
 import type { Picked } from './thread-ask-choices.js';
@@ -97,9 +98,11 @@ export function settleHeldThread(file: ThreadsFile, threadId: string, kind: Held
   // experiment going off still closes it: it opens again, watch and all, when it comes back.
   const his = cur.watched?.by === 'human';
   if (outcome.kind === 'off') {
-    next = { ...cur, [kind]: { ...mark, off: true }, closed: { how: 'dropped', at, by: 'agent', told: true } } as OrgThread;
+    next = { ...cur, [kind]: { ...mark, off: true }, closed: { how: 'dropped', at, by: 'agent', why: 'Cards of this kind are switched off.', told: true } } as OrgThread;
   } else {
     const reply = clip(outcome.words, REPLY_MAX);
+    // The closed card says how it ended, in the one field every close says it in (thread-node-close.ts).
+    const said = closeWhyOf(outcome.words), why = typeof said === 'string' ? said : 'It needs no answer any more.';
     const by: ThreadWriter = outcome.kind === 'his' || (outcome.kind === 'moot' && outcome.byHim) ? 'human' : 'agent';
     // Walnut wrote this summary from the item: no session's words, and nothing kept beside the ones before it (threads-model.ts setReply, which this file cannot import: a cycle).
     // The line under the title said it waits on him: it goes with the question.
@@ -109,8 +112,8 @@ export function settleHeldThread(file: ThreadsFile, threadId: string, kind: Held
       ...(outcome.kind === 'for_him' ? bare : rest), state: 'answered', reply, reply_by: by, replyAt: at, updatedAt: at, by,
       // Ended: a later ask on this thread is the node's own, never this item's again.
       [kind]: { ...mark, done: true, ...(outcome.kind === 'moot' ? { moot: true as const } : {}) },
-      ...(outcome.kind === 'his' ? { closed: { how: 'acked' as const, at, by, reacted: true, told: true }, reactedAt: at } : {}),
-      ...(outcome.kind === 'moot' && (!his || by === 'human') ? { closed: { how: 'dropped' as const, at, by, told: true } } : {}),
+      ...(outcome.kind === 'his' ? { closed: { how: 'acked' as const, at, by, why, reacted: true, told: true }, reactedAt: at } : {}),
+      ...(outcome.kind === 'moot' && (!his || by === 'human') ? { closed: { how: 'dropped' as const, at, by, why, told: true } } : {}),
     } as OrgThread;
   }
   // Found on the thread as it asked: ended, it asks nothing.

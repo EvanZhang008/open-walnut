@@ -45,6 +45,8 @@ import { waitingDecisions } from './thread-decision-waits.js';
 import { FIRST_ROUND, answeredByHim, isTold, answerMark, answerReply, actSettlesDecision, decisionSettled, askStands, carriesWords, isPointerThread, normalizeRequestFields, openerReply, postReplies, requestKey, requestsOf, roundLetter, standingAsk, validTno, actedOn, type ReplyAct, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
+import { ASK_OVER, type AskOver } from '../ask-decision.js';
+import type { ThreadWriter } from './thread-message-types.js';
 import { fileCarried, fileReplies, fileSummary, wasAsked, type AskedBy } from './thread-requests-replies.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import type { TurnWrite } from './turn-write-mark.js';
@@ -95,6 +97,8 @@ export interface WithRequestsOpts {
   move?: { from?: string; outOf?: string; back?: true } | null;
   /** What the card lines of the turn this write is for said of their replies, one per thread (the caller reads the switch). */
   said?: readonly SaidLine[] | null;
+  /** How the question a card only showed for its task ended, when this write takes it off that card. */
+  over?: { id: string } & AskOver;
   /** Whose turn ends with this write, and since when a decision it asked is that turn's (thread-requests-replies.ts AskedBy). */
   asked?: AskedBy | null;
   /** What a door sets by id on one thread (thread-message-numbers.ts ItemStamps: a reply's TL;DR, reply-to or snooze, the artifacts). */
@@ -189,7 +193,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   // Before his pick is read below: the choice he picked is one of them, with its id.
   if (!o.move) for (const e of live) if (acting(e)) keepChoices(e, curThreads.get(e.t.id));
   const reactions = numberRequests(live, marks, curThreads, heldBefore);
-  for (const e of live) if (acting(e)) fileHeldAsk(e, curThreads.get(e.t.id), o.at);
+  for (const e of live) if (acting(e)) { fileHeldAsk(e, curThreads.get(e.t.id), o.at); if (o.over) fileAskOver(e, curThreads.get(e.t.id), o.over, o.node, o.at); }
   let sharedNow: ReadonlySet<string> | undefined;
   const shared = () => (sharedNow ??= sharedAnswers(next.threads));
   placeReactions(reactions, curMsgs, acting, shared, (e, askId, since) => askedAgain(curThreads.get(e.t.id), askId, since));
@@ -660,6 +664,19 @@ function fileHeldAsk(e: Edit, before: OrgThread | undefined, at: string): void {
   if (last ? !decisionSettled(last) || (sameQuestion(last, now) && JSON.stringify(last.options ?? []) === choices) : e.keys().some((k) => e.head(k)?.replies().some((r) => r.askId === held.id))) return;
   const key = e.latestRead() ?? e.latest(), head = key ? e.head(key) : null;
   if (key && head) fileCarried(head, e.round(key, FIRST_ROUND), { at: held.at, filedAt: at, kind: 'ask', text: held.ask, from: 'ask', ask: held.ask, askId: held.id, ...(held.options?.length ? { options: [...held.options] } : {}), placed: true });
+}
+
+/**
+ * The task's own question goes from a card that only showed it, and he did not answer it there: the card says why it is
+ * asked no more, or it was gone with nobody telling him (open-ask-kept.ts). For him to know, not to read: it is handled.
+ * A card opened for the question alone closes with the reason instead (ask-threads.ts closeEndedAskThreads).
+ */
+function fileAskOver(e: Edit, before: OrgThread | undefined, over: { id: string } & AskOver, node: string, at: string): void {
+  const held = before?.reportAsk;
+  if (!held?.ask || held.id !== over.id || e.t.reportAsk || e.t.closed || over.why === ASK_OVER.card || over.why === ASK_OVER.elsewhere) return;
+  const key = e.latestRead() ?? e.latest(), head = key ? e.head(key) : null;
+  const text = `${held.ask}\n\n${/[\u4e00-\u9fff]/.test(held.ask) ? '\u8fd9\u4ef6\u4e8b\u4e0d\u518d\u95ee\u4f60\uff1a' : 'No longer asked: '}${over.why}`;
+  if (key && head) fileCarried(head, e.round(key, FIRST_ROUND), { at, filedAt: at, kind: 'update', text, from: 'ask', by: (over.by ?? `task:${node}`) as ThreadWriter, placed: true, acted: { at, how: 'done' } });
 }
 
 /**

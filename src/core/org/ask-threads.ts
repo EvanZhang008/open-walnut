@@ -16,8 +16,8 @@
  * only"): its routes serve and its placement reads only threads with the mark, so its older threads
  * stay hidden as before. Nothing else of his is filed for it.
  *
- * An ask thread whose place came off (a newer report asking nothing or another decision, a withdrawn
- * ask) and that holds nothing else open closes by itself (closeEndedAskThreads), in the same write.
+ * An ask thread whose place came off (the question ended, open-ask-kept.ts, or is asked elsewhere) and that holds
+ * nothing else open closes by itself (closeEndedAskThreads), in the same write, and says why (`closed.why`).
  *
  * Off, nothing here runs: the threads Walnut opened that nobody wrote on are out of sight of every
  * reader (askThreadsView) and unknown to every write by id (askThreadsWriteView: their id answers as
@@ -35,6 +35,8 @@ import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { experimentCache } from '../experimental-cache.js';
 import { reportDecision } from '../ask-decision.js';
 import type { StatusReport, UserStatus } from '../user-status.js';
+import { ASK_OVER, type AskOver } from '../ask-decision.js';
+import type { ThreadWriter } from './thread-message-types.js';
 import { log } from '../../logging/index.js';
 import { askThreadsNow, holdsAskThreads, keepsThreads, setAskThreads, type ThreadKeeper } from './keeps-threads.js';
 import { openNotWaiting, snoozedNow, watchedNow } from './thread-view.js';
@@ -74,11 +76,14 @@ export function askThreadsServed<T extends Pick<OrgThread, 'askThread'>>(task: T
  * read by the session). Undefined: the experiment off, or a task that holds no ask threads, so the
  * place rule runs as before (thread-report-ask.ts placeOnThreads).
  */
-export interface AskScope { markedOnly: boolean; reportAt?: string }
+export interface AskScope { markedOnly: boolean; reportAt?: string; /** The decision the report asked last, and how it ended (open-ask-kept.ts). */ over?: { id: string } & AskOver }
 
-export function askScopeOf(task: ThreadKeeper | null | undefined, reportAt?: string, on = askThreadsNow()): AskScope | undefined {
+export function askScopeOf(task: ThreadKeeper | null | undefined, report?: StatusReport | null, on = askThreadsNow()): AskScope | undefined {
   if (!on || !holdsAskThreads(task, on)) return undefined;
-  return { markedOnly: !keepsThreads(task), ...(reportAt ? { reportAt } : {}) };
+  // One a card of its own took off the report is asked there (ask-taken-report.ts, which this file cannot import: a cycle).
+  const taken = (report as { ask_taken?: { ask?: { ask_id?: string } } } | null | undefined)?.ask_taken?.ask?.ask_id;
+  const { id, over } = report?.last_ask?.over ? report.last_ask : { id: taken, over: taken ? { why: ASK_OVER.elsewhere, at: report!.at } : undefined };
+  return { markedOnly: !keepsThreads(task), ...(report?.at ? { reportAt: report.at } : {}), ...(id && over ? { over: { id, ...over } } : {}) };
 }
 
 /**
@@ -105,14 +110,25 @@ function endedAskThread(t: OrgThread, reportAt: string | undefined): boolean {
   return !t.messages.some((m) => deliveryOpen(m) || (waitsForAnswer(t, m) && (!reportAt || m.at > reportAt)));
 }
 
-/** The file with every ended ask thread closed by Walnut; the same file when none ended. Pure. */
-export function closeEndedAskThreads(file: ThreadsFile, reportAt: string | undefined, at: string): ThreadsFile {
+/**
+ * The file with every ended ask thread closed, saying why (`closed.why`): how its report's question ended (`over`), by the
+ * task that said so, else `left`, what the caller knows of where the question went. The same file when none ended. Pure.
+ */
+export function closeEndedAskThreads(file: ThreadsFile, { reportAt, over }: Pick<AskScope, 'reportAt' | 'over'>, left: string, at: string): ThreadsFile {
+  const closedAs = (t: OrgThread) => {
+    const its = over?.id === t.askThread!.id ? over : undefined;
+    return { ...t, updatedAt: at, by: (its?.by ?? 'agent') as ThreadWriter, closed: { how: 'dropped' as const, at, by: (its?.by ?? 'agent') as ThreadWriter, why: its?.why ?? left, told: true } };
+  };
   if (!file.threads.some((t) => endedAskThread(t, reportAt))) return file;
   return {
     ...file,
-    threads: file.threads.map((t) => (endedAskThread(t, reportAt) ? { ...t, updatedAt: at, by: 'agent' as const, closed: { how: 'dropped' as const, at, by: 'agent' as const, told: true } } : t)),
+    threads: file.threads.map((t) => (endedAskThread(t, reportAt) ? closedAs(t) : t)),
   };
 }
+
+/** `scope`, its question `id` asked on another card now. Pure. */
+export const askedElsewhere = (scope: AskScope | undefined, id: string | undefined, at: string): AskScope | undefined =>
+  scope && id ? { ...scope, over: { id, why: ASK_OVER.elsewhere, at } } : scope;
 
 /** What askPlacesOf reads of the task: who it is, and when its report (its ask) was written. */
 type PlacedTask = ThreadKeeper & { status_report?: { at?: string } | null; user_status?: { at?: string } | null };
@@ -155,7 +171,8 @@ export function repliedSinceAsk(t: Pick<OrgThread, 'messages'>, askedAt: string 
  */
 export function walnutsOwnAskThread(t: OrgThread): boolean {
   if (!t.askThread || t.messages.length || t.reply || t.replyAt || t.lineState || t.lineReplyAt || t.state !== 'pending' || t.watched || t.snoozed) return false;
-  if (t.closed) return t.closed.by === 'agent' && t.closed.how === 'dropped';
+  // Closed with its question (closeEndedAskThreads), by Walnut or by the task that said why.
+  if (t.closed) return t.closed.by !== 'human' && t.closed.how === 'dropped';
   return t.updatedAt <= t.askThread.at;
 }
 

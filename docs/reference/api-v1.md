@@ -995,13 +995,16 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   title }], routines: [{ id, name?, target, enabled, kind: 'trigger' | 'routine' }], clocks:
   [{ taskId, kind: 'wait_until', at }], stopped? }`.
   `PUT /tasks/:id/report` (added 2026-10-31) `{ state: 'needs' | 'working' | 'waiting', ask?,
-  waiting_on?, waiting_kind?, next?, ask_kind?, ask_options?, ask_more?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about? }` → `{ task, phase }` sets what the task waits on next from
+  waiting_on?, waiting_kind?, next?, ask_kind?, ask_options?, ask_more?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, close_why? }` → `{ task, phase, ask_kept? }` sets what the task waits on next from
   outside its turn, recorded with who set it (the caller's task, or `human`); the phase moves as the
   task's own report would (`phase` is the new one, or null). `needs` without an `ask`, or `waiting`
   without `waiting_on`, a `single` or `multi` `ask_kind` without 1 to 5 `ask_options` (a `multi` with one is stored as `single`) (strings, or
   `{ id?, label, recommended? }`), or options on `yes_no` or `text`, is `400 bad_request`; a completed
   task is `409 conflict`; `needs` set by a task (its own, its lead's, a VP's or Main's, not a person's) without `user_kind` and `user_kind_why` is `409 user_kind`. A `needs` a task below it (or an open decision letter in its tree) already asks the user is `409 same_ask` unless `same_ask_reason` says why it differs. A task whose own ask a task below it asks the same (the same content words in order, or the sessions' own `FOR_USER_ASK_SAME`) reads `user_status.state: waiting`, `kind: task`, with `sameAsk { id, title, ask, at, team?, answered?, letter? }` naming that task (with `letter: true`, the letter `id` it left the decision to) (optional; older clients read the wait); `team` when that task is a teammate beside it (under one top-level task, or in a project one lead or VP leads) that showed the ask first; `answered` once the user wrote to that task after the fold, or a lead, VP or Main answered it there, and it asks no more. A task whose ask a lead, VP or Main answered with `POST /messages` `answers_ask: true` reads `waiting`, `kind: task`, with `answeredFor { by, byTitle, at, ask }` while it asks the same (7 days at most). The task's next own
-  report replaces it. Op: `task_report_set` (and `task_update`'s `report`).
+  report replaces it. A question of the report before that the user has not answered stands (2026-12-26): a report that
+  asks nothing keeps it (`state` stays `needs`, the new `now` and `next` are stored), and `ask_kept` says in one line how to
+  end it: a new `ask`, or `close_why` (one line the user reads on its card; with `state: needs` or empty it is `400 bad_request`).
+  Op: `task_report_set` (and `task_update`'s `report`).
   `user_status` (added 2026-10) is the ONE status the user sees, present on open
   tasks: `{ state, kind?, ask?, source?, waitingOn?, until?, now?, next?, at?, stale? }`.
   `state` is `needs` (only what the user alone can decide, approve or do; `ask`

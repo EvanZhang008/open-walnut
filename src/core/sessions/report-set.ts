@@ -16,6 +16,8 @@ import { ASK_KINDS, ASK_MORE_MAX, ASK_OPTIONS_MAX, ASK_OPTIONS_MIN, choiceCountH
 import { AskOptionsError, readAskOptions } from '../ask-options.js';
 import { askSinceStamp, needsSinceOf, settleCheck, type UserSaid } from './user-spoke.js';
 import { stampSaidDecision } from '../ask-decision.js';
+import { askFactsOf, leavesQuestion, withAskOver, withOpenQuestion } from '../open-ask-kept.js';
+import { closeWhyOf } from '../org/thread-node-close.js';
 import { withFileLock } from '../../utils/file-lock.js';
 import type { CardFace, DoorRead } from '../org/card-whole.js';
 import type { AskReadMark } from '../org/ask-read-mark.js';
@@ -39,6 +41,8 @@ export interface ReportChange {
   /** needs: the user's earlier words user_kind_why rests on, and what they were about (org/user-kind.ts). Never stored. */
   user_kind_words?: string;
   user_kind_about?: string;
+  /** working or waiting: why the question its report asked him is over, though he did not answer it (open-ask-kept.ts). */
+  close_why?: string;
   /** needs: the decision it is (ask-decision.ts): its id, kept in other words, or "new" for another decision. */
   ask_id?: string;
   /** needs, the same decision: what is really new about it (a fact, an option, a deadline). */
@@ -82,6 +86,10 @@ export function reportOfChange(raw: unknown, by: StatusLineBy, byName: string | 
   const ask = text(c.ask);
   const waitingOn = text(c.waiting_on);
   const next = text(c.next);
+  // The one field for "over, and why" (org/thread-node-close.ts), on a report that asks nothing: a question asked now ends the one before it.
+  if (c.close_why !== undefined && c.state === 'needs') throw new ReportChangeError('report.close_why ends the question the report before asked: it goes with working or waiting. A new question replaces the old one by itself.');
+  const closeWhy = c.close_why === undefined ? undefined : closeWhyOf(c.close_why);
+  if (typeof closeWhy === 'object') throw new ReportChangeError(closeWhy.message);
   // Needs you always carries a concrete ask (2026-10-31, the user: "u need to show what are actually waiting").
   if (c.state === 'needs' && (!ask || ask.length < 3)) throw new ReportChangeError('report.state needs takes the concrete ask: what the user must decide or do');
   if (c.state === 'waiting' && !waitingOn) throw new ReportChangeError('report.state waiting takes waiting_on: on whom or what it waits');
@@ -105,6 +113,7 @@ export function reportOfChange(raw: unknown, by: StatusLineBy, byName: string | 
     ...(waitingOn && c.state === 'waiting' ? { waiting_on: waitingOn } : {}),
     ...(kind && c.state === 'waiting' ? { waiting_kind: kind as WaitKind } : {}),
     ...(next ? { next } : {}),
+    ...(closeWhy !== undefined ? { close_why: closeWhy } : {}),
     ...shape,
     ...(c.state === 'needs' ? saidDecisionOf(c) : {}),
     // The session's own ask outlives its turn-end summaries while it asks that decision (own-ask-write.ts).
@@ -169,7 +178,7 @@ export type ReportSetter = { taskId: string; title?: string; sessionId?: string 
  */
 export async function setTaskReport(
   taskId: string, raw: unknown, setter: ReportSetter | null, nowMs = Date.now(),
-): Promise<{ task: Task; phase: string | null; userSaid?: UserSaid; to_fix?: string }> {
+): Promise<{ task: Task; phase: string | null; userSaid?: UserSaid; ask_kept?: string; to_fix?: string }> {
   // Words it cites as his are in his record (org/cited-words.ts), read before any lock.
   if (setter && 'taskId' in setter && (raw as ReportChange | null)?.state === 'needs') {
     const c = raw as ReportChange & Record<string, unknown>;
@@ -264,9 +273,13 @@ async function readReportCard(taskId: string, raw: unknown, nowMs: number): Prom
   return read;
 }
 
+/** What a report that asks nothing is told of the question it left standing: how to end it. */
+const askKeptLine = (ask: string, own: boolean): string =>
+  `${own ? 'Your' : 'Its'} question still waits on the user, who has not answered it: "${ask.slice(0, 120)}". Over? Send this report again with close_why (one line he reads on its card), or ask the new question that replaces it.`;
+
 async function saveTaskReport(
   taskId: string, raw: unknown, setter: ReportSetter | null, nowMs: number, read: DoorRead | null = null,
-): Promise<{ task: Task; phase: string | null; userSaid?: UserSaid }> {
+): Promise<{ task: Task; phase: string | null; userSaid?: UserSaid; ask_kept?: string }> {
   const { getTask, updateTask, updateTaskRaw } = await import('../task-manager.js');
   const task = await getTask(taskId).catch(() => null);
   if (!task) throw new ReportChangeError(`task ${taskId} not found`, 'not_found', 404);
@@ -293,10 +306,16 @@ async function saveTaskReport(
   // The writer's session comes from the resolved caller only, never from the request body.
   const { session_id: _fromBody, ...rest } = parsed;
   const sid = known?.sessionId?.trim();
-  const changed: StatusReport = sid ? { ...rest, session_id: sid } : rest;
+  // A question he has not answered outlives a report that asks nothing (open-ask-kept.ts).
+  const { getSessionByClaudeId } = await import('../session-tracker.js');
+  const prev = task.status_report;
+  const facts = leavesQuestion(rest, prev)
+    ? await askFactsOf(task, prev, task.session_id ? (await getSessionByClaudeId(task.session_id).catch(() => null))?.chatInputAt : undefined) : {};
+  const open = withOpenQuestion(rest, prev, facts, known ? `task:${known.taskId}` : 'agent', rest.at);
+  const changed: StatusReport = sid ? { ...open.report, session_id: sid } : open.report;
   const needsSince = needsSinceOf(changed, task.status_report);
   // The decision it asks keeps its id across rewordings, unless the caller says it is new (ask-decision.ts).
-  const decided: StatusReport = stampSaidDecision(needsSince ? { ...changed, needs_since: needsSince } : changed, task.status_report);
+  const decided: StatusReport = withAskOver(stampSaidDecision(needsSince ? { ...changed, needs_since: needsSince } : changed, task.status_report), task.status_report, open.over);
   // When that decision began to be asked: the user's words for it must follow (user-spoke.ts).
   const askSince = askSinceStamp(decided, task.status_report);
   let report: StatusReport = askSince ? { ...decided, ask_since: askSince } : decided;
@@ -319,7 +338,8 @@ async function saveTaskReport(
     }
   }
   // A Needs you its tree already asks the user is not put on them twice (same-ask.ts); a person's own line is never asked.
-  if (report.state === 'needs' && by !== 'human' && !report.decision_owner) {
+  // Nor one kept from the report before: it passed these when it was asked.
+  if (report.state === 'needs' && by !== 'human' && !report.decision_owner && !open.kept) {
     const { refuseSameAsk } = await import('../same-ask-tree.js');
     const { SameAskError, answerContextOf } = await import('../same-ask.js');
     const { reportDecision } = await import('../ask-decision.js');
@@ -346,7 +366,6 @@ async function saveTaskReport(
   // deliberate change it is (a lead or a person set it), so a parked task moves too. Not inside a
   // running turn: that turn's own report decides.
   const { phaseForReport, reportNeedsEvidence } = await import('./report-phase.js');
-  const { getSessionByClaudeId } = await import('../session-tracker.js');
   const rec = task.session_id ? await getSessionByClaudeId(task.session_id).catch(() => null) : null;
   let phase: string | null = null;
   if (rec?.process_status !== 'running' && !rec?.pendingPermission) {
@@ -366,5 +385,5 @@ async function saveTaskReport(
   }
   const { log } = await import('../../logging/index.js');
   log.task.info('task report set', { taskId: task.id, by, state: report.state, phase });
-  return { task: (await getTask(task.id).catch(() => task)) ?? task, phase, ...(userSaid ? { userSaid } : {}) };
+  return { task: (await getTask(task.id).catch(() => task)) ?? task, phase, ...(userSaid ? { userSaid } : {}), ...(open.kept ? { ask_kept: askKeptLine(prev!.ask!, by === 'self') } : {}) };
 }

@@ -908,6 +908,8 @@ const REPORT_CHANGE = z.object({
     .describe('With needs: the decision the ask is (its id, ask-..., in task_get user_status.decision): left out, a reworded ask keeps the id it has, so nobody is told it changed; "new" when it is a different decision'),
   ask_new: z.string().max(300).optional()
     .describe('With needs, the same decision: what is really new about it (a new fact, option or deadline), one line. Other words are not new'),
+  close_why: z.string().max(200).optional()
+    .describe('With working or waiting: why the question the task asks the user is over though he has not answered it, one line he reads on its card. Left out, an unanswered question stays with him whatever the report says'),
   user_kind: z.enum(USER_KINDS).optional().describe(`With needs, set by a task: required. ${USER_KIND_PARAM}`),
   user_kind_why: z.string().max(300).optional().describe(USER_KIND_WHY_PARAM),
   user_kind_words: z.string().max(500).optional().describe(USER_KIND_WORDS_PARAM),
@@ -998,8 +1000,9 @@ defineOp({
       : await call('PUT', `/tasks/${encodeURIComponent(String(id))}/report`, report) as { task?: unknown } | undefined
     if (Object.keys(body).length === 0) {
       const said = userSaidLine((reported as { userSaid?: UserSaid } | undefined)?.userSaid)
+      const kept = (reported as { ask_kept?: string } | undefined)?.ask_kept
       return withOutcome({ ...headline(reported?.task), ...(reported ?? {}) },
-        `Task line updated (report). No session was started or stopped by this.${said ? ` ${said}` : ''}`, 'No further action is required. Its own next report replaces this.')
+        `Task line updated (report). No session was started or stopped by this.${said ? ` ${said}` : ''}${kept ? ` ${kept}` : ''}`, 'No further action is required. Its own next report replaces this.')
     }
     const patched = await call('PATCH', `/tasks/${encodeURIComponent(String(id))}`, body) as
       { task?: unknown; title_shortened_from?: string; placement?: LeaderPlacement; phase_ignored?: { message?: string } } | undefined
@@ -1127,12 +1130,12 @@ defineOp({
   routes: [{ method: 'PUT', path: '/tasks/:id/report' }],
   handler: async (args, call) => {
     const out = await call('PUT', `/tasks/${encodeURIComponent(String(args.id))}/report`, args.report) as
-      { task?: Record<string, unknown>; phase?: string | null; userSaid?: UserSaid } | undefined
+      { task?: Record<string, unknown>; phase?: string | null; userSaid?: UserSaid; ask_kept?: string } | undefined
     const line = (out?.task?.user_status as { line?: { text?: string } } | undefined)?.line?.text
     const said = userSaidLine(out?.userSaid)
     return withOutcome(
       { ...headline(out?.task), ...(out?.phase ? { phase: out.phase } : {}), ...(out?.userSaid ? { userSaid: out.userSaid } : {}) },
-      `Its line is set${out?.phase ? ` and its phase moved to ${out.phase}` : ''}${line ? `: "${line}"` : ' (its status shows it once the sync runs, about 2 s)'}. No session was started or stopped.${said ? ` ${said}` : ''}`,
+      `Its line is set${out?.phase ? ` and its phase moved to ${out.phase}` : ''}${line ? `: "${line}"` : ' (its status shows it once the sync runs, about 2 s)'}. No session was started or stopped.${said ? ` ${said}` : ''}${out?.ask_kept ? ` ${out.ask_kept}` : ''}`,
       'No further action is required. Its own next report replaces this.',
     )
   },

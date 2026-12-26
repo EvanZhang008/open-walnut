@@ -267,6 +267,8 @@ interface WriteOpts {
   spoke?: ReadonlySet<string>;
   /** Whose turn ends with this write (thread-requests-replies.ts AskedBy). */
   asked?: AskedBy;
+  /** How the question a card only showed for its task ended, when this write takes it off (ask-threads.ts AskScope): said on that card. */
+  over?: AskScope['over'];
   /** What the write says of the decision it puts on a thread: the same as before or another (held-over.ts). */
   decides?: Decides;
   /** What a door sets by id on one thread (thread-message-numbers.ts): set by the requests layer, so nothing with the switch off. */
@@ -403,7 +405,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
       if (file !== made) out = freshOut(out, file);
       return file;
     }
-    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, asked: opts.asked ?? null, spoke: opts.spoke, items: opts.items ?? null, turn });
+    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, asked: opts.asked ?? null, over: opts.over, spoke: opts.spoke, items: opts.items ?? null, turn });
     advanceNumberMarks(taskId, r.marks);
     saidRefused = r.refused;
     // The write's answer is the thread as stored, its numbers and replies on it. A door that needs
@@ -1925,7 +1927,7 @@ export async function writeOwnThreads(
     const placed = askThreadsPlaced(taskId, r.file, ask.ask, at, ask.named ? threadIdNow(r.file, ask.named) : undefined, ask.scope);
     if (placed === r.file) return r;
     return { file: placed, out: [...new Set([...r.out, ...threadsMoved(r.file, placed)])] };
-  }, { spoke, said: said ?? saidNow, ...(said && out?.said ? { saidOut: out.said } : {}) });
+  }, { spoke, over: ask?.scope?.over, said: said ?? saidNow, ...(said && out?.said ? { saidOut: out.said } : {}) });
   /** A line that says it waits has a time (thread-wait-time.ts). */
   function waitTimed(file: ThreadsFile, id: string, was?: OrgThread): ThreadsFile {
     return { ...file, threads: file.threads.map((t) => (t.id === id ? withWaitTime(t, by, at, { was }) : t)) };
@@ -1991,7 +1993,7 @@ export async function placeTaskAsk(taskId: string, ask: TaskAsk | null, scope?: 
     const placed = askThreadsPlaced(taskId, cur, ask, at, undefined, scope);
     opened = placed.threads.length - placed.threads.filter((t) => cur.threads.some((c) => c.id === t.id)).length;
     return { file: placed, out: placed === cur ? [] : threadsMoved(cur, placed) };
-  });
+  }, { over: scope?.over });
   if (moved.length) emit({ taskId, kind: opened ? 'opened' : 'updated', ...(moved.length === 1 ? { threadId: moved[0] } : {}), ...(opened ? { opened } : {}) });
   return moved.length > 0;
 }

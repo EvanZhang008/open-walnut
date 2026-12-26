@@ -501,7 +501,7 @@ const SELF_REPORT_LABELS = [
   'TITLE', 'OVERVIEW', 'LINKS', 'RECAP',
   'TASK_SUMMARY', 'WHAT_I_DID', 'STATUS', 'CHANGES_TRIED', 'PHASE_SIGNAL', 'NEXT_STEPS',
   'BLOCKERS', 'USER_INTENT', 'VERIFIED', 'ARTIFACTS',
-  'FOR_USER_STATE', 'FOR_USER_ASK', 'FOR_USER_ASK_OWN', 'FOR_USER_ASK_KIND', 'FOR_USER_ASK_OPTIONS', 'FOR_USER_ASK_MORE', 'FOR_USER_WAITING_ON', 'FOR_USER_NOW', 'FOR_USER_NEXT', 'FOR_USER_OWED', 'FOR_USER_ASK_SAME', 'FOR_USER_ASK_ID', 'FOR_USER_ASK_NEW', 'FOR_USER_THREAD', 'FOR_USER_THREAD_NEW', 'FOR_USER_THREAD_TITLE', 'FOR_USER_THREAD_SEEN', 'FOR_USER_ASK_THREAD', 'FOR_USER_BRIEF', 'AGENT_MEMORY',
+  'FOR_USER_STATE', 'FOR_USER_ASK', 'FOR_USER_ASK_OWN', 'FOR_USER_ASK_KIND', 'FOR_USER_ASK_OPTIONS', 'FOR_USER_ASK_MORE', 'FOR_USER_WAITING_ON', 'FOR_USER_NOW', 'FOR_USER_NEXT', 'FOR_USER_OWED', 'FOR_USER_ASK_SAME', 'FOR_USER_ASK_ID', 'FOR_USER_ASK_NEW', 'FOR_USER_ASK_CLOSE_WHY', 'FOR_USER_THREAD', 'FOR_USER_THREAD_NEW', 'FOR_USER_THREAD_TITLE', 'FOR_USER_THREAD_SEEN', 'FOR_USER_ASK_THREAD', 'FOR_USER_BRIEF', 'AGENT_MEMORY',
 ] as const;
 const NEXT_LABEL_LOOKAHEAD = `(?:${[
   ...SELF_REPORT_LABELS,
@@ -661,6 +661,9 @@ export function readStatusReport(report: string, now: Date = new Date()): Status
     if (decisionId) out.ask_id = decisionId;
     if (newFact) out.ask_new = newFact;
   }
+  // Why its open question is over (open-ask-kept.ts), read only where it asks nothing.
+  const over = state === 'needs' && out.ask ? undefined : read('FOR_USER_ASK_CLOSE_WHY');
+  if (over) out.close_why = over;
   const waiting = read('FOR_USER_WAITING_ON');
   if (state === 'waiting' && waiting) {
     const m = WAIT_KIND_PREFIX_RE.exec(waiting);
