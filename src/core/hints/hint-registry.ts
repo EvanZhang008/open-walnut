@@ -215,7 +215,7 @@ const BUILT_IN: readonly HintSpec[] = [
   {
     kind: 'user-away',
     label: 'User away',
-    description: 'Main, the leads and a task with Threads on hear one line when the user has been away from this chat for a while, and one when he is back. What needs him then and is on none of his threads goes to his inbox.',
+    description: 'Main, the leads and a task with Threads on hear one line when the user has been away from this chat for a while, and one when he is back. What needs him then and is on none of his threads goes to his inbox; steps on the way stay in the status line until he is back.',
     allowed: SCHEDULED,
     defaults: { enabled: true, triggers: ['session_start', 'on_change', 'after_compaction'], placement: 'after' },
     // 2026-10-31, the user: when he is not in a node's chat, an important update goes to his inbox.
@@ -371,11 +371,24 @@ const BUILT_IN: readonly HintSpec[] = [
   },
 ];
 
+/**
+ * What of a node's work is worth words while nobody reads its chat. 2026-12-26: two tasks wrote 151 and
+ * 111 texts in a night the user said nothing; he had to dig the result out of them. Most ended a
+ * turn a job or another task had started: the prompt's "news goes in words" made every step news. Said
+ * here and not in the prompt, so nothing changes while he is in the chat, where he wants each step. It
+ * names the reminder because Claude Code's own (silent_turn_reminder) does not know he left, and brought
+ * steps back in the trial. The trial: docs/reference/org-and-inbox.md, "Steps while he is away".
+ */
+const AWAY_STEPS_TEXT = 'Until he is back, a step on the way (a test run, a review, a fix, a merge, a new time) is not written here, '
+  + 'even when a reminder says he has not heard from you: your status report shows it, and he comes back to find one result, '
+  + 'not a list of steps to read through. A turn with only such steps ends on the agent-ack line alone. '
+  + 'In words: the result he asked for, and what he must decide or act on.';
+
 /** What a node hears while the user is away from its chat (org/user-away.ts); the rules are in its prompt (AWAY_INBOX_LINE). */
 export function userAwayText(lastSeenAt: number | null, threads = threadsOnNow()): string {
   const when = lastSeenAt ? `since ${new Date(lastSeenAt).toISOString().slice(0, 16)}Z` : 'for a while';
   // Threads off as a whole (the experiment threads): there is none to be on.
-  return `the user has been away from this chat ${when}: what needs his decision or review and is ${threads ? 'on none of his threads, nor' : 'not'} already your own Needs you ask, goes to his inbox (a decision as action_required).`;
+  return `the user has been away from this chat ${when}: what needs his decision or review and is ${threads ? 'on none of his threads, nor' : 'not'} already your own Needs you ask, goes to his inbox (a decision as action_required). ${AWAY_STEPS_TEXT}`;
 }
 
 /** What Main and a lead hear while the user is in a focus space (focus-spaces/active.ts). */
@@ -386,7 +399,7 @@ export function userFocusText(focus: { name: string; until?: number }): string {
 
 export const USER_FOCUS_ENDED_TEXT = 'the user left his focus space: everything reaches him again as usual.';
 
-export const USER_BACK_TEXT = 'the user is back in this chat: updates go here again, not to his inbox.';
+export const USER_BACK_TEXT = 'the user is back in this chat: updates go here again, not to his inbox, and so does each step worth telling him, as before he left.';
 
 const BUILT_IN_BY_KIND = new Map(BUILT_IN.map((s) => [s.kind, s]));
 

@@ -12,7 +12,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js';
 vi.mock('../../../src/constants.js', () => createMockConstants('away-inbox-pure'));
 
 import { AWAY_AFTER_MS, awayAfterMs, awayStateOf } from '../../../src/core/org/user-away.js';
-import { USER_BACK_TEXT, effectiveHints } from '../../../src/core/hints/hint-registry.js';
+import { USER_BACK_TEXT, effectiveHints, userAwayText } from '../../../src/core/hints/hint-registry.js';
 import { advanceHintState, planHints } from '../../../src/core/hints/hint-send.js';
 import { AWAY_THREAD_MAX_MS, DECISION_QUIET_MS, foldedTurnText, planAwaySend } from '../../../src/core/human-inbox/away-thread.js';
 import { normalizeStore } from '../../../src/core/human-inbox/normalize.js';
@@ -70,7 +70,7 @@ describe('the user-away hint', () => {
     // The same absence after a restart that forgot a heartbeat (an earlier "last seen") is not news.
     expect(send(rec, 'lead', { away: true, lastSeenAt: NOW - 90 * MIN })).toEqual([]);
     // One line, a decision as action_required (a task with Threads on has no away rule in its prompt); how to write the letters is in the prompt (AWAY_INBOX_LINE).
-    expect(first[0]).toMatch(/needs his decision or review and is on none of his threads, nor already your own Needs you ask, goes to his inbox \(a decision as action_required\)\.$/);
+    expect(first[0]).toMatch(/needs his decision or review and is on none of his threads, nor already your own Needs you ask, goes to his inbox \(a decision as action_required\)\. /);
     expect(send(rec, 'lead', away)).toEqual([]);
     // His own message is presence, whatever the clock said.
     // An answer from the inbox is a person, not the chat: still away, nothing said.
@@ -80,6 +80,15 @@ describe('the user-away hint', () => {
     expect(send(rec, 'lead', { away: false, lastSeenAt: NOW })).toEqual([]);
     // A new absence is news again.
     expect(send(rec, 'lead', { away: true, lastSeenAt: NOW + 5 * MIN })).toHaveLength(1);
+  });
+
+  it('while he is away a step stays in the status line, even when an engine says he has not heard from it; back, steps are told again', () => {
+    for (const threads of [true, false]) {
+      const text = userAwayText(NOW, threads);
+      expect(text).toMatch(/a step on the way \([^)]*\) is not written here, even when a reminder says he has not heard from you: your status report shows it/);
+      expect(text).toMatch(/In words: the result he asked for, and what he must decide or act on\.$/);
+    }
+    expect(USER_BACK_TEXT).toMatch(/so does each step worth telling him/);
   });
 
   it('no presence read (a worker, any other task) says nothing', () => {
