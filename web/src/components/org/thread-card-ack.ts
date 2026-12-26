@@ -71,6 +71,8 @@ export const ACK_ALL_MIN = 2;
 
 /** The same key where each question of his is one card (threads_request_response): it counts the Requests. */
 export const ackRequestsLabel = (n: number): string => `Acknowledge ${n} ${n === 1 ? 'request' : 'requests'}`;
+/** That key where a box it reads has no title, so is no Request to count: it reads every answer in them, and a number of boxes read as a number of answers (2026-12-26, "2 replies" read five). */
+export const ACK_ALL_LABEL = 'Acknowledge all';
 /** The words of that button, for `n` replies: the one place they are written (one left, as his presses one by one leave it). */
 export const ackRepliesLabel = (n: number): string => `Acknowledge ${n} ${n === 1 ? 'reply' : 'replies'}`;
 

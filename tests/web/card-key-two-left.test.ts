@@ -55,9 +55,11 @@ afterEach(async () => {
 
 
 const BEDS = [1, 2, 3]
+/** The Requests that have a title. */
+let titles = new Set(BEDS)
 /** Three Requests with one answer each; `read`: those he acknowledged. */
 const row = (read: readonly number[]) => {
-  const t = { id: 'th-0a1b2c3d4f07', title: 'Beds', titled: true, state: 'answered', createdAt: at(60), updatedAt: at(5), messages: BEDS.map((n) => ({ id: `tm-0a1b2c3d4f0${n}`, at: at(60 - n * 10), text: `Dig bed ${n}.`, title: `Bed ${n}`, asks: `When is bed ${n} dug`, via: 'chat', by: 'human', req: n, round: 'A',
+  const t = { id: 'th-0a1b2c3d4f07', title: 'Beds', titled: true, state: 'answered', createdAt: at(60), updatedAt: at(5), messages: BEDS.map((n) => ({ id: `tm-0a1b2c3d4f0${n}`, at: at(60 - n * 10), text: `Dig bed ${n}.`, title: `Bed ${n}`, ...(titles.has(n) ? { asks: `When is bed ${n} dug` } : {}), via: 'chat', by: 'human', req: n, round: 'A',
     replies: [{ name: `A${n}`, id: `rp-0a1b2c3d4e0${n}`, at: at(58 - n * 10), filedAt: at(58 - n * 10), kind: 'answer', text: `Bed ${n} is dug.`, from: 'summary', placed: true, ...(read.includes(n) ? { acted: { how: 'ack', at: at(1) } } : {}) }] })) }
   return { ...t, status5: status5Of(t as never, NOW) } as never as { id: string }
 }
@@ -95,6 +97,17 @@ it('counts two left, gives way to the last one\'s own key with its room kept, an
   await draw(server)
   expect([key(), room()], 'he comes back').toEqual([null, 0])
   expect(host.textContent).toContain('Bed 1 is dug.')
+})
+
+// 2026-12-26: two boxes with no title and five answers said "Acknowledge 2 replies", and his press read all five.
+it.each([['none has a title', []], ['one has none', [1, 3]]])('says no number where a box it reads is no Request: %s', async (_what, titled) => {
+  Object.assign(flags, Object.fromEntries(ON.map((k) => [k, true])))
+  titles = new Set(titled)
+  await draw(row([]))
+  expect(key(), host.textContent!).toBe('Acknowledge all')
+  await press(2, [2])
+  expect(key(), 'the same words as his presses go on').toBe('Acknowledge all')
+  titles = new Set(BEDS)
 })
 
 it('one he just acknowledged stays open with its Undo when the next answer comes in its Request', async () => {

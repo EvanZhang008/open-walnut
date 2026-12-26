@@ -109,7 +109,7 @@ for (const s of SIZES) {
     const boxes = card.locator('[data-request]')
     await expect(boxes).toHaveCount(4)
     expect(await names()).toEqual(['Message', 'Message', 'Request 1', 'Message'])
-    await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 3 replies')
+    await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge all')
     await still(page, '1-untitled', s)
 
     const [pump, belt] = [card.locator(`[data-request="tm-0000003e${s.tag}01"]`), card.locator(`[data-request="tm-0000003e${s.tag}03"]`)]
@@ -138,6 +138,11 @@ for (const s of SIZES) {
     await expect(belt.getByTestId('org-request-about'), 'it only says the title again').toHaveCount(0)
     expect(await bare(), 'a title is no message').toEqual(before.row)
     await still(page, '3-titled-again', s)
+
+    await pump.getByRole('button', { name: 'Acknowledge', exact: true }).click()
+    const colour = (el: Locator) => el.evaluate((x) => getComputedStyle(x).color)
+    await expect.poll(async () => (await colour(about)) === (await colour(pump.getByTestId('thread-ack-stay-label').first())), { message: 'greyed, its description is as grey as its word' }).toBe(true)
+    await still(page, '3b-greyed', s)
 
     await page.getByTestId('org-threads-view-time').first().click()
     await page.getByTestId('org-threads-time-conversation').first().click()

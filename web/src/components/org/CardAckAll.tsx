@@ -14,7 +14,7 @@
 import { useRef } from 'react';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import { answersDecision, boxGreyed, cardGreyed } from './ack-stay';
-import { ACK_ALL_MIN, ackAllNow, ackAnswersPatch, boxesAckAll, ackRepliesLabel, ackRequestsLabel } from './thread-card-ack';
+import { ACK_ALL_MIN, ackAllNow, ackAnswersPatch, boxesAckAll, ackRepliesLabel, ackRequestsLabel, ACK_ALL_LABEL } from './thread-card-ack';
 import type { CardLeave } from './useLeaveCard';
 import type { CardBoxes } from './thread-card-boxes-model';
 import { useAckStaysFor } from './ack-stay-store';
@@ -77,7 +77,8 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   const left = boxesAckAll(t, boxes, { ...opts, min: 1, greyed });
   // As wide as when it counts them all, so his presses move nothing beside it.
   const whole = keys({ left: false });
-  const room = (whole.requests && heads ? ackRequestsLabel : ackRepliesLabel)(heads ? whole.n : boxesAckAll(t, boxes, opts)!.n + (below ? carriedShown(boxes, () => false) : 0));
+  const labelOf = (requests: boolean) => (!heads ? ackRepliesLabel : requests ? ackRequestsLabel : () => ACK_ALL_LABEL);
+  const room = labelOf(whole.requests)(heads ? whole.n : boxesAckAll(t, boxes, opts)!.n + (below ? carriedShown(boxes, () => false) : 0));
   const inRoom = (word: string) => wordInRoom(word, { was: below ? room : undefined, own: true });
   if (several) { shown.current = true; spent.current = false; }
   else if (left) spent.current = true;
@@ -93,8 +94,8 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   const all = ackAllNow(t, boxes, opts, greyed);
   // Only answers still written are left: the button's room, counted, not the sticky row's key
   // (org-threads.css reads .org-thread-ack-all), so it never covers the words being written.
-  const own = heads ? keys({ left: true, written: !!all }) : { n: left.n, requests: false };
-  const label = own.requests ? ackRequestsLabel : ackRepliesLabel;
+  const own = heads ? keys({ left: true, written: !!all }) : { n: left.n };
+  const label = labelOf(whole.requests);
   if (!all) return <LiveRoom primary all>{label(own.n)}</LiveRoom>;
   // An earlier update on screen that the newest one carries is read with it (thread-card-boxes.tsx `readsWith`): one more message
   // this key reads. It has no Acknowledge of its own, so where the key counts those (Requests) it adds none.
