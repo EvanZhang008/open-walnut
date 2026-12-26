@@ -52,16 +52,16 @@ import { errorHandler } from '../../../src/web/middleware/error-handler.js'
 import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js'
 import { CLAUDE_HOME, CONFIG_FILE, HISTORY_CACHE_DIR, HOST_ANSWERS_CACHE_DIR, WALNUT_HOME } from '../../../src/constants.js'
 import { encodeProjectPath, _resetHistoryCacheForTesting } from '../../../src/core/session-history.js'
-import { _resetHistoryPagesForTests } from '../../../src/core/session-history-pages.js'
+import { _resetHistoryPagesForTests, readSessionHistoryBefore } from '../../../src/core/session-history-pages.js'
 import { _resetHostHistoryReadsForTesting, noteHostReadsHistory, setHostHistoryCaller, viaJudgingHost } from '../../../src/core/sessions/host-history-reads.js'
 import { flushKeptAnswers } from '../../../src/core/sessions/host-history-kept-disk.js'
-import { DISK_LOAD_MS, kept } from '../../../src/core/sessions/host-history-kept.js'
+import { DISK_LOAD_MS, heldFromDisk, kept } from '../../../src/core/sessions/host-history-kept.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js'
 import { _resetHistoryViewsForTesting, readHistoryViewMeta } from '../../../src/core/history-view-snapshot.js'
 import { _resetProbeKeepsForTesting } from '../../../src/core/sessions/host-history-probe-keep.js'
 import { _setFreshAnswerMsForTesting, FRESH_ANSWER_MS, noteSessionHistoryRewound } from '../../../src/core/sessions/host-history-inflight.js'
-import { HELD_STANDS_MS, _resetHeldProofsForTesting, confirmHeldProof, gatherHeld, heldProofOf, isHeldResident, judgeHeld, setHeldProof } from '../../../src/core/sessions/history-held-proof.js'
+import { HELD_STANDS_MS, _resetHeldProofsForTesting, confirmHeldProof, gatherHeld, heldProofOf, isHeldResident, judgeHeld, runAsHeldOpen, setHeldProof } from '../../../src/core/sessions/history-held-proof.js'
 import { HELD_CHECK_EVERY_MS, HELD_RESIDENT_CHATS, HELD_RESIDENT_MAX_CHARS, startHeldBeforeClick, type HeldBeforeClick, type HeldDeps } from '../../../src/core/sessions/history-held-before-click.js'
 import { createHistoryReady, inThreadReadyExecutor, readyRequestFromWire } from '../../../src/providers/history-ready-core.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
@@ -467,16 +467,34 @@ describe('a held page stands only while both proofs do', () => {
   it('kept rows of another version than the proof\'s, the file the same: the host is asked once, and the page is held again', async () => {
     const sid = await opened(await chat())
     const [key] = heldProofOf(sid)!.reads.keys()
-    kept.peek(key!)!.version = 'another'
-    expect(await get(sid)).toMatchObject({ line: { held: 'no-copy' } })
-    await until(() => heldProofOf(sid) !== undefined, 'the page is held again')
-    await quiet()
-    link.reset()
-    expect(await get(sid)).toMatchObject({ line: { held: 'used' } })
+    // The rows here are another version's, or the host names these another way since (an update of its Walnut).
+    for (const other of [() => kept.peek(key!)!, () => heldProofOf(sid)!.reads.get(key!)!]) {
+      other().version = 'another'
+      expect(await get(sid)).toMatchObject({ line: { held: 'no-copy' } })
+      await until(() => heldProofOf(sid) !== undefined, 'the page is held again')
+      await quiet()
+      link.reset()
+      expect(await get(sid)).toMatchObject({ line: { held: 'used' } })
+    }
     expect(link.asks()).toEqual([])
     // Rows from before a rewind in place are never what is held.
     kept.peek(key!)!.rewound = true
     expect(await get(sid)).toMatchObject({ line: { held: 'no-copy' } })
+  })
+
+  it('of a page\'s reads, an older window read moments ago is asked again, so that it is named', async () => {
+    const sid = await chat()
+    const row = (await get(sid)).body.messages.find((m) => m.text?.startsWith('answer 3')) as Row & { timestamp: string }
+    const older = () => readSessionHistoryBefore(sid, CWD, HOST, row.timestamp, { minMessages: 1, minText: 1, isText: () => true, beforeId: row.msgId })
+    const range = () => link.asks().filter((a) => a.member === 'readSessionHistoryRange' && (a.args as number[])[1]! > 1).length
+    await older()
+    const asked = range()
+    expect(await older()).toMatchObject({ messages: expect.any(Array) })
+    expect(range(), 'a click takes the window it had moments ago').toBe(asked)
+    const { value, reads } = await gatherHeld(sid, older)
+    expect(value!.messages.length).toBeGreaterThan(0)
+    expect(range()).toBeGreaterThan(asked)
+    expect([...reads.values()].filter((r) => r.member === 'readSessionHistoryRange').length).toBeGreaterThan(1)
   })
 
   it('of a page\'s reads, one answered by an older copy in a failed read\'s place is not named by it', async () => {
@@ -622,6 +640,40 @@ describe('the link, and restarts', () => {
       // One wait for the disk, not one for the held page and one more for the ask.
       expect(link.asks()[0]!.at - at).toBeLessThan(1.5 * DISK_LOAD_MS)
     } finally { disk.ms = 0 }
+  })
+
+  it('a load under way for a second already: any other read waits for it as ever, an open of a held page no longer', async () => {
+    const sid = await opened(await chat())
+    const [key] = heldProofOf(sid)!.reads.keys()
+    const member = key!.split('\u0000')[1] as never
+    await restart()
+    disk.ms = 1.5 * DISK_LOAD_MS
+    try {
+      const first = heldFromDisk(HOST, sid, member, key!)
+      expect(await first).toBeUndefined()
+      const open = runAsHeldOpen(sid, () => heldFromDisk(HOST, sid, member, key!))
+      const other = heldFromDisk(HOST, sid, member, key!)
+      expect(await open).toBeUndefined()
+      expect(kept.has(key!)).toBe(false)
+      expect(await other).toBeDefined()
+    } finally { disk.ms = 0 }
+    await start()
+  })
+
+  it('a look that fails while the server starts ends nothing', async () => {
+    await opened(await chat())
+    await restart()
+    const lost: unknown[] = []
+    const hear = (err: unknown) => { lost.push(err) }
+    process.on('unhandledRejection', hear)
+    try {
+      const said = vi.spyOn(log.session, 'debug')
+      await start({ keysDeps: async () => { throw new Error('no parts yet') } })
+      connect()
+      await until(() => said.mock.calls.some(([m]) => m === 'work on the held chats failed'), 'the look fails')
+      await sleep(20)
+      expect(lost).toEqual([])
+    } finally { process.off('unhandledRejection', hear) }
   })
 
   it('until the file was looked at after a restart, the open asks its host', async () => {
@@ -925,6 +977,26 @@ describe('what is on its way', () => {
     await sleep(OPEN_QUIET_MS / 2)
     expect(link.asks().map((s) => s.sid)).toEqual([a])
     await until(() => link.asks().some((s) => s.sid === b), 'the other chat is fetched after it')
+  })
+
+  it('an open whose read failed holds them back no longer than one that was answered', async () => {
+    const sid = await chat()
+    link.failNext(10)
+    await get(sid)
+    expect(link.asks().some((a) => a.kind === 'failed')).toBe(true)
+    expect(hostOpenBusy(HOST)).toBe(true)
+    expect(hostOpenBusy(HOST, Date.now() + OPEN_QUIET_MS)).toBe(false)
+  })
+
+  it('a first screen holds them back until the whole read after it can begin', async () => {
+    const sid = await opened(await chat())
+    _resetHostOpenHoldsForTesting()
+    await get(sid, { source: 'streams', tail: '400' })
+    expect(hostOpenBusy(HOST), 'one that no open asks for').toBe(false)
+    await get(sid, { source: 'streams', tail: '400', screen: '1' })
+    expect(link.asks()).toEqual([])
+    expect(hostOpenBusy(HOST)).toBe(true)
+    expect(hostOpenBusy(HOST, Date.now() + OPEN_QUIET_MS)).toBe(false)
   })
 
   it('a leader whose lead moved away looks at nothing, fetches nothing and writes no list', async () => {

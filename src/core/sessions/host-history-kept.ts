@@ -12,7 +12,7 @@ import type { HistoryWire } from './host-history-answer.js'
 import { ONE_OFF_READS, slowLineDue } from './host-history-delta.js'
 import { _resetKeptAnswersForTesting, flushKeptAnswers, forgetKeptAnswer, keptAnswerDropped, keptOnDisk, keptVersionOnDisk, loadKeptAnswer } from './host-history-kept-disk.js'
 import { currentReadAsk } from '../hosts/read-progress.js'
-import { isHeldResident } from './history-held-proof.js'
+import { isHeldOpenOf, isHeldResident } from './history-held-proof.js'
 
 /**
  * The kept answers share the budget of this server's parsed history cache (session-history.ts
@@ -52,7 +52,9 @@ export const staleLoad = (key: string): void => { const l = diskLoads.get(key); 
 
 /**
  * How long a read waits for its copy on disk before it goes on without one (a few ms to 0.1 s for
- * MBs, measured), counted from the load's start (a read that joins it waits what is left), and never past what its request has left (ReadAsk) less the margin its answer needs.
+ * MBs, measured), and never past what its request has left (ReadAsk) less the margin its answer needs.
+ * An open that may be answered from a held page (history-held-proof.ts) waits for a load twice, for the page and
+ * then for its ask of the host: both are counted from the load's start, so it asks no later than any other.
  * A request with no room left is answered by its own ceiling whatever the read does (remote-read-bound.ts
  * cuts it), and the read goes on for the next ask: it takes all of DISK_LOAD_MS, as its copy makes the
  * host's answer `same` or a delta, not the whole answer. 2026-12-11 on the Mac: a shared read cut at its
@@ -160,7 +162,7 @@ export async function heldForAsk(host: string, sid: string, member: HostHistoryR
 async function loadHeld(host: string, sid: string, member: HostHistoryRead, key: string, quiet: boolean): Promise<{ held: KeptAnswer | undefined; withinMs: number; landed: boolean }> {
   if (!keptOnDisk(member)) return { held: undefined, withinMs: 0, landed: true }
   const under = diskLoads.get(key)
-  const withinMs = Math.min(diskWaitMs(), under ? Math.max(0, under.at + DISK_LOAD_MS - Date.now()) : DISK_LOAD_MS)
+  const withinMs = under && isHeldOpenOf(sid) ? Math.min(diskWaitMs(), Math.max(0, under.at + DISK_LOAD_MS - Date.now())) : diskWaitMs()
   let loaded = under?.done
   if (!loaded) {
     const load = { stale: false, done: Promise.resolve(), at: Date.now() }

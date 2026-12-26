@@ -112,6 +112,11 @@ const defaultDeps = (): HeldDeps => ({
   times: { checkEvery: HELD_CHECK_EVERY_MS, afterChange: HELD_AFTER_CHANGE_MS, afterStart: HELD_FETCH_AFTER_START_MS, pace: HELD_PACE_MS },
 })
 
+/** Runs `work` beside what started it: what fails in it is said, and is no one's failure (one while the server starts would end it). */
+function beside(work: Promise<void>): void {
+  work.catch((err: unknown) => { log.session.debug('work on the held chats failed', { error: err instanceof Error ? err.message : String(err) }) })
+}
+
 export class HeldBeforeClick {
   private readonly d: HeldDeps
   private readonly chats = new Map<string, HeldChat>()
@@ -143,18 +148,18 @@ export class HeldBeforeClick {
     this.stops.push(() => bus.unsubscribe(id), onHostAnswersReads((host) => {
       // A fetch its link dropped under is tried again.
       for (const c of this.chats.values()) if (c.host === host) this.missed.delete(c.sid)
-      void this.look(host)
+      beside(this.look(host))
     }), onMemoryPressureChange(() => this.settleResident()))
-    const tick = setInterval(() => { if (!homeWritesStopped()) void this.lookAll() }, this.d.times.checkEvery)
+    const tick = setInterval(() => { if (!homeWritesStopped()) beside(this.lookAll()) }, this.d.times.checkEvery)
     tick.unref?.()
-    const quiet = setTimeout(() => { void this.pump() }, this.d.times.afterStart)
+    const quiet = setTimeout(() => { beside(this.pump()) }, this.d.times.afterStart)
     quiet.unref?.()
     this.stops.push(() => { clearInterval(tick); clearTimeout(quiet) })
     this.max = await this.d.chats().catch(() => HELD_CHATS_DEFAULT)
     if (this.max > 0) await this.load()
     else await fsp.rm(this.d.file, { force: true }).catch(() => {})
     // No start waits for a host: each says in its own time which files are the same.
-    void this.lookAll()
+    beside(this.lookAll())
   }
 
   /** Writes the list as it is; the rows are written by their own store at the server's stop. */
@@ -199,7 +204,7 @@ export class HeldBeforeClick {
     const t = setTimeout(() => {
       this.due.delete(sid)
       this.enqueue(sid)
-      void this.pump()
+      beside(this.pump())
     }, this.d.times.afterChange)
     t.unref?.()
     this.due.set(sid, t)
@@ -276,7 +281,7 @@ export class HeldBeforeClick {
       this.enqueue(sid)
     }
     this.settleResident()
-    void this.pump()
+    beside(this.pump())
   }
 
   private async eligible(record: SessionRecord): Promise<boolean> {
