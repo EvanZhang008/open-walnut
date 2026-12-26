@@ -1330,6 +1330,12 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   write makes it a thread, which that old id still names), `PATCH /api/v1/tasks/:id/thread-parents/:parent
   { name }` renames it (`404 no_thread` for one no thread carries). Moving or merging carries
   `branchOf` with the thread; the merged thread's branches hang under the thread it went into.
+- The Requests of a thread (additive, 2026-12-25, experiment `threads_request_response`): every thread an
+  answer carries to a client with no caller session (the web, the phone) also carries `requests: [{ ids,
+  title, about? }]`, by when each was first asked: `ids` the user's messages (`tm-...`) that are one
+  Request, in order, `title` what an agent calls it, `about` one line more, left out where it only says the
+  title again. A title may change with no new message and no new time. Absent with the switch off, and on
+  a thread with no titled Request: a message in none of them is drawn as it was.
 - Walnut's own placements (additive, 2026-12-02, experiment `threads_layers_auto`): `branchOf.via`
   may also be `walnut` (`by: "agent"`), a placement Walnut made by reading the threads; a client
   that knows only the first three values keeps the record and shows it as a parent like any other.

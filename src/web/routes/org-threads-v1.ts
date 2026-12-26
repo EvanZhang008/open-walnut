@@ -122,6 +122,7 @@ import { askThreadsOn, askThreadsServed, holdsAskThreadsOnly, isAskThread } from
 import { carriedRows, elsewhereThread, poppedIndex, poppedOne, threadsPopUpOn, threadWhereItLives } from '../../core/org/thread-popup.js'
 import { checkRequestCalls, requestCallOf, requestDone, writeRequestCalls } from '../../core/org/request-call.js'
 import { requestResponseNow } from '../../core/org/request-response-switch.js'
+import { requestsField } from '../../core/org/requests-served.js'
 import { livesOn, namedPlace, refuseMergedWords, threadIdNowOrBelow } from '../../core/org/thread-id-place.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
 import { callerSidOrOutside } from './changed-by.js'
@@ -146,7 +147,7 @@ export const orgThreadsV1Router = Router()
  * Walnut's own bookkeeping, and no read carries it, the phone's, the web's and an agent's thread_get
  * and thread_list alike. And a client's read (the web, the phone: no caller session) gets each
  * thread as it is drawn while threads_reply_is_card is in force (drawnSummary: the summary without
- * its carried earlier note, the note in its own field); an agent's thread_get and thread_list keep
+ * its carried earlier note, the note in its own field) and with its Requests (requestsField); an agent's thread_get and thread_list keep
  * the stored text, and so does every read with the switch off (its cards draw the note inside the
  * summary), and a call the CLI marks as no person's (a script, an agent's job: review round 1 of
  * 2026-12-06, F2).
@@ -191,11 +192,16 @@ export function route(fn: (req: Request, res: Response) => Promise<void>) {
   }
 }
 
-/** A read's `thread` and each of its `threads` as a client draws them (drawnSummary). Copies only what changes. */
+/** A read's `thread` and each of its `threads` as a client draws them (drawnSummary, requestsField). Copies only what changes. */
 function drawnBody(body: unknown): unknown {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return body
   const b = body as { thread?: unknown; threads?: unknown }
-  const one = (t: unknown) => (t && typeof t === 'object' && typeof (t as Described).reply === 'string' ? drawnSummary(t as Described) : t)
+  const one = (t: unknown) => {
+    if (!t || typeof t !== 'object') return t
+    const drawn = typeof (t as Described).reply === 'string' ? drawnSummary(t as Described) : t
+    const named = requestsField(drawn)
+    return named.requests ? { ...drawn, ...named } : drawn
+  }
   const thread = one(b.thread)
   const threads = Array.isArray(b.threads) ? b.threads.map(one) : b.threads
   if (thread === b.thread && (threads === b.threads || (threads as unknown[]).every((t, i) => t === (b.threads as unknown[])[i]))) return body

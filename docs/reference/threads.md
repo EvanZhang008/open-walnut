@@ -474,6 +474,8 @@ yet. "Every experiment on" turns it on.
   with an earlier one stays on it unseen, and is its own again when that is taken off; `asks="..."`, what an older prompt writes, counts while it has none. A title is no message: it moves no
   state, time, mark or number, and the page that shows the card is told. A Request's title names an untitled thread too, and
   never renames one that has a name; a `title=` with no `request=` is the thread's, as it always was.
+  A client that draws the threads is also served them grouped (`requests-served.ts`, in the routes' `drawnBody`): `requests: [{ ids, title, about? }]`
+  on a thread with a titled Request, absent otherwise. The iPhone draws its cards' headings from it and holds no grouping of its own.
   His words typed in the box of a question (`re`) are that question's too, whatever stands before them in time: a
   number of their own, so the state of both stays right, and the same pointer (`thread-requests-write.ts` askedIn).
   Only a line typed in no box joins the one before it by time (`joinsAfter`).
