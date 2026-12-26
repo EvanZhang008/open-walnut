@@ -47,12 +47,19 @@ final class ThreadDecisionStaysUITests: XCTestCase {
         try picks("Oak", on: card, data, to: "after-his-pick")
         shot("1a-4-after-his-pick")
         asksNoMore(card, "after his pick", data)
+        chosen("Oak", of: Self.bed, card, "after his pick")
         XCTAssertTrue(says(Self.laterAnswer, on: card), "after his pick: the later answer is gone")
         XCTAssertEqual(acknowledges(on: card).count, 1, "after his pick: the later answer has not its own Acknowledge")
         try reopen(data, on: card)
         shot("1a-5-after-his-pick-reopened")
         asksNoMore(card, "after his pick, opened again", data)
         XCTAssertTrue(says(Self.laterAnswer, on: card), "opened again: the later answer is gone")
+        let fold = element(card).descendants(matching: .any).matching(identifier: "org.thread.boxes.earlier").firstMatch
+        XCTAssertTrue(inSight(fold), "the messages he is done with have no fold")
+        fold.tap()
+        rest(1)
+        shot("1a-6-the-fold-open")
+        XCTAssertTrue(says("Larch or oak for the raised bed?", on: card), "opened again: the question he answered has lost its title")
         let unread = data.unread(card), ack = acknowledges(on: card).firstMatch
         XCTAssertEqual(unread.count, 1, "the server has not one answer for him to read")
         XCTAssertTrue(inSight(ack), "opened again: the later answer has no Acknowledge under his finger")
@@ -61,7 +68,7 @@ final class ThreadDecisionStaysUITests: XCTestCase {
         // The server's next answers were made with an Acknowledge of this very answer.
         XCTAssertEqual(data.acknowledged, unread)
         moves(data, to: "after-his-acknowledge")
-        shot("1a-6-after-his-acknowledge")
+        shot("1a-7-after-his-acknowledge")
         XCTAssertEqual(acknowledges(on: card).count, 0, "the answer he acknowledged asks for it again")
     }
 
@@ -92,10 +99,9 @@ final class ThreadDecisionStaysUITests: XCTestCase {
         asks(hedge, card, "both open")
         try picks("Yes", on: card, data, to: "after-the-first-pick")
         shot("3-2-after-the-first-pick")
-        // A card he picked on is drawn as it stood at his press till something newer comes for him, and the older question is not newer.
-        maybe("the card stays drawn as at his pick for up to five minutes, so the older question comes only after that") {
-            self.asks(path, card, "after his first pick")
-        }
+        // The card stays as it stood at his press for the visit: a Yes or No of another question never comes under his finger.
+        chosen("Yes", of: hedge, card, "after his first pick")
+        XCTAssertEqual(options(on: card).count, 0, "after his first pick: the older question's choices came where he had just pressed")
         try reopen(data, on: card)
         shot("3-3-the-older-one-live")
         asks(path, card, "opened again after his first pick")
@@ -184,6 +190,15 @@ final class ThreadDecisionStaysUITests: XCTestCase {
     private func asksNoMore(_ card: String, _ when: String, _ data: Served) {
         XCTAssertEqual(options(on: card).allElementsBoundByIndex.map(\.label), [], "\(when): choices on a question he answered")
         XCTAssertNotEqual(data.status(card), "decide", "\(when): the server says it waits on his decision")
+    }
+
+    /// The card as it stood at his press: the question he answered with its words, and `label` marked as what he chose.
+    private func chosen(_ label: String, of q: Question, _ card: String, _ when: String) {
+        if let ask = q.ask { XCTAssertTrue(says(ask, on: card), "\(when): the question he answered is gone") }
+        XCTAssertTrue(says(q.words, on: card), "\(when): its own words are gone")
+        let left = element(card).descendants(matching: .any).matching(identifier: "org.thread.option.left")
+        XCTAssertTrue(says("Chose \(label)", on: card), "\(when): nothing marks \(label) as his choice")
+        XCTAssertGreaterThanOrEqual(left.count, q.choices.count - 1, "\(when): the choices he left are gone")
     }
 
     private func maybe(_ why: String, _ check: () -> Void) {
@@ -280,10 +295,12 @@ final class ThreadDecisionStaysUITests: XCTestCase {
     private func acknowledges(on card: String) -> XCUIElementQuery {
         element(card).descendants(matching: .any).matching(identifier: "org.thread.box.ack")
     }
-    /// How often the card says `words`, at one moment: an element and one inside it that both say them are one.
+    /// How often `words` stand on the card, at one moment: an element and one inside it that both say them are one, and
+    /// the keys a screen reader tells apart by the words they reply to ("Reply to ...") draw none of them.
     private func times(_ words: String, on card: String) -> Int {
         guard let root = try? element(card).snapshot() else { return 0 }
-        func says(_ node: XCUIElementSnapshot) -> Bool { node.label.contains(words) }
+        let named = ["org.thread.option.own", "org.thread.box.reply"]
+        func says(_ node: XCUIElementSnapshot) -> Bool { node.label.contains(words) && !named.contains(node.identifier) }
         return root.allNodes.filter { node in says(node) && !node.children.contains { $0.allNodes.contains(where: says) } }.count
     }
 
