@@ -77,7 +77,7 @@ import { joinedCardAt } from './choice-card-at.js';
 import { ACK_PLACES, cardView, exchangesOf, hasThreadNews, hasUnseenAnswer, newsSince, shownOnlyAnswered, summaryReachedAt, readAfter, readsWhatCameBefore, seenFrom, sharedAnswers, shownToHim, threadReactionAt, type AckPlaced } from './thread-view.js';
 import { readsNothingOnItsThread } from './reads-nothing.js';
 import { decisionBoxSeen } from './choice-reads.js';
-import { choiceSeenReadOn, decisionReads, repeatsSeen } from './choice-reads-seen.js';
+import { decisionReadOn, decisionReads, repeatsSeen } from './choice-reads-seen.js';
 import { heldAskSeen } from './held-marks.js';
 import { choiceReadsNow } from './choice-reads-switch.js';
 import { waitingDecisions } from './thread-decision-waits.js';
@@ -892,13 +892,6 @@ export interface FileMessageInput {
   reReplies?: string[];
   /** With `re`: the one reply of the named thread he pressed Reply on, by its id, and the time his card drew. It goes before the names, the time and the box; one the thread does not hold is left out. */
   reReply?: { id: string; at?: string };
-  /**
-   * His choice or his reply on the named card waiting on his decision: every entry of that card's
-   * boxes as drawn at his press (the wire's `threadSeen`, box-ref.ts seenOfWire). Read with the
-   * decision's box, as his "Acknowledge all" would at that moment, only on a live filing that reads
-   * the decision's box (`chose`: choice-reads-seen.ts). None (an older client): the decision's box alone.
-   */
-  cardSeen?: AckSeen[];
   /** His reply from a card above the owner: its way there (thread-reply.ts). */
   delivery?: ThreadDelivery;
   answers?: ThreadMessage['answers'];
@@ -1175,8 +1168,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     const sentAt = input.notLive || input.filedLate ? input.at : undefined;
     const onDecision = chose || chatOnDecision;
     const choiceSeen = onDecision ? decisionBoxSeen(target, sharedAnswers(file.threads), sentAt) : null;
-    // Live from his card, it reads every entry the card showed at his press too (choice-reads-seen.ts).
-    const read = onDecision ? choiceSeenReadOn(rest, choiceSeen, [...repeatsSeen(target, sharedAnswers(file.threads), sentAt), ...(answerBeforeAskNow() ? heldAskSeen(target) : []), ...(live ? input.cardSeen ?? [] : [])], input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : reacted(rest);
+    // With the words that box carries, and nothing else on the card (choice-reads-seen.ts).
+    const read = onDecision ? decisionReadOn(rest, [...(choiceSeen ? [choiceSeen] : []), ...repeatsSeen(target, sharedAnswers(file.threads), sentAt), ...(answerBeforeAskNow() ? heldAskSeen(target) : [])], input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : reacted(rest);
     // Words of his on the task's own question, shown on this card, end it as they end the card's own (thread-return.ts).
     const added: OrgThread = { ...read, ...(named && !notHis && !keepsDecision && !(inBox && !answers) ? endedReportAsk(target) : {}), messages: [...read.messages, message], updatedAt: input.at, by: writer };
     // From one box (its box kept, or refused on a card that takes box fields no more or never named

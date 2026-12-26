@@ -30,7 +30,6 @@ import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
 import { asksBranchOut, branchFromOf, branchOutRequest } from './thread-branch-out.js';
 import { userWordsOf } from './thread-row-words.js';
 import { boxQuestionOf, type BoxRef } from './thread-box-follow-up.js';
-import type { SeenRef } from './box-ref.js';
 import { boxInputOn } from './box-input-switch.js';
 import { requestResponseNow } from './request-response-switch.js';
 import { saidNoteOf, type SaidNote } from './thread-capture-said.js';
@@ -135,7 +134,7 @@ async function askThreadCapture(taskId: string, input: CaptureInput, words: NonN
     key: input.key ?? `fu-${messageId}`, ...(input.sid ? { sid: input.sid } : {}),
     // A filing only (a drained send): not live from his card (threads-model.ts ThreadMessage.notLive).
     ...(input.fileOnly ? { notLive: true as const } : {}),
-    ...await boxFields(input), ...seenField(input),
+    ...await boxFields(input),
     newThreadId: newThreadId(), messageId, at, lang: await walnutLetterLanguage(),
   };
   const ended = answerBeforeAskNow() && endsAskThread(target, words.text, !!input.box);
@@ -198,11 +197,6 @@ export async function boxFields(input: Pick<CaptureInput, 'threadId' | 'box' | '
   return { re: input.box.re, ...(on && !input.fileOnly && input.box.at !== undefined ? { reAt: input.box.at } : {}), ...(on ? {} : { boxOff: true as const }), ...reply };
 }
 
-/** What the named card showed at his press, read with his choice there (FileMessageInput.cardSeen, choice-reads-seen.ts): a live send only. */
-function seenField(input: Pick<CaptureInput, 'threadId' | 'seen' | 'fileOnly'>): Pick<FileMessageInput, 'cardSeen'> {
-  return input.threadId && input.seen?.length && !input.fileOnly ? { cardSeen: input.seen } : {};
-}
-
 /**
  * The record his Follow up's announce named (thread-follow-up-intent.ts followUpOwnerFor), checked
  * again now: undefined when none was named or it no longer holds (the capture reads the id as
@@ -236,8 +230,6 @@ export async function prepareThreadCapture(input: {
   fileOnly?: boolean;
   /** The box of the named thread's card it was typed in (threads_box_input; thread-box-follow-up.ts BoxRef). */
   box?: BoxRef;
-  /** His choice or reply on the named card in needs: every entry its boxes drew at his press (FileMessageInput.cardSeen; box-ref.ts SeenRef). */
-  seen?: SeenRef[];
 }): Promise<ThreadCapture | null> {
   const task = input.task;
   // Off as a whole (the experiment threads): no message is filed, and his words switch no task's Threads.
@@ -281,7 +273,7 @@ export async function prepareThreadCapture(input: {
     // A filing only (a drained send): not live from his card (threads-model.ts ThreadMessage.notLive).
     ...(input.fileOnly ? { notLive: true as const } : {}),
     // Typed in one box of the named card (threads_box_input): filed with that box.
-    ...await boxFields(input), ...seenField(input),
+    ...await boxFields(input),
     newThreadId: newThreadId(), messageId, at,
     // The title the store will give a picture alone, in the letter language.
     lang: await walnutLetterLanguage(),

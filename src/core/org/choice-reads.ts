@@ -15,7 +15,7 @@
  * askedAfterSummary here; the server and the sweep ask decisionPick, the two together), and reads it.
  * Pure: the web bundles it.
  */
-import { ackAnswersOn, type AckSeen } from './thread-answer-ack.js';
+import type { AckSeen } from './thread-answer-ack.js';
 import { holdsItem } from './held-marks.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 import { cardView, joinedNoteUnread, seenFrom, summaryAt, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
@@ -159,15 +159,4 @@ export function decisionBoxSeen<M extends ViewMessage>(t: ViewThread<M> & Descri
   const written = e.exchange?.answer ? seenFrom(e.exchange.answer) : e.at;
   if (sentAt !== undefined && !(!!written && written <= sentAt)) return null;
   return entrySeen(e);
-}
-
-/**
- * `t` with the decision's own box read (`seen`, decisionBoxSeen of the thread as his card drew it):
- * exactly that box, through its Acknowledge rule; refused (filed anew since, read already), nothing.
- * Every other box stays as it was. Pure.
- */
-export function choiceReadOn<M extends ViewMessage, T extends ViewThread<M> & { id?: string }>(t: T, seen: AckSeen | null, at: string, shared: ReadonlySet<string>): T {
-  if (!seen || (seen.id === 'description' && joinedNoteUnread(t))) return t;
-  const read = ackAnswersOn(t, [seen], at, shared);
-  return read.ok ? { ...t, messages: read.messages, ...(read.entriesRead ? { entriesRead: read.entriesRead } : {}) } : t;
 }

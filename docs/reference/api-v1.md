@@ -2354,19 +2354,11 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   read and no other reply of the message. One whose words changed since (`words`) is left for him
   and named in the answer's `skipped`. The press is kept in `ackUndo` with `"#5 A3"` (`"<node>#5 A3"`) as
   its boxes, which `unack` takes back.
-- `POST /api/v1/tasks/:id/threads` (his words filed on a thread, `thread` naming it) may carry
-  `card_seen` (additive, 2026-12-11, optional): on a thread of a task below waiting on his decision,
-  his choice (an option clicked) or his reply in the decision's own field names every entry that
-  card drew at his press, `[{ "id": "tm-...", "at": "<iso>" }, { "id": "description", "at": "<iso>" }, ...]`,
-  each item as `ack_answers` names it (1 to 50, `"opener"` and `"description"` with `""` for one
-  drawn with no time). They are read with the decision's box, as his "Acknowledge all" would at that
-  moment, in the same write that files his words (`src/core/org/choice-reads-seen.ts`): an entry
-  filed anew since (another `at`), read already, gone or not on that thread is skipped, and an
-  answer that came after his press is never named, so it stays unread. Only a live filing reads it:
-  a reply held on the way, or filed after a newer write of the node, reads the decision's box alone,
-  as without it. A malformed field (not a list, an item that is not `{ id, at }`, more than 50) is
-  ignored whole, never refused. An older server ignores it and reads the decision's box alone; an
-  older client never sends it.
+- `POST /api/v1/tasks/:id/threads` (his words filed on a thread, `thread` naming it): on a thread of a
+  task below waiting on his decision, his choice (an option clicked) or his reply in the decision's own
+  field reads that decision and the words it carries, and nothing else on the card
+  (`src/core/org/choice-reads-seen.ts`). `card_seen` (2026-12-11), the list of what the card drew at his
+  press, is no longer read since 2026-12-26: it is ignored whatever it holds, never refused.
 - `GET /api/v1/tasks/:id/threads?rows=lean|whole` (additive, 2026-12-24) answers one page of that list, cut
   on the server: `limit` (default 20, at most 100) and `offset`, and only the threads `ids` (comma
   separated, at most 50) and `state` (`new`, `working`, `needs`, `answered`, `pending`, `open`, `closed`)
@@ -3861,7 +3853,7 @@ Each execution host's daemon dials OUT to the cloud companion over
 can talk to live sessions even when the primary box is asleep. On the
 primary box the same endpoints serve directly — no bridge involved.
 
-- `POST /api/v1/sessions/:id/messages` body `{ "text": "...", "images"?, "messageId"?, "voice"?, "threadId"?, "threadRe"?, "threadReAt"?, "threadReply"?, "threadSeen"?, "savedClaim"? }` →
+- `POST /api/v1/sessions/:id/messages` body `{ "text": "...", "images"?, "messageId"?, "voice"?, "threadId"?, "threadRe"?, "threadReAt"?, "threadReply"?, "savedClaim"? }` →
   `202 { "messageId" }`. The message is delivered into the running CLI
   session (mid-turn sends are fine — the session reads them between turns).
   - `deliveredTo` (additive, 2026-11): the session the message went to, when it is not
@@ -3900,18 +3892,9 @@ primary box the same endpoints serve directly — no bridge involved.
     fields only to a server whose `GET /api/config` (the phone: `GET /api/v1/config`) lists `thread-box-v1` in `sendCapabilities`. The companion relays both fields; when the
     host's daemon on the way does not carry them yet (capability `thread-box-v1`) the send is
     refused `409 host_updating` ("Not sent ..."), never filed without its box.
-  - `threadSeen` (additive, 2026-12-11, optional), beside `threadId`: his choice or his reply on
-    that thread's card waiting on his decision names every entry the card drew at his press, one
-    string `"id@at,id@at,..."` (1 to 50 items, at most 4000 characters; each id a `tm-...` message id
-    or `"opener"` / `"description"`, each `at` the ISO time that entry's Acknowledge drew, `""` only
-    for `"opener"` / `"description"` drawn with no time; no id twice). They are read with the
-    decision's box, as `ack_answers` would read them, in the same write that files the message: an
-    entry filed anew since (another `at`), read already or not on that thread is skipped, and an
-    answer that came after his press is never named, so it stays unread. Only a live filing of his
-    choice or reply on that decision reads it; any other message, a send held on the way (the
-    companion's away sends do not carry it) or a filing after a newer write of the node reads the
-    decision's box alone, as without it. A malformed field is ignored whole, never refused; without
-    `threadId` it is ignored. An older server ignores it; an older client never sends it.
+  - `threadSeen` (2026-12-11, no longer read since 2026-12-26): a client may still send it beside
+    `threadId`, and it is ignored whatever it holds. His choice or his reply on a decision reads that
+    decision and the words it carries; every other message on the card keeps its own status.
   - `savedClaim` (additive, 2026-12; experiment `chat_save_for_later`): `{ id, token }` of a saved
     message claimed for this send (`POST /sessions/:id/saved/:savedId/claim`). An accepted send
     removes that saved message on the primary box. A client still DELETEs it with the token

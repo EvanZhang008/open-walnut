@@ -1085,7 +1085,7 @@ export function carriedNoteText(t: ViewThread): string | undefined {
  * A merge put a result he has not read under this summary as its note, and he has not read it since: not
  * by the summary's own Acknowledge, his Acknowledge of the card or a word of his. Where the summary is an
  * answer of its own, or the decision he is asked, reading that reads no note (2026-12-24): the note is
- * then an entry of its own (cardView `joined`), and his choice leaves it unread (choice-reads-seen.ts). Pure.
+ * then an entry of its own (cardView `joined`), and his choice leaves it unread (choice-reads-seen.ts decisionReads). Pure.
  */
 export function joinedNoteUnread(t: ViewThread): boolean {
   const joined = summaryJoinedAt(t);

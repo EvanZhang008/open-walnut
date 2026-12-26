@@ -27,7 +27,6 @@ import { threadsPopUpNow } from './thread-popup-rules.js';
 import { deliveryOpen, personsReply, type FileMessageResult, type OrgThread, type ThreadDelivery, type ThreadMessage, type ThreadWriter } from './threads-model.js';
 import { REPLY_ROW_PREFIX, backToPending, carries, ledgerTrailsOf, placeUnplaced, rowsOf, takeBackRow, withdrawOnHost } from './thread-reply-rows.js';
 import type { DeliveryTrail } from '../sessions/delivery-ledger.js';
-import type { AckSeen } from './thread-answer-ack.js';
 import { discardedByPerson } from '../sessions/person-row-guard.js';
 import { ambientStandIn } from '../sessions/stand-in-client.js';
 import { marksOnly } from '../../lib/threads-change.js';
@@ -89,8 +88,6 @@ export interface ThreadReplyInput {
   /** The time its Acknowledge drew at his press: read with his words; and the switch off, the box refused (thread-capture.ts boxFields). */
   reAt?: string;
   boxOff?: true;
-  /** His choice or reply on the card waiting on his decision: every entry its boxes drew at his press (threads-model.ts FileMessageInput.cardSeen). */
-  cardSeen?: AckSeen[];
   /** The viewer's session got his words already (a chat Follow up, thread-capture.ts): no line tells it again. */
   viewerHeard?: true;
 }
@@ -113,7 +110,6 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
   const res = await store.fileThreadMessage(input.node, {
     text: input.text, images: input.images ?? [], via: 'follow-up', threadId: input.threadId, at: input.at,
     key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery, ...(input.notLive ? { notLive: true as const } : {}), ...(input.re ? { re: input.re } : {}), ...(input.reReplies ? { reReplies: input.reReplies } : {}), ...(input.reReply ? { reReply: input.reReply } : {}), ...(input.reAt !== undefined ? { reAt: input.reAt } : {}), ...(input.boxOff ? { boxOff: true as const } : {}),
-    ...(input.cardSeen?.length ? { cardSeen: input.cardSeen } : {}),
     ...(input.askId ? { answers: { ask_id: input.askId, ...(stale ? { stale: true } : {}) } } : {}),
   });
   if (!res.duplicate) {
