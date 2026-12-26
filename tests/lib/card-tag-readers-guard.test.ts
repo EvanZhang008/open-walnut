@@ -563,6 +563,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/core/org/reply-card-stop.ts', 'readCardTurn', 'texts', 'the turn\'s whole messages so far as the stream gave them (peekTurnReplies), each holding a tag'],
     ['web/src/components/sessions/kept-cards.ts', 'hasCardLine', 'lines', 'the lines Walnut left out of one reply, whole'],
     ['web/src/components/sessions/kept-cards.ts', 'readCardTags', 'lines', 'the same lines, whole'],
+    ['web/src/components/sessions/chat-card-reply-model.ts', 'hasCardLine', 'r.hidden', 'one chat row\'s hidden text, whole (did this row write on a card?)'],
     ['src/core/org/reply-held-decision.ts', 'readCardTags', 'reply', 'the held reply whole, as the Stop check read it'],
     ['src/core/org/reply-card-earlier.ts', 'readCardTurn', 'messages', 'each whole message of the turn, as the stream gave it'],
     ['src/core/org/thread-answer-rows.ts', 'readCardTags', 'row.hidden', 'a transcript row\'s hidden lines, whole (an opening among them?)'],
