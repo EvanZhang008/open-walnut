@@ -19,6 +19,7 @@ import type { OrgThread } from '@/api/org-threads';
 import type { Chose } from '../../../../src/core/org/thread-repick';
 import { useCardStreamSession, useLiveWords, useLiveWriting } from './card-stream';
 import { liveWordsOf } from './card-live-thread';
+import { MESSAGE_KEYS } from './message-keys';
 import { ThreadReplyDescription } from './thread-reply-card';
 import { threadAnswerSource } from './thread-text-source';
 
@@ -74,3 +75,6 @@ export function LiveLatestRoom() {
 export function LiveRoom({ primary = false, ack = false, all = false, children }: { primary?: boolean; ack?: boolean; all?: boolean; children: ReactNode }) {
   return <button type="button" className={`btn btn-sm${primary ? ' btn-primary' : ''}${ack ? ' org-thread-entry-ack' : ''}${all ? ' org-thread-ack-all-room' : ''}`} disabled tabIndex={-1} aria-hidden="true" data-live-room="" style={{ visibility: 'hidden' }}>{children}</button>;
 }
+
+/** The room of a decision's Reply before he answered it: the key comes in with nothing beside it moving. */
+export const REPLY_ROOM = <span className={`${MESSAGE_KEYS.reply} org-thread-box-reply-key is-room`} data-word="Reply" aria-hidden="true" />;

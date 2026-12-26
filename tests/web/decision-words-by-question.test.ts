@@ -281,6 +281,34 @@ describe('a question the thread keeps open', () => {
     expect(went).toEqual([{ text: 'The green one', box: { re: 'tm-0c0000000001', replies: ['A20'] } }])
   })
 
+  // 2026-12-26: its field went at his send (the Request 50 px shorter) and his words came in as a message under it (then 15 px taller).
+  it.each(['pick', 'words'])('beside another, the older one stays as he answered it (%s), his words in its field and once on the card, also as the server has them', async (way) => {
+    const older = () => host.querySelector('[data-testid="org-thread-kept-answer"]')!, request = () => older().closest('[data-request]')!
+    const reply = () => !!request().querySelector('[data-testid="org-thread-box-reply"]')
+    await draw(keeping(asked(1, 'Is the row netted?', NET), asked(2, 'And the shed?', SHED)))
+    expect(reply(), 'one way to answer while it waits').toBe(false)
+    const field = older().querySelector('textarea')!, text = way === 'pick' ? 'The new one' : 'The green one'
+    if (way === 'pick') await act(async () => { older().querySelector('[data-testid="org-answer-option"]')!.dispatchEvent(event('click')) })
+    else { await type(field, text); await send(field) }
+    const stands = (when: string) => {
+      expect(older().querySelector('textarea'), `${when}: the same field, its room kept`).toBe(field)
+      expect(older().querySelectorAll('[data-testid="org-answer-option"]:disabled').length, `${when}: its choices, once`).toBe(2)
+      expect(request().querySelectorAll('[data-testid="org-answer-option"]').length, `${when}: no second drawing of them`).toBe(2)
+      if (way === 'words') expect([older().querySelector('[data-testid="thread-stay-said-words"]')?.textContent, host.textContent!.split(text).length - 1], `${when}: his words, once`).toEqual([text, 1])
+    }
+    stands('at his press')
+    await later()
+    const now = new Date().toISOString(), done = { ...NET, keptOpen: undefined, acted: { how: way === 'pick' ? 'choice' : 'reply', at: now, ...(way === 'pick' ? { pick: { label: 'The new one' } } : {}) } }
+    await draw({ ...keeping(asked(1, 'Is the row netted?', done), asked(2, 'And the shed?', SHED), { id: 'tm-0c0000000009', at: now, text, via: 'follow-up', re: 'tm-0c0000000001', reReplies: ['A20'], inBox: true, readsNothing: true, notLive: true, req: 1 }), updatedAt: now })
+    await later()
+    stands('as the server has it')
+    expect(reply(), 'and it takes a Reply, as any message').toBe(true)
+    const again = new Date(Date.now() + 1000).toISOString()
+    await draw({ ...keeping(asked(1, 'Is the row netted?', { ...NET, at: again, filedAt: again, keptOpen: again }), asked(2, 'And the shed?', SHED)), updatedAt: again })
+    const open = [...host.querySelectorAll('[data-testid="org-answer-option"]:not(:disabled)')].map((x) => x.textContent)
+    expect(open.filter((x) => x === 'The new one'), 'asked again in the same words: his to answer, once').toHaveLength(1)
+  })
+
   it.each([['taken', true], ['refused', false]])('beside another, his answer to the older %s: the focus is where his next words go, never in the other question', async (_name, ok) => {
     vi.stubGlobal('MutationObserver', (dom.window as unknown as { MutationObserver: unknown }).MutationObserver)
     const stop = initComposerCaretKeep({ doc: document })

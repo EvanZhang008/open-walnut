@@ -100,7 +100,7 @@
 .org-thread[data-ack-stay] :is(.org-thread-box .org-thread-box-reply-key, .org-thread-box-reply .org-thread-follow) { visibility: visible; }
 .org-thread-entry-meta[data-replies] .thread-ack-stay-label.is-end ~ :is(.org-thread-entry-ack, .org-thread-box-menu) { display: none; }
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-entry-meta[data-replies] .thread-ack-stay-label.is-end { position: static; transform: none; }
-/* The room of a decision's Reply, which comes in once he answered it (thread-card-boxes.tsx REPLY_ROOM). */
+/* The room of a decision's Reply, which comes in once he answered it (card-live-words.tsx REPLY_ROOM). */
 .org-thread-box-reply-key.is-room { visibility: hidden !important; pointer-events: none; }
 .org-thread-box-reply-key.is-room::before { content: attr(data-word); }
 /* The card's one reply field (threads_box_input; thread-card-field.tsx CardField): the one input box

@@ -2,11 +2,12 @@
  * The choices and his own answer of a question the thread keeps open while it asks another (kept-question.ts): the newest is the
  * decision's box, and an older one stands in the Request it was put in (request-decided.ts withQuestionAtHome), where it said
  * "Needs you" with nothing to pick and nowhere to write (2026-12-26). It is answered there by its own name, so the other one keeps
- * waiting. From his press on his answer is his message in that Request; the choices stay under the question, greyed, and what
- * he types on with is a Reply of the Request (thread-box-reply.tsx standReady).
+ * waiting. From his press on it stands as he left it, as the decision's own box does (stay-said.tsx HeldField): the choices greyed,
+ * his words in their field, so nothing under it moves (2026-12-26: the field went and the Request was 50 px shorter, then 15 px
+ * taller). What he types on with is a Reply of the Request (thread-box-reply.tsx standReady).
  */
-import { useContext, useLayoutEffect, useRef, useState } from 'react';
-import type { OrgThread } from '@/api/org-threads';
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { ImageAttachment } from '@/api/chat';
 import { sentFromIn } from '@/utils/composer-caret-keep';
 import { AnswerFieldsContext, useAnswerFields, withOption } from './answer-fields';
@@ -14,25 +15,52 @@ import { AskOptions } from './ask-options';
 import { DecidedPick, StandReadyContext, type DecidedWith } from './card-field-slot';
 import { decisionOf } from './card-field-target';
 import { keptQuestionOf } from './kept-question';
+import { StayInRow } from './message-keys';
 import { optionWithWords } from './option-words';
+import { askedIn } from './request-each';
+import { ownPart } from './request-runs';
+import { HeldField } from './stay-said';
+import { typedIn, type StaySent } from './stay-sent';
 import { FollowUp } from './thread-card-answer';
 import { decisionDraftKey } from './thread-box-draft';
 import type { BoxReplyTo } from './thread-box-reply';
+import { flat, type CardBox } from './thread-card-boxes-model';
 import { DECISION_FIELD } from './thread-decision-words';
 
 const ALWAYS = () => true;
 
-/** `t`: the thread as it asks this one question (askedAs). */
-export function KeptAnswer({ t, to }: { t: OrgThread; to: BoxReplyTo }) {
+type Box = CardBox<OrgThreadMessage>;
+/** A question he answered in its Request: the thread as it asked it, and the words that asked, by the key they were drawn with. */
+export interface AnsweredHere { t: OrgThread; p: Box; key: string }
+const said = (p: Pick<Box, 'text'>): string => flat(ownPart(p.text ?? ''));
+/** Those he answered in the Request drawn with `pieces`: each stays as he left it for as long as the card is drawn, whatever the thread says of it since, unless it is asked again. */
+export function useAnsweredHere(): { held: <P extends { key: string; p: Box; gave?: OrgThread }>(x: P) => P; onGave: (a: AnsweredHere, on: boolean) => void } {
+  const [all, setAll] = useState<readonly AnsweredHere[]>([]);
+  return {
+    held: (x) => { const a = all.length && x.p.text ? all.find((y) => said(y.p) === said(x.p) && x.p.at <= y.p.at) : undefined; return a ? { ...x, key: a.key, p: a.p, gave: a.t } : x; },
+    onGave: (a, on) => setAll((was) => (on ? [...was, a] : was.filter((y) => y.key !== a.key))),
+  };
+}
+
+/** The choices and the field of the question that the words `p` of box `b` ask. `gave`: he answered it here (useAnsweredHere). */
+export function AskedHere({ t, b, p, to, gave, onGave }: { t: OrgThread; b: Box; p: Box; to: BoxReplyTo; gave: OrgThread | undefined; onGave: (t: OrgThread, on: boolean) => void }) {
+  const now = useMemo(() => askedIn(t, b, p), [t, b, p]), asked = gave ?? now;
+  return asked ? <KeptAnswer key={asked.ask} t={asked} to={to} onGave={(on) => onGave(asked, on)} /> : null;
+}
+
+/** `t`: the thread as it asks this one question (askedAs). `onGave`: his answer went from here, or did not go after all. */
+function KeptAnswer({ t, to, onGave }: { t: OrgThread; to: BoxReplyTo; onGave: (on: boolean) => void }) {
   const fields = useAnswerFields(true);
-  const [gave, setGave] = useState<DecidedWith>();
+  const [gave, setGave] = useState<DecidedWith & { typed?: StaySent | undefined }>();
   const root = useRef<HTMLDivElement>(null), standReady = useContext(StandReadyContext);
   useLayoutEffect(() => { const from = gave && sentFromIn(root.current); if (from) standReady?.(from); }, [gave, standReady]);
   const { box } = keptQuestionOf(t)!, options = t.options ?? [], recommended = options.find((o) => o.recommended)?.id;
-  const send = async (text: string, images?: ImageAttachment[], pick?: string): Promise<boolean> => {
-    setGave({ past: false, ...(pick ? { pick } : {}) });
+  const send = async (text: string, images?: ImageAttachment[], pick?: string, words = text): Promise<boolean> => {
+    const typed = typedIn({ text: words, pictures: images?.length ?? 0 });
+    setGave({ past: false, typed, ...(pick ? { pick } : {}) });
+    onGave(true);
     let ok = false;
-    try { ok = await to.answer(box, text, images); return ok; } finally { if (!ok) { setGave(undefined); standReady?.(null); } }
+    try { ok = await to.answer(box, text, images); return ok; } finally { if (ok) setGave((g) => g && { ...g, typed: typed && { ...typed, accepted: true } }); else { setGave(undefined); onGave(false); standReady?.(null); } }
   };
   const typed = withOption(fields, (text, images) => send(text, images));
   return (
@@ -40,8 +68,10 @@ export function KeptAnswer({ t, to }: { t: OrgThread; to: BoxReplyTo }) {
       <div ref={root} className="ask-card-answer org-thread-box-choices" data-testid="org-thread-kept-answer">
         {options.length > 0 && <DecidedPick.Provider value={gave}><AskOptions testId="org-thread-options" disabled={!!gave} {...(recommended ? { recommended } : {})}
           options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))}
-          onPick={(id, words, images) => { const { label } = options.find((o) => o.id === id)!; return send(optionWithWords(label, words), images, label).catch(() => false); }} /></DecidedPick.Provider>}
-        <div className="org-thread-box-field" hidden={!!gave}><FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={DECISION_FIELD} draft={decisionDraftKey(t.id, decisionOf(t))} answers={ALWAYS} onSend={typed} /></div>
+          onPick={(id, words, images) => { const { label } = options.find((o) => o.id === id)!; return send(optionWithWords(label, words), images, label, words).catch(() => false); }} /></DecidedPick.Provider>}
+        <StayInRow.Provider value><div className="org-thread-box-field"><HeldField t={t} kept={{ held: !!gave, words: gave?.typed }} field={
+          <FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={DECISION_FIELD} draft={decisionDraftKey(t.id, decisionOf(t))} held={!!gave} answers={ALWAYS} onSend={typed} />
+        } /></div></StayInRow.Provider>
       </div>
     </AnswerFieldsContext.Provider>
   );

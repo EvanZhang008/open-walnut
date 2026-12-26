@@ -28,7 +28,7 @@ import { decisionOf } from './card-field-target';
 import { DECISION_BOX, boxGreyed, cardGreyed } from './ack-stay';
 import { useAckStaysFor } from './ack-stay-store';
 import { DecisionStayLabel, UndoneWord, undoneLive } from './stay-label';
-import { ownWords, typedOf } from './stay-sent';
+import { ownWords, typedOf, type StaySent } from './stay-sent';
 import { SENT_WORD, SENDING_WORD, picturesWord } from './stay-words-sent';
 import { LostChoice, LostChoiceContext } from './undelivered-answers';
 import '@/styles/thread-stay-field.css';
@@ -88,7 +88,7 @@ function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CS
 /** The decision's field, or, while the card is held by his choice, what he sent drawn in its box as he left it.
  * Only a decision's own field, in its box: a card's field at its end is never held.
  * Inside the decision's box, a box that says it in its last row (StayInRow) leaves this one's place empty: said once. */
-export function HeldField({ t, field }: { /** The thread as the decision is drawn from. */ t: Pick<OrgThread, 'id' | 'messages'>; field: ReactNode }) {
+export function HeldField({ t, field, kept }: { /** The thread as the decision is drawn from. */ t: Pick<OrgThread, 'id' | 'messages'>; field: ReactNode; /** Of a question kept open beside another (KeptAnswer.tsx): held by his answer to it alone, never by one to the thread's own decision. */ kept?: { held: boolean; words?: StaySent | undefined } }) {
   const threadId = t.id;
   const inRow = useContext(StayInRow);
   const lost = useContext(LostChoiceContext);
@@ -99,9 +99,9 @@ export function HeldField({ t, field }: { /** The thread as the decision is draw
   const typed = cardGreyed(m, threadId) || boxGreyed(m, threadId, DECISION_BOX) ? typedOf(m, threadId) : undefined;
   // They stay where he wrote them once the thread is past the question too, and the field stays greyed.
   const alone = useContext(DecisionAloneContext), decided = useContext(DecidedTyped);
-  const words = typed ?? decided ?? null;
+  const words = (kept ? kept.words : typed ?? decided) ?? null;
   const past = !!useContext(DecidedPick)?.past;
-  const held = choiceHeld || past;
+  const held = kept ? kept.held : choiceHeld || past;
   // The card is told his words stand here, so no other box of it says them again (sent-in-place.ts).
   const slot = useContext(CardFieldSlotContext), told = held && words ? ownWords(words) : '', had = words?.pictures ?? 0;
   const asked = JSON.stringify([decisionOf(t as OrgThread), (t as OrgThread).needsAt ?? null]);
@@ -125,7 +125,7 @@ export function HeldField({ t, field }: { /** The thread as the decision is draw
   // One tree held or not (its wrappers laid out as nothing while live: thread-stay-field.css), so the
   // field is never mounted anew at his send: it keeps the height it had at his press (ReplyComposer holdHeight).
   // Live again after his Undo of the whole card: this field's place is where its label stood (held, below), so it says "Undone" (undoneLive).
-  if (!held) return <div ref={box} className="thread-stay-live" onKeyDownCapture={read} onPointerDownCapture={read} onInputCapture={read}><div className="thread-stay-live">{field}</div>{undoneLive(m, threadId) && <UndoneWord />}</div>;
+  if (!held) return <div ref={box} className="thread-stay-live" onKeyDownCapture={read} onPointerDownCapture={read} onInputCapture={read}><div className="thread-stay-live">{field}</div>{!kept && undoneLive(m, threadId) && <UndoneWord />}</div>;
   return (
     <div ref={box} className="thread-stay-field" data-testid="thread-stay-field" data-held="" data-empty={!words && inRow ? '' : undefined}>
       <div className="thread-stay-under" aria-hidden="true" inert>{field}</div>

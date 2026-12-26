@@ -75,7 +75,7 @@ import { useBoxSeen } from './thread-box-seen';
 import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
 import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
-import { LiveRoom, LiveWhen, RowWords } from './card-live-words';
+import { LiveRoom, LiveWhen, REPLY_ROOM, RowWords } from './card-live-words';
 import { liveBoxes } from './card-live-thread';
 import { AckStayDrawnContext, useChoiceHeld, useStayClear } from './useAckStay';
 import { useAckStaysList, useAckStaysOf } from './ack-stay-store';
@@ -177,9 +177,6 @@ function DecisionLabel({ threadId, past, place }: { threadId: string; past: Deci
  * when the card gives none, his messages first when the decision answers one of them. Its quiet head
  * (DECISION_HEAD) only when nothing else in it says what it decides.
  */
-/** The room of a decision's Reply before he answered it: the key comes in with nothing beside it moving. */
-const REPLY_ROOM = <span className={`${MESSAGE_KEYS.reply} org-thread-box-reply-key is-room`} data-word="Reply" aria-hidden="true" />;
-
 function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow, status, grey, reply, snooze, now, heads, tasks, leave }: Pick<BoxProps, 'b' | 't' | 'status' | 'grey' | 'reply' | 'snooze' | 'now' | 'tasks' | 'leave'> & { words: (b: Box) => ReactNode; parts: DecisionParts; onShow: ((m: OrgThreadMessage) => void) | null;
   /** The thread's Requests (threads_request_response): the one it decides is named over his words. */
   heads: Heads | null;
