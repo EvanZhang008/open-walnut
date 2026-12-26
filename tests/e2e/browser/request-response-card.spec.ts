@@ -18,6 +18,7 @@
  *     thread that covers it; one covered by an answer he has not read stays in view till he reads that answer.
  *  8. A decision he made keeps its options as they were while it waited, each with its description and the recommended one marked,
  *     greyed, his pick named: at his press and after a reload, as tall as before. Asked as agents ask (the thread's PATCH, a letter).
+ *  9. Sixty messages read by one press: the card's own field stays where it stands, and Clear all with its Undo changes no line.
  *
  * Stills of each step: test-results/request-response/<step>-<width>.png.
  */
@@ -251,6 +252,17 @@ const stakes = (w: Width) => ({
   id: threadId(w, STAKES), title: `The pear tree leans ${STAMP}`, titled: true, state: 'working', createdAt: at(90), updatedAt: at(50), latest: 'Looking at the tree',
   messages: [asked(msg(w, STAKES, 1), 1, 60, 'the pear tree leans, can we do something', null, { asks: 'What do we do about the pear tree?' })],
 })
+/** Sixty messages he has not read, in three Requests or in one; the first starts with three he had read before he came. */
+const PILES = { 'three requests': 14, 'one request': 15 } as const
+const pile = (w: Width, PILE: number) => ({
+  id: threadId(w, PILE), title: `The orchard round ${STAMP}`, titled: true, state: 'answered', createdAt: at(900), updatedAt: at(5), latest: 'Every tree is looked at',
+  messages: (PILE === 14 ? [1, 2, 3] : [1]).map((n) => {
+    const many = PILE === 14 ? 20 : 60, read = n === 1 ? 3 : 0, last = many + read - 1, when = (i: number) => at((PILE === 14 ? 800 - n * 200 : 600) - i * 5)
+    const said = (i: number) => `Row ${n}, tree ${i + 1}: the bark is sound and the tie is loose enough.`
+    return { ...asked(msg(w, PILE, n), n, 800 - n * 200 + 2, `walk row ${n} and tell me about each tree`, null, { asks: `How is row ${n} of the orchard?` }), answer: { at: when(last), text: said(last), part: true },
+      replies: Array.from({ length: many + read }, (_, i) => ({ name: `P${i + 1}`, id: `rp-0000000e${TAG[w]}${PILE.toString(16)}${n}${i.toString(16).padStart(2, '0')}`, at: when(i), filedAt: when(i), kind: i === last ? 'answer' : 'update', text: said(i), from: i === last ? 'answer' : 'summary', placed: true, ...(i < read ? { acted: { how: 'ack', at: at(20) } } : {}) })) }
+  }),
+})
 test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000)
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
@@ -259,7 +271,7 @@ test.beforeAll(async ({ request }) => {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Greenhouse ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
-  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w), barrel(w), pump(w), log(w), vent(w, true), vent(w, false), labels(w), bell(w), stakes(w)]), watering(), chosen()])
+  writeLeadThreads(walnutHome, lead.task, [...WIDTHS.flatMap((w) => [heater(w), seedlings(w), lamps(w), barrel(w), pump(w), log(w), vent(w, true), vent(w, false), labels(w), bell(w), stakes(w), ...Object.values(PILES).map((n) => pile(w, n))]), watering(), chosen()])
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
@@ -282,10 +294,10 @@ test.afterAll(async ({ request }) => {
   for (const id of [...made].reverse()) await removeTask(request, id)
 })
 
-async function openCard(page: Page, width: number, id: string, on = true): Promise<Locator> {
+async function openCard(page: Page, width: number, id: string, on = true, more: readonly string[] = []): Promise<Locator> {
   await page.setViewportSize({ width, height: 1000 })
   await isolateUiPrefs(page)
-  await pinPageFlags(page, on ? [...PAGE_ON, SWITCH] : PAGE_ON, on ? [] : [SWITCH])
+  await pinPageFlags(page, on ? [...PAGE_ON, SWITCH, ...more] : PAGE_ON, on ? [] : [SWITCH])
   await seedColumns(page, [lead.sid])
   await loadHome(page)
   const view = page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`).getByTestId('threads-only-view')
@@ -812,5 +824,49 @@ for (const w of WIDTHS) {
     await expect(anew.getByTestId('org-thread-state').first()).toHaveText('WIP')
     await expect(cardN(anew, 2)).toContainText('No reply yet')
     await still(page, anew, '12-after-reload', w)
+  })
+}
+
+for (const w of WIDTHS) for (const [kind, n] of Object.entries(PILES)) {
+  // 2026-12-26: at 1568 the field shrank to its microphone and arrow under the keys, and the card grew 102 px; after the Undo of Clear all the line of three stood open.
+  test(`Acknowledge all on sixty messages of ${kind} leaves the card's field where it stood, and the Undo of Clear all leaves its line a line (${w === 1280 ? 1568 : w})`, async ({ page }) => {
+    const card = await openCard(page, w === 1280 ? 1568 : w, threadId(w, n), true, ['threads_organize', 'threads_compact', 'threads_ack_clear'])
+    const line = cardN(card, 1).getByTestId('org-request-read'), field = card.locator('.is-card-field textarea')
+    await expect(line).toHaveCount(1)
+    await expect(line).toHaveAttribute('aria-expanded', 'false')
+    const all = n === PILES['three requests'] ? card.getByTestId('org-thread-ack-all') : cardN(card, 1).getByTestId('org-thread-entry-ack')
+    await all.scrollIntoViewIfNeeded()
+    await atRest(field)
+    /** The field from the card's own corner, how tall the card is, and each part of it, so a part that grew is named. */
+    const stands = async () => ({ parts: await blocksOf(card), ...await card.evaluate((el) => { const c = el.getBoundingClientRect(), f = el.querySelector('.is-card-field textarea')!.getBoundingClientRect(); return { left: Math.round(f.left - c.left), wide: Math.round(f.width), tall: Math.round(c.height) } }) })
+    const before = await stands()
+    const wrote = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(threadId(w, n)))
+    await all.click()
+    expect((await wrote).ok()).toBe(true)
+    await expect(card).toHaveAttribute('data-ack-stay', '')
+    const undo = card.getByRole('button', { name: 'Undo', exact: true }).first()
+    await expect(undo).toBeVisible()
+    await atRest(field)
+    await page.screenshot({ path: `${STILLS}/pile-${n}-pressed-${w}.png` })
+    expect(await stands(), 'nothing moves at his press').toEqual(before)
+    // Whatever else stands in the place of the keys: the hidden words of a thread his press closed, and more keys.
+    const more = await card.evaluateHandle((el) => {
+      const row = el.querySelector('.thread-ack-stay-label.is-start')?.parentElement
+      return ['span.org-thread-closed', 'button.btn', 'button.btn'].flatMap((k) => { const x = document.createElement(k.split('.')[0]!); x.className = k.split('.')[1]!; x.textContent = 'You acknowledged this and it is finished, with the orchard round of every row. '.repeat(3); row?.append(x); return row ? [x] : [] })
+    })
+    await atRest(field)
+    expect(await stands(), 'nor for any words or keys beside it').toEqual(before)
+    await more.evaluate((xs) => xs.forEach((x) => x.remove()))
+
+    const list = page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`), menu = page.getByTestId('thread-organize-menu')
+    const organize = async (row: string) => { await list.getByTestId('thread-organize-key').click(); await menu.getByTestId(row).click(); await page.keyboard.press('Escape') }
+    await organize('thread-organize-clear-all')
+    await expect(card).toHaveCount(0)
+    await organize('thread-organize-clear-undo')
+    await expect(card).toHaveAttribute('data-ack-stay', '')
+    await expect(line, 'the line he had is a line again').toHaveAttribute('aria-expanded', 'false')
+    await atRest(field)
+    await still(page, card, `pile-${n}-undone`, w)
+    expect(await stands(), 'the card is as tall as before Clear all').toEqual(before)
   })
 }

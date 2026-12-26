@@ -17,7 +17,7 @@ import { sendOf } from './sent-in-place';
 /** A card's messages as first drawn: the ones that started as a line, those behind Load earlier, and the Request each stands in (request-runs.ts). */
 export interface FirstDrawn { lines: Set<string>; past: Set<string>; runs: Map<string, string>; /** The merges the card says on a line (thread-merged-in.tsx): one made later has its line the next time. */ merges?: readonly MergedIn[] }
 /** `folds`: the line each Request he is done with stands behind, by its key; `foldsOf`: the drawing they were made for (null: made anew with the next). */
-interface Drawn { cards: number; open: boolean; first: FirstDrawn | null; folds: Map<string, string>; foldsOf: FirstDrawn | null; /** Requests in his view as those were asked to be made anew: each stays by itself. */ apart?: ReadonlySet<string> | undefined }
+interface Drawn { /** Which messages of its open Requests stand in a line now, by message (keepsRead). */ read?: Map<string, boolean>; cards: number; open: boolean; first: FirstDrawn | null; folds: Map<string, string>; foldsOf: FirstDrawn | null; /** Requests in his view as those were asked to be made anew: each stays by itself. */ apart?: ReadonlySet<string> | undefined }
 
 const drawn = new Map<string, Drawn>();
 const of = (id: string): Drawn => drawn.get(id) ?? drawn.set(id, { cards: 0, open: false, first: null, folds: new Map(), foldsOf: null }).get(id)!;
@@ -59,20 +59,36 @@ export function drawAnew(id: string): () => void {
 }
 
 /** How the cards his last Clear all let go were drawn, for its Undo. */
-const atClear = new Map<string, Pick<Drawn, 'open' | 'first' | 'folds' | 'foldsOf'>>();
+const atClear = new Map<string, Pick<Drawn, 'open' | 'first' | 'folds' | 'foldsOf'> & { read: Map<string, boolean> }>();
+/** What the Undo put back of a card's lines of messages, by its drawing: another drawing of the card asks nothing of it. */
+const readBack = new WeakMap<FirstDrawn, ReadonlyMap<string, boolean>>();
 /** His Clear all takes cards `ids`, or greyed messages of them, off the list: how each is drawn is kept (`more`: beside what the same Clear all let go before). */
 export function keepAtClear(ids: Iterable<string>, more: boolean): void {
   if (!more) atClear.clear();
   for (const id of ids) {
     const d = drawn.get(id);
-    if (d) atClear.set(id, { open: d.open, first: d.first, folds: d.folds, foldsOf: d.foldsOf });
+    if (d) atClear.set(id, { open: d.open, first: d.first, folds: d.folds, foldsOf: d.foldsOf, read: new Map(d.read) });
   }
 }
 /** Its Undo, for the cards it brings back: each is drawn as it was, what was whole whole and what was a line a line (2026-12-26: a Request he had acknowledged came back as its line). */
 export function drawnAtClear(ids: Iterable<string>): void {
-  for (const id of ids) { const was = atClear.get(id); if (was) Object.assign(of(id), was); }
+  for (const id of ids) {
+    const was = atClear.get(id);
+    if (!was) continue;
+    if (was.first) readBack.set(was.first, was.read);
+    Object.assign(of(id), was);
+  }
   atClear.clear();
 }
+
+/** A Request of card `id` says which of its messages stand in a line (`read`), for that Undo; returns its end. */
+export function keepsRead(id: string, read: ReadonlyMap<string, boolean>): () => void {
+  const d = drawn.get(id), all = d && (d.read ??= new Map());
+  for (const [k, line] of read) all?.set(k, line);
+  return () => { for (const k of read.keys()) all?.delete(k); };
+}
+/** Whether message `k` of card `id` stood in a line before his Clear all, where its Undo drew the card again; undefined: ask the rule. */
+export const wasInLine = (id: string, k: string): boolean | undefined => { const first = drawn.get(id)?.first; return first ? readBack.get(first)?.get(k) : undefined; };
 
 /** Boxes `keys` of card `id`, done with by no press of his while he looks (the agent, his phone), are lines from now. Only where he does not see them; the Requests he does see (`seen`) stay as they are drawn. Returns the way back. */
 export function foldBoxes(id: string, keys: readonly string[], seen: ReadonlySet<string> = new Set()): () => void {

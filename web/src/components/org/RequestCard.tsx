@@ -32,6 +32,7 @@ import { RunFold, requestLine, runName, useLine, usePinnedTitle, useTitledItem, 
 import type { RequestHead } from './request-runs';
 import { answeredAtWords } from './request-answered-words';
 import { justCleared } from './ack-stay-release';
+import { keepsRead, wasInLine } from './drawn-open';
 import { answersAt, besideOwn, ownWords } from './request-more-answers';
 import { isWord, lastAsked } from './request-reactions';
 import { acksOf } from './request-one-answer';
@@ -416,7 +417,8 @@ const isThrough = (x: Piece): boolean => x.each.status === 'acknowledged' || !!x
  * none under his eyes. Known by the message itself: the next answer moves its place in the card, and it is no new one for that
  * (2026-12-25: what he had just acknowledged folded, its Undo gone, the moment another answer came). One he did nothing on that
  * comes while he looks stands whole till the card is drawn anew: it is news to him. His Clear all folds
- * every one he is done with, here too (2026-12-25: only whole Requests went), and its Undo brings back those his presses greyed (`greyed`).
+ * every one he is done with, here too (2026-12-25: only whole Requests went), and its Undo brings back those his presses greyed (`greyed`)
+ * and, made anew by it, every line that stood (wasInLine; 2026-12-26: "Acknowledged, 3" came back open).
  */
 function useReadAsDrawn(threadId: string, pieces: readonly Piece[], holds: boolean, greyed: (x: Piece) => boolean): (x: Piece) => boolean {
   const was = useRef(new Map<string, boolean>()), drawn = useRef(false);
@@ -424,8 +426,9 @@ function useReadAsDrawn(threadId: string, pieces: readonly Piece[], holds: boole
   for (const x of pieces) {
     if (greyed(x)) was.current.set(by(x), false);
     else if (isThrough(x) && justCleared(threadId)) was.current.set(by(x), true);
-    else if (!was.current.has(by(x))) was.current.set(by(x), holds && isThrough(x) && !x.gave && !(drawn.current && didOf(x.each).none));
+    else if (!was.current.has(by(x))) was.current.set(by(x), wasInLine(threadId, by(x)) ?? (holds && isThrough(x) && !x.gave && !(drawn.current && didOf(x.each).none)));
   }
   drawn.current = true;
+  useLayoutEffect(() => keepsRead(threadId, was.current));
   return (x) => !!was.current.get(by(x)) && isThrough(x);
 }

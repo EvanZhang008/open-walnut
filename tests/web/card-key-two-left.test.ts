@@ -222,3 +222,29 @@ it('the Undo of his Clear all brings a card he acknowledged whole back as it sto
   expect([first()!.hasAttribute('data-folded'), host.textContent!.includes('one small tear')], first()!.outerHTML).toEqual([false, true])
   under = null
 })
+
+// 2026-12-26: a Request held the line "Acknowledged, 2" over what he had yet to read. The card left with his Clear all, and its Undo drew that line open.
+it('the Undo of his Clear all leaves a line of messages the line it was, and what he pressed open', async () => {
+  Object.assign(flags, Object.fromEntries(ON.map((k) => [k, true])))
+  const rows = (read: readonly number[]) => {
+    const t = { id: 'th-0a1b2c3d4f0e', title: 'Rows', titled: true, state: 'answered', ...(read.length > 2 ? { closed: { how: 'acked', at: at(1), by: 'human' } } : {}), createdAt: at(60), updatedAt: at(5), messages: [{ id: 'tm-0a1b2c3d4f51', at: at(50), text: 'Rake the rows.', asks: 'Are the rows raked', via: 'chat', by: 'human', req: 1, round: 'A',
+      replies: [1, 2, 3, 4].map((i) => ({ name: `A${i}`, id: `rp-0a1b2c3d4e5${i}`, at: at(40 - i), filedAt: at(40 - i), kind: 'answer', text: `Row ${i} is raked and level.`, from: 'summary', placed: true, ...(read.includes(i) ? { acted: { how: 'ack', at: at(i > 2 ? 1 : 20) } } : {}) })) }] }
+    return { ...t, status5: status5Of(t as never, NOW) } as never as { id: string }
+  }
+  const stands = () => [host.querySelectorAll('[data-testid="org-request-read"][aria-expanded="false"]').length, ...[1, 2, 3, 4].map((i) => host.textContent!.includes(`Row ${i} is raked`))]
+  let clear: import('../../web/src/components/org/stay-clear-all').ListClear | null = null
+  under = createElement(() => { clear = useListClear(); return null })
+  await draw(rows([1, 2]))
+  expect(stands(), host.innerHTML).toEqual([1, false, false, true, true])
+  server = rows([1, 2, 3, 4])
+  await act(async () => { host.querySelector('[data-testid="org-thread-entry-ack"]')!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+  await draw(server)
+  expect(stands(), 'his press folds and opens nothing').toEqual([1, false, false, true, true])
+  await act(async () => { clear!.run() })
+  await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(List, { t: server, gone: true } as never))) })
+  await act(async () => { await new Promise<void>((done) => { setImmediate(() => setTimeout(done, 0)) }) })
+  await act(async () => { clear!.back!.run() })
+  await draw(server)
+  expect(stands(), host.innerHTML).toEqual([1, false, false, true, true])
+  under = null
+})
