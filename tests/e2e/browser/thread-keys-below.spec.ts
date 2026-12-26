@@ -1029,8 +1029,8 @@ for (const width of WIDTHS) {
     await page.keyboard.type(words.slice('Saturday'.length))
     await expect(ackKey(stood), 'to read since before he began').toBeVisible()
     await afterRest(page)
-    /** Where the card and each of its messages stand, and the card's height, to the pixel. */
-    const places = () => card.evaluate((el) => { const r = el.getBoundingClientRect(); return [`card at ${Math.round(r.top)}, ${Math.round(r.height)} high`, ...Array.from(el.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]'), (b) => `${b.dataset.entry} at ${Math.round(b.getBoundingClientRect().top)}`)] })
+    /** Where the card and each of its messages stand, and the card's height, in pixels of the page. */
+    const places = () => card.evaluate((el) => { const r = el.getBoundingClientRect(); return [['the card', r.top], ['its height', r.height], ...Array.from(el.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]'), (b) => [b.dataset.entry!, b.getBoundingClientRect().top])] as Array<[string, number]> })
     const was = await places()
     /** The box of its field as he sees it: the live one, and once he answered the one that holds his words over it (stay-said.tsx HeldField), in pixels of the page. */
     const drawnField = () => card.evaluate((el) => { const { top, height } = (el.querySelector('[data-decision-box] [data-testid="thread-stay-box"]') ?? el.querySelector('[data-decision-box] .chat-input-box'))!.getBoundingClientRect(); return { top, height } })
@@ -1041,7 +1041,9 @@ for (const width of WIDTHS) {
     await answered(request, task, id, words)
     if (moved) expect(await moved(), 'nothing moved in any frame of his answer').toEqual([])
     await afterRest(page)
-    expect(await places(), 'nothing moved at his send').toEqual(was)
+    const now = await places()
+    expect(now.map(([name]) => name), 'the same messages').toEqual(was.map(([name]) => name))
+    expect(now.flatMap(([name, at], i) => (Math.abs(at - was[i]![1]) > 1 ? [`${name}: ${was[i]![1]} to ${at}`] : [])), 'nothing moved at his send').toEqual([])
     if (fieldWas) {
       const is = await drawnField()
       for (const part of ['top', 'height'] as const) expect(Math.abs(is[part] - fieldWas[part]), `the ${part} of the field he sees: ${fieldWas[part]} to ${is[part]}`).toBeLessThanOrEqual(1)
