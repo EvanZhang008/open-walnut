@@ -52,7 +52,7 @@ describe('every key that greys a card has a focus rule', () => {
 
   it('each way the server\'s answer greys the card whole takes the focus to the card\'s own label', () => {
     const update = callbacks.find((c) => c.includes('boxPressAnswered('))!
-    expect(update, 'its last box, or one that takes the card from its group').toMatch(/if \(ok && !none && \(last \|\| \(oneBox && moved\)\)\) focusHomeAgain\(/)
+    expect(update, 'its last box, or one that takes the card from its group').toMatch(/leaves = oneBox && moved && !none[\s\S]*if \(leaves \|\| \(last && !none\)\) focusHomeAgain\(/)
   })
 
   it('the rule keeps the focus in the pressed card: it reads no other card and no head of the list', () => {
