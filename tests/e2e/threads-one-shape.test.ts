@@ -79,6 +79,14 @@ it('counts, writes only what was counted, and takes it back', async () => {
   for (const o of [{}, { answers: [] }, { answers: [{ thread: 'th-1', message: 'tm-1' }] }, { no_answer: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }] }, { dry_run: false, no_answer: [{ thread: 'th-1', message: 'tm-1' }] }, { step: 'settled', answers: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }] }]) expect((await call('POST', SHAPE, { dry_run: true, step: 'answered_by', ...o })).body.error.code, JSON.stringify(o)).toBe('bad_input')
   const nobody = await call('POST', SHAPE, { dry_run: true, step: 'answered_by', answers: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }], no_answer: [{ thread: 'th-1', message: 'tm-2' }] })
   expect([nobody.status, nobody.body.answered_by]).toEqual([200, { answers: [], no_answer: [], refused: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1', why: 'no_thread' }, { thread: 'th-1', message: 'tm-2', why: 'no_thread' }] }])
+  // The list of words to put otherwise: at most 50, each named in full, for its own dry run alone.
+  const word = { thread: 'th-1', reply: 'rp-1', from: 'a pear', to: 'a plum' }
+  for (const o of [{}, { reword: [] }, { reword: [{ ...word, to: '' }] }, { reword: [{ ...word, at: 'now' }] }, { reword: Array.from({ length: 51 }, () => word) }, { dry_run: false, reword: [word] }, { step: 'settled', reword: [word] }]) {
+    const r = await call('POST', SHAPE, { dry_run: true, step: 'reword', ...o })
+    expect([r.status, r.body.error.code], JSON.stringify(o).slice(0, 80)).toEqual([400, 'bad_input'])
+  }
+  const unworded = await call('POST', SHAPE, { dry_run: true, step: 'reword', reword: Array.from({ length: 50 }, () => word) })
+  expect([unworded.status, unworded.body.reword.changed, unworded.body.reword.refused.length, unworded.body.reword.refused[0]]).toEqual([200, [], 50, { thread: 'th-1', reply: 'rp-1', why: 'no_thread' }])
   for (const history of ['/', 'aside', path.dirname(WALNUT_HOME)]) expect((await call('POST', SHAPE, { dry_run: true, step: 'merged_replies', history })).body.error.code).toBe('bad_input')
   expect((await call('POST', SHAPE, { dry_run: true, history: WALNUT_HOME })).body.error.code).toBe('bad_input')
   expect((await call('POST', SHAPE, { dry_run: true, step: 'questions', history: '/' })).body.error.code).toBe('bad_input')

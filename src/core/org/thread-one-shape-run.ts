@@ -22,6 +22,8 @@
  *   not (thread-answered-list.ts), and keeps it there; the write puts down which reply answers each, or that it asked for nothing.
  * - `earlier_notes` is named alone too: the copy of an older reply at the end of a newer one is cut, only where that text stands as a message of its own.
  * - `summary_reply` is named alone too: a card's summary that no message says gets a message of its own (thread-summary-said.ts).
+ * - `reword` is named alone too: its dry run is given a list of messages of the node, by id, each with a few words and what they
+ *   become (thread-reworded-list.ts), and keeps it there; the write puts those words otherwise and nothing else.
  * - `asked_time` is named alone too, with nothing to look for: a question put otherwise while he was waited on gets its own time.
  * - What each step left of each thread it changed is written down beside the copy (thread-one-shape-back.ts), before the write.
  * - Taken back from there, step by step from the last, after a dry run of its own: each message that still is as this change left it is what it was before; what
@@ -43,6 +45,7 @@ import { fromList, inShape, isByName, namedOn, SHAPE_STEPS as STEPS, stillMade, 
 import type { PutBack, PutMark } from './thread-merged-back.js';
 import { wordsAt, type SettleItem } from './thread-settled-list.js';
 import type { AnsweredItem } from './thread-answered-list.js';
+import type { Rewording, RewordItem } from './thread-reworded-list.js';
 import { mergedLost, type LostInput, type LostOf, type LostReport } from './thread-merged-lost.js';
 import { itemAnswer } from './thread-item-answers.js';
 import type { LeftWhy } from './thread-questions-back.js';
@@ -109,6 +112,8 @@ export interface ShapeReport {
   settled?: { marked: MessageRef[]; folded: Array<MessageRef & { gone: string }>; unread: MessageRef[]; refused: Array<Partial<ThreadRef> & { reply: string; why: string; also_unread?: string[] }> };
   /** Of the list given to `answered_by`: his messages a reply under another request answers, those that asked for nothing, and those refused with why. */
   answered_by?: { answers: Array<ThreadRef & { message: string; reply: string }>; no_answer: Array<ThreadRef & { message: string }>; refused: Array<Partial<ThreadRef> & { message: string; reply?: string; why: string }> };
+  /** Of the list given to `reword`: the messages whose words are put otherwise, in which places, and those refused with why. */
+  reword?: { changed: Array<ThreadRef & Rewording>; refused: Array<Partial<ThreadRef> & { reply: string; why: string }> };
   /** The waiting questions `asked_time` put the time right of. */
   timed?: MessageRef[];
   /** Replies `earlier_notes` cuts the copy of an older one from, how many of them he has not read, on how many threads; and those whose note stands nowhere else and stays. */
@@ -123,9 +128,9 @@ export interface ShapeReport {
   skipped: Listed<string>;
 }
 /** What a step made by its name works from, kept beside the copies by its dry run for its write. By node, then thread. */
-interface Given { lost?: LostOf; settle?: Record<string, Record<string, SettleItem[]>>; questions?: QuestionsOf; answered?: Record<string, Record<string, AnsweredItem[]>> }
+interface Given { lost?: LostOf; settle?: Record<string, Record<string, SettleItem[]>>; questions?: QuestionsOf; answered?: Record<string, Record<string, AnsweredItem[]>>; reword?: Record<string, Record<string, RewordItem[]>> }
 /** What each step works from, by node; none when the file holds nothing a step can use. */
-const itsNodes = (g: Given): Record<string, unknown> | undefined => g.lost ?? g.settle ?? g.questions ?? g.answered;
+const itsNodes = (g: Given): Record<string, unknown> | undefined => g.lost ?? g.settle ?? g.questions ?? g.answered ?? g.reword;
 /** Questions put on their threads, choices and his picks added to a question, by where they were read; those on an open thread, and each that is not put, with why. */
 export interface QuestionsPut {
   asked: number; choices: number; picks: number; threads: number; by: Record<string, number>; asked_open: Array<MessageRef & { message: string }>;
@@ -176,7 +181,7 @@ async function work(node: string, now: number, steps: readonly string[], given?:
   try { is = await storedThreads(node); } catch { return null; }
   const threads: unknown[] = [], ids = new Set<string>();
   const out: Worked = { stored: is.stored, hash: hashOf(is.stored), next: { file: { ...(is.stored as object | null), threads }, ids }, before: NO_COUNTS, after: NO_COUNTS, made: [], faults: [] };
-  const threadsNow = threadsIn(is.stored), its = { lost: given?.lost?.[node], settle: given?.settle?.[node], questions: given?.questions?.[node], answered: given?.answered?.[node] };
+  const threadsNow = threadsIn(is.stored), its = { lost: given?.lost?.[node], settle: given?.settle?.[node], questions: given?.questions?.[node], answered: given?.answered?.[node], reword: given?.reword?.[node] };
   const on: OnNode = { named: namedOn(threadsNow), ...its, ...(its.lost || its.questions ? { there: new Set(threadsNow.filter(isRaw).flatMap((t) => storedReplies(t).map((r) => r.id)).filter((id) => id !== undefined)) } : {}) };
   await sliced(threadsIn(is.stored), (kept) => {
     // An empty place in the list is nobody's: it stays.
@@ -263,7 +268,7 @@ function alone<T extends ShapeReport | BackReport>(run: () => Promise<T>): Promi
 }
 export const oneShapeState = (): { running: boolean; report: typeof last } => ({ running: !!running, report: last });
 
-export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: readonly string[]; by?: string; /** The steps up to this one alone; one made by name: that one alone. */ step?: ShapeStep; /** For the dry run of `settled`. */ settle?: readonly SettleItem[]; /** For the dry run of `answered_by`. */ answered?: readonly AnsweredItem[]; /** A repository of the data folder's paths, for the dry run of `merged_replies` or `questions` to read in place of the folder's own history. */ history?: string; /** Only these, as a build before the others had them (a test). */ steps?: readonly ShapeStep[] } = {}): Promise<ShapeReport> => alone(async () => {
+export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: readonly string[]; by?: string; /** The steps up to this one alone; one made by name: that one alone. */ step?: ShapeStep; /** For the dry run of `settled`. */ settle?: readonly SettleItem[]; /** For the dry run of `answered_by`. */ answered?: readonly AnsweredItem[]; /** For the dry run of `reword`. */ reword?: readonly RewordItem[]; /** A repository of the data folder's paths, for the dry run of `merged_replies` or `questions` to read in place of the folder's own history. */ history?: string; /** Only these, as a build before the others had them (a test). */ steps?: readonly ShapeStep[] } = {}): Promise<ShapeReport> => alone(async () => {
   if (o.step && !stillMade(o.step)) throw new ShapeRefused(409, 'step_is_over', `The step ${o.step} is made no more: it can only be taken back.`);
   const asked = o.steps ?? (isByName(o.step) ? [o.step!] : STEPS.slice(0, o.step ? STEPS.indexOf(o.step) + 1 : undefined).filter((s) => stillMade(s) && !isByName(s)));
   const t0 = Date.now(), at = new Date(t0).toISOString(), kept = await readKept();
@@ -274,10 +279,11 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
   if (unknown.length) throw new ShapeRefused(404, 'unknown_node', `No threads are kept for: ${unknown.slice(0, LISTED).join(', ')}`);
   const dry = kept.dry;
   const byName = asked.find(fromList);
-  let given: Given | undefined, found: Pick<ShapeReport, 'lost' | 'questions_lost'> = {}, givenFile: string | undefined, nowhere: SettleItem[] = [], noThread: AnsweredItem[] = [];
+  let given: Given | undefined, found: Pick<ShapeReport, 'lost' | 'questions_lost'> = {}, givenFile: string | undefined, nowhere: SettleItem[] = [], noThread: AnsweredItem[] = [], unworded: RewordItem[] = [];
   if (o.dryRun && byName) {
     if (byName === 'settled') { const on = await onTheirNodes(o.settle ?? [], nodes, wordsAt); given = { settle: on.by }; nowhere = on.nowhere; }
     else if (byName === 'answered_by') { const on = await onTheirNodes(o.answered ?? [], nodes, (_t, x) => x); given = { answered: on.by }; noThread = on.nowhere; }
+    else if (byName === 'reword') { const on = await onTheirNodes(o.reword ?? [], nodes, (_t, x) => x); given = { reword: on.by }; unworded = on.nowhere; }
     else {
       const look = lookOn(kept, all, nodes, o.history);
       if (byName === 'questions') { const q = await lookForQuestions(look); found = { questions_lost: q.report }; given = { questions: q.questions }; }
@@ -352,6 +358,12 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
   if (byName === 'settled') out.settled = settledOf(threads, nowhere);
   if (byName === 'questions') out.questions = questionsPut(threads);
   if (byName === 'answered_by') out.answered_by = answeredOf(threads, noThread);
+  if (byName === 'reword') {
+    out.reword = {
+      changed: threads.flatMap(({ at: on, is }) => (is.reworded?.done ?? []).map((x) => ({ ...on, ...x }))),
+      refused: [...unworded.map(({ thread, reply }) => ({ thread, reply, why: 'no_thread' })), ...threads.flatMap(({ at: on, is }) => (is.reworded?.refused ?? []).map((x) => ({ ...on, ...x })))],
+    };
+  }
   if (asked.includes('earlier_notes')) {
     const its = threads.flatMap(({ at: on, is }) => (is.notes ? [{ on, ...is.notes }] : [])), cut = its.flatMap(({ on, cut: xs }) => xs.map((x) => ({ ...on, ...x })));
     out.notes = {

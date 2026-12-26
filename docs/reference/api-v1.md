@@ -1599,6 +1599,10 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   act, read mark or time, and `unanswered` drops by exactly those. The report adds `answered_by`: `answers`, `no_answer` and `refused` with `why`: `no_thread`, `message_not_found`,
   `reply_not_found`, `closed`, `no_number`, `another_node` (the reply is of another node's numbering), `same_request`, `not_waiting`, `still_waits` (a reply that only says "on it", or a message
   still on its way), `answers_more` (it would end the wait of a message of the same number that is not on the list).
+  `step: "reword"` (2026-12-26) puts a few words of a message of the node otherwise (`core/org/thread-reworded-list.ts`): its dry run is given `reword: [{ thread, reply, from, to }]`, at most 50.
+  `from` becomes `to` in that message and in every place the thread keeps that same message (its request's `answer`, the summary, a `tldr`, `latest`, the first post, the `description`); no time, act, read mark,
+  status or order moves. The report adds `reword`: `changed` (`places`, and `still`: the lines beside it, `tldr`, `latest`, `title`, `description` or `earlier note`, that say `from` in words of their own and are
+  left) and `refused` with `why`: `no_thread`, `reply_not_found`, `his_words`, `decision` (the words of a question), `not_there`, `more_than_once`, `same_words`, `no_room` (a place would pass its cap).
 - Thread reminder count (additive, 2026-12-17): `GET /api/v1/thread-note-count[?every=1][&totals=1][&at=<ISO time>]` answers
   `{ at, reasons, nodes: [{ node, overdue, due, named: { overdue, lines }, held, leftOver, target, wakes, unsettled }],
   totals: { nodesWithThreads, nodesDue, nodesWoken, nodesHeld, nodesUnsettled, overdue, due, lines, held, leftOver } }`:
