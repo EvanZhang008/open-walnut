@@ -125,6 +125,17 @@ it('ten he is done with are one line, the one he has not read stands open under 
   for (let i = 1; i <= 11; i++) expect(host.textContent, `bed ${i}`).toContain(`Bed ${i} is planted.`)
 })
 
+it('one he asked again in and got no answer stands on its own line, which says so, never among the handled ones', async () => {
+  const t = row(4) as unknown as { messages: Array<Record<string, unknown>> }
+  // All four read; the third asked once more, with nothing said after it.
+  t.messages = t.messages.map((m, i) => ({ ...m, readAt: at(3), replies: [reply(String(i + 1), 100 - i * 5 - 1, `Bed ${i + 1} is planted.`, ACK(3))] }))
+  t.messages.push({ id: 'tm-0a1b2c3d4fff', at: at(4), text: 'And who waters bed 3?', asks: 'Bed 3 planted', sameAs: 'tm-0a1b2c3d4f02', req: 3, round: 'A', via: 'chat', by: 'human' })
+  await draw({ ...t, state: 'working', status5: status5Of({ ...t, state: 'working' } as never, NOW) })
+  expect(lines()).toEqual(['3 requestsAcknowledged'])
+  // It was asked last, so it stands after them, by itself.
+  expect(entries().map((x) => x.textContent!.replace(/\s+/g, ' '))).toEqual([expect.stringMatching(/^Request 3 Bed 3 planted.*No reply yet/)])
+})
+
 it('a message in no Request is in that line too, and drawn as the others are', async () => {
   await draw(row(4, { loose: true }))
   expect(lines()).toEqual(['Requests 1 to 3 and 1 updateAcknowledged'])

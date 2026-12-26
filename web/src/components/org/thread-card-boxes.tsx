@@ -99,7 +99,7 @@ import { openWithFold } from './thread-compact-model';
 import { MoreResponses, MoreWords } from './request-updates';
 import { didIn, holdsUnread, MessagesOver, RequestAsked, type Heads } from './RequestCard';
 import { KeptRequestRow } from './request-row-kept';
-import { besideOwn, ownWords } from './request-more-answers';
+import { besideOwn, owedIn, ownWords } from './request-more-answers';
 import { acksOf, requestBoxes } from './request-one-answer';
 import { isWord } from './request-reactions';
 import { RunLine, requestLine, requestsName, requestsSay, FoldLate, useFoldAway, useLines, usePinnedName, LinesProvider } from './request-folds';
@@ -558,8 +558,9 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const runsIn = (line: Line[]): Line[][] => (heads ? inAskedOrder(runsOf(line, runKey)) : line.map((x) => [x]));
   // Everything but a decision, and the updates put together in one box, is drawn as a Request, in one or not.
   const isRequest = ([{ b, earlier }]: Line[]): boolean => !!heads && b!.kind !== 'decision' && !(fold && !earlier && !b!.part && b!.key === fold.key);
-  // He is through with all of it, as the card was drawn, and wrote nothing in it he did not send: one with others like it.
-  const rested = (run: Line[]): boolean => inPlace && isRequest(run) && run.every((x) => drawnQuiet(x.b) && (throughWith(x) || pressed(x.b))) && !repliesIn(t, run.map((x) => x.b)).length && !footIn(run, sent);
+  // He is through with all of it, as the card was drawn, and wrote nothing in it he did not send: one with others like it. A
+  // question of his with no answer is none: "Requests 1 to 2, Acknowledged" stood over it, and nothing said it still waits (2026-12-26).
+  const rested = (run: Line[]): boolean => inPlace && isRequest(run) && !owedIn(run.map((x) => x.b)) && run.every((x) => drawnQuiet(x.b) && (throughWith(x) || pressed(x.b))) && !repliesIn(t, run.map((x) => x.b)).length && !footIn(run, sent);
   const rows = (line: Line[], merges: readonly MergedIn[] = []): ReactNode[] => {
     const out: ReactNode[] = [], runs = runsIn(line);
     let next = 0;

@@ -131,3 +131,10 @@ export function besideOwn<M extends ViewMessage>(b: CardBox<M>): { before: CardB
 export const moreBox = <M extends ViewMessage>(b: Pick<CardBox<M>, 'key' | 'ackId' | 'messages'>, r: NonNullable<CardBox<M>['more']>[number]): CardBox<M> => ({
   key: b.key, ackId: b.ackId, kind: 'answer', messages: b.messages, text: r.text, at: r.at, ack: null, ...(r.decided ? { decided: r.decided } : {}), ...(r.chose ? { chose: r.chose } : {}), ...(r.note ? { note: true as const } : {}), ...(r.asks ? { asks: true as const } : {}), exchange: { n: 0, messages: b.messages, answer: { text: r.text, at: r.at, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}) }, known: true },
 });
+
+/** The last thing he asked in these boxes of one Request has no answer yet: the Request says "No reply yet" (RequestCard.tsx), so it is none he is through with. Pure. */
+export function owedIn(run: readonly Box[]): boolean {
+  const asked = run.flatMap((b) => b.messages.map((m) => m.at)).sort().pop() ?? '';
+  const answered = run.some((b) => { const { before, after } = besideOwn(b); return [...before, ownWords(b), ...after].some((x) => !!x.live || (!!x.text?.trim() && x.at > asked)); });
+  return !answered && run.some((b) => !b.text && !b.live && !b.handedTo && b.waits !== false);
+}
