@@ -134,6 +134,17 @@ describe("a node's thread_update on a card Walnut or an agent closed: the card l
     expect(bare.closed).toBeUndefined()
   })
 
+  it.each([['Walnut', WALNUT], ['an agent', SESSION]] as const)('closed by %s on a question: opened again it asks him again, so it names its kind, and never turns into waiting in silence', (_who, closed) => {
+    const asked = { version: 1, taskId: 'garden', threads: [bed('th-g1g1g1', closed, { state: 'needs', ask: 'Lime or compost?', reply: 'Two spades.' })] } as ThreadsFile
+    const kind = { user_kind: 'user_own', user_kind_why: 'He asked to choose it himself', options: [{ label: 'Lime' }, { label: 'Compost' }] } as const
+    for (const patch of [{ reopen: true }, { reply: LIME }, { reopen: true, reply: LIME }]) expect(codeOf(() => updateThread(asked, 'th-g1g1g1', patch, 'task:garden', later)), JSON.stringify(patch)).toBe('user_kind')
+    const open = updateThread(asked, 'th-g1g1g1', { reopen: true, ...kind }, 'task:garden', later).thread
+    expect(open.closed).toBeUndefined()
+    expect(open.state).toBe('needs')
+    // A result in its place asks nothing.
+    expect(updateThread(asked, 'th-g1g1g1', { state: 'answered', reply: LIME }, 'task:garden', later).thread.state).toBe('answered')
+  })
+
   it.each([['Walnut', WALNUT], ['an agent', SESSION]] as const)('closed by %s: a state alone, or words that only tell how the work goes, keep it closed and the answer he read; the words are the latest line', (_who, closed) => {
     const shut = bed('th-g1g1g1', closed, { reply: 'Two spades.' })
     expect(closedUpdate(shut, { state: 'working' })).toEqual({})

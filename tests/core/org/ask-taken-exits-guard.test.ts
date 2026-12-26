@@ -122,6 +122,8 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/act-reply-read.ts': ['state:answered'],
   'src/core/org/ask-threads.ts': ['closed.by:agent'],
   'src/core/org/held-thread-model.ts': ['state:answered', 'closed.reacted', 'closed.by:human'],
+  // Opened for a message filed on it: the question it was closed on is over, asked again as after that close.
+  'src/core/org/news-opens-card.ts': ['state:answered'],
   'src/core/org/one-decision-answered.ts': ['his message after the ask'],
   // It counts the group a copy with nothing left for him would be in, and stores no thread: no exit.
   'src/core/org/organize/close.action.ts': ['closed.settled:organize'],

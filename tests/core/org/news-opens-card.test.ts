@@ -137,6 +137,17 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect((await card(id)).closed).toMatchObject({ at: at(5) })
   })
 
+  it.each(opening)('a late answer on a card closed on its question by %s opens it to read, never the old question again', async (_who, c) => {
+    const id = await shut(c.closed)
+    await store.writeThreadsFor(N, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, state: 'needs' as const, ask: 'Lime or compost?' } : t)) }, out: undefined }))
+    expect((await card(id))).toMatchObject({ state: 'needs', closed: { at: at(5) } })
+    clock(10); await under(id, NEWS)
+    const t = await card(id)
+    expect(t.closed).toBeUndefined()
+    expect(t.state).toBe('answered')
+    expect(status5Of(t as never, Date.now()).thread).toBe('read')
+  })
+
   it('the result of a task he was handed to opens the card it was asked on, days after the agent closed it', async () => {
     const id = await shut(CLOSERS['the agent that owns it']!.closed)
     clock(6); await under(id, 'The shed task has it.', { interim: true, handedTo: ['task-shed'], handedAsks: ['rq-1'] }, { said: [{ thread: id, kind: 'update', told: true }] })

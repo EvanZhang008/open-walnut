@@ -119,13 +119,14 @@ const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
  * leave it closed, their words its latest line only, the answer he read kept. The patch to write, or null: not this rule's
  * (another closer, a close, or nothing written on the card). Pure.
  */
-export function closedUpdate(t: Closable & Pick<OrgThread, 'reply'>, patch: ThreadPatch): ThreadPatch | null {
+export function closedUpdate(t: Closable & Pick<OrgThread, 'reply' | 'state'>, patch: ThreadPatch): ThreadPatch | null {
   if (!opensForNews(t) || patch.close) return null;
   const reply = typeof patch.reply === 'string' ? patch.reply : undefined;
   const words = reply !== undefined && flat(reply) !== '' && flat(reply) !== flat(t.reply ?? '');
   if (!(patch.reopen || patch.state !== undefined || words || typeof patch.latest === 'string' || patch.ask !== undefined || patch.options !== undefined)) return null;
   // One opened with nothing new for him waits: left `answered`, every answer known, it settles again at that turn's end (thread-settle.ts).
-  if (patch.reopen && !words && patch.state === undefined) return { ...patch, state: 'pending' };
+  // Never one closed on its question: opened, it asks him again, a new hand-over that names its kind (threads-model.ts patchHandsToUser).
+  if (patch.reopen && !words && patch.state === undefined && t.state !== 'needs') return { ...patch, state: 'pending' };
   if (patch.reopen || patch.state === 'needs' || (words && !(patch.state !== undefined && TELLS.has(patch.state)))) return { ...patch, reopen: true };
   const { state: _s, reply: _r, reply_is: _i, ...kept } = patch;
   return words && kept.latest === undefined ? { ...kept, latest: reply } : kept;
