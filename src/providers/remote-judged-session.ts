@@ -197,6 +197,8 @@ export class RemoteJudgedSession {
   async restartStaleWalnutServer(): Promise<boolean> { return false }
   /** A dead snapshot's hand-back wait (start-recovery.ts): the host judges its own process's unread first line. */
   hasUnreadFirstLine(): boolean { return false }
+  /** The host's own session holds the start's first message, and its host's stop keeps it there. */
+  keepUnreadStartLine(): Promise<void> { return Promise.resolve() }
   /** Not known here: the host that runs the process answers for its launch prompt (sessions/running-prompt.ts). */
   launchPrompt(): string | undefined { return undefined }
 
