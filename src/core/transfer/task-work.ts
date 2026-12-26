@@ -48,10 +48,15 @@ export interface MovedWork {
   clearable: Array<{ root: string; files: PackedFile[]; backupFrom: string; leftUntracked?: number }>;
   /** The task directory's repositories as they left the source host: a move back returns each into its copy while it is unchanged. */
   leftCopies: LeftCopy[];
+  /** The transfer files of the pieces the new session sets up itself, by their folder's number: they outlive the move (pack-cleanup.ts). */
+  waiting: string[];
 }
 
 /** A repository the move left on its source host, as it was packed (its HEAD and workPrint). */
 export interface LeftCopy { path: string; head: string; print?: string }
+
+/** In a piece's line (Task.engine_switch.moved) when the target did not set it up; pack-cleanup.ts reads it there. */
+export const NOT_SET_UP = 'NOT set up yet';
 
 export class TaskWorkError extends Error {
   constructor(message: string, readonly status: number, readonly code: string) {
@@ -379,6 +384,7 @@ async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
     ...(ownRoot && cwdPiece?.piece.source === ownRoot ? { ownRootMoved: ownRoot } : {}),
     // Only a whole move clears anything: every piece set up on the target.
     clearable: pieces.every((p) => p.applied) ? clearable : [],
+    waiting: pieces.flatMap((p, i) => (p.applied ? [] : [String(i)])),
     leftCopies: packed.filter((p) => p.piece.kind === 'repo' && p.pack.meta.kind === 'git' && p.pack.meta.head)
       .map((p) => ({ path: p.piece.source, head: p.pack.meta.head!, ...(p.pack.meta.print ? { print: p.pack.meta.print } : {}) })),
   };
@@ -446,7 +452,7 @@ export function describeMovedWork(pieces: readonly MovedPiece[], cleanRepos: Mov
       if (p.untracked) what.push(`${p.untracked} untracked file${p.untracked === 1 ? '' : 's'}`);
     }
     const from = p.kind === 'checkout' ? `${p.source} (a shared checkout: only this task's own files)` : p.source;
-    lines.push(`${from} -> ${p.dest}${p.into ? ' (back in the folder it left there)' : ''}: ${what.join(', ')}${p.applied ? '' : `; NOT set up yet (${p.error ?? 'the target host\'s Walnut server cannot'}), the new session does it`}.`);
+    lines.push(`${from} -> ${p.dest}${p.into ? ' (back in the folder it left there)' : ''}: ${what.join(', ')}${p.applied ? '' : `; ${NOT_SET_UP} (${p.error ?? 'the target host\'s Walnut server cannot'}), the new session does it`}.`);
     if (p.setAside) lines.push(`  The uncommitted files ${p.dest} still held from when the work left are kept in a git stash there (git stash list).`);
     if (p.intoRefused) lines.push(`  ${p.intoRefused.dest} stayed as it was (${p.intoRefused.why}); this work is in ${p.dest}.`);
     if (p.leftOut) {

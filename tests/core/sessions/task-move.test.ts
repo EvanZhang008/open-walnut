@@ -368,6 +368,14 @@ async function taskInSharedCheckout(): Promise<{ taskId: string; sid: string; cl
   return { taskId: task.id, sid, clone };
 }
 
+/** The files a move's folder on `host` holds, by path under the folder. */
+async function moveFiles(host: string, switchId: string): Promise<string[]> {
+  const { transfersDir } = await import('../../../src/core/transfer/workspace.js');
+  const dir = path.join(transfersDir(host).replace(/^~/, W.homes[host]!), switchId.replace(/^es-/, 'xf-'));
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(dir, path.join(e.parentPath, e.name))).sort();
+}
+
 describe('task_move', () => {
   it('keeps the task and its conversation, and carries exactly its own work', async () => {
     const { taskId, sid, clone } = await taskInSharedCheckout();
@@ -426,6 +434,10 @@ describe('task_move', () => {
     const { resolveTaskLaunchReadOnly } = await import('../../../src/core/sessions/task-launch-plan.js');
     const fresh = await resolveTaskLaunchReadOnly(moved, { taskIdPrefix: taskId, source: 'fixture' });
     expect(fresh).toMatchObject({ host: 'cloud', cwd: dest });
+    // Its packs leave both hosts once it is done, and the moved repository needs none of them (2026-12-26: 1 GB stayed).
+    await vi.waitFor(async () => expect([await moveFiles('__local__', res.switchId), await moveFiles('cloud', res.switchId)]).toEqual([[], []]));
+    git(dest, ['fsck', '--full']);
+    expect(git(dest, ['show', 'HEAD:b.txt'])).toBeTruthy();
   }, 120_000);
 
   it('a task that worked IN the shared checkout carries only the files its session changed there', async () => {
@@ -452,6 +464,9 @@ describe('task_move', () => {
     const backups = fs.readdirSync(`${W.homes.__local__}/tasks/${taskId}/moved-out`);
     expect(backups).toHaveLength(1);
     expect(fs.readdirSync(`${W.homes.__local__}/tasks/${taskId}/moved-out/${backups[0]}`)).toContain('untracked.tgz');
+    // The backup is a copy of its own: the pack it was made from leaves the old host after it.
+    await vi.waitFor(async () => expect(await moveFiles('__local__', res.switchId)).toEqual([]));
+    expect(fs.statSync(`${W.homes.__local__}/tasks/${taskId}/moved-out/${backups[0]}/untracked.tgz`).size).toBeGreaterThan(0);
     // Never another writer's files.
     expect(fs.readFileSync(path.join(shared, 'a.txt'), 'utf8')).toBe('FOREIGN edit\n');
     expect(fs.existsSync(path.join(shared, 'foreign.txt'))).toBe(true);
@@ -946,6 +961,12 @@ describe('task_move', () => {
     expect(W.starts[0]).toMatchObject({ cwd: destTaskDir });
     expect(fs.existsSync(destTaskDir)).toBe(true);
     expect(String(W.starts[0].message)).toContain(`mkdir -p ${destTaskDir}/marina`);
+    // Its steps read the packs on the new host, so those stay, past any sweep while the task is open.
+    await vi.waitFor(async () => expect(await moveFiles('__local__', res.switchId)).toEqual([]));
+    expect((await moveFiles('cloud', res.switchId)).filter((f) => f.endsWith('meta.json'))).toHaveLength(2);
+    const { moveFilesOn } = await import('../../../src/core/transfer/pack-cleanup.js');
+    const now = await getTask(taskId);
+    expect([moveFilesOn(now.engine_switch!, now, 'cloud'), moveFilesOn(now.engine_switch!, now, '__local__')]).toEqual(['waiting', 'settled']);
   }, 120_000);
 
   it('a failed start puts the task back on its host; the copy stays for a retry', async () => {

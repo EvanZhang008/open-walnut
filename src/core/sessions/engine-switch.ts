@@ -997,6 +997,13 @@ async function handOver(
     carriedTurns: prepared.carried.carriedTurns, trimmedTurns: prepared.carried.trimmedTurns,
     tokens: prepared.carried.tokens, budget: prepared.carried.budgetTokens, source: prepared.source, movedRequests, heldRows: held.length,
   });
+  // The work is set up there and backed up here: what carried it leaves both hosts, in its own time.
+  if (state.move && prepared.clearable) {
+    const { waiting } = prepared.clearable;
+    void import('../transfer/pack-cleanup.js').then((m) => m.releaseMove({
+      moveId: `xf-${state.id.replace(/^es-/, '')}`, sourceHost: normalizeHost(old.host), targetHost: host, waiting,
+    })).catch(() => { /* the sweep's */ });
+  }
   // Rows that rode the switch (queue_rides) waited for no turn of the old session: the new one takes them now.
   if (state.queue_rides && held.length) {
     const { bus, EventNames } = await import('../event-bus.js');
@@ -1023,7 +1030,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   }
   let moveMeta: NonNullable<Parameters<typeof renderCarriedContext>[1]['move']> | undefined;
   let moved: string[] | undefined;
-  let clearable: Pick<import('../transfer/task-work.js').MovedWork, 'clearable'> | undefined;
+  let clearable: Pick<import('../transfer/task-work.js').MovedWork, 'clearable' | 'waiting'> | undefined;
   let leftCopies: import('../transfer/task-work.js').LeftCopy[] | undefined;
   const { isLaunchReady } = await import('../workspaces/decisions.js');
   const ws = state.move && task.workspace && isLaunchReady(task.workspace) && !task.workspace.left && normalizeHost(task.workspace.host) === oldHost ? task.workspace : undefined;

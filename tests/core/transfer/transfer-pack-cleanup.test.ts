@@ -26,7 +26,10 @@ vi.mock('../../../src/core/hosts/host-profile.js', () => ({
   readHostProfile: async () => null, recordReach: async () => {}, repoKey: () => 'k',
 }))
 
-const { TRANSFER_ENTRY, copyPack, dropSourcePack, pruneLocalTransfers, transfersDir } = await import('../../../src/core/transfer/workspace.js')
+vi.mock('../../../src/core/task-manager.js', () => ({ taskStoreSnapshot: async () => [] }))
+
+const { TRANSFER_ENTRY, copyPack, dropSourcePack, transfersDir } = await import('../../../src/core/transfer/workspace.js')
+const { pruneLocalTransfers } = await import('../../../src/core/transfer/pack-cleanup.js')
 
 const DAY = 86_400_000
 const SRC = path.resolve(__dirname, '../../../src')

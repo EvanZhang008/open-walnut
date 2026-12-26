@@ -33,33 +33,9 @@ export function transfersDir(host: string): string {
   return host === LOCAL_HOST ? `${WALNUT_HOME.replace(/\/+$/, '')}-transfers` : '~/.open-walnut-transfers';
 }
 
-const KEEP_TRANSFER_FILES_MS = 7 * 24 * 3600_000;
-
 /** A transfer folder's name: a transfer's `xf-<uuid>` or a start placement's
  *  `xf-place-<task id head>-<base36 time>` (start-placement.ts). */
 export const TRANSFER_ENTRY = /^xf-(?:[0-9a-f-]+|place-[0-9a-z-]+)$/;
-
-/** Remove this machine's transfer files older than a week (the new session has
- *  long applied them). Only transfer entries (TRANSFER_ENTRY), never anything else
- *  in the folder, and never a private transcript stage (an `.attempt` inside): a
- *  transfer that did not finish keeps its stage until someone decides about it.
- *  Runs with every task-dir sweep (task-dir-sweep.ts), not only when a transfer
- *  starts: 2026-11-14 the Mac held 14.8 GB of them, placement packs never swept. */
-export async function pruneLocalTransfers(now = Date.now()): Promise<number> {
-  const fsp = await import('node:fs/promises');
-  const dir = transfersDir(LOCAL_HOST);
-  const names = await fsp.readdir(dir).catch(() => [] as string[]);
-  let removed = 0;
-  for (const name of names) {
-    if (!TRANSFER_ENTRY.test(name)) continue;
-    const stat = await fsp.stat(path.join(dir, name)).catch(() => null);
-    if (!stat || now - stat.mtimeMs < KEEP_TRANSFER_FILES_MS) continue;
-    if (await fsp.lstat(path.join(dir, name, '.attempt')).then(() => true, (e: NodeJS.ErrnoException) => e.code !== 'ENOENT')) continue;
-    await removeTree(path.join(dir, name)).catch(() => {});
-    removed++;
-  }
-  return removed;
-}
 
 export interface MovedWorkspace {
   meta: PackMeta;
@@ -135,9 +111,9 @@ export async function copyPack(pack: PackReply, opts: { sourceHost: string; targ
   return { meta: pack.meta, bundleDir, files: pack.files.map((f) => f.name), route: 'relay', bytes };
 }
 
-/** The source host's pack folder: `<transfers dir>/<entry>/pack` or `<entry>/<n>/pack`,
+/** A pack folder: `<transfers dir>/<entry>/pack` or `<entry>/<n>/pack`,
  *  or a resent pack's `…/pack-again-<n>` (transfer-errors.ts). */
-const SOURCE_PACK = /-transfers\/xf-[^/]+\/(?:\d+\/)?pack(?:-again-\d+)?$/;
+const PACK_DIR = /-transfers\/xf-[^/]+\/(?:\d+\/)?pack(?:-again-\d+)?$/;
 
 /**
  * Once every file of a pack sits on another host, checked by its sha256, the
@@ -145,21 +121,28 @@ const SOURCE_PACK = /-transfers\/xf-[^/]+\/(?:\d+\/)?pack(?:-again-\d+)?$/;
  * now instead of keeping it a week (2026-11-14: 293 such packs, 9.4 GB, filled
  * the Mac while the copies on the target were long applied). Only a caller that
  * never reads the source pack again asks for it (copyPack's dropSource): a task
- * move (task-work.ts) keeps its packs as the backup clearMovedCopies restores
- * from. Same host, or the same folder: the pack is the one the target applies,
- * so it stays. Best effort: a miss waits for pruneLocalTransfers on this machine.
+ * move (task-work.ts) keeps its packs until it is done, as the backup clearMovedCopies
+ * restores from (then releaseMove, pack-cleanup.ts). Same host, or the same folder: the
+ * pack is the one the target applies, so it stays. Best effort: a miss waits for
+ * pruneLocalTransfers on this machine.
  */
 export async function dropSourcePack(outDir: string, opts: { sourceHost: string; targetHost: string; bundleDir?: string }): Promise<boolean> {
-  if (opts.sourceHost === opts.targetHost || outDir === opts.bundleDir || !SOURCE_PACK.test(outDir)) return false;
+  if (opts.sourceHost === opts.targetHost || outDir === opts.bundleDir) return false;
+  return dropPack(opts.sourceHost, outDir);
+}
+
+/** Remove one pack folder on `host` that nothing reads any more. Best effort; anything not named as a pack is refused. */
+export async function dropPack(host: string, dir: string): Promise<boolean> {
+  if (!PACK_DIR.test(dir)) return false;
   try {
     const { DaemonFileReader } = await import('../daemon-file-reader.js');
-    await new DaemonFileReader(opts.sourceHost).removePath(outDir, true, 60_000);
+    await new DaemonFileReader(host).removePath(dir, true, 60_000);
     return true;
   } catch (err) {
     // A stopping server leaves it to the sweep too, without a line that reads like a host fault.
     if (interruptedByShutdown(err)) return false;
-    log.session.info('transfer: the source copy of a moved pack stays until the transfers prune', {
-      host: opts.sourceHost, dir: outDir, error: err instanceof Error ? err.message : String(err),
+    log.session.info('transfer: a pack nothing reads stays until the transfers prune', {
+      host, dir, error: err instanceof Error ? err.message : String(err),
     });
     return false;
   }

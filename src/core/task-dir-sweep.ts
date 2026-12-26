@@ -475,17 +475,18 @@ export function sweepTaskDirsNow(opts: { lowDisk?: boolean } = {}): Promise<Swee
 
 /** What can be rebuilt on this machine, and nothing on another. */
 async function lowDiskRound(): Promise<SweepRow[]> {
-  const [rows, , , workspaceBuilds] = await Promise.all([sweepTaskDirsOnce({ lowDisk: true, localOnly: true }), pruneTransfersQuietly(), compactDataCopiesQuietly(), pruneKeptWorkspaceBuildsQuietly(true)])
+  const [rows, , , workspaceBuilds] = await Promise.all([sweepTaskDirsOnce({ lowDisk: true, localOnly: true }), pruneTransfersQuietly(true), compactDataCopiesQuietly(), pruneKeptWorkspaceBuildsQuietly(true)])
   const [here] = rows
   if (workspaceBuilds === null) (here.notFinished ??= []).push('kept workspaces')
   else if (workspaceBuilds > 0) here.workspaceBuilds = workspaceBuilds
   return rows
 }
 
-async function pruneTransfersQuietly(): Promise<void> {
+/** What finished moves left in the transfers folders; `here`: this machine's alone. */
+async function pruneTransfersQuietly(here = false): Promise<void> {
   try {
-    const { pruneLocalTransfers } = await import('./transfer/workspace.js')
-    const removed = await pruneLocalTransfers()
+    const { pruneLocalTransfers, pruneTransfers } = await import('./transfer/pack-cleanup.js')
+    const removed = await (here ? pruneLocalTransfers() : pruneTransfers())
     if (removed) log.session.info('task-dir sweep: removed old transfer packs', { removed })
   } catch { /* next round */ }
 }

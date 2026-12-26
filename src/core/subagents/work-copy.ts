@@ -63,7 +63,7 @@ interface PlaceOptions { runId: string; fromHost: string; fromCwd: string; toHos
 
 async function place(o: PlaceOptions): Promise<WorkCopy> {
   const client = await import('../transfer/daemon-transfer-client.js')
-  const { transfersDir, copyPack } = await import('../transfer/workspace.js')
+  const { transfersDir, copyPack, dropPack } = await import('../transfer/workspace.js')
   const { packAgainstTarget, setUpFrom } = await import('../transfer/target-base.js')
   const { cloneUrlOf, unmovableFolder } = await import('../transfer/task-work.js')
   const { readHostProfile, repoKey } = await import('../hosts/host-profile.js')
@@ -157,6 +157,8 @@ async function place(o: PlaceOptions): Promise<WorkCopy> {
     const out = `${runAbs}/out`
     await reader.ensureDir(out)
     await dropSrc()
+    // Every piece is set up: the packs would hold their size again for as long as the run stays open.
+    if (pieces.length) void dropPack(o.toHost, `${runAbs}/pack`)
     const start = pieces.length === 1 && pieces[0]!.rel && relCwd && !relCwd.startsWith('..') ? `${workAbs}/${pieces[0]!.rel}/${relCwd}` : pieces.length === 1 && pieces[0]!.rel ? `${workAbs}/${pieces[0]!.rel}` : workAbs
     return { host: o.toHost, runDir: runAbs, cwd: start, outDir: out, lines }
   } catch (err) {

@@ -121,7 +121,7 @@ describe('the low-disk round the auto-fix asks for', () => {
     vi.doMock('../../../src/providers/daemon-connection.js', () => ({ listConnectedDaemonsByHost: () => new Map([['cloud', [conn('cloud')]], ['__local__', [conn('__local__')]]]) }))
     vi.doMock('../../../src/core/subagents/left-runs.js', () => ({ sweepLeftRuns: async () => { calls.push('left-runs') } }))
     vi.doMock('../../../src/core/subagents/registry.js', () => ({ isLightSubagentLive: () => false }))
-    vi.doMock('../../../src/core/transfer/workspace.js', () => ({ pruneLocalTransfers: async () => 0 }))
+    vi.doMock('../../../src/core/transfer/pack-cleanup.js', () => ({ pruneLocalTransfers: async () => 0, pruneTransfers: async () => { calls.push('transfers'); return 0 } }))
     vi.doMock('../../../src/core/data-copy-compact.js', () => ({ compactDataCopies: async () => [] }))
     vi.doMock('../../../src/core/workspaces/build-prune.js', () => ({ pruneKeptWorkspaceBuilds: async (o: { onlyHost?: string }) => { calls.push(`workspaces:${o.onlyHost ?? 'every host'}`); return [] } }))
     try {
@@ -138,7 +138,7 @@ describe('the low-disk round the auto-fix asks for', () => {
       await all
     } finally {
       release()
-      for (const m of ['providers/daemon-connection', 'core/subagents/left-runs', 'core/subagents/registry', 'core/transfer/workspace', 'core/data-copy-compact', 'core/workspaces/build-prune']) vi.doUnmock(`../../../src/${m}.js`)
+      for (const m of ['providers/daemon-connection', 'core/subagents/left-runs', 'core/subagents/registry', 'core/transfer/pack-cleanup', 'core/data-copy-compact', 'core/workspaces/build-prune']) vi.doUnmock(`../../../src/${m}.js`)
       vi.resetModules()
     }
   })
