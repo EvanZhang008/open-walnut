@@ -966,7 +966,7 @@ describe('task_move', () => {
     expect((await moveFiles('cloud', res.switchId)).filter((f) => f.endsWith('meta.json'))).toHaveLength(2);
     const { moveFilesOn } = await import('../../../src/core/transfer/pack-cleanup.js');
     const now = await getTask(taskId);
-    expect([moveFilesOn(now.engine_switch!, now, 'cloud'), moveFilesOn(now.engine_switch!, now, '__local__')]).toEqual(['waiting', 'settled']);
+    expect([moveFilesOn(now.engine_switch!, now, new Set(['cloud'])), moveFilesOn(now.engine_switch!, now, new Set(['__local__']))]).toEqual(['waiting', 'settled']);
   }, 120_000);
 
   it('a failed start puts the task back on its host; the copy stays for a retry', async () => {

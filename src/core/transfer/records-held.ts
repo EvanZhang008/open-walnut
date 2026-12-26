@@ -9,8 +9,8 @@ import { LOCAL_HOST } from './planner.js';
 
 const TRANSCRIPT = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$/;
 
-/** The names in `dir` (`<sid>.jsonl`, `<sid>`) that another place holds whole. Pictures and task lists are never named: nothing here can tell. */
-export async function carriedRecordsHeld(dir: string): Promise<Set<string>> {
+/** The names in `dir` (`<sid>.jsonl`, `<sid>`) that another place holds whole. Pictures and task lists are never named: nothing here can tell. No host is asked after `askBy` (epoch ms). */
+export async function carriedRecordsHeld(dir: string, askBy: number): Promise<Set<string>> {
   const fsp = await import('node:fs/promises');
   const held = new Set<string>();
   const names = await fsp.readdir(dir);
@@ -28,6 +28,7 @@ export async function carriedRecordsHeld(dir: string): Promise<Set<string>> {
       }
     }
     for (const host of hosts) {
+      if (Date.now() >= askBy) return held;
       if (!await holds(host, sid, files).catch(() => false)) continue;
       for (const n of [`${sid}.jsonl`, sid]) if (names.includes(n)) held.add(n);
       break;

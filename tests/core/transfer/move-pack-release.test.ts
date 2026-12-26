@@ -43,6 +43,9 @@ vi.mock('../../../src/core/transfer/daemon-transfer-client.js', () => ({
 }))
 vi.mock('../../../src/providers/daemon-connection.js', () => ({ listConnectedDaemonsByHost: () => new Map([...hosts.keys()].map((h) => [h, []])) }))
 let tasks: unknown[] = []
+let twins: string[] = []
+vi.mock('../../../src/core/hosts/daemon-twins.js', () => ({ sameDaemonAliases: async (host: string) => (twins.includes(host) ? twins : [host]) }))
+vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({}) }))
 vi.mock('../../../src/core/task-manager.js', () => ({ taskStoreSnapshot: async () => tasks }))
 let runs: Array<{ dirs: Array<{ host: string; dir: string }> }> = []
 vi.mock('../../../src/core/subagents/left-runs.js', () => ({ listLeftRuns: () => runs }))
@@ -79,12 +82,12 @@ const has = (...rel: string[]) => fs.existsSync(at(...rel))
 const line = (applied: boolean) => describeMovedWork([{ kind: 'repo', source: '/a', dest: '/b', applied, bytes: 1, branch: 'main' }], [])
 /** The task's record of the move. */
 function record(sw: Record<string, unknown>, task: Record<string, unknown> = {}): void {
-  tasks = [{ id: 't', phase: 'IN_PROGRESS', engine_switch: { id: `es-${ID}`, state: 'done', move: true, from_host: 'devbox', to: { engine: 'claude' }, moved: line(true), ...sw }, ...task }]
+  tasks = [{ id: 't', phase: 'IN_PROGRESS', engine_switch: { id: `es-${ID}`, state: 'done', move: true, from_host: 'devbox', to: { engine: 'claude', host: '__local__' }, moved: line(true), ...sw }, ...task }]
 }
 
 beforeEach(() => {
   expect(LOCAL).not.toBe(path.join(process.env.HOME ?? '', '.open-walnut-transfers'))
-  hosts.clear(); removed.length = 0; tasks = []; runs = []; flags.ephemeral = false
+  hosts.clear(); removed.length = 0; tasks = []; runs = []; twins = []; flags.ephemeral = false
 })
 afterEach(() => { fs.rmSync(at(), { recursive: true, force: true }) })
 
@@ -121,12 +124,22 @@ describe('a move that is done', () => {
     expect(hosts.get('devbox')!.files.size).toBe(0)
   })
 
-  it('removes nothing under a name that is not a move, or on one host', async () => {
+  it('removes nothing under a name that is not a move', async () => {
     there({ [`${REMOTE}/${MOVE}/0/pack/repo.bundle`]: 1 })
     expect(await releasePieces('devbox', '..')).toBe(0)
     expect(await releasePieces('devbox', `${MOVE}/../x`)).toBe(0)
-    await releaseMove({ moveId: MOVE, sourceHost: 'devbox', targetHost: 'devbox', waiting: [] })
     expect(removed).toEqual([])
+  })
+
+  it('two names of one machine: the shared folder keeps what the new session still sets up', async () => {
+    twins = ['devbox', 'devbox-net']
+    there({ [`${REMOTE}/${MOVE}/0/pack/repo.bundle`]: 1, [`${REMOTE}/${MOVE}/1/pack/repo.bundle`]: 1 })
+    hosts.set('devbox-net', hosts.get('devbox')!)
+    await releaseMove({ moveId: MOVE, sourceHost: 'devbox', targetHost: 'devbox-net', waiting: ['0'] })
+    expect([...hosts.get('devbox')!.files.keys()]).toEqual([`${REMOTE}/${MOVE}/0/pack/repo.bundle`])
+    record({ to: { engine: 'claude', host: 'devbox-net' }, moved: line(false) })
+    await pruneTransfers()
+    expect(hosts.get('devbox')!.files.size).toBe(1)
   })
 
   it('an isolated server never reaches into another host in a sweep', async () => {
@@ -148,14 +161,16 @@ describe('what the task records of a move says of its files', () => {
     ['an engine switch, not a move', { move: undefined }, open, undefined, undefined],
     ['done, all set up', {}, open, 'settled', 'settled'],
     ['done, a piece left to the session', { moved: line(false) }, open, 'waiting', 'settled'],
-    ['the same, its task just complete', { moved: line(false) }, { phase: 'COMPLETE', completed_at: new Date().toISOString() }, undefined, 'settled'],
+    ['the same, its task just complete', { moved: line(false) }, { phase: 'COMPLETE', completed_at: new Date().toISOString() }, 'waiting', 'settled'],
+    ['the same, complete at an unknown time', { moved: line(false) }, { phase: 'COMPLETE' }, 'waiting', 'settled'],
+    ['done by a boot after a restart, which does not know what was set up', { moved: undefined }, open, 'waiting', 'settled'],
     ['the same, complete for a week', { moved: line(false) }, { phase: 'COMPLETE', completed_at: new Date(Date.now() - 8 * DAY).toISOString() }, 'settled', 'settled'],
   ])('%s', (_name, over, task, onNew, onOld) => {
-    expect(moveFilesOn(sw(over), task as never, '__local__')).toBe(onNew)
-    expect(moveFilesOn(sw(over), task as never, 'devbox')).toBe(onOld)
+    expect(moveFilesOn(sw(over), task as never, new Set(['__local__']))).toBe(onNew)
+    expect(moveFilesOn(sw(over), task as never, new Set(['devbox']))).toBe(onOld)
   })
   it('says nothing of a third host', () => {
-    expect(moveFilesOn(sw({}), open as never, 'third')).toBeUndefined()
+    expect(moveFilesOn(sw({}), open as never, new Set(['third']))).toBeUndefined()
   })
 })
 
@@ -171,6 +186,8 @@ describe('the sweep of this machine', () => {
   it.each([
     ['a move cut by a restart', () => record({ state: 'switching' })],
     ['a piece the session still sets up', () => record({ moved: line(false) })],
+    ['a piece not set up, its task completed today', () => record({ moved: line(false) }, { phase: 'COMPLETE', completed_at: new Date().toISOString() })],
+    ['a move whose record a boot finished', () => record({ moved: undefined })],
     ['a subagent run still in the ledger', () => { runs = [{ dirs: [{ host: '__local__', dir: at() }] }] }],
   ])('keeps %s past the week', async (_name, given) => {
     here({ '0/pack/repo.bundle': 'x', 'work/a': 'x' }, 9)
@@ -210,6 +227,15 @@ describe('the sweep of this machine', () => {
     expect(await pruneLocalTransfers()).toBe(0)
   })
 
+  it('a low disk\'s round asks no host: the packs go, the records stay for the everyday round', async () => {
+    here(records, 8)
+    there({ [`${FOLDER}/${SID}.jsonl`]: 9, [`${FOLDER}/${SID}/subagents/agent-1.jsonl`]: 3 })
+    expect(await pruneLocalTransfers({ hereOnly: true })).toBe(1)
+    expect(fs.readdirSync(at())).toEqual(['claude'])
+    await pruneLocalTransfers()
+    expect(has()).toBe(false)
+  })
+
   it('keeps pictures the conversation named: no original of them is known', async () => {
     here({ ...records, 'claude/images/1-shot.png': 'x' }, 8)
     there({ [`${FOLDER}/${SID}.jsonl`]: 4, [`${FOLDER}/${SID}/subagents/agent-1.jsonl`]: 3 })
@@ -224,7 +250,7 @@ describe('everything Walnut puts in a transfers folder has someone who takes it 
     'core/transfer/workspace.ts': 'names the folder only',
     'core/transfer/pack-cleanup.ts': 'removes only',
     'core/transfer/task-work.ts': 'releaseMove once the move is done (engine-switch.ts), else pruneTransfers',
-    'core/transfer/engine-records.ts': 'pruneLocalTransfers after a week, once another place holds the records',
+    'core/transfer/engine-records.ts': 'this machine: pruneLocalTransfers after a week, once another place holds the records; another host: nobody',
     'core/subagents/work-copy.ts': 'dropPack once set up; the folder with the run (removeWorkCopy, left-runs.ts)',
     'core/sessions/start-placement.ts': 'dropDir on both hosts; this machine\'s week for a miss',
     'core/sessions/engine-switch-io.ts': 'nothing: transcript.md, a few MB, is what the task\'s sessions are pointed at',

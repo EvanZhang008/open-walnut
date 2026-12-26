@@ -15,6 +15,8 @@
  * move, on every connected host. This machine's folders older than a week go as before, except what may be
  * the only copy or still be read: a move under way, a piece its session still has to set up, a subagent run
  * in the ledger, and the engine's records (`claude/`, engine-records.ts) unless another place holds them.
+ * On another host nothing goes by age: files no task's record names (a failed move, one whose task moved
+ * again before the sweep) and the carried records stay there.
  */
 import path from 'node:path';
 import { log } from '../../logging/index.js';
@@ -35,20 +37,30 @@ export type MoveFiles =
   | 'moving'
   /** Every pack here is a copy nothing reads. */
   | 'settled'
-  /** The new session still has a piece to set up from here. */
+  /** The new session still has, or may have, a piece to set up from here. */
   | 'waiting';
 
-/** The move's files on `host`, by the task's record of it; undefined when the record says nothing (it failed, or a later switch took its place). */
-export function moveFilesOn(sw: EngineSwitchState, task: Pick<Task, 'phase' | 'completed_at'>, host: string, now = Date.now()): MoveFiles | undefined {
+/**
+ * The move's files on the machine known by `names` (one machine can have two aliases, and then one folder), by the
+ * task's record of it; undefined when the record says nothing: the move failed, or another host's.
+ */
+export function moveFilesOn(sw: EngineSwitchState, task: Pick<Task, 'phase' | 'completed_at'>, names: ReadonlySet<string>, now = Date.now()): MoveFiles | undefined {
   if (!sw.move) return undefined;
   if (sw.state === 'pending' || sw.state === 'switching') return 'moving';
   if (sw.state !== 'done') return undefined;
-  if (sw.from_host !== undefined && normalizeHost(sw.from_host) === host) return 'settled';
-  if (normalizeHost(sw.to.host) !== host) return undefined;
-  if (!sw.moved?.some((line) => line.includes(NOT_SET_UP))) return 'settled';
-  if (task.phase !== 'COMPLETE') return 'waiting';
-  // Its session is through: a week on, nothing sets the piece up any more.
-  return now - Date.parse(task.completed_at ?? '') >= KEEP_TRANSFER_FILES_MS ? 'settled' : undefined;
+  // The new host first: when both names are one machine, its rule is the one that keeps.
+  if (!names.has(normalizeHost(sw.to.host))) return sw.from_host !== undefined && names.has(normalizeHost(sw.from_host)) ? 'settled' : undefined;
+  // No lines at all: a boot finished the record of a move a restart cut (engine-switch-watch.ts), which does not know.
+  if (sw.moved && !sw.moved.some((line) => line.includes(NOT_SET_UP))) return 'settled';
+  // A week after its task is complete nothing sets the piece up any more.
+  return task.phase === 'COMPLETE' && now - Date.parse(task.completed_at ?? '') >= KEEP_TRANSFER_FILES_MS ? 'settled' : 'waiting';
+}
+
+/** Every alias of the machine `host` names, itself included. */
+async function namesOf(host: string): Promise<Set<string>> {
+  const { getConfig } = await import('../config-manager.js');
+  const { sameDaemonAliases } = await import('../hosts/daemon-twins.js');
+  return new Set([host, ...await sameDaemonAliases(host, await getConfig())]);
 }
 
 /** A folder's entries: null when it could not be read or is not there. */
@@ -91,9 +103,12 @@ export async function releasePieces(host: string, moveId: string, keep: readonly
  * session sets up itself, by number. Best effort: what stays is the sweep's (pruneTransfers).
  */
 export async function releaseMove(move: { moveId: string; sourceHost: string; targetHost: string; waiting: readonly string[] }): Promise<void> {
-  if (move.sourceHost === move.targetHost) return;
-  for (const [host, keep] of [[move.sourceHost, []], [move.targetHost, move.waiting]] as const) {
+  for (const host of [move.sourceHost, move.targetHost]) {
     try {
+      const target = host === move.targetHost;
+      // Two aliases of one machine share the folder: only the new host's rule holds there.
+      if (!target && (await namesOf(host)).has(move.targetHost)) continue;
+      const keep = target ? move.waiting : [];
       const removed = await releasePieces(host, move.moveId, keep);
       if (removed) log.session.info('task move: its packs left the host', { moveId: move.moveId, host, removed, kept: keep.length });
     } catch (err) {
@@ -105,9 +120,10 @@ export async function releaseMove(move: { moveId: string; sourceHost: string; ta
 
 async function movesOn(host: string): Promise<Map<string, MoveFiles>> {
   const { taskStoreSnapshot } = await import('../task-manager.js');
+  const names = await namesOf(host);
   const moves = new Map<string, MoveFiles>();
   for (const t of await taskStoreSnapshot()) {
-    const files = t.engine_switch && moveFilesOn(t.engine_switch, t, host);
+    const files = t.engine_switch && moveFilesOn(t.engine_switch, t, names);
     if (files) moves.set(`xf-${t.engine_switch!.id.replace(/^es-/, '')}`, files);
   }
   return moves;
@@ -130,13 +146,22 @@ export async function pruneTransfers(): Promise<number> {
   return removed;
 }
 
-/** This machine's transfers folder (rules above). A private transcript stage (an `.attempt` inside) stays until someone decides about it. Answers how many folders lost files. */
-export async function pruneLocalTransfers(now = Date.now()): Promise<number> {
+/** How long one round may start asking hosts whether they hold a carried conversation; what it did not reach waits for the next. */
+const ASK_MS = 60_000;
+
+/**
+ * This machine's transfers folder (rules above). A private transcript stage (an `.attempt` inside) stays until
+ * someone decides about it. `hereOnly` (a low disk's round) asks no other host, so the carried records stay.
+ * Answers how many folders lost files.
+ */
+export async function pruneLocalTransfers(opts: { hereOnly?: boolean } = {}): Promise<number> {
+  const now = Date.now();
+  const askBy = opts.hereOnly ? 0 : now + ASK_MS;
   const fsp = await import('node:fs/promises');
   const dir = transfersDir(LOCAL_HOST);
   const names = (await fsp.readdir(dir).catch(() => [] as string[])).filter((n) => TRANSFER_ENTRY.test(n));
   if (names.length === 0) return 0;
-  // Unreadable tasks or ledger: this throws, and nothing goes on a guess.
+  // Unreadable tasks: this throws, and nothing goes on a guess.
   const moves = await movesOn(LOCAL_HOST);
   const { listLeftRuns } = await import('../subagents/left-runs.js');
   const runs = new Set(listLeftRuns().flatMap((r) => r.dirs.map((d) => path.posix.basename(d.dir))));
@@ -149,19 +174,19 @@ export async function pruneLocalTransfers(now = Date.now()): Promise<number> {
     if (!stat) continue;
     if (await fsp.lstat(path.join(at, '.attempt')).then(() => true, (e: NodeJS.ErrnoException) => e.code !== 'ENOENT')) continue;
     let gone = files === 'settled' ? await releasePieces(LOCAL_HOST, name).catch(() => 0) : 0;
-    if (now - stat.mtimeMs >= KEEP_TRANSFER_FILES_MS && files !== 'waiting') gone += await removeOld(at, name).catch(() => 0);
+    if (now - stat.mtimeMs >= KEEP_TRANSFER_FILES_MS && files !== 'waiting') gone += await removeOld(at, name, askBy).catch(() => 0);
     if (gone) removed++;
   }
   return removed;
 }
 
 /** A week-old folder goes whole, or all but the engine's records in it that no other place is seen to hold. Throws when it cannot tell: then it stays. */
-async function removeOld(at: string, name: string): Promise<number> {
+async function removeOld(at: string, name: string, askBy: number): Promise<number> {
   const fsp = await import('node:fs/promises');
   const { carriedRecordsHeld } = await import('./records-held.js');
   const records = path.join(at, 'claude');
   const all = await fsp.readdir(records).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return [] as string[]; throw e; });
-  const held = all.length ? await carriedRecordsHeld(records) : new Set<string>();
+  const held = all.length ? await carriedRecordsHeld(records, askBy) : new Set<string>();
   const left = all.filter((n) => !held.has(n));
   if (left.length) for (const n of held) await removeTree(path.join(records, n));
   if (left.length === 0) return removeTree(at).then(() => 1);

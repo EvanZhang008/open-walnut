@@ -26,6 +26,7 @@ vi.mock('../../../src/core/hosts/host-profile.js', () => ({
   readHostProfile: async () => null, recordReach: async () => {}, repoKey: () => 'k',
 }))
 
+vi.mock('../../../src/core/hosts/daemon-twins.js', () => ({ sameDaemonAliases: async (h: string) => [h] }))
 vi.mock('../../../src/core/task-manager.js', () => ({ taskStoreSnapshot: async () => [] }))
 
 const { TRANSFER_ENTRY, copyPack, dropSourcePack, transfersDir } = await import('../../../src/core/transfer/workspace.js')

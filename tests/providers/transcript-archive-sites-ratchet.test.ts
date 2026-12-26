@@ -61,6 +61,7 @@ const SITES: Record<string, string> = {
   'src/core/sessions/session-record-recovery.ts': 'daemon fs.* (reads through)',
   'src/core/session-health-monitor.ts': 'findLocalJsonlPath, then its own tail read: live sessions only, which a start made plain',
   'src/core/transfer/daemon-transfer-client.ts': 'fs.find names the path, fs.readRange reads through; restoreTranscriptOn sends transcript.restore for a move',
+  'src/core/transfer/records-held.ts': 'findTranscript, then fs.ls (read through: plain names and sizes), to see whether a carried copy still has its original; no transcript is opened',
   'src/core/transfer/engine-records.ts': 'findTranscript, fs.find, then fs.ls and fs.readRange (read through: plain names and sizes); a moved session\'s raw transcript is copied to the move\'s archive',
   'src/providers/claude-code-session.ts': 'probeSessionPath is fs.stat / fs.find (an archived session counts as there; its start restores it); the rest reads live sessions',
   'src/utils/plan-message.ts': 'readSessionJsonlContent, daemon fs.* (reads through)',

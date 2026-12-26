@@ -110,6 +110,8 @@ const SENDERS: Record<string, { calls: number; kind: Kind; why: string }> = {
   'src/core/sessions/cancel-pending-start.ts': { calls: 3, kind: 'wake-recheck', why: 'cancels a start nobody confirmed, for a task start (a failure asks the caller to retry after the reconnect) and a routine (a lost cancel answers unknown and the retry goes on), each under its caller\'s 8 s deadline' },
   'src/core/sessions/host-work.ts': { calls: 2, kind: 'wake-recheck', why: 'one getState read under 5 s right before an asker is told; a lost one reads as the host cannot be asked' },
   'src/core/task-dir-sweep.ts': { calls: 2, kind: 'wake-recheck', why: 'a six-hourly sweep the host checks dir by dir; a miss waits a round' },
+  'src/core/transfer/pack-cleanup.ts': { calls: 2, kind: 'wake-recheck', why: 'a finished move\'s packs leave a host after the move; a lost listing or removal waits for the next sweep' },
+  'src/core/transfer/records-held.ts': { calls: 2, kind: 'wake-recheck', why: 'a sweep asks whether a host holds a conversation; no answer keeps the copy here' },
   'src/core/transfer/daemon-transfer-client.ts': { calls: 2, kind: 'wake-recheck', why: 'a copy resumes from what the receiver has and retries each part' },
   'src/core/turn-snapshots/service.ts': { calls: 2, kind: 'wake-recheck', why: 'turn reads and a restore a person asks for; a lost one is a 504 they retry' },
   'src/core/turn-snapshots/settings-push.ts': { calls: 2, kind: 'wake-recheck', why: 'settings pushes, sent again on the next connect and on every change' },

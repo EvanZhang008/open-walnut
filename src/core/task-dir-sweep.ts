@@ -486,7 +486,7 @@ async function lowDiskRound(): Promise<SweepRow[]> {
 async function pruneTransfersQuietly(here = false): Promise<void> {
   try {
     const { pruneLocalTransfers, pruneTransfers } = await import('./transfer/pack-cleanup.js')
-    const removed = await (here ? pruneLocalTransfers() : pruneTransfers())
+    const removed = await (here ? pruneLocalTransfers({ hereOnly: true }) : pruneTransfers())
     if (removed) log.session.info('task-dir sweep: removed old transfer packs', { removed })
   } catch { /* next round */ }
 }
