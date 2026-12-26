@@ -94,6 +94,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const asked = await turnEnds(answerOf(AGAIN, '\nFOR_USER_ASK_SAME: different'), answerOf(AGAIN, `\nFOR_USER_ASK_SAME: ${T}`))
     expect(asked).toHaveLength(1)
     for (const says of [T, CARD, 'FOR_USER_ASK_SAME']) expect(asked[0]).toContain(says)
+    // One thing to do with the question, never two: name the card, or say "different".
+    for (const other of ['leave it out', 'it is shown']) expect(asked[0]).not.toContain(other)
     expect(await asking()).toEqual([T])
     expect((await task()).status_report.ask).toBeUndefined()
   })
@@ -140,6 +142,13 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await card()
     expect(await turnEnds(answerOf(AGAIN), null)).toHaveLength(1)
     expect((await task()).status_report.ask).toBe(AGAIN)
+    expect(await asking()).toHaveLength(2)
+  })
+
+  it('its second answer asks it still with its kind cut short and says nothing of the card: nobody read it as the same, so the question is kept and both show', async () => {
+    await card()
+    expect(await turnEnds(answerOf(AGAIN), answerOf(AGAIN).replace('spending: the', 'as said: the'))).toHaveLength(1)
+    expect((await task()).status_report).toMatchObject({ state: 'needs', ask: AGAIN })
     expect(await asking()).toHaveLength(2)
   })
 

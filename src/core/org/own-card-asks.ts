@@ -90,9 +90,9 @@ export async function askAgainBesideOwnCard<R extends StatusReport>(o: {
     if (!cards.length || o.turnRunning?.()) return keep;
     const { repeatAskRetry, sameWordAlone, unsaidAsk } = await import('../ask-repeat.js');
     const line = `Cards of your own threads already wait on his decision: ${named(cards)}. ${ONCE} `
-      + 'If one of them asks this decision, however it is worded, write that card\'s id in FOR_USER_ASK_SAME, whatever you wrote there before: it stays on that card alone. '
+      + 'If one of them asks this decision, however it is worded, keep FOR_USER_ASK and write that card\'s id in FOR_USER_ASK_SAME: it stays on that card alone. '
       + 'If it is another decision than every one of these, FOR_USER_ASK_SAME is "different".';
-    const again = (await o.ask(repeatAskRetry(o.prompt, line, o.answer)).catch(() => '')).trim();
+    const again = (await o.ask(repeatAskRetry(o.prompt, line, o.answer, true)).catch(() => '')).trim();
     const heard = o.turnRunning?.() ? '' : again, read = heard ? o.read(heard) : null;
     log.session.info('own card asks: the status answer asks beside a card of the task that waits on him, asked once more', {
       taskId: o.taskId, sessionId: o.sessionId, cards: cards.map((c) => c.id), said: !read ? 'nothing' : read.same_as ? 'the same' : asksOwn(read) ? 'another' : 'no ask',
@@ -101,7 +101,8 @@ export async function askAgainBesideOwnCard<R extends StatusReport>(o: {
     const { card, apart } = sameWordAlone(heard, read, cards.map((c) => c.id));
     if (card) return { report: { ...o.report, same_as: card } };
     if (apart === 'different' || (apart && unsaidAsk(read))) tell(o.taskId, cards, o.report.ask);
-    else if (read) { if (asksOwn(read)) tell(o.taskId, cards, read.ask); return { report: read, lines: heard }; }
+    // Asked still, with a kind that cannot be read and no word on the cards: nobody read it as one of them, so the first one stands.
+    else if (read && !read.kindless_ask) { if (asksOwn(read)) tell(o.taskId, cards, read.ask); return { report: read, lines: heard }; }
     return keep;
   } catch (err) {
     log.session.debug('own card asks: the turn-end check failed, the answer is kept', { taskId: o.taskId, error: err instanceof Error ? err.message : String(err) });
