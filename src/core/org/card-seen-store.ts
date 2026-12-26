@@ -75,7 +75,7 @@ const storedOf = (v: unknown): StoredMark | null => {
 };
 /** A stored entry of a `how` this release does not know: kept as written. */
 const foreignOf = (v: unknown): boolean => !!v && typeof v === 'object' && typeof (v as { how?: unknown }).how === 'string' && (v as { how?: unknown }).how !== 'acknowledged';
-const publicOf = (m: StoredMark): SeenMark => ({ thread: m.thread, row: m.row, how: m.how, at: m.at, by: m.by });
+const publicOf = (m: StoredMark): SeenMark => ({ thread: m.thread, row: m.row, how: m.how, at: m.at, by: m.by, ...(m.reply ? { reply: true } : {}) });
 const atOf = (m: { at: string }): number => Date.parse(m.at);
 
 /** Each id a card on this node may name, to the thread living here it names now; a thread's own id wins over a `was`. */
@@ -267,9 +267,10 @@ export type Marked = { mark: SeenMark } | { refused: 'unknown_thread' };
 /**
  * An Acknowledge of one card of node `node` by `by`, its thread as the card names it, replacing only
  * that writer's older mark of the card. `threads`: the node's threads, or how to read them (read inside the lock).
+ * `reply`: beside a press that names the card's reply (card-seen.ts SeenMark).
  */
-export async function markCardSeen(node: string, card: CardRef, by: string, threads: ThreadsNow, now = new Date()): Promise<Marked> {
-  const mark: SeenMark = { thread: card.thread, row: card.row, how: 'acknowledged', at: now.toISOString(), by };
+export async function markCardSeen(node: string, card: CardRef, by: string, threads: ThreadsNow, now = new Date(), reply = false): Promise<Marked> {
+  const mark: SeenMark = { thread: card.thread, row: card.row, how: 'acknowledged', at: now.toISOString(), by, ...(reply ? { reply: true } : {}) };
   const key = seenWriterKeyOf(mark);
   return changeStore<Marked>(async (marks) => {
     const ts = await threadsOf(threads);

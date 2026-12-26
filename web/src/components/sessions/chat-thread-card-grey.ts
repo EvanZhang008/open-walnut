@@ -115,7 +115,7 @@ export const EARLIER_WORD = 'Earlier';
 const SEEN_WORDS: Record<Seen, string | undefined> = { acknowledged: undefined, chose: CHOSE_WORD, replied: REPLIED_WORD, read: READ_WORD, nothing: NOTHING_WORD, earlier: EARLIER_WORD };
 
 /** A card's seen mark as the grey reads it: its writer (only his own greys the card) and when the store took it (absent: on its way). */
-export type MarkBy = { by: string; at?: string | undefined };
+export type MarkBy = { by: string; at?: string | undefined; reply?: true | undefined };
 
 /**
  * What greys a card: what he did on it here, and what the store records of it. `mark`: the card's seen
@@ -123,7 +123,8 @@ export type MarkBy = { by: string; at?: string | undefined };
  * store itself (CardSeenRead.since), so no mark of it could have been kept; `boxFiledAt`: when the words of
  * the card's open box were filed (ms; null: no box to read), so a mark he made before it reads that box
  * seen (card-seen.ts replySeen); `noBox`: its reply is still his and no open box of the thread holds it (a newer answer took
- * its place), so his mark of the card stands: it is all a press there wrote before a press named the reply (2026-12-26).
+ * its place), so his mark of the card stands where it is all a press there wrote, before a press named the reply (2026-12-26);
+ * one written beside such a press (`mark.reply`) greys nothing: that reply is unread, so he took the press back.
  */
 export interface CardGreyState { replied: boolean; pressed: boolean; read: boolean; acknowledged: boolean; mark: MarkBy | null; earlier: boolean; boxFiledAt: number | null; noBox: boolean }
 
@@ -151,9 +152,10 @@ export function cardGreyOf(kind: ChatCardKind | null, s: CardGreyState): CardGre
   if (!kind) return null;
   const read = s.pressed || (s.read && s.acknowledged) ? 'acknowledged' : s.read ? 'read' : null;
   const box = SEEN_BY[kind] === 'box' && !s.noBox ? { filedAt: s.boxFiledAt ?? Number.NaN, open: true } : null;
+  const mark = s.noBox && s.mark?.reply ? null : s.mark;
   const seen = kind === 'light'
     ? cardSeen({ replied: s.replied, nothingForHim: true })
-    : replySeen(null, { replied: s.replied, mark: s.mark, read, earlier: s.earlier, box });
+    : replySeen(null, { replied: s.replied, mark, read, earlier: s.earlier, box });
   if (!seen) return null;
   const byMark = seen === 'acknowledged' && !read && !box;
   return { seat: REPLIED_SEATS[kind], word: SEEN_WORDS[seen], replied: seen === 'replied', labelled: seen !== 'nothing', byMark };

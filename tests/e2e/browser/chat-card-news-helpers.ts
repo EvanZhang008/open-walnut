@@ -8,7 +8,7 @@ import { expect, type Page } from '@playwright/test'
 import { api, gates as gatesOf, helperWithThreads, sayDirective } from './card-stream-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
 
-type Served = { id: string; closed?: unknown; messages: Array<{ id: string; text: string; replyTo?: { id: string }; replies?: Array<{ id: string; text: string }> }>; status5: { messages: Record<string, string> } }
+type Served = { id: string; closed?: unknown; ackUndo?: Array<{ at: string; boxes: string[] }>; messages: Array<{ id: string; text: string; replyTo?: { id: string }; replies?: Array<{ id: string; text: string }> }>; status5: { messages: Record<string, string> } }
 
 /** Chats of a spec run stamped `stamp`; `made` takes each one's task to clean up. */
 export function chatsOf(stamp: string, made: string[]) {
@@ -38,8 +38,10 @@ export function chatsOf(stamp: string, made: string[]) {
     /** One more reply of the session, `lines` with the thread's id for `{it}`, sent as one turn. */
     const tell = async (lines: readonly string[], n: number) => say(sayDirective(lines.map((l) => l.replaceAll('{it}', id)), await gate(n)), [])
     const close = () => api('PATCH', `/api/v1/tasks/${taskId}/threads/${id}`, { close: 'dropped' })
+    /** His Undo of his last Acknowledge of the thread, as the Threads page sends it. */
+    const takeBack = async () => { const { at, boxes } = (await thread()).ackUndo!.at(-1)!; await api('PATCH', `/api/v1/tasks/${taskId}/threads/${id}`, { unack: { at, boxes } }) }
     const card = (words: string) => panel.locator('.session-history').getByTestId('chat-thread-card').filter({ hasText: words }).last()
-    return { panel, card, thread, unread, tell, close }
+    return { panel, card, thread, unread, tell, close, takeBack }
   }
   return chatOf
 }

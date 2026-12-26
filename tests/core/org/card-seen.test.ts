@@ -174,6 +174,14 @@ describe('the store of seen marks', () => {
     expect(seenMarkOf(read, { thread: A, row: 'msg-1' })?.by).toBe(HUMAN_BY)
   })
 
+  it('keeps that a mark was written beside a press that named the reply, till he marks the card alone', async () => {
+    const card = { thread: A, row: 'msg-1' }, threads = [thread(A)]
+    await markCardSeen('bed-lead', card, 'human', threads, new Date('2026-12-14T10:00:00.000Z'), true)
+    expect(await cardSeenOf('bed-lead', threads)).toMatchObject([{ ...card, reply: true }])
+    await markCardSeen('bed-lead', card, 'human', threads, new Date('2026-12-14T10:01:00.000Z'))
+    expect((await cardSeenOf('bed-lead', threads)).map((m) => m.reply)).toEqual([undefined])
+  })
+
   it('a session\'s Undo takes off only its own mark; his stays (review r2 S1)', async () => {
     const threads = [thread(A)]
     const at = new Date('2026-12-14T10:00:00.000Z')

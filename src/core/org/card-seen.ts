@@ -37,8 +37,12 @@ export type SeenHow = 'acknowledged' | 'chose' | 'replied' | 'nothing';
 /** One card: its thread (as it is now) and the chat row that drew it (its message id). */
 export interface CardRef { thread: string; row: string }
 
-/** A card's seen mark as the store keeps it: his Acknowledge, when (the server's clock) and by whom ("human" or "task:<id>"). */
-export interface SeenMark extends CardRef { how: 'acknowledged'; at: string; by: string }
+/**
+ * A card's seen mark as the store keeps it: his Acknowledge, when (the server's clock) and by whom ("human" or "task:<id>").
+ * `reply`: written beside a press that named the card's reply, so while that reply is on its thread, the thread's own record
+ * of it says whether he read it, never this mark: his Undo on the Threads page takes back that record alone (2026-12-26).
+ */
+export interface SeenMark extends CardRef { how: 'acknowledged'; at: string; by: string; reply?: true }
 
 /** The writer of a mark that greys his card: he himself (a session's mark is kept, and greys nothing). */
 export const HUMAN_BY = 'human';
@@ -70,7 +74,7 @@ export function normalizeSeenMark(v: unknown): SeenMark | null {
   const x = v as Partial<Record<keyof SeenMark, unknown>>;
   if (!ref || x.how !== 'acknowledged') return null;
   if (typeof x.at !== 'string' || !Number.isFinite(Date.parse(x.at)) || typeof x.by !== 'string' || !x.by) return null;
-  return { ...ref, how: 'acknowledged', at: x.at, by: x.by };
+  return { ...ref, how: 'acknowledged', at: x.at, by: x.by, ...(x.reply === true ? { reply: true } : {}) };
 }
 
 /** One string for a card's mark by one writer: a card keeps one mark per writer. Pure. */

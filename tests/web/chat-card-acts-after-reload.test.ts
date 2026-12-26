@@ -43,7 +43,7 @@ const anew = async (id: string): Promise<OrgThread> => { closeThreadsDb(); retur
 /** The chat's card of the reply `r`: its row a second before its turn filed it, as a real session ends. */
 const cardOf = (t: OrgThread, r: { text: string; at: string }) => partStandingOf(served(t), NONE, Date.now(), { at: new Date(Date.parse(r.at) - 1000).toISOString(), streaming: false, turnAt: r.at }, { words: r.text, closed: true }, true)
 /** How the card is greyed with nothing of this page's own to go by; null: bright. */
-const greyOf = (s: PartStanding, mark: { by: string; at: string } | null = null) => cardGreyOf(s.foot, { replied: s.how === 'replied', pressed: false, read: s.foot === 'read', acknowledged: s.how === 'acknowledged', mark, earlier: false, boxFiledAt: s.foot === 'ack' ? s.filedAt ?? null : null, noBox: !!s.noBox })
+const greyOf = (s: PartStanding, mark: { by: string; at: string; reply?: true } | null = null) => cardGreyOf(s.foot, { replied: s.how === 'replied', pressed: false, read: s.foot === 'read', acknowledged: s.how === 'acknowledged', mark, earlier: false, boxFiledAt: s.foot === 'ack' ? s.filedAt ?? null : null, noBox: !!s.noBox })
 
 beforeAll(async () => {
   requestSwitches(true)
@@ -137,6 +137,14 @@ describe('a card above the newest', () => {
     const t = thread([reply(1, 5, FIRST), reply(2, 8, LAST)]), mark = { by: 'human', at: at(50) }
     expect(greyOf(cardOf(t, { text: FIRST, at: at(5) }), mark)).toMatchObject({ seat: 'foot', byMark: true })
     expect(greyOf(cardOf(t, { text: LAST, at: at(8) }), mark)).toBeNull()
+  })
+
+  it('one he acknowledged there and took back on the Threads page is bright again: the mark beside his press greys nothing', () => {
+    const undone = thread([reply(1, 5, FIRST), reply(2, 8, LAST)]), mark = { by: 'human', at: at(50), reply: true as const }
+    expect(greyOf(cardOf(undone, { text: FIRST, at: at(5) }), mark)).toBeNull()
+    // While his press stands the thread's own record greys it, and one a newer card took the place of keeps the mark's grey.
+    const read = thread([reply(1, 5, FIRST, { acted: { at: at(50), how: 'ack' } }), reply(2, 8, LAST)])
+    expect(greyOf(cardOf(read, { text: FIRST, at: at(5) }), mark)).toMatchObject({ seat: 'foot', byMark: false })
   })
 
   it('the same words said twice, he read one: that card alone is read', () => {

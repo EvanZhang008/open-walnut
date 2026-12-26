@@ -283,7 +283,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
     // card is `ack` its box read alone decides (chat-thread-card-grey.ts), so the mark changes nothing until then.
     const chat = marksAt;
     const markLost = (err: unknown) => log.warn('chat-thread-card', 'seen mark beside the box read not written', { taskId: chat ?? '', threadId: t.id, row: seenCard.row, error: err instanceof Error ? err.message : String(err) });
-    if (chat) void markCardSeenHere(chat, seenCard).catch(markLost);
+    if (chat) void markCardSeenHere(chat, seenCard, { reply: true }).catch(markLost);
     const heard: { why?: string; unsure?: boolean } = {};
     const ok = await state.update(t.id, ackAnswersPatch(named), undefined, {
       box: ack.id, ...(t.owner ? { owner: t.owner.task_id } : {}),
@@ -300,6 +300,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
       // chat-card-seen.ts). Skipped as filed anew since he saw it: he did see these words, and the card
       // now has no box to read, so the mark he pressed stays its record (review r2 M2).
       if (!ok && !heard.unsure && chat) void unmarkCardSeenHere(chat, seenCard).catch(markLost);
+      // So it is no longer the mark of a press that read the reply.
+      else if (ok && chat) void markCardSeenHere(chat, seenCard).catch(markLost);
     }
   }, [t, ack, answer, key, state, holder, marksAt, seenCard]);
   // His press's Undo: the press made here (its server record's time), else, after a reload, the server's

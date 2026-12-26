@@ -90,13 +90,17 @@ function queued<T>(chat: string, card: CardRef, write: (mine: () => boolean) => 
   return run;
 }
 
-/** His Acknowledge of one card: drawn at once, then the server's mark; refused: taken off, the error thrown. */
-export function markCardSeenHere(chat: string, card: CardRef): Promise<void> {
-  const mine: SeenMark = { ...card, how: 'acknowledged', at: new Date().toISOString(), by: HUMAN_BY };
+/**
+ * His Acknowledge of one card: drawn at once, then the server's mark; refused: taken off, the error thrown. `reply`: beside a
+ * press that names the card's reply, whose own record then says whether he read it (card-seen.ts SeenMark).
+ */
+export function markCardSeenHere(chat: string, card: CardRef, { reply = false }: { reply?: boolean } = {}): Promise<void> {
+  const named = reply ? { reply: true as const } : {};
+  const mine: SeenMark = { ...card, how: 'acknowledged', at: new Date().toISOString(), by: HUMAN_BY, ...named };
   put(chat, [...without(marksOf(chat), card), mine]);
   return queued(chat, card, async (newest) => {
     try {
-      const r = await apiPost<{ mark?: unknown }>(path(chat), { ...card, how: 'acknowledged' });
+      const r = await apiPost<{ mark?: unknown }>(path(chat), { ...card, how: 'acknowledged', ...named });
       const kept = normalizeSeenMark(r.mark);
       // Drawn as the server holds it, unless he took it back meanwhile (his Undo is queued after this).
       if (kept && newest()) put(chat, [...without(marksOf(chat), card), { ...kept, thread: card.thread }]);

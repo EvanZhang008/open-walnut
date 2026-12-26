@@ -9,7 +9,8 @@
  *    and after a reload alike, and his press moves nothing (2026-12-26: the line that asked stayed at its head, its question stood
  *    twice, and after a reload it said "WIP" and "Replied").
  *  - his Acknowledge on the second of three unread cards of one thread: that card is grey and says so at his press and after a
- *    reload, the two beside it still ask him, each with its key (2026-12-26: it was bright again, with its key).
+ *    reload, the two beside it still ask him, each with its key (2026-12-26: it was bright again, with its key). Taken back on the
+ *    Threads page, it asks him again here too (2026-12-26: it stayed grey while the server said unread).
  * A real mock session writes every reply. Invented garden data.
  */
 import { expect, test, type Page } from '@playwright/test'
@@ -136,6 +137,12 @@ for (const [width, height] of [[1568, 900], [390, 844]] as const) test(`${width}
   expect(await tall(), 'after a reload each card is as tall as before').toEqual(before)
   await cards[1]!.scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath(`${width}-9-second-reload.png`) })
+
+  await c.takeBack()
+  await expect.poll(async () => (await c.unread()).length, { message: 'stored: unread again' }).toBe(3)
+  await page.reload()
+  for (const i of [0, 1, 2]) await expect(keyOf(i), `taken back on the Threads page: card ${i + 1} asks him`).toBeVisible({ timeout: 60_000 })
+  await expect(cards[1]!).not.toContainText('Acknowledged')
 })
 
 const QUESTION = 'Which day do we plant the bulbs?', LINE = 'Pick a planting day'

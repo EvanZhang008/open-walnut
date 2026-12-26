@@ -4,7 +4,7 @@
  * thread, never changes its state and never reads a box of it.
  *
  *   GET    /api/v1/tasks/:id/card-seen                       -> { task_id, marks: SeenMark[], since }
- *   POST   /api/v1/tasks/:id/card-seen   { thread, row, how? } -> 201 { task_id, mark }
+ *   POST   /api/v1/tasks/:id/card-seen   { thread, row, how?, reply? } -> 201 { task_id, mark }
  *   DELETE /api/v1/tasks/:id/card-seen?thread=&row=          -> { task_id, mark }   (his Undo)
  *
  * `thread` is the id the card named, which may since be merged into one of the node's threads: the mark
@@ -66,7 +66,7 @@ cardSeenV1Router.post('/tasks/:id/card-seen', route(async (req, res) => {
   if (b.how !== undefined && b.how !== 'acknowledged') throw new RouteError(400, 'bad_request', 'how is "acknowledged" or left out: his choice and his reply are kept by their own stores')
   const { by } = await callerOf(req)
   // The threads are read inside the store's lock (card-seen-store.ts), so a thread made meanwhile is known.
-  const r = await storeWrite(() => markCardSeen(task.id, card, by, async () => (await readThreads(task.id)).threads))
+  const r = await storeWrite(() => markCardSeen(task.id, card, by, async () => (await readThreads(task.id)).threads, undefined, b.reply === true))
   if ('refused' in r) throw new RouteError(404, 'unknown_thread', `No thread ${card.thread} on this task`)
   const { mark } = r
   log.task.info('card marked seen', { taskId: task.id, threadId: mark.thread, row: card.row, by })
