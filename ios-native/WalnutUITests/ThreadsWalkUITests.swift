@@ -74,6 +74,13 @@ final class ThreadsWalkUITests: XCTestCase {
         for (id, what) in [(D.table, "table-card"), (D.chinese, "chinese-title-card"), (D.bike, "last-needs-you-card")] where toCard(id) {
             shot(what)
         }
+        // What the agent calls his question stands over his words, once for the two messages that ask it.
+        for (id, title) in [(D.bike, D.bikeTitle), (D.boat, D.boatTitle)] where toCard(id) {
+            let heading = card(id).staticTexts.matching(identifier: "org.thread.box.asks")
+            XCTAssertTrue(heading.firstMatch.waitForExistence(timeout: 5), "\(title): no title over his question")
+            XCTAssertEqual(heading.allElementsBoundByIndex.map(\.label), [title])
+            shot("request-title-\(id)")
+        }
         guard toCard(D.long) else { return }
         shot("long-card-top")
         let merged = card(D.long).buttons["org.thread.mergedIn.show"].firstMatch

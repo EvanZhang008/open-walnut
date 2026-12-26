@@ -14,6 +14,8 @@ final class WalkData: @unchecked Sendable {
     static let openQuestion = "th-7e0000b1"
     /// Merged into the long card.
     static let felt = "th-7e0000c1"
+    /// One question of his in two messages, and one with a title alone.
+    static let boatTitle = "Plan the boat trip in June", bikeTitle = "Blue bike skips gears"
     /// When they were merged: once for the run, as a server keeps it (a new time each read is another merge).
     static let mergedAt = (iso(340 - 30 * 6.5), iso(20))
     static let resultWords = "The oak top is ordered"
@@ -51,6 +53,8 @@ final class WalkData: @unchecked Sendable {
         var doneAt: String?
         var closed: String?
         var presses: [(at: String, boxes: [String])] = []
+        /// What the agent calls his questions: which of `asked` are one, by place (server requests-served.ts).
+        var requests: [(asked: [Int], title: String, about: String?)] = []
 
         var unread: Bool { asked.contains { $0.replies.contains { $0.acted == nil } } }
         var owed: Bool { asked.contains { $0.req != nil && $0.replies.isEmpty } }
@@ -147,14 +151,17 @@ final class WalkData: @unchecked Sendable {
         let patch = "\u{5148}\u{8865}\u{9632}\u{6C34}\u{5E03}\u{3002}\u{5468}\u{672B}\u{9884}\u{62A5}\u{6709}\u{96E8}\u{FF0C}\u{6CB9}\u{6BE1}\u{8981}\u{8FDE}\u{7EED}\u{4E24}\u{4E2A}\u{5E72}\u{5929}\u{624D}\u{80FD}\u{94FA}\u{597D}\u{FF1B}\u{6392}\u{6C34}\u{69FD}\u{6211}\u{6392}\u{5728}\u{540C}\u{4E00}\u{5929}\u{6E05}\u{7406}\u{3002}"
         let chinese = Card(id: Self.chinese, title: title, latest: roof, state: "answered", asked: [ask(1, 22, roof, say("A1", 18, patch))])
 
-        let boat = Card(id: Self.boat, title: "Boat trip in June", latest: "The small boat is free on the 14th", state: "answered", asked: [
+        var boat = Card(id: Self.boat, title: "Boat trip in June", latest: "The small boat is free on the 14th", state: "answered", asked: [
             ask(1, 34, "Is the small boat free in June?", say("A1", 30, "It is free on the 14th and the 21st. The 14th has the better tide.")),
             ask(2, 32, "How many can sail on it?", say("A1", 26, "Six people and one dog. Life jackets come with the boat.")),
         ])
+        boat.requests = [(asked: [0, 1], title: Self.boatTitle, about: "Which day the small boat is free, and how many people and dogs it takes")]
         let names = Card(id: Self.openQuestion, title: "Name for the boat", latest: "The painter needs a name", state: "needs",
                          asked: [ask(1, 38, "Get the boat painted.", say("A1", 36, "What name should the painter put on it?", kind: "ask"))])
-        let bike = Card(id: Self.bike, title: "Bike repair", latest: "The chain is worn", state: "answered",
+        var bike = Card(id: Self.bike, title: "Bike repair", latest: "The chain is worn", state: "answered",
                         asked: [ask(1, 170, "Why does the blue bike skip gears?", say("A1", 160, "The chain is worn. A new one costs 25 and takes the shop an hour."))])
+
+        bike.requests = [(asked: [0], title: Self.bikeTitle, about: nil)]
 
         let between: [(String, String, String?)] = [
             ("Paint for the fence", "Which paint lasts longest on the fence?", nil),
@@ -226,6 +233,13 @@ final class WalkData: @unchecked Sendable {
             t["wasBy"] = [Self.felt: ["by": "task:\(Self.taskID)", "at": felt, "title": "Which roof felt and which door for the shed"],
                           "th-7e0000c2": ["by": "task:\(Self.taskID)", "at": hinges, "title": "\u{540E}\u{9662}\u{6728}\u{68DA}\u{7684}\u{95E8}\u{8981}\u{7528}\u{4E24}\u{4E2A}\u{8FD8}\u{662F}\u{4E09}\u{4E2A}\u{5408}\u{9875}\u{FF0C}\u{4E0D}\u{9508}\u{94A2}\u{7684}\u{8FD8}\u{662F}\u{9EC4}\u{94DC}\u{7684}\u{FF0C}\u{4E0B}\u{96E8}\u{5929}\u{4F1A}\u{4E0D}\u{4F1A}\u{5F80}\u{4E0B}\u{6389}"]]
             t["undoable"] = [["kind": "merge", "at": felt, "by": "task:\(Self.taskID)", "thread": Self.felt, "title": "Which roof felt and which door for the shed"]]
+        }
+        if !c.requests.isEmpty {
+            t["requests"] = c.requests.map { r -> [String: Any] in
+                var one: [String: Any] = ["ids": r.asked.map { c.asked[$0].id }, "title": r.title]
+                if let about = r.about { one["about"] = about }
+                return one
+            }
         }
         if let at = c.doneAt { t["doneAt"] = at }
         if let at = c.closed { t["closed"] = ["how": "acked", "at": at, "by": "human"] }

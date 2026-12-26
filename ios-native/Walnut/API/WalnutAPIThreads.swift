@@ -144,6 +144,23 @@ struct OrgThreadReply: Codable, Equatable {
     private enum CodingKeys: String, CodingKey { case id, name, at, text, kind, from, sid, host, answers = "for", handedTo, acted, options, snoozed, told }
 }
 
+/// One question of his on a thread: his messages (`tm-`) that ask it, in order, what the agent calls it,
+/// and one line about it where that says more than the title.
+struct OrgThreadRequest: Codable, Equatable { let ids: [String]; let title: String; var about: String? = nil }
+
+/// A thread's `requests`, read leniently: a list of another shape is none, never a thread that cannot be read.
+struct OrgThreadRequests: Codable, Equatable {
+    var list: [OrgThreadRequest]
+    init(_ list: [OrgThreadRequest]) { self.list = list }
+    init(from decoder: Decoder) throws {
+        list = (try? decoder.singleValueContainer().decode([OrgThreadRequest].self)) ?? []
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(list)
+    }
+}
+
 /// A message's `replies`, read leniently: one of another shape is dropped, never the thread.
 struct OrgThreadReplies: Codable, Equatable {
     var list: [OrgThreadReply]
@@ -286,6 +303,10 @@ struct OrgThread: Codable, Equatable, Identifiable {
     /// `messages`: each message's own, by its id (`tm-`, `rp-`): decide, read, wait or acknowledged.
     struct Status5: Codable, Equatable { var thread: String? = nil; var boxes: [String: String]? = nil; var messages: [String: String]? = nil }
     var status5: Status5? = nil
+    /// His questions here that an agent gave a title, by when each was first asked (additive, 2026-12-25,
+    /// experiment threads_request_response; server core/org/requests-served.ts, which alone decides which
+    /// messages are one). Absent: none has a title, the switch is off, or an older server.
+    var requests: OrgThreadRequests? = nil
     /// What the request is and why, its own words (additive, experiment threads_conversation_status), never a reply's.
     var description: String? = nil
     /// The thread it branched from (additive, experiment threads_layers; server thread-layers.ts):

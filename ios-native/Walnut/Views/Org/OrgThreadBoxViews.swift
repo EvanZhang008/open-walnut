@@ -50,8 +50,8 @@ struct OrgThreadBoxStack: View {
     @Environment(\.orgDrawnOpen) private var drawnOpen
     @Environment(\.orgCardWindow) private var cardWindow
     @Environment(\.orgCardWindowKey) private var windowKey
-    /// What a conversation's height comes from: its words, and whether it is drawn as read or as a line.
-    private struct Drawn: Equatable { let row: OrgThreadBoxes.Box; let read: Bool; let line: Bool }
+    /// What a conversation's height comes from: its words, whether it is drawn as read or as a line, and its heading.
+    private struct Drawn: Equatable { let row: OrgThreadBoxes.Box; let read: Bool; let line: Bool; let place: OrgThreadHeadings.Place? }
     @State private var earlierOpen = false
     @Environment(\.orgFeedHold) private var list
     @Environment(\.orgFeedRow) private var row
@@ -105,6 +105,18 @@ struct OrgThreadBoxStack: View {
             case .merged: return []
             }
         }
+    }
+
+    /// Where each box drawn in `rows` stands among his Requests, for its heading (`OrgThreadHeadings`).
+    private func places(_ rows: [OrgBoxRow]) -> [String: OrgThreadHeadings.Place] {
+        guard below != nil, let requests = thread.requests?.list, !requests.isEmpty else { return [:] }
+        return OrgThreadHeadings.places(rows.flatMap { r -> [OrgThreadBoxes.Box] in
+            switch r {
+            case .one(let b, _): return [b]
+            case .run(let run): return openRuns.contains(run[0].key) ? run : []
+            case .merged: return []
+            }
+        }, in: requests)
     }
 
     private func status(_ b: OrgThreadBoxes.Box) -> OrgKeysBelow.Status? {
@@ -219,14 +231,14 @@ struct OrgThreadBoxStack: View {
 
     /// One conversation. `read`: behind Earlier before its keys were at the bottom. `line`: one line till he opens it.
     @ViewBuilder
-    private func conversation(_ b: OrgThreadBoxes.Box, read: Bool, line: Bool, slot: OrgCardStream.Slot?) -> some View {
+    private func conversation(_ b: OrgThreadBoxes.Box, read: Bool, line: Bool, slot: OrgCardStream.Slot?, place: OrgThreadHeadings.Place?) -> some View {
         let live = liveIn(b, slot)
         // Its views only while it is near his screen (`OrgCardWindow`).
-        OrgWindowed(window: cardWindow, key: "\(windowKey)\n\(b.key)", thread: thread.id, shows: Drawn(row: b, read: read, line: line),
+        OrgWindowed(window: cardWindow, key: "\(windowKey)\n\(b.key)", thread: thread.id, shows: Drawn(row: b, read: read, line: line, place: place),
                     held: live != nil, identifier: "org.thread.box.\(b.kind.rawValue)", card: windowKey) {
             OrgThreadBoxRow(thread: thread, box: b, name: name, now: now, busy: busy, earlier: read, taskOf: taskOf, onEdit: onEdit,
                             live: live, focus: $keyFocus, field: fieldOf(b), below: below, choices: below == nil ? nil : choicesOf(b),
-                            choseWord: choseWord, carried: read ? carriedAck(b) : nil, asLine: line)
+                            choseWord: choseWord, carried: read ? carriedAck(b) : nil, asLine: line, place: place)
                 // The decision box greys under its own key (his choice), every other box under its Acknowledge's.
                 .modifier(OrgAckStayBoxLook(on: stayedBoxes.contains(OrgAckStay.stayKey(b)), fading: fadingBoxes.contains(OrgAckStay.stayKey(b)),
                                             followed: followedBoxes.contains(OrgAckStay.stayKey(b))))
@@ -282,6 +294,7 @@ struct OrgThreadBoxStack: View {
         let inPlace = inPlace
         VStack(alignment: .leading, spacing: 8) {
             let rows = OrgThreadMergedIn.placed(merges?.lines ?? [], in: rows(slot, inPlace))
+            let places = places(rows)
             ForEach(rows) { r in
                 switch r {
                 case .merged(let m):
@@ -290,11 +303,11 @@ struct OrgThreadBoxStack: View {
                                               onShow: openList.contains { OrgThreadMergedIn.came($0, from: m.id) } ? { showCame(m.id, rows) } : nil)
                     }
                 case .one(let b, let read):
-                    conversation(b, read: read, line: inPlace?.lines.contains(b.key) ?? true, slot: slot)
+                    conversation(b, read: read, line: inPlace?.lines.contains(b.key) ?? true, slot: slot, place: places[b.key])
                 case .run(let run):
                     runLine(run)
                     if openRuns.contains(run[0].key) {
-                        ForEach(run) { conversation($0, read: true, line: false, slot: slot) }
+                        ForEach(run) { conversation($0, read: true, line: false, slot: slot, place: places[$0.key]) }
                     }
                 }
             }
@@ -411,6 +424,8 @@ struct OrgThreadBoxRow: View {
     var carried: OrgThreadAckSeen? = nil
     /// With nothing for him it is one line till he opens it. False: it was drawn whole, and stays so (`OrgDrawnOpen`).
     var asLine = true
+    /// The Request it is of, and whether the heading is drawn in it. Nil: of none the server named.
+    var place: OrgThreadHeadings.Place? = nil
 
     /// The field under it is open; its focus requests; a send of it was taken (it closes once its words are gone).
     @State private var replyOpen = false
@@ -546,7 +561,7 @@ struct OrgThreadBoxRow: View {
     }
 
     /// Its title, and its answer without the line that became it. Live words are drawn as they come.
-    private var titled: OrgThreadRequestTitle.Drawn { OrgThreadRequestTitle.of(box, whole: sawLive || live != nil) }
+    private var titled: OrgThreadRequestTitle.Drawn { OrgThreadRequestTitle.of(box, whole: sawLive || live != nil, place: place) }
 
     /// The answer (or the words being written), and who has his request.
     @ViewBuilder
@@ -602,6 +617,23 @@ struct OrgThreadBoxRow: View {
         }
     }
 
+    /// What his question is called, and one line about it.
+    private func heading(_ title: String, about: String?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(MarkdownParser.inline(title)).font(.callout.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .handlingFilePathLinks()
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("org.thread.box.asks")
+            if let about {
+                Text(MarkdownParser.inline(about)).font(.footnote).foregroundStyle(Theme.secondaryOnCard)
+                    .lineLimit(1).truncationMode(.tail)
+                    .handlingFilePathLinks()
+                    .accessibilityIdentifier("org.thread.box.about")
+            }
+        }
+    }
+
     /// Who spoke and when, his words, the answer, the choices, then its last row; a Reply under it.
     @ViewBuilder
     private func belowBody(_ k: OrgBoxBelow) -> some View {
@@ -613,13 +645,7 @@ struct OrgThreadBoxRow: View {
             .accessibilityIdentifier("org.thread.box.less")
         }
         VStack(alignment: .leading, spacing: 8) {
-            if let title = titled.title {
-                Text(MarkdownParser.inline(title)).font(.callout.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .handlingFilePathLinks()
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("org.thread.box.asks")
-            }
+            if let title = titled.title { heading(title, about: titled.about) }
             if !box.messages.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
@@ -634,7 +660,10 @@ struct OrgThreadBoxRow: View {
                             Text(MarkdownParser.inline("Reply to: \(to)")).font(.caption).foregroundStyle(Theme.secondaryOnCard).lineLimit(1)
                                 .handlingFilePathLinks().accessibilityIdentifier("org.thread.box.replyTo")
                         }
-                        OrgHisWords(message: m, titled: titled.title != nil)
+                        // His words are the title: once is enough.
+                        if place?.heads != true || !OrgThreadRequestTitle.same(m.text, titled.title ?? "") {
+                            OrgHisWords(message: m, titled: titled.title != nil)
+                        }
                     }
                 }
             } else {

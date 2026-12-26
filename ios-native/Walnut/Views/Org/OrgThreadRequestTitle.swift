@@ -6,16 +6,21 @@ import Foundation
 /// line of its answer ("You asked: ...", in his language). An answer that opens with it gives it up to the
 /// title, so nothing is lost and nothing is said twice; every other answer stands whole. 2026-12-25: two
 /// reviewers of the page on real data could not tell a request from the next one, or his words from the answer.
+///
+/// A box of a Request the server names (`OrgThreadHeadings`) has that title, and the one line about it.
 enum OrgThreadRequestTitle {
     struct Drawn: Equatable {
         /// Nil: no one wrote one, and his own words head the box.
         var title: String?
+        /// One grey line under the title.
+        var about: String? = nil
         /// The answer without the line that became the title.
         var text: String?
     }
 
     /// `whole`: the answer was written before his eyes on this box, so its words stay as they came.
-    static func of(_ box: OrgThreadBoxes.Box, whole: Bool = false) -> Drawn {
+    static func of(_ box: OrgThreadBoxes.Box, whole: Bool = false, place: OrgThreadHeadings.Place? = nil) -> Drawn {
+        if let place { return of(box, whole: whole, in: place) }
         guard !box.messages.isEmpty else { return Drawn(title: nil, text: box.text) }
         if !whole, let text = box.text, let opening = opening(text) { return Drawn(title: opening.line, text: opening.rest) }
         let asks = box.messages.lazy.compactMap { $0.asks?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
@@ -24,6 +29,28 @@ enum OrgThreadRequestTitle {
               whole || box.text?.components(separatedBy: "\n").contains(where: { head($0) != nil }) != true else { return Drawn(title: nil, text: box.text) }
         return Drawn(title: asks, text: box.text)
     }
+
+    /// The heading in the first box of its Request; in the next ones it stands above. The line an answer opens
+    /// with goes only where it says again what is over it; other words of it stay.
+    private static func of(_ box: OrgThreadBoxes.Box, whole: Bool, in place: OrgThreadHeadings.Place) -> Drawn {
+        let r = place.request
+        var d = place.heads ? Drawn(title: r.title, about: r.about, text: box.text) : Drawn(title: nil, text: box.text)
+        guard !whole, let text = box.text, let opening = opening(text) else { return d }
+        if ([r.title, r.about ?? ""] + box.messages.map(\.text)).contains(where: { same($0, opening.line) }) {
+            d.text = opening.rest
+        } else if !place.heads, !box.messages.isEmpty {
+            d = Drawn(title: opening.line, text: opening.rest)
+        }
+        return d
+    }
+
+    /// The same words, whatever the white space, the case and the mark at the end.
+    static func same(_ a: String, _ b: String) -> Bool {
+        func bare(_ s: String) -> String { OrgThreadEntries.flat(s).lowercased().trimmingCharacters(in: ends) }
+        let a = bare(a)
+        return !a.isEmpty && a == bare(b)
+    }
+    private static let ends = CharacterSet(charactersIn: " .?!\u{2026}\u{3002}\u{FF1F}\u{FF01}")
 
     /// The question an answer opens with, on a line of its own over its words; nil when it opens with none, or
     /// answers several (each keeps its line over its own answer).
