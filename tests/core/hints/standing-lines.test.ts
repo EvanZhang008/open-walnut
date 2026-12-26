@@ -8,7 +8,7 @@ import { STANDING_FULL_EVERY, standingLine, standingLineKeys, swapStandingLines,
 import { advanceHintState } from '../../../src/core/hints/hint-send.js'
 import { LIVE_STATE_CLOSE, LIVE_STATE_CLOSE_SHORT, pushBody } from '../../../src/core/sessions/status-riding.js'
 import { threadRecheckBody } from '../../../src/core/org/thread-recheck.js'
-import { UNSEEN_HEAD, UNSEEN_HEAD_SHORT } from '../../../src/core/org/thread-unseen-ask.js'
+import { WIP_HEAD, WIP_HEAD_SHORT } from '../../../src/core/org/thread-wip-left.js'
 import { THREADS_WRITE_END, THREADS_WRITE_END_SHORT } from '../../../src/lib/turn-end-marker.js'
 import type { SessionHintState } from '../../../src/core/types.js'
 
@@ -57,14 +57,14 @@ describe('standing lines', () => {
   it('the threads reminder: its two fixed sentences go whole once, then short, beside another reason\'s head too', () => {
     const thread = { id: 'th-0a0a0a0a', title: 'Hedge', state: 'working', messages: [], createdAt: '', updatedAt: '' } as never
     const overdue = [{ thread, overdue: { why: 'open', since: '2026-12-24T01:00:00Z' } }] as never
-    const extra = [{ reason: 'unseen', text: '- th-0b0b0b0b "Saw": 3 replies he has not read.' }] as never
+    const extra = [{ reason: 'wip', text: '- th-0b0b0b0b "Saw": wip, worked on by nobody.' }] as never
     for (const due of [[] as never, overdue]) {
       const rec: Rec = {}
       const body = `<note>\n${threadRecheckBody(due, NOW, extra)}</note>`
       expect(send(rec, body)).toBe(body)
       const next = send(rec, body)
-      expect(next).toBe(body.replace(UNSEEN_HEAD, UNSEEN_HEAD_SHORT).replace(THREADS_WRITE_END, THREADS_WRITE_END_SHORT))
-      expect(next).not.toContain(UNSEEN_HEAD)
+      expect(next).toBe(body.replace(WIP_HEAD, WIP_HEAD_SHORT).replace(THREADS_WRITE_END, THREADS_WRITE_END_SHORT))
+      expect(next).not.toContain(WIP_HEAD)
       expect(next).not.toContain(THREADS_WRITE_END)
     }
   })

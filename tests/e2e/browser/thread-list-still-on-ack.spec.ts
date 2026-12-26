@@ -22,7 +22,7 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Hedgerow ${STAMP}`
 const VIEW = { width: Number(process.env.STILL_W ?? 1256), height: 775, theme: 'light' as const }
 /** The flags of the QA walk's config, with what the reply boxes and their stays need. */
-const QA_FLAGS = ['threads_layers', 'threads_ack_stays', 'threads_compact', 'threads_organize', 'threads_compact_ask', SWEEP_ID, 'threads_cards_tree']
+const QA_FLAGS = ['threads_layers', 'threads_ack_stays', 'threads_compact', 'threads_organize', SWEEP_ID, 'threads_cards_tree']
 const SERVER_ON: Record<string, boolean> = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_pop_up: true, threads_feed_stable: true, threads_card_boxes: true, threads_request_view: false, ...Object.fromEntries(QA_FLAGS.map((f) => [f, true])) }
 const hx = (n: number) => n.toString(16).padStart(12, '0')
 const PLANTS = ['hawthorn', 'blackthorn', 'hazel', 'field maple', 'dog rose', 'holly', 'elder', 'spindle', 'guelder rose', 'wild privet', 'crab apple', 'dogwood', 'buckthorn', 'wayfaring tree']

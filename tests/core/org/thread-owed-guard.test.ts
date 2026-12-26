@@ -99,7 +99,7 @@ const COUNT_WORDS = /with no answer yet|\bunanswered: /
 /** Code that says "unanswered" of something other than a count of his questions, each with what it is. */
 const NOT_A_COUNT: Record<string, string> = {
   'src/core/org/thread-view.ts': 'the overdue clock: his last message has its reply (thread-reply-standing.ts replyStanding)',
-  'src/core/org/thread-recheck.ts': 'the overdue clock again, for the message the card reads as open (thread-ended.ts hisOpenWords)',
+  'src/core/org/thread-recheck.ts': 'the overdue clock again, for the message the card reads as open (thread-reminded.ts waitsOnNode)',
   'src/core/org/thread-reply-standing.ts': 'ReplyStanding.unanswered: his last message has its reply',
   'src/core/org/thread-one-shape.ts': 'the count of messages the card\'s own status reads as waiting for an answer (thread-status5.ts statusItemsOf, `owed`), the same before and after the one change of older threads',
   'src/core/org/thread-one-shape-steps.ts': 'that same count, less those a list by name ended the wait of (thread-answered-list.ts)',
@@ -120,11 +120,12 @@ describe('a count of his questions with no answer is the rule\'s', () => {
     'src/core/org/thread-answer-ack.ts': 'owesHim: whether his own press closes the card',
     'src/core/sessions/dir-listing.ts': 'another thing by the same name: folders whose listing got no answer',
     'src/core/org/thread-return.ts': 'owedSinceAsk: his words since a decision have their answer before the node asks again',
+    'src/core/org/thread-reminded.ts': 'waitsOnNode: the threads\' reminder names no message the status calls answered (2026-12-26: it did, and the node answered it a second time)',
   }
 
   it('the refusals and the counts keep no judgement of their own: they ask the status rule', () => {
     expect(FILES.filter((f) => f !== JUDGE && /\bunansweredOf\(/.test(code(read(f)))).sort()).toEqual(Object.keys(ASKS_IT).sort())
-    for (const f of [RULE, 'src/core/org/thread-return.ts']) {
+    for (const f of [RULE, 'src/core/org/thread-return.ts', 'src/core/org/thread-recheck.ts', 'src/core/org/thread-wip-left.ts']) {
       expect(code(read(f)), f).not.toMatch(/\b(?:heldOpen|heldOwed|waitsForAnswer|answeredUpTo|answeredSince|summaryAnswers|pastHeld|outdatesSummary|replyStanding|hisLastUnanswered|stillWaits)\(/)
     }
     expect(body('src/core/org/thread-answer-ack.ts', 'owesHim')).not.toMatch(/\b(?:asks|waiting|heldOpen|cardView)\b/)

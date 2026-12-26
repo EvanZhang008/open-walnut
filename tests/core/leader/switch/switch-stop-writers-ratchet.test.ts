@@ -72,7 +72,6 @@ const STOPS: Record<string, [Kind, string]> = {
   'choiceThreadsHandle.stop': ['short', 'a sweep in flight writes threads (org/)'],
   'threadAnswersHandle.stop': ['short', 'a sweep in flight writes threads (org/); its group read of the nodes (thread-layers-auto.ts) asks homeWritesStopped() before each node and before its write'],
   'mergedIdsHandle.stop': ['short', 'its one pass, when in flight, writes threads (org/); it asks homeWritesStopped() before it starts and before each task'],
-  'threadCompactHandle.stop': ['short', 'a run in flight writes a thread\'s compact record (org/); it asks homeWritesStopped() before it starts and after each read, before the write'],
   'threadBenchmarkHandle.stop': ['short', 'a pass in flight writes org/thread-benchmark.json once at its end; it checks homeWritesStopped() before each node and before that write'],
   'topicsHandle.stop': ['short', 'its live loop stops; a round in flight may write its topics store'],
   'budgetLettersHandle.stop': ['short', 'a runPeriodic sweep in flight writes letters'],

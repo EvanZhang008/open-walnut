@@ -154,12 +154,14 @@ describe('M3: a held question is owed whatever the card\'s state', () => {
     expect(o?.holding).toBe(true)
   })
 
-  it('the node is reminded, by the question\'s own words', () => {
-    const { t } = caseS()
+  it('the node is reminded, by the question\'s own words, while no answer came after it', () => {
+    const t = { ...caseS().t, state: 'working', messages: caseS().t.messages.slice(0, 1) } as OrgThread
     const now = Date.parse(at(60 * 24 * 3))
     const due = threadsDueRecheck([t], now)
     expect(due.map((d) => d.thread.id)).toEqual([t.id])
     expect(threadRecheckBody(due, now)).toContain('his question "how tall should the fence be?" has only your holding words')
+    // On case S itself the answer to his next message came after it: he has that one in front of him (thread-reminded.ts).
+    expect(threadsDueRecheck([caseS().t], now)).toEqual([])
   })
 
   it('never finished (a done line), never settled by Walnut', () => {

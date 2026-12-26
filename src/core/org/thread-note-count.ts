@@ -83,7 +83,7 @@ export async function countThreadNotes(nowMs = Date.now(), opts: { every?: boole
     const threads = (await nodeThreadsView(node.id, { reader: 'note-count' }).catch(() => null))?.threads ?? [];
     if (!threads.length) continue;
     out.totals.nodesWithThreads += 1;
-    const overdue = threadsDueRecheck(threads, nowMs, all);
+    const overdue = threadsDueRecheck(threads, nowMs, all, { node: node.id, working });
     const extra = reasons.length ? noteLinesDue(threads, { node, nowMs, working }, reasons) : [];
     const unsettled = hasUnsettledHold({ threads });
     if (!overdue.length && !extra.length && !unsettled) continue;

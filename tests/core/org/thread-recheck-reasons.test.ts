@@ -51,7 +51,7 @@ describe('every reason of the note', () => {
   const entries = Object.entries(NOTE_REASONS)
 
   it('has a switch that is its own experiment, off by default and on with Threads (in the Threads set)', () => {
-    expect(entries.map(([name]) => name)).toEqual(['unseen', 'wip'])
+    expect(entries.map(([name]) => name)).toEqual(['wip'])
     for (const [name, reason] of entries) {
       const feature = EXPERIMENTAL_FEATURES.find((f) => f.id === reason.switch)
       expect(feature, name).toBeTruthy()
@@ -77,7 +77,7 @@ describe('the note', () => {
   const overdue = () => threadsDueRecheck([water], NOW)
   const OVERDUE_LINE = '- th-water00001 "Water the seedlings": his last message (4 hours ago) has no reply on this thread (state new). Answer it now: thread_update with the summary and done, needs you for a decision, or snoozed if it only went to a team.'
   const OVERDUE_HEAD = 'These threads hold a message of his with no reply.'
-  const line = (n: number): NoteLine => ({ thread: answered(n), reason: 'unseen', fact: {}, text: `- th-trellis0${n} unseen` })
+  const line = (n: number): NoteLine => ({ thread: answered(n), reason: 'wip', fact: {}, text: `- th-trellis0${n} wip` })
 
   it('with no line of another reason is the overdue note alone, byte for byte', () => {
     expect(overdue()).toHaveLength(1)
@@ -98,7 +98,7 @@ describe('the note', () => {
     const asked = askedAgain(4)
     const due = threadsDueRecheck([asked], NOW)
     expect(due[0].overdue.unanswered).toBe(true)
-    const other: NoteLine = { thread: asked, reason: 'unseen', fact: {}, text: '- th-trellis04 unseen' }
+    const other: NoteLine = { thread: asked, reason: 'wip', fact: {}, text: '- th-trellis04 wip' }
     const names = noteNames(due, [other])
     expect(names.lines).toEqual([])
     expect(names.shown).toEqual(due)

@@ -153,13 +153,6 @@ describe('what is still owed stays owed, with its holding sentence', () => {
     })
   }
 
-  it('a held question when he wrote after the last summary', () => {
-    owed(thread('answered', [
-      msg('tm-1', day(9, 10), 'when do the beans go in?', heldAns(day(9, 12))),
-      msg('tm-2', day(11, 10), 'and how far apart?', { at: day(11, 12) }),
-    ], day(11, 0)))
-  })
-
   it('a held question whose holding words a later write filed after the answered summary (review round 3, M3)', () => {
     owed(thread('answered', [
       msg('tm-1', day(9, 0), 'which bed gets the roses?', { at: day(9, 2) }),
@@ -167,33 +160,33 @@ describe('what is still owed stays owed, with its holding sentence', () => {
     ], day(11, 0)))
   })
 
-  it('a held question beside another answered one, the summary the reply part filed under it (review round 3, M3)', () => {
+  it('a held question he asked after the last summary', () => {
     owed(thread('answered', [
-      msg('tm-1', day(9, 0), 'how tall should the fence be?', heldAns(day(9, 1))),
-      msg('tm-2', day(9, 30), 'what colour should the gate be?', { text: SUMMARY, at: day(11, 0) }),
-    ], day(11, 0), { replyIs: 'reply' }))
+      msg('tm-1', day(9, 10), 'when do the beans go in?', { at: day(9, 12) }),
+      msg('tm-2', day(11, 10), 'and how far apart?', heldAns(day(11, 12))),
+    ], day(11, 0)))
   })
 
-  it('on an answered thread the holding sentence never says to send the answer again, and a summary of the whole thread settles it', () => {
-    const t = thread('answered', [
-      msg('tm-1', day(9, 0), 'how tall should the fence be?', heldAns(day(9, 1))),
-      msg('tm-2', day(9, 30), 'what colour should the gate be?', { text: SUMMARY, at: day(11, 0) }),
-    ], day(11, 0), { replyIs: 'reply' })
-    const now = ms(day(11, 0)) + REPLY_DUE_MS + 5 * 60_000
+  // 2026-12-26: a reminder of an older question, after the answer to all of them had come, made the node answer it again. What
+  // the page says of such a question is the status rule's (thread-status5.ts); a reminder has nothing to add to an answer he has.
+  const PASSED: Record<string, () => OrgThread> = {
+    'a message he sent after it was answered': () => thread('answered', [
+      msg('tm-1', day(9, 10), 'when do the beans go in?', heldAns(day(9, 12))),
+      msg('tm-2', day(11, 10), 'and how far apart?', { at: day(11, 12) }),
+    ], day(11, 0)),
+    'the same, the thread still at work': () => thread('working', [
+      msg('tm-1', day(9, 10), 'when do the beans go in?', heldAns(day(9, 12))),
+      msg('tm-2', day(11, 10), 'and how far apart?', { at: day(11, 12) }),
+    ], day(11, 0)),
+  }
+  it.each(Object.entries(PASSED))('no reminder past an answer that came after the question: %s', (_name, t) => {
+    expect(threadsDueRecheck([t()], now)).toEqual([])
+  })
+
+  it('an answer to what he asked before it does not stand for a question he sent while that turn ran', () => {
+    const t = thread('working', [msg('tm-1', day(9, 0), 'which bed gets the roses?', { at: day(9, 10) }), msg('tm-2', day(9, 5), 'and the beans?')], day(8, 0))
     const due = threadsDueRecheck([t], now)
-    expect(due.map((d) => d.thread.id)).toEqual(['th-garden'])
-    const body = threadRecheckBody(due, now)
-    expect(body).toContain('only your holding words so far (state answered')
-    expect(body).toContain('do not send that answer again')
-    // The node's word on the whole thread (its own thread_update, no reply part), written later: nothing owed.
-    const settled = { ...t, replyIs: undefined, reply: `${SUMMARY} The fence stays at five feet.`, replyAt: day(12, 0), updatedAt: day(12, 0) } as OrgThread
-    expect(threadsDueRecheck([settled], ms(day(12, 0)) + REPLY_DUE_MS + 5 * 60_000)).toEqual([])
-    // A thread in another state keeps the plain sentence.
-    const working = thread('working', [msg('tm-1', day(9, 0), 'how tall should the fence be?', heldAns(day(9, 1)))], day(9, 1))
-    const at = ms(day(9, 1)) + REPLY_DUE_MS + 5 * 60_000
-    const plain = threadRecheckBody(threadsDueRecheck([working], at), at)
-    expect(plain).toContain('Give him the answer to it now')
-    expect(plain).not.toContain('do not send that answer again')
+    expect(due.map((d) => d.overdue.hisAt)).toEqual([day(9, 5)])
   })
 
   it('the close of such a thread is still refused no_answer', () => {

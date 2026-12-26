@@ -1,8 +1,8 @@
 /**
  * A job told whether the server is ephemeral must be started where an ephemeral server comes.
  *
- * 2026-12-17: Compact by itself (core/org/thread-compact-auto.ts) runs on an ephemeral server only
- * when WALNUT_THREAD_COMPACT_AUTO=1 asks, and its start was given `ephemeral: IS_EPHEMERAL`. But
+ * 2026-12-17: a job that combined unread replies by itself (gone since 2026-12-26) ran on an ephemeral server
+ * only when an env asked, and its start was given `ephemeral: IS_EPHEMERAL`. But
  * the start sat inside the server's `if (!IS_EPHEMERAL) {` block, so on an ephemeral server it was
  * never called at all: the opt-in was dead, and a 50 minute walk on an ephemeral server saw no run.
  *

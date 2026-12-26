@@ -5,7 +5,7 @@
  *   - the run compacts a thread with 2 and with 3 unread replies; nothing is marked read and no field
  *     a list sorts by moves; the list keeps its order;
  *   - Undo gives the stored thread back but for one field: `compact` stays as the memory of the Undo
- *     (no words, `undone`), so Walnut's own run leaves those replies alone; an Undo that names
+ *     (no words, `undone`), so no ask but his own combines those replies again; an Undo that names
  *     another record than the stored one changes nothing (409 `stale`);
  *   - the model's words are used when they pass the check, and replaced by the newest reply when
  *     they drop one of its paths; a session caller is taken like a person, and recorded;
@@ -15,8 +15,8 @@
  *   - the record survives the SQLite round trip and a server restart;
  *   - a merge keeps the kept thread's record and drops the moving thread's; a split leaves the
  *     record where it was, with one part fewer (not drawn once the part that left was the newest);
- *   - by itself: at 3 unread replies and not at 2, once for a burst;
- *   - switch off: the routes answer 409, nothing runs by itself, and a stored record is not drawn.
+ *   - never by itself, however many replies are unread (2026-12-26): only his ask, or a session's, combines;
+ *   - switch off: the routes answer 409, and a stored record is not drawn.
  * Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -38,7 +38,6 @@ import { threadsSqliteOn, useThreadsDb } from '../../src/core/org/threads-backen
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { compactDrawn, compactHolds, compactParts, liveParts, partRef, withoutCompact, type CompactThread } from '../../src/core/org/thread-compact.js'
 import { compactOn, resetCompactRunForTests } from '../../src/core/org/thread-compact-run.js'
-import { compactAutoRuns, compactSoonWaiting, resetCompactAutoForTests, runCompactSoon, setCompactAutoWaitsForTests } from '../../src/core/org/thread-compact-auto.js'
 
 // The real switch of the Threads database: a forced run of the suites must not decide the round trip below.
 delete process.env.WALNUT_THREADS_SQLITE
@@ -153,7 +152,6 @@ beforeAll(async () => {
   await fs.mkdir(dir, { recursive: true })
   await fs.writeFile(path.join(dir, `${leadId}.json`), JSON.stringify({ version: 1, taskId: leadId, threads: SEED }))
   // No run by itself until the test of it: an armed wait never comes due.
-  setCompactAutoWaitsForTests({ soon: 3_600_000, floor: 3_600_000 })
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   await switches(true)
@@ -161,8 +159,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   setAuditReadOverride('compact', null)
-  setCompactAutoWaitsForTests(null)
-  resetCompactAutoForTests()
   resetCompactRunForTests()
   await config({ threads_sqlite: false }).catch(() => {})
   await switches(false).catch(() => {})
@@ -400,35 +396,22 @@ describe('the record goes where its thread goes', () => {
   })
 })
 
-describe('compact by itself', () => {
-  it('not at 2 unread replies, at 3 and more; a burst of replies is combined once', async () => {
-    resetCompactAutoForTests()
-    // Long enough that the two replies of the burst below are both filed before the node is read, on a busy machine too.
-    setCompactAutoWaitsForTests({ soon: 1500, floor: 1500 })
-    // A turn's end files the second reply of the tool shed thread: two unread, left as they are.
+describe('never by itself', () => {
+  it('a burst of turn ends leaves four unread replies as they are; he asks, and they are one', async () => {
     await answer(mid(A2, 2), 'The lock is oiled.')
-    await vi.waitFor(() => expect(compactAutoRuns()).toBe(1), { timeout: 10_000 })
-    await vi.waitFor(() => expect(compactSoonWaiting()).toEqual([]), { timeout: 5000 })
-    expect(refs(await stored(A2))).toHaveLength(2)
-    expect((await stored(A2)).compact).toBeUndefined()
-    expect((await stored(A3)).compact).toBeUndefined()
-    // Two replies land on the rose bed thread one after the other: four unread, combined in ONE run.
     await answer(mid(A3, 3), 'Fed with 2 l of rose feed.')
     await answer(mid(A3, 4), 'Mulched with bark.')
-    await vi.waitFor(async () => expect((await stored(A3)).compact).toBeTruthy(), { timeout: 10_000 })
+    expect([refs(await stored(A2)).length, refs(await stored(A3)).length]).toEqual([2, 4])
+    expect((await run(A3)).compacted).toEqual([row(A3, 'Rose bed', 4, false)])
     const now = await stored(A3)
-    expect(now.compact).toMatchObject({ by: 'agent', auto: true, model: false, text: 'Mulched with bark.' })
-    expect(now.compact!.parts).toHaveLength(4)
+    expect(now.compact).toMatchObject({ by: 'human', model: false, text: 'Mulched with bark.' })
+    expect(now.compact!.auto).toBeUndefined()
     expect(now.messages.every((m) => m.readAt === undefined)).toBe(true)
-    // No second run for the burst, and the compact's own write asks for none.
-    await new Promise((r) => setTimeout(r, 2000))
-    expect(compactAutoRuns()).toBe(2)
-    expect(compactSoonWaiting()).toEqual([])
-    // The thread with two is still as it was.
+    // The other thread nobody asked about is still as it was.
     expect((await stored(A2)).compact).toBeUndefined()
   }, 60_000)
 
-  it('a compact he undid is not made again by Walnut on the same replies', async () => {
+  it('a compact he undid is not made again on the same replies for a session that asks', async () => {
     expect(await (await post('undo', { node: leadId, thread: A3 })).json()).toEqual({ undone: true })
     const left = (await stored(A3)).compact!
     expect(left).toMatchObject({ undone: true, text: '', by: 'human' })
@@ -437,19 +420,16 @@ describe('compact by itself', () => {
     const server = await startServer({ port: 0, dev: true })
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     await vi.waitFor(async () => { expect(replyIsCardNow()).toBe(true); expect(await compactOn()).toBe(true) }, { timeout: 10_000 })
-    const out = await runCompactSoon(leadId)
-    expect(out!.skipped).toContainEqual({ thread: A3, why: 'undone' })
+    expect(await run(A3, SESSION)).toEqual({ compacted: [], skipped: [{ thread: A3, why: 'undone' }] })
     expect((await stored(A3)).compact).toEqual(left)
     // A reply that comes after his Undo does not void it: one new reply beside the four he undid is left alone too.
-    // (Written straight into the thread, with no turn-end event: nothing arms a run of its own behind this test.)
     await store.writeThreadsFor(leadId, (cur) => ({
       file: { ...cur, threads: cur.threads.map((t) => (t.id === A3 ? { ...t, messages: t.messages.map((m) => (m.id === mid(A3, 5) ? { ...m, answer: { text: 'Deadheaded on Sunday.', at: new Date().toISOString(), part: true } } : m)) } : t)) },
       out: true,
     }))
     expect(refs(await stored(A3))).toHaveLength(5)
-    expect((await runCompactSoon(leadId))!.skipped).toContainEqual({ thread: A3, why: 'undone' })
-    expect((await stored(A3)).compact).toEqual(left)
     expect(await run(A3, SESSION)).toEqual({ compacted: [], skipped: [{ thread: A3, why: 'undone' }] })
+    expect((await stored(A3)).compact).toEqual(left)
     // He asks for it himself: made, and his.
     expect((await run(A3)).compacted).toEqual([row(A3, 'Rose bed', 5, false)])
     expect((await stored(A3)).compact!.by).toBe('human')
@@ -458,7 +438,7 @@ describe('compact by itself', () => {
 })
 
 describe('switch off', () => {
-  it('the routes answer 409, nothing runs by itself, and a stored record is kept but not drawn', async () => {
+  it('the routes answer 409, and a stored record is kept but not drawn', async () => {
     await switches(true, false)
     const run409 = await post('run', { node: leadId })
     expect(run409.status).toBe(409)
@@ -468,16 +448,6 @@ describe('switch off', () => {
     expect(off!.message).toContain('"Several replies you have not seen on one thread become one card"')
     expect(off!.message).not.toContain('boxes')
     expect((await post('undo', { node: leadId, thread: A3 })).status).toBe(409)
-    // A turn's end files two more replies on a thread: four unread now, and nothing is combined.
-    const runs = compactAutoRuns()
-    await answer(mid(OFF, 3), 'The lilies are split.')
-    await answer(mid(OFF, 4), 'The liner is sound.')
-    await vi.waitFor(() => expect(compactSoonWaiting()).toEqual([]), { timeout: 10_000 })
-    await new Promise((r) => setTimeout(r, 400))
-    expect(compactAutoRuns()).toBe(runs)
-    expect(await runCompactSoon(leadId)).toBeNull()
-    expect(refs(await stored(OFF))).toHaveLength(4)
-    expect((await stored(OFF)).compact).toBeUndefined()
     // The record made while it was on is still stored, and a reader that asks the switch draws none: the card as before.
     const kept = await stored(A3)
     expect(kept.compact).toBeTruthy()

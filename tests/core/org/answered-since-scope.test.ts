@@ -7,8 +7,6 @@
  *  - R2-3: a hand-off row is owed its result once its settle is recorded after the summary; its
  *    task's live state alone (seen finished after the summary, no settle) never makes it owed
  *    (2026-12-13: a long-lived task's status writes brought an answered question back again and again).
- *  - R2-4: the reminder on an answered thread asks for the summary in new words; the same words
- *    change nothing, new words end it.
  * Threads are built through the real writers (updateThread, setAnswers). Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
@@ -111,35 +109,6 @@ describe('R2-3: a hand-off owed again only by its settle recorded after the summ
     expect(heldOwed(t, t.messages[1]!)).toBe(false)
     const done = [{ id: SUB, phase: 'COMPLETE' as const, due_date: undefined, completed_at: day(12, 0) }]
     expect(threadsDueRecheck([t], ms(day(13, 0)), done)).toEqual([])
-  })
-})
-
-describe('R2-4: on an answered thread the reminder asks for the summary in new words', () => {
-  // A held at 09:01; B answered by a non-interim part filed with the summary at 11:00.
-  const SUMMARY = 'The gate is painted a deep green.'
-  const start = () => th(replyTurn(fileOf([
-    msg('tm-a', day(9, 0), 'how tall should the fence be?', held(day(9, 1))),
-    msg('tm-b', day(9, 30), 'what colour should the gate be?'),
-  ]), SUMMARY, day(11, 0), 'tm-b', day(11, 0)))
-  const fileWith = (t: OrgThread): ThreadsFile => ({ ...emptyThreads('node-1'), threads: [t] })
-  const now = ms(day(12, 0)) + REPLY_DUE_MS + 5 * 60_000
-
-  it('the sentence says new words; the same words leave it due, new words end it', () => {
-    const t = start()
-    const due = threadsDueRecheck([t], now)
-    expect(due.map((d) => d.thread.id)).toEqual([ID])
-    const body = threadRecheckBody(due, now)
-    expect(body).toContain('rewrite the thread\'s summary in new words that cover this question too')
-    expect(body).toContain('the same words change nothing')
-    // The same words through thread_update: `replyAt` does not move, the reminder stays.
-    const same = th(updateThread(fileWith(t), ID, { state: 'answered', reply: SUMMARY }, NODE, day(12, 0)).file)
-    expect(same.replyAt).toBe(t.replyAt)
-    expect(dueIds(same, now)).toEqual([ID])
-    // New words that cover the fence too: the node's word on the whole thread, nothing due.
-    const rewritten = th(updateThread(fileWith(t), ID, { state: 'answered', reply: `${SUMMARY} The fence stays at five feet.` }, NODE, day(12, 0)).file)
-    expect(rewritten.replyAt).toBe(day(12, 0))
-    expect(owesNothingSince(rewritten)).toBe(true)
-    expect(dueIds(rewritten, now)).toEqual([])
   })
 })
 

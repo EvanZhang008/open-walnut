@@ -90,10 +90,9 @@ const RECORD: Record<string, string> = {
   'src/core/org/thread-handed-on.ts': 'a writer: which messages a hand-off row is filed under',
   'src/core/org/thread-handed-result.ts': 'a writer: which hand-off rows a result settles',
   'src/core/org/thread-unmerge.ts': 'a writer: the state a thread comes back in when its merge is taken back (settledSince)',
+  'src/core/org/thread-reminded.ts': 'the node\'s reminder: whether its word on the whole thread came after a question the status reads as unanswered (answeredSince): work for the node, never a line he reads',
   'src/core/org/thread-question.ts': 'a writer: the state a card takes when another joins it (mergedState)',
-  'src/core/org/thread-recheck.ts': 'the node\'s reminder: it makes the node do what the record still owes, a question held while another was answered too (review round 3, M3), never a thread it answered after his last message (heldOwed, owesNothingSince)',
   'src/core/org/thread-settle.ts': 'the rule that closes a card by itself: a group move the fact must not make',
-  'src/core/org/thread-wip-left.ts': 'the node\'s reminder too: a request it still owes after "on it", while nobody works on it',
   'src/core/org/threads-model.ts': 'the store\'s own writes (a holding part filled by a result, a state move)',
   'src/ops/org-answer-shapes.ts': 'the node\'s own read (thread_get `interim`): the record, as its reminder is, so the two name the same held question (review r1, M1)',
   'src/core/org/thread-view.ts': 'what is read (holdReplaced marks exchanges known), which boxes a card draws (cardView), and the schedule that lists a card (threadOverdue, overdueShown)',
@@ -123,7 +122,7 @@ describe('what he is told asks the one fact', () => {
 
   /** Files whose words say a message still waits by the record, each with why. */
   const SAYS_BY_RECORD: Record<string, string> = {
-    'src/core/org/thread-recheck.ts': 'the node\'s reminder names the questions the record still owes it (heldOpen): work for the node, never a line he reads',
+    'src/core/org/thread-recheck.ts': 'the node\'s reminder names the questions its status reads as unanswered (thread-reminded.ts waitsOnNode): work for the node, never a line he reads',
     'src/core/org/thread-owed.ts': 'the close refusal (questionRefusal, for checkClose and the finished close): the question its status reads as unanswered (thread-status5.ts unansweredOf), named to the node with what stands under it',
     'src/core/org/thread-dup-words.ts': 'why a pair was kept apart (his_question, read on older audit rows only; thread-audit-merge.ts wrote it): the merge\'s own reading, the record',
   }

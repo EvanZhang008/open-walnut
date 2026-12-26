@@ -1,21 +1,19 @@
 /**
  * A thread that sat too long with nothing from the node wakes the node (2026-11-07, the user, on a
  * thread with no reply for hours: "something must be wrong: the AI should go and answer it, and if
- * not, our system reminds"). thread-view.ts threadOverdue is the clock, shared with the card
- * (overdueLine); of what it finds, one thing wakes the node (2026-12-23, the user: one reminder for "he
- * wrote and got no answer"): a message of his with no reply REPLY_DUE_MS after it, or one that holds
- * only the node's holding words. A working thread with nothing of his on it, or one that waits on him,
- * is on his card and its node's own to keep.
- * Each pass sends every node with such a thread ONE note naming them, once per overdue stretch
- * (`recheck` on the thread, recorded as pending before the send and as sent after it, so a failed wake
- * is tried again every RETRY_MS, never every pass); the node's next write starts a new stretch.
- * An answered thread whose summary the node wrote after his question is not reminded again until
- * something recorded after that summary (his asking message, later holding words, a hand-off's
- * settle) makes it owe him (answered-since.ts); a handed task's live status never does (2026-12-13).
+ * not, our system reminds"). One thing wakes the node (2026-12-23, the user: one reminder for "he
+ * wrote and got no answer"): a message of his the status rule calls unanswered, newer than every real
+ * answer on the thread (thread-reminded.ts waitsOnNode), REPLY_DUE_MS after it (one handed to a task: after
+ * that task stopped, never while it works). A working thread with nothing of his on it, or one that waits
+ * on him, is on his card and its node's own to keep.
+ * Each pass sends every node with such a thread ONE note naming them, once (`recheck` on the thread,
+ * recorded as pending before the send and as sent after it, so a failed wake is tried again every
+ * RETRY_MS, never every pass). Each message of his is named once, by any reason, and again only when a task
+ * it was handed to since stopped or came back, never for what the node itself wrote (thread-reminded.ts untold).
  * The same pass finds the lines that are not overdue ones (NOTE_REASONS, one entry per reason, each
- * behind its own switch): a thread with several replies he has not read, whose node decides how he
- * reads them (thread-unseen-ask.ts); with no answer they stay as they are; and a thread or request whose node
- * last said wip while nobody works on it any more (thread-wip-left.ts). What the next pass would
+ * behind its own switch): a thread or request whose node last said wip while nobody works on it any
+ * more (thread-wip-left.ts). Replies he has not read are never a reason (they were until 2026-12-26:
+ * each message is his to read on its own, and each such reminder cost a whole turn). What the next pass would
  * send is counted, never sent, by thread-note-count.ts.
  *
  * A listed task's own progress (a turn end, a merged or deployed change, its completion) is never a
@@ -38,23 +36,21 @@ import { bus, EventNames } from '../event-bus.js';
 import type { SessionRecord, Task } from '../types.js';
 import { agoWords } from '../user-status.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
-import { hisOpenWords } from './thread-ended.js';
-import { sharedAnswers, threadOverdue, type ThreadOverdue } from './thread-view.js';
+import { handedClock, OVERDUE_SHOW_MS, REPLY_DUE_MS, sharedAnswers, snoozedNow, type ThreadOverdue } from './thread-view.js';
 import { cutEnd } from '../text-cut.js';
-import { heldOwed, owesNothingSince } from './answered-since.js';
+import { hasWords, untold, waitsOnNode } from './thread-reminded.js';
 import type { OrgThread, ThreadRecheck } from './threads-model.js';
 import { defaultNodes, nextSnoozeEnd, onSnoozeSet, putOffSnoozes, unsettle, untimedNodes } from './thread-snooze-times.js';
 import { parkClock } from './thread-wait-settle.js';
 import { readAllSnoozes, runSnoozeWakes } from './thread-snooze-wake.js';
 import { experimentalEnabled, type ExperimentalFeatureId } from '../experimental.js';
 import { keepsThreads } from './keeps-threads.js';
-import { handedWorkOf, type WorkingTasks } from './thread-at-work.js';
+import { handedWorkOf, threadTaskIds, type WorkingTasks } from './thread-at-work.js';
 import { threadsKeptNow } from './threads-kept.js';
 import { STATUS_QUESTION } from '../../lib/internal-lines.js';
 import { THREADS_WRITE_END, THREADS_WRITE_END_SHORT } from '../../lib/turn-end-marker.js';
 import { standingLine } from '../hints/standing-lines.js';
-import { UNSEEN_HEAD, UNSEEN_HEAD_SHORT, unseenAskDue, unseenLine, unseenToldMark, type UnseenBatch } from './thread-unseen-ask.js';
-import { tasksAtWork, WIP_HEAD, WIP_HEAD_SHORT, wipLeftDue, wipLeftLine, wipTold, wipToldMark, type WipLeft } from './thread-wip-left.js';
+import { tasksAtWork, WIP_HEAD, WIP_HEAD_SHORT, wipLeftDue, wipLeftLine, wipToldMark, type WipLeft } from './thread-wip-left.js';
 
 /** The send source of the threads reminder's notes (org-enabled.ts ORG_OFF_BLOCKED_SOURCES, task-wait-resume.ts). */
 export const THREAD_RECHECK_SOURCE = 'thread-recheck';
@@ -71,29 +67,34 @@ export function personStopped(s: { process_status?: string; status_reason?: stri
   return s.status_changed_by === 'user' || s.status_reason === 'user_stopped' || s.status_reason === 'user_terminated';
 }
 
-export interface DueThread { thread: OrgThread; overdue: ThreadOverdue }
+/** `named`: his messages the line is about; `told`: those with the ones told before, for the mark. */
+export interface DueThread { thread: OrgThread; overdue: ThreadOverdue; named?: string[]; told?: string[] }
 
-/** The open threads of one node due a wake now: a message of his with no reply, or holding words alone, past its clock, and not woken yet for this stretch. Pure. */
+/**
+ * The open threads of one node due a wake now: a message of his the node owes a word (thread-reminded.ts waitsOnNode),
+ * REPLY_DUE_MS old, that no reminder named since what it waits for changed (untold). `working` (tasksAtWork): a message that has the
+ * node's words under it waits while the node, or a task of the thread, works on it: he was told so, and it is so. Pure.
+ */
 export function threadsDueRecheck(
   threads: readonly OrgThread[], nowMs: number, tasks: readonly (Pick<Task, 'id' | 'due_date' | 'phase'> & Partial<Pick<Task, 'user_status' | 'updated_at' | 'completed_at'>>)[] = [],
+  work: { node: string; working: WorkingTasks } | undefined = undefined,
 ): DueThread[] {
   const out: DueThread[] = [];
-  // A question handed on to a task that works keeps no clock (thread-view.ts threadOverdue `work`).
-  const work = handedWorkOf(tasks);
+  // A question handed on to a task that works keeps no clock (thread-view.ts handedClock).
+  const handed = handedWorkOf(tasks);
   for (const t of threads) {
-    // The record's schedule, never the told one (toldOverdue): the reminder makes the node do what the
-    // record says it still owes, a question held while another one was answered too (review round 3, M3).
-    // A thread the node answered after his last message owes nothing (answered-since.ts): no reminder.
-    if (owesNothingSince(t)) continue;
-    const o = threadOverdue(t, nowMs, undefined, work);
-    const r = t.recheck;
-    // A question he sent while a turn ran is older than the answer that turn filed to the one before it: the
-    // clock reads that answer as the last word, yet his question has none (2026-12-24: its reminder was lost).
-    const open = o && !o.unanswered && !o.holding ? hisOpenWords(t).map((m) => m.at).sort()[0] : undefined;
-    // Only holding words on it, and the session was told so already (thread-wip-left.ts): nothing changed.
-    if (o?.holding && !o.unanswered && !open && wipTold(t)) continue;
-    if (!o || (!o.unanswered && !o.holding && !open) || (r?.pending && nowMs - Date.parse(r.at) < RETRY_MS) || (r?.since === o.since && !r.pending)) continue;
-    out.push({ thread: t, overdue: open ? { ...o, unanswered: true, hisAt: open } : o });
+    if (t.closed || t.movedTo || (t as { heldAsk?: unknown }).heldAsk || snoozedNow(t, nowMs)) continue;
+    if (t.recheck?.pending && nowMs - Date.parse(t.recheck.at) < RETRY_MS) continue;
+    // One with a task that works waits there: not told, and not named as told.
+    const all = waitsOnNode(t, handed), fresh = untold(t, all), waiting = fresh.filter((m) => handedClock(m, handed) !== null);
+    const bare = waiting.filter((m) => !hasWords(t, m));
+    if (!bare.length && work && (work.working.has(work.node) || threadTaskIds(t).some((id) => work.working.has(id)))) continue;
+    // A snooze that ended woke the session at its time: the clock runs from then.
+    const ended = t.snoozed?.ended && !t.snoozed.ended.pending ? [t.snoozed.ended.at] : [];
+    const since = [...waiting.flatMap((m) => handedClock(m, handed) ?? []), ...(waiting.length ? ended : [])].sort().pop();
+    if (!since || nowMs - Date.parse(since) < REPLY_DUE_MS) continue;
+    const dueAt = new Date(Date.parse(since) + REPLY_DUE_MS).toISOString(), hisAt = bare.at(-1)?.at;
+    out.push({ thread: t, named: waiting.map((m) => m.id), told: all.filter((m) => !fresh.includes(m) || waiting.includes(m)).map((m) => m.id), overdue: { why: 'reply', since, dueAt, showAt: new Date(Date.parse(dueAt) + OVERDUE_SHOW_MS).toISOString(), unanswered: !!hisAt, ...(hisAt ? { hisAt } : { holding: true as const }) } });
     if (out.length >= MAX_PER_NOTE) break;
   }
   return out;
@@ -147,19 +148,6 @@ export interface NoteReason<F> {
 
 /** The reasons, in the order their lines stand in the note. The next reason is one entry here. */
 export const NOTE_REASONS = {
-  unseen: {
-    switch: 'threads_compact_ask',
-    // The answers are Compact's records: only while Compact itself is in force.
-    ready: async () => (await import('./thread-compact-run.js')).compactOn(),
-    head: UNSEEN_HEAD,
-    about: 'threads with several replies he has not read',
-    due: (t, ctx) => unseenAskDue(t, ctx.node.id, ctx.shared ?? new Set(), ctx.nowMs, RETRY_MS),
-    line: (t, b, nowMs) => unseenLine(t, b, agoWords(nowMs - Date.parse(b.newestAt))),
-    mark: async (taskId, facts, at, pending) => {
-      const { noteThreadsUnseenTold } = await import('./threads-store.js');
-      await noteThreadsUnseenTold(taskId, new Map([...facts].map(([id, b]) => [id, unseenToldMark(b, at, pending)])));
-    },
-  } satisfies NoteReason<UnseenBatch>,
   wip: {
     // His page says WIP by this one rule only with it on.
     switch: 'threads_conversation_status',
@@ -229,7 +217,6 @@ export async function noteReasonsOn(): Promise<NoteReasonName[]> {
 }
 
 // The note's own standing sentences: whole once in a conversation, then short (hints/standing-lines.ts).
-standingLine('threads-unseen', UNSEEN_HEAD, UNSEEN_HEAD_SHORT);
 standingLine('threads-wip-left', WIP_HEAD, WIP_HEAD_SHORT);
 standingLine('threads-write-end', THREADS_WRITE_END, THREADS_WRITE_END_SHORT);
 
@@ -243,22 +230,17 @@ const OVERDUE_HEAD = 'hold a message of his with no reply.';
  * `extra`: the lines that are not overdue ones (NOTE_REASONS), which come first. Pure.
  */
 export function threadRecheckBody(due: readonly DueThread[], nowMs: number, extra: readonly NoteLine[] = []): string {
-  // A thread the node answered after his last message owes nothing (answered-since.ts): never a line that says it does.
-  const lines = due.filter(({ thread: t }) => !owesNothingSince(t)).map(({ thread: t, overdue: o }) => {
+  // One he was answered on since it was picked is no line.
+  const lines = due.map((d) => ({ ...d, his: d.named ? d.thread.messages.filter((m) => d.named!.includes(m.id)) : waitsOnNode(d.thread) })).filter((d) => d.his.length).map(({ thread: t, overdue: o, his }) => {
     const ago = agoWords(nowMs - Date.parse(o.since));
     const hisAgo = agoWords(nowMs - Date.parse(o.hisAt ?? o.since));
     // Walnut keeps the threads from the status answer (threads-kept.ts): the line is the write.
     // threads_reply_is_card: his question holds only the node's holding words ("on it"): it still waits for its answer.
     // By its own words (review round 3, M3): on a card already answered it is not the result he read.
     if (o.holding) {
-      const held = t.messages.filter((m) => heldOwed(t, m)).map((m) => q(cutWords(m.text, HELD_WORDS_MAX)));
+      const held = his.map((m) => q(cutWords(m.text, HELD_WORDS_MAX)));
       const asked = held.length > 1 ? `his questions ${held.slice(-HELD_LISTED).join(', ')} have` : `his question ${held[0] ?? q(t.title)} has`;
-      // On an answered thread the node's result is another question's answer (answered-since.ts): never
-      // "give him the answer" bare (2026-12-12: a node sent the same answer four times).
-      const how = t.state === 'answered'
-        ? `If an answer you already gave him covers it, do not send that answer again: rewrite the thread's summary in new words that cover this question too, with thread_update (state done); the same words change nothing and this reminder comes back. Else give him its answer now: ${HELD_ANSWER_HOW}`
-        : `Give him the answer to it now: ${HELD_ANSWER_HOW}`;
-      return `- ${t.id} ${q(t.title)}: ${asked} only your holding words so far (state ${t.state}, nothing new since ${ago}). ${how}`;
+      return `- ${t.id} ${q(t.title)}: ${asked} only your holding words so far (state ${t.state}, nothing new since ${ago}). Give him the answer to it now: ${HELD_ANSWER_HOW}`;
     }
     return threadsKeptNow()
       ? `- ${t.id} ${q(t.title)}: his last message (${hisAgo}) has no reply on this thread (state ${t.state}). Answer it now; its line (${lineWhere(true)}) sets its summary and state (snoozed if a team has it); a decision for him is thread_update with needs you.`
@@ -314,8 +296,8 @@ export async function inTurnNow(session: { claudeSessionId: string; process_stat
 
 /**
  * The thread reminder's passes run on this server: never on an ephemeral one (a copied thread would
- * wake a copied node) and never with `WALNUT_THREAD_RECHECK=0`. startThreadRecheck and
- * nodeWillBeAsked both read it.
+ * wake a copied node) and never with `WALNUT_THREAD_RECHECK=0`. startThreadRecheck
+ * reads it.
  */
 export function recheckPassesRun(): boolean {
   return !IS_EPHEMERAL && process.env.WALNUT_THREAD_RECHECK !== '0';
@@ -327,26 +309,6 @@ async function tellTargetOf(taskId: string): Promise<{ target: SessionRecord | n
   const sessions = await getSessionsForTask(taskId).catch(() => [] as SessionRecord[]);
   const target = pickDeliverySession(sessions);
   return { target: target && !personStopped(target) ? target : null };
-}
-
-/**
- * A thread reminder's pass will tell this node: the passes run here (recheckPassesRun), the org is on,
- * the pass goes through the node (nodesReminded) and it has a session the user did not stop
- * (tellTargetOf), the same checks the pass makes. Walnut's own Compact holds a batch not asked about
- * yet only then (thread-compact-run.ts); on any other node it gets the run by itself as before.
- * Never throws (false).
- */
-export async function nodeWillBeAsked(taskId: string): Promise<boolean> {
-  if (!recheckPassesRun()) return false;
-  try {
-    const { isOrgEnabled } = await import('./org-enabled.js');
-    if (!(await isOrgEnabled())) return false;
-    const { listTasks } = await import('../task-manager.js');
-    if (!(await nodesReminded(await listTasks())).some((t) => t.id === taskId)) return false;
-    return !!(await tellTargetOf(taskId)).target;
-  } catch {
-    return false;
-  }
 }
 
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -402,7 +364,7 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
       // A card holding only his act with no reply, an hour on, settles on this same pass (QA r33).
       await settleRun.settleActsWaitedOut(node.id, file, nowMs);
       const threads = (await (await import('./node-view.js')).nodeThreadsView(node.id, { reader: 'recheck' })).threads;
-      const due = threadsDueRecheck(threads, nowMs, all);
+      const due = threadsDueRecheck(threads, nowMs, all, { node: node.id, working });
       // The lines that are not overdue ones come first, and no skip of the overdue clock drops one.
       let extra = reasons.length ? noteLinesDue(threads, { node, nowMs, working }, reasons) : [];
       if (!due.length && !extra.length) continue;
@@ -421,7 +383,7 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
       }
       const at = new Date(nowMs).toISOString();
       const { lines, shown } = noteNames(due, extra);
-      const mark = (pending: boolean) => new Map<string, ThreadRecheck>(shown.map((d) => [d.thread.id, { since: d.overdue.since, at, why: d.overdue.why, ...(pending ? { pending: true } : {}) }]));
+      const mark = (pending: boolean) => new Map<string, ThreadRecheck>(shown.map((d) => [d.thread.id, { since: d.overdue.since, at, why: d.overdue.why, ...(d.told ? { named: d.told } : {}), ...(pending ? { pending: true } : {}) }]));
       // Recorded first, as on its way: a pass after a failed send (or a restart before it went in)
       // tries again once RETRY_MS passed, never every pass, and the card says "reminded" only once it went in.
       await store.noteThreadsRechecked(node.id, mark(true)).catch(() => {});

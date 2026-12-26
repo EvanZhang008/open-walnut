@@ -104,8 +104,6 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/thread-handed-settle.ts > versionOf': 'the version key of the threads with a hand-off row, read again only when it moved: never his sight',
   'src/core/org/thread-handed-result.ts > heldAsks': 'the writer: which request records a result filed on the node is checked against',
   'src/core/org/thread-handed-result.ts > withResultOf': 'the writer: which held requests a result filed in this turn is the result of',
-  'src/core/org/thread-wip-left.ts > wipLeftDue': 'whether the node is told that nobody works on it: what he has not read there is no wip by the status it asks first (status5Of)',
-  'src/core/org/thread-recheck.ts > threadRecheckBody': 'the reminder quotes the held words to the node: its clock runs as before',
   'src/core/org/thread-settle.ts > waitsOnHim': 'a held question is owed: the settle rule never closes the card, so its unread words stay',
   'src/core/org/thread-view.ts > cardView': 'the held rows (`waiting`): drawn with their own key, which asks unreadReplyOf',
   'src/core/org/thread-view.ts > hasThreadNews': 'a result after his reaction (reopens a card closed by reaction, places an acknowledged one): holding words are no result; his sight of them is shownToHim\'s hasUnreadReply',

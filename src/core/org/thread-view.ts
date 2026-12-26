@@ -1228,7 +1228,7 @@ function overdueBy(t: ViewThread & { state: string }, now: number, deadline: str
  * (handedTo) the latest of that and when those tasks last changed; null while one of them works.
  * Without `work`, his message's. Pure.
  */
-function handedClock(m: ViewMessage, work: HandedWorkOf | undefined): string | null {
+export function handedClock(m: ViewMessage, work: HandedWorkOf | undefined): string | null {
   const to = m.answer?.handedTo;
   if (!work || !to?.length) return m.at;
   const known = to.map(work).filter((w) => !!w);

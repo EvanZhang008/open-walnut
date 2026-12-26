@@ -1381,8 +1381,8 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `404 no_thread`, `400 bad_request`, the threads
   routes' own refusals for a task that keeps no Threads, `501` on a replica. The user and a session
   call them alike.
-  `keep` on the run (additive, 2026-12-17, experiment `threads_compact_ask`; needs `thread`): how
-  the agent asked about a thread's unread replies decides they are shown. `"latest"`: the newest
+  `keep` on the run (additive, 2026-12-17; needs `thread`): how the agent chooses a thread's unread
+  replies are shown, the op `thread_compact`. `"latest"`: the newest
   reply's own words stand for them (`model: false`, no model read). `"combined"` with `text` (at
   most 4,000 characters): the caller's own words, checked against the replies; words that leave out
   a fact of the newest reply, or name one no reply gave, are refused with nothing written:
@@ -1391,9 +1391,9 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `"combined"` without `text` is the plain run. `"apart"`: every unread reply stays a reply of its
   own, recorded as an Undo is (`undone: true`), and the answer is `{ compacted: [], skipped: [],
   apart }`; a combined reply he asked for himself stays (`skipped: [{ thread, why: "his" }]`). A
-  `"latest"` or `"combined"` goes over a combined reply Walnut made by itself. `text` is read only
+  `"latest"` or `"combined"` goes over a combined reply Walnut made by itself (it did until 2026-12-26). `text` is read only
   with `keep: "combined"` (empty or too long there: `400 bad_request`). Nothing is marked read.
-  Walnut's own run (never this route) also skips a thread as `asked` while its agent has the question.
+  Nothing combines without a call of this route (2026-12-26; before, Walnut also did by itself).
 - Organize (additive, 2026-12-14, experiment `threads_organize`): the key at the top of a node's
   Threads and its four actions (`compact`, `close`, `merge`, `stale`).
   `GET /api/v1/org/organize/actions` answers `{ actions: [{ id, name, line, undo, never, prompt,

@@ -55,8 +55,9 @@ describe('his last message answered by a summary written after it (the reported 
     expect(o.hisAt).toBeUndefined()
     expect(shownToHim(t, NONE, now)).toBe(false)
     expect(overdueLine(t, 'Gardener', now)).toMatch(/^Nothing new from Gardener/)
-    // Nothing of his waits, so the node is never woken for it.
-    for (const later of [0, 8 * HOUR, 48 * HOUR]) expect(threadsDueRecheck([t], now + later)).toEqual([])
+    // The node called it answered: nothing of his waits, so it is never woken for it. At work the summary only tells how it goes: his questions wait, and it is told.
+    for (const later of [0, 8 * HOUR, 48 * HOUR]) expect(threadsDueRecheck([reported({ state: 'answered' })], now + later)).toEqual([])
+    expect(threadsDueRecheck([t], now)).toHaveLength(1)
     expect(unrepliedThreads([t], now)).toEqual([])
   })
 })

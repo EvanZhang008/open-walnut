@@ -394,8 +394,6 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
   reportAskedAt?: string;
   /** Walnut woke the node about the overdue stretch that began at `since` (thread-recheck.ts): once per stretch. */
   recheck?: ThreadRecheck;
-  /** Walnut asked the node how the batch of unread replies whose newest is `batch` is shown (thread-unseen-ask.ts): once per batch. An older version keeps it unread. */
-  unseenTold?: ThreadUnseenTold;
   /** Its session was told that this thread says wip and nobody works on it (thread-wip-left.ts): once while his newest message is `on` and the state stays. */
   wipTold?: ThreadWipTold;
   /** Closed here as `moved`: the node it went to (the open copy lives there now). */
@@ -508,6 +506,8 @@ export interface ThreadRecheck {
   since: string;
   at: string;
   why: 'reply' | 'needs';
+  /** His messages it was about (tm-...), with those told before; absent on an older mark: every one he had sent (thread-reminded.ts untold). */
+  named?: string[];
   /** Recorded before the send and not confirmed after it: not delivered (yet). */
   pending?: boolean;
 }
@@ -516,14 +516,8 @@ export interface ThreadRecheck {
 export interface ThreadWipTold {
   on: string;
   at: string;
-  /** Recorded before the send and not confirmed after it: not delivered (yet). */
-  pending?: boolean;
-}
-
-/** The batch of unread replies a thread's node was last asked about (thread-unseen-ask.ts): `batch` names its newest reply, `at` when the note went. */
-export interface ThreadUnseenTold {
-  batch: string;
-  at: string;
+  /** As ThreadRecheck.named. */
+  named?: string[];
   /** Recorded before the send and not confirmed after it: not delivered (yet). */
   pending?: boolean;
 }

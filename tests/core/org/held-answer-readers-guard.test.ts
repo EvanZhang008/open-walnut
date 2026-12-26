@@ -121,6 +121,7 @@ const NOT_OWED: Record<string, string> = {
   'web/src/components/org/sent-on.ts > sentOnSince': 'whether his new message has any reply yet, holding words too: with one, the card is its task\'s doing again, not one he just sent on',
   'src/core/org/thread-unfinished.ts > saidOn': 'every word written on a merged or closed thread, by whom, handed to the model that says whether something was left undone: holding words are part of it',
   'src/core/org/reflection/told-wrong.ts > toldSince': 'every text he could read since a time, for the daily count of things told wrong: holding words were read by him too',
+  'src/core/org/thread-reminded.ts > hasWords': 'whether the node wrote anything after his message, holding words too: which sentence the reminder says of a message the status rule already named as waiting (waitsOnNode)',
   'src/core/org/thread-reply-standing.ts > replyStanding': 'the time of the node\'s newest word for "his last message has a reply": cardView and threadOverdue add the held fact beside it',
   'src/core/org/thread-reply-view.ts > mayHaveHost': 'whether some answer was written with the summary, before summaryHost is asked: holding words too, as summaryHost reads them',
   'src/core/org/thread-reply-view.ts > replyDescription': 'the newest words the node said, as the description candidate; cardView keeps a holding part out of the entries',

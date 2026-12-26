@@ -15,7 +15,7 @@ import { createMockConstants } from '../helpers/mock-constants.js';
 vi.mock('../../src/constants.js', () => createMockConstants('thread-reply-standing-e2e', { IS_EPHEMERAL: true }));
 import { WALNUT_HOME } from '../../src/constants.js';
 import { startServer, stopServer } from '../../src/web/server.js';
-import { addTask } from '../../src/core/task-manager.js';
+import { addTask, updateTaskRaw } from '../../src/core/task-manager.js';
 import { createSessionRecord } from '../../src/core/session-tracker.js';
 import { executeOp } from '../../src/ops/index.js';
 import { fileThreadMessage, mergeThread, readThreads } from '../../src/core/org/threads-store.js';
@@ -75,10 +75,14 @@ describe('his follow-ups answered by the node\'s summary alone', () => {
     const after = await run(lead, 'thread_get', { id });
     expect(after.outcome).toContain('5 message(s), 5 with no answer yet');
 
-    // Past the reply clock: he has his answer, so no reminder wakes the node.
-    const due = Date.parse(t.replyAt!) + 31 * 60_000;
-    expect(await runThreadRecheck(due)).not.toContain(lead.id);
-    expect(await notes(lead)).toEqual([]);
+    // Its session is between turns: a task with no status counts as at work.
+    await updateTaskRaw(lead.id, { user_status: { state: 'waiting', at: new Date().toISOString(), lines: [] } } as never);
+    // Past the reply clock: it wrote to him, so no note says he has no reply. He waits for the answers, told once, however long it stays so.
+    for (const min of [31, 90, 24 * 60]) await runThreadRecheck(Date.parse(t.replyAt!) + min * 60_000);
+    const told = await notes(lead);
+    expect(told).toHaveLength(1);
+    expect(told[0].message).toContain('only your holding words');
+    expect(told[0].message).not.toContain('has no reply');
     expect(await shownOnRoute(lead, id)).toBe(false);
 
     await run(lead, 'thread_update', { id, state: 'answered', reply: 'The seedlings are out since today; the basil waits a week more.' });

@@ -169,6 +169,15 @@ function placesOf(t: Status5Thread, v: { replies: readonly ThreadReply[] }, ids:
 type RequestView = ReturnType<typeof requestsOf>[number];
 /** What the node's messages answer of his besides the request each is stored under (`also`: his messages by the reply), those he is through with (`heard`), and those with a task that has not answered yet (`others`). */
 interface Covered { also: ReadonlyMap<ThreadReply, readonly string[]>; heard: ReadonlySet<string>; others: ReadonlySet<string> }
+/** Every reply under a message of his that may answer one of his, with when that message was sent. A request read from a thread before numbers has its replies on no message. Pure. */
+export function repliesUnderHis(t: Status5Thread, requests: readonly RequestView[]): Array<{ r: ThreadReply; asked: string }> {
+  const under = [
+    ...t.messages.flatMap((m) => validReplies((m as { replies?: unknown }).replies).map((r) => ({ r, asked: m.at }))),
+    ...requests.filter((v) => v.derived && v.messageIds.length).flatMap((v) => { const last = v.messageIds[v.messageIds.length - 1], asked = t.messages.find((m) => m.id === last)?.at ?? v.at; return v.replies.map((r) => ({ r, asked })); }),
+  ];
+  return under.filter(({ r }) => !r.noAnswer);
+}
+
 /**
  * THE rule for when a message of his stops waiting, with no answer of its own under it (statusItemsOf's `owed`):
  * - a reply stored under another request names its number (`for`): that is its answer too;
@@ -195,12 +204,7 @@ function coveredIn(t: Status5Thread, requests: readonly RequestView[], onItsWay:
     naming.set(key, [...(naming.get(key) ?? []), r]);
   }
   const back = t.state === 'answered' || t.state === 'pending' || t.state === 'needs';
-  // Every reply under a message of his, with when that message was sent. A request read from a thread before numbers has its replies on no message.
-  const replied = back ? [
-    ...t.messages.flatMap((m) => validReplies((m as { replies?: unknown }).replies).map((r) => ({ r, asked: m.at }))),
-    ...requests.filter((v) => v.derived && v.messageIds.length).flatMap((v) => { const last = v.messageIds[v.messageIds.length - 1], asked = t.messages.find((m) => m.id === last)?.at ?? v.at; return v.replies.map((r) => ({ r, asked })); }),
-  ] : [];
-  const fullAnswers = replied.filter(({ r }) => !r.noAnswer && (r.kind === 'answer' || (carriesWords(r) && (t.state !== 'needs' || !!r.acted)))).sort((a, b) => a.r.at.localeCompare(b.r.at));
+  const fullAnswers = (back ? repliesUnderHis(t, requests) : []).filter(({ r }) => r.kind === 'answer' || (carriesWords(r) && (t.state !== 'needs' || !!r.acted))).sort((a, b) => a.r.at.localeCompare(b.r.at));
   const under = (r: ThreadReply, id: string) => also.set(r, [...(also.get(r) ?? []), id]);
   let unrecorded: boolean | undefined;
   const alone = () => (unrecorded ??= summaryUnsaid(t, requests, true));

@@ -45,7 +45,6 @@ import { exchangesOf, unreadReplyOf } from '../../src/core/org/thread-view.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { compactOn, resetCompactRunForTests } from '../../src/core/org/thread-compact-run.js'
-import { setCompactAutoWaitsForTests } from '../../src/core/org/thread-compact-auto.js'
 import { organizeOn } from '../../src/core/org/organize/switch.js'
 import { CLOSE_WHY } from '../../src/core/org/organize/closed-words.js'
 import { clearStaleRecordsForTests, ORGANIZE_STALE_SOURCE, resetStaleSentForTests, STALE_PROMPT_DEFAULT } from '../../src/core/org/organize/stale.action.js'
@@ -132,8 +131,6 @@ beforeAll(async () => {
   await fs.writeFile(path.join(dir, `${below}.json`), JSON.stringify({ version: 1, taskId: below, threads: [
     thread(STALE_BELOW, 'Drip line pressure', [q(5 * DAY, 'Is the drip line pressure right?', 'The pressure was 1.5 bar on Monday.')], { by: `task:${below}` }, 4 * DAY),
   ] }))
-  // Compact never runs by itself here.
-  setCompactAutoWaitsForTests({ soon: 3_600_000, floor: 3_600_000 })
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   // Each node's agent, idle between turns: a request to it is an ordinary queued row.
@@ -151,7 +148,6 @@ afterAll(async () => {
   bus.unsubscribe(STALE_ROWS)
   bus.unsubscribe(TURN_ENDS)
   for (const read of ['compact', 'organize-close', 'organize-merge', 'propose'] as const) setAuditReadOverride(read, null)
-  setCompactAutoWaitsForTests(null)
   resetCompactRunForTests()
   resetStaleSentForTests()
   _resetOrgEnabledForTesting()

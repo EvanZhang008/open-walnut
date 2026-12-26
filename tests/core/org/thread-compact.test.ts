@@ -20,7 +20,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { mergeThreads, moveThreadIn, moveThreadOut, normalizeThreads, relocateThreadOut, splitThreadMessage, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model'
 import {
-  COMPACT_ASKED_MIN, COMPACT_AUTO_MIN, COMPACT_HOLD_MIN, COMPACT_ID, COMPACT_PARTS_MAX, COMPACT_REFUSALS, COMPACT_TEXT_MAX,
+  COMPACT_ASKED_MIN, COMPACT_HOLD_MIN, COMPACT_ID, COMPACT_PARTS_MAX, COMPACT_REFUSALS, COMPACT_TEXT_MAX,
   compactDrawn, compactDrawnOf, compactHolds, compactParts, compactRefusal, compactRefusalOf, liveParts, livePartsOf, normalizeCompact,
   partMark, partRef, partsOfBoxes, partsToCompact, sameParts, undoneRecord, withoutCompact,
   type CompactPart,
@@ -30,6 +30,9 @@ import { ASKED, NONE, NOW, Q, SAID, at, frozen, heater, marked, record, ref, swi
 
 beforeAll(switchesOn)
 afterAll(switchesOff)
+
+/** A caller that asks for at least three (`min` is the caller's own; he and a session ask from COMPACT_ASKED_MIN). */
+const FROM_THREE = 3
 
 describe('what a part is', () => {
   it('rule 2: the replies he has not read, oldest first, each named as its Acknowledge sends it', () => {
@@ -95,8 +98,8 @@ describe('what a part is', () => {
 })
 
 describe('rule 6: thresholds', () => {
-  it('the constants: by itself from 3, when he asks from 2', () => {
-    expect([COMPACT_AUTO_MIN, COMPACT_ASKED_MIN, COMPACT_HOLD_MIN, COMPACT_TEXT_MAX]).toEqual([3, 2, 2, 4000])
+  it('the constants: when he or a session asks, from 2', () => {
+    expect([COMPACT_ASKED_MIN, COMPACT_HOLD_MIN, COMPACT_TEXT_MAX]).toEqual([2, 2, 4000])
     expect(COMPACT_ID).toBe('threads_compact')
     expect([...COMPACT_REFUSALS]).toEqual(['closed', 'few', 'compacted'])
   })
@@ -106,23 +109,23 @@ describe('rule 6: thresholds', () => {
     [2, null, 'few'],
     [3, null, null],
     [4, null, null],
-  ] as const)('%i unread replies: asked %s, by itself %s', (n, asked, auto) => {
+  ] as const)('%i unread replies: asked %s, by a caller from three %s', (n, asked, three) => {
     expect(compactRefusal(view(heater(n)), NONE, NOW, COMPACT_ASKED_MIN)).toBe(asked)
-    expect(compactRefusal(view(heater(n)), NONE, NOW, COMPACT_AUTO_MIN)).toBe(auto)
+    expect(compactRefusal(view(heater(n)), NONE, NOW, FROM_THREE)).toBe(three)
   })
 
   it('a record that covers every unread reply: nothing to do', () => {
     const t = heater(3, { compact: record([ref(0), ref(1), ref(2)]) })
     expect(compactRefusal(view(t), NONE, NOW, COMPACT_ASKED_MIN)).toBe('compacted')
-    expect(compactRefusal(view(t), NONE, NOW, COMPACT_AUTO_MIN)).toBe('compacted')
+    expect(compactRefusal(view(t), NONE, NOW, FROM_THREE)).toBe('compacted')
   })
 
-  it('a record that holds is one reply he sees: one new reply beside it combines when he asks, two when Walnut does', () => {
+  it('a record that holds is one reply he sees: one new reply beside it combines when he asks, two for a caller from three', () => {
     const one = heater(4, { compact: record([ref(0), ref(1), ref(2)]) })
     expect(compactRefusal(view(one), NONE, NOW, COMPACT_ASKED_MIN)).toBeNull()
-    expect(compactRefusal(view(one), NONE, NOW, COMPACT_AUTO_MIN)).toBe('few')
+    expect(compactRefusal(view(one), NONE, NOW, FROM_THREE)).toBe('few')
     const two = heater(5, { compact: record([ref(0), ref(1), ref(2)]) })
-    expect(compactRefusal(view(two), NONE, NOW, COMPACT_AUTO_MIN)).toBeNull()
+    expect(compactRefusal(view(two), NONE, NOW, FROM_THREE)).toBeNull()
     // The new record would name every unread reply, the earlier parts among them.
     expect(partsToCompact(view(two), NONE, NOW).map((p) => p.id)).toEqual(Q.slice(0, 5))
   })
@@ -130,7 +133,7 @@ describe('rule 6: thresholds', () => {
   it('a record that no longer holds counts for nothing: the replies are counted plainly', () => {
     const t = heater(3, { compact: record([ref(0), { id: 'tm-0000000c0aff', at: at('01:00') }]) })
     expect(compactHolds(view(t), NONE, NOW)).toBe(false)
-    expect(compactRefusal(view(t), NONE, NOW, COMPACT_AUTO_MIN)).toBeNull()
+    expect(compactRefusal(view(t), NONE, NOW, FROM_THREE)).toBeNull()
   })
 
   it('one record names at most what one Acknowledge can read', () => {
@@ -182,17 +185,17 @@ describe('the record: only the parts it names, and only while they are unread', 
     expect(compactDrawn(view(t), NONE, NOW, true)).toBeNull()
     // The card is as without a record: two unread replies, which he may ask to combine anew.
     expect(compactRefusal(view(t), NONE, NOW, COMPACT_ASKED_MIN)).toBeNull()
-    expect(compactRefusal(view(t), NONE, NOW, COMPACT_AUTO_MIN)).toBe('few')
+    expect(compactRefusal(view(t), NONE, NOW, FROM_THREE)).toBe('few')
   })
 
-  it('R1: the node files the NEWEST part anew (a new time): not drawn; three unread replies may be combined anew, by Walnut too', () => {
+  it('R1: the node files the NEWEST part anew (a new time): not drawn; three unread replies may be combined anew', () => {
     const t = heater(3, { compact: record(refs) })
     t.messages[2] = { ...t.messages[2]!, answer: { text: 'Fixed for good: a second breaker is in.', at: at('10:00'), part: true } }
     expect(liveParts(view(t), NONE, NOW)).toEqual([ref(0), ref(1)])
     expect(compactParts(view(t), NONE, NOW).at(-1)).toMatchObject({ id: Q[2], at: at('10:00') })
     expect(compactHolds(view(t), NONE, NOW)).toBe(false)
     expect(compactDrawn(view(t), NONE, NOW, true)).toBeNull()
-    expect(compactRefusal(view(t), NONE, NOW, COMPACT_AUTO_MIN)).toBeNull()
+    expect(compactRefusal(view(t), NONE, NOW, FROM_THREE)).toBeNull()
   })
 
   it('R1: an OLDER part filed anew leaves the record drawn without it: the newest still says what stands', () => {
@@ -232,7 +235,7 @@ describe('N4: the entries that take the parts already worked out', () => {
   it.each(cases)('%s: compactDrawnOf and compactRefusalOf answer what compactDrawn and compactRefusal answer', (_name, t) => {
     const parts = compactParts(view(t), NONE, NOW)
     for (const on of [true, false]) expect(compactDrawnOf(parts, t.compact, on)).toEqual(compactDrawn(view(t), NONE, NOW, on))
-    for (const min of [COMPACT_ASKED_MIN, COMPACT_AUTO_MIN]) expect(compactRefusalOf(parts, view(t), min)).toBe(compactRefusal(view(t), NONE, NOW, min))
+    for (const min of [COMPACT_ASKED_MIN, FROM_THREE]) expect(compactRefusalOf(parts, view(t), min)).toBe(compactRefusal(view(t), NONE, NOW, min))
     expect(livePartsOf(parts, t.compact)).toEqual(liveParts(view(t), NONE, NOW))
   })
 

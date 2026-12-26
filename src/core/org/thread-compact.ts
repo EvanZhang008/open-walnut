@@ -20,14 +20,15 @@
  *     it anew: the card is drawn exactly as without a record. Reading an older part only shrinks it.
  *  5. A decision is never folded: the reply that asks his decision (the card's decision box) is never
  *     a part, and a card that holds its task's own ask is left as it is.
- *  6. By itself from COMPACT_AUTO_MIN unread replies on one thread; when he asks, from
- *     COMPACT_ASKED_MIN (compactRefusal). A record that holds counts as one reply he sees.
+ *  6. Only when he or the node asks, from COMPACT_ASKED_MIN unread replies on one thread
+ *     (compactRefusal): Walnut never combines by itself (it did until 2026-12-26; each message is
+ *     his to read on its own). A record that holds counts as one reply he sees.
  *  7. The words are a model's, checked (thread-compact-facts.ts compactWords): no fact of the newest
  *     reply may be dropped and none may be added, else the newest reply's own words stand in. The
  *     fold shows every part either way.
  *  8. A compact he undid stays undone: the record is kept with `undone` and no words, never drawn.
- *     Only his own ask for that one thread combines those replies again. Every other run (Walnut by
- *     itself, the Organize key, a session, a run over the whole node) counts only the replies
+ *     Only his own ask for that one thread combines those replies again. Every other run (the
+ *     Organize key, a session, a run over the whole node) counts only the replies
  *     OUTSIDE the ones he undid, combines when those alone reach its threshold, and writes a record
  *     that names only them and keeps the undone ones beside it (`apart`), so they stay a box each
  *     (compactPlanOf). The memory goes once none of the replies he undid is unread
@@ -57,8 +58,7 @@ export { COMPACT_TEXT_MAX, FACT_TOKEN_MAX, compactWords, compactWordsMiss, facts
 
 /** The experiment's id (experimental.ts). */
 export const COMPACT_ID = 'threads_compact';
-/** The fewest unread replies on one thread Walnut combines by itself, and when he asks. */
-export const COMPACT_AUTO_MIN = 3;
+/** The fewest unread replies on one thread that can be combined. */
 export const COMPACT_ASKED_MIN = 2;
 /** The record is drawn while this many of its parts are still unread replies. */
 export const COMPACT_HOLD_MIN = 2;
@@ -81,7 +81,7 @@ export interface ThreadCompact {
   /** When it was written; on an undone record, when he undid it. */
   at: string;
   by: ThreadWriter;
-  /** Walnut combined them by itself (never set when he asked). */
+  /** Walnut combined them by itself: on records from before 2026-12-26 only, nothing writes it now. */
   auto?: true;
   /** The words are a model's that passed the check; false or absent: the newest reply's own words. */
   model?: boolean;
@@ -227,7 +227,7 @@ export function partsToCompact(t: CompactThread, shared: ReadonlySet<string>, no
  * Closed; a record that holds already covers every unread reply (`compacted`); fewer than `min`
  * replies he would see as separate, or a newest reply with no words to stand in for the combined ones
  * (`few`). A record that holds is one reply he sees, so a new reply beside it is two: he can ask for
- * them as one, and Walnut does it by itself once two more came. A record that no longer holds, and a
+ * them as one. A record that no longer holds, and a
  * compact he undid, count for nothing: the replies are counted plainly. Pure.
  */
 export function compactRefusalOf(parts: readonly CompactPart[], t: Pick<CompactThread, 'closed' | 'compact'>, min: number): CompactRefusal | null {

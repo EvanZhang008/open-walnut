@@ -2320,12 +2320,7 @@ and a thread due only by such a question carries no line; nor does one where the
 holding words after each question that still waits, `node_wrote_since`, `nodeWroteSince`, 2026-12-24: the
 question says WIP on itself). A holding box that draws its status word shows its time alone beside it. The record's reading (`waitsForAnswer`,
 `heldOpen`, `holdReplaced`) stays for every writer, for what lists a card and so its group
-(`threadOverdue`, `overdueShown`, the status line's picks), for the node: its reminder
-(`thread-recheck.ts`: it still makes the node answer a question held while another was answered, review
-round 3's M3; on an answered thread whose summary the node wrote after his question, only something
-recorded after that summary brings the reminder back: his asking message, later holding words, or a
-hand-off's settle, never a handed task's live status, `answered-since.ts`, 2026-12-13; the overdue pass writes that settle itself, `settleHandedHolds`, so it never waits for the card to be opened; a hand-off with no request record, handed by starting a task or named by the node's own write, on an answered thread is the node's word, and nothing reminds it again when that task stops) and its own read, `thread_get`'s `interim`, which names the same held question the
-reminder does; for what reads as unread (an exchange's `known`, the route's `hold_replaced`, which the
+(`threadOverdue`, `overdueShown`, the status line's picks), for the node's own read, `thread_get`'s `interim`; for what reads as unread (an exchange's `known`, the route's `hold_replaced`, which the
 phone reads as known) and for the close and merge refusals: no card changes group or unread state with
 the fact. The words are written once (`src/core/org/thread-card-words.ts`), and every file that imports
 them reads the fact. The phone drops its own rule by reading `result_since`: a message carrying it says
@@ -2602,8 +2597,8 @@ browser `tests/e2e/browser/thread-feed-stable-rules.spec.ts` and `thread-feed-st
 ### threads_compact: several unread replies become one
 
 2026-12-14, the approved design (section 5a). The agent said one thing at 03:05, corrected it at
-03:20 and fixed it at 07:40: three boxes to read to learn one thing. With the switch on, such a
-thread gets ONE combined reply: where it stands now first, then what changed on the way, newest
+03:20 and fixed it at 07:40: three boxes to read to learn one thing. With the switch on, he can press
+Compact, or the agent can choose to, and the thread shows ONE combined reply: where it stands now first, then what changed on the way, newest
 first; under it a fold shows each original reply whole with its time, and one key acknowledges them
 all. This slice is the stored record and the server; the page draws it in the next one.
 
@@ -2619,16 +2614,28 @@ its words. `apart`, on a record that stands: the replies he undid before it (bel
 | Nothing is rewritten | The originals stay as they are. Undo takes the combined reply off: the replies are separate again, and the thread differs from what it was in one field only, `compact`, kept as the memory of the Undo (below) | `undoCompact`, `undoneRecord` |
 | Only the parts named | A reply that comes later is a new unread reply of its own, outside the combined one | `liveParts` |
 | Only while the words say what stands | The combined words lead with the newest reply. The record is drawn only while its newest part is still an unread reply, with the same time and the same words, and two or more of its parts are unread; else the card is drawn exactly as without a record, and the unread replies may be combined anew. Reading an older part only shrinks the fold. The words are told by the mark `h`, because an answer can be written anew at the same time (the same turn end heard again with fuller words, `thread-answer-write.ts` `replacesAnswer`) | `compactDrawnOf`, `compactDrawn`, `compactHolds`, `partMark` |
-| A compact he undid stays undone | Undo leaves `compact: { text: "", parts, at, by, undone: true }` on the thread. It is never drawn and never counts as a record, and the replies it names stay a box each, also after a restart. Only his own ask for that one thread combines them again (the new record takes the memory's place). Every other run (Walnut's own, Organize's Compact and its preview count, a session's, any run of the whole node) counts only the unread replies OUTSIDE the ones he undid: it combines those when they alone reach its threshold, and the record it writes names only them and keeps the undone ones beside it (`apart`), so the next run leaves them out too; with too few others the thread is skipped (`undone`). One new reply never voids his Undo (2026-12-15 review: the old rule combined all again as soon as one reply came). Undo of a later record keeps both sets. The memory goes once none of its replies is unread any more | `undoneRecord`, `undoneRefs`, `compactPlanOf`, `compactWithoutSpentUndo` |
+| A compact he undid stays undone | Undo leaves `compact: { text: "", parts, at, by, undone: true }` on the thread. It is never drawn and never counts as a record, and the replies it names stay a box each, also after a restart. Only his own ask for that one thread combines them again (the new record takes the memory's place). Every other run (Organize's Compact and its preview count, a session's, any run of the whole node) counts only the unread replies OUTSIDE the ones he undid: it combines those when they alone reach its threshold, and the record it writes names only them and keeps the undone ones beside it (`apart`), so the next run leaves them out too; with too few others the thread is skipped (`undone`). One new reply never voids his Undo (2026-12-15 review: the old rule combined all again as soon as one reply came). Undo of a later record keeps both sets. The memory goes once none of its replies is unread any more | `undoneRecord`, `undoneRefs`, `compactPlanOf`, `compactWithoutSpentUndo` |
 | A decision is never folded | The reply that asks his decision (the card's decision box) is never a part. A card that holds its task's own ask is not combined at all | `pageBoxes` |
-| Thresholds | By itself from 3 unread replies on one thread, when he asks from 2. A record that holds counts as one reply he sees: one new reply beside it can be combined when he asks, two when Walnut does it itself | `compactRefusal`, `COMPACT_AUTO_MIN`, `COMPACT_ASKED_MIN` |
+| Only when asked | From 2 unread replies on one thread. A record that holds counts as one reply he sees, so one new reply beside it can be combined with it | `compactRefusal`, `COMPACT_ASKED_MIN` |
 | The words are checked | A small model writes them from a prompt (`COMPACT_PROMPT_DEFAULT`, which a caller can replace; it asks for the language of the replies and for no times). They are used only when they are not empty, at most 4,000 characters, hold every file path, link and number of the NEWEST reply, and hold none that no reply gave; else the newest reply's own words stand in. A number is matched whole (never inside a longer one), with its unit when it has one (a sign, letters written onto it in any script, a known unit after a space: "40 minutes" is "40 min", or a word of a script other than Latin after one space); a number after `#`, a number of two or more digits and a dotted version are facts of the newest reply that must be kept, an ordinary Latin word after a number is not its unit. The other way is stricter: EVERY number the combined words write must be in some reply, a single digit too ("3 tests failed" never becomes "2 tests failed"); only a list marker at the start of a line ("1.", "2)") is let through. A path is compared with its line ("src/pump.ts:42" and "src/pump.ts:87" are two facts; the words may write the path without its line). With no model (a test run, background AI off) the newest reply stands in too. The fold shows every part either way. The check reads each token once and skips one over 512 characters | `thread-compact-facts.ts` `compactWords`, `factsOf` |
 
-When it runs: when he asks (`POST /api/v1/org/threads-compact/run`), and by itself after a node's
-turn ended and filed its replies (`thread-compact-auto.ts`): two minutes after the first such
-change, at most once per node per five minutes, on the leader only, never on an ephemeral server,
-and not while he is in that node's chat (asked again every five minutes, for thirty at most). The
-write re-checks under the node's lock that the parts are still the same unread replies with the
+When it runs: when he presses Compact (`POST /api/v1/org/threads-compact/run`), or when the agent calls the
+op `thread_compact { thread, keep, text? }` (the same route with `keep`): `latest` (the newest reply's own
+words), `combined` with `text` (the agent's words, checked against the replies; words that leave out a fact
+of the newest reply, or name one no reply gave, are refused with those facts and nothing is written) or
+`apart` (the memory of an Undo; it never takes off a combined reply he asked for, `skipped: his`). Walnut
+answers that op's permission ask itself, as it does `thread_update`'s (`tests/core/org/note-ops-answered.test.ts`).
+A line "Source: this thread's replies; not checked by me" that a node still writes (`THREAD_SOURCE_LINE` in
+`src/core/org/thread-compact-run.ts`) is taken off the words he reads (`withoutThreadSourceLine`).
+
+Never by itself, and no reminder asks for it (2026-12-26). Each message is his to read on its own, and
+folding is the agent's own free choice. Until then a run of Walnut's own combined from three unread replies
+after a turn (`thread-compact-auto.ts`), and with `threads_compact_ask` the thread reminder asked the agent
+how to show them (`thread-unseen-ask.ts`): each such note cost a whole turn, and what the agent wrote about
+it made the next one. Both are gone; a stored `unseenTold` is dropped on read, and a record an earlier run
+wrote (`auto`) is drawn as before.
+
+The write re-checks under the node's lock that the parts are still the same unread replies with the
 same words; a thread that changed meanwhile is skipped (`changed`). A run whose caller stops
 waiting before the model could answer writes nothing for that thread (`later`): it is left for the
 next run, never given the stand-in words for good. A thread whose newest unread reply has no words
@@ -2839,7 +2846,7 @@ The node already hears that task's news where it belongs: its subtask notice and
 worker's leader), or the reply to its request (a task it sent work to). Walnut's own closes take a
 thread whose tasks completed (`thread-ended.ts`, and `thread-follow.ts` with
 `threads_complete_task_closes`). What still names a thread in the thread reminder is
-the thread's own state: overdue, a word of his, unread replies, a wip nobody works on (`NOTE_REASONS` in
+the thread's own state: a word of his with no answer, a wip nobody works on (`NOTE_REASONS` in
 `thread-recheck.ts`, each of whose rules reads the thread, never a listed task's progress).
 The id is in `RETIRED_THREADS_EXPERIMENTS`; a stored `endedTold` mark or a change snapshot's `ends`
 stamp from an older version is left as it is and read by nothing.
@@ -2914,6 +2921,21 @@ unread stayed under Waiting with nobody told.
   long the server was off.
 - **Off** with the org, with `WALNUT_THREAD_RECHECK=0` and on an ephemeral server, as the reminder is.
 
+### The reminder of a message with no answer (2026-12-26)
+
+The thread reminder (`thread-recheck.ts`, `threadsDueRecheck`) names a message of his when both hold
+(`thread-reminded.ts` `waitsOnNode`): the status rule calls it unanswered (`unansweredOf`, the one judge), and it
+is newer than every real answer of the agent on the thread, whichever message that answer is under: he has it in
+front of him. Words that only tell how the work goes are no answer. It is due half an hour after he wrote; a
+message handed to a task waits while that task works, and from when it stopped (the pass writes a hand-off's
+settle itself, `settleHandedHolds`, so it never waits for the card to be opened).
+
+**Each message once** (`untold`, for every reason of the note; `named` on the thread's mark): it is named again only
+when it went to a task after that and the task stopped or came back. A thread with nothing of his waiting is named once
+until he writes on it (`remindedAlready`). What the agent writes is no news here: 2026-12-26 one
+thread was rewritten four times in 50 minutes, each answer to a reminder making the next one. A send that was
+not confirmed is tried again. Test: `tests/core/org/thread-reminder-once.test.ts` replays that day.
+
 ### A wip nobody works on (2026-12-25)
 
 He reads WIP as "wait for it". So a thread, or a request of one, whose agent last said wip (`status5Of`) and on
@@ -2926,31 +2948,10 @@ which nobody works any more is told to its session: go on, write it done with th
   own answer, or a watch of its own work with none in flight).
 - **When**: a minute after the session's turn at the earliest, for Walnut's own question at the turn's end may
   still write the thread, and never during a turn.
-- **Once for one standing** (`wipTold`): until he writes there again or its state changes. Another wip from the
-  session is no change, or its answer to the note would ask for the next note.
+- **Once** (`wipTold`): the rule above, shared with the reminder of a message with no answer. While he waits on a message
+  the agent wrote nothing after, that reminder names the thread, not this one.
 - **Never beside the overdue reminder**: a message of his with no word under it is that one's, and "on it" words
   one of the two named are not named by the other.
-
-### threads_compact_ask: the agent decides first how its unread replies are shown
-
-2026-12-17. A card held several progress replies of one piece of work in a row, and only the
-newest one mattered to him. Compact combined such replies by
-itself with the small model; with this switch on the agent that wrote them decides first, since it
-knows whether the newest reply says where it stands (`src/core/org/thread-unseen-ask.ts`).
-
-| Rule | What it means | Where |
-|---|---|---|
-| The batch | The replies a run of Compact by itself would combine now (`compactPlan`, `COMPACT_AUTO_MIN`), on an open thread of the node's own that does not wait on his decision. Named by its newest reply | `unseenBatchOf` |
-| Told once | A line of the thread reminder's note (`NOTE_REASONS.unseen`), once per batch (`unseenTold` on the thread), never again within 15 minutes of the last ask; in a turn, the line waits as every such line does, for the first pass that finds the node between turns however long that takes; a send not confirmed is tried again on each pass once the retry gap (10 minutes) passed, until one is confirmed | `unseenAskDue` |
-| The line | The thread, the count, the newest reply's age, and how each reply opens (oldest first, the newest 6, 90 characters each), so the agent judges whether they are steps of one piece of work or different things. The head names `latest` last and only for steps the newest moved past: a node that did not have the replies in mind (a long session, or a QA thread seeded in the store) read only a count, and a real session picked `latest` for three different matters (2026-12-17). With the openings, out of the node's mind, Sonnet 5.5 and Opus 5.5 picked `latest` for different matters in 0 of 20 runs and for steps of one piece of work in 10 of 10 (made-up threads) | `unseenLine`, `UNSEEN_HEAD` |
-| The answer | The op `thread_compact { thread, keep, text? }` (the Compact route, `POST /api/v1/org/threads-compact/run { node, thread, keep }`): `latest` (the newest reply's own words), `combined` with `text` (the agent's words, checked against the replies; words that leave out a fact of the newest reply, or name one no reply gave, are refused with those facts and nothing is written, so the agent sends them again fixed), `apart` (the memory of an Undo: no run combines them). Walnut answers its permission ask itself, as it does `thread_update`'s; through the generic `api` op the same call asked the person, and Claude Code's auto mode refused it in one run of four, leaving the node waiting on an approval. Every op a reminder names is held to that (`tests/core/org/note-ops-answered.test.ts`). No hook reads a thread write, and the route refuses no cause in them (2026-12-21: no wording rule on a thread write; a cause is the node's to give). A line "Source: this thread's replies; not checked by me" that a node still writes (`THREAD_SOURCE_LINE` in `src/core/org/thread-compact-run.ts`) is taken off the words he reads (`withoutThreadSourceLine`): 2026-12-17 such a line stayed on his card | `ops/thread-compact.ts`, `org-threads-compact-v1.ts`, `keepApart` |
-| No answer | Walnut does nothing by itself: Compact by itself skips the thread as `asked` however long the agent takes, and the replies stay as they are until the agent answers or he presses Compact. Until 2026-12-18 the reminder's pass handed the batch to Compact by itself after 15 minutes (30 after the newest reply when the agent could not be told); that timed fallback was removed, and `tests/core/org/thread-unseen-ask.test.ts` fails if it comes back. A batch the agent was asked about stays held even when no pass could tell its node now. One never asked about is held only while a pass will ask: not on an ephemeral server, not with `WALNUT_THREAD_RECHECK=0`, not while the org is off, and not on a node the pass skips (complete, a plugin's, a stopped team, no session the user did not stop); there Compact by itself runs as before | `askHolds`, `nodeWillBeAsked`, `recheckPassesRun` |
-| Late or overlapping | A `latest` or `combined` after Walnut combined by itself (before the ask, or with the switch off then) goes over that record; `apart` never takes off a combined reply he asked for (`skipped: his`). A thread that owes him an answer gets its overdue line, and the ask waits unmarked for a later pass | `withoutAutoRecord`, `keepApart`, `coveredByOverdue` |
-| Nothing read | Every answer is a Compact record or its Undo memory: no read mark, the originals in the fold | Compact's rules above |
-
-A task below's card is stored on that task's own Threads, so the note goes to that task's session,
-never to its lead's. Off: no note, and Compact by itself is as before. Needs Compact in force.
-Tests: `tests/core/org/thread-unseen-ask.test.ts`, `tests/core/org/note-ops-answered.test.ts`, `tests/e2e/thread-unseen-ask.test.ts`.
 
 ### threads_seen_check (removed)
 

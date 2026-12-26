@@ -61,7 +61,7 @@ describe('who is at work', () => {
 describe('a wip nobody works on', () => {
   it('is named with the request the node said "on it" to', () => {
     const f = due(wip())!
-    expect(f).toEqual({ on: 'tm-9a4de0000001', requests: [7], since: iso(1) })
+    expect(f).toEqual({ on: 'tm-9a4de0000001', requests: [7], since: iso(1), named: ['tm-9a4de0000001'] })
     expect(wipLeftLine(wip(), f, '9 minutes ago')).toBe('- th-9a4de0000001 "Rose bed" (#7): wip, last written 9 minutes ago.')
   })
 
@@ -77,7 +77,7 @@ describe('a wip nobody works on', () => {
     expect(working === undefined ? wipLeftDue(wip(over) as never, NODE, undefined, T0 + 10 * MIN, 10 * MIN) : due(wip(over), working)).toBeNull()
   })
 
-  it('once: told again only after his next message, a state that changed, or a note that never went', () => {
+  it('once: told again only after his next message, or a note that never went; never for what the node writes', () => {
     const told = wip({ wipTold: wipToldMark(due(wip())!, iso(10), false) })
     expect(due(told, NOBODY, 24 * 60)).toBeNull()
     const more = { ...told, messages: [...told.messages, { ...told.messages[0]!, id: 'tm-9a4de0000002', at: iso(20), readAt: iso(21), answer: { at: iso(21), text: 'On it.', interim: true } }] } as OrgThread
@@ -88,7 +88,8 @@ describe('a wip nobody works on', () => {
     const file = { ...emptyThreads(NODE), threads: [told] } as ThreadsFile
     const latest = updateThread(file, told.id, { latest: 'Digging' } as never, `task:${NODE}`, iso(30)).thread
     expect(latest.wipTold).toBeTruthy()
-    expect(updateThread(file, told.id, { state: 'pending' }, `task:${NODE}`, iso(30)).thread.wipTold).toBeUndefined()
+    // Its answer to the note, whatever state it says, is no new matter: 2026-12-26 each answer to a reminder made the next one.
+    expect(updateThread(file, told.id, { state: 'pending' }, `task:${NODE}`, iso(30)).thread.wipTold).toBeTruthy()
   })
 
   it('is not named by this and the overdue reminder both', () => {

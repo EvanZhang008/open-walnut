@@ -4,19 +4,16 @@
  * turns the threads' reminder names it, one line with why (thread-recheck.ts NOTE_REASONS `wip`), and the session
  * goes on, says the result, or snoozes it to a time.
  *
- * Once for one standing: until he writes on it again or its state changes (threads-model.ts drops the mark).
- * Other words from the session are no change, or its own answer to the reminder would ask for the next one.
- * A message of his with no word of the agent under it is the overdue reminder's; one that reminder named, or this
- * one, is not named again by the other.
+ * Once until he writes on it again, whatever the session writes or makes its state meanwhile (thread-reminded.ts untold and
+ * remindedAlready, shared with the overdue reminder: what one of them named, both did). A thread with a message of his the
+ * agent wrote nothing after is the overdue reminder's.
  */
-import { heldOwed } from './answered-since.js';
 import { userStateOf } from './org-tree.js';
 import { threadTaskIds, type WorkingTasks } from './thread-at-work.js';
-import { hisOpenWords } from './thread-ended.js';
+import { hasWords, remindedAlready, untold, waitsOnNode } from './thread-reminded.js';
 import { status5Of, type Status5Thread } from './thread-status5.js';
 import type { ThreadWipTold } from './thread-types.js';
 import type { OrgThread } from './threads-model.js';
-import { threadOverdue } from './thread-view.js';
 import { tasksByIdOf } from '../tasks-by-id.js';
 import type { Task } from '../types.js';
 
@@ -51,27 +48,24 @@ export async function tasksAtWork(tasks: readonly WatchedTask[]): Promise<Workin
 }
 
 /** What stands: his newest message there (none: its first post), and the numbers of his requests the agent holds with "on it". */
-export interface WipLeft { on: string; requests: number[]; since: string }
+export interface WipLeft { on: string; requests: number[]; since: string; /** Every message of his that waits there, for the mark. */ named?: string[] }
 
 const standing = (t: Pick<OrgThread, 'messages'>): string => t.messages.at(-1)?.id ?? 'opener';
-/** The reminder named this standing of `t`, and it went in. Pure. */
-export const wipTold = (t: OrgThread): boolean => !!t.wipTold && !t.wipTold.pending && t.wipTold.on === standing(t);
 
 /** What the session of `node` is told about `t` now, or null. `working`: atWorkOrAbove; unknown, nobody is told. Pure. */
 export function wipLeftDue(t: OrgThread & { owner?: { task_id: string } }, node: string, working: WorkingTasks | undefined, nowMs: number, retryMs: number): WipLeft | null {
   if (!working || working.has(node) || threadTaskIds(t).some((id) => working.has(id))) return null;
   if (t.closed || t.owner || t.askOwner || t.state === 'new' || t.state === 'needs') return null;
   const s = status5Of(t as unknown as Status5Thread, nowMs);
-  const held = t.messages.filter((m) => !!s.unanswered?.includes(m.id) && s.boxes[m.id] === undefined && heldOwed(t, m));
-  const own = t.state !== 'answered' && s.thread === 'wip' && hisOpenWords(t).every((m) => held.includes(m));
-  if (!own && !held.length) return null;
-  const on = standing(t), told = t.wipTold;
-  if (told?.on === on && (!told.pending || nowMs - Date.parse(told.at) < retryMs)) return null;
-  if (held.length && t.recheck && !t.recheck.pending && t.recheck.since === threadOverdue(t as never, nowMs)?.since) return null;
-  return { on, requests: held.flatMap((m) => (m as { req?: number }).req ?? []), since: t.updatedAt };
+  const waiting = waitsOnNode(t), held = waiting.filter((m) => hasWords(t, m) && s.boxes[m.id] === undefined);
+  const own = t.state !== 'answered' && s.thread === 'wip' && waiting.every((m) => hasWords(t, m));
+  // One of his with no word under it is the other reminder's, which names the rest with it: one note, not two.
+  if (waiting.some((m) => !hasWords(t, m)) || (!own && !held.length)) return null;
+  if (t.wipTold?.pending ? nowMs - Date.parse(t.wipTold.at) < retryMs : waiting.length ? !untold(t, waiting).length : remindedAlready(t)) return null;
+  return { on: standing(t), requests: held.flatMap((m) => (m as { req?: number }).req ?? []), since: t.updatedAt, named: waiting.map((m) => m.id) };
 }
 
-export const wipToldMark = (f: WipLeft, at: string, pending: boolean): ThreadWipTold => ({ on: f.on, at, ...(pending ? { pending: true } : {}) });
+export const wipToldMark = (f: WipLeft, at: string, pending: boolean): ThreadWipTold => ({ on: f.on, at, ...(f.named ? { named: f.named } : {}), ...(pending ? { pending: true } : {}) });
 
 export const WIP_HEAD = 'The threads marked wip below are worked on by nobody now. He reads wip as "wait for it", so he would wait for nothing. '
   + 'For each: go on with it now, or write where it stands with thread_update, "state":"done" with the result as "reply", or "state":"snoozed" with "snooze":"<when you look again>".';

@@ -77,8 +77,6 @@ const HELD_READERS: Record<string, string> = {
   'web/src/components/org/thread-pressed.ts': 'unreadBeforeNumbers: after his press on one box, an answer he has not read keeps the card live in place; a message still owed its answer is no unread answer',
   'web/src/components/org/thread-fold-default.ts': 'inTurn and nodeChanged: a card stays open and keeps its room while a message of his is still owed its answer in the record (holding words are no answer); they move no card and tell him nothing',
   'src/core/org/thread-handed-result.ts': 'heldAsks and withResultOf: only the requests of holding words still owed are read and linked',
-  'src/core/org/thread-recheck.ts': 'threadRecheckBody and threadsDueRecheck: the reminder quotes only the held questions still owed (heldOwed), and names no thread answered after his last message (owesNothingSince)',
-  'src/core/org/thread-wip-left.ts': 'wipLeftDue: the same reminder names a request on "on it" words still owed (heldOwed) once nobody works on it',
   'src/core/org/answered-since.ts': 'heldOwed, owedAnswer and owesNothingSince: holding words still owed, less those the node answered past after his last message',
   'src/core/sessions/user-asks-threads.ts': 'threadWordsOf: an ask whose message on a thread holds only holding words is still owed to the lead\'s note, the Stop hook and the wake, until the node answered the thread after his last message (owedAnswer)',
   'src/core/sessions/status-thread-pick.ts': 'resultDue: a question on a hand-off\'s holding words whose tasks all stopped is owed its result now, so the status question ranks it with his words after a summary',
@@ -87,7 +85,7 @@ const HELD_READERS: Record<string, string> = {
 /** The readers of the verdict, each with the call that takes it from the rule. */
 const READERS: Record<string, { fn: string; via: RegExp }> = {
   'src/core/org/thread-view.ts': { fn: 'threadOverdue (its unanswered and hisAt; overdueShown, overdueLine, shownToHim read them)', via: /\breplyStanding\(t\)/ },
-  'src/core/org/thread-recheck.ts': { fn: 'threadsDueRecheck, threadRecheckBody (the overdue verdict; his message\'s age)', via: /\bthreadOverdue\(/ },
+  'src/core/org/thread-recheck.ts': { fn: 'threadsDueRecheck, threadRecheckBody (which message of his the reminder names, and its age: the status rule\'s, thread-reminded.ts)', via: /\bwaitsOnNode\(t\b/ },
   'src/core/org/reads-nothing.ts': { fn: 'boxAskWaits (his newest question from a box still has no reply: the overdue clock and the Stop summary of a card that stays answered)', via: /\breplyStanding\(\{ \.\.\.t, messages: t\.messages\.map\(\(m\) => \(asksAnswer\(m\)/ },
   'src/core/org/thread-summary-stop.ts': { fn: 'unrepliedThreads (the Stop hold for his message with no reply)', via: /\bhisLastUnanswered\(t\)/ },
   'src/core/sessions/status-thread-pick.ts': { fn: 'needName (behind, overdue)', via: /\bsummaryBehindHim\(t\)/ },

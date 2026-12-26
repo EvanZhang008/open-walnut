@@ -486,7 +486,7 @@ it('his Unsnooze brings the card to him, never back to Snoozed; with no reply on
   expect((await bare.thread()).snoozed).toBeUndefined()
 })
 
-it('a wip nobody works on is told to its session once, with why; again only when he wrote or its state changed', async () => {
+it('a wip nobody works on is told to its session once, with why; again only when he wrote', async () => {
   // The statuses are written by hand here: the status pass must not write over them.
   await settleUserStatusSync(); stopUserStatusSync()
   await experiments({ threads_requests: true, threads_card_boxes: true, threads_holding_ack: true, threads_conversation_status: true })
@@ -514,11 +514,11 @@ it('a wip nobody works on is told to its session once, with why; again only when
   // Unchanged, and wip said once more by the session itself: not told again, by the overdue reminder neither.
   await wip()
   for (const min of [3, 60, 24 * 60]) expect(await toldAt(min), `${min} min`).toEqual([])
-  // Snoozed it waits, with a time; wip again is a new standing.
+  // Snoozed it waits, with a time. Wip again is the session's own word too: what it writes about a note asks for no other.
   await turnEnds(task, sid, `The paint is wet.\n\n<walnut-card thread="${id}" state="snoozed" until="2h" latest="The paint is wet"/>`)
   expect(await toldAt(10)).toEqual([])
   await wip()
-  expect(await toldAt(12)).toHaveLength(1)
+  expect(await toldAt(12)).toEqual([])
   // While its own task or one below it works, nobody is told.
   await fileThreadMessage(task, { text: 'and the door too', via: 'thread', threadId: id, at: new Date().toISOString() })
   await wip()

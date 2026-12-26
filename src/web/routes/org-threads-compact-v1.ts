@@ -16,20 +16,20 @@
  * person); a session, and any run of the whole node, combines only the replies outside the ones he
  * undid and skips a thread that has no others with `undone`. Each `compacted` row carries the `at`
  * of the record it wrote, which an undo of exactly that compact names. Nothing is marked read by either. `at` (optional): the
- * `at` of the record the caller saw drawn; when the thread's record is another one by now (Walnut
- * combined more replies since), the undo answers 409 `stale` and changes nothing. With the experiment
+ * `at` of the record the caller saw drawn; when the thread's record is another one by now (more
+ * replies were combined since), the undo answers 409 `stale` and changes nothing. With the experiment
  * off both answer 409 `compact_off` naming the switches to turn on. Both answer 501 on a replica (it holds no
  * threads). Every handler runs under its caller's deadline (`route`): the model reads carry a cap, and
  * a run that is out of time answers with the threads it did not reach as `later`.
  *
- * `keep` (with `thread`; the node's answer to the note of thread-unseen-ask.ts, any caller may send it):
+ * `keep` (with `thread`; how a node's op thread_compact asks, any caller may send it):
  * `latest` combines with the newest reply's own words, no model read; `combined` with `text`, the
  * caller's own words, checked against the replies: words that leave out a fact of the newest reply,
  * name one no reply gave or run too long are refused as `skipped: [{ thread, why: 'words', miss }]`
  * (miss: thread-compact-facts.ts CompactMiss, with the facts) and nothing is written; `combined` without `text` is the plain run;
  * `apart` keeps each unread reply a box of its own (thread-compact-run.ts keepApart) and answers
  * `{ compacted: [], skipped: [], apart: true|false }`; a combined reply he asked for himself stays
- * (skipped `his`). A node's `latest` or `combined` goes over a combined reply Walnut made by itself.
+ * (skipped `his`). A node's `latest` or `combined` goes over a combined reply Walnut made by itself (it did until 2026-12-26).
  */
 import { Router, type Request } from 'express'
 import { log } from '../../logging/index.js'

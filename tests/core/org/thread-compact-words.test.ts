@@ -18,13 +18,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { updateThread, type OrgThread, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model'
 import { fileAnswer } from '../../../src/core/org/thread-answer-write'
 import {
-  COMPACT_ASKED_MIN, COMPACT_AUTO_MIN, compactDrawn, compactHolds, compactParts, compactPlanOf, compactRecordOf, compactRefusal, compactWithoutSpentUndo,
+  COMPACT_ASKED_MIN, compactDrawn, compactHolds, compactParts, compactPlanOf, compactRecordOf, compactRefusal, compactWithoutSpentUndo,
   liveParts, normalizeCompact, partMark, partRef, partsToCompact, sameParts, undoneAmong, undoneRecord, undoneRefs,
 } from '../../../src/core/org/thread-compact'
 import { NONE, NOW, SAID, at, heater, marked, record, ref, switchesOff, switchesOn, view } from './thread-compact-shapes'
 
 beforeAll(switchesOn)
 afterAll(switchesOff)
+
+/** A caller that asks for at least three (`min` is the caller's own; he and a session ask from COMPACT_ASKED_MIN). */
+const FROM_THREE = 3
 
 describe('R2: an answer whose words change, path by path (thread-answer-write.ts), and what the record does', () => {
   const refs = [marked(0), marked(1), marked(2)]
@@ -126,7 +129,7 @@ describe('rule 8: a compact he undid is a memory on the thread, never a record',
     expect(compactRecordOf(undefined)).toBeNull()
     expect(compactRefusal(view(t), NONE, NOW, COMPACT_ASKED_MIN)).toBeNull()
     // The rule itself lets Walnut through; a run asks compactPlanOf.
-    expect(compactRefusal(view(t), NONE, NOW, COMPACT_AUTO_MIN)).toBeNull()
+    expect(compactRefusal(view(t), NONE, NOW, FROM_THREE)).toBeNull()
   })
 
   it('the replies he undid: an undone record\'s parts, a standing record\'s `apart`; among the unread ones by id, time and words', () => {
@@ -144,18 +147,18 @@ describe('rule 8: a compact he undid is a memory on the thread, never a record',
   })
 
   it.each([
-    ['Walnut by itself', COMPACT_AUTO_MIN],
+    ['a caller from three', FROM_THREE],
     ['a run of the whole node he or a session asked for', COMPACT_ASKED_MIN],
   ])('the plan of %s: only the replies outside the ones he undid count, and only they are named', (_who, min) => {
     const plan = (n: number, compact = undone()) => compactPlanOf(partsToCompact(view(heater(n)), NONE, NOW), { compact }, min, false)
     // The same replies, or fewer of them: nothing to combine, and the reason is his Undo.
     expect(plan(3)).toEqual({ why: 'undone', parts: [], apart: [] })
-    expect(compactPlanOf(partsToCompact(view(heater(3)), NONE, NOW).slice(1), { compact: undone() }, min, false).why).toBe(min === COMPACT_AUTO_MIN ? 'few' : 'undone')
+    expect(compactPlanOf(partsToCompact(view(heater(3)), NONE, NOW).slice(1), { compact: undone() }, min, false).why).toBe(min === FROM_THREE ? 'few' : 'undone')
     // One reply since: one reply outside is never enough.
     expect(plan(4)).toEqual({ why: 'undone', parts: [], apart: [] })
-    // Two since: enough when he asked, not yet for Walnut by itself.
+    // Two since: enough when he asked, not yet from three.
     const five = plan(5)
-    if (min === COMPACT_AUTO_MIN) expect(five).toEqual({ why: 'undone', parts: [], apart: [] })
+    if (min === FROM_THREE) expect(five).toEqual({ why: 'undone', parts: [], apart: [] })
     else expect(five).toMatchObject({ why: null, apart: refs })
     // Three since: enough for both. The record names only them; the undone ones are kept apart.
     const six = plan(6)

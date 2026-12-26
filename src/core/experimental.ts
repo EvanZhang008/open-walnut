@@ -656,17 +656,8 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_compact',
     name: 'Several replies you have not seen on one thread become one card',
-    description: 'When a thread holds three or more replies you have not acknowledged, Walnut combines them into one reply: where it stands now first, then what changed on the way, newest first. Under it, a fold shows each original reply whole with its time, and one key acknowledges them all. You can also ask for it from two replies. Combining marks nothing read: the combined reply stays unread until you acknowledge it, a reply that comes later stays a reply of its own, a reply that asks your decision is never folded in, and Undo puts the replies back as they were. The words are written by the small model from a prompt, and Walnut checks them: when a path, a link or a number of the newest reply is missing, or the words hold one that no reply gave, the newest reply is shown instead. Needs one other switch to be on: "A thread card is a stack of boxes, one per follow-up". Off: every reply is its own box, as before.',
-    summary: 'Three or more unread replies on one thread are combined into one reply; nothing is marked read, and Undo puts them back.',
-    default: false,
-    inThreadsSet: true,
-    ownSwitchOnly: true,
-  },
-  {
-    id: 'threads_compact_ask',
-    name: 'The agent decides first how its unread replies are shown',
-    description: 'When a thread holds three or more replies you have not acknowledged, the agent that wrote them is told once, in the note that reminds it of its threads, and decides how you read them: the newest reply alone, one reply it combines itself, or each reply apart. The newest alone and a combined reply are shown as Compact shows them, with every original reply in a fold under it; nothing is marked read either way, and Undo still puts the replies back. Once the agent was asked, Walnut never combines those replies by itself: with no answer they stay as they are, until the agent answers or you press Compact. Replies of an agent that was never asked and cannot be (its task complete, its session stopped, no session) are combined by Compact as before. A thread that waits on your decision is never named. Needs "Several replies you have not seen on one thread become one card" and its switches. Off: Compact combines the replies by itself, as before.',
-    summary: 'Three or more unread replies on a thread: its agent picks the newest alone, one combined reply, or each apart.',
+    description: 'When a thread holds two or more replies you have not acknowledged, you can press Compact to combine them into one reply, and the agent can choose to: where it stands now first, then what changed on the way, newest first. Under it, a fold shows each original reply whole with its time, and one key acknowledges them all. Walnut never combines them by itself and never asks the agent to. Combining marks nothing read: the combined reply stays unread until you acknowledge it, a reply that comes later stays a reply of its own, a reply that asks your decision is never folded in, and Undo puts the replies back as they were. The words are written by the small model from a prompt, and Walnut checks them: when a path, a link or a number of the newest reply is missing, or the words hold one that no reply gave, the newest reply is shown instead. Needs one other switch to be on: "A thread card is a stack of boxes, one per follow-up". Off: every reply is its own box, as before.',
+    summary: 'Compact combines the unread replies on one thread into one reply; nothing is marked read, and Undo puts them back.',
     default: false,
     inThreadsSet: true,
     ownSwitchOnly: true,
@@ -1269,7 +1260,8 @@ export const GRADUATED_EXPERIMENTS: readonly string[] = ['camera_capture', 'foll
  * 2026-12-21, threads_work_ended_tell: a listed task's merge or completion no longer wakes the
  * thread's owner, who hears that task's news through its own channels; 2026-12-25, threads_join_later and
  * threads_decision_one_card: the agent in charge merges cards, Walnut never does by itself, and a card named
- * as replaced keeps its replies): the behavior of each one off is everyone's, and the code behind it on is gone. A stored choice stays in the config
+ * as replaced keeps its replies; 2026-12-26, threads_compact_ask: no reminder asks how unread replies are
+ * shown, each is his to read on its own): the behavior of each one off is everyone's, and the code behind it on is gone. A stored choice stays in the config
  * as an unknown flag and does nothing, but one turned on still says its config chose Threads
  * (threadsExperimentOn), and every client is told it is off (effectiveExperimentalFlags), so an older
  * phone or page that reads one by id stops applying its rule.
@@ -1278,7 +1270,7 @@ export const RETIRED_THREADS_EXPERIMENTS: readonly string[] = [
   'threads_audit', 'threads_auto_merge', 'threads_merge_lossless', 'threads_card_reasons', 'threads_seen_check',
   'threads_dup_record', 'threads_reminder', 'threads_reminder_quiet', 'threads_list_hidden', 'threads_below',
   'threads_related', 'threads_one_id', 'threads_request_view', 'threads_each_question', 'threads_matter_home', 'threads_work_ended_tell',
-  'threads_join_later', 'threads_decision_one_card',
+  'threads_join_later', 'threads_decision_one_card', 'threads_compact_ask',
 ];
 
 /**

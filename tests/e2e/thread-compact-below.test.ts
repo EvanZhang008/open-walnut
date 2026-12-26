@@ -32,7 +32,6 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { COMPACT_ASKED_MIN, compactParts, compactRefusal, storedOfRow, type CompactThread } from '../../src/core/org/thread-compact.js'
 import { compactOn, resetCompactRunForTests } from '../../src/core/org/thread-compact-run.js'
-import { setCompactAutoWaitsForTests, resetCompactAutoForTests } from '../../src/core/org/thread-compact-auto.js'
 
 delete process.env.WALNUT_THREADS_SQLITE
 
@@ -93,7 +92,6 @@ beforeAll(async () => {
     ]),
     thread(TWIN, 'Orchard net rows', [{ ...q(TWIN, 1, 12, 30, 'Are both rows netted?', SHARED_REPLY, true), answer: { text: SHARED_REPLY, at: at(30) } }]),
   ] }))
-  setCompactAutoWaitsForTests({ soon: 3_600_000, floor: 3_600_000 })
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   await config({ threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_compact: true, threads_pop_up: true })
@@ -102,8 +100,6 @@ beforeAll(async () => {
 }, 60_000)
 
 afterAll(async () => {
-  setCompactAutoWaitsForTests(null)
-  resetCompactAutoForTests()
   resetCompactRunForTests()
   await stopServer()
 })

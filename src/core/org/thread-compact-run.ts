@@ -21,7 +21,7 @@
  * is the record with `undone` and no words (thread-compact.ts undoneRecord), the memory of which
  * replies he wants separate. It is on the thread, so a restart keeps it. Only his own ask for that
  * one thread (`own`) combines those replies again, and the new record takes the memory's place. Every
- * other run (Walnut by itself, the Organize key, a session, a run over the whole node) combines only
+ * other run (the Organize key, a session, a run over the whole node) combines only
  * the replies outside the ones he undid, when those alone are enough, and its record keeps the
  * undone ones beside it (`apart`): thread-compact.ts compactPlanOf. A run takes the memory off the
  * threads where none of the replies he undid is unread any more (dropSpentUndos).
@@ -40,11 +40,10 @@ import { ambientAnswerBy } from '../../lib/answer-by.js';
 import { replyTagOn } from './reply-card-switch.js';
 import { oneMatterOn } from './one-matter-switch.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
-import { UNSEEN_ASK_ID, askHolds } from './thread-unseen-ask.js';
 import { COMPACT_ID, compactParts, compactPlan, compactPlanOf, compactWithoutSpentUndo, compactWords, compactWordsMiss, partRef, type CompactMiss, sameParts, undoneRecord, undoneRefs, withoutCompact, type CompactPart, type ThreadCompact } from './thread-compact.js';
 
 /** Why a thread was left as it is: a rule (thread-compact.ts), or the run's own reasons. */
-export const COMPACT_SKIPS = ['closed', 'few', 'compacted', 'changed', 'later', 'undone', 'no_thread', 'failed', 'asked', 'words'] as const;
+export const COMPACT_SKIPS = ['closed', 'few', 'compacted', 'changed', 'later', 'undone', 'no_thread', 'failed', 'words'] as const;
 export type CompactSkip = typeof COMPACT_SKIPS[number];
 
 /** The prompt the combined words are written from. A caller may pass its own (`prompt`). */
@@ -81,8 +80,6 @@ export const COMPACT_READ_TOKENS = 6000;
 export const COMPACT_THINKING_ROOM = 1500;
 
 const flag = experimentCache(COMPACT_ID);
-/** The node decides first (thread-unseen-ask.ts): Walnut's own run leaves a batch it holds for the node (`asked`). */
-const askFirst = experimentCache(UNSEEN_ASK_ID);
 const boxes = experimentCache('threads_card_boxes');
 /** Threads as a whole: off, Compact is off with them, and the words say to turn Threads on. */
 const threadsWhole = experimentCache('threads');
@@ -173,27 +170,22 @@ export function compactRunCounts(threads: readonly OrgThread[], now: number, min
 }
 
 /**
- * Compact one node's threads. `min`: COMPACT_ASKED_MIN when he asked, COMPACT_AUTO_MIN by itself.
+ * Compact one node's threads. `min`: the fewest unread replies (COMPACT_ASKED_MIN).
  * `only`: one thread id. `own`: his own ask for that one thread (read only with `only`): the one run
  * that goes over a compact he undid. Every other run leaves the replies he undid a box each (`undone`
- * when nothing else is left to combine). `auto`: Walnut's own run (the record says so). `prompt`: in
+ * when nothing else is left to combine). `prompt`: in
  * place of COMPACT_PROMPT_DEFAULT. `guard`: a caller's own check of each write, run under the node's
  * lock on the file before and after it (the Organize key's rules, organize/guards.ts); a write it
  * throws for is not made and its thread is skipped (`failed`). `words`: the words are given, no model
  * is read: `text` null for the newest reply's own words (a node's "latest"), else a node's own combined
  * words, checked against the replies (compactWordsMiss: words that drop a fact of the newest reply or
- * name one no reply gave are refused, skipped as `words` with the `miss`, and nothing is written). With experiment threads_compact_ask on, Walnut's own run (`auto`) leaves
- * every batch its node decides on (thread-unseen-ask.ts askHolds: one it was asked about, or one a pass
- * will ask about) as `asked`, however long the node takes.
+ * name one no reply gave are refused, skipped as `words` with the `miss`, and nothing is written).
  * Never throws for one thread: a thread that cannot be written is skipped.
  */
-export async function compactNode(taskId: string, opts: { min: number; by: ThreadWriter; only?: string; own?: boolean; auto?: boolean; prompt?: string; now?: number; guard?: CompactGuard; words?: { text: string | null } }): Promise<CompactRun> {
+export async function compactNode(taskId: string, opts: { min: number; by: ThreadWriter; only?: string; own?: boolean; prompt?: string; now?: number; guard?: CompactGuard; words?: { text: string | null } }): Promise<CompactRun> {
   const now = opts.now ?? Date.now();
   const own = !!opts.own && !!opts.only;
-  // A batch the node was asked about is held on any node; one not asked yet only where a pass will ask.
-  const askFirstOn = !!opts.auto && await askFirst.on();
-  const willAsk = askFirstOn && await import('./thread-recheck.js').then((m) => m.nodeWillBeAsked(taskId));
-  // A node's own words go over a combined reply Walnut made by itself (one made before it was asked, or with the switch off).
+  // A node's own words go over a combined reply Walnut made by itself (it did until 2026-12-26).
   const overAuto = !!opts.words && !!opts.only;
   const store = await import('./threads-store.js');
   const file = await store.readThreads(taskId);
@@ -214,7 +206,6 @@ export async function compactNode(taskId: string, opts: { min: number; by: Threa
       if (opts.only || (why !== 'closed' && (why !== 'few' || unread.length >= 2))) out.skipped.push({ thread: t.id, why });
       continue;
     }
-    if (askFirstOn && askHolds(t, taskId, shared, now, willAsk)) { out.skipped.push({ thread: t.id, why: 'asked' }); continue; }
     todo.push({ thread: t, parts: plan.parts });
   }
   const system = opts.prompt?.trim() || COMPACT_PROMPT_DEFAULT;
@@ -225,7 +216,7 @@ export async function compactNode(taskId: string, opts: { min: number; by: Threa
     const batch = todo.slice(i, i + COMPACT_AT_ONCE);
     // Out of time: the threads not reached stay as they are, for the next run.
     if (Date.now() >= until) { for (const x of todo.slice(i)) out.skipped.push({ thread: x.thread.id, why: 'later' }); break; }
-    const done = await Promise.all(batch.map((x) => compactOne(taskId, x, { system, by: opts.by, auto: !!opts.auto, own, now, min: opts.min, until, ...(opts.guard ? { guard: opts.guard } : {}), ...(opts.words ? { words: opts.words } : {}), overAuto })));
+    const done = await Promise.all(batch.map((x) => compactOne(taskId, x, { system, by: opts.by, own, now, min: opts.min, until, ...(opts.guard ? { guard: opts.guard } : {}), ...(opts.words ? { words: opts.words } : {}), overAuto })));
     done.forEach((r, j) => {
       const t = batch[j]!.thread;
       if (r.ok) out.compacted.push({ thread: t.id, title: t.title, parts: batch[j]!.parts.length, model: r.model, at: r.at });
@@ -233,7 +224,7 @@ export async function compactNode(taskId: string, opts: { min: number; by: Threa
     });
   }
   await dropSpentUndos(taskId, spent, now, opts.guard);
-  if (out.compacted.length) log.task.info('thread compact: replies combined', { taskId, by: opts.by, auto: !!opts.auto, threads: out.compacted.map((c) => c.thread), parts: out.compacted.map((c) => c.parts), model: out.compacted.map((c) => c.model) });
+  if (out.compacted.length) log.task.info('thread compact: replies combined', { taskId, by: opts.by, threads: out.compacted.map((c) => c.thread), parts: out.compacted.map((c) => c.parts), model: out.compacted.map((c) => c.model) });
   return out;
 }
 
@@ -284,7 +275,7 @@ export function withoutThreadSourceLine(text: string): { text: string; named: bo
 }
 
 /** One thread: its words read, then its record written if its parts are still the same unread replies. */
-async function compactOne(taskId: string, x: Todo, c: { system: string; by: ThreadWriter; auto: boolean; own: boolean; now: number; min: number; until: number; guard?: CompactGuard; words?: { text: string | null }; overAuto?: boolean }): Promise<{ ok: true; model: boolean; at: string } | { ok: false; why: CompactSkip; miss?: CompactMiss }> {
+async function compactOne(taskId: string, x: Todo, c: { system: string; by: ThreadWriter; own: boolean; now: number; min: number; until: number; guard?: CompactGuard; words?: { text: string | null }; overAuto?: boolean }): Promise<{ ok: true; model: boolean; at: string } | { ok: false; why: CompactSkip; miss?: CompactMiss }> {
   const id = x.thread.id;
   try {
     // A node's own combined words that miss (a fact of the newest reply lost, a number, path or link no
@@ -310,7 +301,7 @@ async function compactOne(taskId: string, x: Todo, c: { system: string; by: Thre
       // words were written from (the same ones outside what he undid, when the run is not his own ask).
       const plan = t ? compactPlan(c.overAuto ? withoutAutoRecord(t) : t, sharedAnswers(cur.threads), c.now, c.min, c.own) : null;
       if (!t || !plan || plan.why || !sameParts(plan.parts.map(partRef), refs)) return { file: cur, out: false };
-      const record: ThreadCompact = { text: words.text, parts: refs, at, by: c.by, ...(c.auto ? { auto: true as const } : {}), model: words.model, ...(plan.apart.length ? { apart: plan.apart } : {}) };
+      const record: ThreadCompact = { text: words.text, parts: refs, at, by: c.by, model: words.model, ...(plan.apart.length ? { apart: plan.apart } : {}) };
       const next = { ...cur, threads: cur.threads.map((y) => (y.id === id ? { ...y, compact: record } : y)) };
       c.guard?.(cur, next);
       return { file: next, out: true, changed: { kind: 'updated' as const, threadId: id } };
@@ -408,7 +399,7 @@ function withoutAutoRecord(t: OrgThread): OrgThread {
 }
 
 /**
- * A node's "apart" (thread-unseen-ask.ts): the thread's unread replies stay a box each, recorded as
+ * A node's "apart" (thread_compact): the thread's unread replies stay a box each, recorded as
  * the memory of an Undo is (undoneRecord), so Walnut's own run and the Organize key leave them apart
  * and only his own ask for this thread combines them. A combined reply Walnut made by itself is taken
  * off; one he asked for himself stays (`his`): only he takes it off. The replies an earlier Undo kept

@@ -48,7 +48,7 @@ function replyTurn(f: ThreadsFile, words: string, lineAt: string, part?: { under
 }
 const dueIds = (t: OrgThread, now: number) => threadsDueRecheck([t], now).map((d) => d.thread.id)
 
-describe('F2: the reply part that answered one message leaves a question held beside it owed', () => {
+describe('F2: the reply part that answered one message leaves a question held beside it owed by the record', () => {
   const start = () => fileOf([
     msg('tm-a', day(9, 0), 'how tall should the fence be?', held(day(9, 1))),
     msg('tm-b', day(9, 30), 'what colour should the gate be?'),
@@ -56,7 +56,8 @@ describe('F2: the reply part that answered one message leaves a question held be
   const owed = (t: OrgThread) => {
     expect(heldOwed(t, t.messages[0]!)).toBe(true)
     expect(owesNothingSince(t)).toBe(false)
-    expect(dueIds(t, ms(day(11, 0)) + REPLY_DUE_MS + 5 * 60_000)).toEqual([ID])
+    // No reminder: an answer came after it, to a message he sent later (thread-reminded.ts waitsOnNode).
+    expect(dueIds(t, ms(day(11, 0)) + REPLY_DUE_MS + 5 * 60_000)).toEqual([])
   }
 
   it(`a part over THREAD_REPLY_MAX: the summary is its head, the whole kept beside it`, () => {
@@ -128,13 +129,14 @@ describe('F4: a status line\'s routine summary is no result of the node\'s', () 
   const now = ms(day(11, 0)) + REPLY_DUE_MS + 5 * 60_000
   const WORDS = 'The beans go in after the last frost, the peas a week before.'
 
-  it('a status line wrote the summary (no reply part): the held question stays owed', () => {
+  it('a status line wrote the summary (no reply part): the held question stays owed by the record', () => {
     const t = th(updateThread(start(), ID, { state: 'answered', reply: WORDS }, NODE, day(11, 0), undefined, { line: true }).file)
     expect(t.lineReplyAt).toBe(t.replyAt)
     expect(t.replyIs).toBeUndefined()
     expect(answeredSince(t)).toBe(false)
     expect(heldOwed(t, t.messages[0]!)).toBe(true)
-    expect(dueIds(t, now)).toEqual([ID])
+    // No reminder: the card says nobody waits (thread-status5.ts summaryAnswers), and the reminder asks that one judge.
+    expect(dueIds(t, now)).toEqual([])
   })
 
   it('the reply\'s own card line wrote it (the incident\'s summaries): nothing owed', () => {

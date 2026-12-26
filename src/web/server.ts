@@ -844,7 +844,6 @@ let laneAskSyncStop: (() => void) | null = null
 let foreignWriterWatchdog: { stop: () => void } | null = null
 let sessionProjectionHandle: { stop: () => void } | null = null
 let threadAnswersHandle: { stop: () => void } | null = null
-let threadCompactHandle: { stop: () => void } | null = null
 let threadBenchmarkHandle: { stop: () => void } | null = null
 let mergedIdsHandle: { stop: () => void } | null = null
 let topicsHandle: { stop: () => void } | null = null
@@ -5526,14 +5525,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   }
 
   // The Threads jobs, primary only. Outside the block above on purpose: an ephemeral server comes
-  // here too, and each job decides itself what it does there (`ephemeral`; Compact by itself runs on
-  // one when WALNUT_THREAD_COMPACT_AUTO=1 asks). A start given `ephemeral` inside that block could
+  // here too, and each job decides itself what it does there (`ephemeral`). A start given `ephemeral` inside that block could
   // never see it true (tests/core/ephemeral-start-reach-guard.test.ts).
   if (bootPolicy('primary-store-jobs')) {
     // Awaited, each of them: a start left to a promise could land after stopServer and keep its clock.
-    // Compact by itself (experiment threads_compact): a thread with three or more unread replies after a turn's end gets them combined (core/org/thread-compact-auto.ts).
-    threadCompactHandle?.stop()
-    threadCompactHandle = (await import('../core/org/thread-compact-auto.js')).startThreadCompactAuto({ ephemeral: IS_EPHEMERAL })
     // The Threads benchmark (experiment threads_benchmark): each node's day is counted every few hours, one row a day (core/org/thread-benchmark.ts).
     threadBenchmarkHandle?.stop()
     threadBenchmarkHandle = (await import('../core/org/thread-benchmark.js')).startThreadBenchmark({ ephemeral: IS_EPHEMERAL })
@@ -9493,8 +9488,6 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     threadAnswersHandle.stop()
     threadAnswersHandle = null
   }
-  threadCompactHandle?.stop()
-  threadCompactHandle = null
   threadBenchmarkHandle?.stop()
   threadBenchmarkHandle = null
   mergedIdsHandle?.stop()

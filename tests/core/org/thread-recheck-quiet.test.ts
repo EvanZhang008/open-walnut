@@ -33,14 +33,16 @@ describe('what the reminder wakes a node for', () => {
     }
   })
 
-  it('once per stretch: reminded, it is due again only after the node wrote and his message still stands unanswered', () => {
+  it('once per stretch: reminded, it is due again only after he writes, never after what the node writes', () => {
     const t = quiet({ messages: [{ id: 'tm-000000000005', at: iso(0), text: 'and the phone?', via: 'chat' }] } as Partial<OrgThread>)
     const at = 5 * MIN + REPLY_DUE_MS
     const reminded = { ...t, recheck: { since: iso(5 * MIN), at: iso(at), why: 'reply' as const } }
     expect(threadsDueRecheck([reminded], T0 + at + 10 * 60 * MIN)).toEqual([])
-    // A write that answers nothing: a new stretch, on the same clock.
+    // A write of the node's that answers nothing: it was told, and he has nothing new to say.
     const wrote = { ...reminded, updatedAt: iso(at + 5 * MIN) }
-    expect(threadsDueRecheck([wrote], T0 + at + 5 * MIN + REPLY_DUE_MS)).toHaveLength(1)
+    expect(threadsDueRecheck([wrote], T0 + at + 5 * MIN + REPLY_DUE_MS)).toEqual([])
+    const again = { ...wrote, messages: [...t.messages, { id: 'tm-000000000006', at: iso(at + 10 * MIN), text: 'and the tablet?', via: 'chat' }] } as OrgThread
+    expect(threadsDueRecheck([again], T0 + at + 10 * MIN + REPLY_DUE_MS)).toHaveLength(1)
   })
 })
 

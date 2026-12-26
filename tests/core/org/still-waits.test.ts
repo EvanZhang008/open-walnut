@@ -270,17 +270,17 @@ describe('the card\'s top line reads the same fact', () => {
   })
 })
 
-describe('the node reads the record: its reminder and thread_get name the same held question', () => {
+describe('the node reads the record in thread_get; its reminder names a held question only while no answer came after it', () => {
   const asOrg = (t: T) => t as unknown as OrgThread
   const interim = (t: T) => (threadRead(t as never).messages_shown as Array<{ id: string; answer?: { interim?: true } }>).filter((m) => m.answer?.interim).map((m) => m.id)
 
-  it('a held question the node answered past: reminded by its words, and thread_get still marks it interim, though his card says nothing of waiting', () => {
+  it('a held question the node answered past: no reminder, and thread_get still marks it interim, though his card says nothing of waiting', () => {
     const t = reported()
-    const due = threadsDueRecheck([asOrg(t)], LATER)
-    expect(due.map((d) => d.thread.id)).toEqual(['th-bed1'])
-    const body = threadRecheckBody(due, LATER)
-    expect(body).toContain('only your holding words')
-    // The very messages the reminder names are the ones thread_get marks: the node cannot read them as answered.
+    // His later question got its result after these: that one is in front of him (thread-reminded.ts waitsOnNode).
+    expect(threadsDueRecheck([asOrg(t)], LATER)).toEqual([])
+    // Before that result, on words that only tell, it is reminded by the questions' words (longer ones say something: they count as an answer, thread-status5.ts).
+    const before = { ...asOrg(t), state: 'working', reply: undefined, replyAt: undefined, messages: asOrg(t).messages.slice(2, 4).map((m) => ({ ...m, answer: { ...m.answer!, text: 'On it.' } })) } as OrgThread
+    const body = threadRecheckBody(threadsDueRecheck([before], LATER), LATER)
     const held = t.messages.filter((m) => heldOpen(t, m))
     expect(held.map((m) => m.id)).toEqual(['tm-bed0001', 'tm-bed0002'])
     // One part held both: thread_get marks the first interim and names it for the second (same_as).

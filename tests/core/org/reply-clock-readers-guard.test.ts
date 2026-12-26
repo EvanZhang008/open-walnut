@@ -44,10 +44,8 @@ function args(src: string, open: number): string[] {
 
 /** Every call of the clock, and how it gets the handed work: `passes` (its own lookup) or `registered`. */
 const READERS: Record<string, 'passes' | 'registered'> = {
-  'src/core/org/thread-recheck.ts threadsDueRecheck': 'passes',
   'src/core/org/thread-view.ts overdueLine': 'passes',
   'src/core/org/thread-view.ts overdueShown': 'registered',
-  'src/core/org/thread-wip-left.ts wipLeftDue': 'registered',
   'src/core/sessions/status-thread-pick.ts needName': 'registered',
 }
 
@@ -76,6 +74,7 @@ describe('every reader of the reply clock takes the handed work', () => {
     // The card passes the lookup of the tasks it holds; the reminder the lookup of its whole list.
     expect(code('web/src/components/org/OrgThreads.tsx')).toMatch(/handedWorkOf\(tasks\)/)
     expect(code('src/core/org/thread-recheck.ts')).toMatch(/handedWorkOf\(tasks\)/)
+    for (const m of code('src/core/org/thread-recheck.ts').matchAll(/\bhandedClock\(([^)]*)\)/g)) expect(m[1]).toBe('m, handed')
   })
 
   // thread-view.ts is bundled by the web: reading the reader through thread-at-work.ts pulled org-tree.ts and,
@@ -98,6 +97,7 @@ describe('every reader of the reply clock takes the handed work', () => {
   it('every file that sums with the reply clock\'s interval is listed', () => {
     const uses = ALL.filter((f) => /\bREPLY_DUE_MS\b/.test(code(f)))
     // thread-view.ts defines and runs it; the reminder reads its result only.
-    expect(uses.sort()).toEqual(['src/core/org/thread-view.ts'])
+    // thread-recheck.ts: the reminder's own sum, from the same start for each message (handedClock).
+    expect(uses.sort()).toEqual(['src/core/org/thread-recheck.ts', 'src/core/org/thread-view.ts'])
   })
 })

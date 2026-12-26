@@ -1,7 +1,7 @@
 /**
- * thread_compact: a node's answer to the note of the experiment threads_compact_ask
- * (core/org/thread-unseen-ask.ts), how the user reads several replies of one thread he has not read:
- * the newest alone, one combined reply, or each apart. It is the Compact route
+ * thread_compact: how the user reads several replies of one of the node's threads he has not read:
+ * the newest alone, one combined reply, or each apart. The node's own free choice: each message is his
+ * to read on its own, so nothing asks a node for it. It is the Compact route
  * (web/routes/org-threads-compact-v1.ts `keep`) under a name of its own, so Walnut answers its
  * permission ask itself (providers/acp-permission-posture.ts WALNUT_WRITE_OPS_ANSWERED), as it does
  * thread_update's: through the generic `api` op the same call asked the person, and Claude Code's
@@ -41,7 +41,6 @@ const SKIP_WORDS: Record<CompactSkip | 'his' | 'none', string> = {
   later: 'the run was out of time',
   failed: 'the write failed',
   no_thread: 'there is no such thread on this node',
-  asked: 'Walnut holds them for your answer',
   words: 'your text did not pass the check against the replies',
 }
 const skipWords = (why: string | undefined): string => SKIP_WORDS[(why ?? 'none') as keyof typeof SKIP_WORDS] ?? why ?? SKIP_WORDS.none
@@ -49,7 +48,7 @@ const skipWords = (why: string | undefined): string => SKIP_WORDS[(why ?? 'none'
 defineOp({
   name: 'thread_compact',
   title: 'Choose how unread replies on a Thread show',
-  description: 'How the user reads several replies of one of your Threads he has not read yet (the note Walnut sends names them): '
+  description: 'How the user reads several replies of one of your Threads he has not read yet; your free choice, nothing asks for it: '
     + 'keep "latest" shows the newest reply alone, "combined" shows your one reply (text) instead, "apart" keeps each one its own box. '
     + 'Nothing is deleted or marked read: the earlier replies stay in the card\'s fold and he can Undo it.',
   input: {
