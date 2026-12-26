@@ -44,7 +44,7 @@ import { createEnvelopeKit } from '../peers/envelope-kit.js';
 import { buildOrgTree, projectKey, type OrgTaskNode } from './org-tree.js';
 import { newsItem, shortTitle, teamNews, type TeamNewsItem, type TeamNewsTask } from './team-news.js';
 import { askKey, readAsk } from './team-asks.js';
-import { toldSameWait } from './own-turns.js';
+import { leadQuestionOf, toldSameWait } from './own-turns.js';
 
 const kit = createEnvelopeKit();
 
@@ -243,15 +243,23 @@ export function waitsOnLead(t: TeamNewsTask, leadId: string | undefined): boolea
 }
 
 /** A seen value: the news fingerprint, marked while the task waits on this lead with when that
- *  wait began, so the same worker waiting again after another turn is a new wait, unless that turn was
- *  its own trigger's or clock's (own-turns.ts): then a wait told before stays told. */
-const LEAD_MARK = '+lead@';
+ *  wait began and which question waits, so the same worker waiting again after another turn is a new wait, unless that turn was
+ *  its own trigger's or clock's (own-turns.ts): then a wait told before stays told. Another question in the same wait
+ *  (a report that came late, or a second one with no turn between; 2026-12-26: the lead never heard of it) is told too. */
+const LEAD_MARK = '+lead@', QUESTION_MARK = '?';
 function seenOf(t: TeamNewsTask, leadId: string | undefined, before?: string, same?: TeamNoteContext['toldSameWait']): string {
   const told = splitSeen(before)[1];
-  const now = waitsOnLead(t, leadId) ? t.phase_changed_at ?? t.user_status?.at ?? '' : undefined;
+  const now = waitsOnLead(t, leadId) ? waitMark(t, told) : undefined;
   // Kept inside such a turn too, while the row reads working.
-  const mark = told !== undefined && same?.(t.id, told, t.phase_changed_at) ? told : now;
+  const mark = told !== undefined && same?.(t.id, waitTime(told), t.phase_changed_at) && (now === undefined || waitTime(told) !== waitTime(now)) ? told : now;
   return teamFingerprint(t) + (mark === undefined ? '' : `${LEAD_MARK}${mark}`);
+}
+const waitTime = (mark: string): string => mark.split(QUESTION_MARK)[0]!;
+/** The wait `t` is in now, as its mark says it. What was `told` of it stands while its question is not known, and where an older Walnut's mark names none. */
+function waitMark(t: TeamNewsTask, told: string | undefined): string {
+  const time = t.phase_changed_at ?? t.user_status?.at ?? '', question = leadQuestionOf(t);
+  if (told !== undefined && waitTime(told) === time && (question === undefined || !told.includes(QUESTION_MARK))) return told;
+  return `${time}${QUESTION_MARK}${question ? hashKey(question) : ''}`;
 }
 /** [fingerprint, the wait it marks (undefined: not waiting on the lead)]. */
 function splitSeen(v: string | undefined): [string | undefined, string | undefined] {
@@ -558,7 +566,7 @@ function writeState(leadId: string, state: TeamNoteState | ((now: TeamNoteState 
 export async function keepToldWait(leadId: string, taskId: string, times: string[]): Promise<void> {
   await writeState(leadId, (s) => {
     const [print, mark] = splitSeen(s?.seen[taskId]);
-    return s && mark !== undefined && times.includes(mark) ? { ...s, seen: { ...s.seen, [taskId]: `${print}${LEAD_MARK}${times.at(-1)}` } } : null;
+    return s && mark !== undefined && times.includes(waitTime(mark)) ? { ...s, seen: { ...s.seen, [taskId]: `${print}${LEAD_MARK}${times.at(-1)}${mark.slice(waitTime(mark).length)}` } } : null;
   }).catch((err) => log.session.debug('team note: a told wait was not kept', { leadId, taskId, error: err instanceof Error ? err.message : String(err) }));
 }
 

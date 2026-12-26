@@ -34,7 +34,7 @@ import { log } from '../../logging/index.js';
 import { leaderPermitActive, onceOutwardDoorsOpened, outwardDoorRefusal } from '../leader/switch/doors.js';
 import { workReportOf } from '../turn-said.js';
 import type { Task } from '../types.js';
-import { ownTurnSettled } from './own-turns.js';
+import { leadQuestionOf, ownTurnSettled } from './own-turns.js';
 import { reportIsCurrent, workStatusOf } from '../user-status.js';
 
 const SUBSCRIBER = 'org-lead-waits';
@@ -163,7 +163,7 @@ export async function tellLead(leadId: string, nowMs = Date.now()): Promise<bool
     lastWake.set(leadId, nowMs);
     const { deliverToSession } = await import('../sessions/session-send-core.js');
     // The same waits delivered twice (a retry after a timeout) merge into one queued row.
-    const messageId = `lw-${lead.id}-${createHash('sha256').update(fresh.map((t) => `${t.id}@${t.phase_changed_at ?? ''}`).sort().join(',')).digest('hex').slice(0, 12)}`;
+    const messageId = `lw-${lead.id}-${createHash('sha256').update(fresh.map((t) => `${t.id}@${t.phase_changed_at ?? ''}?${leadQuestionOf(t) ?? ''}`).sort().join(',')).digest('hex').slice(0, 12)}`;
     let delivery: string;
     try {
       ({ delivery } = await deliverToSession(target, {

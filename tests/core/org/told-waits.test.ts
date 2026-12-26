@@ -262,3 +262,54 @@ it('what is known of its own turns ends by itself', () => {
   expect(toldSameWait('w-1', at, undefined, now + 5 * 60 * 60_000)).toBe(true)
   expect(toldSameWait('w-1', at, undefined, now + 7 * 60 * 60_000)).toBe(false)
 })
+
+describe('another question in the same wait', () => {
+  const asks = (waiting_on: string) => ({ state: 'waiting', waiting_kind: 'lead', waiting_on }) as Partial<NonNullable<Task['status_report']>>
+  const nothingMoved = (did: () => void) => { const at = worker().phase_changed_at; did(); expect(worker().phase_changed_at).toBe(at) }
+
+  it('is told, once, with no turn and no phase move between; the same one again is not', async () => {
+    nothingMoved(() => { reportLands(asks('Which soil goes in the bed?')); statusRead() })
+    expect(await listed(), 'the finished task asks something now').toBe(true)
+    expect(await listed()).toBe(false)
+    nothingMoved(() => { reportLands(asks('Which soil goes in the bed?')); statusRead() })
+    expect(await listed(), 'the same question, reported again').toBe(false)
+    nothingMoved(() => { reportLands(asks('May I order the oak boards?')); statusRead() })
+    expect(await listed(), 'another question').toBe(true)
+    expect(await listed()).toBe(false)
+  })
+
+  it('waits for the status read from its report: a note before that shows the old words and marks nothing told', async () => {
+    reportLands(asks('Which soil goes in the bed?'))
+    expect(await listed()).toBe(false)
+    statusRead()
+    expect(await listed()).toBe(true)
+  })
+
+  it('is told when the report comes after the lead was told of a wait with none', async () => {
+    await turn('web-ui')
+    move({ phase: 'NEED_ACTION', user_status: { ...LEAD_WAIT!, at: stamp() } })
+    expect(await listed(), 'its turn ended, no report yet').toBe(true)
+    nothingMoved(() => { reportLands(asks('Which soil goes in the bed?')); statusRead() })
+    expect(await listed()).toBe(true)
+  })
+
+  it('stays told through a turn of its own that asks the same, and a new one after it is told', async () => {
+    nothingMoved(() => { reportLands(asks('Which soil goes in the bed?')); statusRead() })
+    expect(await listed()).toBe(true)
+    await turn('routine-trigger')
+    endOnLead(asks('Which soil goes in the bed?'))
+    expect(await listed()).toBe(false)
+    await settled()
+    expect(await listed()).toBe(false)
+    nothingMoved(() => { reportLands(asks('May I order the oak boards?')); statusRead() })
+    expect(await listed()).toBe(true)
+  })
+
+  it('a mark an older release wrote, which names no question, tells nothing again', async () => {
+    const file = `${WALNUT_HOME}/org/team-notes.json`, text = await fsp.readFile(file, 'utf-8')
+    const old = text.replace(/(\+lead@[^"?]*)\?[^"]*/g, '$1')
+    expect(old).not.toBe(text)
+    await fsp.writeFile(file, old)
+    expect(await listed()).toBe(false)
+  })
+})

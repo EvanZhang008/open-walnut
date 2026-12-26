@@ -43,7 +43,15 @@ function asksOf(t: Row): string {
   const r = workReportOf(t.status_report);
   return [r?.state, r?.waiting_kind, leadWords(t) ?? ''].join('|');
 }
-const leadWords = (t: Row): string | undefined => {
+/**
+ * The words its report of this turn asks its lead with, '' for none (a finished task, or no report yet): which question waits
+ * (team-note.ts seenOf). undefined while the status is not read from that report yet, for a note then still shows the words before it.
+ */
+export function leadQuestionOf(t: Pick<Row, 'phase_changed_at' | 'user_status' | 'status_report'>): string | undefined {
+  if (!reportIsCurrent({ report: t.status_report, phaseChangedAt: t.phase_changed_at })) return '';
+  return t.user_status?.at === t.status_report?.at ? leadWords(t) ?? '' : undefined;
+}
+const leadWords = (t: Pick<Row, 'status_report'>): string | undefined => {
   const r = workReportOf(t.status_report);
   return (r?.waiting_kind === 'lead' && r.waiting_on?.replace(/\s+/g, ' ').trim()) || undefined;
 };
