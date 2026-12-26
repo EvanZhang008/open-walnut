@@ -76,14 +76,17 @@ function message(id: string, req: number, minAgo: number, text: string, answer: 
  * snooze puts aside only what he has read, so a card with an unread answer would stay his to read. Nor does a split take
  * a card away while a message left on it is unread (28527c3bc8, 2026-12-25), so he has read the one that stays.
  */
+/** The card another task closes: he has read both answers, for over one he has not read no task closes a card (4877ff083c). What is left to read is news of the work, which holds no close. */
+const NEWS = 'The barrel and its tap are here.'
 function cardOf(w: Walk, c: Card) {
   const min = 60 - CARDS.indexOf(c) * 5
   return {
     id: threadId(w, c), title: TITLES[c], titled: true, createdAt: at(90), updatedAt: at(min - 1), state: 'answered', latest: 'One answer is in, one is new',
     messages: [
-      message(msgId(w, c, 1), 1, min + 5, `What do we need for: ${TITLES[c].toLowerCase()}?`, 'Two hours, a ladder, and the long shears from the shed. The neighbour lends the ladder on Saturdays.', c === 'decide' || c === 'split'),
-      message(msgId(w, c, 2), 2, min, 'And who can help?', 'Sam is free on Saturday morning and brings gloves for both of us.', c === 'decide'),
+      message(msgId(w, c, 1), 1, min + 5, `What do we need for: ${TITLES[c].toLowerCase()}?`, 'Two hours, a ladder, and the long shears from the shed. The neighbour lends the ladder on Saturdays.', c === 'decide' || c === 'split' || c === 'close'),
+      message(msgId(w, c, 2), 2, min, 'And who can help?', 'Sam is free on Saturday morning and brings gloves for both of us.', c === 'decide' || c === 'close'),
     ],
+    ...(c === 'close' ? { opener: { from: 'node', text: NEWS, at: at(min - 3), req: 3, round: 'A', replies: [{ name: 'A1', kind: 'update', text: NEWS, at: at(min - 3), filedAt: at(min - 3), from: 'opener' }] } } : {}),
     ...(c === 'decide' ? {
       state: 'needs', needsAt: at(min - 1), askId: `ask-0000000e${w.tag}`, ask: 'Which day do we plant the tulips?',
       // As a card stored before the rule on what follows a pick: its choices name only the days.
