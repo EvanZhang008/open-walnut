@@ -102,7 +102,9 @@ export function useReplyHeld(rootRef: RefObject<HTMLElement | null>, rows: reado
       if (e.type !== 'keydown') now.words = !!(e.target as HTMLTextAreaElement).value.trim();
       later();
     };
-    const off = () => { if (now) later(); };
+    // Only his own field's: each press of his elsewhere took the focus off something too and put the end off, so a card he had answered
+    // and was through with stood on in the next lists he opened (2026-12-26).
+    const off = (e: Event) => { if (now && (!timer || isOf(cardOf(e.target), now.row))) later(); };
     // Reads that keep coming never put it off.
     look.current = () => { if (now && !timer) later(); };
     const unheard = onReleased((ids) => {

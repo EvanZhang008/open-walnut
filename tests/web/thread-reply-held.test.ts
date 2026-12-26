@@ -142,6 +142,19 @@ describe('when it is held', () => {
     expect(ids()).toEqual([])
   })
 
+  it('his presses elsewhere never put its end off: each took the focus off something, and a card he was through with stood on', async () => {
+    const f = field(BEANS.id)
+    await focus(f)
+    await type(f, 'Which fence?')
+    await fire(f, 'keydown')
+    f.value = ''
+    await focus(null)
+    const key = document.body.appendChild(document.createElement('button'))
+    for (let i = 0; i < 3; i++) { await pass(700); await focus(key); await focus(null) }
+    await pass(200)
+    expect(ids()).toEqual([])
+  })
+
   it('a send that takes the card away itself ends it at once: held on, the card was drawn back a frame later', async () => {
     const f = field(BEANS.id)
     await focus(f)
