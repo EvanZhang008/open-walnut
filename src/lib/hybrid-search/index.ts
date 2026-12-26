@@ -655,6 +655,9 @@ const WRITE_RETRY_MS = 100;
 const WRITE_RETRY_SLOW_MS = 1_000;
 const WRITE_RETRY_SLOW_AFTER_MS = 5_000;
 
+/** A backfill batch gives way to a query this lately asked (`yielded: 'query'`), and its caller waits as long before the next. */
+export const BACKFILL_QUERY_QUIET_MS = 2_500;
+
 export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
   const log = options.logger ?? noopLog;
   const loan = !options.embedder && options.borrowEmbedder ? embedderLoanOf(options.borrowEmbedder) : undefined;
@@ -870,7 +873,6 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
    *  (single) worker whenever a query ran in the last quiet window — the human
    *  is searching NOW, passages can wait. */
   let lastQueryAt = 0;
-  const BACKFILL_QUERY_QUIET_MS = 2_500;
 
   function keywordOptions(searchOptions: SearchOptions, limit?: number) {
     return {

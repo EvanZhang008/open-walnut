@@ -47,7 +47,7 @@ import { listPersonWordsTasks } from '../sessions/user-asks.js';
 import { EventNames, type EventBus } from '../event-bus.js';
 import { memoryPressureShedding, onMemoryPressureChange } from '../memory-pressure.js';
 import { lastUserActivity } from '../self-update/idle-gate.js';
-import { personActiveWaitMs } from './backfill-pacing.js';
+import { batchPauseMs, personActiveWaitMs } from './backfill-pacing.js';
 import { registerSampleNote } from '../observability/memory-ledger.js';
 import { taskStoreSnapshot } from '../task-manager.js';
 import { listSessionsForTasks, sessionStoreView } from '../session-tracker.js';
@@ -1358,7 +1358,7 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
   // Sample real CPU busy-time deltas between batches (os.cpus() times, NOT
   // loadavg — wedged blocked processes inflate load average while the CPU
   // sits idle) and scale the inter-batch pause: idle → near-continuous,
-  // busy → back way off. The busy fraction INCLUDES our own embed worker, so
+  // busy → longer, never long (backfill-pacing.ts batchPauseMs). The busy fraction INCLUDES our own embed worker, so
   // the thresholds leave headroom by construction: full-speed embedding costs
   // ~2-3 cores, which keeps us under the 0.55 tier on an otherwise-idle box,
   // and anything pushing past it is someone else's work we yield to.
@@ -1418,14 +1418,9 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
     // The model library is not on this machine yet (a component the person has
     // not turned on): the walk holds its place, so a minute, not a 25 ms spin.
     if (resolveComponent('embedding') === null) return 60_000;
-    // Extreme-only memory guard: macOS keeps freemem tiny by design (file
-    // cache counts as used), so only genuine exhaustion should trip this.
-    if (os.freemem() / os.totalmem() < 0.03) return 15_000;
-    const busy = cpuBusyFraction();
-    if (busy < 0.35) return 25;
-    if (busy < 0.55) return 250;
-    if (busy < 0.75) return 1_500;
-    return 10_000;
+    return batchPauseMs({
+      busy: cpuBusyFraction(), free: os.freemem() / os.totalmem(), cores: os.cpus().length, platform: process.platform, forQuery: last?.yielded === 'query',
+    });
   };
   let vecTotal = 0;
   let vecCursor: MissingVecCursor | null = null;
