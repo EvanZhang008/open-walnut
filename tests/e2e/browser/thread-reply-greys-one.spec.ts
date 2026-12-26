@@ -181,7 +181,8 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: his Reply to 
   await shot('2-replied')
   expect.soft(server.messages.find((m) => m.id === w.second)?.answer?.readAt ?? server.messages.find((m) => m.id === w.second)?.readAt, 'the server holds the second answer unread').toBeUndefined()
   expect.soft(replied.greyed, 'never the card whole').toBe(false)
-  expect.soft(replied.boxStays, 'the answer he replied to greys, alone').toEqual([w.first])
+  // His words wait in that Request from his press on, so it is not greyed (c8af49a037), as after a reload; the answer he replied to says "Replied" (below).
+  expect.soft(replied.boxStays, 'a Request that waits for an answer is never greyed').toEqual([])
   expect.soft(replied.labels.join(' '), 'the greyed box says what he did').toMatch(/Replied/)
   expect.soft(replied.acks, 'the other answer keeps its Acknowledge').toEqual([w.second])
   expect.soft(await card.evaluate((el, words) => (el as HTMLElement).innerText.split(words).length - 1, WORDS), 'his words are drawn once').toBe(1)
