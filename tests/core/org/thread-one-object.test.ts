@@ -7,7 +7,7 @@
  * nothing. Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { aboutObjects, objectsIn, openThreadOnObject, refObject, sharedObject } from '../../../src/core/org/thread-one-object.js'
+import { aboutObjects, objectsIn, openThreadOnObject, refObject } from '../../../src/core/org/thread-one-object.js'
 import { branchFor } from '../../../src/core/org/thread-layers.js'
 import { fileAnswer, setAnswers } from '../../../src/core/org/thread-answer-write.js'
 import { setOneMatterOpen } from '../../../src/core/org/thread-one-object-switch.js'
@@ -73,12 +73,6 @@ describe('the open thread an open joins', () => {
     const pair = thread('th-aaaaaaaa0008', { title: 'Beds', text: 'BED-1001 and BED-1003' })
     expect(openThreadOnObject([pair], { title: 'BED-1003 is blocked', text: 'x' })?.thread.id).toBe(pair.id)
   })
-
-  it('two threads share an object when one is about what the other names', () => {
-    const branch = thread('th-aaaaaaaa0003', { title: 'Comments on https://code.example.org/garden/pull/42' })
-    expect(sharedObject(branch, review)).toBe('url:code.example.org/garden/pull/42')
-    expect(sharedObject(thread('th-aaaaaaaa0004', { title: 'Seed order' }), review)).toBeNull()
-  })
 })
 
 describe('an agent\'s sub-thread and an answer older than his question', () => {
@@ -90,13 +84,9 @@ describe('an agent\'s sub-thread and an answer older than his question', () => {
   const file = { threads: [review, comments, seeds] }
   const at = '2026-12-08T12:00:00.000Z'
 
-  it('on: an agent may not hang a thread under another about the same object; his own move, another matter, or off: as before', () => {
+  it('an agent hangs a thread under another about the same object as under any other (2026-12-26)', () => {
     setOneMatterOpen(true)
-    expect(() => branchFor(file, comments.id, { id: review.id, via: 'said' }, AGENT, at)).toThrow(/same code.example.org\/garden\/pull\/42/)
-    expect(branchFor(file, comments.id, { id: review.id, via: 'moved' }, 'human', at)?.id).toBe(review.id)
-    expect(branchFor(file, seeds.id, { id: review.id, via: 'said' }, AGENT, at)?.id).toBe(review.id)
-    setOneMatterOpen(false)
-    expect(branchFor(file, comments.id, { id: review.id, via: 'said' }, AGENT, at)?.id).toBe(review.id)
+    for (const t of [comments, seeds]) expect(branchFor(file, t.id, { id: review.id, via: 'said' }, AGENT, at)?.id).toBe(review.id)
   })
 
   it('on: a reply written days before his message is never filed as its answer; one after it, a letter\'s, or off: filed', () => {

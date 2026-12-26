@@ -40,8 +40,6 @@ import { REPLY_NAME } from './box-ref.js';
 export { branchViaOf, PARENT_ID_RE, rootOf, WALNUT_WRITER, type BranchFrom, type BranchVia, type ThreadBranchOf };
 
 import { branchKeepsParentNow, threadsLayersFlag, threadsLayersNow, threadsLayersOn } from './thread-layers-switch.js';
-import { oneMatterOpenNow } from './thread-one-object-switch.js';
-import { sharedObject } from './thread-one-object.js';
 import { closedToday, reopened } from './thread-closed-by.js';
 import type { ThreadBranchRefused } from './thread-mark-types.js';
 export type { ThreadBranchRefused } from './thread-mark-types.js';
@@ -118,8 +116,7 @@ export interface BranchTarget {
  * now (a merged thread's id, or a named parent's from before it was a thread), never the thread itself
  * or anything below it (no cycle), never a closed thread but one that only groups or one Walnut closed
  * by itself (a session's branch opens it again within the day of its close: openedForBranch;
- * thread-layers-view.ts takesThreads), unless an Undo puts it back (`back`), and with threads_one_matter_open on (its switch as last read) no agent's branch
- * under a thread about the same object, at any depth. Throws LayerRefusal.
+ * thread-layers-view.ts takesThreads), unless an Undo puts it back (`back`). Throws LayerRefusal.
  */
 export function branchFor(file: Pick<ThreadsFile, 'threads'>, threadId: string, target: BranchTarget, by: ThreadWriter, at: string): ThreadBranchOf | null {
   if (!target.id) return null;
@@ -138,15 +135,6 @@ export function branchFor(file: Pick<ThreadsFile, 'threads'>, threadId: string, 
   if (above.includes(threadId)) throw new LayerRefusal('bad_input', 409, `${want} hangs under ${threadId} already${above[0] === threadId ? '' : ` (through ${above.slice(0, above.indexOf(threadId)).join(', ')})`}: a thread never hangs under its own branch. Take ${want} out first (branch_of "").`);
   // A split's source may close with it (nothing left open there): the new thread still came out of it.
   if (!takesThreads(parent) && target.via !== 'split' && !target.back) throw new LayerRefusal('thread_closed', 409, `Thread ${want} is closed: put ${threadId} under an open thread or a named parent.`);
-  // threads_one_matter_open: an agent never makes one thread a sub-thread of another about the same object (thread-one-object.ts).
-  const child = byId.get(threadId);
-  if (target.via === 'said' && by !== 'human' && child && oneMatterOpenNow()) {
-    for (const id of [want, ...above]) {
-      const t = byId.get(id);
-      const same = t ? sharedObject(child, t) : null;
-      if (same) throw new LayerRefusal('bad_input', 409, `${threadId} and ${id} are about the same ${same.replace(/^[a-z]+:/, '')}: one matter is one thread. Write on ${id} (thread_update), or merge ${threadId} into it; a sub-thread is only for a separate question of his.`);
-    }
-  }
   return { id: want, ...(parent.title ? { name: parent.title.slice(0, PARENT_NAME_MAX) } : {}), by, at, via: target.via, ...(target.from ? { from: target.from } : {}) };
 }
 

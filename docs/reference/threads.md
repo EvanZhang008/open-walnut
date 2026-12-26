@@ -748,9 +748,6 @@ bug among them, all three decisions opened beside an answered thread.
   topic, takes nothing (an update would stand in its card's place): beside one, the open goes on as
   before. A thread closed or moved between the read and the write takes nothing either (checked
   under the lock). His own opens are never joined.
-- **Sub-thread.** An agent's branch (`via: said`) of a thread about the same object is refused
-  (`thread-layers.ts branchFor`), at both doors (an open's `branch_of`, `thread_update`). His own
-  Branch out and Walnut's placements are not.
 - **Old answers.** A reply written over a minute before his message is never filed as its answer
   (`thread-answer-write.ts answerPredates`, inside `fileAnswer`, the one rule every answer write
   passes): his message reads as unanswered until a reply after it. A letter's answer is dated by its

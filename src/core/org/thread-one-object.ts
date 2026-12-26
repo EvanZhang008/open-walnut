@@ -4,8 +4,7 @@
  * asking agent keep give new thread and create so many therad"). The object a thread is about is
  * what its words name exactly: its `ref`, and the links, letter ids and ticket keys in its title or
  * its first post. Two threads naming the same object are one matter: an agent, cron job or trigger
- * opening a second one writes on the open one instead (threads-store.ts openNodeThread), and an
- * agent never makes one a sub-thread of the other (thread-layers.ts). Words that only resemble
+ * opening a second one writes on the open one instead (threads-store.ts openNodeThread). Words that only resemble
  * each other decide nothing here: that is the agent's to see.
  * Pure.
  */
@@ -107,12 +106,4 @@ export function openThreadOnObject(threads: readonly OrgThread[], input: ObjectW
     if (!best || t.updatedAt > best.thread.updatedAt) best = { thread: t, object };
   }
   return best;
-}
-
-/** The object one of two threads is about and the other names, or null. */
-export function sharedObject(a: OrgThread, b: OrgThread): string | null {
-  const [wa, wb] = [threadWords(a), threadWords(b)];
-  const nb = objectsOf(wb);
-  const na = objectsOf(wa);
-  return [...aboutObjects(wa)].find((o) => nb.has(o)) ?? [...aboutObjects(wb)].find((o) => na.has(o)) ?? null;
 }

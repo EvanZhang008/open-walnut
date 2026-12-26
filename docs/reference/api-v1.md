@@ -1313,8 +1313,7 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   not waiting on the user's decision, opens nothing: its words are written on that thread as `PATCH` would, and the answer is
   `200` with that `thread` and `joined: { into, object, words }` (`words` says which thread took
   them); one in `needs`, and one with
-  `separate_reason`, opens as before. The user's own opens are never joined. An agent's `branch_of` (on the open or on `PATCH`)
-  of a thread about the same object answers `409 bad_input`. Off: as before.
+  `separate_reason`, opens as before. The user's own opens are never joined. Off: as before.
 - Threads under a parent (additive, 2026-12-02, experiment `threads_layers`): a thread may carry
   `branchOf: { id, name?, by, at, via? }` (stored): `id` the thread (`th-...`) or named parent
   (`tp-...`) it branched from, `name` a named parent's name (for a thread, its title then), `by` the
