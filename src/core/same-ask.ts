@@ -757,6 +757,8 @@ export interface TreeAsk {
   byMeaning?: boolean;
   /** What he reads under the question (a report's ask_more, a card's reply): the meaning check reads it to know what the question is about. */
   detail?: string;
+  /** The tasks it lists beside its own: those its card or its letter names. Whether its words may be told is asked of them too. */
+  lists?: readonly string[];
   /** A decision he answered on that card (ask-repeat.ts), with his words: the meaning check lists it as answered, never as open. */
   answered?: string;
   /** Where that task stands to the writer's task. */
@@ -782,28 +784,42 @@ const RELATION_WORDS: Record<TreeAsk['relation'], string> = {
   ancestor: 'a task above this one', descendant: 'a subtask of this one', team: 'a task in this team', elsewhere: 'another task',
 };
 
-/** The refusal's words for an ask a lead, VP or Main already answered for the user. */
-export function answeredAskMessage(answer: AskAnswer, what: AskOutlet): string {
+/** `ask` for a reader that may not be told its words (sessions/card-end.ts mayBeToldIn): its ids alone. A refusal then gives the call that reads it. Pure. */
+export function askByIds(ask: TreeAsk): TreeAsk {
+  const { detail: _detail, ...rest } = ask;
+  return { ...rest, title: '', ask: '', ...(ask.threadTitle ? { threadTitle: '' } : {}) };
+}
+/** A task by its title and id, or by its id alone when its title may not be told ('' : askByIds). */
+export const taskNamed = (title: string, id: string): string => (title ? `"${title.replace(/\s+/g, ' ').slice(0, 100)}" (${id})` : `the task ${id}`);
+/** The words of an ask, or the call that reads them when they may not be told (''). */
+const wordsOr = (ask: string, call: string): string => (ask ? `: "${ask.replace(/\s+/g, ' ').slice(0, 200)}"` : ` (${call} reads it)`);
+
+/** The refusal's words for an ask a lead, VP or Main already answered for the user. `apart`: the task it was answered to, whose words the reader may not be told. */
+export function answeredAskMessage(answer: AskAnswer, what: AskOutlet, apart?: string): string {
   const verb = outletVerb(what);
+  if (apart) {
+    return `${verb}: the task ${apart} has this already answered for the user (${answer.at.slice(0, 16).replace('T', ' ')} UTC; task_get {"id":"${apart}","fields":["ask_answered","asks_answered"]} reads it). `
+      + `If it leaves a different decision open, ask that one in its own words, or pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why it is not answered.`;
+  }
   return `${verb}: ${answer.byTitle.replace(/\s+/g, ' ').slice(0, 80)} already answered this for the user (${answer.at.slice(0, 16).replace('T', ' ')} UTC), `
     + `when you asked "${answer.ask.replace(/\s+/g, ' ').slice(0, 160)}": "${answer.text.replace(/\s+/g, ' ').slice(0, 240)}". `
     + `Act on that answer. If it leaves a different decision open, ask that one in its own words, or pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why it is not answered.`;
 }
 
-/** The refusal's words for a decision letter that asks again what the task's own Needs you asks. `answeredOn`: the card he answered it on, not read yet. */
+/** The refusal's words for a decision letter that asks again what the task's own Needs you asks. `answeredOn`: the card he answered it on, not read yet. `ownAsk` '': a choice's reader may not be told it. */
 export function ownAskMessage(ownAsk: string, what: AskOutlet, taskId?: string, answeredOn?: string): string {
-  const asks = `"${ownAsk.replace(/\s+/g, ' ').slice(0, 200)}"`;
+  const asks = (call: string): string => wordsOr(ownAsk, call);
   if (answeredOn) {
-    return `${outletVerb(what)}: the user already answered this on the card ${answeredOn}: ${asks}. `
+    return `${outletVerb(what)}: the user already answered this on the card ${answeredOn}${ownAsk ? asks('') : ''}. `
       + `Read his answer there first (thread_get {"id":"${answeredOn}","task":"${taskId}"}) and act on it. `
       + `If it really is a separate decision, pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why.`;
   }
   if (what === 'choice') {
-    return `${outletVerb(what)}: the task it is about already asks the user this on his Needs you: ${asks}. `
+    return `${outletVerb(what)}: the task it is about already asks the user this on his Needs you${asks(`task_get {"id":"${taskId}"}`)}. `
       + 'Leave the choice off the Board and name that task there instead (<walnut-task>); its answer reaches you through that task. '
       + `If it really is a separate decision, pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why.`;
   }
-  return `${outletVerb(what)}: your own status already asks the user this on his Needs you: ${asks}. `
+  return `${outletVerb(what)}: your own status already asks the user this on his Needs you${asks('')}. `
     + 'One task asks the user one thing, in one place: a letter would put the same decision before him twice. '
     + 'If the letter says it better (a new fact, a button), put that in your status ask instead (task_report_set, or your turn-end report). '
     + `If it really is a separate decision he must also make, pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why.`;
@@ -817,14 +833,16 @@ export function outletVerb(what: AskOutlet): string {
   return what === 'letter' ? 'Not sent' : what === 'thread' ? 'Not handed to the user' : what === 'choice' ? 'Choice not added' : 'Not put on the user';
 }
 
-/** The refusal's words: which ask, where, and what to do instead. */
+/** The refusal's words: which ask, where, and what to do instead. One without its words (askByIds) is named by its ids and the call that reads it. */
 export function sameAskMessage(hit: TreeAsk, what: AskOutlet): string {
   const where = hit.where === 'letter' ? `in its open decision letter ${hit.letterId}`
-    : hit.where === 'thread' ? `on its card "${(hit.threadTitle ?? '').replace(/\s+/g, ' ').slice(0, 100)}" (thread ${hit.threadId}) of its Threads`
+    : hit.where === 'thread' ? `on its card ${hit.ask ? `"${(hit.threadTitle ?? '').replace(/\s+/g, ' ').slice(0, 100)}" ` : ''}(thread ${hit.threadId}) of its Threads`
     : 'in its status (Needs you)';
   const verb = outletVerb(what);
+  const who = taskNamed(hit.title, hit.taskId);
+  const asks = wordsOr(hit.ask, hit.where === 'letter' ? `human_inbox_get {"id":"${hit.letterId}"}` : hit.where === 'thread' ? `thread_get {"id":"${hit.threadId}","task":"${hit.taskId}"}` : `task_get {"id":"${hit.taskId}"}`);
   if (hit.matter) {
-    return `${verb}: "${hit.title.replace(/\s+/g, ' ').slice(0, 100)}" (${hit.taskId}), in another team, already asks the user about ${matterWords(hit.matter)} ${where}: "${hit.ask.replace(/\s+/g, ' ').slice(0, 200)}". `
+    return `${verb}: ${who}, in another team, already asks the user about ${matterWords(hit.matter)} ${where}${asks}. `
       + 'One matter is asked of the user in one place. Do not ask it again: tell that task what you know or want (task_send), and its ask carries it; the user\'s answer reaches you through it. '
       + `If yours is a separate decision the user must also make, pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why.`;
   }
@@ -836,7 +854,7 @@ export function sameAskMessage(hit: TreeAsk, what: AskOutlet): string {
       ? 'Leave the choice off the Board and name that task there instead (<walnut-task>); its answer reaches you through that task.'
     : 'Do not ask it again: the user answers it there, and that task carries the answer (task_send it if you need the answer too).';
   const judged = hit.byMeaning ? ' (in other words: a model judged it the same decision, and can be wrong)' : '';
-  return `${verb}: ${RELATION_WORDS[hit.relation]}, "${hit.title.replace(/\s+/g, ' ').slice(0, 100)}" (${hit.taskId}), already asks the user this ${where}${judged}: "${hit.ask.replace(/\s+/g, ' ').slice(0, 200)}". `
+  return `${verb}: ${RELATION_WORDS[hit.relation]}, ${who}, already asks the user this ${where}${judged}${asks}. `
     + `The user sees one decision once. ${instead} If it really is a different decision, write it so, or pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why it is not the same.`;
 }
 

@@ -12,6 +12,12 @@
  * Every read here stays inside the task's incoming-item area (router/same-area.ts): a task in an
  * area sees only tasks of that area, a task in none sees only tasks in none, so a status question,
  * a fold or a refusal never carries another area's ask or title.
+ *
+ * Within its area a task is told the words of an ask, or of another team's news, only by the one rule of a
+ * card's words (toldIn). One it may not be told is named by ids with the call that reads it in a refusal, whose
+ * reader has its tools, and is left out of the status question, which is answered with none: a session
+ * told of it by ids alone would leave its ask to a place it cannot read. He may then see a decision twice;
+ * it is never lost.
  */
 import { tasksByIdOf } from './task-tree-index.js';
 import { log } from '../logging/index.js';
@@ -21,7 +27,7 @@ import { taskIsOpen as open, teammatesIndex, treeAround } from './task-tree-inde
 import { askDecisionQuestion } from './ask-decision.js';
 import { askMatter, matterIndex, matterKeysInText, matterNamedIn, matterWords, sharedMatter } from './ask-matter.js';
 import {
-  FOLDABLE_SOURCES, askKey, outletVerb, type AskOutlet, answeredAskMessage, ownAskMessage, answerFor, answersOf, findSameAsk, SameAskError, sameAskText, sameAskMessage, sameAskReasonOf, type AnswerDecision, type RelativeAsk, type TreeAsk,
+  FOLDABLE_SOURCES, askByIds, askKey, outletVerb, taskNamed, type AskOutlet, answeredAskMessage, ownAskMessage, answerFor, answersOf, findSameAsk, SameAskError, sameAskText, sameAskMessage, sameAskReasonOf, type AnswerDecision, type RelativeAsk, type TreeAsk,
 } from './same-ask.js';
 
 // The tree itself (who is above, below and beside a task) lives in task-tree-index.ts.
@@ -66,7 +72,7 @@ export function relativeAsksOver(of: (task: Task) => Task[], onThreads?: (t: Tas
 }
 
 /** An open decision letter, as the tree reads it. */
-export interface OpenLetter { id: string; subject: string; taskId?: string; at?: string }
+export interface OpenLetter { id: string; subject: string; taskId?: string; at?: string; refs?: readonly string[] }
 
 /**
  * The open asks in the tree. `forWrite`: the asks a new ask from `taskId` is checked against: every
@@ -92,7 +98,7 @@ export function treeAsksOf(
     if (!relation) continue;
     const task = around.find((a) => a.task.id === l.taskId)!.task;
     if (!open(task)) continue;
-    out.push({ taskId: task.id, title: task.title, ask: l.subject, where: 'letter', letterId: l.id, relation, ...(l.at ? { at: l.at } : {}) });
+    out.push({ taskId: task.id, title: task.title, ask: l.subject, where: 'letter', letterId: l.id, relation, ...(l.at ? { at: l.at } : {}), ...(l.refs ? { lists: l.refs } : {}) });
   }
   // The deepest first: a task below, then its team, then above.
   const rank: Record<TreeAsk['relation'], number> = { descendant: 0, team: 1, ancestor: 2, elsewhere: 3 };
@@ -129,7 +135,7 @@ async function readOpenLetters(): Promise<OpenLetter[]> {
   const { openLettersShared } = await import('./human-inbox/store.js');
   const { awaitsUserDecision } = await import('./human-inbox/open-decision.js');
   const letters = await openLettersShared();
-  return letters.filter(awaitsUserDecision).map((l) => ({ id: l.id, subject: l.subject, taskId: l.sender?.taskId, ...(Number.isFinite(l.createdAt) ? { at: new Date(l.createdAt).toISOString() } : {}) }));
+  return letters.filter(awaitsUserDecision).map((l) => ({ id: l.id, subject: l.subject, taskId: l.sender?.taskId, ...(Number.isFinite(l.createdAt) ? { at: new Date(l.createdAt).toISOString() } : {}), ...(l.taskRefs?.length ? { refs: l.taskRefs } : {}) }));
 }
 
 /** How long another team's report on a matter counts as its latest word (matterReportsOf). */
@@ -163,7 +169,7 @@ export function matterAsksOf(
     const t = l.taskId ? others.get(l.taskId) : undefined;
     if (!t) continue;
     const matter = sharedMatter(keys, own(t.id)) ?? matterNamedIn(keys, l.text);
-    if (matter) out.push({ taskId: t.id, title: t.title, ask: l.subject, where: 'letter', letterId: l.id, relation: 'elsewhere', matter, at: t.created_at ?? '' });
+    if (matter) out.push({ taskId: t.id, title: t.title, ask: l.subject, where: 'letter', letterId: l.id, relation: 'elsewhere', matter, at: t.created_at ?? '', ...(l.refs ? { lists: l.refs } : {}) });
   }
   // A letter first (the user answers a decision where it was first written), then the older task.
   return out.sort((a, b) => (a.where === b.where ? (a.at < b.at ? -1 : a.at > b.at ? 1 : 0) : a.where === 'letter' ? -1 : 1))
@@ -260,6 +266,22 @@ async function readTree(taskId: string, forWrite: boolean, matterText?: string):
   return { self, asks: [...asks, ...matter], everything, reports, letters };
 }
 
+/**
+ * Whether `reader` may be told the words of a place around it (an ask, a card, another team's report), by the
+ * one rule (sessions/card-end.ts mayBeToldIn). A sign-in letter was judged where it was named (letter-pointer.ts
+ * mayPointAt), in words the reader may have. A listed task that was deleted since counts for nothing between two
+ * tasks of one project: the rule of a note refuses it, and the team would no longer read its own card.
+ */
+export async function toldIn(reader: Task, everything: readonly Task[]): Promise<(a: Pick<TreeAsk, 'taskId' | 'lists' | 'signIn'>) => boolean> {
+  const [{ mayBeToldIn }, { isInboxProject, sameProject }, { getStoreProjects }] = await Promise.all([import('./sessions/card-end.js'), import('./inbox-project.js'), import('./task-manager.js')]);
+  const now = { byId: tasksByIdOf(everything), projects: await getStoreProjects() };
+  return (a) => {
+    if (a.signIn || a.taskId === reader.id) return true;
+    const team = !isInboxProject(reader.project) && sameProject(reader.project, now.byId.get(a.taskId)?.project);
+    return mayBeToldIn(reader, a.taskId, team ? a.lists?.filter((id) => now.byId.has(id)) : a.lists, now);
+  };
+}
+
 /** When a person last wrote in the task, read from its sessions (SessionRecord.humanInputAt), or undefined. */
 export async function personInputAtOf(task: Task): Promise<string | undefined> {
   try {
@@ -290,6 +312,8 @@ export async function refuseSameAsk(
   /** The words the meaning check reads for the new ask when they are more than `text`, its parts and
    *  the decision's detail (a card's title, question and summary). */
   meaningWords?: string,
+  /** The task that reads the refusal, when it is not `taskId`: a Board's own, for a choice about another task. */
+  readerId = taskId,
 ): Promise<void> {
   if (!taskId || !text?.trim()) return;
   const reason = sameAskReasonOf(input);
@@ -317,9 +341,13 @@ export async function refuseSameAsk(
     if (hit) log.task.info('same-ask: asked again on purpose', { taskId, sameAsTaskId: hit.taskId, what, reason });
     return;
   }
+  const reader = everything.find((t) => t.id === readerId);
+  /** Whether the reader may be told the words of `a`; no, when that cannot be read. */
+  const told = async (a: Pick<TreeAsk, 'taskId' | 'lists' | 'signIn'>): Promise<boolean> => !!reader && await toldIn(reader, everything).then((may) => may(a), () => false);
   if (hit) {
+    const named = await told(hit) ? hit : askByIds(hit);
     log.task.info('same-ask: refused', { taskId, sameAsTaskId: hit.taskId, where: hit.where, what, byMeaning: !!hit.byMeaning });
-    throw new SameAskError(sameAskMessage(hit, what), hit);
+    throw new SameAskError(sameAskMessage(named, what), named);
   }
   const self = everything.find((t) => t.id === taskId);
   // Its own ask on his Needs you: a decision letter from a task whose status already asks the user is
@@ -331,7 +359,9 @@ export async function refuseSameAsk(
   const own = shown && ((what === 'letter' && !shown.answeredOn) || sameAskText(text, shown.ask)) ? shown.ask : null;
   if (own) {
     log.task.info('same-ask: refused, its own status asks the user', { taskId, what, answeredOn: shown?.answeredOn });
-    throw new SameAskError(ownAskMessage(own, what, taskId, shown?.answeredOn), { taskId, title: self!.title, ask: own, where: 'status', relation: 'elsewhere' });
+    const named: TreeAsk = { taskId, title: self!.title, ask: own, where: 'status', relation: 'elsewhere' };
+    const said = await told(named) ? named : askByIds(named);
+    throw new SameAskError(ownAskMessage(said.ask, what, taskId, shown?.answeredOn), said);
   }
   // Answered already for the user by a lead, VP or Main: the whole ask, or one part of it again.
   const answers = answersOf(self);
@@ -342,7 +372,9 @@ export async function refuseSameAsk(
       const answer = answerFor(answers, ask, Date.now(), { ...decision, ...(ask !== text ? { id: undefined, key: undefined, said: undefined } : {}), ...(personAt ? { personAt } : {}) });
       if (!answer) continue;
       log.task.info('same-ask: refused, answered above', { taskId, by: answer.by, what });
-      throw new SameAskError(answeredAskMessage(answer, what), { taskId, title: self?.title ?? taskId, ask: answer.ask, where: 'status', relation: 'ancestor' });
+      const named: TreeAsk = { taskId, title: self?.title ?? taskId, ask: answer.ask, where: 'status', relation: 'ancestor' };
+      const may = await told(named);
+      throw new SameAskError(answeredAskMessage(answer, what, may ? undefined : taskId), may ? named : askByIds(named));
     }
   }
   // A thing it handed a node above it to put before the user, asked again in its words (handed-asks.ts).
@@ -352,7 +384,9 @@ export async function refuseSameAsk(
   const report = restatesStanding(self, text, decision) ? undefined : reports[0];
   if (report) {
     log.task.info('same-ask: refused, another team reported on the matter', { taskId, reporter: report.taskId, matter: report.matter, what });
-    throw new SameAskError(matterReportMessage(report, what), { taskId: report.taskId, title: report.title, ask: report.said, where: 'status', relation: 'elsewhere', matter: report.matter });
+    const named: TreeAsk = { taskId: report.taskId, title: report.title, ask: report.said, where: 'status', relation: 'elsewhere', matter: report.matter };
+    const may = await told(named);
+    throw new SameAskError(matterReportMessage(may ? report : { ...report, title: '', said: '' }, what), may ? named : askByIds(named));
   }
   // A decision he answered in the last 7 days, anywhere in the org (experiment asks_once_across_org, ask-repeat.ts).
   await (await import('./ask-repeat.js')).refuseRepeat(taskId, text, what, decision, everything, [...parts, meaningWords ?? ''], restatesStanding(self, text, decision));
@@ -424,10 +458,10 @@ async function sameDecisionByMeaning(taskId: string, words: string, everything: 
   return sameAskByMeaning(taskId, words, asks);
 }
 
-/** The refusal's words when another team reported on the matter of a new ask. */
+/** The refusal's words when another team reported on the matter of a new ask; with no words of it (`said` ''), its id and the call that reads it. */
 export function matterReportMessage(r: MatterReport, what: AskOutlet): string {
   const verb = outletVerb(what);
-  return `${verb} yet: "${r.title.replace(/\s+/g, ' ').slice(0, 100)}" (${r.taskId}), in another team, works on ${matterWords(r.matter)} too, and said at ${r.at.slice(0, 16).replace('T', ' ')} UTC: "${r.said.replace(/\s+/g, ' ').slice(0, 300)}". `
+  return `${verb} yet: ${taskNamed(r.title, r.taskId)}, in another team, works on ${matterWords(r.matter)} too, and said ${r.said ? '' : 'something on it '}at ${r.at.slice(0, 16).replace('T', ' ')} UTC${r.said ? `: "${r.said.replace(/\s+/g, ' ').slice(0, 300)}"` : ` (task_get {"id":"${r.taskId}"} reads it)`}. `
     + 'Read what it found (task_get, task_history) or ask it (task_send) before you ask the user: it may have done what you want of the user already, found it is not needed, or own the decision. '
     + 'If your ask still stands after that, send it again with same_ask_reason: one line saying what you checked there and why the user must still decide or act.';
 }
@@ -484,6 +518,16 @@ export async function sameAskQuestionFor(taskId: string): Promise<string> {
   } catch {
     return '';
   }
+  // Only what it may be told the words of (toldIn). When that cannot be read, none of it.
+  const may = self ? await toldIn(self, everything).catch(() => () => false) : () => false;
+  const left = { asks: asks.filter((a) => !may(a)), news: reports.filter((r) => !may(r)) };
+  if (left.asks.length || left.news.length) {
+    asks = asks.filter(may);
+    reports = reports.filter(may);
+    log.task.info('same-ask: places around are left out of the status question, their words may not be told to this task', {
+      taskId, asks: left.asks.length, news: left.news.length, places: [...left.asks.map((a) => a.threadId ?? a.letterId ?? a.taskId), ...left.news.map((r) => r.taskId)].slice(0, QUESTION_ASKS_MAX),
+    });
+  }
   // Its own decision first: the id it keeps across rewordings (ask-decision.ts).
   const ended = await (await import('./sessions/card-end.js')).pointerEndLine(self).catch(() => '');
   const own = `${askDecisionQuestion(self?.status_report)}${ended && `\n\n${ended}`}${self ? await letterQuestion(self, everything).catch(() => '') : ''}`;
@@ -499,7 +543,8 @@ export async function sameAskQuestionFor(taskId: string): Promise<string> {
   const reported = said.length
     ? '\nOther teams work on the same matter and said lately (read it before you ask the user anything about it: it may be done already or not needed, and the user is not told two different things):\n' + said.join('\n')
     : '';
-  const who = fold ? `[${fold.id}] ${fold.title.replace(/\s+/g, ' ').slice(0, 80)}` : '';
+  // The fold itself is news of its own ask, so it is told whatever the title of the other task: by its id then.
+  const who = fold ? `[${fold.id}]${may({ taskId: fold.id }) ? ` ${fold.title.replace(/\s+/g, ' ').slice(0, 80)}` : ''}` : '';
   const folded = !fold ? ''
     : fold.answered
       ? `\nThe user answered your ask through ${who}, which asked the same: get the answer from that task (task_send) and do not ask the user again.`

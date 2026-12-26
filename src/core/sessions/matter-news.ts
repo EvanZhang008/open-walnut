@@ -9,8 +9,12 @@
  * matter after the ask was made (same-ask-tree.ts matterReportsOf): read it, and withdraw, settle or
  * correct the ask when that news settles it. Recorded on the task first (`matter_news`), so a note
  * is never sent twice for one ask and one reporter. Primary only, like the re-check.
+ *
+ * What that task said is quoted only where the asker may be told it (card-end.ts mayBeTold); else the note
+ * names the task by its id, with the call that reads it.
  */
 import { withoutCredentials } from '../credential-text.js';
+import { taskNamed } from '../same-ask.js';
 import { log } from '../../logging/index.js';
 import { statusDecision } from '../ask-decision.js';
 import { matterWords } from '../ask-matter.js';
@@ -18,13 +22,13 @@ import { snoozedUntil } from '../snooze.js';
 import type { MatterNews } from './task-record-types.js';
 export type { MatterNews } from './task-record-types.js';
 
-/** The note the pass brings into the session. Pure. */
-export function matterNewsBody(ask: string, where: string, r: import('../same-ask-tree.js').MatterReport): string {
+/** The note the pass brings into the session. `told`: the reader may be told that task's words. Pure. */
+export function matterNewsBody(ask: string, where: string, r: import('../same-ask-tree.js').MatterReport, told: boolean): string {
   return [
     `You asked the user ${where}: "${withoutCredentials(ask).replace(/\s+/g, ' ').slice(0, 200)}".`,
-    `Since then "${r.title.replace(/\s+/g, ' ').slice(0, 100)}" (${r.taskId}), in another team, which works on the same matter (${matterWords(r.matter)}), said at ${r.at.slice(0, 16).replace('T', ' ')} UTC:`,
+    `Since then ${taskNamed(told ? r.title : '', r.taskId)}, in another team, which works on the same matter (${matterWords(r.matter)}), said ${told ? '' : 'something on it '}at ${r.at.slice(0, 16).replace('T', ' ')} UTC${told ? ':' : ` (task_get {"id":"${r.taskId}"} reads it).`}`,
     // Another team's words quoted here: never a code or a password (credential-text.ts).
-    `"${withoutCredentials(r.said).replace(/\s+/g, ' ').slice(0, 400)}"`,
+    ...(told ? [`"${withoutCredentials(r.said).replace(/\s+/g, ' ').slice(0, 400)}"`] : []),
     'Check whether that settles or changes your ask (task_get or task_send that task). If it is done or no longer needed, take the ask off the user now: settle the letter, or report your status without it.',
     'If it conflicts with what you told the user, correct it in the same place. If your ask still stands, keep it and carry on.',
   ].join('\n');
@@ -83,6 +87,8 @@ export async function runMatterNews(nowMs = Date.now()): Promise<string[]> {
         const { pickDeliverySession } = await import('../routines/session-target.js');
         const target = pickDeliverySession(await getSessionsForTask(task.id).catch(() => []));
         if (!target) break;
+        const { mayBeTold } = await import('./card-end.js');
+        const told = await mayBeTold(task, fresh.taskId, [], all).catch(() => false);
         const next: MatterNews[] = [...kept.filter((m) => m.ask !== a.key), { ask: a.key, told: [...(prev?.told ?? []), mark(fresh)].slice(-20) }].slice(-10);
         // Recorded first: a failed wake never repeats every pass.
         await updateTaskRaw(task.id, { matter_news: next }, { push: false, source: 'matter-news' }).catch(() => null);
@@ -93,10 +99,10 @@ export async function runMatterNews(nowMs = Date.now()): Promise<string[]> {
           await sendMessageToSession(target.claudeSessionId, buildWalnutMessage({
             kind: 'trigger',
             attrs: { from: 'Walnut: news on your ask', note: 'another team reported on the same matter' },
-            body: matterNewsBody(a.ask, a.where, fresh),
+            body: matterNewsBody(a.ask, a.where, fresh, told),
           }), { source: WAIT_UNTIL_SEND_SOURCE, taskId: task.id });
           woken.push(task.id);
-          log.task.info('matter news sent', { taskId: task.id, reporter: fresh.taskId, matter: fresh.matter });
+          log.task.info('matter news sent', { taskId: task.id, reporter: fresh.taskId, matter: fresh.matter, ...(told ? {} : { byIds: true }) });
         } catch (err) {
           log.task.warn('matter news not delivered', { taskId: task.id, error: err instanceof Error ? err.message : String(err) });
         }

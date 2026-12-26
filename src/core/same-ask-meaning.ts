@@ -227,16 +227,14 @@ export async function sameAskByMeaningJudged(taskId: string, newAsk: string, ask
  * (same-ask-tree.ts, both callers). Read only while the experiment is on; empty when anything cannot be read.
  *
  * Every door reads this list (the write, the turn end, the status question), so whether a card's words may be
- * told to the writer is asked here, by the one rule of a card's words (sessions/card-end.ts mayBeToldIn). One
+ * told to the writer is asked here, by the one rule of a card's words (same-ask-tree.ts toldIn). One
  * that may not is on no list: a status question is answered with no tool, so a session told of it by its ids
  * alone would leave its ask to a card it cannot read. He may then see the decision twice; it is never lost.
- * A task the card lists that was deleted since counts for nothing here between two tasks of one project (all are of
- * one area): the rule of a note refuses it, and the team would no longer read its own card.
  */
 export async function treeThreadAsksOf(taskId: string, everything: readonly Task[]): Promise<TreeAsk[]> {
   try {
     if (!(await meaningCheckOn())) return [];
-    const { treeAround, leadsOver, tasksByIdOf } = await import('./same-ask-tree.js');
+    const { treeAround, leadsOver, tasksByIdOf, toldIn } = await import('./same-ask-tree.js');
     const { sameTaskArea } = await import('./router/same-area.js');
     const self = everything.find((t) => t.id === taskId);
     if (!self) return [];
@@ -261,23 +259,20 @@ export async function treeThreadAsksOf(taskId: string, everything: readonly Task
     const { cardStillAsks } = await import('./org/card-pointer.js');
     const { isSignInCard } = await import('./human-inbox/sign-in-card.js');
     const { signInLettersNamed } = await import('./sessions/letter-pointer.js');
-    const { mayBeToldIn } = await import('./sessions/card-end.js');
-    const { isInboxProject, sameProject } = await import('./inbox-project.js');
-    const now = { byId: tasksByIdOf(everything), projects: await (await import('./task-manager.js')).getStoreProjects() };
+    const may = await toldIn(self, everything);
     const out: TreeAsk[] = [];
     const untold: string[] = [];
     const places = { org: THREAD_NODES_MAX, plain: THREAD_NODES_MAX };
     for (const { task, relation } of nodes) {
       if (places[task.org_role ? 'org' : 'plain']-- <= 0) continue;
       const file = await readThreads(task.id).catch(() => null);
-      const team = !isInboxProject(self.project) && sameProject(self.project, task.project);
       for (const t of file?.threads ?? []) {
         if (!cardStillAsks(t) || t.reportAsk || snoozedNow(t)) continue;
         if (isSignInCard(t) && await signInLettersNamed(self, t, everything)) continue;
         const ask = threadAskText(t) ?? t.title;
         if (!ask?.trim()) continue;
-        if (!mayBeToldIn(self, task.id, team ? t.tasks?.filter((id) => now.byId.has(id)) : t.tasks, now)) { untold.push(t.id); continue; }
-        out.push({ taskId: task.id, title: task.title, ask, where: 'thread', threadId: t.id, threadTitle: t.title, relation, ...(t.updatedAt ? { at: t.updatedAt } : {}) });
+        if (!may({ taskId: task.id, lists: t.tasks })) { untold.push(t.id); continue; }
+        out.push({ taskId: task.id, title: task.title, ask, where: 'thread', threadId: t.id, threadTitle: t.title, relation, ...(t.updatedAt ? { at: t.updatedAt } : {}), ...(t.tasks?.length ? { lists: t.tasks } : {}) });
       }
     }
     if (untold.length) log.task.info('same-ask: cards above are not read, their words may not be told to this task', { taskId, count: untold.length, cards: untold.slice(0, MEANING_LIST_MAX) });

@@ -58,10 +58,10 @@ const WRITERS: Record<string, { asks: 'the rule' | 'asked before' | 'a stricter 
   'src/core/sessions/letter-answered.ts': { asks: 'a stricter one', why: 'a letter, which no task holds (letter-pointer.ts mayPointAt)' },
   'src/core/ask-repeat.ts': { asks: 'a stricter one', why: 'an answer or an open ask elsewhere is looked up only where privacyAllows (answersFor)' },
   'src/core/sessions/owed-note-lines.ts': { asks: 'none needed', why: 'a lead is told of the note of a task under it' },
-  'src/core/same-ask.ts': { asks: 'none needed', why: 'the refusal names the writer\'s own ask and the card of its own task he answered it on (ownAskMessage)' },
-  'src/core/same-ask-tree.ts': { asks: 'nothing yet', why: 'the refusal quotes the open ask of the writer\'s own tree, or of another team on the same matter; and the question at a turn\'s end (sameAskQuestionFor) lists the open asks around the task and of other teams on its matter, with their titles and words' },
+  'src/core/same-ask.ts': { asks: 'asked before', why: 'by same-ask-tree.ts refuseSameAsk, which hands a refusal the ask by its ids alone (askByIds) where the reader may not be told it; else it names the writer\'s own ask and the card of its own task he answered it on (ownAskMessage)' },
+  'src/core/same-ask-tree.ts': { asks: 'the rule', why: 'of each place around a task (toldIn): a refusal names one it may not tell by ids and the call that reads it, the question at a turn\'s end (sameAskQuestionFor) leaves it out, and a fold there gives its task\'s id alone' },
   'src/core/sessions/ask-withdraw.ts': { asks: 'the rule', why: 'of the ask whose answer was taken back, for a task folded under it (owner-reask.ts foldMayBeTold), as the note is written (noteOf)' },
-  'src/core/sessions/matter-news.ts': { asks: 'nothing yet', why: 'what another team\'s task said on the same matter is quoted' },
+  'src/core/sessions/matter-news.ts': { asks: 'the rule', why: 'of the task that reported, once a note, before it is recorded and sent' },
 }
 
 describe('whether a note may tell a task a card is asked in one place', () => {
@@ -85,13 +85,26 @@ describe('whether a note may tell a task a card is asked in one place', () => {
     expect(silent).toEqual([])
   })
 
-  it('no further one of them goes unasked', () => {
-    expect(Object.entries(WRITERS).filter(([, w]) => w.asks === 'nothing yet').map(([f]) => f)).toEqual(['src/core/same-ask-tree.ts', 'src/core/sessions/matter-news.ts'])
+  it('none of them goes unasked', () => {
+    expect(Object.entries(WRITERS).filter(([, w]) => w.asks === 'nothing yet').map(([f]) => f)).toEqual([])
   })
 
   it('the standing pass pairs two asks by the rule, both ways, and the title of the place a task gave way to is judged by it', () => {
     expect(code('src/core/ask-standing.ts').match(/\bmayBeToldIn\(/g)).toHaveLength(3)
     expect(code('src/core/sessions/standing-pointer.ts')).toMatch(/\bmayBeTold\(/)
+  })
+
+  it('every text of same-ask-tree.ts about a place around a task goes through its one helper', () => {
+    const tree = code('src/core/same-ask-tree.ts')
+    const refuse = tree.slice(tree.indexOf('export async function refuseSameAsk('), tree.indexOf('export function ownShownAsk('))
+    // Each refusal of it that names an ask or a report: asked of that one first.
+    expect(refuse.match(/new SameAskError\(/g)).toHaveLength(4)
+    expect(refuse.match(/await told\(/g)).toHaveLength(4)
+    const question = tree.slice(tree.indexOf('export async function sameAskQuestionFor('))
+    expect(question.indexOf('asks.filter(may)')).toBeGreaterThan(0)
+    expect(question.indexOf('asks.filter(may)')).toBeLessThan(question.indexOf('asks.slice(0, QUESTION_ASKS_MAX)'))
+    // The cards above it, read at every door, by the same helper.
+    expect(code('src/core/same-ask-meaning.ts')).toMatch(/await toldIn\(self, everything\)/)
   })
 
   it('a new caller is seen by the send, by the name it takes, or by the call it writes out; a text written by hand is not', () => {

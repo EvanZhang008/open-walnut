@@ -229,3 +229,48 @@ describe('an ask to do what another team reported on (2026-11-18, the switch bac
     expect(again.status, await again.clone().text()).toBe(200)
   })
 })
+
+describe('what another team says or asks on the matter, where its words may not leave its project', () => {
+  const PRIVATE = { sync_hold: { target: 'local', state: 'private', by: 'user', at: '2026-12-20T00:00:00.000Z' } }
+
+  it.each([
+    ['the same project: in full', 'Garden Works', true],
+    ['another project: by its id and the call that reads it', 'Garden Notes', false],
+  ])('the note about its news, and the refusal and status question about its letter, to a task of %s', async (_why, project, told) => {
+    for (const t of await listTasks()) await updateTaskRaw(t.id, { phase: 'COMPLETE' } as never, { source: 'test' })
+    const ticket = told ? 'TKT-3301' : 'TKT-3302'
+    const asker = await making('Pond pump repair', 'Garden Works', [`ticket:${ticket}`])
+    // Its own subtask, so no lead or parent is above both.
+    const top = await making('Pond notes desk', project)
+    const other = await making('Pond pump watch', project, [`ticket:${ticket}`])
+    await updateTaskRaw(other.id, { parent_task_id: top.id, ...PRIVATE } as never, { source: 'test' })
+    await reported(asker.id, { state: 'needs', ask: `Dig up the pond pump for ${ticket}?`, ask_own: { kind: 'user_own', why: 'It is his garden' } })
+    await settle()
+    await new Promise((r) => setTimeout(r, 20))
+    await reported(other.id, { state: 'working', now: 'The pump runs again since the reeds were cut' })
+    await settle()
+    sent.length = 0
+    expect(await runMatterNews(Date.now())).toContain(asker.id)
+    const note = sent.find((m) => m.sid === asker.sid)!.text
+    expect(note).toContain(other.id)
+    expect(note.includes('the reeds were cut')).toBe(told)
+    expect(note.includes('Pond pump watch')).toBe(told)
+    expect(note.includes(`task_get {"id":"${other.id}"} reads it`)).toBe(!told)
+    // Told once, in words or by its id.
+    expect(await runMatterNews(Date.now())).not.toContain(asker.id)
+
+    const letter = await call('POST', '/api/v1/human-inbox', { type: 'action_required', subject: 'May the reeds be cut every month?', markdown: `The pump of ${ticket} stops when they grow back.`, actions: [{ id: 'yes', label: 'Cut them monthly' }], user_kind: 'user_own', user_kind_why: 'It is his garden', same_ask_reason: 'Another decision than digging up the pump' }, other.sid)
+    expect(letter.status, await letter.clone().text()).toBe(201)
+    const id = await idOf(letter)
+    const held = await call('PUT', `/api/v1/tasks/${asker.id}/report`, { state: 'needs', ask: `Who clears the pond outlet for ${ticket}?`, ...more('The outlet is blocked and the lawn floods within a day. I recommend a neighbour does it on Monday.'), user_kind: 'user_own', user_kind_why: 'It is his garden' }, asker.sid)
+    expect(held.status).toBe(409)
+    const why = (await held.json() as { error?: string; message?: string }), text = JSON.stringify(why).replaceAll('\\"', '"')
+    expect(text).toContain(id)
+    expect(text).toContain(other.id)
+    expect(text.includes('May the reeds be cut')).toBe(told)
+    expect(text.includes('Pond pump watch')).toBe(told)
+    expect(text.includes(`human_inbox_get {"id":"${id}"} reads it`)).toBe(!told)
+    const q = await sameAskQuestionFor(asker.id)
+    for (const words of [id, other.id, 'May the reeds be cut', 'Pond pump watch']) expect(q.includes(words), words).toBe(told)
+  })
+})
