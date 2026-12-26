@@ -62,7 +62,7 @@
  * no gain exists and the path is as it always was.
  */
 
-import { speakPiece, SpeakError, type ReadBy, type SpokenPiece, type SpokenReply, type TtsEngineId } from '../api/voice';
+import { speakPiece, SpeakError, type ReadBy, type SpokenPiece, type SpokenReply, type TtsEngineId, type VoiceStatus } from '../api/voice';
 import { log } from '../utils/log';
 import { analyserRms } from './voice-mic';
 import { estimatedSeconds } from './stream-reader';
@@ -122,6 +122,8 @@ interface TurnVoice {
   left: string[];
   /** The local voice stopped part way: nothing more of this turn is read (`endTurn`). */
   ended?: boolean;
+  /** It ended before a word of it was read: the voice never came. */
+  unread?: boolean;
 }
 
 const voiceName = (v: { engine: string; voice: string }): string => `${v.engine}/${v.voice}`;
@@ -141,7 +143,7 @@ export interface SpeakerOptions {
   /** Every piece as its reading starts. */
   onRead?: (read: PieceRead) => void;
   /** The local voice stopped part way through an answer: the rest is not read (the caller says so on screen). */
-  onCutOff?: () => void;
+  onCutOff?: (cut: { text: string; begun: boolean }) => void;
   /** The answer waits (it goes on, or `onCutOff` follows): the caller says why it is silent. `loading`: nothing of it was read yet. */
   onWaiting?: (loading: boolean) => void;
   /** This device has no voice of its own for a piece: it stays unread. */
@@ -341,9 +343,16 @@ export class VoiceSpeaker {
     return this.engine !== 'device' || Object.values(this.byLanguage).some((id) => id !== 'device');
   }
 
-  /** The server names the local voice for these languages now: it reads the next answers (never less than before: a restart names none for a moment). */
-  localVoiceThere(byLanguage: Record<string, TtsEngineId> = {}): void {
-    for (const [lang, id] of Object.entries(byLanguage)) if (id === 'qwen') this.byLanguage[lang] = id;
+  /**
+   * What the server says of the local voice now, for the next answers: named, it reads them; turned
+   * off, it is not waited for. Merely not named is neither (a restart names none for a moment).
+   */
+  localVoiceNow(status: Pick<VoiceStatus, 'engines' | 'byLanguage'>): void {
+    const state = status.engines?.find((e) => e.id === 'qwen')?.state;
+    if (state === 'off' || state === 'not-chosen') {
+      for (const [lang, id] of Object.entries(this.byLanguage)) if (id === 'qwen') delete this.byLanguage[lang];
+    }
+    for (const [lang, id] of Object.entries(status.byLanguage ?? {})) if (id === 'qwen') this.byLanguage[lang] = id;
   }
 
   /** The language key `byLanguage` is read with ('zh' for 'zh-CN'). */
@@ -502,7 +511,7 @@ export class VoiceSpeaker {
       if (this.served(item)) {
         const ownVoice = this.engine === 'device';
         this.fetch(item, this.queue[0], signal);
-        const loading = this.local(item) && !this.voices.has(item.turn);
+        const loading = this.local(item) && (this.voices.get(item.turn)?.unread ?? !this.voices.has(item.turn));
         const since = performance.now();
         const waiting = setInterval(() => {
           if (run === this.run && (loading ? performance.now() - since >= LOADING_AFTER_MS : item.broke || item.missed)) this.opts.onWaiting?.(loading);
@@ -601,6 +610,7 @@ export class VoiceSpeaker {
     // A voice the server did not name (an older one) is no other voice.
     if (now.engine === readBy.engine && (!now.voice || !readBy.voice || now.voice === readBy.voice)) {
       now.voice ||= readBy.voice;
+      delete now.unread;
       return true;
     }
     if (now.engine === 'qwen') return false;
@@ -623,12 +633,13 @@ export class VoiceSpeaker {
   private endTurn({ turn, text, before = '', reached = 0 }: Queued, err: unknown): void {
     log.warn('voice', 'the local voice did not answer: the rest of the turn is not read', { turn, error: err instanceof Error ? err.message : String(err) });
     // Only the local voice streams: a server that did not name it was read by it all the same.
-    this.keepVoice(turn, { ...(this.voices.get(turn) ?? { engine: 'qwen', voice: '', left: [] }), ended: true });
+    const kept = this.voices.get(turn);
+    this.keepVoice(turn, { ...(kept ?? { engine: 'qwen', voice: '', left: [], ...(reached || before ? {} : { unread: true }) }), ended: true });
     this.playing = null;
     // A piece that went on after a hold, or broke off: its start was heard.
     const heard = (before + text).slice(0, Math.max(before.length, reached)).trimEnd();
     if (heard) this.said.push(heard);
-    this.opts.onCutOff?.();
+    this.opts.onCutOff?.({ text: before + text, begun: !this.voices.get(turn)?.unread });
   }
 
   /**

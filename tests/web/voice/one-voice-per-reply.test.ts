@@ -126,9 +126,11 @@ let speaker: VoiceSpeaker
 const waits = { awayMs: 0, everyMs: 1 }
 /** Times the speaker said it stopped a reply part way. */
 let cutOffs = 0
+/** The last of them came after some of the reply was read. */
+let begun: boolean | null = null
 
 function open(engine: TtsEngineId = 'elevenlabs', byLanguage: Record<string, TtsEngineId> = {}): VoiceSpeaker {
-  speaker = new VoiceSpeaker(new QuickContext() as unknown as AudioContext, engine, undefined, byLanguage, undefined, { onRead: (read) => reads.push(read), onCutOff: () => { cutOffs++ }, waits })
+  speaker = new VoiceSpeaker(new QuickContext() as unknown as AudioContext, engine, undefined, byLanguage, undefined, { onRead: (read) => reads.push(read), onCutOff: (cut) => { cutOffs++; begun = cut.begun }, waits })
   return speaker
 }
 
@@ -208,7 +210,7 @@ const rows: Row[] = [
     script: async () => {
       await say(zh(1, 1, 2, 3))
       expect(reads).toEqual([])
-      expect(cutOffs).toBe(1)
+      expect([cutOffs, begun]).toEqual([1, false])
       await say(zh(2, 4, 5))
     },
     turns: [[2, 2, [LOCAL]]],
@@ -233,7 +235,7 @@ const rows: Row[] = [
       await say(zh(1, 1, 2, 3, 4, 5))
       // A piece of the same reply that comes later (after a tool call) is not read either.
       await say(zh(1, 6))
-      expect(cutOffs).toBe(1)
+      expect([cutOffs, begun]).toEqual([1, true])
       expect(warn.mock.calls.filter((c) => /did not answer: the rest/.test(String(c[1])))).toHaveLength(1)
       await say(zh(2, 7, 8))
       // Said again without a replay (what a hold kept): still not read. Replay asks for the whole of it again.

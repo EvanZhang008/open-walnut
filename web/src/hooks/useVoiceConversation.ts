@@ -73,11 +73,13 @@ const AHEAD_MAX_BYTES = 3_500_000;
 const CUT_OFF_NOTE = 'The voice stopped answering. The rest of the answer is on screen.';
 /** The server is away (a restart): the answer goes on once it is back, or CUT_OFF_NOTE follows. */
 const WAITING_NOTE = 'The voice broke off. It goes on when the server answers.';
-/** The first words wait for the local voice; CUT_OFF_NOTE follows when it does not come. */
+/** Not a word was read: the voice never came. */
+const NOT_READ_NOTE = 'The voice did not start. The answer is on screen.';
+/** The first words wait for the local voice; NOT_READ_NOTE follows when it does not come. */
 const LOADING_NOTE = 'The voice is still loading. The answer is on screen.';
 const NO_VOICE_NOTE = 'This device has no voice of its own for this language. The answer is on screen.';
 const withoutWaitingNote = (note: string | null): string | null => (note === WAITING_NOTE || note === LOADING_NOTE ? null : note);
-const withoutReadingNote = (note: string | null): string | null => (note === CUT_OFF_NOTE || note === NO_VOICE_NOTE ? null : withoutWaitingNote(note));
+const withoutReadingNote = (note: string | null): string | null => (note === CUT_OFF_NOTE || note === NOT_READ_NOTE || note === NO_VOICE_NOTE ? null : withoutWaitingNote(note));
 
 export interface VoiceSendOptions {
   /** Voice mode says a short first sentence itself (quick-ack.ts): the session writes none. */
@@ -423,7 +425,7 @@ export function useVoiceConversation(
         speakerRef.current?.forget();
         // The local voice leaves memory after ten quiet minutes: it loads while the answer is thought out.
         // Its status names the local voice once the server has checked it: a conversation opened before that asks for it from the next answer on.
-        void warmUpVoice().then((status) => { if (genRef.current === gen) speakerRef.current?.localVoiceThere(status.byLanguage); }, () => {});
+        void warmUpVoice().then((status) => { if (genRef.current === gen) speakerRef.current?.localVoiceNow(status); }, () => {});
         lostRef.current = false;
         sentRef.current = sentWords(effect.text, Date.now(), sentRef.current);
         setEngineNote(withoutReadingNote);
@@ -612,15 +614,25 @@ export function useVoiceConversation(
         log.info('voice', 'round timings', { sessionId: sessionRef.current, engine: speakerRef.current?.currentEngine ?? tts, ...round.marks });
       }, {
         sessionId: () => sessionRef.current,
-        onCutOff: () => {
+        onCutOff: ({ text, begun }) => {
           if (genRef.current !== gen) return;
           // Only the acknowledgement stayed unsaid: no answer was cut.
-          if (stateRef.current?.acking) { ackSaidRef.current = null; return; }
-          setEngineNote(CUT_OFF_NOTE);
-          reportCut();
+          if (stateRef.current?.acking || text === ackSaidRef.current?.text) { ackSaidRef.current = null; return; }
+          setEngineNote(begun ? CUT_OFF_NOTE : NOT_READ_NOTE);
+          // The session is told where the person stopped hearing; an answer nobody began to read was not cut short.
+          if (begun) reportCut();
         },
-        onWaiting: (loading) => { if (genRef.current === gen && !stateRef.current?.acking) setEngineNote(loading ? LOADING_NOTE : WAITING_NOTE); },
-        onNoVoice: () => { if (genRef.current === gen) setEngineNote(NO_VOICE_NOTE); },
+        onWaiting: (loading) => {
+          if (genRef.current !== gen) return;
+          if (!stateRef.current?.acking) { setEngineNote(loading ? LOADING_NOTE : WAITING_NOTE); return; }
+          // An acknowledgement whose voice still loads is no use once its time is over: back to the wait for the answer.
+          const ack = ackSaidRef.current;
+          if (!ack || ack.sounded || performance.now() < ack.until) return;
+          ackSaidRef.current = null;
+          speakerRef.current?.stop();
+          dispatch({ type: 'speech-done' });
+        },
+        onNoVoice: () => { if (genRef.current === gen && !stateRef.current?.acking) setEngineNote(NO_VOICE_NOTE); },
         // Something is read again: the note was about what came before it.
         onRead: () => { if (genRef.current === gen && !lostRef.current) setEngineNote(withoutReadingNote); },
         ...(dips ? { duck: true } : {}),

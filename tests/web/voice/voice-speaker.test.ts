@@ -287,8 +287,8 @@ describe('a language with a voice of its own', () => {
   })
 
   it('the local voice never comes: nothing else reads the answer, in any later reply either, and the screen says so each time', async () => {
-    let cut = 0
-    const spoken = zhSpeaker('qwen', { waits: { awayMs: 0, everyMs: 1 }, onCutOff: () => { cut++ } })
+    const cut: boolean[] = []
+    const spoken = zhSpeaker('qwen', { waits: { awayMs: 0, everyMs: 1 }, onCutOff: ({ begun }) => { cut.push(begun) } })
     try {
       for (let i = 0; i < 5; i++) {
         const done = speaker.enqueue(zh('\u4e00\u3002', '\u4e8c\u3002'))
@@ -296,7 +296,8 @@ describe('a language with a voice of its own', () => {
         expect(await done).toBe('done')
       }
       expect(fetches).toHaveLength(5)
-      expect(cut).toBe(5)
+      // Nothing of any of them was read: no answer was cut short.
+      expect(cut).toEqual([false, false, false, false, false])
       expect(spoken).toEqual([])
     } finally { vi.unstubAllGlobals() }
   })
@@ -310,8 +311,9 @@ describe('a language with a voice of its own', () => {
       expect(speaker.throughPage).toBe(false)
       await speaker.enqueue(zh('\u4e00\u3002'))
       expect(spoken).toEqual(['\u4e00\u3002'])
-      speaker.localVoiceThere({ zh: 'qwen', fr: 'elevenlabs' })
-      speaker.localVoiceThere(undefined)
+      speaker.localVoiceNow({ engines: [], byLanguage: { zh: 'qwen', fr: 'elevenlabs' } })
+      // A restart names none for a moment.
+      speaker.localVoiceNow({ engines: [{ id: 'qwen', available: false, state: 'setting-up' }] })
       expect(speaker.throughPage).toBe(true)
       const next = speaker.enqueue(zh('\u4e8c\u3002'))
       expect(fetches.map((f) => f.text)).toEqual(['\u4e8c\u3002'])
@@ -319,6 +321,10 @@ describe('a language with a voice of its own', () => {
       await settle()
       endPlaying()
       expect(await next).toBe('done')
+      // Turned off in Settings: not waited for any more.
+      speaker.localVoiceNow({ engines: [{ id: 'qwen', available: false, state: 'off' }] })
+      await speaker.enqueue(zh('\u4e09\u3002'))
+      expect(spoken).toEqual(['\u4e00\u3002', '\u4e09\u3002'])
     } finally { vi.unstubAllGlobals() }
   })
 
