@@ -139,7 +139,12 @@ describe('reading time', () => {
       expect.stringMatching(/const at = readAt\(m\);.*\{ \.\.\.bare, readAt: at$/),
       expect.stringMatching(/const at = read\.get\(m\.id\); return at && !m\.readAt \? \{ \.\.\.m, readAt: at$/),
     ]);
-    const reviewed = new Set(['threads-model.ts', 'thread-answer-ack.ts', 'thread-ack-undo.ts']);
+    // thread-one-of-two.ts: of one answer stored twice, the read time his message had goes with his act onto the message that stays.
+    const two = fs.readFileSync('src/core/org/thread-one-of-two.ts', 'utf8');
+    expect(two.match(/.*\breadAt:\s[^,}]+/g)?.map((w) => w.trim())).toEqual([
+      expect.stringMatching(/as === gone && gone\.r\.acted && gone\.head\.readAt && !h\.readAt \? \{ readAt: gone\.head\.readAt$/),
+    ]);
+    const reviewed = new Set(['threads-model.ts', 'thread-answer-ack.ts', 'thread-ack-undo.ts', 'thread-one-of-two.ts']);
     for (const other of fs.readdirSync('src/core/org').filter((f) => f.endsWith('.ts') && !reviewed.has(f))) {
       const text = fs.readFileSync(`src/core/org/${other}`, 'utf8');
       expect(/\breadAt:\s/.test(text), `${other} writes a thread read mark`).toBe(false);

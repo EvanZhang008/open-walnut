@@ -132,6 +132,13 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect((await dry({})).one_of_two).toMatchObject({ made_one: [{ stays: rp(2), gone: rp(1), answers: [1, 2, 3] }], refused: [] })
   })
 
+  it('one whose staying message was corrected since stays two: what he has as current goes behind no correction', async () => {
+    const t = corrected()
+    t.messages[1].replies.push(reply(5, 25, 'The beans go in a week later.', { name: 'A3', replaces: 'A2' }))
+    await put(t)
+    expect((await dry({})).one_of_two).toMatchObject({ made_one: [], refused: [{ why: 'corrected' }] })
+  })
+
   it('two that each correct an answer of their own request, by the same name too, stay two', async () => {
     const t = corrected({ name: 'A2', replaces: 'A1' })
     t.messages[2].replies.unshift(reply(5, 16, 'Three to a pole.', { acted: { at: at(18), how: 'reply' } }))

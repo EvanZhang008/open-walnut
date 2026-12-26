@@ -1606,7 +1606,7 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `step: "one_of_two"` (2026-12-26) makes one message of an answer stored twice, under two requests of his (`core/org/thread-one-of-two.ts`): its dry run is given `pairs: [{ thread, reply, other }]`, the ids of the two in
   any order. The one under the newest request stays, with its id, time and words, and names the others in `for`; of two of which one corrects an answer (`replaces`) that one stays, by the answer it corrects; it reads as handled when he pressed on either, else as his to read when either was. The report adds `one_of_two`:
   `made_one` (`stays`, `gone`, `answers`: the numbers of his requests, `read`) and `refused` with `why`: `no_thread`, `not_found`, `not_the_same_words`, `a_decision`, `first_post`, `same_request` (that is `said_once`),
-  `another_node`, `no_number`, `named` (another message names the one that would go), `holds_more`, `would_change_more`.
+  `another_node`, `no_number`, `named` (another message names the one that would go), `corrected` (a later message replaces the one that would stay), `holds_more`, `would_change_more`.
 - Thread reminder count (additive, 2026-12-17): `GET /api/v1/thread-note-count[?every=1][&totals=1][&at=<ISO time>]` answers
   `{ at, reasons, nodes: [{ node, overdue, due, named: { overdue, lines }, held, leftOver, target, wakes, unsettled }],
   totals: { nodesWithThreads, nodesDue, nodesWoken, nodesHeld, nodesUnsettled, overdue, due, lines, held, leftOver } }`:

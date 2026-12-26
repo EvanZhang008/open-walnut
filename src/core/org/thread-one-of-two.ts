@@ -12,6 +12,7 @@
  *
  * Refused, and named with why: one that is not on the thread, two whose words are not the same, a decision, the thread's
  * first post, two of one request (`same_request`), of two nodes' numbers, or with none, one that another message names, one
+ * whose message that stays was itself corrected since (`corrected`: what he has as current would stand behind a correction), one
  * that holds more than its words (or two that each correct another answer), and a pair that would change anything else he reads, decides or waits for.
  */
 import { answerMark } from './answer-mark.js';
@@ -22,7 +23,7 @@ import { countThread, isRaw, refOf, repliesIn, same, withHeads, type Joined, typ
 import { moreThan, namesIt, pressed, unread, type Placed, type ReadBy } from './thread-one-shape-once.js';
 
 export interface PairItem { thread: string; reply: string; other: string }
-export const STAY_TWO = ['not_found', 'not_the_same_words', 'a_decision', 'first_post', 'same_request', 'another_node', 'no_number', 'named', 'holds_more', 'would_change_more'] as const;
+export const STAY_TWO = ['not_found', 'not_the_same_words', 'a_decision', 'first_post', 'same_request', 'another_node', 'no_number', 'named', 'corrected', 'holds_more', 'would_change_more'] as const;
 type Why = (typeof STAY_TWO)[number];
 export interface OnePair { /** The message that stays, and the one that went into it. */ stays: string; gone: string; /** Of his requests it answers, by number: the one it is under is the last. */ answers: number[]; read: 'unread' | 'handled' }
 export interface Pairs { made: Raw; done: OnePair[]; joined: Joined[]; characters: number; /** How many fewer he has to read: two unread are one. */ fewer: number; refused: Array<{ reply: string; other: string; why: Why }> }
@@ -65,6 +66,7 @@ function asOne(t: Raw, a: string, b: string, read: ReadBy, now: number, named: R
   const [newest, older] = place(x) > place(y) ? [x, y] : [y, x];
   const [stay, gone] = corrects(older) && !corrects(newest) && !older.r.noAnswer === !newest.r.noAnswer ? [older, newest] : [newest, older];
   if (namesIt(gone, stay, all, heads, named)) return 'named';
+  if (all.some((o) => corrects(o) && o.r.replaces === stay.r.name && keyOf(o.head) === keyOf(stay.head))) return 'corrected';
   if (corrects(gone) || moreThan(gone.r).some((k) => !JUDGED.has(k) && !((TAKEN as readonly string[]).includes(k) && stay.r[k] === undefined) && !same(gone.r[k], stay.r[k]))) return 'holds_more';
 
   const as = standing(gone.r) > standing(stay.r) ? gone : stay;
