@@ -967,13 +967,16 @@ function readStdin(): Promise<string> {
   })
 }
 
-export async function runWalnutCli(argv: string[]): Promise<number> {
+/**
+ * `daemonCommands` is the host's own `walnut daemon ...` program, handed in by the two program files
+ * that serve it (daemon-standalone.ts, binary/main.ts). dist/cli-fast.js takes this file in for the
+ * data commands and never runs those: loading them from here put 58 of the process manager's modules
+ * in every `walnut tools call` (tests/scripts/cli-fast-bytecode.test.ts counts them).
+ */
+export async function runWalnutCli(argv: string[], daemonCommands?: () => Promise<Pick<typeof import('./daemon-service-cli.js'), 'runDaemonServiceArgs'>>): Promise<number> {
   // A set's CLI asks only its own Walnut, wherever it was called from (own-walnut-first.ts).
   pinOwnSet(process.env, process.execPath, os.homedir(), process.getuid?.(), process.platform, fs.realpathSync)
-  if (argv[0] === 'daemon') {
-    const { runDaemonServiceArgs } = await import('./daemon-service-cli.js')
-    return runDaemonServiceArgs(argv.slice(1))
-  }
+  if (argv[0] === 'daemon' && daemonCommands) return (await daemonCommands()).runDaemonServiceArgs(argv.slice(1))
   // A plugin job's process: the daemon starts it (plugin-jobs-core.ts), never a person.
   if (argv[0] === 'plugin-job') return runPluginJobProcess(argv.slice(1))
   // `walnut guide | head` closes the pipe early: EPIPE on stdout is the reader

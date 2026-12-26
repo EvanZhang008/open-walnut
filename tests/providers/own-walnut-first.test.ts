@@ -212,7 +212,7 @@ describe('a set\'s CLI called by its own path', () => {
   })
   it('the CLI binary\'s one entry pins its set before anything else', () => {
     const text = fs.readFileSync(path.resolve(__dirname, '../../src/providers/wn-cli.ts'), 'utf8')
-    const body = text.slice(text.indexOf('export async function runWalnutCli(argv: string[]): Promise<number> {'))
+    const body = text.slice(text.indexOf('export async function runWalnutCli('))
     const first = body.split('\n').slice(1).map((l) => l.trim()).find((l) => l && !l.startsWith('//'))
     expect(first).toBe('pinOwnSet(process.env, process.execPath, os.homedir(), process.getuid?.(), process.platform, fs.realpathSync)')
   })

@@ -80,13 +80,15 @@ describe('dist/cli-fast.js as bun builds it', () => {
   it('has no top-level await in any Walnut module it takes in (CommonJS has none)', () => {
     const map = JSON.parse(built.get('cli-fast.js.map')!.toString('utf8')) as { sources: string[] }
     const own = map.sources.filter((s) => /^(src|packages)\/.*\.(ts|tsx|js|mjs)$/.test(s))
-    // About 200 of Walnut's own modules. It took in over 2,000 (the whole server) until
+    // About 450 of Walnut's own modules (2026-12-26). It took in over 2,000 (the whole server) until
     // src/core/task-progress.ts read parseNoteSections from session-hooks/builtins.ts; it reads
     // src/core/note-sections.ts now (2026-11-16). A static import that drags the server back in
     // fails here: keep cli-fast's imports slim (src/cli-fast.ts).
     expect(own.length).toBeGreaterThan(150)
     expect(own.length).toBeLessThan(500)
     expect(own).toContain('src/cli-fast.ts')
+    // The `walnut daemon` commands of a host, 58 modules no data command runs (wn-cli.ts runWalnutCli).
+    expect(own).not.toContain('src/providers/daemon-service-cli.ts')
     expect(own.flatMap((rel) => topLevelAwaits(path.join(ROOT, rel), ROOT))).toEqual([])
   })
 

@@ -102,7 +102,7 @@ if (first === '__selftest') {
 } else if (first === 'walnut' || first === 'wn') {
   // The daemon copies this file as its shim core and its PATH shim runs `<copy> walnut <args>`.
   const { runWalnutCli } = await import('../providers/wn-cli.js')
-  process.exit(await runWalnutCli(userArgs.slice(1)))
+  process.exit(await runWalnutCli(userArgs.slice(1), () => import('../providers/daemon-service-cli.js')))
 } else if (first !== undefined && runtimeScript(first)) {
   // As under node: argv[1] is the program's own path, its arguments follow.
   process.argv.splice(1, 2, first)

@@ -89,7 +89,7 @@ describe('the compiled walnut file\'s `walnut daemon ...` keeps the PATH it was 
     const branch = main.slice(at, main.indexOf('} else if', at + 10)).split('\n').slice(1).map((l) => l.trim()).filter((l) => l && !l.startsWith('//'))
     expect(branch).toEqual([
       "const { runWalnutCli } = await import('../providers/wn-cli.js')",
-      'process.exit(await runWalnutCli(userArgs.slice(1)))',
+      "process.exit(await runWalnutCli(userArgs.slice(1), () => import('../providers/daemon-service-cli.js')))",
     ])
   })
 })

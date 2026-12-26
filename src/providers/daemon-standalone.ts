@@ -8629,7 +8629,7 @@ export async function runDaemonProcess(argv: string[] = process.argv): Promise<v
     // The login-shell PATH the runtime used to set first, for the service commands (daemon-cli-path.ts).
     applyCliLoginPath(argv.slice(3), process.env, { execFile: rawExecFile, execFileSync: rawExecFileSync })
     const { runWalnutCli } = await import('./wn-cli.js')
-    process.exit(await runWalnutCli(argv.slice(3)))
+    process.exit(await runWalnutCli(argv.slice(3), () => import('./daemon-service-cli.js')))
   }
 
   let runtime: DaemonRuntime | null = null
