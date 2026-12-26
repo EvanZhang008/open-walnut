@@ -541,7 +541,7 @@ struct OrgThreadsView: View {
         let drawnCard = OrgThreadCard(
             thread: t, all: store.threads ?? [], shared: shared, name: name, now: now, snoozed: snoozed,
             busy: store.busyThreadId == t.id, canFollowUp: sessionId != nil,
-            opensAt: t.id == focusThreadId && activeFocus?.at != store.spentFocus ? activeFocus?.at : nil, compact: compact, followUpSentAt: store.followUpSentAt[t.id],
+            opensAt: t.id == focusThreadId && activeFocus?.at != store.spentFocus ? activeFocus?.at : nil, compact: compact, followUpSentAt: store.followUpSent(t, drawsHis: OrgThreadBoxes.inForce(ServerClientSettings.shared.isOn)),
             followUpKey: OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id), nodeTaskId: store.taskId, nodeSessionId: sessionId,
             nodeSessionPlace: drawn.place,
             approvals: drawn.approvals[t.id] ?? [],
@@ -1451,7 +1451,7 @@ struct OrgThreadCard: View {
     var opensAt: Date?
     /// A thread with nothing for him (in progress, closed): one row until he taps it open.
     var compact = false
-    /// His last Follow up on it from this phone, shown on the card for a few minutes.
+    /// His last Follow up on it from this phone, said on the card for a few minutes while its words are not on it.
     var followUpSentAt: Date? = nil
     /// This thread's Follow up draft (`OrgThreadFollowUpDraft.key`).
     var followUpKey = ""

@@ -46,8 +46,20 @@ final class OrgThreadsStore {
     /// The thread an action is running on (its buttons wait).
     private(set) var busyThreadId: String?
     private(set) var loading = false
-    /// When a Follow up of his went out, per thread: the card says so at once, whatever the reload shows.
+    /// When a Follow up of his went out, per thread, for the card to say so (`followUpSent`).
     private(set) var followUpSentAt: [String: Date] = [:]
+    /// The messages of his each of those threads held before it.
+    @ObservationIgnored private var hadBefore: [String: Set<String>] = [:]
+
+    /// When his last Follow up on `t` went out, while the card has to say so; nil once its words stand on the
+    /// card (`drawsHis`: it draws every message of his), which says it better.
+    func followUpSent(_ t: OrgThread, drawsHis: Bool) -> Date? {
+        Self.sentToSay(followUpSentAt[t.id], messages: t.messages.map(\.id), before: hadBefore[t.id] ?? [], drawsHis: drawsHis)
+    }
+    /// Pure.
+    nonisolated static func sentToSay(_ at: Date?, messages: [String], before: Set<String>, drawsHis: Bool) -> Date? {
+        drawsHis && !Set(messages).subtracting(before).isEmpty ? nil : at
+    }
     /// Where the last action moved its thread ("Moved to WIP"), shown for a moment as a
     /// passing notice (`NoticeCenter`); `threadId` so a restore of that thread (a refused write)
     /// takes its notice back.
@@ -782,6 +794,7 @@ final class OrgThreadsStore {
         guard !words.isEmpty || !images.isEmpty else { return .notSent(nil) }
         busyThreadId = threadId
         defer { busyThreadId = nil }
+        let had = Set(readThreads?.first { $0.id == threadId }?.messages.map(\.id) ?? [])
         // His reply makes it the node's move: out of his view at once, the node's count with it. A
         // box's reads that box alone (`boxFollowUp`), once the server took it: the box keeps its
         // place while it sends, as on the web.
@@ -819,7 +832,7 @@ final class OrgThreadsStore {
             if marksCard { refusedThreadId = threadId; refusedWhy = nil }
             return .notSent(Self.notSentWords(error))
         }
-        followUpSentAt[threadId] = Date()
+        let sentAt = Date()
         // A send the companion holds has not reached the Mac yet, so the next read still shows it:
         // the card goes back to what the server keeps, and says the follow-up went.
         if receipt.queued {
@@ -833,6 +846,9 @@ final class OrgThreadsStore {
             settle(change, saved: true)
         }
         await load()
+        // After the read, which brings his words onto the card: a line for the moment before would come and go.
+        hadBefore[threadId] = had
+        followUpSentAt[threadId] = sentAt
         if tells { tellWhereItWent(threadId) }
         return receipt.queued ? .queued : .taken
     }
