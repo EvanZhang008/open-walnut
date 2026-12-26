@@ -160,12 +160,17 @@ export function asStored(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): { bo
     if (!b.messages.length || b.live || b.part || b.kind === 'decision') return [b];
     const text = ownPart(b.text ?? ''), words = flat(text);
     if (!words) return own(b);
-    const its = b.messages.map((m) => byId.get(m.id)), at = its.findIndex((m) => holds(m, text, words));
-    // What it was told on the way, its answer with another Request: waiting for nothing where the server says so.
-    if (at >= 0) return upTo(b.kind === 'holding' && b.waits !== false && answeredWith(t, b) ? settled(b) : b, at, text);
+    const its = b.messages.map((m) => byId.get(m.id));
     const old = its.reduce((was, m, i) => (!!m?.answer && (m.answer.text === b.text || wordsOf(m.answer.text) === words) ? i : was), -1), slot = old < 0 ? b : { ...its[old]!.answer!, at: b.at }, ms = Date.parse(b.at);
     const { note } = splitEarlier(b.text!);
-    const from = (xs: readonly Said[] | undefined): boolean => !!xs?.some(({ m, r }) => !b.messages.some((x) => x.id === m.id) && near(r, slot));
+    const mine = ({ m }: Said): boolean => b.messages.some((x) => x.id === m.id);
+    const from = (xs: readonly Said[] | undefined): boolean => !!xs?.some((x) => !mine(x) && near(x.r, slot));
+    // Its own reply says these words, unless that one is of another moment and the very same words of this moment are another message's reply
+    // (2026-12-26: "Done." said twice, the one he had not read was drawn under his next message, which had a "Done." of its own later).
+    const twin = !note && from(by.get(words)) && !by.get(words)!.some((x) => mine(x) && sameEnd(x.r.at, slot.at));
+    const at = twin ? -1 : its.findIndex((m) => holds(m, text, words));
+    // What it was told on the way, its answer with another Request: waiting for nothing where the server says so.
+    if (at >= 0) return upTo(b.kind === 'holding' && b.waits !== false && answeredWith(t, b) ? settled(b) : b, at, text);
     const elsewhere = !note && (from(by.get(words)) || from(all.filter((x) => Math.abs(x.ms - ms) <= SAME_END_MS && saysNote(x.r.text, words))));
     // The decision and more, of one moment: one message, said whole by the decision's box.
     const decided = !elsewhere && !note && !!decision?.text?.trim() && sameEnd(decision.at, b.at) && within(text, decision.text.trim());

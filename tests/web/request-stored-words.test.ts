@@ -5,6 +5,7 @@
  * By conversation. Invented garden data.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { EARLIER_LABEL } from '../../src/core/org/thread-reply-view'
 import { pressedReplies } from '../../src/core/org/thread-press-replies'
 import { eachOf } from '../../web/src/components/org/request-each'
 import { besideOwn, ownWords } from '../../web/src/components/org/request-more-answers'
@@ -162,6 +163,26 @@ describe.each(Object.keys(VIEWS))('words stored as a reply, in %s', (view) => {
     ;(raw.messages[1] as Row).sameAs = raw.messages[0]!.id
     const box = VIEWS[view]!(raw).boxes.find((b) => b.text === TRAYS)!, heads = requestHeads(raw as never)
     expect([(b => b.messages.map((m) => (m as Row).req))(box), headOfBox(heads, box)?.n]).toEqual([[5], 1])
+  })
+
+  it('an unread reply stands under its own message, once, whatever another message of another moment says in the same words', () => {
+    const HOSE = 'The hose is mended and the tap no longer drips at night.', ack = { acted: { how: 'ack', at: at(150) } }
+    const post = (text: string) => ({ opener: { id: id('rp'), text, at: at(800), from: 'node', by: 'agent', req: 9, round: 'A', replies: [reply('Z1', at(800), text, { kind: 'update', from: 'opener', ...ack })] } })
+    const two = (text: string): Row[] => [his(1, 500, { answer: old(HOSE, at(480)), replies: [reply('A1', at(480), HOSE, ack), reply('A2', at(400), text)] })]
+    const threads: Array<[string, Row]> = [
+      // The first post said it, long before.
+      [TRAYS, { ...post(TRAYS), messages: two(TRAYS) }],
+      // His next message has the old place of this one, and a reply of its own later in the very same words.
+      ['Done.', { messages: [...two('Done.'), his(5, 300, { answer: old('Done.', at(400)), replies: [reply('E1', at(200), 'Done.', ack)] })] }],
+      // A question put to him later says it.
+      [TRAYS, { ...ASK, reply: TRAYS, replyAt: at(100), messages: [...two(TRAYS), his(5, 300, { replies: [asks('E1', at(100), TRAYS)] })] }],
+      // The card's update carries it as an older note.
+      [TRAYS, { reply: `The path is dug.\n\n${EARLIER_LABEL.en} ${TRAYS}`, replyAt: at(90), messages: two(TRAYS) }],
+    ]
+    for (const [text, more] of threads) {
+      const raw = thread(more), its = VIEWS[view]!(raw).pieces.filter((p) => p.acks.some((a) => a.id === '#1 A2'))
+      expect(its.map((p) => [p.req, p.text, p.status, p.open])).toEqual([[[1], text, 'read', true]])
+    }
   })
 
   it('an update is left to the reply that holds it whole only when the two came together', () => {

@@ -49,8 +49,11 @@ export function withMoreAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread
   // A reply stands under the message it is stored under (2026-12-26: 25 he had not read were drawn in another Request, for
   // that one had the same short words from hours before, or words with these in them). So what another message of his was told
   // says it only as the same reply filed twice, or from the place an answer had before replies, at that moment.
-  const another = (d: (typeof said)[number], b: Box, r: ThreadReply, k: string): boolean => d.b !== b && d.b.messages.length > 0
-    && (!sameEnd(d.at, r.at) || d.b.messages.some((m) => byId.get(m.id)?.replies?.some((y) => flat(ownPart(y.text)) === d.words && (d.words !== k || twoTurns(y, r)))));
+  // The first post and a question put to him are messages of their own the same way: the same words of another moment are not this reply,
+  // nor is an older note at the end of the card's update
+  // (2026-12-26: one he had not read, under his eighth message, was drawn nowhere but in the first post).
+  const another = (d: (typeof said)[number], b: Box, r: ThreadReply, k: string): boolean => d.b !== b
+    && (!d.b.messages.length ? (d.b.kind === 'update' ? !within(ownPart(d.text), ownPart(r.text) || r.ask?.trim() || '') : !!d.at && !sameEnd(d.at, r.at)) : !sameEnd(d.at, r.at) || d.b.messages.some((m) => byId.get(m.id)?.replies?.some((y) => flat(ownPart(y.text)) === d.words && (d.words !== k || twoTurns(y, r)))));
   const stands = (b: Box, r: ThreadReply, text: string): boolean => {
     const k = flat(text), here = (d: (typeof said)[number]): boolean => !another(d, b, r, k);
     // The very words first: the look inside longer ones is the slow part.

@@ -7,6 +7,7 @@
  *  3. One more paragraph than the decision has, in the old place, is said once, with the decision.
  *  4. The first post of a thread and the question it came with are one box.
  *  5. An answer no reply holds yet is drawn, beside the older one that is a reply.
+ *  6. A reply he has not read stands under its own message with its key, though the first post said the very same words long before.
  *
  * Made-up threads only. Stills: LOOK_SHOTS.
  */
@@ -21,10 +22,11 @@ import { TIME_FLAGS, TIME_SERVER_ON, at, items } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const FLAGS = [...TIME_FLAGS, 'threads_request_response', 'threads_conversation_status', 'threads_time_view']
-const MOVED = 'th-0f8000000001', BOTH = 'th-0f8000000002', ASKED = 'th-0f8000000003', OPENED = 'th-0f8000000004', NEWER = 'th-0f8000000005'
+const MOVED = 'th-0f8000000001', BOTH = 'th-0f8000000002', ASKED = 'th-0f8000000003', OPENED = 'th-0f8000000004', NEWER = 'th-0f8000000005', AGAIN = 'th-0f8000000007'
 const TRAYS = 'Six trays fit on the south shelf, and the north shelf takes four more.', HOSE = 'The hose by the shed has a new washer, and both taps are dry.'
 const NEWS = 'I measured both shelves this morning, and the south one is a hand wider than we thought.', WHY = 'The south shelf warms first. The north one stays cool until June.'
 const SEEDS = 'The seeds came on Monday, and all of them are dry.', LATER = 'Two of the packets were wet after all, so I ordered them again.'
+const ROOF = 'The roof holds, no water came in.'
 const POST = 'The shelves are up, and the first trays can go in this week.'
 let look: Look | undefined, release: RestoreServerFlags | undefined
 
@@ -55,6 +57,9 @@ function threads(now: number): object[] {
     thread(NEWER, 'The seeds', 15, { messages: [
       his(7, 90, 'Did the seeds come?', { answer: { text: LATER, at: ago(15), part: true }, replies: [said('A1', ago(70), SEEDS)] }),
     ] }),
+    thread(AGAIN, 'The shed roof', 12, { opener: { id: id('rp'), from: 'node', text: ROOF, at: ago(190), req: 10, round: 'A', replies: [said('A1', ago(190), ROOF, { kind: 'update', from: 'opener', acted: { how: 'ack', at: ago(180) } })] }, messages: [
+      his(11, 90, 'Does the roof hold?', { answer: { text: 'I look after the rain.', at: ago(80), part: true }, replies: [said('A1', ago(80), 'I look after the rain.', { acted: { how: 'ack', at: ago(70) } }), said('A2', ago(12), ROOF)] }),
+    ] }),
   ]
 }
 
@@ -83,6 +88,10 @@ for (const width of [1568, 390]) for (const view of ['list', 'time']) test(`${wi
   await show(NEWER, '5-newer')
   await saysOnce(NEWER, SEEDS)
   await saysOnce(NEWER, LATER)
+
+  await show(AGAIN, '6-same-words')
+  const roof = drawn(page, AGAIN, view).locator('[data-request]').filter({ hasText: 'Does the roof hold?' })
+  await expect(roof.getByTestId('org-request-response').filter({ hasText: ROOF }).getByRole('button', { name: 'Acknowledge', exact: true })).toBeVisible()
 
   const opened = await show(OPENED, '4-first-post')
   await saysOnce(OPENED, POST)
