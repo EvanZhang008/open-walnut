@@ -978,7 +978,7 @@ test('R3, at the very top with the pointer on the second card: the first card gr
   await repliesToRead(request)
   for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
   // The first card ends with 31 lines under the words it was opened with (the words a node writes over stay, 2026-12-26), and the second is in view under it.
-  await page.setViewportSize({ width: page.viewportSize()!.width, height: 1200 })
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 1500 })
   const box = await openOnly(page, request)
   await expect(needsGroup(page, box)).toHaveCount(1)
   await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
