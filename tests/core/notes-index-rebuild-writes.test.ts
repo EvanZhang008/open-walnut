@@ -123,7 +123,7 @@ describe('a notes index built from empty', () => {
     db().exec(`DELETE FROM links; DELETE FROM tags; DELETE FROM notes`);
     for (let i = 0; i < NOTES; i++) await reconcileNoteNow(`folder-${i % 30}/${noteName(i)}.md`);
     const { reresolveAllEdges } = await import('../../src/core/notes-index.js');
-    reresolveAllEdges();
+    await reresolveAllEdges();
     expect(contents() === batched).toBe(true);
   }, 240_000);
 });

@@ -84,7 +84,7 @@ describe('a path-form link from before the move', () => {
     expect(await findNoteIdByPathForm('marina/plan')).toBe(plan)
     expect(backlinksForId(plan).map((b) => b.path).sort()).toEqual(['notes/tidepool/new.md', 'notes/tidepool/pier.md'])
     expect(backlinksForId(old).map((b) => b.path)).toEqual(['notes/tidepool/pier.md'])
-    reresolveAllEdges()
+    await reresolveAllEdges()
     expect(backlinksForId(plan).map((b) => b.path).sort()).toEqual(['notes/tidepool/new.md', 'notes/tidepool/pier.md'])
   })
 

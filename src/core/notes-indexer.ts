@@ -636,6 +636,15 @@ async function writeRebuildBatch(batch: RebuildNote[]): Promise<void> {
   }
 }
 
+/**
+ * Every link edge resolved again against the complete notes table, in steps that let the event loop go
+ * (notes-index.ts reresolveAllEdges). The index's file lock is taken for a few steps at a time: a save's
+ * reconcile waits for those, never for the whole pass (the lock gives up after 10 s).
+ */
+export async function settleAllLinks(): Promise<void> {
+  await reresolveAllEdges((steps) => withFileLock(NOTES_INDEX_PATH, steps), () => stopped)
+}
+
 async function performRebuild(options: RebuildIndexOptions): Promise<void> {
   // With no index every write below does nothing, and the build would end as if it had written the
   // notes. Asked before the build begins: an index that cannot be opened was not touched, so it is no
@@ -687,7 +696,8 @@ async function performRebuild(options: RebuildIndexOptions): Promise<void> {
     await writeRebuildBatch(batch)
     // Settle pass: now that every note has identity, re-resolve all link edges
     // (resolved / ambiguous / unresolved) against the complete notes table.
-    await withFileLock(NOTES_INDEX_PATH, async () => { reresolveAllEdges() })
+    await settleAllLinks()
+    if (stopped) return
     setIndexMeta('last_full_rebuild', new Date().toISOString())
     setIndexMeta(REBUILD_UNFINISHED_META, '0')
     structureEnded()

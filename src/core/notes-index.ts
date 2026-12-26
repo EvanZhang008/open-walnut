@@ -595,8 +595,13 @@ export function deleteNoteByPath(relPath: string): string | null {
  * rebuild's first pass, when all targets finally exist: a name that matches
  * exactly one note resolves; >1 → ambiguous (with candidate ids); 0 → unresolved.
  * Path-form names (containing '/') resolve by path. Self-links are skipped.
+ * It goes in short steps, so that the server answers meanwhile; `stopped` ends it between two.
  */
-export function reresolveAllEdges(): void {
+export async function reresolveAllEdges(
+  /** Runs some of the steps with the index's lock held (notes-indexer.ts settleAllLinks). */
+  locked: (steps: () => Promise<void>) => Promise<void> = (steps) => steps(),
+  stopped: () => boolean = () => false,
+): Promise<void> {
   const d = getNotesIndexDb()
   if (!d) return
   const rows = d
@@ -611,38 +616,65 @@ export function reresolveAllEdges(): void {
     `SELECT id FROM notes WHERE path = ? COLLATE NOCASE OR path = ? COLLATE NOCASE`,
   )
   const upd = d.prepare(
-    `UPDATE links SET dst_id=?, status=?, candidates=? WHERE src_id=? AND dst_name=?`,
+    // An edge that stands as it was is not written again: each step is a transaction of its own.
+    `UPDATE links SET dst_id=@dstId, status=@status, candidates=@candidates WHERE src_id=@src AND dst_name=@name
+       AND (dst_id IS NOT @dstId OR status IS NOT @status OR candidates IS NOT @candidates)`,
   )
-  const tx = d.transaction(() => {
-    for (const r of rows) {
-      const name = r.dst_name.trim()
-      let dstId: string | null = null
-      let status: LinkStatus = 'unresolved'
-      let candidates: string | null = null
-      if (name.includes('/')) {
-        for (const p of pathFormCandidates(name)) {
-          const hit = byPath.get(p, p.endsWith('.md') ? p : p + '.md') as { id: string } | undefined
-          if (hit) { if (hit.id !== r.src_id) { dstId = hit.id; status = 'resolved' } break }
-        }
-      } else {
-        const base = name.replace(/\.md$/, '')
-        const likeBase = '%/' + base.replace(/[\\%_]/g, (m) => '\\' + m) + '.md'
-        const matches = (
-          byName.all(base, base, base + '.md', likeBase) as Array<{ id: string }>
-        ).filter((m) => m.id !== r.src_id)
-        if (matches.length === 1) {
-          dstId = matches[0].id
-          status = 'resolved'
-        } else if (matches.length > 1) {
-          status = 'ambiguous'
-          candidates = JSON.stringify(matches.map((m) => m.id))
-        }
+  const resolve = (r: { src_id: string; dst_name: string }): void => {
+    const name = r.dst_name.trim()
+    let dstId: string | null = null
+    let status: LinkStatus = 'unresolved'
+    let candidates: string | null = null
+    if (name.includes('/')) {
+      for (const p of pathFormCandidates(name)) {
+        const hit = byPath.get(p, p.endsWith('.md') ? p : p + '.md') as { id: string } | undefined
+        if (hit) { if (hit.id !== r.src_id) { dstId = hit.id; status = 'resolved' } break }
       }
-      upd.run(dstId, status, candidates, r.src_id, r.dst_name)
+    } else {
+      const base = name.replace(/\.md$/, '')
+      const likeBase = '%/' + base.replace(/[\\%_]/g, (m) => '\\' + m) + '.md'
+      const matches = (
+        byName.all(base, base, base + '.md', likeBase) as Array<{ id: string }>
+      ).filter((m) => m.id !== r.src_id)
+      if (matches.length === 1) {
+        dstId = matches[0].id
+        status = 'resolved'
+      } else if (matches.length > 1) {
+        status = 'ambiguous'
+        candidates = JSON.stringify(matches.map((m) => m.id))
+      }
     }
-  })
-  tx()
+    upd.run({ dstId, status, candidates, src: r.src_id, name: r.dst_name })
+  }
+  // Each link reads the whole notes table, so the pass over a linked vault is long: a step does as many
+  // as fit its slice, in one transaction, and the loop runs between two. A note saved between two turns
+  // of the lock resolves its own links, and an edge that has gone meanwhile is updated nowhere.
+  let at = 0
+  const goesOn = () => at < rows.length && db === d && !stopped()
+  while (goesOn()) {
+    await locked(async () => {
+      const turnEnds = performance.now() + LINK_LOCK_MS
+      do {
+        const stepEnds = performance.now() + LINK_STEP_MS
+        d.transaction(() => {
+          do { resolve(rows[at]!); at += 1 } while (at < rows.length && performance.now() < stepEnds)
+        })()
+        await new Promise((done) => setImmediate(done))
+      } while (goesOn() && performance.now() < turnEnds)
+    })
+    if (goesOn()) await new Promise((done) => setTimeout(done, LINK_LOCK_PAUSE_MS))
+  }
 }
+
+/** How long one step of reresolveAllEdges holds the event loop (one link more, at the most). */
+const LINK_STEP_MS = 8
+/**
+ * How long it keeps the index's lock at a time, so about how long a save waits (a lock for each step
+ * would double the pass), and how long it leaves the lock free then: who waits for the lock looks
+ * every 15 ms (utils/file-lock.ts POLL_MS), and never gets one that is taken back at once.
+ */
+const LINK_LOCK_MS = 400
+const LINK_LOCK_PAUSE_MS = 40
 
 /**
  * Re-point inbound link edges from a losing id to a winning id and drop the

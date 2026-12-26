@@ -1,0 +1,93 @@
+/**
+ * The last part of an index build, which resolves every link again against the finished notes table
+ * (notes-index.ts reresolveAllEdges), never holds the server's loop for long: each link reads the whole
+ * notes table, and the pass took every link of the vault in one synchronous transaction, so a vault of
+ * a few thousand linked notes answered nobody for seconds at the end of its first build (2026-12-26).
+ * It goes in short steps now, and gives the index's file lock back every few of them, so a note saved
+ * meanwhile gets its turn too, and it ends with the edges the one long pass gave.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import { createMockConstants } from '../helpers/mock-constants.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-notes-links-settle'))
+
+import { WALNUT_HOME } from '../../src/constants.js'
+import * as ni from '../../src/core/notes-index.js'
+import { settleAllLinks } from '../../src/core/notes-indexer.js'
+import { withFileLock } from '../../src/utils/file-lock.js'
+import { longestLoopHold } from '../helpers/loop-sqlite-verdict.js'
+
+const NOTES = 3_000
+const LINKS = 3
+/**
+ * The loop's CPU between two turns, at most: one step (8 ms of links and one link more), with room for a
+ * slower core. The one long pass held it for the whole of its time, seconds on this vault.
+ */
+const CPU_HOLD_MS = 60
+
+const edges = () => ni.getNotesIndexDb()!.prepare('SELECT src_id, dst_name, dst_id, status, candidates FROM links ORDER BY src_id, dst_name').all()
+
+beforeAll(async () => {
+  const writes: ni.NoteWrite[] = []
+  for (let i = 0; i < NOTES; i++) {
+    const names = [`Note ${(i * 7 + 1) % NOTES}`, `Nowhere ${i}`, i % 2 ? 'Twin' : `Areas/f${(i + 5) % 40}/note-${(i + 5) % NOTES}`]
+    writes.push({
+      note: {
+        id: `n${i}`, path: `Areas/f${i % 40}/note-${i}.md`, title: i < 2 ? 'Twin' : `Note ${i}`, content_hash: `h${i}`, body: `Body of note ${i}`,
+        frontmatter: `id: n${i}`, created: '2026-01-01', modified: '2026-01-01T00:00:00.000Z', size: 40, headings: '',
+      },
+      // As a build leaves them: no link knows its note yet.
+      links: names.slice(0, LINKS).map((dstName) => ({ dstId: null, dstName, status: 'unresolved' as const, context: '' })),
+      tags: [],
+    } as unknown as ni.NoteWrite)
+  }
+  for (let i = 0; i < writes.length; i += 200) ni.upsertNotes(writes.slice(i, i + 200))
+  ni.getNotesIndexDb()!.exec(`UPDATE links SET dst_id=NULL, status='unresolved', candidates=NULL`)
+}, 120_000)
+
+afterAll(async () => {
+  ni.closeNotesIndexDb()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+})
+
+describe('the links of a finished build', () => {
+  it('are resolved in short steps, with room for a save meanwhile', async () => {
+    expect(edges()).toHaveLength(NOTES * LINKS)
+    let running = true
+    let saves = 0
+    let longestWait = 0
+    // What a save does: it takes the index's lock for a write of its own.
+    const saver = (async () => {
+      while (running) {
+        const asked = performance.now()
+        await withFileLock(ni.NOTES_INDEX_PATH, async () => { saves += 1 })
+        longestWait = Math.max(longestWait, performance.now() - asked)
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+    })()
+    const { cpuHoldMs, longest } = await longestLoopHold(() => settleAllLinks())
+    const savedMeanwhile = saves
+    running = false
+    await saver
+    expect(cpuHoldMs, `the longest turn: ${JSON.stringify(longest)}`).toBeLessThan(CPU_HOLD_MS)
+    expect(savedMeanwhile, 'saves that got the lock while the links were resolved').toBeGreaterThan(1)
+    expect(longestWait, 'the longest a save waited for the lock (it gives up after 10 s)').toBeLessThan(5_000)
+
+    const rows = edges() as Array<{ src_id: string; dst_name: string; dst_id: string | null; status: string; candidates: string | null }>
+    const of = (src: string) => Object.fromEntries(rows.filter((r) => r.src_id === src).map((r) => [r.dst_name.split(/[ /]/)[0], [r.status, r.dst_id, r.candidates]]))
+    expect(of('n10')).toEqual({ Note: ['resolved', 'n71', null], Nowhere: ['unresolved', null, null], Areas: ['resolved', 'n15', null] })
+    expect(of('n11').Twin).toEqual(['ambiguous', null, JSON.stringify(['n0', 'n1'])])
+    // The whole pass again changes nothing, and the unnamed form (no lock, the merge's) gives the same.
+    await ni.reresolveAllEdges()
+    expect(edges()).toEqual(rows)
+  }, 240_000)
+
+  it('stop part way when the server stops', async () => {
+    ni.getNotesIndexDb()!.exec(`UPDATE links SET dst_id=NULL, status='unresolved', candidates=NULL`)
+    let turns = 0
+    await ni.reresolveAllEdges(async (steps) => { turns += 1; await steps() }, () => turns === 2)
+    expect(turns).toBe(2)
+    expect((edges() as Array<{ status: string }>).filter((e) => e.status !== 'unresolved').length).toBeLessThan(NOTES)
+  })
+})

@@ -52,7 +52,6 @@ const STORE_LOCKS = new Set<string>([
   'src/core/feature-nodes/node-store.ts: this.filePath',         // dedicated node store, isolated path in tests
   'src/core/human-inbox/item-ledger.ts: FILE',                  // WALNUT_HOME/human-inbox/item-ledger.json
   'src/core/memory-telemetry.ts: file',                         // telemetry under WALNUT_HOME
-  'src/core/notes-identity.ts: NOTES_INDEX_PATH',               // the notes index (not a note)
   'src/core/notes-indexer.ts: NOTES_INDEX_PATH',                // the notes index (not a note)
   'src/core/plugins/boot-sentinel.ts: this.filePath',           // plugin boot record
   'src/core/project-memory.ts: memFile',                        // project memory under WALNUT_HOME

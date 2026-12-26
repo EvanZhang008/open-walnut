@@ -27,7 +27,6 @@ import fsp from 'node:fs/promises'
 import { looksProtectedNoteText } from './notes/locked-note.js'
 import path from 'node:path'
 import { noteAbs } from './notes/note-paths.js'
-import { withFileLock } from '../utils/file-lock.js'
 import { withUserFileLock } from '../utils/user-file-lock.js'
 import { computeContentHash } from '../utils/file-ops.js'
 import {
@@ -38,13 +37,11 @@ import {
   idTimestamp,
 } from './parse-frontmatter.js'
 import {
-  NOTES_INDEX_PATH,
   divergentCopyGroups,
   repointLinks,
-  reresolveAllEdges,
   setIndexMeta,
 } from './notes-index.js'
-import { reconcileNote, collectIndexableNotePaths } from './notes-indexer.js'
+import { reconcileNote, collectIndexableNotePaths, settleAllLinks } from './notes-indexer.js'
 import { log } from '../logging/index.js'
 import { bootPolicy } from './boot-policy.js'
 import { noteIdFromPath } from './notes/vault-files.js'
@@ -190,7 +187,7 @@ export async function mergeDivergentIds(): Promise<MergeResult> {
     merged++
   }
   if (merged > 0) {
-    await withFileLock(NOTES_INDEX_PATH, async () => { reresolveAllEdges() })
+    await settleAllLinks()
     setIndexMeta('last_id_merge', new Date().toISOString())
     log.memory.info('notes-identity: divergent-id merge complete', {
       groups: merged,
