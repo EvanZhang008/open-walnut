@@ -153,6 +153,8 @@ function read(page: Page, id: string) {
       // Folded to its line by his × (a list that keeps no fold greyed draws the card anew as one line).
       folded: !!card?.querySelector('[data-testid="org-thread-show"]'),
       greyedBoxes: card ? card.querySelectorAll('[data-ack-stay-box]').length : 0,
+      // In a Request each message greys by its own mark, and the Request once nothing in it is left (75cc586678, 2026-12-25).
+      greyedMessages: card ? card.querySelectorAll('[data-testid="org-request-response"][data-read]').length : 0,
       focus: name,
       inCard: !!card && !!a && card.contains(a),
       inOtherCard: !!other && other !== card ? (other.querySelector('[data-testid="org-thread-head"]')?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 30) : null,
@@ -163,6 +165,11 @@ function read(page: Page, id: string) {
   }, [id, CARDS] as const)
 }
 type Read = Awaited<ReturnType<typeof read>>
+/**
+ * His press greyed what it was for: the card, its box, or one message more than `before` it. His reply greys the message it
+ * answers; his own words under it wait for an answer ("No reply yet"), so the Request they stand in and its card stay live.
+ */
+const greyedBy = (r: Read, before: Read): boolean => r.greyed || r.greyedBoxes > 0 || r.greyedMessages > before.greyedMessages
 
 /** The page at rest: the same read four times, 150 ms apart. */
 async function rested(page: Page, id: string, ready: (r: Read) => boolean = () => true): Promise<Read> {
@@ -233,7 +240,7 @@ for (const walk of WALKS.filter((w) => !EXTRA.some((k) => w.startsWith(`${k}@`))
         await page.keyboard.press('Enter')
         await expect(menu).toHaveCount(0, { timeout: 5_000 })
       }
-      const one = await rested(page, id, (r) => r.greyed || r.greyedBoxes > 0 || r.folded)
+      const one = await rested(page, id, (r) => greyedBy(r, before) || r.folded)
       await page.keyboard.press('Enter')
       if (MOVES) await noteMove(page, `${k.key}: the second Enter, the card at ${one.cardTop}, scroll ${one.scroll}, focus on ${one.focus}`)
       const two = await rested(page, id)
@@ -244,13 +251,18 @@ for (const walk of WALKS.filter((w) => !EXTRA.some((k) => w.startsWith(`${k}@`))
       // line is shorter than the card, so what is below it comes up; only the focus is this spec's there.
       const folds = one.folded && !one.greyed
       // His × in the Tree puts the card back to its row; what it draws there is the tree's own. Only its focus is held here.
-      if (!k.key.startsWith('close')) expect.soft(one.greyed || one.greyedBoxes > 0, `${walk} ${k.key}: the card or its box greyed in place`).toBe(true)
+      if (!k.key.startsWith('close')) expect.soft(greyedBy(one, before), `${walk} ${k.key}: the card, its box or the message he answered greyed in place`).toBe(true)
       expect.soft(one.inCard, `${walk} ${k.key}: after Enter the focus is in the same card (it is on ${one.focus}${one.inOtherCard ? ` of "${one.inOtherCard}"` : ''})`).toBe(true)
-      // His reply is drawn as a new box at the card's end, so the card grows below and its field goes down with
-      // it, at times past the window's edge; the list does not follow it by rule. Measured in the table, not held here.
-      if (k.how !== 'type') expect.soft(one.focusInView, `${walk} ${k.key}: the focus is on something he sees`).toBe(true)
-      if (!folds) expect.soft(Math.abs(one.scroll - before.scroll), `${walk} ${k.key}: the list did not scroll at Enter`).toBeLessThanOrEqual(1)
-      if (!folds) expect.soft(Math.abs((one.cardTop ?? 0) - (before.cardTop ?? 0)), `${walk} ${k.key}: the card stayed where it was`).toBeLessThanOrEqual(1)
+      expect.soft(one.focusInView, `${walk} ${k.key}: the focus is on something he sees`).toBe(true)
+      if (k.how === 'type') {
+        // His sentence is drawn over the field he types on in: the field holds its place and the list goes up by what the card grew (0dd3481def, 2026-12-26).
+        const field = (r: Read) => (r.cardTop ?? 0) + (r.focusAway ?? 0)
+        expect.soft(Math.abs(field(one) - field(before)), `${walk} ${k.key}: the field he types on in stayed where it was`).toBeLessThanOrEqual(1)
+        expect.soft(Math.abs(one.scroll - before.scroll - ((one.cardHeight ?? 0) - (before.cardHeight ?? 0))), `${walk} ${k.key}: the list went up by his sentence and no more`).toBeLessThanOrEqual(1)
+      } else if (!folds) {
+        expect.soft(Math.abs(one.scroll - before.scroll), `${walk} ${k.key}: the list did not scroll at Enter`).toBeLessThanOrEqual(1)
+        expect.soft(Math.abs((one.cardTop ?? 0) - (before.cardTop ?? 0)), `${walk} ${k.key}: the card stayed where it was`).toBeLessThanOrEqual(1)
+      }
       expect.soft(two.inCard, `${walk} ${k.key}: after a second Enter the focus is still in the same card (it is on ${two.focus}${two.inOtherCard ? ` of "${two.inOtherCard}"` : ''})`).toBe(true)
       expect.soft(Math.abs(two.scroll - one.scroll), `${walk} ${k.key}: the list did not scroll at a second Enter`).toBeLessThanOrEqual(folds ? 600 : 1)
       // The page between two keys: the focus off the card, so the next key starts clean.
