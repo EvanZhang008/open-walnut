@@ -231,17 +231,20 @@ test('a two-box card: one field, the card\'s after its boxes, none in a box; a s
   await expect(fieldBoxOf(a)).not.toHaveAttribute('inert', '')
   await expect(fieldOf(a)).toBeEditable()
   expect((await a.boundingBox())!.height).toBe(cardHeight)
-  // He types in the greyed card's field: his words go in, and nothing moves, above them or below. The line saying
-  // where they go stands under the field in the room it always has there, hidden till now (since 2026-12-24,
-  // ac4ce2a838: the card below went down by that line at his first word before).
+  // He types in the greyed card's field: his words go in, and nothing moves, above them or below. The room under the field has one
+  // line: what he sent stays in it as he types on, till the thread itself shows it (dac6a4d99f, 2026-12-25), and what is said of
+  // these new words waits for that line to go.
   const aboveField = await topsAbove(view, a)
   const fieldTop = (await fieldOf(a).boundingBox())!.y
-  const line = a.locator('[data-testid="org-thread-field-target"]:not([aria-hidden])')
-  await expect(line).toHaveCount(0)
+  const line = sentLineOf(a), target = a.locator('[data-testid="org-thread-field-target"]:not([aria-hidden])')
+  await expect(line).toHaveCount(1)
+  await expect(target).toHaveCount(0)
   await fieldOf(a).click()
   await page.keyboard.type('And the crust?')
   await expect(fieldOf(a)).toHaveValue('And the crust?')
-  await expect(line).toHaveText('Reply to the newest message')
+  await expect(line).toContainText('Can it prove in a basket?')
+  await expect(line).toBeVisible()
+  await expect(target).toHaveCount(0)
   expect(await topsAbove(view, a), 'nothing above his words moved').toEqual(aboveField)
   expect((await fieldOf(a).boundingBox())!.y, 'the field where it was').toBe(fieldTop)
   const [said, under] = [(await line.boundingBox())!, (await fieldBoxOf(a).locator('.chat-input-box').boundingBox())!]
