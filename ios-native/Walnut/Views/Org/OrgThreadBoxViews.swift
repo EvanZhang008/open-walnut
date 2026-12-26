@@ -50,8 +50,11 @@ struct OrgThreadBoxStack: View {
     @Environment(\.orgDrawnOpen) private var drawnOpen
     @Environment(\.orgCardWindow) private var cardWindow
     @Environment(\.orgCardWindowKey) private var windowKey
-    /// What a conversation's height comes from: its words, whether it is drawn as read or as a line, and its heading.
-    private struct Drawn: Equatable { let row: OrgThreadBoxes.Box; let read: Bool; let line: Bool; let place: OrgThreadHeadings.Place? }
+    /// What a conversation's height comes from: its words, whether it is drawn as read or as a line, its heading
+    /// and what his replies in it name.
+    private struct Drawn: Equatable {
+        let row: OrgThreadBoxes.Box; let read: Bool; let line: Bool; let place: OrgThreadHeadings.Place?; let replyTo: [String: String]
+    }
     @State private var earlierOpen = false
     @Environment(\.orgFeedHold) private var list
     @Environment(\.orgFeedRow) private var row
@@ -230,16 +233,23 @@ struct OrgThreadBoxStack: View {
         if !a.before.contains(target) { afterSend = nil }
     }
 
+    /// What each reply of his in `b` answers, by its id, where that does not stand right over it.
+    private func replyTo(_ b: OrgThreadBoxes.Box) -> [String: String] {
+        guard below != nil, b.messages.contains(where: { $0.re != nil || $0.replyTo != nil }) else { return [:] }
+        let list = openList, folded = Set(list.map(\.key)).subtracting(onScreen.map(\.key))
+        return b.messages.reduce(into: [:]) { out, m in out[m.id] = OrgKeysBelow.repliesTo(m, in: thread, drawn: list, folded: folded) }
+    }
+
     /// One conversation. `read`: behind Earlier before its keys were at the bottom. `line`: one line till he opens it.
     @ViewBuilder
     private func conversation(_ b: OrgThreadBoxes.Box, read: Bool, line: Bool, slot: OrgCardStream.Slot?, place: OrgThreadHeadings.Place?) -> some View {
-        let live = liveIn(b, slot)
+        let live = liveIn(b, slot), replyTo = replyTo(b)
         // Its views only while it is near his screen (`OrgCardWindow`).
-        OrgWindowed(window: cardWindow, key: "\(windowKey)\n\(b.key)", thread: thread.id, shows: Drawn(row: b, read: read, line: line, place: place),
+        OrgWindowed(window: cardWindow, key: "\(windowKey)\n\(b.key)", thread: thread.id, shows: Drawn(row: b, read: read, line: line, place: place, replyTo: replyTo),
                     held: live != nil, identifier: "org.thread.box.\(b.kind.rawValue)", card: windowKey) {
             OrgThreadBoxRow(thread: thread, box: b, name: name, now: now, busy: busy, earlier: read, taskOf: taskOf, onEdit: onEdit,
                             live: live, focus: $keyFocus, field: fieldOf(b), below: below, choices: below == nil ? nil : choicesOf(b),
-                            choseWord: choseWord, carried: read ? carriedAck(b) : nil, asLine: line, place: place)
+                            choseWord: choseWord, carried: read ? carriedAck(b) : nil, asLine: line, place: place, replyTo: replyTo)
                 // The decision box greys under its own key (his choice), every other box under its Acknowledge's.
                 .modifier(OrgAckStayBoxLook(on: stayedBoxes.contains(OrgAckStay.stayKey(b)), fading: fadingBoxes.contains(OrgAckStay.stayKey(b)),
                                             followed: followedBoxes.contains(OrgAckStay.stayKey(b))))
@@ -427,6 +437,8 @@ struct OrgThreadBoxRow: View {
     var asLine = true
     /// The headings of his Requests in it. Nil: it is of none the server named.
     var place: OrgThreadHeadings.Place? = nil
+    /// What each reply of his in it answers, by its id, where that has to be said (`OrgKeysBelow.repliesTo`).
+    var replyTo: [String: String] = [:]
 
     /// The field under it is open; its focus requests; a send of it was taken (it closes once its words are gone).
     @State private var replyOpen = false
@@ -665,7 +677,7 @@ struct OrgThreadBoxRow: View {
                     ForEach(box.messages) { m in
                         let later = place?.later[m.id]
                         if let later { heading(later.title, about: later.about).padding(.top, 6) }
-                        if let to = OrgKeysBelow.repliesTo(m, in: thread) {
+                        if let to = replyTo[m.id] {
                             Text(MarkdownParser.inline("Reply to: \(to)")).font(.caption).foregroundStyle(Theme.secondaryOnCard).lineLimit(1)
                                 .handlingFilePathLinks().accessibilityIdentifier("org.thread.box.replyTo")
                         }

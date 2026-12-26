@@ -43,6 +43,8 @@ final class WalkData: @unchecked Sendable {
         let id: String, at: String, text: String
         var req: Int?
         var re: String?
+        /// The one message he wrote it on, by its id.
+        var replyTo: String?
         var replies: [Said] = []
     }
 
@@ -253,6 +255,7 @@ final class WalkData: @unchecked Sendable {
         if let req = m.req { out["req"] = req } else { out["reactsTo"] = ["req": 1] }
         if m.req == 8 || m.req == 9 { out["mergedFrom"] = Self.felt }
         if let re = m.re { out["re"] = re; out["inBox"] = true }
+        if let to = m.replyTo { out["replyTo"] = ["thread": "th", "id": to] }
         if let last = m.replies.last {
             out["answer"] = ["text": last.text, "at": last.at]
             if let acted = last.acted { out["readAt"] = acted.at }
@@ -316,6 +319,7 @@ final class WalkData: @unchecked Sendable {
             } else {
                 his.req = (cards[c].asked.compactMap(\.req).max() ?? 0) + 1
                 his.re = re
+                his.replyTo = cards[c].asked.first { $0.id == re }?.replies.first { $0.name == json["threadReplies"] as? String }?.id
                 if json["threadReAt"] is String, let m = cards[c].asked.firstIndex(where: { $0.id == re }) {
                     for r in cards[c].asked[m].replies.indices where cards[c].asked[m].replies[r].name == json["threadReplies"] as? String {
                         cards[c].asked[m].replies[r].acted = (at: now, how: "reply")

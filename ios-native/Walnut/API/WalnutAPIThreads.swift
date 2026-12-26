@@ -96,6 +96,9 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     /// alone, never what came before it (server reads-nothing.ts typedInBox).
     var re: String? = nil
     var inBox: Bool? = nil
+    /// The one message he wrote it on, by its id: the node's (`rp-`) or his (`tm-`) (server ThreadMessage.replyTo).
+    var replyTo: Target? = nil
+    struct Target: Codable, Equatable { let id: String }
     /// When it reached the thread it is in, stamped by a merge that brought it under a summary
     /// written before it came (server thread-reply-standing.ts reachedAt). Absent: when he wrote it.
     var arrivedAt: String? = nil

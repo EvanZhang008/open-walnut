@@ -378,8 +378,34 @@ final class OrgKeysBelowTests: XCTestCase {
         var t = try thread("")
         t.messages = [try message("tm-aaaa01", "How much light does a fern need?"), try message("tm-aaaa02", "And water?"),
                       try message("tm-aaaa03", "In the hall too?", re: "tm-aaaa01"), try message("tm-aaaa04", "Which pot?", re: "tm-aaaa03"), try message("tm-aaaa05", "Thanks")]
-        XCTAssertEqual(t.messages.map { OrgKeysBelow.repliesTo($0, in: t) },
+        let drawn = t.messages.map { Box(key: $0.id, kind: .answer, messages: [$0], text: "Words", at: $0.at) }
+        XCTAssertEqual(t.messages.map { OrgKeysBelow.repliesTo($0, in: t, drawn: drawn) },
                        [nil, nil, "How much light does a fern\u{2026}", nil, nil], "one right after the other needs no name")
+        XCTAssertEqual(OrgKeysBelow.repliesTo(t.messages[3], in: t, drawn: drawn, folded: ["tm-aaaa03"]), "In the hall too?", "what it answers is in a folded line")
+        // Two lines of his to one message, in one conversation: said once.
+        let two = [drawn[0], drawn[1], Box(key: "tm-aaaa03", kind: .waiting, messages: [t.messages[2], try message("tm-aaaa06", "Or the bath?", re: "tm-aaaa01")], text: nil, at: "")]
+        XCTAssertEqual(two[2].messages.map { OrgKeysBelow.repliesTo($0, in: t, drawn: two) }, ["How much light does a fern\u{2026}", nil])
+    }
+
+    /// 2026-12-25: his reply to an answer stood under the update that came after that answer. The two are
+    /// kept under one message of his, so only the id of what he wrote it on tells them apart.
+    func testHisReplyNamesTheAnswerWhenAnUpdateStandsBetween() throws {
+        var t = try thread("")
+        func message(_ json: String) throws -> OrgThreadMessage { try JSONDecoder().decode(OrgThreadMessage.self, from: Data(json.utf8)) }
+        t.messages = [
+            try message(#"{"id":"tm-aaaa01","at":"2026-12-23T09:00:00.000Z","text":"Two hinges or three?","req":1,"replies":[{"id":"rp-01","name":"A1","at":"2026-12-23T09:01:00.000Z","text":"Three.","kind":"answer"},{"id":"rp-02","name":"A2","at":"2026-12-23T09:02:00.000Z","text":"Brass ones are cheaper.","kind":"update"}]}"#),
+            try message(#"{"id":"tm-aaaa02","at":"2026-12-23T09:03:00.000Z","text":"Three then","re":"tm-aaaa01","inBox":true,"replyTo":{"thread":"th-1","id":"rp-01"}}"#),
+        ]
+        var answer = Box(key: "tm-aaaa01", kind: .answer, messages: [t.messages[0]], text: "Three.", at: "2026-12-23T09:01:00.000Z")
+        answer.named = .init(re: "tm-aaaa01", reply: "A1")
+        var update = Box(key: "rp-02", kind: .update, messages: [], text: "Brass ones are cheaper.", at: "2026-12-23T09:02:00.000Z")
+        update.named = .init(re: "tm-aaaa01", reply: "A2")
+        let his = Box(key: "tm-aaaa02", kind: .waiting, messages: [t.messages[1]], text: nil, at: "2026-12-23T09:03:00.000Z")
+        XCTAssertEqual(OrgKeysBelow.repliesTo(t.messages[1], in: t, drawn: [answer, update, his]), "Two hinges or three?")
+        XCTAssertNil(OrgKeysBelow.repliesTo(t.messages[1], in: t, drawn: [answer, his]), "it stands right under it")
+        t.messages[1].replyTo = .init(id: "rp-02")
+        XCTAssertNil(OrgKeysBelow.repliesTo(t.messages[1], in: t, drawn: [answer, update, his]), "it answers the update")
+        XCTAssertEqual(OrgKeysBelow.repliesTo(t.messages[1], in: t, drawn: [update, answer, his]), "Brass ones are cheaper.")
     }
 
     /// The one rule (2026-12-25, the user: "it says Needs you, but what do you need me for?"): whatever the

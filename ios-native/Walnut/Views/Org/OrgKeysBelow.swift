@@ -220,16 +220,38 @@ enum OrgKeysBelow {
         return (line.components(separatedBy: "\n").dropLast() + [choice ? "Sent with your choice" : "Sent"]).joined(separator: "\n")
     }
 
-    /// What his message `m` replies to, quoted over it: he typed it under one conversation of `t`, and it
-    /// stands last on the card, maybe after others. Nil when he named none, or that one is right before it. Pure.
-    static func repliesTo(_ m: OrgThreadMessage, in t: OrgThread) -> String? {
-        guard let re = m.re, let i = t.messages.firstIndex(where: { $0.id == m.id }) else { return nil }
-        let to = t.messages.firstIndex { $0.id == re || $0.replies?.list.contains { $0.id == re } == true }
-        if let to { return to == i - 1 ? nil : firstWords(t.messages[to].text.isEmpty ? "A picture" : t.messages[to].text) }
-        // The node's own words: its first post, and its update while it is still the one he replied to.
-        if re == "opener" { return i == 0 ? nil : t.opener.map { firstWords($0.text) } }
-        guard re == "description", let words = t.reply, let at = t.replyAt, at <= m.at else { return nil }
+    /// What his message `m` replies to, named over it as under the field he typed it in, where nothing else
+    /// shows it: the conversation it answers does not stand right over it. `drawn`: the card's conversations
+    /// as they stand, `folded` those of them in a line with others. Nil when he named none. Pure.
+    static func repliesTo(_ m: OrgThreadMessage, in t: OrgThread, drawn: [OrgThreadBoxes.Box], folded: Set<String> = []) -> String? {
+        guard m.re != nil || m.replyTo != nil, let own = drawn.firstIndex(where: { $0.messages.contains { $0.id == m.id } }) else { return nil }
+        // Two lines of his to the same message, one under the other: said once.
+        let lines = drawn[own].messages
+        if let i = lines.firstIndex(where: { $0.id == m.id }), i > 0 {
+            if lines[i - 1].id == m.re || (lines[i - 1].re == m.re && lines[i - 1].replyTo == m.replyTo) { return nil }
+        }
+        if let to = drawn.lastIndex(where: { answers(m, $0, in: t) }) {
+            if to == own || (to == own - 1 && !folded.contains(drawn[to].key)) { return nil }
+            return firstWords(drawn[to].messages.first.map { $0.text.isEmpty ? "A picture" : $0.text } ?? drawn[to].text ?? "")
+        }
+        // Not on the card as a conversation: the words themselves.
+        if let words = t.messages.first(where: { $0.id == m.re })?.text { return firstWords(words.isEmpty ? "A picture" : words) }
+        if m.re == "opener" { return t.opener.map { firstWords($0.text) } }
+        // The node's update, while it is still the one he replied to.
+        guard m.re == "description", let words = t.reply, let at = t.replyAt, at <= m.at else { return nil }
         return firstWords(words)
+    }
+
+    /// `b` is the conversation his message `m` answers: the one that draws the message it names, else (an
+    /// older server names only the box) the one with that message of his. Pure.
+    private static func answers(_ m: OrgThreadMessage, _ b: OrgThreadBoxes.Box, in t: OrgThread) -> Bool {
+        guard let id = m.replyTo?.id, let named = b.named else {
+            return b.messages.contains { $0.id == m.re } || b.key == m.re || (b.messages.isEmpty && b.named != nil && b.named?.re == m.re)
+        }
+        if b.messages.contains(where: { $0.id == id }) { return true }
+        guard let name = named.reply else { return b.kind == .opener && id == t.opener?.id }
+        let kept = named.re == "opener" ? t.opener?.replies : t.messages.first { $0.id == named.re }?.replies
+        return kept?.list.contains { $0.name == name && ($0.id ?? ($0.from == "opener" ? t.opener?.id : nil)) == id } == true
     }
 
     /// The first words of a message or a question as they read, for a line that names it: its Markdown marks go
