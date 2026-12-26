@@ -229,8 +229,8 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
               : <Responses key={x.pieces[0]!.key} b={g.b} pieces={x.pieces} t={t} now={now} tasks={tasks} words={words} title={h.title} leave={leave} read={readAs} folded={folded} only={(y) => (inRow(y) ? ackKey : null)} apart={left.length > 0} />))}
           </Asked>
         ))}
-        {/* What he sent from here, a message of his like the others, in the room its field had: nothing under this Request moves. */}
-        {notYet.map((s) => <div key={s.at} className="org-request-asked org-request-sent" style={s === reply.room ? { minHeight: s.height } : undefined}><SentHere s={s} {...said} room={null} /></div>)}
+        {/* What he sent from here, a message of his like the others, in exactly the room its field had: nothing under this Request moves. */}
+        {notYet.map((s) => <div key={s.at} className="org-request-asked org-request-sent" {...inRoom(s, reply.room)}><SentHere s={s} {...said} room={null} /></div>)}
         <BoxLast />
         <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
           {/* Always drawn: narrow, it keeps the status's line as his press takes the status away (thread-keys-below.css). */}
@@ -248,9 +248,12 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   );
 }
 
+/** Exactly as tall as the field he sent it from, before it is filed and after: words longer than the field showed scroll in it, as they did there (thread-requests.css). */
+const inRoom = (s: SentInPlace, room: SentInPlace | null): { style?: { height: number }; 'data-in-room'?: '' } => (s === room ? { style: { height: s.height }, 'data-in-room': '' } : {});
+
 /** What he sent from this Request (sent-in-place.ts), from his press on, with its pictures as they were in the field; `m`: the message it is filed as. */
 const SentHere = ({ s, m, room, ...at }: { s: SentInPlace; m?: OrgThreadMessage; room: SentInPlace | null; heads: Heads; t: OrgThread; now: number }) => (
-  <div data-testid="org-thread-box-reply-sent" style={s === room ? { minHeight: s.height } : undefined}>
+  <div className="org-request-sent-words" data-testid="org-thread-box-reply-sent" {...inRoom(s, room)}>
     <RequestAsked {...at} bubbles={[{ id: m?.id ?? `sent-${s.at}`, at: m?.at ?? s.at, via: 'follow-up', text: s.words }]} shown={m && at.heads.get(m.id)?.id} pictures={s.images} onShow={null} />
   </div>
 );

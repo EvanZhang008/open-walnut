@@ -191,7 +191,7 @@ for (const width of WIDTHS) for (const view of VIEWS) {
   })
 
   test(`${width}, ${view}: an answer comes as he types and he presses Enter: his words are in the Request he typed in`, async ({ page, request }) => {
-    const id = ID(KIND.race, width, view), c = code(KIND.race, width, view), words = `Paint it green ${c}, and the door too if there is some left. ${'The rest can wait until the weather is dry again. '.repeat(3).trim()}`, next = `The roof is on ${c}.`
+    const id = ID(KIND.race, width, view), c = code(KIND.race, width, view), words = `Paint it green ${c}, and the door too if there is some left. ${'The rest can wait until the weather is dry again. '.repeat(12).trim()}`, next = `The roof is on ${c}.`
     await open(page, width, view)
     const card = ofThread(page, id, view), box = card.first().locator('[data-request]').first()
     await card.first().scrollIntoViewIfNeeded()
@@ -200,10 +200,21 @@ for (const width of WIDTHS) for (const view of VIEWS) {
     await nodeSays(request, look!.lead, id, { reply: next, state: 'answered' })
     await expect(message(card, next)).toHaveCount(1, { timeout: 30_000 })
     await framesDrawn(page, 20)
+    // More lines than the field shows (six): they scroll in the room it had, at his send and once filed, and lie on nothing under them.
+    const sent = box.getByTestId('org-thread-box-reply-sent'), room = await box.getByTestId('org-thread-box-reply-field').evaluate((el) => { const c = getComputedStyle(el); return el.getBoundingClientRect().height + parseFloat(c.marginTop) + parseFloat(c.marginBottom) })
+    const held = async (when: string) => {
+      const [row, its, scrolls] = await sent.evaluate((el) => { const r = el.closest('[data-in-room]')!, q = el.querySelector('.org-thread-q')!; return [r.getBoundingClientRect().height, el.getBoundingClientRect().bottom - r.getBoundingClientRect().bottom, q.scrollHeight > q.clientHeight + 1] as const })
+      expect.soft(Math.abs(row - room), `${when}: as tall as the field was (${row} for ${room})`).toBeLessThan(1)
+      expect.soft(its, `${when}: nothing of it spills`).toBeLessThan(1)
+      expect.soft(scrolls, `${when}: the rest of the words is a scroll away`).toBe(true)
+    }
     const off = await moved(page, [box, await under(page, card.first(), view)], async () => {
       await page.keyboard.press('Enter')
+      await expect(sent).toHaveCount(1)
+      await held('at his send')
       await expect.poll(async () => (await stored(request, id)).find((m) => m.text === words)?.sameAs, { timeout: 30_000 }).toBe(`tm-0f6${c}0000a1`)
       await framesDrawn(page, 60)
+      await held('filed')
     })
     await shot(page, pane(page), `keeps-race-${view}-${width}`)
     await expect(card.locator('[data-request]'), 'one Request').toHaveCount(1)
