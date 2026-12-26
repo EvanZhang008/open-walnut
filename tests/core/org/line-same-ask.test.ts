@@ -69,10 +69,10 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     return store.patchThread(NODE, id, { state: 'needs', ask: ASK, reply: WHOLE, options: [{ label: LABELS[0], recommended: true, detail: 'Two evenings, no cost.' }, { label: LABELS[1], detail: 'One day, 90 euros.' }], user_kind: 'user_own', user_kind_why: 'The digger costs him money.', ...patch } as ThreadPatch, `task:${NODE}`, sid ? ({ sid } as never) : undefined)
   }
   /** The decision as he reads it: up, whole, its choices with what each leads to. */
-  const whole = async (text: string) => {
+  const whole = async (text: string, before: Array<{ text: string; acted: string }> = []) => {
     const t = await read(id)
     expect({ state: t.state, ask: t.ask, reply: t.reply, details: t.options?.map((o) => o.detail) }).toEqual({ state: 'needs', ask: ASK, reply: text, details: ['Two evenings, no cost.', 'One day, 90 euros.'] })
-    expect(await asks(id)).toEqual([{ text, acted: null }])
+    expect(await asks(id)).toEqual([...before, { text, acted: null }])
     expect(await waits(id)).toEqual([text])
   }
   beforeEach(async () => {
@@ -156,18 +156,31 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await asksBack()
       await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t, messages: t.messages.map((m: any) => ({ ...m, ...(m.replies ? { replies: m.replies.map((r: any) => (r.kind === 'ask' ? { ...r, acted: { at: ago(4), how: 'reply', ended: true } } : r)) } : {}) })) })) } as never, out: undefined, changed: { kind: 'updated', threadId: id } }))
       await ends(`${ANSWER}\n\n${line(id)}`, { prev: 4.5, ...turn })
-      expect((await read(id)).reply).toBe(`${ANSWER}\n\n${ASK}\n\n${WHOLE}\n\n${LEADS}`)
+      await whole(`${ANSWER}\n\n${WHOLE}`, [{ text: WHOLE, acted: 'reply' }])
     })
     it.each([
-      ['no question of its own: its question, words and choices stand below as text, the buttons say nothing of them', '', `${ANSWER}\n\n${ASK}\n\n${WHOLE}\n\n${LEADS}`, [undefined, undefined]],
-      ['the very same question: its words below, its buttons as they were', ` ask="${ASK}"`, `${ANSWER}\n\n${WHOLE}`, ['Two evenings, no cost.', 'One day, 90 euros.']],
-    ])('it is asked again whole, by a line with %s', async (_n, more, text, details) => {
+      ['no question of its own', '', ANSWER],
+      ['no question of its own, under his question said again', '', `You asked: ${HIS}\n\n${ANSWER}`],
+      ['the very same question', ` ask="${ASK}"`, ANSWER],
+      ['the very same question in its words', '', `${ANSWER}\n\n**${ASK}**`],
+      ['what its choices lead to in its words', '', `${ANSWER}\n\n${LEADS}`],
+    ])('it is asked again whole, its question and what each choice leads to with it, by a line with %s', async (_n, more, words) => {
       await put()
       await asksBack()
-      await ends(`${ANSWER}\n\n${line(id, more)}`, { prev: 4.5, ...turn })
+      await ends(`${words}\n\n${line(id, more)}`, { prev: 4.5, ...turn })
+      await whole(`${words}\n\n${WHOLE}`, [{ text: WHOLE, acted: 'legacy' }])
+      expect((await read(id)).latest).toBe('Clay: how to break it up')
+    })
+    it.each([
+      ['in bold: that is what the card asks', '**Shall I hire the digger for Friday?** It is free then.', 'Shall I hire the digger for Friday?'],
+      ['in plain words', 'Shall I hire the digger for Friday?', 'Clay: how to break it up'],
+    ])('a line whose words ask another way, %s: the older question, words and choices stand below as text, no button says them', async (_n, words, ask) => {
+      await put()
+      await asksBack()
+      await ends(`${words}\n\n${line(id)}`, { prev: 4.5, ...turn })
       const t = await read(id)
-      expect({ state: t.state, reply: t.reply, details: t.options?.map((o) => o.detail) }).toEqual({ state: 'needs', reply: text, details })
-      expect(await waits(id)).toEqual([text])
+      expect([t.ask, t.reply, t.options?.map((o) => o.detail)]).toEqual([ask, `${words}\n\n${ASK}\n\n${WHOLE}\n\n${LEADS}`, [undefined, undefined]])
+      expect(await waits(id)).toEqual([t.reply])
     })
     describe('the next question has the same Yes and No', () => {
       const SHED = 'Shall I paint the shed green?', COMPOST = 'Shall I order the compost for 90 euros?', YES = [{ label: 'Yes', detail: 'I paint the shed, two evenings.' }, { label: 'No', detail: 'The shed stays bare.' }]

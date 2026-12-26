@@ -26,6 +26,7 @@ import { queuedLines, queuedUnread } from './reply-queued.js';
 import { asksHim } from './ask-alike.js';
 import { slotsAmong } from '../../lib/card-merge-line.js';
 import { saidLinesNow } from './reply-said.js';
+import { asksHimIn, namesNoQuestion } from '../../lib/card-question.js';
 import { wordsThenAsk } from './thread-requests-replies.js';
 import { asksAboutDecision } from './thread-decision-words.js';
 import { validReplies, type ThreadReply } from './thread-requests.js';
@@ -236,8 +237,8 @@ const sameChoices = (t: Pick<OrgThread, 'options'>, c: Pick<CardTag, 'options'>)
 /** The words a decision line gives: its summary, else those above it. */
 const lineWords = (c: CardTag): string => c.summary?.trim() || replyPartText(c.part);
 
-/** The line names no question of its own: lib/card-tag.ts took its latest line, or its title, for one. */
-const asksNothingNew = (c: CardTag): boolean => c.decision !== 'new' && (c.ask === c.latest || c.ask === c.title);
+/** The line gave no ask= of its own: its question is one its words ask, or its latest line (lib/card-question.ts). */
+const asksNothingNew = (c: CardTag): boolean => c.decision !== 'new' && namesNoQuestion(c, lineWords(c));
 
 /** The line gives these choices, in any order. */
 const theseChoices = (labels: readonly string[], c: CardTag): boolean =>
@@ -279,11 +280,13 @@ const withDetails = (c: CardTag, stored: ReadonlyArray<{ label: string; detail?:
  * The decision he wrote on and did not make, asked again by the first line after his words: a new asking, with the
  * line's words, which answer him, over that decision's own, so its link and what each choice leads to stay before him
  * (2026-12-26). His words took it off the thread with its choices: they are read from the message that asked it, while
- * he has not made it. The buttons say what each leads to only under the very same question. The line may ask another one
- * with these choices, so the older words stand below under their own question, what its choices lead to with them. Pure.
+ * he has not made it. A line that asks nothing itself (its words answer him, its `latest` is the card's newest line) asks
+ * that decision: its own question comes back with it, and what each choice leads to on the buttons. One whose words ask
+ * may ask another with these choices, so the older words stand below under their own question, what its choices lead to
+ * with them, and no button says it. Pure.
  */
-function askedAgainWhole(t: DecisionThread, c: CardTag): Pick<ThreadPatch, 'reply' | 'reply_is' | 'options'> | undefined {
-  const same = sameAskAs(t, c);
+function askedAgainWhole(t: DecisionThread, c: CardTag): Pick<ThreadPatch, 'ask' | 'reply' | 'reply_is' | 'options'> | undefined {
+  const same = sameAskAs(t, c) || (asksNothingNew(c) && !asksHimIn(`${lineWords(c)}\n${c.latest ?? ''}`));
   if (t.state === 'needs' || !(asksNothingNew(c) || same)) return undefined;
   const asked = [t.opener, ...(t.messages ?? [])].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter((r) => r.kind === 'ask').reduce<ThreadReply | undefined>((a, r) => (a && a.at > r.at ? a : r), undefined);
   // Any words of his end it there: it is not made while they ask about it (thread-decision-words.ts), and is once he pressed or said what he wants.
@@ -292,7 +295,7 @@ function askedAgainWhole(t: DecisionThread, c: CardTag): Pick<ThreadPatch, 'repl
   if (!theseChoices(stored.map((o) => o.label), c) || !summaryIsTheDecisions({ ...t, options: stored as never }) || pointsElsewhere(said, `${c.ask ?? ''}\n${words}`)) return undefined;
   const leads = stored.filter((o) => o.detail && !standsIn(o.detail, said)).map((o) => `- ${o.label}: ${o.detail}`).join('\n');
   const older = (same ? [said] : [t.ask?.trim() ?? '', said, leads]).filter((p) => p && !standsIn(p, words)).join('\n\n'), reply = [words, older].filter(Boolean).join('\n\n');
-  return { ...(reply !== said && reply.length <= THREAD_ANSWER_MAX ? { reply, reply_is: 'reply' as const } : {}), ...(same ? { options: withDetails(c, stored) } : {}) };
+  return { ...(reply !== said && reply.length <= THREAD_ANSWER_MAX ? { reply, reply_is: 'reply' as const } : {}), ...(same ? { ...(t.ask?.trim() ? { ask: t.ask } : {}), options: withDetails(c, stored) } : {}) };
 }
 
 /**

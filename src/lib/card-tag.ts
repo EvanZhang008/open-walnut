@@ -242,7 +242,7 @@ function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: Ca
   if (got.has('words') && state !== 'done') return { error: `${thread}: words="..." quotes him asking to close the thread, with state="done" (or to combine two, with merge)` };
   const stray = NEEDS_ONLY.filter((a) => got.has(a));
   if (!needs && stray.length) return { error: `${thread}: ${stray.join(', ')} go with needs="you" only` };
-  // Its words stand above the line, said once: with no ask= of its own the question is its one line of what is newest.
+  // Its words stand above the line, said once: with no ask= of its own the question is the bold one they ask, else its one line of what is newest (card-question.ts).
   const asked = got.get('ask') || (needs ? got.get('latest') || got.get('title') : undefined);
   if (needs && !asked) return { error: `${thread}: a decision takes latest="what he decides, in one line"` };
   const decision = got.get('decision');

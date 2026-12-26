@@ -34,6 +34,7 @@
  * they were while written; so does a plain state line the whole reply's read refuses for another line of
  * its thread (one line per thread: card-merge-line.ts plainLineRead). Pure, shared with the web client.
  */
+import { withItsQuestion } from './card-question.js';
 import { CARD_TAG_NAME, cardSpans, partRanges, readCardTags, type CardReadOptions, type CardSpan, type CardTag } from './card-tag.js';
 import { takesTurnWords } from './card-turn.js';
 import { cardPairs, emptyCarry, openingOf, tagText, withoutEmptyOpenings } from './card-pairs.js';
@@ -212,7 +213,7 @@ export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | nu
     // An ended part with no words the screen shows draws nothing (its merge or state note stays on the thread).
     if (closed && !shownWords(text)) continue;
     drawnCard = true;
-    pieces.push({ kind: 'card', thread: part.thread, text, closed, ...(part.tag ? { tag: part.tag } : {}) });
+    pieces.push({ kind: 'card', thread: part.thread, text, closed, ...(part.tag ? { tag: withItsQuestion(part.tag, text) } : {}) });
   }
   return drawnCard ? pieces : null;
 }
