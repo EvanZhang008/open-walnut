@@ -104,7 +104,19 @@ export function requestBoxes(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, c
   const alone = storedAlone(!!boxes.decision, true);
   const said = new Set(boxes.open.map((b) => flat(b.text ?? '')));
   const filled: typeof stored = (m) => { const r = stored(m) ?? alone(m); return r?.atWork && said.has(flat(r.text)) ? undefined : r; };
-  return withHisWords(withUnreadInView(withoutPicks(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, t, stored), t, { stored, requests: true, news: true }), t, filled), t, stored)), t), t), t, conv));
+  return waitingAsServed(withHisWords(withUnreadInView(withoutPicks(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, t, stored), t, { stored, requests: true, news: true }), t, filled), t, stored)), t), t), t, conv)), t);
+}
+
+/**
+ * His words with nothing under them wait or not by the server's one list (thread-status5.ts Status5.unanswered), never by the box
+ * the card had them in: one box over two questions of his, cut where the next is another Request, told the first it waits for
+ * nothing the moment the second was answered (2026-12-26: its "No reply yet" went, and nobody had answered it). Pure.
+ */
+function waitingAsServed(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
+  const waits = new Set((t as { status5?: { unanswered?: string[] } }).status5?.unanswered);
+  const off = (b: Box): boolean => b.kind === 'waiting' && b.waits === false && !b.text?.trim() && waits.has(b.messages[b.messages.length - 1]?.id ?? '');
+  const now = (b: Box): Box => { if (!off(b)) return b; const { waits: _waits, ...rest } = b; return rest; };
+  return waits.size && [...boxes.open, ...boxes.earlier].some(off) ? { ...boxes, open: boxes.open.map(now), earlier: boxes.earlier.map(now) } : boxes;
 }
 
 /** What a box's Acknowledge reads: its answer in every place it is filed. */
