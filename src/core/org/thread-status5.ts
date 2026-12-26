@@ -343,7 +343,10 @@ function unreadUnrecorded(t: Status5Thread, requests: ReturnType<typeof requests
  */
 export function summaryUnsaid(t: Status5Thread, requests: readonly RequestView[] = requestsOf(t), asAnswer = false): boolean {
   const said = requests.flatMap((v) => v.replies.filter((r) => !asAnswer || !r.noAnswer).map((r) => r.text));
-  if (!summaryWords(t) || said.some((text) => saysSummary(t, text))) return false;
+  // The newest first: the summary is most often the last answer word for word, and an older one is far dearer to tell from it. Every
+  // list, group and card asks this of every thread (2026-12-26: 40 of the 170 ms a click took to open 40 cards of long answers).
+  const words = summaryWords(t);
+  if (!words || said.reverse().some((text) => saysWords(words, text))) return false;
   // What fills the card's room can have lost the end of one part (the store's cut, or a joined turn's oldest words): the
   // message one of whose parts begins with it says it. A short beginning says too little to tell: "No" begins "Not before Monday".
   const left = partsOf(summaryText(t)).filter((p) => !said.some((text) => standsIn(p, text)));
@@ -359,10 +362,8 @@ const summaryText = (t: Status5Thread): string => { const held = (t as { heldAsk
 const summaryWords = (t: Status5Thread): string => own(summaryText(t));
 const partsOf = (text: string): string[] => (splitEarlier(text).head || text).split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
 /** `text` says the thread's summary: the same words, or they stand in it, for a decision says the words it came with too. */
-export function saysSummary(t: Status5Thread, text: string): boolean {
-  const words = summaryWords(t);
-  return !!words && (own(text) === words || standsIn(words, text));
-}
+export const saysSummary = (t: Status5Thread, text: string): boolean => saysWords(summaryWords(t), text);
+const saysWords = (words: string, text: string): boolean => !!words && (own(text) === words || standsIn(words, text));
 
 /**
  * The soonest time after `now` (ms) a message of `t` comes back from its snooze, or null: when its
