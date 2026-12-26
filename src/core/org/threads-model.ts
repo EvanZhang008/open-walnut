@@ -127,7 +127,7 @@ import { asideStale, carriedNote, descriptionOf, flat, replyKeyOf, splitEarlier,
 import { replyWithEarlier } from './reply-earlier.js';
 import { THREAD_REPLY_MAX, clipTo as clip } from './thread-answer-max.js';
 import { closeWhyOf, finishedCloseRefusal } from './thread-node-close.js';
-import { mayVoid } from './thread-owed.js';
+import { mayVoid, pickRefusal } from './thread-owed.js';
 
 export { isPlainReaction };
 
@@ -1859,13 +1859,15 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     next.messages = next.messages.map((m, i) => reads(m, i) && m.answer && (by === 'human' ? seenFrom(m.answer) <= readAt : !heldForHisAct(m.answer) && readAfter(m.answer, readAt))
       ? { ...m, readAt: m.readAt && m.readAt > readAt ? m.readAt : readAt } : m);
   }
+  // An agent's own call that says no new words, over a choice of his it said nothing about (thread-owed.ts pickRefusal).
+  const wordless = (what: string) => (by === 'human' || opts.line || (next.reply?.trim() && next.reply !== cur.reply) || (patch.latest?.trim() && next.latest !== cur.latest) ? null : pickRefusal(cur, what));
   if (patch.close && (nodeWhy || !(cur.closed && cur.closed.how === patch.close) || by === 'human' && cur.closed.reacted)) {
     // An agent's close needs no reaction of his, whoever holds the thread (thread-node-close.ts). Refused over a decision he
     // has not made, unless the agent says why it is void (undecided.ts), over a question of his with no answer and over an
     // answer he has not read: off his list, he believes nobody answered. His own words asking for the close pass it. A card
     // the agent opened and he never wrote on may go over a letter, a Board choice or a report's question, which ends by its own item.
     const ownUnseen = patch.close === 'dropped' && !!cur.opener && !cur.messages.length && by === cur.opener.by;
-    const refused = by === 'human' || closeAskOf(cur, patch.user_words) || (ownUnseen && !mayVoid(cur)) ? null : finishedCloseRefusal(cur, nodeWhy);
+    const refused = by === 'human' || closeAskOf(cur, patch.user_words) || (ownUnseen && !mayVoid(cur)) ? null : finishedCloseRefusal(cur, nodeWhy) ?? (nodeWhy ? null : wordless('closed'));
     if (refused) throw new ThreadError(refused.code, refused.status, refused.message);
     // The words of his the close quotes, for the Threads benchmark's count of who closed (ThreadClosed.quoted).
     const quoted = by !== 'human' ? closeQuoteOf(file, cur, patch.user_words) : null;
@@ -1894,6 +1896,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // The Outdated flag given with other changes is set after them; one already there ends with a close or the node's new words.
   if (patch.outdated !== undefined) setOutdated(next, patch.outdated, by, at);
   if (next.outdated && !outdatedHolds(next)) delete next.outdated;
+  // Never done over a choice he pressed with no word of what came of it: a line is judged where its plan is made (status-thread-line.ts endsWordless).
+  const pick = patch.state === 'answered' && !next.closed && cur.state !== 'answered' ? wordless('marked done') : null;
+  if (pick) throw new ThreadError('nothing_to_read', pick.status, pick.message);
   return { file: replace(file, next, at), thread: next };
 }
 

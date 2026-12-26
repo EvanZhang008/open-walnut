@@ -15,6 +15,8 @@
  *    (thread-task-ask.ts threadAskedIn). The join's stricter rule (thread-one-matter.ts
  *    waitsOnHisDecision) answers another question: whether his words may go into the card, never
  *    whether it may close.
+ *  - He pressed a choice and the agent said nothing after it (thread-status5.ts pickedOf): a done or a close with no words
+ *    would take his pick off the list with nobody acting on it (2026-12-26). One that says something, or why it closes, goes through.
  *  - His question was answered and he has not read it (2026-12-26, his lead: five cards were closed so in two days, ten
  *    answers with them; off his list, he believes nobody answered). thread-status5.ts says what he has not read; news of the
  *    work holds no close, and a merge takes what is unread along.
@@ -22,7 +24,7 @@
  */
 import { holdsHeld, liveHeld } from './held-marks.js';
 import { requestOn } from './thread-requests.js';
-import { status5Of, unansweredOf, type Status5, type Status5Thread } from './thread-status5.js';
+import { pickedOf, status5Of, unansweredOf, type Status5, type Status5Thread } from './thread-status5.js';
 import { eachMessageRead } from './reads-nothing.js';
 import { keptDecisions } from './undecided.js';
 import { nameIt, unnamedAnswer } from './unnamed-answer.js';
@@ -104,6 +106,14 @@ export function questionRefusal(t: OwedThread & { id: string }, what: string): O
   let n = QUOTE_MAX;
   while (n > QUOTE_MIN && bytes(say(n)) > OWED_REFUSAL_MAX_BYTES) n -= 2;
   return { code: 'no_answer', status: 409, message: say(n) };
+}
+
+/** Why `what` ("closed", "marked done") of thread `t` with no words of the agent's is refused for a choice he pressed that has no word yet of what came of it, or null: his newest one is named. Pure. */
+export function pickRefusal(t: OwedThread & { id: string }, what: string): OwedRefusal | null {
+  const picked = pickedOf(t as unknown as Status5Thread), his = t.messages.find((m) => m.id === picked[picked.length - 1]);
+  if (!his) return null;
+  const closing = what === 'closed' ? `; or close with close_why` : '';
+  return { code: 'no_answer', status: 409, message: `Not ${what}: he picked ${JSON.stringify(clip(his.text ?? '', QUOTE_MAX))} on ${t.id}, and you have not said what came of it. Say it in your chat reply above its card line or by ${answerCall(t.id, '<what was done>')}${closing}.` };
 }
 
 /** The answers under his messages on `t` that he is not through with (unread, or put aside until later), oldest first, by id. Pure. */

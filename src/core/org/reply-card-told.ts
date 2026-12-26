@@ -181,7 +181,7 @@ export function unwrittenText(thread: string, why: LineUnwrittenReason | undefin
   switch (why) {
     case 'kept_result': return `${head}: its card holds a result he has not read. Write what changed with thread_update {"id":"${thread}","reply":"<your new words>"}.`;
     case 'acked': return `${head}: he acknowledged its result. A line with state="done" needs="nothing" closes it; real news for him goes on with thread_update {"id":"${thread}","state":"done","reply":"..."}.`;
-    case 'nothing_to_read': return `${head}: it gave no words of its own (none, or words the Done check read as only handing the work on), and its card holds nothing for him to read (no summary, no answer under a message of his), so it keeps its state. Give the line again with what he should read, readable on its own.`;
+    case 'nothing_to_read': return store ? `${thread}: ${store.text}` : `${head}: it gave no words of its own (none, or words the Done check read as only handing the work on), and its card holds nothing for him to read (no summary, no answer under a message of his), so it keeps its state. Give the line again with what he should read, readable on its own.`;
     case 'answer_in_reply': return `${thread}: this status line did not mark it answered: his newest message there still waits, and no part of your reply answered it. The answer goes in your chat reply, above this thread's card line.`;
     // A reopen or a needs a line never makes: giving the line again would be dropped the same way.
     case 'store_refused': return store?.code === 'hands_to_user'

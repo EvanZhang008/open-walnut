@@ -37,6 +37,7 @@ import { asksAnswer, waitsForAnswer } from '../org/thread-answer-facts.js';
 import { cutToWidth } from '../../lib/thread-latest.js';
 import { lineOver } from '../org/thread-line-over.js';
 import { answeredReadable, readableOn } from '../org/thread-answered-readable.js';
+import { pickRefusal } from '../org/thread-owed.js';
 import type { Described } from '../org/thread-reply-view.js';
 import type { ThreadLineState, StatusThreadLine, StatusThreadNew, ThreadMark } from './status-thread-types.js';
 import { asksDecision } from '../org/undecided.js';
@@ -66,7 +67,8 @@ export interface ThreadMarks { titles?: readonly ThreadMark[]; seen?: readonly T
  *                  message of his still waits for its answer, which no part gave (answerInReply): the
  *                  thread keeps its state, and the session is told its answer goes in its reply (status-threads.ts)
  *   nothing_to_read an answered or done line with no words of its own (none, or ones the Done check read as handed on) for a
- *                  card it would leave with nothing to read (readablePlan): it keeps its state, told whatever the switch
+ *                  card it would leave with nothing to read (readablePlan), or over a choice he pressed that nothing was said
+ *                  of since (org/thread-owed.ts pickRefusal, its words in `store`): it keeps its state, told whatever the switch
  */
 export const LINE_REASONS = ['written', 'same', 'kept_result', 'acked', 'he_wrote_since', 'closed', 'own_question', 'no_thread', 'restated', 'store_refused', 'yielded', 'answer_in_reply', 'nothing_to_read'] as const;
 export type LineReason = typeof LINE_REASONS[number];
@@ -82,7 +84,7 @@ export const LINE_TOLD_ALWAYS: ReadonlySet<LineReason> = new Set<LineReason>(['a
  */
 export const LINE_STANDS: ReadonlySet<LineReason> = new Set<LineReason>(['written', 'same', 'kept_result']);
 
-/** One line's outcome: its thread, why, whether it carried words the card does not say yet, and (store_refused) the store's reason. */
+/** One line's outcome: its thread, why, whether it carried words the card does not say yet, and (store_refused, or a pick nothing was said of) the reason in words. */
 export interface LineOutcome { id: string; why: LineReason; news: boolean; store?: { code: string; text: string } }
 /** A line that wrote nothing, as the log rows name it (ids and reason names only: `store` the store's code). */
 export interface LineUnwritten { thread: string; why: LineUnwrittenReason; store?: string }
@@ -339,6 +341,10 @@ export function stateOnlyLine(line: StatusThreadLine): StatusThreadLine {
   return rest;
 }
 
+/** The line's plan ends the thread (a close, or answered where it was not) and says nothing: no words, no reply of its turn to be filed there, no new one line. Pure. */
+const endsWordless = (t: OrgThread, line: StatusThreadLine, plan: LinePlan): boolean => endsMatter(line.state) && !line.part && !line.filed && !line.progress?.trim()
+  && !(line.latest?.trim() && cutToWidth(line.latest) !== (t.latest ?? '')) && (!!plan.patch?.close || (plan.patch?.state === 'answered' && t.state !== 'answered'));
+
 /** A line the Done check read `handed`, its words and its state left off: what else it writes, or nothing to read (told). Pure. */
 function doneOff(t: OrgThread, plan: LinePlan, rest: ThreadPatch): LinePlan | 'nothing_to_read' {
   // Every field but the state: it writes no state at all, and no done mark, for the work it says done is not.
@@ -443,6 +449,9 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     const own = !t.closed && line.state === 'done' && !ackHoldsResult(t) && (seen.has(t.id) || reacted) && !wroteSinceQuestion(file, line.hisAt) && (t.state === 'answered' || reacted) && !nodeOpened(t);
     const words = line.progress || undefined;
     const planned: LinePlan = own ? closes('acked', words, t.state !== 'answered' ? { state: 'answered' } : {}) : lineOutcome(t, line, file.taskId);
+    // Done or closed with no words, over a choice he pressed that nothing was said of since: it keeps its state, and is told which.
+    const pick = endsWordless(t, line, planned) ? pickRefusal(t, planned.patch?.close ? 'closed' : 'marked done') : null;
+    if (pick) { outcomes.push({ id: t.id, why: 'nothing_to_read', news: true, store: { code: pick.code, text: pick.message } }); continue; }
     const plan = readablePlan(t, line, replyIsCard ? withReplyMarks(t, line, planned) : planned);
     if (plan === 'nothing_to_read') { outcomes.push({ id: t.id, why: 'nothing_to_read', news: true }); continue; }
     if (!plan.patch) {

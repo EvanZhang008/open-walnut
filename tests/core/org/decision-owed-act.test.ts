@@ -22,6 +22,8 @@ import { questionRefusal } from '../../../src/core/org/thread-owed.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { fileThreadMessage, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
+import { unwrittenRefusals, unwrittenText } from '../../../src/core/org/reply-card-told.js'
+import { planThreadWrites } from '../../../src/core/sessions/status-thread-line.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
@@ -164,6 +166,57 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       expect(await reads()).toMatchObject({ unanswered: 0, picked: 1 })
       await node({ state: 'answered', reply: 'The oak boards are ordered.' })
       expect(await reads()).toMatchObject(NOTHING)
+    })
+  })
+
+  describe('done or closed with no words over a choice he pressed', () => {
+    const line = async (more: Raw) => {
+      const file = await readThreads(N), plan = planThreadWrites(file, [{ id: ID, state: 'done', ...more } as never], [])
+      return { writes: plan.writes.map((w) => w.patch), told: unwrittenRefusals(plan.outcomes).map((r) => unwrittenText(ID, 'nothing_to_read', (r as Raw).store)) }
+    }
+    const picked = async () => { await ask(); await answers('the decision field', 'Oak') }
+
+    it('the agent\'s own call is refused and told which choice it said nothing of; the card stays in progress', async () => {
+      await picked()
+      await expect(node({ state: 'answered' })).rejects.toMatchObject({ code: 'nothing_to_read', message: expect.stringContaining(`he picked "Oak" on ${ID}`) })
+      for (const close of ['acked', 'dropped']) await expect(node({ close }), close).rejects.toMatchObject({ code: 'no_answer', message: expect.stringContaining('he picked "Oak"') })
+      expect(await reads()).toMatchObject({ head: 'wip', picked: 1 })
+      expect((await thread()).closed).toBeUndefined()
+    })
+
+    it('with words, a new one line, or why it closes, it goes through', async () => {
+      const ways: Array<[string, Raw]> = [['a reply', { state: 'answered', reply: 'The oak boards are ordered.' }], ['a one line', { state: 'answered', latest: 'Oak boards ordered' }],
+        ['a close with its reason', { close: 'dropped', close_why: 'The bed was sold.' }], ['a close on his words', { close: 'acked', user_words: 'Oak' }]]
+      for (const [name, patch] of ways) {
+        await put([card(ID, 1, 'Raised bed'), card(TWO, 2, 'Compost bin')]); await picked()
+        await expect(node(patch).then(() => 'written', (e) => `${e.code} ${e.message}`), name).resolves.toBe('written')
+      }
+    })
+
+    it('a write that ends nothing is let through, and so is his own close', async () => {
+      await picked()
+      await node({ latest: 'Asking the shop' }); await node({ state: 'working' }); await node({ title: 'Raised bed boards' })
+      await patchThread(N, ID, { close: 'dropped' } as never, 'human')
+      expect((await thread()).closed?.by).toBe('human')
+    })
+
+    it('a card line that says nothing writes nothing and is told which choice; one with words, or over a reply that is filed, is written', async () => {
+      await picked()
+      expect(await line({})).toEqual({ writes: [], told: [expect.stringContaining('he picked "Oak"')] })
+      // A status answer's line meets the older rule first: his newest message there waits, and it is told so.
+      const file = await readThreads(N), side = planThreadWrites(file, [{ id: ID, state: 'done' } as never], [], {}, true)
+      expect({ writes: side.writes, why: side.outcomes.map((o) => o.why) }).toEqual({ writes: [], why: ['answer_in_reply'] })
+      for (const more of [{ progress: 'The oak boards are ordered.' }, { latest: 'Oak boards ordered' }, { filed: true }]) expect(await line(more), JSON.stringify(more)).toMatchObject({ writes: [{ state: 'answered' }], told: [] })
+    })
+
+    it('words that only say the work goes on are not what came of it; an answer is, and a bare done after it is let through', async () => {
+      await picked()
+      await node({ state: 'working', reply: 'The shop has oak: ordering it.' })
+      await expect(node({ state: 'answered' })).rejects.toMatchObject({ code: 'nothing_to_read' })
+      await node({ state: 'answered', reply: 'The oak boards are ordered.' })
+      await node({ state: 'working' })
+      expect((await line({})).told).toEqual([])
+      await node({ state: 'answered' })
     })
   })
 
