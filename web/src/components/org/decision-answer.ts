@@ -84,6 +84,10 @@ export function withAnswersInPlace<B extends CardBoxes<OrgThreadMessage>>(boxes:
   return { ...boxes, ...(boxes.decision ? { decision: now(boxes.decision)[0]! } : {}), open: boxes.open.flatMap(now), earlier: boxes.earlier.flatMap(now) };
 }
 
+/** Every message of his the card draws with `b`, wherever it was filed: those that stand in it, and his answer to each decision in it. Pure. */
+export const saidWith = (b: Pick<Box, 'messages' | 'inDecision' | 'answered' | 'more'>): readonly OrgThreadMessage[] =>
+  [...new Set([...standingIn(b), ...[b, ...(b.more ?? [])].flatMap((x) => x.answered?.slice(0, 1) ?? [])])];
+
 /** His messages of `b` that stand in it: those drawn with the decision they answered stand there. Pure. */
 export const standingIn = (b: Pick<Box, 'messages' | 'inDecision'>): readonly OrgThreadMessage[] => (b.inDecision ? b.messages.filter((m) => !b.inDecision!.includes(m.id)) : b.messages);
 

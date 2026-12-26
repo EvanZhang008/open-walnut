@@ -24,7 +24,7 @@ import { MESSAGE_KEYS } from './message-keys';
 import { EachResponse } from './EachResponse';
 import { AskedHere, useAnsweredHere, type AnsweredHere } from './KeptAnswer';
 import { StandReadyContext } from './card-field-slot';
-import { besidePick, newsOnAnswer, standingIn } from './decision-answer';
+import { besidePick, newsOnAnswer, saidWith, standingIn } from './decision-answer';
 import { askedIn, eachOf, eachWord, type Each } from './request-each';
 import { RunFold, requestLine, runName, useLine, usePinnedTitle, useTitledItem, type Did } from './request-folds';
 import type { RequestHead } from './request-runs';
@@ -185,7 +185,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const said = { room: reply.room, heads, t, now, taller };
   const notYet = reply.sent.filter((s) => !run.some(({ b }) => b.messages.some((m) => filedAs(s, m))));
   // Something he asked here has no answer yet, whatever was said after it, or one is still being written.
-  const waits = waitsOn(t), owed = [...run.flatMap(({ b }) => b.messages), ...notYet.map((x) => asSaid(x))].filter(waits);
+  const waits = waitsOn(t), owed = [...run.flatMap(({ b }) => saidWith(b)), ...notYet.map((x) => asSaid(x))].filter(waits);
   const open = (last !== lead && !!last.live) || owed.length > 0, grey = isGrey || (readThere && !open);
   // His words always, the title's own too: they are what the Request is, and its head line stands over them.
   const hisOwn = standingIn(run[0]!.b).length > 0;
@@ -205,7 +205,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const answer = (x: Piece): ReactNode => { const m = x.p.answered?.[0]; return m && !saidThere(m) ? <AnswerGiven m={m} pick={x.p.chose?.pick} t={t} now={now} heads={heads} onShow={beside ? (y) => onShow(y, x.b) : null} /> : null; };
   // His sentence, drawn where he sent it from, in its place by time, or as his answer under a decision here; else in the decision's own field, and a part with nothing else takes no room here.
   const inTimeHere = (b: Box, m: OrgThreadMessage): boolean => !!sentAs(m) || (!saidThere(m) && !b.inDecision?.includes(m.id));
-  const drawnHere = (m: OrgThreadMessage): boolean => !run.some(({ b }) => b.messages.includes(m) && !inTimeHere(b, m)) || (!saidThere(m) && all.some((x) => x.p.answered?.[0]?.id === m.id && !!answerGiven(m, x.p.chose?.pick, t)));
+  const drawnHere = (m: OrgThreadMessage): boolean => { const under = all.filter((x) => x.p.answered?.[0]?.id === m.id); return !saidThere(m) && (!under.length || under.some((x) => !!answerGiven(m, x.p.chose?.pick, t))); };
   const empty = ({ b, items }: Seg): boolean => items.every((x) => 'm' in x && !inTimeHere(b, x.m));
   // The Request's one status, beside its name: what asks him to read it says so there, whatever the thread's own head says.
   // A message whose status nobody served is asked for by its box alone (an older server).

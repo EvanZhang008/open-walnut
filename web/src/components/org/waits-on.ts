@@ -17,9 +17,8 @@ import { asksAnswer, hasOwnAnswer } from '../../../../src/core/org/thread-answer
 import { isTold, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { status5Of, type Status5Thread } from '../../../../src/core/org/thread-status5';
 import type { ServedStatus5 } from './conversation-status';
-import { answersIn } from './decision-answer';
+import { answersIn, saidWith } from './decision-answer';
 import { optionAndWords, pressSaid } from './option-words';
-import type { CardBox } from './thread-card-boxes-model';
 import { isLocalWords } from './thread-drawn-now';
 
 type Req = { req?: number; reqNode?: string };
@@ -55,5 +54,9 @@ export function waitsOn(t: OrgThread): (m: OrgThreadMessage) => boolean {
   return is;
 }
 
-/** Whether a box holds a sentence of his that waits. */
-export const waitsIn = (t: OrgThread) => (b: Pick<CardBox<OrgThreadMessage>, 'messages'>): boolean => b.messages.some(waitsOn(t));
+/**
+ * Whether a sentence of his that waits is drawn with a box: what the line the box folds to says, and what keeps it from being one he is
+ * through with. By where the page draws it, not where it was filed: one box may hold his answers to two decisions, each drawn under its own
+ * (2026-12-26: the older decision's line said "Replied", and the newer one's name "No reply yet" for it).
+ */
+export const waitsIn = (t: OrgThread) => (b: Parameters<typeof saidWith>[0]): boolean => saidWith(b).some(waitsOn(t));

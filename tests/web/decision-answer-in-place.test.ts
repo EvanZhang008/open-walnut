@@ -288,10 +288,19 @@ it('a few made at random: each of his answers is on the card once, in one box wi
 describe('he waits, and it is said in sight', () => {
   const SECOND = 'Who opens the gate?', PORTER = 'the porter does it'
   const waits = () => expect(count('No reply yet'), host.textContent!).toBe(1)
-  it('two decisions answered one after the other, the agent replied to neither: the newest stands whole with his answer', async () => {
+  it('two decisions answered one after the other, the agent replied to neither: the newest stands whole with his answer, the older is a line that says he waits', async () => {
     await draw(new Thread(true).answers(OWN, 40).ask(30, SECOND, 'The gate is locked at six.').answers(PORTER, 20))
-    waits()
-    expect(count(PORTER), host.textContent!).toBe(1)
+    // Two sentences wait: one is said on the line it is folded into, one beside its own time. No name says it.
+    expect(count('No reply yet'), host.textContent!).toBe(2)
+    const line = entries(WORDS)[0]!
+    expect(line.querySelector('[data-testid="org-thread-box-line"] .org-request-state')?.textContent, line.textContent!).toBe('No reply yet')
+    const newer = together(SECOND, PORTER)
+    expect(newer.querySelector('[data-testid="org-request-state"]')?.textContent, newer.textContent!).toBe('')
+    expect(newer.querySelector('[data-testid="org-request-answered"] .org-request-when')?.textContent, newer.textContent!).toContain('No reply yet')
+    // Opened, it says it beside its time in place of the line.
+    await act(async () => { line.querySelector('[data-testid="org-thread-box-line"]')!.dispatchEvent(new (window as Loose).Event('click', { bubbles: true })) })
+    expect(count('No reply yet', together(ASK, OWN)), host.textContent!).toBe(1)
+    expect(count('No reply yet'), host.textContent!).toBe(2)
   })
   it.each([['the agent opened the thread with', true], ['asked under words of his', false]])('his Clear all folds no decision he waits on: one %s', async (_name, post) => {
     const x = new Thread(post).answers(OWN, 30)
