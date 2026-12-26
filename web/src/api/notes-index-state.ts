@@ -29,14 +29,16 @@ export function notesNoAnswerOf(err: unknown): NotesNoAnswer {
 export async function untilNextAsk(signal: AbortSignal): Promise<void> {
   if (signal.aborted) return;
   await new Promise<void>((resolve) => {
-    const seen = () => { if (document.visibilityState !== 'hidden') done(); };
-    const timer = setTimeout(() => { document.addEventListener('visibilitychange', seen); seen(); }, INDEXING_ASK_AGAIN_MS);
+    let due = false;
+    const seen = () => { if (due && document.visibilityState !== 'hidden') done(); };
+    const timer = setTimeout(() => { due = true; seen(); }, INDEXING_ASK_AGAIN_MS);
     const done = () => {
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', seen);
       signal.removeEventListener('abort', done);
       resolve();
     };
+    document.addEventListener('visibilitychange', seen);
     signal.addEventListener('abort', done);
   });
 }
