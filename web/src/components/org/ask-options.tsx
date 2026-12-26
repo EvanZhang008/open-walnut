@@ -46,7 +46,7 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
   const sweep = useExperimental('threads_sweep');
   return (
     <div className="org-answer-options" data-testid={testId}>
-      {ordered.map((o) => (
+      {ordered.map((o, i) => (
         <button
           key={o.value}
           type="button"
@@ -59,7 +59,7 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
           {...(disabled || chosen !== undefined ? { disabled: true } : {})}
           {...(chosen !== undefined ? { 'aria-pressed': o.value === chosen, ...(o.value === chosen ? { 'data-chosen': 'true' } : {}) } : {})}
           onClick={() => pressOption(alone ? null : fields, (words, images) => onPick(o.value, words, images))}
-        >{sweep && <span className="org-answer-option-n" aria-hidden="true" />}{oneCard ? o.text : o.label}</button>
+        >{sweep && <span className="org-answer-option-n" data-n={i + 1} aria-hidden="true" />}{oneCard ? o.text : o.label}</button>
       ))}
     </div>
   );

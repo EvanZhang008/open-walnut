@@ -90,7 +90,8 @@ test.beforeAll(async ({ request }) => {
   const base = (id: string, title: string) => ({ id, title: `${title} ${STAMP}`, titled: true, state: 'answered', createdAt: at(60), updatedAt: FILED_AT, by: 'agent' })
   const threads = [
     { ...base(T.drip, 'Drip line'), messages: old('tm-00000000ce11'), reply: DRIP, replyAt: FILED_AT },
-    { ...base(T.seed, 'Seed tray'), messages: [{ id: 'tm-00000000ce21', at: at(21), text: ASK, via: 'chat', sid: MOCK_SESSION_ID, readAt: at(10), answer: { at: REPLY_AT, text: SEED, part: true, sid: MOCK_SESSION_ID } }] },
+    // He watches it, so it stays open though he has read it all: Walnut closes such a card at the turn's end (thread-settle.ts).
+    { ...base(T.seed, 'Seed tray'), watched: { at: at(50), by: 'human' }, messages: [{ id: 'tm-00000000ce21', at: at(21), text: ASK, via: 'chat', sid: MOCK_SESSION_ID, readAt: at(10), answer: { at: REPLY_AT, text: SEED, part: true, sid: MOCK_SESSION_ID } }] },
     // He acknowledged this one a quarter of an hour ago, which closed it: past the minutes in which a Follow up opens a thread again.
     { ...base(T.tall, 'Window tray'), messages: [{ id: 'tm-00000000ce41', at: at(19.5), text: TALL_ASK, via: 'chat', sid: MOCK_SESSION_ID, readAt: at(10), answer: { at: TALL_AT, text: TALL, part: true, sid: MOCK_SESSION_ID } }] },
     { ...base(T.fern, 'Fern bed'), updatedAt: at(15), by: 'human', closed: { how: 'acked', at: at(15), by: 'human' },

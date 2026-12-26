@@ -48,13 +48,13 @@ describe('the numbers beside the options', () => {
   const css = code(readFileSync(join(STYLES, 'thread-sweep.css'), 'utf8'))
   const row = readFileSync(join(ORG, 'ask-options.tsx'), 'utf8')
 
-  it('are counted over the options the number keys press', () => {
+  it('are the places of the options the number keys press', () => {
     expect(SWEEP_OPTION).toBe('.org-answer-options > .btn')
-    expect(css).toContain(':is(.org-thread, .thread-time-item)[data-sweep-room] .org-answer-options .org-answer-option-n::before { counter-increment: sweep-option; content: counter(sweep-option); }')
+    expect(css).toContain(':is(.org-thread, .thread-time-item)[data-sweep-room] .org-answer-options .org-answer-option-n::before { content: attr(data-n); }')
     // The options AskOptions draws are exactly that selector's, each with one room for its number, only with the switch on.
-    expect(row).toMatch(/<div className="org-answer-options"[^>]*>\s*\{ordered\.map\(\(o\) => \(\s*<button[\s\S]*?className=\{`btn btn-sm/)
+    expect(row).toMatch(/<div className="org-answer-options"[^>]*>\s*\{ordered\.map\(\(o, i\) => \(\s*<button[\s\S]*?className=\{`btn btn-sm/)
     expect(row.match(/org-answer-option-n/g)).toHaveLength(1)
-    expect(row).toMatch(/\{sweep && <span className="org-answer-option-n" aria-hidden="true" \/>\}/)
+    expect(row).toMatch(/\{sweep && <span className="org-answer-option-n" data-n=\{i \+ 1\} aria-hidden="true" \/>\}/)
   })
 
   it('show only on the card that has the sweep\'s focus', () => {

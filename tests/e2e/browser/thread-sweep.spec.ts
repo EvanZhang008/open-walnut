@@ -298,6 +298,9 @@ test('on the decision card Enter only acknowledges, the decision stays open, and
   const options = c.locator('[data-testid="org-answer-option"]')
   await expect(options).toHaveCount(2)
   expect(await numbered(c)).toEqual([true, true])
+  expect(await options.locator('.org-answer-option-n').evaluateAll((els) => els.map((el) => getComputedStyle(el, '::before').content))).toEqual(['"1"', '"2"'])
+  // Its decision and its answer are a box each: the card ends below the view, and Enter reads nothing before he saw its end.
+  await readToEnd(page, T.decide)
   await settle(page)
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await threadsOf(request, lead.task)).find((t) => t.id === T.decide)?.messages[0]?.readAt ?? null, { timeout: 30_000 }).not.toBeNull()
@@ -315,6 +318,10 @@ test('on the decision card Enter only acknowledges, the decision stays open, and
   const drawnSecond = await options.nth(1).getAttribute('data-value')
   const second = OPTIONS.find((o) => o.id === drawnSecond)!.label
   expect(second).toBe(OPTIONS[1]!.label)
+  // A number answers once he saw the card's end, with the options in view: down to the end, and back to them.
+  await readToEnd(page, T.decide)
+  await options.nth(1).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await expect(options.nth(1)).toBeInViewport()
   await settle(page)
   await page.keyboard.press('2')
   // The server has his choice on the thread, in the option's own words, and the decision is no longer open.

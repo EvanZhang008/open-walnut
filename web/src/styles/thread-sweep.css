@@ -105,12 +105,11 @@
 .thread-sweep-end { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; pointer-events: none; }
 /* Its options carry the number that presses them: the room AskOptions keeps in each option for it
    (OrgInlineAnswer.tsx .org-answer-option-n, drawn with the switch on, hidden elsewhere:
-   inline-answer.css), one per option, so the numbers count the options the number keys press
-   (thread-sweep-frame.tsx SWEEP_OPTION). A pseudo-element of the option itself cannot hold it: its
+   inline-answer.css), one per option, its number written on it (`data-n`) in the order the
+   number keys press them (thread-sweep-frame.tsx SWEEP_OPTION): a CSS counter said 1 on every option of a card. A pseudo-element of the option itself cannot hold it: its
    `::before` is its line of why (ask-card.css, `[data-detail]`) and on a phone its touch room
    (buttons.css), its `::after` says "Recommended" (inline-answer.css). */
 /* By the card's room too, seen only with the focus: their room stays as the line's does (above). */
-:is(.org-thread, .thread-time-item)[data-sweep-room] { counter-reset: sweep-option; }
 :is(.org-thread, .thread-time-item)[data-sweep-room] .org-answer-options .org-answer-option-n {
   display: inline-block; order: -1; flex: none; box-sizing: border-box; min-width: 18px; padding: 0 4px;
   border: 1px solid currentColor; border-radius: var(--radius-xs);
@@ -118,4 +117,4 @@
   visibility: hidden;
 }
 :is(.org-thread, .thread-time-item)[data-sweep-at]:focus .org-answer-options .org-answer-option-n { visibility: visible; }
-:is(.org-thread, .thread-time-item)[data-sweep-room] .org-answer-options .org-answer-option-n::before { counter-increment: sweep-option; content: counter(sweep-option); }
+:is(.org-thread, .thread-time-item)[data-sweep-room] .org-answer-options .org-answer-option-n::before { content: attr(data-n); }
