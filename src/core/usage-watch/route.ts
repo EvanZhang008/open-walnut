@@ -10,7 +10,8 @@
  * of a day goes at once; later alarms that day join the next row, sent 4 hours after the one
  * before. A row is marked sent only after the session took it; a failed send is tried again
  * every 10 minutes, 6 times; rows survive a restart, and a resend uses the row's id, so a row
- * is never delivered twice.
+ * is never delivered twice. A row waits up to 4 hours, so its owner is read again as it is sent: one
+ * that completed meanwhile hands its items to its project's lead (handOn).
  */
 import { randomUUID } from 'node:crypto'
 import { log } from '../../logging/index.js'
@@ -164,7 +165,7 @@ async function sendRow(listed: SendRow, deps: RouteDeps, now: number): Promise<b
     if (row.state !== 'pending') return row.state === 'sent'
     let r: { ok: boolean; detail: string }
     try {
-      r = await deps.deliver(row.recipient, noteText(row.items), row.id)
+      r = await handOn(row, deps, now) ?? await deps.deliver(row.recipient, noteText(row.items), row.id)
     } catch (err) {
       r = { ok: false, detail: err instanceof Error ? err.message : String(err) }
     }
@@ -181,6 +182,19 @@ async function sendRow(listed: SendRow, deps: RouteDeps, now: number): Promise<b
   } finally {
     sending.delete(listed.id)
   }
+}
+
+/**
+ * A row whose recipient completed while it waited: its items join its project's lead's next note, as
+ * an alarm that rings after the close does (ownerOf). Null: the recipient is open, deliver as usual.
+ */
+async function handOn(row: SendRow, deps: RouteDeps, now: number): Promise<{ ok: boolean; detail: string } | null> {
+  const owner = await deps.taskInfo(row.recipient)
+  if (!owner?.complete) return null
+  const lead = await deps.leadOf(owner.project ?? TOOLS_PROJECT)
+  if (!lead || lead.id === row.recipient) return { ok: false, detail: `"${owner.title}" is complete and has no lead to tell` }
+  for (const item of row.items) enqueue(lead.id, { ...item, ownerTask: item.ownerTask ?? owner.id, ownerTitle: item.ownerTitle ?? owner.title, ownerComplete: true }, now)
+  return { ok: true, detail: `"${owner.title}" is complete: handed to "${lead.title}"` }
 }
 
 /** Sends every row that is due (each minute). */

@@ -14,7 +14,7 @@ import { usageReport } from '../../../src/core/usage-watch/report.js'
 import { _resetUsageRecorderForTesting, STALL_KIND, flushUsage, recordConfirmedCut, recordHttp, recordOpCall, recordPageError } from '../../../src/core/usage-watch/record.js'
 import { PAGE_REQUEST_HOWS, TemplateMatcher, agentCutChars, failureClass, pageErrorKind, pageKindIsPagesOwn, pageRequestOf, registeredTemplate, walnutOpOfToolCall, type PageRequestHow } from '../../../src/core/usage-watch/normalize.js'
 import { judgeWatch, newWatch, putWatch, listWatches, armedWatchesFor, targetCovers } from '../../../src/core/usage-watch/watches.js'
-import { BATCH_GAP_MS, _sendsForTesting, noteText, routeUsageAlarm, sendDueNotes, type RouteDeps } from '../../../src/core/usage-watch/route.js'
+import { BATCH_GAP_MS, _sendsForTesting, noteText, recentNotes, routeUsageAlarm, sendDueNotes, type RouteDeps } from '../../../src/core/usage-watch/route.js'
 import { recordShip, shipFailed, shipOfCommand } from '../../../src/core/usage-watch/ships.js'
 import { noteClosedUnwatched } from '../../../src/core/usage-watch/closed-unwatched.js'
 import { runUsageWatchAction, probeFiller } from '../../../src/core/usage-watch/actions.js'
@@ -492,6 +492,41 @@ describe('where an alarm goes', () => {
     expect(r).toMatchObject({ handled: true, taskId: 'vp' })
     expect(sent[0]!.text).toContain('"Threads: card summary" (done) shipped op:thread_update')
     expect(sent[0]!.text).toContain('task_send force:true')
+  })
+
+  it('an owner that completes while its note waits: the lead hears it, and the finished task is not woken', async () => {
+    putWatch(newWatch({ taskId: 'own', targets: ['op:thread_update', 'op:y'], checks: {}, who: 'this task', shipAt: T0 - H, checkAt: T0 + 20 * H, createdAt: T0 - H }))
+    const tasks: Record<string, { title: string; complete?: boolean }> = { own: { title: 'Threads: card summary' }, vp: { title: 'Walnut VP' } }
+    const { deps, sent, clock } = fakeDeps({ tasks })
+    await routeUsageAlarm(cutAlarm(), deps)
+    clock.now = T0 + 10 * 60_000
+    const queued = await routeUsageAlarm({ ...cutAlarm(clock.now), alarmId: 'usage.errors{op=y}', name: 'y', title: 'A tool keeps failing' }, deps)
+    expect(queued).toMatchObject({ handled: true, delivered: false, taskId: 'own' })
+    tasks.own!.complete = true
+    clock.now = T0 + 4 * H + 60_000
+    await sendDueNotes(deps)
+    await sendDueNotes(deps)
+    expect(sent.map((s) => s.taskId)).toEqual(['own', 'vp'])
+    expect(sent[1]!.text).toContain('A tool keeps failing: y')
+    expect(sent[1]!.text).toContain('"Threads: card summary" (own) shipped op:y and watches it, but is complete')
+    // Once: neither row is tried again.
+    clock.now += 5 * H
+    await sendDueNotes(deps)
+    expect(sent).toHaveLength(2)
+  })
+
+  it('an owner that completed with no lead to hear it is not woken either', async () => {
+    putWatch(newWatch({ taskId: 'own', targets: ['op:thread_update', 'op:y'], checks: {}, who: 'this task', shipAt: T0 - H, checkAt: T0 + 20 * H, createdAt: T0 - H }))
+    const tasks: Record<string, { title: string; complete?: boolean }> = { own: { title: 'Threads: card summary' } }
+    const { deps, sent, clock } = fakeDeps({ tasks, lead: null })
+    await routeUsageAlarm(cutAlarm(), deps)
+    clock.now = T0 + 10 * 60_000
+    await routeUsageAlarm({ ...cutAlarm(clock.now), alarmId: 'usage.errors{op=y}', name: 'y', title: 'A tool keeps failing' }, deps)
+    tasks.own!.complete = true
+    clock.now = T0 + 4 * H + 60_000
+    await sendDueNotes(deps)
+    expect(sent).toHaveLength(1)
+    expect(recentNotes().find((n) => n.titles.includes('A tool keeps failing: y'))!.detail).toContain('no lead to tell')
   })
 
   it('no watch: the Walnut project lead; no lead: the fix-task way', async () => {
