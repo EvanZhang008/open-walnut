@@ -385,6 +385,22 @@ describe('a decision with an answer before it and news after it, each a message 
     })
   }
 
+  // 2026-12-26: "ok, thanks" in the decision's own field read the unread answer beside it, where any other words left it.
+  for (const words of ['ok, thanks', 'great, noted', 'Canes, and tie them loosely']) {
+    it(`"${words}" typed in the decision's field answers it and reads nothing else`, async () => {
+      await seed([card('Canes are cheaper; spirals last longer.', true), other])
+      const r = await choose(words)
+      expect(r.message.chose).toBe(true)
+      expect(r.thread.state).toBe('working')
+      closeThreadsDb()
+      const back = await read(), says = status5Of(back as never, Date.now()).messages
+      expect(['rp-0000000c4010', 'rp-0000000c4030'].map((id) => says[id])).toEqual(['read', 'read'])
+      const m = back.messages.find((x) => x.id === M1)! as unknown as { readAt?: string; replies: ThreadReply[] }
+      expect(m.readAt).toBeUndefined()
+      expect(m.replies.filter((x) => x.acted && x.kind !== 'ask').map((x) => x.name)).toEqual([])
+    })
+  }
+
   it('a first post the later summary says again is no words of the decision: his pick leaves it his to read', async () => {
     const post = 'The tomatoes are a foot tall and leaning.', news = `${post}\nThe canes are in stock.`
     const t = card('Canes are cheaper; spirals last longer.', true)

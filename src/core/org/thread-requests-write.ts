@@ -700,6 +700,8 @@ function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<str
         if (r.ask && 'key' in r.ask) actOnAskReply(e, r.ask.key, r.ask.name, m, !!r.again);
         else actOnAsk(e, askId, m, again);
       }
+      // Typed in the decision's own field it answers the decision and reads nothing else, as any words there do (fileMessage `chose`).
+      else if (m.chose) return;
       // His "ok, thanks" typed in that box reads what a reply there reads (actOn): what the box said when he began it, never
       // words that came since. One anywhere else never acts on holding words with real words, which only his own act on
       // their box reads (heldReply; the read mark: recordReaction).
