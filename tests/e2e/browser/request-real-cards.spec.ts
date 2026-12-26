@@ -1,7 +1,7 @@
 /**
  * Shapes a long-kept list has that a fresh one has not (2026-12-26, a check of real cards), in the List and by conversation:
  *
- *  1. What the agent wrote by itself, stored before messages had ids, says "Needs you" and has an Acknowledge that reads it
+ *  1. What the agent wrote by itself, whose stored reply has no id, says "Needs you" and has an Acknowledge that reads it
  *     and nothing beside it; read, it folds as any other.
  *  2. A Request with nothing left but the decision asked in it is folded; the decision's own box says it needs him.
  *  3. What he chose is said by the line the message folds to.
@@ -26,7 +26,7 @@ const POST = 'th-0f7000000001', PICK = 'th-0f7000000002', CHOSE = 'th-0f70000000
 const FIRST = 'The seed order went out this morning.', NEWS = 'The shop is out of beans, so I took peas.'
 let look: Look | undefined, release: RestoreServerFlags | undefined
 
-/** The four threads: none of their messages has an id of the later releases. */
+/** The four threads, their replies stored with no id. */
 function threads(now: number): object[] {
   const ago = (min: number) => new Date(now - min * 60_000).toISOString()
   const said = (name: string, min: number, text: string, more: object = {}) => ({ name, at: ago(min), filedAt: ago(min), kind: 'answer', text, from: 'answer', placed: true, ...more })
@@ -69,9 +69,9 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width}, ${view}: c
   await openView(page, width, view)
   const show = async (id: string, name: string) => { const c = ofThread(page, id, view); await c.first().scrollIntoViewIfNeeded(); await shot(page, at(page, 'org-threads').first(), `${view}-${width}-${name}`); return c }
 
-  // 1: from before ids, both of them his to read.
-  expect((await stored(request, POST)).opener!.replies!.map((r) => r.id), 'no id yet').toEqual([undefined, undefined])
-  const post = await show(POST, '1-from-before-ids')
+  // 1: both of them his to read. The copy of a first post never has an id of its own (from before ids none has: tests/web/unread-has-word-and-key.test.ts).
+  expect((await stored(request, POST)).opener!.replies![0]!.id, 'no id').toBeUndefined()
+  const post = await show(POST, '1-its-own-words')
   for (const words of [FIRST, NEWS]) {
     await expect(message(post, words)).toContainText('Needs you')
     await expect(button(message(post, words), 'Acknowledge')).toBeVisible()
