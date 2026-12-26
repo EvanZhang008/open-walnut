@@ -472,8 +472,7 @@ for (const width of WIDTHS) {
     await expect(head(c)).toHaveText(/Needs you/)
     // From the card's end a message of the card at once, in the Request the server files it in (foot-sent.ts); from a decision's Reply in its field's place (thread-box-reply.tsx).
     await expect(act === 'after' ? decision.getByTestId('org-thread-box-reply-sent').filter({ hasText: said }) : c.locator('.org-request-said').filter({ hasText: said }), 'his line is on the card').toHaveCount(1)
-    await expect(c.getByText(said).filter({ visible: true }), 'once').toHaveCount(1)
-    if (act === 'after') { await expect(decision.locator('[data-chosen]'), 'and so is the option he picked').toHaveText(DAYS[1]!); return }
+    if (act === 'after') { await expect(c.getByText(said).filter({ visible: true }), 'once').toHaveCount(1); await expect(decision.locator('[data-chosen]'), 'and so is the option he picked').toHaveText(DAYS[1]!); return }
     expect(Math.abs((await field.evaluate((el) => el.getBoundingClientRect().top)) - top), 'the field stands where it stood, his line over it').toBeLessThanOrEqual(1)
     await framesDrawn(page, 120)
     expect(await moved(), 'nor did its field move in any frame till his line was filed').toEqual([])

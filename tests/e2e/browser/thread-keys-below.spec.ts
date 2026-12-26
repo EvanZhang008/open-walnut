@@ -1032,8 +1032,8 @@ for (const width of WIDTHS) {
     /** Where the card and each of its messages stand, and the card's height, to the pixel. */
     const places = () => card.evaluate((el) => { const r = el.getBoundingClientRect(); return [`card at ${Math.round(r.top)}, ${Math.round(r.height)} high`, ...Array.from(el.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]'), (b) => `${b.dataset.entry} at ${Math.round(b.getBoundingClientRect().top)}`)] })
     const was = await places()
-    /** The box of its field as he sees it, and its Send key, in pixels of the page. */
-    const drawnField = () => card.evaluate((el) => { const box = el.querySelector('[data-decision-box] .chat-input-box')!.getBoundingClientRect(), key = el.querySelector('[data-decision-box] .wn-input-send')!.getBoundingClientRect(); return { top: box.top, height: box.height, key: key.top } })
+    /** The box of its field as he sees it: the live one, and once he answered the one that holds his words over it (stay-said.tsx HeldField), in pixels of the page. */
+    const drawnField = () => card.evaluate((el) => { const { top, height } = (el.querySelector('[data-decision-box] [data-testid="thread-stay-box"]') ?? el.querySelector('[data-decision-box] .chat-input-box'))!.getBoundingClientRect(); return { top, height } })
     const fieldWas = where === 'card' ? await drawnField() : null
     if (fieldWas) expect(fieldWas.height, 'his answer takes two lines or more').toBeGreaterThan(50)
     const moved = where === 'card' ? await watchStands(card) : null
@@ -1044,7 +1044,7 @@ for (const width of WIDTHS) {
     expect(await places(), 'nothing moved at his send').toEqual(was)
     if (fieldWas) {
       const is = await drawnField()
-      for (const part of ['top', 'height', 'key'] as const) expect(Math.abs(is[part] - fieldWas[part]), `the ${part} of the field he sees: ${fieldWas[part]} to ${is[part]}`).toBeLessThanOrEqual(1)
+      for (const part of ['top', 'height'] as const) expect(Math.abs(is[part] - fieldWas[part]), `the ${part} of the field he sees: ${fieldWas[part]} to ${is[part]}`).toBeLessThanOrEqual(1)
     }
     await expect(decision, 'the decision he answered greys').toHaveAttribute('data-ack-stay-box', '')
     await expect(decision.getByTestId('thread-ack-stay-label'), 'and says what he did').toHaveText(REPLIED_WORD)
