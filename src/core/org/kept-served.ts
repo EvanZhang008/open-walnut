@@ -35,7 +35,8 @@ export type StoredAs = Record<string, unknown>;
 /** `t` as it is served: asking the question it keeps, `storedAs` beside it; `t` itself when it keeps none. Pure. */
 export function servedAsking<T extends object>(t: T): T {
   const kept = keptQuestion(t as Card);
-  if (!kept) return t;
+  // While the agent has words of his to read (`working`) it is the agent's move, as stored: only a decision marked as left open (undecided.ts) still asks him then.
+  if (!kept || (!kept.r.undecided && (t as Card).state === 'working')) return t;
   // A question put in its message's words alone has no line of its own (`ask`), as on a card stored in needs: said as one it would stand twice.
   const { r } = kept, ask = r.ask?.trim() || undefined;
   if (!ask && !r.text.trim()) return t;

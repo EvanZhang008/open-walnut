@@ -123,6 +123,12 @@ describe('cards served as they are', () => {
     const card = { ...t, ...over }
     expect(servedAsking(card)).toBe(card)
   })
+  it('his words on it are not read yet, and it has no mark of a decision left open: the agent\'s move', () => {
+    const { undecided: _left, ...open } = r
+    const card = { ...t, state: 'working', messages: [{ ...t.messages[0], replies: [open] }] }
+    expect(servedAsking(card)).toBe(card)
+    expect(servedAsking({ ...card, messages: [{ ...t.messages[0], replies: [r] }] })).toMatchObject({ state: 'needs', ask: Q })
+  })
   it('an answer keeps its other fields, and one with no such card is the same object', () => {
     const plain = { threads: [{ ...t, messages: [] }], shown_count: 1 }
     expect(onThreads(plain, servedAsking)).toBe(plain)
