@@ -261,7 +261,8 @@ describe.each(CARDS.flatMap((card) => [[card, 'List', false], [card, 'Time', tru
     // Drawn anew: in Request 2, all of it.
     await act(async () => { root!.unmount() })
     root = createRoot(host)
-    await new Promise((done) => { setTimeout(done, 5) })
+    // The page forgets how the card was drawn one timer turn after it left (drawn-open.ts): the turn after that one.
+    await new Promise((done) => { setTimeout(done, 0) })
     await draw(now({ state: 'answered', reply: said, replyAt: iso(2), updatedAt: iso(2), messages: [...past, mine[0], { ...mine[1], ...reply }] }))
     expect(host.querySelectorAll('[data-request]').length).toBe(2)
     expect([...SAID.slice(0, 2), said].map((x) => times(x, request(2)))).toEqual([1, 1, 1])
