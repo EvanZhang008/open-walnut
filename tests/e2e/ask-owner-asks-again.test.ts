@@ -104,8 +104,8 @@ async function newSession(taskId: string, old?: string): Promise<string> {
 }
 /** The tasks of the running test: finished after it, so no ask of one test meets the same words in the next. */
 const made: string[] = []
-async function worker(title: string, team = { project: PROJECT, parent: lead }): Promise<Worker> {
-  const id = (await addTask({ title, project: team.project, parent_task_id: team.parent } as never)).task.id
+async function worker(title: string, team: { project: string; parent?: string } = { project: PROJECT, parent: lead }): Promise<Worker> {
+  const id = (await addTask({ title, project: team.project, ...(team.parent ? { parent_task_id: team.parent } : {}) } as never)).task.id
   await updateTaskRaw(id, { phase: 'IN_PROGRESS', threads_on: true } as never, { source: 'test' })
   made.push(id)
   return { id, sid: await newSession(id), title }
@@ -290,6 +290,14 @@ async function moved(name: string) {
   await behind(p.follower, p.keeper.id, p.since)
   return { ...p, pointer: (await getTask(p.follower.id)).status_report!.decision_owner! }
 }
+/** A private keeper, and a follower of another project that left its decision to it: the one may not be told the other's words. */
+async function strangers(name: string): Promise<{ keeper: Worker; follower: Worker }> {
+  const two = await pair(name)
+  await makePrivate(two.keeper)
+  await updateTaskRaw(two.follower.id, { project: 'Hedges' } as never, { source: 'test' })
+  await settle()
+  return two
+}
 const pass = async () => { const told = await runStandingAsks(); await settle(); return told }
 /** One tick of the re-check clock: the pass that reads, then the one that tells an end (needs-recheck.ts). */
 const tick = async () => { const told = [...await runStandingAsks(), ...await runStandingEnded()]; await settle(); return told }
@@ -330,6 +338,33 @@ describe('whether it is still the same decision is read by the pass', () => {
     expect(await pointerOf(follower)).toEqual(next)
     await behind(follower, keeper.id, since)
     expect(sentTo(follower)).toEqual([])
+  })
+
+  for (const hidden of ['keeper', 'follower'] as const) {
+    it(`two tasks of one project and the ${hidden} private: read all the same, and the pointer follows`, async () => {
+      const { keeper, follower, since } = await pair(`Private ${hidden}`)
+      await makePrivate(hidden === 'keeper' ? keeper : follower)
+      await turnEnd(keeper, AGAIN)
+      setMeaningJudgeOverride(async () => 'SAME: 1')
+      for (let i = 0; i < 4; i++) expect(await pass()).toEqual([])
+      const ref = await pointerOf(follower)
+      expect(ref).toMatchObject({ taskId: keeper.id, askKey: askKey(AGAIN) })
+      expect(ref!.apart).toBeUndefined()
+      await behind(follower, keeper.id, since)
+      expect(sentTo(follower)).toEqual([])
+    })
+  }
+
+  it('one that may not be told the other\'s words is not read against them: no verdict', async () => {
+    const { keeper, follower } = await strangers('Unread strangers')
+    await turnEnd(keeper, AGAIN)
+    const inputs: string[] = []
+    setMeaningJudgeOverride(async (input) => { inputs.push(input); return 'SAME: 1' })
+    for (let i = 0; i < 2; i++) expect(await pass()).toEqual([])
+    expect(await pass()).toEqual([follower.id])
+    expect(inputs.filter((x) => x.includes(AGAIN))).toEqual([])
+    expect(await pointerOf(follower)).toMatchObject({ apart: 'unread' })
+    for (const words of [keeper.title, AGAIN]) expect(sentTo(follower)[0]).not.toContain(words)
   })
 
   it('of two asks of the owner, the pointer names the one that was read as the same', async () => {
@@ -493,13 +528,19 @@ const MARKED: Record<string, { card?: string; ask: (k: Worker) => Promise<unknow
   'a task\'s status ask': { ask: (k) => turnEnd(k, FIRST), again: (k) => turnEnd(k, AGAIN) },
 }
 
-/** A keeper of the Orchard that asks him, and a follower of the Allotment that the pass told to leave it there, and did. */
-async function marked(where: string) {
+type Side = 'keeper' | 'follower'
+/** The user's private mark on one of the two: never sent to the service its project syncs to. */
+const makePrivate = (t: Worker) => updateTaskRaw(t.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(5) } } as never, { source: 'test' })
+
+/** A keeper of the Orchard that asks him, and a follower of the Allotment that the pass told to leave it there, and did. `hidden`: both of the Orchard instead, each of a team of its own, and that one private. */
+async function marked(where: string, hidden?: Side) {
   const place = MARKED[where]!
-  const keeper = await worker('Parish form', { project: 'Orchard', parent: orchard })
+  const keeper = await worker('Parish form', { project: 'Orchard', ...(hidden ? {} : { parent: orchard }) })
+  if (hidden === 'keeper') await makePrivate(keeper)
   await place.ask(keeper)
   await settle()
-  const follower = await worker('Watering')
+  const follower = await (hidden ? worker('Watering', { project: 'Orchard' }) : worker('Watering'))
+  if (hidden === 'follower') await makePrivate(follower)
   await turnEnd(follower, FIRST)
   expect(await tick()).toEqual([follower.id])
   await turnEnd(follower, FIRST, { same: keeper.id })
@@ -580,6 +621,23 @@ describe('a place of another team the pass told it to leave the decision to, ask
       await onHim(follower, FIRST)
       expect(await tick()).toEqual([])
     })
+  }
+
+  for (const where of Object.keys(MARKED)) {
+    for (const hidden of ['keeper', 'follower'] as const) {
+      it(`${where}, two tasks of one project and the ${hidden} private: asked in other words it is read, and still followed`, async () => {
+        const { place, keeper, follower, since } = await marked(where, hidden)
+        await place.again(keeper)
+        await settle()
+        setMeaningJudgeOverride(async () => 'SAME: 1')
+        for (let i = 0; i < 4; i++) expect(await tick()).toEqual([])
+        const mark = await markOf(follower)
+        expect(mark).toMatchObject({ said: FIRST, key: askKey(AGAIN) })
+        expect([mark.apart, mark.ended]).toEqual([undefined, undefined])
+        await behind(follower, keeper.id, since)
+        expect(sentTo(follower)).toEqual([])
+      })
+    }
   }
 
   it('a task\'s status ask, in one long turn while its new question stands: it is read all the same', async () => {
@@ -765,14 +823,6 @@ describe('the new question of the owner ends', () => {
     expect(cameUp.slice(since)).not.toContain(follower.id)
   })
 
-  /** A private keeper, and a follower of another project that left its decision to it: the one may not be told the other's words. */
-  async function strangers(name: string): Promise<{ keeper: Worker; follower: Worker }> {
-    const two = await pair(name)
-    await updateTaskRaw(two.keeper.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(5) } } as never, { source: 'test' })
-    await updateTaskRaw(two.follower.id, { project: 'Hedges' } as never, { source: 'test' })
-    await settle()
-    return two
-  }
   /** The one task_get of `text`, run as it is written by the session of `t`. */
   async function reads(text: string, t: Worker): Promise<string> {
     const [, json, id] = /task_get (?:(\{.*?\})|([0-9a-z-]+))/.exec(text)!

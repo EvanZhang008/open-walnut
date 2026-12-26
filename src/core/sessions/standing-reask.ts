@@ -18,7 +18,7 @@ import { log } from '../../logging/index.js';
 import type { OpenNow } from '../ask-repeat.js';
 import { askKey } from '../same-ask.js';
 import type { Task } from '../types.js';
-import { threadsReader } from './card-end.js';
+import { mayBeToldIn, threadsReader } from './card-end.js';
 import { finished, placeOf, readableOf, readChanged, type ReadSame } from './owner-reask.js';
 import { endedHow, followsNothing } from './standing-asks.js';
 import { followedPlace } from './standing-follow.js';
@@ -50,7 +50,7 @@ export async function readMovedMarks(now: OpenNow, nowMs: number, same: ReadSame
         const at = there.threadId ?? '';
         const listed = (id: string): readonly string[] => threads?.find((t) => t.id === id)?.tasks ?? [];
         // The card itself in other words, or each card filed instead of it, the newest first: those whose words the task may be told.
-        const { asks, may } = readableOf(task, [e, ...(e.also ?? [])], (a) => [m.node!, keeper.id, ...listed(at), ...listed(a.card ?? at)], now);
+        const { asks, may } = readableOf([e, ...(e.also ?? [])], (a) => [m.node!, keeper.id].every((node) => mayBeToldIn(task, node, [...listed(at), ...listed(a.card ?? at)], now)));
         const places = asks.map((a) => placeOf(keeper, a.now, `${a.card ?? at}${a.id ?? askKey(a.now)}`, a.more, nowMs));
         const found = await readChanged({
           task, now, same,
