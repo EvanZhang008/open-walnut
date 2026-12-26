@@ -7,11 +7,11 @@
  * answered, as any decision that waits. Pure.
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { keptQuestion, standingQuestions } from '../../../../src/core/org/kept-served';
 import { choicesOf } from '../../../../src/core/org/thread-ask-choices';
 import { decisionsSaid, inDecision } from '../../../../src/core/org/choice-reads';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { CardView } from '../../../../src/core/org/thread-view';
-import { asksNow } from './decision-ended';
 import { boxesOfCard, repeatsTitle, type CardBoxes } from './thread-card-boxes-model';
 import type { ThreadBox } from './thread-follow-up-send';
 
@@ -25,7 +25,6 @@ type Asked = Pick<OrgThread, 'state' | 'ask' | 'needsAt' | 'options' | 'askId'> 
 /** `asked`: what it asked at his press, while his answer holds it (heldAsAsked). */
 export type AskedRow = OrgThread & { asked?: Asked };
 type Asks = AskedRow & Partial<Asked>;
-type Holder = { id?: string; replies?: ThreadReply[] };
 
 const READ = new WeakMap<OrgThread, Asks>();
 
@@ -51,19 +50,15 @@ export function heldAsAsked(t: OrgThread): OrgThread {
 function asks(t: Asks): Asks {
   if (t.asked) return { ...t, ...t.asked };
   // A task's own ask, a letter and a Board choice are asked by their items, and one asked in a task there.
-  if (t.kept || t.closed || t.state === 'needs' || t.askedIn || t.heldAsk || t.letter || t.choice) return t;
-  const newest = standing(t).sort((a, b) => b.r.at.localeCompare(a.r.at))[0];
+  if (t.kept) return t;
+  const newest = keptQuestion(t);
   return newest ? askedAs(t, newest.r, newest.under) : t;
 }
-
-/** The questions stored on `t` that still stand, each with the message it was put under. Pure. */
-const standing = (t: OrgThread): Array<{ r: ThreadReply; under: string }> => [...(t.opener ? [{ ...(t.opener as Holder), id: 'opener' }] : []), ...(t.messages as Holder[])]
-  .flatMap((m) => (m.replies ?? []).filter((r) => r.kind === 'ask' && !!m.id && asksNow(r, m.replies!, t)).map((r) => ({ r, under: m.id! })));
 
 /** Every question `t` asks him that a card draws with a field of its own: the one it waits on (`asks`: this place draws it), and each it keeps open, also of a `t` read as it asks the newest of those (asAsked). Pure. */
 export function askedNow(t: OrgThread, asks: boolean): OrgThread[] {
   const kept = keptQuestionOf(t), own = kept ? { ...t, askId: kept.of } : t;
-  return [...(asks ? [asAsked(t)] : []), ...(t.closed || t.askedIn || (t.state === 'needs' && !kept) ? [] : standing(own).map((x) => askedAs(own, x.r, x.under)))];
+  return [...(asks ? [asAsked(t)] : []), ...(t.closed || t.askedIn || (t.state === 'needs' && !kept) ? [] : standingQuestions(own).map((x) => askedAs(own, x.r, x.under)))];
 }
 
 /** `t` as it asks the one question `r`, kept under the message `under`: with that one's choices, and answered by its name, whatever else the thread asks. Pure. */

@@ -1,0 +1,70 @@
+/**
+ * A card that keeps a decision he has not made (undecided.ts) is served as the card that asks it. Stored, a plain answer of the
+ * agent leaves it `answered`, with no options and the answer's words as its summary; every reader had to know the kept message
+ * beside that. The installed phone app does not: it draws choices only from a card in `needs`, so he read "Needs you" with
+ * nothing to choose (2026-12-26). So the threads routes serve what is true for him (org-threads-v1.ts shapeAnswer, the one
+ * place): `needs`, with the newest such question's own words, choices, id and time. Storage never holds this shape.
+ *
+ * The web tells the two apart (the agent's newer words keep a box and an Acknowledge of their own), so a page's answer carries
+ * what is stored under `storedAs`, and the web's door reads the card by it (web/src/api/org-threads.ts asStored). Pure, browser-safe.
+ */
+import { choicesOf } from './thread-ask-choices.js';
+import { askStands, isPointerThread, type ThreadReply } from './thread-requests.js';
+
+/** `r` asks him now: it stands (askStands), and is not an earlier wording of it. Asked again under one id, only the last wording waits, as standingAsk has it. Pure. */
+export const asksNow = (r: ThreadReply, beside: readonly ThreadReply[], t: object): boolean => askStands(r, t as Parameters<typeof askStands>[1]) && !beside.some((x) => x !== r && x.kind === 'ask' && x.askId === r.askId && x.at > r.at);
+
+type Holder = { id?: string; replies?: ThreadReply[] };
+type Card = { state?: string; closed?: unknown; messages?: unknown; opener?: unknown; movedTo?: unknown; mergedInto?: unknown; heldAsk?: unknown; askedIn?: unknown; letter?: unknown; choice?: unknown };
+
+/** The questions stored on `t` that still stand, each with the message it was put under. Pure. */
+export function standingQuestions(t: Card): Array<{ r: ThreadReply; under: string }> {
+  return [...(t.opener ? [{ ...(t.opener as Holder), id: 'opener' }] : []), ...((t.messages ?? []) as Holder[])]
+    .flatMap((m) => (m.replies ?? []).filter((r) => r.kind === 'ask' && !!m.id && asksNow(r, m.replies!, t)).map((r) => ({ r, under: m.id! })));
+}
+
+/** The question `t` keeps open while it stands in another state, the newest: what it asks him now. None where an item of its own asks (a task's question it holds, a letter, a Board choice), or another task does. Pure. */
+export function keptQuestion(t: Card): { r: ThreadReply; under: string } | undefined {
+  if (t.closed || t.movedTo || t.mergedInto || t.state === 'needs' || t.askedIn || t.heldAsk || t.letter || t.choice || !Array.isArray(t.messages) || isPointerThread(t as never)) return undefined;
+  return standingQuestions(t).sort((a, b) => b.r.at.localeCompare(a.r.at))[0];
+}
+
+/** What is stored where the served card says something else; null: nothing is. */
+export type StoredAs = Record<string, unknown>;
+
+/** `t` as it is served: asking the question it keeps, `storedAs` beside it when `back` asks for it; `t` itself when it keeps none. Pure. */
+export function servedAsking<T extends object>(t: T, back: boolean): T {
+  const kept = keptQuestion(t as Card);
+  if (!kept) return t;
+  const { r } = kept, ask = r.ask?.trim() || r.text.trim();
+  if (!ask) return t;
+  const options = choicesOf(r).map((c, i) => ({ ...c, id: c.id ?? String(i + 1) }));
+  const says: Record<string, unknown> = {
+    state: 'needs', ask, askId: r.askId, askIdByWords: undefined, needsAt: r.at, options: options.length ? options : undefined,
+    reply: r.text.trim() || undefined, replyAt: r.at,
+  };
+  const was = t as unknown as Record<string, unknown>, out: Record<string, unknown> = { ...was }, storedAs: StoredAs = {};
+  for (const [key, value] of Object.entries(says)) {
+    if (JSON.stringify(was[key]) === JSON.stringify(value)) continue;
+    storedAs[key] = was[key] ?? null;
+    if (value === undefined) delete out[key]; else out[key] = value;
+  }
+  return { ...out, ...(back ? { storedAs } : {}) } as T;
+}
+
+/** A served card as it is stored (servedAsking undone); the same object when it says nothing of it. Pure. */
+export function asStored<T extends object>(t: T): T {
+  const { storedAs, ...out } = t as Record<string, unknown> & { storedAs?: StoredAs };
+  if (!storedAs) return t;
+  for (const [key, value] of Object.entries(storedAs)) { if (value === null) delete out[key]; else out[key] = value; }
+  return out as T;
+}
+
+/** An answer with `f` on its thread and on each thread of its list; the same answer when nothing changes. Pure but for `f`. */
+export function onThreads<B>(body: B, f: (t: object) => object): B {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
+  const b = body as { thread?: unknown; threads?: unknown }, one = (t: unknown) => (t && typeof t === 'object' && Array.isArray((t as Card).messages) ? f(t) : t);
+  const thread = one(b.thread), threads = Array.isArray(b.threads) ? b.threads.map(one) : b.threads;
+  const same = thread === b.thread && (!Array.isArray(threads) || threads.every((t, i) => t === (b.threads as unknown[])[i]));
+  return same ? body : { ...body, ...(b.thread !== undefined ? { thread } : {}), ...(b.threads !== undefined ? { threads } : {}) };
+}

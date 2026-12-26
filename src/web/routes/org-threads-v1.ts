@@ -135,6 +135,7 @@ import { withoutFullTold } from '../../core/org/card-full-told.js'
 import { cardStreamNow } from '../../core/org/card-stream-switch.js'
 import { turnCardsRead } from '../../core/org/turn-cards-read.js'
 import { queuedOnThreads, queuedServed, queuedSessionsOf } from '../../core/org/turn-queued.js'
+import { onThreads, servedAsking } from '../../core/org/kept-served.js'
 import { answerDeltaWhenAsked } from './threads-delta-answer.js'
 import { answerUnchangedWhenKnown } from './threads-known-digest.js'
 import { answerPageWhenAsked, pageAsked } from './threads-page-answer.js'
@@ -160,7 +161,10 @@ function shapeAnswer(req: Request, res: Response, work: Work5): void {
   // threads_conversation_status: every thread an answer carries gets its status5, judged once (thread-status5-served.ts), on the copy sent.
   const add = status5Adder(undefined, work)
   const sent = res.json.bind(res)
-  const json = add ? (body: unknown) => sent(withStatus5Answer(body, add)) : sent
+  // A decision it keeps while the agent goes on is served as the card asks it (kept-served.ts), judged first as stored; a page's answer says what is stored too, an agent's does not need it.
+  const page = !header(req, 'x-walnut-caller-sid')
+  const asked = (body: unknown) => sent(onThreads(body, (t) => servedAsking(t, page)))
+  const json = add ? (body: unknown) => asked(withStatus5Answer(body, add)) : asked
   const kind = header(req, CALLER_KIND_HEADER)
   const drawn = !header(req, 'x-walnut-caller-sid') && (!kind || kind === 'person') && replyIsCardNow()
   res.json = (body: unknown) => json(drawn ? drawnBody(withoutFullTold(body)) : withoutFullTold(body))

@@ -1,0 +1,110 @@
+/**
+ * A card that keeps a decision he has not made is served as the card that asks it (core/org/kept-served.ts; 2026-12-26: the
+ * installed phone app draws choices only from a card in `needs`, so he read "Needs you" with nothing to choose), and stored as
+ * it was: the web reads the stored card back from the same answer. A choice the app sends (its words alone, no ask id) settles
+ * the question the card shows. Through the real store, on both backends. Invented garden data in a temp home.
+ */
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-kept-served'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
+import { asStored, onThreads, servedAsking } from '../../../src/core/org/kept-served.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
+import { fileThreadMessage, patchThread, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
+import { keptDecisions } from '../../../src/core/org/undecided.js'
+import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
+import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+
+type Raw = Record<string, any>
+const N = 'gardenserved', ID = 'th-00000000000c', SID = '5e55104a-0000-4000-8000-0000000b0a03'
+const Q = 'Larch or oak for the raised bed?', WHY = 'Larch is cheaper; oak lasts longer.', LATER = 'The soil came today.', LID = 'Pine or oak for the lid?'
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+
+afterAll(async () => { closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
+
+describe.each([['files', false], ['the database', true]] as const)('on %s', (_name, onDb) => {
+  beforeEach(async () => {
+    closeThreadsDb(); _resetThreadsBackendForTesting(false)
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+    const dir = path.join(WALNUT_HOME, 'org', 'threads')
+    await fsp.mkdir(dir, { recursive: true })
+    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs(); setAnswerBeforeAsk(true)
+    const card = { id: ID, title: 'Raised bed', titled: true, state: 'answered', by: `task:${N}`, tno: 1, createdAt: ago(90), updatedAt: ago(80), messages: [
+      { id: 'tm-000000000001', at: ago(60), text: 'How is the bed?', via: 'chat', req: 1, round: 'A' }] }
+    await fsp.writeFile(path.join(dir, `${N}.json`), JSON.stringify({ version: 1, taskId: N, threads: [card] }))
+    if (onDb) { _resetThreadsBackendForTesting(true); await readThreads(N) }
+  })
+  const stored = async (): Promise<Raw> => (await readThreads(N)).threads[0] as Raw
+  const node = (patch: Raw) => patchThread(N, ID, patch as never, `task:${N}`, { sid: SID, host: '__local__' }, { author: true } as never)
+  const ask = (q = Q, words = WHY, picks = ['Larch', 'Oak']) => node({ state: 'needs', ask: q, reply: words, options: picks, user_kind: 'user_own', user_kind_why: 'It is his garden.' })
+  const says = (text: string) => fileThreadMessage(N, { text, at: new Date().toISOString(), via: 'follow-up', threadId: ID, sid: SID } as never)
+
+  it.each([['answered', {}], ['done', { done: true }], ['working', { state: 'working' }]])('a plain write as %s: served as asking, stored as it was, and the way back is exact', async (_how, over) => {
+    await ask(); await node({ state: 'answered', reply: LATER, ...over })
+    const t = await stored(), before = structuredClone(t), kept = keptDecisions(t as never)[0]!
+    expect(t.state).not.toBe('needs')
+    const s = servedAsking(t, true) as Raw
+    expect(s).toMatchObject({ state: 'needs', ask: Q, askId: kept.askId, needsAt: kept.at, reply: WHY, replyAt: kept.at })
+    expect(s.options.map((o: Raw) => [!!o.id, o.label])).toEqual([[true, 'Larch'], [true, 'Oak']])
+    expect(asStored(s)).toEqual(before)
+    expect(servedAsking(t, false)).not.toHaveProperty('storedAs')
+    expect(await stored(), 'nothing is stored').toEqual(before)
+  })
+
+  it('his choice sent as its words alone settles it, and the card is served as stored again', async () => {
+    await ask(); await node({ state: 'answered', reply: LATER })
+    await says('Oak')
+    const t = await stored()
+    expect(keptDecisions(t as never)).toEqual([])
+    expect(t.messages[0].replies.find((r: Raw) => r.kind === 'ask').acted).toMatchObject({ how: 'choice', pick: { label: 'Oak' } })
+    expect(servedAsking(t, true)).toBe(t)
+  })
+
+  it('two kept: the newest is the card\'s, the same word settles that one, and the other comes after it', async () => {
+    await ask(); await node({ state: 'answered', reply: LATER })
+    const held = structuredClone(await stored())
+    // A merge brings a second one; made by hand, for the store never asks two on one card by itself.
+    const first = held.messages[0].replies.find((r: Raw) => r.kind === 'ask')
+    const second = { ...first, name: 'A8', id: 'rp-00000000beef', at: new Date().toISOString(), filedAt: new Date().toISOString(), ask: LID, text: LID, askId: 'ak-lid00001', options: ['Pine', 'Oak'], choices: [{ label: 'Pine' }, { label: 'Oak' }] }
+    held.messages[0].replies.push(second)
+    await writeThreadsFor(N, (cur) => ({ file: { ...cur, threads: [held as never] }, out: null }))
+    expect(servedAsking(await stored(), true)).toMatchObject({ ask: LID, askId: 'ak-lid00001' })
+    await says('Oak')
+    expect(keptDecisions(await stored() as never).map((r) => r.ask)).toEqual([Q])
+    expect(servedAsking(await stored(), true)).toMatchObject({ state: 'needs', ask: Q })
+    await says('Larch')
+    expect(keptDecisions(await stored() as never)).toEqual([])
+  })
+
+  it('words that are none of the choices, with two kept, leave both', async () => {
+    await ask(); await node({ state: 'answered', reply: LATER })
+    const held = structuredClone(await stored()), first = held.messages[0].replies.find((r: Raw) => r.kind === 'ask')
+    held.messages[0].replies.push({ ...first, name: 'A8', id: 'rp-00000000beef', at: new Date().toISOString(), filedAt: new Date().toISOString(), ask: LID, text: LID, askId: 'ak-lid00001' })
+    await writeThreadsFor(N, (cur) => ({ file: { ...cur, threads: [held as never] }, out: null }))
+    await says('Is the wood treated?')
+    expect(keptDecisions(await stored() as never)).toHaveLength(2)
+  })
+})
+
+describe('cards served as they are', () => {
+  const r = { name: 'A1', id: 'rp-1', at: ago(5), filedAt: ago(5), kind: 'ask', from: 'ask', text: WHY, ask: Q, askId: 'ask-1', options: ['Larch', 'Oak'], undecided: true, keptOpen: ago(4) }
+  const t = { id: ID, title: 'Raised bed', state: 'answered', messages: [{ id: 'tm-1', at: ago(9), text: 'How?', via: 'chat', replies: [r] }] }
+  it.each([['closed', { closed: { how: 'acked', at: ago(1), by: 'human' } }], ['already asking another', { state: 'needs', ask: LID, askId: 'ask-2' }], ['a letter', { letter: { id: 'l-1' } }], ['a Board choice', { choice: { id: 'c-1' } }], ['its task\'s question', { heldAsk: { id: 'ask-9' } }], ['asked in another task', { askedIn: { task: 'x' } }]])('%s: the same object', (_how, over) => {
+    const card = { ...t, ...over }
+    expect(servedAsking(card, true)).toBe(card)
+  })
+  it('an answer keeps its other fields, and one with no such card is the same object', () => {
+    const plain = { threads: [{ ...t, messages: [] }], shown_count: 1 }
+    expect(onThreads(plain, (x) => servedAsking(x, true))).toBe(plain)
+    const body = onThreads({ threads: [t], shown_count: 1, digest: 'd' }, (x) => servedAsking(x, true)) as Raw
+    expect([body.threads[0].state, body.shown_count, body.digest]).toEqual(['needs', 1, 'd'])
+    expect((onThreads(body, asStored) as Raw).threads[0]).toEqual(t)
+  })
+})

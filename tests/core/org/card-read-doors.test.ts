@@ -110,6 +110,7 @@ describe('every door that hands him a card reads it', () => {
       'core/org/held-ask-view.ts': 'draws a task\'s own ask on its thread, stores nothing: read at task_report_set (report-set.ts)',
       'core/org/node-view-compute.ts': 'puts a question left open on a card to the pointer rule (thread-task-ask.ts) as the ask it is, stores nothing: read when it was asked',
       'core/org/ask-alike.ts': 'compares a question left open on a card with the task\'s own ask as the ask it is, stores nothing: read when it was asked',
+      'core/org/kept-served.ts': 'serves a card as asking the question left open on it, stores nothing: read when it was asked',
       'core/org/ask-thread-open.ts': 'a Threads-off task\'s thread_create stored as its report ask (ask_threads): read at task_report_set (report-set.ts setTaskReport)',
       'core/human-inbox/sign-in-card.ts': 'Walnut\'s own card for the sign-ins he owes: fixed words of Walnut\'s, no card text of a session',
       'core/org/held-thread-model.ts': 'a decision letter or a Board choice held by a thread: read at its own door',

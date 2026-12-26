@@ -9,7 +9,7 @@ import { fileCarried, wasAsked } from './thread-requests-replies.js';
 import { certainAskId } from './ask-id-words.js';
 import { decisionKey } from './thread-merge-way.js';
 import { personsReply } from './thread-answer-facts.js';
-import { settledBy, withReplies } from './thread-picked.js';
+import { pickedIn, settledBy, withReplies } from './thread-picked.js';
 import type { OrgThread } from './threads-model.js';
 import { asksDecision, heldOnClose, keptDecisions, leftOpen, saysVoid, undecidedOn } from './undecided.js';
 
@@ -28,13 +28,15 @@ export function keepUndecided(e: Edit, before: OrgThread, at: string, his: boole
   const was = new Edit(before), shut = !!before.closed, kept = shut ? heldOnClose(before) : keptDecisions(before), isVoid = shut ? !his : saysVoid(before, e.t), why = shut ? undefined : e.t.outdated?.why;
   // Words of his filed here by the agent (they came by chat) are his answer as those he typed on the card are.
   const own = before.state !== 'needs' || !kept[0]?.askId || !before.askId || kept[0].askId === before.askId;
-  const said = own && kept.length === 1 ? answer.words(kept[0]!.at) : undefined;
+  // Of several his words answer the one whose choice they are, whole (a card in the installed app sends no more than that): the newest that offers it, the one his card asks.
+  const which = kept.length > 1 ? [...kept].sort((a, b) => b.at.localeCompare(a.at)).find((r) => { const m = answer.words(r.at); return !!m && !!pickedIn(r, m); }) : kept[0];
+  const said = own && which ? answer.words(which.at) : undefined;
   for (const key of e.keys()) {
     const head = e.head(key), replies = head?.replies() ?? [];
     const stood = undecidedOn(before, was.head(key)?.replies() ?? []);
     const next = replies.map((r) => {
       if (r.kind !== 'ask' || decisionSettled(r)) return r;
-      if (said && same(r, kept[0]!)) return answer.settle(r, said);
+      if (said && same(r, which!)) return answer.settle(r, said);
       // Asked again by this very write, it has lost its mark (askedHere): the question of the card once more.
       if (isVoid && ((stood && same(r, stood)) || (kept.some((k) => same(r, k)) && (!shut || r.undecided)))) return { ...wasAsked(r, at), ...(why ? { voidWhy: why } : {}) };
       return !his && stood && same(r, stood) && standingAsk(replies, e.t) !== r ? leftOpen(r, at, alike(r, before)) : r;

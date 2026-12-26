@@ -6,7 +6,8 @@
  * from before serves none, and the page then says what it said. Pure.
  */
 import type { OrgThread } from '@/api/org-threads';
-import { askStands, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { asksNow } from '../../../../src/core/org/kept-served';
+import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { isLost, type MayBeLost } from '../../../../src/core/org/thread-line-over';
 import { OPENER_KEY } from '../../../../src/core/org/thread-status5';
 import { REPLIED_WORD, choseWord } from './stay-words';
@@ -19,8 +20,7 @@ export interface Ended { how: EndedHow; /** The label of the option he picked; n
 type Holder = { id?: string; replies?: ThreadReply[] };
 const holdersOf = (t: Pick<OrgThread, 'opener' | 'messages'>): Holder[] => [...(t.opener ? [t.opener as Holder] : []), ...(t.messages as readonly Holder[])];
 
-/** `r` asks him now: it stands (askStands), and is not an earlier wording of it. Asked again under one id, only the last wording waits, as the server has it (standingAsk). Pure. */
-export const asksNow = (r: ThreadReply, beside: readonly ThreadReply[], t: object): boolean => askStands(r, t as Parameters<typeof askStands>[1]) && !beside.some((x) => x !== r && x.kind === 'ask' && x.askId === r.askId && x.at > r.at);
+export { asksNow };
 
 /** What put the same question as `r` among the replies `beside` it: one put otherwise names the one it took the place of. */
 export function sameQuestion(r: ThreadReply, beside: readonly ThreadReply[]): ThreadReply[] {

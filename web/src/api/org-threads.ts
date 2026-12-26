@@ -1,5 +1,6 @@
 import { apiGet, apiPatch, apiPost } from './client';
 import { ownerField } from './thread-owner';
+import { asStored, onThreads } from '../../../src/core/org/kept-served';
 import type { ImageRef } from './image-upload';
 import type { AckPlaced, AckWaits, BranchVia, LayerParent, ThreadBranchOf, ThreadGroup } from '@open-walnut/thread-groups';
 import type { ThreadCompact } from '../../../src/core/org/thread-compact';
@@ -262,7 +263,7 @@ function wholeFrom(res: ThreadsAnswer, kept: { digest: string; threads: OrgThrea
 /** Every read of a node's Threads list on this page (guard: tests/web/org-threads-known-digest.test.ts). */
 export async function fetchOrgThreads(taskId: string): Promise<OrgThread[]> {
   const kept = held.get(taskId);
-  const ask = (known: string) => apiGet<ThreadsAnswer>(base(taskId), { known, delta: '1', each: '1' }, { quietStatuses: [404, 409, 501] });
+  const ask = async (known: string) => onThreads(await apiGet<ThreadsAnswer>(base(taskId), { known, delta: '1', each: '1' }, { quietStatuses: [404, 409, 501] }), asStored);
   let res = await ask(kept?.digest ?? '');
   if (res.unchanged) {
     if (kept && res.digest === kept.digest) {
@@ -295,7 +296,7 @@ export function forgetHeldThreads(taskId?: string): void {
 export async function fetchOrgThread(taskId: string, threadId: string): Promise<OrgThread | null> {
   try {
     const res = await apiGet<{ thread?: OrgThread }>(`${base(taskId)}/${encodeURIComponent(threadId)}`, undefined, { quietStatuses: [404, 409, 501], timeoutMs: 15_000 });
-    return res.thread ?? null;
+    return res.thread ? asStored(res.thread) : null;
   } catch { return null; }
 }
 
@@ -355,7 +356,7 @@ export function namingReplies(patch: OrgThreadPatch): OrgThreadPatch {
 
 export async function patchOrgThread(taskId: string, threadId: string, patch: OrgThreadPatch): Promise<{ thread: OrgThread; skipped?: OrgThreadSkip[] }> {
   const res = await apiPatch<{ thread: OrgThread; skipped?: OrgThreadSkip[] }>(`${base(taskId)}/${encodeURIComponent(threadId)}`, namingReplies(patch));
-  return { thread: res.thread, ...(res.skipped?.length ? { skipped: res.skipped } : {}) };
+  return { thread: asStored(res.thread), ...(res.skipped?.length ? { skipped: res.skipped } : {}) };
 }
 
 /** His reply on a thread of a task below this node: filed on that task's thread and sent to it.
@@ -366,7 +367,7 @@ export async function replyOnOrgThread(taskId: string, threadId: string, text: s
   // press (`card_seen`, as ack_answers names them): read with it (src/core/org/choice-reads-seen.ts).
   // `box`: the box of the card he typed in, in a send's own two fields (src/core/org/box-ref.ts).
   const res = await apiPost<{ thread: OrgThread; message?: OrgThreadMessage }>(base(taskId), { text, thread: threadId, ...(askId ? { ask_id: askId } : {}), ...(key ? { key } : {}), ...pictures, ...(seen?.length ? { card_seen: seen } : {}), ...boxWire(box), ...ownerField(owner, taskId) });
-  return { thread: res.thread, ...(res.message ? { message: res.message } : {}) };
+  return { thread: asStored(res.thread), ...(res.message ? { message: res.message } : {}) };
 }
 
 /** One change an agent or Walnut made to a thread taken back (`change` as the list's `undoable` names it): the only write of a merge, a move or a split a person has. */
