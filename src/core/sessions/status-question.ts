@@ -17,7 +17,6 @@
  * covers every turn that ended meanwhile. Until it comes the task reads Waiting on its report
  * (report-pending.ts). A stale answer is asked again by the reconcile loop (status-reconcile.ts).
  */
-import { askSnoozeCarried } from '../action-needed.js';
 import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { STATUS_RULE_VERSION, type StatusReport } from '../user-status.js';

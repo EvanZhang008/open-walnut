@@ -10,6 +10,9 @@
  * Else the new report keeps it as it was asked, every field of it (what he put aside stays so: its id does not move), beside the new report's own words, so the task
  * reads Needs you by the report as before (user-status.ts openAskOf) and its card keeps its place.
  *
+ * For now not kept by a report that says done or waits on the lead (`tellsLead`): what tells a lead reads the task's status
+ * alone, and a kept question made that Needs you, so the lead was told of neither (2026-12-26, live for an hour).
+ *
  * How it ended goes on the memory of the decision (`last_ask.over`), and from there on its card (org/ask-threads.ts).
  * A question kept on another place (`decision_owner`) is that place's to end.
  */
@@ -26,6 +29,9 @@ export interface AskFacts { onCard?: boolean; inChat?: boolean; /** He closed it
 export function openQuestion(r: StatusReport | null | undefined): r is StatusReport & { ask: string } {
   return r?.state === 'needs' && !!r.ask?.trim() && !r.kindless_ask && r.by !== 'human' && !(r.decision_owner && !r.decision_owner.apart);
 }
+
+/** It has something for the lead above: finished, or waiting on it. */
+const tellsLead = (r: StatusReport): boolean => r.state === 'done' || (r.state === 'waiting' && r.waiting_kind === 'lead');
 
 /** Whether `report` leaves the question `prev` asks without a word: only then are the facts read. Pure. */
 export const leavesQuestion = (report: StatusReport, prev: StatusReport | null | undefined): prev is StatusReport & { ask: string } =>
@@ -46,6 +52,7 @@ export function withOpenQuestion(report: StatusReport, prev: StatusReport | null
   if (facts.closed) return end({ why: ASK_OVER.closed });
   if (facts.inChat) return end({ why: ASK_OVER.chat });
   if (report.by === 'human') return end({ why: ASK_OVER.set });
+  if (tellsLead(said)) return end({ why: ASK_OVER.unasked });
   const { waiting_kind: _kind, waiting_on: on, kindless_ask: _kindless, ...rest } = said;
   const next = [on, rest.next].filter((x) => x?.trim()).join('; ');
   const kept = { ...rest, state: 'needs', ...(next ? { next } : {}) } as StatusReport;

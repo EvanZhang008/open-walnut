@@ -11,7 +11,7 @@ const plain = (more: Partial<StatusReport> = {}): StatusReport => ({ state: 'wor
 const next = (report: StatusReport, prev: StatusReport, facts: AskFacts = {}) => withOpenQuestion(report, prev, facts, 'task:garden', T(4))
 
 describe('a report that asks nothing', () => {
-  it.each([['working', plain()], ['done', plain({ state: 'done' })], ['a wait', plain({ state: 'waiting', waiting_kind: 'outside', waiting_on: 'the delivery' })], ['a needs-you with no question', plain({ state: 'needs' })], ['a question of no kind of his', plain({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'Which spade?', kindless_ask: true })]])('%s: the question stays as it was asked, with the new words', (_what, report) => {
+  it.each([['working', plain()], ['a wait', plain({ state: 'waiting', waiting_kind: 'outside', waiting_on: 'the delivery' })], ['a needs-you with no question', plain({ state: 'needs' })]])('%s: the question stays as it was asked, with the new words', (_what, report) => {
     const r = next(report, asks())
     expect([r.kept, r.over]).toEqual([true, undefined])
     expect(r.report).toMatchObject({ state: 'needs', ask: 'Peat or bark for the beds?', ask_options: asks().ask_options, ask_more: 'Bark lasts longer.', now: 'The beds are dug.', at: T(4) })
@@ -46,6 +46,9 @@ describe('a report that asks nothing', () => {
     ['it was answered for him', plain(), { forHim: 'Garden lead' }, { why: 'Answered for you by Garden lead.' }],
     ['the task says why', plain({ close_why: ' Bark  came. ' }), {}, { why: 'Bark came.', by: 'task:garden' }],
     ['the task says why, and he wrote in the chat', plain({ close_why: 'Bark came.' }), { inChat: true }, { why: 'Bark came.', by: 'task:garden' }],
+    ['the task is done', plain({ state: 'done' }), {}, { why: ASK_OVER.unasked }],
+    ['it waits on its lead', plain({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'the lead, to merge the fence' }), {}, { why: ASK_OVER.unasked }],
+    ['its new question is for the lead', plain({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'Which spade?', kindless_ask: true }), {}, { why: ASK_OVER.unasked }],
     ['he set the line himself', plain({ by: 'human' }), {}, { why: ASK_OVER.set }],
   ])('%s: it ends, and the report remembers how', (_what, report, facts, over) => {
     const r = next(report, asks(), facts)

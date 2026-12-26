@@ -24,11 +24,12 @@ import { askStatus, settleStatusQuestion } from '../../src/core/sessions/status-
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
 import { ENGINE_SWITCHED_PREFIX } from '../../src/core/sessions/engine-switch-marker.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
+import { waitsOnLead } from '../../src/core/org/team-note.js'
 import { fileThreadMessage, patchThread, readThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
 
-const SIDS = ['kept-story-1', 'kept-chat-1', 'kept-new-1', 'kept-done-1', 'kept-card-1', 'kept-aside-1', 'kept-aside-2', 'kept-close-1', 'kept-old-1', 'kept-old-2']
+const SIDS = ['kept-story-1', 'kept-chat-1', 'kept-new-1', 'kept-done-1', 'kept-card-1', 'kept-aside-1', 'kept-aside-2', 'kept-close-1', 'kept-old-1', 'kept-old-2', 'kept-lead-1', 'kept-lead-2', 'kept-lead-3']
 let base = ''
 let leadId = ''
 const LEAD_SID = 'aaaaaaaa-1111-4222-8333-444444444401'
@@ -200,6 +201,19 @@ it('his own close of its card ends it', async () => {
   await derive(id)
   const task = await getTask(id)
   expect([task.status_report?.ask, task.status_report?.last_ask?.over?.why, task.user_status?.state === 'needs']).toEqual([undefined, 'You closed its card.', false])
+}, 60_000)
+
+// 2026-12-26, live for an hour: the kept question made the task's status Needs you, and its lead was told of neither.
+it.each([
+  ['waiting on its lead, by task_report_set', 'kept-lead-1', { state: 'waiting', waiting_kind: 'lead', waiting_on: 'the lead, to merge the fence change' }],
+  ['waiting on its lead, at the turn\'s end', 'kept-lead-2', ['FOR_USER_STATE: waiting', 'FOR_USER_ASK: none', 'FOR_USER_WAITING_ON: lead: to merge the fence change']],
+  ['done, at the turn\'s end', 'kept-lead-3', ['FOR_USER_STATE: done', 'FOR_USER_ASK: none']],
+])('a task with a question open that is %s reaches its lead', async (_what, sid, says) => {
+  const id = await asked('Fence', sid)
+  if (Array.isArray(says)) { scripted(sid, says); expect(await askStatus(id, sid, Date.now() + 5_000)).toBe(true) } else expect((await report(id, sid, says)).status).toBe(200)
+  await derive(id)
+  const task = await getTask(id)
+  expect(waitsOnLead(task, leadId), JSON.stringify([task.phase, task.status_report, task.user_status])).toBe(true)
 }, 60_000)
 
 it('a new question replaces it; a completed task has nothing to ask; each says so on the card', async () => {
