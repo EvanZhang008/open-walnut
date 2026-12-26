@@ -15,7 +15,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { greysSome, type AckStays } from './ack-stay';
 import { backCount, clearPast, greyedCount, putBack } from './ack-stay-draw';
 import { focusPastClear } from './ack-stay-focus';
-import { noteReleased, type StayClear } from './ack-stay-release';
+import { noteCleared, type StayClear } from './ack-stay-release';
 import { CLEAR_ROWS, holdPastClear } from './keep-past-clear';
 import { cardsWithWords } from './stay-writing';
 
@@ -72,7 +72,7 @@ export function useClearAll({ on, listKey, m, drawn, setModel }: { on: boolean; 
     const { c, went } = goes(seen, staying);
     if (!went.stays.size) return;
     focusPastClear(from, new Set(c.ids));
-    noteReleased(c.ids, c.boxes);
+    noteCleared(c.ids, c.boxes);
     holdPastClear(from, new Set(c.ids));
     setCleared((was) => ({ key: listKey, m: more && was?.key === listKey ? { ...went, stays: new Map([...was.m.stays, ...went.stays]), presses: new Map([...was.m.presses, ...went.presses]) } : went }));
     setModel((now) => clearPast(now, new Set([...now.stays].filter(([id, s]) => seen.stays.get(id) !== s || c.next.stays.has(id)).map(([id]) => id))).next);

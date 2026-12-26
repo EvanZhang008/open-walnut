@@ -20,7 +20,7 @@ const SRC = path.resolve(__dirname, '../../../src')
 /** Module-level state no kept reading is keyed on, with why that is right. */
 const NOT_KEYED: Record<string, string> = {
   'core/org/reads-nothing.ts choiceInForce': 'threads_choice_reads_box: read by choiceLeftUnread, never by exchangesOf or a correction verdict',
-  'core/org/reads-nothing.ts requestsInForce': 'threads_request_response: read by ownWordsApart (what a decision is drawn from, and what his choice reads), never by exchangesOf or a correction verdict',
+  'core/org/reads-nothing.ts requestsInForce': 'threads_request_response: read by decisionPick and the boxes of a decision (what it is drawn from, and what his choice reads), never by exchangesOf or a correction verdict',
   'core/org/reads-nothing.ts statusInForce': 'threads_conversation_status: read by shownToHim and unreadReplies, never by a kept reading',
   'core/org/thread-view.ts hisByActs': 'the status rule handed in: read by shownToHim, never by a kept reading',
   'core/org/handed-work-read.ts readHandedWork': 'the handed work clock: read by the overdue rules, never by exchangesOf or a correction verdict',

@@ -39,9 +39,9 @@ import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } fro
 import { cardMessages, carriedNoteText, exchangesOf, hasNodeWords, hisOpener, holdingAckRead, isInterim, summaryAt, summaryUnread, toldWaits, unreadReplyOf } from './thread-view.js';
 import { descriptionOf, noteSeen, splitEarlier, summaryHost, type Described } from './thread-reply-view.js';
 import type { AckSeen } from './thread-answer-ack.js';
-import { askedAfterSummary, decisionApart, decisionEntryOf, decisionMessage, decisionPick, decisionsSaid, decisionWordsOf, inDecision, ownWordsApart, questionAt, type DecisionSaid, type DecisionShape } from './choice-reads.js';
+import { askedAfterSummary, decisionApart, decisionEntryOf, decisionMessage, decisionPick, decisionsSaid, decisionWordsOf, inDecision, questionAt, type DecisionSaid, type DecisionShape } from './choice-reads.js';
 import { standsIn } from './thread-text-stands.js';
-import { choiceReadsRead } from './reads-nothing.js';
+import { choiceReadsRead, eachMessageRead } from './reads-nothing.js';
 
 /** Every kind of box, for the guards that enumerate them (tests/web/thread-card-boxes.test.ts). */
 export const BOX_KINDS = ['answer', 'holding', 'waiting', 'update', 'opener', 'decision'] as const;
@@ -402,7 +402,7 @@ function withoutRepeats<M extends ViewMessage>(b: CardBoxes<M>, said: Said): Car
  * acknowledges (repeatsDecision, the sweep's rule as well). Pure.
  */
 export function boxesWithDecision<M extends ViewMessage>(b: CardBoxes<M>, parts: { question?: unknown; description?: string }, said: { title?: string; question?: string } = {}): CardBoxes<M> {
-  const decision = b.decision && !b.decision.messages.length && repeatsTitle(b.decision.text, said) ? (({ text: _said, ...rest }) => rest)(b.decision) : b.decision;
+  const decision = b.decision && (!b.decision.messages.length || eachMessageRead()) && repeatsTitle(b.decision.text, said) ? (({ text: _said, ...rest }) => rest)(b.decision) : b.decision;
   const kept = withoutRepeats(decision === b.decision ? b : { ...b, decision }, said);
   const says = !!parts.question || !!parts.description?.trim() || !!kept.decision?.text || !!kept.decision?.messages.length;
   return says ? kept : decisionTakesSummary(kept);
@@ -435,12 +435,8 @@ function asOneMessage<M extends ViewMessage>(boxes: CardBoxes<M>, one: DecisionS
   const all = [...boxes.open, ...boxes.earlier];
   const from = all.find((b) => its(b) && (b.messages.length || !one.under.length));
   const text = splitEarlier(one.text).head || one.text.trim();
-  // No box says them: the summary was written anew since, or never held them. The choices still stand under them, and what the
-  // box said till then is a message of its own over them, his choice no read of it (ownWordsApart).
-  if (!from && stands && boxes.decision) {
-    const { text: was, at } = boxes.decision;
-    return was?.trim() && !ownWordsApart(one, was) ? boxes : { ...boxes, decision: { ...boxes.decision, text, ...(was?.trim() ? { more: [{ at, text: was }] } : {}) } };
-  }
+  // The card has them nowhere else (its summary was written anew since, or never held them), or only a part: he chooses by them.
+  if (!from && stands && boxes.decision && eachMessageRead() && (!boxes.decision.text?.trim() || standsIn(boxes.decision.text, text))) return { ...boxes, decision: { ...boxes.decision, text } };
   if (!from || (!stands && all.filter(its).length < 2 && flat(from.text ?? '') === flat(one.text))) return boxes;
   const rest = (bs: CardBox<M>[]): CardBox<M>[] => bs.filter((b) => !its(b));
   if (stands && boxes.decision) return { decision: { ...(from.messages.length && !boxes.decision.messages.length ? from : boxes.decision), kind: 'decision', text, ack: null }, open: rest(boxes.open), earlier: rest(boxes.earlier) };
@@ -453,10 +449,12 @@ function boxesBefore<M extends ViewMessage>(t: BoxedThread<M>, card: CardView<M>
   // A box of its own by the one rule the server's read of his choice asks (decisionApart: a held ask, a
   // live letter or Board choice, one asked after its summary); with threads_choice_reads_box off, by
   // the caller's kind and askedAfterSummary, as before.
-  if (decision === 'after' || (decision && (choiceReadsRead() ? decisionApart(t) : askedAfterSummary(t)))) {
+  // So is one whose own message is what it says, another message being all the card has for it (decisionPick `own`).
+  const own = decision === true ? decisionPick(t, card)?.own : undefined;
+  if (own || decision === 'after' || (decision && (choiceReadsRead() ? decisionApart(t) : askedAfterSummary(t)))) {
     const b = boxesBefore(t, card, shared, false, now);
     // When it was asked: the task's ask by its place on the thread, the thread's own by its question.
-    const at = (t.heldAsk ? t.reportAsk?.at : questionAt(t)) ?? '';
+    const at = own?.at ?? (t.heldAsk ? t.reportAsk?.at : questionAt(t)) ?? '';
     return withoutRepeats({ ...b, decision: { key: 'decision', ackId: 'decision', kind: 'decision', messages: [], at, ack: null } }, decisionSaid(t, card));
   }
   const exchanges = exchangesOf({ ...t, messages: cardMessages(t, now) });

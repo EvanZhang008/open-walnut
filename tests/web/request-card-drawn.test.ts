@@ -98,6 +98,30 @@ describe.each([['every unread box has its own Acknowledge', true], ['only some d
     expect(host.querySelectorAll('[data-testid="org-answer-option"]').length).toBe(2)
   })
 
+  // Review of 2026-12-26: a question that came with no words of its own stood on its line and again under it.
+  it.each([['the answer before it is the message\'s own', 'Hurdles, for a start.', 40], ['the question itself is', ask.ask, 20]])('a question with no words of its own, after an answer, is said once: %s', async (_name, text, min) => {
+    const raw = thread([reply(1, 40, 'answer', 'Hurdles, for a start.'), reply(2, 20, 'ask', ask.ask, { from: 'ask', ...ask, options: ['A new net', 'Hurdles'] })], { state: 'needs', ...ask, needsAt: at(20), options: [{ label: 'A new net' }, { label: 'Hurdles' }] })
+    Object.assign(raw.messages[0]!, { answer: { text, at: at(min), part: true } })
+    await draw({ ...raw, id: `th-0a1b2c3d5f${min}` }, every)
+    // The card's own line under its name says the question too; the decision says it once.
+    const box = host.querySelector('.org-thread-box.is-decision')!.textContent!
+    expect(box.split(ask.ask).length - 1, box).toBe(1)
+    expect(box).not.toContain('Hurdles, for a start.')
+    expect(host.textContent!.split('Hurdles, for a start.').length - 1, host.textContent!).toBe(1)
+  })
+
+  it('his "ok, thanks" on the answer an open decision came after stands under that answer, over the decision, and waits for nothing', async () => {
+    const raw = thread([reply(1, 40, 'answer', 'Two hours of it, at noon.', { acted: { how: 'ack', at: at(30) } }), asks()], { state: 'needs', ...ask, needsAt: at(20), options: [{ label: 'A new net' }, { label: 'Hurdles' }], reply: 'Both stand in pots at the nursery.', replyAt: at(20) })
+    Object.assign(raw.messages[0]!, { answer: { text: 'Both stand in pots at the nursery.', at: at(20), part: true } })
+    const messages = [...raw.messages, { id: 'tm-0a1b2c3d4f05', at: at(30), text: 'ok, thanks', via: 'chat', reactsTo: { req: 1 } }]
+    await draw({ ...raw, id: 'th-0a1b2c3d5f77', messages }, every)
+    const said = host.textContent!
+    expect(said.split('ok, thanks').length - 1, said).toBe(1)
+    expect(said).not.toContain('No reply')
+    expect(said).toMatch(/What shade do the ferns get\?.*Acknowledged \u00b7 1.*ok, thanks.*Both stand in pots at the nursery\./)
+    expect(host.querySelector('[data-testid="org-thread-said-before"]')?.textContent, said).toContain('ok, thanks')
+  })
+
   // 2026-12-25: a letter's card showed two choices alone, its words folded away as acknowledged.
   it.each([
     ['a letter', { letter: { id: 'lt-ferns', task: 'task-garden', options: [{ id: 'o1', label: 'A new net' }, { id: 'o2', label: 'Hurdles' }] } }, 'org-thread-letter'],

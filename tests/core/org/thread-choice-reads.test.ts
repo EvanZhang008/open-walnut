@@ -384,4 +384,19 @@ describe('a decision with an answer before it and news after it, each a message 
       expect(m.replies.filter((x) => x.acted).map((x) => x.name)).toEqual(['A2'])
     })
   }
+
+  it('a first post the later summary says again is no words of the decision: his pick leaves it his to read', async () => {
+    const post = 'The tomatoes are a foot tall and leaning.', news = `${post}\nThe canes are in stock.`
+    const t = card('Canes are cheaper; spirals last longer.', true)
+    t.messages[0]!.replies[2]!.text = news
+    await seed([{ ...t, reply: news, opener: { id: 'rp-0000000c4090', text: post, at: at(0), from: 'node', by: NODE_BY, req: 2, round: 'A', replies: [{ id: 'rp-0000000c4090', name: 'A1', kind: 'answer', text: post, at: at(0), filedAt: at(0), from: 'opener' }] } }, other])
+    const says = (x: OrgThread) => status5Of(x as never, Date.now()).messages['rp-0000000c4090']
+    expect(says(await read())).toBe('read')
+    await choose('Bamboo canes')
+    closeThreadsDb()
+    const back = await read()
+    expect(says(back)).toBe('read')
+    expect((back.opener as unknown as { replies: ThreadReply[] }).replies[0]!.acted).toBeUndefined()
+    expect(boxes(back)).toContain('opener')
+  })
 })

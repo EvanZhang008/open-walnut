@@ -120,30 +120,28 @@ export function decisionEntryOf<M extends ViewMessage>(entries: readonly CardEnt
 }
 
 /**
- * `text`, which the decision's box would stand on, is another message than the decision `one`: the box says its own words
- * (thread-card-boxes.ts asOneMessage), and his choice leaves that other one, which has its own Acknowledge, his to read
- * (2026-12-25: an answer, and news written after the question, were read by it unseen). A question with no words of its own
- * stands on what came before it, unless the card draws each message by itself (eachMessageRead). Pure but for the switch.
- */
-export const ownWordsApart = (one: DecisionSaid, text: string): boolean =>
-  (eachMessageRead() || flat(one.text) !== flat(one.reply.ask ?? '')) && !standsIn(one.text, text) && !standsIn(text, one.text);
-
-/**
  * The ONE pick "what the decision of `t` is drawn from", for the server's read of his choice
  * (decisionBoxSeen) and for the sweep, which never counts the decision's own box as words to
  * acknowledge (thread-sweep.ts decisionOwn): the entry of `card` the box is (decisionEntryOf over the
  * decision's words, decisionWordsOf), with those words. An entry whose words the decision's own message
- * holds is it first (decisionMessage), and none when that message's own words stand in no entry (ownWordsApart); else null when the decision is a box of its own (decisionApart),
- * drawn from no entry. Pure.
+ * holds is it first (decisionMessage); else null when the decision is a box of its own (decisionApart),
+ * drawn from no entry.
+ *
+ * `own`: where the card draws each message by itself (eachMessageRead), and what the box would stand on is another message
+ * than the one that asks, the box is that message alone: its words, its time, no entry. So his choice leaves the other
+ * one, which has its own Acknowledge, his to read (2026-12-25: an answer, and news written after the question, were read
+ * by it unseen, and the answer was drawn twice). Pure but for the switch.
  */
-export function decisionPick<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape, card: Pick<CardView<M>, 'summary' | 'entries'>): { entry: CardEntry<M> | null; words: string | undefined } | null {
+export function decisionPick<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape, card: Pick<CardView<M>, 'summary' | 'entries'>): { entry: CardEntry<M> | null; words: string | undefined; own?: { at: string } } | null {
   const one = decisionMessage(t);
   const its = one && (card.entries ?? []).find((e) => e.kind === 'exchange' && !!e.exchange?.messages.length && inDecision(e.text, e.exchange.messages, one));
   if (its) return { entry: its, words: one.text.trim() };
   if (decisionApart(t)) return null;
   const words = decisionWordsOf(t, card)?.text.trim();
   const entry = decisionEntryOf(card.entries ?? [], words);
-  return { entry: one && entry && ownWordsApart(one, entry.text) ? null : entry, words };
+  const says = entry?.text ?? words ?? '';
+  if (one && eachMessageRead() && !(says && (standsIn(one.text, says) || standsIn(says, one.text)))) return { entry: null, words: one.text.trim(), own: { at: one.reply.at } };
+  return { entry, words };
 }
 
 /** An entry as its Acknowledge names it: its ack id (a node entry: its kind) and the time the card draws it; null for an exchange with nothing to name. Pure. */

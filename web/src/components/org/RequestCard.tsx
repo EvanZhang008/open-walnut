@@ -8,7 +8,7 @@
  * Which boxes it holds is request-runs.ts; each is still a box of the card, its words drawn by the boxes' own renderer
  * (`words`). While he looks nothing joins a card or leaves it (drawn-open.ts firstDrawn).
  */
-import { useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { Fragment, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -24,7 +24,7 @@ import { EachResponse } from './EachResponse';
 import { eachOf, eachWord, type Each } from './request-each';
 import { RunFold, requestLine, runName, useLine } from './request-folds';
 import type { RequestHead } from './request-runs';
-import { releasedBoxAt } from './ack-stay-release';
+import { clearedBox } from './ack-stay-release';
 import { besideOwn, ownWords } from './request-more-answers';
 import { acksOf } from './request-one-answer';
 import { AtPressRoot, BoxAloneContext, useBoxStay } from './stay-label';
@@ -337,11 +337,14 @@ function Responses({ b, pieces, t, now, tasks, words: draw, title, leave, read, 
 }
 
 /** What was said on the way to a decision, over it: each message with its status and its Acknowledge, as in a Request (2026-12-24: news over a decision had no key, and his choice left the card asking for it). */
-export function MessagesOver({ b, t, now, tasks, words, leave }: { b: Box; t: OrgThread; now: number; tasks: readonly Task[]; words: (b: Box) => ReactNode; leave: CardLeave }) {
+export function MessagesOver({ b, t, now, tasks, words, leave, his, bubble }: { b: Box; t: OrgThread; now: number; tasks: readonly Task[]; words: (b: Box) => ReactNode; leave: CardLeave; /** His short words on them (request-reactions.ts), each in its place by time, drawn by `bubble`. */ his: readonly OrgThreadMessage[]; bubble: (m: OrgThreadMessage) => ReactNode }) {
   const pieces = piecesOf(t, b).filter((x) => !x.own);
   const pressed = useAckStaysOf((m) => pieces.filter((x) => x.each.own && boxGreyed(m, t.id, x.each.own.id)).map((x) => x.key).join('\n')).split('\n');
   const folded = useReadAsDrawn(t.id, pieces, true, (x) => pressed.includes(x.key));
-  return <Responses b={b} pieces={pieces} t={t} now={now} tasks={tasks} words={words} leave={leave} read={NOT_READ} folded={folded} only={NOWHERE} apart />;
+  const from = (m: OrgThreadMessage | undefined): number => { const i = m ? pieces.findIndex((x) => x.p.at > m.at) : -1; return i < 0 ? pieces.length : i; };
+  // Those said before his first word, then each word of his with those said after it.
+  const run = (k: string, xs: Piece[]): ReactNode => xs.length > 0 && <Responses key={k} b={b} pieces={xs} t={t} now={now} tasks={tasks} words={words} leave={leave} read={NOT_READ} folded={folded} only={NOWHERE} apart />;
+  return <>{run('first', pieces.slice(0, from(his[0])))}{his.map((m, i) => <Fragment key={m.id}>{bubble(m)}{run('after', pieces.slice(from(m), i + 1 < his.length ? from(his[i + 1]) : pieces.length))}</Fragment>)}</>;
 }
 const NOWHERE = () => null;
 const NOT_READ = () => false;
@@ -367,7 +370,7 @@ function useReadAsDrawn(threadId: string, pieces: readonly Piece[], holds: boole
   const by = (x: Piece) => x.each.own?.id ?? x.key;
   for (const x of pieces) {
     if (greyed(x)) was.current.set(by(x), false);
-    else if (x.each.own && releasedBoxAt(threadId, x.each.own.id) !== null) was.current.set(by(x), true);
+    else if (x.each.own && clearedBox(threadId, x.each.own.id)) was.current.set(by(x), true);
     else if (!was.current.has(by(x))) was.current.set(by(x), holds && x.each.status === 'acknowledged');
   }
   return (x) => !!was.current.get(by(x)) && x.each.status === 'acknowledged';

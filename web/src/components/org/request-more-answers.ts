@@ -100,9 +100,7 @@ export function withMoreAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread
     drawn.push(text);
     put(b, r, text, readOf(id, r) ? { note: true } : {});
   }
-  // What a decision's box said before its own words took their place (core/org/thread-card-boxes.ts): what the thread keeps as a reply, or another box says, is drawn there.
-  if (boxes.decision?.more) mores.set(boxes.decision, [...(mores.get(boxes.decision) ?? []), ...boxes.decision.more.filter((r) => !drawn.some((d) => within(d, r.text)))]);
-  for (const [b, more] of mores) now.set(b, { ...b, more: more.length ? more.sort((x, y) => x.at.localeCompare(y.at)) : undefined });
+  for (const [b, more] of mores) now.set(b, { ...b, more: more.sort((x, y) => x.at.localeCompare(y.at)) });
   if (!now.size) return boxes;
   const nowOf = (b: Box): Box => now.get(b) ?? b;
   return { decision: boxes.decision && nowOf(boxes.decision), open: boxes.open.map(nowOf), earlier: boxes.earlier.map(nowOf) };

@@ -108,7 +108,7 @@ let requestsInForce: () => boolean = () => false;
 export function setEachMessageRead(fn: () => boolean): void {
   requestsInForce = fn;
 }
-/** The card draws each message by itself (threads_request_response): a decision that only asks never stands on the answer before it, and his choice reads no such answer (choice-reads.ts ownWordsApart). */
+/** The card draws each message by itself (threads_request_response): a decision that only asks never stands on the answer before it, and his choice reads no such answer (choice-reads.ts decisionPick `own`). */
 export const eachMessageRead = (): boolean => requestsInForce();
 
 /**

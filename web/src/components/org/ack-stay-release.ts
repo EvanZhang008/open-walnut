@@ -47,6 +47,17 @@ export function noteReleased(ids: readonly string[], boxes: ReadonlyArray<readon
   letGoOf(ids);
 }
 
+/** The boxes his own Clear all let go, by when: a clock's release folds no message he reads in a card that stays (2026-12-26). */
+const cleared = new Map<string, number>();
+/** noteReleased, at his Clear all. */
+export function noteCleared(ids: readonly string[], boxes: ReadonlyArray<readonly [string, string]>, now: number = performance.now()): void {
+  for (const [id, at] of cleared) if (now - at > RELEASE_MS) cleared.delete(id);
+  for (const [id, ack] of boxes) cleared.set(boxKey(id, ack), now);
+  noteReleased(ids, boxes, now);
+}
+/** His Clear all let this box go just now. */
+export const clearedBox = (threadId: string, ackId: string): boolean => performance.now() - (cleared.get(boxKey(threadId, ackId)) ?? -Infinity) <= RELEASE_MS;
+
 /** When the timer let this box of a card go lately, else null. */
 export function releasedBoxAt(threadId: string, ackId: string): number | null {
   prune(performance.now());

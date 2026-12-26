@@ -101,6 +101,7 @@ import { holdsUnread, MessagesOver, RequestAsked, type Heads } from './RequestCa
 import { KeptRequestRow } from './request-row-kept';
 import { besideOwn, ownWords } from './request-more-answers';
 import { acksOf, requestBoxes } from './request-one-answer';
+import { isWord } from './request-reactions';
 import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
 import { RunLine, requestLine, requestsName, FoldLate, useFoldAway, useLines, usePinnedName, LinesProvider } from './request-folds';
 import { headOfBox, inAskedOrder, looseHead, requestHeads, runOfBox, runsOf, runAt } from './request-runs';
@@ -190,11 +191,14 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const description = words || (own && b.live) ? <RowWords t={t} text={words ?? ''} source={source} live={own && !!b.live} /> : null;
   // On an old card (closed or acknowledged) a message of his that is only the title draws no bubble while the box says more (bubblesOf).
   const leads = bubblesOf(b.messages, t, !!parts.question || !!description);
-  const lead = !leads.length ? null : heads ? <RequestAsked bubbles={leads} heads={heads} t={t} now={now} onShow={onShow} /> : leads.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />);
+  // His short words on what it answered stand after it, not with his question.
+  const after = heads && b.more ? leads.filter(isWord) : [];
+  const asked = (bubbles: readonly OrgThreadMessage[]) => <RequestAsked bubbles={bubbles} heads={heads!} t={t} now={now} onShow={onShow} />;
+  const lead = !leads.length ? null : heads ? asked(after.length ? leads.filter((m) => !after.includes(m)) : leads) : leads.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />);
   // What it answered him before it asked (request-more-answers.ts).
   const more = b.more ? besideOwn(b) : null;
   // The picture is of the decision: what was said on the way to it has the status it has now, or one he acknowledged since still said "Needs you".
-  const answers = !more ? null : heads ? <MessagesOver b={b} t={t === live ? t : { ...t, status5: (live as { status5?: unknown }).status5 } as OrgThread} now={now} tasks={tasks} words={drawWords} leave={leave} /> : <MoreResponses list={[...more.before, ...more.after]} t={t} now={now} words={drawWords} />;
+  const answers = !more ? null : heads ? <MessagesOver b={b} t={t === live ? t : { ...t, status5: (live as { status5?: unknown }).status5 } as OrgThread} now={now} tasks={tasks} words={drawWords} leave={leave} his={after} bubble={(m) => asked([m])} /> : <MoreResponses list={[...more.before, ...more.after]} t={t} now={now} words={drawWords} />;
   // In a Request they are its own row over the decision, with his words: his choice greys the decision and none of them (2026-12-25: one he had not read greyed with it, its Acknowledge gone).
   const over = heads && answers ? <li className="org-thread-box is-request is-answer" data-testid="org-thread-said-before" {...(grey && !holdsUnread(t, b, () => false) ? { 'data-grey': '' } : {})}><div className="org-request-asked">{lead}{answers}</div></li> : null;
   const says = !!parts.question || !!description || !!lead;

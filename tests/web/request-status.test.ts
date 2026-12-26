@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cardView, listedForHim, setChoiceReadsRead, setEachMessageRead, setHoldingAckRead, setReadsNothingRead } from '../../src/core/org/thread-view'
 import { decisionBoxSeen, decisionPick } from '../../src/core/org/choice-reads'
+import { decisionRepeats } from '../../src/core/org/thread-card-boxes'
 import { standsIn } from '../../src/core/org/thread-text-stands'
 import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
 import { setReplyTag } from '../../src/core/org/reply-card-switch'
@@ -122,15 +123,39 @@ describe('unread words under a Request', () => {
     }
   })
 
-  it('with each message not drawn by itself, a question with no words of its own stands on the answer before it, as it did, and one with words has that answer over them', () => {
+  it('the decision says its own time, with news said after it and with no summary at all', () => {
+    const first = said('answer', 3, 'In May, after the last frost.', ['ack', 5])
+    const ask = said('ask', 100, 'The north bed is dry already.', undefined, { from: 'ask', ask: 'Which bed first?', askId: 'ak-1', options: ['North', 'South'] })
+    for (const [news, summary] of [[[said('update', 120, WARM)], { reply: WARM, replyAt: at(120) }], [[], { reply: undefined, replyAt: undefined }]] as const) {
+      const t = thread([his('beds', 1, 1, [first, ask, ...news])], { state: 'needs', needsAt: at(100), ask: 'Which bed first?', askId: 'ak-1', options: [{ id: 'o1', label: 'North' }, { id: 'o2', label: 'South' }], ...summary })
+      expect(drawn(t).decision).toMatchObject({ text: 'The north bed is dry already.', at: at(100) })
+      expect(inTime(t).find((c) => c.b!.kind === 'decision')!.at).toBe(at(100))
+    }
+  })
+
+  it('a first post the summary says again, not the decision, is his to read: his choice leaves it', () => {
+    const post = 'The soil is warm enough by the wall.'
+    const ask = said('ask', 100, 'The north bed is dry already.', undefined, { from: 'ask', ask: 'Which bed first?', askId: 'ak-1', options: ['North', 'South'] })
+    const news = `${post}\nThe beans are in.`
+    const t = thread([his('beds', 1, 50, [ask, said('update', 120, news)], { readsNothing: true })], { state: 'needs', needsAt: at(100), ask: 'Which bed first?', askId: 'ak-1', options: [{ id: 'o1', label: 'North' }, { id: 'o2', label: 'South' }], reply: news, replyAt: at(120),
+      opener: { id: 'rp-post00000000', from: 'node', by: 'agent', at: at(0), text: post, req: 90, round: 'A', replies: [{ id: 'rp-post00000000', name: 'A1', at: at(0), filedAt: at(0), kind: 'answer', text: post, from: 'opener' }] } })
+    expect(decisionRepeats(t as never, cardView(t as never, NONE, { reply: true }))).toEqual([])
+    expect(drawn(t).lines.filter((x) => x.text === post).map((x) => x.key)).toEqual([true])
+  })
+
+  it('with threads_request_response off, a decision is drawn and read as before: on the summary, or the answer before it', () => {
     setEachMessageRead(() => false)
     try {
-      for (const [words, box] of [['Which bed first?', [answered.text, []]], ['The north bed is dry already.', ['The north bed is dry already.', [answered.text]]]] as const) {
-        const ask = said('ask', 100, words, undefined, { from: 'ask', ask: 'Which bed first?', askId: 'ak-1', options: ['North', 'South'] })
-        const t = thread([his('beds', 1, 1, [answered, ask], { answer: { text: answered.text, at: answered.at, part: true } })], { state: 'needs', needsAt: at(100), ask: 'Which bed first?', askId: 'ak-1', options: [{ id: 'o1', label: 'North' }, { id: 'o2', label: 'South' }], reply: undefined, replyAt: undefined })
-        const says = (b: { text?: string; more?: Array<{ text: string }> }) => [b.text, (b.more ?? []).map((r) => r.text)]
-        expect(says(boxesOfCard(t as never, cardView(t as never, NONE, { reply: true }), NONE, true, NOW).decision!)).toEqual(box)
-        expect(inTime(t, false).map((c) => says(c.b!))).toEqual([box])
+      const first = said('answer', 3, MAY)
+      const ask = said('ask', 100, 'The north bed is dry already.', undefined, { from: 'ask', ask: 'Which bed first?', askId: 'ak-1', options: ['North', 'South'] })
+      const asked = (news: Said[], summary: object) => thread([his('beds', 1, 1, [first, ask, ...news], { answer: { text: MAY, at: at(3), part: true } })], { state: 'needs', needsAt: at(100), ask: 'Which bed first?', askId: 'ak-1', options: [{ id: 'o1', label: 'North' }, { id: 'o2', label: 'South' }], ...summary })
+      for (const [t, says, seen] of [
+        [asked([said('update', 120, WARM)], { reply: WARM, replyAt: at(120) }), WARM, { id: 'description', at: at(120) }],
+        [asked([], { reply: undefined, replyAt: undefined }), MAY, { id: 'tm-beds', at: at(3) }],
+      ] as const) {
+        const b = boxesOfCard(t as never, cardView(t as never, NONE, { reply: true }), NONE, true, NOW).decision!
+        expect([b.text, b.more]).toEqual([says, undefined])
+        expect(decisionBoxSeen(t as never, NONE)).toEqual(seen)
       }
     } finally { setEachMessageRead(() => true) }
   })

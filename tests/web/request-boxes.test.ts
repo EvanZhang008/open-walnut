@@ -391,9 +391,32 @@ describe('the boxes of a card drawn as Requests', () => {
   })
 
   it('of a question and his "ok, thanks" with one answer: the answer once, and his word in its box', () => {
-    const t = thread(msg('m1', 9), { ...msg('m2', 10), reactsTo: { id: 'm1' } })
-    const thanks = { ...box('m2', at(10), 'Ten.', at(12)), messages: [{ id: 'm2', at: at(10), text: 'ok', reactsTo: { id: 'm1' } }] }
-    expect(said(requestBoxes(boxes([box('m1', at(9), 'Ten.', at(12)), thanks]), t))).toEqual([['m1+m2', 'Ten.']])
+    const [a, w] = [{ ...msg('m1', 9), req: 1 }, { ...msg('m2', 10), text: 'ok', reactsTo: { req: 1 } }]
+    const t = thread(a, w), thanks = { ...box('m2', at(10), 'Ten.', at(12)), messages: [w] }
+    expect(said(requestBoxes(boxes([{ ...box('m1', at(9), 'Ten.', at(12)), messages: [a] }, thanks]), t))).toEqual([['m1+m2', 'Ten.']])
+  })
+
+  // Review of 2026-12-26: each word is placed by itself, two in a row share a box of the card.
+  const word = (id: string, h: number, req: number, extra: object = {}) => ({ ...msg(id, h), text: `thanks ${id}`, reactsTo: { req }, ...extra })
+  const ask = (id: string, h: number, req: number) => ({ ...msg(id, h), req })
+  const quiet = (...ms: Array<{ id: string; at: string }>) => ({ ...box(ms[0]!.id, ms[0]!.at, null, ms[0]!.at, true), messages: ms })
+  const holds = (ms: unknown[], open: unknown[], decision: unknown = null) => {
+    const b = requestBoxes({ decision, open, earlier: [] } as never, thread(...ms))
+    return [...(b.decision ? [b.decision] : []), ...b.open].map((x) => x.messages.map((m) => m.id).join('+'))
+  }
+  it('two words in a row, on two Requests, stand each in its own; a question that waits in their box stays', () => {
+    const [a, b, c] = [ask('m1', 9, 1), ask('m2', 10, 2), ask('m5', 15, 3)], [x, y] = [word('m3', 13, 1), word('m4', 14, 2, { re: 'm2' })]
+    const answered = [{ ...box('m1', at(9), 'Ten.', at(11)), messages: [a] }, { ...box('m2', at(10), 'Two.', at(12)), messages: [b] }]
+    expect(holds([a, b, x, y], [...answered, quiet(x, y)])).toEqual(['m1+m3', 'm2+m4'])
+    expect(holds([a, b, x, y, c], [...answered, quiet(x, y, c)])).toEqual(['m1+m3', 'm2+m4', 'm5'])
+  })
+  it('a word said in no box is about what he had asked before it: what he asks next in that Request is no home of it', () => {
+    const [a, x, b] = [ask('m1', 9, 1), word('m2', 12, 1), ask('m3', 13, 1)]
+    expect(holds([a, x, b], [{ ...box('m1', at(9), 'Ten.', at(11)), messages: [a] }, quiet(x), { ...box('m3', at(13), 'Two.', at(14)), messages: [b] }])).toEqual(['m1+m2', 'm3'])
+  })
+  it('a word on the answer an open decision of its Request stands under is in that box', () => {
+    const [a, x] = [ask('m1', 9, 1), word('m2', 12, 1)]
+    expect(holds([a, x], [quiet(x)], { ...box('m1', at(9), 'Which bed?', at(13)), kind: 'decision', ack: null, messages: [a] })).toEqual(['m1+m2'])
   })
 
   it('what he writes after his "ok, thanks" is still under the question, whichever name its box has', () => {
