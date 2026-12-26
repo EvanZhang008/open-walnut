@@ -337,6 +337,8 @@
   .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta > .org-thread-box-end:has(> .thread-ack-stay-label) { position: static; }
   .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label { position: absolute; inset: 9px auto auto 14px; transform: none; margin: 0; }
   .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta > .org-thread-box-end:has(> .org-thread-box-menu) > .thread-ack-stay-label { top: 5px; }
+  /* The hidden status's room holds "Clear all" and no more: with what it clears said too, at 388 px and over, it lay on the row's time (2026-12-26). */
+  .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta .thread-ack-stay-more { display: none; }
   /* He reads what he chose there ("Chose <option>", as on a wide card): the words have the row's first line, cut with an ellipsis at its
      end when the option's name is longer. The room before the time is the hidden status's: words that end before the time leave it in
      sight (stay-label.tsx marks them `data-stay-fits`); longer ones stood over it (2026-12-24: 10 px), so the time gives way to them:
