@@ -163,6 +163,9 @@ final class ThreadsWalkUITests: XCTestCase {
         if toCard(D.long) { typeAReply() }
         measure()
 
+        // Before the whole card is acknowledged: that one rightly leaves Needs you while he is away.
+        if toChat("left-for-the-chat") { backToThreads("back-on-threads") }
+
         if toCard(D.boat) {
             let all = card(D.boat).buttons["org.thread.ackAll"].firstMatch
             if bring(all, "acknowledge-all-replies") {
@@ -170,8 +173,6 @@ final class ThreadsWalkUITests: XCTestCase {
                 press(all, on: D.boat, "whole-card")
             }
         }
-
-        if toChat("left-for-the-chat") { backToThreads("back-on-threads") }
 
         if toCard(D.long) {
             let line = card(D.long).buttons["org.thread.boxes.earlier"].firstMatch
