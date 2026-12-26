@@ -423,7 +423,8 @@ for (const w of WIDTHS) {
     // Words that only told how the work goes ask nothing: one line in their place, and a press shows them.
     await cardN(card, 1).getByTestId('org-thread-box-line').click()
     if (await cardN(card, 1).getByTestId('org-request-read').count()) await cardN(card, 1).getByTestId('org-request-read').click()
-    expect((await words(1)).map((x) => x.trim())).toEqual(['It does: the float falls, and the spare starts within a minute.'])
+    // The last answer is for both, and stands with the second: the first says so under what it was told on the way.
+    expect((await words(1)).map((x) => x.trim())).toEqual(['It does: the float falls, and the spare starts within a minute.', 'Answered with Request 2'])
     expect((await words(2)).map((x) => x.trim())).toEqual(['The float is wired.', 'The mail is tested.', 'The new pump runs, and the old one stays as a spare. Both switch over by themselves.'])
     await cardN(card, 2).getByTestId('org-request-read').click()
     await expect(cardN(card, 2)).toContainText('The controller sends one mail when the spare starts.')
@@ -556,7 +557,10 @@ for (const w of WIDTHS) {
     // Done with or still at work, one line; the one to read, whole.
     expect(await card.locator('[data-request]').evaluateAll((els) => els.map((el) => `${el.getAttribute('data-n')}${el.hasAttribute('data-folded') ? '' : ' whole'}`))).toEqual(['1', '2', '3', '4', '5 whole', '6'])
     // Request 4 only heard how the work goes: nothing for him to read, so Acknowledged.
-    for (const n of [1, 2, 3, 4]) await expect(word(card, n), `Request ${n}`).toHaveText('Acknowledged')
+    for (const n of [1, 3, 4]) await expect(word(card, n), `Request ${n}`).toHaveText('Acknowledged')
+    // Nothing was said to him in Request 2 and it waits for nothing: no word (2026-12-26: "Acknowledged" stood over nothing).
+    await expect(word(card, 2)).toHaveCount(0)
+    await expect(cardN(card, 2)).not.toContainText('No reply')
     await expect(word(card, 6)).toHaveCount(0)
     await expect(cardN(card, 6)).toContainText('No reply yet')
     await expect(cardN(card, 5).getByTestId('org-request-state')).toHaveText('Needs you')
