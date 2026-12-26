@@ -389,6 +389,29 @@ describe('leak-scan CLI', () => {
     }
   })
 
+  // 2026-12-26: 28 of about 6,000 CI browser reports read as leaks, every hit inside a screenshot's base64.
+  it('reads no word out of an image embedded as base64, and everything around it still', () => {
+    const dir = tmp()
+    try {
+      const pixels = `${'Ab3d'.repeat(300)}/QXZ/${'x7Yz'.repeat(300)}==`
+      const scan = (text: string) => {
+        fs.writeFileSync(path.join(dir, 'report.json'), text)
+        const hits: number[] = []
+        scanPaths(rules(), [path.join(dir, 'report.json')], { onHit: (h: { offset: number }) => hits.push(h.offset) })
+        return hits
+      }
+      for (const magic of ['iVBORw0KGgo', '/9j/', 'UklGR']) {
+        expect(scan(`{"body":"${magic}${pixels}"}`), magic).toEqual([])
+        const after = `{"body":"${magic}${pixels}","text":"zorblax"}`
+        expect(scan(after), magic).toEqual([after.indexOf('zorblax')])
+      }
+      expect(scan(`Quanta iVBORw0KGgo${pixels} Fizzle`)).toEqual([])
+      // Not an image, or too short to be one: read as before.
+      expect(scan(`{"body":"${pixels}"}`)).toHaveLength(1)
+      expect(scan('{"body":"iVBORw0KGgo/QXZ/"}')).toHaveLength(1)
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+
   it('opens .gz files, skips symlinks, and fails when it scanned too few files', () => {
     const dir = tmp()
     try {

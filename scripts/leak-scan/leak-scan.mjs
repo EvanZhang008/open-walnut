@@ -30,10 +30,18 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { binaryHits, decodeRules, loadRules, printableRuns, runOffset, scanText } from './core.mjs'
+import { RUN_BREAK, binaryHits, decodeRules, loadRules, printableRuns, runOffset, scanText } from './core.mjs'
 
 const CHUNK = 32 * 1024 * 1024
 const OVERLAP = 4096
+/**
+ * An image inside a text file as base64 (a Playwright report holds its screenshots so). Its letters
+ * are pixels: a word found in them is chance (2026-12-26: 32 hits in 28 of about 6,000 CI browser
+ * reports, every one inside a screenshot), and no text in the picture could be read there anyway.
+ */
+const EMBEDDED_IMAGE = /(?<![A-Za-z0-9+/])(?:iVBORw0KGgo|\/9j\/|UklGR)[A-Za-z0-9+/]{1000,}={0,2}/g
+/** The text with each embedded image blanked (no phrase spans it), every other character at the offset it had. */
+export const withoutImages = (text) => text.replace(EMBEDDED_IMAGE, (m) => RUN_BREAK.repeat(m.length))
 const MAX_DEPTH = 3
 // a temp dir carries its scan's pid, so a later run can tell a killed scan's leftovers
 const TMP_PREFIX = 'leak-scan-'
@@ -150,7 +158,7 @@ function scanFile(rules, file, shown, report, seen) {
         text = runs.text
         hits = binaryHits(rules, runs).map((h) => ({ ...h, at: pos + runOffset(runs, h.offset) }))
       } else {
-        text = buf.toString('latin1')
+        text = withoutImages(buf.toString('latin1'))
         hits = scanText(rules, text).map((h) => ({ ...h, at: pos + h.offset }))
       }
       for (const h of hits) if (h.at < keepBelow) report(shown, h, text)
