@@ -703,7 +703,7 @@ struct OrgThreadBoxRow: View {
                 if let choices { choices }
                 if ownAnswer(k) {
                     Button { pressReply(k) } label: { WalnutOptionLabel(label: Self.ownAnswerLabel) }
-                        .buttonStyle(.walnut(.option(recommended: choices == nil && choseWord == nil)))
+                        .buttonStyle(.walnut(.option(recommended: choseWord == nil ? choices == nil : choseWord == OrgStatusWords.replied)))
                         .accessibilityLabel(OrgThreadBoxes.replyLabel(box))
                         .accessibilityIdentifier("org.thread.option.own")
                         .modifier(OrgChoiceAnswered(answer: choseWord, label: Self.ownAnswerLabel, taken: choseWord == OrgStatusWords.replied))

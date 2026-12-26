@@ -232,8 +232,8 @@ describe('the phone\'s cards take the button family (2026-11-21, the user: "2 is
 
   it('options are rows, and each card has at most one blue key', () => {
     expect(ask).toMatch(/WalnutOptionLabel\(label: o\.label, detail: o\.detail, recommended: o\.recommended == true\)\s*\}\s*\.buttonStyle\(\.walnut\(\.option\(recommended: o\.recommended == true\)\)\)/);
-    // A decision he answered keeps its rows, none filled: the one he took is ringed (OrgChoiceAnswered).
-    expect(card).toMatch(/WalnutOptionLabel\(label: o\.label, detail: o\.detail, recommended: o\.recommended == true\)\s*\}\s*\.buttonStyle\(\.walnut\(\.option\(recommended: o\.recommended == true && answered == nil\)\)\)/);
+    // Before he picks no row of a decision is filled, the recommended one says so by its word alone; the one he took is filled, with its tick (OrgChoiceAnswered).
+    expect(card).toMatch(/WalnutOptionLabel\(label: o\.label, detail: o\.detail, recommended: o\.recommended == true\)\s*\}\s*\.buttonStyle\(\.walnut\(\.option\(recommended: o\.id == taken\)\)\)/);
     // One main action: an approval's Review; a thread's Acknowledge, only on a card with no choices.
     expect(ask.match(/\.walnut\(\.primary/g)).toHaveLength(1);
     expect(ask).toMatch(/Button\("Review"\)[^\n]*\n\s*\.buttonStyle\(\.walnut\(\.primary, size: \.small\)\)/);

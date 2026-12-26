@@ -2350,7 +2350,8 @@ struct OrgThreadCard: View {
     @ViewBuilder
     private var optionButtons: some View {
         if waitsOnHim, canFollowUp, !choices.isEmpty {
-            // Each a row of its own, full width; the recommended one filled in the accent (the family's option).
+            // Each a row of its own, full width. All alike but for the word on the recommended one: only the one
+            // he took is filled (2026-12-25, a filled one read as chosen before he chose).
             let answered = choicesStay ? choseWhereChoices : nil
             let taken = answered.flatMap { w in
                 let named = choices.filter { OrgAckStay.choseWord($0.label) == w }.map(\.id)
@@ -2361,7 +2362,7 @@ struct OrgThreadCard: View {
                     Button { pick(o) } label: {
                         WalnutOptionLabel(label: o.label, detail: o.detail, recommended: o.recommended == true)
                     }
-                    .buttonStyle(.walnut(.option(recommended: o.recommended == true && answered == nil)))
+                    .buttonStyle(.walnut(.option(recommended: o.id == taken)))
                     .disabled(answered == nil && (busy || pickedKey == choicesKey))
                     .accessibilityIdentifier("org.thread.option.\(o.id)")
                     .modifier(OrgChoiceAnswered(answer: answered, label: o.label, taken: o.id == taken))

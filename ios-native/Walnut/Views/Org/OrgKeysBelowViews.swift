@@ -35,7 +35,7 @@ struct OrgConversationStatus: View {
 }
 
 /// An option of a decision he answered (`answer`, "Chose <label>" or "Replied"; nil: still his to
-/// make), where it stood and as tall: the one he took ringed with a check, the others faded.
+/// make), where it stood and as tall: the one he took filled (its row's own style) with a check, the others faded.
 struct OrgChoiceAnswered: ViewModifier {
     let answer: String?
     let label: String
@@ -45,13 +45,12 @@ struct OrgChoiceAnswered: ViewModifier {
     func body(content: Content) -> some View {
         if let answer {
             content
-                .overlay {
-                    if taken { WalnutButtonStyle.optionShape.strokeBorder(Theme.secondaryOnCard, lineWidth: 1.5) }
-                }
                 .overlay(alignment: .topTrailing) {
                     if taken {
                         Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(Color(uiColor: .systemBackground), Theme.secondaryOnCard)
+                            .foregroundStyle(Color(uiColor: .systemBackground), Color(uiColor: .label))
+                            // Off the filled row it overlaps.
+                            .background(Color(uiColor: .systemBackground), in: Circle().inset(by: -1.5))
                             .offset(x: 4, y: -6)
                     }
                 }
@@ -66,7 +65,8 @@ struct OrgChoiceAnswered: ViewModifier {
     }
 }
 
-/// Follows whether any of these drafts holds words or pictures, so the card itself is not drawn at each key he types.
+/// Follows whether any of these drafts holds words or pictures of his no one has taken yet (a send on its way
+/// among them: what they were begun for stays fixed until it is answered), so the card itself is not drawn at each key he types.
 struct OrgDraftWatch: View {
     let keys: [String]
     /// On show, and each time it fills or empties.
