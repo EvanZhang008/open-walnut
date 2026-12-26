@@ -33,7 +33,8 @@ beforeAll(async () => {
   const thread = { id: 'th-0000000ac901', title: 'The old alarm', titled: true, state: 'answered', createdAt: ago(90), updatedAt: ago(4), messages: [
     asked('11', 1, 80, 'Can the old alarm go off?', { asks: 'Can the old alarm go off?', replies: [said(70, 'Not yet, wait one more night.')] }),
     asked('12', 2, 60, 'Did the roses freeze?', { asks: 'Did the roses freeze?', replies: [said(4, 'No, they are fine.')] }),
-    asked('13', 3, 30, 'and who hears the bell', { sameAs: 'tm-0000ac11' }),
+    // Marked as every message of his is since each needs an answer of its own Request (request-groups.ts answerStands); an older one is not held to it.
+    asked('13', 3, 30, 'and who hears the bell', { sameAs: 'tm-0000ac11', ownAnswer: true }),
   ] }
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   await fs.mkdir(dir, { recursive: true })
@@ -46,14 +47,16 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(async () => { await stopServer() })
 
-it('an answer to what he asked in the second Request leaves the open question of the first waiting', async () => {
+it('a summary written after what he asked in the second Request leaves the open question of the first waiting', async () => {
   const id = 'th-0000000ac901'
   expect((await read(id)).status5.unanswered).toEqual(['tm-0000ac13'])
   await store.fileThreadMessage(leadId, { text: 'and the tulips', via: 'follow-up', at: new Date().toISOString(), threadId: id, re: 'tm-0000ac12' } as never)
   await new Promise((r) => setTimeout(r, 5))
   await store.patchThread(leadId, id, { reply: 'The tulips are fine too.', state: 'answered' } as never, `task:${leadId}`)
   const t = await read(id)
-  expect(t.status5.unanswered, JSON.stringify(t, null, 1)).toEqual(['tm-0000ac13'])
+  // The summary names neither of the two that wait, so it answers neither (unnamed-answer.ts; unanswered-live.test.ts has the answer that names one).
+  const tulips = t.messages.find((m) => m.text === 'and the tulips')!.id
+  expect(t.status5.unanswered, JSON.stringify(t, null, 1)).toEqual(['tm-0000ac13', tulips])
   // And the card draws it as waiting: it had one box with the question answered after it, and was cut out as waiting for nothing.
   // Loaded only now: the page's modules put their own reading of the switches in place of the server's.
   const { requestPageBoxes, requestSwitches } = await import('../helpers/request-page.js')

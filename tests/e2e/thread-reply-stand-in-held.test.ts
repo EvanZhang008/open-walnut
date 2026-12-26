@@ -180,14 +180,15 @@ describe('a reply on a thread, held for the end of its owner\'s turn, goes out a
     }, 180_000)
   }
 
-  it('control: a task\'s reply held the same way is released as a task\'s send, which opens the completed task again, as before', async () => {
+  it('control: a task\'s reply held the same way is released as the send it was, as the same reply to an idle owner goes: it opens no completed task again', async () => {
     const owner = await ownerBelow('Order the seed trays, lot 9')
     const r = await heldThenReleased(owner, { 'x-walnut-caller-sid': plan.sid }, 'Lot 9 of the trays came in short')
     expect(r.delivery?.by).toBe(`task:${plan.taskId}`)
     expect(r.delivery).not.toHaveProperty('standIn')
     expect(r.row).not.toHaveProperty('standIn')
-    expect(r.sources).toContain('api-agent')
-    expect(r.phase).not.toBe('COMPLETE')
+    expect(r.sources).toContain('agent')
+    expect(r.sources.filter((s) => sendSourceReopensTerminal(s))).toEqual([])
+    expect(r.phase).toBe('COMPLETE')
   }, 180_000)
 
   it('a stand-in\'s reply and an agent\'s that wait together go as two messages: one row names one writer', async () => {
