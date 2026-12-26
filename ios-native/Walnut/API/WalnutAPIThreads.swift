@@ -539,6 +539,14 @@ enum OrgThreadEdit: Equatable {
         }
     }
 
+    /// It says he has read something, and nothing else.
+    var onlyReads: Bool {
+        switch self {
+        case .acknowledge, .ackAnswer, .ackHeld, .ackAnswers: return true
+        case .reopen, .snooze, .watch, .watchAt, .describe, .unack: return false
+        }
+    }
+
     var body: [String: AnyEncodable] {
         switch self {
         case .acknowledge: return ["close": AnyEncodable("acked")]

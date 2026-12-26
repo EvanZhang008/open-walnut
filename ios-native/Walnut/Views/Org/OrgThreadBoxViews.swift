@@ -661,7 +661,18 @@ struct OrgThreadBoxRow: View {
         if box.shared {
             Text("One reply to this and another thread").font(.caption).foregroundStyle(Theme.secondaryOnCard)
         }
-        if let choices { choices }
+        if choices != nil || ownAnswer(k) {
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                if let choices { choices }
+                if ownAnswer(k) {
+                    Button { pressReply(k) } label: { WalnutOptionLabel(label: Self.ownAnswerLabel) }
+                        .buttonStyle(.walnut(.option(recommended: choices == nil && choseWord == nil)))
+                        .accessibilityLabel(OrgThreadBoxes.replyLabel(box))
+                        .accessibilityIdentifier("org.thread.option.own")
+                        .modifier(OrgChoiceAnswered(answer: choseWord, label: Self.ownAnswerLabel, taken: choseWord == OrgStatusWords.replied))
+                }
+            }
+        }
         OrgConversationFoot {
             belowStatus(k)
         } keys: {
@@ -671,6 +682,11 @@ struct OrgThreadBoxRow: View {
                     .buttonStyle(.walnut(.tool, size: .small))
                     .accessibilityLabel(OrgThreadBoxes.replyLabel(box))
                     .accessibilityIdentifier("org.thread.box.reply")
+                    // Beside his own answer's row it would be the same key twice; its room is kept, so nothing
+                    // moves when he chooses.
+                    .opacity(asksOwnAnswer(k) ? 0 : 1)
+                    .allowsHitTesting(!asksOwnAnswer(k))
+                    .accessibilityHidden(asksOwnAnswer(k))
             }
             // Pressed, it keeps its room for the visit (its Undo stands there once filed), so Reply never
             // slides to where he just pressed.
@@ -753,6 +769,12 @@ struct OrgThreadBoxRow: View {
         default: return nil
         }
     }
+
+    /// The last of a decision's choices, or its only one: his own words (2026-12-25, the user: "like Claude
+    /// Code, it gives me a few options, and the last one is where I write; sometimes there is no option").
+    static let ownAnswerLabel = "Write your own answer\u{2026}"
+    private func ownAnswer(_ k: OrgBoxBelow) -> Bool { box.kind == .decision && k.canReply && !earlier && !k.closed }
+    private func asksOwnAnswer(_ k: OrgBoxBelow) -> Bool { ownAnswer(k) && choseWord == nil }
 
     private func pressReply(_ k: OrgBoxBelow) {
         list?.hold(card: row)

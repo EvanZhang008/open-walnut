@@ -1800,7 +1800,7 @@ struct OrgThreadCard: View {
                 // Each conversation with its own status, choices, Reply and Acknowledge at its bottom.
                 OrgThreadBoxStack(thread: t, boxes: b, name: name, now: now, busy: busy,
                                   taskOf: handedTask, onEdit: onEdit, onWhole: onWhole,
-                                  choices: b.decision != nil ? AnyView(optionButtons) : nil, live: live,
+                                  choices: b.decision != nil && drawsChoices ? AnyView(optionButtons) : nil, live: live,
                                   stayedBoxes: ackStayedBoxes, fadingBoxes: ackFadingBoxes,
                                   followedBoxes: ackFollowedBoxes, choseWord: choseWhereChoices, below: boxBelow,
                                   merges: mergesDrawn.map { .init(lines: $0, undone: undoneChanges, busy: busy, onUndo: onUndoChange) })
@@ -1810,7 +1810,7 @@ struct OrgThreadCard: View {
                 let fields = boxFieldsOn ? OrgThreadBoxes.inputBoxes(b).map(\.key) : []
                 OrgThreadBoxStack(thread: t, boxes: b, name: name, now: now, busy: busy,
                                   taskOf: handedTask, onEdit: onEdit, onWhole: onWhole,
-                                  choices: b.decision != nil ? AnyView(optionButtons) : nil, live: live,
+                                  choices: b.decision != nil && drawsChoices ? AnyView(optionButtons) : nil, live: live,
                                   stayedBoxes: ackStayedBoxes, fadingBoxes: ackFadingBoxes,
                                   followedBoxes: ackFollowedBoxes, choseWord: choseWhereChoices,
                                   field: fields.isEmpty ? nil : { boxField($0, greyed: $1, focus: $2, send: $3, newest: $0.key == fields.last) })

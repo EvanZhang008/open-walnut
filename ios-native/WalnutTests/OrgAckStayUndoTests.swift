@@ -271,7 +271,15 @@ final class OrgAckStayUndoTests: XCTestCase {
         let undone = await store.undo(row.id, at: "2026-12-09T09:10:00.000Z", boxes: ["tm-1"])
         XCTAssertEqual(undone, .failed); XCTAssertEqual(sent, 1)
         r = await go(Array(repeating: away, count: 9), press)
+        XCTAssertTrue(r.ok, "the Mac was away for minutes: his press sprang back"); XCTAssertEqual(r.sent, 10)
+        XCTAssertEqual(waits.max(), SendRetryPolicy.maxDelay)
+        XCTAssertNil(store.refusedThreadId)
+        // An older companion's words for it may be a real refusal too: they are not tried for ever.
+        let refused = APIError.server(status: 409, code: "not_org_node", message: "x", serverHash: nil, serverContent: nil)
+        r = await go(Array(repeating: refused, count: 9), press)
         XCTAssertFalse(r.ok); XCTAssertEqual(r.sent, SendRetryPolicy.maxAttempts + 1)
+        r = await go(Array(repeating: away, count: 9), .watch(true))
+        XCTAssertFalse(r.ok, "anything else says so in the end"); XCTAssertEqual(r.sent, SendRetryPolicy.maxAttempts + 1)
     }
 
     /// A press that goes again does what he pressed for and nothing else: a card's own Acknowledge names no
@@ -301,6 +309,13 @@ final class OrgAckStayUndoTests: XCTestCase {
         ok = await store.edit(row.id, .acknowledge)
         XCTAssertFalse(ok); XCTAssertEqual(sent, [.acknowledge], "it would have read words he never saw")
 
+        // What the card holds now cannot be read: nothing is written blind.
+        struct Gone: Error {}
+        store.readOne = { _, _ in throw Gone() }
+        errors = [away]; sent = []
+        ok = await store.edit(row.id, .acknowledge)
+        XCTAssertFalse(ok); XCTAssertEqual(sent, [.acknowledge])
+
         // Watch on waits, he takes it off meanwhile: the older "on" is not sent after it.
         errors = [away]; sent = []
         store.pause = { [weak store] _ in
@@ -310,5 +325,30 @@ final class OrgAckStayUndoTests: XCTestCase {
         ok = await store.edit(row.id, .watch(true))
         XCTAssertTrue(ok); XCTAssertEqual(sent, [.watch(true), .watch(false)])
         XCTAssertNil(store.refusedThreadId)
+    }
+
+    /// Two presses on one card with the Mac away: both are on their way, and both stay drawn as he made them.
+    /// (The card kept only his last one, so the first came back unread.)
+    func testTwoPressesOnOneCardBothStandWhileTheyWait() async throws {
+        let row = try twoAnswers("th-u9")
+        let away = APIError.server(status: 503, code: "primary_only", message: "x", serverHash: nil, serverContent: nil)
+        var isAway = true
+        let store = OrgThreadsStore(taskId: "node-two", threads: [row], cache: nil,
+                                    read: { OrgThreadsRead(threads: [row], shownCount: 1, closedCount: 0) },
+                                    answered: { _, _ in if isAway { throw away }; return OrgThreadWriteAnswer() })
+        let waiting = expectation(description: "both presses wait")
+        waiting.expectedFulfillmentCount = 2
+        waiting.assertForOverFulfill = false
+        store.pause = { _ in waiting.fulfill(); while isAway { await Task.yield() } }
+        let marks = { store.latest?.first?.messages.map { $0.readAt != nil } }
+        XCTAssertEqual(marks(), [false, false])
+        let presses = row.messages.map { m in
+            Task { await store.edit(row.id, .ackAnswers([OrgThreadAckSeen(id: m.id, at: m.answer?.at ?? m.at)])) }
+        }
+        await fulfillment(of: [waiting], timeout: 5)
+        XCTAssertEqual(marks(), [true, true], "one of his two presses came back")
+        isAway = false
+        for p in presses { let ok = await p.value; XCTAssertTrue(ok) }
+        XCTAssertEqual(store.writing, [])
     }
 }

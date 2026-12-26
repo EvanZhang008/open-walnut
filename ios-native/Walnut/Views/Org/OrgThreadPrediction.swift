@@ -8,6 +8,9 @@ enum OrgThreadChange: Equatable {
     /// His Follow up from one box's own field (threads_box_input): that box reads as its
     /// Acknowledge reads it (`seen`; nil: it drew none, nothing is read), nothing else on the card.
     case boxFollowUp(OrgThreadAckSeen?)
+
+    /// What it stands in place of (`OrgThreadEdit.kind`); nil: it stands beside every other.
+    var kind: String? { if case .edit(let e) = self { e.kind } else { nil } }
 }
 
 /// What a thread and its node's count look like the moment he acts, before the server answers:

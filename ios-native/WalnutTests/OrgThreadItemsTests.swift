@@ -134,6 +134,20 @@ final class OrgThreadItemsTests: XCTestCase {
         XCTAssertEqual(OrgAckStay.othersWait(b, greyed: []), true, "his choice greys the decision alone")
     }
 
+    /// Two messages of a card wait on one decision (its first post and the question itself): the one with
+    /// the choices asks, the other says nothing of itself.
+    func testOneOfTwoMessagesOfADecisionAsks() throws {
+        let t = try thread("needs", "decide", served: ["rp-000000000081": "decide", "rp-000000000082": "decide"],
+                           his("ffff01", "09:00", "Pick with me.", req: 1,
+                               reply("81", "A1", "09:05", "Which colour?", kind: "ask", from: "ask"), reply("82", "A2", "09:10", "Which brush?", kind: "ask", from: "ask")))
+        for decision in [true, false] {
+            let b = boxes(t, decision: decision)
+            let asks = ([b.decision].compactMap { $0 } + b.open + b.earlier).filter { OrgKeysBelow.status($0, earlier: false, closed: false).asksHim }
+            XCTAssertEqual(asks.map(\.text), decision ? ["Which brush?"] : [])
+            XCTAssertFalse((b.open + b.earlier).contains { OrgKeysBelow.status($0, earlier: false, closed: false) == .acknowledged }, "he acknowledged neither")
+        }
+    }
+
     func testTheFirstPostIsReadByItsOwnName() throws {
         let post = #","opener":{"id":"rp-0000000000a0","text":"The bus route changes.","at":"2026-12-23T09:00:00.000Z","from":"task:x","by":"agent","req":1,"replies":[{"name":"A1","at":"2026-12-23T09:00:00.000Z","text":"The bus route changes.","kind":"update","from":"opener"},\#(reply("a1", "A2", "09:30", "It stops at the library now."))]}"#
         let t = try thread("answered", "read", served: ["rp-0000000000a0": "read", "rp-0000000000a1": "read"], opener: post)

@@ -109,6 +109,20 @@ final class ThreadsWalkUITests: XCTestCase {
                 }
             }
         }
+        if toCard(D.openQuestion) {
+            shot("question-without-choices")
+            let own = card(D.openQuestion).buttons["org.thread.option.own"].firstMatch
+            XCTAssertTrue(own.waitForExistence(timeout: 5), "a question without choices has no row for his own answer")
+            XCTAssertFalse(card(D.openQuestion).buttons["org.thread.box.reply"].firstMatch.exists, "the same key twice")
+            if bring(own, "his-own-answer") {
+                own.tap()
+                XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "his own answer opens no field")
+                rest(1)
+                shot("his-own-answer-open")
+                own.tap()
+                rest(1)
+            }
+        }
         if toCard(D.counter) {
             shot("decision-card")
             let option = card(D.counter).descendants(matching: .any)["org.thread.option.o1"].firstMatch

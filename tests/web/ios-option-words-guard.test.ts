@@ -19,6 +19,8 @@ const ways: Record<string, string[]> = {
   'Inbox/LetterReaderView.swift': ['decisionNote'],
   // A question's words and a permission's note are read when he submits.
   'Sessions/PermissionRequestCard.swift': ['otherText: otherText', 'note: note'],
+  // The last choice opens the field for his own words: it answers with nothing itself.
+  'Org/OrgThreadBoxViews.swift': ['Button { pressReply(k) } label: { WalnutOptionLabel(label: Self.ownAnswerLabel) }'],
   // Picks a task to file under: no words beside it.
   'Inbox/InboxItemTaskSelector.swift': [],
 };

@@ -46,12 +46,20 @@ enum OrgKeysBelow {
     static func status(_ b: OrgThreadBoxes.Box, earlier: Bool, closed: Bool, writing: Bool = false, served: [String: String]? = nil, finished: Bool = false) -> Status {
         if !writing, !earlier, !closed, b.stillWaits, b.ack == nil { return waiting(b, served: served, finished: finished) }
         // The one message it draws says its own.
-        if !writing, let own = b.status ?? (b.named == nil ? nil : "acknowledged") { return Status(rawValue: own) ?? .acknowledged }
-        if !writing, let s = servedWord(b, served) { return s }
+        if !writing, let own = b.status ?? (b.named == nil ? nil : "acknowledged") { return keyed(Status(rawValue: own) ?? .acknowledged, b) }
+        if !writing, let s = servedWord(b, served) { return keyed(s, b) }
         if b.kind == .decision { return closed || earlier ? .acknowledged : .decide }
         if writing { return .wip }
         if !earlier, b.ack != nil { return .read }
         return .acknowledged
+    }
+
+    /// "Needs you" is said only where a key ends it: the box's Acknowledge, or the decision's choices and
+    /// Reply. Words with none (a first post its card's decision settles with it) say nothing of themselves
+    /// and stay in sight, as a message at work does; never "Acknowledged", which he did not do.
+    /// 2026-12-25, the user: "it says Needs you, but what do you need me for?" Pure.
+    private static func keyed(_ said: Status, _ b: OrgThreadBoxes.Box) -> Status {
+        !said.asksHim || b.ack != nil || b.kind == .decision ? said : .wip
     }
 
     /// The server's word for a box: the most urgent of its messages', for one answer covers several of his and
@@ -78,11 +86,13 @@ enum OrgKeysBelow {
     /// The card's own status: the server's (`status5`), made to agree with its conversations: it asks
     /// him to read exactly when one of them does, or the card draws an Acknowledge of its own
     /// (`cardKey`). `decided`: he answered its decision just now, and the row still says as before his
-    /// press. `followed`: he wrote on in the last conversation that asked, and the row is kept as it was. `whole`: the server judged each conversation too (`status5.boxes`), so its word stands. Nil: the server serves none, so the card keeps its old word (web cardHeadStatus). Pure.
+    /// press. `followed`: he wrote on in the last conversation that asked, and the row is kept as it was. `whole`: the server judged each conversation too (`status5.boxes`), so its word stands where a key ends it. Nil: the server serves none, so the card keeps its old word (web cardHeadStatus). Pure.
     static func headStatus(served: String?, boxes: OrgThreadBoxes.Boxes?, closed: Bool, snoozed: Bool, cardKey: Bool, decided: Bool = false, whole: Bool = false, followed: Bool = false) -> Status? {
         guard let said = served.flatMap(Status.init(rawValue:)) else { return nil }
         if followed, said == .read { return .wip }
-        if whole, !decided { return said }
+        // Nothing on the card to press for it: the word would ask for nothing (`keyed`).
+        let keyless = said == .read && !cardKey && boxes.map { !$0.hasAck && $0.decision == nil } == true
+        if whole, !decided, !keyless { return said }
         if boxes?.decision != nil, !closed, !decided { return .decide }
         let asks = !closed && (boxes?.open.contains { $0.ack != nil } ?? false)
         if decided, said == .decide { return asks ? .read : .wip }

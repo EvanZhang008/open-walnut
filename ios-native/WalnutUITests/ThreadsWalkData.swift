@@ -10,6 +10,8 @@ final class WalkData: @unchecked Sendable {
     /// nine at work or done, and another that needs him.
     static let long = "th-7e0000a1", counter = "th-7e0000a2", table = "th-7e0000a3", chinese = "th-7e0000a4"
     static let boat = "th-7e0000a5", bike = "th-7e0000af"
+    /// Asks him with no choices: only his own words answer it.
+    static let openQuestion = "th-7e0000b1"
     /// Merged into the long card.
     static let felt = "th-7e0000c1"
     /// When they were merged: once for the run, as a server keeps it (a new time each read is another merge).
@@ -149,6 +151,8 @@ final class WalkData: @unchecked Sendable {
             ask(1, 34, "Is the small boat free in June?", say("A1", 30, "It is free on the 14th and the 21st. The 14th has the better tide.")),
             ask(2, 32, "How many can sail on it?", say("A1", 26, "Six people and one dog. Life jackets come with the boat.")),
         ])
+        let names = Card(id: Self.openQuestion, title: "Name for the boat", latest: "The painter needs a name", state: "needs",
+                         asked: [ask(1, 38, "Get the boat painted.", say("A1", 36, "What name should the painter put on it?", kind: "ask"))])
         let bike = Card(id: Self.bike, title: "Bike repair", latest: "The chain is worn", state: "answered",
                         asked: [ask(1, 170, "Why does the blue bike skip gears?", say("A1", 160, "The chain is worn. A new one costs 25 and takes the shop an hour."))])
 
@@ -171,7 +175,7 @@ final class WalkData: @unchecked Sendable {
             if done { card.doneAt = Self.iso(ago - 5) }
             return card
         }
-        return [long, counter, table, chinese, boat] + others + [bike]
+        return [long, counter, table, chinese, boat, names] + others + [bike]
     }
 
     /// The task's chat: a reply that ends with a thread's card line, which the phone leaves out.

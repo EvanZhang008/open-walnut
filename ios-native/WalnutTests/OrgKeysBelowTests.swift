@@ -111,7 +111,7 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(OrgKeysBelow.status(box("rp-1", .holding, ack: false), earlier: false, closed: false), .acknowledged)
         XCTAssertEqual(OrgKeysBelow.status(asked(box("tm-aaaa01", .holding, ack: false)), earlier: false, closed: false), .wip, "his question waits under them")
         for own in ["decide", "read", "wait", "acknowledged"] {
-            var b = box("rp-1", ack: false)
+            var b = own == "decide" ? box("rp-1", .decision, ack: false) : box("rp-1", ack: own == "read")
             b.status = own
             XCTAssertEqual(OrgKeysBelow.status(b, earlier: false, closed: false).rawValue, own)
         }
@@ -251,7 +251,8 @@ final class OrgKeysBelowTests: XCTestCase {
         }
         let words = try served("read").status5?.boxes
         XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa01"), earlier: false, closed: false, served: words), .acknowledged)
-        XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa02", ack: false), earlier: false, closed: false, served: words), .read)
+        XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa02"), earlier: false, closed: false, served: words), .read)
+        XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa02", ack: false), earlier: false, closed: false, served: words), .wip, "no key to end it: no word")
         XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa02"), earlier: false, closed: false, writing: true, served: words), .wip)
         XCTAssertEqual(OrgKeysBelow.headStatus(served: "wait", boxes: boxes([box("tm-aaaa01")]), closed: false, snoozed: false, cardKey: false, whole: true), .wait)
     }
@@ -379,6 +380,28 @@ final class OrgKeysBelowTests: XCTestCase {
                       try message("tm-aaaa03", "In the hall too?", re: "tm-aaaa01"), try message("tm-aaaa04", "Which pot?", re: "tm-aaaa03"), try message("tm-aaaa05", "Thanks")]
         XCTAssertEqual(t.messages.map { OrgKeysBelow.repliesTo($0, in: t) },
                        [nil, nil, "How much light does a fern\u{2026}", nil, nil], "one right after the other needs no name")
+    }
+
+    /// The one rule (2026-12-25, the user: "it says Needs you, but what do you need me for?"): whatever the
+    /// server says of a box or a card, "Needs you" stands only beside a key that ends it.
+    func testNeedsYouIsNeverSaidWithoutAKeyThatEndsIt() {
+        for word in ["decide", "read"] {
+            for kind in [OrgThreadBoxes.Kind.answer, .holding, .update, .opener, .decision] {
+                for ack in [true, false] {
+                    var own = box("tm-aaaa01", kind, ack: ack)
+                    own.status = word
+                    let key = ack || kind == .decision
+                    XCTAssertEqual(OrgKeysBelow.status(own, earlier: false, closed: false).asksHim, key, "\(word) \(kind) \(ack)")
+                    XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa01", kind, ack: ack), earlier: false, closed: false, served: ["tm-aaaa01": word]).asksHim, key, "\(word) \(kind) \(ack)")
+                }
+            }
+        }
+        func head(_ b: OrgThreadBoxes.Boxes, key: Bool = false) -> OrgKeysBelow.Status? {
+            OrgKeysBelow.headStatus(served: "read", boxes: b, closed: false, snoozed: false, cardKey: key, whole: true)
+        }
+        XCTAssertEqual(head(boxes([box("tm-aaaa01", ack: false)])), .wip, "nothing on the card to press")
+        XCTAssertEqual(head(boxes([box("tm-aaaa01", ack: false)]), key: true), .read, "the card's own Acknowledge")
+        XCTAssertEqual(head(boxes([box("tm-aaaa01")])), .read)
     }
 
     /// The same walk: both its conversations said "Replied" and "WIP", its head still "Needs you".

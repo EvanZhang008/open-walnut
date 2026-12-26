@@ -22,7 +22,7 @@ final class OrgThreadsStore {
     /// The server's list as last read (plus the threads read by id), under his pending changes.
     @ObservationIgnored private var readThreads: [OrgThread]?
     /// His changes on their way, per thread, with the moment he made each (its stamp).
-    @ObservationIgnored private var pending: [String: (change: OrgThreadChange, at: Date, token: Int)] = [:]
+    @ObservationIgnored private var pending: [String: [(change: OrgThreadChange, at: Date, token: Int)]] = [:]
     @ObservationIgnored private var pendingSeq = 0
     /// The threads with a change of his on its way.
     var writing: Set<String> { Set(pending.keys) }
@@ -193,7 +193,7 @@ final class OrgThreadsStore {
     /// (`draw`). For what an answer decides, never for what the page shows.
     var latest: [OrgThread]? {
         pending.isEmpty ? readThreads : readThreads?.map { t in
-            pending[t.id].map { OrgThreadModel.optimistic(t, $0.change, now: $0.at) } ?? t
+            (pending[t.id] ?? []).reduce(t) { OrgThreadModel.optimistic($0, $1.change, now: $1.at) }
         }
     }
 
@@ -271,7 +271,9 @@ final class OrgThreadsStore {
     private func begin(_ threadId: String, _ change: OrgThreadChange) -> Change {
         pendingSeq += 1
         let c = Change(threadId: threadId, change: change, at: AppClock.now(), token: pendingSeq)
-        pending[threadId] = (change, c.at, c.token)
+        // His newer change of a kind stands in place of the older; what he read stands beside every other.
+        let older = (pending[threadId] ?? []).filter { change.kind == nil || $0.change.kind != change.kind }
+        pending[threadId] = older + [(change, c.at, c.token)]
         redraw()
         return c
     }
@@ -287,7 +289,8 @@ final class OrgThreadsStore {
             list[i] = OrgThreadModel.optimistic(list[i], c.change, now: c.at)
             readThreads = list
         }
-        if pending[c.threadId]?.token == c.token { pending[c.threadId] = nil }
+        let left = pending[c.threadId]?.filter { $0.token != c.token } ?? []
+        pending[c.threadId] = left.isEmpty ? nil : left
         redraw()
     }
 
@@ -557,34 +560,44 @@ final class OrgThreadsStore {
     /// is the server's word and never sent again; nor is an Undo whose answer never came (it may be done).
     /// What goes again does what he pressed for and nothing else: a card's own Acknowledge, which names no
     /// reply, only while the card holds what he saw; an older change never over his newer one of its kind.
-    /// Nil: his newer one stands, or an earlier try did it.
+    /// An Acknowledge goes again for as long as the Mac is away, half a minute apart: he has read it, and no
+    /// length of the gap makes that untrue. Nil: his newer one stands, or an earlier try did it.
     private func writeTillHeard(_ threadId: String, _ edit: OrgThreadEdit) async throws -> OrgThreadWriteAnswer? {
         let began = Date()
-        var attempt = 1, mayBeDone = false
+        var attempt = 1, mayBeDone = false, changed = false, wrote = false, lastError: Error?
         let saw = readThreads?.first { $0.id == threadId }
         let kind = edit.kind.map { "\(threadId)\n\($0)" }
         pendingSeq += 1
         let mine = pendingSeq
         if let kind { newest[kind] = mine }
         while true {
-            do { return try await write(threadId, edit) } catch {
+            wrote = false
+            do {
+                // Before a card's own Acknowledge goes again: it names no reply, so what the card holds is read
+                // first, and it goes only while that is what he saw.
+                if attempt > 1, edit == .acknowledge, let saw {
+                    let now = try await readOne(taskId, threadId)
+                    if mayBeDone, OrgAckStay.acked(now, since: saw) { return nil }
+                    guard OrgAckStay.readBase(now) == OrgAckStay.readBase(saw) else { changed = true; throw lastError ?? APIError.cancelled }
+                    if let kind, newest[kind] != mine { return nil }
+                }
+                wrote = true
+                return try await write(threadId, edit)
+            } catch {
+                if changed { throw error }
                 let api = error as? APIError
                 // An earlier try, whose answer never came, read them.
                 if mayBeDone, api?.code == "already_read" { return nil }
-                let untouched = api.map(macAway) == true
-                if !untouched { mayBeDone = true }
+                let untouched = api.map(macAway) == true, unheard = SendRetryPolicy.isRetryable(error) || api?.code == "primary_timeout"
+                if wrote, !untouched { mayBeDone = true }
                 let isUndo = if case .unack = edit { true } else { false }
-                guard untouched || (!isUndo && (SendRetryPolicy.isRetryable(error) || api?.code == "primary_timeout")),
-                      SendRetryPolicy.shouldRetry(attempt: attempt, elapsed: Date().timeIntervalSince(began)) else { throw error }
+                guard untouched || (!isUndo && unheard),
+                      (edit.onlyReads && unheard) || SendRetryPolicy.shouldRetry(attempt: attempt, elapsed: Date().timeIntervalSince(began)) else { throw error }
                 AppLog.info("org", "thread edit goes again", ["taskId": taskId, "threadId": threadId, "attempt": String(attempt), "error": error.localizedDescription])
+                lastError = error
                 try await pause(SendRetryPolicy.delay(forAttempt: attempt))
                 attempt += 1
                 if let kind, newest[kind] != mine { return nil }
-                // Not read: the Mac is still away, and the write below says so.
-                if edit == .acknowledge, let saw, let now = try? await readOne(taskId, threadId) {
-                    if mayBeDone, OrgAckStay.acked(now, since: saw) { return nil }
-                    guard OrgAckStay.readBase(now) == OrgAckStay.readBase(saw) else { throw error }
-                }
             }
         }
     }
