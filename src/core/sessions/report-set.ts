@@ -378,7 +378,7 @@ async function saveTaskReport(
     const { asksUserFresh } = await import('../user-ask-park.js');
     if (next === 'WAITING' && setter && await asksUserFresh(task, { report })) next = task.org_role ? null : 'NEED_ACTION';
     if (next && next !== task.phase) {
-      await updateTask(task.id, { phase: next }, { source: 'api', ...(setter ? {} : { byPerson: true }) });
+      await updateTask(task.id, { phase: next }, { source: 'api', byReport: report, ...(setter ? {} : { byPerson: true }) });
       phase = next;
     }
   }

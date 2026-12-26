@@ -47,13 +47,15 @@ describe('machine waiters', () => {
       task('done', { phase: 'COMPLETE', status_report: onDisk }),
       // Its latest turn moved on (the phase moved long after the report).
       task('moved', { status_report: onDisk, phase_changed_at: ago(1) }),
+      // The late move was that report's own (user-status.ts reportWithOwnMove).
+      task('own-late-move', { status_report: { ...onDisk, own_move: { moved: ago(1), report: onDisk.at } }, phase_changed_at: ago(1) }),
       // Waiting on something else.
       task('other', { status_report: { ...onDisk, waiting_kind: 'task' } }),
       task('stale', { status_report: { ...onDisk, at: ago(8 * 24 * 60) } }),
       task('main', { org_role: 'main', status_report: onDisk }),
       task('none', {}),
     ]
-    expect(machineWaiters(tasks, NOW).map((t) => t.id)).toEqual(['parked', 'handed'])
+    expect(machineWaiters(tasks, NOW).map((t) => t.id)).toEqual(['parked', 'handed', 'own-late-move'])
   })
 
   it('the disk wakes only a wait on the disk: a write of it refused with the 507, or a report that names the disk (2026-12-12, 12-15)', async () => {

@@ -22,7 +22,8 @@ import { _resetForTesting, addTask, getTask, updateTaskRaw } from '../../../src/
 import { applyReportPhase, applyStoredReports } from '../../../src/core/sessions/report-phase.js'
 import { createSessionRequest } from '../../../src/core/session-requests.js'
 import { DEFAULT_WAIT_MS } from '../../../src/core/types.js'
-import type { StatusReport } from '../../../src/core/user-status.js'
+import { reportIsCurrent, type StatusReport } from '../../../src/core/user-status.js'
+import { keptReport } from '../../../src/core/sessions/turn-end-ask.js'
 import type { TaskPhase } from '../../../src/core/types.js'
 
 const SID = 'no-such-session'
@@ -185,5 +186,65 @@ describe('applyStoredReports', () => {
     })
     expect(await applyStoredReports()).toBe(1)
     expect((await getTask(stale)).phase).toBe('NEED_ACTION')
+  })
+})
+
+/** The phase move a report causes is marked on it (user-status.ts reportWithOwnMove), so a move that
+ *  lands late never makes it stale. The whole path is in tests/e2e/report-late-phase-move.test.ts. */
+describe('a report and the phase move it caused', () => {
+  const currentNow = async (id: string): Promise<boolean> => {
+    const t = await getTask(id)
+    return reportIsCurrent({ report: t.status_report, phaseChangedAt: t.phase_changed_at })
+  }
+  const outside = (atMsAgo: number): StatusReport => ({ ...report({ state: 'waiting', waiting_kind: 'outside', waiting_on: 'the seed order' }, atMsAgo), session_id: SID })
+
+  it('is current however long after it the move was written', async () => {
+    const own = outside(2 * MIN)
+    const id = await taskAt('NEED_ACTION', 3 * MIN, { status_report: own })
+    expect(await applyReportPhase(id, SID, own, Date.now() - 3 * MIN)).toBe('WAITING')
+    const t = await getTask(id)
+    expect(t.status_report).toEqual({ ...own, own_move: { moved: t.phase_changed_at, report: own.at } })
+    expect(await currentNow(id)).toBe(true)
+  })
+
+  it('is current when its move came only at the next start', async () => {
+    const id = await taskAt('NEED_ACTION', 6 * MIN, { status_report: outside(2 * MIN) })
+    expect(await applyStoredReports()).toBe(1)
+    expect(await currentNow(id)).toBe(true)
+  })
+
+  it('with no mark, a move later than the clock slack makes it stale, as before', async () => {
+    expect(await currentNow(await taskAt('WAITING', 0, { status_report: outside(9_000) }))).toBe(false)
+    expect(await currentNow(await taskAt('WAITING', 0, { status_report: outside(3_000) }))).toBe(true)
+  })
+
+  it.each([
+    ['a newer report of the same session', { at: new Date(Date.now() - MIN).toISOString(), session_id: SID }],
+    ['a report another session wrote', { session_id: 'another-session' }],
+  ])('%s stored before the move does not get the mark', async (_name, over) => {
+    const own = outside(2 * MIN)
+    const stored: StatusReport = { ...own, waiting_on: 'the liner delivery', ...over }
+    const id = await taskAt('NEED_ACTION', 3 * MIN, { status_report: stored })
+    expect(await applyReportPhase(id, SID, own, Date.now() - 3 * MIN)).toBe('WAITING')
+    expect((await getTask(id)).status_report).toEqual(stored)
+  })
+
+  it('a later report made from it does not take the move over, even while the phase stands', async () => {
+    const own = outside(2 * MIN)
+    const id = await taskAt('NEED_ACTION', 3 * MIN, { status_report: own })
+    await applyReportPhase(id, SID, own, Date.now() - 3 * MIN)
+    const moved = (await getTask(id)).status_report!
+    // A quiet turn's end keeps the report before it, under its own time (turn-end-ask.ts keptReport).
+    const kept = keptReport({ ...outside(MIN) }, moved)
+    expect(kept.own_move).toBeDefined()
+    await updateTaskRaw(id, { status_report: kept } as never)
+    expect(await currentNow(id)).toBe(false)
+  })
+
+  it('a move that writes nothing marks nothing', async () => {
+    const own = outside(2 * MIN)
+    const id = await taskAt('WAITING', 3 * MIN, { status_report: own })
+    expect(await applyReportPhase(id, SID, own, Date.now() - 3 * MIN)).toBeNull()
+    expect((await getTask(id)).status_report).toEqual(own)
   })
 })

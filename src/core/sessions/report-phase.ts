@@ -181,8 +181,9 @@ export async function applyReportPhase(
   // guard, which keeps a sync pull from waking a WAITING task, dropped the phase and kept the rest,
   // so the call read as moved while the ask stayed under Waiting (2026-11-16: a lead's review of
   // three draft CRs sat there for hours). The stored phase is what counts, not `changed`.
+  // byReport: the move is this report's own, so it never makes the report stale however late it lands.
   const res = await updateTaskRaw(taskId, { phase: next, ...readMarkerForPhase(next) }, {
-    emitEvent: true, push: true, source: 'status-report', leaveHeld: true, ...(asksUser === false ? { asksUser } : {}),
+    emitEvent: true, push: true, source: 'status-report', leaveHeld: true, byReport: report, ...(asksUser === false ? { asksUser } : {}),
     shouldUpdate: (cur) => reportMayMovePhase(cur, turnEndedAt, next, report, restored && isRestoredPark(cur)) && cur.phase === task.phase,
   });
   if (!res?.changed || res.task?.phase !== next) return null;

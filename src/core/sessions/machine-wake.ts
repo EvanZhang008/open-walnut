@@ -19,6 +19,7 @@
 
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
+import { reportIsCurrent } from '../user-status.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { wakeKey, wakeRowId } from './event-rows.js';
 
@@ -63,7 +64,7 @@ export function machineWaiters(tasks: readonly Task[], nowMs: number): Task[] {
     if (!Number.isFinite(at) || nowMs - at > MAX_REPORT_AGE_MS) return false;
     // Only the report of the latest turn speaks for the task now (user-status.ts reportIsCurrent).
     const moved = t.phase_changed_at ? Date.parse(t.phase_changed_at) : NaN;
-    return !Number.isFinite(moved) || at >= moved - 10 * 60_000;
+    return at >= moved - 10 * 60_000 || reportIsCurrent({ report: r, phaseChangedAt: t.phase_changed_at });
   });
 }
 

@@ -19,6 +19,13 @@ describe('lead wait wake time', () => {
     expect(wakeAt({ ...stale, status_report: { state: 'done', at: '2026-10-26T12:29:57.000Z' } as never })).toBe(0)
   })
 
+  it('a report whose own phase move landed late still says so: at once', () => {
+    const moved = '2026-10-26T12:30:09.000Z'
+    const report = { state: 'waiting', waiting_kind: 'lead', at: '2026-10-26T12:30:00.000Z' }
+    expect(wakeAt({ status_report: report as never, phase_changed_at: moved })).toBe(Date.parse(moved) + 10 * 60_000)
+    expect(wakeAt({ status_report: { ...report, own_move: { moved, report: report.at } } as never, phase_changed_at: moved })).toBe(0)
+  })
+
   it('a wait with no report behind it wakes only once the report had time to come', () => {
     expect(wakeAt({ last_session_update: turnEnd })).toBe(Date.parse(turnEnd) + 10 * 60_000)
     // A report about something else (it waits on the user) is not a wait on the lead.

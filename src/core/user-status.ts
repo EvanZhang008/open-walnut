@@ -170,6 +170,11 @@ export interface StatusReport {
   at: string;
   /** When the turn it reports on ended (ISO); absent on a report an older Walnut stored. */
   turn_ended_at?: string;
+  /** The phase move this report itself caused (reportWithOwnMove): the `phase_changed_at` that write gave
+   *  the task (`moved`), and this report's own `at` then (`report`), so a report made from this one later
+   *  does not take the move over. Written by the task writers only; absent on a report that moved nothing
+   *  and on one an older Walnut stored. */
+  own_move?: { moved: string; report: string };
   /** needs: when the task began asking the user, kept across its reports while each one asks
    *  (sessions/user-spoke.ts needsSinceOf); absent on a report an older Walnut stored. */
   needs_since?: string;
@@ -1044,12 +1049,31 @@ function strip<T extends object>(o: T): T {
 /** Slack for clocks: the phase write and the report stamp come from different processes. */
 const REPORT_CLOCK_SLACK_MS = 5_000;
 
-/** Whether the stored report is of the latest turn: written after the phase last moved. */
+/**
+ * Whether the stored report is of the latest turn: written after the phase last moved, or the one that
+ * made that move, however long its write took (2026-12-26: on a busy machine the move landed 9 s after
+ * the report was stamped, so the report read as older than its own move and its ask was put on the user
+ * a second time). Every check of a report against the phase goes through here.
+ */
 export function reportIsCurrent(input: Pick<UserStatusInput, 'report' | 'phaseChangedAt'>): boolean {
   const r = input.report;
   if (!r) return false;
   const movedAt = input.phaseChangedAt ? Date.parse(input.phaseChangedAt) : NaN;
-  return !Number.isFinite(movedAt) || Date.parse(r.at) >= movedAt - REPORT_CLOCK_SLACK_MS;
+  return !Number.isFinite(movedAt) || Date.parse(r.at) >= movedAt - REPORT_CLOCK_SLACK_MS
+    || (r.own_move?.moved === input.phaseChangedAt && r.own_move?.report === r.at);
+}
+
+/** The report a phase write is made for (the task writers' `byReport`): its time and its writer. */
+export type MovingReport = Pick<StatusReport, 'at' | 'session_id'>;
+
+/**
+ * `stored` with the phase move of `movedAt` as its own, when it is still the report that asked for the
+ * move (`by`); undefined to leave it as it is: another report came meanwhile. Called by the two task
+ * writers inside the write that moves the phase, so the mark and the move are one. Pure.
+ */
+export function reportWithOwnMove(stored: StatusReport | null | undefined, by: MovingReport, movedAt: string): StatusReport | undefined {
+  if (!stored || stored.at !== by.at || stored.session_id !== by.session_id) return undefined;
+  return { ...stored, own_move: { moved: movedAt, report: stored.at } };
 }
 
 /** `text` cut to `max` characters at a word, with an ellipsis. */

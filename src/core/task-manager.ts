@@ -32,6 +32,7 @@ import { applyPhase, deriveStatusFromPhase, phaseFromStatus, VALID_PHASES, TERMI
 import { isMainAgentTask } from './org/main-stays-active.js';
 import { reportAfterReopen } from './org/ask-taken-report.js';
 import { parkOnUserAsk, writerOf } from './user-ask-park.js';
+import { reportWithOwnMove, type MovingReport } from './user-status.js';
 import { tasksByIdOf } from './tasks-by-id.js';
 import { applyDirector, directorRefusal, type DirectorInput } from './task-director.js';
 import { returningWaitUntil } from './task-wait-resume.js';
@@ -6536,6 +6537,8 @@ export async function updateTask(
     byPerson?: boolean
     /** INTERNAL: whether the task asks the user, read fresh by the caller (user-ask-park.ts asksUserFresh). */
     asksUser?: boolean
+    /** INTERNAL: the report whose own phase move this is, marked on it in this write (user-status.ts reportWithOwnMove). */
+    byReport?: MovingReport
     /** INTERNAL: Walnut moves the phase by itself, nobody asked for it (task-field-times.ts phaseAskedAt). */
     unasked?: boolean
     /** INTERNAL: this write may put on or take off PLUGIN_RUN_TAG (types.ts): only a program's
@@ -6742,6 +6745,7 @@ export async function updateTask(
       applyPhase(task, derivedPhase, { person: eventOptions?.byPerson === true && !eventOptions.actorSid });
     }
   }
+  if (eventOptions?.byReport && task.phase !== phaseBefore) task.status_report = reportWithOwnMove(task.status_report, eventOptions.byReport, task.phase_changed_at!) ?? task.status_report;
   // A completed task given more work counts as reopened (the engine comparison reads it as rework).
   if (TERMINAL_PHASES.has(phaseBefore) && !TERMINAL_PHASES.has(task.phase)) task.reopens = (task.reopens ?? 0) + 1;
   // After the phase: a wait_until on anything but a WAITING task is noise, and
@@ -10808,7 +10812,7 @@ function isDayPrecisionEcho(existing: string | undefined, incoming: unknown): bo
 function prepareRawUpdate(
   task: Task,
   updates: TaskRawPatch,
-  opts?: { reopenTerminal?: boolean; leaveHeld?: boolean; pulledTags?: boolean; pluginRunMarker?: boolean; source?: string; writer?: Parameters<typeof parkOnUserAsk>[2]; closedAt?: string },
+  opts?: { reopenTerminal?: boolean; leaveHeld?: boolean; pulledTags?: boolean; pluginRunMarker?: boolean; source?: string; writer?: Parameters<typeof parkOnUserAsk>[2]; closedAt?: string; byReport?: MovingReport },
 ): Partial<Task> | null {
   const { id: _ignoreId, ...safeUpdates } = updates as Record<string, unknown>;
   // A raw write never gives a task an outside service it was not on (2026-11-01: a move pushed
@@ -11016,6 +11020,8 @@ function prepareRawUpdate(
   }
   if (safeUpdates.phase && safeUpdates.phase !== task.phase) {
     safeUpdates.phase_changed_at = new Date(Math.max(Date.now(), (Date.parse(task.phase_changed_at ?? '') || 0) + 1)).toISOString();
+    const own = opts?.byReport && reportWithOwnMove(merged.status_report, opts.byReport, safeUpdates.phase_changed_at as string);
+    if (own) safeUpdates.status_report = own;
   }
   return safeUpdates as Partial<Task>;
 }
@@ -11075,6 +11081,8 @@ export interface TaskRawWriteOptions {
   byPerson?: boolean;
   /** Whether the task asks the user, read fresh by the caller (user-ask-park.ts asksUserFresh), over the stored row's. */
   asksUser?: boolean;
+  /** The report whose own phase move this is: marked on it in this write (user-status.ts reportWithOwnMove). */
+  byReport?: MovingReport;
   /** The session whose call made this write, carried on the phase event so a notice
    *  it causes skips its own author (updateTask's actorSid). */
   actorSid?: string;
@@ -11171,6 +11179,7 @@ function rawPrepareOptions(opts: TaskRawWriteOptions | undefined): Parameters<ty
     writer: { person: opts?.byPerson === true && !opts.actorSid, asksUser: opts?.asksUser },
     // A replayed close's or park's own time.
     closedAt: opts?.fieldTimes?.fields?.phase ?? opts?.fieldTimes?.at,
+    byReport: opts?.byReport,
   };
 }
 

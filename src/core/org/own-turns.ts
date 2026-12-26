@@ -11,6 +11,7 @@
  * hears of it leaves the task waiting for hours.
  */
 import type { Task } from '../types.js';
+import { reportIsCurrent } from '../user-status.js';
 
 /** What a task armed for itself: its trigger's fire (through this server or its host) and its wait_until clock. */
 const OWN_WAKES: ReadonlySet<string> = new Set(['routine-trigger', 'trigger-host-delivery', 'wait-until']);
@@ -18,7 +19,6 @@ const TTL_MS = 6 * 60 * 60_000;
 const MAX = 1_000;
 const MAX_TIMES = 20;
 const LATE_SEND_MS = 30_000;
-const CLOCK_SLACK_MS = 5_000;
 
 type Row = Pick<Task, 'id' | 'phase' | 'parent_task_id' | 'phase_changed_at' | 'user_status' | 'status_report'>;
 /** One wait on the lead: each phase_changed_at it had, what it asks (asksOf) by its report of `reportAt`, and that report's own words (`on`). `open`: a turn of its own runs, or its report is not in. */
@@ -111,7 +111,7 @@ export function ownTurnSettled(task: Row, nowMs = Date.now()): string[] | null {
   if (task.phase === 'COMPLETE') { waits.delete(task.id); return null; }
   // Its status may still read as it did before the turn: only a report written since, once the turn is over, counts.
   if (!w.open || task.phase === 'IN_PROGRESS' || task.status_report?.at === w.reportAt) return null;
-  const reported = Date.parse(task.status_report?.at ?? '') >= Date.parse(task.phase_changed_at ?? '') - CLOCK_SLACK_MS;
+  const reported = !!task.phase_changed_at && reportIsCurrent({ report: task.status_report, phaseChangedAt: task.phase_changed_at });
   const s = task.user_status;
   if (!reported || !s || s.state === 'working' || s.transient) return null;
   if (!onItsLead(task) || asksOf(task) !== w.asks) { waits.delete(task.id); return null; }

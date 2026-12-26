@@ -34,6 +34,7 @@ import { log } from '../../logging/index.js';
 import { leaderPermitActive, onceOutwardDoorsOpened, outwardDoorRefusal } from '../leader/switch/doors.js';
 import type { Task } from '../types.js';
 import { ownTurnSettled } from './own-turns.js';
+import { reportIsCurrent } from '../user-status.js';
 
 const SUBSCRIBER = 'org-lead-waits';
 const SETTLE_MS = 60_000;
@@ -84,7 +85,7 @@ export function wakeAt(t: WaitFacts): number {
   const movedAt = Date.parse(t.phase_changed_at ?? '');
   // Only a report of the latest turn speaks for this wait (user-status.ts's rule): an older
   // one's "done" is the turn before.
-  const current = !!r && (!Number.isFinite(movedAt) || Date.parse(r.at) >= movedAt - CLOCK_SLACK_MS);
+  const current = reportIsCurrent({ report: r, phaseChangedAt: t.phase_changed_at });
   if (current && (r!.state === 'done' || (r!.state === 'waiting' && r!.waiting_kind === 'lead'))) return 0;
   const since = Date.parse(t.last_session_update ?? t.phase_changed_at ?? t.updated_at ?? '');
   return Number.isFinite(since) ? Math.max(since, Number.isFinite(movedAt) ? movedAt : 0) + UNREPORTED_MS : 0;
