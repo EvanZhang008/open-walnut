@@ -64,7 +64,7 @@ beforeEach(async () => {
   await write('plants/rg-1.md', '---\nid: n_rose\ntitle: Rose garden\n---\nBy the wall.\n')
   // It starts again: the index is opened by the first request.
   server = await new Promise<Server>((resolve) => { const s = express().use('/api/notes-v2', notesV2Router).listen(0, '127.0.0.1', () => resolve(s)) })
-  Object.assign(net, { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked: [], events: new Map() })
+  Object.assign(net, { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked: [] })
   told.length = 0
   bus.subscribe('web-ui', (event) => { told.push(event.name); for (const cb of net.events.get(event.name) ?? []) cb(event.data) })
 })
@@ -87,6 +87,7 @@ async function openPage() {
   Object.defineProperty(dom.document, 'visibilityState', { value: 'visible', configurable: true })
   const { notesListCorpus, useNotesListCorpus } = await import('../../web/src/stores/notes-corpus-store')
   const { useFollowWikiLink } = await import('../../web/src/components/notes/wiki-link/useFollowWikiLink')
+  notesListCorpus.reset() // a page of its own: the store lives as long as this file's modules
   const opened: unknown[][] = []
   let press!: (target: string) => void
   const Page = () => {
