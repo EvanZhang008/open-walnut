@@ -229,6 +229,10 @@
 .org-thread.is-keys-below > .ask-card > .ask-card-answer .reply-composer[style*='min-height'] > .chat-input-container { flex: 1 1 auto; }
 .org-thread.is-keys-below > .org-thread-follow.is-card-field .reply-composer[style*='min-height'] :is(.chat-input-row, .chat-input-box),
 .org-thread.is-keys-below > .ask-card > .ask-card-answer .reply-composer[style*='min-height'] :is(.chat-input-row, .chat-input-box) { align-self: stretch; }
+/* Its next words start where the last ones did, at the top of that room: at its bottom the text's place went up as he
+   wrote and back as he sent, and the list was scrolled by it (2026-12-26: 81 px at his second send). */
+.org-thread.is-keys-below > .org-thread-follow.is-card-field .reply-composer[style*='min-height'] .chat-input-textarea,
+.org-thread.is-keys-below > .ask-card > .ask-card-answer .reply-composer[style*='min-height'] .chat-input-textarea { align-self: flex-start; }
 .org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 1; grid-row: 60; justify-self: end; align-content: flex-start; padding: 8px 0 12px; min-height: 58px; }
 /* It is pinned once some of the card's own words are in sight over it (--pin-room, keys-below.ts), so a card just coming
    in shows what it says before where to answer; and what goes on under it fades, so a choice cut there reads as cut. */
