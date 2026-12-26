@@ -5,7 +5,7 @@
  *
  * Real server, store, routes and transcript read; only the Claude CLI is mocked. Invented garden data.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AddressInfo } from 'node:net'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -20,6 +20,9 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { encodeProjectPath } from '../../src/core/session-history.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { waitsForAnswer } from '../../src/core/org/thread-answer-facts.js'
+import { settleVerdict } from '../../src/core/org/thread-settle.js'
+import { answerMark } from '../../src/core/org/answer-mark.js'
 import { status5Of } from '../../src/core/org/thread-status5.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { chat, writeChat } from '../helpers/reply-turn-chat.js'
@@ -38,6 +41,23 @@ const MINE = 'tm-c10000000001', DONE = 'tm-c10000000002'
 const item = (at: string, over: Raw = {}): Raw => ({ thread: CARD, message: MINE, at, ...over })
 const dry = async (...items: Raw[]) => (await call({ step: 'chat_answers', dry_run: true, chat: items })).body
 
+/** The card as an older turn left it: `messages` as given, stored anew. */
+const lay = async (messages: Raw[]) => {
+  const dir = path.join(WALNUT_HOME, 'org', 'threads'), his = rows.his
+  await fs.mkdir(dir, { recursive: true })
+  await fs.writeFile(path.join(dir, `${chat.leadId}.json`), JSON.stringify({ version: 1, taskId: chat.leadId, threads: [
+    { id: CARD, title: 'The big bed', titled: true, state: 'answered', by: `task:${chat.leadId}`, tno: 1, nextN: 9, createdAt: his, updatedAt: his, messages },
+  ] }))
+}
+/** An hour before his message. */
+const early = (): string => new Date(Date.parse(rows.his) - 3_600_000).toISOString()
+const old = (over: Raw = {}): Raw => ({ name: 'A1', id: 'rp-c10000000001', n: 3, from: 'answer', kind: 'answer', at: early(), filedAt: early(), text: 'The posts are in.', acted: { at: early(), how: 'ack', by: 'human' }, ...over })
+/** His other message, answered long ago. */
+const settled = (n: number, r: Raw): Raw => message(n, early(), { replies: [r], answer: { text: r.text, at: r.at }, answerFiled: answerMark(r as never), ...(r.acted ? { readAt: r.at } : {}) })
+const file = async (...items: Raw[]) => { const plan = await dry(...items); expect(plan.not_adding_up).toEqual({ count: 0, first: [], more: 0 }); return { plan, wrote: (await call({ step: 'chat_answers', dry_run_at: plan.at })).body } }
+const undo = async () => { const back = (await call({ restore: 'all', step: 'chat_answers', dry_run: true })).body; expect((await call({ restore: 'all', step: 'chat_answers', dry_run_at: back.at })).status).toBe(200) }
+const waits = (t: Raw): string[] => t.messages.filter((m: Raw) => waitsForAnswer(t as never, m as never)).map((m: Raw) => m.id)
+
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   const server = await startServer({ port: 0, dev: true })
@@ -54,18 +74,14 @@ beforeAll(async () => {
   const file = path.join(CLAUDE_HOME, 'projects', encodeProjectPath(WALNUT_HOME), `${SID}.jsonl`)
   const [his, work, answer, , both] = (await fs.readFile(file, 'utf8')).trim().split('\n').map((l) => (JSON.parse(l) as { timestamp: string }).timestamp)
   rows = { his: his!, work: work!, answer: answer!, both: both! }
-  const old = { name: 'A1', id: 'rp-c10000000001', n: 3, from: 'answer', kind: 'answer', at: his, filedAt: his, text: 'The posts are in.', acted: { at: his, how: 'ack', by: 'human' } }
-  const dir = path.join(WALNUT_HOME, 'org', 'threads')
-  await fs.mkdir(dir, { recursive: true })
-  await fs.writeFile(path.join(dir, `${chat.leadId}.json`), JSON.stringify({ version: 1, taskId: chat.leadId, threads: [
-    { id: CARD, title: 'The big bed', titled: true, state: 'working', by: `task:${chat.leadId}`, tno: 1, nextN: 9, createdAt: his, updatedAt: his, messages: [message(1, his!), message(2, his!, { replies: [old] })] },
-  ] }))
 }, 60_000)
 
 afterAll(async () => {
   await stopServer()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
+
+beforeEach(() => lay([message(1, rows.his), settled(2, old())]))
 
 describe('the chat\'s own answer, filed under the message it answered', () => {
   it('is counted first, filed whole and read at its own time with nothing new for him, and taken back whole', async () => {
@@ -85,8 +101,41 @@ describe('the chat\'s own answer, filed under the message it answered', () => {
     // A second run finds it answered.
     expect((await dry(item(rows.answer))).chat_answers.refused).toMatchObject([{ message: MINE, why: 'has_answer' }])
 
-    const back = (await call({ restore: 'all', step: 'chat_answers', dry_run: true })).body
-    expect((await call({ restore: 'all', step: 'chat_answers', dry_run_at: back.at })).status).toBe(200)
+    await undo()
+    expect((await card()).messages).toEqual(was.messages)
+  }, 60_000)
+
+  it('is his message\'s answer as a write of the node makes it, so the card can close', async () => {
+    await lay([settled(2, old()), message(1, rows.his)])
+    const was = await card(), closes = async (): Promise<Raw> => settleVerdict(await card() as never, await readThreads(chat.leadId), { now: Date.now() })
+    expect([waits(was), await closes()]).toEqual([[MINE], { closes: false, why: 'unanswered' }])
+    await file(item(rows.answer))
+    const is = await card()
+    expect(is.messages[1]).toMatchObject({ answer: { text: ANSWER, at: rows.answer, sid: SID }, answerFiled: answerMark({ at: rows.answer, text: ANSWER }) })
+    expect([waits(is), (await closes()).closes]).toEqual([[], true])
+    await undo()
+    const [, m] = (await card()).messages
+    expect([m.answer, m.answerFiled, m.readAt, m.replies]).toEqual([undefined, undefined, undefined, undefined])
+  }, 60_000)
+
+  it('is stored once for two of his messages it answered, under the newest, naming the other', async () => {
+    await lay([message(1, rows.his), settled(2, old()), message(3, rows.his)])
+    const was = await card(), THIRD = 'tm-c10000000003', { plan } = await file(item(rows.answer), item(rows.answer, { message: THIRD }))
+    expect(plan.chat_answers.filed.map((x: Raw) => [x.message, x.characters])).toEqual([[MINE, 0], [THIRD, ANSWER.length]])
+    const is = await card(), holds = is.messages.flatMap((m: Raw) => (m.replies ?? []).filter((r: Raw) => r.text === ANSWER).map((r: Raw) => [m.id, r.for]))
+    expect([holds, waits(is), is.nextN]).toEqual([[[THIRD, [1]]], [], 10])
+    expect([0, 2].map((i) => is.messages[i].answer.text)).toEqual([ANSWER, ANSWER])
+    await undo()
+    expect((await card()).messages).toEqual(was.messages)
+  }, 60_000)
+
+  it('is only linked where its words stand on the card already, read or not as they are', async () => {
+    const { acted: _read, ...unread } = old({ text: ANSWER })
+    await lay([message(1, rows.his), settled(2, unread)])
+    const was = await card(), { plan } = await file(item(rows.answer)), is = await card()
+    expect([plan.chat_answers.filed, plan.after.messages - plan.before.messages, plan.after.unread - plan.before.unread]).toEqual([[expect.objectContaining({ message: MINE, reply: unread.id, characters: 0 })], 0, 0])
+    expect([is.messages[0].replies, is.messages[1].replies, waits(is), is.nextN]).toEqual([undefined, [{ ...was.messages[1].replies[0], for: [1] }], [], was.nextN])
+    await undo()
     expect((await card()).messages).toEqual(was.messages)
   }, 60_000)
 

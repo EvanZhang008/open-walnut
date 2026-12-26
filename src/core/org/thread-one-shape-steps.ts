@@ -139,7 +139,7 @@ export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly st
   const said = steps.includes('chat_answers') && itself ? chat?.[String(kept.id)] : undefined;
   if (said) {
     const c = out.chat = chatAnswers(out.made, said, read), was = out.after;
-    if (c.filed.length) took('chat_answers', c.made, (after) => unlike({ ...was, messages: was.messages + c.filed.length, characters: was.characters + c.filed.reduce((n, x) => n + x.characters, 0), unanswered: was.unanswered - c.ended }, after, ['requests_wip']));
+    if (c.filed.length) took('chat_answers', c.made, (after) => unlike({ ...was, messages: was.messages + c.stored, characters: was.characters + c.characters, unanswered: was.unanswered - c.ended }, after, ['requests_wip']));
   }
   return out;
 }

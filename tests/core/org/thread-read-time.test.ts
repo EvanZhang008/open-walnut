@@ -144,7 +144,10 @@ describe('reading time', () => {
     expect(two.match(/.*\breadAt:\s[^,}]+/g)?.map((w) => w.trim())).toEqual([
       expect.stringMatching(/as === gone && gone\.r\.acted && gone\.head\.readAt && !h\.readAt \? \{ readAt: gone\.head\.readAt$/),
     ]);
-    const reviewed = new Set(['threads-model.ts', 'thread-answer-ack.ts', 'thread-ack-undo.ts', 'thread-one-of-two.ts']);
+    // thread-chat-answers.ts: an answer he read in the chat, filed by hand: his message holds the read time its reply holds.
+    const chat = fs.readFileSync('src/core/org/thread-chat-answers.ts', 'utf8');
+    expect(chat.match(/.*\breadAt:\s[^,}]+/g)?.map((w) => w.trim())).toEqual([expect.stringMatching(/marks && isRaw\(put\.acted\) \? \{ readAt: put\.acted\.at$/)]);
+    const reviewed = new Set(['threads-model.ts', 'thread-answer-ack.ts', 'thread-ack-undo.ts', 'thread-one-of-two.ts', 'thread-chat-answers.ts']);
     for (const other of fs.readdirSync('src/core/org').filter((f) => f.endsWith('.ts') && !reviewed.has(f))) {
       const text = fs.readFileSync(`src/core/org/${other}`, 'utf8');
       expect(/\breadAt:\s/.test(text), `${other} writes a thread read mark`).toBe(false);

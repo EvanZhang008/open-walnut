@@ -57,6 +57,7 @@ const SET_THREAD_ANSWERS: Record<string, string> = {
 }
 /** Who files one answer under one message: the rule itself (fileAnswer). */
 const FILE_ANSWER: Record<string, string> = {
+  'src/core/org/thread-chat-answers.ts chatAnswers': 'the step chat_answers, by hand: the chat\'s own answer, only on a message that has none',
   'src/core/org/thread-answer-write.ts setAnswers': 'every answer by message id',
   'src/core/org/threads-model.ts updateThread': 'a summary that answers the thread, under the messages a holding part answered',
 }
