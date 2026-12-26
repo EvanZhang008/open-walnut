@@ -2,7 +2,7 @@
  * One turn that says two things on one thread, each drawn as a card of its own in the chat: the store keeps them as one answer
  * (src/core/org/turn-words.ts joined), and his Reply from the last card reads that answer, as he has read down to its end
  * (2026-12-26: a card whose words are a part of it named nothing, and the answer asked him for ever, though he replied on both).
- * From the first card it reads nothing: there is more of the answer below. The real turn end over the real store, the CLI
+ * From the first card it reads nothing, as there is more of the answer below, and his words stand under that card. The real turn end over the real store, the CLI
  * faked; the cards and the send are the chat's own (chat-thread-card-model.ts, chat-card-reply-model.ts). Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -52,17 +52,17 @@ async function twoParts(told: boolean, ask: string, first: string, then: string)
   const reply = async (words: string, k: number, his: string) => {
     const t = served(await read())
     const s = partStandingOf(t, NONE, Date.now(), { at: at[k]!, streaming: false, below: at.slice(k + 1).map((x) => Date.parse(x)), ...(told && k ? { turnAt: repliesIn(t as never)[0]!.at } : {}) }, { words, closed: true }, true)
-    const target = replyTargetOf(t, NONE, Date.now(), s.answer?.box ?? null, s.answer?.replies ?? s.replies)
+    const target = replyTargetOf(t, NONE, Date.now(), s.answer?.box ?? null, s.answer?.replies ?? s.replies, at[k])
     const cap = await prepareThreadCapture({ task: { id: flow.taskId, threads_on: true } as never, message: his, inChat: true, threadId: id, box: boxOfWire(boxWire(target.box!) as never)! } as never)
     await cap!.commit({ told: false })
     return (await read()).messages.find((m) => m.text === his)!
   }
-  /** Whether his words stand under the last card once the page is opened anew. */
-  const underLast = async (his: string) => {
+  /** Which of the two cards his words stand under once the page is opened anew: only the last names the answer. */
+  const under = async (his: string) => {
     const t = served(await read()), r = repliesIn(t as never)[0]!
-    return sentRepliesOf(t, { at: at[1]!, box: null, replies: [{ id: r.id, at: r.at }] }, 'card-last', new Map()).some((x) => x.m.text === his)
+    return at.flatMap((x, k) => (sentRepliesOf(t, { at: x, box: null, nextAt: at[k + 1], replies: k ? [{ id: r.id, at: r.at }] : [] }, `card-${k}`, new Map()).some((y) => y.m.text === his) ? [k] : []))
   }
-  return { read, reply, underLast }
+  return { read, reply, under }
 }
 
 /** `told`: the last row names when its turn filed the part, as the history does once it is read again; before that it has its own time alone. */
@@ -81,10 +81,11 @@ describe.each([true, false])('a turn that says two things on one thread, its las
     const t = await twoParts(told, `And the hinges? ${told}`, ...PARTS)
     const first = await t.reply(PARTS[0], 0, 'Which oil is it?')
     expect((first as { replyTo?: unknown }).replyTo).toBeUndefined()
-    expect(await t.underLast('Which oil is it?'), 'never on the card he did not reply on').toBe(false)
+    expect(await t.under('Which oil is it?'), 'on the card he replied on, and on no other').toEqual([0])
     expect(unread(await t.read())).toHaveLength(1)
     await t.reply(PARTS[1], 1, 'Put a cover over it.')
-    expect(await t.underLast('Put a cover over it.')).toBe(true)
+    expect(await t.under('Put a cover over it.')).toEqual([1])
+    expect(await t.under('Which oil is it?'), 'still there').toEqual([0])
     expect(unread(await t.read())).toEqual([])
   }, 90_000)
 })

@@ -55,5 +55,5 @@ export function replyRefBox(t: OrgThread, r: ReplyRef): ThreadBox | undefined {
 /** `ref` names a place alone: nothing there is read by it (NO_REPLY). Pure. */
 export const readsNone = (ref: Pick<ThreadBox, 'replies'>): boolean => !!ref.replies?.includes(NO_REPLY);
 
-/** What a reply names from box `re` where the thread does not hold the words he replied on: the box, and no reply of it, so the server reads nothing there. Pure. */
-export const boxUnread = (re: string): ThreadBox => ({ re, replies: [NO_REPLY] });
+/** What a reply names from box `re` where the thread does not hold the words he replied on: the box, and no reply of it, so the server reads nothing there. `card`: when the chat card he replied on was written, so his words stand under it after a reload. Pure. */
+export const boxUnread = (re: string, card?: string): ThreadBox => ({ re, ...(card ? { at: card } : {}), replies: [NO_REPLY] });

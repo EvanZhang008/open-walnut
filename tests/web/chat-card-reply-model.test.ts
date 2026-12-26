@@ -458,3 +458,27 @@ describe('his words stand once: the chat shows them, the card does not repeat th
     expect(ownWordsKept(own, [mine('And the pear?')])).not.toBe(own)
   })
 })
+
+describe('his Reply on a card whose words are no whole reply of the thread, after a reload', () => {
+  const FIRST = at(20), LAST = at(18)
+  const his = (extra: Record<string, unknown>): Msg => ({ id: 'tm-00000000dd12', at: at(10), text: 'Which joint was it?', via: 'follow-up', re: 'tm-00000000dd11', reReplies: ['A0'], ...extra } as never)
+  const under = (m: Msg) => {
+    const t = thread('th-00000000dd01', [ASKED, m])
+    const cards = [{ at: FIRST, nextAt: LAST, replies: [] }, { at: LAST, replies: [{ id: 'rp-garden-1', at: LAST }] }, { at: at(12), replies: [] }]
+    return cards.flatMap((c, k) => (sentRepliesOf(t, { box: null, ...c }, `card-${k}`, new Map()).length ? [k] : []))
+  }
+
+  it('names the card he pressed it on by its time, beside the name no reply holds', () => {
+    const t = thread('th-00000000dd01', [ASKED])
+    expect(replyTargetOf(t, EMPTY, NOW, null, [], FIRST).box).toEqual({ re: 'tm-00000000dd11', at: FIRST, replies: ['A0'] })
+  })
+
+  it('stands under that card alone, never under the one his time falls in', () => {
+    expect(under(his({ fromCard: FIRST }))).toEqual([0])
+    expect(under(his({ fromCard: at(12) }))).toEqual([2])
+  })
+
+  it('one an older version filed, naming no card, stands where its time puts it', () => {
+    expect(under(his({}))).toEqual([2])
+  })
+})

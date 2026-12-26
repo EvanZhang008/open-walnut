@@ -9,12 +9,12 @@
  * box of the thread still holds it or a newer one took its place, so the server reads that one alone
  * (2026-12-25: naming the box only, the two cards he had replied on asked him again after a reload, and
  * the newest, which he never touched, said Replied; 2026-12-26: an answer a newer one had replaced named
- * the newest box, and stayed unread). Words the thread does not hold name its newest open box and no
- * reply of it: the server reads nothing. On a closed thread his words on such an answer open it again
+ * the newest box, and stayed unread). Words the thread does not hold as a
+ * reply of their own name its newest open box, no reply of it, and the time of this card: the server reads nothing. On a closed thread his words on such an answer open it again
  * and stand under it; naming none, they are filed as any Follow up there (threads-model.ts fileMessage).
  *
- * After the send, the card shows his words under it: those that name its reply (`replyTo`), and, naming
- * none, by their time, read from the threads as stored (so the same
+ * After the send, the card shows his words under it: those that name its reply (`replyTo`) or this card (`fromCard`), and,
+ * naming none, by their time, read from the threads as stored (so the same
  * after a reload and in a second window): his Follow ups (typed on a card of the thread, never in
  * the chat itself; his pick on a decision is the decision card's own) on the thread, and the first
  * message of a thread that follows it, that he sent after this card's words and before the next
@@ -55,14 +55,14 @@ export const UNDELIVERED_OWNER = 'its task';
 /** Where a card's Reply is filed: the thread, and what it names there (none: a plain Follow up of the thread). */
 export interface ReplyTarget { threadId: string; box?: ThreadBox }
 
-/** Where the Reply of the card whose part is box `box` of `t` (null: in no box) is filed; `replies`: the replies its words are (PartStanding.replies). Pure. */
-export function replyTargetOf(t: OrgThread, shared: ReadonlySet<string>, now: number, box: string | null, replies: readonly ReplyRef[] = []): ReplyTarget {
+/** Where the Reply of the card whose part is box `box` of `t` (null: in no box) is filed; `replies`: the replies its words are (PartStanding.replies); `rowAt`: when the card was written. Pure. */
+export function replyTargetOf(t: OrgThread, shared: ReadonlySet<string>, now: number, box: string | null, replies: readonly ReplyRef[] = [], rowAt?: string): ReplyTarget {
   const boxes = boxesOfCard(t, cardView(t, shared, { reply: true }), shared, false, now);
   // Only a box the server finds on this thread (its message, its first post, its summary).
   const named = (b: { ackId: string }) => namesBoxOf(t, b.ackId);
   const own = box ? [...boxes.open, ...boxes.earlier].find((b) => b.key === box && named(b)) : undefined;
   const newest = takesBoxInput(t) ? [...boxes.open].reverse().find(named) : undefined;
-  const ref = own ? boxReplyRef(t, own) : (replies[0] && replyRefBox(t, replies[0])) || (newest && boxUnread(newest.ackId));
+  const ref = own ? boxReplyRef(t, own) : (replies[0] && replyRefBox(t, replies[0])) || (newest && boxUnread(newest.ackId, rowAt));
   return { threadId: t.id, ...(ref ? { box: ref } : {}) };
 }
 
@@ -257,8 +257,9 @@ export function sentRepliesOf(t: OrgThread, row: ReplyRow, cardKey: string, send
     // Naming the reply it answers, it is that card's, never the newest one's by its time.
     const to = row.replies && m.replyTo?.id;
     // Said on words the thread does not hold as they stand: under no card that is an answer of it.
-    const elsewhere = !to && !!row.replies?.length && !!m.reReplies?.includes(NO_REPLY);
-    const inSpan = typedOnCard(m) && !elsewhere && (to ? row.replies!.some((r) => r.id === to) : !!span && at > span.from && at < span.to);
+    const elsewhere = !!row.replies?.length && !!m.reReplies?.includes(NO_REPLY);
+    const mine = to ? row.replies!.some((r) => r.id === to) : m.fromCard ? ms(m.fromCard) === ms(row.at) : !elsewhere && !!span && at > span.from && at < span.to;
+    const inSpan = typedOnCard(m) && mine;
     // Sent from a card on this page: under that card, whichever span it falls in.
     if (from !== undefined ? from === cardKey : inSpan) out.push({ m, t: on, waits: toldWaits(on, m), undelivered: m.delivery?.state === 'dropped' });
   };

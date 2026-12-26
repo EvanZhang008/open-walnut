@@ -18,6 +18,8 @@ export interface OrgThreadMessage {
   id: string;
   /** The names of the replies his words are about, as his send gave them (src/core/org/box-ref.ts `replies`). */
   reReplies?: string[];
+  /** The time of the chat card he pressed Reply on, where its words are no reply of the thread (src/core/org/thread-message-types.ts). */
+  fromCard?: string;
   at: string;
   text: string;
   images?: string[];

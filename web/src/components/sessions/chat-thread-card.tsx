@@ -330,7 +330,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const elsewhere = elsewhereWord(at);
   // Every finished card of a thread the chat reads here takes a Reply (chat-card-reply.tsx), greyed or not.
   // One of another task has its keys only: words to it go from its own card, which the title opens.
-  const target = useMemo(() => (here && t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null, replies) : null), [here, t, standing?.foot, shared, now, answer?.box, replies]);
+  const target = useMemo(() => (here && t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null, replies, rowAt) : null), [here, t, standing?.foot, shared, now, answer?.box, replies, rowAt]);
   // Its decision's box says these words, as they were written again since.
   // What he chose, while that stands there: the head says it too, never still "Needs you".
   const [{ says: boxSays, chose }, setBox] = useState<BoxSays>({ says: false });

@@ -30,6 +30,7 @@ import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
 import { asksBranchOut, branchFromOf, branchOutRequest } from './thread-branch-out.js';
 import { userWordsOf } from './thread-row-words.js';
 import { boxQuestionOf, type BoxRef } from './thread-box-follow-up.js';
+import { NO_REPLY } from './box-ref.js';
 import { boxInputOn } from './box-input-switch.js';
 import { requestResponseNow } from './request-response-switch.js';
 import { saidNoteOf, type SaidNote } from './thread-capture-said.js';
@@ -184,7 +185,7 @@ function branchOutPlan(plan: ReturnType<typeof fileMessage>, draft: FileMessageI
  * refuses the box and keeps the mark. Every filing a box send can reach spreads it
  * (tests/core/org/thread-box-lost-guard.test.ts).
  */
-export async function boxFields(input: Pick<CaptureInput, 'threadId' | 'box' | 'fileOnly'>): Promise<Pick<FileMessageInput, 're' | 'reAt' | 'boxOff' | 'reReplies' | 'reReply'>> {
+export async function boxFields(input: Pick<CaptureInput, 'threadId' | 'box' | 'fileOnly'>): Promise<Pick<FileMessageInput, 're' | 'reAt' | 'boxOff' | 'reReplies' | 'reReply' | 'fromCard'>> {
   if (!input.threadId || !input.box) return {};
   // A Reply from one card of the retired request view (BoxRef.replies) names its request and its replies
   // itself: kept whatever threads_box_input says, those replies alone read (threads-model.ts fileMessage).
@@ -192,7 +193,9 @@ export async function boxFields(input: Pick<CaptureInput, 'threadId' | 'box' | '
   // from 1), so his words are a new request that follows that one up, nothing of it read or answered.
   // The one reply he pressed Reply on, with the time his card drew: said since, it is not the reply he read (threads-model.ts).
   const reply = input.box.reply ? { reReply: { id: input.box.reply, ...(input.box.at ? { at: input.box.at } : {}) } } : {};
-  if (input.box.replies?.length) return { re: input.box.re, reReplies: input.box.replies, ...reply };
+  // With A0 the time is the chat card's own: it says where his words stand, and reads nothing (ThreadMessage.fromCard).
+  const fromCard = !input.box.reply && input.box.at && input.box.replies?.includes(NO_REPLY) ? { fromCard: input.box.at } : {};
+  if (input.box.replies?.length) return { re: input.box.re, reReplies: input.box.replies, ...reply, ...fromCard };
   const on = await boxInputOn();
   return { re: input.box.re, ...(on && !input.fileOnly && input.box.at !== undefined ? { reAt: input.box.at } : {}), ...(on ? {} : { boxOff: true as const }), ...reply };
 }
@@ -312,8 +315,8 @@ export async function prepareThreadCapture(input: {
         // words reached a session already, and nothing about it is told again (review F4).
         const typedHere: ThreadDelivery = { state: 'delivered', at, via: task.id, told: true };
         const filing = input.fileOnly
-          ? store.fileThreadMessage(below.node, { text: words.text, images: words.images, via: 'follow-up', threadId: below.thread.id, at, key: draft.key!, notLive: true, delivery: typedHere, ...(draft.re ? { re: draft.re } : {}), ...(input.filedLate ? { filedLate: {} } : {}) })
-          : import('./thread-reply.js').then(({ replyOnThread }) => replyOnThread({ viewer: task.id, node: below.node, threadId: below.thread.id, text: words.text, images: words.images, by: 'human', at, key: draft.key!, viewerHeard: true, ...(draft.re ? { re: draft.re } : {}), ...(draft.reReplies ? { reReplies: draft.reReplies } : {}), ...(draft.reReply ? { reReply: draft.reReply } : {}) }));
+          ? store.fileThreadMessage(below.node, { text: words.text, images: words.images, via: 'follow-up', threadId: below.thread.id, at, key: draft.key!, notLive: true, delivery: typedHere, ...(draft.re ? { re: draft.re } : {}), ...(draft.fromCard ? { fromCard: draft.fromCard } : {}), ...(input.filedLate ? { filedLate: {} } : {}) })
+          : import('./thread-reply.js').then(({ replyOnThread }) => replyOnThread({ viewer: task.id, node: below.node, threadId: below.thread.id, text: words.text, images: words.images, by: 'human', at, key: draft.key!, viewerHeard: true, ...(draft.re ? { re: draft.re } : {}), ...(draft.reReplies ? { reReplies: draft.reReplies } : {}), ...(draft.reReply ? { reReply: draft.reReply } : {}), ...(draft.fromCard ? { fromCard: draft.fromCard } : {}) }));
         await filing.catch((err) => log.session.warn('org threads: reply below not filed', { taskId: task.id, error: err instanceof Error ? err.message : String(err) }));
       },
     };

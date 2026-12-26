@@ -107,6 +107,13 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    */
   reReplies?: string[];
   /**
+   * Beside `reReplies` NO_REPLY (box-ref.ts): when the chat card he pressed Reply on was written, the time of its row.
+   * That card's words are no whole reply of the thread (an earlier part of one, or words it holds no more), so no reply
+   * names the card, and this does: his words stand under it after a reload too (web chat-card-reply-model.ts
+   * sentRepliesOf). It reads nothing. Additive: an older build keeps it unread.
+   */
+  fromCard?: string;
+  /**
    * Typed in one box of the card, the box kept (`re`) or not (refused at the send, gone since): it
    * never reads more than that box (reads-nothing.ts typedInBox). Set on every box follow-up beside
    * `notLive` and `readsNothing`, so the release before reads it as no receipt too; never taken off.

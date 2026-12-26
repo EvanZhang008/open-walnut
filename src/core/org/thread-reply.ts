@@ -85,6 +85,8 @@ export interface ThreadReplyInput {
   reReplies?: string[];
   /** With `re`: the one reply he pressed Reply on (threads-model.ts FileMessageInput.reReply). */
   reReply?: { id: string; at?: string };
+  /** The time of the chat card he pressed Reply on (ThreadMessage.fromCard). */
+  fromCard?: string;
   /** The time its Acknowledge drew at his press: read with his words; and the switch off, the box refused (thread-capture.ts boxFields). */
   reAt?: string;
   boxOff?: true;
@@ -109,7 +111,7 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
   const delivery: ThreadDelivery = { state: 'pending', at: input.at, via: input.viewer, ...(input.by !== 'human' ? { by: input.by } : {}), ...(from ? { from: sentFromArg(from) } : {}), ...(standIn ? { standIn } : {}) };
   const res = await store.fileThreadMessage(input.node, {
     text: input.text, images: input.images ?? [], via: 'follow-up', threadId: input.threadId, at: input.at,
-    key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery, ...(input.notLive ? { notLive: true as const } : {}), ...(input.re ? { re: input.re } : {}), ...(input.reReplies ? { reReplies: input.reReplies } : {}), ...(input.reReply ? { reReply: input.reReply } : {}), ...(input.reAt !== undefined ? { reAt: input.reAt } : {}), ...(input.boxOff ? { boxOff: true as const } : {}),
+    key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery, ...(input.notLive ? { notLive: true as const } : {}), ...(input.re ? { re: input.re } : {}), ...(input.reReplies ? { reReplies: input.reReplies } : {}), ...(input.reReply ? { reReply: input.reReply } : {}), ...(input.fromCard ? { fromCard: input.fromCard } : {}), ...(input.reAt !== undefined ? { reAt: input.reAt } : {}), ...(input.boxOff ? { boxOff: true as const } : {}),
     ...(input.askId ? { answers: { ask_id: input.askId, ...(stale ? { stale: true } : {}) } } : {}),
   });
   if (!res.duplicate) {

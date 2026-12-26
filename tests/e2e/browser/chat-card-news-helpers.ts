@@ -1,0 +1,43 @@
+/**
+ * A chat whose session said several things on one thread, each drawn as a card of its own (experiment threads_chat_cards): what the
+ * specs of his acts on those cards start from (chat-card-reply-reads.spec.ts, chat-card-acts-stay.spec.ts). A real mock session
+ * writes every reply. Invented garden data.
+ */
+import fs from 'node:fs'
+import { expect, type Page } from '@playwright/test'
+import { api, gates as gatesOf, helperWithThreads, sayDirective } from './card-stream-helpers'
+import { pickCards } from './chat-cards-mode-helpers'
+
+type Served = { id: string; closed?: unknown; messages: Array<{ id: string; text: string; replyTo?: { id: string }; replies?: Array<{ id: string; text: string }> }>; status5: { messages: Record<string, string> } }
+
+/** Chats of a spec run stamped `stamp`; `made` takes each one's task to clean up. */
+export function chatsOf(stamp: string, made: string[]) {
+  const gates = gatesOf(stamp)
+  /** A session whose turns (`oneTurn`: whose one turn) wrote `news`, one answer each, on one thread, its chat drawn as cards. */
+  const chatOf = async (page: Page, title: string, news: readonly string[], oneTurn = false) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const { panel, pane, taskId } = await helperWithThreads(page, made, `${title} ${stamp}`)
+    if (await pane.isVisible()) await panel.getByTestId('session-threads-chip').click()
+    await pickCards(page, panel)
+    const threads = async () => (await api<{ threads: Served[] }>('GET', `/api/v1/tasks/${taskId}/threads?rows=whole&limit=100`)).threads
+    const holding = async (words: string) => (await threads()).find((t) => t.messages.some((m) => m.replies?.some((r) => r.text.includes(words))))
+    const part = (id: string, i: number) => [`<walnut-card open="${id}"/>`, news[i]!, `<walnut-card thread="${id}" state="answered"${i ? '' : ' title="Parts for the gate"'} latest="Part news ${i + 1}"/>`]
+    const say = async (directive: string, words: readonly string[]) => {
+      const field = panel.locator('.session-panel-input textarea:visible').first()
+      await field.fill(`${directive} and the parts?`)
+      await field.press('Enter')
+      for (const w of words) await expect.poll(async () => !!(await holding(w)), { timeout: 90_000, message: `stored: ${w}` }).toBe(true)
+    }
+    const gate = async (n: number) => { const f = await gates.make(`${title.replace(/\W/g, '')}${n}`); fs.writeFileSync(f, 'open'); return f }
+    if (oneTurn) await say(sayDirective(news.flatMap((_, i) => [...(i ? ['[[next]]'] : []), ...part('{thread}', i)]), await gate(0)).replace('stream-partial-say:', 'stream-partial-saymulti:'), news)
+    else for (const [i, words] of news.entries()) await say(sayDirective(part(i ? (await holding(news[0]!))!.id : '{thread}', i), await gate(i)), [words])
+    const id = (await holding(news[0]!))!.id
+    const thread = async () => (await threads()).find((t) => t.id === id)!
+    /** The words the server says he has not read. */
+    const unread = async () => { const t = await thread(); return t.messages.flatMap((m) => m.replies ?? []).filter((r) => t.status5.messages[r.id] === 'read').map((r) => r.text).sort() }
+    const close = () => api('PATCH', `/api/v1/tasks/${taskId}/threads/${id}`, { close: 'dropped' })
+    const card = (words: string) => panel.locator('.session-history').getByTestId('chat-thread-card').filter({ hasText: words }).last()
+    return { panel, card, thread, unread, close }
+  }
+  return chatOf
+}

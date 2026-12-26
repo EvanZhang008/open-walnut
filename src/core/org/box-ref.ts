@@ -77,7 +77,8 @@ export const BRANCH_OUT = 'Z0';
 /**
  * The reply name of a Reply on words the thread does not hold (web box-reply-ref.ts boxUnread): A0, which no reply holds
  * (replies count from 1). A box named alone is read as it says now (thread-requests-write.ts boxReplies), and those are
- * words he did not reply to; a name nothing holds reads nothing, on a server from before too.
+ * words he did not reply to; a name nothing holds reads nothing, on a server from before too. The time beside it is the chat
+ * card's he pressed Reply on, where he did it on one (ThreadMessage.fromCard).
  */
 export const NO_REPLY = 'A0';
 /** At most this many reply names one box send names (a fold holds a few; ACK_REPLIES_MAX bounds an Acknowledge). */

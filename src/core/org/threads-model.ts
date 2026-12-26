@@ -456,6 +456,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   if (next.mergedAt !== undefined && !(next.mergedFrom && isStr(next.mergedAt) && Number.isFinite(Date.parse(next.mergedAt)))) delete next.mergedAt;
   if (next.notLive !== undefined && next.notLive !== true) delete next.notLive;
   if (next.inBox !== undefined && next.inBox !== true) delete next.inBox;
+  if (next.fromCard !== undefined && !(isStr(next.fromCard) && Number.isFinite(Date.parse(next.fromCard)))) delete next.fromCard;
   if (next.chose !== undefined && next.chose !== true) delete next.chose;
   if (next.picked !== undefined && next.picked !== true) delete next.picked;
   if (next.act !== undefined && next.act !== true) delete next.act;
@@ -895,6 +896,8 @@ export interface FileMessageInput {
   reReplies?: string[];
   /** With `re`: the one reply of the named thread he pressed Reply on, by its id, and the time his card drew. It goes before the names, the time and the box; one the thread does not hold is left out. */
   reReply?: { id: string; at?: string };
+  /** With `reReplies` NO_REPLY: the time of the chat card he pressed Reply on (ThreadMessage.fromCard). It reads nothing. */
+  fromCard?: string;
   /** His reply from a card above the owner: its way there (thread-reply.ts). */
   delivery?: ThreadDelivery;
   answers?: ThreadMessage['answers'];
@@ -1035,6 +1038,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // that box, on this release and the one before (reads-nothing.ts typedInBox; sentLive).
   const inBox = (input.via === 'follow-up' && input.re !== undefined) || toOldLetter;
   if (inBox) { message.inBox = true; message.notLive = true; message.readsNothing = true; }
+  if (inBox && input.fromCard) message.fromCard = input.fromCard;
   // Filed late on a thread closed since (thread-late.ts): kept in its place there, never opening it or a new one.
   const late = (t: OrgThread): boolean => !!input.filedLate && isLateFor(t, input.at, input.filedLate.nodeTurnEnd);
   if (named?.closed && !named.movedTo && !named.mergedInto && late(named)) {
