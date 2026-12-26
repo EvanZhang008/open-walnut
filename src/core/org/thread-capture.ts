@@ -27,6 +27,7 @@ import { letterThreadId } from './letter-thread-model.js';
 import { cardAnswerFit, cardAnswerThread, pickedLabel } from './card-answer-thread.js';
 import { threadsSwitchedText, threadsSwitchIn, type ThreadsWordSwitch } from './threads-word-switch.js';
 import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
+import { endsUndecided } from './undecided.js';
 import { asksBranchOut, branchFromOf, branchOutRequest } from './thread-branch-out.js';
 import { userWordsOf } from './thread-row-words.js';
 import { boxQuestionOf, type BoxRef } from './thread-box-follow-up.js';
@@ -355,7 +356,7 @@ export async function prepareThreadCapture(input: {
     ...(planned.created && planned.thread.chatOnly ? { chatNote: true } : {}),
     ...(waits ? { waits: waits.id } : {}),
     ...(about ? { box: about } : {}),
-    ...(answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread) || endsAskThread(boxThread, words.text, !!input.box)) && !planned.message.picked ? { endedAsk: true as const } : {}),
+    ...(answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread) || endsUndecided(boxThread, planned.message) || endsAskThread(boxThread, words.text, !!input.box)) && !planned.message.picked ? { endedAsk: true as const } : {}),
     ...(pressed ? { pressed } : {}),
     ...(branched ? { branchedOut: { id: branched.id, title: branched.title } } : {}),
   };

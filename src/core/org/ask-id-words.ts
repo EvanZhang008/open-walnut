@@ -146,6 +146,8 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-requests-replies.ts#holdsAsk': { how: 'own', why: 'the card\'s own ask is among its replies' },
   'src/core/org/thread-requests-replies.ts#askOf': { how: 'own', why: 'the reply event names the ask its card shows' },
   'src/core/org/thread-requests-replies.ts#fileOne': { how: 'other', why: 'a reply record against an event of the same card' },
+  'src/core/org/undecided.ts#ofItem': { how: 'own', why: 'which reply of the card is the question of the item the card holds (its report, letter or Board choice)' },
+  'src/core/org/undecided-write.ts#keepUndecided': { how: 'own', why: 'whether the question left open on the card is the one the card asks now' },
   'src/core/org/thread-requests-write.ts#decisionEnded': { how: 'own', why: 'which reply of the card its own decision is: his choice on that one ended it' },
   'src/core/org/thread-requests-replies.ts#askToItsPlace': { how: 'own', why: 'which reply of the card asks what it asks now: its line names the requests that one is the reply to' },
   'src/core/org/thread-requests-replies.ts#askedHere': { how: 'other', why: 'a reply record against an event of the same thread, filed under another message of his' },

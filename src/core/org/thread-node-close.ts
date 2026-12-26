@@ -60,11 +60,11 @@ export function closeWhyOf(raw: unknown): string | NodeCloseRefusal {
 /**
  * Why thread `t` may not be closed as finished, or null when it may: never while it waits on his
  * decision, nor while a question of his has no answer or one he has not read, all by the rule its read uses
- * (thread-owed.ts owedRefusal). Any node's close
- * meets the same rule, whoever holds the thread. Pure.
+ * (thread-owed.ts owedRefusal). Any node's close meets the same rule, whoever holds the thread. `why`: the reason the agent
+ * gives, which also says that its own question there is void (undecided.ts); a close Walnut or a tidy considers gives none. Pure.
  */
-export function finishedCloseRefusal(t: OrgThread): NodeCloseRefusal | null {
-  return owedRefusal(t, 'closed');
+export function finishedCloseRefusal(t: OrgThread, why?: string): NodeCloseRefusal | null {
+  return owedRefusal(t, 'closed', !!why);
 }
 
 /**

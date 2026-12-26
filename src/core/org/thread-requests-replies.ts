@@ -307,7 +307,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       fileOne(e.head(key)!, e.round(key, FIRST_ROUND), ev, at, saidOn, hisNow, post);
       const its = ev.now && !isTold(ev) && ev.acted?.how !== 'reply' ? findLastOf(e.head(key)!.replies(), (r) => says(r.text, ev.text)) : undefined;
       if (its) filed.push({ key, name: its.name });
-      if (ev.kind === 'ask') askedHere(e, key, ev, at);
+      if (ev.kind === 'ask') askedHere(e, key, ev, at, before?.askId);
     }
   }
   if (place && !place.replaces && said?.kind === 'ask') askToItsPlace(e, place, at, filed);
@@ -743,18 +743,24 @@ export function fileSummary(e: Edit, more: Pick<ThreadReply, 'carried'> = {}): T
  * The thread asks one decision at a time, so the one asked now takes over each other asking he has not
  * answered: the same decision under an older request of his (his question about it came between), and
  * one with another id, on any request. Each stays, history, read (askStands ends it by its id too, but
- * only while the new id is on the thread). Both open, one decision counted as two (2026-12-23).
+ * only while the new id is on the thread). Both open, one decision counted as two (2026-12-23). `own`: the id of the
+ * decision the thread asked before this one.
  */
-function askedHere(e: Edit, key: string, ev: ReplyEvent, at: string): void {
+function askedHere(e: Edit, key: string, ev: ReplyEvent, at: string, own?: string): void {
   let words = false;
+  // Left open here by a merge (undecided.ts): another matter's question, which this one does not replace.
+  const apart = (r: ThreadReply) => !!r.undecided && !!r.askId && !!own && r.askId !== own && r.askId !== ev.askId;
   for (const k of e.keys()) {
     const head = e.head(k);
     const replies = head?.replies() ?? [];
-    const over = (r: ThreadReply) => r.kind === 'ask' && !decisionSettled(r)
+    const over = (r: ThreadReply) => r.kind === 'ask' && !decisionSettled(r) && !apart(r)
       && (r.askId && ev.askId ? k !== key || r.askId !== ev.askId : k !== key && same(r.ask ?? r.text, ev.ask ?? ev.text));
     words ||= replies.some((r) => over(r) && takesWords(r, ev.text));
     if (head && replies.some(over)) head.set({ replies: replies.map((r) => (over(r) ? wasAsked(r, at, ev.text) : r)) });
   }
+  // One left open that is asked again is the thread's own question once more.
+  const here = e.head(key), again = (x: ThreadReply) => x.kind === 'ask' && !!x.undecided && !apart(x);
+  if (here?.replies().some(again)) here.set({ replies: here.replies().map((x) => { if (!again(x)) return x; const { undecided: _left, keptOpen: _open, ...asked } = x; return asked; }) });
   const head = words ? e.head(key) : undefined;
   head?.set({ replies: head.replies().map((r) => (r.kind === 'ask' && !r.acted && r.askId === ev.askId ? { ...r, from: 'answer' } : r)) });
 }
@@ -763,7 +769,7 @@ function askedHere(e: Edit, key: string, ev: ReplyEvent, at: string): void {
  * are settled by his own act on them alone, so they stay his to read whatever ended the question (2026-12-25); not when the
  * newer one says them all (`now`, its words): they are his to read there, once, and that one carries them from then on.
  */
-export function wasAsked({ keptOpen: _open, ...r }: ThreadReply, at: string, now?: string): ThreadReply { return carriesWords(r) && !takesWords(r, now) ? { ...r, kind: 'answer' } : { ...r, acted: { at, how: 'legacy' } }; }
+export function wasAsked({ keptOpen: _open, undecided: _left, ...r }: ThreadReply, at: string, now?: string): ThreadReply { return carriesWords(r) && !takesWords(r, now) ? { ...r, kind: 'answer' } : { ...r, acted: { at, how: 'legacy' } }; }
 
 /** The newer question `now` says every word he has not read of `r`, which came with words to him: it carries them now (`from`: carriesWords). */
 const takesWords = (r: ThreadReply, now: string | undefined): boolean => carriesWords(r) && !r.acted && !!now && standsIn(r.text, now);

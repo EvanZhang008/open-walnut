@@ -30,6 +30,7 @@ import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { movedAway, ThreadError } from './threads-model.js';
 import { heldWhy, replacedLine, type HeldWhy } from './thread-ended.js';
 import { holdsForHim, type Status5Thread } from './thread-status5.js';
+import { asksDecision } from './undecided.js';
 import { askStands, validReplies, type RequestThread } from './thread-requests.js';
 import { wasAsked } from './thread-requests-replies.js';
 import { answerFirstWords, endedUnanswered } from './thread-return.js';
@@ -64,12 +65,12 @@ export function ownNeedsThreads(file: ThreadsFile, taskId: string, except?: stri
   // card of its own for it, and both showed).
   const named = new Set(tasks.filter((id) => id !== file.taskId));
   // His request (no opener) or the node's own card: one a task below opened there is that task's ask (review 2026-11-24).
-  const sameTask = (t: OrgThread) => taskId === file.taskId && t.state === 'needs' && (!t.opener || t.opener.by === by)
+  const sameTask = (t: OrgThread) => taskId === file.taskId && asksDecision(t) && (!t.opener || t.opener.by === by)
     && (t.tasks ?? []).some((id) => named.has(id));
   return file.threads
     .filter((t: OrgThread) => t.id !== except && !t.closed && !t.movedTo && !otherItem(t, ref)
       && (((t.opener?.by === by || t.letter?.task === taskId)
-        && (t.state === 'needs' || (!!t.letter && t.letter.task === taskId && t.state !== 'pending' && !!openLetters?.has(t.letter.id))))
+        && (asksDecision(t) || (!!t.letter && t.letter.task === taskId && t.state !== 'pending' && !!openLetters?.has(t.letter.id))))
         || sameTask(t) || ((t.opener?.by === by || taskId === file.taskId) && endedUnanswered(t, true))))
     .map((t) => ({ id: t.id, kind: 'thread' as const, title: t.title, asks: askedOn(t), ...(endedUnanswered(t, true) ? { ended: true as const } : {}) }));
 }
@@ -286,7 +287,7 @@ function askElsewhere(t: OrgThread, now: string, by: ThreadWriter, at: string, s
     return replies.some(stands) ? { ...head, replies: replies.map((r) => (stands(r) ? { ...wasAsked(r, at), replacedBy: now } : r)) } : head;
   };
   const { options: _o, askOwner: _owner, ...rest } = t;
-  const open: OrgThread = { ...rest, state: 'answered', updatedAt: at, messages: t.messages.map(ended), ...(t.opener ? { opener: ended(t.opener) } : {}) };
+  const open: OrgThread = { ...rest, state: t.state === 'needs' ? 'answered' : t.state, updatedAt: at, messages: t.messages.map(ended), ...(t.opener ? { opener: ended(t.opener) } : {}) };
   if (stays || holdsForHim(open as unknown as Status5Thread, Date.parse(at))) return open;
   const { snoozed: _s, ...over } = open;
   return { ...over, closed: { how: 'dropped', at, by, why: ASK_OVER.elsewhere, told: true } };
@@ -308,7 +309,7 @@ export function setAsideNamed(file: ThreadsFile, id: string, now: string, by: Th
   if (!t || t.closed || t.movedTo) return { file, out: 'gone' };
   const why = namedHeldWhy(t, writerTask(by) ?? '', Date.parse(at));
   if (why) return { file, out: 'held', why };
-  if (t.state !== 'needs') return { file, out: 'gone' };
+  if (!asksDecision(t)) return { file, out: 'gone' };
   return replaced(file, askElsewhere(t, now, by, at, heldWhy(t, Date.parse(at)) === 'watch'));
 }
 
@@ -363,7 +364,7 @@ export async function applySupersedes(nodeTaskId: string, asks: readonly OpenAsk
       if (t[kind]!.done || await settle(itemKey(t, kind))) over.add(kind);
     }
     // A thread whose answer is his to read keeps it: only one still waiting on him steps aside.
-    if (t?.state !== 'needs') continue;
+    if (!t || !asksDecision(t)) continue;
     // Judged again inside the lock: a reply of his may have come while the letter was settled (review 2026-11-24).
     await writeThreadsFor(nodeTaskId, (cur) => {
       const r = closeReplaced(cur, a.id, now.id, by, new Date().toISOString(), over);
@@ -382,7 +383,7 @@ export async function applySupersedes(nodeTaskId: string, asks: readonly OpenAsk
  */
 export function closeReplaced(file: ThreadsFile, id: string, now: string, by: ThreadWriter, at: string, over: ReadonlySet<HeldKind> = new Set()): Replaced {
   const t = file.threads.find((x) => x.id === id);
-  if (!t || t.closed || t.movedTo || t.state !== 'needs') return { file, out: 'gone' };
+  if (!t || t.closed || t.movedTo || !asksDecision(t)) return { file, out: 'gone' };
   const without = { ...t };
   for (const kind of over) if (without[kind]) Object.assign(without, { [kind]: { ...without[kind], done: true } });
   return replaced(file, askElsewhere(without, now, by, at, heldWhy(t, Date.parse(at), over) !== null));

@@ -38,6 +38,15 @@ Two more rules the user set and every part below serves:
   (`thread_create` from "chat") or its lines join it to an open one. The rule "each question he asks
   is its own thread" (`threads_each_question`, 2026-11-25) was removed that day; its off behaviour
   is kept: a question of his is filed like any other message.
+- **A decision he has not made never leaves by itself** (2026-12-26, `threads_request_response`): a plain
+  reply of the agent, whatever state it gives the card, leaves the question and its choices waiting. It ends
+  in three ways: he picks or writes an answer (or closes the card); the agent says it is void and why
+  (`close` with `close_why`, or `outdated` on a card that stays open); the agent asks another in its place
+  (on the card, or by `supersedes`). What the write stores says so (`undecided` beside `keptOpen` on the
+  question's reply), so a question that left him before stays gone. A merge leaves both cards' questions
+  open; words that name neither end neither. A letter, a Board choice and a report's question end by their
+  own item. `src/core/org/undecided.ts`, `src/core/org/undecided-write.ts`;
+  `tests/core/org/decision-stays.test.ts`.
 - **A card reads alone**: its title and summary say the result or the question itself, for someone
   who never saw the chat (2026-11-23: "the thread should be readable self contained"), and never
   say his own message back to him ("my words are sometimes messy; summarize it, or just say the matter").

@@ -22,6 +22,8 @@
  */
 import { holdsHeld, liveHeld } from './held-marks.js';
 import { status5Of, unansweredOf, type Status5, type Status5Thread } from './thread-status5.js';
+import { eachMessageRead } from './reads-nothing.js';
+import { keptDecisions } from './undecided.js';
 import { nameIt, unnamedAnswer } from './unnamed-answer.js';
 import type { OrgThread } from './threads-model.js';
 
@@ -67,12 +69,15 @@ type DecisionThread = Pick<OrgThread, 'id' | 'state' | 'options' | 'letter' | 'c
 
 /** His decision waits on `t` (the rule above): open, in needs or with its choices. Pure. */
 export function decisionWaits(t: Omit<DecisionThread, 'id'>): boolean {
-  return !t.closed && (t.state === 'needs' || !!t.options?.length);
+  return !t.closed && (t.state === 'needs' || !!t.options?.length || keptDecisions(t as never).length > 0);
 }
 
 /** What holds his decision on `t`, in the refusal's words: its live letter or Board choice, else its state. */
 const heldBy = (t: DecisionThread): string =>
-  holdsHeld(t, 'letter') ? 'its decision letter' : holdsHeld(t, 'choice') ? 'its Board choice' : t.state === 'needs' ? 'state needs' : 'its options';
+  holdsHeld(t, 'letter') ? 'its decision letter' : holdsHeld(t, 'choice') ? 'its Board choice' : t.state === 'needs' ? 'state needs' : t.options?.length ? 'its options' : 'its question';
+
+/** The agent may call the decision on `t` void, with its reason (undecided.ts): its own question, never a letter's, a Board choice's or a task's report's, which end by their item. */
+export const mayVoid = (t: Omit<DecisionThread, 'id'>): boolean => eachMessageRead() && !liveHeld(t, 'letter') && !liveHeld(t, 'choice') && !(t as { reportAsk?: unknown }).reportAsk;
 
 /** Why `what` ("closed") of thread `t` is refused for his decision, or null. Pure. */
 export function decisionRefusal(t: DecisionThread, what: string): OwedRefusal | null {
@@ -80,7 +85,8 @@ export function decisionRefusal(t: DecisionThread, what: string): OwedRefusal | 
   const held = heldBy(t);
   // A letter or Board choice is settled by its own answer; a plain decision the node may take off its card.
   const item = liveHeld(t, 'letter') || liveHeld(t, 'choice');
-  const off = item ? '' : `; a decision no longer wanted: ${answerCall(t.id, '<what changed>')} first`;
+  // Where a plain reply leaves the decision (undecided.ts), only the reason it is void takes it off.
+  const off = item ? '' : eachMessageRead() ? '; void? close with close_why, saying why' : `; a decision no longer wanted: ${answerCall(t.id, '<what changed>')} first`;
   return { code: 'not_reacted', status: 409, message: `Not ${what}: thread ${t.id} ${HIS_DECISION_WORDS} (${held}). His answer, or his words asking to close it (user_words), settles it${off}.` };
 }
 
@@ -126,6 +132,6 @@ export function unreadRefusal(t: OwedThread & { id: string }, what: string, fres
 }
 
 /** His decision, his questions, then the answers he has not read: what a close that needs no reaction of his is refused for (thread-node-close.ts). */
-export function owedRefusal(t: OwedThread & DecisionThread, what: string): OwedRefusal | null {
-  return decisionRefusal(t, what) ?? questionRefusal(t, what) ?? unreadRefusal(t, what);
+export function owedRefusal(t: OwedThread & DecisionThread, what: string, voided = false): OwedRefusal | null {
+  return  (voided && mayVoid(t) ? null : decisionRefusal(t, what)) ?? questionRefusal(t, what) ?? unreadRefusal(t, what);
 }

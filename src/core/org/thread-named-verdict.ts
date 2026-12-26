@@ -5,6 +5,7 @@
  */
 import type { OrgThread, ThreadWriter } from './threads-model.js';
 import { heldWhy, type HeldWhy } from './thread-ended.js';
+import { asksDecision } from './undecided.js';
 
 /** The writer's own task id, or null for the user and an untracked agent. */
 export function writerTask(by: ThreadWriter): string | null {
@@ -43,7 +44,7 @@ export function namedHeldWhy(t: OrgThread, writer: string, now: number): HeldWhy
 export function namedVerdict(t: OrgThread, writer: string, now: number = Date.now()): NamedVerdict {
   if (t.closed || t.movedTo) return { verdict: 'nothing' };
   const showsAsk = !!t.reportAsk || !!(t as { heldAsk?: unknown }).heldAsk;
-  if (t.state !== 'needs' && !showsAsk) return { verdict: 'nothing' };
+  if (!asksDecision(t) && !showsAsk) return { verdict: 'nothing' };
   const held = namedHeldWhy(t, writer, now);
   return held ? { verdict: 'refuse', why: held } : { verdict: 'replace' };
 }

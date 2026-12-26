@@ -151,7 +151,7 @@ describe('every close door is named, and a node\'s own close takes the finished-
 
   it('updateThread, where every node close and the thread_update route land, applies the rule before any reaction check', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src/core/org/threads-model.ts'), 'utf8');
-    const rule = src.indexOf('finishedCloseRefusal(cur)');
+    const rule = src.indexOf('finishedCloseRefusal(cur, why)');
     const reaction = src.indexOf('checkClose(file, cur, by, patch.user_words');
     expect(rule).toBeGreaterThan(0);
     expect(reaction).toBeGreaterThan(rule);

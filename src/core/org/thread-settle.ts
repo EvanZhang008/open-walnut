@@ -34,6 +34,7 @@ import { exchangesOf, heldOpen, onSummarySince, readAfter, seenFrom, summaryAt, 
 import { actMarked, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
 import { doneDayPassed } from './thread-done-kind.js';
 import { holdsForHim, type Status5Thread } from './thread-status5.js';
+import { keptDecisions } from './undecided.js';
 import { closedByHim, reopened, settledByWalnut } from './thread-closed-by.js';
 import { branchKeepsParentNow } from './thread-layers-switch.js';
 import { hasOpenSubCard, openSubCards, withOpenSubCards } from './thread-layers-view.js';
@@ -119,7 +120,7 @@ export function cardAsksHim(t: Pick<OrgThread, 'reply' | 'messages'>): boolean {
 export function waitsOnHim(stored: OrgThread, file: ThreadsFile, opts: Pick<SettleOpts, 'now' | 'tasks' | 'extras' | 'openBelow'>): SettleStay | null {
   const x = opts.extras?.get(stored.id);
   const t = x ? { ...stored, ...x } as OrgThread : stored;
-  if (t.state === 'needs' || t.options?.length) return 'needs';
+  if (t.state === 'needs' || t.options?.length || keptDecisions(t).length) return 'needs';
   const held = heldWhy(t, opts.now);
   if (held === 'watch') return 'watched';
   if (held === 'acknowledged') return 'acknowledged';

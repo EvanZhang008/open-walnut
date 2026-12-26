@@ -1,0 +1,64 @@
+/**
+ * A decision he has not made never leaves him by itself (2026-12-26, threads_request_response: an agent asked him one, then
+ * wrote a plain answer to something else, and the question and its choices were gone from his card). It goes in three ways:
+ *
+ * 1. he picked or wrote an answer (any words of his on it, a question back too, or his own close of the card);
+ * 2. the agent says it is void, and why: a close with close_why (thread-node-close.ts), or, on a card that stays open, its
+ *    `outdated` line (organize/outdated.ts);
+ * 3. the agent asks another decision in its place: a new question on the card (thread-requests-replies.ts askedHere), or a
+ *    card that names this one in `supersedes` (thread-supersede.ts).
+ *
+ * Any other write that would end it, whatever state it gives the card, marks its reply `undecided` and keeps it open
+ * (`keptOpen`); such a reply stands whatever is answered after it (thread-requests.ts askStands, standingAsk). The mark is the
+ * write's: a question that had left him before this rule stays gone. A letter, a Board choice and the question of a task's
+ * report end by their own item, never by this. Pure but for the switch, browser-safe.
+ */
+import { eachMessageRead } from './reads-nothing.js';
+import { askStands, isPointerThread, standingAsk, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
+
+/** The parts of a thread read here (threads-model.ts OrgThread). */
+export type AskingThread = Pick<RequestThread, 'state' | 'askId' | 'closed' | 'messages'> & {
+  opener?: unknown; movedTo?: unknown; mergedInto?: unknown;
+  letter?: { done?: boolean } | undefined; choice?: { done?: boolean } | undefined; reportAsk?: { id: string } | undefined;
+  outdated?: { at: string } | undefined;
+};
+
+const headsOf = (t: AskingThread): Array<{ replies?: unknown }> => [t.opener, ...t.messages].filter((h): h is { replies?: unknown } => !!h && typeof h === 'object');
+
+/** Left open undecided, `r` stands by its own mark, beside any other question of its request. Pure. */
+export const standsAlone = (r: ThreadReply, t: Pick<AskingThread, 'state' | 'askId' | 'closed'>): boolean => !!r.undecided && !!r.keptOpen && askStands(r, t as never);
+
+/** The decisions a write of the agent left open on `t`, which wait on him whatever its state says; one in words, that he acknowledged, waits no more. Pure. */
+export function keptDecisions(t: AskingThread): ThreadReply[] {
+  if (t.closed || isPointerThread(t as never)) return [];
+  return headsOf(t).flatMap((h) => validReplies(h.replies).filter((r) => standsAlone(r, t) && !(r.acted && !r.options?.length && !r.choices?.length)));
+}
+
+/** `t` asks him a decision of its own now: it is in needs, or one was left open on it. */
+export const asksDecision = (t: AskingThread): boolean => !t.closed && (t.state === 'needs' || keptDecisions(t).length > 0);
+
+/** The question of an item with an end of its own: the live letter or Board choice the thread waited with, or its task's report. */
+export function ofItem(r: ThreadReply, t: AskingThread): boolean {
+  if (t.reportAsk && r.askId === t.reportAsk.id) return true;
+  const live = (i: { done?: boolean } | undefined) => !!i && !i.done;
+  return t.state === 'needs' && (live(t.letter) || live(t.choice)) && (!r.askId || !t.askId || r.askId === t.askId);
+}
+
+/** The decisions that waited on him on `before`, by the head they stand under, that no item ends: what a plain write may not take. */
+export function undecidedOn(before: AskingThread, replies: readonly ThreadReply[]): ThreadReply | null {
+  if (!eachMessageRead()) return null;
+  const r = standingAsk(replies, before as never);
+  return r && askStands(r, before as never) && !ofItem(r, before) ? r : null;
+}
+
+/** The write says the question is void, on a card that stays open: a new `outdated` line, on one that leaves him. */
+export const saysVoid = (before: AskingThread, t: AskingThread): boolean => t.state !== 'needs' && !!t.outdated && t.outdated.at !== before.outdated?.at;
+
+/** `r` kept open by a write that would have ended it: standing by its own mark from now on. */
+export const leftOpen = (r: ThreadReply, at: string): ThreadReply => (r.undecided && r.keptOpen ? r : { ...r, undecided: true, keptOpen: r.keptOpen ?? at });
+
+/** His message `m`, new on `t`, answers a question left open there: words on the thread while it is the only one, or in its own box. Pure. */
+export function endsUndecided(t: AskingThread, m: { re?: string; reReplies?: readonly string[]; inBox?: unknown }): boolean {
+  const kept = keptDecisions(t);
+  return m.re || m.inBox ? kept.some((r) => !!m.reReplies?.includes(r.name)) : kept.length === 1;
+}

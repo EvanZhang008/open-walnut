@@ -32,6 +32,7 @@ import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import { statusReads } from './reads-nothing.js';
 import { fillsRoom } from './thread-answer-max.js';
 import { answerStands } from './request-groups.js';
+import { keptDecisions, standsAlone } from './undecided.js';
 import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { standsIn } from './thread-text-stands.js';
 import { hisOpener, keptReading, setHisByActs, snoozedNow, summaryUnread } from './thread-view.js';
@@ -268,7 +269,7 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
     const its = opener && v === requests[0] && !hisOpener(opener) ? postAsk(v.round, v.replies, opener.from) : null;
     // Each box of his, before the node's words in it: he waits for an answer there until one says more than "on it", or he is through with it (coveredIn).
     // Words that are the decision's stand in its box; a first post with nothing else to say has no box of its own.
-    const decides = (r: ThreadReply): boolean => r === stood || (isOpenerCopy(r) && (item || (!!its && its === stood)));
+    const decides = (r: ThreadReply): boolean => r === stood || standsAlone(r, t) || (isOpenerCopy(r) && (item || (!!its && its === stood)));
     const drawnAlone = v.messageIds.length > 0 || !v.replies.length || v.replies.some((r) => !decides(r));
     if (withBoxes && drawnAlone) boxes.forEach((b, i) => {
       const way = v.messageIds.length ? wayOf.get(b) : undefined;
@@ -284,7 +285,7 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
       const key = r.id ?? (copy ? opener?.id : undefined);
       const snoozed = r.snoozed ?? (copy ? opener?.snoozed : undefined);
       if (r.kind === 'ask') {
-        const stands = r === stood;
+        const stands = r === stood || standsAlone(r, t);
         if (stands) standing = true;
         // One that stands is his to answer; one that no longer stands is history.
         // The card Walnut opened for the task's question, put aside by him while the task still asks it: aside with it.
@@ -441,7 +442,9 @@ function withAll(t: Status5Thread, s: ThreadStatus5, messages: readonly MessageS
   // A closed thread is Done by itself, whatever in it he has not read: its messages keep their own status.
   if (!t.closed) for (const m of messages) { const c = COUNTS[m]; if (c) s = moreUrgent5(s, c); }
   for (const c of children) s = moreUrgent5(s, c);
-  return !isPointer(t) && !t.closed && snoozedNow(t, now) ? 'wait' : s;
+  // Set aside by the agent, a decision it left open is his all the same (undecided.ts); his own snooze of the card holds.
+  const his = s === 'decide' && (t as { snoozed?: { by?: string } }).snoozed?.by !== 'human' && keptDecisions(t).length > 0;
+  return !isPointer(t) && !t.closed && snoozedNow(t, now) && !his ? 'wait' : s;
 }
 
 /**

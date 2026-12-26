@@ -48,6 +48,7 @@ import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { ASK_OVER, type AskOver } from '../ask-decision.js';
 import type { ThreadWriter } from './thread-message-types.js';
 import { fileCarried, fileReplies, fileSummary, wasAsked, type AskedBy } from './thread-requests-replies.js';
+import { keepMoved, keepUndecided } from './undecided-write.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { saidFor, type SaidLine } from './reply-said.js';
@@ -226,6 +227,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     for (const e of live) if (acting(e)) readWithDecision(e, curThreads.get(e.t.id), cur);
     for (const e of live) if (acting(e)) keepChoices(e, e.t);
   }
+  if (!o.move?.back) for (const e of live) if (reshaped.has(e)) keepMoved(e, curThreads, curThreadOf, o.at);
   for (const e of live) keepWords(e, curThreads, curThreadOf);
 
   // Each message's number in its thread and each reply's id, on everything the write left (a move too; a merge's closed record says where its first post went).
@@ -265,6 +267,7 @@ function summariesSaid(live: readonly Edit[], curThreads: ReadonlyMap<string, Or
 function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void {
   if (!before || isPointerThread(before) || e.t.closed) return;
   const his = e.t.by === 'human';
+  keepUndecided(e, before, at, his, { words: (since) => (answerBeforeAskNow() ? answerOf(e, before, since) : undefined), settle: settledBy });
   // With threads_answer_before_ask on his reply ends it whatever it says: no words of his are read for a yes.
   if (his && !answerBeforeAskNow()) decideInWords(e, before);
   // The task's own question shows on the card by its place, not by the card's state: his words after it answer it all the
@@ -292,7 +295,8 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
     if (!head || !replies?.length) continue;
     let changed = false;
     const next = replies.map((r) => {
-      if (r.kind !== 'ask') return r;
+      // One left open undecided is no longer the thread's own: keepUndecided's alone.
+      if (r.kind !== 'ask' || r.undecided) return r;
       if (takenOff) {
         if (answer && !answer.onQuestion?.thanks && !r.keptOpen && askStands(r, before)) { changed = true; return settledBy(r, answer); }
         // It asks nothing any more, so it is no longer his to read either (2026-12-24, the user's own card: a

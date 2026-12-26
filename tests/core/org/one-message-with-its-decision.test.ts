@@ -125,7 +125,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('one
 
   it('taken back, it is history and not acknowledged by him', async () => {
     const { id } = await WAYS['a card with the explanation only']!.open()
-    await store.patchThread(N, id, { state: 'working' } as never, BY)
+    await store.patchThread(N, id, { outdated: 'The yard has one already.' } as never, BY)
     const t = await card(id)
     const s = s5(t)
     expect(s.ended).toMatchObject({ opener: 'history', [postOf(t).id]: 'history', [kept(t)[0]!.id!]: 'history' })
@@ -198,7 +198,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('one
 
   it('a question his own press is kept on reads acknowledged: he did press', async () => {
     const { id } = await WAYS['a card with the explanation only']!.open()
-    await store.patchThread(N, id, { state: 'working' } as never, BY)
+    await store.patchThread(N, id, { outdated: 'The yard has one already.' } as never, BY)
     const t = await card(id)
     const pressed = { ...t, opener: { ...t.opener!, replies: kept(t).map((r) => ({ ...r, acted: { at: now(), how: 'ack' } })) } } as never as OrgThread
     expect(s5(pressed).messages[postOf(t).id]).toBe('acknowledged')

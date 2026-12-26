@@ -113,6 +113,12 @@ export interface ThreadReply extends ReplyItemFields {
    */
   keptOpen?: string;
   /**
+   * A write of the agent would have ended this decision, which he had not made (undecided.ts): with `keptOpen` it stands past
+   * later answers and another question of the thread, until he answers it, the agent says it is void, or asks another in its
+   * place. An older release reads `keptOpen` alone.
+   */
+  undecided?: true;
+  /**
    * One reply that answers several requests of his (lines he sent in a row the node answered at once, in
    * two requests): stored once, under the newest, naming the others (numbers of the same node). Each of
    * them reads it as its own reply too.
@@ -364,6 +370,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.for !== undefined && !(Array.isArray(x.for) && x.for.every((n) => Number.isSafeInteger(n) && n >= 1))) { const { for: _bad, ...rest } = out; out = rest; }
   if (x.options !== undefined && !(Array.isArray(x.options) && x.options.every(isStr))) { const { options: _bad, ...rest } = out; out = rest; }
   if (x.choices !== undefined && !storedChoices(x.choices)) { const { choices: _bad, ...rest } = out; out = rest; }
+  if (x.undecided !== undefined && x.undecided !== true) { const { undecided: _bad, ...rest } = out; out = rest; }
   if (x.keptOpen !== undefined && !isTime(x.keptOpen)) { const { keptOpen: _bad, ...rest } = out; out = rest; }
   if (x.replaces !== undefined && (!isStr(x.replaces) || x.replaces === x.name)) { const { replaces: _bad, ...rest } = out; out = rest; }
   if (x.replacedBy !== undefined && !isStr(x.replacedBy)) { const { replacedBy: _bad, ...rest } = out; out = rest; }
@@ -441,10 +448,12 @@ export const higherSays = (a: ReplySays, b: ReplySays): ReplySays => (rankOf(b) 
  * His words on another request never end it: when they move the thread out of needs, the write
  * layer keeps the decision open on its reply (`keptOpen`), until the node says where the thread
  * stands. A reply with no mark (written before the mark, or by an older build) reads as it did:
- * standing while the thread waits on him. Pure.
+ * standing while the thread waits on him. One left open though he never made it (`undecided`, undecided.ts) stands by that
+ * mark: past the thread's next question and later answers too. Pure.
  */
 export function askStands(r: ThreadReply, t: Pick<RequestThread, 'state' | 'askId' | 'closed'>): boolean {
   if (r.kind !== 'ask' || t.closed || decisionSettled(r)) return false;
+  if (r.undecided && r.keptOpen) return true;
   if (r.askId && t.askId && r.askId !== t.askId) return false;
   return t.state === 'needs' || !!r.keptOpen;
 }
@@ -454,9 +463,9 @@ export function standingAsk(replies: readonly ThreadReply[], t: Pick<RequestThre
   let lastAsk = -1;
   let lastAnswer = -1;
   replies.forEach((r, i) => { if (r.kind === 'ask') lastAsk = i; else if (r.kind === 'answer') lastAnswer = i; });
-  // An ask a later result settled is history; only the newest ask can wait on him.
-  if (lastAsk < 0 || lastAsk < lastAnswer) return null;
-  return askStands(replies[lastAsk]!, t) ? replies[lastAsk]! : null;
+  // An ask a later result settled is history; only the newest ask can wait on him, or one left open undecided.
+  if (lastAsk >= 0 && lastAsk > lastAnswer && askStands(replies[lastAsk]!, t)) return replies[lastAsk]!;
+  return [...replies].reverse().find((r) => r.undecided && r.keptOpen && askStands(r, t)) ?? null;
 }
 
 /**

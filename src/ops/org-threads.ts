@@ -329,7 +329,7 @@ const UPDATE_INPUT = {
   watch: z.boolean().optional().describe('true adds it to his Watching group, false takes it off; never unwatch or close his'),
   watch_at: z.string().max(40).optional().describe('Its place in Watching (ISO time, oldest first)'),
   // The Organize key's stale request (core/org/organize/outdated.ts). A plain string, no union (thread-op-size.test.ts).
-  outdated: z.string().max(200).optional().describe('Its words no longer hold: one line why ("" clears); it stays open'),
+  outdated: z.string().max(200).optional().describe('No longer holds: one line why ("" clears); stays, question ends'),
   // Its own route (routes/thread-items-v1.ts, threads_requests); bare types, the route checks each (thread-op-size.test.ts).
   artifacts: z.array(z.object({ kind: z.enum(['link', 'file', 'cr']), ref: z.string(), title: z.string().optional() })).max(20).optional().describe('What it produced: links, files, CRs (replaces the list; [] clears)'),
   merge_into: THREAD_ID.optional().describe('Put this thread into that open one, the same matter only: its title leaves his list. A related one goes under it (branch_of). With left_open once you wrote here, nothing else'),

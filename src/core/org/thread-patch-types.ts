@@ -107,6 +107,6 @@ export interface ThreadPatch {
   branch_name?: string;
   /** With branch_of, an Undo of a move: who hung it there and how, so the record goes back as it was, never as his move. */
   branch_was?: { by: ThreadWriter; at: string; via?: BranchVia };
-  /** Its words no longer hold: one line of why, stored as `outdated` (organize/outdated.ts); null or "" takes the flag off. Never closes or moves the card, marks nothing read. */
+  /** Its words no longer hold: one line of why, stored as `outdated` (organize/outdated.ts); null or "" takes the flag off. Never closes the card, marks nothing read; the agent's ends the question the card asks (undecided.ts). */
   outdated?: string | null;
 }

@@ -130,6 +130,7 @@ import { replyWithEarlier } from './reply-earlier.js';
 import { THREAD_REPLY_MAX, clipTo as clip } from './thread-answer-max.js';
 import { closeWhyOf, finishedCloseRefusal, FINISHED_DOOR, nodeClosesNow } from './thread-node-close.js';
 import { questionRefusal, unreadRefusal } from './thread-owed.js';
+import { decisionRefusal, mayVoid, questionRefusal } from './thread-owed.js';
 
 export { isPlainReaction };
 
@@ -1418,6 +1419,13 @@ function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: s
   owed();
 }
 
+/** The agent's own question he never decided is not closed over by a write that says nothing of it, a card he never answered included (undecided.ts). */
+function refuseUndecided(t: OrgThread, by: ThreadWriter, words?: string): void {
+  if (by === 'human' || !mayVoid(t) || closeAskOf(t, words)) return;
+  const waits = decisionRefusal(t, 'closed');
+  if (waits) throw new ThreadError(waits.code, waits.status, waits.message);
+}
+
 /** The rest of checkClose: he reacted to the last thing the node said on `t`, and left nothing of it unread. */
 function checkReacted(file: ThreadsFile, t: OrgThread, words: string | undefined, marked: OrgThread): void {
   const lastIdx = t.messages.length - 1;
@@ -1681,6 +1689,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   patch = withItsChoices(find(file, id), withoutOldQuestion(find(file, id), patch, by), by);
   file = stampLegacyReplyAt(file);
   let cur = find(file, id);
+  // The agent's word that the card's words no longer hold ends the question they ask (undecided.ts): the card stays, asking nothing.
+  if (isStr(patch.outdated) && patch.outdated.trim() && by !== 'human' && patch.state === undefined && !patch.close && !cur.closed && cur.state === 'needs' && mayVoid(cur)) patch = { ...patch, state: 'answered' };
   // His Undo sent twice, or of a snooze that is gone: it takes nothing back.
   if (by === 'human' && patch.snooze_undo !== undefined && !undoesSnooze(cur, patch.snooze_undo)) return { file, thread: cur };
   // The writer says its reply holds what the unread ones say (`covers`, checked by threads-store.ts
@@ -1958,7 +1968,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (finished) {
     const why = closeWhyOf(patch.close_why);
     if (typeof why !== 'string') throw new ThreadError(why.code, why.status, why.message);
-    const refused = finishedCloseRefusal(cur);
+    const refused = finishedCloseRefusal(cur, why);
     if (refused) throw new ThreadError(refused.code, refused.status, refused.message);
     next.closed = { how: patch.close!, at, by, why, unread: [] };
     delete next.snoozed;
@@ -1976,6 +1986,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // Nothing left on it for him, by the settled rule (thread-settle.ts): no reaction of his is needed.
     // threads_branch_keeps_parent: a refusal says which open sub-card kept it (thread-settle.ts namingOpenSubCards).
     try {
+      refuseUndecided(cur, by, patch.user_words);
       if (!ownUnseen && !ackCovers && !closeSettles(file, cur, at)) checkClose(file, cur, by, patch.user_words, next);
     } catch (err) { throw namingOpenSubCards(file, cur, err); }
     // A close that rests on his word: his words it quotes, or his Acknowledge of its result (thread-report-ask.ts closedOnHisWord).
