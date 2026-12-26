@@ -1,14 +1,17 @@
 /**
  * Where a thread card's reply words wait until sent: ONE key per card (2026-12-20, the task owner: the
- * one field is the card's, never a box's), whatever the card holds (boxes, a decision of any kind), so
- * his words never split over two keys when a newer box comes or the decision changes kind.
+ * one field is the card's, never a box's), whatever boxes it holds, so his words never split over two keys when
+ * a newer box comes. A decision has its own field, in its own box, under a key that names its question (decisionDraftKey, or
+ * its ask's, letter's or Board choice's): the same one on every surface, and never another question's (2026-12-26: words for
+ * one question went out as the answer to the next). Words of a question the thread asks no more stay under their key, and
+ * goneWords finds them: they are drawn with that said, and go as a reply (thread-box-reply.tsx WordsAtEnd).
  *
- * Earlier versions kept a box's own field per box (boxDraftKey) and a decision's own field under a key of
- * its own (decisionDraftKey, still the decision's field's with threads_box_input off). Words he left there are not lost: the card's field gathers them into its
- * key once, before its composer first reads it, when its own key holds none (gatherCardDraft).
+ * Earlier versions kept a box's own field per box (boxDraftKey), and a decision's words under the card's key. Words he left
+ * there are not lost: the card's field gathers a box's once, before its composer first reads it, when its own key holds none
+ * (gatherCardDraft), and the decision's field takes back its own (wordsBackFrom).
  */
-import { clearDraft, draftHolds, draftKey, draftKeysWith, readDraft, readDraftJson, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
-import { begunOn } from './words-begun';
+import { clearDraft, draftHash, draftHolds, draftKey, draftKeysWith, readDraft, readDraftJson, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
+import { begunOn, moveBegun } from './words-begun';
 import { lockOf, parsedLock, sameLock, type OpenDecision } from './card-field-target';
 import type { CardBoxes } from './thread-card-boxes-model';
 import type { OrgThread } from '@/api/org-threads';
@@ -19,66 +22,92 @@ export const cardDraftKey = (threadId: string): string => draftKey('thread-follo
 /** What the card's field's words were begun for (card-field-target.ts FieldLock), beside its draft. */
 export const cardTargetKey = (threadId: string): string => draftKey('thread-follow', threadId, 'to');
 
-/**
- * The decision field whose words (begun in the Inbox) last moved into the card's (its draft key): they
- * move once per decision, never again after he empties the card's field (review r3 finding 4).
- */
-export const cardMovedKey = (threadId: string): string => draftKey('thread-follow', threadId, 'moved');
-
 /** Where a box's own reply waits until sent: never the key of an older version's box field, which the card's field gathers. */
 export const boxReplyDraftKey = (threadId: string, key: string): string => draftKey('thread-follow', threadId, 'reply', key);
 
 /** Whether his words, not sent yet, wait in the card: in its reply field (or its decision's own), or in the Reply of one of its boxes (`boxKeys`, and what he wrote on a message of it elsewhere: messageOf). */
 export const typedInCard = (t: DraftCard, boxKeys: readonly string[] = []): boolean =>
-  !!shownDraft(cardDraftKey(t.id)) || !!shownDraft(decisionDraftKey(t.id)) || boxKeys.some((k) => draftHolds(boxReplyDraftKey(t.id, k)))
+  !!shownDraft(cardDraftKey(t.id)) || decisionDrafts(t.id).some((d) => draftHolds(d.draft)) || boxKeys.some((k) => draftHolds(boxReplyDraftKey(t.id, k)))
   || wroteAll().some((d) => d.thread !== t.id && (messageOf(t, d) || broughtTo(t, d.key)) && draftHolds(d.key));
 
 /** A box's own field of an earlier version: the thread and the box's stable key (read only to gather it). */
 export const boxDraftKey = (threadId: string, key: string): string => draftKey('thread-follow', threadId, 'box', key);
 
-/** A decision's own field where the card draws no field of its own (threads_box_input off), and of an earlier version (gathered). */
-export const decisionDraftKey = (threadId: string): string => draftKey('thread-follow', threadId, 'decision');
+/** The own field of a thread's decision (thread-card-answer.tsx DecisionChoices), by the question it asks: an ask, a letter or a Board choice by its id, the thread's own by its words (put otherwise, it is another). */
+export const decisionDraftKey = (threadId: string, { id, ask }: OpenDecision): string => draftKey('thread-follow', threadId, 'decision', draftHash(id === 'own' ? `${id}\n${ask}` : id));
+/** The field of a task's ask, wherever that is answered (OrgInlineAnswer.tsx). */
+export const askReplyDraftKey = (sessionId: string | null | undefined, askId: string): string => draftKey('ask-reply', String(sessionId), askId);
+
+/** Beside a decision's key: the key his words for it are under, where its field has one of its own kind (an ask's, a letter's, a Board choice's). */
+const AT = ':at';
+/** Every question of the thread he has written words for: its own key, and the draft they are in. */
+function decisionDrafts(threadId: string): Array<{ key: string; draft: string }> {
+  const of = draftKey('thread-follow', threadId, 'decision');
+  return draftKeysWith(FOLLOW).filter((k) => (k === of || k.startsWith(`${of}:`)) && !k.endsWith(':seen')).flatMap((k) => {
+    if (!k.endsWith(AT)) return [{ key: k, draft: k }];
+    const draft = readDraftJson<unknown>(k);
+    return typeof draft === 'string' ? [{ key: k.slice(0, -AT.length), draft }] : [];
+  });
+}
+/** He wrote words for a question of this thread, whether it is asked now or not. */
+export const wroteAnswer = (threadId: string): boolean => decisionDrafts(threadId).length > 0;
+/** The drafts that hold words he wrote for a question the thread does not ask now (`asked`: all it does). One an older version kept with no question named is none it asks. */
+export const goneWords = (threadId: string, asked: readonly OpenDecision[]): string[] => { const open = askedDrafts(threadId, asked); return [...new Set(decisionDrafts(threadId).map((d) => d.draft))].filter((d) => !open.has(d) && draftHolds(d)); };
+/** The drafts his words for the questions `asked` are in. */
+export const askedDrafts = (threadId: string, asked: readonly OpenDecision[]): ReadonlySet<string> => { const keys = new Set(asked.map((a) => decisionDraftKey(threadId, a))); return new Set([...keys, ...decisionDrafts(threadId).filter((d) => keys.has(d.key)).map((d) => d.draft)]); };
+/** The field `draft` of the question `asked`, of a kind with a key of its own: said beside the question while it holds words, so they are found once the thread asks it no more. */
+export function keepAsked(threadId: string, asked: OpenDecision, draft: string): void {
+  const key = decisionDraftKey(threadId, asked), at = `${key}${AT}`, had = readDraftJson<unknown>(at);
+  if (draft === key) return;
+  if (!draftHolds(draft)) { if (had === draft) clearDraft(at); } else if (had !== draft) writeDraftJson(at, draft);
+}
 
 /** A chat thread card's Reply field (sessions/chat-card-reply.tsx): the thread, and the reply row the card is of. */
 export const chatCardDraftKey = (threadId: string, rowAt: string): string => draftKey('thread-follow', threadId, 'chat', rowAt);
 
 /**
- * Words left under an earlier version's keys of this card (the decision's, then each box's in `boxKeys`
- * order), moved into the card's key when that one holds none: the first that holds words, written there
- * through the draft door and gone from where it was, so they show once. The others stay where they are
- * (never two drafts joined into one text he did not write). Words of a send still on its way are no
- * draft (shownDraft). Idempotent.
- *
- * With them goes what they were begun for (cardTargetKey; review r3 finding 3): a box's words were a
- * follow-up of that box, never the decision's answer, so a reply; the decision's key's were the answer
- * to `decision`, the decision the card's thread records (card-field-target.ts decisionOf).
+ * Words left under an earlier version's key of a box of this card (in `boxKeys` order), moved into the card's key when
+ * that one holds none: the first that holds words, written there through the draft door and gone from where it was, so
+ * they show once. The others stay where they are (never two drafts joined into one text he did not write). Words of a send
+ * still on its way are no draft (shownDraft). Idempotent. A box's words were a follow-up of that box, never a decision's
+ * answer, so with them goes that they are a reply (cardTargetKey; review r3 finding 3).
  */
-export function gatherCardDraft(threadId: string, boxKeys: readonly string[], decision: OpenDecision): void {
+export function gatherCardDraft(threadId: string, boxKeys: readonly string[]): void {
   const into = cardDraftKey(threadId);
   if (readDraft(into)) return;
-  const fromDecision = decisionDraftKey(threadId);
-  for (const from of [fromDecision, ...boxKeys.map((k) => boxDraftKey(threadId, k))]) {
+  for (const from of boxKeys.map((k) => boxDraftKey(threadId, k))) {
     const words = shownDraft(from);
     if (!words) continue;
-    writeDraftJson(cardTargetKey(threadId), lockOf(from === fromDecision ? decision : null));
+    writeDraftJson(cardTargetKey(threadId), lockOf(null));
     writeDraft(into, words);
     clearDraft(from);
     return;
   }
 }
 
+/** Beside a decision's Reply of an earlier version: what its words were begun for. */
+const begunKey = (draft: string): string => `${draft}:for`;
+
 /**
- * The way back of what the card's field took from a decision's own field `into` (gatherCardDraft, and
- * thread-card-field.tsx for an ask's, a letter's or a Board choice's), where the decision is drawn with no
- * card around it: the words he began for it show here again. Not while the card's field is on the screen
- * too, nor words he began for something else. The card may take them again (cardMovedKey).
+ * Words he began for `decision` elsewhere on its card, into the decision's own field `into`, when that holds none: from the
+ * card's end, or from the Reply the decision's box had (`box`: that box's key). Never words he began for something else.
  */
-export function wordsBackFrom(threadId: string, decision: OpenDecision, into: string): void {
-  const from = cardDraftKey(threadId), words = shownDraft(from);
-  if (!words.trim() || shownDraft(into).trim() || document.querySelector(`[data-draft-key="${CSS.escape(from)}"]`)) return;
-  if (!sameLock(parsedLock(readDraftJson<unknown>(cardTargetKey(threadId))), lockOf(decision))) return;
+export function wordsBackFrom(threadId: string, decision: OpenDecision, into: string, box?: string): void {
+  const reply = box === undefined ? null : boxReplyDraftKey(threadId, box), own = decisionDraftKey(threadId, decision);
+  // Begun in the question's own key, where this place answers it in a field of its kind's.
+  if (own !== into && shownDraft(own).trim() && !shownDraft(into).trim()) moveWords(own, into);
+  for (const [from, to] of [[cardDraftKey(threadId), cardTargetKey(threadId)], ...(reply ? [[reply, begunKey(reply)]] : [])] as Array<[string, string]>) {
+    if (shownDraft(into).trim()) return;
+    if (shownDraft(from).trim() && sameLock(parsedLock(readDraftJson<unknown>(to)), lockOf(decision))) moveWords(from, into, to);
+  }
+}
+
+function moveWords(from: string, into: string, beside?: string): void {
+  const words = shownDraft(from);
+  moveBegun(from, into);
   writeDraft(into, words);
-  for (const key of [from, cardTargetKey(threadId), cardMovedKey(threadId)]) clearDraft(key);
+  clearDraft(from);
+  if (beside) clearDraft(beside);
 }
 
 /** The keys of every box a card holds, its decision's among them: where a Reply of it may keep his words (typedInCard). Pure. */
@@ -90,7 +119,7 @@ const FOLLOW = draftKey('thread-follow', '');
 /** A draft of a card's field or Reply: the thread he wrote it on, and the message (or the card's own words) it is a Reply to. */
 interface Wrote { key: string; thread: string; to?: string }
 /** The records kept beside a Reply's draft: what it was begun for, what he had before him. */
-const BESIDE: ReadonlySet<string> = new Set(['for', 'seen']);
+const BESIDE: ReadonlySet<string> = new Set(['for', 'seen', 'at']);
 /** The message a box's key starts with. */
 const messageIn = (key: string | undefined): string | undefined => key?.split(':')[0];
 const parsed = new WeakMap<readonly string[], Wrote[]>();
@@ -100,8 +129,8 @@ function wroteAll(): Wrote[] {
   if (!parsed.has(keys)) parsed.set(keys, keys.flatMap((key) => {
     const [thread = '', place, to, ...more] = key.slice(FOLLOW.length).split(':');
     // A box of one older reply is named by its message and that reply's time, colons and all (request-unread-in-view.ts).
-    const beside = BESIDE.has(more.at(-1) ?? '') || (place !== 'reply' && !!to);
-    return beside || (place && place !== 'decision' && !(place === 'reply' && to)) ? [] : [{ key, thread, ...(to ? { to } : {}) }];
+    const decision = place === 'decision', beside = BESIDE.has((decision ? [to, ...more] : more).at(-1) ?? '') || (place !== 'reply' && !decision && !!to);
+    return beside || (place && !decision && !(place === 'reply' && to)) ? [] : [{ key, thread, ...(to && !decision ? { to } : {}) }];
   }));
   return parsed.get(keys)!;
 }

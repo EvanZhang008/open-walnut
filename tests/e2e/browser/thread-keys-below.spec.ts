@@ -126,8 +126,6 @@ const HEAD = 20
 const ON = 23
 /** An update he replies to, in its own Reply and in the card's field, and which changes as he types. */
 const CHANGES = [24, 25] as const
-/** A decision he answers in words, and a card with an answer that is merged into it as he types. */
-const ANSWERED = 26, JOINS = 27
 /** The same on a card of a task below. */
 const BELOW_TOO = 28, BELOW_JOINS = 29
 /** The same in the field of a card of his own. */
@@ -182,7 +180,7 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   lead.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the pears ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
   made.push(lead.below)
-  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, ANSWERED, `Digging day ${w}`), readCard(w, JOINS, 'Watering can'), nodeCard(w, OWN_TOO, `Mulch day ${w}`), readCard(w, OWN_JOINS, 'Mulch sacks'), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), headCard(w), doneCard(w), readCard(w, ANEW, 'Gate hinge', 2), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2), tallCard(w), readCard(w, WORDS, 'Pond heater', 2), readCard(w, LAST, 'Pond light', 2), readCard(w, SENT, 'Pond cover', 2), readCard(w, ON, 'Pond steps', 2), ...CHANGES.map((n) => ({ ...readCard(w, n, `Pond path ${n}`), reply: 'The path is raked.', replyIs: 'reply', replyAt: at(5) })), ...[ALL, ASKED, CLEARED].map((n) => ({ ...tallCard(w), ...base(threadId(w, n), `Bulb rows ${n} ${w}`), messages: tallCard(w).messages.map((m, i) => ({ ...m, id: msg(w, n, i ? 'long' : 'short') })) })), readCard(w, SHORT, 'Pond gate', 2), ...ASKS.map((n) => { const c = readCard(w, n, `Pond pipe ${n}`, 2); return { ...c, messages: [message(msg(w, n, 'short'), 1, 30, 'Is the pond net in place?', LONG), c.messages[1]!] } }), { ...tallCard(w), ...base(threadId(w, WHOLE), `Bulb order whole ${w}`), messages: [message(msg(w, WHOLE, 'short'), 1, 30, 'How do the rows go by the wall?', LONG)] }]).concat(PAIR.map(pairCard)))
+  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, OWN_TOO, `Mulch day ${w}`), readCard(w, OWN_JOINS, 'Mulch sacks'), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), headCard(w), doneCard(w), readCard(w, ANEW, 'Gate hinge', 2), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2), tallCard(w), readCard(w, WORDS, 'Pond heater', 2), readCard(w, LAST, 'Pond light', 2), readCard(w, SENT, 'Pond cover', 2), readCard(w, ON, 'Pond steps', 2), ...CHANGES.map((n) => ({ ...readCard(w, n, `Pond path ${n}`), reply: 'The path is raked.', replyIs: 'reply', replyAt: at(5) })), ...[ALL, ASKED, CLEARED].map((n) => ({ ...tallCard(w), ...base(threadId(w, n), `Bulb rows ${n} ${w}`), messages: tallCard(w).messages.map((m, i) => ({ ...m, id: msg(w, n, i ? 'long' : 'short') })) })), readCard(w, SHORT, 'Pond gate', 2), ...ASKS.map((n) => { const c = readCard(w, n, `Pond pipe ${n}`, 2); return { ...c, messages: [message(msg(w, n, 'short'), 1, 30, 'Is the pond net in place?', LONG), c.messages[1]!] } }), { ...tallCard(w), ...base(threadId(w, WHOLE), `Bulb order whole ${w}`), messages: [message(msg(w, WHOLE, 'short'), 1, 30, 'How do the rows go by the wall?', LONG)] }]).concat(PAIR.map(pairCard)))
   writeLeadThreads(walnutHome, lead.below, WIDTHS.flatMap((w) => [belowCard(w), { ...nodeCard(w, BELOW_TOO, `Pear crop ${w}`), by: `task:${lead.below}` }, { ...readCard(w, BELOW_JOINS, 'Pear ladder'), by: `task:${lead.below}` }]))
   await send(request, 'patch', `/api/tasks/${lead.below}`, { threads_on: true })
   // The lead's own session, on the stand-in CLI: where his replies go.
@@ -250,7 +248,8 @@ const batch = (card: Locator) => card.getByTestId('org-thread-ack-all')
 /** How many answers the batch key reads now (none yet: no key). */
 const counts = async (card: Locator) => ((await batch(card).count()) ? Number(await batch(card).getAttribute('data-n')) : 0)
 /** The card's one field at its end: the node's own card's, or a task below's. */
-const cardField = (card: Locator) => card.locator('.org-thread-follow.is-card-field textarea, .ask-card > .ask-card-answer textarea')
+/** Where he writes on a card: his own answer to the decision it asks, else the card's field at its end. */
+const cardField = (card: Locator) => card.locator('[data-decision-box] [data-testid="org-thread-decision-answer"] textarea, .org-thread-follow.is-card-field textarea, .ask-card > .ask-card-answer textarea')
 const option = (card: Locator, n: number) => decisionBox(card).getByTestId('org-answer-option').filter({ hasText: CHOICES[n]! })
 const nameOf = (card: Locator) => card.getByTestId('org-thread-title').first()
 
@@ -346,18 +345,14 @@ const messageFaults = (box: Locator, says = true) => box.evaluate((el, says) => 
   return out
 }, says)
 
-/** The card ends with its field, then "Acknowledge n replies": at its right, or under it at 390. */
-async function endsWithFieldThenBatch(card: Locator, width: Width): Promise<void> {
+/** A card that waits on his decision ends with "Acknowledge n replies" under it: his own answer is in the decision's box. */
+async function endsWithBatch(card: Locator): Promise<void> {
   await card.evaluate((el) => el.scrollIntoView({ block: 'end' }))
   await expect(cardField(card)).toHaveCount(1)
   await expect(batch(card), 'its answers were on screen by now').toBeVisible()
   const field = (await cardField(card).boundingBox())!, key = (await batch(card).boundingBox())!, last = (await decisionBox(card).boundingBox())!
-  expect(field.y, 'the field is under the last message').toBeGreaterThanOrEqual(last.y + last.height - 1)
-  if (width === 390) expect(key.y, 'the key is under the field').toBeGreaterThanOrEqual(field.y + field.height - 1)
-  else {
-    expect(key.x, 'the key is at the field\'s right').toBeGreaterThanOrEqual(field.x + field.width - 1)
-    expect(Math.min(key.y + key.height, field.y + field.height + 20) - Math.max(key.y, field.y - 20), 'on its line').toBeGreaterThan(0)
-  }
+  expect(field.y + field.height, 'the field is in the decision').toBeLessThanOrEqual(last.y + last.height)
+  expect(key.y, 'the key is under the decision').toBeGreaterThanOrEqual(last.y + last.height - 1)
 }
 
 /**
@@ -369,10 +364,11 @@ const lastRowFaults = (card: Locator) => card.evaluate((el) => {
   const out: string[] = []
   const rect = (sel: string) => el.querySelector(sel)?.getBoundingClientRect()
   const popped = el.classList.contains('is-popped')
-  const field = rect(popped ? ':scope > .ask-card > .ask-card-answer' : ':scope > .is-card-field')!, tools = popped ? field : rect(':scope > .is-card-field ~ :is(.ask-card-answer, .ask-card)')!
+  // A card that waits on his decision has its keys alone there: no field (card-foot-field.ts).
+  const keys = rect(popped ? ':scope > .ask-card > .ask-card-answer' : ':scope > :is(.ask-card-answer, .ask-card)')!, field = (popped ? keys : rect(':scope > .is-card-field')) ?? keys, tools = keys
   if (Math.abs(field.top - tools.top) > 1 || Math.abs(field.bottom - tools.bottom) > 1) out.push(`the field is ${field.top} to ${field.bottom}, the keys ${tools.top} to ${tools.bottom}`)
-  const text = rect(popped ? ':scope > .ask-card > .ask-card-answer textarea' : ':scope > .is-card-field textarea')!, key = rect('[data-testid="org-thread-ack-all"]')
-  if (key) { const off = (key.top + key.bottom) / 2 - (text.top + text.bottom) / 2; if (Math.abs(off) > 3) out.push(`the key is ${Math.round(off)} px off the field's line`) }
+  const text = rect(popped ? ':scope > .ask-card > .ask-card-answer textarea' : ':scope > .is-card-field textarea'), key = rect('[data-testid="org-thread-ack-all"]')
+  if (key && text) { const off = (key.top + key.bottom) / 2 - (text.top + text.bottom) / 2; if (Math.abs(off) > 3) out.push(`the key is ${Math.round(off)} px off the field's line`) }
   const room = parseFloat(getComputedStyle(el).getPropertyValue('--keys-foot')), tall = Math.max(field.bottom, tools.bottom) - Math.min(field.top, tools.top)
   if (Math.abs(room - tall) > 1) out.push(`the room kept is ${room}, the row ${tall}`)
   return out
@@ -381,7 +377,7 @@ const lastRowFaults = (card: Locator) => card.evaluate((el) => {
 /** A greyed message longer than the list, its middle on screen: its pinned last row has an opaque ground, the message's own, stands whole above the card's last row, and its keys are in the clear. */
 const greyedRowFaults = (box: Locator) => box.evaluate((el) => {
   const out: string[] = []
-  const row = el.querySelector<HTMLElement>(':scope > .org-thread-entry-meta')!, foot = el.closest('.org-thread')!.querySelector(':scope > .is-card-field')!
+  const row = el.querySelector<HTMLElement>(':scope > .org-thread-entry-meta')!, foot = el.closest('.org-thread')!.querySelector(':scope > :is(.is-card-field, .ask-card-answer)')!
   const at = row.getBoundingClientRect(), under = foot.getBoundingClientRect()
   const ground = getComputedStyle(row).backgroundColor, own = getComputedStyle(el).backgroundColor
   if (ground !== own) out.push(`its ground is ${ground}, the message's ${own}`)
@@ -402,9 +398,9 @@ async function opensThere(page: Page, card: Locator, box: Locator, what: string,
   await replyKey(box).click()
   await expect(replyField(box), what).toBeFocused()
   await expect(box.locator('textarea'), `${what}: one field`).toHaveCount(1)
-  // It is plain which field he writes in: its own edge a clear grey, no ring (UI rule 19), its key pressed. The card's own
-  // field stays (2026-12-24, the user: he can always reply to the whole thread), in the last row, its keys over none of it.
-  await expect(cardField(card), `${what}: the card's own field stays`).toBeVisible()
+  // It is plain which field he writes in: its own edge a clear grey, no ring (UI rule 19), its key pressed. His own answer
+  // to the decision stays as it is.
+  await expect(cardField(card), `${what}: the decision's own field stays`).toBeVisible()
   await expect.poll(() => replyField(box).evaluate((el) => {
     const edge = getComputedStyle(el.closest('.wn-input')!), probe = el.closest('.org-thread')!.appendChild(document.createElement('i'))
     probe.style.color = 'var(--fg-muted)'
@@ -416,20 +412,22 @@ async function opensThere(page: Page, card: Locator, box: Locator, what: string,
   await page.keyboard.press('Escape')
   await expect(replyField(box), what).toHaveCount(0)
   await expect(replyKey(box), what).toBeFocused()
-  await expect(cardField(card), `${what}: closed, the card's own field stands`).toBeVisible()
+  await expect(cardField(card), `${what}: closed, the decision's own field stands`).toBeVisible()
 }
-/** His words in the decision's own Reply answer it: it is stored as answered, never as a reply beside an open question. */
+/** A decision that waits has his own answer in its box, and no Reply. */
+async function ownAnswerIn(card: Locator): Promise<void> {
+  await expect(decisionBox(card).locator('textarea')).toHaveCount(1)
+  await expect(replyKey(decisionBox(card))).toHaveCount(0)
+}
 /** The answer stored on a decided thread: one message, never filed as a reply under another. */
 async function answered(request: APIRequestContext, task: string, id: string, text: string): Promise<void> {
   await expect.poll(async () => { const t = await stored(request, task, id); const m = t.messages.filter((x) => x.text.includes(text.split('\n').pop()!)); return [t.state === 'needs', m.map((x) => x.text), !!m[0]?.re] }, { timeout: 30_000 }).toEqual([false, [text], false])
 }
-/** Words in the decision's own Reply answer it: sent as they are, or with the option he presses. */
+/** His own words in the decision's field answer it: sent as they are, or with the option he presses. */
 async function answersThere(page: Page, request: APIRequestContext, card: Locator, task: string, id: string, by: 'send' | 'option'): Promise<void> {
   const words = 'Sunday, once the ground is dry.'
   await bring(decisionBox(card), 'end')
-  await replyKey(decisionBox(card)).click()
-  await expect(cardField(card), 'the whole thread can be replied to all the while').toBeVisible()
-  await replyField(decisionBox(card)).pressSequentially(words)
+  await cardField(card).pressSequentially(words)
   if (by === 'send') await page.keyboard.press('Enter')
   else await option(card, 1).click()
   await answered(request, task, id, by === 'send' ? words : `${CHOICES[1]}\n\n${words}`)
@@ -453,7 +451,7 @@ test('the switch off: today\'s card, its status at the top and its count of ever
     await expect(box.getByTestId('org-thread-entry-head').getByTestId('org-conversation-status')).toBeVisible()
     await expect(footOf(box).getByTestId('org-conversation-status')).toHaveCount(0)
     const below = await openCard(page, width, threadId(width, BELOW), false)
-    await expect(decisionBox(below).getByTestId('org-thread-popped-input'), 'its decision has its own field').toBeVisible()
+    await expect(decisionBox(below).getByTestId('org-thread-follow-input'), 'its decision has its own field').toBeVisible()
     // The cards above it fill in after it was brought up: brought up again for its picture.
     await bring(below, 'start')
     await afterRest(page)
@@ -500,7 +498,8 @@ for (const kind of [WALK, BELOW]) {
     await still(page, card, `narrow-${kind === WALK ? 'own' : 'below'}`, 1280)
     // Its reply field takes the card's own line, its keys the next.
     const reply = (await cardField(card).boundingBox())!
-    expect(reply.width, 'the reply field').toBeGreaterThan(200)
+    // Inside its decision's box.
+    expect(reply.width, 'the reply field').toBeGreaterThan(170)
     // Down the card, its name is still at the top of the list.
     await card.evaluate((el) => { let s = el.parentElement!; while (!/(auto|scroll)/.test(getComputedStyle(s).overflowY)) s = s.parentElement!; s.scrollTop += Math.min(300, el.getBoundingClientRect().height / 2) })
     await expect(nameOf(card)).toBeInViewport()
@@ -590,13 +589,14 @@ for (const width of WIDTHS) {
     await expect.poll(clear, { message: 'and the name is under it' }).toBeGreaterThanOrEqual(0)
     await bar.evaluate((el) => el.querySelector('#second-line')!.remove())
     if (width === 1280) expect(await lastRowFaults(card), 'pinned over the long answer').toEqual([])
-    // Words for the decision bring their line under the field: the key stays beside the field, the message's row above both.
+    // Words for the decision stand in its own box, and no line says what they answer: the rows stay as they were.
     await cardField(card).pressSequentially('Sunday, if it stays dry')
-    await expect(card.getByText(/^Answers: Which day/).first()).toBeVisible()
-    if (width === 1280) await expect.poll(() => lastRowFaults(card), 'with a line under the field').toEqual([])
+    await expect(decide.locator('textarea')).toHaveValue('Sunday, if it stays dry')
+    await expect(card.getByText(/^Answers: /)).toHaveCount(0)
+    if (width === 1280) await expect.poll(() => lastRowFaults(card), 'with words for the decision').toEqual([])
     await still(page, card, '3b-typed-for-the-decision', width)
     await cardField(card).fill('')
-    await endsWithFieldThenBatch(card, width)
+    await endsWithBatch(card)
     await still(page, card, '4-end', width)
     expect(errors).toEqual([])
   })
@@ -676,7 +676,7 @@ for (const width of WIDTHS) {
     await showEarlier(card)
     for (const part of PARTS) await opensThere(page, card, boxOf(card, msg(width, REPLY, part)), part, part === 'short' ? '6a-reply-message' : undefined)
     await bring(decisionBox(card), 'end')
-    await opensThere(page, card, decisionBox(card), 'decision', '6b-reply-decision')
+    await ownAnswerIn(card)
 
     // A Reply he opened, wrote in and emptied stays open where he left it, out of sight: the card's own field is there (2026-12-24, his report).
     const short0 = boxOf(card, msg(width, REPLY, 'short'))
@@ -755,9 +755,9 @@ for (const width of WIDTHS) {
     expect(await messageFaults(decisionBox(card)), 'decision').toEqual([])
     await expect(decisionBox(card).locator('textarea'), 'its field is the card\'s').toHaveCount(0)
     await still(page, card, '8-below-decision', width)
-    await endsWithFieldThenBatch(card, width)
+    await endsWithBatch(card)
     await still(page, card, '9-below-end', width)
-    await opensThere(page, card, decisionBox(card), 'decision', '6c-reply-decision-below')
+    await ownAnswerIn(card)
 
     const re = msg(width, BELOW, 'old'), words = 'Then we leave the small one this year.'
     await opensThere(page, card, boxOf(card, msg(width, BELOW, 'short')), 'read')
@@ -1011,14 +1011,13 @@ for (const width of WIDTHS) {
     await expect.poll(async () => ((await stored(request, lead.task, id)) as unknown as typeof t).entriesRead?.description, { timeout: 30_000 }).toBe(t.replyAt)
   })
   // 2026-12-24: a press greys its own part alone. Before, his typed decision read and greyed what stood on the card as he began it; now neither answer is read by it.
-  for (const [where, on, joins] of [['Reply', ANSWERED, JOINS], ['own', OWN_TOO, OWN_JOINS], ['card', BELOW_TOO, BELOW_JOINS]] as const) test(`${width}: an answer that comes on the card as he types his decision in the ${{ Reply: 'decision\'s Reply', own: 'field of its card', card: 'field of a card of a task below' }[where]} stays unread, as what stood there does: only the decision greys`, async ({ page, request }) => {
+  for (const [where, on, joins] of [['own', OWN_TOO, OWN_JOINS], ['card', BELOW_TOO, BELOW_JOINS]] as const) test(`${width}: an answer that comes on the card as he types his decision in the ${where === 'own' ? 'decision\'s own field' : 'decision\'s field on a card of a task below'} stays unread, as what stood there does: only the decision greys`, async ({ page, request }) => {
     const id = threadId(width, on), card = await openCard(page, width, id), task = where === 'card' ? lead.below : lead.task
     // On a card of a task below his answer takes two lines or more at every width: its field keeps the height it had as he sent.
     const words = where === 'card' ? 'Saturday, if it stays dry, and the north bed first: the tubs by the gate can wait a week, the ground there is still too wet to walk on, and the barrow has to be mended before anyone moves the soil.' : 'Saturday, if it stays dry.'
     const decision = decisionBox(card), came = boxOf(card, msg(width, joins, 'short')), stood = boxOf(card, msg(width, on, 'short'))
-    const field = where === 'Reply' ? replyField(decision) : cardField(card)
+    const field = cardField(card)
     await bring(decision, 'end')
-    if (where === 'Reply') await replyKey(decision).click()
     await field.click()
     await field.pressSequentially('Saturday')
     await send(request, 'patch', `/api/v1/tasks/${task}/threads/${threadId(width, joins)}`, { merge_into: id, left_open: 'none' })
@@ -1032,7 +1031,7 @@ for (const width of WIDTHS) {
     const places = () => card.evaluate((el) => { const r = el.getBoundingClientRect(); return [`card at ${Math.round(r.top)}, ${Math.round(r.height)} high`, ...Array.from(el.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]'), (b) => `${b.dataset.entry} at ${Math.round(b.getBoundingClientRect().top)}`)] })
     const was = await places()
     /** The box of its field as he sees it, and its Send key, in pixels of the page. */
-    const drawnField = () => card.evaluate((el) => { const box = el.querySelector('.ask-card > .ask-card-answer .chat-input-box')!.getBoundingClientRect(), key = el.querySelector('[data-testid="org-thread-popped-send"]')!.getBoundingClientRect(); return { top: box.top, height: box.height, key: key.top } })
+    const drawnField = () => card.evaluate((el) => { const box = el.querySelector('[data-decision-box] .chat-input-box')!.getBoundingClientRect(), key = el.querySelector('[data-testid="org-thread-popped-send"]')!.getBoundingClientRect(); return { top: box.top, height: box.height, key: key.top } })
     const fieldWas = where === 'card' ? await drawnField() : null
     if (fieldWas) expect(fieldWas.height, 'his answer takes two lines or more').toBeGreaterThan(50)
     const moved = where === 'card' ? await watchStands(card) : null
@@ -1040,9 +1039,9 @@ for (const width of WIDTHS) {
     // A card of a task below: its field is his at once, with the focus in it, and his next keys land there with no click between.
     if (where === 'card') {
       await page.keyboard.type('And')
-      await expect(cardField(card), 'the next keys land in the field').toHaveValue('And')
-      await expect(cardField(card)).toBeFocused()
-      await expect(cardField(card)).toBeEditable()
+      await expect(replyField(decision), 'the next keys land in the Reply of the decision').toHaveValue('And')
+      await expect(replyField(decision)).toBeFocused()
+      await expect(replyField(decision)).toBeEditable()
     }
     await answered(request, task, id, words)
     if (moved) expect(await moved(), 'nothing moved in any frame of his answer').toEqual([])
@@ -1065,20 +1064,15 @@ for (const width of WIDTHS) {
     await expect(card.getByText(words, { exact: true }).filter({ visible: true }), 'his answer is on the card, once').toHaveCount(1)
     expect(await betweenFaults(card), 'and no message lies over what stands under it').toEqual([])
     await still(page, card, `came-as-he-decided-${where}`, width)
-    // The decision's box alone is greyed: the card's own field takes his next words.
-    if (where !== 'card') await cardField(card).click()
+    // The decision's box alone is greyed: its Reply takes his next words, with no click between.
     await page.keyboard.type(where === 'card' ? ' bring tea.' : 'And bring tea.')
-    await expect(cardField(card)).toHaveValue('And bring tea.')
+    await expect(replyField(decision)).toHaveValue('And bring tea.')
     await afterRest(page)
     const movedNext = where === 'card' ? await watchStands(card) : null
-    // By a click on Send there, whose press leaves the focus in the field.
-    // At its place, as his finger does: a locator's click first scrolls a key whose foot is behind the edge into view.
-    if (where === 'card') { const key = (await card.getByTestId('org-thread-popped-send').boundingBox())!; await page.mouse.click(key.x + key.width / 2, key.y + key.height / 2) }
-    else await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
     await expect.poll(async () => (await stored(request, task, id)).messages.some((m) => m.text === 'And bring tea.'), { timeout: 30_000 }).toBe(true)
     if (movedNext) {
       expect(await movedNext(), 'nothing moved in any frame of what he sent next').toEqual([])
-      await expect(cardField(card), 'the focus is in the field still').toBeFocused()
       await still(page, card, 'came-as-he-decided-card-next', width)
     }
     await afterRest(page)

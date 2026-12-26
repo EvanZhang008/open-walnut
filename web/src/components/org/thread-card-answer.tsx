@@ -8,10 +8,13 @@ import type { Task } from '@open-walnut/core';
 import { ICON_EYE, ICON_EYE_FILLED } from '@/components/common/Icons';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import type { ImageAttachment } from '@/api/chat';
-import { boxDraftKey, cardDraftKey, decisionDraftKey } from './thread-box-draft';
-import { AnswerFieldsContext, useAnswerFields, withOption } from './answer-fields';
+import { askReplyDraftKey, boxDraftKey, cardDraftKey, decisionDraftKey } from './thread-box-draft';
+import { AnswerFieldsContext, useAnswerFields, withOption, type WordsSend } from './answer-fields';
 import { optionWithWords } from './option-words';
-import { DecidedPick, useDecisionSend } from './card-field-slot';
+import { DecidedPick, useAnswerSend, useDecisionField } from './card-field-slot';
+import { keptQuestionOf } from './kept-question';
+import { decisionOf } from './card-field-target';
+import { forgetBegun, noteBegun } from './words-begun';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -21,7 +24,8 @@ import type { OrgThread } from '@/api/org-threads';
 import type { LeftFailure, OrgThreadsState } from './useOrgThreads';
 import { OrgThreadSnooze } from './OrgThreadSnooze';
 import { ThreadOptions } from './OrgInlineAnswer';
-import { useLeaveCard } from './useLeaveCard';
+import { useLeaveCard, type WordsSent } from './useLeaveCard';
+import { ownerName } from './thread-origin';
 import { useCardGreyed, useChoiceHeld, useHoldsPresses } from './useAckStay';
 import { CardStayTools, DecisionStayLabel } from './stay-label';
 import { HeldField } from './stay-said';
@@ -42,7 +46,7 @@ const ALWAYS = () => true;
  *  (chat/ReplyComposer.tsx): @, /, pictures and the mic as in the chat, its words kept per thread
  *  until sent, and kept in the box when a send fails. It never takes the focus by itself: a page
  *  shows many of them. */
-export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, box, placeholder, draft, held, stayLive = false, filesUnder, quietFailure, onWords, note, answers }: {
+export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, box, placeholder, draft, held, stayLive = false, filesUnder, onWords, note, answers }: {
   threadId: string; title: string;
   /**
    * The task whose card this is (OrgThread.owner), when it is not the node's own: his words go to that
@@ -67,11 +71,9 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
   box?: { key: string; name: string };
   /**
    * The card's one field (threads_box_input, thread-card-field.tsx): where a send now files, on the
-   * field as `data-files-under` ('decision', a box's key, or 'card'), read again at each send.
+   * field as `data-files-under` (a box's key, or 'card'), read again at each send.
    */
   filesUnder?: string;
-  /** A failed send that said its own "Not sent" where it went (an open decision's): this says none. */
-  quietFailure?: () => boolean;
   /**
    * The field's words whenever they change, any way they come (his keys, dictation, a draft restored or
    * written in another window, the send emptying it: ChatInput onValueChange), so the card's one field
@@ -112,7 +114,7 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
         placeholder={placeholder ?? (box ? 'Follow up\u2026' : asRequests ? 'Anything else for this thread?' : 'Follow up on this request')}
         draftKey={draft ?? (box ? boxDraftKey(threadId, box.key) : cardDraftKey(threadId))}
         sessionId={sessionId}
-        {...(owner ? { taskId: owner.id } : {})}
+        {...(owner || cardOwner ? { taskId: owner?.id ?? cardOwner!.task_id } : {})}
         {...(box ? { label: named } : {})}
         testId={box ? 'org-thread-box-follow-input' : 'org-thread-follow-input'}
         sendTestId={box ? 'org-thread-box-follow-send' : 'org-thread-follow-send'}
@@ -126,7 +128,7 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
           setSentTo(false);
           typedOn.current = false;
           const ok = await onSend(text, images).catch((e: unknown) => (e instanceof FollowUpRefused ? e.message : false));
-          if (ok !== true && !quietFailure?.()) setFailed(ok || true);
+          if (ok !== true) setFailed(ok || true);
           if (ok === true && !typedOn.current) setSentTo(threadId);
           return ok === true;
         }}
@@ -160,7 +162,7 @@ export function FieldLine({ to, note }: { to: { task_id: string; title: string }
 }
 
 /** The task a card's box sends to when it is not the one whose Threads it is in. */
-const otherOwner = (cardOwner: OrgThread['owner'], owner: Task | undefined) => (cardOwner && cardOwner.task_id !== owner?.id ? cardOwner : undefined);
+const otherOwner = (cardOwner: OrgThread['owner'], owner: Task | undefined) => (cardOwner && cardOwner.task_id !== owner?.id ? { task_id: cardOwner.task_id, title: ownerName(cardOwner).title } : undefined);
 
 /**
  * Where a card's reply place would be while its task has no session to take his words (no chat yet: a
@@ -242,39 +244,55 @@ export function ThreadTools({ t, snoozed, state, watched, snooze = true, onSnooz
 export interface ThreadChoice {
   /** With the words and pictures he left for this decision (answer-fields.tsx). */
   answer: (label: string, words: string, images?: ImageAttachment[]) => Promise<boolean>;
-  /** A click that did not go (a typed reply's failure is the box's own). */
-  failed: boolean;
+  /** Words of his own. */
+  reply: WordsSend;
+  /** A click that did not go, and why where that is known (a typed reply's failure is the box's own). */
+  failed: boolean | string;
   /** His reply went (typed or clicked): the card says so at once, until the thread moves on. */
   sent: boolean;
-  markSent: () => void;
   leave: ReturnType<typeof useLeaveCard>;
   /** What his card shows now, read at his press (stay-seen.ts). */
   seenNow: (draft?: string) => AckSeen[] | undefined;
 }
 
+/** Sends his answer (OnFollowUp), and may say what the server answered: the thread's record, or why it did not go. */
+export type OnAnswer = ((...a: Parameters<NonNullable<OnFollowUp>>) => Promise<WordsSent>) | null;
+
 /** The choices' send, one for the card's answer row and the decision box of a boxed card (thread-card-boxes.tsx). */
-export function useThreadChoice(t: OrgThread, onFollowUp: OnFollowUp, state: OrgThreadsState): ThreadChoice {
-  const [failed, setFailed] = useState(false);
+export function useThreadChoice(t: OrgThread, onAnswer: OnAnswer, state: OrgThreadsState): ThreadChoice {
+  const [failed, setFailed] = useState<boolean | string>(false);
   const [sentFor, setSentFor] = useState<string | null>(null);
   // His reply takes the card away (at once with threads_leave_at_once, else once it went): useLeaveCard.ts.
   const leave = useLeaveCard(state, t.id);
   const held = useChoiceHeld(t.id);
   // What his card showed at his press: the server reads it with his choice or reply (stay-seen.ts).
   const seenNow = useSeenAtPress(t.id);
-  const answer = async (label: string, words: string, images?: ImageAttachment[]): Promise<boolean> => {
-    if (!onFollowUp) return false;
+  // One kept open while the agent is at work again is answered by its own name (kept-question.ts); what else the card shows stays his to read.
+  const kept = keptQuestionOf(t);
+  const give = async (how: 'choice' | 'reply', text: string, images?: ImageAttachment[], draft?: string): Promise<true | { why?: string | undefined }> => {
+    if (!onAnswer) return {};
     setFailed(false);
-    const seen = seenNow();
-    const ok = await leave.words('choice', label, () => onFollowUp(t.id, optionWithWords(label, words), images, undefined, undefined, seen), images?.length ?? 0);
-    if (!ok) setFailed(true); else setSentFor(t.updatedAt);
-    return ok;
+    // What he had before him as he began is what his words read (words-begun.ts): what came as he typed stays his to read.
+    const seen = seenNow(draft);
+    let why: string | undefined;
+    const ok = await leave.words(how, text, async () => {
+      const r = await onAnswer(t.id, text, images, kept?.box, undefined, kept ? undefined : seen).catch((e: unknown): WordsSent => ({ ok: false, ...(e instanceof FollowUpRefused ? { why: e.message } : {}) }));
+      if (typeof r !== 'boolean') why = r.why;
+      return r;
+    }, images?.length ?? 0);
+    if (ok) setSentFor(t.updatedAt);
+    return ok || { why };
   };
-  return { answer, failed: failed || leave.failure?.how === 'choice', sent: sentFor === t.updatedAt && !held, markSent: () => setSentFor(t.updatedAt), leave, seenNow };
+  return {
+    answer: async (label, words, images) => { const r = await give('choice', optionWithWords(label, words), images); if (r !== true) setFailed(r.why ?? true); return r === true; },
+    reply: async (text, images, draft) => { const r = await give('reply', text, images, draft); if (r !== true && r.why) throw new FollowUpRefused(r.why); return r === true; },
+    failed: failed || leave.failure?.how === 'choice', sent: sentFor === t.updatedAt && !held, leave, seenNow,
+  };
 }
 
 /** Whether the choices went, in the words every card uses for it. */
 export function ChoiceStatus({ c }: { c: Pick<ThreadChoice, 'failed' | 'sent'> }) {
-  if (c.failed) return <p className="org-thread-error" role="alert" data-testid="org-thread-ask-failed">Not sent. Try again.</p>;
+  if (c.failed) return <p className="org-thread-error" role="alert" data-testid="org-thread-ask-failed">{typeof c.failed === 'string' ? c.failed : 'Not sent. Try again.'}</p>;
   return c.sent ? <p className="org-thread-stand-in-note" role="status" data-testid="org-thread-ask-sent">Your reply is sent.</p> : null;
 }
 
@@ -307,12 +325,7 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, opt
         {options && <DecisionStayLabel threadId={t.id} />}
         {options && <ThreadOptions thread={t} onAnswer={choice.answer} />}
         {/* The thread's one box, the same on every open card (none where the decision box has its own). */}
-        {field && <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} answers={ALWAYS} onSend={withOption(fields, async (text, images) => {
-          const seen = choice.seenNow();
-          const ok = await leave.words('reply', text, () => onFollowUp(t.id, text, images, undefined, undefined, seen), images?.length ?? 0);
-          if (ok) choice.markSent();
-          return ok;
-        })} />}
+        {field && <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} answers={ALWAYS} onSend={withOption(fields, choice.reply)} />}
         {ackAll}
       </>) : field ? <NoSessionReply owner={owner} /> : ackAll}
       tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />}
@@ -321,24 +334,28 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, opt
   );
 }
 
+/** A decision's own field. */
+function OwnWords({ asking, ...p }: { asking: boolean; draft: string } & Parameters<typeof FollowUp>[0]) {
+  useDecisionField(asking ? p.draft : null);
+  return <FollowUp {...p} />;
+}
+
 /**
  * The choices of a card waiting on his decision, in its decision box (threads_card_boxes): the same buttons and send as the answer row's.
- * `field`: the decision's own words ("Reply to this decision..."): his words answer the decision or ask
- * about it, sent as the card's one field sent them (Walnut judges which). On a card that draws its one
- * field (thread-card-field.tsx) they come from there (card-field-slot.ts) and this draws no field.
+ * `field`: his own answer, the last of the options ("Reply to this decision..."): his words answer the decision or ask
+ * about it (Walnut judges which). The one component on every surface: a list's card, by conversation, a chat's card.
  */
-export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread; onFollowUp: OnFollowUp; state: OrgThreadsState; field?: { owner: Task | undefined } }) {
+export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread; onFollowUp: OnAnswer; state: OrgThreadsState; field?: { owner: Task | undefined } }) {
   const choice = useThreadChoice(t, onFollowUp, state);
   // His choice on the decision greys its box in place (useAckStay.tsx hold): its field keeps its height.
   const choiceHeld = useChoiceHeld(t.id);
   const { leave } = choice;
-  const typed = withOption(useContext(AnswerFieldsContext), async (text, images, draft) => {
-    const seen = choice.seenNow(draft);
-    const ok = await leave.words('reply', text, () => onFollowUp!(t.id, text, images, undefined, undefined, seen), images?.length ?? 0);
-    if (ok) choice.markSent();
-    return ok;
-  });
-  const carded = useDecisionSend(field && onFollowUp ? { send: typed, placeholder: DECISION_FIELD, id: decisionDraftKey(t.id), answered: choiceHeld } : null);
+  // One field for one question: another asked in its place has its own, and his words for the first are not its answer (thread-box-reply.tsx WordsAtEnd).
+  const session = t.heldAsk && field?.owner ? resolveTaskSessionId(field.owner) : null;
+  const key = t.heldAsk && session ? askReplyDraftKey(session, t.heldAsk.id) : decisionDraftKey(t.id, decisionOf(t)), asked = useRef(key);
+  if (!choiceHeld) asked.current = key;
+  const draft = asked.current;
+  const typed = useAnswerSend(withOption(useContext(AnswerFieldsContext), async (text, images) => { const ok = await choice.reply(text, images, draft); if (ok) forgetBegun(draft); return ok; }));
   const goesTo = otherOwner(t.owner, field?.owner);
   // One he answered, the thread past it (thread-decided.ts): what he did is said in its last row.
   const past = !!useContext(DecidedPick)?.past;
@@ -347,9 +364,9 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
   return (
     <>
       <ThreadOptions thread={t} onAnswer={choice.answer} />
-      {field && !carded && (<>
-        <HeldField threadId={t.id} field={
-          <FollowUp threadId={t.id} title={t.title} owner={field.owner} failure={leave.failure} placeholder={DECISION_FIELD} draft={decisionDraftKey(t.id)} held={choiceHeld} answers={ALWAYS} onSend={typed} />
+      {field && (<>
+        <HeldField t={t} field={
+          <OwnWords key={draft} asking={!choiceHeld} threadId={t.id} title={t.title} owner={field.owner} failure={leave.failure} placeholder={DECISION_FIELD} draft={draft} held={choiceHeld} answers={ALWAYS} onWords={(v) => noteBegun(draft, v, null, choice.seenNow())} onSend={typed} />
         } />
         {goesTo && <GoesTo to={goesTo} />}
       </>)}

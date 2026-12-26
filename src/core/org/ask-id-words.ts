@@ -207,6 +207,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'web/src/components/org/ack-stay.ts#withAskTimeOf': { how: 'own', why: 'the same card before and after his answer: still the decision he answered' },
   'web/src/components/org/decision-ended.ts#asksNow': { how: 'own', why: 'a question of one card against a later wording of it kept beside it, all of that card' },
   'web/src/components/org/decision-ended.ts#sameQuestion': { how: 'own', why: 'a question of one card against the other wordings of it kept beside it, all of that card' },
+  'web/src/components/org/kept-question.ts#asks': { how: 'own', why: 'the question a card keeps open, put on that very card as the one it asks' },
   'web/src/components/org/request-decided.ts#decidedOn': { how: 'other', why: 'a question of the thread against his own messages in it: the words he answered it with' },
   'web/src/components/org/request-decided.ts#choseOn': { how: 'other', why: 'a question of the thread against his own messages in it: the one that answered it' },
   'src/core/org/thread-answer-facts.ts#decisionNamedIn': { how: 'own', why: 'the decision his own message names: the one he answered, or whose pick he changed' },

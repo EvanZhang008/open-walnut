@@ -317,7 +317,7 @@ for (const s of FOOTED) {
     await still(page, '6-foot-reload', s)
 
     // A question comes half way through a sentence: the sentence stays a reply, and the question his to answer.
-    const field2 = card.getByTestId('org-thread-follow-input'), half = `Bring the glo${s.w}`
+    const field2 = card.locator('.is-card-field').getByTestId('org-thread-follow-input'), half = `Bring the glo${s.w}`
     await field2.click()
     await page.keyboard.type(half)
     await nodeSays(page.request, lead.task, threadId(s), { state: 'needs', reply: 'The last row has no net yet, and frost is due.', ask: 'Net the last row tonight?', user_kind: 'user_own', user_kind_why: 'It is his own orchard.', options: [{ label: 'Net it' }, { label: 'Leave it' }] })
@@ -335,13 +335,13 @@ for (const s of FOOTED) {
     await still(page, '7-question-came', s)
     // His answer in words, then more words begun: the answer stays in sight all the while.
     const answer = `Net it at dusk ${s.w}`
-    await field2.click()
+    await card.locator('[data-decision-box] textarea').first().click()
     await page.keyboard.type(answer)
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await nowOf()).messages.some((m) => m.text === answer), { timeout: 30_000 }).toBe(true)
     expect((await nowOf()).state).not.toBe('needs')
     await page.keyboard.type('And')
-    await expect(field2).toHaveValue('And')
+    await expect(card.locator('[data-decision-box]').getByTestId('org-thread-box-reply-field').locator('textarea'), 'in the Reply of the decision he answered').toHaveValue('And')
     await expect(card.getByText(answer).filter({ visible: true })).toHaveCount(1)
     await expect(card.locator('.org-request-said').filter({ hasText: `${half} too` })).toHaveCount(1)
     await still(page, '8-answered-types-on', s)
@@ -404,8 +404,8 @@ for (const s of IN_A_ROW) {
     const box = drawn.locator('[data-decision-box]').first()
     await expect(box).toContainText('Cut the hedge this week?')
     await box.scrollIntoViewIfNeeded()
-    await box.getByTestId('org-thread-box-reply').click()
-    await expect(box.getByTestId('org-thread-box-reply-field')).toBeVisible()
+    // His answer in its own field, then what he types on with, each in the Reply it has once answered.
+    await box.locator('textarea').click()
     // The field with his caret: its top, and whether a tap on it meets it.
     const typing = () => page.locator('textarea:focus').evaluate((el) => { const r = el.getBoundingClientRect(), at = document.elementFromPoint(r.left + 12, r.top + 12); return { top: r.top, bare: !!at && (el === at || !!el.parentElement?.contains(at)) } })
     for (const [i, words] of SAID.entries()) {
@@ -423,7 +423,7 @@ for (const s of IN_A_ROW) {
       }
     }
     const stored = async () => ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; state: string; messages: Array<{ text: string }> }> }).threads.find((t) => t.id === threadId(s))!
-    await expect.poll(async () => (await stored()).messages.filter((m) => SAID.includes(m.text)).map((m) => m.text), { timeout: 30_000 }).toEqual(SAID)
+    await expect.poll(async () => (await stored()).messages.filter((m) => SAID.some((x) => m.text.includes(x))).map((m) => m.text), { timeout: 30_000 }).toEqual(SAID)
     expect((await stored()).state, 'the first of them answered the decision').not.toBe('needs')
     await expect.poll(inSight, 'filed').toEqual(SAID)
     await nodeSays(page.request, lead.task, threadId(s), { state: 'answered', reply: 'Friday it is, and the nest stays.' })

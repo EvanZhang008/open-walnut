@@ -123,7 +123,8 @@ async function openCard(page: Page, width: number, id: string, more: string[] = 
 }
 const stored = async (request: APIRequestContext, node: string, id: string) =>
   (((await (await request.get(`/api/v1/tasks/${node}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads ?? []).find((t) => t.id === id)
-const fieldOf = (c: Locator) => c.locator('.org-thread-follow.is-card-field textarea, .ask-card > .ask-card-answer textarea')
+/** Where he writes on a card: his own answer to the decision it asks, else the card's field at its end. */
+const fieldOf = (c: Locator) => c.locator('[data-decision-box] [data-testid="org-thread-decision-answer"] textarea, .org-thread-follow.is-card-field textarea, .ask-card > .ask-card-answer textarea')
 const inMiddle = async (page: Page, el: Locator) => { await el.evaluate((x) => x.scrollIntoView({ block: 'center' })); await afterRest(page) }
 
 /**
@@ -294,7 +295,7 @@ for (const width of WIDTHS) for (const k of CARDS) for (const act of k === 'own'
     await expect(decision.getByTestId('org-answer-option')).toHaveCount(DAYS.length)
     await expect(decision.locator('[data-chosen]'), 'the one he picked keeps its mark, his own words mark none').toHaveText(picks ? [DAYS[1]!] : [])
     // On a card whose answer is its own task's, the field stands there still: with the words he sent from it while the whole card is greyed, else free for his next ones.
-    if (k === 'below') await expect(c.locator('[data-testid="thread-stay-said-words"], .ask-card > .ask-card-answer textarea').and(page.locator(':visible')).first(), 'his field keeps its place in sight').toBeVisible()
+    if (k === 'below') await expect(c.locator('[data-testid="thread-stay-said-words"], [data-decision-box] [data-testid="org-thread-decision-answer"] textarea').and(page.locator(':visible')).first(), 'his field keeps its place in sight').toBeVisible()
     await expect(c.locator('[data-testid="thread-ack-stay-label"]:visible'), 'said once').toHaveCount(1)
   })
 }
@@ -336,49 +337,41 @@ for (const width of WIDTHS) {
 }
 
 for (const width of WIDTHS) for (const k of CARDS) {
-  test(`${width}: the Reply of a decision on ${k === 'own' ? 'a card of its own' : 'a card of a task below'} opens under it, and the card keeps its own field`, async ({ page }) => {
+  test(`${width}: the Reply of a decision on ${k === 'own' ? 'a card of its own' : 'a card of a task below'} comes in once he answered it, and opens under it`, async ({ page }) => {
     const id = idOf(width, k, 'reply'), c = await openCard(page, width, id)
-    const decision = c.locator('[data-decision-box]'), key = decision.getByTestId('org-thread-box-reply'), field = fieldOf(c)
-    await inMiddle(page, key)
-    await key.hover()
+    const decision = c.locator('[data-decision-box]'), key = decision.getByTestId('org-thread-box-reply'), pick = decision.getByTestId('org-answer-option').nth(1)
+    await expect(fieldOf(c), 'his own answer is the last of the options').toHaveCount(1)
+    await expect(key, 'and no second way to answer').toHaveCount(0)
+    await inMiddle(page, pick)
+    await pick.hover()
     await afterRest(page)
-    // The card's own field, and the first card under this one, as far down as each stands.
-    const under = () => field.evaluate((el) => {
-      const card = el.closest('[data-testid="org-thread"]')!, all = [...document.querySelectorAll('.main-page-session-column [data-testid="org-thread"]:not([data-copy])')].filter((x) => !card.contains(x) && !x.contains(card))
-      const next = all.find((x) => card.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING && x.getBoundingClientRect().height > 0)
-      return { field: el.getBoundingClientRect().top, next: next?.getBoundingClientRect().top ?? NaN }
+    // The first card under this one, as far down as it stands.
+    const next = () => c.evaluate((card) => {
+      const all = [...document.querySelectorAll('.main-page-session-column [data-testid="org-thread"]:not([data-copy])')].filter((x) => !card.contains(x) && !x.contains(card))
+      return all.find((x) => card.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING && x.getBoundingClientRect().height > 0)?.getBoundingClientRect().top ?? NaN
     })
-    await expect(field).toBeVisible()
-    const was = await under(), moved = await watchCard(page, id), opened = decision.locator('.org-thread-box-reply')
+    let was = await next()
+    const opened = decision.locator('.org-thread-box-reply')
     await page.screenshot({ path: `${STILLS}/${width}-${k}-reply-0-closed.png` })
+    await pick.click()
+    await expect(decision.locator('[data-chosen]')).toHaveText(DAYS[1]!)
+    await expect(key).toBeVisible()
+    expect.soft(Math.abs(await next() - was), 'his pick moves no card').toBeLessThanOrEqual(0.5)
+    await inMiddle(page, key)
+    was = await next()
+    const moved = await watchCard(page, id)
     await key.click()
     await expect(opened.locator('textarea')).toBeFocused()
     await afterRest(page)
     await page.screenshot({ path: `${STILLS}/${width}-${k}-reply-1-open.png` })
-    await expect(field, "the card's own field stays drawn").toBeVisible()
-    const is = await under(), tall = await opened.evaluate((el) => el.getBoundingClientRect().height + parseFloat(getComputedStyle(el).marginBottom))
-    console.log(`=== reply ${width} ${k}: opened ${tall.toFixed(1)}, field down ${(is.field - was.field).toFixed(1)}, next card down ${(is.next - was.next).toFixed(1)}`)
+    const is = await next(), tall = await opened.evaluate((el) => el.getBoundingClientRect().height + parseFloat(getComputedStyle(el).marginBottom))
     expect.soft(await moved(), 'nothing over the opened Reply moves').toEqual([])
-    expect.soft(Math.abs(is.field - was.field - tall), "the field goes down by the opened Reply and the gap under it alone").toBeLessThanOrEqual(1)
-    expect.soft(Math.abs(is.next - was.next - tall), "the next card goes down by the opened Reply and the gap under it alone").toBeLessThanOrEqual(1)
+    expect.soft(Math.abs(is - was - tall), 'the next card goes down by the opened Reply and the gap under it alone').toBeLessThanOrEqual(1)
     await page.keyboard.press('Escape')
     await expect(opened).toHaveCount(0)
     await afterRest(page)
-    const back = await under()
     expect.soft(await moved(), 'nor does closing it').toEqual([])
-    expect(Math.abs(back.field - was.field), 'the field is back in its place').toBeLessThanOrEqual(0.5)
-    expect(Math.abs(back.next - was.next), 'and so is the next card').toBeLessThanOrEqual(0.5)
-    if (k === 'own') return
-    // An option takes the words he typed in that Reply with it: they stand there alone, never in the card's field too.
-    await key.click()
-    await opened.locator('textarea').fill('slow:1500 Monday, from the Reply.')
-    await decision.getByTestId('org-answer-option').nth(1).click()
-    await expect(decision.locator('[data-chosen]')).toHaveText(DAYS[1]!)
-    for (const wait of [0, 1000, 3000]) {
-      await page.waitForTimeout(wait)
-      await expect.soft(c.getByText('from the Reply.').and(page.locator(':visible')), `his words are said once, ${wait} ms on`).toHaveCount(1)
-    }
-    await page.screenshot({ path: `${STILLS}/${width}-${k}-reply-2-picked.png` })
+    expect(Math.abs(await next() - was), 'the next card is back in its place').toBeLessThanOrEqual(0.5)
   })
 }
 
@@ -432,9 +425,9 @@ for (const width of WIDTHS) {
     await expect(head(c)).not.toHaveText(/Needs you/)
   })
 
-  for (const act of ['lines', 'after'] as const) test(`${width}: a line in the field of a card of a task below${act === 'after' ? ', after he picked an option,' : ''} reads the newest answer alone`, async ({ page, request }) => {
+  for (const act of ['lines', 'after'] as const) test(`${width}: a line ${act === 'after' ? 'in the Reply of the decision he answered,' : 'as his own answer,'} on a card of a task below reads the newest answer alone`, async ({ page, request }) => {
     const id = idOf(width, 'below', act), m = id.replace('th-', 'tm-').slice(0, -1), older = `${m}2`, newer = `${m}3`
-    const c = await openCard(page, width, id, HIS), decision = c.locator('[data-decision-box]'), field = fieldOf(c), said = 'Mind the frost on Friday'
+    const c = await openCard(page, width, id, HIS), decision = c.locator('[data-decision-box]'), field = act === 'after' ? decision.getByTestId('org-thread-box-reply-field').locator('textarea') : fieldOf(c), said = 'Mind the frost on Friday'
     await expect(boxAck(c, older), 'two answers he has not read').toBeVisible()
     await expect(boxAck(c, newer)).toBeVisible()
     if (act === 'after') {
@@ -442,6 +435,7 @@ for (const width of WIDTHS) {
       await decision.getByTestId('org-answer-option').nth(1).click()
       await expect(decision.locator('[data-chosen]')).toHaveText(DAYS[1]!)
       await expect.poll(async () => (await filed(request, task.below, id)).state, { timeout: 30_000 }).toBe('working')
+      await decision.getByTestId('org-thread-box-reply').click()
     }
     await inMiddle(page, field)
     await field.click()
@@ -464,11 +458,13 @@ for (const width of WIDTHS) {
     await page.screenshot({ path: `${STILLS}/${width}-${act}-0-on-its-way.png` })
     expect.soft(await moved(), 'its field stands while his line is on its way').toEqual([])
     letGo()
-    await expect(boxAck(c, newer), 'the answer his line names is greyed').toBeHidden()
+    // His own answer reads the newest one; a line in the Reply of the decision is about that decision and reads neither.
+    const reads = act === 'lines'
+    await (reads ? expect(boxAck(c, newer), 'the answer his line names is greyed').toBeHidden() : expect(boxAck(c, newer), 'an answer he said nothing of is his to read').toBeVisible())
     await afterRest(page)
     await page.screenshot({ path: `${STILLS}/${width}-${act}-1-sent.png` })
     const server = await filed(request, task.below, id)
-    expect(isRead(server, newer), 'the server read the newest').toBe(true)
+    expect(isRead(server, newer), 'the server read the newest').toBe(reads)
     expect(isRead(server, older), 'and not the older one').toBe(false)
     await expect(c, 'the card is not greyed whole').not.toHaveAttribute('data-ack-stay')
     await expect(boxAck(c, older), 'the older one keeps its Acknowledge').toBeVisible()

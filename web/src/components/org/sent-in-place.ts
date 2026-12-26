@@ -3,12 +3,12 @@
  * drawn anew, pictures and all. A Request draws them as a message of his in it, at the place a reload gives them: from its
  * Reply in the room the field had (thread-box-reply.tsx), from the card's own field by their time (foot-sent.ts); and the box
  * they are filed as stands in that Request (`run`, drawn-open.ts firstDrawn), never in one of its own at the card's end. Any other
- * message's Reply, a decision's too, shows them in its field's place, all of them in the order he sent them; his answer to a decision, from the card's own field, is in the line under it (thread-sending.tsx).
+ * message's Reply, a decision's too, shows them in its field's place, all of them in the order he sent them; his answer to a decision stays in its field, the last of the options (stay-said.tsx HeldField).
  * His words stand once and nothing on the card moves (2026-12-24: once filed they were drawn as a new box at the
  * card's end too; taken from their place then, the message under them went 98 px up). The place stays; who says the
  * words is the card's to decide, from the boxes it draws: the place says them while nothing came on them, and their box
  * is left out; the moment that box has more to say (an answer, one being written, "on it") it is drawn, and
- * the place only says they were sent. In the Time view the place goes on saying them, and it is their box that leaves them out
+ * the place only says they were sent. In the Time view, and for his answer to a decision, the place goes on saying them, and it is their box that leaves them out
  * (2026-12-26: both said them, so each stood twice once answered).
  *
  * ONE RECORD PER SEND (2026-12-26: the card's slot, the Reply, the foot and the line each found his message again by its words,
@@ -24,7 +24,7 @@ import { optionAndWords } from './option-words';
 import type { CardBox, CardBoxes } from './thread-card-boxes-model';
 import { isLocalWords, localId } from './thread-drawn-now';
 
-/** Where he sent it: from a message's Reply, from the card's own field as a message of the card (foot-sent.ts), from that field said in the line under it, or as a decision's answer said there. */
+/** Where he sent it: from a message's Reply, from the card's own field as a message of the card (foot-sent.ts), from that field said in the line under it, or as his answer, in the decision's own field (stay-said.tsx). */
 export type SentFrom = 'reply' | 'foot' | 'line' | 'answer';
 
 /** One send of his. The object is the send: it is changed in place as it settles, never copied. */
@@ -38,6 +38,8 @@ export interface SentInPlace {
   readonly had: ReadonlySet<string>;
   /** The message he replied to. */
   readonly re?: string;
+  /** The question it answers. */
+  readonly asked?: string;
   /** The pictures its place draws, and how many it says went with the words. */
   readonly images?: readonly ImageAttachment[]; readonly count: number;
   /** Pictures went with it which its place does not draw (one line of text): their box is drawn as soon as it is there. */
@@ -74,15 +76,19 @@ export function useSends(thread: string): void {
 }
 
 /** He sends `words` on `t`: its record. */
-export function sentNow(t: { id?: string; messages?: ReadonlyArray<{ id: string }> }, words: string, how: { from: SentFrom; height?: number; pictures?: boolean; images?: readonly ImageAttachment[] | undefined; count?: number; re?: string | undefined; run?: string }): SentInPlace {
-  const { from, height = 0, pictures = false, images, count = images?.length ?? 0, re, run } = how, { all } = of(t.id ?? '');
+export function sentNow(t: { id?: string; messages?: ReadonlyArray<{ id: string }> }, words: string, how: { from: SentFrom; height?: number; pictures?: boolean; images?: readonly ImageAttachment[] | undefined; count?: number; re?: string | undefined; run?: string; asked?: string }): SentInPlace {
+  const { from, height = 0, pictures = false, images, count = images?.length ?? 0, re, run, asked } = how, { all } = of(t.id ?? '');
   let at = new Date().toISOString();
   while (all.some((s) => s.at === at)) at = new Date(Date.parse(at) + 1).toISOString();
   const key = localId(at);
-  const s: SentInPlace = { key, thread: t.id ?? '', from, words, at, had: new Set((t.messages ?? []).map((m) => m.id)), height, pictures, count, state: 'waiting', ids: new Set([key]), ...(images?.length ? { images } : {}), ...(re ? { re } : {}), ...(run ? { run } : {}) };
+  const s: SentInPlace = { key, thread: t.id ?? '', from, words, at, had: new Set((t.messages ?? []).map((m) => m.id)), height, pictures, count, state: 'waiting', ids: new Set([key]), ...(images?.length ? { images } : {}), ...(re ? { re } : {}), ...(run ? { run } : {}), ...(asked ? { asked } : {}) };
   all.push(s);
   return s;
 }
+
+/** The record of his answer `words` to the question `asked`: the one it has, drawn anew too. */
+export const answerNow = (t: Parameters<typeof sentNow>[0], words: string, asked: string, pictures: boolean): SentInPlace =>
+  of(t.id ?? '').all.find((s) => s.from === 'answer' && s.asked === asked && s.words === words) ?? sentNow(t, words, { from: 'answer', asked, pictures });
 
 /** What became of it. One that did not go is no message of any card: his words are in the field again. */
 export function settle(s: SentInPlace, state: 'taken' | 'failed'): void {
@@ -120,7 +126,9 @@ export const pairSends = (thread: string, messages: readonly Said[]): void => { 
 /** `m` is what `s` was filed as. */
 export const filedAs = (s: SentInPlace, m: Said): boolean => s.ids.has(m.id) || sendOf(s.thread, m) === s;
 
-/** A place of `standing` says `m` in full, for as long as it stands (the Time view): the box `m` is in leaves its words out. */
+/** What stands sent on a card that its place goes on saying: all of it where his words stay (`stays`: the Time view, a card drawn as Requests), elsewhere his answers to its decisions. Pure. */
+export const standingOf = (sent: readonly SentInPlace[], stays: boolean): readonly SentInPlace[] => (stays || !sent.length ? sent : sent.filter((s) => s.from === 'answer'));
+/** A place of `standing` says `m` in full, for as long as it stands: the box `m` is in leaves its words out. */
 export const saidInPlace = (standing: readonly SentInPlace[] | undefined, m: Said): boolean =>
   !!standing?.some((s) => s.from !== 'foot' && !s.pictures && filedAs(s, m));
 /** `s` has no answer among `messages` yet: not filed, or filed with nothing on it. */

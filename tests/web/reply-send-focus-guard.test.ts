@@ -19,6 +19,7 @@ const FILES: Record<string, { focuses: number; parks: number; why: string }> = {
   'sessions/chat-card-reply.tsx': { focuses: 1, parks: 0, why: 'onto the key as he closes the row (Escape, Cancel)' },
   'inbox/LetterView.tsx': { focuses: 1, parks: 0, why: 'into the letters as he presses New reply below' },
   'org/OrgInlineAnswer.tsx': { focuses: 0, parks: 0, why: 'moves no focus itself' },
+  'org/KeptAnswer.tsx': { focuses: 0, parks: 0, why: 'moves no focus itself' },
   'org/PoppedThreadCard.tsx': { focuses: 0, parks: 0, why: 'moves no focus itself' },
   'org/thread-card-answer.tsx': { focuses: 0, parks: 0, why: 'moves no focus itself' },
   'org/thread-card-field.tsx': { focuses: 0, parks: 0, why: 'moves no focus itself' },

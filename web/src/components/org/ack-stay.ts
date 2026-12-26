@@ -54,6 +54,7 @@ import { REPLIED_WORD, choseWord } from './stay-words';
 import type { StaySent } from './stay-sent';
 import { pressSaid } from './option-words';
 import { leftOnPress, type Press } from './thread-pressed';
+import { asksHim } from './kept-question';
 import { boxesOver } from './stay-reply-names';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
 
@@ -395,7 +396,7 @@ export function withSummaryOf(now: OrgThread, was: OrgThread): OrgThread {
  * another decision: its own time stands. Pure.
  */
 function withAskTimeOf(now: OrgThread, was: OrgThread): OrgThread {
-  if (now.state === 'needs' || !was.askId || now.askId !== was.askId || now.needsAt === was.needsAt) return now;
+  if (asksHim(now) || !was.askId || now.askId !== was.askId || now.needsAt === was.needsAt) return now;
   const { needsAt: _n, ...rest } = now;
   return was.needsAt ? { ...rest, needsAt: was.needsAt } : rest;
 }

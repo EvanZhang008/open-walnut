@@ -13,7 +13,7 @@
  * Guard: tests/web/card-field-lock.test.ts, tests/web/thread-below-card-field.test.ts.
  */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { clearDraft, readDraftJson, shownDraft, subscribeDraft, writeDraftJson } from '@/utils/drafts';
+import { clearDraft, draftHolds, readDraftJson, shownDraft, subscribeDraft, writeDraftJson } from '@/utils/drafts';
 import { lockOf, parsedLock, sameLock, sendTargetOf, type FieldLock, type OpenDecision } from './card-field-target';
 import { cardDraftKey, cardTargetKey } from './thread-box-draft';
 import { begunWith, forgetBegun, noteBegun, putBegun } from './words-begun';
@@ -53,6 +53,12 @@ function put(id: string, f: Field): void {
   if (kept.now || kept.out.length) fields.set(id, kept); else fields.delete(id);
   keepStored(id, f);
   for (const fn of [...listeners]) fn();
+}
+
+/** Whether the card's own field holds something of his (his last letters too, before the draft has them): it stays drawn beside the question `asked`, or he would not see it. Not words an earlier version kept here for that question: they go into its own field (thread-box-draft.ts wordsBackFrom). */
+export function cardFieldHolds(id: string, asked: OpenDecision | null): boolean {
+  const { now } = fieldOf(id), lock = now?.lock ?? parsedLock(readDraftJson<unknown>(cardTargetKey(id)));
+  return (!!now || draftHolds(cardDraftKey(id))) && !(asked && lock && sameLock(lock, lockOf(asked)));
 }
 
 const answersOpen = (lock: FieldLock, open: OpenDecision | null): boolean => sendTargetOf(lock, open, { open: [] }).to === 'decision';

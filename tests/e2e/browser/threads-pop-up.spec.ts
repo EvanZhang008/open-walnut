@@ -220,27 +220,27 @@ test('on: the subtask\'s thread shows on its lead, and his reply there wakes the
 
   // 2. He answers in the card, typing as a person does. A send the server refuses keeps his words
   //    in the box with the reason, and reads nothing as sent.
-  const input = popped.getByTestId('org-thread-popped-input')
+  const input = popped.getByTestId('org-thread-follow-input')
   await input.click()
   await page.keyboard.type(REPLY, { delay: 20 })
   const replies = `**/api/v1/tasks/${ids.lead}/threads`
   await page.route(replies, (route) => route.request().method() === 'POST'
     ? route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'test: refused once' }) })
     : route.fallback())
-  await popped.getByTestId('org-thread-popped-send').click()
-  await expect(popped.getByTestId('org-thread-popped-failed')).toBeVisible({ timeout: 5_000 })
+  await popped.getByTestId('org-thread-follow-send').click()
+  await expect(popped.getByTestId('org-thread-follow-failed')).toBeVisible({ timeout: 5_000 })
   await expect(input).toHaveValue(REPLY)
   await expect(popped.getByTestId('org-thread-popped-sent')).toHaveCount(0)
   await page.unroute(replies)
   // Sent again: the card says at once (within a second of the click) that his words went, echoing
   // them, and that the task has not read them yet; the box is clear.
-  await popped.getByTestId('org-thread-popped-send').click()
+  await popped.getByTestId('org-thread-follow-send').click()
   await openInProgress(page)
   const sent = popped.getByTestId('org-thread-popped-sent')
   await expect(sent).toBeVisible({ timeout: 1_000 })
   await expect(sent.getByTestId('org-thread-popped-sent-words')).toHaveText(REPLY)
   await expect(sent.getByTestId('org-thread-unread-by-task')).toHaveText(new RegExp(`^Sent: Task status foundation ${STAMP} has (not read it yet|read it)\\.$`))
-  await expect(popped.getByTestId('org-thread-popped-failed')).toHaveCount(0)
+  await expect(popped.getByTestId('org-thread-follow-failed')).toHaveCount(0)
   await shot(page, '2-sent')
 
   // The words land in the subtask's own thread and reach its session, which reads them.
@@ -287,7 +287,7 @@ test('on: a choice on a thread below is clicked on the lead, and goes to the sub
   const buttons = popped.getByTestId('org-thread-options').getByTestId('org-answer-option')
   await expect(buttons).toHaveText([PICK, `Move it this week ${STAMP}`])
   await expect(buttons.first()).toHaveAttribute('data-recommended', 'true')
-  await expect(popped.getByTestId('org-thread-popped-input')).toBeVisible()
+  await expect(popped.getByTestId('org-thread-follow-input')).toBeVisible()
   await expect(popped.getByTestId('org-thread-ack')).toHaveCount(0)
   await shot(page, '4-options')
   await buttons.first().click()
@@ -320,10 +320,10 @@ test('on: his reply stays on the card through a redraw while the task has not re
   await openLead(page)
   const popped = page.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
   await expect(popped).toBeVisible({ timeout: 20_000 })
-  await popped.getByTestId('org-thread-popped-input').click()
+  await popped.getByTestId('org-thread-follow-input').click()
   await page.keyboard.type(WORDS, { delay: 10 })
   const mostSaid = await watchSaidOnce(page, id, WORDS)
-  await popped.getByTestId('org-thread-popped-send').click()
+  await popped.getByTestId('org-thread-follow-send').click()
   await openInProgress(page)
   const sent = popped.getByTestId('org-thread-popped-sent')
   await expect(sent.getByTestId('org-thread-popped-sent-words')).toHaveText(WORDS, { timeout: 2_000 })
@@ -381,11 +381,11 @@ test('on, Threads by state: his reply moves the card out of Needs you to Working
       await new Promise((r) => setTimeout(r, 6_000))
       return route.continue().catch(() => {})
     })
-    await inGroup('needs').getByTestId('org-thread-popped-input').click()
+    await inGroup('needs').getByTestId('org-thread-follow-input').click()
     await page.keyboard.type(WORDS, { delay: 10 })
     // The held reads are when the page's guess of his words met the server's record on the card (watchSaidOnce).
     const mostSaid = await watchSaidOnce(page, id, WORDS)
-    await inGroup('needs').getByTestId('org-thread-popped-send').click()
+    await inGroup('needs').getByTestId('org-thread-follow-send').click()
     // Out of Needs you at once; in Working, with his words and that the task has not read them.
     await expect(inGroup('needs')).toHaveCount(0, { timeout: 1_500 })
     // A clicked Send leaves the focus in his field (since 2026-12-24, 8a3805a041), so he may be typing on: it goes to
@@ -448,10 +448,10 @@ test('on, Threads by state: a card below snoozed says until when, and its Unsnoo
     const line = page.locator(`[data-testid="org-thread-move-note"][data-moved-id="${id}"]`)
     const focused = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid ?? document.activeElement?.tagName ?? null)
     await expect(inGroup('needs')).toBeVisible({ timeout: 20_000 })
-    await expect(inGroup('needs').getByTestId('org-thread-popped-input')).toHaveAttribute('placeholder', `Answer Task status foundation ${STAMP}`)
-    await inGroup('needs').getByTestId('org-thread-popped-input').click()
+    await expect(inGroup('needs').getByTestId('org-thread-follow-input')).toHaveAttribute('placeholder', 'Reply to this decision…')
+    await inGroup('needs').getByTestId('org-thread-follow-input').click()
     await page.keyboard.type(WORDS, { delay: 10 })
-    await inGroup('needs').getByTestId('org-thread-popped-send').click()
+    await inGroup('needs').getByTestId('org-thread-follow-send').click()
     // It left Needs you for Working: a line says so; Show opens Working.
     await expect(line).toContainText('Moved to WIP')
     await line.getByTestId('org-thread-move-show').click()
@@ -545,9 +545,9 @@ test('on, top of the chat: his reply on a card below leaves the top and every co
     await expect(badge).toHaveAttribute('aria-label', threads(n), { timeout: 20_000 })
     await shot(page, '7-top-before', page.getByTestId('org-detail'))
     const inTop = top.locator(`[data-testid="org-thread"][data-thread-id="${second}"]`)
-    await inTop.getByTestId('org-thread-popped-input').click()
+    await inTop.getByTestId('org-thread-follow-input').click()
     await page.keyboard.type(WORDS, { delay: 10 })
-    await inTop.getByTestId('org-thread-popped-send').click()
+    await inTop.getByTestId('org-thread-follow-send').click()
     // By itself: the next card is on show at the same place, one fewer; the header and the row drop with it.
     await expect(top).not.toHaveAttribute('data-thread-id', second, { timeout: 5_000 })
     await expect(pos).toHaveText(`${Math.min(at, n - 1)} / ${n - 1}`)
@@ -653,7 +653,7 @@ test('on, top of the chat in a short window: a decision of a task below keeps it
     await expect(choices).toHaveCount(3)
     expect(words.y + words.height).toBeLessThanOrEqual((await choices.first().boundingBox())!.y + 1)
     for (const choice of await choices.all()) await expect(choice).toBeInViewport()
-    await expect(card.getByTestId('org-thread-popped-input')).toBeInViewport()
+    await expect(card.getByTestId('org-thread-follow-input')).toBeInViewport()
     const roomBox = (await room.boundingBox())!
     const askBox = (await card.locator('.ask-card').boundingBox())!
     expect(askBox.y + askBox.height).toBeLessThanOrEqual(roomBox.y + roomBox.height + 1)
@@ -676,8 +676,8 @@ test('on, top of the chat in a short window: a decision of a task below keeps it
     await levelAt('min')
     await expect(question).toBeVisible()
     const q2 = (await question.boundingBox())!
-    await expect(card.getByTestId('org-thread-popped-input')).toBeVisible()
-    const box = (await card.getByTestId('org-thread-popped-input').boundingBox())!
+    await expect(card.getByTestId('org-thread-follow-input')).toBeVisible()
+    const box = (await card.getByTestId('org-thread-follow-input').boundingBox())!
     expect(q2.height).toBeLessThan(32)
     expect(q2.y + q2.height).toBeLessThanOrEqual(box.y + 1)
     await shot(page, '9-top-short-window', page.getByTestId('org-detail'))
@@ -717,7 +717,7 @@ test('on: a picture pasted in the card below goes to the subtask with his words,
   await openLead(page)
   const popped = page.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
   await expect(popped).toBeVisible({ timeout: 20_000 })
-  const input = popped.getByTestId('org-thread-popped-input')
+  const input = popped.getByTestId('org-thread-follow-input')
   await input.click()
   await page.keyboard.type(WORDS, { delay: 10 })
   // A real paste: a PNG File in the event's clipboardData, as a screenshot arrives.
@@ -737,7 +737,7 @@ test('on: a picture pasted in the card below goes to the subtask with his words,
   await expect(popped.locator('img').first()).toBeVisible({ timeout: 5_000 })
   await page.waitForTimeout(800)
   await shot(page, '6-picture-before-send', popped)
-  await popped.getByTestId('org-thread-popped-send').click()
+  await popped.getByTestId('org-thread-follow-send').click()
   // Sent: no refusal, his words and the picture on the card, the box clear.
   await expect(popped.getByTestId('org-thread-popped-failed')).toHaveCount(0)
   await openInProgress(page, 5_000)

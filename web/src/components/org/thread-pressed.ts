@@ -10,6 +10,7 @@ import { exchangesOf, summaryAt, waitsForAnswer } from '@open-walnut/thread-view
 import { decisionBoxSeen } from '../../../../src/core/org/choice-reads';
 import { repeatsSeen } from '../../../../src/core/org/choice-reads-seen';
 import { DECISION_KEY, messageStatus, status5Of, statusItemsOf, type Served5, type Status5Thread, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
+import { asksHim, keptQuestionOf } from './kept-question';
 import { heardOn } from './thread-drawn-now';
 import { answersReadOn, type AckSeen } from './thread-left';
 
@@ -38,7 +39,8 @@ const NONE_SHARED: ReadonlySet<string> = new Set();
  * (useAckStay.tsx hold). Pure.
  */
 export function saidWithDecision(t: OrgThread): readonly Press[] {
-  if (t.closed || t.state !== 'needs') return [];
+  // One it keeps open stands under its own message: the card's own words are what the agent said since.
+  if (t.closed || !asksHim(t) || keptQuestionOf(t)) return [];
   const own = decisionBoxSeen(t, NONE_SHARED);
   const more = ((t.opener as { replies?: Reply[] } | undefined)?.replies ?? []).some((r) => r.from !== 'opener' && r.kind !== 'ask' && !r.acted);
   return [...(own ? [own] : []), ...repeatsSeen(t, NONE_SHARED)].filter((s) => s.id === 'description' || (s.id === 'opener' && !more));

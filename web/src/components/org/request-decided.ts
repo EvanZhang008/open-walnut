@@ -24,6 +24,7 @@ import type { MessageStatus5 } from '../../../../src/core/org/thread-status5';
 import { replyStatusOf } from './conversation-status';
 import { asksNow, endedOf, sameQuestion, type Ended, type EndedHow } from './decision-ended';
 import { openerBoxOf } from './request-more-answers';
+import { keptQuestionOf } from './kept-question';
 import { ownPart } from './request-runs';
 import { standsIn } from '../../../../src/core/org/thread-text-stands';
 import { flat, type CardBoxes } from './thread-card-boxes-model';
@@ -158,9 +159,11 @@ const ASKS: ReadonlySet<string> = new Set<MessageStatus5>(['decide', 'wait']);
  * (2026-12-26). One asked in another task (`askedIn`) is answered there, and the card says where. `boxes` itself with none. Pure.
  */
 export function withQuestionAtHome<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {
-  if (boxes.decision || t.closed || t.askedIn) return boxes;
+  // One kept open while the agent is at work again is the decision's box (kept-question.ts): any other kept beside it is a message of its Request.
+  const boxed = boxes.decision && keptQuestionOf(t)?.box;
+  if ((boxes.decision && !boxed) || t.closed || t.askedIn) return boxes;
   const open = [...(t.opener ? [{ ...(t.opener as Keeps), id: 'opener' }] : []), ...(t.messages as Keeps[])]
-    .flatMap((m) => (m.replies ?? []).filter((r) => r.kind === 'ask' && asksNow(r, m.replies!, t) && ASKS.has(replyStatusOf(t as Parameters<typeof replyStatusOf>[0], r, true))).map((r) => ({ r, under: m.id! })));
+    .flatMap((m) => (m.replies ?? []).filter((r) => r.kind === 'ask' && !(boxed?.re === m.id && boxed?.replies?.includes(r.name)) && asksNow(r, m.replies!, t) && ASKS.has(replyStatusOf(t as Parameters<typeof replyStatusOf>[0], r, true))).map((r) => ({ r, under: m.id! })));
   type Box = B['open'][number];
   let out: B = boxes;
   for (const { r, under } of open) {

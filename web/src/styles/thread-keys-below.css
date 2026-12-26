@@ -245,18 +245,20 @@
 /* What stands between the messages and that row (its tasks, an approval, his words on their way, why a send did not go, snoozed until)
    stays under the messages: the room given back above is not its. Every part a card draws there is named, or the last message lies
    over it (2026-12-24: his typed answer; thread-keys-below.spec.ts betweenFaults). */
-.org-thread.is-keys-below > .org-thread-boxes-ground ~ :is(.org-thread-entries, .org-thread-tasks, .thread-approvals, .org-thread-error, .thread-sweep-keys),
-.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-detail ~ :is(.ask-card-more, .org-thread-parent-line, .org-thread-snoozed, .org-thread-follows, .org-thread-tasks, .thread-approvals, .org-thread-sent, .org-thread-error, .thread-sweep-keys) { position: relative; top: var(--pin-room, 0px); }
+.org-thread.is-keys-below > .org-thread-boxes-ground ~ :is(.org-thread-entries, .org-thread-words-left, .org-thread-tasks, .thread-approvals, .org-thread-error, .thread-sweep-keys),
+.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-detail ~ :is(.ask-card-more, .org-thread-parent-line, .org-thread-snoozed, .org-thread-follows, .org-thread-words-left, .org-thread-tasks, .thread-approvals, .org-thread-sent, .org-thread-error, .thread-sweep-keys) { position: relative; top: var(--pin-room, 0px); }
 /* Clear of the row's fade. */
-.org-thread.is-keys-below > .org-thread-boxes-ground ~ :is(.org-thread-tasks, .thread-approvals, .org-thread-error),
-.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-detail ~ :is(.org-thread-tasks, .thread-approvals, .org-thread-sent, .org-thread-error) { margin-bottom: 12px; }
-.org-thread.is-keys-below > .org-thread-follow.is-card-field,
-.org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask),
+.org-thread.is-keys-below > .org-thread-boxes-ground ~ :is(.org-thread-words-left, .org-thread-tasks, .thread-approvals, .org-thread-error),
+.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-detail ~ :is(.org-thread-words-left, .org-thread-tasks, .thread-approvals, .org-thread-sent, .org-thread-error) { margin-bottom: 12px; }
+.org-thread.is-keys-below > :is(.org-thread-follow.is-card-field, .ask-card-answer, .ask-card.org-thread-ask),
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer { margin-top: var(--pin-room, 0px); }
+/* A card that waits on his decision has no field at its end (card-foot-field.ts): its keys are the row, as wide as the card. */
+.org-thread.is-keys-below > .ask-card-answer:not(.is-card-field ~ *) { grid-row: 60; justify-content: flex-end; min-height: 58px; }
 .org-thread.is-keys-below > .org-thread-follow.is-card-field::before,
+.org-thread.is-keys-below > .ask-card-answer:not(.is-card-field ~ *)::before,
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer::before { content: ''; display: block; position: absolute; left: 0; right: 0; bottom: 100%; height: 12px; background: linear-gradient(transparent, var(--thread-ground)); pointer-events: none; }
 /* The pinned row covers what goes on beside it too: a message's edge and shadow. */
-.org-thread.is-keys-below > .org-thread-follow.is-card-field,
+.org-thread.is-keys-below > :is(.org-thread-follow.is-card-field, .ask-card-answer:not(.is-card-field ~ *)),
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer { box-shadow: -4px 0 0 var(--thread-ground), 4px 0 0 var(--thread-ground); }
 /* That its task is not running now is said under the row, where his reply would wait. */
 .org-thread.is-keys-below.is-popped > .ask-card > .org-thread-stand-in-note { order: 1; margin: 0; padding: 0 6px 10px; }

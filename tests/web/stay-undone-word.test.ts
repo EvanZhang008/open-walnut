@@ -28,7 +28,7 @@ const SITES: Record<string, (m: Stays) => unknown> = {
   AckStayLabel: (m) => h(AckStayLabel as never, { m, threadId: POTS.id } as never),
   CardStayLabel: () => h(CardStayLabel as never, { threadId: POTS.id } as never),
   DecisionStayLabel: () => h(DecisionStayLabel as never, { threadId: POTS.id } as never),
-  HeldField: () => h(HeldField as never, { threadId: POTS.id, field: h('textarea', { 'data-testid': 'garden-field' }) } as never),
+  HeldField: () => h(HeldField as never, { t: { id: POTS.id, messages: [] }, field: h('textarea', { 'data-testid': 'garden-field' }) } as never),
 }
 const drawn = (site: string, m: Stays): string => renderToStaticMarkup(h(AckStaysStoreContext.Provider, { value: { get: () => m, subscribe: () => () => {} } }, SITES[site]!(m) as never))
 const undones = (html: string) => html.split('data-testid="thread-stay-undone"').length - 1

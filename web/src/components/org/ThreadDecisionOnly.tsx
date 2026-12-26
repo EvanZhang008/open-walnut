@@ -19,11 +19,13 @@ import { answersChoice } from './ThreadChoiceAnswer';
 import { answersLetter } from './ThreadLetterAnswer';
 import type { OnFollowUp } from './thread-follow-up-send';
 import { CardDecisionBoxes, decisionKindOf, type DecisionKind } from './thread-card-decision';
+import { asAsked, keptQuestionOf } from './kept-question';
 import { useCardBoxes } from './thread-card-boxes';
 import { storedOfHeld } from './thread-card-boxes-model';
 import { heldDecisionOf } from './thread-decision-words';
 import { useAckStaysFor, useAckStaysList } from './ack-stay-store';
 import { decidedStands } from './thread-decided';
+import { WordsAtEnd, sendsFrom, type BoxReplyTo } from './thread-box-reply';
 import { ThreadCardId, useLeaveCard } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import { asStored } from './request-stored-words';
@@ -39,15 +41,17 @@ const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/gu, ' ').
 export function decisionOf(t: OrgThread, a: { owner: Task | undefined; shared: ReadonlySet<string>; oneCard: boolean; askThreads: boolean }) {
   const held = (a.oneCard || a.askThreads) && !t.closed && !t.askedIn ? t.heldAsk : undefined;
   const heldItem = held ? a.owner?.user_status?.actions?.find((i) => i.id === held.id && !i.snoozedUntil) : undefined;
-  const kind = decisionKindOf({ t, held: !!held, item: !!heldItem && !!a.owner, oneCard: a.oneCard, letter: answersLetter(t), choice: !t.closed && answersChoice(t) });
+  const kind = decisionKindOf({ t: asAsked(t), held: !!held, item: !!heldItem && !!a.owner, oneCard: a.oneCard, letter: answersLetter(t), choice: !t.closed && answersChoice(t) });
   const words = held ? heldDecisionOf(t, heldItem?.summary ?? held.ask, a.shared) : null;
-  return { kind, held, heldItem, words, stored: held ? storedOfHeld(t, words?.boxReply ?? null) : t, at: held ? t.reportAsk?.at : questionAt(t) };
+  return { kind, held, heldItem, words, stored: held ? storedOfHeld(t, words?.boxReply ?? null) : t, at: held ? t.reportAsk?.at : keptQuestionOf(t)?.at ?? questionAt(t) };
 }
 
 /** How boxesOfCard takes a decision of this kind. */
 export const decidesAs = (kind: DecisionKind | null): boolean | 'after' => (kind ? (kind === 'needs' ? true : 'after') : false);
 
-export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, now, tasks, said, asked, onSays, answered }: {
+export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, now, tasks, said, asked, onSays, answered, reply }: {
+  /** How his words go once he answered it: its Reply (the Time view, by conversation). None: the place has one of its own (a chat card). */
+  reply?: BoxReplyTo | null;
   t: OrgThread; owner: Task | undefined; shared: ReadonlySet<string>; state: OrgThreadsState; onFollowUp: OnFollowUp;
   now: number; tasks: readonly Task[];
   /** This is the one he answered: what the thread asks since has a place of its own, and is not drawn in this one too. */
@@ -89,7 +93,9 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   return (
     <div className="org-thread thread-decision-only" data-testid="thread-decision-only" {...(greyed ? STAY_GREYED : {})}>
       <CardDecisionBoxes kind={kind} t={t} owner={owner} boxes={boxes} {...(heldItem ? { heldItem } : {})} heldWords={heldWords} leave={leave} onFollowUp={onFollowUp} state={state}
-        box={{ t, now, state, leave, tasks, description: null, describedAbove: true, decides: true, ...(owner ? { node: owner.id } : {}) }} />
+        // In a list each item is a part of its thread, and the list says which draws these.
+        field={reply || !onFollowUp ? null : <WordsAtEnd t={t} asks={!!kind} boxes={null} to={{ owner, ...sendsFrom(leave, t, (text, images, box) => onFollowUp(t.id, text, images, box)) }} />}
+        box={{ t, now, state, leave, tasks, description: null, describedAbove: true, decides: true, ...(reply ? { reply } : {}), ...(owner ? { node: owner.id } : {}) }} />
     </div>
   );
 }

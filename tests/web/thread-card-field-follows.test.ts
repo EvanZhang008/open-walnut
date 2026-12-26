@@ -33,6 +33,7 @@ vi.hoisted(() => {
 })
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
+import { fieldsAsInABrowser } from './helpers/field-dom'
 
 const flags: Record<string, boolean> = {}
 // The server's drafts: none; a save is taken.
@@ -70,6 +71,7 @@ const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
   ;(dom.window as unknown as Record<string, unknown>).localStorage = (g as { localStorage: unknown }).localStorage
   Object.defineProperty(dom.document, 'activeElement', { configurable: true, get: () => (focused?.isConnected ? focused : dom.document.body) })
   dom.window.HTMLElement.prototype.focus = function focus(this: Element) { focused = this }
+  fieldsAsInABrowser(dom.window)
   ;(dom.document as unknown as Record<string, unknown>).oninput = null
 }
 const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
@@ -174,32 +176,28 @@ describe('the card field follows words that come any way (review r3 finding 1)',
 
   it('words that land with no lock (the server\'s copy after mount, dictation) take one as they appear, with a line', async () => {
     const sent: Sent[] = []
-    await render('needsAnswer', recorder(sent))
-    expect(filesUnder()).toBe('decision')
+    await render('answer', recorder(sent))
     // Written into the card's key after it mounted, by no key of his here.
     await act(async () => { writeDraft(cardDraftKey(ID), 'Mulch now, keep it off the stems') })
     expect(field()!.value).toBe('Mulch now, keep it off the stems')
-    expect(targetLine(), 'a line under them').toMatch(/^Answers: Mulch the roses now/)
-    expect(lockStored(), 'and a lock beside them').toMatchObject({ to: 'decision', id: `own` })
-    // The question is answered elsewhere: the line says so, and they go as a reply.
-    await render('answer', recorder(sent), NO_STAYS, { updatedAt: at(1) })
-    expect(targetLine()).toBe(GONE_LINE)
+    expect(targetLine(), 'a line under them').toBe(REPLY_LINE)
+    expect(lockStored(), 'and a lock beside them').toEqual({ to: 'reply' })
     await pressSend()
     expect(sent[0]!.box?.re, 'a reply under the newest box').toBeTruthy()
   })
 
   it('a lock another window takes later is followed here while the field shows words', async () => {
-    await render('needsAnswer', recorder([]))
+    await render('answer', recorder([]))
     await otherTab(cardDraftKey(ID), 'Bark or chips?')
-    expect(lockStored()).toMatchObject({ to: 'decision' })
-    // That window's own lock lands after its words: this field follows it.
-    await otherTab(cardTargetKey(ID), JSON.stringify({ to: 'reply' }))
-    expect(targetLine()).toBe(REPLY_LINE)
-    expect(filesUnder()).not.toBe('decision')
+    expect(lockStored()).toEqual({ to: 'reply' })
+    // That window's own lock lands after its words (they were begun for a question gone since): this field follows it.
+    const gone = { to: 'decision', id: 'own', ask: 'Bark or chips now?', question: 'Bark or chips now?' }
+    await otherTab(cardTargetKey(ID), JSON.stringify(gone))
+    expect(targetLine()).toBe(GONE_LINE)
     // Taken away there while the words stay here: they keep a lock.
     await otherTab(cardTargetKey(ID), null)
-    expect(lockStored(), 'words keep a lock').toEqual({ to: 'reply' })
-    expect(targetLine()).toBe(REPLY_LINE)
+    expect(lockStored(), 'words keep a lock').toEqual(gone)
+    expect(targetLine()).toBe(GONE_LINE)
   })
 
   it('a keystroke while a send is on its way: once it is taken, the new words keep a lock, and the line still says what he sent', async () => {
@@ -222,33 +220,14 @@ describe('the card field follows words that come any way (review r3 finding 1)',
   })
 })
 
-describe('a reply begun in the Inbox moves into the card once per decision (review r3 finding 4)', () => {
-  it('moved once; after he empties the card\'s field, words he types in the Inbox again stay there', async () => {
+describe('a reply begun in the Inbox is in the question\'s own answer on its card: one key, one field (review r3 finding 4)', () => {
+  it('there as the card is drawn, and nowhere else', async () => {
     writeDraft(ASK_KEY, 'Mulch now, the rain can wait')
     await render('held', recorder([]))
-    expect(readDraft(cardDraftKey(ID)), 'moved into the card').toBe('Mulch now, the rain can wait')
-    expect(readDraft(ASK_KEY)).toBe('')
-    // He empties the card's field, goes to the Inbox and types there, then comes back.
-    field()!.focus()
-    await typeIn(field()!, '')
-    await vi.waitFor(() => expect(readDraft(cardDraftKey(ID))).toBe(''))
-    await act(async () => { root!.render(null) })
-    focused = null
-    writeDraft(ASK_KEY, 'After the rain, then')
-    await render('held', recorder([]))
-    expect(readDraft(cardDraftKey(ID)), 'not moved a second time').toBe('')
-    expect(readDraft(ASK_KEY), 'the Inbox keeps its own words').toBe('After the rain, then')
-  })
-
-  it('never while he types in the Inbox\'s field drawn in this window: the same words never sit in two fields', async () => {
-    writeDraft(ASK_KEY, 'Mulch now')
-    const inbox = document.createElement('textarea')
-    inbox.setAttribute('data-draft-key', ASK_KEY)
-    document.body.appendChild(inbox)
-    inbox.focus()
-    await render('held', recorder([]))
-    expect(readDraft(cardDraftKey(ID)), 'the card\'s field stays empty').toBe('')
-    expect(readDraft(ASK_KEY), 'his words stay where he types them').toBe('Mulch now')
+    expect(field(), 'none at the card\'s end').toBeNull()
+    expect(host.querySelector<HTMLTextAreaElement>('[data-decision-box] textarea')?.value).toBe('Mulch now, the rain can wait')
+    expect(readDraft(cardDraftKey(ID))).toBe('')
+    expect(readDraft(ASK_KEY)).toBe('Mulch now, the rain can wait')
   })
 })
 

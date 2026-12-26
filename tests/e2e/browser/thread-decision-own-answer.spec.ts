@@ -1,0 +1,167 @@
+/**
+ * What needs him is one of two things (2026-12-25, the user): one to acknowledge, or a decision, "a few options and the
+ * last one is for me to write; sometimes there is no option, then I just answer". So a decision has his own answer as the
+ * last of its options, in its own box, in every view, and the card has no second field for it. He picks, he writes, he
+ * comes back to words he had begun, and nothing under his press moves. Real server, real keys, invented garden words.
+ */
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
+import { PROD } from './thread-leave-stay-helpers'
+
+const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_time_view', 'threads_choice_reads_box', 'threads_request_response', 'threads_answer_before_ask', 'threads_ack_clear', 'threads_organize', 'threads_ack_every_card', 'threads_sweep']
+const SERVER_ON = Object.fromEntries(['threads_kept_by_walnut', 'threads_card_stream', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_box_input', 'threads_card_boxes', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_ack_stays', 'threads_reply_said', 'threads_request_response', 'threads_choice_reads_box', 'threads_answer_before_ask'].map((k) => [k, true]))
+const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+const SIZES = [[1568, 995], [390, 844]] as const
+const VIEWS = ['list', 'time', 'conversation'] as const
+type View = typeof VIEWS[number]
+/** What he does on a card of its own in each view. `old`: words he had begun in the card's field at its end, before it was gone. `kept`: he wrote of something else while it waited, so the agent is at work again and the question is kept open. */
+const CARDS = ['pick', 'write', 'none', 'old', 'read', 'kept'] as const
+type Card = typeof CARDS[number]
+const ANSWER = 'Keep the two blue ones', NEXT = 'and the red one too', OLD = 'Words begun at the end of the card'
+const idOf = (s: number, v: number, c: number) => `th-0000b2${s}${v}${c}0`
+const threadOf = (id: string, card: Card) => {
+  const asks = card !== 'read', words = asks ? 'Five are cracked, two are blue and whole.' : 'The old pots are in the shed.'
+  const ask = card === 'none' ? 'What colour should the new pots be?' : 'May I throw away the old pots?', options = card === 'none' ? [] : ['Yes', 'No']
+  const r = { name: 'A1', id: `rp-${id.slice(3)}1`, at: at(10), filedAt: at(10), placed: true, text: words, ...(asks ? { kind: 'ask', from: 'ask', ask, options, askId: `ask-${id}` } : { kind: 'answer', from: 'answer' }) }
+  if (card === 'kept') return { id, title: `Old pots ${id.slice(-5)} ${STAMP}`, titled: true, createdAt: at(30), updatedAt: at(5), latest: 'The shed is being swept', latest_at: at(5), state: 'working', askId: `ask-${id}`,
+    messages: [{ id: `tm-${id.slice(3)}1`, at: at(20), text: 'what about the old pots', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [{ ...r, keptOpen: at(8) }] }, { id: `tm-${id.slice(3)}2`, at: at(8), text: 'sweep the shed too', via: 'chat', req: 2, round: 'B', readsNothing: true }] }
+  return { id, title: `Old pots ${id.slice(-5)} ${STAMP}`, titled: true, createdAt: at(30), updatedAt: at(10), latest: 'The old pots', state: asks ? 'needs' : 'answered',
+    ...(asks ? { ask, askId: `ask-${id}`, needsAt: at(10), reply: words, replyAt: at(10), options: options.map((label, i) => ({ id: `o${i + 1}`, label })), user_kind: 'user_own', user_kind_why: 'Only the user knows which pots stay' } : {}),
+    messages: [{ id: `tm-${id.slice(3)}1`, at: at(20), text: 'what about the old pots', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [r] }] }
+}
+const leads = new Map<string, string>(), tasks = new Map<string, string>()
+const made: string[] = []
+let release: RestoreServerFlags | undefined
+test.describe.configure({ mode: 'parallel' })
+test.beforeAll(async ({ request }) => {
+  if (PORT === 3456) throw new Error('never production')
+  const { walnutHome } = await discoverBrowserFixture(PORT)
+  release = await holdServerFlags(request, walnutHome, SERVER_ON)
+  for (const [s] of SIZES.entries()) for (const [v] of VIEWS.entries()) {
+    const project = `Pots ${s}${v} ${STAMP}`
+    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Sort the pots', project, source: 'local' })).task.id)
+    const task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
+    made.push(task)
+    writeLeadThreads(walnutHome, task, CARDS.map((c, i) => threadOf(idOf(s, v, i), c)))
+    tasks.set(`${s}${v}`, task)
+    leads.set(`${s}${v}`, await startNode(request, task))
+    await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
+  }
+})
+test.afterAll(async ({ request }) => { await release?.(request); for (const id of [...made].reverse()) await removeTask(request, id) })
+
+/** Where each card and each part of the decision stands, against the first card. */
+const places = (pane: Locator) => pane.evaluate((root) => {
+  const shown = [...root.querySelectorAll('[data-testid="org-thread"], [data-testid="thread-time-item"], [data-decision-box] .org-answer-options button, [data-decision-box] .org-thread-entry-meta')].filter((e) => e.getClientRects().length)
+  const top = shown[0]!.getBoundingClientRect().top
+  return shown.map((e) => { const r = e.getBoundingClientRect(); return `${(e as HTMLElement).dataset.testid ?? e.className.split(' ')[0]} ${Math.round((r.top - top) * 10) / 10} ${Math.round(r.height * 10) / 10}` })
+})
+const shot = async (page: Page, name: string) => { if (process.env.MY_OUT) await page.screenshot({ path: `${process.env.MY_OUT}/${name}.png` }) }
+const focused = (page: Page) => page.evaluate(() => { const a = document.activeElement as HTMLElement | null; return a?.dataset.testid ?? a?.textContent?.trim() ?? '' })
+
+for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries()) test(`a decision ends with his own answer: ${view}, ${w}`, async ({ page, request }) => {
+  test.setTimeout(300_000)
+  const sid = leads.get(`${s}${v}`)!, id = (c: Card) => idOf(s, v, CARDS.indexOf(c))
+  await page.setViewportSize({ width: w, height: h })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, PAGE_ON, [])
+  await seedColumns(page, [sid])
+  await page.addInitScript(([thread, words, ask]) => {
+    if (sessionStorage.getItem('seeded')) return
+    sessionStorage.setItem('seeded', '1')
+    localStorage.setItem(`draft:thread-follow:${thread}`, words!)
+    localStorage.setItem(`draft:thread-follow:${thread}:to`, JSON.stringify({ to: 'decision', id: 'own', ask, question: ask }))
+  }, [id('old'), OLD, 'May I throw away the old pots?'])
+  await loadHome(page)
+  const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
+  const go = async (to: View) => {
+    await pane.getByTestId(to === 'list' ? 'org-threads-view-list' : 'org-threads-view-time').click()
+    if (to !== 'list') await pane.getByTestId(`org-threads-time-${to === 'time' ? 'thread' : 'conversation'}`).click()
+  }
+  const card = (c: Card) => (view === 'conversation' ? pane.locator(`[data-testid="thread-time-item"][data-thread-id="${id(c)}"]`) : pane.locator(`[data-testid="org-thread"][data-thread-id="${id(c)}"]:not([data-copy])`)).first()
+  const box = (c: Card) => card(c).locator('[data-decision-box]')
+  await expect(pane.getByTestId('org-thread').or(pane.getByTestId('thread-time-item')).first()).toBeVisible({ timeout: 60_000 })
+  await go(view)
+  for (const c of CARDS) await expect(card(c), c).toBeAttached()
+
+  await test.step('one field, the last of the options, and the focus is his', async () => {
+    for (const c of ['pick', 'write', 'none', 'old', 'kept'] as const) {
+      await expect(card(c).locator('textarea'), c).toHaveCount(1)
+      await expect(box(c).locator('textarea'), c).toHaveAttribute('placeholder', /Reply to this decision/)
+      await expect(box(c).getByTestId('org-thread-box-reply'), 'no second way to answer').toHaveCount(0)
+      await expect(box(c).getByTestId('org-thread-options').getByRole('button')).toHaveCount(c === 'none' ? 0 : 2)
+    }
+    expect(await focused(page)).not.toContain('input')
+    await expect(box('old').locator('textarea'), 'words he had begun for it').toHaveValue(OLD)
+    // The other kind: an answer to read, with its Acknowledge and its Reply.
+    await expect(card('read').getByRole('button', { name: 'Acknowledge', exact: true }).first()).toBeVisible()
+    await expect(card('read').getByTestId('org-thread-box-reply').first()).toBeVisible()
+    await shot(page, `${w}-${view}-0`)
+  })
+
+  await test.step('Tab: option, option, field, send', async () => {
+    const field = box('write').locator('textarea')
+    await box('write').getByTestId('org-thread-options').getByRole('button').first().focus()
+    await page.keyboard.press('Tab')
+    await expect(box('write').getByTestId('org-thread-options').getByRole('button').last()).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(field).toBeFocused()
+    await page.keyboard.type(ANSWER)
+    const seen: string[] = []
+    for (let i = 0; i < 3 && !seen.at(-1)?.includes('send'); i++) { await page.keyboard.press('Tab'); seen.push(await focused(page)) }
+    expect(seen.at(-1)).toContain('send')
+  })
+
+  await test.step('words he began are there after a reload', async () => {
+    const key = await box('write').locator('textarea').getAttribute('data-draft-key')
+    await expect.poll(() => page.evaluate((k) => localStorage.getItem(k), key!)).toContain(ANSWER)
+    await page.reload()
+    await expect(box('write').locator('textarea')).toHaveValue(ANSWER, { timeout: 60_000 })
+    await expect(box('old').locator('textarea')).toHaveValue(OLD)
+  })
+
+  const still = async (press: () => Promise<void>, name: string) => {
+    await page.mouse.move(5, 5)
+    const was = await places(pane)
+    await press()
+    const seen: string[][] = []
+    for (let i = 0; i < 12; i++) { seen.push(await places(pane)); await page.waitForTimeout(150) } // eslint-disable-line playwright/no-wait-for-timeout -- a sample of each moment after his press
+    await shot(page, `${w}-${view}-${name}`)
+    for (const now of seen) expect(now, name).toEqual(was)
+  }
+
+  await test.step('he picks: what he picked is said, nothing moves', async () => {
+    const yes = box('pick').getByRole('button', { name: 'Yes', exact: true })
+    await yes.scrollIntoViewIfNeeded()
+    await still(() => yes.click({ timeout: 15_000 }), 'picked')
+    await expect(box('pick')).toContainText('Yes')
+    await expect(box('pick').getByRole('button', { name: /^(Undo|Clear all)/ })).toBeVisible()
+  })
+
+  await test.step('he writes: his words stay where he wrote them, and the next sentence is never lost', async () => {
+    const field = box('write').locator('textarea').first()
+    await field.scrollIntoViewIfNeeded()
+    await field.click({ timeout: 15_000 })
+    await still(() => page.keyboard.press('Enter'), 'wrote')
+    await expect(box('write').getByTestId('thread-stay-said-words')).toHaveText(ANSWER)
+    await page.keyboard.type(NEXT, { delay: 20 })
+    await expect.poll(() => page.evaluate((next) => [...document.querySelectorAll('textarea')].filter((b) => b.value.includes(next)).map((b) => ({ focused: b === document.activeElement, words: b.value })), NEXT)).toEqual([{ focused: true, words: NEXT }])
+    await shot(page, `${w}-${view}-typed-on`)
+  })
+
+  await test.step('one kept open while the agent is at work is answered the same, and is over', async () => {
+    const yes = box('kept').getByRole('button', { name: 'Yes', exact: true })
+    await yes.scrollIntoViewIfNeeded()
+    await still(() => yes.click({ timeout: 15_000 }), 'kept-picked')
+    type Row = { id: string; messages: Array<{ replies?: Array<{ kind: string; acted?: { pick?: { label: string } } }> }> }
+    const ended = async () => ((await (await request.get(`/api/v1/tasks/${tasks.get(`${s}${v}`)}/threads`)).json()) as { threads: Row[] }).threads.find((t) => t.id === id('kept'))?.messages[0]!.replies?.find((r) => r.kind === 'ask')?.acted?.pick?.label
+    await expect.poll(ended, { timeout: 30_000 }).toBe('Yes')
+  })
+})

@@ -180,7 +180,7 @@ describe('a press on one card draws none of another card\'s readers', () => {
     const id = t.id
     return h(Profiler, { id, onRender: () => { renders[id] = (renders[id] ?? 0) + 1 } }, h('li', { ...useAckStayAttrs(id) },
       h(CardStayLabel, { threadId: id }), h(DecisionStayLabel, { threadId: id }), h(CardStayTools, { threadId: id }), h(FoldStayHead, { threadId: id }),
-      h(ThreadState, { badge: { group: 'needs', label: 'Needs you', dot: 'green' } as never, threadId: id }), h(HeldField, { threadId: id, field: h('textarea') }),
+      h(ThreadState, { badge: { group: 'needs', label: 'Needs you', dot: 'green' } as never, threadId: id }), h(HeldField, { t: { id, messages: [] }, field: h('textarea') }),
       h(CardAckAll, { t, boxes: TWO_BOXES, onAck: () => {} }), h(ThreadOptions, { thread: t, onAnswer: async () => true }), h(PartProbe, { id })))
   })
   function Harness({ given }: { given: State }) {
@@ -229,7 +229,7 @@ describe('each reader on a card reads the store data-ack-stay reads, never the l
     CardStayTools: { draw: () => h(CardStayTools, { threadId: ID }), greyed: replied },
     FoldStayHead: { draw: () => h(FoldStayHead, { threadId: ID }), greyed: folded },
     useBoxStay: { draw: () => h(BoxProbe), greyed: ackBox },
-    HeldField: { draw: () => h(HeldField, { threadId: ID, field: h('textarea', { 'data-testid': 'garden-field' }) }), greyed: chose },
+    HeldField: { draw: () => h(HeldField, { t: { id: ID, messages: [] }, field: h('textarea', { 'data-testid': 'garden-field' }) }), greyed: chose },
     ThreadState: { draw: () => h(ThreadState, { badge, threadId: ID }), greyed: chose },
     useAckStaysFor: { draw: () => h(PartProbe), greyed: ackCard },
     CardAckAll: { draw: () => h(CardAckAll, { t: TOMATO, boxes: TWO_BOXES, onAck: () => {} }), greyed: () => stayBoxes(NO_STAYS, TOMATO, [BOX], T0, false, { [BOX]: iso(-5) }) },

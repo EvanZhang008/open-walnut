@@ -55,6 +55,7 @@ const NOT_A_CARD: Record<string, string> = {
   'web/src/components/common/PermissionPromptControls.tsx': 'a live prompt\'s answer form, a part the toast and the bell panel draw',
   'web/src/components/org/ThreadLetterAnswer.tsx': 'a decision letter\'s answer on its thread, a part the thread card draws inside the card',
   'web/src/components/org/decided-parts.tsx': 'a decision he made already: what it offered, the one he picked marked, no key to press (threads_request_response)',
+  'web/src/components/org/KeptAnswer.tsx': 'the answer of an older question the thread keeps open, a part its Request draws inside the card',
   'web/src/components/org/ThreadChoiceAnswer.tsx': 'a Board choice\'s answer on its thread (brief_off), a part the thread card draws inside the card',
   'web/src/components/board/kanban/KanbanCardPrompt.tsx': 'a Board card\'s live prompt, a part the Board card draws inside the card',
   // Its own surfaces, not a card in a list of what waits on him.
@@ -145,9 +146,8 @@ describe('every source of choices keeps its buttons on a thread card', () => {
   });
 
   it('a thread\'s own options are drawn with AskOptions on its card and on the card of a thread below', () => {
-    for (const rel of ['web/src/components/org/thread-card-answer.tsx', 'web/src/components/org/PoppedThreadCard.tsx']) {
-      expect(read(rel), rel).toMatch(/<ThreadOptions thread=\{t\}/);
-    }
+    expect(read('web/src/components/org/thread-card-answer.tsx')).toMatch(/<ThreadOptions thread=\{t\}/);
+    expect(read('web/src/components/org/PoppedThreadCard.tsx'), 'by the same part').toMatch(/<DecisionChoices t=\{asks\}/);
     const parts = read('web/src/components/org/OrgInlineAnswer.tsx');
     const fn = parts.slice(parts.indexOf('export function ThreadOptions'), parts.indexOf('export function ThreadOptions') + 1500);
     expect(fn).toMatch(/<AskOptions\b/);

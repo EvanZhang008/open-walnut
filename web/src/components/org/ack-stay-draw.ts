@@ -9,6 +9,7 @@ import { summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
 import { keepEqual } from '@/utils/keep-equal';
+import { asksHim, type AskedRow } from './kept-question';
 import type { StayHold } from './thread-moves';
 import { REPLIED_WORD } from './stay-words';
 import { leftOnPress } from './thread-pressed';
@@ -124,7 +125,7 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
  * One taken back before this press is on the stay's own row and says nothing of it. Pure.
  */
 function choiceTakenBack(s: Stay, now: OrgThread): boolean {
-  if (!s.said || now.state !== 'needs' || now.closed) return false;
+  if (!s.said || !asksHim(now) || now.closed) return false;
   const last = now.messages.filter((x) => x.took).at(-1);
   return !!last?.delivery?.withdrawn && !s.row.messages.some((x) => x.id === last.id);
 }
@@ -421,16 +422,18 @@ export const PLACE_FIELDS = ['state', 'snoozed', 'ackedAt', 'ackPlaced', 'owner'
  * choice greyed whole draws its decision as at his click, its choices where they stood with "Chose ..."
  * over them, never a decision drawn closed with a Follow up box under it (2026-12-11 r13: +74 to +84 px with
  * no news), and what he had read of it as at his press (`known`, `reactedAt`: 2026-12-11, its read marks and
- * order kept). News on it ends the stay (`said`), so nothing the node wrote is hidden by them.
+ * order kept), and the question it kept open (`asked`: kept-question.ts heldAsAsked). News on it ends the stay (`said`), so nothing
+ * the node wrote is hidden by them.
  */
-export const CHOICE_FIELDS = [...PLACE_FIELDS, 'updatedAt', 'ask', 'options', 'needsAt', 'ask_id', 'askId', 'askedIn', 'heldAsk', 'reportAsk', 'letter', 'choice', 'known', 'reactedAt'] as const satisfies readonly (keyof OrgThread)[];
+type RowField = keyof AskedRow;
+export const CHOICE_FIELDS = [...PLACE_FIELDS, 'updatedAt', 'ask', 'options', 'needsAt', 'ask_id', 'askId', 'askedIn', 'heldAsk', 'reportAsk', 'letter', 'choice', 'known', 'reactedAt', 'asked'] as const satisfies readonly RowField[];
 
 /** `drawn` in the group and list `was` (the row at his press) had: its `fields` as they were then. Pure. */
-export function inPlace(drawn: OrgThread, was: OrgThread, fields: readonly (keyof OrgThread)[] = PLACE_FIELDS): OrgThread {
-  if (fields.every((k) => drawn[k] === was[k])) return drawn;
-  const out = { ...drawn } as Record<string, unknown>;
-  for (const k of fields) { if (was[k] === undefined) delete out[k]; else out[k] = was[k]; }
-  return out as unknown as OrgThread;
+export function inPlace(drawn: OrgThread, was: OrgThread, fields: readonly RowField[] = PLACE_FIELDS): OrgThread {
+  const out = { ...drawn } as AskedRow, then = was as AskedRow;
+  if (fields.every((k) => out[k] === then[k])) return drawn;
+  for (const k of fields) { if (then[k] === undefined) delete out[k]; else (out as unknown as Record<string, unknown>)[k] = then[k]; }
+  return out;
 }
 
 /** How many cards of `list` are greyed whole (a card with a greyed box is still one for him). Pure. */

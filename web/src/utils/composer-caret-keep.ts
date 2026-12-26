@@ -62,7 +62,7 @@ let installed = false;
 let onRestore: ((via: 'mount' | 'key', key: string, kept: boolean) => void) | null = null;
 
 /** Where a send of his left the focus, and the way back to its field for the words he types on. */
-let parked: { key: HTMLElement; field: () => HTMLTextAreaElement | null | undefined } | null = null;
+let parked: { field: () => HTMLTextAreaElement | null | undefined } | null = null;
 /** The box his last send went from. */
 let sent: Box | null = null;
 /** He pressed somewhere, Tab or Escape since he last wrote or pressed Send: a send that goes only now (a picture still on its way, words still being dictated) brings nothing back. */
@@ -96,7 +96,12 @@ function boxNow(doc: Document, was: Box): HTMLTextAreaElement | null {
 export function parkAfterSend(key: HTMLElement | null | undefined, field: () => HTMLTextAreaElement | null | undefined): void {
   if (!key) return;
   key.focus({ preventScroll: true });
-  parked = { key, field };
+  parked = { field };
+}
+
+/** The same with the focus left where it is: what he types on with goes to `field()`, or, when that gives none, where any send's does (afterSend). */
+export function typeOnIn(field: () => HTMLTextAreaElement | null | undefined): void {
+  parked = { field };
 }
 
 /** The field his next words go to after a send of his (the file's head says the order); null: none on the page takes them. */

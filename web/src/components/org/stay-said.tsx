@@ -21,7 +21,10 @@ import { useContext, useLayoutEffect, useRef, useState, type CSSProperties, type
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { StayInRow } from './message-keys';
 import { useChoiceHeld } from './useAckStay';
-import { DecidedTyped, DecisionAloneContext } from './card-field-slot';
+import type { OrgThread } from '@/api/org-threads';
+import { CardFieldSlotContext, DecidedPick, DecidedTyped, DecisionAloneContext } from './card-field-slot';
+import { answerNow } from './sent-in-place';
+import { decisionOf } from './card-field-target';
 import { DECISION_BOX, boxGreyed, cardGreyed } from './ack-stay';
 import { useAckStaysFor } from './ack-stay-store';
 import { DecisionStayLabel, UndoneWord, undoneLive } from './stay-label';
@@ -83,9 +86,10 @@ function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CS
 }
 
 /** The decision's field, or, while the card is held by his choice, what he sent drawn in its box as he left it.
- * Only a decision's own field, in its box: a card's one field (thread-card-field.tsx, PoppedThreadCard.tsx with its keys below) is never held.
+ * Only a decision's own field, in its box: a card's field at its end is never held.
  * Inside the decision's box, a box that says it in its last row (StayInRow) leaves this one's place empty: said once. */
-export function HeldField({ threadId, field }: { threadId: string; field: ReactNode }) {
+export function HeldField({ t, field }: { /** The thread as the decision is drawn from. */ t: Pick<OrgThread, 'id' | 'messages'>; field: ReactNode }) {
+  const threadId = t.id;
   const inRow = useContext(StayInRow);
   const lost = useContext(LostChoiceContext);
   const m = useAckStaysFor(threadId);
@@ -93,11 +97,20 @@ export function HeldField({ threadId, field }: { threadId: string; field: ReactN
   // His words stand where he sent them from while the card stays greyed whole, or its decision alone by those words (another
   // part of the card still unread by him).
   const typed = cardGreyed(m, threadId) || boxGreyed(m, threadId, DECISION_BOX) ? typedOf(m, threadId) : undefined;
-  // Drawn alone (the Time view's item): nothing else of this card says them, so they stay once the thread is past the question too.
+  // They stay where he wrote them once the thread is past the question too, and the field stays greyed.
   const alone = useContext(DecisionAloneContext), decided = useContext(DecidedTyped);
-  const past = alone ? decided : undefined;
-  const words = typed ?? past ?? null;
-  const held = choiceHeld || !!past;
+  const words = typed ?? decided ?? null;
+  const past = !!useContext(DecidedPick)?.past;
+  const held = choiceHeld || past;
+  // The card is told his words stand here, so no other box of it says them again (sent-in-place.ts).
+  const slot = useContext(CardFieldSlotContext), told = held && words ? ownWords(words) : '', had = words?.pictures ?? 0;
+  const asked = JSON.stringify([decisionOf(t as OrgThread), (t as OrgThread).needsAt ?? null]);
+  useLayoutEffect(() => {
+    if (!slot || !told) return undefined;
+    const s = answerNow(t, told, asked, had > 0);
+    slot.sent(s, true);
+    return () => slot.sent(s, false);
+  }, [slot, told, had, asked]); // eslint-disable-line react-hooks/exhaustive-deps -- `t`: the messages the thread had as he sent them
   const box = useRef<HTMLDivElement>(null);
   const said = useRef<HTMLDivElement>(null);
   // His textarea as it stood at his press: read at the press itself (the send empties it before the stay is drawn).

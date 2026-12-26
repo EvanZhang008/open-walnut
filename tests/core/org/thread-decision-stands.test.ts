@@ -29,6 +29,7 @@ import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { hisOwnAct, requestsOf } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
+import { asAsked, keptQuestionOf } from '../../../web/src/components/org/kept-question.js'
 import { replyBoxSeen } from '../../../src/core/org/thread-requests-ack.js'
 
 let NODE = 'node-decision-stands'
@@ -215,6 +216,17 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(after.messages[after.messages.length - 1]!.reactsTo, 'his later "Rain chain" is no choice on it').toBeUndefined()
   })
 
+  it.each([['his pick', 'Barrel', { label: 'Barrel' }], ['his own words', 'A barrel, but the small one', undefined]])('a decision kept open while the node is at work is answered as the page names it: %s', async (_way, words, pick) => {
+    const { t } = await twoRequests()
+    await store.fileThreadMessage(NODE, { text: 'Is the shed gutter clear as well?', via: 'chat', at: ago(8), threadId: t.id })
+    const open = await read(t.id), kept = keptQuestionOf(open as never)!
+    expect([open.state, open.options, repliesOf(open).find((r) => r.kind === 'ask')!.keptOpen], 'at work, its choices only on the message').toEqual(['working', undefined, expect.any(String)])
+    expect([asAsked(open as never).options!.map((o) => o.label), kept.ask]).toEqual([['Rain chain', 'Barrel'], 'Rain chain or barrel under the downpipe?'])
+    await store.fileThreadMessage(NODE, { text: words, via: 'follow-up', at: ago(5), threadId: t.id, re: kept.box.re, reReplies: kept.box.replies })
+    const after = await read(t.id), ask = repliesOf(after).find((r) => r.kind === 'ask')!
+    expect([ask.acted?.how, ask.acted?.pick], 'it is answered').toEqual([expect.any(String), pick ? expect.objectContaining(pick) : undefined])
+    expect(keptQuestionOf(after as never), 'and asks nothing any more').toBeUndefined()
+  })
   it('his answer in the decision\'s own field reads the old entry of each reply its box names, as every other box does (round 4, D2)', async () => {
     const q1 = await store.fileThreadMessage(NODE, { text: 'What goes under the downpipe?', via: 'chat', at: ago(40) })
     await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'Both a rain chain and a barrel fit there.', at: ago(30) }]]))

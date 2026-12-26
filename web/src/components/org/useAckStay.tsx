@@ -31,6 +31,7 @@ import { armDeadline } from './stay-clock';
 import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, pressWordsOn, stayFolded, approvalNews, elseWaits, greyedOn, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayAside, stayApproved, undoOf, undoWaits, type AckStays, type FiledPress, rowOf } from './ack-stay';
 import { pressRecordOf } from './ack-stay-place';
 import { cameSince, leftOnPress, saidWithDecision } from './thread-pressed';
+import { heldAsAsked } from './kept-question';
 export { pressRecordOf };
 import { asideRefused, dropStay, drawStays, letPlacesGo, placedIds, releaseAtTimer, settleStays, undoStillOut, undoSteps } from './ack-stay-draw';
 import { cardsWriting, useWritingHold } from './stay-writing';
@@ -426,8 +427,11 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // His Follow up that names no box of the card, on a list that holds every press: see `owed`.
     const followUp = every && how === 'follow-up';
     if (!holdsChoice(how) && !followUp) return undefined;
-    const row = (drawStays(live, latest.current) ?? []).find((t) => t.id === threadId);
-    if (!row) return undefined;
+    const drawn = (drawStays(live, latest.current) ?? []).find((t) => t.id === threadId);
+    if (!drawn) return undefined;
+    // What he answers is held as it asked him: a question kept open while its agent is at work again too (kept-question.ts), or the
+    // server's copy ended it on the card he answered it on, whose foot then said his answer a second time (2026-12-26).
+    const row = followUp ? drawn : heldAsAsked(drawn);
     // His press on the decision (a choice, his typed reply, an answer) reads the decision's box alone, on the server too:
     // the card greys whole only when nothing else on it is his (ack-stay.ts elseWaits); else the decision's box greys
     // alone and the rest stays live, each box with its own Acknowledge.

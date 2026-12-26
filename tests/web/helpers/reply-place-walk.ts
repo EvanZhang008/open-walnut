@@ -129,7 +129,7 @@ export function placesIn(card: Element) {
   const fields = fieldsIn(card)
   // The card's one field at its end and where its send files now: the node's own card's (threads_box_input,
   // thread-card-field.tsx), or a task below's card's own field (PoppedThreadCard.tsx), one per card keyed by its thread.
-  const cardField = inside(card, '.org-thread-follow.is-card-field textarea, textarea[data-testid="org-thread-popped-input"]').filter(usable)
+  const cardField = inside(card, '.org-thread-follow.is-card-field textarea, textarea[data-testid="org-thread-popped-input"]').filter((x) => usable(x) && !x.closest('[data-kind="decision"]'))
   const filesUnder = cardField[0]?.closest('[data-files-under]')?.getAttribute('data-files-under') ?? null
   const drew = [
     ...(card.querySelector('[data-entry$=":below"]') ? ['part'] : []),
@@ -141,7 +141,9 @@ export function placesIn(card: Element) {
     // `fields`: every field he can type in on the card, a box's, the decision's and the card's own alike.
     // A letter's or a choice's answer with no field of its own is a place only on a card with no field at all: beside the card's field it is that field's decision.
     drew, perBox, boxFields: perBox.reduce((a, b) => a + b, 0), own: cardFields.length + (fields.length ? 0 : answers.length) + reopen, follow, fields: fields.length,
-    cardField: cardField.length, filesUnder, decisionFields: inside(card, '[data-kind="decision"] textarea').filter((x) => usable(x) && !cardField.includes(x)).length,
+    cardField: cardField.length, filesUnder, decisionFields: inside(card, '[data-kind="decision"] textarea').filter(usable).length,
+    // The Reply of the decision he answered, live in its stay (thread-card-boxes.css).
+    decisionReply: inside(card, '[data-kind="decision"] [data-testid="org-thread-box-reply"][data-stay-live]').length,
     kinds: boxes.map((b) => b.getAttribute('data-kind') ?? '').concat(card.querySelector('[data-kind="decision"]') ? ['decision'] : []),
     decision: !!card.querySelector('[data-kind="decision"]'),
   }
@@ -151,16 +153,23 @@ export type Places = ReturnType<typeof placesIn>
 /**
  * What is wrong with the card's places, or null. Exactly one usable reply place on every card, of every kind
  * and in every state, greyed and in the stay after his choice included (2026-12-19, the user; review r1 A2:
- * a needs card in its choice stay had none, and an exemption here hid it). `cardField`: the card draws its
- * one field at its end (threads_box_input on a boxed card that takes words): then that field is the place,
- * and no box and no decision draws one of its own, in the stay too. `heldByChoice`: with that switch off
- * (today's drawing kept), a card waiting on his decision held by his own answer draws that answer where its
- * field was for the stay (stay-said.tsx HeldField): the one card let off, and only without the card's field.
+ * a needs card in its choice stay had none, and an exemption here hid it). With threads_box_input on a boxed card
+ * that takes words (`cardField`): a card that asks him nothing has its one field at its end; one that waits on his
+ * decision (`asks`) has his own answer as the last of the options, in the decision's box, and none at its end
+ * (2026-12-26); held by his answer (`heldByChoice`), that decision's Reply. With that switch off (today's drawing
+ * kept), a card held by his own answer draws that answer where its field was for the stay (stay-said.tsx HeldField):
+ * the one card let off.
  */
-export function wrongOf(p: Places, cardField = false, heldByChoice = false): string | null {
+export function wrongOf(p: Places, cardField = false, heldByChoice = false, asks = false): string | null {
   if (p.perBox.some((n) => n > 1)) return `a box with ${Math.max(...p.perBox)} fields`
   if (p.fields > 1) return `${p.fields} fields to type in`
   if (p.own > 1) return `${p.own} places of the card's own`
+  if (cardField && asks) {
+    if (p.cardField > 0) return 'a field at the end of a card that waits on his decision'
+    if (p.boxFields > 0) return 'a field of a box beside the decision\'s'
+    if (heldByChoice) return p.fields > 0 ? 'a field he can type in on the decision he answered' : p.decisionReply === 1 ? null : 'no place to reply'
+    return p.decisionReply > 0 ? 'a Reply beside the decision\'s own field' : p.own === 1 ? null : 'no answer of his own in the decision'
+  }
   if (p.own === 0 && p.boxFields === 0 && (cardField || !heldByChoice)) return 'no place to reply'
   if (p.follow > 0 && p.boxFields > 0) return 'the card\'s Follow up beside a box\'s field'
   if (cardField && p.cardField !== 1) return 'not the card\'s one field at its end'

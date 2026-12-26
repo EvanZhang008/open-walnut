@@ -25,7 +25,8 @@ import { withHisWords } from './request-reactions';
 import { everyBoxAck } from './thread-card-ack';
 import { asStored } from './request-stored-words';
 import { headOfBox, ownPart, requestHeads, storedAlone, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
-import { boxesOfCard, flat, readsWithOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { boxesAsking } from './kept-question';
+import { flat, readsWithOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { isLocalWords } from './thread-drawn-now';
 import { filedAs, type SentInPlace } from './sent-in-place';
 
@@ -98,7 +99,7 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
   // A thread of a task below is here for what it asks him: its card is one thing, as in the List.
   if (t.owner) return [{ id: `${key}/card`, t, b: null, at: wordsAt(t), said: newsAt(t), read: false, his: false }];
   const { stored, decides } = facts.decision(t);
-  const made = boxesOfCard(stored, cardView(stored, shared, { reply: true }), shared, decides, now);
+  const made = boxesAsking(stored, cardView(stored, shared, { reply: true }), shared, decides, now);
   const card = facts.everyAck ? everyBoxAck(made) : made;
   // Words that name none of his messages are on none of them: each is an item of its own (request-unnamed.ts).
   const heads = facts.once ? requestHeads(t) : null, { boxes: own, kept, whole } = facts.once ? asStored(card, t) : { boxes: card, kept: t, whole: t };

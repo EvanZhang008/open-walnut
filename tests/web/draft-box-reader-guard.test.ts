@@ -70,13 +70,9 @@ const RAW_READS: Record<string, Record<string, { calls: number; why: Why }>> = {
   'components/tasks/TasksPageTable.tsx': { sentKey: { calls: 1, why: 'seed' } },
   // gatherCardDraft: words an earlier version left under a box's or the decision's key, into the card's only while it holds none.
   // wordsBackFrom: what the card's words were begun for, a JSON record, before they go back to the decision's own field.
-  'components/org/thread-box-draft.ts': { into: { calls: 1, why: 'seed' }, 'cardTargetKey(threadId)': { calls: 1, why: 'form' } },
+  'components/org/thread-box-draft.ts': { into: { calls: 1, why: 'seed' }, to: { calls: 1, why: 'form' }, k: { calls: 1, why: 'record' }, at: { calls: 1, why: 'record' } },
   // The card field's lock beside its draft (card-field-target.ts FieldLock), both kinds of card: a JSON record, never his words.
-  'components/org/card-field-lock.ts': { 'cardTargetKey(id)': { calls: 1, why: 'form' }, to: { calls: 1, why: 'form' } },
-  // The mark of the decision whose Inbox words moved in once (thread-box-draft.ts cardMovedKey).
-  'components/org/thread-card-field.tsx': { 'cardMovedKey(t.id)': { calls: 1, why: 'record' } },
-  // What a box's Reply was begun for, and the card's lock its words take with them when they move: JSON records, never his words.
-  'components/org/thread-box-reply.tsx': { 'begunKey(draft)': { calls: 1, why: 'form' }, 'begunKey(from)': { calls: 1, why: 'form' }, 'cardTargetKey(t.id)': { calls: 1, why: 'form' } },
+  'components/org/card-field-lock.ts': { 'cardTargetKey(id)': { calls: 2, why: 'form' }, to: { calls: 1, why: 'form' } },
   // What he had before him as he began a reply, beside its draft: a JSON record, never his words.
   'components/org/words-begun.ts': { 'seenKey(draft)': { calls: 2, why: 'record' } },
   'components/tasks/QuickTaskComposer.tsx': { QUICK_TASK_DRAFT: { calls: 1, why: 'form' } },

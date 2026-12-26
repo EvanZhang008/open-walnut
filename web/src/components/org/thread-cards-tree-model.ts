@@ -30,6 +30,7 @@
 import { parentLines, type ParentLine } from '@open-walnut/thread-groups';
 import type { OrgThread } from '@/api/org-threads';
 import { layerTree, rootsOf, standsHere } from '../../../../src/core/org/thread-layers-view';
+import { asAsked } from './kept-question';
 import { decidesHere } from '@open-walnut/thread-view';
 
 /**
@@ -212,4 +213,4 @@ export function restoredTop(place: ViewPlace | undefined, now: BoxNow): number {
  * that came up only for an unread answer is not). The chat's card and a reference card ask it. Pure.
  */
 export const offersDecision = (t: OrgThread): boolean =>
-  !t.closed && t.state === 'needs' && !(t.askedIn && !t.askedIn.answered) && decidesHere(t);
+  !t.closed && decidesHere(asAsked(t)) && !(t.askedIn && !t.askedIn.answered);

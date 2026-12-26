@@ -105,12 +105,12 @@ describe('every kind of box says whether a live box of it draws its own field', 
       expect(drawsBoxField({ kind }, true), `${kind} behind Earlier`).toBe(false)
       expect(drawsBoxField({ kind, part: true }), `${kind}, new words held below`).toBe(false)
     }
-    // No box draws a field (2026-12-20: the one field is the card's, at its end: thread-card-field.tsx).
+    // No box draws a field but the decision's, by its own parts (thread-card-answer.tsx DecisionChoices).
     for (const f of ['thread-card-boxes.tsx', 'ThreadCompactBox.tsx']) expect(codeAlone(read(`web/src/components/org/${f}`)), f).not.toMatch(/<FollowUp |<ReplyComposer |<BoxField /)
     // Its send files where his first keystroke locked it (card-field-target.ts sendTargetOf): a reply under the
     // box replyBoxOf names (drawsBoxField over the boxes as drawn, the newest), else the card.
     const field = codeAlone(read('web/src/components/org/thread-card-field.tsx'))
-    expect(field).toMatch(/const to = sendTargetOf\(at, asks, drawnOr\(\)\);/)
+    expect(field).toMatch(/const box = lineBoxOf\(key, \{ \.\.\.drawnOr\(\), decision: boxes\.decision \}, asks\);/)
     expect(field).toMatch(/const drawnOr = \(\) => \(\{ open: slot\.slot\.drawn\.current \?\? boxes\.open \}\);/)
     expect(codeAlone(read('web/src/components/org/card-field-target.ts'))).toMatch(/const box = replyBoxOf\(b\);/)
   })
@@ -126,8 +126,7 @@ const NO_BOX_SENDS: Record<string, { n: number; why: string }> = {
 /** Calls of a card's `onFollowUp(t.id, ...)` with no box, by file: how many, and why. */
 const NO_BOX_FOLLOW_UPS: Record<string, { n: number; why: string }> = {
   'web/src/components/org/OrgThreads.tsx': { n: 1, why: 'the card\'s own Follow up field in its actions row, drawn only with threads_box_input off (or a card that takes no box input): about the card, not one box' },
-  'web/src/components/org/thread-card-field.tsx': { n: 1, why: 'the card\'s one field at its end with no open decision and no box that takes words (replyBoxOf none): a Follow up of the card' },
-  'web/src/components/org/thread-card-answer.tsx': { n: 3, why: 'a card waiting on his decision: a choice clicked and its answer field (the card\'s, or the decision box\'s own: DecisionChoices `field`) answer the decision, never one box' },
+  'web/src/components/org/thread-card-field.tsx': { n: 1, why: 'the card\'s one field at its end with no box that takes words (replyBoxOf none): a Follow up of the card' },
 }
 const HELPER = 'web/src/components/org/thread-follow-up-send.ts'
 
@@ -157,7 +156,9 @@ describe('every writer of a card\'s Follow up passes the box through', () => {
     expect(bare, 'pass the box (its 4th argument) or list the call in NO_BOX_FOLLOW_UPS with why').toEqual(Object.fromEntries(Object.entries(NO_BOX_FOLLOW_UPS).map(([f, v]) => [f, v.n])))
     const boxed = found.flatMap((x) => x.followUps.filter(passesBox).map(() => x.f))
     // The card's one field, and his Reply from any box (thread-box-reply.tsx, sent by the card, or by the one box the Time view draws).
-    expect(boxed).toEqual(['web/src/components/org/OrgThreads.tsx', 'web/src/components/org/ThreadTimeList.tsx', 'web/src/components/org/thread-card-field.tsx'])
+    // A choice and his own answer beside it are sent in one place (thread-card-answer.tsx useThreadChoice) and name a box only for a question kept open while the agent is at work again (kept-question.ts): the server knows it by nothing else.
+    expect(read('web/src/components/org/thread-card-answer.tsx').match(/onAnswer\(t\.id, text, images, kept\?\.box, /g)).toHaveLength(1)
+    expect(boxed).toEqual(['web/src/components/org/OrgThreads.tsx', 'web/src/components/org/ThreadDecisionOnly.tsx', 'web/src/components/org/ThreadTimeList.tsx', 'web/src/components/org/thread-card-field.tsx'])
   })
 
   it('a sender typed with no box, wrapping the helper, still takes it on', () => {

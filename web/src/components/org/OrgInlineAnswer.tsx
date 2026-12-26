@@ -28,7 +28,8 @@ import { Checkbox } from '@/components/controls';
 import { KanbanCardPrompt } from '@/components/board/kanban/KanbanCardPrompt';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import { AnswerFieldsContext, pressOption, useAnswerFields, withOption, type WordsSend } from './answer-fields';
-import { DecidedPick, useDecisionSend } from './card-field-slot';
+import { DecidedPick, useAnswerSend, useDecisionField } from './card-field-slot';
+import { askReplyDraftKey } from './thread-box-draft';
 import { buildImageRefsPayload } from '@/api/image-upload';
 import type { ImageAttachment } from '@/api/chat';
 import { getLetterSnapshot, loadLetters, patchLetter, subscribeLetters } from '@/components/inbox/letter-store';
@@ -107,8 +108,7 @@ export const AnswerPlaceholder = createContext<string | null>(null);
 export const AnswerHoldHeight = createContext(false);
 
 /** A line in the user's own words: the chat's own composer (ReplyComposer), so @, / and pictures
- *  work as in the chat. Kept under `draftKey`, this box's own, until the answer is taken. On a thread
- *  card that draws its one field (card-field-slot.ts) his words come from there: this draws none. */
+ *  work as in the chat. Kept under `draftKey`, this box's own, until the answer is taken. */
 function WordsField({ placeholder, draftKey, onSend: sendWords, sessionId, taskId }: {
   placeholder: string;
   draftKey: string;
@@ -119,11 +119,9 @@ function WordsField({ placeholder, draftKey, onSend: sendWords, sessionId, taskI
   const decision = useContext(AnswerPlaceholder);
   const hold = useContext(AnswerHoldHeight);
   const mayHold = useHoldsPresses();
-  const onSend = withOption(useContext(AnswerFieldsContext), sendWords);
+  const onSend = useAnswerSend(withOption(useContext(AnswerFieldsContext), sendWords));
   const shown = decision && placeholder === 'Reply\u2026' ? decision : placeholder;
-  // Its own "Not sent" is said where it is (Failed beside it), never a second time on the card's field.
-  const carded = useDecisionSend({ send: onSend, placeholder: shown, saysFailure: true, id: draftKey });
-  if (carded) return null;
+  useDecisionField(hold ? null : draftKey);
   return <ReplyComposer placeholder={shown} draftKey={draftKey} onSend={onSend} answers={ALWAYS} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} holdHeight={hold} holdOnSend={mayHold} />;
 }
 
@@ -327,7 +325,7 @@ function SessionAnswer({ alert, failure, onSend, sessionId, summary, shape, thre
   const words = (
     <WordsField
       placeholder={failed ? 'Or tell it what to do' : 'Reply…'}
-      draftKey={`draft:ask-reply:${sessionId}:${alert.itemId ?? alert.taskId}`}
+      draftKey={askReplyDraftKey(sessionId, alert.itemId ?? alert.taskId)}
       sessionId={sessionId}
       taskId={alert.taskId}
       onSend={(t, images) => {

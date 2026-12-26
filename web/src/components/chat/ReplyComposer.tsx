@@ -9,8 +9,9 @@
  * and pictures in the box (onSend resolves false), in front of words typed meanwhile. Used by the ask
  * cards, a thread's Follow up and a letter's reply.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAnswerField } from '@/components/org/answer-fields';
+import { DecidedPick } from '@/components/org/card-field-slot';
 import type { ImageAttachment } from '@/api/chat';
 import { ChatInput } from './ChatInput';
 import { useSlashCommands } from '@/hooks/useSlashCommands';
@@ -54,7 +55,11 @@ export interface ReplyComposerProps {
   onValueChange?: (text: string) => void;
 }
 
-export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId, testId = 'org-answer-input', sendTestId = 'org-answer-send', sendTitle = 'Send', label, holdHeight = false, holdOnSend = false, stayLive = false, onValueChange, answers }: ReplyComposerProps) {
+export function ReplyComposer({ placeholder, draftKey: ownKey, onSend, sessionId, taskId, testId = 'org-answer-input', sendTestId = 'org-answer-send', sendTitle = 'Send', label, holdHeight: holds = false, holdOnSend = false, stayLive = false, onValueChange, answers }: ReplyComposerProps) {
+  // The field of a question he answered stands empty where it was: the words he begins for the next one, under the same key, are in that one's.
+  const decided = useContext(DecidedPick), draftKey = decided?.past ? `${ownKey}:past` : ownKey;
+  // It keeps the height it had at his send for as long as the answered question stands.
+  const holdHeight = holds || !!decided;
   // The session's commands are read once the box is used, never for every card on a page.
   const [used, setUsed] = useState(false);
   const commands = useSlashCommands(undefined, undefined, sessionId ?? undefined, !!sessionId && used);

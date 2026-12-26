@@ -1,9 +1,9 @@
 /**
  * The one field of a card of a task below (web/src/components/org/PoppedThreadCard.tsx) sends as the node's own cards'
- * field does (thread-card-field.tsx): his answer while the card's decision is open, else a reply that names one box, the
- * newest that takes words, so the server reads that one alone. Sent with no box it read every message of the card, the
- * unread ones too. What he sends stands on the card once, his answer in the line under the field, any other line in its Request, and the
- * field stays his to type in. The card is mounted for real in a list that holds his presses; its composer and the send are played. Invented orchard data.
+ * field does (thread-card-field.tsx): a reply that names one box, the newest that takes words, so the server reads that one
+ * alone. Sent with no box it read every message of the card, the unread ones too. While the card waits on his decision the
+ * field is his own answer, the last of its options, in its box, and none is at the end. What he sends stands on the card
+ * once, his answer where he wrote it, any other line in its Request. The card is mounted for real in a list that holds his presses; its composer and the send are played. Invented orchard data.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -42,6 +42,7 @@ const { setOneMatter } = await import('../../src/core/org/one-matter-switch')
 const { setAckEveryCard } = await import('../../web/src/components/org/ack-every-card')
 const { PoppedThreadCard } = await import('../../web/src/components/org/PoppedThreadCard')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
+const { ThreadCardId } = await import('../../web/src/components/org/useLeaveCard')
 const { DECISION_BOX, boxGreyed, cardGreyed } = await import('../../web/src/components/org/ack-stay')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
 type Thread = import('../../web/src/api/org-threads').OrgThread
@@ -66,11 +67,22 @@ const BASE = { error: null, update: async () => true, split: async () => true, h
 function List({ t, drawing = 0 }: { t: Thread; drawing?: number }) {
   list = useAckStay({ ...BASE, threads: [t] } as unknown as State, 'node-orchard', { every: true })
   const drawn = list.state.threads![0]!
-  return list.provide(h(PoppedThreadCard, { key: drawing, node: 'node-orchard', name: 'Orchard', t: drawn, state: list.state, now, snoozed: false, listed: true, foldable: false } as never)) as never
+  // As ThreadItem draws it: with an id of its own.
+  return list.provide(h(ThreadCardId.Provider, { value: 'orchard-card' }, h(PoppedThreadCard, { key: drawing, node: 'node-orchard', name: 'Orchard', t: drawn, state: list.state, now, snoozed: false, listed: true, foldable: false } as never))) as never
 }
 const draw = (t: Thread, drawing = 0) => act(async () => { root!.render(h(List, { t, drawing })) })
 const FIELD = 'org-thread-popped-input'
-const line = (text: string) => act(async () => { fields.get(FIELD)!.typed(text); await fields.get(FIELD)!.send(text) })
+/** His own answer, the last of the decision's options: the one field every card draws there (thread-card-answer.tsx DecisionChoices). */
+const OWN = 'org-thread-follow-input'
+/** The Reply of the decision he answered, for a line after it. */
+const after = async (text: string) => {
+  const key = host.querySelector('[data-decision-box] [data-testid="org-thread-box-reply"]')!
+  if (!host.querySelector('[data-decision-box] [data-testid="org-thread-box-reply-field"]')) await act(async () => { key.dispatchEvent(new (globalThis as unknown as { window: { Event: typeof Event } }).window.Event('click', { bubbles: true })) })
+  await act(async () => { fields.get('org-thread-box-follow-input')!.typed(text); await fields.get('org-thread-box-follow-input')!.send(text) })
+}
+const say = (at: string, text: string) => act(async () => { fields.get(at)!.typed(text); await fields.get(at)!.send(text) })
+const line = (text: string) => say(FIELD, text)
+const answers = (text: string) => say(OWN, text)
 const times = (text: string) => host.textContent!.split(text).length - 1
 /** The list hears of a press in the task after the frame that shows it (ack-stay-store.tsx press): that frame, then that task. */
 const listHears = async () => { await framesDone(act, frames); await framesDone(act, frames) }
@@ -120,7 +132,7 @@ describe('the field of a card of a task below', () => {
   })
   it('his answer in words, with the decision open: it is the decision\'s, and names no box', async () => {
     await draw(DECIDES)
-    await line('Net it, but not the last tree')
+    await answers('Net it, but not the last tree')
     expect(went).toEqual([{ text: 'Net it, but not the last tree', askId: undefined, box: undefined }])
     expect(boxGreyed(list.greyed, ID, DECISION_BOX)).toBe(true)
     expect(cardGreyed(list.greyed, ID), 'two answers are unread').toBe(false)
@@ -129,79 +141,59 @@ describe('the field of a card of a task below', () => {
     await draw(DECIDES)
     await pick('Net it')
     expect(boxGreyed(list.greyed, ID, DECISION_BOX)).toBe(true)
-    await line('Mind the last tree')
-    expect(went.find((w) => w.text === 'Mind the last tree')?.box).toEqual({ re: WATERED, at: iso(-20) })
+    await after('Mind the last tree')
+    expect(went.find((w) => w.text === 'Mind the last tree')?.box?.re).toBeTruthy()
     expect(cardGreyed(list.greyed, ID)).toBe(false)
     expect(boxGreyed(list.greyed, ID, PRUNED), 'the older answer is still his to read').toBe(false)
     expect(times('Mind the last tree'), 'his line is said once').toBe(1)
     expect(host.querySelectorAll('[data-chosen]').length, 'the option he picked stays marked').toBe(1)
   })
-  it('his answer in words, with two answers still his to read: it is said under the field, and the field takes his next words', async () => {
-    await draw(DECIDES)
-    const field = () => host.querySelector(`[data-testid="${FIELD}"]`)!
-    await line('Net it, but not the last tree')
-    expect(times('Net it, but not the last tree')).toBe(1)
-    expect(field().closest('[inert], [hidden], .thread-stay-field'), host.innerHTML).toBeNull()
-  })
   it('two sends in a row, his answer and then a line: each stands on the card once', async () => {
     await draw(DECIDES)
-    await line('Net it, but not the last tree')
+    await answers('Net it, but not the last tree')
     expect(times('Net it, but not the last tree')).toBe(1)
-    await line('Mind the ladder')
+    await after('Mind the ladder')
     expect(times('Net it, but not the last tree'), 'the later line leaves his answer where it is').toBe(1)
     expect(times('Mind the ladder'), 'the later line stands too').toBe(1)
   })
-  it('his answer greys the decision, never the field: the words stand under it, and the next line in the list, as a message of its Request', async () => {
+  it('his own answer is the last of the options, in the decision\'s box; sent, it stands there greyed, and no field comes in at the card\'s end', async () => {
     await draw(DECIDES)
-    const field = host.querySelector(`[data-testid="${FIELD}"]`)!
-    await line('Net it, but not the last tree')
-    expect(host.querySelector(`[data-testid="${FIELD}"]`), 'the same field, never drawn anew').toBe(field)
-    expect(field.closest('[inert], [aria-hidden="true"]'), 'his to type in').toBeNull()
-    const said = () => [...host.querySelectorAll('.org-thread-field-line[data-said] .org-thread-sending-one')].map((x) => x.textContent)
-    expect(said()).toEqual(['Net it, but not the last tree \u00b7 Sent'])
-    await line('Mind the ladder')
-    expect(said(), 'his answer stays').toEqual(['Net it, but not the last tree \u00b7 Sent'])
-    expect([...host.querySelectorAll('[data-request] .org-request-said')].filter((x) => x.textContent!.includes('Mind the ladder')).length, 'the next line in the list').toBe(1)
-    expect(boxGreyed(list.greyed, ID, WATERED), 'the newest answer, which the line follows up').toBe(true)
-    expect(boxGreyed(list.greyed, ID, PRUNED)).toBe(false)
+    const field = () => host.querySelectorAll(`[data-testid="${OWN}"], [data-testid="${FIELD}"]`)
+    expect(field().length).toBe(1)
+    expect(field()[0]!.closest('[data-decision-box]'), 'in its box').toBeTruthy()
+    expect(host.querySelector('[data-decision-box] [data-testid="org-thread-box-reply"]'), 'no second way to answer').toBeNull()
+    await answers('Net it, but not the last tree')
+    expect(field().length).toBe(1)
+    expect(field()[0]!.closest('[inert]'), 'greyed with its options').toBeTruthy()
+    expect(host.querySelector('[data-testid="thread-stay-said-words"]')?.textContent).toBe('Net it, but not the last tree')
     expect(host.querySelectorAll('[data-testid="org-thread-popped-sent"]').length, 'nothing comes in under the card').toBe(0)
-  })
-  it('the answer to his words ends the decision as he types on: the field is the same one, so the focus and the caret stay', async () => {
-    await draw(DECIDES)
-    const field = host.querySelector(`[data-testid="${FIELD}"]`)!
-    await line('Net it, but not the last tree')
+    // The answer to his words comes: what he wrote stands where he wrote it, and still no field at the end.
     await draw(row({ state: 'answered', updatedAt: iso(1), messages: [...MESSAGES, { id: 'tm-0c00000000a1', at: iso(0), text: 'Net it, but not the last tree', via: 'follow-up', answer: { text: 'Netted, the last one left open.', at: iso(1) } }] }))
-    expect(host.querySelector(`[data-testid="${FIELD}"]`)).toBe(field)
-    expect(times('Net it, but not the last tree'), 'said once').toBe(1)
+    expect(field().length).toBe(1)
+    expect(field()[0]!.closest('[inert]')).toBeTruthy()
+  })
+  it('a card that asks him nothing has the field at its end', async () => {
+    await draw(READ)
+    expect(host.querySelector(`[data-testid="${FIELD}"]`)!.closest('[data-testid="org-thread-entry"]')).toBeNull()
   })
   it('drawn anew while the decision is greyed (its group folded, then opened): the card still says what he sent, once', async () => {
     await draw(DECIDES)
-    await line('Net it, but not the last tree')
+    await answers('Net it, but not the last tree')
     await draw(DECIDES, 1)
     expect(boxGreyed(list.greyed, ID, DECISION_BOX)).toBe(true)
     expect(times('Net it, but not the last tree')).toBe(1)
-    expect(host.querySelector('.org-thread-field-line[data-said]')?.textContent).toContain('Net it, but not the last tree \u00b7 Sent')
+    expect(host.querySelector('[data-testid="thread-stay-said-words"]')?.textContent).toBe('Net it, but not the last tree')
   })
   it('an answer of pictures alone says how many went', async () => {
     await draw(DECIDES)
-    await act(async () => { await fields.get(FIELD)!.send('', [{}, {}]) })
-    expect(host.querySelector('[data-testid="org-thread-sending"]')?.textContent).toBe('2 pictures \u00b7 Sent')
+    await act(async () => { await fields.get(OWN)!.send('', [{}, {}]) })
+    expect(host.querySelector('[data-testid="thread-stay-said-pictures"]')?.textContent).toContain('2 pictures')
   })
-  it('an answer that did not go leaves no line of it', async () => {
+  it('an answer that did not go is his to send again', async () => {
     await draw(DECIDES)
     answer = async () => { throw new Error('Not sent') }
-    await line('Net it')
-    expect(host.querySelector('.org-thread-field-line')!.hasAttribute('data-said')).toBe(false)
-  })
-  it('his answer from the decision\'s own Reply is said there, and never again in the card\'s field', async () => {
-    await draw(DECIDES)
-    const before = new Set(fields.keys())
-    const key = [...host.querySelectorAll('[data-testid="org-thread-box-reply"]')].at(-1)!
-    await act(async () => { key.dispatchEvent(new (globalThis as unknown as { window: { Event: typeof Event } }).window.Event('click', { bubbles: true })) })
-    const opened = [...fields.keys()].filter((id) => !before.has(id))
-    expect(opened, 'its own field opened').toHaveLength(1)
-    await act(async () => { fields.get(opened[0]!)!.typed('Net it tonight'); await fields.get(opened[0]!)!.send('Net it tonight') })
-    expect(boxGreyed(list.greyed, ID, DECISION_BOX)).toBe(true)
-    expect(times('Net it tonight')).toBe(1)
+    await answers('Net it')
+    expect(host.querySelector('[data-testid="thread-stay-said-words"]')).toBeNull()
+    expect(host.querySelector(`[data-testid="${OWN}"]`)!.closest('[inert]')).toBeNull()
   })
 })

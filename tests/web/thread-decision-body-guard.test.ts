@@ -84,7 +84,7 @@ describe('a card whose body is its ask is all boxes', () => {
   const raw = fnBody(src, 'ThreadCard')
 
   it('every body kind of the thread card is listed with where a follow-up\'s answer is drawn', () => {
-    const kinds = [...card.matchAll(/^\s+const (\w+) = [^\n]*(?:t\.heldAsk|t\.askedIn|t\.letter|t\.choice|answers\w+\(|knownHere\(|t\.state === )/gm)].map((m) => m[1]!)
+    const kinds = [...card.matchAll(/^\s+const (\w+) = [^\n]*(?:t\.heldAsk|t\.askedIn|t\.letter|t\.choice|answers\w+\(|knownHere\(|(?:t|asks)\.state === )/gm)].map((m) => m[1]!)
     expect(kinds.sort()).toEqual(Object.keys(KINDS).sort())
   })
 
@@ -212,7 +212,7 @@ describe('every decision is one box: its question, description, choices and own 
     // The boxes draw every decision row through DecisionRow, and it draws the one DecisionBox (`over`: what he was answered before it, a row of its own).
     const boxesSrc = read(`${ORG_DIR}/thread-card-boxes.tsx`)
     expect(fnBody(boxesSrc, 'BoxesGround')).toMatch(/b\.kind === 'decision'\s*\?\s*<DecisionRow /)
-    expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/return <>\{over\}<DecisionBox /)
+    expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/\{over\}<DecisionBox /)
     // Its foot's time is when it was put to him; `asked` is his own message's time (2026-12-24: a decision asked 30 minutes ago showed when he wrote).
     expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/when=\{b\.at \? clock\(b\.at, now\)/)
     expect(fnBody(boxesSrc, 'DecisionRow')).not.toMatch(/\bb\.asked\b/)
@@ -282,7 +282,7 @@ describe('every decision is one box: its question, description, choices and own 
       ThreadLetterAnswer: [read(`${ORG_DIR}/ThreadLetterAnswer.tsx`).match(/<div className="([\w-]+)" data-testid="org-thread-letter"/)?.[1] ?? '(none)'],
       ThreadChoiceAnswer: [read(`${ORG_DIR}/ThreadChoiceAnswer.tsx`).match(/<div className="([\w-]+)" data-testid="org-thread-choice"/)?.[1] ?? '(none)'],
     }
-    expect(fnBody(answer, 'DecisionChoices')).toMatch(/<ThreadOptions [\s\S]*<FollowUp /)
+    expect(fnBody(answer, 'DecisionChoices')).toMatch(/<ThreadOptions [\s\S]*<OwnWords /)
     for (const [kind, parts] of Object.entries(controls)) {
       for (const c of parts) {
         expect(roots[c], `${kind}: ${c}`).toBeDefined()
@@ -316,7 +316,7 @@ describe('every decision is one box: its question, description, choices and own 
     // The Time view hands a decision to the decision's own surface, and its other boxes ask none.
     expect(read(`${ORG_DIR}/ThreadTimeList.tsx`)).toMatch(/\{decision\s*\? \(<>[\s\S]*?<ThreadDecisionOnly [^\n]*[\s\S]*?: <ThreadCardBoxes [^\n]*decides=\{false\}/)
     // A decision asked in this list (thread-view.ts decidesHere: needs, and a row that may be listed for `his`).
-    expect(read(POPPED)).toMatch(/const decides = boxed && decidesHere\(t\);/)
+    expect(read(POPPED)).toMatch(/const asks = asAsked\(t\), decides = boxed && decidesHere\(asks\);/)
     // Nothing but the decision box draws a box of the decision kind.
     const boxers = webFiles().filter((f) => /is-decision/.test(blankComments(read(f))))
     expect(boxers).toEqual([`${ORG_DIR}/thread-decision-box.tsx`])
@@ -335,13 +335,19 @@ describe('every decision is one box: its question, description, choices and own 
     const answer = read(`${ORG_DIR}/thread-card-answer.tsx`)
     const choices = fnBody(answer, 'DecisionChoices')
     expect(choices).toMatch(/placeholder=\{DECISION_FIELD\}/)
-    expect(choices).toMatch(/draft=\{decisionDraftKey\(t\.id\)\}/)
+    expect(choices).toMatch(/askReplyDraftKey\(session, t\.heldAsk\.id\) : decisionDraftKey\(t\.id, decisionOf\(t\)\)/)
+    expect(choices).toMatch(/draft=\{draft\}/)
     // Its pictures counted for the stay's picture of what he sent (stay-said.tsx), and what his card showed
     // at his press sent with it (stay-seen.ts), so the server reads that, not the card as it is when the send lands.
-    expect(choices).toMatch(/leave\.words\('reply', text, \(\) => onFollowUp!?\(t\.id, text, images, undefined, undefined, seen\), images\?\.length \?\? 0\)/)
-    // On a card that draws its one field (threads_box_input) that same send takes the card's field's words, and draws no field of its own.
-    expect(choices).toMatch(/useDecisionSend\(field && onFollowUp \? \{ send: typed, placeholder: DECISION_FIELD, id: decisionDraftKey\(t\.id\), answered: choiceHeld \} : null\)/)
-    expect(choices).toMatch(/\{field && !carded && \(/)
+    expect(choices).toMatch(/choice\.reply\(text, images, draft\)/)
+    const send = fnBody(answer, 'useThreadChoice')
+    expect(send).toMatch(/const seen = seenNow\(draft\);/)
+    expect(send).toMatch(/onAnswer\(t\.id, text, images, kept\?\.box, undefined, kept \? undefined : seen\)/)
+    expect(send).toMatch(/\}, images\?\.length \?\? 0\);/)
+    // It is drawn on every surface, the last of the options, and says so to the card, whose end then has none.
+    expect(choices).toMatch(/\{field && \(/)
+    expect(choices).toMatch(/<OwnWords key=\{draft\} asking=\{!choiceHeld\}/)
+    expect(fnBody(answer, 'OwnWords')).toMatch(/useDecisionField\(asking \? p\.draft : null\);\s*return <FollowUp /)
     expect(fnBody(answer, 'NeedsAnswer')).toMatch(/\{field && <FollowUp /)
   })
 })

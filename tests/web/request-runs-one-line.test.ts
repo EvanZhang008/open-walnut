@@ -453,16 +453,17 @@ describe('a question he is asked, and his questions nobody answered, are on the 
     'the only thing said there': [question({ keptOpen: at(50) })],
     'with no words but its own': [ans('1', 80, 'Two hours at noon.', ACK(60)), question({ text: '', keptOpen: at(50) })],
   }
-  it.each(Object.keys(WAYS))('kept open while the agent is at work, %s: its Request is open, says it needs him, and says the question once', async (way) => {
+  it.each(Object.keys(WAYS))('kept open while the agent is at work, %s: it is asked once, with its choices and his own answer, and needs him', async (way) => {
     const id = `00${Object.keys(WAYS).indexOf(way) + 1}`
     const t = serve(base(id, [his(1, 90, 'What shade do the ferns get?', { asks: 'Shade for the ferns', replies: WAYS[way] }), his(2, 50, 'Did the roses freeze?', { asks: 'Roses', replies: [ans('3', 30, 'They are fine.', ACK(20))] })], { state: 'working', askId: ASK.askId }))
     expect((t as unknown as { status5: { thread: string } }).status5.thread).toBe('decide')
     await draw(t)
-    expect(entry(FERNS).hasAttribute('data-folded'), 'never folded').toBe(false)
-    expect(entry(FERNS).querySelector('[data-testid="org-request-state"]')!.textContent).toBe('Needs you')
+    // Asked as any decision that waits (kept-question.ts): in a box of its own, with its choices and his own answer.
+    const box = host.querySelector('[data-decision-box]')!
     expect(host.textContent!.split(ASK.ask).length - 1, 'the question, once').toBe(1)
-    const row = [...entry(FERNS).querySelectorAll('[data-testid="org-request-response"]')].find((x) => x.textContent!.includes(ASK.ask))!
-    expect([row.getAttribute('data-each'), row.textContent!.includes('Needs you'), row.querySelectorAll('button').length], 'it needs him, and no Acknowledge ends it').toEqual(['decide', true, 0])
+    expect([box.textContent!.includes(ASK.ask), box.textContent!.includes('Needs you') || host.querySelector('[data-testid="org-thread-state"]')!.textContent!.includes('Needs you')]).toEqual([true, true])
+    expect([...box.querySelectorAll('[data-testid="org-answer-option"]')].map((x) => x.textContent)).toEqual([expect.stringContaining('A new net'), expect.stringContaining('Hurdles')])
+    expect(box.querySelectorAll('textarea').length, 'his own answer, the last of them').toBe(1)
     expect(entry(ROSES).hasAttribute('data-folded'), 'the one he is through with').toBe(true)
     const items = byConversation([t as never], new Set(), NOW, FACTS)
     expect(items.filter((c) => !c.read && JSON.stringify(c.b).includes(ASK.ask)).length, 'by conversation too').toBe(1)

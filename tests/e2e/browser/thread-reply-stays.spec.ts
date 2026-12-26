@@ -284,12 +284,12 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     const decision = decisionOf(card)
     const first = boxOf(card, mid(k, 1))
     await expect(first.getByTestId('org-thread-entry-ack'), 'his follow-up\'s answer waits for him').toBeVisible()
-    await decision.getByTestId('org-thread-popped-input').click()
+    await decision.getByTestId('org-thread-follow-input').click()
     await page.keyboard.type(words, { delay: 2 })
     await framesDrawn(page, 4)
     const before = (await card.boundingBox())!
     // The field as he left it: three lines or more of words grew it, one line did not.
-    const field = decision.getByTestId('org-thread-popped-input')
+    const field = decision.getByTestId('org-thread-follow-input')
     const fieldLines = await field.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))
     if (lines === 'one line') expect(fieldLines, 'one line in the field').toBeLessThanOrEqual(2)
     else expect(fieldLines, 'the field grew to three lines or more').toBeGreaterThanOrEqual(3)
@@ -300,7 +300,7 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     const posted = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/v1/tasks/${ids.lead}/threads` && r.ok(), { timeout: 30_000 })
     // What has a box now, the field's controls row (a query container) among it.
     expect((await noteBoxes(card)).containers, 'the decision\'s field has its controls row drawn').toBeGreaterThan(0)
-    await decision.getByTestId('org-thread-popped-send').click()
+    await decision.getByTestId('org-thread-follow-send').click()
     await posted
     // B: his words where the field was, at once, with "Sent". The answer above the decision is unread, so the decision's
     // box greys alone (the whole card greys only when nothing on it is unread by him, 2026-12-24) and the head keeps its status word.
@@ -425,7 +425,7 @@ for (const { how, k, width } of [{ how: 'typed', k: REPLY_BELOW, width: 1280 }, 
   await expect(card, 'drawn with its keys below').toHaveClass(/is-keys-below/)
   // The field he answers the decision in stands in the card's last row here.
   // The option under the pointer before anything is measured: the scroll that brings it clear of the pinned field is not his press (364 px, read as the card moving).
-  if (how === 'typed') { await card.getByTestId('org-thread-popped-input').click(); await page.keyboard.type(TYPED_LINE, { delay: 2 }) } else await decision.getByTestId('org-answer-option').first().hover()
+  if (how === 'typed') { await card.getByTestId('org-thread-follow-input').click(); await page.keyboard.type(TYPED_LINE, { delay: 2 }) } else await decision.getByTestId('org-answer-option').first().hover()
   await framesDrawn(page, 4)
   const rowOf = () => decision.locator('.org-thread-entry-meta').first().evaluate((el) => Math.round(el.getBoundingClientRect().height * 10) / 10)
   const rowBefore = await rowOf()
@@ -443,7 +443,7 @@ for (const { how, k, width } of [{ how: 'typed', k: REPLY_BELOW, width: 1280 }, 
   // Where the card stands at his press: read with the pointer on the key he presses, after every scroll of the walk's own (the
   // blank's reading, the picture's `scrollIntoView` to the middle, the scroll that brings the key under the pointer). Read before
   // them, those scrolls were counted as the list moving at his click (2026-12-24: 364 px at a clicked option, the picture's scroll).
-  const key = how === 'typed' ? card.getByTestId('org-thread-popped-send') : decision.getByTestId('org-answer-option').first()
+  const key = how === 'typed' ? card.getByTestId('org-thread-follow-send') : decision.getByTestId('org-answer-option').first()
   await key.hover()
   await framesDrawn(page, 4)
   const before = await topOf('at his press')
@@ -727,7 +727,7 @@ async function ackAllHeld(card: Locator): Promise<void> {
     const key = el.querySelector('.org-thread-ack-all')!.getBoundingClientRect()
     const label = el.querySelector('[data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"]')!.getBoundingClientRect()
     const shown = (s: string) => { const e = el.querySelector(s); return !!e && getComputedStyle(e).visibility === 'visible' }
-    return { keyLeft: key.left, keyTop: key.top, keyBottom: key.bottom, labelLeft: label.left, labelMid: label.top + label.height / 2, field: shown('[data-testid="org-thread-popped-input"]'), snooze: shown('[data-testid="org-thread-snooze"]') }
+    return { keyLeft: key.left, keyTop: key.top, keyBottom: key.bottom, labelLeft: label.left, labelMid: label.top + label.height / 2, field: shown(':is([data-testid="org-thread-popped-input"], [data-testid="org-thread-follow-input"])'), snooze: shown('[data-testid="org-thread-snooze"]') }
   })
   expect(Math.abs(place.labelLeft - place.keyLeft), '"Acknowledged" starts where the card\'s key started').toBeLessThanOrEqual(1)
   expect(place.labelMid >= place.keyTop && place.labelMid <= place.keyBottom, '"Acknowledged" is on the line of the card\'s key').toBe(true)
@@ -823,7 +823,7 @@ for (const { width, k } of WIDTHS) {
       const card = await openCard(page, view, tid(k))
       await page.setViewportSize({ width, height: view.height })
       await resting(page, page.getByTestId('org-rail'))
-      const input = card.getByTestId('org-thread-popped-input')
+      const input = card.getByTestId('org-thread-follow-input')
       await input.click()
       await page.keyboard.type(TYPED_LINE, { delay: 2 })
       await framesDrawn(page, 4)
@@ -832,7 +832,7 @@ for (const { width, k } of WIDTHS) {
       expect(lines.map((l) => l.text), 'the line under his field').toEqual([`Goes to ${BELOW_LONG}`])
       expect(lines.every((l) => l.seen), 'it is drawn').toBe(true)
       await lineShot(card, `long-name-${width}-1-before`)
-      await card.getByTestId('org-thread-popped-send').click()
+      await card.getByTestId('org-thread-follow-send').click()
       // The answer above the decision is unread: the decision's box greys alone (2026-12-24).
       await expect(decisionOf(card), 'the decision\'s box greyed in place').toHaveAttribute('data-ack-stay-box', '')
       await expect(card, 'never the card whole while an answer on it is unread').not.toHaveAttribute('data-ack-stay', '')

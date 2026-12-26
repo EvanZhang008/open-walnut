@@ -164,6 +164,8 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/styles/thread-ack-stay.css :: :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-conversation-status:not(:where([data-waits] *))': CONTROL,
   // The time of a decision he answered on a narrow card, which gives way to what he chose where the two meet, its room kept.
   'web/src/styles/thread-keys-below.css :: .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label[data-stay-chose]:not([data-stay-fits])) > .org-thread-entry-by': 'the time of an answer, never words a painter marks',
+  // The room of a decision's Reply before he answered it: one word of Walnut's own, its room kept.
+  'web/src/styles/thread-card-boxes.css :: .org-thread-box-reply-key.is-room': CONTROL,
   // The same on a card in the chat, in the row of its keys.
   'web/src/styles/chat-thread-card.css :: .chat-thread-card-status[aria-hidden="true"]': CONTROL,
   // The status in the head of a card greyed whole, the same.

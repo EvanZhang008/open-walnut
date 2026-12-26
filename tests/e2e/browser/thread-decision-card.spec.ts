@@ -226,13 +226,13 @@ test.afterAll(async ({ request }) => {
 const panelOf = (page: Page, sid: string) => page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
 const cardIn = (root: Locator | Page, id: string) => root.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
 const boxesOf = (card: Locator) => card.locator('[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"]')
-/** A field inside a box: none since 2026-12-20 (the one field is the card's, at its end: thread-card-field.tsx). */
+/** A field inside a box: none but the decision's own (card-field-slot.ts). */
 const fieldOf = (box: Locator) => box.locator('textarea')
 const decisionOf = (card: Locator) => card.locator('[data-testid="org-thread-entry"][data-kind="decision"]')
-/** The card's one field (2026-12-19: exactly one usable reply place per card; 2026-12-20: the card's own, at its end, right under the decision): beside an open decision its send files under the decision. */
+/** The card's own field at its end: only on a card that asks him nothing (card-foot-field.ts). */
 const cardFieldOf = (card: Locator) => card.locator('.org-thread-follow.is-card-field')
-const decisionFieldOf = (card: Locator) => cardFieldOf(card).getByTestId('org-thread-follow-input')
-const filesUnder = (card: Locator) => cardFieldOf(card).getAttribute('data-files-under')
+/** His own answer, the last of the decision's options, in its box. */
+const decisionFieldOf = (card: Locator) => decisionOf(card).locator('textarea')
 /** Every field on the card he can type in now. */
 const fieldsOf = (card: Locator) => card.locator('textarea:visible')
 const DECISION_FIELD = 'Reply to this decision…'
@@ -242,11 +242,11 @@ async function oneDecisionBox(card: Locator, options: number): Promise<Locator> 
   await expect(box).toHaveCount(1)
   await expect(box.getByTestId('org-answer-option')).toHaveCount(options)
   await expect(card.getByTestId('org-answer-option')).toHaveCount(options)
-  // The card's one field, right under the decision box, says it answers the decision; none inside the box.
-  await expect(box.locator('textarea')).toHaveCount(0)
+  // His own answer is in the box, under the options, and the card has no second field nor a Reply for it.
   await expect(card.getByPlaceholder(DECISION_FIELD)).toHaveCount(1)
-  await expect(cardFieldOf(card).getByPlaceholder(DECISION_FIELD)).toBeVisible()
-  expect(await filesUnder(card)).toBe('decision')
+  await expect(box.getByPlaceholder(DECISION_FIELD)).toBeVisible()
+  await expect(cardFieldOf(card)).toHaveCount(0)
+  await expect(box.getByTestId('org-thread-box-reply')).toHaveCount(0)
   await expect(card.getByPlaceholder('Reply\u2026')).toHaveCount(0)
   await expect(card.getByPlaceholder('Follow up on this request')).toHaveCount(0)
   await expect(box.locator('[data-testid="action-snooze"], [data-testid="org-thread-snooze"], [data-testid="org-thread-watch"]')).toHaveCount(0)
@@ -366,7 +366,7 @@ test('X: one decision box: the question once, the summary once above the options
   if (!PART2) await expect(boxesOf(card)).toHaveCount(1)
   // Nothing of the decision under its field (with Part 2 the field is in the card's bottom row).
   // The card's one field, after the decision box (thread-card-field.tsx); with Part 2 in the card's bottom row.
-  const field = (PART2 ? card.getByTestId('org-thread-decision-bottom') : cardFieldOf(card)).getByPlaceholder(DECISION_FIELD)
+  const field = (PART2 ? card.getByTestId('org-thread-decision-bottom') : decisionOf(card)).getByPlaceholder(DECISION_FIELD)
   const fieldBottom = (await field.boundingBox())!.y
   const below = await card.evaluate((el, y) => [...el.querySelectorAll('.markdown-body, [data-testid="org-thread-reply"]')].filter((n) => n.getBoundingClientRect().top > y + 40).length, fieldBottom)
   expect(below).toBe(0)
@@ -424,19 +424,14 @@ test('Y: the card\'s one field is the decision\'s; his words in it stay, with th
   const card = cardIn(view, cards.y.id)
   await expect(card.getByTestId('org-answer-option')).toHaveCount(2, { timeout: 30_000 })
   await expect(card.locator(`[data-item-id="${held}"]`), 'held: the ask card\'s own parts').toHaveCount(1)
-  await expect(card.locator('[data-testid="org-thread-entry"] textarea')).toHaveCount(0)
   await expect(fieldsOf(card)).toHaveCount(1)
-  expect(await filesUnder(card)).toBe('decision')
   await decisionFieldOf(card).click()
   await page.keyboard.type('How deep for the beans?')
-  const field = await decisionFieldOf(card).elementHandle()
   const snooze = (until: string | null) => send(request, 'put', `/api/v1/tasks/${cards.y.task}/actions/${held}/snooze`, { until })
   const kept = async (what: string) => {
     await expect(fieldsOf(card), `${what}: one field`).toHaveCount(1)
-    expect(await decisionFieldOf(card).evaluate((el, was) => el === was, field), `${what}: the same field, never drawn anew`).toBe(true)
     await expect(decisionFieldOf(card), `${what}: his words in it`).toHaveValue('How deep for the beans?')
     await expect(decisionFieldOf(card), `${what}: the focus in it`).toBeFocused()
-    expect(await filesUnder(card), `${what}: it files under the decision`).toBe('decision')
   }
   // A step behind: the task's ask item put aside, the thread still holding the ask (OrgThreads.tsx heldItem).
   // The threads read after that holds no ask (thread-report-ask.ts taskAskNow), so on a quick read the step
@@ -492,7 +487,7 @@ test('a question typed in the decision\'s own field is his reply: greyed in plac
   // holds that), and this walk is of the stay that ends by its timer while the session still answers.
   const card = cardIn(await open(page, cards.y.sid, 1440, { ...FLAGS, threads_ack_clear: false }), cards.y.id)
   await expect(card.getByTestId('org-answer-option')).toHaveCount(2, { timeout: 30_000 })
-  const field = cardFieldOf(card).getByPlaceholder(DECISION_FIELD)
+  const field = decisionOf(card).getByPlaceholder(DECISION_FIELD)
   await field.fill(question)
   const placed = found(await edgeAt(page, cardSel(cards.y.id), 'top', true), 'the card', 'his press')
   // The group it is drawn in at his press, read, never assumed.
@@ -579,16 +574,11 @@ test('a question typed in the decision\'s own field is his reply: greyed in plac
   await unmoved('the turn\'s start')
 
   await still(card, `${TAG}-Y-decision-field-replied`)
-  // The stay runs out (the way a page shown again after a sleep sees it). The card's one field never goes
-  // (thread-card-field.tsx), so his focus is still in it: a card he is writing in keeps its stay past the
-  // timer (stay-writing.ts), and lets go once he leaves that field empty. Then nothing of the card is greyed.
+  // The stay runs out (the way a page shown again after a sleep sees it): a card he is writing in keeps it past the
+  // timer (stay-writing.ts), and lets go once he leaves the card. Then nothing of the card is greyed.
   expect(await endTimer(page)).toBeGreaterThan(0)
   const ycard = `[data-testid="org-thread"][data-thread-id="${cards.y.id}"]`
-  const own = decisionFieldOf(card)
-  if (await own.evaluate((el) => el === document.activeElement || el.contains(document.activeElement))) {
-    await expect(own).toHaveValue('')
-    await own.evaluate((el) => (el as HTMLElement).blur())
-  }
+  await card.evaluate((el) => { const at = document.activeElement as HTMLElement | null; if (at && el.contains(at)) at.blur() })
   await expect(page.locator(`${ycard}[data-ack-stay], ${ycard} [data-ack-stay-box]`)).toHaveCount(0, { timeout: 15_000 })
   const view = panelOf(page, cards.y.sid).getByTestId('threads-only-view')
   // A card in a turn (its session runs with his message waiting on it) stays in the group it was drawn
@@ -886,7 +876,7 @@ test('N (card V): a thread\'s own decision: one field, the decision\'s, the deci
       const cs = getComputedStyle(el), r = el.getBoundingClientRect(), wrap = ta.closest('.reply-composer')!.getBoundingClientRect()
       return { h: Math.round(r.height), bg: cs.backgroundColor, radius: cs.borderRadius, font: getComputedStyle(ta).fontSize, send: getComputedStyle(el.querySelector('.chat-input-controls')!).display !== 'none', wrap: Math.round(wrap.height) }
     })
-    const its = await look(cardFieldOf(card))
+    const its = await look(decisionOf(card))
     console.log(`N field look at ${width}: decision ${JSON.stringify(its)}`)
     expect(its.send, `at ${width}: its send key at rest`).toBe(true)
   }
@@ -895,17 +885,17 @@ test('N (card V): a thread\'s own decision: one field, the decision\'s, the deci
   const boxes = boxesOf(card)
   const answer = boxes.last()
   await expect(answer).toContainText('the shelf takes 9')
-  // Words typed in the card's one field, under the decision, stay there through a remount, never in a box (C3).
-  await cardFieldOf(card).getByPlaceholder(DECISION_FIELD).click()
+  // Words typed as his own answer stay there through a remount (C3).
+  await decisionOf(card).getByPlaceholder(DECISION_FIELD).click()
   await page.keyboard.type('Deep, but only twelve')
-  // Kept under the card's one key (its field writes it as he types), then the card drawn again.
-  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key) ?? '', `draft:thread-follow:${cards.n.id}`), { timeout: 10_000 }).toContain('Deep, but only twelve')
+  // Kept under the question's own key (its field writes it as he types), then the card drawn again.
+  const kept = await decisionFieldOf(card).getAttribute('data-draft-key')
+  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key) ?? '', kept!), { timeout: 10_000 }).toContain('Deep, but only twelve')
   const again = cardIn(await open(page, cards.n.sid), cards.n.id)
   await expect(again.getByTestId('org-answer-option')).toHaveCount(3, { timeout: 30_000 })
   await expect(decisionFieldOf(again)).toHaveValue('Deep, but only twelve')
-  // Never in a box: none draws a field.
+  // The boxes beside it draw none.
   await expect(fieldOf(boxesOf(again).last())).toHaveCount(0)
-  await expect(decisionOf(again).locator('textarea')).toHaveCount(0)
   await decisionFieldOf(again).fill('')
   await boxesOf(again).last().getByTestId('org-thread-entry-ack').click()
   await expect(boxesOf(again).last()).toHaveAttribute('data-ack-stay-box', '')
@@ -962,9 +952,8 @@ test('Z: turning into a decision changes no box: the same two boxes, in the same
   console.log(`Z boxes before ${JSON.stringify(before.tops)} after ${JSON.stringify(after.tops)}; foot before ${JSON.stringify(before.foot)} after ${JSON.stringify(after.foot)}`)
   const off = PART2 ? 1 : 0
   expect(after.kinds.slice(off, off + 2)).toEqual(before.kinds)
-  // The card's one field now files under the decision: no box beside it draws one.
+  // The one field is the decision's own now: no box beside it draws one.
   expect(after.fields.slice(off, off + 2)).toEqual([false, false])
-  if (!PART2) expect(await filesUnder(card)).toBe('decision')
   await expect(fieldsOf(card)).toHaveCount(1)
   await expect(decisionFieldOf(card)).toBeVisible()
   expect(after.acks.slice(off, off + 2)).toEqual(before.acks)

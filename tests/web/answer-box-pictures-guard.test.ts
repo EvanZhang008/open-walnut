@@ -136,18 +136,22 @@ describe('every box for an AI takes pictures', () => {
 
   it('the card of a task below sends its pictures with the reply, all the way to the route', () => {
     const card = read('components/org/PoppedThreadCard.tsx')
-    // One handler sends for every field and for the choices, and it takes the pictures with the words.
-    expect(card).toMatch(/const reply = \(how: 'reply' \| 'choice' \| 'follow-up', text: string, images\?: ImageAttachment\[\], pick\?: string, draft\?: string\)/)
-    expect(card).toMatch(/saved: await post\(text, images, \{ seen \}, /)
-    // The decision's field (alone, or with the option he picked), and the card's own field: his answer when its words were begun for the open question, else a Follow up.
-    expect(card).toMatch(/const decisionSend = withOption\(answers, \(text, images, draft\) => reply\('reply', text, images, undefined, draft\)\)/)
-    expect(card).toMatch(/const pickSend = \(label: string, words: string, images\?: ImageAttachment\[\]\) => reply\('choice', optionWithWords\(label, words\), images, label\)/)
+    // One handler sends its answer and its Follow up, and it takes the pictures with the words.
+    expect(card).toMatch(/const sayBelow = async \(text: string, images: ImageAttachment\[\] \| undefined, /)
+    expect(card).toMatch(/saved: await post\(text, images, from, /)
+    // The decision's choices and field are every card's (thread-card-answer.tsx DecisionChoices), given that handler.
+    expect(card).toMatch(/const answerBelow: OnAnswer = \(_id, text, images, box, _on, seen\) => sayBelow\(text, images, /)
+    expect(card).toMatch(/<DecisionChoices t=\{asks\} onFollowUp=\{answerBelow\}/)
+    const choices = read('components/org/thread-card-answer.tsx')
+    expect(choices).toMatch(/onAnswer\(t\.id, text, images, /)
+    expect(choices).toMatch(/give\('choice', optionWithWords\(label, words\), images\)/)
+    expect(choices).toMatch(/give\('reply', text, images, draft\)/)
     expect(card).toMatch(/const fieldSend: WordsSend = async \(text, images\) => \{/)
-    expect(variablesOf(card, 'fieldSend', 'card.tsx')).toEqual([expect.stringContaining('words.send(() => (answer ? decisionSend(text, images, words.key) : followSend(text, images, box, !!message || lined)))')])
+    expect(variablesOf(card, 'fieldSend', 'card.tsx')).toEqual([expect.stringContaining('words.send(() => followSend(text, images, box, !!message || lined))')])
     // One field, wherever the card stands it.
     expect(card.match(/onSend=\{fieldSend\}/g)).toHaveLength(1)
-    // With no decision open: a reply to the newest message, else a plain Follow up; both with the pictures.
-    expect(card).toMatch(/if \(!box\) return reply\('follow-up', text, images\);/)
+    // A reply to the newest message, else a plain Follow up; both with the pictures.
+    expect(card).toMatch(/if \(!box\) return leave\.words\('follow-up', text, async \(\) => \{ const r = await sayBelow\(text, images, /)
     expect(card).toMatch(/await post\(text, images, ref \? \{ box: ref \} : \{\}, says\)/)
     expect(read('components/org/answer-fields.tsx')).toMatch(/return send\(text, images, draft\);[\s\S]*?return option\(text, images\);/)
     expect(card).toMatch(/replyBelow\(\{[^}]*\}, keys\.current, text, images, from\)/)

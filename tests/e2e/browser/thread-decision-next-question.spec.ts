@@ -1,0 +1,172 @@
+/**
+ * The words he writes for a question belong to that question, in every view that asks it (2026-12-26, a review of the two kinds
+ * of threads: "yes" written to one question went out as the answer to the next). He begins an answer and leaves; the agent asks
+ * another question in its place; he comes back. The new question's field is empty, his words stand under it in a field of their
+ * own that says their question is no longer open, and go as a reply: the new question still waits. A card of a task below draws
+ * the same field, and has the keys he types on with after his answer. Real server, real keys, invented garden words.
+ */
+import fs from 'node:fs'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { closeMenus, pickCards, pickMode } from './chat-cards-mode-helpers'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
+import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { PROD } from './thread-leave-stay-helpers'
+import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { answerTaskList } from './task-list-stub'
+import { cardOpenLine, stripCardTags } from '../../../src/lib/card-tag'
+
+const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const STILLS = process.env.MY_OUT ?? 'test-results/next-question'
+const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_time_view', 'threads_choice_reads_box', 'threads_request_response', 'threads_answer_before_ask', 'threads_ack_clear', 'threads_organize', 'threads_ack_every_card', 'threads_sweep', 'threads_pop_up']
+const CHAT_ON = [...PAGE_ON, 'top_thread', 'threads_chat_cards', 'threads_modes', 'reply_thread_line']
+const SERVER_ON = Object.fromEntries(['threads_kept_by_walnut', 'threads_card_stream', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_box_input', 'threads_card_boxes', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_ack_stays', 'threads_reply_said', 'threads_request_response', 'threads_choice_reads_box', 'threads_answer_before_ask', 'threads_pop_up', 'threads_layers'].map((k) => [k, true]))
+const SIZES = [[1568, 995], [390, 844]] as const
+const VIEWS = ['list', 'time', 'conversation', 'above the chat', 'in the chat'] as const
+type View = typeof VIEWS[number]
+const CASES = VIEWS.flatMap((view, v) => SIZES.map(([w, h], s) => ({ view, w, h, n: `${v}${s}` })))
+const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+const FIRST = { ask: 'Pine bark or oak bark?', said: 'Both are in the yard.', options: ['Pine', 'Oak'] }, SECOND = { ask: 'May I dig out the old rose bed?', said: 'It has not flowered for three years.', options: ['Dig it out', 'Leave it'] }
+const WORDS = 'Yes, the coarse one please', ANSWER = 'Leave it for one more year', NEXT = 'and feed it in March'
+const idOf = (n: string) => `th-0000c3${n}0000`
+/** A thread that asks `q`, put `min` minutes ago. */
+const asking = (n: string, q: typeof FIRST, min: number, more: object = {}) => ({
+  id: idOf(n), title: `Rose bed ${n} ${STAMP}`, titled: true, createdAt: at(60), updatedAt: at(min), latest: q.said, state: 'needs', ask: q.ask, askId: `ask-${n}-${q.options[0]}`, needsAt: at(min), reply: q.said, replyAt: at(min),
+  options: q.options.map((label, i) => ({ id: `o${i + 1}`, label })), user_kind: 'user_own', user_kind_why: 'Only he knows the garden',
+  messages: [{ id: `tm-0000c3${n}0001`, at: at(50), text: 'what about the rose bed', via: 'chat', sid: MOCK_SESSION_ID, req: 1, round: 'A', readsNothing: true, replies: [{ name: q === FIRST ? 'A1' : 'A2', id: `rp-0000c3${n}00${q === FIRST ? 1 : 2}0`, at: at(min), filedAt: at(min), placed: true, kind: 'ask', from: 'ask', text: q.said, ask: q.ask, options: q.options, askId: `ask-${n}-${q.options[0]}` }] }], ...more,
+})
+const made: string[] = []
+let release: RestoreServerFlags | undefined, home = ''
+test.describe.configure({ mode: 'parallel' })
+test.beforeAll(async ({ request }) => {
+  if (PORT === 3456) throw new Error('never production')
+  home = (await discoverBrowserFixture(PORT)).walnutHome
+  release = await holdServerFlags(request, home, SERVER_ON)
+  fs.mkdirSync(STILLS, { recursive: true })
+})
+test.afterAll(async ({ request }) => { await release?.(request); for (const id of [...made].reverse()) await removeTask(request, id) })
+
+async function leadOf(request: APIRequestContext, name: string): Promise<string> {
+  const project = `Roses ${name} ${STAMP}`
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Tidy the roses', project, source: 'local' })).task.id)
+  const { id } = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task
+  made.push(id)
+  return id
+}
+type Row = { id: string; state: string; ask?: string; messages: Array<{ text: string; re?: string; answers?: unknown }> }
+const stored = async (request: APIRequestContext, task: string, id: string) => ((await (await request.get(`/api/v1/tasks/${task}/threads?rows=whole&limit=100`)).json()) as { threads: Row[] }).threads.find((t) => t.id === id)
+
+/** The page with the view drawn, and thread `n`'s card on it. */
+async function drawView(page: Page, view: View, task: string, sid: string, n: string, size: { width: number; height: number }): Promise<Locator> {
+  const chat = view === 'above the chat' || view === 'in the chat'
+  if (!chat) {
+    await page.setViewportSize(size)
+    await isolateUiPrefs(page)
+    await pinPageFlags(page, PAGE_ON, [])
+    await seedColumns(page, [sid])
+    await loadHome(page)
+    const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
+    await expect(pane.getByTestId('org-thread').or(pane.getByTestId('thread-time-item')).first()).toBeVisible({ timeout: 60_000 })
+    await pane.getByTestId(view === 'list' ? 'org-threads-view-list' : 'org-threads-view-time').click()
+    if (view !== 'list') await pane.getByTestId(`org-threads-time-${view === 'time' ? 'thread' : 'conversation'}`).click()
+    return pane.locator(view === 'conversation' ? `[data-testid="thread-time-item"][data-thread-id="${idOf(n)}"]` : `[data-testid="org-thread"][data-thread-id="${idOf(n)}"]:not([data-copy])`).first()
+  }
+  const written = [cardOpenLine(idOf(n)), 'The rose bed needs a word from you.', `<walnut-card thread="${idOf(n)}" state="needs" latest="The rose bed"/>`].join('\n')
+  const rows = [{ role: 'user', text: `NQ_ASK what about the rose bed? ${STAMP}`, timestamp: at(51), msgId: 'nq-u' }, { role: 'assistant', text: stripCardTags(written), timestamp: at(12), msgId: 'nq-a' }]
+  await pinPageFlags(page, CHAT_ON, [])
+  await mockSession(page, rows, 'idle', undefined, { taskId: task, project: `Roses ${n} ${STAMP}` })
+  await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
+    if (new URL(route.request().url()).searchParams.get('raw') !== '1') return route.fallback()
+    await route.fulfill({ json: { messages: rows.map((r) => ({ ...r, ...(r.msgId === 'nq-a' ? { rawText: written } : {}) })), cursor: rows.length, delta: false } })
+  })
+  // The lead's task holds the mocked session: his answer goes there, as in his chat.
+  const tasks = ((await (await page.request.get('/api/tasks')).json()) as { tasks: Array<{ id: string }> }).tasks
+  await answerTaskList(page, () => tasks.map((t) => (t.id === task ? { ...t, session_id: MOCK_SESSION_ID, session_ids: [MOCK_SESSION_ID] } : t)))
+  const hist = await open(page)
+  await waitForWs(page)
+  await expect(hist).toContainText('NQ_ASK', { timeout: 60_000 })
+  const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
+  if (view === 'in the chat') await pickCards(page, panel); else await pickMode(page, panel, 'on')
+  await closeMenus(page)
+  await page.setViewportSize(size)
+  return view === 'in the chat' ? hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${idOf(n)}"]`).first() : panel.getByTestId('top-thread').locator(`[data-thread-id="${idOf(n)}"]`).first()
+}
+
+for (const { view, w, h, n } of CASES) test(`his words for one question never answer the next: ${view}, ${w}`, async ({ page: first, context, request }) => {
+  test.setTimeout(300_000)
+  let page = first
+  const task = await leadOf(request, n), chat = view === 'above the chat' || view === 'in the chat'
+  const still = (name: string) => page.screenshot({ path: `${STILLS}/next-${view.replaceAll(' ', '-')}-${w}-${name}.png`, animations: 'disabled' })
+  writeLeadThreads(home, task, [asking(n, FIRST, 15)])
+  const sid = chat ? MOCK_SESSION_ID : await startNode(request, task)
+  if (!chat) await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
+  const look = () => drawView(page, view, task, sid, n, { width: w, height: h })
+  const decision = (card: Locator) => card.locator('.org-thread-box-choices, .ask-card-answer, [data-decision-box]').locator('textarea').first()
+  const fields = (card: Locator) => card.locator('textarea').evaluateAll((all) => all.filter((x) => x.getClientRects().length).map((x) => (x as HTMLTextAreaElement).value))
+
+  let card = await look()
+  await expect(card).toContainText(FIRST.ask, { timeout: 60_000 })
+  await decision(card).click()
+  await page.keyboard.type(WORDS)
+  const key = await decision(card).getAttribute('data-draft-key')
+  await expect.poll(() => page.evaluate((k) => localStorage.getItem(k), key!)).toContain(WORDS)
+  await still('1-draft')
+
+  // He leaves, and the agent asks another thing in its place.
+  await page.close()
+  writeLeadThreads(home, task, [asking(n, SECOND, 5)])
+  page = await context.newPage()
+  card = await look()
+  await expect(card).toContainText(SECOND.ask, { timeout: 60_000 })
+  // The card above a phone's chat has room for the question, its options and its field alone (thread-card-boxes.css): his words are on the thread's other cards.
+  const small = view === 'above the chat' && w === 390
+  await expect.poll(() => fields(card), 'the new question has his words for none').toEqual(small ? [''] : ['', WORDS])
+  await expect(decision(card)).toHaveValue('')
+  if (small) return still('2-next-question')
+  await expect(card).toContainText('no longer open')
+  await decision(card).scrollIntoViewIfNeeded()
+  // Under the question, over nothing of it (2026-12-26: drawn over its options in the List).
+  expect(await card.evaluate((el) => {
+    const all = [...el.querySelectorAll('textarea')].filter((x) => x.getClientRects().length), left = all.at(-1)!.closest('.wn-input, .chat-input-box')!.getBoundingClientRect().top
+    return [...el.querySelectorAll('[data-testid="org-answer-option"], .org-thread-box-choices, .org-thread-entry-meta')].filter((x) => x.getBoundingClientRect().bottom > left + 1).map((x) => x.className)
+  })).toEqual([])
+  await still('2-next-question')
+
+  // They go as a reply, and the question he never answered waits on.
+  if (!chat) {
+    await card.locator('textarea').last().click()
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await stored(request, task, idOf(n)))?.messages.filter((m) => m.text === WORDS).map((m) => [!!m.re, m.answers]), { timeout: 30_000 }).toEqual([[true, undefined]])
+    expect((await stored(request, task, idOf(n)))?.state).toBe('needs')
+    await expect(card.getByTestId('org-answer-option').first()).toBeEnabled()
+    await still('3-went-as-a-reply')
+  }
+})
+
+for (const [w, h] of SIZES) test(`a card of a task below has the same field, and the keys he types on with: ${w}`, async ({ page, request }) => {
+  test.setTimeout(300_000)
+  const n = `9${SIZES.findIndex(([x]) => x === w)}`, task = await leadOf(request, n)
+  const below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Dig the beds ${STAMP}`, project: `Roses ${n} ${STAMP}`, source: 'local', parent_task_id: task })).task.id
+  made.push(below)
+  writeLeadThreads(home, task, [asking('80', FIRST, 40, { id: `th-0000c3${n}8000`, state: 'answered', ask: undefined, options: undefined, askId: undefined, needsAt: undefined, messages: [] })])
+  writeLeadThreads(home, below, [asking(n, SECOND, 5, { by: `task:${below}` })])
+  await send(request, 'patch', `/api/tasks/${below}`, { threads_on: true })
+  const sid = await startNode(request, task)
+  await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
+  const card = await drawView(page, 'list', task, sid, n, { width: w, height: h })
+  await expect(card).toContainText(SECOND.ask, { timeout: 60_000 })
+  const own = card.locator('[data-decision-box]').getByTestId('org-thread-follow-input')
+  await expect(card.locator('textarea')).toHaveCount(1)
+  await own.click()
+  await page.keyboard.type(ANSWER)
+  await page.screenshot({ path: `${STILLS}/below-${w}-1-draft.png`, animations: 'disabled' })
+  await page.keyboard.press('Enter')
+  await expect(card.locator('[data-decision-box]').getByTestId('thread-stay-said-words')).toHaveText(ANSWER, { timeout: 20_000 })
+  await page.keyboard.type(NEXT, { delay: 20 })
+  await expect.poll(() => page.evaluate((next) => [...document.querySelectorAll('textarea')].filter((b) => b.value.includes(next)).map((b) => ({ focused: b === document.activeElement, words: b.value })), NEXT)).toEqual([{ focused: true, words: NEXT }])
+  await page.screenshot({ path: `${STILLS}/below-${w}-2-typed-on.png`, animations: 'disabled' })
+})

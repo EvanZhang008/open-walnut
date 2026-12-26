@@ -77,7 +77,7 @@ import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { LiveRoom, LiveWhen, RowWords } from './card-live-words';
 import { liveBoxes } from './card-live-thread';
-import { AckStayDrawnContext, useStayClear } from './useAckStay';
+import { AckStayDrawnContext, useChoiceHeld, useStayClear } from './useAckStay';
 import { useAckStaysList, useAckStaysOf } from './ack-stay-store';
 import { AtPressRoot, BoxAloneContext, DecisionStayLabel, StayLabel, useBoxStay } from './stay-label';
 import { ENTRY_ROWS } from './leave-motion-names';
@@ -85,8 +85,9 @@ import { DECISION_BOX, placeOnly, pressTook, type Stay } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { repliesIn } from './thread-box-draft';
-import { CardFieldSlotContext } from './card-field-slot';
-import { boxFootOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, decisionUnder, doneLineOf, readsWithOf, earlierName, earlierNew, earlierNewTitle, loadEarlierName, readByCard, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { CardFieldSlotContext, TypesOnContext } from './card-field-slot';
+import { boxesAsking } from './kept-question';
+import { boxFootOf, boxesInTimeOrder, compactCountsOf, compactLineOf, decisionUnder, doneLineOf, readsWithOf, earlierName, earlierNew, earlierNewTitle, loadEarlierName, readByCard, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { useKeysBelow, useKeysFoot } from './keys-below';
@@ -175,6 +176,9 @@ function DecisionLabel({ threadId, past, place }: { threadId: string; past: Deci
  * when the card gives none, his messages first when the decision answers one of them. Its quiet head
  * (DECISION_HEAD) only when nothing else in it says what it decides.
  */
+/** The room of a decision's Reply before he answered it: the key comes in with nothing beside it moving. */
+const REPLY_ROOM = <span className={`${MESSAGE_KEYS.reply} org-thread-box-reply-key is-room`} data-word="Reply" aria-hidden="true" />;
+
 function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow, status, grey, reply, snooze, now, heads, tasks, leave }: Pick<BoxProps, 'b' | 't' | 'status' | 'grey' | 'reply' | 'snooze' | 'now' | 'tasks' | 'leave'> & { words: (b: Box) => ReactNode; parts: DecisionParts; onShow: ((m: OrgThreadMessage) => void) | null;
   /** The thread's Requests (threads_request_response): the one it decides is named over his words. */
   heads: Heads | null;
@@ -208,14 +212,17 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const gone = useAckStaysOf((all) => !!all.stays.get(t.id)?.gone);
   // Words under one the thread is past are a reply here, never the answer to a question asked since.
   const under = useMemo(() => decisionUnder(live, t), [live, t]);
-  const taken = useBoxReply(live, { ...b, ...(under ? { under } : {}), ...(decided ? { kind: 'answer' as const } : {}) }, reply);
+  // None while it waits on him: his own answer is the last of its options.
+  const taken = useBoxReply(live, { ...b, ...(under ? { under } : {}), ...(decided ? { kind: 'answer' as const } : {}) }, reply), answered = !!useChoiceHeld(t.id) || !!at?.decided;
+  const typesOn = useRef<(() => HTMLTextAreaElement | null) | null>(null);
+  typesOn.current = answered ? taken.typeOn ?? null : null;
   const below = useKeysBelow(), place = below ? 'end' : 'start';
   // His answer leaves nothing to put aside: the menu's key stays in its place, off, so his Reply beside it stands.
   const hadMenu = useStayHeld(t.id, menuPlaceOf(snooze));
   const stay = { attrs: decided ? STAY_GREYED : { ...greyAttr(grey), ...attrs }, label: <DecisionLabel threadId={t.id} past={decided} place={place} /> };
   // `when`: the time the decision was put to him (`at`), never his message's it answers (`asked`: 2026-12-24).
   // One tree, answered or not: his words in its Reply and his focus in them outlive the moment the thread moves on.
-  return <>{over}<DecisionBox reply={taken} menu={snooze || hadMenu ? <CardBoxMenu label="More for this decision" onShow={null} snooze={snooze} off={snooze ? null : hadMenu} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={over ? null : answers ? <>{lead}{answers}</> : lead} label={says || heads ? null : DECISION_HEAD} when={b.at ? clock(b.at, now) : undefined} status={status} stay={stay} decided={at?.decided && { past: !!decided, typed: decided?.typed, ...(at.decided.pick ? { pick: at.decided.pick } : {}) }} /></>;
+  return <TypesOnContext.Provider value={reply ? typesOn : null}>{over}<DecisionBox reply={{ ...taken, key: answered ? taken.key : taken.key && REPLY_ROOM, field: answered || taken.keeps ? taken.field : null }} menu={snooze || hadMenu ? <CardBoxMenu label="More for this decision" onShow={null} snooze={snooze} off={snooze ? null : hadMenu} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={over ? null : answers ? <>{lead}{answers}</> : lead} label={says || heads ? null : DECISION_HEAD} when={b.at ? clock(b.at, now) : undefined} status={status} stay={stay} decided={at?.decided && { past: !!decided, typed: decided?.typed, ...(at.decided.pick ? { pick: at.decided.pick } : {}) }} /></TypesOnContext.Provider>;
 }
 
 
@@ -348,7 +355,7 @@ export function CardBoxFootAck({ onAck, room = false }: { onAck: () => void; roo
 export function useCardBoxes(t: OrgThread, card: CardView<OrgThreadMessage> | null, shared: ReadonlySet<string>, decision: boolean | 'after', now: number, cardReads = false): CardBoxes<OrgThreadMessage> {
   return useMemo(() => {
     if (!card) return NO_BOXES;
-    const b = boxesOfCard(t, card, shared, decision, now);
+    const b = boxesAsking(t, card, shared, decision, now);
     // The answer being written is a typed live box (card-live-thread.ts), never its build words.
     return liveBoxes(cardReads ? readByCard(b) : b);
   }, [t, card, shared, decision, now, cardReads]);
@@ -360,7 +367,7 @@ const newestForHim = (boxes: readonly Box[]): Box => [...boxes].reverse().find((
 /** The open boxes with the ones his press greyed drawn as they stood at it (withStayPictures). */
 function picturedBoxes(open: CardBox<OrgThreadMessage>[], stay: Stay | undefined, decided: boolean, now: number, asRequests: boolean): CardBox<OrgThreadMessage>[] {
   return withStayPictures(open, stay, () => {
-    const then = boxesOfCard(stay!.row, cardView(stay!.row, NO_SHARED, { reply: true }), NO_SHARED, decided, now);
+    const then = boxesAsking(stay!.row, cardView(stay!.row, NO_SHARED, { reply: true }), NO_SHARED, decided, now);
     return (asRequests ? requestBoxes(then, stay!.row) : then).open;
   });
 }

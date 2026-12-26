@@ -98,6 +98,9 @@
 .org-thread[data-ack-stay] :is(.org-thread-box .org-thread-box-reply-key, .org-thread-box-reply .org-thread-follow) { visibility: visible; }
 .org-thread-entry-meta[data-replies] .thread-ack-stay-label.is-end ~ :is(.org-thread-entry-ack, .org-thread-box-menu) { display: none; }
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-entry-meta[data-replies] .thread-ack-stay-label.is-end { position: static; transform: none; }
+/* The room of a decision's Reply, which comes in once he answered it (thread-card-boxes.tsx REPLY_ROOM). */
+.org-thread-box-reply-key.is-room { visibility: hidden !important; pointer-events: none; }
+.org-thread-box-reply-key.is-room::before { content: attr(data-word); }
 /* The card's one reply field (threads_box_input; thread-card-field.tsx CardField): the one input box
    (styles/input-box.css), on the card's ground right after its last box, before its foot. Greyed with the
    card (threads_ack_stays): the same field in the same place, usable, the grey a layer around it (FollowUp
@@ -110,8 +113,8 @@
 /* Its edge stands before it is focused, so focused it turns a clear grey: --border-strong over --border was no change he
    could see (2026-12-23: "click this reply not working at all"). Its own 1 px edge only, no ring (UI rule 19). */
 .org-thread :is(.org-thread-follow, .org-answer-words) .wn-input { --input-focus-edge: var(--fg-muted); }
-/* Words of a merged thread stand on that ground too (thread-box-reply.tsx useWordsAtEnd). */
-.org-thread.is-boxed > :is(.org-thread-follow.is-card-field, .org-thread-box-reply) { --input-fill: var(--input-fill-on-ground); }
+/* Words of a merged thread stand on that ground too (thread-box-reply.tsx WordsAtEnd). */
+.org-thread.is-boxed > .org-thread-follow.is-card-field, .org-thread.is-boxed .org-thread-words-left > .org-thread-box-reply { --input-fill: var(--input-fill-on-ground); }
 /* On a card taller than its list the field stays at the list's bottom edge while any of the card's body
    is in view (QA round 3 of 2026-12-21: with a tall card's middle in view its field was out of view on 46
    of 50), on the card's own ground so no words show through it; at the card's end it sits in its own

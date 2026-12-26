@@ -2053,6 +2053,10 @@ change; a move or merge of his own from before reads the same, by "you".
   key they were begun with; the card that holds that message now draws them, in the Reply of its box. So a
   merge, a split and their Undo move no words, and a Send goes to the message he wrote on and reads only
   what he had before him (`web/src/components/org/thread-box-draft.ts` `messageOf`).
+- His own answer to a question belongs to that question the same way: it is kept under the question's key
+  (`decisionDraftKey`), so another question asked in its place has an empty field, whatever view draws it. Words
+  for a question the thread asks no more stand under the card in a field of their own that says so
+  (`thread-box-reply.tsx` `WordsAtEnd`), and go as a reply, never as an answer.
 
 A closed parent is kept while anything hangs under it, and for a week after the last one left
 (`parentsKept`; a question of the task that no reader sees while `ask_threads` is off counts too). **After

@@ -178,7 +178,10 @@ describe('the card with its keys at the bottom', () => {
       expect(said.length, box.outerHTML).toBeLessThanOrEqual(1)
       expect(said.map((w) => w.getAttribute('data-status'))).not.toContain('wip')
       if (said[0]) expect(rows[0]!.contains(said[0]), 'its status is in its last row').toBe(true)
-      expect(box.querySelectorAll('[data-testid="org-thread-box-reply"]').length).toBe(1)
+      // A decision that waits is answered by its options and his own words, the last of them: no Reply beside them.
+      const waits = box.dataset.kind === 'decision'
+      expect(box.querySelectorAll('[data-testid="org-thread-box-reply"]').length).toBe(waits ? 0 : 1)
+      expect(box.querySelectorAll('textarea').length).toBe(waits ? 1 : 0)
       const keys = Array.from(box.querySelectorAll('button')).filter((b) => /^(Acknowledge|Snooze|Reply)/.test(b.textContent ?? ''))
       for (const key of keys) expect(rows[0]!.contains(key), key.outerHTML).toBe(true)
       // It asks to be read exactly when it has the key that reads it (one he snoozed keeps its key).

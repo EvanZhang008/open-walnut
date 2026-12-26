@@ -24,17 +24,15 @@ type View = 'list' | 'time' | 'conversation'
 /** Each box he can write in on a thread, by the card it is on and how he comes to it. */
 const BOXES: Array<{ name: string; card: 'ask' | 'read'; view: View; open: (it: Locator) => Promise<Locator> }> = [
   ...(['list', 'time', 'conversation'] as const).flatMap((view) => [
-    { name: `a decision's Reply, ${view}`, card: 'ask' as const, view, open: view === 'conversation' ? endOf : decisionReply },
+    { name: `a decision's own answer, ${view}`, card: 'ask' as const, view, open: endOf },
     { name: `a Request's Reply, ${view}`, card: 'read' as const, view, open: replyIn },
   ]),
   ...(['list', 'time'] as const).flatMap((view) => [
-    { name: `the end of a card that asks, ${view}`, card: 'ask' as const, view, open: endOf },
     { name: `the end of a card, ${view}`, card: 'read' as const, view, open: endOf },
   ]),
 ]
-/** By conversation a question has its field open under it. The Reply under the question itself: his words answer it, and the card greys. */
-async function decisionReply(it: Locator): Promise<Locator> { return replyIn(it, it.getByTestId('org-thread-box-reply').last()) }
 async function replyIn(it: Locator, key = it.getByTestId('org-thread-box-reply').first()): Promise<Locator> { await key.click(); const f = it.getByTestId('org-thread-box-reply-field').locator('textarea').first(); await expect(f).toBeFocused(); return f }
+/** The last field of a card: the end of one that asks nothing, a question's own answer under its options. */
 async function endOf(it: Locator): Promise<Locator> { const f = it.locator('textarea').last(); await f.click(); return f }
 const idOf = (box: number, size: number, pause: number) => `th-0000a1${size}${pause ? 1 : 0}${box.toString(16).padStart(2, '0')}0`
 const threadOf = (id: string, card: 'ask' | 'read') => {

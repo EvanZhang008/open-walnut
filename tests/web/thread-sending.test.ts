@@ -193,9 +193,10 @@ describe('the line of his reply on its way ends; it is never left standing', () 
     await act(async () => { sent = api.begin(WORDS) })
     expect(seen()).toEqual({ text: null, mark: null })
   })
-  it('the card field starts it for every send but one the card draws as a message (foot-sent.ts) and a decision\'s answer in a list that keeps no greyed card, and ends it on every way the send ends', () => {
+  it('the card field starts it for every send but one the card draws as a message (foot-sent.ts) and ends it on every way the send ends', () => {
     const src = fs.readFileSync('web/src/components/org/thread-card-field.tsx', 'utf8')
-    expect(src).toMatch(/const d = to\.to === 'decision' \? slot\.decision\(\) : null;[\s\S]*?const sent = !asMessage && \(!d \|\| holds\) \? reply\.begin\(text, \{ from: !d && holds \? 'line' : 'answer', /)
+    expect(src).toMatch(/const sent = asMessage \? null : reply\.begin\(text, \{ from: holds \? 'line' : 'answer', /)
+    expect(src, 'it answers no decision: that is its own field').not.toMatch(/slot\.decision|to === 'decision' \?/)
     expect(src).toMatch(/if \(ok\) reply\.taken\(sent\); else reply\.failed\(sent\);/)
     expect(src).toMatch(/catch \(e\) \{ foot\.failed\(asMessage\); reply\.failed\(sent\); throw e; \}/)
     // In the note's one slot, never a row of its own above the field.

@@ -29,6 +29,7 @@
         "CrashProbe": 2,
         "DrawingPad": 2,
         "EachResponse": 2,
+        "Field": 2,
         "FieldNote": 2,
         "Fold": 2,
         "FoldStayHead": 2,
@@ -122,6 +123,7 @@
         "CrashProbe": 2,
         "DrawingPad": 2,
         "EachResponse": 2,
+        "Field": 2,
         "FieldNote": 2,
         "Fold": 2,
         "FoldStayHead": 2,
@@ -235,6 +237,7 @@
         "CopyableId": 1,
         "CrashProbe": 1,
         "DrawingPad": 1,
+        "Field": 1,
         "FieldNote": 1,
         "FoldStayHead": 1,
         "FollowUp": 1,
@@ -342,6 +345,7 @@
         "CrashProbe": 1,
         "DrawingPad": 1,
         "EachResponse": 1,
+        "Field": 1,
         "FieldNote": 1,
         "Fold": 1,
         "FoldStayHead": 1,
@@ -1999,6 +2003,30 @@
       "from": 0,
       "to": 1,
       "why": "the card menu under its new name (it was ThreadLayerMenu, 5 on this step): no thread list in it any more, so no other card draws it"
+    },
+    {
+      "at": "acknowledge a card's last box > card > Field",
+      "from": 0,
+      "to": 2,
+      "why": "the card's field in two parts: CardField says whether the card has one (none while it waits on his decision), Field is the field it had; drawn once with it, and nothing under it more"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > Field",
+      "from": 0,
+      "to": 2,
+      "why": "the card's field in two parts: CardField says whether the card has one (none while it waits on his decision), Field is the field it had; drawn once with it, and nothing under it more"
+    },
+    {
+      "at": "acknowledge all of a card > card > Field",
+      "from": 0,
+      "to": 1,
+      "why": "the card's field in two parts: CardField says whether the card has one (none while it waits on his decision), Field is the field it had; drawn once with it, and nothing under it more"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > Field",
+      "from": 0,
+      "to": 1,
+      "why": "the card's field in two parts: CardField says whether the card has one (none while it waits on his decision), Field is the field it had; drawn once with it, and nothing under it more"
     }
   ]
 }

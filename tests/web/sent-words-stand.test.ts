@@ -21,7 +21,7 @@ type Send = (text: string, images?: unknown[]) => Promise<boolean>
 const tall = new Map<string, boolean>()
 const fields = new Map<string, { send: Send; typed: (v: string) => void }>()
 vi.mock('../../web/src/components/chat/ReplyComposer', () => ({
-  ReplyComposer: (p: { testId: string; draftKey?: string; holdHeight?: boolean; onSend: Send; onValueChange?: (v: string) => void }) => { tall.set(p.testId, !!p.holdHeight); fields.set(p.testId, { send: p.onSend, typed: (v) => p.onValueChange?.(v) }); return h('textarea', { 'data-testid': p.testId, 'data-draft-key': p.draftKey, readOnly: true }) },
+  ReplyComposer: (p: { testId: string; draftKey?: string; holdHeight?: boolean; onSend: Send; onValueChange?: (v: string) => void }) => { tall.set(p.testId, !!p.holdHeight); for (const k of [p.testId, p.draftKey]) if (k) fields.set(k, { send: p.onSend, typed: (v) => p.onValueChange?.(v) }); return h('textarea', { 'data-testid': p.testId, 'data-draft-key': p.draftKey, readOnly: true }) },
 }))
 interface Went { text: string; images?: unknown[]; askId?: string; box?: { re: string; at?: string } }
 const went: Went[] = []
@@ -31,6 +31,9 @@ vi.mock('../../web/src/components/org/thread-follow-up-send', async (real) => ({
   replyBelow: (to: { askId?: string }, _k: unknown, text: string, images: unknown[] | undefined, from: { box?: Went['box'] }) => { const w = { text, ...(images ? { images } : {}), askId: from.box ? undefined : to.askId, box: from.box }; went.push(w); return answer(w) },
 }))
 const kept = new Map<string, unknown>()
+// The words themselves wait in a store of its own (this DOM gives none), for the case that moves them to another field.
+const words = new Map<string, string>()
+;(globalThis as unknown as Record<string, unknown>).localStorage = { getItem: (k: string) => words.get(k) ?? null, setItem: (k: string, v: string) => { words.set(k, v) }, removeItem: (k: string) => { words.delete(k) }, key: (i: number) => [...words.keys()][i] ?? null, get length() { return words.size } }
 vi.mock('../../web/src/utils/drafts', async (real) => ({ ...(await real<object>()), readDraftJson: (k: string) => kept.get(k), writeDraftJson: (k: string, v: unknown) => { kept.set(k, v) }, clearDraft: (k: string) => { kept.delete(k) } }))
 
 const { setReplyIsCard } = await import('../../src/core/org/reply-is-card-switch')
@@ -44,6 +47,7 @@ const { GONE_LINE } = await import('../../web/src/components/org/card-field-targ
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { status5Of } = await import('../../src/core/org/thread-status5')
 const { InTimeContext, newVisit } = await import('../../web/src/components/org/thread-by-time')
+const { status5Of } = await import('../../src/core/org/thread-status5')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
 type Thread = import('../../web/src/api/org-threads').OrgThread
@@ -86,12 +90,15 @@ const times = (text: string, el: Element = host) => el.textContent!.split(text).
 const request = (n: number) => host.querySelector(`[data-request][data-n="${n}"]`)!
 /** He presses Reply in Request `n`, or in the part `el` of the card: the field it opens. */
 const replyIn = async (n: number) => { await click(request(n).querySelector('[data-testid="org-thread-box-reply"]')!); return fieldIn(request(n)) }
-function fieldIn(el: Element) {
-  const id = el.querySelector('[data-testid="org-thread-box-reply-field"] [data-testid$="-input"]')!.getAttribute('data-testid')!
+const fieldIn = (el: Element) => sayIn(el.querySelector('[data-testid="org-thread-box-reply-field"] [data-testid$="-input"]')!.getAttribute('data-testid')!)
+/** His own answer, the last of a decision's options: the field of the question asked now. */
+const ownAnswer = () => host.querySelector('[data-decision-box] [data-draft-key]')!.getAttribute('data-draft-key')!
+function sayIn(id: string) {
   return async (text: string, images?: unknown[]) => { await act(async () => { fields.get(id)!.typed(text); void fields.get(id)!.send(text, images).catch(() => {}); fields.get(id)!.typed('') }); await act(async () => {}) }
 }
-/** The same, open already or not: no press closes it. */
+/** The same, open already or not: no press closes it. A decision that waits has his own answer in its box and no Reply. */
 const openReply = async (el: () => Element) => {
+  if (!el().querySelector('[data-testid="org-thread-box-reply"]')) return sayIn(ownAnswer())
   if (!el().querySelector('[data-testid="org-thread-box-reply-field"] [data-testid$="-input"]')) await click(el().querySelector('[data-testid="org-thread-box-reply"]')!)
   return fieldIn(el())
 }
@@ -106,7 +113,7 @@ beforeAll(() => {
 })
 afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setAckEveryCard(() => false) })
 beforeEach(() => {
-  no++; went.length = 0; kept.clear(); fields.clear(); which = CARDS[0]; inTime = false; visit = newVisit()
+  no++; went.length = 0; kept.clear(); words.clear(); fields.clear(); which = CARDS[0]; inTime = false; visit = newVisit()
   answer = async (w) => ({ thread: READ, message: { id: `tm-0c00000000a${went.length}`, at: iso(0), text: w.text, via: 'follow-up' } })
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -115,7 +122,7 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => { root!.unmount() }); document.body.innerHTML = '' })
 
 /** The card's own field, at its foot. */
-const foot = () => fields.get(which === CARDS[1] ? 'org-thread-popped-input' : 'org-thread-follow-input')!
+const foot = () => fields.get(which === CARDS[1] ? 'org-thread-popped-input' : cardDraftKey(threadNow()))!
 const type = (text: string) => act(async () => { foot().typed(text) })
 /** He sends `text` from the foot; the composer empties as it does. */
 const say = async (text: string, images?: unknown[]) => {
@@ -243,7 +250,8 @@ describe.each([['List', false], ['Time', true]] as const)('a sentence he sends i
   })
 })
 
-describe.each(CARDS.flatMap((card) => [[card, 'List', false], [card, 'Time', true]] as const))('what he sends from the Reply of a decision, on %s, in %s', (card, _view, time) => {
+
+describe.each(CARDS.flatMap((card) => [[card, 'List', false], [card, 'Time', true]] as const))('what he sends from a decision, his answer and then its Reply, on %s, in %s', (card, _view, time) => {
   beforeEach(() => { which = card; inTime = time })
   const SAID = ['Yes, net it now', 'Start at the gate', 'And leave the far row']
   it('each stands once, in order: from his press on, as he types the next, once filed, and once answered', async () => {
@@ -339,7 +347,7 @@ describe.each(CARDS.flatMap((card) => [[card, 'while the server is asked', false
   })
 })
 
-describe.each([['a decision', () => row({ ...ASKS, messages: MESSAGES } as never), () => host.querySelector('[data-decision-box]')!], ['a Request', () => READ, () => request(1)]] as const)('the server takes them late, sent from the Reply of %s', (_what, thread, where) => {
+describe.each([['a decision', () => row({ ...ASKS, messages: MESSAGES } as never), () => host.querySelector('[data-decision-box]')!], ['a Request', () => READ, () => request(1)]] as const)('the server takes them late, sent from %s', (_what, thread, where) => {
   it('the first taken only after the next went: both stand, in the order he sent them', async () => {
     await draw(thread())
     const takes: (() => void)[] = []
@@ -347,7 +355,7 @@ describe.each([['a decision', () => row({ ...ASKS, messages: MESSAGES } as never
     answer = (w) => new Promise((r) => { takes.push(() => r(was(w))) })
     const both = (when: string) => { expect([times('Net it now'), times('From the gate on')], when).toEqual([1, 1]); expect(host.textContent!.indexOf('Net it now'), `${when}: in order`).toBeLessThan(host.textContent!.indexOf('From the gate on')) }
     await (await openReply(where))('Net it now')
-    await click(where().querySelector('[data-testid="org-thread-box-reply"]')!)
+    if (where().querySelector('[data-testid="org-thread-box-reply-field"]')) await click(where().querySelector('[data-testid="org-thread-box-reply"]')!)
     await (await openReply(where))('From the gate on')
     both('both on their way')
     await act(async () => { takes[0]!() })
@@ -457,7 +465,8 @@ describe.each(CARDS)('a sentence from the foot of %s stands at once where a relo
 describe.each(CARDS)('words he sent from the foot of %s', (card) => {
   beforeEach(() => { which = card })
   // 2026-12-24: he sent two and typed on, and both were nowhere on the card while the server had them.
-  it.each([['answers to read', READ], ['a decision open', row({ ...ASKS, messages: MESSAGES.map((m) => ({ ...m, via: 'chat' })) })]] as const)('two in a row, then more words, with %s: both read on the card all the while', async (_what, t) => {
+  it('two in a row, then more words: both read on the card all the while', async () => {
+    const t = READ
     await draw(t)
     const both = (when: string) => expect([times('First, the ladder'), times('Then the net')], when).toEqual([1, 1])
     await say('First, the ladder')
@@ -485,8 +494,9 @@ describe.each(CARDS)('a line he began before a question came, on %s', (card) => 
     expect(went[0]!.box?.re, 'the server takes words that name no box as the answer').toBeTruthy()
     if (!messages.length) expect(went[0]!.box?.at, 'and none of the question is read').toBeUndefined()
     expect(host.querySelectorAll('[data-testid="org-answer-option"]:not(:disabled)').length, 'the question is his to answer yet').toBe(2)
-    // What he begins now, he begins with the question before him.
-    await say('Net it tonight')
+    // His answer is the question's own field.
+    await sayIn(ownAnswer())('Net it tonight')
+    await vi.waitFor(() => expect(went).toHaveLength(2))
     expect(went[1]!.box, 'the answer names no box').toBeUndefined()
   })
   const NEXT = { ...ASKS, updatedAt: iso(2), needsAt: iso(2), askId: 'ask-0c2', ask: 'Sell the pears at the gate?', options: [{ id: 'o-3', label: 'Sell them' }], reply: 'The crates are full.', replyAt: iso(2) }
@@ -494,26 +504,33 @@ describe.each(CARDS)('a line he began before a question came, on %s', (card) => 
   it('the question he began to answer is replaced by another as he types: the line under the field says his words go as a reply, and so they do', async () => {
     const says = () => host.querySelector('[data-testid="org-thread-field-target"]:not([aria-hidden])')?.textContent ?? null
     await draw(row({ ...ASKS, messages: chat as never }))
-    await type('Net it, but')
+    const first = ownAnswer()
+    await act(async () => { fields.get(first)!.typed('Net it, but') })
+    // Its composer keeps the words beside it (utils/drafts.ts), as the real one does.
+    writeDraft(first, 'Net it, but')
     expect(says()).not.toBe(GONE_LINE)
     await draw(row({ ...NEXT, messages: chat as never }))
     expect(host.textContent, 'the new question is on the card').toContain('Sell the pears at the gate?')
+    expect(ownAnswer(), 'with a field of its own').not.toBe(first)
     expect(says()).toBe(GONE_LINE)
-    await say('Net it, but leave the last tree')
+    await sayIn(first)('Net it, but leave the last tree')
+    await vi.waitFor(() => expect(went).toHaveLength(1))
     expect(went.map((w) => !!w.box), 'a reply, never the answer to the new one').toEqual([true])
   })
-  it('his answer and the line after it both did not go: sent again together, they are his answer', async () => {
+  it('his answer and the line after it both did not go: sent again from the field of the question, they are his answer', async () => {
     await draw(row({ ...ASKS, messages: chat as never }))
     const settles: Array<() => void> = []
     answer = () => new Promise((_done, fail) => { settles.push(() => fail(new Error('Not sent'))) })
-    await say('Net it')
-    await say('Mind the ladder')
+    await sayIn(ownAnswer())('Net it')
+    await vi.waitFor(() => expect(settles).toHaveLength(1))
+    await (await openReply(() => host.querySelector('[data-decision-box]')!))('Mind the ladder')
+    await vi.waitFor(() => expect(settles).toHaveLength(2))
     expect(went.map((w) => !!w.box), 'his answer, then a line that names a box').toEqual([false, true])
     await act(async () => { settles[1]!(); await Promise.resolve() })
-    await type('Mind the ladder')
     await act(async () => { settles[0]!(); await Promise.resolve() })
-    await type('Net it, and mind the ladder')
-    await act(async () => { void foot().send('Net it, and mind the ladder').catch(() => {}); for (let i = 0; i < 100 && went.length < 3; i++) await new Promise((done) => { setTimeout(done, 1) }) })
+    // The question waits again, and so does its own field.
+    await sayIn(ownAnswer())('Net it, and mind the ladder')
+    await vi.waitFor(() => expect(went).toHaveLength(3))
     expect(went[2]!.box, 'still his answer to the open question').toBeUndefined()
   })
   it('a reload in the middle keeps what it was begun for', async () => {
@@ -609,8 +626,9 @@ describe.each(CARDS)('after a sentence from the foot of %s', (card) => {
     expect(field(), 'not sent').toBe(false)
   })
   describe('its Request out of his sight, so the line under the field says it', () => {
-    const was = globalThis.getComputedStyle
+    let was: typeof globalThis.getComputedStyle
     beforeEach(() => {
+      was = globalThis.getComputedStyle
       for (const [k, v] of [['scrollHeight', 900], ['clientHeight', 300]] as const) Object.defineProperty(host, k, { value: v, configurable: true })
       ;(globalThis as unknown as Record<string, unknown>).getComputedStyle = (el: Element) => (el === host ? { overflowY: 'auto', scrollPaddingTop: '0px' } : {})
     })
@@ -637,8 +655,8 @@ describe.each(CARDS)('after a sentence from the foot of %s', (card) => {
       await draw(row({ state: 'answered', messages: chat as never }))
       await say('Take the ladder')
       await draw(asks({}))
-      await type('Net it, but')
-      expect(line()).toContain('Take the ladder')
+      await act(async () => { fields.get(ownAnswer())!.typed('Net it, but') })
+      writeDraft(ownAnswer(), 'Net it, but')
       await draw(asks({ updatedAt: iso(2), needsAt: iso(2), askId: 'ask-0c2', ask: 'Sell the pears at the gate?', options: [{ id: 'o-3', label: 'Sell them' }], reply: 'The crates are full.', replyAt: iso(2) }))
       expect([times(GONE_LINE), line()]).toEqual([1, null])
     })
@@ -657,5 +675,47 @@ describe('a sentence from the foot of a card of a task below that never reached 
     root = createRoot(host)
     await draw(lost())
     expect(says(), 'after a reload').toEqual([1, 1])
+  })
+})
+
+// 2026-12-26: he wrote about something else while a question waited, so the agent was at work again: the question stood there
+// saying it needed him, with a Reply alone and nothing to pick.
+describe.each([['List', false], ['Time', true]] as const)('a question kept open while the agent is at work again, in %s', (_view, time) => {
+  beforeEach(() => { inTime = time })
+  const ASK = 'Which net goes up?', WHY = 'Both are in the shed.'
+  const question = { id: 'rp-0c00000000c1', name: 'A2', at: iso(-25), filedAt: iso(-25), kind: 'ask', text: WHY, from: 'ask', ask: ASK, askId: 'ask-0c1', options: ['The new one', 'The old one'], placed: true, keptOpen: iso(-20) }
+  const kept = () => { const t = row({ state: 'working', updatedAt: iso(-15), askId: 'ask-0c1', latest: 'The far row is half netted.', latest_at: iso(-15), messages: [{ ...MESSAGES[0]!, replies: [...MESSAGES[0]!.replies, question] }, MESSAGES[1]] }); return { ...t, status5: status5Of(t as never, now) } as Thread }
+  const decision = () => host.querySelector('[data-decision-box]')!
+  // Once the card has painted (useLeaveCard.ts).
+  const onItsWay = async () => { for (let i = 0; i < 100 && !went.length; i++) await act(async () => { await new Promise((done) => { setTimeout(done, 1) }) }) }
+
+  it('is drawn as any decision that waits: its words once, its choices, and his own answer the last of them', async () => {
+    await draw(kept())
+    expect([times(ASK), times(WHY)]).toEqual([1, 1])
+    expect([...decision().querySelectorAll('[data-testid="org-answer-option"]')].map((x) => x.textContent)).toEqual([expect.stringContaining('The new one'), expect.stringContaining('The old one')])
+    expect(decision().querySelectorAll('[data-draft-key]').length, 'his own answer').toBe(1)
+    expect(decision().querySelector('[data-testid="org-thread-box-reply"]'), 'no Reply of its own while it waits').toBeNull()
+    expect(host.querySelector(`[data-draft-key="${cardDraftKey(threadNow())}"]`), 'no second field at the foot').toBeNull()
+  })
+  it('his pick names that question, which the server ends by it, and it stands where he answered', async () => {
+    await draw(kept())
+    await click(decision().querySelector('[data-testid="org-answer-option"]')!)
+    await onItsWay()
+    expect(went).toEqual([{ text: 'The new one', box: { re: PRUNED, replies: ['A2'] } }])
+    expect(times(ASK), 'the question stands').toBe(1)
+  })
+  it('his own words are its answer too', async () => {
+    await draw(kept())
+    await sayIn(ownAnswer())('Neither, buy one')
+    await onItsWay()
+    expect(went).toEqual([{ text: 'Neither, buy one', box: { re: PRUNED, replies: ['A2'] } }])
+    expect([times(ASK), times('Neither, buy one')]).toEqual([1, 1])
+  })
+  it('one he answered, or whose thread the agent took on without it, asks nothing', async () => {
+    const t = kept(), done = (more: object) => ({ ...t, messages: [{ ...t.messages[0]!, replies: [MESSAGES[0]!.replies[0], { ...question, ...more }] }, t.messages[1]] }) as unknown as Thread
+    for (const more of [{ acted: { how: 'choice', at: iso(-1), pick: { label: 'The new one' } } }, { keptOpen: undefined }]) {
+      await draw(done(more))
+      expect(host.querySelector('[data-decision-box] [data-draft-key]')).toBeNull()
+    }
   })
 })

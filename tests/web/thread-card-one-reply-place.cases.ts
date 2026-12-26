@@ -3,9 +3,9 @@
  * task's Threads pane: "there is not even a reply for this why???"; 2026-12-19: "every card has exactly
  * one usable reply place"). With threads_box_input on a boxed card that place is the card's ONE field at
  * its end (thread-card-field.tsx; 2026-12-20, the task owner after review r1: a field that moved to the
- * newest box lost his focus and words when a newer box came, A1, and a needs card in its choice stay had
- * none, A2): no box and no decision draws one of its own, and its send files under the open decision or
- * the newest box, read at his send.
+ * newest box lost his focus and words when a newer box came, A1), whose send files under the newest box, read
+ * at his send. On a card that waits on his decision it is his own answer, the last of the decision's options, in
+ * its box (2026-12-26, the user), and once he answered it that decision's Reply.
  *
  * Rendered with real React on a DOM, through the card every list draws (OrgThreads.tsx ThreadItem):
  * every card shape (each box kind, each decision kind, each gate of the card, several boxes, Earlier
@@ -15,7 +15,7 @@
  * threads_ack_stays and threads_reply_is_card each on and off. A card's places to reply:
  *   - the card's own: its Follow up field, the decision's own field, a letter's or a Board choice's
  *     answer, a held ask's answer row, the field of a thread of a task below; on a closed card, Reopen;
- *   - with threads_box_input on a boxed card: the card's one field, and nothing else.
+ *   - with threads_box_input on a boxed card: the card's one field, or the decision's own answer, and nothing else.
  * Each card has exactly one, never none and never two, greyed and in his stay too (no card is let off:
  * review r1 A2). The kinds drawn across the walk
  * must cover every box kind (BOX_KINDS), every decision kind (DECISION_KINDS) and every gate
@@ -27,7 +27,7 @@
  * After his Acknowledge he can still reply (the task owner, 2026-12-18): a card greyed in its stay keeps
  * its place. A card of a task with no session says why and opens it (`bare`), with threads_ack_stays on; off, it
  * is drawn as before, with no such line (review r2, finding 3). A card waiting on his decision held by his
- * own answer to it keeps the card's one field too (review r1 A2).
+ * own answer to it has that decision's Reply (review r1 A2).
  *
  * The shapes and the place reader are shared (helpers/reply-place-walk.ts) with the walk of the chat card
  * and of a task's own Threads pane (thread-card-one-reply-place-surfaces.test.ts).
@@ -37,7 +37,7 @@
  * what the switches need (thread-card-one-reply-place-few.test.ts). Together they draw about 8,700 cards,
  * 150 s of CPU in one file, all of it React drawing (profiled 2026-12-25).
  */
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Drafts wait in localStorage: a store of its own here, as the box input test has (this DOM gives none).
 vi.hoisted(() => {
@@ -56,6 +56,7 @@ vi.hoisted(() => {
 })
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
+import { fieldsAsInABrowser } from './helpers/field-dom'
 
 const flags: Record<string, boolean> = {}
 // The socket is never reached: a call waits for ever, a subscription hands back its own undo.
@@ -92,7 +93,12 @@ vi.mock('../../web/src/api/test-run', async (orig) => ({ ...(await orig<Record<s
   g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
   // The focus as a browser keeps it: on the element focused while it is on the page, else on the body.
   Object.defineProperty(dom.document, 'activeElement', { configurable: true, get: () => (focused?.isConnected ? focused : dom.document.body) })
+  g.HTMLElement = dom.window.HTMLElement
+  g.HTMLTextAreaElement = dom.window.HTMLTextAreaElement
+  g.HTMLInputElement = dom.window.HTMLInputElement
   dom.window.HTMLElement.prototype.focus = function focus(this: Element) { focused = this }
+  dom.window.HTMLElement.prototype.blur = function blur(this: Element) { if (focused === this) focused = null }
+  fieldsAsInABrowser(dom.window)
   ;(dom.document as unknown as Record<string, unknown>).oninput = null
 }
 const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
@@ -107,11 +113,14 @@ const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-
 const { NO_STAYS, stayAcked, stayBoxes, stayChose } = await import('../../web/src/components/org/ack-stay')
 const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { answersTakeCard } = await import('../../web/src/components/org/thread-left')
-const { boxDraftKey, cardDraftKey, cardTargetKey, decisionDraftKey } = await import('../../web/src/components/org/thread-box-draft')
+const { boxDraftKey, cardDraftKey, cardTargetKey } = await import('../../web/src/components/org/thread-box-draft')
 const { GONE_LINE, REPLY_LINE } = await import('../../web/src/components/org/card-field-target')
-const { readDraft, writeDraft } = await import('../../web/src/utils/drafts')
+const { initDraftSync, readDraft, writeDraft } = await import('../../web/src/utils/drafts')
+// As the console boots: his caret goes with his words to the field that has them now.
+;(await import('../../web/src/utils/composer-caret-keep')).initComposerCaretKeep({ doc: document })
+const { wrapLocalStorageWrites } = await import('../../web/src/utils/ui-prefs-sync')
 
-const { ID, NOW, SHAPES, BELOW, SESSION, ASK_ID, at, baseThread, fieldsIn, inside, mine, owner, placesIn, wrongOf, HIDES_WHOLE, SHOWS_WHOLE, HIDES_BOX } = await import('./helpers/reply-place-walk')
+const { ID, NOW, SHAPES, BELOW, SESSION, ASK_ID, at, baseThread, fieldsIn, inside, mine, owner, placesIn, wrongOf, HIDES_WHOLE, SHOWS_WHOLE, HIDES_BOX, ASK } = await import('./helpers/reply-place-walk')
 
 /** Each way a surface draws a card. */
 // `greyed`: greyed whole in its stay, as his Acknowledge leaves it (the `known` shape is the card after the stay);
@@ -143,7 +152,10 @@ let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let host: HTMLElement
 let focused: Element | null = null
 afterAll(() => { for (const k of Object.keys(flags)) delete flags[k] })
+// As the console boots: every write of this window reaches the boxes of its key (drafts.ts initDraftSync).
+beforeAll(async () => { wrapLocalStorageWrites(); await initDraftSync() })
 beforeEach(() => {
+  localStorage.clear()
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -250,10 +262,8 @@ export function defineOneReplyPlaceWalk(extra: keyof typeof EXTRAS): void {
             continue
           }
           // The card's one field at its end: a boxed card (threads_card_boxes on a reply card) that takes words (not closed), with a session to take them.
-          // A task below's card answers a letter by the letter's own buttons, no field (PoppedThreadCard.tsx ThreadLetterAnswer).
-          const below = way === 'below' || way === 'belowGreyed'
-          const cardField = combo.threads_box_input && combo.threads_card_boxes && combo.threads_reply_is_card && shape !== 'closed' && !BARE_WAYS.has(way) && !(below && shape === 'letter')
-          const w = wrongOf(p, cardField, needsHim && way === 'heldAbove')
+          const cardField = combo.threads_box_input && combo.threads_card_boxes && combo.threads_reply_is_card && shape !== 'closed' && !BARE_WAYS.has(way)
+          const w = wrongOf(p, cardField, needsHim && way === 'heldAbove', needsHim)
           if (w) wrong.push(`${shape} / ${way}: ${w} (${JSON.stringify(p)})`)
           await act(async () => { root!.render(null) })
         }
@@ -275,8 +285,8 @@ export function defineOneReplyPlaceWalk(extra: keyof typeof EXTRAS): void {
 export function defineOneReplyPlaceCards(): void {
   describe('the one place to reply on a card', () => {
     // 2026-12-19, QA on a needs card: an answer box's Follow up field and the decision's field both drew.
-    // Every box mix has ONE field he can type in, the card's at its end: beside a decision its send files
-    // under the decision, else under the newest box (card-field-target.ts sendTargetOf, thread-card-field.tsx).
+    // Every box mix has ONE field he can type in: the decision's own answer, else the card's at its end, whose
+    // send files under the newest box (card-field-target.ts sendTargetOf, thread-card-field.tsx).
     it.each([
       ['needsAnswer', 'answer', true], ['needsWaiting', 'waiting', true], ['needsUpdate', 'update', true], ['needsSeveral', 'answer', true],
       ['answer', 'answer', false], ['several', 'answer', false], ['twoAnswers', 'answer', false],
@@ -287,15 +297,16 @@ export function defineOneReplyPlaceCards(): void {
       expect(p.kinds, 'the mix is drawn').toContain(kind)
       expect(p.decision).toBe(decision)
       expect(p.fields, JSON.stringify(p)).toBe(1)
-      expect(p.cardField, 'the card\'s one field').toBe(1)
+      expect(p.cardField, 'the card\'s one field, on a card that asks him nothing').toBe(decision ? 0 : 1)
       const card = host.querySelector('[data-testid="org-thread"]')!
       const field = fieldsIn(card)[0]!
+      if (decision) { expect(field, 'the last of the options, in the decision\'s box').toBe(ownAnswer()); return }
       expect(field.closest('[data-testid="org-thread-entry"]'), 'in no box').toBeNull()
       // Drawn after the boxes, at the card's end.
       const ground = card.querySelector('[data-testid="org-thread-boxes"]')!
       expect(ground.compareDocumentPosition(field) & 4, 'after its last box').toBe(4)
       const newest = inside(host, '[data-testid="org-thread-boxes"] > ol.org-thread-boxes > [data-testid="org-thread-entry"]:not([data-kind="decision"])').at(-1)
-      expect(p.filesUnder).toBe(decision ? 'decision' : newest?.getAttribute('data-entry'))
+      expect(p.filesUnder).toBe(newest?.getAttribute('data-entry'))
     })
 
     // The chat card itself and a task's own Threads pane are rendered in thread-card-one-reply-place-surfaces.test.ts.
@@ -317,10 +328,14 @@ export function defineOneReplyPlaceCards(): void {
       await act(async () => { set!.call(el, text); el.dispatchEvent(new w.Event('input', { bubbles: true })) })
     }
     const cardField = () => host.querySelector<HTMLTextAreaElement>('.org-thread-follow.is-card-field textarea')
+    /** His own answer, the last of the decision's options. */
+    const ownAnswer = () => inside(host, '[data-kind="decision"] [data-testid="org-thread-decision-answer"] textarea')[0] as HTMLTextAreaElement | undefined ?? null
+    /** Words for a question asked no more: a field of their own under the card (thread-box-reply.tsx WordsAtEnd). */
+    const leftField = () => host.querySelector<HTMLTextAreaElement>('[data-testid="org-thread-box-reply-field"] textarea')
     const filesUnder = () => host.querySelector('.org-thread-follow.is-card-field')?.getAttribute('data-files-under')
-    const send = async () => {
+    const send = async (from: Element = cardField()!) => {
       const w = window as unknown as { Event: typeof Event }
-      const key = host.querySelector<HTMLElement>('.org-thread-follow.is-card-field [data-testid="org-thread-follow-send"]')!
+      const key = from.closest('.org-thread-follow')!.querySelector<HTMLElement>('[data-testid$="-send"]')!
       await act(async () => { key.dispatchEvent(new w.Event('click', { bubbles: true })) })
       await act(async () => { await Promise.resolve() })
     }
@@ -360,44 +375,46 @@ export function defineOneReplyPlaceCards(): void {
       expect(sent[0]!.re, 'under the newest box').toBe(newest.getAttribute('data-ack-id'))
     })
 
-    it('he picks an option, then types in the stay: the card\'s one field stays usable, and his words follow up the newest box (review r1 A2)', async () => {
+    it('he picks an option, then has more to say in the stay: the decision\'s Reply is his place, and no field comes in at the card\'s end (review r1 A2)', async () => {
       allOn()
       const sent: Array<{ text: string; re?: string }> = []
       const follow: Follow = async (_id, text, _images, box) => { sent.push({ text, ...(box ? { re: box.re } : {}) }); return true }
       const t = threadOf('needsAnswer', 'list')
-      // Before his choice its send answers the decision.
       await render(t, 'needsAnswer', 'list', NO_STAYS, follow)
-      expect(filesUnder()).toBe('decision')
-      const field = cardField()!
-      // His choice holds the card greyed for the stay: the same field, still his to type in.
+      expect(ownAnswer(), 'his own answer, the last of the options').toBeTruthy()
+      expect(cardField()).toBeNull()
+      // His choice holds the card greyed for the stay.
       await render(t, 'needsAnswer', 'list', stayChose(NO_STAYS, t as never, NOW, 'Chose Mulch now', false), follow)
-      expect(cardField(), 'the same field in the stay').toBe(field)
       const p = placesOf()!
-      expect(wrongOf(p, true), JSON.stringify(p)).toBeNull()
-      expect(p.fields).toBe(1)
-      const answer = inside(host, '[data-testid="org-thread-entry"]:not([data-kind="decision"])').at(-1)!
-      expect(filesUnder(), 'the decision is answered: his words follow up the newest box').toBe(answer.getAttribute('data-entry'))
-      field.focus()
+      expect(wrongOf(p, true, true, true), JSON.stringify(p)).toBeNull()
+      expect(cardField(), 'nothing under his press moves').toBeNull()
+      const key = host.querySelector('[data-kind="decision"] [data-testid="org-thread-box-reply"]')!
+      await act(async () => { key.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+      const field = host.querySelector<HTMLTextAreaElement>('[data-kind="decision"] [data-testid="org-thread-box-reply-field"] textarea')!
       await typeIn(field, 'Water it in after?')
-      await send()
-      expect(sent.map((x) => x.text)).toEqual(['Water it in after?'])
+      const press = field.closest('[data-testid="org-thread-box-reply-field"]')!.querySelector('[data-testid="org-thread-box-follow-send"]')!
+      await act(async () => { press.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+      await vi.waitFor(() => expect(sent.map((x) => x.text)).toEqual(['Water it in after?']))
       expect(sent[0]!.re, 'filed under a box, not as an answer to the decision').toBeTruthy()
     })
 
     it('words an earlier version left under a box\'s or the decision\'s own key come into the card\'s one field, once', async () => {
       allOn()
       const box = (SHAPES.answer!.thread.messages as Array<{ id: string }>)[0]!.id
-      for (const [k, words] of [[decisionDraftKey(ID), ''], [boxDraftKey(ID, box), 'Three centimetres?'], [cardDraftKey(ID), '']] as const) writeDraft(k, words)
+      for (const [k, words] of [[boxDraftKey(ID, box), 'Three centimetres?'], [cardDraftKey(ID), '']] as const) writeDraft(k, words)
       await draw('answer', 'list')
       expect(readDraft(cardDraftKey(ID)), 'in the card\'s key').toBe('Three centimetres?')
       expect(readDraft(boxDraftKey(ID, box)), 'gone from the box\'s').toBe('')
-      // Words of the card's own stay: nothing is written over them.
+      // Words of the card's own stay: nothing is written over them, not even his answer to a question that is no longer asked.
       await act(async () => { root!.render(null) })
-      writeDraft(decisionDraftKey(ID), 'Mulch the hedge too?')
+      // One an earlier version kept for a question it did not name stands in a field of its own.
+      const left = `draft:thread-follow:${ID}:decision`
+      writeDraft(left, 'Mulch the hedge too?')
       await draw('answer', 'list')
       expect(readDraft(cardDraftKey(ID))).toBe('Three centimetres?')
-      expect(readDraft(decisionDraftKey(ID))).toBe('Mulch the hedge too?')
-      for (const k of [cardDraftKey(ID), boxDraftKey(ID, box), decisionDraftKey(ID)]) writeDraft(k, '')
+      expect(leftField()?.value).toBe('Mulch the hedge too?')
+      await act(async () => { root!.render(null) })
+      for (const k of [cardDraftKey(ID), cardTargetKey(ID), boxDraftKey(ID, box), left]) writeDraft(k, '')
     })
 
     // 2026-12-20, review r2 finding 1: where his words go is fixed at his first keystroke (card-field-target.ts), and a quiet line says it.
@@ -420,7 +437,7 @@ export function defineOneReplyPlaceCards(): void {
       await render({ ...threadOf('needsAnswer', 'list'), updatedAt: at(1) }, 'needsAnswer', 'list', NO_STAYS, recorder(sent))
       expect(cardField(), 'the same field').toBe(field)
       expect(host.querySelector('[data-testid="org-thread-decision-answer"]'), 'the decision is drawn').toBeTruthy()
-      expect(filesUnder(), 'still a reply, never the answer').not.toBe('decision')
+      expect(ownAnswer()?.value, 'and its own answer is empty').toBe('')
       expect(targetLine()).toBe(REPLY_LINE)
       await send()
       expect(sent.map((x) => x.text)).toEqual(['Pine bark around the hedge too?'])
@@ -437,17 +454,16 @@ export function defineOneReplyPlaceCards(): void {
       const sent: Sent[] = []
       const t = threadOf('needsAnswer', 'list')
       await render(t, 'needsAnswer', 'list', NO_STAYS, recorder(sent))
-      const field = cardField()!
-      expect(filesUnder()).toBe('decision')
+      const field = ownAnswer()!
       field.focus()
       await typeIn(field, 'Mulch now, but keep it off the stems')
-      expect(targetLine()).toMatch(/^Answers: Mulch the roses now/)
-      expect(JSON.parse(readDraft(cardTargetKey(ID))), 'the lock beside his draft').toMatchObject({ to: 'decision' })
       // He answers it in the Inbox meanwhile: the card holds no decision any more.
       await render({ ...threadOf('answer', 'list'), updatedAt: at(1) }, 'answer', 'list', NO_STAYS, recorder(sent))
-      expect(cardField(), 'the same field').toBe(field)
+      expect(leftField()?.value, 'his last letters too').toBe('Mulch now, but keep it off the stems')
+      expect(document.activeElement, 'his caret goes with them').toBe(leftField())
+      expect(cardField()?.value, 'the card\'s own field, for anything else').toBe('')
       expect(targetLine()).toBe(GONE_LINE)
-      await send()
+      await send(leftField()!)
       expect(sent.map((x) => x.text)).toEqual(['Mulch now, but keep it off the stems'])
       expect(sent[0]!.box?.re, 'a reply under the newest box').toBeTruthy()
     })
@@ -457,48 +473,46 @@ export function defineOneReplyPlaceCards(): void {
       const sent: Sent[] = []
       const t = threadOf('needsAnswer', 'list')
       await render(t, 'needsAnswer', 'list', NO_STAYS, recorder(sent))
-      const field = cardField()!
+      const field = ownAnswer()!
       field.focus()
       await typeIn(field, 'After the rain')
       await render({ ...t, ask: 'Prune the hedge now or in March?', updatedAt: at(1) }, 'needsAnswer', 'list', NO_STAYS, recorder(sent))
+      expect(ownAnswer()?.value, 'the new question\'s own answer is empty').toBe('')
+      expect(leftField()?.value).toBe('After the rain')
+      expect(document.activeElement).toBe(leftField())
+      expect(cardField(), 'no third field').toBeNull()
       expect(targetLine()).toBe(GONE_LINE)
-      await send()
+      await send(leftField()!)
       expect(sent[0]!.box?.re, 'a reply, never an answer to the new question').toBeTruthy()
     })
 
-    it('in the stay after his choice a reply files under the box as drawn (its picture held above), never the model\'s newer copy (review r2 finding 5)', async () => {
-      allOn()
-      const sent: Sent[] = []
-      const t = threadOf('needsAnswer', 'heldAbove')
-      const stays = stayChose(NO_STAYS, t as never, NOW, 'Chose Mulch now', false)
-      await render(t, 'needsAnswer', 'heldAbove', stays, recorder(sent))
-      const was = (t.messages as Array<{ answer?: { at: string } }>).find((m) => m.answer)!.answer!.at
-      // The answer above the decision is filed anew during the stay: new words and a new time.
-      const messages = (t.messages as Array<{ answer?: { text: string; at: string } }>).map((m) => (m.answer ? { ...m, answer: { ...m.answer, text: `${m.answer.text} Water it in after.`, at: at(1) } } : m))
-      await render({ ...t, messages, updatedAt: at(1) }, 'needsAnswer', 'heldAbove', stays, recorder(sent))
-      const field = cardField()!
-      field.focus()
-      await typeIn(field, 'How deep around the stems?')
-      await send()
-      expect(sent.map((x) => x.text)).toEqual(['How deep around the stems?'])
-      expect(sent[0]!.box?.at, 'read as the box he sees: its picture\'s answer').toBe(was)
+    it('words he began for the question elsewhere are in its own answer: in the Inbox (its own key), at the card\'s end or in its Reply (an earlier version)', async () => {
+      const lock = { to: 'decision', id: `ask:${ASK_ID}`, ask: ASK, question: ASK }
+      const box = `draft:thread-follow:${ID}:reply`
+      for (const [from, beside] of [[`draft:ask-reply:${SESSION}:${ASK_ID}`, ''], [cardDraftKey(ID), cardTargetKey(ID)], ['reply', 'for']] as const) {
+        allOn()
+        await draw('held', 'list')
+        const key = from === 'reply' ? `${box}:${host.querySelector<HTMLElement>('[data-kind="decision"]')!.dataset.entry}` : from
+        const of = from === 'reply' ? host.querySelector('[data-kind="decision"]')!.getAttribute('data-entry') : ''
+        await act(async () => { root!.render(null) })
+        if (beside) writeDraft(beside === 'for' ? `${key}:for` : beside, JSON.stringify(lock))
+        writeDraft(key, 'Mulch now, the rain can wait')
+        await draw('held', 'list')
+        await vi.waitFor(() => expect(ownAnswer()?.value, `${from} ${of}`).toBe('Mulch now, the rain can wait'))
+        expect(inside(host, 'textarea').map((x) => x.getAttribute('data-draft-key')), `${from}: in one place`).toHaveLength(1)
+        await act(async () => { root!.render(null) })
+        for (const k of [key, `draft:ask-reply:${SESSION}:${ASK_ID}`, cardDraftKey(ID), cardTargetKey(ID)]) writeDraft(k, '')
+      }
     })
 
-    it('a reply he began for the held ask in the Inbox comes into the card\'s one field once, aimed at that ask (review r2 finding 8)', async () => {
+    it('a reply he left in the card\'s own field stays in sight beside a question, and is never its answer', async () => {
       allOn()
-      const askKey = `draft:ask-reply:${SESSION}:${ASK_ID}`
-      writeDraft(askKey, 'Mulch now, the rain can wait')
-      await draw('held', 'list')
-      expect(readDraft(cardDraftKey(ID)), 'in the card\'s key').toBe('Mulch now, the rain can wait')
-      expect(readDraft(askKey), 'gone from the Inbox\'s, so it shows once').toBe('')
-      expect(JSON.parse(readDraft(cardTargetKey(ID))), 'aimed at the ask it was begun for').toMatchObject({ to: 'decision', id: `ask:${ASK_ID}` })
-      // The card's own words stay its own: nothing begun elsewhere is written over them.
-      await act(async () => { root!.render(null) })
-      writeDraft(askKey, 'After the rain')
-      await draw('held', 'list')
-      expect(readDraft(cardDraftKey(ID))).toBe('Mulch now, the rain can wait')
-      expect(readDraft(askKey)).toBe('After the rain')
-      for (const k of [cardDraftKey(ID), askKey, cardTargetKey(ID)]) writeDraft(k, '')
+      writeDraft(cardTargetKey(ID), JSON.stringify({ to: 'reply' }))
+      writeDraft(cardDraftKey(ID), 'Is there any bark left?')
+      await draw('needsAnswer', 'list')
+      expect(cardField()?.value).toBe('Is there any bark left?')
+      expect(ownAnswer()?.value).toBe('')
+      for (const k of [cardDraftKey(ID), cardTargetKey(ID)]) writeDraft(k, '')
     })
 
     it('the stay\'s sheets still hide and bring back what the walk reads as hidden and shown (stayHides)', async () => {

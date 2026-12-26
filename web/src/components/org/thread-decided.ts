@@ -20,6 +20,7 @@ import { standsIn } from '../../../../src/core/org/thread-text-stands';
 import { DECISION_BOX, answersDecision, type Stay } from './ack-stay';
 import type { AckStaysStore } from './ack-stay-store';
 import { besideDecided } from './beside-decided';
+import { asAsked, asksHim } from './kept-question';
 import { typedIn, type StaySent } from './stay-sent';
 import type { CardBox } from './thread-card-boxes-model';
 import type { DecisionParts } from './thread-decision-box';
@@ -51,11 +52,11 @@ export const isPast = (p: Placed | undefined): boolean => !!p?.decided && !p.liv
 /** Of each list, by the drawn card's own id (useLeaveCard.ts ThreadCardId). */
 const KEPT = new WeakMap<AckStaysStore, Map<string, Decided[]>>();
 
-/** The question a thread asks, told from every other one it asks. */
-const questionOf = (t: OrgThread): string => JSON.stringify([t.askId ?? null, t.ask_id ?? null, t.heldAsk?.id ?? null, t.needsAt ?? null, t.ask ?? null]);
+/** The question a thread asks, one it keeps open too, told from every other one it asks. */
+const questionOf = (of: OrgThread): string => { const t = asAsked(of); return JSON.stringify([t.askId ?? null, t.ask_id ?? null, t.heldAsk?.id ?? null, t.needsAt ?? null, t.ask ?? null]); };
 
 /** The thread asks him another question than the one `s` answers. Pure. */
-export const asksAnew = (s: Stay | undefined, t: OrgThread): boolean => answersDecision(s) && t.state === 'needs' && !t.closed && questionOf(t) !== questionOf(s!.row);
+export const asksAnew = (s: Stay | undefined, t: OrgThread): boolean => answersDecision(s) && asksHim(t) && !t.closed && questionOf(t) !== questionOf(s!.row);
 
 /** A decision he answered stands on the drawn card `card` of the list `store`: words he left in its Reply are still in sight there. */
 export const decidedStands = (store: AckStaysStore, card: string | undefined): boolean => !!card && !!KEPT.get(store)?.get(card)?.length;
@@ -129,7 +130,7 @@ export function placeDecided(store: AckStaysStore, card: string, t: OrgThread, s
     if (stay!.sent) now.typed = typedIn(stay!.sent);
   }
   // Refused: the thread asks him that same question, and nothing of his answers it.
-  const asks = !said && t.state === 'needs' && !t.closed ? questionOf(t) : null;
+  const asks = !said && asksHim(t) && !t.closed ? questionOf(t) : null;
   const shown = kept.filter((d) => questionOf(d.row) !== asks);
   const open = drawn.find((b) => b.kind === 'decision' && !now);
   let out: Placed[] = drawn.flatMap((b) => besideDecided(b, shown, t)).flatMap((b) => (b.kind !== 'decision' ? [{ place: b.key, b }] : now ? [] : [{ place: place(shown.length), b }]));

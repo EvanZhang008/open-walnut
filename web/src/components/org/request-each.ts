@@ -13,6 +13,7 @@ import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
 import { saysSummary, STATUS5_WORDS, type MessageStatus5, type Status5, type Status5Thread } from '../../../../src/core/org/thread-status5';
 import { replyStatusOf } from './conversation-status';
 import { asksNow, endedOf, endedWord, type Ended } from './decision-ended';
+import { askedAs } from './kept-question';
 import { within } from './request-more-answers';
 import { ownPart } from './request-runs';
 import { REPLIED_WORD } from './stay-words';
@@ -62,6 +63,17 @@ function heldBy(t: OrgThread): Held {
   return { holders, readAs };
 }
 
+/** The question that still stands which the piece `p` of box `b` says (request-decided.ts withQuestionAtHome), and the message it was put under; none: it is no such piece. */
+function standsIn(b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'asks'>, t: OrgThread, holders: readonly Holds[]): { r: ThreadReply; under: string } | undefined {
+  const words = flat(ownPart(p.text ?? ''));
+  return p.asks && holders.flatMap((m) => (m.replies ?? []).filter((r) => (m.id === POST || b.messages.some((x) => x.id === m.id)) && asksNow(r, m.replies!, t) && flat(ownPart(r.text).trim() || (r.ask ?? '')) === words).map((r) => ({ r, under: m.id }))).at(-1);
+}
+/** The thread as it asks the question the piece `p` of box `b` says; none: it says no question that stands. */
+export function askedIn(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'asks'>): OrgThread | undefined {
+  const x = p.asks && standsIn(b, p, t, heldBy(t).holders);
+  return x ? askedAs(t, x.r, x.under) : undefined;
+}
+
 /** The piece `p` of box `b` (its own words, or one beside them) as the thread's replies have it. */
 export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'at' | 'live' | 'asks' | 'none'>): Each {
   const served = (t as { status5?: Status5 }).status5?.messages;
@@ -69,9 +81,9 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const words = ownPart(p.text);
   const mine = new Set(b.messages.map((m) => m.id));
   const { holders, readAs } = heldBy(t);
-  // The question he is asked, on a card with no box for it (request-decided.ts withQuestionAtHome): a message that needs him, and none he acknowledges.
-  const stands = p.asks && holders.flatMap((m) => (m.replies ?? []).filter((r) => (mine.has(m.id) || m.id === POST) && asksNow(r, m.replies!, t) && flat(ownPart(r.text).trim() || (r.ask ?? '')) === flat(words))).at(-1);
-  if (stands) return { status: replyStatusOf(t as Parameters<typeof replyStatusOf>[0], stands, true), acks: [] };
+  // The question he is asked, on a card with no box for it: a message that needs him, and none he acknowledges.
+  const stands = standsIn(b, p, t, holders);
+  if (stands) return { status: replyStatusOf(t as Parameters<typeof replyStatusOf>[0], stands.r, true), acks: [] };
   // Every message has a status (2026-12-25, the user: "should every message not have a status?"). Not the question that
   // stands, which its own box asks.
   const of = holders.flatMap((m) => (m.replies ?? []).filter((r) => r.name && !asksNow(r, m.replies!, t)).map((r) => ({ m, r })));

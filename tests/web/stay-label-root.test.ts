@@ -32,7 +32,7 @@ const drawn = (inner: unknown, keys = true): string => {
 }
 const label = () => h(DecisionStayLabel as never, { threadId: POTS.id } as never)
 const box = (o: { inField?: true } = {}) => h('ul', null, h(DecisionBox as never, {
-  parts: o.inField ? { controls: h(HeldField as never, { threadId: POTS.id, field: h('textarea', { 'data-testid': 'garden-field' }) } as never), stayInField: true } : { controls: h('button', { type: 'button' }, 'Clay pots') },
+  parts: o.inField ? { controls: h(HeldField as never, { t: { id: POTS.id, messages: [] }, field: h('textarea', { 'data-testid': 'garden-field' }) } as never), stayInField: true } : { controls: h('button', { type: 'button' }, 'Clay pots') },
   stay: { attrs: {}, label: label() },
 } as never))
 const labels = (html: string) => html.split('data-testid="thread-ack-stay-label"').length - 1

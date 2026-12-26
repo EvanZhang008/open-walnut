@@ -308,7 +308,7 @@ async function chooseAndHold(page: Page, request: import('@playwright/test').API
   const decision = card.locator('[data-testid="org-thread-entry"][data-kind="decision"]')
   await expect(decision).toBeVisible({ timeout: 30_000 })
   if (act.kind === 'typed') {
-    await decision.getByTestId('org-thread-popped-input').click()
+    await decision.getByTestId('org-thread-follow-input').click()
     await page.keyboard.type(act.words, { delay: 10 })
   }
   await framesDrawn(page, 6)
@@ -318,7 +318,7 @@ async function chooseAndHold(page: Page, request: import('@playwright/test').API
   if (stills) await still(page, `${stills}-before`)
   const read = page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === `/api/v1/tasks/${ids.lead}/threads` && r.ok(), { timeout: 60_000 })
   if (act.kind === 'option') await decision.getByTestId('org-answer-option').filter({ hasText: act.label }).click()
-  else await decision.getByTestId('org-thread-popped-send').click()
+  else await decision.getByTestId('org-thread-follow-send').click()
   // The server filed it: the thread waits on him no more.
   await expect.poll(async () => (await rowOf(request, id, node))?.state ?? '', { timeout: 30_000 }).not.toBe('needs')
   heldPlace('two seconds after the server filed it', before, await framesOfCard(page, sel), 0)

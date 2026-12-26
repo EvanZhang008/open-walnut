@@ -195,6 +195,8 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
   'web/src/components/org/RequestCard.tsx': {
     Asked: card('a part of the Request\'s conversation that is one box\'s, by time: all of them in one card, which greys in place'),
     Responses: card('what was said to him in that part: by the stored replies, never by an acknowledge'),
+    Asks: card('the answer of a question that stands in its Request: by the stored question, never by an acknowledge'),
+    KeptAnswer: card('the same, once the thread has that question'),
     RequestAsked: card('one message of his, in its place by time: by the stored message'),
     Fragment: card('a short word of his over a decision with the answers said after it (MessagesOver): one for each stored word of his, by time, never by an acknowledge'),
     LiveWhen: card('when a message was said, or that it is being written: by the message and the stream'),

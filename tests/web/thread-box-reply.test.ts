@@ -194,15 +194,15 @@ describe('every drawn box has a Reply', () => {
     for (const box of boxes()) {
       const at = `${box.dataset.kind} ${box.dataset.entry}`
       const keys = keysOf(box)
+      // A decision that waits: his own answer is the last of its options, and there is no second way to give it.
+      if (box.dataset.kind === 'decision') { expect(keys, at).toEqual([]); expect(box.querySelectorAll('textarea').length, at).toBe(1); continue }
       expect(keys.map((k) => k.textContent), at).toEqual(['Reply'])
       expect(keys[0]!.closest('.org-thread-box-end'), `${at}: in its foot`).toBeTruthy()
       await press(keys[0]!)
       const field = document.activeElement as HTMLTextAreaElement
       expect(field.localName, `${at}: a field has the focus`).toBe('textarea')
       expect(box.querySelectorAll('textarea').length, `${at}: never two fields`).toBeLessThanOrEqual(1)
-      // Its own field, in it: the decision's where its box draws that one already.
-      expect(box.contains(field), `${at}: the field is in its own message`).toBe(true)
-      if (field !== own(box)) expect(box.dataset.kind, `${at}: the decision's own field`).toBe('decision')
+      expect(field, `${at}: the field is in its own message`).toBe(own(box))
     }
   })
 
@@ -238,17 +238,6 @@ describe('a reply from a box while the card waits on his decision', () => {
     }
   })
 
-  it('with the keys at the bottom (threads_keys_below) the decision\'s Reply opens a field in its own message, as every other one does', async () => {
-    flags.threads_keys_below = true
-    for (const which of CARDS) {
-      await draw(which, STATUSES.decide)
-      const box = boxes().find((b) => b.dataset.kind === 'decision')!
-      await press(keysOf(box)[0]!)
-      expect(box.querySelectorAll('textarea'), which).toHaveLength(1)
-      expect(document.activeElement, which).toBe(box.querySelector('textarea'))
-    }
-  })
-
   // 2026-12-23: he sent and typed on; the send's focus was on the key, and his next letter was lost there.
   it.each([['while it is on its way', false], ['once its field closed', true]] as const)('he types on right after his send, %s: into this box\'s Reply again, never the decision\'s field', async (_when, closed) => {
     const rects = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, 'getClientRects')
@@ -274,44 +263,6 @@ describe('a reply from a box while the card waits on his decision', () => {
       if (rects) Object.defineProperty(window.HTMLElement.prototype, 'getClientRects', rects)
       else delete (window.HTMLElement.prototype as unknown as Record<string, unknown>).getClientRects
     }
-  })
-
-  it('he answers the decision from its own Reply and sends more before that is taken: one answer, the rest a reply to its box', async () => {
-    flags.threads_keys_below = true
-    await draw(CARDS[0], STATUSES.decide)
-    const field = () => own(boxes().find((b) => b.dataset.kind === 'decision')!)!
-    const enter = () => field().closest('[data-testid="org-thread-box-reply-field"]')!.querySelector('[data-testid="org-thread-box-follow-send"]')!
-    await press(keysOf(boxes().find((b) => b.dataset.kind === 'decision')!)[0]!)
-    let take = () => {}
-    taken = new Promise<void>((r) => { take = r })
-    try {
-      await type(field(), 'After the rain.')
-      await press(enter())
-      await vi.waitFor(() => expect(sent).toHaveLength(1))
-      await type(field(), 'And bring the rake.')
-      await press(enter())
-      await vi.waitFor(() => expect(sent).toHaveLength(2))
-      // An answer names no box; a reply names the one it is for.
-      expect(sent.map((s) => [s.text, !!s.box])).toEqual([['After the rain.', false], ['And bring the rake.', true]])
-    } finally { taken = null; take(); await act(async () => {}) }
-  })
-
-  // 2026-12-25: By conversation draws the answer his words had by the key the decision has in the List, so its draft opens in the decision's field there.
-  it('words begun as a reply to another box, open again in the decision\'s field, are a reply there too, never its answer', async () => {
-    await draw(CARDS[0], STATUSES.decide)
-    await press(keysOf(boxOf(OLD))[0]!)
-    await type(own(boxOf(OLD))!, 'And for the tulips?')
-    const begun = () => readDraftJson(`${boxReplyDraftKey(ID, OLD)}:for`)
-    await vi.waitFor(() => expect(begun()).toEqual({ to: 'reply' }))
-    const decision = () => boxes().find((b) => b.dataset.kind === 'decision')!
-    const key = boxReplyDraftKey(ID, decision().dataset.entry!)
-    writeDraft(key, 'And for the tulips?')
-    writeDraftJson(`${key}:for`, begun())
-    active = null
-    flags.threads_keys_below = true
-    await draw(CARDS[0], STATUSES.decide)
-    await press(own(decision())!.closest('[data-testid="org-thread-box-reply-field"]')!.querySelector('[data-testid="org-thread-box-follow-send"]')!)
-    await vi.waitFor(() => expect(sent.map((s) => [s.text, !!s.box])).toEqual([['And for the tulips?', true]]))
   })
 
   it('an empty field closes on a second press, the focus back on the key', async () => {

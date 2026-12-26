@@ -11,6 +11,7 @@
 import type { OrgThread } from '@/api/org-threads';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
 import { ACK_STAY_MS, DECISION_BOX, NO_BOXES, localPress, readBase, stayChose, type AckStays, type FiledPress, type Stay } from './ack-stay';
+import { asksHim } from './kept-question';
 import { FOLDED_WORD, SNOOZED_WORD } from './stay-words';
 
 /**
@@ -122,7 +123,7 @@ export function approvalRow(live: OrgThread | undefined, s: Stay | undefined): {
 export const placeOnly = (s: Stay): boolean => !!s.place && !s.whole && !s.said && !s.pending && !s.boxes.size;
 
 /** The stay is his answer to the card's decision: his Snooze and his × hold a card the same way, and answer nothing. Pure. */
-export const answersDecision = (s: Stay | undefined): boolean => !!s?.said && s.row.state === 'needs' && !s.snoozed && !s.folded && !s.gone;
+export const answersDecision = (s: Stay | undefined): boolean => !!s?.said && asksHim(s.row) && !s.snoozed && !s.folded && !s.gone;
 /** Something of what the stay holds is drawn greyed: his press on the card, or, with news on it, the decision he answered (thread-decided.ts). Pure. */
 export const greysSome = (s: Stay): boolean => !placeOnly(s) || !!s.decided;
 /** The decision he answered under `s` stays greyed whatever the stay turns into. Pure. */
