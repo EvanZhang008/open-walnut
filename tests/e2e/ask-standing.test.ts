@@ -232,8 +232,9 @@ describe('another team asks, word for word, what a team already asks', () => {
     await putCard(later.id, needsCard(later.id, b, 'The later asker', 1, { ask }))
     __resetStandingAsks()
     sameAs(null)
-    expect(await pass()).toEqual(paired ? [later.id] : [])
-    if (paired) expect(sent[0]!.text).toContain(`on the card "The first asker" (${a}) of ${`First of ${which}`.slice(0, 40)}`)
+    // Asks of the cases before may be told in the same pass.
+    expect((await pass()).filter((id) => id === later.id || id === first.id)).toEqual(paired ? [later.id] : [])
+    if (paired) expect(sent.find((m) => m.sid === later.sid)!.text).toContain(`on the card "The first asker" (${a}) of ${`First of ${which}`.slice(0, 40)}`)
     await dropCard(first.id, a)
     await dropCard(later.id, b)
   })
