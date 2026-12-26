@@ -23,6 +23,7 @@ import { fileOfParent, type ThreadTree } from '@/utils/thread-tree';
 import { isPendingKey, landingCorrection, landingTarget, needsFallbackJump, type PageLanding } from '@/utils/thread-stack-state';
 import { flashRange } from '@/utils/pin-highlights';
 import { isTypingPlace } from '@/utils/focus-unless-typing';
+import { dropFocus } from '@/utils/composer-caret-keep';
 import { log } from '@/utils/log';
 import { READER_HOLD_INPUTS } from '@/utils/reader-hold-input';
 import { passageRectBack } from '@/components/sessions/release-offscreen-layers';
@@ -208,7 +209,7 @@ export function useThreadLanding(args: UseThreadLandingArgs): void {
       // question map and the outline sit in this box too and stay: theirs is kept.
       const focused = document.activeElement;
       if (!argsRef.current.targetOnly && focused instanceof HTMLElement && el.contains(focused)
-        && focused.closest(LEAVING_ROWS) && !isTypingPlace(focused)) focused.blur();
+        && focused.closest(LEAVING_ROWS) && !isTypingPlace(focused)) dropFocus(focused);
     });
     return () => stack.setCapture(null);
   }, [stack, containerRef, passageOf]);

@@ -107,7 +107,7 @@ describe('the Home list is anchored by hand in every box that scrolls it', () =>
     // What a drawn row is lives beside the hook, in its row pickers (scroll-anchor-rows.ts).
     const rows = fs.readFileSync(path.join(WEB, 'hooks/scroll-anchor-rows.ts'), 'utf8');
     expect(rows).toMatch(/const drawn = [^\n]*el\.isConnected && hasBox\(el\);/);
-    expect(fs.readFileSync(path.join(WEB, 'hooks/scroll-anchor-field.ts'), 'utf8')).toMatch(/const hasBox = \(el: Element\) => el\.getClientRects\(\)\.length > 0;/);
+    expect(fs.readFileSync(path.join(WEB, 'hooks/scroll-anchor-field.ts'), 'utf8')).toMatch(/const hasBox = \(el: Element\) => el\.getClientRects\(\)\.length > 0 && !el\.closest\?\.\('\[data-stays\]'\);/);
     expect(hook).toMatch(/ok: drawn\(held\.el\) && stillInOrder\(held\)/);
   });
 

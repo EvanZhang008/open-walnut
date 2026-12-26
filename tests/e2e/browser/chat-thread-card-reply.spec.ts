@@ -29,6 +29,7 @@ import { markTopAtPress, movedSincePress, pickCards } from './chat-cards-mode-he
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { gateFiles } from './gate-files'
+import { goesOn, wordsBy } from './goes-on-helpers'
 import { sayDirective } from './card-stream-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { THREAD_BOX_CAP } from '../../../src/core/org/box-ref'
@@ -290,8 +291,9 @@ test('Reply: a key first; Enter files his words on the thread and reads the answ
   await expect(drip.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
   await expect(drip.getByTestId('chat-thread-card-ack')).toBeHidden()
   expect(Math.abs((await settledTop(drip)) - topBefore)).toBeLessThanOrEqual(1)
-  await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0, { timeout: 20_000 })
-  await expect(key).toBeFocused()
+  await expect(drip.getByTestId('chat-thread-card-reply-row')).toBeHidden({ timeout: 20_000 })
+  // Out of sight, the field he sent from keeps the focus: he may type on (composer-caret-keep.ts).
+  await expect(fieldOf(drip)).toBeFocused()
   // Filed on the thread, naming the card's box, which his words read.
   await expect.poll(async () => (await stored(request, T.drip))?.messages.find((m) => m.text.includes('CR_REPLY'))?.re ?? '', { timeout: 20_000 }).toBe('description')
   const sent = drip.getByTestId('chat-thread-card-sent')
@@ -554,8 +556,9 @@ async function mostMovedThroughSend(card: Locator): Promise<{ moved: Promise<{ m
     const step = () => {
       most = Math.max(most, Math.abs(el.getBoundingClientRect().top - from))
       const t = performance.now()
-      if (Number.isNaN(closedAt) && !el.querySelector('[data-testid="chat-thread-card-reply-row"]')) closedAt = t
-      if (t >= give || t >= closedAt + 1_500) done({ most, closed: !Number.isNaN(closedAt) })
+      if (Number.isNaN(closedAt) && !el.querySelector('[data-testid="chat-thread-card-reply-row"]:not([hidden], [data-stays])')) closedAt = t
+      // The row is out of sight at his Enter, the focus still in it: 4 s more take in the server's accept and what comes after it.
+      if (t >= give || t >= closedAt + 4_000) done({ most, closed: !Number.isNaN(closedAt) })
       else requestAnimationFrame(step)
     }
     step()
@@ -688,6 +691,23 @@ test('he sends a Reply and types on at once: every letter is in that card\'s Rep
   await expect(fieldOf(fern), 'the send taken: his next words stay').toHaveValue(next)
   await expect(fieldOf(fern)).toBeFocused()
   await shot(page, fern, 'reply-typed-on')
+  // 2026-12-25: an input method's first letter, and words a voice tool puts in, are in the same field too, also once the send is taken.
+  const row = fern.getByTestId('chat-thread-card-reply-row')
+  for (const [n, [way, taken]] of ([['composed', false], ['put in', false], ['composed', true], ['put in', true]] as const).entries()) {
+    const said = `CR_ON_${n} and the pots?`, on = `CR_NEXT_${n} by the wall`
+    await fieldOf(fern).fill(said)
+    const cardTop = await settledTop(fern)
+    await page.keyboard.press('Enter')
+    await expect(row).toBeHidden()
+    if (taken) await expect.poll(async () => (await storedAll(request)).some((x) => x.messages.some((m) => m.text.includes(said))), { timeout: 20_000 }).toBe(true)
+    if (taken) expect(Math.abs((await settledTop(fern)) - cardTop), 'the card stands where it stood').toBeLessThanOrEqual(1)
+    await expect(fieldOf(fern)).toBeFocused()
+    await goesOn(page, way, on)
+    await expect(fieldOf(fern), `${way}, ${taken ? 'taken' : 'at once'}`).toHaveValue(wordsBy(way, on))
+    await expect(fieldOf(fern)).toBeInViewport()
+    // One Reply on its way at a time: the next waits for this one.
+    await expect.poll(async () => (await storedAll(request)).some((x) => x.messages.some((m) => m.text.includes(said))), { timeout: 20_000 }).toBe(true)
+  }
   const lost = await page.evaluate(() => (window as unknown as { __walnutTypingIntegrity: () => { offBox: number; dropped: number } }).__walnutTypingIntegrity())
   expect({ offBox: lost.offBox, dropped: lost.dropped }).toEqual({ offBox: 0, dropped: 0 })
   expect(errors).toEqual([])

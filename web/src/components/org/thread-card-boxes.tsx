@@ -85,8 +85,9 @@ import { DECISION_BOX, placeOnly, pressTook, type Stay } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { repliesIn } from './thread-box-draft';
-import { CardFieldSlotContext, TypesOnContext } from './card-field-slot';
 import { boxesAsking } from './kept-question';
+import { CardFieldSlotContext } from './card-field-slot';
+import { sentFromIn } from '@/utils/composer-caret-keep';
 import { boxFootOf, boxesInTimeOrder, compactCountsOf, compactLineOf, decisionUnder, doneLineOf, readsWithOf, earlierName, earlierNew, earlierNewTitle, loadEarlierName, readByCard, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
@@ -214,15 +215,16 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const under = useMemo(() => decisionUnder(live, t), [live, t]);
   // None while it waits on him: his own answer is the last of its options.
   const taken = useBoxReply(live, { ...b, ...(under ? { under } : {}), ...(decided ? { kind: 'answer' as const } : {}) }, reply), answered = !!useChoiceHeld(t.id) || !!at?.decided;
-  const typesOn = useRef<(() => HTMLTextAreaElement | null) | null>(null);
-  typesOn.current = answered ? taken.typeOn ?? null : null;
+  // He answered in its own field, which greys with it: what he types on with is a reply here, in a field that stands ready before his next key.
+  const root = useRef<HTMLLIElement>(null), { standReady } = taken;
+  useLayoutEffect(() => { if (answered && sentFromIn(root.current)) standReady?.(true); }, [answered, standReady]);
   const below = useKeysBelow(), place = below ? 'end' : 'start';
   // His answer leaves nothing to put aside: the menu's key stays in its place, off, so his Reply beside it stands.
   const hadMenu = useStayHeld(t.id, menuPlaceOf(snooze));
   const stay = { attrs: decided ? STAY_GREYED : { ...greyAttr(grey), ...attrs }, label: <DecisionLabel threadId={t.id} past={decided} place={place} /> };
   // `when`: the time the decision was put to him (`at`), never his message's it answers (`asked`: 2026-12-24).
   // One tree, answered or not: his words in its Reply and his focus in them outlive the moment the thread moves on.
-  return <TypesOnContext.Provider value={reply ? typesOn : null}>{over}<DecisionBox reply={{ ...taken, key: answered ? taken.key : taken.key && REPLY_ROOM, field: answered || taken.keeps ? taken.field : null }} menu={snooze || hadMenu ? <CardBoxMenu label="More for this decision" onShow={null} snooze={snooze} off={snooze ? null : hadMenu} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={over ? null : answers ? <>{lead}{answers}</> : lead} label={says || heads ? null : DECISION_HEAD} when={b.at ? clock(b.at, now) : undefined} status={status} stay={stay} decided={at?.decided && { past: !!decided, typed: decided?.typed, ...(at.decided.pick ? { pick: at.decided.pick } : {}) }} /></TypesOnContext.Provider>;
+  return <>{over}<DecisionBox root={root} reply={{ ...taken, key: answered ? taken.key : taken.key && REPLY_ROOM, field: answered || taken.keeps ? taken.field : null }} menu={snooze || hadMenu ? <CardBoxMenu label="More for this decision" onShow={null} snooze={snooze} off={snooze ? null : hadMenu} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={over ? null : answers ? <>{lead}{answers}</> : lead} label={says || heads ? null : DECISION_HEAD} when={b.at ? clock(b.at, now) : undefined} status={status} stay={stay} decided={at?.decided && { past: !!decided, typed: decided?.typed, ...(at.decided.pick ? { pick: at.decided.pick } : {}) }} /></>;
 }
 
 

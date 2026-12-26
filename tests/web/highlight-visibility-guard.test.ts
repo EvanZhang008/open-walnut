@@ -179,6 +179,8 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/styles/chat-thread-card.css :: .chat-thread-card-seat-room': CONTROL,
   // A decision held greyed by his reply (stay-said.tsx HeldField): the field under his words, its room kept; his words are drawn over it.
   'web/src/styles/thread-stay-field.css :: .thread-stay-under': 'a field kept under the words drawn over it: no painter marks a field',
+  'web/src/styles/thread-stay-field.css :: :is(.is-request > .org-thread-box-reply, .org-thread-box-reply[data-ready], .chat-thread-card-reply-row)[data-stays]': 'the empty field he sent from, or one ready for his next words, out of sight with his focus in it: no painter marks a field',
+  'web/src/styles/thread-stay-field.css :: :is(.org-thread-box-reply[data-stays] > .org-thread-box-field, .chat-thread-card-reply-row[data-stays]) :is(button, a, input, select, [tabindex])': 'the empty field he sent from, out of sight with his focus in it: no painter marks a field',
   // An approval he answered greyed alone in its card (ThreadApprovals.tsx HeldApproval): its Approve and Deny, hidden with their room kept
   // under its label (its "Approve, and stop asking me" stays in sight, off: QA 1215e item 4).
   'web/src/components/approvals/approvals.css :: .approval-thread-box[data-ack-stay-box] .approval-actions > button': CONTROL,

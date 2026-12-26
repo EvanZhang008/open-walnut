@@ -8,7 +8,7 @@
  * Its news is drawn on the card at once (the answer he types on about); only its place waits, and what
  * would take the field away: the card closed, snoozed, placed out of Pending triage, or gone from the
  * rows. It lets go once his caret has left the field, or his words went, for SETTLE_MS: so keys typed
- * straight on after a send are kept too (utils/composer-caret-keep.ts parkAfterSend). A field with no
+ * straight on after a send are kept too (utils/composer-caret-keep.ts sentFrom). A field with no
  * words in it never keeps such a waiting change back. A stay that lets the card go (his Clear all) ends
  * the hold with it, in the same commit, unless his caret stands on words there: held on alone, the card
  * he had sent words from left 2.1 s after his Clear all, which read as the agent's move, and "Moved to

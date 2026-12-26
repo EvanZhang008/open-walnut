@@ -13,7 +13,7 @@
  * this file is the ratchet for it.
  */
 import { describe, it, expect } from 'vitest';
-import { composeRefs, cutSpan, inlineRefs, listInlineRefs, refToken } from '@/components/chat/composer-refs';
+import { composeDraft, composeRefs, cutSpan, inlineRefs, listInlineRefs, refToken } from '@/components/chat/composer-refs';
 import { composerSegments, pillAt } from '@/components/chat/composer-ref-pills';
 
 const TASK = '<task-ref id="t1" label="Fix the thing"/>';
@@ -99,6 +99,20 @@ describe('inlineRefs', () => {
     expect(inlineRefs(composed).body).toBe(first.body);
   });
 });
+
+// 2026-12-26: "Paint the door " kept as "Paint the door": another view drawn as he paused, he typed on, "doortoday".
+describe('composeDraft', () => {
+  it.each(['Paint the door ', ' two spaces before', 'a line\n', 'a tab\t'])('keeps %j to the letter, and so does a box drawn from it', (text) => {
+    const kept = composeDraft(text, new Map())
+    expect(kept).toBe(text)
+    expect(inlineRefs(kept).body).toBe(text)
+  })
+  it('keeps the space after a reference; only blanks are no draft', () => {
+    const { body, table } = inlineRefs(`see ${TASK} `)
+    expect(composeDraft(body, table)).toBe(`see ${TASK} `)
+    expect(composeDraft(' \n ', table)).toBe('')
+  })
+})
 
 describe('composeRefs', () => {
   it('swaps each known token for its tag, where it stands', () => {

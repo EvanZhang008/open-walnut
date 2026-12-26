@@ -38,7 +38,7 @@ import { DecisionChoices, FieldLine, GoesTo, type OnAnswer } from './thread-card
 import { noteOf, useFieldSaid } from './thread-sending';
 import { useFootField } from './card-foot-field';
 import { decisionOf, lockOf, sendTargetOf, targetLineOf } from './card-field-target';
-import { asAsked } from './kept-question';
+import { asAsked, asksHim } from './kept-question';
 import { useFieldLock } from './card-field-lock';
 import type { Task } from '@open-walnut/core';
 import { useOpenTask } from '@/hooks/useOpenTask';
@@ -381,7 +381,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     <CardFieldSlotContext.Provider value={slot}>
     <CardHeadLine.Provider value={headLine}>
     <CardEarlierOpen.Provider value={earlier}>
-    <li ref={fold.cardRef} className={`org-thread is-popped${focused ? ' is-focused' : ''}${keysBelow ? ` ${KEYS_BELOW_CARD}${ids ? ' has-id' : ''}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
+    <li ref={fold.cardRef} className={`org-thread is-popped${focused ? ' is-focused' : ''}${keysBelow ? ` ${KEYS_BELOW_CARD}${ids ? ' has-id' : ''}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={t.state} data-asks={asksHim(t) ? '' : undefined} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
       <AskCardFrame

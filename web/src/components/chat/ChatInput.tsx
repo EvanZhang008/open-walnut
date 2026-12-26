@@ -18,7 +18,7 @@ import { detectSlashCommand } from './slash-trigger';
 import { FileMentionPopup, type FileMentionHandle } from './FileMentionPopup';
 import { MentionPalette, type MentionPaletteHandle } from './MentionPalette';
 import { useRoomAbove } from '@/hooks/useRoomAbove';
-import { composeRefs, inlineRefs, type InlineRefSplit, type RefTable } from './composer-refs';
+import { composeDraft, composeRefs, inlineRefs, type InlineRefSplit, type RefTable } from './composer-refs';
 import { fileRefsIn } from './composer-ref-pills';
 import { useComposerPills } from './useComposerPills';
 import type { NamedSpans } from './composer-ref-pills';
@@ -526,7 +526,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
    */
   const tableRef = useRef<RefTable>(initialDraft.table);
   // The words the box last took from the store (its mount, a new key): untouched while it shows them.
-  const loadedRef = useRef(composeRefs(initialDraft.body, initialDraft.table));
+  const loadedRef = useRef(composeDraft(initialDraft.body, initialDraft.table));
   // Mounted: a send that settles after its box went has no box to restore into (its send news does it).
   const aliveRef = useRef(true);
   useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
@@ -718,7 +718,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       // A popout window is not reopened after it goes away, so its own key is not read again.
       if (detail.scope === 'leave' && window.location.pathname === '/popout') return;
       try {
-        const text = composeRefs(el.value, tableRef.current);
+        const text = composeDraft(el.value, tableRef.current);
         if (!text.trim() || isSentDraftCopy(key, text, typedMarkRef.current)) return;
         if (readDraft(key) !== text) { writeDraft(key, text, { own: true }); noteDraftWrite(); }
         // A write storage refused (quota) is no claim: the text still counts as unsaved.
@@ -836,11 +836,11 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     // The store changed between the box's read and this subscription (a send settled while the
     // box mounted in place of the one that sent it): an untouched box shows what it holds now.
     const now = shownDraft(draftKey);
-    const shown = composeRefs(valueRef.current, tableRef.current);
+    const shown = composeDraft(valueRef.current, tableRef.current);
     if (!pendingDraftRef.current && shown === loadedRef.current && now !== shown) { loadedRef.current = now; applyText(now, { keepRefs: false }); }
     return subscribeDraft(draftKey, (remote) => {
       if (pendingDraftRef.current || document.activeElement === textareaRef.current) return;
-      if (remote === composeRefs(valueRef.current, tableRef.current)) return;
+      if (remote === composeDraft(valueRef.current, tableRef.current)) return;
       applyText(remote, { keepRefs: false });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -849,7 +849,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   // A send from any box of this draft settled (drafts.ts onDraftSendNews); the sender settles itself.
   useEffect(() => onDraftSendNews((n) => {
     if (n.from === keeperRef.current || n.key !== draftKeyRef.current) return;
-    const shown = composeRefs(valueRef.current, tableRef.current);
+    const shown = composeDraft(valueRef.current, tableRef.current);
     // A Retry of restored words (drafts.ts settleRetriedDraft) settles them whatever this box owes.
     const retry = n.since === Number.POSITIVE_INFINITY;
     // Typed in since the send: the box holds the person's own words, which stay (a refused send
@@ -909,7 +909,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     // so it lands as an inline `@[label]` token. 'replace' throws the typed text
     // away, and its reference table with it.
     const split = applyText(next, { keepRefs: prefillMode !== 'replace' });
-    const composed = composeRefs(split.body, split.table);
+    const composed = composeDraft(split.body, split.table);
     // Persist immediately (don't rely on the later-declared debounced saveDraft),
     // and drop a save still owed for the text this replaces: written later, it
     // would put the old text back in storage.
@@ -1252,7 +1252,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   /** Persist the draft in its composed form (tags in place of the tokens): ONE
    *  key, and it comes back as the same tokens on the next mount. */
   const saveComposed = useCallback((body: string, table: RefTable = tableRef.current) => {
-    saveDraft(composeRefs(body, table));
+    saveDraft(composeDraft(body, table));
   }, [saveDraft]);
 
   const clearDraft = useCallback(() => {
@@ -1309,7 +1309,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     // Words typed for the next message while this one was on its way stay: the
     // failed words go back in front of them, never over them (in this box, or in
     // another box of the key, `held`: the stored draft as the refusal came).
-    const typed = composeRefs(valueRef.current, tableRef.current);
+    const typed = composeDraft(valueRef.current, tableRef.current);
     const kept = typed.trim() ? typed : (held ?? '');
     if (kept.trim()) {
       text = refusedInFront(text, kept);

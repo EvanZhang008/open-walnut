@@ -288,7 +288,7 @@ test('his Reply greys the card at his Enter; nothing moves at the server\'s acce
   await shot(page, hist, drip, 'pending-1280')
   // The server's accept: the wait line, drawn only once it took the send.
   await expect(drip.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS, { timeout: 30_000 })
-  await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0, { timeout: 10_000 })
+  await expect(drip.getByTestId('chat-thread-card-reply-row')).toBeHidden({ timeout: 10_000 })
   await page.waitForTimeout(1_500)
   await saidOnce()
   const { frames, enter, from } = await s.stop()

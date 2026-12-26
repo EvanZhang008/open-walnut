@@ -9,6 +9,7 @@
  */
 import { forwardRef, useEffect, useRef, type ReactNode } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { dropFocus } from '@/utils/composer-caret-keep';
 import '@/styles/scroll-jump.css';
 
 const ARROW_DOWN = (
@@ -30,7 +31,7 @@ function releaseFocus(btn: HTMLElement | null): void {
   // The scroller it jumps is where the reader is: focus goes there when it can take it.
   const scroller = btn.parentElement;
   if (scroller && scroller.tabIndex >= 0) scroller.focus({ preventScroll: true });
-  else btn.blur();
+  else dropFocus(btn);
 }
 
 export interface ScrollToBottomButtonProps {

@@ -30,6 +30,7 @@ import {
 } from '@/keyboard/shortcuts';
 import { commandAt } from '@/keyboard/shortcut-overrides';
 import { setHeldHints } from '@/keyboard/held-hints';
+import { dropFocus } from '@/utils/composer-caret-keep';
 
 const HINT_DELAY_MS = 350;
 const COLUMN = '.main-page-session-column[data-column-id]';
@@ -212,7 +213,7 @@ export function carryTypingToNextBox(closingColumnId: string): void {
   if (typeof document === 'undefined') return;
   const active = document.activeElement as HTMLElement | null;
   const from = active?.closest(COLUMN) && isText(active) ? active : null;
-  from?.blur();
+  dropFocus(from);
   const kept: string[] = [];
   /** The box the keys came from: itself, or its column's composer drawn anew since (a refused
    *  completion re-renders it). */

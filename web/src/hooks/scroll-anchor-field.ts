@@ -6,7 +6,8 @@
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { ANCHOR_SLOP_PX } from './scroll-anchor';
 
-export const hasBox = (el: Element) => el.getClientRects().length > 0;
+/** Drawn for him to see. Not a field that keeps his focus out of sight after a send (styles/thread-stay-field.css): the list went 341 px after one (2026-12-26). */
+export const hasBox = (el: Element) => el.getClientRects().length > 0 && !el.closest?.('[data-stays]');
 
 /** The field a part is, or null: a part with a textarea and no part inside it (a box around his field is none). */
 export const fieldOf = (part: Element, parts: string): HTMLTextAreaElement | null => (part.querySelector(parts) ? null : part.querySelector('textarea'));

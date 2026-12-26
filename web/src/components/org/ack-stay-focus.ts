@@ -6,6 +6,8 @@
 import { CARD_ROWS, ENTRY_ROWS, wholeIn } from './leave-motion-parts';
 import { isLocalWords } from './thread-drawn-now';
 import { viewOf } from '@/utils/clip-ancestors';
+import { isTypingPlace } from '@/utils/focus-unless-typing';
+import { dropFocus } from '@/utils/composer-caret-keep';
 
 /**
  * The focus in the card or box he greys (its Acknowledge is hidden, which would drop the focus to the
@@ -19,6 +21,8 @@ import { viewOf } from '@/utils/clip-ancestors';
 export function focusOnward(threadId: string, rows: string, o: FocusOnward = LIST_ONWARD, stays = false): void {
   if (typeof document === 'undefined') return;
   const active = document.activeElement;
+  // He writes in it, or has just sent from it: the focus is where his next words go.
+  if (isTypingPlace(active)) return;
   const lost = !active || active === document.body;
   const pressed = active?.closest<HTMLElement>(rows) ?? (lost ? o.pressedIn?.(threadId, rows) ?? null : null);
   const card = pressed?.closest<HTMLElement>(CARD_ROWS);
@@ -373,7 +377,7 @@ const saidIn = (el: Element): string[] => Array.from(el.querySelectorAll<HTMLEle
  * as the field empties, so the focus fell to the page and the list put it on the card's head
  * (OrgThreadsByState keepFocusHome), and his words' box was drawn already, so no box read as new.
  */
-export interface BoxPress { typed: HTMLElement; /** From a message's own Reply: the focus is in that message (its Send put it on its key); the card's own field files under the same key. */ reply?: true; key: string; card: HTMLElement; before: ReadonlySet<string>; said: ReadonlySet<string> }
+export interface BoxPress { typed: HTMLElement; /** From a message's own Reply: the focus is in that field and stays there; the card's own field files under the same key. */ reply?: true; key: string; card: HTMLElement; before: ReadonlySet<string>; said: ReadonlySet<string> }
 
 /**
  * The press on the box `key` of the card `threadId` now (BoxPress), found by that box's key, never by
@@ -392,7 +396,7 @@ export function boxPressOf(threadId: string, key?: string): BoxPress | null {
   let typed: HTMLElement | null = null;
   let card: HTMLElement | null = null;
   let reply = false;
-  if (key === undefined) [typed, card] = [focused ? active : null, focused];
+  if (key === undefined) [typed, card, reply] = [focused ? active : null, focused, !!active?.closest(BOX_REPLY)];
   else {
     const cards = Array.from(document.querySelectorAll<HTMLElement>(`${CARD_ROWS}[data-thread-id="${threadId}"]:not([data-copy])`)).filter((c) => !c.closest('[inert]'));
     for (const c of focused ? [focused, ...cards.filter((x) => x !== focused)] : cards) {
@@ -443,8 +447,8 @@ export function wordsPressOf(threadId: string): BoxPress | null {
 export function focusAfterWords(threadId: string, press?: BoxPress | null): void {
   if (typeof document === 'undefined' || typeof requestAnimationFrame === 'undefined' || typeof MutationObserver === 'undefined') return;
   const at = press ?? boxPressOf(threadId);
-  // From a message's own Reply the focus is its own to place: on that Reply's key, or in it again as he types on
-  // (thread-box-reply.tsx parkAfterSend). The card's field, always drawn, would take his next words for the whole thread.
+  // From a message's own Reply the focus stays in that field (thread-box-reply.tsx). The card's field, always drawn,
+  // would take his next words for the whole thread.
   if (!at || at.reply) return;
   const { typed, key: typedKey, card: from, before, said } = at;
   const list = from.closest<HTMLElement>('[data-testid=org-threads]') ?? document.body;
@@ -483,7 +487,7 @@ export function focusAfterWords(threadId: string, press?: BoxPress | null): void
       if (document.activeElement === target) { mine = target; mineDrawn = isLocalWords({ id: keyOf(target) }); }
       else if (!frame && ++refused <= OWN_LABEL_FRAMES) frame = requestAnimationFrame(place);
     // No field takes it: off a key a second Enter would press, never off the card's head, the list's home for it.
-    } else if (active instanceof HTMLElement && active !== document.body && card?.contains(active) && !ownHead(active)) active.blur();
+    } else if (active instanceof HTMLElement && active !== document.body && card?.contains(active) && !ownHead(active) && !isTypingPlace(active)) dropFocus(active);
   };
   const observer = new MutationObserver(() => { if (!stopped && !frame) frame = requestAnimationFrame(place); });
   const begun = Date.now();

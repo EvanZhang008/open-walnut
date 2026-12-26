@@ -90,7 +90,7 @@
 .thread-time-item .org-conversation-status .wn-dot { display: none; }
 /* One he replied in has no Acknowledge to come back: as "Followed up" goes its Reply stands at the end, as on every read one. (Read
    by another act, the room stays: no key moves by itself.) */
-.thread-time-item.is-read .org-thread-box:has(> .org-thread-box-sent) .org-thread-entry-ack[data-live-room] { display: none; }
+.thread-time-item.is-read .org-thread-box:has(> .org-thread-box-sent, > .org-thread-box-reply[data-stays]) .org-thread-entry-ack[data-live-room] { display: none; }
 /* By thread: the order goes by the time, so a narrow card's head says it too, under its status (thread-keys-below.css keeps that place for who wrote). */
 @container thread-cards (max-width: 640px) {
   .is-by-time .org-thread.is-keys-below > .org-thread-head > .org-thread-meta.org-thread-meta { display: block; width: auto; text-align: end; font-size: var(--font-size-xs); line-height: 20px; }

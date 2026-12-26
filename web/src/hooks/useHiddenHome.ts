@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { HOME_AWAY_CLASS, stopPast, tabStopsOutside } from '@/utils/home-away';
 import { focusStopFrom } from '@/utils/focus-walk';
 import { hidePeek } from '@/utils/truncation-peek';
+import { dropFocus } from '@/utils/composer-caret-keep';
 
 /** The inline properties that hold hidden Home at its size. */
 const HELD = ['width', 'height', 'margin-bottom', 'margin-right'] as const;
@@ -81,7 +82,7 @@ export function useHiddenHome(ref: RefObject<HTMLElement | null>, hidden: boolea
       home.style.marginRight = `${-width}px`;
     }
     const active = document.activeElement as HTMLElement | null;
-    if (active && home.contains(active)) active.blur();
+    if (active && home.contains(active)) dropFocus(active);
     hidePeek();
     for (const el of inTopLayer(home)) liftOut(lifted.current, el);
   }, [ref, hidden]);
@@ -169,7 +170,7 @@ function guardAway(home: HTMLElement, lift: (el: HTMLElement) => void): () => vo
       from.focus({ preventScroll: true });
       return;
     }
-    target.blur();
+    dropFocus(target);
   };
   // Out of the window, its words are still in the page's text (visibility: hidden kept them out):
   // Select All and copy on another page took in every Home chat.

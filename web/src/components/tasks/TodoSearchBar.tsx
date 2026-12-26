@@ -13,6 +13,7 @@ import { homeListScroller } from './phone-row-behavior';
 import { pageShortcutBlocked } from '@/utils/page-shortcut';
 import { commandLabel, isCommand } from '@/keyboard/shortcut-overrides';
 import { SearchField } from '@/components/common/SearchField';
+import { dropFocus } from '@/utils/composer-caret-keep';
 
 /** A blur this soon after a keystroke, with no user gesture, was not the user's. */
 const TYPING_GUARD_MS = 2000;
@@ -46,7 +47,7 @@ export function TodoSearchBar({
   const phone = usePhoneLayout();
   const [layerOpen, setLayerOpen] = useState(false);
   const openLayer = useCallback((e: React.FocusEvent<HTMLInputElement>) => {
-    e.currentTarget.blur();
+    dropFocus(e.currentTarget);
     log.info('todo-search', 'phone search layer opened');
     setLayerOpen(true);
   }, []);
@@ -134,7 +135,7 @@ export function TodoSearchBar({
     if (e.key === 'Tab' || e.key === 'Escape' || e.metaKey || e.ctrlKey || e.altKey) userMovedFocusRef.current = true;
     if (e.key === 'Escape') {
       clear();
-      inputRef.current?.blur();
+      dropFocus(inputRef.current);
     }
   }, [clear]);
 

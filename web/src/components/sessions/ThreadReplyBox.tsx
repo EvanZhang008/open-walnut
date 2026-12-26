@@ -17,6 +17,7 @@ import { useDraft } from '@/hooks/useDraft';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
 import { ICON_SEND } from '@/components/common/Icons';
 import { fitRowsAfterCommit } from '@/components/common/fit-rows';
+import { dropFocus } from '@/utils/composer-caret-keep';
 import '@/styles/thread-card.css';
 
 export interface ThreadReplyBoxProps {
@@ -98,7 +99,7 @@ export const ThreadReplyBox = memo(function ThreadReplyBox(p: ThreadReplyBoxProp
       e.preventDefault();
       e.stopPropagation();
       if (p.onEscape) p.onEscape();
-      else boxRef.current?.blur();
+      else dropFocus(boxRef.current);
       return;
     }
     // keyCode 229: WebKit's Enter that picks an IME candidate reports isComposing false.

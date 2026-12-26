@@ -87,9 +87,9 @@ let swallowTimer: ReturnType<typeof setTimeout> | null = null;
 const SWALLOW_MS = 1000;
 
 /** True while an overlay layer that holds the keyboard is open (a passive one does not): the page's
- *  shortcuts and other Escape handlers check it. */
-export function hasOpenOverlayLayer(): boolean {
-  return stack.some((layer) => layer.opts.current.passive !== true);
+ *  shortcuts and other Escape handlers check it. `besides`: one that holds this element is not counted. */
+export function hasOpenOverlayLayer(besides?: Element): boolean {
+  return stack.some((layer) => layer.opts.current.passive !== true && !(besides && contains(layer, besides)));
 }
 
 /** Test hook: the number of open layers. */

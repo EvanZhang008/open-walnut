@@ -124,7 +124,7 @@ export function ReplyComposer({ placeholder, draftKey: ownKey, onSend, sessionId
   // send from that field, wherever the focus was: the rule of every input box (utils/composer-caret-keep.ts), here under a finger too.
   const onSendKey = (target: EventTarget | null) => target instanceof Element && !!target.closest(`[data-testid="${sendTestId}"]`);
   return (
-    <div ref={box} className="org-answer-words reply-composer" data-testid="reply-composer" {...FINGER_KEEPS} {...(stayLive ? STAY_LIVE : {})} style={styled ? { minHeight: styled } : undefined}
+    <div ref={box} className="org-answer-words reply-composer" data-testid="reply-composer" {...FINGER_KEEPS} {...(answers?.() ? { 'data-answers-ask': '' } : {})} {...(stayLive ? STAY_LIVE : {})} style={styled ? { minHeight: styled } : undefined}
       onKeyDownCapture={(e) => { if (e.key === 'Enter') { answerField.sends(); pin(); } }}
       onInputCapture={answerField.typed}
       onClickCapture={(e) => { if (onSendKey(e.target)) pin(); }}

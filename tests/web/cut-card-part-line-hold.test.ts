@@ -368,6 +368,11 @@ describe('the field his caret is in holds by its own place on the screen', () =>
     const t = typing(100, 300), held = t.read()
     t.area.value = ''
     expect(t.grow(73, held).moved).toBeUndefined()
+    // Out of sight with his focus still in it after a send: nothing holds by it, before or after he sent.
+    const u = typing(100, 300, true, ''), was = u.read()
+    u.row.setAttribute('data-stays', '')
+    expect(fieldMoved(was, u.box, false)).toBeUndefined()
+    expect(u.read().field ?? null).toBeNull()
   })
 })
 

@@ -73,12 +73,16 @@ export interface ChatCardReplyFieldProps {
   onClose: () => void;
   /** Whether the row shows. A row whose Reply is on its way stays mounted, hidden, until the send settles. */
   open: boolean;
+  /** The row does not show and the focus is still in its field, since his Enter: it takes no room, and what comes into it opens it. */
+  stays: boolean;
   /** Counts his presses of the card's Reply key that opened the row: each puts the focus in its field. */
   opened: number;
-  /** He types on right after his Enter: the row opens again for his next Reply, drawn as this returns. */
-  onReopen: () => void;
-  /** His Enter sent from the row: it leaves the card (the key reads closed) until the send settles. */
-  onSending: () => void;
+  /** He types on right after his Enter: the row opens again for his next Reply, drawn as this returns; `later`: in this draw or the next, for words that are in it already. */
+  onReopen: (later?: boolean) => void;
+  /** His Enter sent from the row: it leaves the card (the key reads closed). `inIt`: the focus is in its field. */
+  onSending: (inIt: boolean) => void;
+  /** The focus is in the row while it is out of sight, or left it. */
+  onStays: (inIt: boolean) => void;
   /**
    * A send from the row settled: taken (true; a hidden row then goes) or not (false; the row shows
    * again with his words). Settles only that send: it never closes a row he opened again, nor moves his focus.

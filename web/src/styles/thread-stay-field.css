@@ -29,6 +29,13 @@
 .thread-stay-live { display: contents; }
 /* A Reply under a box, from his Send until the server took it (thread-box-reply.tsx): his words over the field, which keeps its room. */
 .org-thread-box-reply[data-sent] { position: relative; }
+/* While the focus is in it he may type on (2026-12-25): the box takes his keys unseen, its own keys do not (Tab leaves it). A Request
+   draws his words elsewhere, and the chat card's row (chat-card-reply-row.tsx) under the card: there it takes no room, at its full
+   width at the foot of its box, so it is drawn where and as it was at his next letter. */
+:is(.org-thread-box-reply[data-stays] > .org-thread-box-field, .chat-thread-card-reply-row[data-stays]) :is(button, a, input, select, [tabindex]) { visibility: hidden !important; }
+:is(.org-thread-box-reply[data-stays] > .org-thread-box-field, .chat-thread-card-reply-row[data-stays]) textarea { visibility: visible !important; }
+:is(.org-thread-box.is-request, .chat-thread-card):has(> [data-stays]), .org-thread-box:has(> [data-ready]) { position: relative; }
+:is(.is-request > .org-thread-box-reply, .org-thread-box-reply[data-ready], .chat-thread-card-reply-row)[data-stays] { position: absolute; inset: auto 0 0; height: 1px; min-height: 0; margin: 0; overflow: clip; visibility: hidden; opacity: 0; pointer-events: none; }
 .org-thread-box-reply[data-sent] > .org-thread-box-field { opacity: 0; }
 :is(.org-thread, .thread-time-item) .org-thread-box-reply[data-sent] > .org-thread-box-sent.org-thread-box-sent { position: absolute; inset: 0; margin: 0; }
 .thread-stay-under .org-answer-words { margin-block: 0; }

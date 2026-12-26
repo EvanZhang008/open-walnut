@@ -339,10 +339,10 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const undelivered = useContext(ChatUndelivered);
   const lostNow = t && chose !== undefined ? lostChoiceOf(t, piece.tag?.ask, newerAt, undelivered) : null;
   const lost = useLostChoice(lostNow, chose !== undefined);
-  const reply = useCardReply({ t: here, threads: chatThreads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, replyRefs: replies ?? (byReply ? NO_REPLIES : undefined), cardKey: key, partThread: piece.thread, chose: chose !== undefined });
+  const cardRef = useRef<HTMLElement>(null);
+  const reply = useCardReply({ card: cardRef, t: here, threads: chatThreads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, replyRefs: replies ?? (byReply ? NO_REPLIES : undefined), cardKey: key, partThread: piece.thread, chose: chose !== undefined });
   // Folded under a newer card of its thread drawn below that says the same again (chat-card-fold.ts):
   // never while his Reply row is open on it, nor while his Acknowledge on it can still be undone, nor while his Reply's stay on it runs.
-  const cardRef = useRef<HTMLElement>(null);
   const replyStays = useReplyStay(reply.goingAt, cardRef);
   // Asked again after a Discard, its decision is drawn anew, first shorter: the card keeps its height through it. A chat
   // laid out while it was short was scrolled up by the browser, and nothing scrolled it back (2026-12-24, QA: 122 px).

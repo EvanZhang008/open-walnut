@@ -10,7 +10,7 @@
  * foot. It sits among the card's boxes by when the decision was asked (boxesInTimeOrder).
  * Guard: tests/web/thread-decision-body-guard.test.ts.
  */
-import { useContext, useMemo, type ReactNode } from 'react';
+import { useContext, useMemo, type ReactNode, type Ref } from 'react';
 import { AnswerPlaceholder } from './OrgInlineAnswer';
 import { DecidedPick, DecidedTyped, type DecidedWith } from './card-field-slot';
 import type { StaySent } from './stay-sent';
@@ -59,7 +59,7 @@ export const THIS_DECISION = "This thread's decision";
 /** What a decision he answered is to all that looks for one to answer. */
 const PAST: Record<`data-${string}`, string> = { 'data-kind': 'decided', 'data-entry': 'decided' };
 /** `decided`: one he answered, and what with (thread-decided.ts); the thread `past` it, no decision to answer, to him or to what looks for one. */
-export function DecisionBox({ parts, description, lead, label, stay, status, reply, menu, when, decided }: { decided?: DecidedWith & { typed?: StaySent }; parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: string; reply?: { key: ReactNode; field: ReactNode }; menu?: ReactNode }) {
+export function DecisionBox({ root, parts, description, lead, label, stay, status, reply, menu, when, decided }: { root?: Ref<HTMLLIElement>; decided?: DecidedWith & { typed?: StaySent }; parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: string; reply?: { key: ReactNode; field: ReactNode }; menu?: ReactNode }) {
   const { controls } = parts;
   const past = !!decided?.past, pick = decided?.pick;
   const has = !!decided;
@@ -77,7 +77,7 @@ export function DecisionBox({ parts, description, lead, label, stay, status, rep
   const question = typeof parts.question === 'string' ? (ids(parts.question).trim() ? ids(parts.question) : parts.question.trim() && THIS_DECISION) : parts.question;
   return (
     // Its own marks after what it keeps (a held ask's card names its item's kind too): it is the decision box whatever it holds.
-    <li {...parts.data} className="org-thread-box is-decision" data-testid="org-thread-entry" data-kind="decision" data-entry={DECISION_BOX} data-decision-box="" {...(past ? PAST : {})} {...stay?.attrs}>
+    <li ref={root} {...parts.data} className="org-thread-box is-decision" data-testid="org-thread-entry" data-kind="decision" data-entry={DECISION_BOX} data-decision-box="" {...(past ? PAST : {})} {...stay?.attrs}>
       {/* Its slot for his choice's label drawn at his press (stay-label.tsx StayLabel `roots`; review ov6 r2 m4). */}
       <AtPressRoot scope={DECISION_ROWS}><AnswerPlaceholder.Provider value={DECISION_FIELD}>
           {/* `status`: its own status word (threads_conversation_status), in the same head row. */}

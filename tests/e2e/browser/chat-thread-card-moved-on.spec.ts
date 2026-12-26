@@ -206,9 +206,9 @@ test('after his Enter one press of the Reply key opens a row, and the accept lea
   const { errors, card } = await openChat(page)
   const drip = card(T.drip)
   await replyFrom(page, drip, 'MO_REPLY when does the drip line run?', { ms: HOLD_MS })
-  // The focus is on the key (his Enter put it there); one press opens a row, empty, focused.
-  await expect(keyOf(drip)).toBeFocused()
-  await page.keyboard.press('Space')
+  // The focus is in the row still, out of sight; one press of the key opens it, empty, focused.
+  await expect(rowOf(drip)).toBeHidden()
+  await keyOf(drip).click()
   await expect(rowOf(drip)).toBeVisible()
   await expect(keyOf(drip)).toHaveAttribute('aria-expanded', 'true')
   await expect(fieldOf(drip)).toHaveValue('')
@@ -259,8 +259,8 @@ test('a refusal brings his words back on a white card and leaves his focus and h
   await composer.fill('')
   // Into a row he opened again on the same card: both his texts stay, the refused words first.
   await replyFrom(page, moss, 'MO_THIRD where is the shed key?', { ms: 4_000, refuse: REFUSED })
-  await expect(keyOf(moss)).toBeFocused()
-  await page.keyboard.press('Space')
+  await expect(rowOf(moss)).toBeHidden()
+  await keyOf(moss).click()
   await expect(fieldOf(moss)).toBeFocused()
   await page.keyboard.type('MO_NEW under the pot')
   await stillOnItsWay(moss)

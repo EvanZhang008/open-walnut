@@ -20,6 +20,7 @@ import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { ScrollToBottomButton, setJumpHidden } from '@/components/common/ScrollToBottomButton';
 import { chatRoom } from '@/utils/chat-room';
 import { anyOutOfView } from './own-sends';
+import { dropFocus } from '@/utils/composer-caret-keep';
 
 const ROW_SELECTOR = '[data-msg-role]';
 const PROMPT_SELECTOR = '[data-prompt-pending="true"]';
@@ -171,7 +172,7 @@ export function PromptWaitingPill({ containerRef, stacked }: { containerRef: Ref
     // Let go of focus first: the pill hides once the card shows, and React puts
     // focus back on a hidden focused button by restoring its scroller's
     // scrollTop, which stops this smooth scroll halfway (Chromium).
-    e.currentTarget.blur();
+    dropFocus(e.currentTarget);
     const card = containerRef.current?.querySelector<HTMLElement>(PROMPT_SELECTOR);
     // Land with the buttons on screen: the end of a tall card, its top otherwise.
     const buttons = card?.querySelectorAll<HTMLElement>('button');

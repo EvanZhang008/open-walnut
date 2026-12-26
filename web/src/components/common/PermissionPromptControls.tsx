@@ -27,6 +27,7 @@ import { DenyWithNote, denyMessageOf, usePermissionNote } from '@/components/ses
 import { noteOfDenyMessage, splitPromptHint, useSecondClick } from '@/components/sessions/prompt-keys';
 import { RuleDetail, SavedFileMark } from '@/components/sessions/RuleDetail';
 import { DisclosureButton } from '@/components/controls';
+import { dropFocus } from '@/utils/composer-caret-keep';
 
 export interface PermissionAnswer {
   detail: PermissionDetail;
@@ -82,7 +83,7 @@ export function releaseAnswerFocus(): void {
   if (!el?.closest('.nfc-perm-card, .nfc-perm-toast')) return;
   // In the panel the focus goes back to the panel itself (Esc and the arrow keys still work there).
   const panel = el.closest<HTMLElement>('.notification-panel');
-  if (!panel) { el.blur(); return; }
+  if (!panel) { dropFocus(el); return; }
   if (!panel.hasAttribute('tabindex')) panel.setAttribute('tabindex', '-1');
   panel.focus({ preventScroll: true });
 }

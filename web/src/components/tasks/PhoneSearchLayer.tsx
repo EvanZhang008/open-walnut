@@ -30,6 +30,7 @@ import { threadMetaLine, type ServerThreadRef, type ThreadHitRow } from './threa
 import { searchThreadRows } from '@/api/thread-search';
 import { ThreadSearchFailed, ThreadSearchMore, useThreadAgentNames } from './ThreadSearchRows';
 import { plainSnippet } from '@/utils/plain-snippet';
+import { dropFocus } from '@/utils/composer-caret-keep';
 
 const DEBOUNCE_MS = 250;
 const TIMEOUT_MS = 10_000;
@@ -191,7 +192,7 @@ export function PhoneSearchLayer({ open, onClose }: PhoneSearchLayerProps) {
     open,
     bar: { title: 'Search', action },
     onClose: () => {
-      inputRef.current?.blur();
+      dropFocus(inputRef.current);
       onClose();
       const next = afterCloseRef.current;
       afterCloseRef.current = null;
@@ -212,20 +213,20 @@ export function PhoneSearchLayer({ open, onClose }: PhoneSearchLayerProps) {
   // Like a note: leave the search first, then open the task on Home (its session's layer, or
   // its row selected in the list the search covered).
   const openTaskResult = (taskId: string) => {
-    inputRef.current?.blur();
+    dropFocus(inputRef.current);
     afterCloseRef.current = () => openTask(taskId);
     layer.close();
   };
 
   // Like a task: leave the search first, then open the thread where it is kept (its node's Threads).
   const openThreadResult = (node: string, threadId: string) => {
-    inputRef.current?.blur();
+    dropFocus(inputRef.current);
     afterCloseRef.current = () => openThread(node, threadId);
     layer.close();
   };
 
   const openSession = useCallback((sessionId: string) => {
-    inputRef.current?.blur();
+    dropFocus(inputRef.current);
     // MainPage opens it as the session layer, above this one.
     window.dispatchEvent(new CustomEvent('main:open-session', { detail: { sessionId } }));
   }, []);
@@ -244,7 +245,7 @@ export function PhoneSearchLayer({ open, onClose }: PhoneSearchLayerProps) {
   const empty = phase === 'done' && nothingDrawn && !pending;
   return createPortal(
     <div className="phone-search-layer is-phone-layer" role="dialog" aria-label="Search" data-testid="phone-search-layer">
-      <form className="phone-search-field" role="search" onSubmit={(e) => { e.preventDefault(); inputRef.current?.blur(); }}>
+      <form className="phone-search-field" role="search" onSubmit={(e) => { e.preventDefault(); dropFocus(inputRef.current); }}>
         <SearchField data-no-draft="search"
           ref={inputRef}
           type="search"

@@ -15,6 +15,7 @@ import { isLeaderWords } from '@/api/leader-presence';
 import { PhonePhaseSheet } from './PhonePhaseSheet';
 import { MicField, type BoxMicHandle } from '@/components/common/BoxMic';
 import { useSendAfterDictation } from '@/hooks/useSendAfterDictation';
+import { dropFocus } from '@/utils/composer-caret-keep';
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
 
@@ -67,7 +68,8 @@ export function PhoneTaskDetailHead({ task }: { task: Task }) {
   // The title can be dictated: Enter (done) waits for words still on their way, then saves by leaving the box.
   const titleBox = useRef<HTMLTextAreaElement>(null);
   const titleMic = useRef<BoxMicHandle | null>(null);
-  const titleGate = useSendAfterDictation([titleMic], () => titleBox.current?.blur(), task.id);
+  const leaveTitle = () => dropFocus(titleBox.current);
+  const titleGate = useSendAfterDictation([titleMic], leaveTitle, task.id);
 
   const setPhase = useCallback((phase: string) => {
     if (store?.tasks.some((t) => t.id === task.id)) { store.setPhase(task.id, phase); return; }
@@ -97,7 +99,7 @@ export function PhoneTaskDetailHead({ task }: { task: Task }) {
         onBlur={() => { void commit(); }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') { e.preventDefault(); titleGate.send(); }
-          if (e.key === 'Escape') { e.stopPropagation(); titleMic.current?.clear(); editingRef.current = false; setDraft(task.title); (e.target as HTMLTextAreaElement).blur(); }
+          if (e.key === 'Escape') { e.stopPropagation(); titleMic.current?.clear(); editingRef.current = false; setDraft(task.title); dropFocus(e.target as HTMLTextAreaElement); }
         }}
       />
       </MicField>

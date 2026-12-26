@@ -28,7 +28,7 @@ import { Checkbox } from '@/components/controls';
 import { KanbanCardPrompt } from '@/components/board/kanban/KanbanCardPrompt';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import { AnswerFieldsContext, pressOption, useAnswerFields, withOption, type WordsSend } from './answer-fields';
-import { DecidedPick, useAnswerSend, useDecisionField } from './card-field-slot';
+import { DecidedPick, useDecisionField } from './card-field-slot';
 import { askReplyDraftKey } from './thread-box-draft';
 import { buildImageRefsPayload } from '@/api/image-upload';
 import type { ImageAttachment } from '@/api/chat';
@@ -119,7 +119,7 @@ function WordsField({ placeholder, draftKey, onSend: sendWords, sessionId, taskI
   const decision = useContext(AnswerPlaceholder);
   const hold = useContext(AnswerHoldHeight);
   const mayHold = useHoldsPresses();
-  const onSend = useAnswerSend(withOption(useContext(AnswerFieldsContext), sendWords));
+  const onSend = withOption(useContext(AnswerFieldsContext), sendWords);
   const shown = decision && placeholder === 'Reply\u2026' ? decision : placeholder;
   useDecisionField(hold ? null : draftKey);
   return <ReplyComposer placeholder={shown} draftKey={draftKey} onSend={onSend} answers={ALWAYS} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} holdHeight={hold} holdOnSend={mayHold} />;

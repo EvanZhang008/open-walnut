@@ -35,6 +35,7 @@ import { useCutListFade } from '@/hooks/useMoreBelow';
 import { ThreadSearchMore, ThreadSearchRows } from '@/components/tasks/ThreadSearchRows';
 import { ThreadsFoundContext, type ThreadsFoundSlot } from './threads-found';
 import type { ThreadsViewSearch } from './useThreadsViewSearch';
+import { dropFocus } from '@/utils/composer-caret-keep';
 import '@/styles/threads-view-search.css';
 
 /** A phone's key in the bar. `className`: the variant of the keys beside it (the Org rail's are small and quiet). */
@@ -57,7 +58,7 @@ export function pressSearchKey(search: Pick<ThreadsViewSearch, 'open' | 'query' 
 export function ThreadsSearchRow({ search }: { search: ThreadsViewSearch }) {
   if (!search.on || !search.open) return null;
   /** Esc, or the clear key, on a field with no words: nothing to close where it always shows. */
-  const leave = (field: HTMLInputElement | null) => (search.always ? field?.blur() : search.close());
+  const leave = (field: HTMLInputElement | null) => (search.always ? dropFocus(field) : search.close());
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Escape') return;
     e.preventDefault();

@@ -59,6 +59,7 @@ import '@/styles/engine-settings-popover-footer.css';
 import { hasActiveModalOverlay } from '@/hooks/useModalOverlay';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { atTrapEnd, focusStopFrom } from '@/utils/focus-walk';
+import { dropFocus } from '@/utils/composer-caret-keep';
 
 export type EngineSettingsCloseReason = 'escape' | 'close' | 'outside' | 'link' | 'anchor-lost';
 
@@ -265,7 +266,7 @@ export function EngineSettingsPopover(props: EngineSettingsPopoverProps) {
       const target = root ? keyTargetOf<Element>(root, document.activeElement, lastControlRef.current, document.body) : e.target as Element;
       if (aboutOpen) { setAboutOpen(false); aboutButtonRef.current?.focus(); return true; }
       if (target instanceof HTMLSelectElement) {
-        target.blur();
+        dropFocus(target);
         root?.focus({ preventScroll: true });
         steppedOutRef.current = true;
         return true;
@@ -275,7 +276,7 @@ export function EngineSettingsPopover(props: EngineSettingsPopoverProps) {
     },
     onClose: (reason) => {
       if (reason === 'escape') { returnFocusAndClose('escape'); return; }
-      (document.activeElement as HTMLElement | null)?.blur?.();
+      dropFocus(document.activeElement as HTMLElement | null);
       requestAnimationFrame(() => close('outside'));
     },
   });

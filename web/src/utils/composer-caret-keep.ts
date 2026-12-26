@@ -18,11 +18,6 @@
  * (code blurred it, a focused neighbour went away, the engine moved focus) loses the keys the
  * same way, so the key path gives the caret back to that box too, when it can still take text.
  *
- * 2026-12-23: he sent from a thread card's Reply and typed on. The send puts the focus on the card's
- * Reply key (his next words must never land in the field that answers the decision), so the next key
- * landed on that key and was lost. Such a send hands the focus over by parkAfterSend, which says how
- * its field opens again: the next printable key goes back into it.
- *
  * 2026-12-24, 5 keys on the body "after a click": a mouse press on a box's own Send, or on the empty
  * part of its frame (the row of keys under the words), took the caret out of the words, and what he typed
  * on was lost. Such a press leaves the caret where it is (keepsCaret), so a send by the mouse goes on as
@@ -32,11 +27,21 @@
  * code makes for him moves nothing. The one rule of every input box, a thread card's reply included
  * (tests/web/reply-send-focus-guard.test.ts; in a browser: chat-send-click-focus.spec.ts, thread-send-click-focus.spec.ts).
  *
- * 2026-12-25: he answered a decision, the card greyed, the focus went on to its label, and the sentence he typed on
- * with was gone. After a send the words he types on are never lost, whatever the page drew since and however long he
- * paused, until he presses somewhere, Tab or Escape himself: the next printable key goes to the field he sent from
- * (opened again when its send closed it), else to the box that has its draft key now, else to a field of the same
- * card, else to the composer of the same panel (afterSend; every box sends through ChatInput.tsx, which says so: sentFrom).
+ * 2026-12-25: he answered a decision and typed on, and the sentence was gone: the send had put the focus on a key, the
+ * greyed card on its label. A next key caught there and sent back is not enough: the first letter of an input method
+ * is typed raw while the focus is on a key, and a voice tool or a paste writes into the box that holds the focus, or
+ * nowhere. So after a send the focus itself stays in the box he sent from, until he presses somewhere, Tab or Escape:
+ * every box says its send (sentFrom, ChatInput.tsx), a field that closes as it sends stays in the page unseen under
+ * his words (thread-box-reply.tsx, chat-card-reply-row.tsx; styles/thread-stay-field.css), and a page drawn anew
+ * without that box gives the focus to its place at once, before anything can be typed (keepSent): the box that has its
+ * draft key now, else a field of the same thread (under a decision he has just answered, its Reply); never one whose words would answer a question that waits on him
+ * (answersAsk), and never another chat's composer (2026-12-26: his second sentence on a decision went into the chat box
+ * at the bottom). Once he writes on, only the box with that key, which has them.
+ * A menu or dialog that is open, and that his box is not in, keeps its keys, and a send that leaves only after he moved on (a picture still on its
+ * way, words still being dictated) brings nothing back.
+ * It is remembered until he presses or moves elsewhere (forgetSend), in one place. Code that takes the focus out of a box
+ * on purpose does it by dropFocus, never a bare blur(), which would be undone. A focus that does not hold ends it too: a
+ * keeper of its own that refuses the focus (hidden Home) and this one gave it to and fro for ever.
  *
  * Only a caret code took away: a person who clicked, tapped, pressed Tab or Escape after typing
  * keeps their choice, and a remount after such a press (a Save that re-keys the composer) leaves
@@ -44,6 +49,7 @@
  */
 
 import { isTypingPlace } from './focus-unless-typing';
+import { insideAwayHome } from './home-away';
 import { hasOpenOverlayLayer } from '@/hooks/useOverlayLayer';
 
 /** Keys within this long after typing in a box still belong to it. */
@@ -59,72 +65,141 @@ interface Box { box: HTMLTextAreaElement; key: string; around: string[] }
 
 let typed: Typed | null = null;
 let installed = false;
-let onRestore: ((via: 'mount' | 'key', key: string, kept: boolean) => void) | null = null;
+let onRestore: ((via: 'mount' | 'key' | 'send', key: string, kept: boolean) => void) | null = null;
 
-/** Where a send of his left the focus, and the way back to its field for the words he types on. */
-let parked: { field: () => HTMLTextAreaElement | null | undefined } | null = null;
-/** The box his last send went from. */
-let sent: Box | null = null;
-/** He pressed somewhere, Tab or Escape since he last wrote or pressed Send: a send that goes only now (a picture still on its way, words still being dictated) brings nothing back. */
-let moved = false;
+/** The box his last send went from, which holds the focus since; `standIn`: another box that holds it in its place, `had` its words then. `wrote`: he writes on in `box`. */
+let sent: Sent | null = null;
+/**
+ * `at`: when he sent. `gives`: how often the focus was given back since, never
+ * past GIVES. `doneAt`: the box that lost the focus with a finger as his last press.
+ */
+interface Sent extends Box { at: number; gives: number; standIn?: HTMLTextAreaElement; had?: string; wrote?: true; doneAt?: HTMLTextAreaElement }
+/** More than any page needs to draw a card anew after a send; two codes that move the focus against each other end here. */
+const GIVES = 12;
+let clock: () => number = () => performance.now();
+let redraws: MutationObserver | null = null;
+/** His last press: whether it was the mouse's (none yet: his keys), and the input box's frame it was in, till he presses Tab or Escape. */
+let mouse = true;
+let pressedIn: Element | null = null;
+/** Letters an input method still composes, in any box. */
+let composing = false;
 
-/** What a box stands in, as a place to find it or its neighbour again: a thread's card, then the panel around it. */
-const AROUND = ['data-thread-id', 'data-session-id'] as const;
+/** What a box stands in, as a place to find it or its neighbour again: a thread's card (by conversation, one item of it), or the panel of a box on no thread. */
+const THREAD = 'data-thread-id', ITEM = 'data-group', PANEL = 'data-session-id';
 
-/** Every input box says here that his words went from it, at his send (ChatInput.tsx). */
+/**
+ * Every input box says here that his words went from it, at his send (ChatInput.tsx). The focus stays in it from here
+ * on (keepSent). It comes back to it too from a key of the box's own frame, the microphone he dictated the words with;
+ * never from a place he went to since, and never under a finger whose press puts the keyboard away.
+ */
 export function sentFrom(box: HTMLTextAreaElement | null | undefined): void {
-  if (box && !moved) sent = { box, key: box.dataset.draftKey ?? '', around: aroundOf(box) };
+  forgetSend();
+  if (!box) return;
+  const doc = box.ownerDocument;
+  const frame = box.closest?.(FRAME);
+  const inFrame = () => !!frame && pressedIn === frame && !isTypingPlace(doc.activeElement) && (caretOnNothing(doc) || frame.contains(doc.activeElement));
+  if (doc.activeElement !== box && inFrame() && canTakeCaret(box) && (mouse || !!box.closest(FINGER_KEEPS_AT))) box.focus({ preventScroll: true });
+  if (doc.activeElement !== box) return;
+  sent = { box, key: box.dataset.draftKey ?? '', around: aroundOf(box), at: clock(), gives: 0 };
+  if (typeof MutationObserver === 'undefined') return;
+  redraws = new MutationObserver(keepSent);
+  redraws.observe(doc.documentElement, { childList: true, subtree: true });
 }
-const aroundOf = (box: HTMLTextAreaElement): string[] => AROUND.flatMap((a) => { const v = box.closest?.(`[${a}]`)?.getAttribute(a); return v ? [`[${a}="${v.replace(/["\\]/g, '\\$&')}"]:not([data-copy])`] : []; });
+/** The box he sent from, pressing nothing since, is in `el`. */
+export const sentFromIn = (el: Element | null): boolean => !!sent && !!el?.contains(sent.box);
+/** He moved the focus himself, or writes elsewhere: what he sent from is his box no more. */
+export function forgetSend(): void {
+  sent = null;
+  redraws?.disconnect();
+  redraws = null;
+}
 
-const fieldsIn = (doc: Document, q: string) => [...doc.querySelectorAll<HTMLTextAreaElement>(q)].filter(canTakeCaret);
+/** Takes the focus out of `el` on purpose, for good: the box he sent from does not get it back. THE way code blurs (tests/web/drop-focus-guard.test.ts). */
+export function dropFocus(el: Pick<HTMLElement, 'blur'> | null | undefined): void {
+  if (!el) return;
+  forgetSend();
+  el.blur();
+}
+
+const attr = (el: Element, a: string) => `[${a}="${(el.getAttribute(a) ?? '').replace(/["\\]/g, '\\$&')}"]`;
+function aroundOf(box: HTMLTextAreaElement): string[] {
+  const thread = box.closest?.(`[${THREAD}]`);
+  if (thread) {
+    const it = `${attr(thread, THREAD)}:not([data-copy])`;
+    // By conversation a thread is several items: the one he wrote in first.
+    return [...(thread.getAttribute(ITEM) ? [`${attr(thread, ITEM)}${it}`] : []), it];
+  }
+  const panel = box.closest?.(`[${PANEL}]`);
+  return panel ? [`${attr(panel, PANEL)}:not([data-copy])`] : [];
+}
+
+const fieldsIn = (doc: Document, q: string) => [...doc.querySelectorAll<HTMLTextAreaElement>(q)].filter((b) => canTakeCaret(b));
 /** The box with the draft key `key` on the page now. */
 const boxOfKey = (doc: Document, key: string) => (key ? fieldsIn(doc, 'textarea[data-draft-key]').find((b) => b.dataset.draftKey === key) : undefined);
-/** A card whose question still waits on him: its own field answers that, so words that went on from somewhere else never go there. */
-const ASKING = '[data-state="needs"]';
+const ANSWERS = '[data-answers-ask]';
+/** A field whose words answer the question that waits on him (chat/ReplyComposer.tsx says so), or one on a card that asks, a question it keeps open too (kept-question.ts asksHim): words that went on from somewhere else never go there. */
+const answersAsk = (b: Element): boolean => !!b.closest(`${ANSWERS}, [${THREAD}][data-asks]`);
 
-/** The box `was` now: the one with its draft key, else the last field of what it stood in (a card's own field, a panel's composer). */
-function boxNow(doc: Document, was: Box): HTMLTextAreaElement | null {
-  return boxOfKey(doc, was.key) ?? was.around.map((q) => fieldsIn(doc, `${q}:not(${ASKING}) textarea[data-draft-key]`).at(-1)).find((b) => !!b) ?? null;
+/** A field that stands unseen for his next words after his answer (thread-box-reply.tsx, chat-card-reply-row.tsx): before any other of its thread. */
+const READY = '[data-ready]';
+
+/**
+ * Where his next words go: the field that stands ready for them on the thread he sent from, else the box itself, else the
+ * one with its draft key, else the last field of that thread, or of its panel when it stood in none. Once he wrote on, only
+ * the box that has his words. The question asked next may have its field under the key the answered one had, or be the same
+ * box: that one is not it (2026-12-26: his next sentence would have answered it).
+ */
+function boxNow(doc: Document, s: Sent): HTMLTextAreaElement | null {
+  const near = (pick: (all: HTMLTextAreaElement[]) => HTMLTextAreaElement | undefined) => s.around.map((q) => pick(fieldsIn(doc, `${q} textarea[data-draft-key]`))).find((b) => !!b);
+  const ready = s.wrote ? undefined : near((all) => all.find((b) => b.closest(READY)));
+  if (ready || canTakeCaret(s.box)) return ready ?? s.box;
+  const same = boxOfKey(doc, s.key);
+  if (s.wrote || (same && !same.closest(ANSWERS))) return same ?? null;
+  return near((all) => all.filter((b) => !answersAsk(b)).at(-1)) ?? null;
+}
+
+/** An open menu, floating card or dialog that `el` is not in: the keys are its own. */
+const behindOther = (el: Element): boolean => hasOpenOverlayLayer(el)
+  || [...el.ownerDocument.querySelectorAll('[aria-modal="true"], dialog[open]')].some((d) => !d.contains(el) && d.getClientRects().length > 0 && !insideAwayHome(d));
+
+/**
+ * Code put the focus on something of the card he sent from that takes no words: its label, or, as the send is handled, a
+ * key. On a key later on it is his own reader that moved there: his box is as it was, and he left it.
+ */
+function onCardPart(active: Element | null, s: Sent): boolean {
+  const card = s.around.at(-1);
+  if (!card?.startsWith(`[${THREAD}`) || isTypingPlace(active) || !active?.closest?.(card)) return false;
+  if (!active.matches?.('button, a, select, input, [role="button"]') || !canTakeCaret(s.box) || clock() - s.at <= KEEP_MS) return true;
+  forgetSend();
+  return false;
 }
 
 /**
- * His send puts the focus on `key` (a card's Reply), and what he types on goes back to
- * `field()`: the send's own field, opened again and drawn by the time it returns. Every field whose send
- * leaves the focus on a key goes through here (tests/web/reply-send-focus-guard.test.ts).
+ * The page was drawn anew, or the focus left the box he sent from, and he pressed nothing: the focus is where his next
+ * words go. A box that only stands in for it, with nothing written in it yet, gives way to a nearer one drawn later.
  */
-export function parkAfterSend(key: HTMLElement | null | undefined, field: () => HTMLTextAreaElement | null | undefined): void {
-  if (!key) return;
-  key.focus({ preventScroll: true });
-  parked = { field };
-}
-
-/** The same with the focus left where it is: what he types on with goes to `field()`, or, when that gives none, where any send's does (afterSend). */
-export function typeOnIn(field: () => HTMLTextAreaElement | null | undefined): void {
-  parked = { field };
-}
-
-/** The field his next words go to after a send of his (the file's head says the order); null: none on the page takes them. */
-function afterSend(doc: Document): HTMLTextAreaElement | null {
-  const own = parked?.field();
-  if (own && canTakeCaret(own)) return own;
-  if (!sent) return null;
-  return canTakeCaret(sent.box) ? sent.box : boxNow(doc, sent);
-}
-
-/** A printable key after his send that reaches no text box: into the field his words go on in, at its end. Space on a key presses it, as on any. */
-function backToSentField(k: KeyboardEvent, doc: Document): boolean {
-  if ((!parked && !sent) || hasOpenOverlayLayer()) return false;
+function keepSent(): void {
+  const s = sent;
+  if (!s) return;
+  // Another page shows, or his phone's own key put the keyboard away (the box is as it was, and nothing else took the focus).
+  if (insideAwayHome(s.box) || (s.doneAt && canTakeCaret(s.doneAt) && caretOnNothing(s.box.ownerDocument))) { forgetSend(); return; }
+  s.doneAt = undefined;
+  const doc = s.box.ownerDocument;
   const active = doc.activeElement;
-  if (k.key === ' ' && active?.matches?.('button, a, summary, [role="button"], [role="menuitem"], [role="option"]')) return false;
-  const box = afterSend(doc);
-  parked = null;
-  sent = null;
-  if (!box) return false;
+  // A box taken from him (inert) keeps the focus till the page is next drawn: not his any more.
+  if (active === s.box && !s.box.closest('[inert]')) return;
+  const waits = active === s.box || (!!s.standIn && active === s.standIn && s.standIn.value === s.had && !composing);
+  if (!waits && !caretOnNothing(doc) && !onCardPart(active, s)) return;
+  const box = boxNow(doc, s);
+  if (!box || box === active || behindOther(box)) return;
+  if (++s.gives > GIVES) { forgetSend(); return; }
   box.focus({ preventScroll: true });
+  if (doc.activeElement !== box) { if (sent === s) forgetSend(); return; }
+  if (box === s.box) { s.standIn = undefined; return; }
+  s.standIn = box;
+  s.had = box.value;
   try { box.setSelectionRange(box.value.length, box.value.length); } catch { /* not a text box any more */ }
-  onRestore?.('key', box.dataset.draftKey ?? '', true);
-  return true;
+  onRestore?.('send', s.key, false);
 }
 
 /** The caret sits nowhere a person put it: the body, or nothing. */
@@ -146,6 +221,8 @@ const NO_SEND = '.chat-stop-btn-icon, [data-stops-turn], [aria-haspopup]';
 /** A box whose Send keeps the caret under a finger too (a thread card's reply: ReplyComposer.tsx); elsewhere a finger's press puts the phone's keyboard away. */
 export const FINGER_KEEPS = { 'data-finger-keeps-caret': '' } as const;
 const FINGER_KEEPS_AT = '[data-finger-keeps-caret]';
+/** A key that shows what he writes on in another view (the threads' List, Tree, Time): the box drawn there under the same draft takes the caret back. */
+export const KEEPS_WRITING = { 'data-keeps-writing': '' } as const;
 /** What a press inside a frame is for, when it is not the frame's empty part. */
 const CONTROL = 'button, a, input, textarea, select, label, summary, [role], [tabindex], [draggable="true"], [contenteditable="true"], img, .wn-overlay';
 /** Words drawn in the frame (why a file did not go, the quote he answers): a press there selects them. */
@@ -199,10 +276,10 @@ export function boxOfSend(target: Element | null): TextBox | null {
   return only && /^(textarea|input)$/i.test(String(only.tagName)) ? only as TextBox : null;
 }
 
-/** A box still on the page that can take text: enabled, writable, drawn, not inert. */
+/** A box still on the page that can take text: enabled, writable, drawn, not inert, not in Home while another page shows. */
 export function canTakeCaret(box: TextBox): boolean {
   if (!box.isConnected || box.disabled || box.readOnly) return false;
-  if (box.closest('[inert]')) return false;
+  if (box.closest('[inert]') || insideAwayHome(box)) return false;
   return box.getClientRects().length > 0;
 }
 
@@ -236,6 +313,12 @@ function giveBack(box: HTMLTextAreaElement, via: 'mount' | 'key'): void {
 }
 
 function note(box: EventTarget | null, now: number): void {
+  // He writes on: in the box he sent from, in the one that stands in for it (it is his now), or elsewhere (that is).
+  if (sent && isTypingPlace(box as Element | null)) {
+    if (box === sent.standIn) { if (sent.standIn.value !== sent.had) { const on = sent.standIn; sent = { ...sent, box: on, key: on.dataset.draftKey ?? '', around: aroundOf(on), standIn: undefined, had: undefined, wrote: true, gives: 0 }; } }
+    else if (box !== sent.box) forgetSend();
+    else if (sent.box.value) { sent.wrote = true; sent.gives = 0; }
+  }
   // Typing in any other text box (a search field, an input) is the person's new place.
   if (!(box instanceof HTMLTextAreaElement)) { if (isTypingPlace(box as Element | null)) typed = null; return; }
   const key = box.dataset.draftKey;
@@ -244,32 +327,31 @@ function note(box: EventTarget | null, now: number): void {
 }
 
 /** Watch where the person types; call once at startup. */
-export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document; restored?: (via: 'mount' | 'key', key: string, kept: boolean) => void } = {}): () => void {
+export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document; restored?: (via: 'mount' | 'key' | 'send', key: string, kept: boolean) => void } = {}): () => void {
   const doc = opts.doc ?? (typeof document === 'undefined' ? undefined : document);
   if (!doc || (installed && !opts.doc)) return () => {};
   installed = true;
   const now = opts.now ?? (() => performance.now());
+  clock = now;
   onRestore = opts.restored ?? null;
-  const onInput = (e: Event) => { if (e.type === 'input' && typeof (e as InputEvent).isComposing === 'boolean') composing = (e as InputEvent).isComposing; if (e.type === 'input') { parked = null; sent = null; moved = false; } note(e.target, now()); };
+  const onInput = (e: Event) => { if (e.type === 'input' && typeof (e as InputEvent).isComposing === 'boolean') composing = (e as InputEvent).isComposing; note(e.target, now()); };
   // The person moves the caret themself: a press anywhere outside the box (a button, another
   // box, the page), Tab or Escape. A remount after it gives nothing back either. 2026-11-12: the
   // extension's Save as task re-keyed its composer after the click on Save, and the new box took
   // the caret, so it never docked.
   // A finger's press is left as it is: on a phone it puts the keyboard away.
-  let mouse = true;
   // Letters an input method still composes are taken by the box as it loses the caret: a press on a Send keeps
   // the browser's own way, and his click then puts the caret back (intoOwnBox). Only where the click has a box
   // to put it back in: any other kept press holds the caret as ever. An engine that ends a composition with no
   // compositionend says so on the next input (isComposing).
-  let composing = false;
   const onComposition = (e: Event) => { composing = e.type === 'compositionstart'; };
   const onPress = (e: Event) => {
     const at = e.target as Element | null;
     if (e.type === 'pointerdown') mouse = (e as PointerEvent).pointerType === 'mouse';
-    parked = null;
-    sent = null;
-    moved = !isSendKey(at);
+    pressedIn = at?.closest?.(FRAME) ?? null;
+    forgetSend();
     const t = typed;
+    if (t && mouse && doc.activeElement === t.box && at?.closest?.('[data-keeps-writing]')) { t.at = now(); return; }
     // The caret stays in his words, so the box stays his too: one drawn anew by the send takes it back, as after Enter.
     const sends = boxOfSend(at);
     if ((mouse || (!!sends && !!at!.closest(FINGER_KEEPS_AT))) && keepsCaret(at, doc.activeElement)) {
@@ -289,10 +371,9 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
   const onKey = (e: Event) => {
     const k = e as KeyboardEvent;
     if (typeof k.key !== 'string') return;
-    if (k.key === 'Tab' || k.key === 'Escape') { typed = null; parked = null; sent = null; moved = true; return; }
+    if (k.key === 'Tab' || k.key === 'Escape') { typed = null; pressedIn = null; forgetSend(); return; }
     if (k.key.length !== 1 || k.metaKey || k.ctrlKey || k.altKey || k.isComposing) return;
     if (isTypingPlace(k.target as Element | null)) return;
-    if (backToSentField(k, doc)) return;
     const t = lostBox(doc, now());
     if (!t) return;
     if (t.box.isConnected) {
@@ -303,6 +384,13 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
     const box = boxOfKey(doc, t.key);
     if (box) giveBack(box, 'key');
   };
+  // Read once the code that moved it is through: a focus on its way to another box is no lost one. The window losing it keeps it in the box.
+  const onFocusOut = (e: Event) => {
+    if (!sent || (e.target !== sent.box && e.target !== sent.standIn)) return;
+    if (!mouse) sent.doneAt = e.target as HTMLTextAreaElement;
+    queueMicrotask(keepSent);
+  };
+  doc.addEventListener('focusout', onFocusOut, true);
   doc.addEventListener('input', onInput, true);
   doc.addEventListener('select', onInput, true);
   doc.addEventListener('keydown', onKey, true);
@@ -313,6 +401,7 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
   doc.addEventListener('compositionstart', onComposition, true);
   doc.addEventListener('compositionend', onComposition, true);
   return () => {
+    doc.removeEventListener('focusout', onFocusOut, true);
     doc.removeEventListener('input', onInput, true);
     doc.removeEventListener('select', onInput, true);
     doc.removeEventListener('keydown', onKey, true);
@@ -323,7 +412,10 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
     doc.removeEventListener('compositionstart', onComposition, true);
     doc.removeEventListener('compositionend', onComposition, true);
     typed = null;
-    parked = null;
+    forgetSend();
+    mouse = true;
+    pressedIn = null;
+    composing = false;
     installed = false;
     onRestore = null;
   };

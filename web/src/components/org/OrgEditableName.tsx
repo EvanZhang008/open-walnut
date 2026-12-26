@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { MicInput } from '@/components/common/BoxMic';
+import { dropFocus } from '@/utils/composer-caret-keep';
 
 interface Props {
   value: string;
@@ -68,7 +69,7 @@ export function OrgEditableName({ value, label, onSave, className = '', testId, 
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault(); e.stopPropagation(); cancelled.current = true; setEditing(false);
-          if (asField) { setDraft(value); setFailed(false); input.current?.blur(); }
+          if (asField) { setDraft(value); setFailed(false); dropFocus(input.current); }
         }
       }}
       onFocus={() => { focused.current = true; }}

@@ -65,6 +65,7 @@ import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 import './ext-panel.css';
 import '@/styles/walnut-agent.css';
 import { ICON_CROSS } from '@/components/common/Icons';
+import { dropFocus } from '@/utils/composer-caret-keep';
 
 // The panel is a desktop browser's, however narrow: Home's task panel acts as on a desktop here,
 // and every row says what it needs (design C).
@@ -102,7 +103,7 @@ function insertInto(sessionId: string, text: string): void {
 
 function blurComposer(): void {
   const active = document.activeElement;
-  if (active instanceof HTMLElement) active.blur();
+  if (active instanceof HTMLElement) dropFocus(active);
 }
 
 function ExtPanel() {

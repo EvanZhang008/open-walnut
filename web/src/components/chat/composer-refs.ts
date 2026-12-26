@@ -129,15 +129,18 @@ export function inlineRefs(text: string, existing: RefTable = new Map()): Inline
 }
 
 /**
- * The message (and the persisted draft): the prose with each known token swapped
- * back for its tag, trimmed. Tokens the table does not know are the user's text
- * and go out as typed.
+ * The draft kept for a box: its text to the letter, with each known token swapped back for its tag. Tokens the
+ * table does not know are the user's text and stay as typed. Only blanks are no draft. (2026-12-26: it was kept
+ * trimmed, so a box drawn again as he paused after a space lost it: "the door " + "today" read "the doortoday".)
  */
-export function composeRefs(body: string, table: RefTable): string {
-  const prose = body.trim();
-  if (table.size === 0 || !prose.includes('@[')) return prose;
-  return prose.replace(TOKEN_RE, (whole, label: string) => table.get(label) ?? whole);
+export function composeDraft(body: string, table: RefTable): string {
+  if (!body.trim()) return '';
+  if (table.size === 0 || !body.includes('@[')) return body;
+  return body.replace(TOKEN_RE, (whole, label: string) => table.get(label) ?? whole);
 }
+
+/** The message: the same, trimmed. */
+export const composeRefs = (body: string, table: RefTable): string => composeDraft(body, table).trim();
 
 /** Every known token in `body`, with its `[start, end)` span, in order. */
 export function listInlineRefs(body: string, table: RefTable): Array<{ label: string; tag: string; start: number; end: number }> {

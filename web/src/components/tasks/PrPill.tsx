@@ -37,6 +37,7 @@ import type { ChangeSnapshot } from '../../../../src/core/changes/model';
 import { ChangeDeployView } from './ChangeDeployView';
 import { ToggleSwitch } from '@/components/controls';
 import { badge, type BadgeTone } from '@/components/common/badge';
+import { dropFocus } from '@/utils/composer-caret-keep';
 import '@/styles/pr-pill.css';
 import '@/styles/change-card.css';
 
@@ -546,7 +547,7 @@ export function PrPill({ task: given, className, compact = false }: { task: Task
           // click, so the pill focused before (one an Escape gave it back to) would keep its ring.
           openedByKeys.current = e.detail === 0;
           const was = document.activeElement;
-          if (!openedByKeys.current && was instanceof HTMLElement && was !== e.currentTarget && was !== document.body) was.blur();
+          if (!openedByKeys.current && was instanceof HTMLElement && was !== e.currentTarget && was !== document.body) dropFocus(was);
           markOpen(e);
           setOpen((v) => !v);
         }}

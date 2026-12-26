@@ -75,6 +75,8 @@ const lastCompound = (sel: string): string => {
 }
 /** A selector inside the folding box or the card above a chat: where folds are kept. */
 const FOLD_SCOPE = /\[data-text-fold\]|\.org-thread-fold\b|\.is-folded\b|\.is-whole\b|\.top-thread|\.session-top\b/
+/** The empty field he sent from, which keeps the focus out of sight while a Request draws his words elsewhere: it holds none, and shows at the first that comes. */
+const FIELD_UNSEEN = [':is(.is-request > .org-thread-box-reply, .org-thread-box-reply[data-ready], .chat-thread-card-reply-row)[data-stays]']
 /** The words he just sent, standing in the field he wrote them in, at its height: longer ones scroll there as they did while he wrote (so nothing under his Send moves), and the thread's own box shows them whole. */
 const SENT_IN_FIELD = ['.org-thread.is-keys-below .org-thread-box-sent', '.is-by-time .org-thread-box-sent > .org-thread-box-sent-words', '[data-in-room] .org-thread-q']
 /** On a narrow list the name of a card, which stays pinned while he scrolls: two lines, then an ellipsis (2026-12-26: a name of three lines took a phone's page). A name, never his or the node's words. */
@@ -112,7 +114,7 @@ describe('an open thread card shows its words whole', () => {
         if (!sel || !cuts(body)) continue
         for (const one of selectors(sel)) {
           // The words' own box: its last compound names a word class.
-          if (WORDS.test(lastCompound(one)) && !FOLD_SCOPE.test(one) && !SENT_IN_FIELD.includes(one)) bad.push(`${f}: ${one}`)
+          if (WORDS.test(lastCompound(one)) && !FOLD_SCOPE.test(one) && ![...SENT_IN_FIELD, ...FIELD_UNSEEN].includes(one)) bad.push(`${f}: ${one}`)
         }
       }
     }

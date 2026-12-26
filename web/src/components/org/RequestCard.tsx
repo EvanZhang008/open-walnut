@@ -24,7 +24,7 @@ import { MESSAGE_KEYS } from './message-keys';
 import { EachResponse } from './EachResponse';
 import { asksAnswer } from '../../../../src/core/org/thread-answer-facts';
 import { KeptAnswer } from './KeptAnswer';
-import { TypesOnContext } from './card-field-slot';
+import { StandReadyContext } from './card-field-slot';
 import { asksNow } from './decision-ended';
 import { askedIn, eachOf, eachWord, type Each } from './request-each';
 import { RunFold, requestLine, runName, useLine, usePinnedTitle, useTitledItem, type Did } from './request-folds';
@@ -180,8 +180,6 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // Words of his on their way take no Reply yet: the last message there is.
   const at = [...run].reverse().find(({ b }) => filed(b))?.b;
   const reply = useBoxReply(t, at ?? last, at ? to : null, run.map(({ b }) => b), id);
-  const typesOn = useRef<(() => HTMLTextAreaElement | null) | null>(null);
-  typesOn.current = reply.typeOn ?? null;
   // What he sent from here is a message of his here: where the message it is filed as stands once the card draws that one, last till then.
   const sentAs = (m: OrgThreadMessage) => reply.sent.find((s) => filedAs(s, m)) ?? fromFoot.find((s) => s.from === 'foot' && !!s.images && filedAs(s, m));
   const saidThere = (m: OrgThreadMessage) => !sentAs(m) && saidInPlace(to?.standing, m);
@@ -236,14 +234,14 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
             : <><h4 className="org-request-head"><Name h={h} his={hisOwn} /></h4><span className="org-request-state" data-needs={needs ? '' : undefined} data-testid="org-request-state">{needs ? eachWord('read') : says}</span></>}
         </div>
         {h.about && <div className="org-thread-tldr org-request-about" data-testid="org-request-about">{h.about}</div>}
-        <TypesOnContext.Provider value={typesOn}>{segs.map((g) => (
+        <StandReadyContext.Provider value={reply.standReady}>{segs.map((g) => (
           <Asked key={g.key} b={g.b} earlier={g.earlier} last={g.last} t={t} state={state} read={open && greyed(g.b)}>
             {g.items.map((x) => ('m' in x
               ? sentAs(x.m) ? <SentHere key={x.m.id} s={sentAs(x.m)!} m={x.m} {...said} />
               : saidThere(x.m) ? null : <RequestAsked key={x.m.id} bubbles={[x.m]} heads={heads} shown={h.id} t={t} now={now} onShow={beside ? (m) => onShow(m, g.b) : null} />
               : <Responses key={x.pieces[0]!.key} b={g.b} withN={g.b.waits !== false || (g.b.text && g.b.kind !== 'holding' && g.b.filed !== 'work') ? 0 : heads.get(answeredWith(t, g.b) ?? '')?.n} pieces={x.pieces} t={t} now={now} tasks={tasks} words={words} title={h.title} leave={leave} read={readAs} folded={folded} only={(y) => (inRow(y) ? ackKey : null)} apart={left.length > 0} to={to} />))}
           </Asked>
-        ))}</TypesOnContext.Provider>
+        ))}</StandReadyContext.Provider>
         {/* What he sent from here, a message of his like the others, in exactly the room its field had: nothing under this Request moves. It says at
             once that nobody replied yet where the head does not: beside a message he has not read it never does (2026-12-26). */}
         {notYet.map((s, i) => <div key={s.at} className="org-request-asked org-request-sent" {...inRoom(s, reply.room)}><SentHere s={s} {...said} room={null} />{asks && !open && says !== NO_REPLY && i === notYet.length - 1 && <Awaited title={NO_REPLY} />}</div>)}

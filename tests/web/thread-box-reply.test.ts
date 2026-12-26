@@ -8,7 +8,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
-import { createElement, act } from '../../web/node_modules/react/index.js'
+import { NO_REPLY } from '../../src/core/org/box-ref'
+import { createElement, act, useEffect, useRef, useState } from '../../web/node_modules/react/index.js'
+import { acknowledged, asked, at, BELOW, card, DECIDE, ID, KINDS, LEAD, MINE, MORE, NOW, OLD, read, reply, STATUSES, type Row } from './helpers/garden-thread'
 
 // Drafts wait in localStorage: a store of its own here (this DOM gives none), so a field's words can move to another's key.
 vi.hoisted(() => {
@@ -91,41 +93,6 @@ const { noteBegun } = await import('../../web/src/components/org/words-begun')
 const { draftKeysChanged, readDraft, readDraftJson, writeDraft, writeDraftJson } = await import('../../web/src/utils/drafts')
 const { _forgetServerSends } = await import('../../web/src/utils/server-sends')
 
-const NOW = Date.now()
-const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
-const ID = 'th-0b1c2d3e4f11'
-const MINE = 'tm-0b1c2d3e4f11'
-const OLD = 'tm-0b1c2d3e4f12'
-const LEAD = { id: 'task-garden-1', title: 'Garden', phase: 'AGENT_COMPLETE', session_id: 'sess-garden-1', threads_on: true, org_role: 'lead', user_status: { state: 'working', actions: [] } } as never
-const BELOW = { task_id: 'task-roses-1', title: 'Roses' }
-type Row = Record<string, unknown>
-
-const reply = (n: number, min: number, text: string, more: Row = {}) => ({ name: 'A1', id: `rp-0b1c2d3e4f1${n}`, at: at(min), filedAt: at(min), kind: 'answer', text, from: 'answer', ...more })
-const asked = (id: string, n: number, min: number, text: string, more: Row = {}) => ({ id, at: at(min), text, via: 'follow-up', readsNothing: true, req: n, round: 'A', ...more })
-const read = (more: Row = {}) => asked(MINE, 2, 20, 'How thick a layer?', { answer: { text: 'Five centimetres.', at: at(15), part: true }, replies: [reply(2, 15, 'Five centimetres.', more)] })
-const acknowledged = asked(OLD, 1, 40, 'Which mulch?', { readAt: at(30), answer: { text: 'Bark.', at: at(35), part: true }, replies: [reply(1, 35, 'Bark.', { acted: { how: 'ack', at: at(30) } })] })
-const card = (more: Row = {}): Row => ({ id: ID, title: 'Mulch for the roses', titled: true, state: 'answered', createdAt: at(60), updatedAt: at(5), messages: [acknowledged, read()], ...more })
-const DECIDE: Row = { state: 'needs', needsAt: at(10), ask: 'Now, or after the rain?', askId: 'ask-mulch-1', options: [{ id: 'now', label: 'Mulch now' }, { id: 'rain', label: 'After the rain' }], reply: 'The bark is here.', replyAt: at(10), replyIs: 'reply' }
-
-const STATUSES: Record<(typeof MESSAGE_STATUSES5)[number], Row> = {
-  decide: card(DECIDE),
-  read: card(),
-  wait: card({ messages: [acknowledged, read({ snoozed: { until: new Date(NOW + 600_000).toISOString(), at: at(1) } })] }),
-  acknowledged: card(),
-}
-const KINDS: Record<(typeof BOX_KINDS)[number], Row> = {
-  answer: card(),
-  decision: card(DECIDE),
-  holding: card({ state: 'working', messages: [acknowledged, asked(MINE, 2, 20, 'How thick a layer?', { answer: { text: 'Let me measure.', at: at(15), interim: true } })] }),
-  // His own ask with no answer yet.
-  waiting: card({ state: 'pending', messages: [acknowledged, asked(MINE, 2, 20, 'How thick a layer?')] }),
-  update: card({ reply: 'The bed is dug.', replyAt: at(5), replyIs: 'reply', messages: [acknowledged] }),
-  opener: card({ messages: [], opener: { id: 'rp-0b1c2d3e4f19', from: 'node', at: at(50), text: 'The plot plan is ready.' } }),
-}
-const MORE: Record<string, Row> = {
-  'a closed card': card({ closed: { how: 'acked', at: at(2), by: 'human' }, by: 'human' }),
-}
-
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let host: HTMLElement
 const sent: Array<{ text: string; box?: unknown; seen?: unknown }> = []
@@ -153,11 +120,13 @@ const CARDS = ['the node\'s own card', 'a card of a task below'] as const
 type Which = (typeof CARDS)[number]
 async function press(el: Element) { await act(async () => { el.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) }) }
 /** The card drawn whole: with what it holds behind Load earlier shown. */
-async function draw(which: Which, row: Row) {
-  await clear()
-  host = document.createElement('div')
-  document.body.appendChild(host)
-  root = createRoot(host)
+async function draw(which: Which, row: Row, inPlace = false) {
+  if (!inPlace) {
+    await clear()
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+  }
   const t = { ...row, status5: status5Of(row as never, NOW), ...(which === CARDS[1] ? { owner: BELOW } : {}) } as never
   const state = { threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {} } as never
   const onFollowUp = async (_id: string, text: string, _images?: unknown, box?: unknown, _on?: unknown, seen?: unknown) => { sent.push({ text, box, seen }); await taken; return true }
@@ -227,9 +196,9 @@ describe('a reply from a box while the card waits on his decision', () => {
     await press(keysOf(boxOf(OLD))[0]!)
     expect(document.activeElement).toBe(own(boxOf(OLD)))
     await press(boxOf(OLD).querySelector('[data-testid="org-thread-box-follow-send"]')!)
-    await vi.waitFor(() => expect(own(boxOf(OLD)), 'sent: its field closes').toBeNull())
-    // The focus stays on this box, never the resting field, where his next words would answer the decision.
-    expect(document.activeElement).toBe(keysOf(boxOf(OLD))[0]!)
+    await vi.waitFor(() => expect(own(boxOf(OLD))?.value).toBe(''))
+    // The focus stays in this box's field, never the resting one, where his next words would answer the decision.
+    expect(document.activeElement).toBe(own(boxOf(OLD)))
     if (which === CARDS[0]) expect(sent).toEqual([{ text: 'And for the tulips?', box: { re: OLD, reply: expect.stringMatching(/^rp-/), at: expect.any(String) }, seen: undefined }])
     else {
       expect(writes).toHaveLength(1)
@@ -238,8 +207,9 @@ describe('a reply from a box while the card waits on his decision', () => {
     }
   })
 
-  // 2026-12-23: he sent and typed on; the send's focus was on the key, and his next letter was lost there.
-  it.each([['while it is on its way', false], ['once its field closed', true]] as const)('he types on right after his send, %s: into this box\'s Reply again, never the decision\'s field', async (_when, closed) => {
+  // 2026-12-25: he sent and typed on, and his next sentence was lost: the send had put the focus on a key.
+  it.each([['while it is on its way', false], ['once it is taken', true]] as const)('the focus stays in the field he sent from, unseen under his words, %s: what comes into it shows it again, the same field', async (_when, over) => {
+    flags.threads_keys_below = true
     const rects = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, 'getClientRects')
     Object.defineProperty(window.HTMLElement.prototype, 'getClientRects', { configurable: true, value: () => [{}] })
     const stop = initComposerCaretKeep({ doc: document, now: () => performance.now() })
@@ -249,12 +219,15 @@ describe('a reply from a box while the card waits on his decision', () => {
       await press(key)
       await type(own(boxOf(MINE))!, 'And for the tulips?')
       const enter = boxOf(MINE).querySelector('[data-testid="org-thread-box-follow-send"]')!
-      if (closed) { await press(enter); await vi.waitFor(() => expect(own(boxOf(MINE))).toBeNull()) } else enter.dispatchEvent(new window.Event('click', { bubbles: true }))
-      expect(document.activeElement).toBe(key)
-      await act(async () => { key.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true }), { key: 'O' })) })
-      expect(own(boxOf(MINE)), 'its field is open').toBeTruthy()
-      expect(document.activeElement).toBe(own(boxOf(MINE)))
-      await type(own(boxOf(MINE))!, 'Or')
+      const field = own(boxOf(MINE))!, place = field.closest<HTMLElement>('[data-testid="org-thread-box-reply-field"]')!
+      if (over) { await press(enter); await vi.waitFor(() => expect(sent).toHaveLength(1)); await act(async () => {}) } else await act(async () => { enter.dispatchEvent(new window.Event('click', { bubbles: true })) })
+      expect(document.activeElement).toBe(field)
+      expect([place.hasAttribute('data-stays'), place.querySelector('.org-thread-box-field')!.hasAttribute('inert'), key.getAttribute('aria-expanded')], 'its key says the field with the focus is there').toEqual([true, false, 'true'])
+      // A paste (this DOM composes nothing: type-on-after-send.spec.ts): the field shows before a word is in it.
+      await act(async () => { field.dispatchEvent(new window.Event('paste', { bubbles: true })) })
+      expect(place.hasAttribute('data-sent')).toBe(false)
+      expect([own(boxOf(MINE)), document.activeElement]).toEqual([field, field])
+      await type(field, 'Or')
       await vi.waitFor(() => expect(sent).toHaveLength(1))
       await act(async () => {})
       expect(own(boxOf(MINE))?.value, 'the send taken: his next words stay').toBe('Or')
@@ -262,6 +235,40 @@ describe('a reply from a box while the card waits on his decision', () => {
       stop()
       if (rects) Object.defineProperty(window.HTMLElement.prototype, 'getClientRects', rects)
       else delete (window.HTMLElement.prototype as unknown as Record<string, unknown>).getClientRects
+    }
+  })
+
+  it('with no words kept in its place (threads_keys_below off) the empty field closes as he leaves it after a send', async () => {
+    await draw(CARDS[0], STATUSES.decide)
+    await press(keysOf(boxOf(MINE))[0]!)
+    const field = own(boxOf(MINE))!
+    await act(async () => { field.dispatchEvent(new window.Event('focusin', { bubbles: true })) })
+    await type(field, 'Straw, then.')
+    await press(boxOf(MINE).querySelector('[data-testid="org-thread-box-follow-send"]')!)
+    await vi.waitFor(() => expect(readDraft(boxReplyDraftKey(ID, MINE))).toBe(''))
+    await act(async () => {})
+    expect(own(boxOf(MINE)), 'he may type on').toBe(field)
+    active = null
+    await act(async () => { field.dispatchEvent(new window.Event('focusout', { bubbles: true })) })
+    expect(own(boxOf(MINE))).toBeNull()
+  })
+
+  it('left by him once it is taken, the field closes under his words; Escape puts the focus on its key', async () => {
+    flags.threads_keys_below = true
+    await draw(CARDS[0], STATUSES.decide)
+    const key = keysOf(boxOf(MINE))[0]!
+    for (const how of ['Escape', 'away'] as const) {
+      await press(key)
+      const field = own(boxOf(MINE))!
+      await type(field, `Straw, then ${how}.`)
+      await press(boxOf(MINE).querySelector('[data-testid="org-thread-box-follow-send"]')!)
+      await vi.waitFor(() => expect(readDraft(boxReplyDraftKey(ID, MINE))).toBe(''))
+      expect(own(boxOf(MINE)), how).toBe(field)
+      if (how === 'Escape') await act(async () => { field.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true, cancelable: true }), { key: 'Escape' })) })
+      else { active = null; await act(async () => { field.dispatchEvent(new window.Event('focusout', { bubbles: true })) }) }
+      expect(own(boxOf(MINE)), how).toBeNull()
+      expect(Array.from(boxOf(MINE).querySelectorAll('[data-testid="org-thread-box-reply-sent"]')).at(-1)?.textContent, how).toBe(`Straw, then ${how}.`)
+      if (how === 'Escape') expect(document.activeElement).toBe(key)
     }
   })
 
@@ -324,5 +331,169 @@ describe('words he began on a card the AI merged into this one', () => {
     await draw(CARDS[0], merged)
     await vi.waitFor(() => expect(boxWith('And paint it')).toBeTruthy())
     expect(boxWith('Add a fourth wire')).toBe(boxWith('And paint it'))
+  })
+})
+
+// 2026-12-26: by conversation his second sentence on a decision went into the chat box under the list; on a card of a task below
+// it answered a question asked since. The whole list, the real keeper of the focus, and every field with it.
+describe('he types on after a send, a question on the card or one that comes', () => {
+  const VIEWS = ['List', 'Time by thread', 'Time by conversation'] as const
+  let undo = () => {}
+  beforeEach(() => {
+    Object.assign(flags, Object.fromEntries(['threads_keys_below', 'threads_time_view', 'threads_ack_stays', 'threads_leave_at_once', 'threads_choice_reads_box', 'threads_requests', 'threads_request_response', 'ask_threads', 'threads_pop_up'].map((k) => [k, true])))
+    const rects = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, 'getClientRects')
+    Object.defineProperty(window.HTMLElement.prototype, 'getClientRects', { configurable: true, value: () => [{}] })
+    vi.stubGlobal('MutationObserver', (window as unknown as { MutationObserver: unknown }).MutationObserver)
+    const stop = initComposerCaretKeep({ doc: document, now: () => performance.now() })
+    undo = () => {
+      stop()
+      vi.unstubAllGlobals()
+      if (rects) Object.defineProperty(window.HTMLElement.prototype, 'getClientRects', rects)
+      else delete (window.HTMLElement.prototype as unknown as Record<string, unknown>).getClientRects
+    }
+  })
+  afterEach(() => undo())
+
+  const list = async (which: Which, row: Row, again = false) => {
+    const { OrgThreads } = await import('../../web/src/components/org/OrgThreads')
+    if (!again) {
+      await clear()
+      host = document.createElement('div')
+      host.setAttribute('data-session-id', 'sess-garden-1')
+      document.body.appendChild(host)
+      root = createRoot(host)
+    }
+    const t = { ...row, status5: status5Of(row as never, NOW), ...(which === CARDS[1] ? { owner: BELOW } : {}) } as never
+    const state = { threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {}, leave: () => () => {} } as never
+    const onFollowUp = async (_id: string, text: string, _images?: unknown, box?: unknown) => { sent.push({ text, box }); return true }
+    const threads = createElement(OrgThreads, { name: 'Garden', state, owner: LEAD, tasks: [LEAD], onFollowUp, place: 'chat-pane' } as never)
+    await act(async () => { root!.render(createElement(MemoryRouter, null, threads, createElement('textarea', { 'data-draft-key': 'chat:s', id: 'chat' }))) })
+  }
+  // The switch by its keys: this DOM has no radio a click picks.
+  const pick = (id: string, key: 'Home' | 'End') => act(async () => { host.querySelector(`[data-testid="${id}"]`)?.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true, cancelable: true }), { key })) })
+  const view = async (which: (typeof VIEWS)[number]) => {
+    await pick('org-threads-view-time', 'End')
+    if (which !== 'List') await pick('org-threads-time-conversation', which === 'Time by thread' ? 'Home' : 'End')
+    else await pick('org-threads-view-time', 'Home')
+  }
+  const decision = () => host.querySelector<HTMLElement>('[data-decision-box]')!
+  const sendOf = (field: Element) => field.closest('[data-testid="reply-composer"]')!.querySelector('[data-testid$="-send"]')!
+  /** What went, on either card: his words, and the box they name (none: the answer). */
+  const went = () => [...sent.map((s) => [s.text, (s.box as { re?: string } | undefined)?.re ?? null]), ...writes.filter((w) => 'text' in w.body).map((w) => [w.body.text, w.body.threadRe ?? null])]
+  const focused = () => document.activeElement as HTMLTextAreaElement
+
+  it.each(CARDS.flatMap((which) => VIEWS.map((v) => [which, v] as const)))('%s, %s: he answers a decision in its own field; the focus is in its Reply, unseen till he writes, and what he writes is a reply there', async (which, v) => {
+    await list(which, STATUSES.decide)
+    await view(v)
+    await vi.waitFor(() => expect(decision()).toBeTruthy())
+    const first = decision().querySelector<HTMLTextAreaElement>('textarea')!
+    first.focus()
+    await type(first, 'Now, please.')
+    await press(sendOf(first))
+    await vi.waitFor(() => expect(went()).toEqual([['Now, please.', null]]))
+    await vi.waitFor(() => expect(document.activeElement).not.toBe(first))
+    await act(async () => { await new Promise((r) => { requestAnimationFrame(r) }) })
+    const field = focused()
+    expect([field.id, decision().contains(field), !!field.closest('[data-ready]')], 'in the decision, never the chat box').toEqual(['', true, true])
+    expect(decision().querySelectorAll('[data-testid="org-thread-box-reply-field"]')).toHaveLength(1)
+    // Another question comes meanwhile: the same field, and his words are no answer to it.
+    await list(which, card({ ...DECIDE, ask: 'Burn the old bark?', askId: 'ask-mulch-2', needsAt: at(1) }), true)
+    expect(focused()).toBe(field)
+    await type(field, 'And water it')
+    expect([focused(), field.closest('[data-ready]')]).toEqual([field, null])
+    await press(sendOf(field))
+    await vi.waitFor(() => expect(went()).toEqual([['Now, please.', null], ['And water it', expect.any(String)]]))
+  })
+
+  it.each(CARDS.flatMap((which) => [true, false].map((below) => [which, below] as const)))('%s, keys below %s: he sends from the field at the end, a question comes, he types on: a reply, and the question waits; once he presses its field, his words answer it', async (which, below) => {
+    Object.assign(flags, { threads_keys_below: below, threads_request_response: below })
+    await draw(which, card())
+    const end = () => Array.from(host.querySelectorAll<HTMLTextAreaElement>('textarea')).filter((f) => f.id !== 'chat').at(-1)!
+    end().focus()
+    await type(end(), 'Straw, then.')
+    await press(sendOf(end()))
+    await vi.waitFor(() => expect(went()).toEqual([['Straw, then.', expect.any(String)]]))
+    await act(async () => {})
+    await draw(which, card({ ...DECIDE, updatedAt: at(1), needsAt: at(1) }), true)
+    await vi.waitFor(() => expect(decision()).toBeTruthy())
+    expect([focused().localName, focused().id]).toEqual(['textarea', ''])
+    await type(focused(), 'And water it')
+    await press(sendOf(focused()))
+    await vi.waitFor(() => expect(went()[1]).toEqual(['And water it', expect.any(String)]))
+    await act(async () => {})
+    const his = decision().querySelector<HTMLTextAreaElement>('textarea')!
+    await act(async () => { his.dispatchEvent(Object.assign(new window.Event('pointerdown', { bubbles: true, cancelable: true }), { pointerType: 'mouse' })) })
+    his.focus()
+    await type(his, 'After the rain.')
+    await press(sendOf(his))
+    await vi.waitFor(() => expect(went()[2]).toEqual(['After the rain.', null]))
+  })
+
+  it.each(['in a chat', 'floating over the page'])('the card %s: he answers its decision and types on in its one Reply, in sight, and its key opens no second one', async (where) => {
+    const { ThreadDecisionOnly } = await import('../../web/src/components/org/ThreadDecisionOnly')
+    const { ThreadFloat } = await import('../../web/src/components/org/ThreadFloat')
+    const { useAckStay } = await import('../../web/src/components/org/useAckStay')
+    const { CardReplyKey } = await import('../../web/src/components/org/message-keys')
+    const { useCardReply } = await import('../../web/src/components/sessions/chat-card-reply')
+    const { ChatCardReplyRow } = await import('../../web/src/components/sessions/chat-card-reply-row')
+    await clear(); root = createRoot(host = document.body.appendChild(document.createElement('div')))
+    const files: unknown[] = [], chat = where === 'in a chat', t = { ...STATUSES.decide, status5: status5Of(STATUSES.decide as never, NOW) }
+    const listed = { threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {}, leave: () => () => {} } as never
+    const common = { t, owner: LEAD, shared: new Set(), now: NOW, tasks: [LEAD], onFollowUp: async (_id: string, text: string, _images?: unknown, box?: unknown) => { sent.push({ text, box }); return true } }
+    const Card = () => {
+      const { state, provide } = useAckStay(listed, `ref:${ID}`, { rests: () => false })
+      // The chat's card (chat-thread-card.tsx): the decision, its own Reply key beside what he chose a moment later, and its row under it.
+      const [{ chose }, onSays] = useState<{ chose?: string }>({}), card = useRef<HTMLElement>(null), [keyed, setKeyed] = useState(false)
+      useEffect(() => { if (chose) setKeyed(true) }, [chose])
+      const reply = useCardReply({ card, t: t as never, threads: [t] as never, chat: 'task-garden-1', field: ChatCardReplyRow, target: { threadId: ID }, rowAt: at(5), box: null, cardKey: 'card-1', partThread: ID, chose: chose !== undefined })
+      if (reply.row) files.push((reply.row as unknown as { props: { target: unknown } }).props.target)
+      if (!chat) return provide(createElement(ThreadItem, { ...common, state, all: [t], name: 'Garden', snoozed: false, focused: false, foldable: false } as never) as never)
+      return createElement('section', { ref: card, 'data-testid': 'chat-thread-card', 'data-thread-id': ID },
+        createElement(CardReplyKey.Provider, { value: keyed ? reply.key : null }, provide(createElement(ThreadDecisionOnly, { ...common, state, said: '', onSays } as never) as never) as never), reply.row)
+    }
+    const around = chat ? createElement(Card) : createElement(ThreadFloat, { testId: 'float', anchorRef: { current: host }, width: 300, threadId: ID, title: 'Mulch', onClose: () => {} } as never, createElement(Card))
+    await act(async () => { root!.render(createElement(MemoryRouter, null, around)) })
+    const KEY = '[data-testid="org-thread-box-reply"], [data-testid="chat-thread-card-reply"]', FIELDS = '[data-testid="org-thread-box-reply-field"], [data-testid="chat-thread-card-reply-row"]'
+    const his = document.querySelector<HTMLTextAreaElement>('[data-decision-box] textarea')!
+    his.focus()
+    await type(his, 'Now, please.')
+    await press(sendOf(his))
+    await vi.waitFor(() => expect(went()).toEqual([['Now, please.', null]]))
+    await vi.waitFor(() => expect([focused().closest(FIELDS) !== null, focused().closest('[data-ready]') !== null]).toEqual([true, true]))
+    await act(async () => { await new Promise((r) => { requestAnimationFrame(r) }) })
+    const field = focused(), box = document.querySelector('[data-decision-box]')!
+    expect([box.querySelectorAll(KEY).length, document.querySelectorAll(FIELDS).length, field.closest('[data-ready]') !== null]).toEqual([1, 1, true])
+    // The card's key while the field stands ready: that field, in sight, and no other.
+    if (chat) await press(box.querySelector(KEY)!)
+    if (chat) expect([document.querySelectorAll(FIELDS).length, focused(), field.closest('[data-ready]')]).toEqual([1, field, null])
+    await type(field, 'And water it')
+    expect([document.querySelectorAll(FIELDS).length, focused(), field.closest('[data-ready]')]).toEqual([1, field, null])
+    if (chat) expect(files.at(-1), 'a reply, never the answer to a question asked since').toEqual({ threadId: ID, box: { re: 'description', replies: [NO_REPLY] } })
+    if (!chat) await press(sendOf(field)).then(() => vi.waitFor(() => expect(went()[1]).toEqual(['And water it', expect.any(String)])))
+  })
+})
+
+describe('a chat card\'s Reply out of sight after his send (chat-card-reply-row.tsx)', () => {
+  it('the focus gone and straight back keeps it; words that come with no key of his (its microphone) open it', async () => {
+    const { ChatCardReplyRow } = await import('../../web/src/components/sessions/chat-card-reply-row')
+    const { chatCardDraftKey } = await import('../../web/src/components/org/thread-box-draft')
+    await clear()
+    root = createRoot(host = document.body.appendChild(document.createElement('div')))
+    const told: unknown[] = []
+    const row = createElement(ChatCardReplyRow, { t: STATUSES.read, chat: 'task-garden-1', target: { threadId: ID }, rowAt: at(5), cardKey: 'card-1', open: false, stays: true, opened: 1, onClose: () => {}, onReopen: (later?: boolean) => told.push(['open', later]), onSending: () => {}, onStays: (inIt: boolean) => told.push(inIt), onSettled: () => {} } as never)
+    await act(async () => { root!.render(createElement(MemoryRouter, null, row)) })
+    const field = host.querySelector('textarea')!
+    await act(async () => {
+      active = null
+      field.dispatchEvent(new window.Event('focusout', { bubbles: true }))
+      active = field
+      field.dispatchEvent(new window.Event('focusin', { bubbles: true }))
+    })
+    expect(told).toEqual([false, true])
+    told.length = 0
+    // The composer tells its words however they came: this is that road, by a change of the field.
+    expect(field.getAttribute('data-draft-key')).toBe(chatCardDraftKey(ID, at(5)))
+    await type(field, 'And water it')
+    await vi.waitFor(() => expect(told).toContainEqual(['open', true]))
   })
 })

@@ -20,17 +20,16 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { log } from '@/utils/log';
-import { parkAfterSend } from '@/utils/composer-caret-keep';
 import { typingOutside } from '@/utils/focus-unless-typing';
 import { FollowUp } from '@/components/org/thread-card-answer';
 import { chatCardDraftKey } from '@/components/org/thread-box-draft';
 import { FollowUpRefused, threadFollowUp } from '@/components/org/thread-follow-up-send';
 import { REPLY_WORDS, STILL_SENDING, chatReplies, sendingFrom, type ChatCardReplyFieldProps } from './chat-card-reply-model';
 
-export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, open, opened, onClose, onReopen, onSending, onSettled }: ChatCardReplyFieldProps) {
+export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, open, stays, opened, onClose, onReopen, onSending, onStays, onSettled }: ChatCardReplyFieldProps) {
   const ref = useRef<HTMLDivElement>(null);
-  // His Reply on its way from this row: the row leaves the card at his Enter (onSending: hidden, kept
-  // mounted until the send settles, so a refused send brings it back with his words and its "Not sent"
+  // His Reply on its way from this row: the row leaves the card at his Enter (onSending: unseen, kept
+  // mounted until the send settles and he left it (`stays`), so a refused send brings it back with his words and its "Not sent"
   // line), as his words are drawn under the card. So the card takes its size once, at the Enter, and
   // nothing moves again at the server's accept (2026-12-14: the row closed only at the accept, 52 to
   // 88 px a moment after the card had grown).
@@ -48,17 +47,9 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, open, opened
   // The focus goes to the field at each press of the key that opens it (the composer never takes it by
   // itself), and after a refusal while he had not moved on.
   useEffect(() => { fieldIn(ref.current)?.focus({ preventScroll: true }); }, [opened, refocus]);
-  const cardOf = () => ref.current?.closest('[data-testid="chat-thread-card"]') ?? null;
-  // The row leaves at his Enter: the focus goes to the card's Reply key first, so it never drops to the page.
-  // What he types on at once opens it again (this row, or a new one once the send settled: read from the card).
-  const leave = () => {
-    const card = cardOf();
-    parkAfterSend(card?.querySelector<HTMLButtonElement>('[data-testid="chat-thread-card-reply"]'), () => {
-      onReopen();
-      return fieldIn(card?.querySelector<HTMLElement>('[data-testid="chat-thread-card-reply-row"]') ?? null);
-    });
-    onSending();
-  };
+  // The row leaves at his Enter and keeps the focus, unseen (utils/composer-caret-keep.ts): whatever comes into it, by
+  // any keyboard, voice or paste, opens it again, the same field. Words the composer writes itself (its own microphone) come by `onWords`.
+  const again = () => { if (!open) onReopen(); };
   const onSend = useLeanCallback(async (text: string, images?: ImageAttachment[]) => {
     if (!sessionId) return false;
     log.info('chat-thread-card', 'reply sent from the chat card', { taskId: chat, sessionId, threadId: target.threadId, boxId: box?.re ?? '', reply: box?.reply ?? '' });
@@ -70,7 +61,7 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, open, opened
     // `at` names this send: the late answer of an earlier one (SENDING_HOLD_MS let this one through) never touches it.
     const at = now.toISOString();
     chatReplies.sending(cardKey, text, at);
-    leave();
+    onSending(!!ref.current?.contains(document.activeElement));
     const back = () => {
       chatReplies.failed(cardKey, at);
       if (!typingOutside(ref.current)) setRefocus((n) => n + 1);
@@ -85,10 +76,11 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, open, opened
     return ok;
   }, [sessionId, send, target.threadId, box, cardKey, chat, onReopen, onSending, onSettled]);
   return (
-    <div ref={ref} className="chat-thread-card-reply-row" data-testid="chat-thread-card-reply-row" data-stay-live="" hidden={!open}
+    <div ref={ref} className="chat-thread-card-reply-row" data-testid="chat-thread-card-reply-row" data-stay-live="" data-stays={!open && stays ? '' : undefined} data-ready={!open && stays ? '' : undefined} hidden={!open && !stays}
+      onFocus={() => { if (!open) onStays(true); }} onBlur={(e) => { if (document.activeElement !== e.target) onStays(false); }} onCompositionStart={again} onInput={again} onPaste={again}
       onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
       <FollowUp threadId={target.threadId} title={t.title} owner={owner} cardOwner={t.owner} placeholder={`${REPLY_WORDS}\u2026`} box={{ key: box?.re ?? 'card', name: t.title }}
-        draft={chatCardDraftKey(target.threadId, rowAt)} onSend={onSend} />
+        draft={chatCardDraftKey(target.threadId, rowAt)} onSend={onSend} onWords={(words) => { if (words && !open) onReopen(true); }} />
       <button type="button" className="btn btn-sm" data-testid="chat-thread-card-reply-cancel" onClick={(e) => { e.stopPropagation(); onClose(); }}>Cancel</button>
     </div>
   );

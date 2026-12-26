@@ -136,6 +136,9 @@
 .org-thread.is-keys-below[data-ack-stay] > .org-thread-head,
 .org-thread.is-keys-below[data-ack-stay] > .ask-card > .ask-card-question { background-color: var(--ack-stay-ground) !important; }
 .org-thread.is-keys-below :is([data-ack-stay-box], [data-grey], [data-ack-stay] :not(:where([data-waits]))) > .org-thread-entry-meta::before { background: linear-gradient(transparent, var(--ack-stay-ground)) !important; }
+/* The card's own last row too, whatever it holds: hidden with its keys (each is hidden by itself, org-threads.css) it painted nothing, and a field under it showed through its words. */
+.org-thread.is-keys-below[data-ack-stay] > :is(.org-thread-actions, .ask-card-answer),
+.org-thread.is-keys-below[data-ack-stay] > .ask-card > .ask-card-answer { visibility: visible; background-color: var(--ack-stay-ground) !important; }
 /* What he did stands in the row's own flow, where the keys were. A greyed message keeps its own status word where it stood,
    left of its time, greyed with it: the server's word of that message with his press counted (conversation-status.ts
    cardBoxStatus `greyed`), never a word of the page in its place. A decision drawn by itself says what he chose there

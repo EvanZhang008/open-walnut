@@ -3,6 +3,7 @@ import { AnswerBox } from '@/components/common/AnswerBox';
 import { useDraftValue } from '@/hooks/useDraft';
 import { permissionNoteDraftKey } from '@/utils/drafts';
 import { denyNoteMessage } from './prompt-keys';
+import { dropFocus } from '@/utils/composer-caret-keep';
 
 /**
  * The note a prompt's Deny carries to the agent ("tell the agent what to do
@@ -49,7 +50,7 @@ export function PermissionNoteBox({ value, draftKey, disabled, denyLabel, onChan
         e.preventDefault();
         e.stopPropagation();
         const card = e.currentTarget.parentElement?.closest<HTMLElement>('[tabindex]');
-        if (card) card.focus({ preventScroll: true }); else e.currentTarget.blur();
+        if (card) card.focus({ preventScroll: true }); else dropFocus(e.currentTarget);
         onEscape?.();
       }}
     />

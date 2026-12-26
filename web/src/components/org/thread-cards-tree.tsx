@@ -52,6 +52,7 @@ import { isTimeWay, type TimeWay } from './thread-time-model';
 import { PLACED_ATTR } from './leave-scroll';
 import { afterScrollOf } from './scrolled-at-rest';
 import { enteringNow, firstShown, inFamilies, parentsHere, restoredTop, rowCard, rowReadIn, type Entering, type Families, type PlacedView, type RowCard, type ViewPlace } from './thread-cards-tree-model';
+import { KEEPS_WRITING } from '@/utils/composer-caret-keep';
 import { dropPlace, keepPlace, listKeyOf, placesOf } from './thread-place-store';
 import { CARD_HEAD, askThreadFocus, endThreadFocus, listBarOf, threadFocusAsk, whileSettling } from './thread-focus';
 import { STAND_IN, cardKey, useSoon } from './cards-soon';
@@ -62,14 +63,14 @@ import '@/styles/org-requests.css';
 export type CardsView = 'list' | 'tree' | 'time';
 const isView = (v: unknown): v is CardsView => v === 'list' || v === 'tree' || v === 'time';
 const OPTIONS = [
-  { value: 'list', label: 'List', testId: 'org-threads-view-list' },
-  { value: 'tree', label: 'Tree', testId: 'org-threads-view-tree' },
-  { value: 'time', label: 'Time', testId: 'org-threads-view-time' },
+  { value: 'list', label: 'List', testId: 'org-threads-view-list', data: KEEPS_WRITING },
+  { value: 'tree', label: 'Tree', testId: 'org-threads-view-tree', data: KEEPS_WRITING },
+  { value: 'time', label: 'Time', testId: 'org-threads-view-time', data: KEEPS_WRITING },
 ] as const;
 /** What one item of the Time view is: a thread's card, or one conversation (ThreadTimeList.tsx). */
 const WAYS = [
-  { value: 'thread', label: 'By thread', testId: 'org-threads-time-thread' },
-  { value: 'conversation', label: 'By conversation', testId: 'org-threads-time-conversation' },
+  { value: 'thread', label: 'By thread', testId: 'org-threads-time-thread', data: KEEPS_WRITING },
+  { value: 'conversation', label: 'By conversation', testId: 'org-threads-time-conversation', data: KEEPS_WRITING },
 ] as const;
 
 /** Said above the tree's rows: a row goes back to the list, at that thread's card. */

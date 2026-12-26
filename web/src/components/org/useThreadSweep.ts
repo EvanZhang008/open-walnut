@@ -50,6 +50,7 @@ import { SWEEP_LIST, dropSweepRooms, inViewNow, markSweepFrame, pressable, saySw
 import { NOTHING_TO_ACK, NO_SWEEP, OPTIONS_FIRST, READ_FIRST, REFUSED_WATCH_MS, SWEEP_SETTLE_MS, failedPress, heldBy, nextSweepCard, pageSweep, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, type SweepPress } from './thread-sweep-page-model';
 import { boxSeen, sweepBoxOf, sweepPullsBack, type BoxSeen } from './thread-sweep-pull-back';
 import type { WriteFailure } from './thread-write-failure';
+import { dropFocus } from '@/utils/composer-caret-keep';
 
 /** What the list hands the sweep: its own rows and how it draws them. */
 export interface ThreadSweepList {
@@ -444,7 +445,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
       e.stopPropagation();
       // To the bar's key when it draws one (the next press of it goes on from this card), else the focus is let go.
       const runKey = root.current ? sweepRunKeyOf(root.current) : null;
-      if (runKey) runKey.focus({ preventScroll: true }); else at.frame.blur();
+      if (runKey) runKey.focus({ preventScroll: true }); else dropFocus(at.frame);
       return;
     }
     // Enter is the sweep's on a focused frame whatever the card offers: it never falls through to the page.

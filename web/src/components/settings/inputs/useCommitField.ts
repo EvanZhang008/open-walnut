@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent, type Keyboa
 import { saveErrorMessage, useRowFailure, useSettingsSaved } from '../settings-pane-context'
 import { couldntSave } from './useOptimisticSetting'
 import { useLeanCallback } from '@/hooks/useLeanCallback'
+import { dropFocus } from '@/utils/composer-caret-keep'
 
 export type CommitValue = string | number | undefined
 
@@ -167,7 +168,7 @@ export function useCommitField<T extends CommitValue>(
         e.stopPropagation()
         setDraft(baselineRef.current)
         setError(null)
-        e.currentTarget.blur()
+        dropFocus(e.currentTarget)
       }
     },
     'aria-invalid': error || rowFailure ? true : undefined,

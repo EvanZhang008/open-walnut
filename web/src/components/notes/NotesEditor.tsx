@@ -60,6 +60,7 @@ import { openExternalLink, openInDefaultBrowser } from '@/plugins/link-handlers'
 import { loadsAs } from './editor-keep-source';
 import { placeIn } from './caret-place';
 import { focusWhenLaidOut } from '@/utils/focus-when-laid-out';
+import { dropFocus } from '@/utils/composer-caret-keep';
 import './notes-editor.css';
 import './editor-mic.css';
 
@@ -580,7 +581,7 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
     if (editor.isEditable === !readOnly) { wasReadOnly.current = readOnly; return; }
     editor.setEditable(!readOnly);
     if (wasReadOnly.current && !readOnly) editor.commands.focus('end');
-    if (readOnly) (editor.view.dom as HTMLElement).blur();
+    if (readOnly) dropFocus(editor.view.dom as HTMLElement);
     wasReadOnly.current = readOnly;
   }, [editor, readOnly]);
 

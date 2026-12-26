@@ -32,6 +32,7 @@ import { openable, serverLabel } from './session-server-label';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import '@/styles/session-servers.css';
 import { NoticeClose } from '@/components/common/NoticeClose';
+import { dropFocus } from '@/utils/composer-caret-keep';
 
 /** The iframe must fire `load` within this after its src is set. */
 const LOAD_TIMEOUT_MS = 20_000;
@@ -336,7 +337,7 @@ export function SessionWebView({ sessionId, host, request, onNavigate, barRightS
               e.preventDefault();
               setAddress(requestedUrl);
               setAddressError(false);
-              e.currentTarget.blur();
+              dropFocus(e.currentTarget);
             }}
             placeholder="localhost:3000 or http://host:8080/"
             spellCheck={false}

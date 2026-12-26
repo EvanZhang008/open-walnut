@@ -5,12 +5,10 @@
  */
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { OrgThreadMessage } from '@/api/org-threads';
-import type { WordsSend } from './answer-fields';
 import type { SentInPlace } from './sent-in-place';
 import type { StaySent } from './stay-sent';
 import type { CardBox } from './thread-card-boxes-model';
 import type { OpenDecision } from './card-field-target';
-import { typeOnIn } from '@/utils/composer-caret-keep';
 import { onDraftKeys } from '@/utils/drafts';
 import { keepAsked, wordsBackFrom } from './thread-box-draft';
 
@@ -32,8 +30,8 @@ export const DecidedPick = createContext<DecidedWith | undefined>(undefined);
 /** The same decision's words of his own, typed in its field. */
 export const DecidedTyped = createContext<StaySent | undefined>(undefined);
 
-/** Where the sentence he types on with after his answer goes: the Reply of the decision he answered, opened (thread-box-reply.tsx). Null: it has none. */
-export const TypesOnContext = createContext<{ current: (() => HTMLTextAreaElement | null) | null } | null>(null);
+/** Of the box a question stands in: its Reply stands ready (or no more) for what he types on with after his answer (thread-box-reply.tsx). */
+export const StandReadyContext = createContext<((on: boolean) => void) | undefined>(undefined);
 
 /** A thread's decision drawn as an item of its own beside the List (the Time view by conversation). */
 export const DecisionAloneContext = createContext(false);
@@ -57,12 +55,6 @@ export function useDecisionField(draft: string | null): void {
     // Once its composer has put down his last letters.
     return () => { off(); setTimeout(keep, 0); };
   }, [of && JSON.stringify(of), draft, past]); // eslint-disable-line react-hooks/exhaustive-deps -- `of` by what it says
-}
-
-/** His answer from a decision's own field: what he types on with goes into its Reply once it is answered (composer-caret-keep.ts), where it has one. */
-export function useAnswerSend(send: WordsSend): WordsSend {
-  const on = useContext(TypesOnContext);
-  return (text, images, draft) => { if (on) typeOnIn(() => on.current?.() ?? null); return send(text, images, draft); };
 }
 
 const NONE: readonly SentInPlace[] = [];

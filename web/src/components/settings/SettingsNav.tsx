@@ -33,6 +33,7 @@ import '@/styles/pick-and-nav.css'
 import { SearchField } from '@/components/common/SearchField'
 import { EmptyState } from '@/components/common/EmptyState'
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel'
+import { dropFocus } from '@/utils/composer-caret-keep'
 
 export { NAV_OWNER, resolvePane } from './settings-routing'
 
@@ -331,7 +332,7 @@ export function SettingsNav({ model, activePane, onOpenPane, query, setQuery }: 
       e.stopPropagation()
       if (query) setQuery('')
       else {
-        inputRef.current?.blur()
+        dropFocus(inputRef.current)
         setOverlay(false)
       }
     }
