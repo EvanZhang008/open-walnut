@@ -50,7 +50,7 @@ describe('the shown status folds a same ask', () => {
       error: 'a failed session or an undelivered message is that task\'s own state, never a decision',
       letter: 'the inbox letter is where the user answers it; a second letter in the tree is refused (letter-ops.ts)',
       none: 'a person set it to need them (MARKED_ASK): their own mark, one fixed sentence for every task',
-      thread: 'a thread waiting on him is his own request to this task, one per subject; a same ask in the team folds at the thread itself (thread_update\'s same_ask check and ask_owner), not in the status',
+      thread: 'a thread waiting on him is his own request to this task, one per subject; the same decision asked by another task shows beside it (2026-12-26)',
     }
     const src = code('src/core/user-status.ts')
     const sources = new Set([...src.matchAll(/state: 'needs',\s*(?:source: '([a-z]+)')?/g)].map((m) => m[1] ?? 'none'))
@@ -107,7 +107,7 @@ describe('every write that asks the user is checked', () => {
     for (const f of ['src/web/routes/human-inbox-v1.ts', 'src/core/human-inbox/relay.ts']) expect(code(f), f).toMatch(/sendLetterAsCaller(Once)?\(/)
   })
 
-  it('a Thread handed to the user: both writes in the store run the check', () => {
+  it('a Thread handed to the user: only the store writes one', () => {
     const writers = filesWith(/\b(openThread|updateThread)\(/)
     expect(writers).toEqual(['src/core/org/organize/reopen.ts', 'src/core/org/thread-ack.ts', 'src/core/org/threads-model.ts', 'src/core/org/threads-store.ts'])
     // Organize's Reopen takes back a close an Organize run made, in one write with its check (threads_organize): `reopen`
@@ -120,9 +120,6 @@ describe('every write that asks the user is checked', () => {
     expect(ack.length).toBe(1)
     expect(ack[0]).toMatch(/state: 'pending'/)
     expect(ack[0]).toMatch(/'human', at$/)
-    const store = code('src/core/org/threads-store.ts')
-    expect(store).toMatch(/export async function openNodeThread[\s\S]*?refuseSameAskThread\([\s\S]*?openThread\(/)
-    expect(store).toMatch(/export async function patchThread[\s\S]*?refuseSameAskThread\([\s\S]*?updateThread\(/)
   })
 })
 

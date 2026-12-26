@@ -15,7 +15,6 @@ import { waitsOnHisDecision } from '../../../src/core/org/thread-one-matter.js'
 import { owedQuestions } from '../../../src/core/org/thread-owed.js'
 import { answerFirstWords, endedUnanswered, returnLack } from '../../../src/core/org/thread-return.js'
 import { endedOnThreads, needsThreadOf } from '../../../src/core/org/card-decision.js'
-import { otherAsksRefusal, otherAsksWords, ownNeedsThreads, supersededAsks } from '../../../src/core/org/thread-supersede.js'
 import { LINE_TOLD_TEXTS } from '../../../src/core/org/reply-card-told.js'
 import { placeAsk } from '../../../src/core/org/thread-report-ask.js'
 import { endedPart } from '../../../src/core/sessions/status-thread-asked.js'
@@ -153,21 +152,6 @@ describe('the same decision in another place, while his reply has no answer', ()
     expect(needsThreadOf(card(true).threads, report)).toBeNull()
     expect(endedPart(endedOnThreads({ threads_on: true }, open))).toContain(`"${ASK}"`)
     expect(endedPart(endedOnThreads({ threads_on: true }, card(true).threads))).toBe('')
-  })
-
-  it.each([['the task opened', true], ['his own message opened', false]])('a new card for it is refused on a card %s, named as replaced or not; answered, it goes', (_n, mine) => {
-    const asks = { ask: ASK, options: OPTIONS.map((o) => o.label) }
-    const others = ownNeedsThreads(card(false, mine), 'garden-7')
-    const id = others[0]!.id
-    for (const input of [{}, { supersedes: [id] }]) expect(otherAsksRefusal(others, input, asks)).toMatch(/has no answer yet.*Answer him/s)
-    expect(supersededAsks(others, [id])).toEqual([])
-    expect(otherAsksRefusal(others, { separate_reason: 'it is about the other neighbour' }, asks)).toBeNull()
-    expect(otherAsksWords('th-aaaaaa09', others)).toBeNull()
-    // Opened under another title with no `ask` (the open route takes none): its summary says it.
-    expect(otherAsksRefusal(others, {}, { ask: 'Which drafts?', summary: DECISION })).toMatch(/has no answer yet/)
-    expect(otherAsksRefusal(others, {}, { ask: 'Both were read this week.', title: ASK })).toMatch(/has no answer yet/)
-    expect(otherAsksRefusal(others, {}, { ask: 'Which day is the hedge cut?' })).toBeNull()
-    expect(ownNeedsThreads(card(true, mine), 'garden-7')).toEqual([])
   })
 
   it('a choice he pressed asks for no answer before the next decision; words beside it do', () => {

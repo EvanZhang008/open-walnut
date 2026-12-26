@@ -4,8 +4,7 @@
  * maintained by a single task ... so that it wouldn't cause a single thread to appear in all
  * different places, like in VP, in leaders, and in the subtask"). This file is the telling-word
  * index of the threads around a task (`subjectIndex`, `candidatesIn`, `treeOpenThreads`): it picks which
- * threads the readers look at (thread-audit-rules.ts, thread-subject-pairs.ts, the card check's model
- * thread-one-matter-check.ts), and refuses nothing. No thread is refused for resembling another by its
+ * threads the readers look at (thread-audit-rules.ts, thread-subject-pairs.ts), and refuses nothing. No thread is refused for resembling another by its
  * words, neither opened (2026-11-29, the user, paraphrased: refusing by matching words feels wrong and
  * keeps getting more complicated; let it in, then have a small model look) nor put before him
  * (2026-12-23). thread_create's answer lists the node's other open threads instead (threads-held.ts).

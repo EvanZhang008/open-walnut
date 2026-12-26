@@ -7,8 +7,7 @@
  *   1. a trigger's open whose ref is that review is written on it (200, `joined`), no new thread;
  *   2. an agent's open naming the review in its title is written on it too;
  *   3. beside a thread waiting on his decision about the same object, the open goes on as before;
- *   4. a new decision about the review is refused, naming the thread to ask it on, unless it says
- *      why it stands apart (separate_reason);
+ *   4. a new decision about the review opens its own thread;
  *   5. off: every open opens a thread, as before.
  *
  * Only the Claude CLI is mocked (no CLI runs: the messages wait in the queue). Invented garden data.
@@ -103,11 +102,8 @@ describe('an open about an object an open thread names', () => {
     expect(r.joined).toBeUndefined()
   })
 
-  it('on: a new decision about the review is refused naming the thread to ask it on; with a separate reason it opens', async () => {
-    const refused = await open({ title: `Rebase ${REVIEW}?`, text: 'It conflicts.', reply: 'Rebase the trellis change now, or wait?', state: 'needs', from: 'trigger', ref: REVIEW, options: choiceOptions('Rebase now', 'Wait'), user_kind: 'user_own', user_kind_why: 'It is his own garden.' })
-    expect(refused.status).toBe(409)
-    expect(JSON.stringify(refused)).toContain(review.id)
-    const r = await open({ title: `Rebase ${REVIEW}?`, text: 'It conflicts.', reply: 'Rebase the trellis change now, or wait for the paint ticket?', state: 'needs', from: 'node', options: choiceOptions('Rebase now', 'Wait'), user_kind: 'user_own', user_kind_why: 'It is his own garden.', separate_reason: 'The paint is another decision than the rebase.' })
+  it('on: a new decision about the review opens a thread of its own', async () => {
+    const r = await open({ title: `Rebase ${REVIEW}?`, text: 'It conflicts.', reply: 'Rebase the trellis change now, or wait for the paint ticket?', state: 'needs', from: 'node', options: choiceOptions('Rebase now', 'Wait'), user_kind: 'user_own', user_kind_why: 'It is his own garden.' })
     expect(r.status, JSON.stringify(r)).toBe(201)
     expect(r.joined).toBeUndefined()
   })

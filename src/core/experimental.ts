@@ -514,15 +514,6 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
-    id: 'threads_card_check',
-    name: 'A new card is checked against its matter',
-    description: 'When an agent opens a card for you, a small model first reads it against the open cards of its matter. One it reads as the same matter is not opened: the agent is told which card holds that matter and writes there instead (a decision is asked on that card). The agent can still open it apart by saying how it differs. A model that does not answer within a few seconds never holds a card back. Off: cards open as before.',
-    summary: 'A card an agent opens is first read against its matter\'s open cards; one on the same matter is written there instead.',
-    default: false,
-    inThreadsSet: true,
-    ownSwitchOnly: true,
-  },
-  {
     id: 'threads_answer_before_ask',
     name: 'Your reply on a decision card ends that decision and is answered first',
     description: 'When you write back on a card that waits on your decision instead of picking, that decision is over: its choices go, and it no longer counts as Needs you. The agent answers what you wrote. If it still needs a decision after that, it asks a new one with buttons, in the reply that answers you or later, never before you are answered. Picking nothing is never taken as a yes: the work that waits on it stays stopped. Off: the agent may put the same decision back at once, with one line on what it did.',
@@ -1261,7 +1252,8 @@ export const GRADUATED_EXPERIMENTS: readonly string[] = ['camera_capture', 'foll
  * thread's owner, who hears that task's news through its own channels; 2026-12-25, threads_join_later and
  * threads_decision_one_card: the agent in charge merges cards, Walnut never does by itself, and a card named
  * as replaced keeps its replies; 2026-12-26, threads_compact_ask: no reminder asks how unread replies are
- * shown, each is his to read on its own): the behavior of each one off is everyone's, and the code behind it on is gone. A stored choice stays in the config
+ * shown, each is his to read on its own, and
+ * threads_card_check: no card an agent opens is refused for resembling another): the behavior of each one off is everyone's, and the code behind it on is gone. A stored choice stays in the config
  * as an unknown flag and does nothing, but one turned on still says its config chose Threads
  * (threadsExperimentOn), and every client is told it is off (effectiveExperimentalFlags), so an older
  * phone or page that reads one by id stops applying its rule.
@@ -1270,7 +1262,7 @@ export const RETIRED_THREADS_EXPERIMENTS: readonly string[] = [
   'threads_audit', 'threads_auto_merge', 'threads_merge_lossless', 'threads_card_reasons', 'threads_seen_check',
   'threads_dup_record', 'threads_reminder', 'threads_reminder_quiet', 'threads_list_hidden', 'threads_below',
   'threads_related', 'threads_one_id', 'threads_request_view', 'threads_each_question', 'threads_matter_home', 'threads_work_ended_tell',
-  'threads_join_later', 'threads_decision_one_card', 'threads_compact_ask',
+  'threads_join_later', 'threads_decision_one_card', 'threads_compact_ask', 'threads_card_check',
 ];
 
 /**

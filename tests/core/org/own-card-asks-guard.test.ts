@@ -37,13 +37,4 @@ describe('no door puts one decision before him twice unasked', () => {
     // ask-on-reply.ts only asks which card it would go on, and keeps nothing of that step.
     expect(where(/\baskThreadsPlaced\(/)).toEqual(['core/org/ask-on-reply.ts', 'core/org/thread-report-ask.ts', 'core/org/threads-store.ts', 'core/sessions/status-threads.ts'])
   })
-
-  it('a node\'s card put before him is checked against the report\'s question, but for a card line, whose turn\'s end asks', () => {
-    const store = all.get('core/org/threads-store.ts')!
-    expect(store).toMatch(/async function refuseSameAskThread\([\s\S]*?made \? await [^\n]*refuseBesideOwnAsk\(taskId, made, input\)/)
-    expect(store.match(/await refuseSameAskThread\(taskId, [^\n]*(?:opts|door)\.line \? null : dry\);/g)).toHaveLength(2)
-    // Both ways a card is put before him: opened so, or moved there.
-    expect(store.match(/await refuseSameAskThread\(taskId, /g)).toHaveLength(2)
-    expect(where(/\bauthor: true, line: true\b/)).toEqual(['core/org/reply-card-decision.ts'])
-  })
 })

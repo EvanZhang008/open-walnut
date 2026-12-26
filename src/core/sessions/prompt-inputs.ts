@@ -20,7 +20,7 @@ import { replyTagNow, setReplyTag } from '../org/reply-card-switch.js'
 import { replyIsCardNow, setReplyIsCard } from '../org/reply-is-card-switch.js'
 import { setCardStream } from '../org/card-stream-switch.js'
 import { briefOffNow, setBriefOff } from '../org/brief-off.js'
-import { oneMatterNow, setCardCheck, setOneMatter } from '../org/thread-one-matter.js'
+import { oneMatterNow, setOneMatter } from '../org/thread-one-matter.js'
 import { setAskThreadsSwitch } from '../org/ask-threads.js'
 import { setAtWorkSwitch } from '../org/thread-at-work-switch.js'
 import { setFeedStableSwitch } from '../org/thread-feed-switch.js'
@@ -56,7 +56,6 @@ async function readSwitches(): Promise<void> {
     setCardStream(experimentalEnabled(flags, 'threads_card_stream'))
     setBriefOff(experimentalEnabled(flags, 'brief_off'))
     setOneMatter(experimentalEnabled(flags, 'threads_one_matter'))
-    setCardCheck(experimentalEnabled(flags, 'threads_card_check'))
     setAskThreadsSwitch(experimentalEnabled(flags, 'ask_threads'))
     setAtWorkSwitch(experimentalEnabled(flags, 'threads_working_by_task'))
     setFeedStableSwitch(experimentalEnabled(flags, 'threads_feed_stable'))

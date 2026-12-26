@@ -21,7 +21,6 @@ import { ackHoldsResult, saidMoreSinceAck } from '../../../src/core/org/thread-k
 import { settleVerdict } from '../../../src/core/org/thread-settle'
 import { losesNothing } from '../../../src/core/org/thread-audit-merge'
 import { owedQuestions } from '../../../src/core/org/thread-owed'
-import { setCardCheck } from '../../../src/core/org/thread-one-matter'
 import { leftWrite } from '../../../src/core/org/thread-merge-left'
 import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write'
 import { mergeStored, messagesOn, numbered } from '../../helpers/numbered-threads'
@@ -244,17 +243,12 @@ describe('what the merge does not touch (review of 2026-12-24)', () => {
     expect(summaryUnread({ ...t, reactedAt: '2026-12-27T09:00:00.000Z' } as OrgThread)).toBe(false)
   })
 
-  for (const cardCheck of [true, false]) {
-    it(`what is left open, written on the card, wipes no unread result (card check ${cardCheck})`, () => {
-      setCardCheck(cardCheck)
-      try {
-        const [from, into] = [opened(FROM, words('MOVED', 1900), 1), opened(INTO, words('KEPTS', 1900), 10)]
-        const t = leave(stored(kept0f([], from, into)).file, 'The wire is not tight yet.')
-        says(t, [t.reply!, 'read'], [from.reply!, 'read'], [into.reply!, 'read'])
-        expect(shownToHim(t, undefined, Date.parse(JOINED))).toBe(true)
-      } finally { setCardCheck(false) }
-    })
-  }
+  it('what is left open, written on the card, wipes no unread result', () => {
+    const [from, into] = [opened(FROM, words('MOVED', 1900), 1), opened(INTO, words('KEPTS', 1900), 10)]
+    const t = leave(stored(kept0f([], from, into)).file, 'The wire is not tight yet.')
+    says(t, [t.reply!, 'read'], [from.reply!, 'read'], [into.reply!, 'read'])
+    expect(shownToHim(t, undefined, Date.parse(JOINED))).toBe(true)
+  })
 
   it('a result that fills a whole summary by itself stays whole and unread beside what is left', () => {
     const text = words('MOVED', 15_990)

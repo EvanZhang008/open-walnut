@@ -33,7 +33,7 @@
  *    one call with that check's own budget and cache; it is not asked for an ask the task already
  *    shows, written again.
  * New choices that leave his out are never the same by the words (`words`, `alike`): the model's to judge.
- * At every level the op doors (refuseSameAsk: a report, a card, a letter, a Board choice) refuse the
+ * At every level the op doors (refuseSameAsk: a report, a letter, a Board choice) refuse the
  * first write (409 `same_ask`) naming where he answered, the question that card asked and what he
  * chose (a likeness also says to read the card first), and the same write again goes through, for
  * good for that writer and that answer: a wrong match costs the writer one more call, a miss asks him

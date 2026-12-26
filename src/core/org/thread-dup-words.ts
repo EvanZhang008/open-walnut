@@ -8,7 +8,7 @@
 import { joinWords } from './thread-agent-files-switch.js';
 
 /** What nominated a pair for the judge, best first: a pair found two ways keeps the better one. */
-/** `made`: checked when the card was made (thread-one-matter-check.ts, experiment threads_card_check). */
+/** `made` comes only from older rows (the check of a card being made, removed 2026-12-26). */
 export const DUP_SOURCES = ['named', 'meaning', 'words', 'task', 'made'] as const;
 export type DupSource = typeof DUP_SOURCES[number];
 
@@ -55,45 +55,3 @@ export function reasonWords(code: DupReason, detail?: string): string {
 
 /** A card as a refusal names it: its id and title, and its task when it is not the node's own. */
 export interface NamedCard { id: string; title: string; taskId?: string; taskTitle?: string }
-
-/** The refusal's reason when the check gave none (the agent reads it, never the user). */
-const CHECK_NO_REASON = 'one matter';
-
-const quoted = (s: string): string => JSON.stringify(s.length > 60 ? `${s.slice(0, 57)}...` : s);
-
-/**
- * thread_create refused because an open card holds its matter (experiment threads_card_check,
- * thread-one-matter-check.ts): which card, the check's reason, the one call that writes it there
- * (a decision is asked on that card), and the way to open it apart anyway. The call named never
- * loses his unread result there: a decision or a new summary
- * over it leaves it on the thread as a reply of its own (thread-requests-replies.ts replacedWords). A
- * card that asked him a decision before, and that he wrote on since, takes no new one
- * (thread-return.ts) and is never named here for a decision (thread-one-matter.ts takesNewCard).
- * The agent reads it.
- */
-export function sameMatterWords(c: NamedCard, why: string, decision: boolean, under = false): string {
-  const task = c.taskId ? `"task":"${c.taskId}",` : '';
-  const where = c.taskId ? ` on ${c.taskTitle ? quoted(c.taskTitle) : 'task'} (${c.taskId})` : '';
-  const call = decision
-    ? `thread_update {${task}"id":"${c.id}","needs":"you","ask":"...","reply":"<what he decides and your pick>","options":[...],"user_kind":"...","user_kind_why":"..."} `
-      + '(its earlier result stays there, a message of its own)'
-    : `thread_update {${task}"id":"${c.id}","state":"done","reply":"<the result, latest first>"} (a result there he has not read stays, a message of its own)`;
-  // threads_layers (`under`): another question of that card's matter hangs under it, on this node only (a branch is node-local).
-  const branch = under && !c.taskId ? ` If it is a separate question of it (a second decision or piece of work), send it again with branch_of "${c.id}" and separate_reason saying which question.` : '';
-  return `Not opened: ${c.id} ${quoted(c.title)}${where} is already the card of this matter (Walnut's check: ${why || CHECK_NO_REASON}). `
-    + `Write it there instead: ${call}.${branch} If it is another matter, send this thread_create again with separate_reason saying how it differs (10+ characters).`;
-}
-
-/**
- * A status answer's new subject opened as its own card although the check read it as an open
- * card's matter (thread-one-matter-check.ts sortByMatter): the answer has no caller to refuse, and
- * a wrong "same" must cost him nothing, so Walnut opens it as given and tells the node which card
- * it read as the same, and how to merge the two itself. The agent reads it.
- */
-export function sameMatterOpenedWords(made: { id: string; title: string }, c: NamedCard, why: string, under = false): string {
-  const where = c.taskId ? ` on ${c.taskTitle ? quoted(c.taskTitle) : 'task'} (${c.taskId})` : '';
-  const head = `Your new subject ${made.id} ${quoted(made.title)} is open as its own card; Walnut's check read it as the matter of ${c.id} ${quoted(c.title)}${where} (${why || CHECK_NO_REASON}). `;
-  // threads_layers (`under`): a branch is node-local, so only for a card on this node.
-  if (under && !c.taskId) return `${head}Serves its work (how a part works, a why, an objection): ${joinWords(made.id, c.id, true)}. A separate question of it (a second decision or piece of work): thread_update {"id":"${made.id}","branch_of":"${c.id}"}. Another matter: leave both.`;
-  return `${head}If it is that matter, merge them: ${joinWords(made.id, c.id, true)}. If it is another matter, leave both.`;
-}

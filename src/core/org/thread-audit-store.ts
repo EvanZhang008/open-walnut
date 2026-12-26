@@ -1,7 +1,7 @@
 /**
  * What Walnut's pair reads of open cards remember, in `WALNUT_HOME/org/thread-audit.json`:
- *   nodes   per node: the model's verdict on each pair it judged (the card check,
- *           thread-one-matter-check.ts, and the Organize key, organize/): both cards as they were,
+ *   nodes   per node: the model's verdict on each pair it judged (the Organize key,
+ *           organize/, and older rows of the removed card check): both cards as they were,
  *           what nominated the pair, the verdict and reason, and whether the node kept it apart;
  *           kept JUDGED_KEPT_MS, at most JUDGED_MAX a node. And the node's last proposal by meaning
  *           (thread-audit-meaning.ts), the Organize key's records, and the cards the retired thread

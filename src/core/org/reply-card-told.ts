@@ -199,8 +199,7 @@ const period = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
 
 /**
  * What a line the store refused is told. `needs` passes the store's own refusal on (threads-store.ts
- * patchThread), which names thread_update only for what a line cannot carry (supersedes,
- * separate_reason, same_ask_reason), and says which attributes its fields are.
+ * patchThread), and says which attributes its fields are.
  */
 export const LINE_TOLD_TEXTS = {
   /** A line that names no open thread of the task (reply-card.ts notOpenReason). */

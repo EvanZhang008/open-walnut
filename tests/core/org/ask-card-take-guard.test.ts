@@ -193,7 +193,6 @@ const COMPARES: Record<string, Array<{ what: string; re: RegExp }>> = {
   ],
   'src/core/org/own-card-asks.ts': [
     { what: 'ownCardsBeside: a report known to be a card\'s decision needs no asking back, by its own words', re: /needsThreadOf\(threads, reportWords\(report, readDeclared\(report\.ask_id, undefined\)\.id\)\)/ },
-    { what: 'refuseBesideOwnAsk: a card known to ask the stored report\'s question takes it', re: /needsThreadOf\(\[card\], reportWords\(report, report\.ask_id\)\)/ },
   ],
   'src/core/org/ask-taken.ts': [
     { what: 'a taken ask still carried by a card', re: /needsThreadOf\(threads, takenWords\(taken\)\)/ },

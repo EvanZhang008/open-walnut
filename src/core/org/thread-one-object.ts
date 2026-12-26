@@ -6,7 +6,7 @@
  * its first post. Two threads naming the same object are one matter: an agent, cron job or trigger
  * opening a second one writes on the open one instead (threads-store.ts openNodeThread), and an
  * agent never makes one a sub-thread of the other (thread-layers.ts). Words that only resemble
- * each other decide nothing here: that is the meaning check's (thread-one-matter-check.ts).
+ * each other decide nothing here: that is the agent's to see.
  * Pure.
  */
 import { isPointerThread } from './thread-requests.js';

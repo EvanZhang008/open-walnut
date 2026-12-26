@@ -831,51 +831,19 @@ function tellCardRead(taskId: string, threadId: string, judged: JudgedCard | und
 
 /** The node opens a thread itself (thread_create): its first post is what reached it. */
 /**
- * A thread a node hands the user is not a second copy of a decision a task in its team already asks
- * them (same-ask.ts): 409 `same_ask` with that task named, unless same_ask_reason says why. The user's
- * own writes are never asked. Checked before the write: a race only lets one through.
- */
-async function refuseSameAskThread(
-  taskId: string, text: string | undefined, by: ThreadWriter, input: { same_ask_reason?: unknown; supersedes?: unknown }, card: ReadonlyArray<unknown> = [], made?: OrgThread | null,
-): Promise<void> {
-  if (by === 'human') return;
-  // Nor beside the question its own report asks him (own-card-asks.ts): `made`, the card as this write leaves it. None for a card line: the end of its turn asks.
-  const beside = made ? await (await import('./own-card-asks.js')).refuseBesideOwnAsk(taskId, made, input) : null;
-  if (beside) throw new ThreadError('same_ask', 409, beside);
-  const { refuseSameAsk } = await import('../same-ask-tree.js');
-  const { SameAskError } = await import('../same-ask.js');
-  // The meaning check reads the whole card: its title, its question and its summary (same-ask-meaning.ts).
-  const words = [...new Set(card.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim()))].join('\n');
-  await refuseSameAsk(taskId, text, 'thread', input, [], null, words || undefined).catch((err) => {
-    throw err instanceof SameAskError ? new ThreadError('same_ask', 409, err.message) : err;
-  });
-}
-
-/**
  * `source`: the writer's own session, verified by the caller (the route reads it from the caller's
  * session record, never from the body); absent = an unknown writer (or the user, by 'human').
  */
-/**
- * How a node's open is checked: its own door's reads (`sameSubject`), the author's (ThreadDoor), and
- * the reads an earlier run of the checks made for the same card (openNodeThreadChecks): `matter`, and
- * `whole`, the signature of the card its whole-card read let through.
- */
+/** How a node's open is checked: the author's reads (ThreadDoor), and `whole`, the signature of the card an earlier run's whole-card read let through (openNodeThreadChecks). */
 export type OpenChecksOpts = {
-  sameSubject?: boolean; matter?: import('./thread-one-matter-check.js').MatterVerdict | null; whole?: JudgedCard;
+  whole?: JudgedCard;
   /** threads_layers: the thread or named parent it opens under, in the open's own write (refused there with nothing written). */
   branchUnder?: string;
 } & ThreadDoor;
 
-/**
- * `sameSubject`: thread_create's own door, and a card line opening a new decision; Walnut's own opens
- * (a letter, a topic) are not checked for one.
- * No open is refused for resembling another thread by its words (2026-11-29, thread-same-subject.ts):
- * the door's answer lists the node's other open threads instead (threads-held.ts). With
- * threads_card_check on, a small model reads it against the open cards of its matter
- * first, and only its verdict refuses (thread-one-matter-check.ts).
- */
+/** No open is refused for resembling another thread (2026-12-26): the door's answer lists the node's other open threads instead (threads-held.ts). */
 export async function openNodeThread(taskId: string, input: OpenThreadInput, by: ThreadWriter, source?: ThreadTextSource, opts: OpenChecksOpts = {}): Promise<OrgThread> {
-  const { replaced, elsewhere, judged, matter } = await openNodeThreadChecks(taskId, input, by, source, opts);
+  const { replaced, elsewhere, judged } = await openNodeThreadChecks(taskId, input, by, source, opts);
   const { applySupersedes, applyElsewhere } = await import('./thread-supersede.js');
   const at = new Date().toISOString();
   const opened: { parent: string | null } = { parent: null };
@@ -895,8 +863,6 @@ export async function openNodeThread(taskId: string, input: OpenThreadInput, by:
   emit({ taskId, kind: 'opened', threadId: thread.id, opened: 1 });
   if (opened.parent) branchOpenedParent(taskId, thread.id, opened.parent, by);
   tellCardRead(taskId, thread.id, judged, opts);
-  // What its one-matter check read, on record with the card's id (thread-one-matter-check.ts); never awaited by the open.
-  if (matter) void import('./thread-one-matter-check.js').then((m) => m.recordMadeCard(taskId, thread, matter, input.separate_reason ? { by, reason: input.separate_reason } : undefined));
   await applySupersedes(taskId, replaced, thread, by);
   await applyElsewhere(elsewhere, thread, by);
   return thread;
@@ -907,34 +873,27 @@ export async function openNodeThread(taskId: string, input: OpenThreadInput, by:
  * and on other nodes (`elsewhere`). A caller that writes something else first for the same line
  * (reply-card-decision.ts openNewDecision) asks this before it, so a refused open leaves nothing
  * half done (review 2026-11-25: the old thread read answered while its new decision was refused).
- * `matter`: what an earlier run of these checks for the same card read of its matter, so the open
- * that follows asks the model no second time (a read that timed out is no memo: up to two deadlines).
  * `whole`: the signature an earlier run's whole-card read answered (`judged`): the same card is not
  * read again, whatever that read said (2026-12-01: a read that timed out let the card through, the
  * second read of it refused it after the old thread was answered; 16 s of reads for one hand-in).
  */
 export async function openNodeThreadChecks(taskId: string, input: OpenThreadInput, by: ThreadWriter, source?: ThreadTextSource, opts: OpenChecksOpts = {}) {
   const needs = !input.quiet_summary?.trim() && (input.state ?? 'needs') === 'needs';
-  // The thread's own refusals (a missing kind, no buttons): a dry run on the file as it is, before a model is asked.
+  // The thread's own refusals (a missing kind): a dry run on the file as it is, before a model is asked.
   const dry = needs && by !== 'human' ? openThread(await readThreads(taskId), input, by, new Date().toISOString(), source).thread : null;
-  if (needs) await refuseSameAskThread(taskId, input.title, by, input, [input.title, input.ask, input.reply, input.text], opts.line ? null : dry);
   // Words it cites as his are in his record (cited-words.ts).
   if (dry) await refuseCitedWords(taskId, input);
   // The task's other asks it names as replaced (thread-supersede.ts).
-  const { refuseOtherOpenAsks, namedElsewhere, namedRefusal } = await import('./thread-supersede.js');
+  const { ownSuperseded, namedElsewhere, namedRefusal, refuseOverHisReply } = await import('./thread-supersede.js');
+  if (dry) await refuseOverHisReply(taskId, by, dry);
   // The card it makes, read by meaning: whatever it refers to must be on it (card-whole.ts).
   let judged: JudgedCard | undefined;
   if (dry) judged = opts.whole && opts.whole.sig === wholeSig(await askFaceFor(taskId, dry)) ? opts.whole : await readHandedCard(taskId, dry, opts, true, input);
-  const replaced = needs ? await refuseOtherOpenAsks(taskId, by, input, undefined, dry ?? undefined) : [];
+  const replaced = needs ? await ownSuperseded(taskId, by, input) : [];
   // An ask it names beyond its own (its lead's card, a card below it): stepped aside there, or refused by name.
   if (!needs && by !== 'human' && input.supersedes?.length) throw new ThreadError('bad_input', 409, namedRefusal(input.supersedes[0]!, 'no_ask'));
   const elsewhere = needs ? await namedElsewhere(taskId, by, input.supersedes, replaced) : [];
-  // Last, after every cheap refusal: one matter, one card (threads_card_check). The model's verdict
-  // `same` refuses naming the card to write on; no answer in time makes the card as before.
-  const matter = opts.matter !== undefined ? opts.matter : opts.sameSubject && !input.quiet_summary?.trim()
-    ? await (await import('./thread-one-matter-check.js')).refuseSameMatter(taskId, { ...input, state: input.state ?? 'needs', ...(opts.branchUnder ? { opensUnder: opts.branchUnder } : {}) }, by)
-    : null;
-  return { replaced, elsewhere, judged, matter };
+  return { replaced, elsewhere, judged };
 }
 
 /**
@@ -1095,14 +1054,14 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     // A reopen of a card closed on its question hands it to him again, whatever state it names (thread-closed-by.ts).
     const hands = !!cur && patchHandsToUser(cur, closedUpdate(cur, rest) ?? rest);
     if (cur && hands) {
-      // Its own refusals first (a missing kind, no buttons, a return with no
+      // Its own refusals first (a missing kind, a return with no
       // word on his message): a dry run, before any model is asked.
       const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}), ...(door.noteMade ? { noteMade: door.noteMade } : {}) }).thread;
-      await refuseSameAskThread(taskId, rest.ask?.trim() || cur.ask || rest.title?.trim() || cur.title, by, rest, [rest.title ?? cur.title, rest.ask ?? cur.ask, rest.reply ?? cur.reply], door.line ? null : dry);
       await refuseCitedWords(taskId, rest);
+      await (await import('./thread-supersede.js')).refuseOverHisReply(taskId, by, dry);
       // The card it makes, read by meaning (card-whole.ts), with the kind it names (card-kind-read.ts).
       judged = await readHandedCard(taskId, dry, door, false, rest);
-      replaced = await (await import('./thread-supersede.js')).refuseOtherOpenAsks(taskId, by, rest, id, dry);
+      replaced = await (await import('./thread-supersede.js')).ownSuperseded(taskId, by, rest, id);
     } else if (cur && door.author && patchRewordsAsk(cur, rest)) {
       // A question already waiting on him, reworded by its author: the card he reads after this write, read the
       // same way.

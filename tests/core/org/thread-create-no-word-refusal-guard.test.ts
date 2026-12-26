@@ -6,11 +6,7 @@
  *
  * Read from the source: every literal 'same_subject' in quotes under src/ (comments left out), by the
  * function or type it is in, so a refusal built another way (a code in a variable, a helper, a
- * route's own answer) is caught too. What stays, and why: the error code's type union, and, with
- * threads_card_check on (2026-11-30), `refuseSameMatter`: an open refused only on the model's verdict
- * `same` (thread-one-matter-check.ts), never on words: its body reads no word match, and the words
- * there (candidatesIn, subjectIndex) only order which cards the model reads (matterCandidates).
- * A new use fails here until it is named with its reason.
+ * route's own answer) is caught too. None is left (2026-12-26).
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -18,12 +14,6 @@ import path from 'node:path'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const SRC = path.join(ROOT, 'src')
-
-/** The uses that stay, each with why it is no creation or merge refusal. */
-const STAYS: Record<string, string> = {
-  'src/core/org/threads-model.ts ThreadErrorCode': 'the error codes\' type: names the code, refuses nothing',
-  'src/core/org/thread-one-matter-check.ts refuseSameMatter': 'threads_card_check: refuses only on the thread check model\'s verdict same (never words, never unsure), with separate_reason to open it apart',
-}
 
 function files(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -42,13 +32,13 @@ function enclosing(text: string, at: number): string {
 }
 
 describe('no thread is refused for sharing words with another', () => {
-  it('every literal same_subject under src/ is named, and only the type and the model\'s verdict stay', () => {
+  it('no literal same_subject is left under src/', () => {
     const found = new Set<string>()
     for (const file of files(SRC)) {
       const text = code(file)
       for (const m of text.matchAll(/(['"`])same_subject\1/g)) found.add(`${path.relative(ROOT, file)} ${enclosing(text, m.index!)}`)
     }
-    expect([...found].sort()).toEqual(Object.keys(STAYS).sort())
+    expect([...found]).toEqual([])
   })
 
   it('the scan sees a refusal written another way', () => {
@@ -67,23 +57,6 @@ describe('no thread is refused for sharing words with another', () => {
     }
     for (const door of ['openNodeThread', 'openNodeThreadChecks', 'mergeThread']) {
       expect(body(door), door).not.toMatch(/thread-same-subject|strongMatch|sameSubjectCandidates|refuseSameSubjectThread/)
-    }
-    // The verdict door: refuseSameMatter throws only on the model's `same`, and reads no word match
-    // itself; the word helpers it imports only order the cards read (matterCandidates).
-    const check = code(path.join(SRC, 'core/org/thread-one-matter-check.ts'))
-    const fn = (name: string): string => {
-      const at = check.search(new RegExp(`export (?:async )?function ${name}[(<]`))
-      expect(at, name).toBeGreaterThanOrEqual(0)
-      const next = check.indexOf('\nexport ', at + 10)
-      return check.slice(at, next < 0 ? undefined : next)
-    }
-    const refuse = fn('refuseSameMatter')
-    expect(refuse).not.toMatch(/candidatesIn|subjectIndex|strongMatch|sameSubjectCandidates|matterCandidates|\bshared\b|\.title\s*[!=]==|[!=]==\s*[\w.]*\.title\b|\.includes\(/)
-    expect(refuse.match(/throw new ThreadError/g) ?? []).toHaveLength(1)
-    expect(refuse).toMatch(/if \(v\.kind === 'same' && !apartReason\(card\.separate_reason\)\) \{\s*const onTask[^\n]*\n\s*throw new ThreadError\('same_subject'/)
-    for (const helper of ['candidatesIn(', 'subjectIndex(']) {
-      const uses = [...check.matchAll(new RegExp(helper.replace('(', '\\('), 'g'))].map((m) => enclosing(check, m.index!))
-      expect(uses, helper).toEqual(['matterCandidates'])
     }
     const subject = code(path.join(SRC, 'core/org/thread-same-subject.ts'))
     expect(subject).not.toMatch(/export async function refuseSameSubjectThread|export function copyRefusal|export function sameSubjectRefusal/)

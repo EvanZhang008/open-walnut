@@ -9,21 +9,14 @@
  * files it by itself. The rule is the prompt's (thread-rules.ts AGENT_OPENS_TAG_RULE), and no join
  * goes onto a decision waiting on him (joinRefusal).
  *
- * Its second part: a card a node opens is checked against the cards of its matter as it is made
- * (thread-one-matter-check.ts; measured on 7 days of real use: of 33 pairs of open cards on one
- * matter whose records were whole, 19 second cards were opened by the node while the first was
- * open), and a decision about a matter that has a card is asked ON that card.
- *
  * Pure but for the switch, which the status sync and the prompt inputs set (experimental-cache.ts).
  * No store import here: the model and the stores import this.
  */
-import { experimentCache } from '../experimental-cache.js';
 import { EARLIER_HEADS, earlierHeadFor, flat } from './thread-reply-view.js';
 import { liveHeld } from './held-thread-model.js';
 import { replyTagNow } from './reply-card-switch.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
 import { heldResult } from './thread-words-over.js';
-import { wroteSinceNeeds } from './thread-return.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
 import { cardSummaryOf, earlierLines, withoutEarlier } from './reply-earlier-of.js';
 import { EARLIER_MAX } from './thread-answer-max.js';
@@ -33,10 +26,6 @@ import { oneMatterNow } from './one-matter-switch.js';
 import { keptDecisions } from './undecided.js';
 export { setOneMatter, oneMatterNow, oneMatterOn } from './one-matter-switch.js';
 
-/** threads_card_check: a card a node opens is read against its matter's open cards first (thread-one-matter-check.ts), and a new decision about a card's matter is asked on it. Its own switch. */
-const cardCheck = experimentCache('threads_card_check');
-export const setCardCheck = cardCheck.set;
-export const cardCheckOn = cardCheck.on;
 /**
  * A thread that waits on his decision: needs, its choices, a decision letter or a Board choice.
  * A letter or Board choice that ended (done) or was set aside (off) does not count
@@ -109,30 +98,6 @@ export const chatFirstInForce = (): boolean => oneMatterNow() && replyTagNow();
 /** A pair the node placed apart (either side's `apart.from` names the other, thread-for-now.ts): no duplicate check flags it. Pure. */
 export function keptApartPair(a: Pick<OrgThread, 'id' | 'apart'>, b: Pick<OrgThread, 'id' | 'apart'>): boolean {
   return !!a.apart?.from.includes(b.id) || !!b.apart?.from.includes(a.id);
-}
-
-/**
- * A card a new card on its matter could be written on instead: open here, not a decision still
- * waiting on him (one decision per card: a second one is never written over one he has not
- * answered), not a card that holds words that are not the node's (a letter, a Board choice, a task's
- * own ask or a pointer to it), and not one the new card names itself: the cards it replaces
- * (`supersedes`) and the thread it opens under (`under`: its branch_of and that thread's own parent;
- * the node said it is another question of that matter). A decision (`decision`) is never written
- * on a card that asked him one before and that he wrote on since: thread_update refuses it there
- * and sends the node to thread_create (thread-return.ts returnLack 'new'), so naming that card
- * here sent it back again (2026-12-02, production: a node passed decision "same" for a new
- * decision to get through). Pure.
- */
-export function takesNewCard(
-  t: Pick<OrgThread, 'id' | 'closed' | 'movedTo' | 'state' | 'letter' | 'choice' | 'reportAsk' | 'askOwner' | 'was' | 'needsAt' | 'options' | 'messages'>,
-  card: { supersedes?: readonly string[]; under?: readonly string[]; decision?: boolean } = {},
-): boolean {
-  if (t.closed || t.movedTo) return false;
-  if (t.state === 'needs') return false;
-  if (t.letter || t.choice || t.reportAsk || t.askOwner) return false;
-  if (card.decision && wroteSinceNeeds(t)) return false;
-  const named = [...(card.supersedes ?? []), ...(card.under ?? [])];
-  return !named.includes(t.id) && !(t.was ?? []).some((id) => named.includes(id));
 }
 
 /** How much of an earlier result rides under a new summary. */

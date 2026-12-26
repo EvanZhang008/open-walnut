@@ -12,7 +12,6 @@ import { branchCandidates, oneLayer, underAlready, underRefusal } from '../../..
 import { judgeInput, readJudgement, repeatCandidates, type RepeatCandidate } from '../../../src/core/org/thread-audit-rules.js'
 import { joinRefusal, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { sameMatterOpenedWords, sameMatterWords } from '../../../src/core/org/thread-dup-words.js'
 import { mergeThreads, normalizeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { mergeStored, messagesOn, numbered } from '../../helpers/numbered-threads.js'
 import type { TreeThreads } from '../../../src/core/org/thread-same-subject.js'
@@ -153,17 +152,6 @@ describe('the thread check knows layers', () => {
     expect(judgeInput([c], 'M', { branch: true })).toMatch(/SAME\|BRANCH\|DIFFERENT\|UNSURE/)
     expect(readJudgement('1 BRANCH: a follow-up of the paint job', 1)).toEqual([null])
     expect(readJudgement('1 BRANCH: a follow-up of the paint job', 1, { branch: true })).toEqual([{ verdict: 'branch', reason: 'a follow-up of the paint job' }])
-  })
-})
-
-describe('the card check\'s words name the branch on this node', () => {
-  it('off and across tasks, as before', () => {
-    const c = { id: 'th-aaaaaaaaaaa2', title: 'Hull paint' }
-    expect(sameMatterWords(c, 'one job', false)).not.toMatch(/branch_of/)
-    expect(sameMatterWords(c, 'one job', false, true)).toContain('send it again with branch_of "th-aaaaaaaaaaa2" and separate_reason')
-    expect(sameMatterWords({ ...c, taskId: 'yard-crew' }, 'one job', false, true)).not.toMatch(/branch_of/)
-    expect(sameMatterOpenedWords({ id: 'th-aaaaaaaaaaa1', title: 'Coats' }, c, 'one job')).not.toMatch(/branch_of/)
-    expect(sameMatterOpenedWords({ id: 'th-aaaaaaaaaaa1', title: 'Coats' }, c, 'one job', true)).toContain('A separate question of it (a second decision or piece of work): thread_update {"id":"th-aaaaaaaaaaa1","branch_of":"th-aaaaaaaaaaa2"}')
   })
 })
 

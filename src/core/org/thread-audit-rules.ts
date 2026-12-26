@@ -4,7 +4,7 @@
  * other card, shared telling words of the titles, the same linked task, a pair by meaning), the small
  * model's judge prompt and how its answer reads (judgeInput, readJudgement), the direction a merge
  * takes (repeatFinding).
- * Read by the card check (thread-one-matter-check.ts), the join read (thread-for-now.ts) and the
+ * Read by the join read (thread-for-now.ts) and the
  * Organize key (organize/). Pure.
  */
 import crypto from 'node:crypto';

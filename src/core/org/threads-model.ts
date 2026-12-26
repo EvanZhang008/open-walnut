@@ -250,7 +250,7 @@ export function movedAway(t: Pick<OrgThread, 'closed' | 'movedTo'>): boolean {
   return !!t.closed && !!t.movedTo;
 }
 
-export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_merged' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read';
+export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_merged' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_node' | 'reply_pending' | 'returned_ask' | 'other_open_asks' | 'he_has_it' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read';
 
 export class ThreadError extends Error {
   /** A merge's refusal: its reason (thread-merge-way.ts MERGE_REFUSALS). */
@@ -2562,8 +2562,9 @@ export interface OpenThreadInput {
   /** The thread in one line (OrgThread.latest). */
   tldr?: string;
   ref?: string;
-  /** Asks of the writer's task this one replaces, and why others stay open beside it (thread-supersede.ts). */
+  /** Asks of the writer's task this one replaces (thread-supersede.ts). */
   supersedes?: string[];
+  /** Why it opens beside a thread about the same object (thread-one-object-join.ts). */
   separate_reason?: string;
   state?: ThreadState;
   tasks?: string[];
@@ -2574,8 +2575,6 @@ export interface OpenThreadInput {
   /** With user_kind: the user's earlier words the reason rests on, and what they were about (user-kind.ts). Never stored. */
   user_kind_words?: string;
   user_kind_about?: string;
-  /** With state needs: why it asks what a task in the node's team already asks (same-ask.ts). Never stored. */
-  same_ask_reason?: string;
   /** With state needs: the choices he picks from (thread-options.ts). */
   options?: unknown;
   /** The card's summary (as thread_update's reply); with none, a needs thread opened by an agent shows its opener as the summary. The store keeps the two as one message: thread-one-body.ts. */

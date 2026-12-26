@@ -12,7 +12,7 @@
  * write is refused by name; never a fourth outcome.
  */
 import { describe, expect, it } from 'vitest'
-import { closeReplaced, namedRefusal, namedVerdict, otherAsksRefusal, otherAsksWords, ownNeedsThreads, setAsideNamed } from '../../../src/core/org/thread-supersede.js'
+import { closeReplaced, namedRefusal, namedVerdict, otherAsksWords, ownNeedsThreads, setAsideNamed } from '../../../src/core/org/thread-supersede.js'
 import { askedNowOn, heldWhy, holdsHim, HOLDS, replacedLine } from '../../../src/core/org/thread-ended.js'
 import { threadStatus, type Status5Thread } from '../../../src/core/org/thread-status5.js'
 import { THREAD_STATES, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -63,8 +63,6 @@ describe('a second card for one task\'s decision', () => {
   it('his request the node put in needs for that task counts as its open ask', () => {
     const others = ownNeedsThreads(file(his()), LEAD, undefined, undefined, undefined, [FENCE])
     expect(others.map((o) => o.id)).toEqual(['th-his00001'])
-    expect(otherAsksRefusal(others, {}, others[0]!.asks!)).toMatch(/th-his00001/)
-    expect(otherAsksRefusal(others, { supersedes: ['th-his00001'] }, others[0]!.asks!)).toBeNull()
     expect(otherAsksWords('th-new000001', others)).toContain('"supersedes":["th-his00001"]')
   })
 

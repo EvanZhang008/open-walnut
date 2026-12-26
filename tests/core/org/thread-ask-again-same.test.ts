@@ -1,7 +1,7 @@
 /**
  * A question with its choices, written on a thread, is on his card with its buttons: no word on whether the thread
  * asked before, and none on another decision, drops it. Only his own question with no answer yet comes first
- * (2026-12-23, src/core/org/thread-return.ts returnLack, thread-supersede.ts refuseOtherOpenAsks).
+ * (2026-12-23, src/core/org/thread-return.ts returnLack, thread-supersede.ts refuseOverHisReply).
  *
  * The case, with invented garden data: he picked "Looks right, publish" on a change's card, then wrote "wait, what
  * does this mean?". The session answered and asked the decision again on that card, with its choices and kind. It was
@@ -19,7 +19,6 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import '../../../src/core/config-manager.js'
 import { fileThreadMessage, openNodeThread, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
-import { otherAsksRefusal } from '../../../src/core/org/thread-supersede.js'
 import { setThreadsPopUp } from '../../../src/core/org/thread-popup-rules.js'
 import type { ThreadPatch } from '../../../src/core/org/threads-model.js'
 
@@ -29,7 +28,7 @@ const KIND = { user_kind: 'outward', user_kind_why: 'Once published the neighbou
 const OPTIONS = [{ label: 'Looks right, publish', recommended: true }, { label: 'Not yet' }]
 const AGAIN: ThreadPatch = { state: 'needs', ask: 'Publish the watering change?', reply: '**Publish the watering change?** I recommend it: it runs in the simulator only.', options: OPTIONS, ...KIND }
 
-const open = (title: string, reply: string) => openNodeThread(NODE, { title, text: reply, reply, from: 'node', ...KIND, options: OPTIONS, separate_reason: 'Each is about a change of its own' } as never, BY)
+const open = (title: string, reply: string) => openNodeThread(NODE, { title, text: reply, reply, from: 'node', ...KIND, options: OPTIONS } as never, BY)
 const says = (threadId: string, text: string) => fileThreadMessage(NODE, { text, via: 'follow-up', threadId, at: new Date().toISOString() })
 const card = async (id: string) => (await readThreads(NODE)).threads.find((t) => t.id === id)!
 /** The next write is stamped later than the last: resolves once the clock shows a new millisecond. */
@@ -118,22 +117,29 @@ describe('a decision asked again on its own card', () => {
     expect((await card(t.id)).askId).not.toBe(first)
   })
 
-  it('two code reviews are two decisions, whatever words they share; the same question on the same one is one', () => {
-    const options = OPTIONS.map((o) => o.label)
-    const pruning = { id: 'th-aaaaaaaaaaaa', kind: 'thread' as const, title: 'Code review waits for you', asks: { ask: 'Is the code review for the pruning schedule ready to publish?', options, about: 'https://example.com/reviews/101' } }
-    expect(otherAsksRefusal([pruning], {}, { ask: 'Is the code review for the greenhouse night alarm ready to publish?', options })).toBeNull()
-    expect(otherAsksRefusal([pruning], {}, { ask: pruning.asks.ask, options, about: 'https://example.com/reviews/102' })).toBeNull()
-    expect(otherAsksRefusal([pruning], {}, { ask: pruning.asks.ask, options, about: 'https://example.com/reviews/101' })).toContain(pruning.id)
-    // Two ids that link one plan are two reviews.
-    const plan = 'https://example.com/plan'
-    expect(otherAsksRefusal([{ ...pruning, asks: { ...pruning.asks, about: `CR-101 ${plan}` } }], {}, { ask: pruning.asks.ask, options, about: `CR-202 ${plan}` })).toBeNull()
+  it('his typed question on the card has no answer: the same decision is refused on another card, opened or moved to him, and another decision is not; answered, it goes', async () => {
+    const ASK = 'Publish the watering change?', REPLY = 'Publish the watering change? I recommend it: it runs in the simulator only.'
+    const t = await open(ASK, REPLY), before = (await readThreads(NODE)).threads.length
+    await later(); await says(t.id, 'What does watering through the pipe mean? Is it the real pipe?')
+    await later()
+    const refused = { code: 'other_open_asks', message: expect.stringMatching(new RegExp(`${t.id}.*has no answer yet.*his words being ignored.*Answer him there`, 's')) }
+    await expect(open(ASK, REPLY)).rejects.toMatchObject(refused)
+    // Under another title with no question of its own: its summary says it.
+    await expect(open('The simulator run', REPLY)).rejects.toMatchObject(refused)
+    expect((await readThreads(NODE)).threads).toHaveLength(before)
+    const fresh = await openNodeThread(NODE, { title: 'Watering, in short', text: 'It runs in the simulator.', reply: 'It runs in the simulator.', from: 'node', state: 'answered' } as never, BY)
+    for (const named of [{}, { supersedes: [t.id] }]) await expect(patchThread(NODE, fresh.id, { ...AGAIN, ask: ASK, ...named }, BY)).rejects.toMatchObject(refused)
+    expect((await card(fresh.id)).state).toBe('answered')
+    expect((await open('Cut the hedge this week?', 'Cut the hedge this week? I recommend it: the birds have left.')).state).toBe('needs')
+    await later(); await patchThread(NODE, t.id, { state: 'answered', reply: 'It is the pipe of the simulator, not the real one.' }, BY)
+    await later(); await patchThread(NODE, fresh.id, { ...AGAIN, ask: ASK }, BY)
+    expect((await card(fresh.id)).state).toBe('needs')
   })
 
-  it('a second card asking the same decision is still refused; one asking another is not', async () => {
+  it('a second card asking the same decision goes up beside the first', async () => {
     await open('Publish the pruning change?', 'Publish the pruning change? I recommend it: it only renames two beds.')
     const fresh = await openNodeThread(NODE, { title: 'Pruning, in short', text: 'It renames two beds.', reply: 'It renames two beds.', from: 'node', state: 'answered' } as never, BY)
-    await expect(patchThread(NODE, fresh.id, { ...AGAIN, ask: 'Publish the pruning change?' }, BY)).rejects.toMatchObject({ code: 'other_open_asks' })
-    await patchThread(NODE, fresh.id, AGAIN, BY)
+    await patchThread(NODE, fresh.id, { ...AGAIN, ask: 'Publish the pruning change?' }, BY)
     expect((await card(fresh.id)).state).toBe('needs')
   })
 })

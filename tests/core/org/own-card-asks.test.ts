@@ -161,14 +161,10 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(await asking()).toHaveLength(2)
   })
 
-  it('the other order: a card put up while the report asks is refused once; word for word it takes the question', async () => {
+  it('the other order: a card put up while the report asks takes the question when it is the same word for word', async () => {
     await report(AGAIN); await derive()
     const U = (await fileThreadMessage(id, { text: 'And the gate?', via: 'chat', at: new Date(Date.now() + 5).toISOString(), newThread: true } as Any)).thread.id
     const up = (more: Any = {}) => patchThread(id, U, { state: 'needs', ask: CARD, reply: 'Larch is cheaper, oak lasts. Once you pick, I order the posts.', options: OPTIONS.map((label) => ({ label })), ...KIND, ...more } as Any, `task:${id}` as Any)
-    const why = await up().catch((e: Any) => e)
-    expect([why.code, why.status]).toEqual(['same_ask', 409])
-    expect(why.message).toContain(AGAIN)
-    expect((await threads()).filter((t) => t.state === 'needs')).toEqual([])
     await up({ ask: AGAIN }); await derive()
     expect((await threads()).filter((t) => t.state === 'needs' || t.reportAsk).map((t) => t.id)).toEqual([U])
     expect((await task()).status_report.ask).toBeUndefined()
@@ -187,7 +183,6 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await report(OTHER); await derive()
     const place = (await threads()).find((t) => t.reportAsk)!
     const { U, up } = await second()
-    expect(await up()).toBe('same_ask')
     await replyOnThread({ viewer: id, node: id, threadId: place.id, text: 'Yes, two bags.', by: 'human', at: new Date(Date.now() + 10).toISOString() } as Any)
     expect(await up()).toBe('written')
     const made = await openNodeThread(id, { title: 'Paint or oil for the gate?', text: 'Paint lasts longer, oil is quicker.', from: 'task', state: 'needs', options: OPTIONS.map((label) => ({ label })), ...KIND } as Any, `task:${id}` as Any)
@@ -202,28 +197,13 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     }
   })
 
-  it('asked again after his answer, the same question waits on him: another decision beside it is asked back', async () => {
-    await report(OTHER); await derive()
-    const place = (await threads()).find((t) => t.reportAsk)!, asked = (await task()).status_report
-    const { up } = await second()
-    const after = (ms: number) => new Date(Date.parse(asked.at) + ms).toISOString()
-    await replyOnThread({ viewer: id, node: id, threadId: place.id, text: 'Yes, two bags.', by: 'human', at: after(10) } as Any)
-    await updateTaskRaw(id, (t: Any) => ({ status_report: { ...t.status_report, at: after(20) } } as Any), { push: false }); await derive()
-    const now = (await task()).status_report
-    expect([now.ask_id, now.at > asked.at]).toEqual([asked.ask_id, true])
-    expect(await up()).toBe('same_ask')
-  })
-
-  it('said to be another decision once, the card is not refused again when its words change', async () => {
+  it('another decision put up while the report asks is written: both show (2026-12-26)', async () => {
     await report(OTHER); await derive()
     const { U, up } = await second()
-    expect(await up({ same_ask_reason: 'the wood is not the grit' })).toBe('written')
-    expect(await up({ reply: 'Larch is cheaper, oak lasts twenty years. Once you pick, I order the posts.' })).toBe('written')
-    await patchThread(id, U, { state: 'working', reply: 'Asking the yard for prices.' } as Any, `task:${id}` as Any)
-    expect(await up({ reply: 'Larch is 40, oak is 90. Once you pick, I order the posts.' })).toBe('written')
-    // Another question of its own since: nothing was said of the card beside that one.
-    await patchThread(id, U, { state: 'working', reply: 'Asking the yard again.' } as Any, `task:${id}` as Any)
-    // The card keeps the wood's question, and nothing was said of it beside this one.
+    expect(await up()).toBe('written')
+    expect((await threads()).find((t) => t.id === U)?.state).toBe('needs')
+    expect((await task()).status_report.ask).toBe(OTHER)
+    // A report's new question is still held beside the card's: that door keeps its check.
     await expect(report('Which day should the yard deliver?')).rejects.toThrow(/already waits on his decision/)
   })
 

@@ -454,7 +454,7 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   };
   // Every refusal of the new thread first: a refused decision leaves his message unanswered here,
   // never an answered card with no decision behind it (review 2026-11-25).
-  const first = await store.openNodeThreadChecks(taskId, input, by, source, { sameSubject: true, author: true, line: true });
+  const first = await store.openNodeThreadChecks(taskId, input, by, source, { author: true, line: true });
   if (wroteSinceNeeds(before)) {
     const said = saidLinesNow([card]);
     // With no `since` words and no answer under his message the old card would read answered with
@@ -468,7 +468,7 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   }
   // The open reuses those reads, the matter's and the whole card's: the model is asked once for this
   // card (two waits each otherwise, and a second answer that could refuse what the first let through).
-  const opened = await store.openNodeThread(taskId, input, by, source, { sameSubject: true, author: true, line: true, gapOut, matter: first.matter, whole: first.judged });
+  const opened = await store.openNodeThread(taskId, input, by, source, { author: true, line: true, gapOut, whole: first.judged });
   noteLineWrote([opened]);
   return opened.id;
 }

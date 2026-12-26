@@ -4,8 +4,7 @@
  * thread-one-object.ts). Asked by the door that opens a node's threads (thread_create,
  * org-threads-v1.ts) before it opens anything: the open's summary (or with none its first post)
  * becomes the node's update on the open thread, its state with it, and the answer names the thread
- * that took them. A decision (an open in needs) is refused instead, naming the thread to ask it on:
- * only the node has the words that putting a thread before him again needs (thread-return.ts). A
+ * that took them. A decision (an open in needs) opens its own card. A
  * thread waiting on his decision, or holding a letter or a topic, takes nothing (an update would stand
  * in its card's place): beside one the open goes on as before. An open that says why it stands apart
  * (separate_reason), and his own opens, are never joined.
@@ -27,11 +26,6 @@ export function joinedWords(j: JoinedOnObject): string {
   return `Not opened: thread ${j.thread.id} ("${j.thread.title}") is already about ${j.object.replace(/^[a-z]+:/, '')}. Your summary (or with none your first post) was written on it as its update, its state with it; a branch_of was not applied. Keep writing on ${j.thread.id} for this matter; only if this is another matter, open it again with separate_reason saying why.`;
 }
 
-/** Why a decision about an object an open thread is about opens nothing, and what to do instead. */
-export function decisionWords(hit: { thread: OrgThread; object: string }): string {
-  return `Thread ${hit.thread.id} ("${hit.thread.title}") is already about ${hit.object.replace(/^[a-z]+:/, '')}: one matter is one thread. Ask this decision on it with thread_update (needs you; its answer tells you what else that write needs). Only if it is a separate decision from that thread's matter, open it again with separate_reason saying why.`;
-}
-
 /** The patch that writes an open's words on the thread it joins. */
 export function joinPatch(input: OpenThreadInput): ThreadPatch {
   const words = input.reply?.trim() ? input.reply : input.text;
@@ -41,17 +35,13 @@ export function joinPatch(input: OpenThreadInput): ThreadPatch {
 /** Writes the open on the open thread about its object and returns it; null when none takes it (the open goes on). */
 export async function joinOnObject(taskId: string, input: OpenThreadInput, by: ThreadWriter, source?: ThreadTextSource): Promise<JoinedOnObject | null> {
   // The node says why it stands apart (separate_reason): it opens as before, as thread_create's other checks read it.
-  if (by === 'human' || input.quiet_summary?.trim() || !(await oneMatterOpenOn())) return null;
+  if (by === 'human' || input.quiet_summary?.trim() || (input.state ?? 'needs') === 'needs' || !(await oneMatterOpenOn())) return null;
   const apart = !!input.separate_reason?.trim();
   const store = await import('./threads-store.js');
   // Not a thread waiting on his decision, nor one holding a letter, nor a topic's (Walnut's own cards).
   const hit = openThreadOnObject((await store.readThreads(taskId)).threads, input, (t) => asksDecision(t) || !!t.letter || t.opener?.from === 'letter' || TOPIC_REF.test(t.opener?.ref ?? ''));
   if (!hit) return null;
   if (apart) { log.task.info('thread open about an open thread\'s object kept apart by its reason', { taskId, beside: hit.thread.id, object: hit.object.split(':')[0], by }); return null; }
-  // A decision is never written for the node: putting a thread before him again needs words only it
-  // has (what changed since he wrote, whether it is the same decision: thread-return.ts). On his data
-  // copy of 12-08 the repeat that showed the bug was such a decision. Refused, naming the thread.
-  if ((input.state ?? 'needs') === 'needs') throw new ThreadError('bad_input', 409, decisionWords(hit));
   try {
     // The node's own card handed to him, as its thread_update would be (author: the card-whole read);
     // under the lock the thread must still be open here: one closed or moved since the read takes nothing, and the open goes on.

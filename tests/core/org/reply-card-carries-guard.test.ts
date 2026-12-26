@@ -74,9 +74,7 @@ const FULL: CardTag = {
 
 /** Read by the refusal and not carried by a line, each with why. */
 const NOT_CARRIED: Record<string, string> = {
-  separate_reason: 'a line opens no second ask beside the task\'s others: the refusal is told in the store\'s words',
   supersedes: 'a line names no other ask it replaces; a new decision names its old thread itself (reply-card-decision.ts openNewDecision)',
-  same_ask_reason: 'a line never asks what a teammate already asks: the refusal is sent back in the store\'s words',
   ref: 'a line points at nothing outside: the thread it names is the item',
   tasks: 'a line names no tasks: the thread keeps its own list',
   add_tasks: 'a line names no tasks: the thread keeps its own list',

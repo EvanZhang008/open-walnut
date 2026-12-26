@@ -4,11 +4,11 @@
  * places in other teams asked him the same thing again).
  *
  *   Orchard lead (a top-level task) -> Pump task (its card asks the decision; he presses "Wait for the timer" from the lead's view)
- *   Allotment lead (another top-level task) -> tasks that ask the same decision through the op doors (a card, a report)
+ *   Allotment lead (another top-level task) -> tasks that ask the same decision through a report
  *
- * Held here through the real routes: the same question word for word on a card (thread_update) is
+ * Held here through the real routes: the same question word for word on a report (task_report_set) is
  * refused once (409 same_ask) naming his card and his choice, and the same write again goes through;
- * alike words on a report (task_report_set) likewise; other words are refused once when the fast
+ * a card (thread_update) is written at once; alike words on a report likewise; other words are refused once when the fast
  * model says his answer settles them (asks_same_by_meaning on), and go through when it says NONE or
  * that switch is off; a private task on either side is refused nothing, and no words of the private
  * side reach the other; the switch off is today's behaviour; an answer older than 7 days is nothing.
@@ -161,19 +161,23 @@ afterAll(async () => {
 })
 
 describe('another team asks the decision he answered', () => {
-  it('the same question word for word on a card: refused once naming his card and his choice; the same write again goes through', async () => {
+  it('the same question word for word: refused once naming his card and his choice, and again goes through; a card is written at once', async () => {
     const w = await taskWithSession('North greenhouse watering', 'Allotment', allotmentLead)
-    const tid = await openCard(w, 'Pump for the north greenhouse')
-    const first = await toNeeds(w, tid)
+    const first = await report(w, ASK, PUMP_PICKS)
     expect(first.status, first.text).toBe(409)
     expect(first.text).toContain('same_ask')
     expect(first.text).toContain('Greenhouse pump restart')
     expect(first.text).toContain(`he chose \\"${CHOSE}\\"`)
     expect(first.text).toContain(pumpTask)
-    expect((await readThreads(w.id)).threads.find((t) => t.id === tid)?.state).not.toBe('needs')
-    const again = await toNeeds(w, tid)
+    const again = await report(w, ASK, PUMP_PICKS)
     expect(again.status, again.text).toBe(200)
-    expect((await readThreads(w.id)).threads.find((t) => t.id === tid)?.state).toBe('needs')
+    // Taken back, so no later case meets it.
+    expect((await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'working', now: 'Watering by hand', close_why: 'Settled by hand.' }, w.sid)).status).toBe(200)
+    const other = await taskWithSession('South greenhouse watering', 'Terrace', await teamOf('Terrace'))
+    const tid = await openCard(other, 'Pump for the south greenhouse')
+    const card = await toNeeds(other, tid)
+    expect(card.status, card.text).toBe(200)
+    expect((await call('PATCH', `/api/v1/tasks/${other.id}/threads/${tid}`, { close: 'dropped' })).status).toBe(200)
   })
 
   it('alike words on a report: refused once, said as a likeness; the same report again goes through', async () => {

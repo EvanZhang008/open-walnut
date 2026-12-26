@@ -18,7 +18,7 @@
  *   GET   /api/v1/tasks/:id/threads/:thread[?message=tm-…]  { task_id, thread }  (one thread whole, its `shown` as above; the node's own read
  *                                                          marks his replies on their way in it seen, only `message` when the read names one, none with part=answer)
  *   POST  /api/v1/tasks/:id/threads                        { text, images?, imageRefs?, thread?, ask_id?, key? } -> file one of his messages
- *   PATCH /api/v1/tasks/:id/threads/:thread                { title?, ask?, state?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, same_ask_reason?, ask_owner?, reply?, options?, tasks?, add_tasks?, known?, close?, user_words?, close_why?, reopen?, snooze?, watch?, watch_at?, merge_into?, branch_of?, branch_name? } -> a node's write that would leave it answered with nothing to read: 409 nothing_to_read
+ *   PATCH /api/v1/tasks/:id/threads/:thread                { title?, ask?, state?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, ask_owner?, reply?, options?, tasks?, add_tasks?, known?, close?, user_words?, close_why?, reopen?, snooze?, watch?, watch_at?, merge_into?, branch_of?, branch_name? } -> a node's write that would leave it answered with nothing to read: 409 nothing_to_read
  *                                                          (request: { in: "#18", title, about? } or a list of them titles his Requests and moves nothing else, all or none:
  *                                                          `request_done` says each, core/org/request-call.ts)
  *                                                          (branch_of: the thread or named parent it branched from, "" takes it out: core/org/thread-layers.ts)
@@ -26,7 +26,7 @@
  *                                                          thread moves there and is merged there, `merged_on` names that task)
  *                                                          (left_open, a session's merge_into of a thread it wrote on needs it: what the merged thread leaves open, or "none";
  *                                                          written on the kept thread, core/org/thread-merge-left.ts)
- *   POST  /api/v1/tasks/:id/threads/open                   { title, text, from, ref?, state?, reply?, options?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, same_ask_reason?, separate_reason?, tasks? } -> the node opens one itself (from "chat" with { title, tldr, description, into?, separate_reason? }: on a node with open threads the first call answers listed + open_threads and opens nothing; into puts his messages of this turn on that open thread; core/org/thread-explicit-open.ts); never refused for resembling another thread by its words: open_threads lists its other open ones and those of its tasks, same_matter says how to join one; with threads_card_check on, 409 same_subject when the thread check's model reads an open card as its matter (separate_reason opens it apart); 422 bad_input for state answered without reply (core/org/thread-answered-readable.ts), except the drain's replay of a held open, which opens working and answers nothing_to_read (core/offline-merge/held-replay-mark.ts)
+ *   POST  /api/v1/tasks/:id/threads/open                   { title, text, from, ref?, state?, reply?, options?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, separate_reason?, tasks? } -> the node opens one itself (from "chat" with { title, tldr, description, into?, separate_reason? }: on a node with open threads the first call answers listed + open_threads and opens nothing; into puts his messages of this turn on that open thread; core/org/thread-explicit-open.ts); never refused for resembling another thread by its words: open_threads lists its other open ones and those of its tasks, same_matter says how to join one; 422 bad_input for state answered without reply (core/org/thread-answered-readable.ts), except the drain's replay of a held open, which opens working and answers nothing_to_read (core/offline-merge/held-replay-mark.ts)
  *                                                          (`options`: with needs, the choices he clicks, [{ id?, label, detail?, recommended? }], 1 to 5;
  *                                                          none: he answers in words)
  *   POST  /api/v1/tasks/:id/threads/:thread/split          { message, keep_open?, merge_into?, request? } -> that message becomes its own thread
@@ -875,7 +875,6 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', leaderOnly, route(async (req,
     ...(str(b, 'user_kind_words') ? { user_kind_words: str(b, 'user_kind_words') } : {}),
     ...(str(b, 'user_kind_about') ? { user_kind_about: str(b, 'user_kind_about') } : {}),
     ...(str(b, 'reply') ? { reply: str(b, 'reply') } : {}),
-    ...(str(b, 'same_ask_reason') ? { same_ask_reason: str(b, 'same_ask_reason') } : {}),
     ...(ids(b, 'supersedes') ? { supersedes: ids(b, 'supersedes') } : {}),
     ...(str(b, 'separate_reason') ? { separate_reason: str(b, 'separate_reason') } : {}),
   }
@@ -889,7 +888,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', leaderOnly, route(async (req,
     return
   }
   const gaps: string[] = []
-  const open = () => openNodeThread(task.id, input, by, source, { sameSubject: true, author: true, gapOut: gaps, ...under })
+  const open = () => openNodeThread(task.id, input, by, source, { author: true, gapOut: gaps, ...under })
   const thread = await writtenByTurn(opTurn(source, 'thread_create', req.headers['x-walnut-op-id']), open)
   log.task.info('org thread opened by the node', { taskId: task.id, threadId: thread.id, by, from: thread.opener?.from, parentId: thread.branchOf?.id })
   // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
@@ -1051,7 +1050,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   const leftOpen = leftSaid(str(b, 'left_open'))
   if (leftOpen && !mergeInto) throw new ThreadError('bad_input', 400, 'left_open goes with merge_into: it says what the merged thread leaves open.')
   const patch: ThreadPatch = {}
-  for (const k of ['title', 'ask', 'reply', 'state', 'close', 'known', 'ack_answer', 'ack_answer_at', 'snooze', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'same_ask_reason', 'ask_owner', 'user_words', 'close_why', 'place', 'place_why', 'since_you_wrote', 'covers', 'decision', 'separate_reason', 'answer_off', 'branch_of', 'branch_name', 'latest', 'description'] as const) {
+  for (const k of ['title', 'ask', 'reply', 'state', 'close', 'known', 'ack_answer', 'ack_answer_at', 'snooze', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'ask_owner', 'user_words', 'close_why', 'place', 'place_why', 'since_you_wrote', 'covers', 'decision', 'separate_reason', 'answer_off', 'branch_of', 'branch_name', 'latest', 'description'] as const) {
     const v = str(b, k)
     if (v !== undefined) (patch as Record<string, unknown>)[k] = v
   }

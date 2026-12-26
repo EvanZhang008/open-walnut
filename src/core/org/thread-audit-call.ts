@@ -11,8 +11,6 @@
  *   kind     beside the whole read of a card handed to him with a kind of his named (needs_his_kinds_only): is it
  *            really his, the agent's own, or the agent's own with only his press left (card-kind-read.ts);
  *   words    beside it: does the step send words in his name, and are they on the card with their link (the same);
- *   matter   the judge's own read of a card being made against the open cards of its matter
- *            (thread-one-matter-check.ts, experiment threads_card_check), under a deadline of its own.
  *   file     a thread just opened, read against the node's open threads for the one it came out of
  *            (thread-layers-auto.ts, experiment threads_layers_auto), under a deadline of its own;
  *   group    a node's open threads read once as a set for threads of one matter (the same);
@@ -42,7 +40,7 @@ const THREAD_AUDIT_SOURCE = 'thread-audit';
 /** A read's budget on a direct call (a CLI or a local model gets more: fastCallBudgetMs). */
 const DIRECT_MS = 30_000;
 
-export type AuditRead = 'propose' | 'join' | 'whole' | 'confirm' | 'ask' | 'words' | 'matter' | 'file' | 'group' | 'compact' | 'organize-close' | 'organize-merge' | 'describe' | 'unfinished';
+export type AuditRead = 'propose' | 'join' | 'whole' | 'confirm' | 'ask' | 'words' | 'file' | 'group' | 'compact' | 'organize-close' | 'organize-merge' | 'describe' | 'unfinished';
 /** `call`: what the read asked of the model beside its words (a test reads it to see the read's own cap went out). */
 type Seam = (input: string, call?: { maxTokens?: number }) => Promise<string>;
 const seams: Partial<Record<AuditRead, Seam>> = {};

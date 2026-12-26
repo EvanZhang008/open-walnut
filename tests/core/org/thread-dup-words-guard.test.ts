@@ -14,13 +14,13 @@ import { DUP_HOWS, DUP_REASONS, DUP_SOURCES, DUP_WORDS } from '../../../src/core
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
 /** The files that nominate pairs, settle what came of them, and tell why. */
-const FILES = ['src/core/org/thread-audit-rules.ts', 'src/core/org/thread-audit-meaning.ts', 'src/core/org/thread-audit-merge.ts', 'src/core/org/thread-dup-record.ts', 'src/core/org/thread-one-matter-check.ts', 'src/core/org/organize/merge.action.ts']
+const FILES = ['src/core/org/thread-audit-rules.ts', 'src/core/org/thread-audit-meaning.ts', 'src/core/org/thread-audit-merge.ts', 'src/core/org/organize/merge.action.ts']
 /**
  * Members only a removed maker wrote: org/thread-audit.json may still hold them, so they stay readable.
  * The removed thread check wrote most; his_question was the merge's refusal of a card that was his
  * own question's thread (isQuestionThread, removed 2026-12-19 with each question's own thread).
  */
-const OLDER_ROWS = new Set(['merged', 'told', 'judged_different', 'judged_unsure', 'not_told', 'second_keep', 'second_unread', 'across_tasks', 'refused', 'his_words', 'his_question'])
+const OLDER_ROWS = new Set(['merged', 'told', 'judged_different', 'judged_unsure', 'not_told', 'second_keep', 'second_unread', 'across_tasks', 'refused', 'his_words', 'his_question', 'made', 'kept_apart', 'left'])
 const code = (f: string) => read(f).split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n')
 const all = (re: RegExp, src: string) => [...src.matchAll(re)].map((m) => m[1])
 
@@ -35,7 +35,7 @@ describe('every duplicate pair has words for what nominated it and what came of 
   it('every nomination source in the source is in the table, and every source of the table is made somewhere', () => {
     // A pair nominated by the rules (`add(mine, other, 'x', ...)`), or by a constant source (`const X: DupSource = 'x'`: checked when the card was made).
     const made = new Set(FILES.flatMap((f) => [...all(/\badd\(mine, other, '([a-z_]+)'/g, code(f)), ...all(/: DupSource = '([a-z_]+)'/g, code(f))]))
-    expect([...made].sort()).toEqual([...DUP_SOURCES].sort())
+    expect([...made].sort()).toEqual(DUP_SOURCES.filter((x) => !OLDER_ROWS.has(x)).sort())
   })
 
   it('every outcome and reason in the source is in the table, and every one of the table is made somewhere', () => {

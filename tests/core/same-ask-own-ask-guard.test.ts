@@ -23,19 +23,17 @@ describe('every outlet of a new ask meets the task\'s own Needs you ask', () => 
       letter: 'a decision letter from a task whose own status asks the user is refused, whatever its words (ownAskNow)',
       choice: 'a Board choice about a task that asks the same words on its own Needs you is refused (ownAskNow + sameAskText)',
       report: 'the report IS the task\'s own ask: a new one replaces it in the same place; one beside a card of its own that waits on him is asked back (org/own-card-asks.ts refuseBesideOwnCard)',
-      thread: 'an Org node never reads Needs you for its own ask (orgNodeNeverNeeds); a task\'s card beside its own ask is asked back, in any words (org/own-card-asks.ts refuseBesideOwnAsk, ownAskNow)',
     }
     expect(outlets, 'a new AskOutlet: say here how it meets the writer\'s own Needs you ask').toEqual(Object.keys(HANDLED).sort())
-    expect(src('core/org/own-card-asks.ts')).toMatch(/const now = await ownAskNow\(task\);\s+if \(!now \|\| now\.answeredOn\) return null/)
     const body = src('core/same-ask-tree.ts')
     const fn = body.slice(body.indexOf('export async function refuseSameAsk'), body.indexOf('function restatesStanding'))
     expect(fn).toMatch(/\(what === 'letter' \|\| what === 'choice'\) && self \? await ownAskNow\(self\) : null/)
   })
 
   it('every caller names an outlet of the list', () => {
-    const callers = ['human-inbox/letter-ops.ts', 'boards/choice-same-ask.ts', 'org/threads-store.ts', 'sessions/report-set.ts']
+    const callers = ['human-inbox/letter-ops.ts', 'boards/choice-same-ask.ts', 'sessions/report-set.ts']
     const named = callers.flatMap((f) => [...src(`core/${f}`).matchAll(/refuseSameAsk\([^,]+,[^,]+,\s*'([a-z]+)'/g)].map((m) => m[1]))
-    expect(new Set(named)).toEqual(new Set(['letter', 'choice', 'thread', 'report']))
+    expect(new Set(named)).toEqual(new Set(['letter', 'choice', 'report']))
   })
 
   it('reads the ask the task shows now, or the report the sync has not derived yet', () => {

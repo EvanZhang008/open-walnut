@@ -91,9 +91,7 @@ const WORDS: Record<string, string> = {
 /** Doors the source scan cannot see by their words (they name no merge call), proved to know the layers. */
 const NAMED: Array<{ file: string; decl: string; why: string }> = [
   { file: 'src/core/org/thread-one-matter.ts', decl: 'joinRefusal', why: 'a merge into his decision refused: the branch is offered' },
-  { file: 'src/core/org/thread-dup-words.ts', decl: 'sameMatterOpenedWords', why: 'a new subject opened though read as an open card\'s matter: the merge call comes from joinWords, the branch is offered beside it' },
   { file: 'src/core/org/threads-held.ts', decl: 'createdAnswer', why: 'a new thread\'s receipt: the merge call comes from joinWords, the branch is offered beside it' },
-  { file: 'src/core/org/thread-dup-words.ts', decl: 'sameMatterWords', why: 'thread_create refused as an open card\'s matter: the branch is offered' },
   { file: 'src/core/org/thread-audit-rules.ts', decl: 'repeatCandidates', why: 'the thread check never pairs one layer' },
 ]
 

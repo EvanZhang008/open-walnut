@@ -34,7 +34,7 @@
  * its test seam, its refusals under a test run or with background AI off, its usage source), and
  * every write is planned again on the file as it is under the lock (applyAutoPlans), so a move of
  * his between the read and the write wins. Each read is logged (node, thread ids in full, verdict,
- * ms). The judged pairs are not put into the duplicate record (thread-dup-record.ts): that record
+ * ms). The judged pairs are not put into the duplicate record (thread-audit-store.ts): that record
  * holds pairs judged one card told twice, and a branch is a different question of one matter, so
  * mixing them would show every placement as a duplicate. A placement's record is the branch itself
  * (`via` walnut, `by` Walnut, `at`), which every reader shows.

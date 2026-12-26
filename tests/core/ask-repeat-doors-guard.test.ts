@@ -34,7 +34,6 @@ const filesWith = (re: RegExp) => FILES.filter((f) => re.test(code(f))).sort()
 /** The op doors: each calls refuseSameAsk with its outlet. */
 const OP_DOORS: Record<string, string> = {
   'src/core/sessions/report-set.ts': 'report',
-  'src/core/org/threads-store.ts': 'thread',
   'src/core/human-inbox/letter-ops.ts': 'letter',
   'src/core/boards/choice-same-ask.ts': 'choice',
 }
@@ -68,7 +67,7 @@ describe('every door that asks him a decision reads what he answered', () => {
   it('every outlet of an ask is one of the op doors', () => {
     const m = /export type AskOutlet = ([^;]+);/.exec(code('src/core/same-ask.ts'))
     const outlets = [...(m?.[1] ?? '').matchAll(/'([a-z]+)'/g)].map((x) => x[1]).sort()
-    expect(outlets.length).toBeGreaterThan(3)
+    expect(outlets.length).toBeGreaterThan(2)
     expect(outlets, 'a new AskOutlet: give it a door in OP_DOORS').toEqual(Object.values(OP_DOORS).sort())
   })
 

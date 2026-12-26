@@ -134,7 +134,7 @@ describe('a parent and its subtask ask the same decision', () => {
     await settle()
   })
 
-  it('a report line, a letter and a Thread asking it again are refused, naming the subtask', async () => {
+  it('a report line and a letter asking it again are refused, naming the subtask; a Thread is written', async () => {
     const line = await call('PUT', `/api/v1/tasks/${lead.id}/report`, { state: 'needs', ...MORE, ask: ASK_LEAD, ask_kind: 'single', ask_options: reportAskOptions(...ACCOUNTS), user_kind: 'spending', user_kind_why: 'It creates paid accounts' }, lead.sid)
     expect(line.status).toBe(409)
     const lineBody = await line.json() as { error?: { code?: string; message?: string }; code?: string; message?: string }
@@ -153,16 +153,7 @@ describe('a parent and its subtask ask the same decision', () => {
     await createSessionRecord(VP_SID, vpId, 'Garden', WALNUT_HOME)
     await updateSessionRecord(VP_SID, { process_status: 'stopped' } as never)
     const thread = await call('POST', `/api/v1/tasks/${vpId}/threads/open`, { title: ASK_LEAD, text: 'The alpha stages need accounts', from: 'task', options: choiceOptions(...ACCOUNTS), user_kind: 'spending', user_kind_why: 'It creates paid accounts' }, VP_SID)
-    expect(thread.status).toBe(409)
-    expect(JSON.stringify(await thread.json())).toContain('same_ask')
-    // Opened answered (nothing handed to him), then moved to needs: refused the same way.
-    const opened = await call('POST', `/api/v1/tasks/${vpId}/threads/open`, { title: ASK_LEAD, text: 'The alpha stages need accounts', reply: 'The alpha stages need accounts', from: 'task', state: 'answered' }, VP_SID)
-    expect(opened.status).toBe(201)
-    const tid = ((await opened.json()) as { thread: { id: string } }).thread.id
-    const moved = await call('PATCH', `/api/v1/tasks/${vpId}/threads/${tid}`, { state: 'needs', reply: 'The alpha stages need accounts; each costs $20 a month.', options: choiceOptions(...ACCOUNTS), user_kind: 'spending', user_kind_why: 'It creates paid accounts' }, VP_SID)
-    expect(moved.status).toBe(409)
-    // The user's own move is never asked.
-    expect((await call('PATCH', `/api/v1/tasks/${vpId}/threads/${tid}`, { state: 'needs' })).status).toBe(200)
+    expect(thread.status, await thread.clone().text()).toBe(201)
   })
 
   it('answering the subtask settles both: the lead stays off the user\'s list', async () => {

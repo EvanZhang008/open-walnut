@@ -83,7 +83,6 @@ const WAITED_ON = [
   'src/core/org/organize/close.action.ts', // the Organize close's read of the threads the rule may close: the route's answer waits on it
   'src/core/org/organize/merge.action.ts', // the Organize merge's read of the pairs it proposes: the route's answer waits on it
   'src/core/org/thread-layers-auto.ts', // Walnut's own grouping, a while after a thread opened: its cap is its deadline, and a node's open threads are read again as a set by the sweep
-  'src/core/org/thread-one-matter-check.ts', // the matter read, before a card is made (thread_create, a status answer)
   'src/core/same-ask-meaning.ts', // the same-ask read, before a card that asks him is written
 ]
 /** Files whose reads nothing waits on past their own bound, and what that bound is. */

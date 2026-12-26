@@ -150,7 +150,6 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/thread-merge-left.ts': ['state:answered', 'state:pending', 'state:working'],
   'src/core/org/thread-merge-way.ts': ['state:working', 'askOwner'],
   'src/core/org/thread-merged-record.ts': ['closed.merged'],
-  'src/core/org/thread-one-matter-check.ts': ['state:answered'],
   'src/core/org/thread-question.ts': ['state:answered', 'state:working'],
   'src/core/org/thread-reply-rows.ts': ['state:pending'],
   'src/core/org/thread-reply.ts': ['state:pending'],

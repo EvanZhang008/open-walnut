@@ -25,7 +25,7 @@ export interface ThreadPatch {
   decision?: 'same' | 'new';
   /** Asks of the writer's task this one replaces (th-..., lt-...): they leave his Needs you (thread-supersede.ts). */
   supersedes?: string[];
-  /** Asks of the writer's task left open beside this one: why they are other decisions (thread-supersede.ts). */
+  /** With branch_of: why it is a separate piece of work (thread-followup-joins.ts). */
   separate_reason?: string;
   /** The tasks it went to, all of them (replaces the list). */
   tasks?: string[];
@@ -71,8 +71,6 @@ export interface ThreadPatch {
   /** With user_kind: the user's earlier words the reason rests on, and what they were about (user-kind.ts). Never stored. */
   user_kind_words?: string;
   user_kind_about?: string;
-  /** With state needs from an agent: why it asks what a task in the node's team already asks (same-ask.ts). Never stored. */
-  same_ask_reason?: string;
   /** With close from a node: his own words asking for it (closeAskOf). Never stored. */
   user_words?: string;
   /** The task that already asks the user this thread's decision ("" clears it): stored as `askOwner` by threads-store.ts, never by updateThread. */

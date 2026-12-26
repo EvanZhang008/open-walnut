@@ -48,7 +48,6 @@ const HOLDERS: Record<string, How> = {
   'src/core/sessions/status-riding.ts#riding': { durable: 'status-riding.json' },
   'src/core/sessions/status-riding.ts#toldDecisions': { durable: 'status-riding.json' },
   'src/core/sessions/status-riding.ts#toldNotices': { 'no-text': 'when each notice was told, so a later status line does not say it again; at worst one line repeats after a restart' },
-  'src/core/org/thread-one-matter-check.ts#memoCache': { 'restart-ok': 'the card check\'s verdicts for a card being made, kept a few minutes so one card is read once; after a restart the next card is read again, and what was read is in the thread check\'s store (recordMadeCard)' },
   'src/core/org/thread-for-now-propose.ts#proposals': { 'no-text': 'which open thread each SAME proposal named, so the node\'s apart line answering it is kept as the thread\'s reason; the words ride in status-riding.json; after a restart such an apart is not kept as a reason, and the card stays its own all the same' },
   'src/core/org/reply-card-told.ts#notesSent': { 'no-text': 'how many notes in a row each session and thread got for a decision that was not written, to keep it to three' },
   'src/core/ask-repeat.ts#onList': { 'no-text': 'the decisions he answered, worked out per parsed thread list and read again from the thread files after a restart' },

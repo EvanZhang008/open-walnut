@@ -13,7 +13,7 @@
  *    every surface reading `user_status` (Home's Needs you rows, the Org Task view, a VP's or Main's
  *    rolled asks, the Brief, the phone) lists it once; answering the subtask settles both while the
  *    ancestor holds the same report, and its next status question says where the answer went;
- *  - the writes (same-ask-tree.ts): a report line, a decision letter or a Thread put on the user
+ *  - the writes (same-ask-tree.ts): a report line, or a decision letter put on the user
  *    while a task in the same tree already holds the ask is refused (409 `same_ask`) with that ask
  *    and its task named; the turn-end status question lists the tree's open asks, so a session
  *    reads that its subtask already asked and says FOR_USER_ASK_SAME instead of asking again.
@@ -827,12 +827,12 @@ export function ownAskMessage(ownAsk: string, what: AskOutlet, taskId?: string, 
     + `If it really is a separate decision he must also make, pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why.`;
 }
 
-/** Where a new ask of the user is being put: a decision letter, a status report, a thread, a Board choice. */
-export type AskOutlet = 'letter' | 'report' | 'thread' | 'choice';
+/** Where a new ask of the user is being put: a decision letter, a status report, a Board choice. */
+export type AskOutlet = 'letter' | 'report' | 'choice';
 
 /** How a refusal of it starts. */
 export function outletVerb(what: AskOutlet): string {
-  return what === 'letter' ? 'Not sent' : what === 'thread' ? 'Not handed to the user' : what === 'choice' ? 'Choice not added' : 'Not put on the user';
+  return what === 'letter' ? 'Not sent' : what === 'choice' ? 'Choice not added' : 'Not put on the user';
 }
 
 /** The refusal's words: which ask, where, and what to do instead. One without its words (askByIds) is named by its ids and the call that reads it. */
@@ -848,10 +848,8 @@ export function sameAskMessage(hit: TreeAsk, what: AskOutlet): string {
       + 'One matter is asked of the user in one place. Do not ask it again: tell that task what you know or want (task_send), and its ask carries it; the user\'s answer reaches you through it. '
       + `If yours is a separate decision the user must also make, pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why.`;
   }
-  const instead = (hit.where === 'thread' || hit.signIn) && what !== 'thread'
+  const instead = (hit.where === 'thread' || hit.signIn)
     ? `Do not ask it again: the user answers it on that ${hit.signIn ? 'letter' : 'card'}. Point your status at it (task_report_set, needs, same_as "${hit.signIn ? hit.letterId : hit.threadId}") and you are told his answer.`
-    : what === 'thread'
-    ? 'Keep this thread working or pending and name that task in it (tasks, or ask_owner when it asks him in its status); its answer reaches you through that task.'
     : what === 'choice'
       ? 'Leave the choice off the Board and name that task there instead (<walnut-task>); its answer reaches you through that task.'
     : 'Do not ask it again: the user answers it there, and that task carries the answer (task_send it if you need the answer too).';

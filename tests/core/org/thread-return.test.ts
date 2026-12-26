@@ -14,7 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { emptyThreads, fileMessage, openThread, updateThread, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { returnedReply } from '../../../src/core/org/thread-return.js'
-import { otherAsksRefusal, otherAsksWords, ownNeedsThreads, supersededAsks } from '../../../src/core/org/thread-supersede.js'
+import { otherAsksWords, ownNeedsThreads, supersededAsks } from '../../../src/core/org/thread-supersede.js'
 
 const at = (h: number, m: number) => new Date(Date.UTC(2026, 10, 21, h, m)).toISOString()
 const TASK = 'task:triage-1'
@@ -130,19 +130,11 @@ describe('one matter is asked in one place', () => {
     const { file, id } = letterThread()
     const others = ownNeedsThreads(file, 'triage-1', 'th-new000001')
     expect(others.map((o) => o.id)).toEqual([id])
-    const asks = others[0]!.asks!
-    expect(asks.ask).toBeTruthy()
-    // The same question and choices is refused; anything else goes through with a note.
-    expect(otherAsksRefusal(others, {}, asks)).toMatch(/your task still asks them this too: th-.* One matter is asked in one place\. Pass supersedes/)
-    expect(otherAsksRefusal(others, { supersedes: [id] }, asks)).toBeNull()
-    expect(otherAsksRefusal(others, {}, { ask: 'Rent the van?', options: ['Rent it', 'Not yet'] })).toBeNull()
     const words = otherAsksWords('th-new000001', others)!
     expect(words).toContain(id)
     expect(words).toContain(`"supersedes":["${id}"]`)
     expect(otherAsksWords('th-new000001', [])).toBeNull()
     expect(supersededAsks(others, [id, 'th-notmine01'])).toEqual(others)
-    expect(otherAsksRefusal(others, { separate_reason: 'short' }, asks)).not.toBeNull()
-    expect(otherAsksRefusal(others, { separate_reason: 'That one is the prod approval; this is the test account' }, asks)).toBeNull()
     // Another task's threads and his own are not this task's.
     expect(ownNeedsThreads(file, 'other-task')).toEqual([])
     // A letter's thread counts whatever outside item the new one points at.
@@ -179,9 +171,9 @@ describe('class guard: every way a thread is put before him steps aside what it 
     const body = (name: string) => store.slice(store.indexOf(`export async function ${name}(`), store.indexOf('\nexport ', store.indexOf(`export async function ${name}(`) + 10))
     // Its refusals are a step of their own (a caller may ask them before it writes anything else), run first.
     expect(body('openNodeThread')).toMatch(/openNodeThreadChecks\(/)
-    expect(body('openNodeThreadChecks')).toMatch(/refuseOtherOpenAsks\(/)
+    expect(body('openNodeThreadChecks')).toMatch(/ownSuperseded\(/)
     expect(body('openNodeThread')).toMatch(/applySupersedes\(/)
-    expect(body('patchThread')).toMatch(/refuseOtherOpenAsks\(/)
+    expect(body('patchThread')).toMatch(/ownSuperseded\(/)
     expect(body('patchThread')).toMatch(/applySupersedes\(/)
     const model = all.find((a) => a.f === 'core/org/threads-model.ts')!.s
     const update = model.slice(model.indexOf('export function updateThread('), model.indexOf('\nexport ', model.indexOf('export function updateThread(') + 10))

@@ -356,7 +356,7 @@ export { patchForLine, planThreadWrites } from './status-thread-line.js';
  * report makes (`asks`) on its thread in the same write (org/thread-report-ask.ts). Never throws;
  * returns the threads changed. `from`: the lines came off a reply's card lines (org/reply-card.ts),
  * which the log then says, so a write is never read as the status question's. `sid`: the session
- * that answered, told what the new subjects' check read (org/thread-one-matter-check.ts tellSameOpened).
+ * that answered.
  * `out`: gets every line's outcome (status-thread-line.ts LineOutcome), for the reply's card lines
  * to tell their session what wrote nothing. `op`: the status answer's turn bound (org/reply-card-op.ts
  * answerBound): its lines yield to the session's own op of that turn, and are told so. `said`: the
@@ -365,9 +365,6 @@ export { patchForLine, planThreadWrites } from './status-thread-line.js';
  */
 export async function applyThreadLines(taskId: string, report: Pick<StatusReport, ThreadReportKey>, asks?: StatusReport | null, from?: 'reply card lines', sid?: string, scope?: AskScope, out?: { outcomes?: LineOutcome[]; said?: SaidRefusal[]; made?: OwnWritesOut['made'] }, op?: TurnBound, said?: readonly SaidLine[]): Promise<string[]> {
   // A new subject opens where it says, whatever open thread its title repeats (2026-12-21: dedupe is the agent's job).
-  // One matter, one card (threads_card_check): a new subject a small model reads as an
-  // open card's matter still opens as given (a wrong "same" must cost him nothing); the node is told
-  // which card it read, and merges them itself.
   // An answer's new subject (FOR_USER_THREAD_NEW, asked of no session since threads_explicit_open became everyone's) opens
   // nothing, whatever it says: thread_create alone opens a thread (a brake, QA 2026-12-18 N2).
   const lines = [...(report.threads ?? [])];

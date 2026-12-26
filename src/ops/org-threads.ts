@@ -83,8 +83,7 @@ interface ThreadView extends Omit<Partial<StandingThread>, 'messages'> { id: str
  * The asking arguments of thread_update and thread_create, each cut to what it means and its
  * real constraint. Which questions are his and which never are is the team charter's (the
  * always-loaded `how-we-work` block), a refusal lists every kind with its meaning
- * (org/user-kind.ts), and the refusals of the rare ones (same_ask, other_open_asks) name the call
- * that goes through, so the ops do not repeat USER_KIND_PARAM's glossary. How a question reads is the
+ * (org/user-kind.ts), so the ops do not repeat USER_KIND_PARAM's glossary. How a question reads is the
  * charter's too (tell-and-ask-rule.ts).
  */
 const ASK_INPUT = {
@@ -92,13 +91,10 @@ const ASK_INPUT = {
   user_kind_why: z.string().max(300).optional().describe('With user_kind: one line, in his language, saying what in THIS question makes it that kind'),
   user_kind_words: z.string().max(500).optional().describe('His earlier words user_kind_why rests on, verbatim'),
   user_kind_about: z.string().max(200).optional().describe('What those words were about (a task, CR, ticket or post)'),
-  /** Every thread op that hands a thread to the user (same-ask.ts). */
-  same_ask_reason: z.string().max(300).optional().describe('After a 409 same_ask: why this is another decision (10+ characters)'),
 }
 /** Every thread op that hands a thread to the user while its task asks him something else (thread-supersede.ts). */
 const SUPERSEDES_ARG = z.array(z.string().regex(/^(th|lt)-[\w-]{4,40}$/)).max(12).optional().describe('The asks (th-, lt-) it replaces: yours, or a card that names your task')
-const SEPARATE_REASON_ARG = z.string().max(300).optional().describe('After 409 other_open_asks or same_subject: why it is apart (10+)')
-/** thread_create is refused other_open_asks only (no open is refused for resembling another thread); an older session's separate_reason still goes through. */
+const SEPARATE_REASON_ARG = z.string().max(300).optional().describe('Why it stands apart from an open thread it would join (10+)')
 const CREATE_SEPARATE_REASON_ARG = z.string().max(300).optional().describe('Optional: why it is apart from the other open ones (10+), kept on it')
 
 const THREAD_ID = z.string().regex(/^th-[a-f0-9]{6,32}$/)
@@ -428,7 +424,7 @@ defineOp({
 const CREATE_INPUT = {
   title: THREAD_TITLE.describe('A few words naming the matter, in the user\'s language, never a question (that is ask): it stays once he decided'),
   text: z.string().min(1).max(16000).optional().describe('Its first message, an update like any other (not with chat): what is new for him, Markdown; leave it out when you give reply'),
-  reply: z.string().max(2000).optional().describe('The card\'s summary, with evidence paths. Give it with answered too; a needs card without it shows text\'s first line (a long text is refused)'),
+  reply: z.string().max(2000).optional().describe('The card\'s summary, with evidence paths. Give it with answered too; a needs card without it shows only text\'s first line'),
   from: z.enum(['mail', 'task', 'letter', 'trigger', 'node', 'chat']).describe('Where it came from: mail, task (a team\'s work), letter (your letter to him), trigger, node (your own finding), chat (his chat, where your rules say so)'),
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`The thread in one short line (${LATEST_MAX} characters): what it is, where it stands, no cause the replies did not give`),
   description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe(DESCRIPTION_FIELD),
@@ -437,6 +433,8 @@ const CREATE_INPUT = {
   state: stateArg(['needs', 'answered', 'working', 'pending']).describe('wip, snoozed or done, as thread_update; left out, it asks him to decide'),
   options: z.array(OPTION_ARG).max(ASK_OPTIONS_MAX).optional().describe(OPTIONS_WHY),
   ...ASK_INPUT,
+  /** The report door of a task with Threads off (ask-thread-open.ts). */
+  same_ask_reason: z.string().max(300).optional().describe('Threads off, after a 409 same_ask: why this is another decision (10+)'),
   supersedes: SUPERSEDES_ARG,
   separate_reason: CREATE_SEPARATE_REASON_ARG,
   into: THREAD_ID.optional().describe('With chat: an open thread his messages go on instead of a new one'),

@@ -12,7 +12,7 @@
  * |---|---|
  * | task_report_set, and a Threads-off task's thread_create (report-set.ts) | refused: refuseBesideOwnCard |
  * | the turn's end: its question (status-question.ts), or its summary (session-hooks/builtins.ts) | once more: askAgainBesideOwnCard |
- * | thread_update or thread_create into needs while the report asks (threads-store.ts) | refused: refuseBesideOwnAsk |
+ * | thread_update or thread_create into needs while the report asks (threads-store.ts) | nothing: both show (2026-12-26) |
  * | a card line in a reply (reply-card-decision.ts) | the end of that same turn, as above |
  *
  * A door nobody can be asked at (a session gone, a turn that started meanwhile, no answer) keeps both: a question shown
@@ -23,7 +23,6 @@ import type { Task } from '../types.js';
 import type { OrgThread } from './threads-model.js';
 import { askKey, sameAskReasonOf, SAME_ASK_REASON_MIN } from '../same-ask.js';
 import { readDeclared } from '../ask-decision.js';
-import { threadWords } from './ask-alike.js';
 import { asideNotByHim, askedOnThreads, asksOwn, needsThreadOf, reportWords } from './card-decision.js';
 import { replyTagOn } from './reply-card-switch.js';
 import { log } from '../../logging/index.js';
@@ -108,32 +107,6 @@ export async function askAgainBesideOwnCard<R extends StatusReport>(o: {
     log.session.debug('own card asks: the turn-end check failed, the answer is kept', { taskId: o.taskId, error: err instanceof Error ? err.message : String(err) });
     return keep;
   }
-}
-
-/**
- * The other order: a card (`card`, as the write would leave it) put before him by an op while the task's report asks him
- * already. Why it is not written yet, or null: the report asks nothing, the card is known to ask it (it takes the question
- * then: askNowOnThread), it names the question's own card as replaced, or the task said how they differ, in this call or before.
- */
-export async function refuseBesideOwnAsk(
-  taskId: string, card: OrgThread, input: { same_ask_reason?: unknown; supersedes?: unknown },
-): Promise<string | null> {
-  if (!(await replyTagOn())) return null;
-  const [{ getTask }, { ownAskNow }, { readThreads }] = await Promise.all([import('../task-manager.js'), import('../same-ask-tree.js'), import('./threads-store.js')]);
-  const task = await getTask(taskId).catch(() => null), report = task?.status_report;
-  if (!task || !asksOwn(report)) return null;
-  const now = await ownAskNow(task);
-  if (!now || now.answeredOn) return null;
-  if (needsThreadOf([card], reportWords(report, report.ask_id))) return null;
-  const place = (await readThreads(taskId)).threads.find((t) => t.reportAsk?.id === report.ask_id && !t.closed && !t.movedTo);
-  if (place && Array.isArray(input.supersedes) && input.supersedes.includes(place.id)) return null;
-  const asks = threadWords(card).ask ?? '';
-  if (sameAskReasonOf(input)) { tell(taskId, [{ ask: asks }], report.ask); return null; }
-  if (asks && told.get(taskId)?.get(askKey(asks)) === askKey(report.ask)) return null;
-  log.task.info('own card asks: a card asks beside the task\'s own question, asked back', { taskId, threadId: card.id, place: place?.id });
-  return `Not handed to the user: your own status already asks him "${cut(report.ask ?? '', 200)}"${place ? ` (on ${place.id === card.id ? 'this very card' : `the card ${place.id}`})` : ''}. ${ONCE} `
-    + 'The same decision: leave it there and give this thread no decision; to have it on this card instead, first set your status to working (task_report_set), then send this again. '
-    + `Another decision: send it again with same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying how it differs.`;
 }
 
 /** Tests: forget who was asked. */

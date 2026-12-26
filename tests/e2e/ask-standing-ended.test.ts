@@ -107,13 +107,10 @@ const putCard = (taskId: string, card: OrgThread) => writeThreadsFor(taskId, (cu
 const changeCard = (taskId: string, id: string, over: Partial<OrgThread>) =>
   writeThreadsFor(taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, ...over, updatedAt: new Date().toISOString() } as OrgThread : t)) }, out: null }))
 
-/** Another team's task asks `ask` on a card of its own through the real door: refused, the decision waits on him on `cardId`. */
+/** Another team's task asks `ask` in its status through the real door: refused, the decision waits on him on `cardId`. */
 async function refusedWriter(title: string, ask: string, cardId: string): Promise<{ id: string; sid: string }> {
   const w = await taskWithSession(title, 'Allotment', allotmentLead)
-  const opened = await call('POST', `/api/v1/tasks/${w.id}/threads/open`, { title, text: 'The seedlings need the heating tonight.', reply: 'Looking at the heating.', from: 'task', state: 'answered' }, w.sid)
-  expect(opened.status, opened.text).toBe(201)
-  const tid = (JSON.parse(opened.text) as { thread: { id: string } }).thread.id
-  const r = await call('PATCH', `/api/v1/tasks/${w.id}/threads/${tid}`, { state: 'needs', ask, reply: REPLY, options: OPTIONS, ...KIND }, w.sid)
+  const r = await report(w.id, w.sid, ask)
   expect(r.status, r.text).toBe(409)
   expect(r.text).toContain('same_ask')
   expect(r.text).toContain(cardId)
@@ -318,9 +315,9 @@ describe('a place that has not ended is never told as ended (the class guard)', 
     const ASK = 'Give the spare key of the tool shed to the new gardener on Friday, or keep it at the house?'
     await putCard(k.id, needsCard(k.id, 'th-5bed0001', 'ak-shed0001', ASK))
     const w = await refusedWriter('Lawn mower', ASK, 'th-5bed0001')
-    const tid = (await readThreads(w.id)).threads[0]!.id
-    const again = await call('PATCH', `/api/v1/tasks/${w.id}/threads/${tid}`, { state: 'needs', ask: ASK, reply: REPLY, options: OPTIONS, ...KIND, same_ask_reason: 'This is the key of the allotment shed, a different door from the orchard one' }, w.sid)
+    const again = await report(w.id, w.sid, ASK, { same_ask_reason: 'This is the key of the allotment shed, a different one' })
     expect(again.status).toBeLessThan(300)
+    expect((await statusOfNow(w.id))?.state).toBe('needs')
     await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: 'Not tonight', thread: 'th-5bed0001', ask_id: await shownId(k.id, 'th-5bed0001') })
     const told = await pass()
     expect(told).toEqual([])
@@ -659,11 +656,8 @@ describe('what the review of 2026-12-23 found: the mark outlives the first note,
     expect(note).not.toContain('ask it yourself')
     expect(await pass()).toEqual([])
   })
-  /** `w` asks `ask` on its first card through the real door. */
-  const asksItself = async (w: { id: string; sid: string }, ask: string) => {
-    const tid = (await readThreads(w.id)).threads[0]!.id
-    return call('PATCH', `/api/v1/tasks/${w.id}/threads/${tid}`, { state: 'needs', ask, reply: REPLY, options: OPTIONS, ...KIND }, w.sid)
-  }
+  /** `w` asks `ask` in its status through the real door. */
+  const asksItself = (w: { id: string; sid: string }, ask: string) => report(w.id, w.sid, ask)
 
   it('the question went from the card to that task\'s status and he answered it there: told his choice, and asking it again is refused once', async () => {
     const k = await taskWithSession('Stone steps', 'Orchard', orchardLead)
@@ -696,8 +690,6 @@ describe('what the review of 2026-12-23 found: the mark outlives the first note,
     expect((await report(k.id, k.sid, ASK)).status).toBe(200)
     expect((await statusOfNow(k.id))?.state).toBe('needs')
     const w = await taskWithSession('Honey jars', 'Allotment', allotmentLead)
-    const o = await call('POST', `/api/v1/tasks/${w.id}/threads/open`, { title: 'Honey jars', text: 'The jars wait for the inspection.', reply: 'Looking.', from: 'task', state: 'answered' }, w.sid)
-    expect(o.status, o.text).toBe(201)
     expect((await asksItself(w, ASK)).status).toBe(409)
     await new Promise((r) => setTimeout(r, 20))
     const typed = new Date().toISOString()
