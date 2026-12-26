@@ -14,9 +14,9 @@ vi.mock('../../src/constants.js', () => createMockConstants('told-tree-asks', { 
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { log } from '../../src/logging/index.js'
-import { refuseSameAsk, sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
+import { refuseSameAsk, sameAskQuestionFor, toldIn } from '../../src/core/same-ask-tree.js'
 import { matterNewsBody } from '../../src/core/sessions/matter-news.js'
-import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { addTask, taskStoreSnapshot, updateTaskRaw } from '../../src/core/task-manager.js'
 
 const PRIVATE = { sync_hold: { target: 'local', state: 'private', by: 'user', at: '2026-12-20T00:00:00.000Z' } }
 const now = () => new Date().toISOString()
@@ -141,5 +141,30 @@ describe('a Board choice about another task', () => {
     expect(again).toContain('already answered')
     expect(again.includes('Gravel, it drains')).toBe(told)
     expect(again.includes(answered)).toBe(!told)
+  })
+})
+
+describe('the one answer for every place around a task (toldIn)', () => {
+  it('asks of the tasks a card or a letter names too, and of nothing for the reader\'s own and a named sign-in letter', async () => {
+    const reader = await task('Terrace plan')
+    const beside = await task('Lower path', PRIVATE)
+    const apart = await task('Shed notes', { project: 'Sheds', ...PRIVATE })
+    const open = await task('Shed roof', { project: 'Sheds' })
+    const walled = await task('Orchard gate', { router_area_id: 'area-orchard' })
+    const everything = await taskStoreSnapshot()
+    const may = await toldIn(everything.find((t) => t.id === reader)!, everything)
+    expect(may({ taskId: beside })).toBe(true)
+    // Between two tasks of one project a listed task that was deleted counts for nothing; one behind an area's wall does.
+    expect(may({ taskId: beside, lists: ['gone-1'] })).toBe(true)
+    expect(may({ taskId: beside, lists: [walled] })).toBe(false)
+    expect(may({ taskId: open })).toBe(true)
+    expect(may({ taskId: open, lists: [apart] })).toBe(false)
+    expect(may({ taskId: open, lists: ['gone-1'] })).toBe(false)
+    expect(may({ taskId: apart })).toBe(false)
+    expect(may({ taskId: apart, signIn: true })).toBe(true)
+    // Its own, also under the mark in the Inbox, which is no project here.
+    const own = await task('Inbox notes', { project: 'Inbox', ...PRIVATE })
+    const all = await taskStoreSnapshot()
+    expect((await toldIn(all.find((t) => t.id === own)!, all))({ taskId: own })).toBe(true)
   })
 })
