@@ -27,7 +27,7 @@ const MOVED = 'th-0f8000000001', BOTH = 'th-0f8000000002', ASKED = 'th-0f8000000
 const TRAYS = 'Six trays fit on the south shelf, and the north shelf takes four more.', HOSE = 'The hose by the shed has a new washer, and both taps are dry.'
 const NEWS = 'I measured both shelves this morning, and the south one is a hand wider than we thought.', WHY = 'The south shelf warms first. The north one stays cool until June.'
 const SEEDS = 'The seeds came on Monday, and all of them are dry.', LATER = 'Two of the packets were wet after all, so I ordered them again.'
-const PATH = 'The path is dry again, and the gate shuts.', ROOF = 'The roof holds, no water came in.'
+const DRY_WORDS = 'The path is dry again, and the gate shuts.', ROOF = 'The roof holds, no water came in.'
 const POST = 'The shelves are up, and the first trays can go in this week.'
 let look: Look | undefined, release: RestoreServerFlags | undefined
 
@@ -59,8 +59,8 @@ function threads(now: number): object[] {
       his(7, 90, 'Did the seeds come?', { answer: { text: LATER, at: ago(15), part: true }, replies: [said('A1', ago(70), SEEDS)] }),
     ] }),
     thread(NAMELESS, 'The path', 14, { messages: [
-      { ...his(8, 90, 'is the path dry', { answer: { text: PATH, at: ago(14), part: true }, replies: [said('A1', ago(14), PATH)] }), asks: undefined },
-      { ...his(9, 60, 'and the gate', { answer: { text: PATH, at: ago(14, 1), part: true }, replies: [said('A1', ago(14, 1), PATH)] }), asks: undefined },
+      { ...his(8, 90, 'is the path dry', { answer: { text: DRY_WORDS, at: ago(14), part: true }, replies: [said('A1', ago(14), DRY_WORDS)] }), asks: undefined },
+      { ...his(9, 60, 'and the gate', { answer: { text: DRY_WORDS, at: ago(14, 1), part: true }, replies: [said('A1', ago(14, 1), DRY_WORDS)] }), asks: undefined },
     ] }),
     thread(AGAIN, 'The shed roof', 12, { opener: { id: id('rp'), from: 'node', text: ROOF, at: ago(190), req: 10, round: 'A', replies: [said('A1', ago(190), ROOF, { kind: 'update', from: 'opener', acted: { how: 'ack', at: ago(180) } })] }, messages: [
       his(11, 90, 'Does the roof hold?', { answer: { text: 'I look after the rain.', at: ago(80), part: true }, replies: [said('A1', ago(80), 'I look after the rain.', { acted: { how: 'ack', at: ago(70) } }), said('A2', ago(12), ROOF)] }),
@@ -127,7 +127,7 @@ for (const width of [1568, 390]) for (const view of ['list', 'time']) test(`${wi
   await show(BOTH, '2-two-questions-open')
   // With no title on either, the one without the answer says which message of his has it.
   await show(NAMELESS, '6-no-number')
-  await saysOnce(NAMELESS, PATH)
+  await saysOnce(NAMELESS, DRY_WORDS)
   const first = view === 'time' ? drawn(page, NAMELESS, view).filter({ hasText: 'is the path dry' }) : under(NAMELESS, 'is the path dry')
   await first.getByRole('button', { name: /is the path dry/ }).first().click()
   await expect(first).toContainText('Answered with your message \u201cand the gate\u201d')
