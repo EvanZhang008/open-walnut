@@ -229,6 +229,35 @@ describe('transcript paging on a replica', () => {
     }
   }, 30_000)
 
+  // 2026-12-26: a laptop asleep and the Mac fine, the phone said "Older messages need your Mac".
+  it("the Mac answers that the session's own machine is away: that machine is named, never the Mac", async () => {
+    const primary = connectFakePrimary()
+    const needsMac = (body: { error?: unknown }) => String((body.error as { message?: string })?.message).startsWith('Older messages are read from the Mac')
+    try {
+      primary.onControl = () => ({ ok: false, error: 'Reconnecting to Work laptop', errorKind: 'unavailable', errorCode: 'host_reconnecting' })
+      const away = await getTranscript(`?fresh=1&rich=1&before=${BEFORE}`)
+      expect(away.status).toBe(503)
+      expect(away.body.error).toMatchObject({ code: 'host_reconnecting' })
+      expect((away.body.error as { message: string }).message).toMatch(/^Reconnecting to Work laptop: /)
+      // A Mac from before that code, and one whose read failed for itself: reached all the same.
+      for (const errorKind of ['unavailable', 'internal']) {
+        _resetBridgeReadHistoryForTesting()
+        primary.onControl = () => ({ ok: false, error: 'the host does not answer reads now', errorKind })
+        const failed = await getTranscript(`?fresh=1&rich=1&before=${BEFORE}`)
+        expect(failed.status).toBe(503)
+        expect(failed.body.error).toMatchObject({ code: 'page_unavailable' })
+        expect(needsMac(failed.body)).toBe(false)
+      }
+      // The newest page still comes from the saved copy.
+      expect((await getTranscript('?fresh=1&rich=1&visible=20')).body.messages).toEqual([SYNCED])
+    } finally {
+      primary.close()
+    }
+    // No Mac at all: the sentence every shipped app knows.
+    _resetBridgeReadHistoryForTesting()
+    expect(needsMac((await getTranscript(`?fresh=1&rich=1&before=${BEFORE}`)).body)).toBe(true)
+  }, 30_000)
+
   it('an older primary without the action degrades the same way', async () => {
     const primary = connectFakePrimary()
     primary.onControl = (frame) => ({ error: `Unknown control action: ${frame.action}` })

@@ -40,6 +40,7 @@ import { parseCompanionFields } from '../offline-merge/companion-op.js';
 import { readCarriedReport } from '../offline-merge/carried-report.js';
 import { parseTaskWriter } from '../user-ask-park.js';
 import { RemoteReadError, saysHostAway } from '../hosts/remote-read-error.js';
+import { noteFinalAnswer } from '../hosts/repeat-answers.js';
 import { isPersonSource } from './send-sent-by.js';
 import { markTemporary, tracksTemporaryModel, type ModelChoice } from './model-restore.js';
 import { judgeOf } from './judge-of.js';
@@ -2131,8 +2132,16 @@ export async function handleSessionControlRelay(
     // warn like the web history route, with the alias so it groups by host.
     if (saysHostAway(err)) {
       const host = err instanceof RemoteReadError ? err.host : undefined;
-      log.session.warn('session control relay: the host did not answer a read', { action, host, error: err instanceof RemoteReadError ? err.detail : message });
-      return { ok: false, error: message, errorKind: 'unavailable' };
+      // A reader paging a session whose host is away asks again and again: one warn an hour for each session.
+      const repeats = noteFinalAnswer(`relay-host-away\u0000${action}\u0000${sessionId}`);
+      log.session[repeats > 0 ? 'info' : 'warn']('session control relay: the host did not answer a read', {
+        action, host, error: err instanceof RemoteReadError ? err.detail : message, ...(repeats > 0 ? { repeats } : {}),
+      });
+      // In the host's name, with the code the primary's own routes answer: the companion must not
+      // tell the phone that this machine is the one away.
+      const { sessionHostAway } = await import('../../web/routes/session-read-failed.js');
+      const away = typeof sessionId === 'string' ? await sessionHostAway(sessionId, err).catch(() => null) : null;
+      return { ok: false, error: away?.message ?? message, errorKind: 'unavailable', ...(typeof away?.extra?.code === 'string' ? { errorCode: away.extra.code } : {}) };
     }
     log.session.error('session control relay failed', { action, error: message });
     return { ok: false, error: message, errorKind: 'internal' };

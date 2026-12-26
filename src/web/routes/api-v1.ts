@@ -84,7 +84,8 @@ import { checkImagePayloads, isImageAttachError, processAndSaveImages, buildImag
 import { stripEntityRefs } from '../../utils/entity-refs.js'
 import { withUserFileLock } from '../../utils/user-file-lock.js'
 import { log } from '../../logging/index.js'
-import { sendSessionReadFailed } from './session-read-failed.js'
+import { HOST_RECONNECTING } from '../../core/hosts/remote-read-bound.js'
+import { keptOnThatMachine, sendSessionReadFailed, sessionHostAway } from './session-read-failed.js'
 import { nameAnswersHere } from '../middleware/answer-name.js'
 
 export const apiV1Router = Router()
@@ -4395,6 +4396,14 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
             return
           }
         }
+        // The Mac answered and could not read the session: never "the Mac cannot be reached", which
+        // sends the reader to look at a Mac that is fine. Its machine away is said in that machine's name.
+        const answered = relayed.ok ? undefined : relayed.answered
+        if (answered) {
+          if (answered.code === HOST_RECONNECTING) sendError(res, 503, HOST_RECONNECTING, keptOnThatMachine(answered.message))
+          else sendError(res, 503, 'page_unavailable', 'The session could not be read right now')
+          return
+        }
         // The Mac may be heard already and not lead this session's host yet: "cannot be reached" was not true then.
         sendError(res, 503, 'page_unavailable', skipsMac === 'away'
           ? 'Older messages are read from the Mac, which is away or not connected to this session\'s machine yet'
@@ -4649,7 +4658,11 @@ apiV1Router.get('/activity/detail', async (req: Request, res: Response, next: Ne
         ACTIVITY_DETAIL_RELAY_TIMEOUT_MS,
       )
       if (!outcome.ok) {
-        sendError(res, 503, 'unavailable', `The primary could not be reached: ${outcome.failure.kind}`)
+        // The Mac answered: its session's machine away is said in that machine's name, as above.
+        const { failure } = outcome
+        if (failure.kind === 'error' && failure.code === HOST_RECONNECTING) sendError(res, 503, HOST_RECONNECTING, keptOnThatMachine(failure.message))
+        else if (failure.kind === 'error') sendError(res, 503, 'unavailable', 'The session transcript could not be read — try again')
+        else sendError(res, 503, 'unavailable', `The primary could not be reached: ${failure.kind}`)
         return
       }
       if (outcome.result.found !== true) {
@@ -4714,6 +4727,7 @@ export async function handlePrimaryActivityDetailRelay(
     ? params.offset as number
     : 0
   const detail = await resolveActivityDetail(ref, { ...(part ? { part } : {}), offset })
+    .catch(async (err: unknown) => { throw await sessionHostAway(ref.sessionId, err) ?? err })
   return detail ? { found: true, detail: detail as unknown as Record<string, unknown> } : { found: false }
 }
 

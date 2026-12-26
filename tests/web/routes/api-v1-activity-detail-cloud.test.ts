@@ -159,6 +159,24 @@ describe('activity detail on a replica', () => {
     }
   }, 30_000)
 
+  it("the Mac answers that the session's own machine is away: that machine is named, never the Mac", async () => {
+    const primary = connectFakePrimary()
+    try {
+      primary.onControl = () => ({ ok: false, error: 'Reconnecting to Work laptop', errorKind: 'unavailable', errorCode: 'host_reconnecting' })
+      const away = await getDetail(`?ref=${encodeURIComponent(REF)}`)
+      expect(away.status).toBe(503)
+      expect(away.body.error).toMatchObject({ code: 'host_reconnecting' })
+      expect((away.body.error as { message: string }).message).toMatch(/^Reconnecting to Work laptop: /)
+      primary.onControl = () => ({ ok: false, error: 'boom', errorKind: 'internal' })
+      const failed = await getDetail(`?ref=${encodeURIComponent(REF)}`)
+      expect(failed.status).toBe(503)
+      expect(failed.body.error).toMatchObject({ code: 'unavailable' })
+      expect((failed.body.error as { message: string }).message).not.toContain('primary')
+    } finally {
+      primary.close()
+    }
+  }, 30_000)
+
   it('answers 503 when the bridge is down or the primary is too old', async () => {
     // No bridge at all: nothing was delivered, so this is retryable, not "gone".
     const offline = await getDetail(`?ref=${encodeURIComponent(REF)}`)

@@ -67,6 +67,8 @@ import { readSessionJsonlContent } from '../../../src/core/session-file-reader.j
 import { RemoteReadError } from '../../../src/core/hosts/remote-read-error.js'
 import { handleSessionControlRelay } from '../../../src/core/sessions/session-controls.js'
 import { causeKeyForError } from '../../../src/core/notifications/error-cause.js'
+import { activityRef } from '../../../src/core/activity-detail.js'
+import { resetFinalAnswersForTest } from '../../../src/core/hosts/repeat-answers.js'
 import { log } from '../../../src/logging/index.js'
 
 /** The pool's failure-cache wording, alias form (daemon-connection.ts), as the 2026-10-22 card carried it. */
@@ -102,6 +104,7 @@ afterAll(async () => {
 })
 
 beforeEach(() => {
+  resetFinalAnswersForTest()
   remote.fail = null
   remote.content = ''
   remote.boundDelayMs = 0
@@ -154,11 +157,25 @@ describe('the transcript relay for a host that cannot be reached', () => {
   it('answers 503 (unavailable) in the host\'s name, at warn with the alias: no card', async () => {
     remote.fail = new Error(PROXY_LOGIN_EXPIRED)
     const out = await relay()
-    expect(out).toMatchObject({ ok: false, errorKind: 'unavailable' })
-    expect((out as { error: string }).error).toContain(`Remote read failed (${LABEL})`)
+    // The code and the words the primary's own route answers, so the companion names this host too.
+    expect(out).toMatchObject({ ok: false, errorKind: 'unavailable', errorCode: 'host_reconnecting', error: `Reconnecting to ${LABEL}` })
     expect(relayErrors()).toHaveLength(0)
     expect(relayWarns()).toHaveLength(1)
     expect(relayWarns()[0][1]).toMatchObject({ action: 'transcript', host: REMOTE, error: PROXY_LOGIN_EXPIRED })
+  })
+
+  it('one warn for a session read again and again while its host is away', async () => {
+    remote.fail = new Error(PROXY_LOGIN_EXPIRED)
+    for (let i = 0; i < 6; i++) expect((await relay()).ok).toBe(false)
+    expect(relayWarns()).toHaveLength(1)
+  })
+
+  it("a row's full text names the host too", async () => {
+    remote.fail = new Error(PROXY_LOGIN_EXPIRED)
+    const ref = activityRef(SID, 'msg_1', { kind: 'thinking' })
+    expect(await handleSessionControlRelay('server.activity.detail', '__server__', { ref }))
+      .toMatchObject({ ok: false, errorKind: 'unavailable', errorCode: 'host_reconnecting', error: `Reconnecting to ${LABEL}` })
+    expect(relayErrors()).toHaveLength(0)
   })
 
   it('answers again once the host is back: nothing to retire, the next read is the transcript', async () => {

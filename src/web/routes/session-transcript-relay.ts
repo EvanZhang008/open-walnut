@@ -153,9 +153,12 @@ const PRIMARY_HOST = '__local__'
 
 export type RelayedTranscript =
   | { ok: true; body: Record<string, unknown> }
-  | { ok: false; reason: string }
+  /** `answered`: the Mac was reached and said why it has no page; absent, the Mac itself did not answer. */
+  | { ok: false; reason: string; answered?: { code: string; message: string } }
 
-class RelayMiss extends Error {}
+class RelayMiss extends Error {
+  constructor(message: string, public readonly answered?: { code: string; message: string }) { super(message) }
+}
 
 /**
  * One page as the PRIMARY builds it, or why not (bridge down, an older primary
@@ -172,7 +175,7 @@ export async function relayTranscriptToPrimary(sessionId: string, params: Transc
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err)
     log.web.info('transcript relay: the primary did not answer, falling back', { sessionId, before: params.before, reason })
-    return { ok: false, reason }
+    return { ok: false, reason, ...(err instanceof RelayMiss && err.answered ? { answered: err.answered } : {}) }
   }
 }
 
@@ -191,7 +194,10 @@ async function readFromPrimary(sessionId: string, params: TranscriptPageParams):
     },
     params.before ? TRANSCRIPT_PAGE_RELAY_TIMEOUT_MS : TRANSCRIPT_NEWEST_RELAY_TIMEOUT_MS,
   )
-  if (!outcome.ok) throw new RelayMiss(`${outcome.failure.kind}: ${outcome.failure.message}`)
+  if (!outcome.ok) {
+    const { failure } = outcome
+    throw new RelayMiss(`${failure.kind}: ${failure.message}`, failure.kind === 'error' ? { code: failure.code, message: failure.message } : undefined)
+  }
   if (!Array.isArray(outcome.result.messages)) throw new RelayMiss('malformed reply: no messages')
   return outcome.result
 }
