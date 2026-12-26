@@ -55,9 +55,9 @@ function asks(t: Asks): Asks {
 const standing = (t: OrgThread): Array<{ r: ThreadReply; under: string }> => [...(t.opener ? [{ ...(t.opener as Holder), id: 'opener' }] : []), ...(t.messages as Holder[])]
   .flatMap((m) => (m.replies ?? []).filter((r) => r.kind === 'ask' && !!m.id && asksNow(r, m.replies!, t)).map((r) => ({ r, under: m.id! })));
 
-/** Every question `t` asks him that a card draws with a field of its own: the one it waits on (`asks`: this place draws it), and each it keeps open. Pure. */
+/** Every question `t` asks him that a card draws with a field of its own: the one it waits on (`asks`: this place draws it), and each it keeps open, also of a `t` read as it asks the newest of those (asAsked). Pure. */
 export const askedNow = (t: OrgThread, asks: boolean): OrgThread[] =>
-  [...(asks ? [asAsked(t)] : []), ...(t.closed || t.askedIn || t.state === 'needs' ? [] : standing(t).map((x) => askedAs(t, x.r, x.under)))];
+  [...(asks ? [asAsked(t)] : []), ...(t.closed || t.askedIn || (t.state === 'needs' && !keptQuestionOf(t)) ? [] : standing(t).map((x) => askedAs(t, x.r, x.under)))];
 
 /** `t` as it asks the one question `r`, kept under the message `under`: with that one's choices, and answered by its name, whatever else the thread asks. Pure. */
 export function askedAs(t: OrgThread, r: ThreadReply, under: string): OrgThread {

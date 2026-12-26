@@ -374,10 +374,10 @@ const lastRowFaults = (card: Locator) => card.evaluate((el) => {
   return out
 })
 
-/** A greyed message longer than the list, its middle on screen: its pinned last row has an opaque ground, the message's own, stands whole above the card's last row, and its keys are in the clear. */
+/** A greyed message longer than the list, its middle on screen: its pinned last row has an opaque ground, the message's own, stands whole above the card's last row (its keys alone, on a card that waits on his decision), and its keys are in the clear. */
 const greyedRowFaults = (box: Locator) => box.evaluate((el) => {
   const out: string[] = []
-  const row = el.querySelector<HTMLElement>(':scope > .org-thread-entry-meta')!, foot = el.closest('.org-thread')!.querySelector(':scope > :is(.is-card-field, .ask-card-answer)')!
+  const row = el.querySelector<HTMLElement>(':scope > .org-thread-entry-meta')!, foot = el.closest('.org-thread')!.querySelector(':scope > :is(.is-card-field, .ask-card-answer, .ask-card)')!
   const at = row.getBoundingClientRect(), under = foot.getBoundingClientRect()
   const ground = getComputedStyle(row).backgroundColor, own = getComputedStyle(el).backgroundColor
   if (ground !== own) out.push(`its ground is ${ground}, the message's ${own}`)

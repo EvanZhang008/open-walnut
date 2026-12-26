@@ -93,6 +93,9 @@ beforeEach(() => {
     getItem: (k: string) => store.get(k) ?? null,
     setItem: (k: string, v: string) => { store.set(k, v) },
     removeItem: (k: string) => { store.delete(k) },
+    // The words he wrote for a question are found by listing the keys (utils/drafts.ts draftKeysWith).
+    key: (i: number) => [...store.keys()][i] ?? null,
+    get length() { return store.size },
   }
   const host = document.createElement('div')
   document.body.appendChild(host)

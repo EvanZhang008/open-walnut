@@ -319,6 +319,8 @@ describe.each(CARDS.flatMap((card) => [[card, 'while the server is asked', false
   afterEach(() => { (globalThis as unknown as Record<string, unknown>).getComputedStyle = style; if (rects) Object.defineProperty(proto(), 'getBoundingClientRect', rects); else delete (proto() as Partial<HTMLElement>).getBoundingClientRect })
   it.each([['a Request', () => READ, () => request(1)], ['a decision', () => row({ ...ASKS, messages: MESSAGES } as never), () => host.querySelector('[data-decision-box]')!]] as const)('in %s: it stands where it stood, and the list goes up by his sentence', async (_what, thread, where) => {
     await draw(thread())
+    // A decision that waits has his own answer among its options, no Reply: once answered it has one, as any message.
+    if (!where().querySelector('[data-testid="org-thread-box-reply"]')) await (await openReply(where))('The new one')
     await openReply(where)
     // A list 300 px tall that scrolls; the box he writes in is its lines and its field, from 200 px down.
     for (const [k, v] of [['scrollHeight', 2000], ['clientHeight', 300]] as const) Object.defineProperty(host, k, { value: v, configurable: true })

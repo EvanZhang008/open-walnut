@@ -65,7 +65,8 @@
         "TopicThreadBadge": 2,
         "Words": 2,
         "ThreadCardMenu": 2,
-        "ThreadUndoLine": 2
+        "ThreadUndoLine": 2,
+        "WordsAtEnd": 2
       },
       "others": {},
       "otherCards": 0,
@@ -159,7 +160,8 @@
         "TopicThreadBadge": 2,
         "Words": 2,
         "ThreadCardMenu": 2,
-        "ThreadUndoLine": 2
+        "ThreadUndoLine": 2,
+        "WordsAtEnd": 2
       },
       "others": {
         "AckStayLabel": 5,
@@ -263,7 +265,8 @@
         "ThreadTools": 1,
         "TopicThreadBadge": 1,
         "ThreadCardMenu": 1,
-        "ThreadUndoLine": 1
+        "ThreadUndoLine": 1,
+        "WordsAtEnd": 1
       },
       "others": {},
       "otherCards": 0,
@@ -382,7 +385,8 @@
         "TopicThreadBadge": 1,
         "Words": 1,
         "ThreadCardMenu": 1,
-        "ThreadUndoLine": 1
+        "ThreadUndoLine": 1,
+        "WordsAtEnd": 1
       },
       "others": {},
       "otherCards": 0,
@@ -2027,6 +2031,30 @@
       "from": 0,
       "to": 1,
       "why": "the card's field in two parts: CardField says whether the card has one (none while it waits on his decision), Field is the field it had; drawn once with it, and nothing under it more"
+    },
+    {
+      "at": "acknowledge a card's last box > card > WordsAtEnd",
+      "from": 0,
+      "to": 2,
+      "why": "the one place that draws words he left for a question the thread asks no more, now also over a card with no field (it was drawn inside the field's own component): drawn once with CardField, and empty while he left none"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > WordsAtEnd",
+      "from": 0,
+      "to": 2,
+      "why": "the one place that draws words he left for a question the thread asks no more, now also over a card with no field (it was drawn inside the field's own component): drawn once with CardField, and empty while he left none"
+    },
+    {
+      "at": "acknowledge all of a card > card > WordsAtEnd",
+      "from": 0,
+      "to": 1,
+      "why": "the one place that draws words he left for a question the thread asks no more, now also over a card with no field (it was drawn inside the field's own component): drawn once with CardField, and empty while he left none"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > WordsAtEnd",
+      "from": 0,
+      "to": 1,
+      "why": "the one place that draws words he left for a question the thread asks no more, now also over a card with no field (it was drawn inside the field's own component): drawn once with CardField, and empty while he left none"
     }
   ]
 }

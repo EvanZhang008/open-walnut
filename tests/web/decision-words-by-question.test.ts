@@ -256,6 +256,12 @@ describe('a question the thread keeps open', () => {
     expect(host.querySelector('.org-thread-actions')).toBeNull()
   })
 
+  it('beside another, words begun for the older are in its own field alone', async () => {
+    await draw(keeping(asked(1, 'Is the row netted?', NET), asked(2, 'And the shed?', SHED)))
+    await type(host.querySelector<HTMLTextAreaElement>('[data-testid="org-thread-kept-answer"] textarea')!, 'The green one')
+    expect([words(), gone()]).toEqual([['The green one', ''], 0])
+  })
+
   it('has its options and its field on a card of a task below', async () => {
     const t = { ...keeping(asked(1, 'Is the row netted?', NET)), ...BELOW }
     saved = t

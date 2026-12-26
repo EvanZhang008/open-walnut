@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest'
 
 const ORG = join(__dirname, '../../web/src/components/org')
 /** The files of a stay (what he pressed, held on the card) and of the fields, by name: a new one is read as it is added. */
-const READS = /^(ack-stay|stay-|gone-stay|card-f(oot|ield)|thread-(decided|pressed|box-(draft|reply)|card-(field|answer|decision))|option-words|KeptAnswer|PoppedThreadCard|ThreadDecisionOnly)/
+const READS = /^(ack[-]stay|stay-|gone-stay|card-f(oot|ield)|thread-(decided|pressed|box-(draft|reply)|card-(field|answer|decision))|option-words|KeptAnswer|PoppedThreadCard|ThreadDecisionOnly)/
 const RAW = /\bstate\s*[!=]==?\s*['"]needs['"]|['"]needs['"]\s*[!=]==?\s*[\w.?!()]*\bstate\b/
 /** Reads that are no reading of what the thread asks: each with its reason. */
 const OTHER: Record<string, { lines: number; why: string }> = {
