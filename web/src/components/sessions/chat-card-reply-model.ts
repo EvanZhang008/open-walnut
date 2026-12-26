@@ -32,6 +32,7 @@ import { isLocalWords } from '@/components/org/thread-drawn-now';
 import type { ReplyRef } from '@/components/org/drawn-keys';
 import { boxReplyRef, boxUnread, replyRefBox } from '@/components/org/box-reply-ref';
 import type { ThreadBox } from '@/components/org/thread-follow-up-send';
+import { hasCardLine } from '../../../../src/lib/card-tag';
 import { NO_REPLY } from '../../../../src/core/org/box-ref';
 import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { toldWaits } from '../../../../src/core/org/still-waits';
@@ -105,15 +106,19 @@ export interface SentReply { m: OrgThreadMessage; t: OrgThread; waits: boolean; 
  */
 export interface ReplyRow { at: string; turnAt?: string | undefined; box?: string | null | undefined; nextAt?: string | undefined; replies?: readonly ReplyRef[] | undefined }
 
-/** A row of the chat as the card times read it: who wrote it, its time and the threads it names as served (`thread`, then `wrote`). */
-interface TimedRow { role?: string | undefined; timestamp?: string | undefined; thread?: { id: string } | undefined; wrote?: readonly { id: string }[] | undefined }
+/** A row of the chat as the card times read it: who wrote it, its time, the lines Walnut left out of it (`hidden`: a card line among them draws a card) and the threads it names as served (`thread`, then `wrote`). */
+interface TimedRow { role?: string | undefined; timestamp?: string | undefined; hidden?: string | undefined; thread?: { id: string } | undefined; wrote?: readonly { id: string }[] | undefined }
+
+/** The key of cardTimesOf for the rows with a card of any thread: no thread's id. */
+const ANY_CARD = '*';
 
 /**
  * The times of the chat's rows that name each thread (its card's rows), oldest first: one pass over
  * the chat when its rows change, so each card finds the next card of its thread without a scan.
  * Only the node's rows (assistant) draw cards: his own row carries `thread` too (the thread Walnut
  * filed it under, a card's Reply among them), and counted it would end the card's span before his
- * next Reply (2026-12-13 review: after a reload his second Reply showed under no card). Pure.
+ * next Reply (2026-12-13 review: after a reload his second Reply showed under no card). Under ANY_CARD, every row that
+ * draws a card, whichever threads: only a thread's last row is sure to name it. Pure.
  */
 export function cardTimesOf(rows: readonly TimedRow[]): ReadonlyMap<string, readonly number[]> {
   const out = new Map<string, number[]>();
@@ -121,7 +126,7 @@ export function cardTimesOf(rows: readonly TimedRow[]): ReadonlyMap<string, read
     if (r.role !== 'assistant') continue;
     const at = ms(r.timestamp);
     if (!Number.isFinite(at)) continue;
-    for (const e of [...(r.thread ? [r.thread] : []), ...(r.wrote ?? [])]) {
+    for (const e of [...(r.hidden && hasCardLine(r.hidden) ? [{ id: ANY_CARD }] : []), ...(r.thread ? [r.thread] : []), ...(r.wrote ?? [])]) {
       const list = out.get(e.id) ?? [];
       if (list[list.length - 1] !== at) list.push(at);
       out.set(e.id, list);
@@ -189,6 +194,19 @@ export function saidInChat(own: readonly OwnWords[] | null, threads: readonly (s
   if (!own || !words) return false;
   const from = ms(at) - ROW_EARLY_MS;
   return own.some((o) => threads.includes(o.thread) && !(o.at < from) && o.words.includes(words));
+}
+
+/**
+ * Whether another card of the chat, of any thread, stands between the card written at `rowAt` and what he said at `at`
+ * (`above`: another card stands under it in its own row). His words are then nowhere near the card he wrote them on, so the
+ * card says them too (2026-12-26: he replied on an older card, it said "Replied", and his sentence was at the far end of the
+ * chat). Right under the card, the chat's own row says them once (2026-12-23). Read from times alone, so his press and a
+ * reload read the same. Pure.
+ */
+export function cardBetween(times: ReadonlyMap<string, readonly number[]> | null, rowAt: string, at: number, above = false): boolean {
+  if (above) return true;
+  const from = ms(rowAt);
+  return !!times?.get(ANY_CARD)?.some((x) => x > from && x < at);
 }
 
 /** The time of the first row after `rowAt` with a card of any of `ids` (the thread now, the thread the part named); undefined: none. Pure. */

@@ -343,7 +343,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const lostNow = t && chose !== undefined ? lostChoiceOf(t, piece.tag?.ask, newerAt, undelivered) : null;
   const lost = useLostChoice(lostNow, chose !== undefined);
   const cardRef = useRef<HTMLElement>(null);
-  const reply = useCardReply({ card: cardRef, t: here, threads: chatThreads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, replyRefs: replies ?? (byReply ? NO_REPLIES : undefined), cardKey: key, partThread: piece.thread, chose: chose !== undefined });
+  const reply = useCardReply({ card: cardRef, t: here, threads: chatThreads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, replyRefs: replies ?? (byReply ? NO_REPLIES : undefined), cardKey: key, partThread: piece.thread, above: !!rowCards && rowCards.split(' ').pop() !== piece.thread, chose: chose !== undefined });
   // Folded under a newer card of its thread drawn below that says the same again (chat-card-fold.ts):
   // never while his Reply row is open on it, nor while his Acknowledge on it can still be undone, nor while his Reply's stay on it runs.
   const replyStays = useReplyStay(reply.goingAt, cardRef);

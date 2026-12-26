@@ -54,6 +54,9 @@ const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ChatThreadCard } = await import('../../web/src/components/sessions/chat-thread-card')
 const { ChatCardReplyRow } = await import('../../web/src/components/sessions/chat-card-reply-row')
 const { ReplyThreadContext } = await import('../../web/src/components/sessions/reply-thread-line')
+const { ChatCardTimesContext, ChatOwnWordsContext } = await import('../../web/src/components/sessions/chat-card-reply')
+const { cardBetween, cardTimesOf, chatReplies, ownWordsKept } = await import('../../web/src/components/sessions/chat-card-reply-model')
+const { pressKey } = await import('../../web/src/components/sessions/chat-thread-card-model')
 const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { ackAnswerOn } = await import('../../src/core/org/thread-answer-ack')
 const { boxesOfCard } = await import('../../src/core/org/thread-card-boxes')
@@ -152,5 +155,82 @@ describe('the chat card of one reply filed under two of his messages', () => {
     const left = boxesOfCard(cur as never, cardView(cur, new Set(), { reply: true }), new Set(), false, NOW).open
     // No box of the thread's card is left open with the words the chat card's press read.
     expect(left.filter((b) => (b.text ?? '').includes(MULCH)).map((b) => b.key)).toEqual([])
+  })
+})
+
+/**
+ * His Reply on a card, times where the card stands in the chat (2026-12-26: on an older card it said only "Replied", and his
+ * sentence stood at the far end of the chat). With another card between, the card says his words too, from his press on and
+ * after a reload alike; right under it, the chat's own row says them once (2026-12-23).
+ */
+describe('his sentences on the card he wrote them on', () => {
+  const HIS = ['How deep\n do I mulch?', 'And is the bark dry enough to use?']
+  const OTHER = 'th-0d1e2f3a4bff'
+  const said = () => Array.from(host.querySelectorAll('[data-testid="chat-thread-card-sent"] [data-testid="org-thread-bubble"]')).map((e) => (e.textContent ?? '').replace(/\s+/g, ' ').trim())
+  const flat = (s: string) => s.replace(/\s+/g, ' ')
+  let made = 0
+  /** A card whose reply asked something (`needs`) or only told him, with what he wrote on it as the thread keeps it. */
+  const threadOf = (id: string, state: string, texts: readonly string[], delivery?: object) => ({
+    ...thread(MULCH, id), state, ...(state === 'needs' ? { ask: 'Shall I buy the bark?' } : {}),
+    messages: [{ id: Q1.id, at: at(30), text: Q1.text, via: 'follow-up', answer: { text: MULCH, at: TURN_END, part: true, sid: SID } },
+      ...texts.map((text, i) => ({ id: `${id}-his-${i}`, at: at(9 - i), text, via: 'follow-up', re: Q1.id, ...(delivery ? { delivery } : {}) }))],
+  })
+  /** The chat drawn: this card 20 minutes ago, another thread's cards at `others`; `rows`: the chat holds his words as rows of its own. */
+  const draw = async (t: Record<string, unknown>, { others = [] as number[], rows = [] as readonly string[], rowCards = undefined as string | undefined } = {}) => {
+    hold.threads = [t]
+    const id = t.id as string
+    const piece = { kind: 'card' as const, thread: id, text: MULCH, closed: true }
+    const card = createElement(ChatThreadCard, { piece, rowAt: at(20), rowId: 'msg-roses-1', rowThreads: [{ id, turnAt: TURN_END }], rowCards, rowStreaming: false, scope: 'card-0', streaming: false, md: {} })
+    // As the history serves them: only the last row a thread was written in names it.
+    const times = cardTimesOf([20, ...others].sort((a, b) => b - a).map((m, i, all) => ({ role: 'assistant', timestamp: at(m), hidden: `<walnut-card open="${m === 20 ? id : OTHER}"/>`, ...(i === all.length - 1 ? { thread: { id: OTHER } } : {}) })))
+    const own = ownWordsKept(null, rows.map((text) => ({ role: 'user', text, timestamp: at(8), thread: { id } })))
+    const value = { chat: TASK, showOwn: () => {}, replyField: ChatCardReplyRow }
+    await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(ReplyThreadContext.Provider, { value },
+      createElement(ChatCardTimesContext.Provider, { value: times }, createElement(ChatOwnWordsContext.Provider, { value: own }, card))))) })
+  }
+  const fresh = () => `th-0d1e2f3a5b${String(made += 1).padStart(2, '0')}`
+
+  describe.each(['answered', 'needs'])('a card whose reply is %s', (state) => {
+    it('another card between: every sentence, whole and in order, the chat holding them or not', async () => {
+      for (const rows of [HIS, []]) {
+        await draw(threadOf(fresh(), state, HIS), { others: [15], rows })
+        expect(said(), `rows of its own: ${rows.length}`).toEqual(HIS.map(flat))
+      }
+    })
+    it('right under it in the chat: never on the card too', async () => {
+      await draw(threadOf(fresh(), state, HIS), { others: [40], rows: HIS })
+      expect(said()).toEqual([])
+      // A card that came after his words is no card between.
+      await draw(threadOf(fresh(), state, HIS), { others: [2], rows: HIS })
+      expect(said()).toEqual([])
+    })
+    it('at his press on an older card: at once, the same once stored, and away when it was not sent', async () => {
+      const id = fresh(), key = pressKey(id, at(20)), where = { others: [15], rows: HIS.slice(0, 1) }
+      await draw(threadOf(id, state, []), where)
+      expect(said()).toEqual([])
+      await act(async () => { chatReplies.sending(key, HIS[0]!, at(9)) })
+      expect(said(), 'at his press').toEqual([flat(HIS[0]!)])
+      await act(async () => { chatReplies.add(key, `${id}-his-0`, at(9)) })
+      expect(said(), 'taken').toEqual([flat(HIS[0]!)])
+      await draw(threadOf(id, state, HIS.slice(0, 1)), where)
+      expect(said(), 'stored').toEqual([flat(HIS[0]!)])
+      await act(async () => { chatReplies.sending(key, HIS[1]!, at(8)) })
+      expect(said(), 'a second one').toEqual(HIS.map(flat))
+      await act(async () => { chatReplies.failed(key, at(8)) })
+      expect(said(), 'not sent: the field has it back').toEqual([flat(HIS[0]!)])
+    })
+  })
+  it('a reply between that draws no card is no card between, whatever Walnut left out of it', () => {
+    const row = (m: number, hidden?: string) => ({ role: 'assistant', timestamp: at(m), ...(hidden ? { hidden } : {}), thread: { id: OTHER } })
+    const between = (hidden?: string) => cardBetween(cardTimesOf([row(20, '<walnut-card open="th-0d1e2f3a4bff"/>'), row(15, hidden)]), at(20), Date.parse(at(9)))
+    expect([between(), between('<walnut-message kind="notification">\n</walnut-message>'), between('<walnut-card open="th-0d1e2f3a4bfe"/>')]).toEqual([false, false, true])
+  })
+  it('two cards of one row: his words stand under the lower one, so the upper one says them', async () => {
+    const id = fresh()
+    await draw(threadOf(id, 'answered', HIS), { rows: HIS, rowCards: `${id} ${OTHER}` })
+    expect(said()).toEqual(HIS.map(flat))
+    const low = fresh()
+    await draw(threadOf(low, 'answered', HIS), { rows: HIS, rowCards: `${OTHER} ${low}` })
+    expect(said()).toEqual([])
   })
 })

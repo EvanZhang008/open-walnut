@@ -11,11 +11,13 @@
  *  - his Acknowledge on the second of three unread cards of one thread: that card is grey and says so at his press and after a
  *    reload, the two beside it still ask him, each with its key (2026-12-26: it was bright again, with its key). Taken back on the
  *    Threads page, it asks him again here too (2026-12-26: it stayed grey while the server said unread).
+ *  - what he writes on an older card stands on that card from his press on, whole, and after a reload alike; on the newest card,
+ *    the chat's own row right under it says it once (2026-12-26: the older card said only "Replied", his sentence at the chat's far end).
  * A real mock session writes every reply. Invented garden data.
  */
 import { expect, test, type Page } from '@playwright/test'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags'
-import { chatsOf } from './chat-card-news-helpers'
+import { chatsOf, keepsHisLines } from './chat-card-news-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask } from './thread-reply-card-helpers'
@@ -68,6 +70,7 @@ for (const [width, height] of [[1568, 900], [390, 844]] as const) test(`${width}
   await first.locator('textarea:visible').first().fill(HIS)
   await page.keyboard.press('Enter')
   await expect(first).toContainText('Replied')
+  await expect(first.getByTestId('org-thread-bubble'), 'his sentence is on it at his press').toHaveText([HIS])
   await expect.poll(async () => (await c.thread()).messages.some((m) => m.text === HIS), { message: 'filed on this thread' }).toBe(true)
   expect(await c.unread(), 'the answer goes on below that card: it is still his to read').toHaveLength(1)
   await page.screenshot({ path: info.outputPath(`${width}-1-sent.png`) })
@@ -75,6 +78,7 @@ for (const [width, height] of [[1568, 900], [390, 844]] as const) test(`${width}
   await page.reload()
   await expect(first, 'after a reload, under the card he replied on').toContainText('Replied', { timeout: 60_000 })
   await expect(first).toContainText(/Waiting for an answer|Got an answer/)
+  await expect(first.getByTestId('org-thread-bubble')).toHaveText([HIS])
   await expect(last, 'never on the later one').toContainText('Needs you')
   await expect(last).not.toContainText(/Replied|Waiting for an answer|Got an answer/)
   await first.scrollIntoViewIfNeeded()
@@ -143,6 +147,69 @@ for (const [width, height] of [[1568, 900], [390, 844]] as const) test(`${width}
   await page.reload()
   for (const i of [0, 1, 2]) await expect(keyOf(i), `taken back on the Threads page: card ${i + 1} asks him`).toBeVisible({ timeout: 60_000 })
   await expect(cards[1]!).not.toContainText('Acknowledged')
+})
+
+const ON_FIRST = ['Which crate are they in, the green one by the gate or the one behind the shed?', 'And who signed for them?'] as const, ON_LAST = 'Is Tuesday sure?'
+
+for (const [width, height] of [[1568, 900], [390, 844]] as const) test(`${width}: what he writes on an older card stands on it from his press on, and on the newest only in the chat's row under it`, async ({ page }, info) => {
+  test.setTimeout(300_000)
+  page.setDefaultTimeout(20_000)
+  const c = await chatOf(page, `Older ${width}`, THREE)
+  await page.setViewportSize({ width, height })
+  await page.reload()
+  const cards = THREE.map((words) => c.card(words)), [first, , last] = cards as [typeof cards[0], typeof cards[0], typeof cards[0]]
+  await expect(last.getByTestId('chat-thread-card-ack')).toBeVisible({ timeout: 60_000 })
+  const hisOn = (i: number) => cards[i]!.getByTestId('org-thread-bubble')
+  const rowsOf = (words: string) => c.panel.locator('.session-history .session-msg-user:not(.org-thread-bubble)').filter({ hasText: words })
+  const answered = (words: string) => expect(c.panel.locator('.session-history .session-msg-assistant').filter({ hasText: `processed your message: ${words}` }).first()).toBeAttached({ timeout: 60_000 })
+  const send = async (i: number, words: string) => {
+    await cards[i]!.getByTestId('chat-thread-card-reply').click()
+    await cards[i]!.locator('textarea:visible').first().fill(words)
+    await page.keyboard.press('Enter')
+  }
+  await first.getByTestId('chat-thread-card-reply').scrollIntoViewIfNeeded()
+  for (const [i, words] of ON_FIRST.entries()) {
+    await send(0, words)
+    // From the first frame that shows his words to the answer: how tall the card is and how far under it the next one starts. (A chat
+    // near its end follows what is written there, so the card's place on the screen is the chat's own, as before.)
+    await expect(hisOn(0), 'on the card at his press').toHaveText(ON_FIRST.slice(0, i + 1))
+    await page.evaluate(() => {
+      const w = window as unknown as { __places: Set<string>; __watch: number }
+      w.__places = new Set(); const run = w.__watch = (w.__watch ?? 0) + 1
+      const look = () => {
+        const two = [...document.querySelectorAll('.session-history [data-testid="chat-thread-card"]')].slice(0, 2)
+        const [a, b] = two.map((e) => e.getBoundingClientRect())
+        if (a && b) w.__places.add(`${Math.round(a.height)} tall, the next ${Math.round(b.top - a.top)} below its top`)
+        if (w.__watch === run) requestAnimationFrame(look)
+      }
+      look()
+    })
+    if (i === 0) await page.screenshot({ path: info.outputPath(`${width}-10-older-pressed.png`) })
+    await answered(words)
+    expect(await page.evaluate(() => [...(window as unknown as { __places: Set<string> }).__places]), 'the card keeps its size and the next one its place').toHaveLength(1)
+  }
+  await last.getByTestId('chat-thread-card-reply').scrollIntoViewIfNeeded()
+  await send(2, ON_LAST)
+  await expect(last).toContainText('Replied')
+  await answered(ON_LAST)
+  const asWritten = async (when: string) => {
+    await expect(hisOn(0), `${when}: both on the older card, whole`).toHaveText([...ON_FIRST])
+    await expect(rowsOf(ON_LAST), `${when}: the newest one's in the chat's row under it`).toHaveCount(1)
+    await expect(hisOn(2), `${when}: and not on that card too`).toHaveCount(0)
+    await expect(hisOn(1), `${when}: none on the card between`).toHaveCount(0)
+    return Promise.all(cards.map((x) => x.evaluate((e) => Math.round(e.getBoundingClientRect().height))))
+  }
+  const before = await asWritten('before a reload')
+
+  await keepsHisLines(page, (await first.getAttribute('data-thread-id'))!, [...ON_FIRST, ON_LAST])
+  await page.reload()
+  await expect(first).toContainText('Replied', { timeout: 60_000 })
+  await expect(rowsOf(ON_FIRST[0]), 'the chat kept his line').toHaveCount(1)
+  expect(await asWritten('after a reload'), 'each card as tall as before').toEqual(before)
+  await first.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath(`${width}-11-older-reload.png`) })
+  await last.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath(`${width}-12-newest-reload.png`) })
 })
 
 const QUESTION = 'Which day do we plant the bulbs?', LINE = 'Pick a planting day'

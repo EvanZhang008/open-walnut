@@ -138,13 +138,14 @@ async function openChat(page: Page, rows: Array<Record<string, unknown>> = ROWS,
 
 const cardOf = (hist: Locator, id: string) => hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${id}"]`)
 /**
- * His words stand once: a row of his own in the chat, or, as here his Reply goes to the task's live session and this
- * chat shows another, on the card he sent them from (hooks/chat-row-sends.ts; the same session: chat-thread-card-turns.spec.ts).
+ * His words stand on the card he sent them from, once: other cards stand under it, or the chat has no row of them (his Reply goes
+ * to the task's live session and this chat shows another). The chat's own row far below, where it has one, is one too. The newest
+ * card with that row right under it, which says them once between the two: chat-card-acts-stay.spec.ts, chat-thread-card-turns.spec.ts.
  */
-async function saidOnce(hist: Locator, card: Locator, words: string, timeout = 20_000): Promise<void> {
+async function saidOnCard(hist: Locator, card: Locator, words: string, timeout = 20_000): Promise<void> {
   const rows = hist.locator('.session-msg-user:not(.org-thread-bubble)').filter({ hasText: words })
   const onCard = card.getByTestId('org-thread-bubble').filter({ hasText: words })
-  await expect.poll(async () => (await rows.count()) + (await onCard.count()), { timeout }).toBe(1)
+  await expect.poll(async () => ({ onCard: await onCard.count(), again: Math.max(0, (await rows.count()) - 1) }), { timeout }).toEqual({ onCard: 1, again: 0 })
 }
 const fieldOf = (card: Locator) => card.getByTestId('org-thread-box-follow-input')
 
@@ -297,7 +298,7 @@ test('Reply: a key first; Enter files his words on the thread and reads the answ
   // Filed on the thread, naming the card's box, which his words read.
   await expect.poll(async () => (await stored(request, T.drip))?.messages.find((m) => m.text.includes('CR_REPLY'))?.re ?? '', { timeout: 20_000 }).toBe('description')
   const sent = drip.getByTestId('chat-thread-card-sent')
-  await saidOnce(hist, drip, 'CR_REPLY')
+  await saidOnCard(hist, drip, 'CR_REPLY')
   await expect(drip.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
   // How they stand is said in the foot, where the card's status stood: the card grew by nothing but what its Reply
   // takes from the chat (his own words, when this chat has no row of them).
@@ -327,7 +328,7 @@ test('Reply: a key first; Enter files his words on the thread and reads the answ
   held.second = await GATES.make('second')
   await fieldOf(drip).fill(`${sayDirective(ANSWER_LINES, held.second)} CR_SECOND and the hose?`)
   await fieldOf(drip).press('Enter')
-  await saidOnce(hist, drip, 'CR_SECOND')
+  await saidOnCard(hist, drip, 'CR_SECOND')
   await expect.poll(async () => (await stored(request, T.drip))?.messages.some((m) => m.text.includes('CR_SECOND')) ?? false, { timeout: 20_000 }).toBe(true)
   await expect(drip).toHaveAttribute('data-ack-stay-box', '')
   expect(errors).toEqual([])
@@ -358,7 +359,7 @@ test('a greyed card keeps its grey through a Reply; at a 420 px column the key a
   await fieldOf(seed).fill(`${sayDirective(ANSWER_LINES, gate)} CR_SEEDREPLY should the tray go outside?`)
   await fieldOf(seed).press('Enter')
   const sent = seed.getByTestId('chat-thread-card-sent')
-  await saidOnce(hist, seed, 'CR_SEEDREPLY')
+  await saidOnCard(hist, seed, 'CR_SEEDREPLY')
   // Replying never acknowledges, and never takes the grey off.
   await expect(seed).toHaveAttribute('data-ack-stay-box', '')
   await expect(seed).toHaveAttribute('data-foot', 'read')
@@ -438,7 +439,7 @@ test('a Reply on a card of an earlier page: the chat stays where he reads, that 
   await card.getByTestId('chat-thread-card-reply').click()
   await fieldOf(card).fill(words)
   await fieldOf(card).press('Enter')
-  await saidOnce(hist, card, 'CR_EARLY')
+  await saidOnCard(hist, card, 'CR_EARLY')
   const toBottom = () => hist.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
   expect(await toBottom()).toBeGreaterThan(2_000)
   // The server queues it under its own id; the chat's queue read finds the row, and it is the one the chat shows already.
@@ -462,7 +463,7 @@ test('a Reply on a card of an earlier page: the chat stays where he reads, that 
     expect(await movedSincePress(first), `the chat moved ${i * 0.5} s after the delivered row`).toBeLessThanOrEqual(1)
     await page.waitForTimeout(500)
   }
-  await saidOnce(hist, card, 'CR_EARLY')
+  await saidOnCard(hist, card, 'CR_EARLY')
   await expect(hist).toContainText('CR_ASK')
   expect(await toBottom()).toBeGreaterThan(2_000)
   expect(errors).toEqual([])
@@ -496,7 +497,7 @@ test('a Reply on a card he acknowledged long before opens that same card again, 
     await page.waitForTimeout(2_000)
   }
   await expect(waits).toHaveCount(1, { timeout: 1_000 })
-  await saidOnce(hist, fern, 'CR_FERNREPLY', 5_000)
+  await saidOnCard(hist, fern, 'CR_FERNREPLY', 5_000)
   // However long ago it closed, his words open that card again (since 2026-12-19, threads-model.ts fileMessage): no thread follows it.
   await expect.poll(async () => (await stored(request, T.fern))?.messages.at(-1)?.text ?? '', { timeout: 20_000 }).toContain('CR_FERNREPLY')
   expect((await stored(request, T.fern))?.closed).toBeFalsy()
@@ -619,7 +620,7 @@ for (const where of ['mid-history', 'live end', 'bottom edge', 'tall card'] as c
     await fieldOf(card).press('Enter')
     const { most, closed } = await moved
     expect(closed, 'the row closed once the send went').toBe(true)
-    await saidOnce(hist, card, `CR_HOLD ${where}`)
+    await saidOnCard(hist, card, `CR_HOLD ${where}`)
     expect(most, `the card moved ${Math.round(most)} px through the send`).toBeLessThanOrEqual(1)
     if (where === 'live end') {
       // He followed the live end when he opened the row: his own words, however tall, are not him leaving it.
@@ -658,7 +659,7 @@ test('the answer to his Reply arrives: the wait line goes, his words stay, the c
   // below with other words: it keeps its own, and his words sent from it (chat-card-fold.ts foldsUnder).
   await expect(cards).toHaveCount(2, { timeout: 30_000 })
   await expect(first).not.toHaveAttribute('data-folded', /.+/)
-  await saidOnce(hist, first, 'CR_REPLY', 30_000)
+  await saidOnCard(hist, first, 'CR_REPLY', 30_000)
   await expect(first.getByTestId('chat-thread-card-waits')).toHaveCount(0, { timeout: 30_000 })
   // The card he replied on stays greyed; the answer is the thread's new card, at full strength.
   await expect(first).toHaveAttribute('data-ack-stay-box', '')

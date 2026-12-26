@@ -45,3 +45,23 @@ export function chatsOf(stamp: string, made: string[]) {
   }
   return chatOf
 }
+
+/**
+ * From the next read on, the chat's history holds his lines `said` on thread `thread`, as Claude Code's own record does: the mock
+ * CLI writes none after a card's turn, so each is put in as served, before the answer that echoes it. Without it a reload finds
+ * no row of his, and a card that leaves his words to the chat would look right only here.
+ */
+export async function keepsHisLines(page: Page, thread: string, said: readonly string[]) {
+  await page.route(/\/api\/sessions\/[^/]+\/history/, async (r) => {
+    const res = await r.fetch()
+    const body = await res.json().catch(() => null) as { messages?: Array<{ role: string; text?: string; timestamp?: string }> } | null
+    let put = 0
+    for (const [i, words] of said.entries()) {
+      const at = body?.messages?.findIndex((m) => m.role === 'assistant' && m.text?.includes(`processed your message: ${words}`)) ?? -1
+      if (at < 0) continue
+      body!.messages!.splice(at, 0, { role: 'user', text: words, timestamp: body!.messages![at]!.timestamp, msgId: `his-line-${i}`, thread: { id: thread } } as never)
+      put += 1
+    }
+    return put ? r.fulfill({ response: res, json: body }) : r.fulfill({ response: res })
+  })
+}

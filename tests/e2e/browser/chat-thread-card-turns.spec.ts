@@ -8,6 +8,7 @@
 import fs from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { api, gates as gatesOf, helperWithThreads, sayDirective } from './card-stream-helpers'
+import { keepsHisLines } from './chat-card-news-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdsStill } from './holds-still-helpers'
@@ -185,17 +186,23 @@ test('he chooses while the turn still goes on: the card says what he chose, and 
   await expect(cards.last()).toContainText('Watered in', { timeout: 90_000 })
   await expect(cards.last()).toHaveAttribute('data-foot', 'ack', { timeout: 60_000 })
   await holdsStill(page, async () => expect(await stood(), 'as it stood').toEqual(one), 4_000)
-  // His Reply from it: how it stands is said in that same row, so it keeps its height. Read in the frame that says it:
+  // His Reply from it: how it stands is said in that same row. Newer cards stand below, so the card says his sentence too
+  // (cardBetween) and grows by that alone. Read in the frame that says it:
   // the next turn's reply folds the card here, as the mock session keeps no row of his between the two.
   const before = await chosen.evaluate((e) => Math.round(e.getBoundingClientRect().height))
   await chosen.getByTestId('chat-thread-card-reply').click()
   await chosen.getByTestId('org-thread-box-follow-input').fill('In the morning, please.')
-  const after = await chosen.evaluateHandle((e) => ({ tall: new Promise<number>((done) => {
-    const look = () => (e.querySelector('[data-decision-box] [data-testid="chat-thread-card-waits"]') ? done(Math.round(e.getBoundingClientRect().height)) : requestAnimationFrame(look))
+  const after = await chosen.evaluateHandle((e) => ({ reads: new Promise<{ tall: number; said: Array<string | null> }>((done) => {
+    const look = () => {
+      if (!e.querySelector('[data-decision-box] [data-testid="chat-thread-card-waits"]')) return requestAnimationFrame(look)
+      const sent = e.querySelector('[data-testid="chat-thread-card-sent"]')
+      const grew = sent ? sent.getBoundingClientRect().height + (parseFloat(getComputedStyle(e).rowGap) || 0) : 0
+      return done({ tall: Math.round(e.getBoundingClientRect().height - grew), said: [...(sent?.querySelectorAll('[data-testid="org-thread-bubble"]') ?? [])].map((b) => b.textContent?.trim() ?? null) })
+    }
     look()
   }) }))
   await chosen.getByTestId('org-thread-box-follow-input').press('Enter')
-  expect(await after.evaluate((x) => x.tall), 'as tall as before his Reply').toBe(before)
+  expect(await after.evaluate((x) => x.reads), 'his sentence on it once, and that aside as tall as before his Reply').toEqual({ tall: before, said: ['In the morning, please.'] })
 })
 
 test('the same turn says more on the thread he chose on: the card stays as it was at his press, and what is new stands under it', async ({ page }) => {
@@ -255,17 +262,8 @@ for (const width of [1440, 390]) test(`his Reply from a card stands in the chat 
   await expect(page.locator('.session-history .session-msg-assistant').filter({ hasText: `processed your message: ${words}` }).first()).toBeVisible({ timeout: 60_000 })
   await holdsStill(page, async () => expect(await page.evaluate(() => (window as unknown as { __said: string[] }).__said)).toEqual(['chat 0, card 0', 'chat 1, card 0']), 2_000)
   expect(await tall(), 'as tall as before his Reply').toBe(before)
-  // Claude Code's record has his line, and the history names the thread it was sent on; the mock CLI writes none after
-  // a card's turn, so the row is put in as served. Read back, he still said it once.
-  const id = (await card.getAttribute('data-thread-id'))!
-  await page.route(/\/api\/sessions\/[^/]+\/history/, async (r) => {
-    const res = await r.fetch()
-    const body = await res.json().catch(() => null) as { messages?: Array<{ role: string; text?: string; timestamp?: string }> } | null
-    const at = body?.messages?.findIndex((m) => m.role === 'assistant' && m.text?.includes(`processed your message: ${words}`)) ?? -1
-    if (at < 0) return r.fulfill({ response: res })
-    body!.messages!.splice(at, 0, { role: 'user', text: words, timestamp: body!.messages![at]!.timestamp, msgId: 'rain-his', thread: { id } } as never)
-    return r.fulfill({ response: res, json: body })
-  })
+  // Claude Code's record has his line, and the history names the thread it was sent on. Read back, he still said it once.
+  await keepsHisLines(page, (await card.getAttribute('data-thread-id'))!, [words])
   await page.reload()
   await expect(card).toHaveAttribute('data-ack-stay-box', '', { timeout: 60_000 })
   const own = page.locator('.session-history .session-msg-user').filter({ hasText: words })
