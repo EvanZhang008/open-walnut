@@ -41,6 +41,13 @@ describe('the Requests of a thread', () => {
     expect(heads.get('m4')).toBeUndefined()
     expect(headOfBox(heads, box('m4', t))).toBeUndefined()
   })
+  // 2026-12-26: on a card of a task below his answer names the decision by its id, so it has no number: a "Message" beside the Request after a reload.
+  it('his answer to a decision, stored as an act on the Request that asked it, is in that Request, asked no second time; his thanks is not', () => {
+    const answered = thread([m('m1', 57, { asks: 'The heater' }), m('m2', 58, { asks: 'The pump' }), m('m3', undefined, { reactsTo: { req: 57 }, answers: { ask_id: 'ask-1' } }), m('m4', undefined, { reactsTo: { req: 58 }, took: { askId: 'ask-2' } }), m('m5', undefined, { reactsTo: { req: 58 } })])
+    const h = requestHeads(answered)
+    expect(['m3', 'm4', 'm5'].map((id) => h.get(id)?.id)).toEqual(['m1', 'm2', undefined])
+    expect(h.get('m1')).toMatchObject({ n: 1, times: 1, title: 'The heater' })
+  })
   it('says how often he asked', () => {
     expect(askedWord({ id: 'a', n: 1, times: 1 }, true)).toBeNull()
     expect(askedWord({ id: 'a', n: 1, times: 2 }, true)).toBe('Asked twice')

@@ -14,7 +14,8 @@
  *     stays where it is and the sentence comes in over it.
  *  5. A decision waits for him: he presses Reply and sends three sentences, typing on after each. Every one stands once, in
  *     order, at its Enter, as he types on, answered and after a reload, in List and in Time (2026-12-26: the first
- *     went as he typed the second, and only the last was left).
+ *     went as he typed the second, and only the last was left). The field he types on in stays where it is, with nothing
+ *     drawn over it, and after the reload they are in the Request the decision stood in, none of its own.
  *
  * Stills: test-results/request-reply/<step>-<width>.png.
  */
@@ -405,12 +406,15 @@ for (const s of IN_A_ROW) {
     await box.scrollIntoViewIfNeeded()
     await box.getByTestId('org-thread-box-reply').click()
     await expect(box.getByTestId('org-thread-box-reply-field')).toBeVisible()
+    // The field with his caret: its top, and whether a tap on it meets it.
+    const typing = () => page.locator('textarea:focus').evaluate((el) => { const r = el.getBoundingClientRect(), at = document.elementFromPoint(r.left + 12, r.top + 12); return { top: r.top, bare: !!at && (el === at || !!el.parentElement?.contains(at)) } })
     for (const [i, words] of SAID.entries()) {
       await page.keyboard.type(words)
+      const was = await typing()
       await page.keyboard.press('Enter')
       expect(await inSight(), `${i + 1} sent`).toEqual(SAID.slice(0, i + 1))
       await still(page, `10-${s.view}-sent-${i + 1}`, s)
-      if (i < SAID.length - 1) { await page.keyboard.type('.'); expect(await inSight(), `he types on after ${i + 1}`).toEqual(SAID.slice(0, i + 1)); await page.waitForTimeout(i ? 1_500 : 200); expect(await inSight(), `and a moment later (${i + 1})`).toEqual(SAID.slice(0, i + 1)); await page.keyboard.press('Backspace') }
+      if (i < SAID.length - 1) { await page.keyboard.type('.'); const now = await typing(); expect(Math.abs(now.top - was.top), `the field he types on in, after ${i + 1}`).toBeLessThan(1); expect(now.bare, `nothing over it, after ${i + 1}`).toBe(true); expect(await inSight(), `he types on after ${i + 1}`).toEqual(SAID.slice(0, i + 1)); await page.waitForTimeout(i ? 1_500 : 200); expect(await inSight(), `and a moment later (${i + 1})`).toEqual(SAID.slice(0, i + 1)); await page.keyboard.press('Backspace') }
     }
     const stored = async () => ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; state: string; messages: Array<{ text: string }> }> }).threads.find((t) => t.id === threadId(s))!
     await expect.poll(async () => (await stored()).messages.filter((m) => SAID.includes(m.text)).map((m) => m.text), { timeout: 30_000 }).toEqual(SAID)
@@ -422,6 +426,8 @@ for (const s of IN_A_ROW) {
     await still(page, `11-${s.view}-answered`, s)
     await open()
     await expect.poll(inSight, 'after a reload').toEqual(SAID)
+    for (const words of SAID) await expect(drawn.locator('[data-request][data-n="1"]').getByText(words), 'in the Request the decision stood in').toHaveCount(1)
+    await expect(drawn.locator('[data-request]:not([data-n])'), 'none is a message of no Request').toHaveCount(0)
     await still(page, `12-${s.view}-reload`, s)
   })
 }

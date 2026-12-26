@@ -268,6 +268,42 @@ describe.each(CARDS.flatMap((card) => [[card, 'List', false], [card, 'Time', tru
   })
 })
 
+// 2026-12-26: the field came back 71 px lower as he typed his next sentence, behind the card's pinned last row (49 px in a decision's).
+describe.each(CARDS)('the field he types on in after a send from a Reply, on %s', (card) => {
+  const LINE = 30, FIELD = 40, proto = () => (globalThis as unknown as { window: { HTMLElement: typeof HTMLElement } }).window.HTMLElement.prototype
+  let rects: PropertyDescriptor | undefined, style: typeof getComputedStyle
+  // He types on while the server is asked.
+  beforeEach(() => { which = card; answer = () => new Promise(() => {}); style = globalThis.getComputedStyle; rects = Object.getOwnPropertyDescriptor(proto(), 'getBoundingClientRect') })
+  afterEach(() => { (globalThis as unknown as Record<string, unknown>).getComputedStyle = style; if (rects) Object.defineProperty(proto(), 'getBoundingClientRect', rects); else delete (proto() as Partial<HTMLElement>).getBoundingClientRect })
+  it.each([['a Request', () => READ, () => request(1)], ['a decision', () => row({ ...ASKS, messages: MESSAGES } as never), () => host.querySelector('[data-decision-box]')!]] as const)('in %s: it stands where it stood, and the list goes up by his sentence', async (_what, thread, where) => {
+    await draw(thread())
+    await openReply(where)
+    // A list 300 px tall that scrolls; the box he writes in is its lines and its field, from 200 px down.
+    for (const [k, v] of [['scrollHeight', 2000], ['clientHeight', 300]] as const) Object.defineProperty(host, k, { value: v, configurable: true })
+    host.scrollTop = 0
+    ;(globalThis as unknown as Record<string, unknown>).getComputedStyle = (el: Element) => (el === host ? { overflowY: 'auto', scrollPaddingTop: '0px' } : { marginTop: '0px', marginBottom: '0px' })
+    const px = (el: Element) => parseFloat(/(?:min-)?height:\s*([\d.]+)/i.exec(el.getAttribute('style') ?? '')?.[1] ?? '0')
+    const lines = () => [...where().querySelectorAll('[data-testid="org-thread-box-reply-sent"]')].filter((x) => !x.closest('[data-testid="org-thread-box-reply-field"]')).reduce((n, x) => n + Math.max(LINE, px(x), px(x.parentElement!)), 0)
+    const open = () => { const x = where().querySelector('[data-testid="org-thread-box-reply-field"]'); return x && !x.hasAttribute('hidden') ? FIELD : 0 }
+    const rect = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 100, width: 100, height, x: 0, y: top })
+    proto().getBoundingClientRect = function (this: HTMLElement) {
+      const top = 200 - host.scrollTop
+      if (this === host) return rect(0, 300) as DOMRect
+      if (this === where()) return rect(top, lines() + open()) as DOMRect
+      if (where().contains(this) && this.closest('[data-testid="org-thread-box-reply-field"]')) return rect(top + lines(), FIELD) as DOMRect
+      return rect(-500, 10) as DOMRect
+    }
+    const field = () => where().querySelector('[data-testid="org-thread-box-reply-field"] textarea')!.getBoundingClientRect().top
+    const at = field()
+    for (const [n, words] of ['Net it now', 'From the gate on'].entries()) {
+      await fieldIn(where())(words)
+      await click(where().querySelector('[data-testid="org-thread-box-reply"]')!)
+      expect(lines(), 'his sentences stand over the field').toBe(LINE * (n + 1))
+      expect([field(), host.scrollTop], `after ${n + 1}`).toEqual([at, LINE * (n + 1)])
+    }
+  })
+})
+
 describe.each([['a decision', () => row({ ...ASKS, messages: MESSAGES } as never), () => host.querySelector('[data-decision-box]')!], ['a Request', () => READ, () => request(1)]] as const)('the server takes them late, sent from the Reply of %s', (_what, thread, where) => {
   it('the first taken only after the next went: both stand, in the order he sent them', async () => {
     await draw(thread())

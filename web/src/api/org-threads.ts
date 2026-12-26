@@ -53,7 +53,7 @@ export interface OrgThreadMessage {
   /** His choice on the decision (threads_choice_reads_box): it read the decision's box alone (src/core/org/choice-reads.ts). */
   chose?: true;
   /** The decision these words ended, put back when he takes them back unread (src/core/org/thread-take-back.ts). */
-  took?: { ask?: string; needsAt?: string };
+  took?: { ask?: string; askId?: string; needsAt?: string };
   /** His act on an answered card (a thanks or a receipt), read only by actMarked (src/core/org/thread-answer-facts.ts). */
   act?: true;
   /** The send's own id it was filed under (src/core/org/threads-model.ts ThreadMessage.key): a card's Branch out finds its words by it. */

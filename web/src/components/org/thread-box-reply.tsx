@@ -49,6 +49,7 @@ import { useHeldState } from '@/hooks/held-state';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useAckStaysList, useAckStaysOf } from './ack-stay-store';
 import { decidedStands } from './thread-decided';
+import { keepField, replyStays, type FieldStays } from './foot-sent';
 import { filedAs, saidInPlace, sentNow, settle, type SentInPlace } from './sent-in-place';
 import { FollowUp } from './thread-card-answer';
 import { boxRefOf, replyBoxOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
@@ -194,13 +195,29 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const below = useKeysBelow();
   const [sent, sentRef, setSent] = useHeldState<SentInPlace | null>(null);
   const asMessage = request !== undefined;
+  // The one in the field's room as drawn last: a send that settles late asks it, never the one of its own render.
+  const sentNowRef = useRef<SentInPlace | null>(null);
+  useLayoutEffect(() => { sentNowRef.current = sent; }, [sent]);
   // What he sent from here before the one in the field's room, in order: it stands here for as long as he is on the card, a message in a Request, else in a line over the field.
   const [before, setBefore] = useState<readonly SentInPlace[]>([]);
   // The field is his again: what stood in its room stands with those before it (2026-12-26: on a decision he answered it was dropped
   // for its own message, which a card his press holds does not draw, and only his last words were left). One a box of its own says is left to it.
   // Each keeps its place in the order: the server may take the first only after the next went, which then holds the room.
   const leaves = (s: SentInPlace | null) => { if (sentRef.current === s) setSent(null); };
-  const makeRoom = (s = sent) => { leaves(s); if (s) setBefore((all) => (all.includes(s) ? all : [...all, s]).filter((x) => asMessage || !saidBelow(x))); };
+  // His sentence comes in over the field he types in: the field stays where it is, the list goes up (foot-sent.ts).
+  const [stays, setStays] = useState<FieldStays | null>(null);
+  useLayoutEffect(() => {
+    if (!stays) return;
+    keepField(stays);
+    // Held lower by a message he has not read at the list's top: never under a pinned row.
+    const field = typingOutside(root.current) ? null : fieldIn(root.current);
+    if (field) jumpTo(field, { block: 'nearest' });
+  }, [stays]);
+  const makeRoom = (s = sent) => {
+    if (s && s === sentNowRef.current && root.current) setStays(replyStays(root.current.closest('[data-testid="org-thread-entry"]')));
+    leaves(s);
+    if (s) setBefore((all) => (all.includes(s) ? all : [...all, s]).filter((x) => asMessage || !saidBelow(x)));
+  };
   // The card is told what stands here, and says whether a box of its own says the words now (sent-in-place.ts).
   const saidBelow = (s: SentInPlace) => !to?.stays && (to?.said ? to.said.has(s) : t.messages.some((m) => filedAs(s, m)));
   const stood = useLeanCallback((s: SentInPlace, on: boolean) => { slot?.sent(s, on); to?.stood?.(s, on); }, []);

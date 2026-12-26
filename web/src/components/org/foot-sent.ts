@@ -74,6 +74,22 @@ export function unreadInSight(list: HTMLElement): Element[] {
 export const roomOver = (list: HTMLElement, these: readonly Element[]): number =>
   Math.min(Infinity, ...these.filter((x) => x.isConnected).map((x) => Math.max(0, x.getBoundingClientRect().top - wordsTop(list, x))));
 
+/** What stays on the screen as his sentence comes in over the field he types in: `el` where `was` says, and the messages he has not read (`unread`) under the list's top. */
+export interface FieldStays { el: Element; was: Place | null; unread: readonly Element[] }
+/** Once his sentence is drawn: the list goes up by its height. The one way for the card's own field and for a Reply's (thread-box-reply.tsx). */
+export function keepField(at: FieldStays | null): void {
+  if (at?.was && at.el.isConnected) keepAt(at.el, at.was, (list) => roomOver(list, at.unread));
+}
+/**
+ * The same for the field of a Reply in `el`, a Request or a decision: the end of `el` stays, and the field, its last row,
+ * with it (2026-12-26: it came back lower by his sentence, behind the card's pinned last row, and he typed the next one unseen).
+ * What he has not read in `el` itself he replies to now, so it may go up with the rest.
+ */
+export function replyStays(el: Element | null | undefined): FieldStays | null {
+  const list = el && scrollerOf(el);
+  return list ? { el, was: { ...placeInList(el, el.getBoundingClientRect().bottom), end: true }, unread: unreadInSight(list).filter((x) => !el.contains(x)) } : null;
+}
+
 /** About a line of his words, in px: that much of a message in sight is his words in sight. */
 const A_LINE = 20;
 /** Whether he sees the message drawn under one of `ids` in `card`: in what the list shows of it, between its pinned name and its own last rows. Drawn nowhere: no. */
@@ -98,7 +114,7 @@ export function seesMessage(card: HTMLElement, ids: readonly string[]): boolean 
  * and once the card has it no more.
  */
 export function useFootSends(t: OrgThread, { slot, sent }: Pick<ReturnType<typeof useCardFieldSlot>, 'slot' | 'sent'>, key: string, on: boolean) {
-  const stays = useRef<{ s: SentInPlace | null; el: Element; was: Place | null; unread: readonly Element[] } | null>(null);
+  const stays = useRef<(FieldStays & { s: SentInPlace | null }) | null>(null);
   const [far, farNow, setFar] = useHeldState<readonly SentInPlace[]>([]);
   // A send is changed in place as it settles (sent-in-place.ts): drawn again then.
   const [, settled] = useReducer((n: number) => n + 1, 0);
@@ -124,7 +140,7 @@ export function useFootSends(t: OrgThread, { slot, sent }: Pick<ReturnType<typeo
   useLayoutEffect(() => {
     const at = stays.current;
     stays.current = null;
-    if (at?.was && at.el.isConnected) keepAt(at.el, at.was, (list) => roomOver(list, at.unread));
+    keepField(at);
     const s = at?.s;
     if (s) { const all = farNow.current, out = [...all, s].filter(unseen); if (out.length || all.length) setFar(out); }
   }, [sent, tall]);
