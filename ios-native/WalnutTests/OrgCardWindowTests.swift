@@ -180,6 +180,26 @@ final class OrgCardWindowTests: XCTestCase {
         XCTAssertEqual(told, [700 - OrgCardWindow.boxGuess])
     }
 
+    /// A title comes to a conversation above what he reads: it is taller, and what he reads stays where it is.
+    func testAMeasuredConversationAboveThatChangesItsHeightIsTold() async throws {
+        var told: [CGFloat] = []
+        cards.grewAbove = { _, by in told.append(by) }
+        let slots = layOut(10)
+        scroll.contentOffset.y = 5 * height + 100
+        cards.scrolled()
+        let above = slot("th-5\nk", shows: 1, card: "th-5"), seen = slot("th-5\nl", shows: 1, card: "th-5")
+        XCTAssertNil(above.blank)
+        laidOut(above, "th-5\nk", y: 5 * height - 200, height: 260, shows: 1)
+        laidOut(seen, "th-5\nl", y: 5 * height + 60, height: 260, shows: 1)
+        XCTAssertEqual(told, [])
+        laidOut(above, "th-5\nk", y: 5 * height - 200, height: 300, shows: 2)
+        laidOut(seen, "th-5\nl", y: 5 * height + 100, height: 280, shows: 2)
+        XCTAssertEqual(told, [40], "the one he sees grows under his eyes")
+        laidOut(above, "th-5\nk", y: 5 * height - 200, height: 260, shows: 3)
+        XCTAssertEqual(told, [40, -40])
+        _ = slots
+    }
+
     /// Quick flings one after another: what he reaches in a moment is built before he is there.
     func testTheFasterHeScrollsTheFurtherAheadItBuilds() async throws {
         let slow = OrgCardWindow.reach(800, height: 800), fast = OrgCardWindow.reach(-9000, height: 800)

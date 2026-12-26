@@ -49,7 +49,7 @@ final class OrgCardWindow {
     /// The page is scrolling itself to a card (a push, a dot): until it stands there only what he sees
     /// is built, as nothing holds the screen meanwhile and what grows above would push the card away.
     var isPaging: () -> Bool = { false }
-    /// A conversation above what he sees took `by` more than the guess it stood at, in card `card`: the
+    /// A conversation above what he sees took `by` more than the height it stood at, in card `card`: the
     /// list's keeper holds the screen by whole cards, and this one may be all he sees.
     var grewAbove: (_ card: String, _ by: CGFloat) -> Void = { _, _ in }
 
@@ -175,9 +175,10 @@ final class OrgCardWindow {
         slot.frame = frame
         if slot.blank == nil {
             slot.shown = shows
-            if slot.guess {
-                slot.guess = false
-                if let card = slot.card, let before, let top = seen?.lowerBound, before.maxY <= top { grewAbove(card, frame.height - before.height) }
+            slot.guess = false
+            // Its guess, or the height it had till its words changed (a title that came): what he reads stays.
+            if let card = slot.card, let before, before.height != frame.height, let top = seen?.lowerBound, before.maxY <= top {
+                grewAbove(card, frame.height - before.height)
             }
         }
         lookSoon()
