@@ -103,7 +103,9 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // Listed again after his choice was filed is no reopen: his words did it (news only by `changed`, above).
     const back = s.kept ? listed.has(id) && changed : !s.said && s.filed && listed.has(id);
     // His answer closed it and his words, filed a moment later, open it again (a letter he wrote back on): his doing, no news.
-    const news = ((s.whole || !!s.said) && changed) || back || (!s.said && s.done && !ackedNow(row));
+    // Nor is his own press, taken off the list by the page's guess and back in it with the server's answer: what came stands beside what he read.
+    const beside = changed && every && !!needs && needs(row) && keepsAsSeen(s, row);
+    const news = !beside && (((s.whole || !!s.said) && changed) || back || (!s.said && s.done && !ackedNow(row)));
     if (news) { gone(); continue; }
     // A box he pressed as of a time he saw stays greyed as he saw it, whatever came on it since (its picture: seen).
     const boxes = s.whole ? s.boxes : new Set([...s.boxes].filter((b) => s.seen?.has(b) || !boxNews(b, s.row, row)));
@@ -207,6 +209,17 @@ function withHisWords(s: Stay, now: OrgThread): Stay {
  * on this card. A post filed through the API (`via: 'import'`) is his question from the chat: his act. Pure.
  */
 const broughtIn = (x: OrgThread['messages'][number]): boolean => !!x.mergedFrom || x.via === 'split';
+
+/**
+ * What came on the card is beside what he read on it: each box this stay greys is one he pressed as of a time he saw, a reply by
+ * its own name, words the node wrote over since (the server keeps those as a reply of their own: 2026-12-26, the box under his
+ * pointer went as the server took his press) or a message nothing came on. They stay greyed as he saw them (`seen`), the rest
+ * live. Replies alone go by placeWithReads, and a message that holds what came is his again. Pure.
+ */
+function keepsAsSeen(s: Stay, now: OrgThread): boolean {
+  const all = [...s.boxes];
+  return !s.whole && !s.place && !s.said && all.some((b) => !replyOfBox(b)) && all.every((b) => s.seen?.has(b) && (b === 'description' || !!replyOfBox(b) || !boxNews(b, s.row, now)));
+}
 
 /** News on the greyed box `ack` itself since `was` (its answer changed or is gone, its node entry rewritten). Pure. */
 function boxNews(ack: string, was: OrgThread, now: OrgThread): boolean {

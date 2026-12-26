@@ -64,6 +64,36 @@ describe('his press on a card\'s last box greys that box, never the card on a gu
     expect(drawn.map((b) => b.ack!.at)).toEqual([at(10), at(20)])
   })
 
+  // 2026-12-26: the server keeps the words a node writes over as a reply of their own, so it takes this press and says the new
+  // words are still his. Read as news, that answer took the greyed box off the card under his pointer.
+  it('the server read what he saw and its new words are his: the box stays greyed as he saw it, and greys no more than that', () => {
+    let m = stayLastBox(NO_STAYS, before, 'description', T0, seen)
+    m = boxPressAnswered(m, before.id, true, T0 + 200, true)
+    m = settleStays(m, [after], listed([after]), true)
+    expect(cardGreyed(m, before.id)).toBe(false)
+    expect(boxGreyed(m, before.id, 'description', at(10)), 'the box as he saw it').toBe(true)
+    expect(boxGreyed(m, before.id, 'description', at(20)), 'the node\'s new words').toBe(false)
+    expect(m.stays.get(before.id)!.row, 'its picture is of the card at his press').toBe(before)
+    expect(drawStays([after], m)![0]!.reply, 'the card is live').toBe(after.reply)
+    expect(settleStays(m, [after], listed([after]), true), 'the next read of the same row changes nothing').toBe(m)
+    // It asks him nothing any more (its node took it on): greyed where it stands, as any card his press holds.
+    const taken = { ...after, state: 'working', updatedAt: at(30) } as unknown as OrgThread
+    expect(cardGreyed(settleStays(m, [taken], listed([taken]), true, undefined, () => false), before.id)).toBe(true)
+  })
+
+  it('the same where the page guessed that his press took the card: off the list, then back in it with the new words', () => {
+    let m = stayBoxes(NO_STAYS, before, ['description'], T0, false, seen)
+    const guessed = { ...before, closed: { at: at(12), how: 'acked' }, state: 'done' } as unknown as OrgThread
+    m = settleStays(m, [guessed], new Set(), true, undefined, () => false)
+    m = settleStays(m, [after], listed([after]), true)
+    expect(boxGreyed(m, before.id, 'description', at(10)), 'the box as he saw it').toBe(true)
+    expect(cardGreyed(m, before.id)).toBe(false)
+    // Back in the list with nothing new on it (reopened, his read taken back): his again, no grey.
+    let r = settleStays(stayBoxes(NO_STAYS, before, ['description'], T0, false, seen), [guessed], new Set(), true, undefined, () => false)
+    r = settleStays(r, [before], listed([before]), true)
+    expect(boxGreyed(r, before.id, 'description', at(10))).toBe(false)
+  })
+
   it('the server read it: the card greys whole, as it stood at his press', () => {
     let m = stayLastBox(NO_STAYS, before, 'description', T0, seen)
     m = boxPressAnswered(m, before.id, true, T0 + 200)
