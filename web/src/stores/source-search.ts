@@ -19,7 +19,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { apiGet } from '@/api/client';
-import { untilNextAsk } from '@/api/notes-index-state';
+import { mayAnswerLater, untilNextAsk } from '@/api/notes-index-state';
 import { log } from '@/utils/log';
 import type { MentionSourceInfo, MentionSourceRow } from '@/components/chat/mention-sources-model';
 import { rememberSourceLabels } from '@/utils/entity-ref-tags';
@@ -144,6 +144,9 @@ async function searchSourceRetrying(sourceId: string, q: string, limit: number, 
   }
 }
 
+const NOTES_SOURCE = 'notes';
+const NOTES_MAY_ANSWER_LATER = new Set(['failed', 'timeout']);
+
 /**
  * Debounced search of several sources at once for one query. `sourceIds` empty yields the
  * idle state. Every source answers on its own: a slow one never holds the others' rows.
@@ -189,14 +192,19 @@ export function useSourceSearch(sourceIds: readonly string[], query: string, lim
       };
       const ask = async (id: string): Promise<void> => {
         while (!controller.signal.aborted) {
+          let settled = false; // a refusal: the same question gets the same answer
           const answer = await searchSourceRetrying(id, q, limit, controller.signal).catch((err): SourceAnswer => {
             if (!controller.signal.aborted) log.warn('mention-sources', 'source search failed', { sourceId: id, q, error: err instanceof Error ? err.message : String(err) });
+            settled = !mayAnswerLater(err);
             return { rows: [], error: 'failed' };
           });
           if (controller.signal.aborted) return;
           land(id, answer);
-          if (!answer.error) return;
-          await untilNextAsk(controller.signal, answer.error === 'indexing' ? 'indexing' : 'failed');
+          if (answer.error === 'indexing') { await untilNextAsk(controller.signal); continue; }
+          // The notes may have been unreadable for a while (their index, a restart). Another source that
+          // failed or was too slow is asked again by the next keystroke, not by itself.
+          if (id !== NOTES_SOURCE || settled || !NOTES_MAY_ANSWER_LATER.has(answer.error ?? '')) return;
+          await untilNextAsk(controller.signal, 'failed');
         }
       };
       for (const id of loading) void ask(id);

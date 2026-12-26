@@ -10,6 +10,12 @@
  * must stand in ENTRIES with how it knows; a new one fails here until it does. The ones that go by the
  * notes list ask resolveWikiLinkTarget, which answers 'unresolved' for a whole list only, and each is
  * drawn below with a list of both kinds.
+ *
+ * What the scan knows is spelling: createNote and saveNoteContent (called, renamed by an import, or taken off
+ * an object), an api call to a note's address, createPathsRef.current.add, a `mayCreate` property,
+ * openPopout('note', { create }), onCreateNew(...), and onCreate(...) under components/notes. It does not see
+ * openPopout with its parameters in a variable, a pop-out address written by hand (view=note&create=1), or an
+ * offer handed on under another name.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -131,10 +137,13 @@ describe('a followed [[link]]', () => {
     }
   })
 
-  it('to a heading opens the note it is in', async () => {
-    const p = await place(WHOLE)
+  it('to a heading opens the note it is in; a name with a # of its own is a name', async () => {
+    const p = await place({ notes: [...WHOLE.notes, { id: 'n_c', title: 'C', path: 'C.md', name: 'C' }] })
     await p.click('Rose garden#Watering')
     expect(p.opened).toEqual([['plants/rg-1.md']])
+    p.opened.length = 0
+    for (const name of ['C# tips', 'C #1', 'C#', 'Nobody#Here']) await p.click(name)
+    expect(p.opened).toEqual(['C# tips', 'C #1', 'C#', 'Nobody#Here'].map((name) => [`${name}.md`, { mayCreate: true }]))
   })
 })
 
@@ -199,6 +208,18 @@ describe('a list that offers to make a note', () => {
     await enter()
     expect(made).toEqual(['A new idea'])
   })
+
+  it("the command palette: no offer for a note's file name either, only for a name no note has", async () => {
+    api.list = WHOLE
+    const { CommandPalette } = await import('../../web/src/components/notes/CommandPalette')
+    await draw(CommandPalette, { onNavigate: () => {}, onCreate: () => {} })
+    await act(async () => { dom.window.dispatchEvent(Object.assign(new dom.window.Event('keydown'), { ctrlKey: true, key: 'k' })) })
+    for (const [name, offered] of [['rg-1', false], ['rose garden', false], ['Rose garden# tips', true]] as const) {
+      await type(name)
+      await pass(1_000)
+      expect(words().includes('Create note'), name).toBe(offered)
+    }
+  })
 })
 
 /** Each way to make a note for a name, by the function it is in, with how it knows that no note has it. */
@@ -211,6 +232,11 @@ const ENTRIES: Record<string, string> = {
   'pages/NotesPage.tsx handleQuickCreate: createNote': 'the palette asked; create-only, so a file with the name is never replaced',
   'pages/NotesPage.tsx handleNewNote: createNote': 'a new Untitled note: a free name, not one that was looked for',
   'popout/PopoutNote.tsx handleFollowLink: create': 'told by the followed link (mayCreate)',
+  'pages/NotesPage.tsx NotesPage: mayCreate': 'reads createPathsRef, which the entries above fill',
+  'popout/PopoutNote.tsx PopoutNote: mayCreate': "reads the window's own create=1, which a followed link gives",
+  'hooks/useNoteContent.ts useNoteContent: saveNoteContent': 'saves the open note; with no hash only a note that mayCreate said yes to, or one read as empty',
+  'components/notes/vault-raw-io.ts (module): saveNoteContent': 'saves the open note, by the hash of its own read',
+  'components/notes/departed-note-save.ts bring: saveNoteContent': 'saves words left behind in a note that was open, by the hash of its read',
   'hooks/useNoteGone.ts createOnce: createNote': 'the read of that very file said it is not there, or text is kept beside it; create-only',
 }
 
@@ -221,10 +247,14 @@ const OFFER_PROPS = new Set(['onCreateNew'])
 function makes(rel: string, source: string): string[] {
   const file = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest, true, rel.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
   const found = new Set<string>()
+  const renamed = new Map(file.statements.filter(ts.isImportDeclaration).flatMap((s) => {
+    const names = s.importClause?.namedBindings
+    return names && ts.isNamedImports(names) ? names.elements.filter((e) => e.propertyName).map((e) => [e.name.text, e.propertyName!.text] as [string, string]) : []
+  }))
   const around = (n: ts.Node): string => {
     for (let at = n.parent; at; at = at.parent) {
       if (ts.isFunctionDeclaration(at) && at.name) return at.name.text
-      if (ts.isVariableDeclaration(at) && at.initializer && /=>|function/.test(at.initializer.getText()) && at.name.getText() !== 'made') return at.name.getText()
+      if (ts.isVariableDeclaration(at) && at.initializer && /=>|function/.test(at.initializer.getText()) && ts.isIdentifier(at.name) && at.name.text !== 'made') return at.name.text
     }
     return '(module)'
   }
@@ -236,14 +266,16 @@ function makes(rel: string, source: string): string[] {
   const visit = (n: ts.Node): void => {
     if (ts.isCallExpression(n)) {
       const callee = n.expression.getText()
-      if (callee === 'createNote') found.add(`${rel} ${around(n)}: createNote`)
+      const maker = ts.isPropertyAccessExpression(n.expression) ? n.expression.name.text : renamed.get(callee) ?? callee
+      if (maker === 'createNote') found.add(`${rel} ${around(n)}: createNote`)
+      if (maker === 'saveNoteContent') found.add(`${rel} ${outermost(n)}: saveNoteContent`)
       if (/createPathsRef\.current\.add$/.test(callee)) found.add(`${rel} ${around(n)}: createPathsRef.add`)
       if (OFFER_PROPS.has(callee)) found.add(`${rel} ${outermost(n)}: ${callee}`)
       if (callee === 'onCreate' && rel.startsWith('components/notes/')) found.add(`${rel} ${outermost(n)}: onCreate`)
       if (/^api(Post|Put)/.test(callee) && /^['"`]\/api\/(v1\/notes|notes-v2\/content\/)['"`$]/.test(n.arguments[0]?.getText() ?? '') && rel !== 'api/notes-v2.ts') found.add(`${rel} ${around(n)}: ${callee}`)
       if (callee === 'openPopout' && n.arguments[0]?.getText() === "'note'" && /\bcreate\s*:/.test(n.arguments[1]?.getText() ?? '')) found.add(`${rel} ${around(n)}: create`)
     }
-    if (ts.isPropertyAssignment(n) && n.name.getText() === 'mayCreate' && n.initializer.kind === ts.SyntaxKind.TrueKeyword) found.add(`${rel} ${around(n)}: mayCreate`)
+    if ((ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) && n.name.getText() === 'mayCreate') found.add(`${rel} ${around(n)}: mayCreate`)
     ts.forEachChild(n, visit)
   }
   visit(file)
@@ -264,14 +296,22 @@ describe('every way to make a note for a name', () => {
     expect(all.sort(), 'a new way to make a note: go by resolveWikiLinkTarget (never by "the list does not have it"), then add it to ENTRIES').toEqual(Object.keys(ENTRIES).sort())
   })
 
-  it('no link that was found carries the right to be made', () => {
-    const found = makes('popout/New.tsx', "const open = (p: string) => { openPopout('note', { path: p, create: 1 }) }\nconst go = () => { void createNote('x.md') }")
-    expect(found, 'the scan sees a new one').toEqual(['popout/New.tsx open: create', 'popout/New.tsx go: createNote'])
+  it('is seen under each spelling the scan knows', () => {
+    const at = (source: string) => makes('popout/New.tsx', source)
+    expect(at("const open = (p: string) => { openPopout('note', { path: p, create: 1 }) }")).toEqual(['popout/New.tsx open: create'])
+    expect(at("const go = () => { void createNote('x.md') }")).toEqual(['popout/New.tsx go: createNote'])
+    expect(at("import { createNote as make } from '@/api/notes-v2'\nconst go = () => { void make('x.md') }")).toEqual(['popout/New.tsx go: createNote'])
+    expect(at("const go = () => { void api.createNote('x.md') }")).toEqual(['popout/New.tsx go: createNote'])
+    expect(at("function Go() { void saveNoteContent('x.md', '') }")).toEqual(['popout/New.tsx Go: saveNoteContent'])
+    for (const given of ['mayCreate', 'mayCreate: !found']) expect(at(`const go = (mayCreate: true) => { navigate('x.md', { ${given} }) }`)).toEqual(['popout/New.tsx go: mayCreate'])
   })
 
-  it('no place takes an empty lookup in the notes list for "no such note" by itself', () => {
-    // 'unresolved' is the one answer that means it, and only resolveWikiLinkTarget gives it.
-    const others = sources(WEB_SRC).filter((f) => /kind: 'unresolved'/.test(fs.readFileSync(f, 'utf8'))).map((f) => path.basename(f))
-    expect(others).toEqual(['resolve-wiki-link.ts'])
+  it('no place looks a name up in the notes list by itself: only resolveWikiLinkTarget knows whether the list is whole', () => {
+    // A note's title or name compared with the words asked for, in a file that holds the list.
+    const LOOKUP = /\.(some|find|every|findIndex)\(\s*\(?\w+\)?\s*=>[^;\n]*\.(title|name)\b[^;\n]*[!=]==/
+    expect('const exactTitleExists = notes.some((n) => (n.title || n.name).toLowerCase() === lower);', 'the palette had one').toMatch(LOOKUP)
+    const holds = sources(WEB_SRC).filter((f) => /\b(NotesList|NoteListItem|useNotesListCorpus|fetchNotesList)\b/.test(fs.readFileSync(f, 'utf8')))
+    expect(holds.length).toBeGreaterThan(5)
+    expect(holds.filter((f) => LOOKUP.test(fs.readFileSync(f, 'utf8'))).map((f) => path.basename(f))).toEqual([])
   })
 })

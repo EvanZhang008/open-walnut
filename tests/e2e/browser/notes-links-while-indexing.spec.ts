@@ -28,7 +28,7 @@ async function setUp(page: Page, request: APIRequestContext) {
   await expect.poll(async () => (await (await request.get('/api/notes-v2/list')).json()).notes.some((n: { title: string }) => n.title === title), { timeout: 20_000 }).toBe(true)
 
   const index = { building: true, lists: 0 }
-  await page.route('**/api/notes-v2/list', async (route) => {
+  await page.route('**/api/notes-v2/list*', async (route) => {
     index.lists += 1
     if (!index.building) return route.continue()
     const body = await (await route.fetch()).json() as { notes: Array<{ name: string; title: string; path: string }> }

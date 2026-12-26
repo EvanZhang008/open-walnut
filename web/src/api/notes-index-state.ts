@@ -58,10 +58,18 @@ export async function untilNextAsk(signal: AbortSignal, why: NotesNoAnswer = 'in
   });
 }
 
+/** Whether the same question may get another answer later: not after a 4xx, but for "too slow" and "too many". */
+export function mayAnswerLater(err: unknown): boolean {
+  const e = err as { name?: string; status?: unknown } | null;
+  const status = e?.name === 'ApiError' ? Number(e.status) : NaN;
+  return !(status >= 400 && status < 500) || status === 408 || status === 429;
+}
+
 /**
  * `ask`, asked again until it has an answer: the notes are being indexed, could not be (and may be
  * mended), or the server did not answer (it may be restarting). `onNoAnswer` runs each time, so the
- * place can say why. `signal` ends it (the words changed, the place closed); only then does it throw.
+ * place can say why. It throws when `signal` ends it (the words changed, the place closed), and for an
+ * answer that stays the same (mayAnswerLater).
  */
 export async function askUntilAnswered<T>(ask: () => Promise<T>, { signal, onNoAnswer }: { signal: AbortSignal; onNoAnswer?: (why: NotesNoAnswer, err: unknown) => void }): Promise<T> {
   for (;;) {
@@ -71,6 +79,7 @@ export async function askUntilAnswered<T>(ask: () => Promise<T>, { signal, onNoA
       if (signal.aborted) throw err;
       const why = notesNoAnswerOf(err);
       onNoAnswer?.(why, err);
+      if (!mayAnswerLater(err)) throw err;
       await untilNextAsk(signal, why);
       if (signal.aborted) throw err;
     }

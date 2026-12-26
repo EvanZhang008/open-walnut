@@ -42,8 +42,11 @@ function norm(s: string): string {
 
 export function resolveWikiLinkTarget(target: string, list: NotesList, moves: MoveMap | null = linkMoves): WikiLinkResolution {
   const whole = findTarget(target, list.notes, moves);
-  // `[[Note#Heading]]` leads to the note, as it is drawn; a name with a `#` of its own comes first.
-  const found = whole.kind === 'unresolved' && target.includes('#') ? findTarget(target.replace(/#.*$/, ''), list.notes, moves) : whole;
+  if (whole.kind !== 'unresolved') return whole;
+  // `[[Note#Heading]]` leads to the note. A name with a `#` of its own ("C# tips", "Bug #12") does not:
+  // no space stands beside a heading's `#`, and what is before it is a note.
+  const noteOf = /^(.*?\S)#\S/.exec(target.trim())?.[1];
+  const found = noteOf ? findTarget(noteOf, list.notes, moves) : whole;
   return found.kind === 'unresolved' && list.unfinished ? { kind: 'unknown' } : found;
 }
 

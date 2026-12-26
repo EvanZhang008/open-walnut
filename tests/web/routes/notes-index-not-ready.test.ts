@@ -397,7 +397,7 @@ describe('reads while the notes index is being built', () => {
     laterThanTheRetryPause()
     const told = tellings()
     // The page's own list is enough to try it again, and the pages are told that it opened.
-    expect((await getJson('/api/notes-v2/list')).body).not.toHaveProperty('unfinished')
+    expect((await getJson('/api/notes-v2/list')).body.unfinished, 'as after every start').toBe('scanning')
     bus.unsubscribe('web-ui')
     expect(told).toHaveLength(1)
     expect((await getJson('/api/notes-v2/tags')).body.tags).toEqual([{ tag: 'plants', count: 1 }])

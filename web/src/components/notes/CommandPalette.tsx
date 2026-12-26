@@ -23,6 +23,7 @@ import { useState, useEffect, useRef, useCallback, useMemo, type ReactNode } fro
 import { stableHtml } from '@/hooks/useStableHtml';
 import { createPortal } from 'react-dom';
 import { searchNotesHybrid } from '@/api/notes-v2';
+import { resolveWikiLinkTarget } from './wiki-link/resolve-wiki-link';
 import { notesListCorpus, useNotesListCorpus } from '@/stores/notes-corpus-store';
 import type { NoteListItem, SearchResult, MatchType } from '@/api/notes-v2';
 import { askUntilAnswered, type NotesNoAnswer } from '@/api/notes-index-state';
@@ -220,6 +221,9 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
     return () => { clearTimeout(t); ctrl.abort(); };
   }, [query, open]);
 
+  // Whether the words may name a new note: no note has them as its title or its file's name.
+  const mayMake = !!query.trim() && resolveWikiLinkTarget(query, list).kind === 'unresolved';
+
   // ── Build the unified row list (jump on empty, hybrid + capture on query) ──
   const rows = useMemo<PaletteRow[]>(() => {
     const q = query.trim();
@@ -253,18 +257,15 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
       headingMatch: r.headingMatch,
       matchType: r.matchType,
     }));
-    const lower = q.toLowerCase();
-    const exactTitleExists = notes.some((n) => (n.title || n.name).toLowerCase() === lower);
     // Capture row only once the search has settled OR below existing results —
     // never as a lone "Create note" flash while the first fetch is in flight, nor when the search has
-    // no answer (the notes are being indexed, could not be, or nothing came back), nor while the list of
-    // titles is one made without them: the note may be there.
-    const showCreate = !exactTitleExists && !noAnswer && !list.unfinished && (!searching || results.length > 0);
+    // no answer (the notes are being indexed, could not be, or nothing came back): the note may be there.
+    const showCreate = mayMake && !noAnswer && (!searching || results.length > 0);
     const captureRows: PaletteRow[] = showCreate
       ? [{ kind: 'create' as const, title: q }]
       : [];
     return [...searchRows, ...captureRows];
-  }, [query, notes, list.unfinished, results, searching, noAnswer]);
+  }, [query, notes, mayMake, results, searching, noAnswer]);
 
   // Reset selection when the row set changes.
   useEffect(() => { setSelectedIdx(0); }, [rows.length, query]);
@@ -325,7 +326,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
       // no-op (results may be about to land; don't create a note by surprise), and so it is when the
       // search has no answer: the note may be there.
       if (rows.length === 0) {
-        if (!searching && !noAnswer && !list.unfinished && query.trim()) runRow({ kind: 'create', title: query.trim() });
+        if (!searching && !noAnswer && mayMake) runRow({ kind: 'create', title: query.trim() });
         return;
       }
       runRow(rows[selectedIdx]);
@@ -338,12 +339,14 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
       e.preventDefault();
       setSelectedIdx((i) => Math.max(i - 1, 0));
     }
-  }, [rows, selectedIdx, query, searching, noAnswer, list.unfinished, close, runRow, onCreate]);
+  }, [rows, selectedIdx, query, searching, noAnswer, mayMake, close, runRow, onCreate]);
 
   if (!open) return null;
 
   const q = query.trim();
   const showHint = q.length > 0;
+  // With no hit either, a list that cannot say "no such note" is said in place of "no notes match".
+  const why = q ? noAnswer ?? (rows.length === 0 && !searching ? list.unfinished : null) : null;
 
   return createPortal(
     <div className="notes-cmdk-overlay wn-scrim" onMouseDown={close} role="dialog" aria-modal="true" aria-label="Notes command palette">
@@ -375,8 +378,8 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
         )}
 
         <div className="notes-cmdk-list" ref={listRef}>
-          {q && noAnswer && <NotesNoAnswerRow why={noAnswer} />}
-          {rows.length === 0 && !searching && !(q && noAnswer) && (
+          {why && <NotesNoAnswerRow why={why} />}
+          {rows.length === 0 && !searching && !why && (
             q
               ? <EmptyState size="row" title={<>No notes match “{q}”</>} hint={<>Press <kbd className="wn-key">↵</kbd> to create <strong>{q}</strong>.</>} />
               : <EmptyState size="row" title="No notes yet" hint={<span className="wn-keyboard-only">Press <kbd className="wn-key">⌘↵</kbd> for a blank note.</span>} />

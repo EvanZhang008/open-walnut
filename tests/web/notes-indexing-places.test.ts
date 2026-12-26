@@ -20,18 +20,21 @@ vi.mock('../../web/src/api/client', async (orig) => {
   const real = await orig<typeof import('../../web/src/api/client')>()
   const apiGet = async (path: string, params?: Record<string, string>, opts?: { signal?: AbortSignal }): Promise<unknown> => {
     if (path === '/api/mention-sources') return { sources: [{ id: 'notes', label: 'Notes', lane: 'top', minChars: 0, order: 1, keywords: ['notes'] }] }
-    if (path === '/api/notes-v2/list') return { notes: [] }
+    if (path === '/api/mention-sources/mail/search') { server.asked.push({ path, at: Date.now() }); return { items: [], error: 'timeout' } }
     if (!/notes/.test(path)) return { results: [], tasks: [], items: [], entries: [] }
     server.asked.push({ path, at: Date.now(), signal: opts?.signal })
     if (server.hang) await new Promise((_, reject) => opts?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))
     // The build ended just before the second of the two first asks: that one has the full answer.
     if (server.full && params?.mode === 'hybrid') return { results: [NOTE, BY_MEANING] }
-    const picker = path.startsWith('/api/mention-sources/')
+    const picker = path.startsWith('/api/mention-sources/') && server.index !== 'refused'
     if (server.index === 'whole') {
-      return { results: [NOTE], backlinks: Array.from({ length: server.backlinks }, (_, i) => ({ ...NOTE, path: `garden/roses-${i}.md` })), tags: [{ tag: 'plants', count: 1 }], items: [{ ref: NOTE.path, title: 'roses', kind: 'note' }] }
+      return { notes: [NOTE], results: [NOTE], backlinks: Array.from({ length: server.backlinks }, (_, i) => ({ ...NOTE, path: `garden/roses-${i}.md` })), tags: [{ tag: 'plants', count: 1 }], items: [{ ref: NOTE.path, title: 'roses', kind: 'note' }] }
     }
+    // The list is made from the files while a build runs, or after one failed.
+    if (path === '/api/notes-v2/list' && server.index !== 'no answer') return { notes: [], unfinished: server.index === 'building' ? 'indexing' : 'index_failed' }
     if (picker && server.index !== 'no answer') return { items: [], error: server.index === 'building' ? 'indexing' : 'failed' }
     if (picker) return { items: [], error: 'timeout' }
+    if (server.index === 'refused') throw new real.ApiError(400, 'Bad request', { error: 'Bad request' })
     if (server.index === 'no answer') throw new real.ApiError(500, 'Internal server error', { error: 'Internal server error' })
     const code = server.index === 'building' ? 'notes_index_building' : 'notes_index_failed'
     throw new real.ApiError(503, code, { error: code, code })
@@ -262,6 +265,51 @@ for (const [name, place] of Object.entries(PLACES)) {
     })
   })
 }
+
+it('the notes list a [[link]] is looked up in is asked for again by itself after its request failed', async () => {
+  for (const over of [async () => act(async () => socket.back()), () => pass(30_000)]) {
+    server.index = 'no answer'
+    root ??= createRoot(host)
+    const { useNotesListCorpus } = await import('../../web/src/stores/notes-corpus-store')
+    const List = () => { const list = useNotesListCorpus(true); return createElement('p', null, `${list.notes.length} notes, ${list.unfinished ?? 'whole'}`) }
+    await draw(List, {})
+    await pass(1_000)
+    expect(words()).toBe('0 notes, indexing')
+    server.index = 'whole'
+    await over()
+    await pass(100)
+    expect(words()).toBe('1 notes, whole')
+    await close()
+    vi.resetModules()
+  }
+})
+
+it('another "@" source that failed is asked again by the next keystroke only', async () => {
+  server.index = 'whole'
+  const { useSourceSearch } = await import('../../web/src/stores/source-search')
+  const Mail = () => createElement('p', null, useSourceSearch(['mail'], 'roses', 6).answers.get('mail')?.error ?? 'nothing yet')
+  await draw(Mail, {})
+  await pass(5_000)
+  expect(words()).toBe('timeout')
+  await pass(120_000)
+  await act(async () => socket.back())
+  await pass(1_000)
+  expect(asksOf('/api/mention-sources/mail/search')).toHaveLength(1)
+})
+
+it('a refusal that stays the same is not asked again', async () => {
+  server.index = 'refused'
+  for (const open of [PLACES['the notes page search']!.open, PLACES['the backlinks of an open note']!.open, () => openPicker('roses')]) {
+    root ??= createRoot(host)
+    await open()
+    await pass(5_000)
+    const before = server.asked.length
+    await pass(120_000)
+    expect(server.asked.length).toBe(before)
+    await close()
+    vi.resetModules()
+  }
+})
 
 it('the backlinks of a note opened in the middle of a merge of ids are asked for again once it is done', async () => {
   server.index = 'whole'

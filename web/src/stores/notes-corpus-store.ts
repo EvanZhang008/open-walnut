@@ -20,18 +20,24 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { wsClient } from '@/api/ws';
 import { askUntilAnswered } from '@/api/notes-index-state';
-import { fetchNotesList, fetchTags, type NotesList, type TagCount } from '@/api/notes-v2';
+import { fetchNotesList, fetchTags, type CorpusFetchOptions, type NotesList, type NotesListFetchOptions, type TagCount } from '@/api/notes-v2';
 
 /** A save's index reconcile lands ~300 ms after the `notes:updated` event; wait it out, and coalesce autosave bursts. */
 const UPDATED_REFRESH_DEBOUNCE_MS = 1500;
 
-class Corpus<T> {
+class Corpus<T, O extends CorpusFetchOptions = CorpusFetchOptions> {
   private value: T | null = null;
   private inflight: Promise<T> | null = null;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly listeners = new Set<() => void>();
+  /** Someone asked for it, though it may have had no answer. */
+  private wanted = false;
+  /** A refresh had no answer yet: the value held may be an old one. */
+  private stale = false;
+  private renewing: AbortController | null = null;
+  private unanswered: O | null = null;
 
-  constructor(private readonly load: (opts?: { priority?: 'low' }) => Promise<T>) {}
+  constructor(private readonly load: (opts?: O) => Promise<T>) {}
 
   subscribe = (fn: () => void): (() => void) => {
     this.listeners.add(fn);
@@ -40,38 +46,57 @@ class Corpus<T> {
 
   get = (): T | null => this.value;
 
-  /** Someone asked for it, though it may have had no answer. */
-  private wanted = false;
-
   /** Fetch once; later calls return the cached value without a request. */
-  ensure(opts?: { priority?: 'low' }): Promise<T> {
-    if (this.value) return Promise.resolve(this.value);
+  ensure(opts?: O): Promise<T> {
+    if (this.value && !this.stale) return Promise.resolve(this.value);
     return this.refetch(opts);
   }
 
   /** Re-fetch now (single-flight), keeping the old value visible until the new one lands. */
-  refetch(opts?: { priority?: 'low' }): Promise<T> {
+  refetch(opts?: O): Promise<T> {
     this.wanted = true;
     if (this.inflight) return this.inflight;
-    this.inflight = this.load(opts)
+    const mine = this.load(opts)
       .then((v) => {
+        if (this.inflight !== mine) return v; // reset meanwhile
         this.value = v;
+        this.stale = false;
         this.notify();
         return v;
       })
-      .finally(() => { this.inflight = null; });
-    return this.inflight;
+      .finally(() => { if (this.inflight === mine) this.inflight = null; });
+    this.inflight = mine;
+    return mine;
   }
 
-  /** Refresh a little later, coalescing a burst of change events into one request. */
+  /**
+   * A new value now: past a request already out, which may have been answered before the change, and
+   * asked again until it is answered for as long as anyone reads it.
+   */
+  renew(opts?: O): void {
+    this.renewing?.abort();
+    const ac = this.renewing = new AbortController();
+    // What a renewal not answered yet was asked with still holds (a pressed link's scan).
+    const all = this.unanswered = { ...this.unanswered, ...opts } as O;
+    this.stale = this.value !== null;
+    let first = true;
+    const ask = async (): Promise<T> => {
+      if (first) await this.inflight?.catch(() => {});
+      else if (!this.listeners.size) ac.abort(); // the next reader asks (stale)
+      first = false;
+      if (ac.signal.aborted) throw new DOMException('no longer wanted', 'AbortError');
+      return this.refetch(all);
+    };
+    void askUntilAnswered(ask, { signal: ac.signal }).then(() => { if (this.renewing === ac) this.unanswered = null; }).catch(() => {});
+  }
+
+  /** Renew a little later, coalescing a burst of change events into one request. */
   scheduleRefresh(delayMs: number): void {
     if (!this.wanted) return; // nobody has asked yet; the first reader fetches fresh
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
     this.refreshTimer = setTimeout(() => {
       this.refreshTimer = null;
-      const again = () => this.refetch({ priority: 'low' });
-      // A request already out may have been answered before the change: another follows it.
-      void (this.inflight ? this.inflight.then(again, again) : again()).catch(() => {});
+      this.renew({ priority: 'low' } as O);
     }, delayMs);
   }
 
@@ -91,7 +116,9 @@ class Corpus<T> {
   /** Test hook: forget everything. */
   reset(): void {
     this.value = null;
-    this.wanted = false;
+    this.wanted = this.stale = false;
+    this.renewing?.abort();
+    this.unanswered = null;
     this.lastRecheck = 0;
     this.inflight = null;
     if (this.refreshTimer) { clearTimeout(this.refreshTimer); this.refreshTimer = null; }
@@ -103,7 +130,7 @@ class Corpus<T> {
   }
 }
 
-export const notesListCorpus = new Corpus<NotesList>((opts) => fetchNotesList(opts));
+export const notesListCorpus = new Corpus<NotesList, NotesListFetchOptions>((opts) => fetchNotesList(opts));
 export const noteTagsCorpus = new Corpus<TagCount[]>((opts) => fetchTags(opts));
 
 let wired = false;
@@ -142,9 +169,11 @@ const EMPTY_TAGS: TagCount[] = [];
 export function useNotesListCorpus(enabled: boolean): NotesList {
   const value = useSyncExternalStore(notesListCorpus.subscribe, notesListCorpus.get, notesListCorpus.get);
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) return undefined;
     wireNotesCorpusEvents();
-    void notesListCorpus.ensure().catch(() => {});
+    const ac = new AbortController();
+    void askUntilAnswered(() => notesListCorpus.ensure(), { signal: ac.signal }).catch(() => {});
+    return () => ac.abort();
   }, [enabled]);
   return value ?? NO_NOTES_LIST_YET;
 }

@@ -18,9 +18,12 @@ const ws = {
   setState(s: 'connected' | 'disconnected') { this.state = s; for (const cb of this.conn) cb(s) },
 }
 vi.mock('@/api/ws', () => ({ wsClient: ws }))
+vi.stubGlobal('document', { visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} })
 
+const A = { notes: [{ path: 'a.md', name: 'a' }], unfinished: null }
+const B = { notes: [{ path: 'b.md', name: 'b' }], unfinished: null }
 const api = {
-  fetchNotesList: vi.fn(async (_opts?: unknown) => [{ path: 'a.md', name: 'a' }]),
+  fetchNotesList: vi.fn(async (_opts?: unknown) => A),
   fetchTags: vi.fn(async (_opts?: unknown) => [{ tag: 'x', count: 1 }]),
 }
 vi.mock('@/api/notes-v2', () => api)
@@ -42,7 +45,7 @@ describe('notes corpus store', () => {
     await store.notesListCorpus.ensure()
     await Promise.all([store.notesListCorpus.ensure(), store.notesListCorpus.ensure()])
     expect(api.fetchNotesList).toHaveBeenCalledTimes(1)
-    expect(store.notesListCorpus.get()).toEqual([{ path: 'a.md', name: 'a' }])
+    expect(store.notesListCorpus.get()).toEqual(A)
   })
 
   it('concurrent first readers share one request', async () => {
@@ -104,14 +107,15 @@ describe('notes corpus store', () => {
     let resolve!: (v: unknown) => void
     api.fetchNotesList.mockImplementationOnce(() => new Promise((r) => { resolve = r }) as never)
     const seen: unknown[] = []
-    store.notesListCorpus.subscribe(() => seen.push(store.notesListCorpus.get()))
+    const stopReading = store.notesListCorpus.subscribe(() => seen.push(store.notesListCorpus.get()))
     ws.emit('notes:updated', {})
     await vi.advanceTimersByTimeAsync(1600)
-    expect(store.notesListCorpus.get()).toEqual([{ path: 'a.md', name: 'a' }])
-    resolve([{ path: 'b.md', name: 'b' }])
+    expect(store.notesListCorpus.get()).toEqual(A)
+    resolve(B)
     await vi.advanceTimersByTimeAsync(0)
-    expect(store.notesListCorpus.get()).toEqual([{ path: 'b.md', name: 'b' }])
-    expect(seen).toEqual([[{ path: 'b.md', name: 'b' }]])
+    expect(store.notesListCorpus.get()).toEqual(B)
+    expect(seen).toEqual([B])
+    stopReading()
   })
 
   it('a reconnect refreshes what someone holds, since events were missed', async () => {
@@ -136,10 +140,10 @@ describe('notes corpus store', () => {
     ws.emit('notes:index-ready')
     await vi.advanceTimersByTimeAsync(0)
     expect(api.fetchTags).toHaveBeenCalledTimes(1)
-    early([{ path: 'from-the-files.md', name: 'from-the-files' }])
+    early({ ...A, unfinished: 'indexing' })
     await first
     await vi.advanceTimersByTimeAsync(0)
-    expect(store.notesListCorpus.get()).toEqual([{ path: 'a.md', name: 'a' }])
+    expect(store.notesListCorpus.get()).toEqual(A)
   })
 
   it('a reader whose first request failed gets the list after a reconnect', async () => {
@@ -149,7 +153,49 @@ describe('notes corpus store', () => {
     ws.setState('disconnected')
     ws.setState('connected')
     await vi.advanceTimersByTimeAsync(0)
-    expect(store.notesListCorpus.get()).toEqual([{ path: 'a.md', name: 'a' }])
+    expect(store.notesListCorpus.get()).toEqual(A)
+  })
+
+  const failOnce = () => api.fetchNotesList.mockImplementationOnce(async () => { throw new TypeError('no connection') })
+  it('a refresh that failed is asked again by itself while someone reads the list, else by the next reader', async () => {
+    store.wireNotesCorpusEvents()
+    await store.notesListCorpus.ensure()
+    const stopReading = store.notesListCorpus.subscribe(() => {})
+    api.fetchNotesList.mockClear()
+    failOnce()
+    api.fetchNotesList.mockImplementationOnce(async () => B)
+    ws.emit('notes:index-ready')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.notesListCorpus.get(), 'the old list meanwhile').toEqual(A)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(store.notesListCorpus.get()).toEqual(B)
+
+    stopReading()
+    failOnce()
+    ws.emit('notes:index-ready')
+    await vi.advanceTimersByTimeAsync(0)
+    api.fetchNotesList.mockClear()
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(api.fetchNotesList, 'nobody reads it').not.toHaveBeenCalled()
+    await store.notesListCorpus.ensure()
+    expect(store.notesListCorpus.get()).toEqual(A)
+  })
+
+  it('a pressed link asks for the list after the scan, and a refresh meanwhile does not lose that', async () => {
+    store.wireNotesCorpusEvents()
+    let early!: (v: unknown) => void
+    api.fetchNotesList.mockImplementationOnce(() => new Promise((r) => { early = r }) as never)
+    void store.notesListCorpus.ensure()
+    store.notesListCorpus.renew({ scanned: true })
+    ws.emit('notes:index-ready')
+    await vi.advanceTimersByTimeAsync(0)
+    early({ ...A, unfinished: 'indexing' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(api.fetchNotesList.mock.calls.at(-1)![0]).toMatchObject({ scanned: true })
+    expect(store.notesListCorpus.get()).toEqual(A)
+    ws.emit('notes:index-ready')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(api.fetchNotesList.mock.calls.at(-1)![0], 'answered: the next one is an ordinary one').toEqual({ priority: 'low' })
   })
 
   it('prefetch warms both at low priority and is a no-op once warm', async () => {

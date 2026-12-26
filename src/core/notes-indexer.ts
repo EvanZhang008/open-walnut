@@ -468,6 +468,7 @@ async function drainQueue(): Promise<void> {
         })
       }
     }
+    if (scanLeftToQueue && dirtyPaths.size === 0 && !stopped) tellOfScan()
   } finally {
     draining = false
   }
@@ -530,8 +531,15 @@ export function isRebuilding(): boolean {
  */
 let structureBuild: Promise<void> | null = null
 let buildFailure: { error: Error; at: number } | null = null
-/** A failed build is tried again by a read, at most this often: each try clears the index and reads the vault. */
+/** Builds that failed one after the other, since the last whole one or one that was asked for. */
+let failedBuilds = 0
+/**
+ * A failed build is tried again by a read, no sooner than this: each try clears the index and reads the
+ * vault, and an open page keeps asking. So the pause doubles while the cause lasts (a full disk).
+ */
 const BUILD_RETRY_MS = 10_000
+const BUILD_RETRY_MAX_MS = 10 * 60_000
+const buildRetryPause = (): number => Math.min(BUILD_RETRY_MS * 2 ** Math.max(0, failedBuilds - 1), BUILD_RETRY_MAX_MS)
 
 /**
  * Whether the index holds none of the notes, or some: a build runs that has yet to write every note
@@ -558,8 +566,8 @@ export function notesIndexBuildFailure(): Error | null {
  * waits for its end. Nothing a build itself calls may ask here.
  */
 export async function notesIndexBuilt(waitUntil = 0): Promise<void> {
-  if (buildFailure && !structureBuild && !stopped && Date.now() - buildFailure.at >= BUILD_RETRY_MS) {
-    void rebuildIndex().catch(() => { /* kept in buildFailure */ })
+  if (buildFailure && !structureBuild && !stopped && Date.now() - buildFailure.at >= buildRetryPause()) {
+    void rebuildIndex({ retry: true }).catch(() => { /* kept in buildFailure */ })
   }
   while (structureBuild) {
     if (waitUntil === Infinity) { await structureBuild; continue }
@@ -575,6 +583,8 @@ export async function notesIndexBuilt(waitUntil = 0): Promise<void> {
 }
 
 export interface RebuildIndexOptions {
+  /** A failed build's own next try: the pause before the one after it keeps growing. */
+  retry?: boolean
   /** Recompute every note vector even when its content hash is unchanged. */
   forceSemantic?: boolean
   /** Surface semantic failures to callers that need a hard answer (strict rebuild). */
@@ -779,6 +789,8 @@ async function performRebuild(options: RebuildIndexOptions): Promise<void> {
     setIndexMeta('last_full_rebuild', new Date().toISOString())
     setIndexMeta(REBUILD_UNFINISHED_META, '0')
     whole = true
+    failedBuilds = 0
+    firstScanDue = scanLeftToQueue = false // the build read every file itself
     structureEnded()
     announceNotesIndexReady()
     try {
@@ -795,7 +807,10 @@ async function performRebuild(options: RebuildIndexOptions): Promise<void> {
     })
   } catch (err) {
     // A failed search pass (strictSemantic) comes after the notes are written: the index is whole.
-    if (!whole) buildFailure = { error: err instanceof Error ? err : new Error(String(err)), at: Date.now() }
+    if (!whole) {
+      buildFailure = { error: err instanceof Error ? err : new Error(String(err)), at: Date.now() }
+      failedBuilds += 1
+    }
     throw err
   } finally {
     // Cut short by the stop: whoever waits is told so, never handed the notes written so far.
@@ -814,6 +829,7 @@ export function rebuildIndex(options: RebuildIndexOptions = {}): Promise<void> {
       : rebuildPromise
   }
   if (stopped) return Promise.resolve()
+  if (!options.retry) failedBuilds = 0
 
   rebuildPromise = track(performRebuild(options)).finally(() => {
     rebuildPromise = null
@@ -848,7 +864,43 @@ export const DRIFT_SCAN_DELAY_MS = 30_000
 /** A drift scan's answer: `skipped` when the index's list could not be read this round (notes-index.ts scanOffLoop). */
 export interface DriftScanResult { changed: number; deleted: number; skipped?: true }
 
-export async function scanForDrift(): Promise<DriftScanResult> {
+let driftScan: Promise<DriftScanResult> | null = null
+/**
+ * The start's first scan has yet to end: a note written while the server was down is on disk and in no
+ * row, so a note the index lacks may be there all the same.
+ */
+let firstScanDue = false
+export const notesFirstScanDue = (): boolean => firstScanDue
+/** The scan found changed files while the queue was held (withIndexQueueHeld): the queue takes them, and tells the pages. */
+let scanLeftToQueue = false
+
+/** One scan at a time: a second caller gets the one that runs. */
+export function scanForDrift(): Promise<DriftScanResult> {
+  driftScan ??= scanThenTell().finally(() => { driftScan = null })
+  return driftScan
+}
+
+/** The start's first scan now, for someone who waits for it; nothing once it has ended. */
+export async function firstScanNow(): Promise<void> {
+  if (firstScanDue && !stopped) await track(scanForDrift())
+}
+
+/** The scan, and then word of it to the open pages: always after the first, else when it changed something. */
+async function scanThenTell(): Promise<DriftScanResult> {
+  const result = await scanFiles()
+  // Not read, or cut short: by a stop, or by a rebuild, which tells the pages itself.
+  if (result.skipped || stopped || rebuilding || scanLeftToQueue) return result
+  if (firstScanDue || result.changed > 0 || result.deleted > 0) tellOfScan()
+  return result
+}
+
+function tellOfScan(): void {
+  firstScanDue = false
+  scanLeftToQueue = false
+  announceNotesIndexReady()
+}
+
+async function scanFiles(): Promise<DriftScanResult> {
   const startedAt = Date.now()
   const meta = await listNoteSyncMeta()
   // Not read this round (said there): nothing is reconciled or deleted for an answer it did not get.
@@ -879,7 +931,7 @@ export async function scanForDrift(): Promise<DriftScanResult> {
     }
     // New file or stat drift → normal reconcile. A hash-skip (mtime-only touch)
     // returns null and refreshes the stat columns — not counted as a change.
-    if (queueHolds > 0) { scheduleNotesIndexUpdate(relPath); continue }
+    if (queueHolds > 0) { scanLeftToQueue = true; scheduleNotesIndexUpdate(relPath); continue }
     try {
       const id = await takeChanged(relPath)
       if (id) changed++
@@ -946,6 +998,7 @@ export async function initNotesIndex(): Promise<void> {
   const stale = persisted !== null && persisted < NOTES_INDEX_SCHEMA_VERSION
   // A build the last process did not finish left some of the notes: built again, not taken as whole.
   const unfinished = getIndexMeta(REBUILD_UNFINISHED_META) === '1'
+  firstScanDue = scanLeftToQueue = false
   if (stale || unfinished || !hasNotes()) {
     // Off-loop: don't await — boot proceeds, the index builds in background, and
     // whoever reads it meanwhile is told so (notesIndexBuilt).
@@ -956,12 +1009,13 @@ export async function initNotesIndex(): Promise<void> {
     })
   } else {
     buildFailure = null // of an index this one took the place of
+    firstScanDue = true
     // Deferred, off-loop drift scan. Boot never waits on it. The delay is a
     // COURTESY (skip the startup burst), not the safety mechanism — safety is
     // the time-budget yield inside the scan itself, which caps continuous loop
     // occupancy at DRIFT_SLICE_MS whenever it runs, busy or not.
     const timer = setTimeout(() => {
-      if (stopped) return
+      if (stopped || !firstScanDue) return // someone asked for it before (firstScanNow)
       void scanForDriftUntilRead().catch((err) => {
         log.memory.warn('notes-index: drift scan failed', {
           error: err instanceof Error ? err.message : String(err),

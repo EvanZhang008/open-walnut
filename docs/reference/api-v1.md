@@ -5697,12 +5697,12 @@ usual (absent → `general`).
   boxes (projection file). `GET /api/v1/sessions/summaries?limit=10` →
   `{ "summaries" }` — parsed session summary markdown (Class A, git-synced).
 - `GET /api/v1/notes/list` → `{ "notes": [{ id, title, path, name }] }` —
-  flat list for `[[` autocomplete. While the notes are being indexed, or could
-  not be, it is made from the files and says so with `"unfinished": "indexing" |
-  "index_failed"`: a title is then a file's name, so a title it lacks may still
-  be a note's (never make one by it). `POST /api/v1/notes/tags/rename` body `{ "from", "to" }` →
-  `{ "ok", "updated" }` — targeted rewrite of carrying notes (frontmatter +
-  inline). Class A.
+  flat list for `[[` autocomplete. `"unfinished"` is there while a note it
+  lacks may still exist (never make one by it): `"indexing"` | `"index_failed"`,
+  the list is made from the files and a title is a file's name; `"scanning"`,
+  the server has yet to look for files changed while it was down. `POST
+  /api/v1/notes/tags/rename` body `{ "from", "to" }` → `{ "ok", "updated" }` —
+  targeted rewrite of carrying notes (frontmatter + inline). Class A.
 - `GET /api/v1/notes/resolve?ref=` → `{ "id", "path", "title", "matchedBy":
   "id" | "path" | "name" }` — one note REFERENCE to its vault path. `ref`
   accepts a frontmatter id (`n_…`, the first field of every notes-search hit),

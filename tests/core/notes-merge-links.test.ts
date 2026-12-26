@@ -102,8 +102,9 @@ describe('a file that changes while every link is resolved', () => {
       await saveDiary('Tuesday')
       await untilTaken(() => rowsUnder('second') === PAIRS)
     }
-    expect(await mergeDivergentIds()).toMatchObject({ groups: PAIRS })
-    bus.unsubscribe('web-ui')
+    try {
+      expect(await mergeDivergentIds()).toMatchObject({ groups: PAIRS })
+    } finally { bus.unsubscribe('web-ui') }
     expect(ran).toBe(true)
     expect(told, 'told once, with every link').toEqual([whole])
     expect(links()).toEqual(whole)

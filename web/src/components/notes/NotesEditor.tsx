@@ -91,6 +91,8 @@ interface NotesEditorProps {
   wikiLinkNotes?: NotesList;
   /** A link was drawn as missing: the owner of the notes list may look again (it can lag a bulk write). */
   onWikiLinkMissing?: () => void;
+  /** A link was pressed that the notes list cannot answer for: its owner gets one that can, now. */
+  onWikiLinkUnknown?: () => void;
   /** Called when a wiki link is clicked */
   onWikiLinkClick?: FollowLink;
   /**
@@ -227,7 +229,7 @@ function isUrl(text: string): boolean {
 /** An empty note's prompt: start writing, nothing about formats (plain text is fine; 2026-11-21 words audit). */
 export const NOTES_PLACEHOLDER = 'Start writing…';
 
-export function NotesEditor({ content, readOnly = false, onDirty, placeholder, className, autoFocus, findLabel = 'Find in document', tasks, focusedTaskId, enableWikiLinks, wikiLinkNotes, onWikiLinkMissing, onWikiLinkClick, enableBlockTools, onAskSelection, onAskHere, onComment, noDragEdits = false, tagSuggestions, attachmentNotePath, noImages = false, imageBaseDir, imageHost, imageVersion, onEditorReady, dictation = true }: NotesEditorProps) {
+export function NotesEditor({ content, readOnly = false, onDirty, placeholder, className, autoFocus, findLabel = 'Find in document', tasks, focusedTaskId, enableWikiLinks, wikiLinkNotes, onWikiLinkMissing, onWikiLinkUnknown, onWikiLinkClick, enableBlockTools, onAskSelection, onAskHere, onComment, noDragEdits = false, tagSuggestions, attachmentNotePath, noImages = false, imageBaseDir, imageHost, imageVersion, onEditorReady, dictation = true }: NotesEditorProps) {
   const isExternalUpdate = useRef(false);
   const editorRef = useRef<Editor | null>(null);
   /**
@@ -261,7 +263,7 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
     list: notesList,
     navigate: onWikiLinkClick,
     onAmbiguous: useCallback((target: string, candidates: NoteListItem[]) => setDisambig({ target, candidates }), []),
-    onUnknown: onWikiLinkMissing,
+    onUnknown: onWikiLinkUnknown,
   });
 
   // A link whose note is not in the vault is drawn as missing. Unknown (null) while the notes list

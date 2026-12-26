@@ -53,6 +53,8 @@ import {
   isRebuilding,
   notesIndexUnfinished,
   announceNotesIndexReady,
+  firstScanNow,
+  notesFirstScanDue,
   notesIndexBuildFailure,
   notesIndexBuilt,
   stopNotesIndexer,
@@ -1884,22 +1886,27 @@ export interface NotesFlatList {
   notes: Array<{ id: string; title: string; path: string; name: string; locked?: true; hidden?: true }>
   moves: MoveMap | null
   /**
-   * The list was made from the files, for the index is being built or could not be: a title here is a
-   * file's name, so a note this list does not have by its title may still be there. Nothing may be
-   * drawn as missing, or made, for what such a list lacks (`notes:index-ready` says when to ask again).
+   * A note this list does not have may still be there. `indexing`, `index_failed`: the list was made
+   * from the files, for the index is being built or could not be, and a title here is a file's name.
+   * `scanning`: it is the index's, but the start's scan for what changed while the server was down has
+   * yet to end. Nothing may be drawn as missing, or made, for what such a list lacks
+   * (`notes:index-ready` says when to ask again).
    */
-  unfinished?: 'indexing' | 'index_failed'
+  unfinished?: 'indexing' | 'index_failed' | 'scanning'
 }
 
 /**
  * Flat note list with ids (feeds [[ authoring / autocomplete). Shared by
  * GET /api/notes-v2/list and GET /api/v1/notes/list.
  */
-export async function listNotesFlat(): Promise<NotesFlatList> {
+export async function listNotesFlat({ scanned = false }: { scanned?: boolean } = {}): Promise<NotesFlatList> {
   // While a build runs, or after one failed, the index holds none of the notes, or some: every
   // note comes from the files. Asked as every read is, so a failed build is tried again.
   const why = await notesIndexReady().then(() => null, (err: unknown) => (isNotesIndexBuilding(err) ? 'indexing' as const : 'index_failed' as const))
   await ensureNotesDir()
+  if (scanned && !why) await firstScanNow()
+  // Asked before the rows are read: the scan may end while they are.
+  const scanning = notesFirstScanDue()
   const rows = why ? [] : await listNotes()
   // The one tree's map: a client that resolves path-form links itself follows an old path with it.
   const moves = noteMoves()
@@ -1916,6 +1923,7 @@ export async function listNotesFlat(): Promise<NotesFlatList> {
         ...(r.locked ? { locked: true as const } : {}),
         ...(r.hidden ? { hidden: true as const } : {}),
       })),
+      ...(scanning ? { unfinished: 'scanning' as const } : {}),
     }
   }
   // Index still being built (or an empty vault): fall back to a file walk so
@@ -1928,7 +1936,7 @@ export async function listNotesFlat(): Promise<NotesFlatList> {
       const name = path.basename(relPath, '.md')
       return { id: '', title: name, path: relPath, name }
     }),
-    ...(unfinished ? { unfinished } : {}),
+    ...(unfinished ?? (scanning ? 'scanning' as const : null) ? { unfinished: unfinished ?? 'scanning' as const } : {}),
   }
 }
 
@@ -1986,9 +1994,10 @@ export async function resolveNoteRef(
 }
 
 // GET /api/notes-v2/list — flat note list. Now returns id per note (feeds [[ authoring).
-notesV2Router.get('/list', async (_req: Request, res: Response, next: NextFunction) => {
+// `scanned=1`: someone pressed a link the page cannot find, so the start's scan is not waited for but run now.
+notesV2Router.get('/list', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    res.json(await listNotesFlat())
+    res.json(await listNotesFlat({ scanned: req.query.scanned === '1' }))
   } catch (err) {
     next(err)
   }
