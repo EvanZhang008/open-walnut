@@ -14,7 +14,8 @@ import { NOTES_INDEX_BUILDING } from '../../core/notes-index-errors.js'
 const HOST_UNREACHABLE = Symbol('walnut.hostUnreachableAnswer')
 const SERVER_STOP = Symbol('walnut.serverStopAnswer')
 const INDEX_BUILDING = Symbol('walnut.indexBuildingAnswer')
-type Marked = Response & { [HOST_UNREACHABLE]?: true; [SERVER_STOP]?: true; [INDEX_BUILDING]?: true }
+const KEPT_COPY = Symbol('walnut.keptCopyAnswer')
+type Marked = Response & { [KEPT_COPY]?: true; [HOST_UNREACHABLE]?: true; [SERVER_STOP]?: true; [INDEX_BUILDING]?: true }
 
 /**
  * The 503 code of work this server's own stop cut short (core/server-stopping.ts ServerStoppingError,
@@ -57,11 +58,22 @@ export function watchHostUnreachableAnswer(res: Response): void {
   const json = res.json.bind(res)
   res.json = ((body?: unknown) => {
     const code = res.statusCode === 503 ? codeOf(body) : undefined
+    const copy = body as { degraded?: unknown; stale?: unknown } | null | undefined
+    if (res.statusCode < 400 && copy && typeof copy === 'object' && (copy.degraded || copy.stale === true)) (res as Marked)[KEPT_COPY] = true
     if (code && HOST_AWAY_CODES.has(code)) (res as Marked)[HOST_UNREACHABLE] = true
     if (code === SERVER_STOP_CODE) (res as Marked)[SERVER_STOP] = true
     if (code === NOTES_INDEX_BUILDING) (res as Marked)[INDEX_BUILDING] = true
     return json(body)
   }) as Response['json']
+}
+
+/**
+ * True when this answer was a copy kept here because the live read did not come (`degraded`, or the
+ * history route's `stale`): it does not say the host is back, so it ends no outage's repeat count
+ * (away-repeat.ts). A poll of the newest page beside an older one would otherwise warn every time.
+ */
+export function isKeptCopyAnswer(res: Response): boolean {
+  return (res as Marked)[KEPT_COPY] === true
 }
 
 /** True when this response was a 503 saying its host is not reachable now. */

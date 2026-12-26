@@ -2250,7 +2250,10 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
       sessionId, host: host ?? '__local__', fileSize,
       ...(tailError !== undefined ? { error: tailError instanceof Error ? tailError.message : String(tailError) } : {}),
     });
-    throw new HistoryReadFailedError(storedHistoryText(tailError) ?? 'This conversation could not be read right now.');
+    // Its host lost under the read stays that, for every caller's answer (hosts/remote-read-error.ts).
+    const { isHostAwayError } = await import('./hosts/remote-read-error.js');
+    const away = !!host && host !== '__local__' && isHostAwayError(tailError);
+    throw new HistoryReadFailedError(storedHistoryText(tailError) ?? 'This conversation could not be read right now.', away);
   };
   // The stat already says the whole read would be refused: go straight to the
   // tail instead of spending a round trip on a read that cannot complete.

@@ -119,7 +119,7 @@ All v1 errors use one shape (plus optional endpoint-specific extras):
 | `host_unreachable` | 409 | `POST /sessions`: a fresh connect attempt to the host just failed; `kind`, `headline` and `hint` describe that attempt |
 | `host_off` | 409 | `POST /sessions`: remote hosts are off on this test server (never dialled) |
 | `host_removed` | 409 | `POST /sessions`: the `host` alias is not an enabled host in Settings (removed, disabled, or never configured) |
-| `host_reconnecting` | 503 | `GET /sessions/:id/history`, `GET /sessions/:id/changes`, `GET /sessions/list-dirs`, `GET /sessions/:id/plan`, `GET /sessions/:id/subagent/:agentId/history`, `GET /files/list`, `GET /files/resolve-path` and `PUT /file-content`: the host is not answering now. It is still connecting, or did not connect within 5 s of this request starting the dial, or its last connect failed, or the dial this request started failed (whatever the pool does next), or its link stopped answering (a read quiet for 3 s asks the link once; no answer in 3 s more ends the wait), or it sent nothing for the read's idle bound: 20 s, or four of the link's measured round trips when that is longer. Nothing was read (a save: see `PUT /file-content`). `message` is one plain sentence in the host's own name (its label, else its alias): "Reconnecting to <host>" while it connects or redials, "Can't reach <host> right now." after a connect that failed, "<host> is not answering" when a host other than the cloud box keeps its link but stopped answering (the cloud box's silent link is closed and redialled, so it says reconnecting), "<host> did not answer in time" for a command that timed out on a link that answers. The connect's own words (an errno, a URL, an ssh line) go to the server log only. Retry in a few seconds; the dial goes on without the request. Also `POST /sessions/:id/model` and `POST /sessions/:id/effort` when the record says a CLI runs and its host cannot be asked now (`message`: "Can't reach <host> right now"; nothing changed). A stopped session's pick needs no host and is saved for its next start, except a session its host runs itself: that host keeps its picks, so it is asked whatever the session's status. Also `POST /messages/:id/send-now` and `DELETE /sessions/:id/queue/:messageId` of a row a session's host keeps (`onHost`), when that host cannot be asked: nothing was sent or removed from the server. Through the cloud companion the code and status arrive as the primary sent them |
+| `host_reconnecting` | 503 | `GET /sessions/:id/transcript` and `GET /activity/detail` (2026-12), `GET /sessions/:id/history`, `GET /sessions/:id/changes`, `GET /sessions/list-dirs`, `GET /sessions/:id/plan`, `GET /sessions/:id/subagent/:agentId/history`, `GET /files/list`, `GET /files/resolve-path` and `PUT /file-content`: the host is not answering now. It is still connecting, or did not connect within 5 s of this request starting the dial, or its last connect failed, or the dial this request started failed (whatever the pool does next), or its link stopped answering (a read quiet for 3 s asks the link once; no answer in 3 s more ends the wait), or it sent nothing for the read's idle bound: 20 s, or four of the link's measured round trips when that is longer. Nothing was read (a save: see `PUT /file-content`). `message` is one plain sentence in the host's own name (its label, else its alias): "Reconnecting to <host>" while it connects or redials, "Can't reach <host> right now." after a connect that failed, "<host> is not answering" when a host other than the cloud box keeps its link but stopped answering (the cloud box's silent link is closed and redialled, so it says reconnecting), "<host> did not answer in time" for a command that timed out on a link that answers. The connect's own words (an errno, a URL, an ssh line) go to the server log only. Retry in a few seconds; the dial goes on without the request. Also `POST /sessions/:id/model` and `POST /sessions/:id/effort` when the record says a CLI runs and its host cannot be asked now (`message`: "Can't reach <host> right now"; nothing changed). A stopped session's pick needs no host and is saved for its next start, except a session its host runs itself: that host keeps its picks, so it is asked whatever the session's status. Also `POST /messages/:id/send-now` and `DELETE /sessions/:id/queue/:messageId` of a row a session's host keeps (`onHost`), when that host cannot be asked: nothing was sent or removed from the server. Through the cloud companion the code and status arrive as the primary sent them, except for the transcript and the activity detail: the companion answers those with its own `page_unavailable`, `transcript_unavailable` or `unavailable`, or its saved copy |
 | `host_error` | 502 | `PUT /file-content` on a remote host: the host answered the write with a refusal of its own (`message` says why, in the host's name). Nothing new was written |
 | `task_has_no_session` | 409 | `POST /messages` named a task with nothing running; start one with `POST /tasks/:id/start` |
 | `ambiguous_target` | 400 | `POST /messages` handle matched several sessions/tasks (`candidates`); use a longer id |
@@ -3534,8 +3534,8 @@ directory on that host.
   the primary builds this session's tail inline (2026-10: a session that had just
   stopped used to answer 404 until the next sweep). `404 not_found` for an unknown
   id or a stopped session with nothing to read; `503 transcript_unavailable` (2026-10)
-  for a known session that could not be read in time (a slow or unreachable host):
-  retry. A just-created session still in its pre-spawn window
+  for a known session that could not be read in time (a slow host): retry;
+  `503 host_reconnecting` (2026-12) when its host is not reachable now. A just-created session still in its pre-spawn window
   (`awaiting_spawn`, no pid) answers `200` with `messages: []` on the primary
   box — fast and unambiguous, instead of a 404 the client would have to
   interpret as "poll again".
@@ -3620,7 +3620,9 @@ directory on that host.
     windows. A value that is not an ISO-8601 timestamp
     (`YYYY-MM-DDTHH:MM…`), or is longer than 40 characters, answers
     `400 invalid_before`; a read that fails
-    answers `503 page_unavailable` (retryable). A page not built within its
+    answers `503 page_unavailable` (retryable), or `503 host_reconnecting`
+    (2026-12) when the machine that keeps the session is not reachable now: the
+    message names it, and no page of it can be read until it is back. A page not built within its
     deadline (5 s) answers the same 503 with `error.retryAfter` (seconds): its
     build goes on, and a retry within 30 s joins it or gets the finished page.
   - `wait=<ms>` (additive, 2026-11) gives a `before` read a longer deadline, up
@@ -3845,8 +3847,9 @@ one:
   - `410 detail_gone`: the row can no longer be resolved (see the stability
     contract above). Terminal for that ref; never a neighbouring row's text.
   - `503 unavailable`: the transcript could not be read, because it timed out (10 s
-    budget), the read failed outright (an unknown or unreachable host), or a replica's
-    primary is offline. Retryable, and the only 5xx this route produces, because a read failure
+    budget), the read failed outright, or a replica's primary is offline; `503
+    host_reconnecting` (2026-12) when the session's host is not reachable now. Retryable,
+    and the only 5xx this route produces, because a read failure
     is a reachability fact about one session, not a fault of the server.
   - `404`: **not** produced by this route. It means the server predates the
     feature, in which case rows carry no `detailRef` either.

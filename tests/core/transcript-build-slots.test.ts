@@ -108,8 +108,8 @@ describe('transcript build slots', () => {
     const route = src.slice(start, end);
     const calls = route.split('buildTranscriptWithin(').length - 1;
     expect(calls).toBeGreaterThanOrEqual(3);
-    // Each call's argument list ends with the caller.
-    const named = route.match(/buildTranscriptWithin\([\s\S]*?transcriptCaller,?\s*\)/g) ?? [];
+    // Each call's argument list ends with the caller and what hears why a build threw.
+    const named = route.match(/buildTranscriptWithin\([\s\S]*?transcriptCaller,\s*noteFailed,?\s*\)/g) ?? [];
     expect(named.length).toBe(calls);
     expect(route.split('buildSessionTranscript(').length - 1).toBe(calls);
   });

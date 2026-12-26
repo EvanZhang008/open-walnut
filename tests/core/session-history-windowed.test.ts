@@ -29,11 +29,13 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js';
 vi.mock('../../src/constants.js', () => createMockConstants());
 const delayedRanges = vi.hoisted(() => ({ small: false, entered: undefined as (() => void) | undefined, release: undefined as Promise<void> | undefined }));
 const wholeReads = vi.hoisted(() => [] as string[]);
-const failRanges = vi.hoisted(() => ({ on: false, error: undefined as string | undefined }));
+const failRanges = vi.hoisted(() => ({ on: false, error: undefined as string | undefined, throws: undefined as (() => Error) | undefined }));
 const rangeReads = vi.hoisted(() => [] as Array<{ path: string; start: number }>);
 vi.mock('../../src/core/daemon-file-reader.js', () => {
   const actual = mockLocalDaemonReader();
   class Reader extends actual.DaemonFileReader {
+    // `devbox` is served from the same files, so a remote session's read can be failed here.
+    constructor(host: string) { super(host === 'devbox' ? '__local__' : host); }
     async readFile(remotePath: string) {
       wholeReads.push(remotePath);
       return super.readFile(remotePath);
@@ -41,6 +43,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => {
     // The window read takes bytes (its start is kept as a file offset), and readFileRange rides on it.
     async readFileRangeBuffer(remotePath: string, start: number) {
       rangeReads.push({ path: remotePath, start });
+      if (failRanges.throws) throw failRanges.throws();
       if (failRanges.error) throw new Error(failRanges.error);
       if (failRanges.on) return null;
       const result = await super.readFileRangeBuffer(remotePath, start);
@@ -83,6 +86,7 @@ beforeEach(async () => {
   rangeReads.length = 0;
   failRanges.on = false;
   failRanges.error = undefined;
+  failRanges.throws = undefined;
 });
 
 afterEach(async () => {
@@ -167,6 +171,17 @@ describe('whale-session bounded tail', () => {
     failRanges.on = true;
     await expect(readSessionHistory(sid, CWD, undefined, undefined, { skipSubagents: true }))
       .rejects.toBeInstanceOf(HistoryReadFailedError);
+  });
+
+  it('an over-ceiling tail whose host was lost under the read says the host is away', async () => {
+    const { markLinkFailure } = await import('../../src/providers/link-failure.js');
+    process.env.WALNUT_MAX_FILE_READ_BYTES = '4096';
+    for (const [host, unreachable] of [['devbox', true], [undefined, false]] as const) {
+      const sid = `whale-host-lost-${host ?? 'local'}`;
+      await writeLines(sid, [...padding(60), userLine('latest question', '2026-01-02T00:00:00.000Z')]);
+      failRanges.throws = () => markLinkFailure(new Error('WebSocket closed'), 'no-link');
+      await expect(readSessionHistory(sid, CWD, host, undefined, { skipSubagents: true })).rejects.toMatchObject({ unreachable });
+    }
   });
 
   // 2026-12-20: the remote history storage's credentials expired and a sweep read the tails of

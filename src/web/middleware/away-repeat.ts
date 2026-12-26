@@ -10,7 +10,7 @@
  *
  * So the first such answer a caller gets for a path is the signal (warn); its repeats within the hour
  * (core/hosts/repeat-answers.ts) log at info and carry `repeats`, until that path answers that caller
- * again (noteRouteAnswered), when the next away answer is a new outage's first. The key is the path
+ * again from the host itself (noteRouteAnswered; a kept copy does not count), when the next away answer is a new outage's first. The key is the path
  * itself, ids kept: one route serves sessions on several hosts, and a healthy host's panel answering
  * must not reset the count of an away host's panel.
  *

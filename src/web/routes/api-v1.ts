@@ -84,6 +84,7 @@ import { checkImagePayloads, isImageAttachError, processAndSaveImages, buildImag
 import { stripEntityRefs } from '../../utils/entity-refs.js'
 import { withUserFileLock } from '../../utils/user-file-lock.js'
 import { log } from '../../logging/index.js'
+import { sendSessionReadFailed } from './session-read-failed.js'
 import { nameAnswersHere } from '../middleware/answer-name.js'
 
 export const apiV1Router = Router()
@@ -867,16 +868,20 @@ const STALE_REFRESH_MISSED_MAX = 5_000
 /**
  * A build within its deadline. A call that names its session (`caller`, x-walnut-caller-sid, or `automation`)
  * builds in one of that caller's slots (core/transcript-build-slots.ts); a slot that comes too late is 'busy',
- * never a build.
+ * never a build. `onFailed` hears why a build threw: its answer says so (session-read-failed.ts).
  */
-async function buildTranscriptWithin<T>(build: () => Promise<T>, budgetMs: number, caller?: string): Promise<T | 'timeout' | 'busy' | 'failed'> {
+async function buildTranscriptWithin<T>(build: () => Promise<T>, budgetMs: number, caller: string | undefined, onFailed: (err: unknown) => void): Promise<T | 'timeout' | 'busy' | 'failed'> {
   const ms = Number(process.env.WALNUT_TRANSCRIPT_READ_DEADLINE_MS) || budgetMs
   const giveUpAt = Date.now() + ms
   const { withTranscriptBuildSlot, SlotExpiredError } = await import('../../core/transcript-build-slots.js')
   const clock = deadline(Math.max(0, giveUpAt - Date.now()))
   // 'busy': no slot came in time and nothing was built (a slow source is 'timeout').
   const work = withTranscriptBuildSlot(caller, giveUpAt, build)
-    .catch((err) => (err instanceof SlotExpiredError ? 'busy' as const : 'failed' as const))
+    .catch((err) => {
+      if (err instanceof SlotExpiredError) return 'busy' as const
+      onFailed(err)
+      return 'failed' as const
+    })
   try {
     return await Promise.race([work, clock.promise])
   } finally {
@@ -4399,6 +4404,9 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
         return
       }
     }
+    /** Why this read's build threw, for the answer that says it could not be read. */
+    let failedWith: unknown
+    const noteFailed = (err: unknown): void => { failedWith = err ?? new Error('unknown read failure') }
     if (rawBefore !== undefined) {
       if (!safeId) {
         sendError(res, 404, 'not_found', `No transcript for session: ${sessionId}`)
@@ -4409,11 +4417,11 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
       const share = await import('../../core/transcript-page-share.js')
       // A page being built or kept is joined, which builds nothing: it takes no slot.
       const joins = share.pageIsSettled(rawBefore) && share.pageHeld(share.pageKey(sessionId, { ...buildOpts }))
-      const page = await buildTranscriptWithin(() => buildSessionTranscript(sessionId, buildOpts), share.pageDeadlineMs(req.query.wait, FRESH_READ_DEADLINE_MS), joins ? undefined : transcriptCaller)
+      const page = await buildTranscriptWithin(() => buildSessionTranscript(sessionId, buildOpts), share.pageDeadlineMs(req.query.wait, FRESH_READ_DEADLINE_MS), joins ? undefined : transcriptCaller, noteFailed)
       // retryAfter marks the miss a retry can fix: the build goes on (a failed one is not kept); a
       // read that got no slot built nothing, and its retry asks for one again.
       if (page === 'timeout' || page === 'busy') res.status(503).json({ error: { code: 'page_unavailable', message: 'The session could not be read in time; retry shortly', retryAfter: 1 } })
-      else if (page === 'failed') sendError(res, 503, 'page_unavailable', 'The session could not be read right now')
+      else if (page === 'failed') await sendSessionReadFailed(res, sessionId, failedWith, { code: 'page_unavailable', message: 'The session could not be read right now' })
       else answer(page, wantRich, true)
       return
     }
@@ -4430,7 +4438,7 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
     let freshEmptyWindow: Record<string, unknown> | undefined
     if ((wantFresh || wantRich) && !CLOUD_MODE && safeId) {
       builtOnce = true
-      const built = await buildTranscriptWithin(() => buildSessionTranscript(sessionId, buildOpts), FRESH_READ_DEADLINE_MS, transcriptCaller)
+      const built = await buildTranscriptWithin(() => buildSessionTranscript(sessionId, buildOpts), FRESH_READ_DEADLINE_MS, transcriptCaller, noteFailed)
       if (built === 'timeout' || built === 'busy' || built === 'failed') {
         // Unreachable session or a slow host: fall back to the exported file, marked.
         freshFailed = true
@@ -4505,9 +4513,8 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
         // The fresh/rich read (the phone's first page) of a known session whose host
         // cannot be read now, with no exported copy to fall back to: the same answer
         // the plain read gives, never 404, which a client reads as "no transcript".
-        sendError(res, 503, 'transcript_unavailable', freshMissed === 'slow_source'
-          ? 'The session could not be read in time; retry shortly'
-          : 'The session could not be read right now; retry shortly')
+        if (failedWith !== undefined) await sendSessionReadFailed(res, sessionId, failedWith, { code: 'transcript_unavailable', message: 'The session could not be read right now; retry shortly' })
+        else sendError(res, 503, 'transcript_unavailable', 'The session could not be read in time; retry shortly')
         return
       }
       if (record && (!transcript || stale) && !builtOnce) {
@@ -4515,6 +4522,7 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
           () => buildSessionTranscript(sessionId, buildOpts),
           stale ? STALE_REFRESH_DEADLINE_MS : TRANSCRIPT_READ_DEADLINE_MS,
           transcriptCaller,
+          noteFailed,
         )
         // No slot in time ('busy') says nothing of the session: the app's next open may refresh it.
         if (stale && built !== 'busy' && (typeof built === 'string' || built.messages.length === 0)) {
@@ -4523,9 +4531,8 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
         }
         if ((built === 'timeout' || built === 'busy' || built === 'failed') && !transcript) {
           // A known session that could not be read now is not "no transcript".
-          sendError(res, 503, 'transcript_unavailable', built !== 'failed'
-            ? 'The session could not be read in time; retry shortly'
-            : 'The session could not be read right now; retry shortly')
+          if (built === 'failed') await sendSessionReadFailed(res, sessionId, failedWith, { code: 'transcript_unavailable', message: 'The session could not be read right now; retry shortly' })
+          else sendError(res, 503, 'transcript_unavailable', 'The session could not be read in time; retry shortly')
           return
         }
         if (built !== 'timeout' && built !== 'busy' && built !== 'failed' && (alive || built.messages.length > 0)) {
@@ -4658,22 +4665,18 @@ apiV1Router.get('/activity/detail', async (req: Request, res: Response, next: Ne
       // unknown or its daemon is down, and the honest answer is the same 503 a timeout
       // gets (retryable, client keeps its excerpt). A 500 told the client "this server
       // is broken" for a session that is merely unreachable — the errno-as-answer
-      // mistake this codebase has a rule against. Logged at error level so a genuine
-      // bug in the resolver is still loud for us rather than hidden behind the 503.
-      let detail: Awaited<ReturnType<typeof resolveActivityDetail>> | 'timeout' | 'unreadable'
+      // mistake this codebase has a rule against. A host away says so; any other
+      // failure is logged at error level, so a genuine bug in the resolver is still
+      // loud for us rather than hidden behind the 503.
+      let detail: Awaited<ReturnType<typeof resolveActivityDetail>> | 'timeout'
       try {
         detail = await Promise.race([resolveActivityDetail(ref, opts), bail.promise])
       } catch (err) {
-        log.web.error('api-v1 activity detail: reading the transcript failed', {
-          sessionId: ref.sessionId, msgId: ref.msgId,
-          error: err instanceof Error ? err.message : String(err),
-        })
-        detail = 'unreadable'
+        await sendSessionReadFailed(res, ref.sessionId, err, { code: 'unavailable', message: 'The session transcript could not be read — try again', level: 'error' })
+        return
       }
-      if (detail === 'timeout' || detail === 'unreadable') {
-        sendError(res, 503, 'unavailable', detail === 'timeout'
-          ? 'Reading the session transcript timed out — try again'
-          : 'The session transcript could not be read — try again')
+      if (detail === 'timeout') {
+        sendError(res, 503, 'unavailable', 'Reading the session transcript timed out — try again')
         return
       }
       if (!detail) {

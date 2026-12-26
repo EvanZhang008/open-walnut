@@ -51,7 +51,7 @@ import { watchStream } from './stream-answer.js'
 import { answerName } from './answer-name.js'
 import { countedOnMac } from '../v1-forward/counted-on-mac.js'
 import { MCP_TOOL_HEADER, noteMcpToolRequest } from '../../core/sessions/loaded-tools.js'
-import { isHostUnreachableAnswer, isIndexBuildingAnswer, isServerStopAnswer, watchHostUnreachableAnswer } from './host-unreachable-answer.js'
+import { isHostUnreachableAnswer, isIndexBuildingAnswer, isKeptCopyAnswer, isServerStopAnswer, watchHostUnreachableAnswer } from './host-unreachable-answer.js'
 import { noteSleepSinceLastLook, sleptBetween } from '../../lib/sleep-ledger.js'
 import { noteAppRequest } from '../../core/background-turns.js'
 import { callerMarkedNotPerson } from '../routes/person-caller.js'
@@ -498,7 +498,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
       // Retiring a route's error card on that would clear a red card for a route
       // that is still broken, which is worse than leaving it up.
       const answered = !aborted || res.headersSent
-      if (answered && status < 400) noteRouteAnswered(req)
+      if (answered && status < 400 && !isKeptCopyAnswer(res)) noteRouteAnswered(req)
       const key = routeRecoveryKey(method, url)
       if (answered && publishRouteRecovery && routeHealth.isFailing(key)) {
         routeHealth.forget(key)
