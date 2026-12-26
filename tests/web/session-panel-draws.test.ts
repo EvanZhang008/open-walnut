@@ -592,6 +592,7 @@ const HISTORY_CONTEXTS: Record<string, { reads: number; why: string }> = {
   'SessionThreadsContext.ts#0': { reads: 1, why: 'its own panel\'s threads (SessionPanel gives it)' },
   'ThreadPanelToast.tsx#0': { reads: 1, why: 'its own panel\'s thread toast, a memo of two callbacks' },
   'reply-thread-line.tsx#0': { reads: 2, why: 'its own panel\'s threads host (SessionPanel gives it, a memo)' },
+  'reply-thread-line.tsx#1': { reads: 1, why: 'where the chat\'s threads are kept, one object for the same task; the history asks it one thing (card-rows.ts useCardRows): which older cards he has not read' },
   'tree-half-context.ts#0': { reads: 1, why: 'which half of its own panel\'s tree split it is in' },
   'useOpenTask.ts#0': { reads: 1, why: 'a popout window\'s own way to open a task: set by where it mounts' },
 }
@@ -648,6 +649,7 @@ const BODY_STORES: Record<string, number> = {
 
 const HISTORY_STORES: Record<string, number> = {
   '(body)': 17,
+  'useCardRows': 1,
   'useChatCardsOn': 1,
   'useChatCardsOn>useChatCardsView>useView': 1,
   'useReleaseOffscreenLayers': 1,
