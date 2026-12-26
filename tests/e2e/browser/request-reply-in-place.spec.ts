@@ -28,6 +28,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { nodeSays, removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
 import { pastePicture } from './paste-picture'
+import { holdsStill } from './holds-still-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -207,7 +208,7 @@ for (const s of PICTURED) {
     type Kept = { text: string; sameAs?: string; images?: string[]; answer?: { text: string } }
     const stored = async (): Promise<Kept | undefined> => ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Kept[] }> }).threads.find((t) => t.id === threadId(s))?.messages.find((m) => m.text === words)
     await expect.poll(async () => { const m = await stored(); return m && [m.sameAs, m.images?.length] }, { timeout: 30_000 }).toEqual([`tm-0000001e${s.tag}01`, 1])
-    await page.waitForTimeout(2_500)
+    await holdsStill(page, async () => { await expect(mine, 'his words stand once all the while').toHaveCount(1) }, 2_500)
     const frames = await page.evaluate(() => (window as unknown as { __frames: Array<{ tops: number[]; mine: number; elsewhere: number; pictures: number }> }).__frames)
     const from = frames.findIndex((f) => f.mine || f.elsewhere)
     expect(from, 'his words came').toBeGreaterThanOrEqual(0)
@@ -261,7 +262,7 @@ for (const s of FOOTED) {
       await page.keyboard.press('Enter')
       await expect(newest.locator('.org-request-said').filter({ hasText: words })).toHaveCount(1)
       await expect.poll(async () => ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string }> }> }).threads.find((t) => t.id === threadId(s))?.messages.some((m) => m.text === words), { timeout: 30_000 }).toBe(true)
-      await page.waitForTimeout(1_500)
+      await holdsStill(page, async () => { await expect(newest.locator('.org-request-said').filter({ hasText: words }), 'his words stand once all the while').toHaveCount(1) }, 1_500)
       const frames = await page.evaluate(() => (window as unknown as { __foot: Frames }).__foot)
       expect(frames[0]!.all, 'the first frame is from before his press').toBe(0)
       expect(frames[0]!.unread.length, 'the card holds messages he has not read').toBeGreaterThan(0)
