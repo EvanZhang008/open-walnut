@@ -4,11 +4,13 @@
  * by conversation"). No groups, newest first, in one of two ways:
  *
  *   thread        one card per thread, in the order of its newest words (wordsAt)
- *   conversation  one item per conversation: what he said and its reply, or words an agent wrote on
- *                 its own. A thread shows as often as it has conversations, each at its own time
+ *   conversation  one item per conversation: a Request with every message in it (2026-12-26, the user: "each
+ *                 message is in one Request and shows once"), or words an agent wrote on its own. A
+ *                 thread shows as often as it has conversations, each at the time of its newest words
  *
- * A conversation is a box of the thread's card (thread-card-boxes.ts boxesOfCard), never a second
- * reading of the messages: the two ways and the List can not say different things. Pure.
+ * A conversation is the boxes of one Request of the thread's card (thread-card-boxes.ts boxesOfCard,
+ * request-runs.ts requestHeads), never a second reading of the messages: the two ways and the List can
+ * not say different things. Pure.
  */
 import { cardView, changedForHimAt, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
@@ -17,11 +19,12 @@ import { asksByStatus, conversationsOf } from './conversation-status';
 import { withMoreAnswers } from './request-more-answers';
 import { withDecidedQuestions, withQuestionAtHome } from './request-decided';
 import { withUnreadInView } from './request-unread-in-view';
-import { oneAnswerOnce } from './request-one-answer';
+import { withUnnamed } from './request-unnamed';
+import { oneAnswerOnce, unansweredIn, waitingAsServed } from './request-one-answer';
 import { withHisWords } from './request-reactions';
 import { everyBoxAck } from './thread-card-ack';
 import { asStored } from './request-stored-words';
-import { ownPart, requestHeads, storedAlone, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
+import { headOfBox, ownPart, requestHeads, storedAlone, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
 import { boxesOfCard, flat, readsWithOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { isLocalWords } from './thread-drawn-now';
 import { filedAs, type SentInPlace } from './sent-in-place';
@@ -35,6 +38,8 @@ export interface Conversation {
   id: string;
   t: OrgThread;
   b: CardBox<OrgThreadMessage> | null;
+  /** Every box of its Request, in the order he asked, where it has more than `b`: the one that asks him, else the newest. */
+  run?: ReadonlyArray<CardBox<OrgThreadMessage>>;
   /** When its newest words came. */
   at: string;
   /** When the node's newest words on it came; none on words of his with no answer yet. What is new to him goes by it, never by his own words. */
@@ -45,6 +50,17 @@ export interface Conversation {
   his: boolean;
   /** One he answered here (withAnswered): what its thread held as he did. */
   had?: ReadonlySet<string>;
+}
+
+/** Every box an item draws. */
+export const boxesIn = (c: Pick<Conversation, 'b' | 'run'>): ReadonlyArray<CardBox<OrgThreadMessage>> => c.run ?? (c.b ? [c.b] : []);
+/** `c` with each of its boxes as `make` gives it, less those it gives none for; null with none left. `c` itself where nothing changes. */
+export function withBoxes(c: Conversation, make: (b: CardBox<OrgThreadMessage>) => CardBox<OrgThreadMessage> | null): Conversation | null {
+  const was = boxesIn(c), made = was.map(make), run = made.filter((b) => b !== null);
+  if (made.every((b, i) => b === was[i])) return c;
+  if (!run.length) return null;
+  const { run: _run, ...rest } = c;
+  return { ...rest, b: made[was.indexOf(c.b!)] ?? run[run.length - 1]!, ...(run.length > 1 ? { run } : {}) };
 }
 
 const latest = (...at: Array<string | undefined>): string => at.reduce<string>((a, b) => (b && b > a ? b : a), '');
@@ -84,22 +100,22 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
   const { stored, decides } = facts.decision(t);
   const made = boxesOfCard(stored, cardView(stored, shared, { reply: true }), shared, decides, now);
   const card = facts.everyAck ? everyBoxAck(made) : made;
-  const { boxes: own, kept } = facts.once ? asStored(card, t) : { boxes: card, kept: t };
-  const each = withStoredReplies(withUpdatesUnder(facts.once ? withOwnAnswers(own, kept, undefined, requestHeads(t)) : own, kept, { requests: facts.once, news: facts.once }), kept, storedAlone(!!card.decision, facts.once));
+  // Words that name none of his messages are on none of them: each is an item of its own (request-unnamed.ts).
+  const heads = facts.once ? requestHeads(t) : null, { boxes: own, kept, whole } = facts.once ? asStored(card, t) : { boxes: card, kept: t, whole: t };
+  const each = withStoredReplies(withUpdatesUnder(heads ? withOwnAnswers(own, kept, undefined, heads) : own, kept, { requests: facts.once, news: facts.once }), kept, storedAlone(!!card.decision, facts.once));
   // What asks him goes by his acts on each reply, as on the card (request-unread-in-view.ts).
   // His short word on an answer stands in the item of what it is about, as in the List (request-reactions.ts), never as an item of its own.
   // The decision's item says its own words alone: what was said on the way to it is an item of its own while he has it to read.
   const alone = <B extends CardBoxes<OrgThreadMessage>>(b: B): B => (b.decision?.more ? { ...b, decision: { ...b.decision, more: undefined } } : b);
-  const boxes = facts.once ? withHisWords(withUnreadInView(alone(withQuestionAtHome(withDecidedQuestions(decisionApart(oneAnswerOnce(withMoreAnswers(each, kept), t)), t), t)), t, conversationsOf(t))) : each;
-  const conv = facts.status ? conversationsOf(t) : null;
+  const boxes = facts.once ? waitingAsServed(withHisWords(withUnreadInView(withUnnamed(alone(withQuestionAtHome(withDecidedQuestions(decisionApart(oneAnswerOnce(withMoreAnswers(each, kept), t)), t), t)), whole), t, conversationsOf(t))), t) : each;
+  const conv = facts.status ? conversationsOf(t) : null, owed = unansweredIn(t);
   const of = (b: CardBox<OrgThreadMessage>, earlier: boolean): Conversation => {
     // The earlier note its newest words carry is read with them (one Acknowledge for both): the card's update, before it is drawn in a question's item.
     const ack = b.ack ?? (b.readBy ? null : readsWithOf(card, b)) ?? null;
     const box = ack === b.ack ? b : { ...b, ack };
     const by = b.kind === 'decision' ? null : asksByStatus(conv, box);
-    // His words with no answer to them are not done with, wherever the card has them: the server's one list (thread-status5.ts unanswered).
-    const owed = by === 'works' && !!(t as { status5?: { unanswered?: string[] } }).status5?.unanswered?.some((id) => b.messages.some((m) => m.id === id));
-    const read = by === 'asks' || owed ? false : by === 'through' || (earlier ? !b.unread : facts.everyAck && NODE_WORDS.has(b.kind) && !ack && !b.live && !b.seen);
+    // A sentence of his nobody answered is never one he is done with: folded as read, it said nothing of that (2026-12-26).
+    const read = by === 'asks' || (facts.once && owed(b)) ? false : by === 'through' || (earlier ? !b.unread : facts.everyAck && NODE_WORDS.has(b.kind) && !ack && !b.live && !b.seen);
     // The answers that came after the first are its words too: a new one is as new here as one of its own.
     const news = latest(b.at, ...(b.more ?? []).map((r) => r.at));
     return {
@@ -111,7 +127,35 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
       his: by !== 'asks' && (b.kind === 'waiting' || (by === 'works' && !read)),
     };
   };
-  return [...(boxes.decision ? [of(boxes.decision, false)] : []), ...boxes.open.map((b) => of(b, false)), ...boxes.earlier.map((b) => of(b, true))];
+  return byRequest([...(boxes.decision ? [of(boxes.decision, false)] : []), ...boxes.open.map((b) => of(b, false)), ...boxes.earlier.map((b) => of(b, true))], (b) => (b.kind === 'decision' ? undefined : headOfBox(heads, b)?.id));
+}
+
+const askedAt = (c: Conversation): string => c.b!.asked ?? c.b!.messages[0]?.at ?? c.at;
+
+/**
+ * The items of one Request as one, by the name of the first of them, so his Reply in it, and each answer after, joins the
+ * item he has in front of him (2026-12-26: his sentence stood in the card he wrote it in and again as a new one, "No reply
+ * yet", and he could not tell which to go on with). It is his to read while any of it is; it waits while its last words are
+ * his. A decision stays an item of its own. Pure.
+ */
+function byRequest(items: readonly Conversation[], request: (b: CardBox<OrgThreadMessage>) => string | undefined): Conversation[] {
+  const runs = new Map<string, Conversation[]>();
+  for (const c of items) { const id = request(c.b!); if (id) runs.set(id, [...(runs.get(id) ?? []), c]); }
+  const joined = new Map<Conversation, Conversation | null>();
+  for (const run of runs.values()) {
+    if (run.length < 2) continue;
+    run.sort((x, y) => askedAt(x).localeCompare(askedAt(y)));
+    const first = run[0]!, asks = run.filter((c) => !c.read && !c.his), last = asks[asks.length - 1] ?? run[run.length - 1]!;
+    for (const c of run) joined.set(c, null);
+    // One he is done with waits for nothing beside one that does.
+    const drawn = run.map((c) => (c.read && c.b!.waits !== false ? { ...c.b!, waits: false as const } : c.b!));
+    joined.set(first, {
+      id: first.id, t: first.t, b: drawn[run.indexOf(last)]!, run: drawn,
+      at: latest(...run.map((c) => c.at)), said: latest(...run.map((c) => c.said)),
+      read: run.every((c) => c.read), his: !asks.length && run.some((c) => c.his && !c.read),
+    });
+  }
+  return items.flatMap((c) => { const j = joined.get(c); return j === undefined ? [c] : j ? [j] : []; });
 }
 
 /** The end of the name of his words' item beside a decision that has their own. The box in it keeps its key: a Reply begun in it is kept by that, for the List and the next visit. */
@@ -133,7 +177,10 @@ function decisionApart(boxes: CardBoxes<OrgThreadMessage>): CardBoxes<OrgThreadM
 }
 
 /** Nothing on it but words of his. */
-const onlyHis = (c: Conversation): boolean => c.b?.kind === 'waiting' && !!c.b.messages.length && !c.b.text?.trim() && !c.b.live && !c.b.handedTo?.length;
+const onlyHis = (c: Conversation): boolean => !!c.b && boxesIn(c).every(hisAlone);
+/** When the last words of his on it were said. */
+const lastSaid = (c: Conversation): string => latest(...boxesIn(c).flatMap((b) => b.messages.map((m) => m.at)));
+const hisAlone = (b: CardBox<OrgThreadMessage>): boolean => b.kind === 'waiting' && !!b.messages.length && !b.text?.trim() && !b.live && !b.handedTo?.length;
 
 /**
  * What he said that waits for no reply (the option he picked), and the news that came next on its thread with no words of
@@ -147,7 +194,7 @@ export function withPicks(list: readonly Conversation[], drawn: (id: string) => 
     if (!c.b) continue;
     const said = before.get(c.t);
     before.set(c.t, c);
-    if (c.b.kind !== 'update' || c.b.messages.length || !said || !onlyHis(said) || !said.read || drawn(said.id)) continue;
+    if (c.b.kind !== 'update' || c.b.messages.length || !said || said.run || !onlyHis(said) || !said.read || drawn(said.id)) continue;
     under.set(c, { ...c, b: { ...c.b, kind: 'answer', messages: said.b!.messages, ...(said.b!.asked ? { asked: said.b!.asked } : {}) } });
     taken.add(said);
   }
@@ -171,18 +218,19 @@ export function byConversation(threads: readonly OrgThread[], shared: ReadonlySe
  * says the very words the decision has: an answer that only names it stays, for he may not have read it. Pure.
  */
 function withoutAsked(c: Conversation, asked: readonly Conversation[]): Conversation | null {
-  const b = c.b!;
   const isIt = (r: { text?: string; decided?: string }) => asked.some((a) => {
     const ask = a.t.ask?.trim(), words = flat(ownPart(r.text ?? ''));
     return (!!ask && r.decided === ask) || (!!words && (words === flat(ownPart(a.b!.text ?? '')) || words === flat(ask ?? '')));
   });
-  const more = b.more?.filter((r) => !isIt(r));
-  if (b.kind !== 'answer' || (!isIt(b) && more?.length === b.more?.length)) return c;
-  if (!isIt(b)) return { ...c, b: { ...b, more } };
-  const last = more?.[more.length - 1];
-  if (!last) return null;
-  const { decided: _d, chose: _c, more: _m, ...own } = b;
-  return { ...c, b: { ...own, ...last, ...(more!.length > 1 ? { more: more!.slice(0, -1) } : {}) } };
+  return withBoxes(c, (b) => {
+    const more = b.more?.filter((r) => !isIt(r));
+    if (b.kind !== 'answer' || (!isIt(b) && more?.length === b.more?.length)) return b;
+    if (!isIt(b)) return { ...b, more };
+    const last = more?.[more.length - 1];
+    if (!last) return null;
+    const { decided: _d, chose: _c, more: _m, ...own } = b;
+    return { ...own, ...last, ...(more!.length > 1 ? { more: more!.slice(0, -1) } : {}) };
+  });
 }
 
 /**
@@ -210,14 +258,14 @@ export function withAnswered(list: readonly Conversation[], was: Map<string, Con
     const asked = on(c.t), said = asked.length && c.b.messages.length ? withoutAsked(c, asked) : c;
     if (!said) return [];
     if (kept.has(c.id)) {
-      const d = was.get(c.id)!, b = said.b!;
+      const d = was.get(c.id)!;
       beside.add(c.id);
       // Nothing under them: those the decision has, and his answer to it, stand there already; what he wrote since stands here.
-      if (!b.text?.trim() && !b.live) {
+      if (boxesIn(said).every((b) => !b.text?.trim() && !b.live)) {
         const his = c.t.messages.find((m) => !d.had!.has(m.id))?.id;
-        const messages = b.messages.filter((m) => m.id !== his && !d.b!.messages.some((x) => x.id === m.id));
-        if (!messages.length) { beside.delete(c.id); return []; }
-        return [{ ...said, id: `${c.id}${SAID}`, at: messages[messages.length - 1]!.at, b: { ...b, messages } }];
+        const left = withBoxes(said, (b) => { const messages = b.messages.filter((m) => m.id !== his && !d.b!.messages.some((x) => x.id === m.id)); return messages.length ? { ...b, messages } : null; });
+        if (!left) { beside.delete(c.id); return []; }
+        return [{ ...left, id: `${c.id}${SAID}`, at: lastSaid(left) }];
       }
     }
     return [beside.has(c.id) ? { ...said, id: `${c.id}${SAID}` } : said];
@@ -248,12 +296,16 @@ export function withoutStanding(list: readonly Conversation[], stood: readonly S
   const answer = (t: OrgThread, m: OrgThreadMessage) => kept.some((k) => k.t.id === t.id && t.messages.find((x) => !k.had!.has(x.id))?.id === m.id);
   const stands = (t: OrgThread, m: OrgThreadMessage) => answer(t, m) || stood.some((x) => x.thread === t.id && !x.s.pictures && filedAs(x.s, m));
   return list.flatMap((c) => {
-    if (!onlyHis(c)) return [c];
-    // Words in a row wait in one item: the last of them go from it, and the item with them once none is left.
-    const { messages } = c.b!;
-    let n = messages.length;
-    while (n && stands(c.t, messages[n - 1]!)) n--;
-    return n === messages.length ? [c] : n ? [{ ...c, at: messages[n - 1]!.at, b: { ...c.b!, messages: messages.slice(0, n) } }] : [];
+    if (!c.b) return [c];
+    // Words in a row wait in one box: the last of them go from it, the box with them once none is left, and an item of nothing else with that.
+    const left = withBoxes(c, (b) => {
+      if (!hisAlone(b)) return b;
+      const { messages } = b;
+      let n = messages.length;
+      while (n && stands(c.t, messages[n - 1]!)) n--;
+      return n === messages.length ? b : n ? { ...b, messages: messages.slice(0, n) } : null;
+    });
+    return left === c ? [c] : left ? [onlyHis(left) ? { ...left, at: lastSaid(left) } : left] : [];
   });
 }
 

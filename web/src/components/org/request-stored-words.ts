@@ -28,6 +28,7 @@ import { isTold, type ThreadReply } from '../../../../src/core/org/thread-reques
 import type { Status5 } from '../../../../src/core/org/thread-status5';
 import { within } from './request-more-answers';
 import { ownPart, requestHeads, storedAlone } from './request-runs';
+import { withoutUnnamed } from './request-unnamed';
 import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 type Msg = OrgThreadMessage & { req?: number; reqNode?: string; reactsTo?: unknown; replies?: ThreadReply[] };
@@ -108,11 +109,11 @@ export function ofTwoTurns(t: OrgThread, a: Pick<Box, 'messages' | 'text'>, b: P
   return said.length > 1 && under(a).some((x) => under(b).some((y) => twoTurns(x.r, y.r)));
 }
 
-/** A card's boxes with each reply where the thread keeps it, and the thread as the rest of the drawing reads its replies (`kept`; which messages are one Request is read of `t` itself). */
-export function asStored(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): { boxes: CardBoxes<OrgThreadMessage>; kept: OrgThread } {
+/** A card's boxes with each reply where the thread keeps it, and the thread as the rest of the drawing reads its replies (`kept`, with only the answers his messages have; `whole`: with the words that answer none of them too, each drawn in a box of its own by request-unnamed.ts; which messages are one Request is read of `t` itself). */
+export function asStored(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): { boxes: CardBoxes<OrgThreadMessage>; kept: OrgThread; whole: OrgThread } {
   const served = (t as { status5?: Status5 }).status5;
-  if (!served) return { boxes, kept: t };
-  const { kept, by, all, near, quiet } = keptOf(t);
+  if (!served) return { boxes, kept: withoutUnnamed(t), whole: t };
+  const { kept: whole, by, all, near, quiet } = keptOf(t), kept = withoutUnnamed(whole);
   const byId = new Map((kept.messages as readonly Msg[]).map((m) => [m.id, m]));
   const owed = new Set(served.unanswered);
   const last = storedAlone(!!boxes.decision, true);
@@ -185,5 +186,5 @@ export function asStored(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): { bo
   };
   const [open, earlier] = [boxes.open.filter((b) => !inReply(b)).flatMap(one), boxes.earlier.filter((b) => !inReply(b)).flatMap(one)];
   const same = decision === boxes.decision && open.length === boxes.open.length && earlier.length === boxes.earlier.length && open.every((b, i) => b === boxes.open[i]) && earlier.every((b, i) => b === boxes.earlier[i]);
-  return { boxes: same ? boxes : { ...boxes, decision, open, earlier }, kept };
+  return { boxes: same ? boxes : { ...boxes, decision, open, earlier }, kept, whole };
 }

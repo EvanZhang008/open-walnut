@@ -32,6 +32,8 @@ type Holds = { replies?: ThreadReply[] } | undefined;
 /** A message of the node on the thread: its words, where it is stored (his message's id, or the first post), and what the server says of it. */
 interface Said { r: ThreadReply; words: string; under: string; status: MessageStatus5; /** His messages in its Request: a key that names one of them reads its replies up to a time. */ asked: readonly string[]; /** The key that reads it alone. */ name?: Key }
 const OPENER = 'opener', SUMMARY = 'description';
+/** Kept under a message it does not answer (request-unnamed.ts): held by the box that says it alone. */
+const UNNAMED = 'unnamed';
 const own = (text: string | undefined): string => flat(ownPart(text ?? ''));
 
 /** Every message of the node on the thread, the first post like any other, by the served status (its act, where the server knows it by no id). */
@@ -41,7 +43,7 @@ function saidOn(t: OrgThread, held: ThreadConversations): Said[] {
   return held.requests.flatMap((v) => v.replies.flatMap((r): Said[] => {
     const copy = isOpenerCopy(r);
     if (copy && hisOpener(opener)) return [];
-    return [{ r, words: own(copy ? opener?.text ?? r.text : r.text), asked: v.messageIds, under: (copy ? undefined : under.get(`${r.name} ${r.at}`)) ?? v.messageIds[v.messageIds.length - 1] ?? OPENER,
+    return [{ r, words: own(copy ? opener?.text ?? r.text : r.text), asked: v.messageIds, under: r.noAnswer ? UNNAMED : (copy ? undefined : under.get(`${r.name} ${r.at}`)) ?? v.messageIds[v.messageIds.length - 1] ?? OPENER,
       ...(v.no !== undefined && !copy ? { name: { id: replyBox({ req: v.no, ...(v.node ? { node: v.node } : {}), name: r.name }), at: r.at, words: r.text } } : {}),
       status: replyStatusOf(held.of ?? t, r, standingAsk(v.replies, t) === r) }];
   }));

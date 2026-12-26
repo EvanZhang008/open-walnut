@@ -3,6 +3,7 @@
  * written as the thread's summary, as every card line is, it came on top as an "Update" with no question of his, and his
  * question stayed days down with the older answer). The write and the read
  * are the store's own; what is drawn is the page's. Invented garden data.
+ * Words kept with the mark that they answer none (ThreadReply.noAnswer) are items of their own, each with a key that reads it alone.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -17,7 +18,12 @@ import * as store from '../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../src/core/sessions/prompt-inputs.js'
 import { status5Of, type Status5Thread } from '../../src/core/org/thread-status5.js'
 import type { OrgThread } from '../../web/src/api/org-threads'
-import { byConversation } from '../../web/src/components/org/thread-time-model'
+import { namingReplies } from '../../web/src/api/org-threads'
+import { eachOf } from '../../web/src/components/org/request-each'
+import { besideOwn, ownWords } from '../../web/src/components/org/request-more-answers'
+import { acksOf } from '../../web/src/components/org/request-one-answer'
+import { ackAnswersPatch } from '../../web/src/components/org/thread-card-ack'
+import { boxesIn, byConversation } from '../../web/src/components/org/thread-time-model'
 
 const NOW = Date.now()
 const at = (min: number) => new Date(NOW - min * 60_000).toISOString()
@@ -56,5 +62,47 @@ describe('the next answer to a question with one he has not read', () => {
     await store.patchThread(node, ID, { ack_answers: [item!.b!.ack!, ...(item!.b!.also ?? [])] }, 'human')
     const after = await drawn(node)
     expect(after.map((c) => [c.id, c.read])).toEqual([[item!.id, true]])
+  })
+})
+
+/** Every key drawn: one for each message he has not read (EachResponse.tsx), named as its press names it, with the words it reads. */
+const keysOf = async (node: string) => (await drawn(node)).flatMap((c) => boxesIn(c).flatMap((b) => {
+  const { before, after } = besideOwn(b)
+  return [...before, ownWords(b), ...after].flatMap((p) => { const { acks } = eachOf(c.t, b, p); return acks.length ? [{ acks, words: p.text! }] : [] })
+}))
+const press = (node: string, acks: Array<{ id: string; at: string; words?: string }>) => store.patchThread(node, ID, namingReplies(ackAnswersPatch(acks)) as never, 'human')
+
+describe('each Acknowledge drawn by conversation names what the store has, and reads that one alone', () => {
+  const said = (name: string, min: number, text: string, more: object = {}) => ({ name, id: `rp-00000000010${name.slice(1)}`, at: at(min), filedAt: at(min), kind: 'answer', from: 'answer', placed: true, text, ...more })
+  const his = (n: number, min: number, text: string, more: object = {}) => ({ id: `tm-00000000001${n}`, at: at(min), text, via: 'chat', readsNothing: true, ...more })
+  const van = (replies: object[], more: object = {}) => [his(1, 200, 'order the plants', { req: 1, round: 'A', asks: 'Order the plants', replies }), his(2, 30, 'and who has the gate key', { req: 2, round: 'B', sameAs: 'tm-000000000011', re: 'tm-000000000011', ...more })]
+  /** Two answers of the node that name none of his messages, as a write keeps them (ThreadReply.noAnswer). */
+  const unnamed = (messages: any[]) => messages.map((m, i) => (i < messages.length - 1 ? m : { ...m, replies: [...(m.replies ?? []), ...['The shed key is on the hook.', 'The hook is by the door.'].map((text, k) => said(`U${k + 7}`, 15 - k, text, { from: 'summary', noAnswer: true }))] }))
+  it.each<[string, object[]]>([
+    ['replies with ids, beside one read', van([said('A1', 170, 'The van is booked.', { acted: { how: 'ack', at: at(165) } }), said('A2', 60, 'Twelve are packed.'), said('A3', 50, 'The last two came.')])],
+    ['replies from before ids', van([{ ...said('A1', 60, 'Twelve are packed.'), id: undefined }, { ...said('A2', 50, 'The last two came.'), id: undefined }])],
+    ['no answer at all', van([])],
+  ])('%s, and two that name none of his messages', async (_what, messages) => {
+    const node = 'node-keys'
+    await fsp.writeFile(`${WALNUT_HOME}/org/threads/${node}.json`, JSON.stringify({ version: 1, taskId: node, threads: [{ id: ID, title: 'Plant order', titled: true, state: 'answered', createdAt: at(300), updatedAt: at(14), messages: unnamed(messages) }] }))
+    let keys = await keysOf(node)
+    expect(keys.map((k) => k.words)).toEqual(expect.arrayContaining(['The shed key is on the hook.', 'The hook is by the door.']))
+    while (keys.length) {
+      const { acks, words } = keys[0]!
+      await press(node, acks)
+      const next = await keysOf(node)
+      expect(next.map((k) => k.words).sort(), words).toEqual(keys.slice(1).map((k) => k.words).sort())
+      keys = next
+    }
+    // The question nobody answered by name waits all the same.
+    expect((await drawn(node)).flatMap(boxesIn).filter((b) => b.kind === 'waiting' && b.waits !== false).flatMap((b) => b.messages.map((m) => m.text)).at(-1)).toBe('and who has the gate key')
+  })
+
+  it('one key for all of a box reads all of it', async () => {
+    const node = 'node-all'
+    await fsp.writeFile(`${WALNUT_HOME}/org/threads/${node}.json`, JSON.stringify({ version: 1, taskId: node, threads: [{ id: ID, title: 'Plant order', titled: true, state: 'answered', createdAt: at(300), updatedAt: at(20), messages: van([said('A1', 60, 'Twelve are packed.'), said('A2', 50, 'The last two came.')]) }] }))
+    await store.patchThread(node, ID, { reply: 'The shed key is on the hook.', state: 'answered' }, 'agent')
+    for (const b of (await drawn(node)).flatMap(boxesIn)) if (b.ack) await press(node, acksOf(b))
+    expect(await keysOf(node)).toEqual([])
   })
 })

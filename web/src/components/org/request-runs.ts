@@ -138,7 +138,7 @@ function askedFor(u: Box, messages: readonly Msg[], apart: boolean): { id: strin
  * should also be separated"): words said while at work are an answer of its own here, and a box is cut wherever the next
  * message is another Request, answered or not. Pure.
  */
-export function withOwnAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, stored: Stored = storedOwn(!!boxes.decision), heads = requestHeads(t)): CardBoxes<OrgThreadMessage> {
+export function withOwnAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, stored: Stored = storedOwn(!!boxes.decision), heads: ReadonlyMap<string, RequestHead> = requestHeads(t)): CardBoxes<OrgThreadMessage> {
   const atWork = storedAlone(!!boxes.decision, true);
   const byId = new Map((t.messages as readonly Msg[]).map((m) => [m.id, m]));
   const updates = new Set([...boxes.open, ...boxes.earlier].filter((b) => b.kind === 'update').map((b) => flat(b.text ?? '')));

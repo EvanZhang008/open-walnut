@@ -1,7 +1,7 @@
 /** The Time view of a Threads list (web/src/components/org/thread-time-model.ts): made-up threads only. */
 import { describe, expect, it } from 'vitest';
 import type { OrgThread } from '@/api/org-threads';
-import { byConversation, newsAt, placed, threadsByTime, wordsAt, withAnswered, withPicks, withoutStanding, type CardFacts, type Conversation } from '@/components/org/thread-time-model';
+import { boxesIn, byConversation, newsAt, placed, threadsByTime, wordsAt, withAnswered, withPicks, withoutStanding, type CardFacts, type Conversation } from '@/components/org/thread-time-model';
 import { decisionOf } from '@/components/org/ThreadDecisionOnly';
 import { sentNow } from '@/components/org/sent-in-place';
 
@@ -57,7 +57,7 @@ describe('an answer the node wrote on the thread', () => {
   describe('his short word on an answer is in the item of what it is about, as in the List', () => {
     const ok = (id: string, min: number, text: string, req: number, more: object = {}) => ({ ...said(id, min, text), reactsTo: { req }, ...more });
     const itemsOf = (t: OrgThread, decides = false) => byConversation([t], NONE, NOW, { ...FACTS, once: true, status: true, decision: (x) => ({ stored: x, decides }) });
-    const words = (list: readonly Conversation[]) => list.map((c) => [...c.b!.messages.map((m) => m.text), ...(c.b!.text ? [`> ${c.b!.text}`] : [])]).sort((a, b) => (a[0]! < b[0]! ? -1 : 1));
+    const words = (list: readonly Conversation[]) => list.map((c) => boxesIn(c).flatMap((b) => [...b.messages.map((m) => m.text), ...(b.text ? [`> ${b.text}`] : [])])).sort((a, b) => (a[0]! < b[0]! ? -1 : 1));
     const beans = { ...asked('tm-1', 60, 'When do the beans go in?', [reply('A1', 55, 'On Sunday.')]), req: 1, round: 'A' };
     const hose = { ...asked('tm-2', 50, 'Is the hose mended?', [reply('A1', 45, 'It is, both taps run.')]), req: 2, round: 'B' };
 
@@ -67,7 +67,7 @@ describe('an answer the node wrote on the thread', () => {
     });
     it('they stay there once he asks the next question in the first', () => {
       const t = thread('beds', [beans, hose, ok('tm-3', 10, 'ok, thanks', 1, { re: 'tm-1' }), ok('tm-4', 9, 'great, noted', 2, { re: 'tm-2' }), { ...said('tm-5', 5, 'And how deep?'), req: 1, round: 'C', re: 'tm-1' }], { state: 'working' });
-      expect(words(itemsOf(t))).toEqual([['And how deep?'], ['Is the hose mended?', 'great, noted', '> It is, both taps run.'], ['When do the beans go in?', 'ok, thanks', '> On Sunday.']]);
+      expect(words(itemsOf(t))).toEqual([['Is the hose mended?', 'great, noted', '> It is, both taps run.'], ['When do the beans go in?', 'ok, thanks', '> On Sunday.', 'And how deep?']]);
     });
     it('beside an open decision of that Request it is with the answer, and the decision keeps its own item', () => {
       const ask = 'Oak or pine for the gate post?';
@@ -147,7 +147,8 @@ describe('an answer the node wrote on the thread', () => {
   it('as Requests, words kept as said at work under one question and as the answer of the next, a moment apart, are said once, under the next', () => {
     const lock = thread('lock', [asked('m7', 30, 'Is the lock mended?', [reply('A1', 4, 'He comes at three.', 'working')]), asked('m9', 10, 'Then call someone', [reply('B1', 5, 'He comes at three.')])], { reply: 'He comes at three.', replyAt: ago(5) });
     const list = byConversation([lock], NONE, NOW, { ...FACTS, once: true });
-    expect(list.map((c) => [c.b?.messages.map((m) => m.id), c.b?.text])).toEqual([[['m9'], 'He comes at three.'], [['m7'], undefined]]);
+    // No reply came between the two: one Request, so one item.
+    expect(list.map((c) => boxesIn(c).map((b) => [b.messages.map((m) => m.id), b.text]))).toEqual([[[['m7'], undefined], [['m9'], 'He comes at three.']]]);
   });
 
   it('a decision he has not made is said once, and the question it is stored under keeps the answer it had', () => {

@@ -74,7 +74,9 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   // stands, which its own box asks.
   const of = holders.flatMap((m) => (m.replies ?? []).filter((r) => r.name && !asksNow(r, m.replies!, t)).map((r) => ({ m, r })));
   const says = (r: ThreadReply): boolean => flat(ownPart(r.text)) === flat(words);
-  const under = of.filter(({ m }) => mine.has(m.id) || (!mine.size && m.id === POST));
+  // Words that name none of his messages are in none of his boxes, wherever they are kept (request-unnamed.ts).
+  const on = ({ m, r }: (typeof of)[number]): boolean => (r.noAnswer ? !mine.size : mine.has(m.id));
+  const under = of.filter((x) => on(x) || (!mine.size && x.m.id === POST));
   // By its words first: two answers written at one moment are two messages, and a press on one never reads the other. By the time only where no reply says these words as they stand (cut or rewritten since).
   const said = under.filter(({ r }) => says(r));
   const timed = said.length ? [] : under.filter(({ r }) => r.at === p.at);
@@ -82,7 +84,7 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const here = said.length ? said : cut.length ? cut : timed;
   const base = here.length ? here : of.filter(({ r }) => says(r) && sameEnd(r.at, p.at));
   // Its copies under other questions, and an older one its words hold whole: drawn nowhere else, so read with it.
-  const all = of.filter((x) => base.includes(x) || (base.some((y) => sameEnd(y.r.at, x.r.at) && !twoTurns(y.r, x.r)) && says(x.r)) || (mine.has(x.m.id) && x.r.at < p.at && within(p.text!, ownPart(x.r.text))));
+  const all = of.filter((x) => base.includes(x) || (base.some((y) => sameEnd(y.r.at, x.r.at) && !twoTurns(y.r, x.r)) && says(x.r)) || (mine.size > 0 && on(x) && x.r.at < p.at && within(p.text!, ownPart(x.r.text))));
   const statusOf = (r: ThreadReply) => replyStatusOf(t as Parameters<typeof replyStatusOf>[0], readAs.get(r) ?? r, false);
   const unread = all.filter(({ r }) => statusOf(r) === 'read');
   // One no reply records (written before replies had ids) goes by what the server says of the message it is under, once that

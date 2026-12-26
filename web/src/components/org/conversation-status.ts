@@ -18,8 +18,9 @@
  * only derived) gets none here, and the card keeps today's word. Pure.
  */
 import { isTold, REQUEST_STATUSES, standingAsk, type RequestStatus, type ThreadReply, type ThreadRequestView } from '../../../../src/core/org/thread-requests';
+import { withoutUnnamed } from './request-unnamed';
 import { asksInBox, endedOf, type Ended, type EndedMessages } from './decision-ended';
-import { decidesNow, DECISION_KEY, MESSAGE_STATUSES5, messageStatus, moreUrgent5, OPENER_KEY, STATUS5_WORDS, THREAD_STATUSES5, type MessageStatus5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
+import { decidesNow, DECISION_KEY, MESSAGE_STATUSES5, messageStatus, moreUrgent5, OPENER_KEY, statusItemsOf, STATUS5_WORDS, THREAD_STATUSES5, type MessageStatus5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
 import { isOpenerCopy, REPLY_ID_RE } from '../../../../src/core/org/thread-message-fields';
 import { hisOpener } from '@open-walnut/thread-view';
 import type { NoticeTone } from '@/components/common/NoticeCard';
@@ -82,6 +83,26 @@ export function threadStatusOf(t: ServedStatus5, statuses: readonly RequestStatu
 export interface ThreadConversations { requests: ThreadRequestView[]; status: HeadStatus; of?: OrgThread & { status5: Status5 } }
 
 /**
+ * `t` with what each message of his says of its own answers alone: words that answer none of his are items of their own here
+ * (request-unnamed.ts), and the server counts them in the box they are kept under, which is where the phone draws them. Which
+ * boxes a reply stands in is the server's rule (statusItemsOf), and what it says is as served.
+ */
+function ownWords5(t: OrgThread & { status5: Status5 }): OrgThread & { status5: Status5 } {
+  const own = withoutUnnamed(t);
+  if (own === t) return t;
+  const { messages, unanswered, boxes } = t.status5, kept = new Set<string>(), says = new Map<string, Set<string>>();
+  for (const x of statusItemsOf(t as never)) if (x.reply?.r.noAnswer) for (const b of x.boxes ?? []) kept.add(b);
+  for (const x of statusItemsOf(own as never)) {
+    const word = x.owed ? (t.closed ? 'acknowledged' : x.withOthers ? 'wait' : 'works') : x.reply && x.key ? messages[x.key] : undefined;
+    if (word) for (const b of x.boxes ?? []) says.set(b, (says.get(b) ?? new Set()).add(x.elsewhere?.includes(b) ? 'acknowledged' : word));
+  }
+  // The most urgent word, as the server picks one; at work, or nobody answered it: none.
+  const now = (b: string) => (unanswered?.includes(b) ? undefined : (['decide', 'read', 'works', 'wait', 'acknowledged'] as const).find((w) => says.get(b)?.has(w)));
+  const mine = [...kept].flatMap((b) => { const w = now(b); return w && w !== 'works' ? [[b, w] as const] : []; });
+  return { ...t, status5: { ...t.status5, boxes: { ...Object.fromEntries(Object.entries(boxes).filter(([b]) => !kept.has(b))), ...Object.fromEntries(mine) } } };
+}
+
+/**
  * The thread's conversations and its status. The served five-status is read first, whatever the thread
  * holds, a thread with no request data too (every request only derived): its head and its boxes read
  * it. Without it, null for such a thread (the card keeps today's word). Pure.
@@ -89,7 +110,7 @@ export interface ThreadConversations { requests: ThreadRequestView[]; status: He
 export function conversationsOf(t: OrgThread & ServedStatus5): ThreadConversations | null {
   const served = threadStatusOf(t, []);
   const requests = entriesOf(t).map((e) => e.r);
-  if (served) return { requests, status: served, of: t as OrgThread & { status5: Status5 } };
+  if (served) return { requests, status: served, of: ownWords5(t as OrgThread & { status5: Status5 }) };
   if (!requests.some((r) => !r.derived)) return null;
   const status = threadStatusOf(t, requests.map((r) => r.status));
   return status ? { requests, status } : null;
@@ -366,7 +387,7 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   // while the decision waits and once he picked and its work goes on (2026-12-24).
   const works = !t.closed && (mine.length ? b.waits !== false && mine.some((r) => r.status === 'working' || r.status === 'needs') : b.kind === 'opener' && !c.requests.some((r) => r.replies.length > 0));
   const words = flat(b.text ?? '');
-  const from = (mine.length ? mine : c.requests).flatMap((r) => r.replies.map((x) => read(x, r.replies)));
+  const from = (mine.length ? mine : c.requests).flatMap((r) => r.replies.filter((x) => !mine.length || !x.noAnswer).map((x) => read(x, r.replies)));
   // A Request's box says a reply without the older words stored at its end (request-runs.ts ownPart).
   const says = (text: string): boolean => flat(text) === words || ((!!b.filed || !!b.fromUpdate) && flat(splitEarlier(text).head) === words);
   const drawn = words ? from.filter((x) => says(x.r.text)) : [];

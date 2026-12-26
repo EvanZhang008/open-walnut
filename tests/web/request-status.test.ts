@@ -20,7 +20,7 @@ import { eachOf, eachWord } from '../../web/src/components/org/request-each'
 import { requestBoxes } from '../../web/src/components/org/request-one-answer'
 import { headOfBox, requestHeads } from '../../web/src/components/org/request-runs'
 import { everyBoxAck } from '../../web/src/components/org/thread-card-ack'
-import { itemsOfThread } from '../../web/src/components/org/thread-time-model'
+import { boxesIn, itemsOfThread } from '../../web/src/components/org/thread-time-model'
 import { threadBadge } from '../../web/src/components/org/thread-badge'
 import { boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model'
 import { pressedReplies } from '../../src/core/org/thread-press-replies'
@@ -353,7 +353,10 @@ describe('any thread', () => {
       const d = drawn(t), asking = askingOf(t)
       if (d.head !== d.group) wrong.set(`${d.head} in ${d.group}`, t)
       const list = d.boxes.map((x) => ({ b: x.b as typeof x.b | null, says: x.says as string | undefined, open: x.open, dot: x.says === 'read' }))
-      const time = inTime(t).map((x) => ({ b: x.b, says: cardBoxStatus(conversationsOf(x.t)!, { decision: null, open: [x.b!] }, x.b!, { earlier: false, below: true })?.status as string | undefined, open: true, dot: !x.read && !x.his }))
+      const items = inTime(t).map((x) => boxesIn(x).map((b) => ({ x, b, says: cardBoxStatus(conversationsOf(x.t)!, { decision: null, open: [b] }, b, { earlier: false, below: true })?.status as string | undefined })))
+      // A Request of several boxes has one dot, its item's: there exactly while one of them has a key.
+      for (const bs of items) if (bs.length > 1 && !bs.some((y) => y.says === 'wait') && (!bs[0]!.x.read && !bs[0]!.x.his) !== bs.some((y) => !!y.b.ack)) wrong.set('Time: the dot of a Request says otherwise than its boxes', t)
+      const time = items.flatMap((bs) => bs.map(({ x, b, says }) => ({ b: b as typeof b | null, says, open: true, dot: bs.length > 1 ? !!b.ack : !x.read && !x.his })))
       for (const [where, boxes] of [['List', list], ['Time', time]] as const) {
         if (t.state === 'needs') {
           const [box, ...more] = where === 'List' ? [d.decision] : boxes.filter((x) => x.b?.kind === 'decision').map((x) => x.b)

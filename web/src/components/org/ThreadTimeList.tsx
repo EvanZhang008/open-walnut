@@ -16,7 +16,8 @@
  */
 import { memo, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import type { Task } from '@open-walnut/core';
-import type { OrgThread } from '@/api/org-threads';
+import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import type { CardBox } from './thread-card-boxes-model';
 import { DisclosureButton } from '@/components/controls';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 import { useHeldState } from '@/hooks/held-state';
@@ -46,7 +47,7 @@ import { DecisionAloneContext } from './card-field-slot';
 import { NewsDot, atListTop, listToTop, useNews } from './thread-news';
 import { placeInView } from './thread-fold';
 import { ThreadCardId, useLeaveCard } from './useLeaveCard';
-import { byConversation, placed, withAnswered, withPicks, withoutStanding, type CardFacts, type Conversation, type Placed, type Stood } from './thread-time-model';
+import { boxesIn, byConversation, placed, withBoxes, withAnswered, withPicks, withoutStanding, type CardFacts, type Conversation, type Placed, type Stood } from './thread-time-model';
 import { quietTitle } from '@/components/approvals/thread-approvals';
 import { filedAs, type SentInPlace } from './sent-in-place';
 import { restWords, useForHim } from './time-for-him';
@@ -76,7 +77,8 @@ interface ItemProps {
 
 /** What a read one says on its line: what he said, or the reply to nothing of his. */
 function ReadLine({ c, onOpen, now }: Pick<ItemProps, 'c' | 'onOpen' | 'now'>) {
-  const words = c.b?.messages[0]?.text || c.b?.text;
+  const b = boxesIn(c)[0];
+  const words = b?.messages[0]?.text || b?.text;
   return (
     <DisclosureButton expanded={false} block className="thread-time-line" data-testid="thread-time-line" onClick={() => onOpen(c.id, true)}
       trailing={<span className="thread-time-when" title={fullTime(c.at)}>{timeAgo(c.at, { now })}</span>}>
@@ -93,8 +95,8 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp, tasks, now, toC
   const inputOn = useExperimental('threads_box_input') && !!onFollowUp;
   // On a closed thread too: his words there open it again and read the message he wrote them on (box-reply-ref.ts).
   const reply: BoxReplyTo | null = inputOn ? { owner, stays: true, stood: (s, on) => onStood(t.id, s, on), send: (box, text, images) => replyFromBox(leave, t, box, text, (ref) => onFollowUp!(t.id, text, images, ref)) } : null;
-  // A read one waits for nothing: its time alone at its foot.
-  const boxes = useMemo(() => ({ decision: null, open: [c.read ? { ...b, waits: false as const } : b], earlier: [] }), [b, c.read]);
+  // Every box of its Request, drawn as the card draws one; a read one waits for nothing: its time alone at its foot.
+  const boxes = useMemo(() => ({ decision: null, open: boxesIn(c).map((x) => (c.read ? { ...x, waits: false as const } : x)), earlier: [] }), [c]);
   const decision = b.kind === 'decision';
   const alone = useMemo(() => ({ id: t.id, decision: askedOf(t) }), [t]);
   // One kept whole folds by its Clear all, and by this once that is gone.
@@ -121,8 +123,8 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp, tasks, now, toC
  * drawn with none it was taken for words filed anew since, his words and the answer twice in it (2026-12-25, 127 px taller
  * at his press). None on words that came after what he saw.
  */
-export function pressedAck(m: AckStays, c: Conversation): { id: string; at: string } | undefined {
-  const s = m.stays.get(c.t.id), b = c.b;
+export function pressedAck(m: AckStays, c: Conversation, b: CardBox<OrgThreadMessage> | null = c.b): { id: string; at: string } | undefined {
+  const s = m.stays.get(c.t.id);
   if (!b || b.ack || b.kind === 'decision' || !s || s.whole) return undefined;
   for (const id of [b.ackId, ...b.messages.map((x) => x.id)]) {
     const at = s.boxes.has(id) ? s.seen?.get(id) : undefined;
@@ -132,12 +134,20 @@ export function pressedAck(m: AckStays, c: Conversation): { id: string; at: stri
 }
 
 /** Greyed at his press, its Undo on it: read already, though drawn as it stood. One that asks him another thing since is not: only what he answered is grey in it. */
-export const greyedIn = (m: AckStays, c: Conversation): boolean => !!c.b && (cardGreyed(m, c.t.id) || (c.b.kind === 'decision' ? boxGreyed(m, c.t.id, DECISION_BOX) && !asksAnew(m.stays.get(c.t.id), c.t) : boxGreyed(m, c.t.id, (c.b.ack ?? pressedAck(m, c))?.id, (c.b.ack ?? pressedAck(m, c))?.at)));
+export const greyedIn = (m: AckStays, c: Conversation): boolean => !!c.b && (cardGreyed(m, c.t.id) || (c.b.kind === 'decision' ? boxGreyed(m, c.t.id, DECISION_BOX) && !asksAnew(m.stays.get(c.t.id), c.t) : pressedAll(m, c)));
+/** Every box of it he pressed, and none of the rest waits: a sentence of his with no reply yet leaves its Request open. */
+function pressedAll(m: AckStays, c: Conversation): boolean {
+  const boxes = boxesIn(c), did = (b: CardBox<OrgThreadMessage>): boolean => { const a = b.ack ?? pressedAck(m, c, b); return boxGreyed(m, c.t.id, a?.id, a?.at); };
+  return boxes.some(did) && boxes.every((b) => did(b) || (!b.ack && b.waits === false) || (!b.ack && b.kind !== 'waiting'));
+}
 
 const Item = memo(function Item(p: ItemProps & { whole: (t: OrgThread) => ReactNode; /** A jump to its thread goes to this one of its conversations. */ first: boolean }) {
   const { open } = p;
-  const pressed = useAckStaysOf((m) => { const a = pressedAck(m, p.c); return a ? `${a.id} ${a.at}` : ''; });
-  const c = useMemo((): Conversation => { const [id, at] = pressed.split(' '); return id && at && p.c.b ? { ...p.c, b: { ...p.c.b, ack: { id, at } } } : p.c; }, [p.c, pressed]);
+  const pressed = useAckStaysOf((m) => boxesIn(p.c).map((b) => { const a = pressedAck(m, p.c, b); return a ? `${a.id} ${a.at}` : ''; }).join('\n'));
+  const c = useMemo((): Conversation => {
+    const acks = pressed.split('\n'), boxes = boxesIn(p.c);
+    return (p.c.b && withBoxes(p.c, (b) => { const [id, at] = acks[boxes.indexOf(b)]?.split(' ') ?? []; return id && at ? { ...b, ack: { id, at } } : b; })) || p.c;
+  }, [p.c, pressed]);
   // Each can hold the sweep's focus, or a newer one of its thread would take it from the one he is on; the sweep goes to the first (sweepFrameOf).
   const sweeps = useExperimental('threads_sweep');
   // What its menu says of a call is kept by this item (useThreadCompact.ts), as by a card.
@@ -235,7 +245,7 @@ export function ConversationList({ threads, root, handle, from, name, waiting, .
   const greys = useAckStaysOf((m) => (m.stays.size ? list.filter((c) => (c.b ? greyedIn(m, c) : cardGreyed(m, c.t.id))).map((c) => c.id).join('\n') : ''));
   const greyed = useMemo(() => new Set(greys.split('\n')), [greys]);
   const sentHere = sent.current.order === order ? sent.current.from : NONE;
-  const { top, rest, open: restOpen, setOpen: openRest } = useForHim(name, turn, list, itemId, (c) => (!greyed.has(c.id) && (!c.b || !(c.read || c.his))) || sentHere.some((x) => x.thread === c.t.id && c.b!.messages.some((m) => filedAs(x.s, m))));
+  const { top, rest, open: restOpen, setOpen: openRest } = useForHim(name, turn, list, itemId, (c) => (!greyed.has(c.id) && (!c.b || !(c.read || c.his))) || sentHere.some((x) => x.thread === c.t.id && boxesIn(c).some((b) => b.messages.some((m) => filedAs(x.s, m)))));
   const place = placed(was.current, top);
   const restWas = useRef<Placed | null>(null);
   const restPlace = restOpen ? placed(restWas.current, rest) : null;

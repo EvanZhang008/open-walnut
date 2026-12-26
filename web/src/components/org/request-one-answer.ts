@@ -13,6 +13,7 @@ import { withDecidedQuestions, withoutPicks, withQuestionAtHome } from './reques
 import type { ThreadConversations } from './conversation-status';
 import { withUnreadInView } from './request-unread-in-view';
 import { lastAsked, withHisWords } from './request-reactions';
+import { withUnnamed } from './request-unnamed';
 import { moreBox, withMoreAnswers } from './request-more-answers';
 import { ownPart, requestHeads, storedAlone, storedOwn, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
 import { asStored, ofTwoTurns } from './request-stored-words';
@@ -99,26 +100,32 @@ export function oneAnswerOnce<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t
  * A card's boxes as its Requests draw them: each reply where the thread keeps it (request-stored-words.ts), each of his messages with the answer of its own, each update in the question it answers, each read question with the
  * answer the thread keeps under it, what else it keeps under them, then each answer whole in one place, and what the card asks him to read in view. A read question the node only said "on it" to shows that. His short word on an answer goes last, into the box it is about. In this order: an answer put in after
  * the look for twins stood there a second time, beside the update that said it (2026-12-24, QA on his threads).
+ * Words that name none of his messages are on none of them: each is a box of its own (request-unnamed.ts).
  */
 export function requestBoxes(drawn: CardBoxes<OrgThreadMessage>, t: OrgThread, conv: ThreadConversations | null = null): CardBoxes<OrgThreadMessage> {
-  const { boxes, kept } = asStored(drawn, t);
+  const { boxes, kept, whole } = asStored(drawn, t);
   const stored = storedOwn(!!boxes.decision);
   const alone = storedAlone(!!boxes.decision, true);
   const said = new Set(boxes.open.map((b) => flat(b.text ?? '')));
   const filled: typeof stored = (m) => { const r = stored(m) ?? alone(m); return r?.atWork && said.has(flat(r.text)) ? undefined : r; };
-  return waitingAsServed(withHisWords(withUnreadInView(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, kept, stored, requestHeads(t)), kept, { stored, requests: true, news: true }), kept, filled), kept, stored), t), t), t), t), t, conv)), t);
+  return waitingAsServed(withHisWords(withUnreadInView(withUnnamed(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, kept, stored, requestHeads(t)), kept, { stored, requests: true, news: true }), kept, filled), kept, stored), t), t), t), t), whole), t, conv)), t);
+}
+
+/** Whether the last of his words in a box, with nothing under them, is on the server's one list of what nobody answered (thread-status5.ts Status5.unanswered). Pure. */
+export function unansweredIn(t: OrgThread): (b: Box) => boolean {
+  const waits = new Set((t as { status5?: { unanswered?: string[] } }).status5?.unanswered);
+  return (b) => b.kind === 'waiting' && !b.text?.trim() && waits.has(lastAsked(b)?.id ?? '');
 }
 
 /**
- * His words with nothing under them wait or not by the server's one list (thread-status5.ts Status5.unanswered), never by the box
+ * His words with nothing under them wait or not by that list, in every view, never by the box
  * the card had them in: one box over two questions of his, cut where the next is another Request, told the first it waits for
  * nothing the moment the second was answered (2026-12-26: its "No reply yet" went, and nobody had answered it). Pure.
  */
-function waitingAsServed(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
-  const waits = new Set((t as { status5?: { unanswered?: string[] } }).status5?.unanswered);
-  const off = (b: Box): boolean => b.kind === 'waiting' && b.waits === false && !b.text?.trim() && waits.has(lastAsked(b)?.id ?? '');
+export function waitingAsServed(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
+  const owed = unansweredIn(t), off = (b: Box): boolean => b.waits === false && owed(b);
   const now = (b: Box): Box => { if (!off(b)) return b; const { waits: _waits, ...rest } = b; return rest; };
-  return waits.size && [...boxes.open, ...boxes.earlier].some(off) ? { ...boxes, open: boxes.open.map(now), earlier: boxes.earlier.map(now) } : boxes;
+  return [...boxes.open, ...boxes.earlier].some(off) ? { ...boxes, open: boxes.open.map(now), earlier: boxes.earlier.map(now) } : boxes;
 }
 
 /** What a box's Acknowledge reads: its answer in every place it is filed. */

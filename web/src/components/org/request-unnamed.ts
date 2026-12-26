@@ -1,0 +1,45 @@
+/**
+ * Words of the node that name none of his messages (experiment threads_request_response; 2026-12-26, the user: "each
+ * message is in one Request and shows once"). The store has to keep them somewhere, so they are under his newest message
+ * with a mark (ThreadReply.noAnswer, thread-requests-replies.ts): a place, never an answer. Here, and nowhere
+ * else on the page, that place is taken off: a card's boxes are made of the thread without them (withoutUnnamed), and then
+ * each is a box of its own, "Update", once (withUnnamed). List, Tree and both ways of Time draw from the same boxes. A reply
+ * stored before the mark stands where it stood. Pure.
+ */
+import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { earlierHeadFor, notesIn } from '../../../../src/core/org/thread-reply-view';
+import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import { ownPart } from './request-runs';
+import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+
+type Msg = OrgThreadMessage & { replies?: ThreadReply[] };
+type Box = CardBox<OrgThreadMessage>;
+
+const unnamedIn = (t: OrgThread): ThreadReply[] => (t.messages as readonly Msg[]).flatMap((m) => m.replies?.filter((r) => r.noAnswer) ?? []);
+
+/** `t` with only the answers its messages have; `t` itself where every reply is one. */
+export function withoutUnnamed(t: OrgThread): OrgThread {
+  if (!unnamedIn(t).length) return t;
+  return { ...t, messages: (t.messages as readonly Msg[]).map((m) => (m.replies?.some((r) => r.noAnswer) ? { ...m, replies: m.replies.filter((r) => !r.noAnswer) } : m)) };
+}
+
+/** `boxes`, made of `withoutUnnamed(t)`, with each of those words as a box: the card's own update where it says them, else one more. What he has not read gets its key, and comes into view, as any other (request-unread-in-view.ts). */
+export function withUnnamed<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {
+  const unnamed = unnamedIn(t).sort((a, b) => a.at.localeCompare(b.at));
+  if (!unnamed.length) return boxes;
+  const nodes = (b: Box): boolean => b.kind === 'update' && !b.messages.length && !b.live && !!b.text?.trim();
+  const now = new Map<Box, Box>(), more: Box[] = [];
+  const all = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier];
+  for (const r of unnamed) {
+    const words = flat(ownPart(r.text)), key = `unnamed:${r.name}:${r.at}`;
+    const its = all.filter((b) => nodes(b) && !now.has(b) && flat(ownPart(b.text!)) === words);
+    const u = its.find((b) => b.at === r.at) ?? its[its.length - 1];
+    // The older words it carries stand in boxes of their own; what stands nowhere stays with it.
+    const said = (n: string): boolean => all.some((b) => b !== u && [b.text, ...(b.more ?? []).map((x) => x.text)].some((x) => !!x && saysNote(x, n))) || unnamed.some((x) => x !== r && saysNote(ownPart(x.text), n));
+    const head = ownPart(r.text), text = [head, ...notesIn(r.text).filter((n) => !said(n)).map((n) => `${earlierHeadFor(head, n)} ${n}`)].join('\n\n');
+    if (u) now.set(u, { ...u, key, text, at: r.at });
+    else more.push({ key, ackId: key, kind: 'update', messages: [], text, at: r.at, ack: null, exchange: { n: 0, messages: [], answer: { text, at: r.at, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}) }, known: true } });
+  }
+  const nowOf = (b: Box): Box => now.get(b) ?? b;
+  return { ...boxes, open: boxes.open.map(nowOf), earlier: [...boxes.earlier.map(nowOf), ...more] };
+}
