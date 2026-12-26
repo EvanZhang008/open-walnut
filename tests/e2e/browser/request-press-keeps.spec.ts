@@ -3,8 +3,9 @@
  *
  *  1. Every message acknowledged by its own press, the first one's Undo: each of the others keeps its own.
  *  2. An answer he acknowledged keeps its Undo as the next answer to that question comes.
- *  3. His Reply: the messages it reads say "Replied", the Request says "No reply yet" at once, and nothing moves, not as the
- *     server files his words either.
+ *  3. His Reply to the last answer he had not read: that one says "Replied", the Request says "No reply yet" at once, and
+ *     nothing moves, not as the server files his words either. (A Reply reads the one message over its key since 2026-12-25,
+ *     7be912d05e; what it leaves unread is walked in thread-reply-greys-one.spec.ts.)
  *  4. A new answer comes while he types and he presses Enter right then: his words are part of the Request he typed them in.
  *     On no frame does what he looks at move, from the answer's arrival on.
  *
@@ -166,6 +167,9 @@ for (const width of WIDTHS) for (const view of VIEWS) {
     await open(page, width, view)
     const card = ofThread(page, id, view), box = card.first().locator('[data-request]').first()
     await card.first().scrollIntoViewIfNeeded()
+    const how = async () => (await stored(request, id))[0]!.replies!.map((r) => r.acted?.how)
+    await button(message(card, `${SAID[0]} ${c}`), 'Acknowledge').click()
+    await expect.poll(how).toEqual(['ack', undefined])
     await box.locator('.org-thread-entry-meta').getByRole('button', { name: 'Reply', exact: true }).click()
     await page.keyboard.type(words)
     await expect(box.locator('textarea')).toHaveValue(words)
@@ -175,17 +179,14 @@ for (const width of WIDTHS) for (const view of VIEWS) {
       await expect(box.locator('.org-request-title'), 'the Request').toContainText('No reply yet')
       await expect(box.locator('.org-request-title')).not.toContainText('Acknowledged')
       await expect.poll(async () => (await stored(request, id)).find((m) => m.text === words)?.sameAs, { timeout: 30_000 }).toBe(`tm-0f6${c}0000a1`)
-      await expect.poll(async () => (await stored(request, id))[0]!.replies!.map((r) => r.acted?.how)).toContain('reply')
+      await expect.poll(how).toEqual(['ack', 'reply'])
     })
     await page.waitForLoadState('networkidle').catch(() => undefined)
     await framesDrawn(page, 30)
     await shot(page, pane(page), `keeps-reply-${view}-${width}`)
     expect(Math.max(...off), 'the Request and what is below it').toBeLessThan(1)
-    const read = (await stored(request, id))[0]!.replies!
-    for (const [i, s] of SAID.slice(0, 2).entries()) if (read[i]!.acted?.how === 'reply') {
-      await expect(message(card, `${s} ${c}`)).toContainText('Replied')
-      await expect(message(card, `${s} ${c}`)).not.toContainText('Acknowledged')
-    }
+    await expect(message(card, `${SAID[1]} ${c}`)).toContainText('Replied')
+    await expect(message(card, `${SAID[1]} ${c}`)).not.toContainText('Acknowledged')
     await expect(card.getByText(words), 'once').toHaveCount(1)
   })
 

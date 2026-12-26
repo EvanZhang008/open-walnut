@@ -12,8 +12,9 @@
  *     box says "Still working", "Still waiting" or "No answer yet", and no line at its top says an
  *     answer is awaited;
  *  2. the opposite cards: holding words with nothing after them, under a question he asked after the
- *     node's last summary, say "Still working" and carry the line that his question still waits; his
- *     newest message with no answer says "No answer yet" and carries a line.
+ *     node's last summary, are his to read ("Needs you", their time, never "No answer yet": a second
+ *     word beside the status said two things, boxFootOf `word`) and the card carries the line that his
+ *     question still waits; his newest message with no answer says "No answer yet" and carries a line.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator } from '@playwright/test'
@@ -22,6 +23,7 @@ import { holdServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { PROD, boxesOf, openCard, openLead, preparePage } from './thread-leave-stay-helpers'
 import { NO_ANSWER_YET, STILL_WAITING, STILL_WORKING } from '../../../src/core/org/thread-card-words'
+import { storedThreads } from '../../helpers/numbered-threads.js'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -83,7 +85,7 @@ test.beforeAll(async ({ request }) => {
     ] },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${leadId}.json`, JSON.stringify({ version: 1, taskId: leadId, threads }))
+  fs.writeFileSync(`${walnutHome}/org/threads/${leadId}.json`, storedThreads({ version: 1, taskId: leadId, threads }))
   await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${leadId}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads?.some((t) => t.id === T.came) ?? false, { timeout: 30_000 }).toBe(true)
 })
 
@@ -122,7 +124,11 @@ test('the card the work came back to says nothing of waiting; the opposite cards
     await came.screenshot({ path: `${OUT}/came-back.png` })
 
     const holding = await openCard(page, T.holding)
-    expect((await footsOf(holding)).some((f) => f.startsWith(STILL_WORKING)), 'holding words with nothing after them').toBe(true)
+    const held = boxesOf(holding).filter({ hasText: 'Is the hose long enough for the far bed?' })
+    await expect(held).toHaveCount(1)
+    await expect(held, 'the holding words are there to read').toContainText(LONG)
+    await expect(held.getByTestId('org-conversation-status')).toHaveText('Needs you')
+    await expect(held.locator('.org-thread-entry-meta .org-thread-entry-by'), 'their time alone').toHaveText(/^[^\u00b7]*\d:\d{2} [AP]M$/)
     await expect(overdueOf(holding)).toContainText('still waits')
     await holding.screenshot({ path: `${OUT}/still-working.png` })
 

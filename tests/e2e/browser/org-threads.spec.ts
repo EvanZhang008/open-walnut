@@ -29,13 +29,14 @@
  * The fixture is shared, so this file makes its own project and removes what it made.
  */
 import fs from 'node:fs'
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { expectChatShown } from './org-view-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { choiceOptions } from '../../helpers/choice-card'
+import { storedThreads } from '../../helpers/numbered-threads.js'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -122,6 +123,8 @@ async function sendToLead(page: Page, text: string): Promise<void> {
 }
 
 const card = (page: Page, id: string) => page.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
+/** What stands on a card for him, oldest first: his messages with the answer each has, a post or an update of the node (thread-reply-entries.tsx). */
+const entriesOf = (c: Locator) => c.getByTestId('org-thread-entry')
 
 async function shot(page: Page, name: string): Promise<void> {
   fs.mkdirSync(SHOTS, { recursive: true })
@@ -152,11 +155,15 @@ test('a request becomes a thread the lead keeps; asks about one subject are one 
   await openThreads(page)
   const detail = page.getByTestId('org-detail')
   const before = (await openThreadsOf(request)).length
-  const first = `The Org page is a mess: add a Threads view ${STAMP}`
+  // The lead writes on the thread while its turn runs: one it says nothing of goes at the turn's end, his message kept as chat (thread-chat-first.ts).
+  const first = `snapshot-long-turn:15000:The Org page is a mess: add a Threads view ${STAMP}`
   await sendToLead(page, first)
   await expect.poll(async () => (await openThreadsOf(request)).length, { timeout: 30_000 }).toBe(before + 1)
   const t1 = (await threads(request)).find((t) => t.messages[0]?.text === first)!
-  // Shown at once, in Walnut's words until the lead titles it.
+  // Shown at once, in Walnut's words until the lead titles it: in Pending triage, one line with its count till he opens it.
+  const triage = page.getByTestId('org-rail').locator('[data-testid="org-thread-group"][data-group="triage"]')
+  await expect(triage.getByTestId('org-thread-group-head')).toContainText('Pending triage')
+  await triage.getByTestId('org-thread-group-head').click()
   await expect(card(page, t1.id)).toHaveAttribute('data-state', 'new')
   await expect(card(page, t1.id).getByTestId('org-thread-title')).toHaveText(first)
   // Nothing answered yet: his own words are not echoed back on the card; the conversation has them.
@@ -304,7 +311,7 @@ test('a reaction survives split and an answered flip; only new words bring the c
     messages: [{ id: `tm-00000000ef${i.toString(16).padStart(2, '0')}`, at: at(40 + i), text: `Request ${i + 1}`, via: 'chat' }],
     createdAt: at(40 + i), updatedAt: at(20 + i), by: `task:${ids.lead}`,
   }))
-  fs.writeFileSync(path, JSON.stringify({ version: 1, taskId: ids.lead, threads: [
+  fs.writeFileSync(path, storedThreads({ version: 1, taskId: ids.lead, threads: [
     ...dense, { id, title, state: 'answered', reply, replyAt: at(2),
       messages,
       createdAt: at(5), updatedAt: at(2), by: `task:${ids.lead}` },
@@ -344,8 +351,12 @@ test('a long Unicode request reads in full; an Acknowledge the server refuses pu
   await openThreads(page)
   const c = card(page, thread.id)
   await expect(c.getByTestId('org-thread-title')).toHaveText(`微信的 org 非常乱 ${STAMP}`)
-  // Not answered yet: nothing of it on the card but its title; the conversation holds it, whole (no Show more: 2026-12-04).
-  await expect(c).not.toContainText('Paragraph 1:')
+  // Not answered yet: under its title one line with the start of it; the conversation holds it, whole (no Show more: 2026-12-04).
+  const asked = c.getByTestId('org-thread-asked')
+  await expect(asked).toContainText(`You asked today: \u5fae\u4fe1\u7684 org \u975e\u5e38\u4e71 ${STAMP}`)
+  const line = await asked.evaluate((el) => ({ h: el.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(el).lineHeight) }))
+  expect(line.h, 'one line').toBeLessThanOrEqual(line.lh * 1.5)
+  await expect(c).not.toContainText('Paragraph 2:')
   await c.getByTestId('org-thread-history').click()
   await expect(c.getByTestId('org-thread-words-more')).toHaveCount(0)
   await expect(c.getByTestId('org-thread-message')).toContainText('Paragraph 12:')
@@ -385,23 +396,20 @@ test('a thread the lead opens itself shows its post as the lead\'s, and his Foll
   await openThreads(page)
   const c = card(page, opened.id)
   await expect(c.getByTestId('org-thread-from')).toContainText('Opened by')
-  // For his information: a decision's post is stored as its summary too, the lead's own (thread-one-body.ts).
-  // The card is the title and a summary line (Walnut's, from the post, until the lead writes one);
-  // the post itself folds behind one line (2026-11-08, the user: "collapsed unless I click to expand").
-  await expect(c.getByTestId('org-thread-reply')).toHaveAttribute('data-by', 'walnut')
-  await expect(c.getByTestId('org-thread-stand-in')).toContainText('post')
-  await expect(c.getByTestId('org-thread-opener')).toHaveCount(0)
-  await expect(c.getByTestId('org-thread-unread-toggle')).toHaveText(/1 new post$/)
-  await c.getByTestId('org-thread-unread-toggle').click()
-  await expect(c.getByTestId('org-thread-opener')).toContainText('opened this · Mail: Talk slot')
-  await expect(c.getByTestId('org-thread-opener').locator('strong')).toHaveText('confirm the slot by Friday?')
+  // The post is the card: whole, under the mail it came from, with nothing to unfold and no line of Walnut's over it.
+  await expect(entriesOf(c)).toHaveCount(1)
+  await expect(entriesOf(c)).toHaveAttribute('data-kind', 'opener')
+  await expect(entriesOf(c).getByTestId('org-thread-entry-head')).toHaveText('Mail: Talk slot')
+  await expect(entriesOf(c).locator('strong')).toHaveText('confirm the slot by Friday?')
+  await expect(c.getByTestId('org-thread-stand-in')).toHaveCount(0)
+  await expect(c.getByTestId('org-thread-history')).toHaveCount(0)
   await c.getByTestId('org-thread-follow-input').fill(`yes, confirm it ${STAMP}`)
   await c.getByTestId('org-thread-follow-send').click()
   // He wrote after the post: it leaves the card, his message counts in the conversation and is
   // never echoed back as waiting (only quoted above the lead's answer, if the fixture's chat answers).
   await expect(c.getByTestId('org-thread-count')).toHaveText(/^2 messages/, { timeout: 30_000 })
   await expect(c).not.toContainText('Not answered yet')
-  await expect(c.getByTestId('org-thread-opener')).toHaveCount(0)
+  await expect(entriesOf(c)).toHaveCount(0)
   await shot(page, 'opened')
   expect((await threads(request)).find((t) => t.id === opened.id)?.messages.map((m) => m.via)).toEqual(['follow-up'])
 })
@@ -451,6 +459,7 @@ test('a long thread\'s card is its summary and the answer he has not seen; the c
     '',
     `<walnut-about tasks="${work}"/>`,
   ].join('\n')
+  const stopped = `Nobody did. I stopped all of it. <walnut-turn status="agent-ack"/>\n\n<walnut-about tasks="${work}"/>`
   const msg = (id: string, s: number, text: string, answer?: [number, string]) => ({ id, at: at(s), text, via: 'chat', ...(answer ? { answer: { at: at(answer[0]), text: answer[1] } } : {}) })
   const file = {
     version: 1, taskId: node, threads: [{
@@ -458,8 +467,8 @@ test('a long thread\'s card is its summary and the answer he has not seen; the c
       reply: 'Explained, and every part of it stopped', createdAt: at(0), updatedAt: at(400),
       messages: [
         msg('tm-000000000001', 0, 'what is the small model?', [40, 'The fast model in the local config.']),
-        msg('tm-000000000002', 60, 'who asked you to do this?', [180, 'Nobody did. I stopped all of it. <walnut-turn status="agent-ack"/>']),
-        msg('tm-000000000003', 80, 'do not do this, why do this?', [180, 'Nobody did. I stopped all of it. <walnut-turn status="agent-ack"/>']),
+        msg('tm-000000000002', 60, 'who asked you to do this?', [180, stopped]),
+        msg('tm-000000000003', 80, 'do not do this, why do this?', [180, stopped]),
         msg('tm-000000000004', 220, 'which part of Walnut, the titles?', [300, long]),
         msg('tm-000000000005', 245, 'this is the same thread, why split it?', [300, long]),
       ],
@@ -467,7 +476,7 @@ test('a long thread\'s card is its summary and the answer he has not seen; the c
   }
   const dir = `${walnutHome}/org/threads`
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(`${dir}/${node}.json`, JSON.stringify(file))
+  fs.writeFileSync(`${dir}/${node}.json`, storedThreads(file))
 
   await isolateUiPrefs(page)
   await loadHome(page)
@@ -480,45 +489,40 @@ test('a long thread\'s card is its summary and the answer he has not seen; the c
   await expect(detail.getByTestId('org-top')).toHaveAttribute('data-view', 'threads')
   const c = card(page, 'th-0297973b5725')
   await expect(c).toBeVisible()
-  // The card: the title, the lead's summary and only the answer he has not seen (2026-11-01, the
+  // The card: the title, his first words, and only the answer he has not read (2026-11-01, the
   // user: "I replied from the first to the ninth, so why still show the first to the eighth?").
-  await expect(c.getByTestId('org-thread-reply')).toHaveText('Explained, and every part of it stopped')
+  await expect(c.getByTestId('org-thread-asked')).toContainText('You asked today: what is the small model?')
   await expect(c.getByTestId('org-thread-earlier')).toHaveCount(0)
-  await expect(c.getByTestId('org-thread-message')).toHaveCount(0)
-  await expect(c).not.toContainText('what is the small model?')
+  await expect(c).not.toContainText('The fast model in the local config.')
   await expect(c).not.toContainText('Nobody did.')
-  const answer = c.getByTestId('org-thread-answer')
-  // Folded under the summary until a click.
-  await expect(answer).toHaveCount(0)
-  await expect(c.getByTestId('org-thread-unread-toggle')).toHaveAttribute('aria-expanded', 'false')
-  await expect(c.getByTestId('org-thread-unread-toggle')).toHaveText(/1 new answer$/)
-  await c.getByTestId('org-thread-unread-toggle').click()
-  await expect(c.getByTestId('org-thread-unread-toggle')).toHaveAttribute('aria-expanded', 'true')
-  await expect(answer).toHaveCount(1)
-  await expect(answer).toHaveAttribute('data-known', 'false')
-  await expect(answer).toHaveClass(/is-news/)
-  await expect(answer.getByTestId('org-thread-re')).toContainText('which part of Walnut, the titles? / this is the same thread')
-  await expect(answer.locator('strong')).toHaveText('Where the small model runs')
-  await expect(answer.getByTestId('msg-about').locator(`a[data-task-id="${work}"]`)).toContainText(`Small model task ${STAMP}`)
+  // Whole at once, under the two questions it answers: nothing to unfold.
+  const entry = entriesOf(c)
+  await expect(entry).toHaveCount(1)
+  await expect(entry.getByTestId('org-thread-message')).toHaveText([/^4\s*which part of Walnut, the titles\?\s*$/, /^5\s*this is the same thread, why split it\?\s*$/])
+  const body = entry.getByTestId('org-thread-reply')
+  await expect(body.locator('strong')).toHaveText('Where the small model runs')
   await expect(c).not.toContainText('<walnut-')
   // Whole, no box scrolling inside the card and no Show more (2026-12-04).
-  const body = answer.getByTestId('org-thread-answer-body')
   await expect(body).toHaveCSS('max-height', 'none')
   await expect(body).toHaveCSS('overflow-y', 'visible')
-  await expect(answer.getByTestId('org-thread-answer-body-more')).toHaveCount(0)
+  await expect(entry.getByRole('button', { name: /^Show (more|all)/ })).toHaveCount(0)
   await expect(body).toContainText('Background job 10')
   await shot(page, 'conversation')
-  // The whole conversation, from the toggle in the card body: five messages, three answers, the first two known.
-  await expect(c.getByTestId('org-thread-count')).toHaveText('5 messages')
+  // The rest of the conversation, from its line on the card: his first three messages, their two answers.
+  await expect(c.getByTestId('org-thread-count')).toHaveText('3 messages')
   await c.getByTestId('org-thread-history').click()
-  await expect(c.getByTestId('org-thread-message')).toHaveCount(5)
-  await expect(c.locator('.org-thread-n')).toHaveText(['1', '2', '3', '4', '5'])
-  await expect(c.getByTestId('org-thread-answer')).toHaveCount(3)
-  await expect(c.getByTestId('org-thread-answer').nth(1)).toContainText('Nobody did.')
-  await expect(c.getByTestId('org-thread-answer').nth(1)).toHaveAttribute('data-known', 'true')
+  const talk = c.getByTestId('org-thread-messages')
+  await expect(talk.getByTestId('org-thread-message')).toHaveCount(3)
+  await expect(talk.locator('.org-thread-n')).toHaveText(['1', '2', '3'])
+  await expect(talk.getByTestId('org-thread-answer')).toHaveCount(2)
+  const known = talk.getByTestId('org-thread-answer').nth(1)
+  await expect(known).toContainText('Nobody did.')
+  await expect(known).toHaveAttribute('data-known', 'true')
+  await expect(known.getByTestId('msg-about').locator(`a[data-task-id="${work}"]`)).toContainText(`Small model task ${STAMP}`)
+  await expect(c).not.toContainText('<walnut-')
   await shot(page, 'conversation-open')
   await c.getByTestId('org-thread-history').click()
-  await expect(c.getByTestId('org-thread-message')).toHaveCount(0)
+  await expect(talk).toHaveCount(0)
   // The CJK title keeps whole lines, and nothing runs past the card.
   const title = await c.getByTestId('org-thread-title').evaluate((el) => ({ h: el.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(el).lineHeight) }))
   expect(title.h).toBeLessThanOrEqual(title.lh * 1.5)
@@ -573,7 +577,7 @@ test('his view shows only threads with something for him; his reply sends one ou
   }
   const dir = `${walnutHome}/org/threads`
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(`${dir}/${node}.json`, JSON.stringify(file))
+  fs.writeFileSync(`${dir}/${node}.json`, storedThreads(file))
 
   await isolateUiPrefs(page)
   await loadHome(page)
@@ -590,24 +594,25 @@ test('his view shows only threads with something for him; his reply sends one ou
   // the working one with only the node's chat answer, and the one he just wrote in.
   await expect.poll(shown).toEqual(['th-0000000000a2', 'th-0000000000a3', 'th-0000000000a4', 'th-0000000000a7', 'th-0000000000a8', 'th-0000000000a9'])
   await expect(page.getByTestId('org-threads-hidden')).toHaveText(/^3 in progress, nothing for you/)
-  // A summary older than his latest message says so on the card until the node rewrites it.
-  await expect(card(page, 'th-0000000000a9').getByTestId('org-thread-summary-stale')).toHaveText(/^Written before your latest message; .+ has not updated it yet$/)
-  for (const id of ['th-0000000000a2', 'th-0000000000a3', 'th-0000000000a8']) await expect(card(page, id).getByTestId('org-thread-summary-stale')).toHaveCount(0)
+  // A summary older than his latest message never stands on the card as the news: his message does, with its answer.
+  const behind = entriesOf(card(page, 'th-0000000000a9'))
+  await expect(behind).toHaveCount(1)
+  await expect(behind.getByTestId('org-thread-message')).toContainText('yes, it is me')
+  await expect(behind.getByTestId('org-thread-reply')).toHaveText('Noted, starting the check.')
+  await expect(card(page, 'th-0000000000a9')).not.toContainText('Is it you')
   await expect(card(page, 'th-0000000000a7').getByTestId('org-thread-overdue')).toHaveText(/^No reply from .+ · last activity .+ ago$/)
-  // Every card his view shows leads with a summary line (2026-11-08: "no summary at all ... I should
-  // not need to open it"): the node's, else Walnut's own, saying so.
-  for (const id of await shown()) await expect(card(page, id!).getByTestId('org-thread-reply')).toBeVisible()
+  // Every card his view shows has words of the node on it (2026-11-08: "no summary at all ... I should
+  // not need to open it"), else Walnut's own line, saying so.
+  for (const id of await shown()) await expect(card(page, id!).getByTestId('org-thread-reply').first()).toBeVisible()
   await expect(card(page, 'th-0000000000a7').getByTestId('org-thread-reply')).toHaveAttribute('data-by', 'walnut')
   await expect(card(page, 'th-0000000000a7').getByTestId('org-thread-reply')).toHaveText(/ has not answered yet$/)
   await expect(card(page, 'th-0000000000a8').getByTestId('org-thread-stand-in')).toHaveCount(0)
   await expect(card(page, 'th-0000000000a2').getByTestId('org-thread-overdue')).toHaveCount(0)
-  // The newer summary alone: the older answer is only in the conversation.
-  const superseded = card(page, 'th-0000000000a8')
-  await expect(superseded.getByTestId('org-thread-reply')).toContainText('the next build ships both')
-  await expect(superseded.getByTestId('org-thread-unread')).toHaveCount(0)
-  await superseded.getByTestId('org-thread-history').click()
-  await expect(superseded.getByTestId('org-thread-answer')).toContainText('Both went to the action button team')
-  await superseded.getByTestId('org-thread-history').click()
+  // An answer and the update written after it are two things he has not read: both whole, oldest first.
+  const two = entriesOf(card(page, 'th-0000000000a8'))
+  await expect(two.getByTestId('org-thread-reply')).toHaveText(['Both went to the action button team.', 'iOS allows it; the next build ships both.'])
+  await expect(two.first().getByTestId('org-thread-entry-ack')).toBeVisible()
+  await expect(card(page, 'th-0000000000a8').getByTestId('org-thread-ack')).toHaveText('Acknowledge all \u00b7 2')
   await expect(page.getByTestId('org-threads-hidden')).toHaveAttribute('aria-expanded', 'false')
 
   // A summary that already shows its task as a pill keeps no second chip for it.
@@ -618,7 +623,7 @@ test('his view shows only threads with something for him; his reply sends one ou
 
   // One reply covered both of his messages in two threads: on neither card.
   for (const id of ['th-0000000000a3', 'th-0000000000a4']) {
-    await expect(card(page, id).getByTestId('org-thread-unread')).toHaveCount(0)
+    await expect(card(page, id)).not.toContainText('Found who pushed it')
     await expect(card(page, id).getByTestId('org-thread-reply')).toBeVisible()
   }
   // The whole conversation still has it, saying what it is.
@@ -655,8 +660,7 @@ test('his view shows only threads with something for him; his reply sends one ou
   // (4bc5a62bf8e).
   const asNode = { 'x-walnut-caller-sid': `pw-org-threads-node-${STAMP}` }
   await patch('th-0000000000a9', { reply: 'It is you: the read-only check starts now.' }, asNode)
-  await expect(card(page, 'th-0000000000a9').getByTestId('org-thread-reply')).toContainText('the read-only check starts now')
-  await expect(card(page, 'th-0000000000a9').getByTestId('org-thread-summary-stale')).toHaveCount(0)
+  await expect(behind.getByTestId('org-thread-reply'), 'the news after the answer he has not read').toHaveText(['Noted, starting the check.', 'It is you: the read-only check starts now.'])
   await patch('th-0000000000a1', { reply: 'Built; it is live' }, asNode)
   await expect(open.locator('[data-thread-id="th-0000000000a1"]')).toBeVisible()
   // Words he has not read wait for his look: Needs you, as a decision says, its result on the card (a closed one reads Closed).
@@ -689,7 +693,7 @@ test('the panel closes and comes back, per node; the Threads tab shows a dot for
       messages: [{ id: 'tm-00000000b001', at: at(1), text: 'does the phone get it?', via: 'chat', answer: { at: at(3), text: 'Yes, the same file.' } }] },
   ] }
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${node}.json`, JSON.stringify(file))
+  fs.writeFileSync(`${walnutHome}/org/threads/${node}.json`, storedThreads(file))
 
   await isolateUiPrefs(page)
   const key = rowKey(project)
@@ -768,7 +772,7 @@ test('Snooze puts a thread aside in its Snoozed section until its time; it comes
     messages: [{ id: `tm-00000000c00${n}`, at: at(1), text: `${title}?`, via: 'chat', answer: { at: at(2), text: `${title}: the answer.` } }],
   })
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${node}.json`, JSON.stringify({ version: 1, taskId: node, threads: [thread('1', 'Routing design'), thread('2', 'Phone view')] }))
+  fs.writeFileSync(`${walnutHome}/org/threads/${node}.json`, storedThreads({ version: 1, taskId: node, threads: [thread('1', 'Routing design'), thread('2', 'Phone view')] }))
   const stored = async (id: string) => {
     const res = await request.get(`/api/v1/tasks/${node}/threads`)
     return ((await res.json()) as { threads: Array<{ id: string; snoozed?: { until: string; by: string } }> }).threads.find((t) => t.id === id)
@@ -866,7 +870,7 @@ test('asks, structured bodies and plain long answers are whole on an open card, 
     ...(via === 'opener' ? { opener: { at, text, from: 'node', by: 'task:agent' } } : {}),
   }))))
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${node}.json`, JSON.stringify({ version: 1, taskId: node, threads: seeded }))
+  fs.writeFileSync(`${walnutHome}/org/threads/${node}.json`, storedThreads({ version: 1, taskId: node, threads: seeded }))
   await isolateUiPrefs(page)
   await showInProgress(page)
   await loadHome(page)
@@ -877,13 +881,12 @@ test('asks, structured bodies and plain long answers are whole on an open card, 
   if (await page.getByTestId('org-threads-hidden').getAttribute('aria-expanded') === 'false') await page.getByTestId('org-threads-hidden').click()
   for (const t of seeded) {
     const c = card(page, t.id)
-    // Its news folds under the summary: one click shows it.
-    await c.getByTestId('org-thread-unread-toggle').click()
-    const body = c.getByTestId('org-thread-answer-body')
-    await expect(body).toHaveCount(1)
+    // Its news is the card: nothing to unfold.
+    const body = entriesOf(c).getByTestId('org-thread-reply')
+    await expect(body, t.title).toHaveCount(1)
     await expect(body).toHaveCSS('mask-image', 'none')
     // Whole on an open card, every kind of answer (2026-12-04: no fold, no box scrolling inside).
-    await expect(c.getByTestId('org-thread-answer-body-more')).toHaveCount(0)
+    await expect(entriesOf(c).getByRole('button', { name: /^Show (more|all)/ })).toHaveCount(0)
     await expect(body).toHaveCSS('max-height', 'none')
     expect(await body.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1)
   }
@@ -891,9 +894,7 @@ test('asks, structured bodies and plain long answers are whole on an open card, 
   const needs = seeded.find((t) => t.title === 'needs code opener')!
   const c = card(page, needs.id)
   await expect(c.locator('pre')).toContainText('/workspace/designs/choose-a-readable-design.html')
-  await c.getByTestId('org-thread-history').click()
-  await expect(c.getByTestId('org-thread-answer-body')).toHaveCSS('max-height', 'none')
-  await c.getByTestId('org-thread-history').click()
+  await expect(entriesOf(c).getByTestId('org-thread-reply')).toHaveCSS('max-height', 'none')
   await c.getByTestId('org-thread-follow-input').fill('My choice is A')
   await expect(c.locator('pre')).toContainText('choose-a-readable-design.html')
   await c.getByTestId('org-thread-follow-input').fill('')
@@ -918,7 +919,7 @@ test('Watch puts a thread on his Watching list and leaves it in its place; the n
     messages: [{ id: `tm-00000000d00${n}`, at: at(min - 1), text: `${title}?`, via: 'chat', ...(state === 'answered' ? { answer: { at: at(min), text: `${title}: the answer.` } } : {}) }],
   })
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${node}.json`, JSON.stringify({ version: 1, taskId: node, threads: [
+  fs.writeFileSync(`${walnutHome}/org/threads/${node}.json`, storedThreads({ version: 1, taskId: node, threads: [
     thread('1', 'Routing design', 'answered', 9), thread('2', 'Phone view', 'answered', 6), thread('3', 'Watch list context', 'working', 3),
   ] }))
   const stored = async (id: string) => {
@@ -990,11 +991,13 @@ test('he asks the lead in its chat to close a thread it opened: the lead closes 
   const c = card(page, opened.id)
   await expect(c).toBeVisible()
   // His words, typed into the lead's chat (a real send): filed as a thread of their own.
-  const ask = `don't want to use it, can we not ask me every day, close this thread ${STAMP}`
+  // Its turn still runs as he looks: a message no thread takes by the turn's end is chat again.
+  const ask = `snapshot-long-turn:15000:don't want to use it, can we not ask me every day, close this thread ${STAMP}`
   await sendToLead(page, ask)
   await expect.poll(async () => (await threads(request)).some((t) => t.messages.some((m) => m.text === ask)), { timeout: 30_000 }).toBe(true)
   const filed = (await threads(request)).find((t) => t.messages.some((m) => m.text === ask))!
-  if (filed.id !== opened.id) await leadUpdates(request, filed.id, { merge_into: opened.id, left_open: 'none' })
+  // The lead says his words are about that decision: with no such word they stay apart from a thread that waits on him.
+  if (filed.id !== opened.id) await leadUpdates(request, filed.id, { merge_into: opened.id, decision: 'same', left_open: 'none' })
   await shot(page, 'close-asked')
   // A close that does not quote him is still refused: his message is not a short ok.
   const refused = await request.patch(`/api/v1/tasks/${ids.lead}/threads/${opened.id}`, { data: { close: 'dropped' }, headers: { 'x-walnut-caller-sid': ids.leadSid } })

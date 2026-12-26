@@ -151,13 +151,13 @@ test('a card another closed stays as its line in the List, and the Tree is still
 
 test('a card he acknowledged greys in place in the List, the Tree is drawn alone, and the List has it greyed again', async ({ page }) => {
   await openLook(page, look!, SHORT)
-  // A thread he has read (its card carries the whole card's Acknowledge), deep in the Tree.
-  const { rest, id } = await restThenCard(page, T.hedge)
+  // A thread with one answer for him, so its Acknowledge reads the whole card, deep in the Tree.
+  const { rest, id } = await restThenCard(page, T.beds[2]!)
 
   // His own Acknowledge of the whole card: it greys where it stands, with the stay's label.
   const card = page.locator(cardSel(id))
   const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(id), { timeout: 30_000 })
-  await card.getByTestId('org-thread-ack').click()
+  await card.getByRole('button', { name: 'Acknowledge', exact: true }).click()
   await answered
   const greyed = page.locator(`${RAIL} [data-testid="org-thread"][data-thread-id="${id}"][data-ack-stay]`)
   await expect(greyed, 'his card greys in place').toHaveCount(1, { timeout: 10_000 })

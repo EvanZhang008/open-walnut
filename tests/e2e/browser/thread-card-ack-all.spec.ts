@@ -38,6 +38,7 @@ import { ACK_STAY_MS } from '../../../web/src/components/org/ack-stay'
 import { ackRepliesLabel } from '../../../web/src/components/org/thread-card-ack'
 import { ACK_WORD } from '../../../web/src/components/org/stay-words'
 import { atSend, rowPlace, scrollCard, type RowPlace } from './thread-card-ack-all-rows'
+import { storedThreads } from '../../helpers/numbered-threads.js'
 /** The card's one reply field at its end, and its Send (thread-card-field.tsx). */
 const CARD_FIELD = '.org-thread-follow.is-card-field [data-testid="org-thread-follow-input"]'
 const CARD_SEND = '.org-thread-follow.is-card-field [data-testid="org-thread-follow-send"]'
@@ -107,7 +108,7 @@ test.beforeAll(async ({ request }) => {
     await send(request, 'patch', `/api/tasks/${nodes[where].task}`, { threads_on: true, ...(where === 'only' ? { threads_only: true } : {}) })
   }
   for (const where of WHERES) {
-    fs.writeFileSync(`${walnutHome}/org/threads/${nodes[where].task}.json`, JSON.stringify({ version: 1, taskId: nodes[where].task, threads: cardsOf(where) }))
+    fs.writeFileSync(`${walnutHome}/org/threads/${nodes[where].task}.json`, storedThreads({ version: 1, taskId: nodes[where].task, threads: cardsOf(where) }))
     await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${nodes[where].task}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads?.some((t) => t.id === tid(where, CARDS.whole)) ?? false, { timeout: 30_000 }).toBe(true)
   }
   // A task below the rail's lead, whose card (his follow-ups answered, unread) the lead's rail lists.
@@ -120,7 +121,7 @@ test.beforeAll(async ({ request }) => {
   // card reads the three and the card stays listed (a press that closed it would take it off the lead's list).
   const grafts = card('rail', BELOW, 'Grafts below', 3, 16, true, { via: 'follow-up' })
   grafts.messages.push({ id: mid('rail', BELOW, 4), at: at(Date.now(), 2), text: 'And the cherry grafts?', via: 'chat', readsNothing: true, delivery: { state: 'pending' } } as unknown as typeof grafts.messages[number])
-  fs.writeFileSync(`${walnutHome}/org/threads/${below}.json`, JSON.stringify({ version: 1, taskId: below, threads: [grafts] }))
+  fs.writeFileSync(`${walnutHome}/org/threads/${below}.json`, storedThreads({ version: 1, taskId: below, threads: [grafts] }))
   await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${below}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads?.some((t) => t.id === tid('rail', BELOW)) ?? false, { timeout: 30_000 }).toBe(true)
   for (const where of ['rail', 'pane', 'only'] as const) {
     await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: nodes[where].task })

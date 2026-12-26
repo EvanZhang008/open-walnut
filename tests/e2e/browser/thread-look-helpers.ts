@@ -11,6 +11,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, RAIL, openLead, preparePage, type View } from './thread-leave-stay-helpers'
+import { storedThreads } from '../../helpers/numbered-threads.js'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 export const SHOTS = process.env.LOOK_SHOTS ?? ''
@@ -59,7 +60,7 @@ export async function seedLook(request: APIRequestContext, name: string, stamp: 
     ...more({ q, thread }),
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${look.lead}.json`, JSON.stringify({ version: 1, taskId: look.lead, threads: seed }))
+  fs.writeFileSync(`${walnutHome}/org/threads/${look.lead}.json`, storedThreads({ version: 1, taskId: look.lead, threads: seed }))
   look.child = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: look.childTitle, project: look.project, source: 'local', parent_task_id: look.lead })).task.id
   look.made.push(look.child)
   await send(request, 'patch', `/api/tasks/${look.child}`, { threads_on: true })
@@ -67,7 +68,7 @@ export async function seedLook(request: APIRequestContext, name: string, stamp: 
     { ...thread(T.posts, 'Which posts for the fruit cage', [q(100, 'Which posts?', 'Oak or larch, your pick.')], 50), state: 'needs' },
     { ...thread(T.netting, 'Which netting for the fruit cage', [q(95, 'Which netting?', 'The 19 mm one.')], 45), state: 'needs' },
   ]
-  fs.writeFileSync(`${walnutHome}/org/threads/${look.child}.json`, JSON.stringify({ version: 1, taskId: look.child, threads: below }))
+  fs.writeFileSync(`${walnutHome}/org/threads/${look.child}.json`, storedThreads({ version: 1, taskId: look.child, threads: below }))
   await expect.poll(async () => (((await (await request.get(`/api/v1/tasks/${look.lead}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads ?? []).some((t) => t.id === T.frame), { timeout: 30_000 }).toBe(true)
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true })
   return look

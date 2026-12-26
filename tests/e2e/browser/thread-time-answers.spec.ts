@@ -180,9 +180,19 @@ for (const width of WIDTHS) {
       const asks = plant.filter({ hasText: PLANT_ASK }), his = plant.filter({ hasText: PLANT_TYPED })
       await expect(asks, 'the question he has to decide is one item').toHaveCount(1)
       await expect(asks).not.toContainText(PLANT_TYPED)
+      if (n) {
+        // Read already, so nothing of it is for him: under the list's last line, "N WIP and Done", once he opens that (time-for-him.ts).
+        await expect(his).toHaveCount(0)
+        const rest = at(page, 'thread-time-rest')
+        await expect(async () => {
+          await scroller(page).evaluate((el) => { el.scrollTop = el.scrollHeight })
+          await expect(rest).toBeVisible({ timeout: 1_000 })
+        }).toPass({ timeout: 30_000 })
+        await rest.click()
+      }
       await expect(his, 'his words are another').toHaveCount(1)
       if (n) {
-        // Read already: one line, and whole once he opens it.
+        // One line, and whole once he opens it.
         await expect(his).toHaveClass(/is-line/)
         await his.getByTestId('thread-time-line').click()
       }

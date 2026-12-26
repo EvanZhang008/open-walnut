@@ -14,9 +14,11 @@ import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type ElementHandle, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { pinPageFlags } from './page-flags'
 import { nodeSays, removeTask, send, sessionOf, startNode } from './thread-reply-card-helpers'
 import { closeMenus, pickMode } from './chat-cards-mode-helpers'
+import { storedThreads } from '../../helpers/numbered-threads.js'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -44,23 +46,26 @@ const decision = (id: string, title: string, ask: string, minAgo: number) => ({
   messages: [{ id: `tm-${id.slice(3)}`, at: at(minAgo + 30), text: 'When can the pickers start?', via: 'chat', sid: MOCK_SESSION_ID, readAt: at(minAgo + 20), answer: { text: 'Monday, if the crates are there.', at: at(minAgo + 25), sid: MOCK_SESSION_ID } }],
 })
 const answered = (id: string, title: string, minAgo: number) => ({
-  id, title: `${title} ${STAMP}`, titled: true, state: 'answered', reply: `${title}: done for this week.`, createdAt: at(minAgo + 10), updatedAt: at(minAgo),
+  id, title: `${title} ${STAMP}`, titled: true, state: 'answered', reply: `${title}: it is done for this week.`, replyAt: at(minAgo), createdAt: at(minAgo + 10), updatedAt: at(minAgo),
   messages: [{ id: `tm-${id.slice(3)}`, at: at(minAgo + 5), text: 'How is it going?', via: 'chat', sid: MOCK_SESSION_ID, answer: { text: `${title}: it is done for this week.`, at: at(minAgo) } }],
 })
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
 
+let release: RestoreServerFlags | undefined
 test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000)
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  // Each message's status comes from the server, as it does for him: it says which threads wait on him.
+  release = await holdServerFlags(request, walnutHome, { threads_conversation_status: true })
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   const seed = async (lead: { task: string; project: string }, threads: unknown[]) => {
     made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Orchard ${STAMP}`, project: lead.project, source: 'local' })).task.id)
     lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: lead.project })).task.id
     made.push(lead.task)
-    fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+    fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, storedThreads({ version: 1, taskId: lead.task, threads }))
   }
   await seed(walk, [decision(A, 'Pickers on Monday', 'TS_ASK May the pickers start on Monday?', 4), answered(B, 'The north rows', 8), answered(C, 'The cider press', 12)])
   await seed(news, [decision(N, 'Nets over the cherries', 'TS_ASK2 Do the nets go on this week?', 4), answered(N2, 'The south rows', 8)])
@@ -69,7 +74,10 @@ test.beforeAll(async ({ request }) => {
   for (const lead of [news, later]) await startNode(request, lead.task)
 })
 
-test.afterAll(async ({ request }) => { for (const id of made) await removeTask(request, id) })
+test.afterAll(async ({ request }) => {
+  for (const id of made) await removeTask(request, id)
+  await release?.(request)
+})
 
 async function shot(page: Page, name: string): Promise<void> {
   if (!SHOTS) return
@@ -254,7 +262,11 @@ test('news the node writes on a card that stands greyed never takes it away: it 
   await nodeSays(request, news.task, N, { reply: 'TS_PROG2 The new net is ordered.', state: 'working' })
   await expect(t.card(N)).toContainText('TS_PROG2', { timeout: 30_000 })
   await inPlace(N, 'progress on a card he answered', '1 / 2')
-  // Words he has not read keep the thread his, whatever its state says (thread-status5.ts; since b7c4eda9e1 the list goes by that alone).
+  // The result comes: his to read, on the card he looks at.
+  await nodeSays(request, news.task, N, { reply: 'TS_DONE The new net is on.', state: 'answered' })
+  await expect(t.card(N)).toContainText('TS_DONE', { timeout: 30_000 })
+  await inPlace(N, 'the result on a card he answered', '1 / 2')
+  // A result he has not read keeps the thread his (thread-status5.ts); progress alone is told, never his to read.
   await t.top.getByTestId('top-thread-next').click()
   await expect(t.top).toHaveAttribute('data-thread-id', N2)
   await expect(t.pos).toHaveText('2 / 2')

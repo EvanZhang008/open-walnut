@@ -149,12 +149,16 @@ async function settled(page: Page, v: View): Promise<void> {
   await expect.poll(async () => { await frames(page); reads.push(JSON.stringify(await cardsOnScreen(v.scroller))); return reads.slice(-3).every((r) => r === reads.at(-1)) && reads.length >= 3 }, { timeout: 30_000, intervals: [500] }).toBe(true)
 }
 
-/** The middle of the card in the middle of the scroller's view, a little below its top. */
+/** The card in the middle of the scroller's view, a little below its top; with none whole in view (a card can be taller than the list), the middle of what shows of the one that shows most. */
 const middleCard = (scroller: Locator) => scroller.evaluate((el) => {
   const box = el.getBoundingClientRect()
-  const seen = Array.from(el.querySelectorAll('[data-testid="org-thread"]')).map((c) => c.getBoundingClientRect()).filter((r) => r.height > 0 && r.top >= box.top && r.bottom <= box.bottom)
-  const r = seen[Math.floor(seen.length / 2)]!
-  return { x: r.left + r.width / 2, y: r.top + Math.min(24, r.height / 2) }
+  const all = Array.from(el.querySelectorAll('[data-testid="org-thread"]')).map((c) => c.getBoundingClientRect()).filter((r) => r.height > 0)
+  const seen = all.filter((r) => r.top >= box.top && r.bottom <= box.bottom)
+  const whole = seen[Math.floor(seen.length / 2)]
+  if (whole) return { x: whole.left + whole.width / 2, y: whole.top + Math.min(24, whole.height / 2) }
+  const shown = (r: DOMRect) => Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top)
+  const r = all.reduce((a, b) => (shown(b) > shown(a) ? b : a))
+  return { x: r.left + r.width / 2, y: (Math.max(r.top, box.top) + Math.min(r.bottom, box.bottom)) / 2 }
 })
 
 const frames = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done())))))

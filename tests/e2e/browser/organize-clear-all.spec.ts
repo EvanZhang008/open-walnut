@@ -8,6 +8,8 @@
 import { expect, test, type Page } from '@playwright/test'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, openLead, preparePage } from './thread-leave-stay-helpers'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { FLAGS, T, cleanLook, scroller, seedLook, shot, type Look } from './thread-look-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -19,8 +21,16 @@ const WAYS = [
 ] as const
 
 test.setTimeout(300_000)
-test.beforeAll(async ({ request }) => { for (const w of WAYS) looks.set(w.name, await seedLook(request, `Organize clear ${w.name}`, STAMP)) })
-test.afterAll(async ({ request }) => { for (const l of [...looks.values()].reverse()) await cleanLook(request, l) })
+let release: RestoreServerFlags | undefined
+test.beforeAll(async ({ request }) => {
+  // Each message's status comes from the server, as it does for him: it says which card starts open.
+  release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { threads_conversation_status: true })
+  for (const w of WAYS) looks.set(w.name, await seedLook(request, `Organize clear ${w.name}`, STAMP))
+})
+test.afterAll(async ({ request }) => {
+  for (const l of [...looks.values()].reverse()) await cleanLook(request, l)
+  await release?.(request)
+})
 
 const cardOf = (page: Page, id: string) => page.locator(`${RAIL} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
 const order = (page: Page) => page.locator(`${RAIL} [data-testid="org-thread"]:not([data-copy])`).evaluateAll((all) => all.map((el) => (el as HTMLElement).dataset.threadId))

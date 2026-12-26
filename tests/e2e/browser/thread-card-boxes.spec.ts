@@ -36,6 +36,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { mainComposer } from './threads-helpers'
 import { NO_ANSWER_YET, STILL_WORKING } from '../../../src/core/org/thread-card-words'
+import { storedThreads } from '../../helpers/numbered-threads.js'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -139,7 +140,8 @@ test.beforeAll(async ({ request }) => {
     ] },
     // K: an answered card whose answers he has all read: no box has an Acknowledge, the footer keeps the
     // card's own, the box's key in the answer row. His plain reaction after it asks nothing: behind Earlier.
-    { ...base(T.n, 'Oil for the hinges', 'answered', 85), messages: [
+    // Its task still runs, so Walnut does not close it at the turn's end (thread-settle.ts `running`).
+    { ...base(T.n, 'Oil for the hinges', 'answered', 85), tasks: [lead.chip], messages: [
       m('tm-00000000b0a8', 92, 'Which oil for the gate hinges?', { text: 'The light machine oil on the shelf by the door.', minAgo: 90 }, { readAt: at(88), readsNothing: undefined }),
       m('tm-00000000b0a9', 87, THANKS),
     ] },
@@ -153,7 +155,7 @@ test.beforeAll(async ({ request }) => {
     ] },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, storedThreads({ version: 1, taskId: lead.task, threads }))
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: START, taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
 })
@@ -351,8 +353,8 @@ for (const width of [1440, 800]) {
       await still(bCard, 'B-earlier')
       await bCard.getByTestId('org-thread-history').click()
       // K: every answer read, so no box has an Acknowledge; the footer row keeps the one plain Acknowledge.
-      // A result he already read is over at once (thread-known.ts resultOver): in the folded Acknowledged group, opened as he would.
-      await view.getByRole('button', { name: /^Acknowledged \d+$/ }).click()
+      // A result he already read is over at once (thread-known.ts resultOver): in the folded Done group, opened as he would.
+      await view.getByRole('button', { name: /^Done \d+$/ }).click()
       const kCard = cardIn(view, T.n)
       await expect(kCard.getByTestId('org-thread-entry-ack')).toHaveCount(0)
       await kCard.scrollIntoViewIfNeeded()
@@ -400,8 +402,8 @@ test('switch off: the card as before, with no box', async ({ page, request }) =>
   await expect(a.getByTestId('org-thread-bubble')).toHaveCount(0)
   await expect(a.getByTestId('org-thread-message').first()).toBeVisible()
   await expect(a.getByTestId('org-thread-ack')).toHaveText('Acknowledge all · 2')
-  // K with the switch off, for the look of its footer Acknowledge beside the boxed card's (in the folded Acknowledged group).
-  await view.getByRole('button', { name: /^Acknowledged \d+$/ }).click()
+  // K with the switch off, for the look of its footer Acknowledge beside the boxed card's (in the folded Done group).
+  await view.getByRole('button', { name: /^Done \d+$/ }).click()
   const kOff = cardIn(view, T.n)
   await expect(kOff.getByTestId('org-thread-ack')).toHaveText('Acknowledge')
   fs.mkdirSync(STILLS, { recursive: true })
@@ -712,17 +714,19 @@ test('a click on his bubble shows that message in the chat beside the Threads', 
   // A task of his own with Threads on: its chat, and its Threads beside it (a lead keeps its Threads on the Org page).
   const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
   const task = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Barn roof ${STAMP}`, project: PROJECT, source: 'local' })).task.id
-  made.push(task)
+  // The thread he has read all of (T.p) names an open task, so it stays open in Done; with none it closes at the turn's end.
+  const gutters = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Barn gutters ${STAMP}`, project: PROJECT, source: 'local' })).task.id
+  made.push(task, gutters)
   await send(request, 'patch', `/api/tasks/${task}`, { threads_on: true })
   // His words, filed on the card as the chat gets them: the bubble's click finds them in the chat beside.
   const at = new Date().toISOString()
   const answerAt = new Date(Date.now() + 1_000).toISOString()
-  fs.writeFileSync(`${walnutHome}/org/threads/${task}.json`, JSON.stringify({ version: 1, taskId: task, threads: [{
+  fs.writeFileSync(`${walnutHome}/org/threads/${task}.json`, storedThreads({ version: 1, taskId: task, threads: [{
     id: T.j, title: `The barn roof ${STAMP}`, titled: true, state: 'answered', createdAt: at, updatedAt: answerAt,
     messages: [{ id: 'tm-00000000b091', at, text: JUMP_WORDS, via: 'chat', readsNothing: true, answer: { text: 'Dry by noon; the gutters ran clear.', at: answerAt, part: true } }],
   }, {
     // An answer he read: no box has an Acknowledge, so the card keeps its own (state K) beside the chat too.
-    id: T.p, title: `Gutters of the barn ${STAMP}`, titled: true, state: 'answered', createdAt: at, updatedAt: at,
+    id: T.p, title: `Gutters of the barn ${STAMP}`, titled: true, state: 'answered', tasks: [gutters], createdAt: at, updatedAt: at,
     messages: [{ id: 'tm-00000000b092', at, text: 'Are the barn gutters clear?', via: 'chat', readAt: at, answer: { text: 'Clear since Tuesday.', at, part: true } }],
   }] }))
   // MOCK_PERSIST_TURNS: the mock CLI files each later turn as its transcript, so his words come back as a chat row.

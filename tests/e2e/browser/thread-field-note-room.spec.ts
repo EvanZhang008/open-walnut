@@ -30,7 +30,9 @@ const FLAGS = ['threads_card_boxes', 'threads_reply_is_card', 'threads_card_full
   'org_leaders', 'quiet_rail', 'topics', 'threads_feed_stable']
 // The Threads switches on in the build he runs, beside the list's own.
 const BUILD_FLAGS = ['threads_reply_tag','threads_done_has_result','threads_card_whole','ask_threads','threads_card_check','threads_line_words_current','threads_layers_auto','threads_hand_quoted','threads_ask_is_needs','threads_ack_stays','threads_box_input','threads_holding_ack','threads_reply_said','threads_followup_joins','threads_apart_own_card','threads_branch_keeps_parent','threads_settle_seen_own','threads_ack_every_card','threads_compact','threads_organize','threads_compact_ask','threads_explicit_open','threads_sweep','threads_cards_tree','threads_keys_below','threads_time_view','thread_id_links','threads_ref_cards','threads','reply_turn_threads','threads_kept_by_walnut','threads_answer_before_ask','threads_working_by_task','threads_leave_at_once','threads_ack_clear','threads_choice_reads_box','threads_requests','threads_request_readable','threads_one_matter_open','threads_search','threads_conversation_status','threads_chat_cards','threads_chat_first']
-const SERVER_FLAGS = ['threads_layers', 'task_threads', 'letters_as_threads', 'reply_thread_line', 'org_leaders', 'threads_modes', 'threads_one_matter', 'threads_feed_stable']
+const SERVER_FLAGS = ['threads_layers', 'task_threads', 'letters_as_threads', 'reply_thread_line', 'org_leaders', 'threads_modes', 'threads_one_matter', 'threads_feed_stable',
+  // Each card's status comes from the server, as it does for him: it says which card starts open.
+  'threads_conversation_status']
 
 const BOX = '[data-testid="threads-only-view"]'
 const CARD = `${BOX} [data-testid="org-thread"]:not([data-copy])`

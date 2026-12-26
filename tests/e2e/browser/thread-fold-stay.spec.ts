@@ -32,6 +32,8 @@ test.beforeAll(async ({ request }) => { look = await seedLook(request, 'Fold sta
 test.afterAll(async ({ request }) => { await cleanLook(request, look) })
 
 const SHORT = { width: 1280, height: 560, theme: 'light' as const }
+/** The thread whose card he acknowledges. */
+const HIS = T.beds[2]!
 const sectionSel = (group: string) => `${RAIL} section[data-group="${group}"]`
 const headOf = (page: Page, group: string) => page.locator(`${sectionSel(group)} button[aria-expanded]`).first()
 
@@ -118,22 +120,22 @@ test('a card another closed stays as its line, and a fold of its group takes the
 
 test('a card he acknowledged greys in place, a fold of its group takes it, and the group opened again has it greyed with its keys', async ({ page }) => {
   await openLook(page, look!, SHORT)
-  // A thread he has read: its card carries the whole card's Acknowledge.
+  // A thread with one answer for him: its Acknowledge reads the whole card.
   // The List draws it once he opens it from its row of the Tree (as thread-cards-tree-stay.spec.ts does).
   await treeKey(page).click()
   await expect(tree(page)).toBeVisible()
   // The Tree folds what the List folds: every group open, so the thread has its row.
   await openTreeGroups(page)
-  await rowOf(page, T.hedge).getByTestId('org-thread-show').first().scrollIntoViewIfNeeded()
+  await rowOf(page, HIS).getByTestId('org-thread-show').first().scrollIntoViewIfNeeded()
   await framesDrawn(page, 8)
-  await rowOf(page, T.hedge).getByTestId('org-thread-show').first().click()
-  const card = page.locator(cardSel(T.hedge))
+  await rowOf(page, HIS).getByTestId('org-thread-show').first().click()
+  const card = page.locator(cardSel(HIS))
   await expect(card).toBeVisible({ timeout: 20_000 })
   await framesDrawn(page, 12)
-  const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(T.hedge), { timeout: 30_000 })
-  await card.getByTestId('org-thread-ack').click()
+  const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(HIS), { timeout: 30_000 })
+  await card.getByRole('button', { name: 'Acknowledge', exact: true }).click()
   await answered
-  const greyed = page.locator(`${RAIL} [data-testid="org-thread"][data-thread-id="${T.hedge}"][data-ack-stay]`)
+  const greyed = page.locator(`${RAIL} [data-testid="org-thread"][data-thread-id="${HIS}"][data-ack-stay]`)
   await expect(greyed, 'his card greys in place').toHaveCount(1, { timeout: 10_000 })
   await expect(greyed.getByTestId('thread-ack-stay-label'), 'with its label').toBeVisible()
   const until = await greyed.getAttribute('data-ack-until')
