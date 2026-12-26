@@ -120,7 +120,8 @@ const NONE: readonly UndeliveredAnswer[] = [];
 export function useLostMarked<T extends OrgThread | null | undefined>(t: T): T {
   const all = useContext(ChatUndelivered);
   const [of, setOf] = useState<string | null>(null);
-  const decided = t && (all.length || of) ? lastDecided(t) : undefined, at = decided?.acted.at;
+  // Marked once: a second reading of a marked thread took the answer before it for the lost one.
+  const decided = t && !(t as MayBeLost).lost && (all.length || of) ? lastDecided(t) : undefined, at = decided?.acted.at;
   const now = t && at ? lostChoiceOf(t, decided!.ask, [], all.length ? all : NONE) : null;
   if (now && of !== at) setOf(at!);
   // Through his Discard too, until the thread asks him again.

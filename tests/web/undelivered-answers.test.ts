@@ -100,6 +100,12 @@ describe('the thread a card draws, while his answer did not reach the agent', ()
     expect(drawn, 'it asks him again').toBe(waits)
     await draw(chose, [])
     expect(drawn, 'and his next choice arrives').toBe(chose)
+    // The list marks it and the card's status line marks it again: the same answer, never the one before it.
+    const before = '2026-12-26T08:00:00.000Z', twice = { id: 'th-a', messages: [
+      { id: 'm0', at: before, text: 'plant them', replies: [{ kind: 'ask', at: before, ask, text: 'Two days.', acted: { how: 'choice', at: before, pick: { label: 'No' } } }] }, ...chose.messages.map((m, i) => ({ ...m, id: `n${i}` }))] }
+    const Twice = ({ t }: { t: object }) => { drawn = useLostMarked(useLostMarked(t as never)) as typeof drawn; return null }
+    await act(async () => { root.render(createElement(ChatUndelivered.Provider, { value: parked as never }, createElement(Twice, { t: twice }))) })
+    expect(drawn!.lost!.at, 'marked twice').toBe(T)
     await act(async () => { root.unmount() })
   })
 })
