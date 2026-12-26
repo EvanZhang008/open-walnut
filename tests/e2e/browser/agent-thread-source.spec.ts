@@ -345,15 +345,23 @@ test('in one conversation each block opens from its own writer: the remote answe
   const list = await openThreads(page)
   const talk = card(list, ids.talk)
   await expect(talk).toBeVisible({ timeout: 20_000 })
+  // The answer he has not read stands on the card itself; the one his next question read is behind Earlier.
+  await expect(talk.getByTestId('org-thread-entry')).toHaveCount(1)
+  const unrecorded = talk.getByTestId('org-thread-entry').getByTestId('org-thread-reply')
+  await expect(unrecorded).toContainText('Older notes:')
   await click(page, talk.getByTestId('org-thread-history'))
-  const answers = talk.getByTestId('org-thread-messages').getByTestId('org-thread-answer')
-  await expect(answers).toHaveCount(2)
-  const remote = answers.nth(0)
-  const unrecorded = answers.nth(1)
-  const words = talk.getByTestId('org-thread-message').nth(0).getByTestId('org-thread-words')
+  const earlier = talk.getByTestId('org-thread-messages')
+  const remote = earlier.getByTestId('org-thread-answer')
+  await expect(remote).toHaveCount(1)
+  await expect(remote).toContainText('Remote notes:')
+  // Each answer once on the card, wherever it stands.
+  await expect(talk.getByText('Older notes:')).toHaveCount(1)
+  await expect(talk.getByText('Remote notes:')).toHaveCount(1)
+  const words = earlier.getByTestId('org-thread-message').getByTestId('org-thread-words')
+  await expect(words).toHaveCount(1)
   await expect(remote).toHaveAttribute('data-text-source', 'host')
-  await expect(unrecorded).toHaveAttribute('data-text-source', 'unknown')
 
+  // A row of the card says its writer by what its links and pictures do: the unrecorded one's are checked below.
   // Pictures: the remote answer's from its host, his own from here, the unrecorded one's from nowhere.
   const remoteImage = imageIn(remote)
   await expect(remoteImage).toHaveAttribute('src', new RegExp(`host=${REMOTE}`))
