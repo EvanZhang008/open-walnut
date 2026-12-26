@@ -15,8 +15,8 @@
  *  - then the one that asked first; on the same instant, by the place's key.
  * An ask gives way only to one before it in that order. Never two asks of one node (its own record
  * and thread-supersede.ts hold those; two of its cards that ask one decision in other words are found
- * apart, sameTaskKeepers, for the log alone), never across the privacy rule of the write check in either
- * direction (privacyAllows: the words of the place that keeps the ask are told to the one that
+ * apart, sameTaskKeepers, for the log alone), never where either of the two may not be told the other's
+ * words (card-end.ts mayBeToldIn: those of the place that keeps the ask are told to the one that
  * gives way, which is told to send that place what its own ask says), and never a status question of
  * the giver's own tree (same-ask-tree.ts folds those on every read). Which of them are one decision
  * is read as at the write: by the words first, then by the fast model. The one that gives way is
@@ -26,7 +26,8 @@
  * words of its question, which a session rewrites at every turn (placeKey). Pure.
  */
 import type { Task } from './types.js';
-import { privacyAllows, type HisAnswer, type Projects } from './ask-repeat.js';
+import type { HisAnswer, Projects } from './ask-repeat.js';
+import { mayBeToldIn } from './sessions/card-end.js';
 import { treeAround } from './task-tree-index.js';
 
 /**
@@ -60,8 +61,8 @@ export function standingOrder(open: readonly HisAnswer[]): HisAnswer[] {
 
 /**
  * The open asks `gives` would give way to, were they the same decision, the one that keeps it
- * first: those before it in `order` (standingOrder of every open ask), of another node, allowed by
- * the privacy rule in both directions, and never a status question of its own tree. Pure.
+ * first: those before it in `order` (standingOrder of every open ask), of another node, each of the
+ * two free to be told the other's words, and never a status question of its own tree. Pure.
  */
 export function keepersFor(
   gives: HisAnswer, order: readonly HisAnswer[], ctx: { byId: ReadonlyMap<string, Task>; projects: Projects; everything: readonly Task[] },
@@ -74,7 +75,7 @@ export function keepersFor(
   const inTree = (id: string) => (near ??= new Set(treeAround(gives.node, ctx.everything).map((r) => r.task.id))).has(id);
   return order.slice(0, at).filter((k) => {
     const keeper = ctx.byId.get(k.node);
-    return k.node !== gives.node && !!keeper && privacyAllows(writer, k, ctx.byId, ctx.projects) && privacyAllows(keeper, gives, ctx.byId, ctx.projects)
+    return k.node !== gives.node && !!keeper && mayBeToldIn(writer, k.node, k.tasks, ctx) && mayBeToldIn(keeper, gives.node, gives.tasks, ctx)
       && (!!k.threadId || !inTree(k.node));
   });
 }
@@ -83,10 +84,10 @@ export function keepersFor(
  * The other cards on `gives`'s own task's Threads that wait on him now, those before it in `order`:
  * the pairs of one task (2026-12-24: one decision stood on two cards of one lead, in other words, with
  * no id in common). Cards only (its status question beside its card is its own record's to fold),
- * neither of them snoozed, and under the same privacy rule: the words of both go to the model. Pure.
+ * neither of them snoozed, and under the same rule: the words of both go to the model. Pure.
  */
 export function sameTaskKeepers(gives: HisAnswer, order: readonly HisAnswer[], ctx: { byId: ReadonlyMap<string, Task>; projects: Projects }): HisAnswer[] {
   const self = ctx.byId.get(gives.node);
-  const shown = (a: HisAnswer) => !!self && a.node === gives.node && !!a.threadId && !a.snoozed && privacyAllows(self, a, ctx.byId, ctx.projects);
+  const shown = (a: HisAnswer) => !!self && a.node === gives.node && !!a.threadId && !a.snoozed && mayBeToldIn(self, a.node, a.tasks, ctx);
   return shown(gives) ? order.slice(0, Math.max(0, order.indexOf(gives))).filter(shown) : [];
 }

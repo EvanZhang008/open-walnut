@@ -91,10 +91,18 @@ describe('the places an ask would give way to', () => {
     expect(keepersFor(two, standingOrder([one, two]), ctx(task('a1')))).toEqual([])
   })
 
-  it('never across the privacy rule: a private task is told nothing, and nothing of one is told', () => {
-    const held = { sync_hold: { reason: 'private', at: ago(1) } } as Partial<Task>
-    expect(keepersFor(later, order, ctx(task('a1'), task('b2', held)))).toEqual([])
-    expect(keepersFor(later, order, ctx(task('a1', held), task('b2')))).toEqual([])
+  const held = { sync_hold: { reason: 'private', at: ago(1) } } as Partial<Task>
+  it('two tasks of different projects, one of them private: neither is told the other\'s words', () => {
+    expect(keepersFor(later, order, ctx(task('a1', { project: 'Allotment' }), task('b2', held)))).toEqual([])
+    expect(keepersFor(later, order, ctx(task('a1', { ...held, project: 'Allotment' }), task('b2')))).toEqual([])
+  })
+
+  it('two tasks of one project are read against each other whichever is private; not across areas, nor in the Inbox', () => {
+    for (const [a, b] of [[held, {}], [{}, held], [held, held]] as Array<[Partial<Task>, Partial<Task>]>) {
+      expect(keepersFor(later, order, ctx(task('a1', a), task('b2', b)))).toEqual([first])
+      expect(keepersFor(later, order, ctx(task('a1', { ...a, router_area_id: 'area-mail' }), task('b2', b)))).toEqual([])
+      expect(keepersFor(later, order, ctx(task('a1', { ...a, project: '' }), task('b2', { ...b, project: '' })))).toEqual([])
+    }
   })
 
   it('nor in the other direction, since the one that gives way is told to send the keeper what its ask says', () => {
@@ -102,10 +110,9 @@ describe('the places an ask would give way to', () => {
     // The one that gives way is in a project that syncs nowhere, the keeper in one that syncs out: its words must not go there.
     const c = { ...ctx(task('a1', { project: 'Allotment', source: 'tracker' as never }), task('b2')), projects }
     expect(keepersFor(later, order, c)).toEqual([])
-    // The giver's card lists a private task: nothing of that card is sent on.
+    // The giver's card lists a private task: nothing of that card is sent on to another project.
     const withPrivate = open('b2', { at: ago(2), tasks: ['b2', 'sub'] })
-    const held = { sync_hold: { reason: 'private', at: ago(1) } } as Partial<Task>
-    expect(keepersFor(withPrivate, standingOrder([first, withPrivate]), ctx(task('a1'), task('b2'), task('sub', held)))).toEqual([])
+    expect(keepersFor(withPrivate, standingOrder([first, withPrivate]), ctx(task('a1', { project: 'Allotment' }), task('b2'), task('sub', held)))).toEqual([])
   })
 
   it('never a status question of its own tree (the fold of every read holds those); a card there counts', () => {
@@ -146,11 +153,13 @@ describe('two cards of one task (found for the log alone)', () => {
     expect(of(late, one, late)).toEqual([])
   })
 
-  it('never a private task\'s cards, nor a card that lists one', () => {
+  it('a private task\'s cards, and a card that lists one, are read like any other of a project; never those of a private task of no project, nor a card that lists a task of another area', () => {
     const held = { sync_hold: { reason: 'private', at: ago(1) } } as Partial<Task>
-    expect(sameTaskKeepers(two, standingOrder([one, two]), ctx(task('a1', held)))).toEqual([])
     const lists = { ...one, tasks: ['a1', 'sub'] }
-    expect(sameTaskKeepers(two, standingOrder([lists, two]), ctx(task('a1'), task('sub', held)))).toEqual([])
+    expect(sameTaskKeepers(two, standingOrder([one, two]), ctx(task('a1', held)))).toEqual([one])
+    expect(sameTaskKeepers(two, standingOrder([lists, two]), ctx(task('a1'), task('sub', held)))).toEqual([lists])
+    expect(sameTaskKeepers(two, standingOrder([one, two]), ctx(task('a1', { ...held, project: '' })))).toEqual([])
+    expect(sameTaskKeepers(two, standingOrder([lists, two]), ctx(task('a1'), task('sub', { router_area_id: 'area-mail' })))).toEqual([])
   })
 
   it('a pair of one task is one key either way round; a pair of two tasks keeps who gives way', () => {

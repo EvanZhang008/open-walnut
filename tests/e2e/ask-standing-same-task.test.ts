@@ -187,7 +187,7 @@ describe('what is no such pair', () => {
 
   it.each<[string, Record<string, unknown>]>([
     ['complete', { phase: 'COMPLETE', status: 'done' }],
-    ['private: its words never reach the model', { sync_hold: { reason: 'private', at: hoursAgo(1) } }],
+    ['private and of no project: its words never reach the model', { project: '', sync_hold: { reason: 'private', at: hoursAgo(1) } }],
   ])('two cards of a task that is %s', async (_name, over) => {
     const t = await taskWithSession('Pump house', 'Orchard', over)
     await putCards(t.id, card(t.id, FIRST, ORDER, 30), card(t.id, LATER, REVIEW, 3))
@@ -195,6 +195,15 @@ describe('what is no such pair', () => {
     await pass()
     expect(judged).toHaveLength(0)
     expect(rows(FOUND)).toEqual([])
+  })
+
+  it('but two cards of a private task of a project are one: the mark only keeps it from the service that project syncs to', async () => {
+    const t = await taskWithSession('Pump house', 'Orchard', { sync_hold: { reason: 'private', at: hoursAgo(1) } })
+    await putCards(t.id, card(t.id, FIRST, ORDER, 30), card(t.id, LATER, REVIEW, 3))
+    oneMatter(ORDER, REVIEW)
+    await pass()
+    await pass()
+    expect(rows(FOUND)).toMatchObject([{ taskId: t.id, threadId: LATER, keeperThread: FIRST }])
   })
 })
 

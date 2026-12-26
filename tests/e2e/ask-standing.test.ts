@@ -220,6 +220,24 @@ describe('another team asks, word for word, what a team already asks', () => {
     await dropCard(quiet.id, 'th-10c00001')
   })
 
+  it.each([
+    ['one project, the first asker private', 'Orchard', true],
+    ['two projects, the first asker private', 'Allotment', false],
+  ] as const)('two tasks of %s', async (which, project, paired) => {
+    const ask = paired ? 'Whitewash the greenhouse glass before the heat, or hang the old shade cloth again?' : 'Drain the lily pond for the winter, or float a ball on it against the ice?'
+    const first = await taskWithSession(`First of ${which}`, 'Orchard', lead.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: daysAgo(4) } })
+    const later = await taskWithSession(`Later of ${which}`, project, lead.id)
+    const [a, b] = paired ? ['th-5ade0001', 'th-5ade0002'] : ['th-1c100001', 'th-1c100002']
+    await putCard(first.id, needsCard(first.id, a, 'The first asker', 3, { ask }))
+    await putCard(later.id, needsCard(later.id, b, 'The later asker', 1, { ask }))
+    __resetStandingAsks()
+    sameAs(null)
+    expect(await pass()).toEqual(paired ? [later.id] : [])
+    if (paired) expect(sent[0]!.text).toContain(`on the card "The first asker" (${a}) of ${`First of ${which}`.slice(0, 40)}`)
+    await dropCard(first.id, a)
+    await dropCard(later.id, b)
+  })
+
   it('the switch off: the pass reads nothing', async () => {
     const late = await taskWithSession('Tool shed', 'Allotment')
     await putCard(late.id, needsCard(late.id, 'th-70010001', 'Tool shed', 0.2, { ask: COMPOST_ASK }))
