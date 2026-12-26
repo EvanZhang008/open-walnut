@@ -91,7 +91,6 @@ describe('a Tab trap moves the focus through the one walk', () => {
       // The two dialog hooks' one walk (useDialogFocus and useModalOverlay call it).
       'web/src/utils/dialog-tab.ts',
       'web/src/plugins/PluginDialogHost.tsx',
-      'web/src/components/org/OrgChartSheet.tsx',
       'web/src/components/layout/AppShell.tsx',
       'web/src/components/sessions/EngineSettingsPopover.tsx',
       'web/src/hooks/useHiddenHome.ts',

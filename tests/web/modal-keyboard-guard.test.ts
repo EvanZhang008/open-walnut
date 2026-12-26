@@ -100,7 +100,7 @@ const TO_CONVERT: Record<string, string> = {
   'components/common/PhoneConfirmSheet.tsx': 'the phone\'s confirm sheet: its own keys',
   'components/inbox/ItemTaskSelector.tsx': 'the letter\'s task chooser: a popover layer (useOverlayLayer) named a modal',
   'components/layout/Sidebar.tsx': 'the phone\'s navigation drawer: modal only on a phone, its own Escape',
-  'components/org/OrgNodeEditor.tsx': 'the Org chart\'s node form: its own key handler on the form',
+  'components/org/OrgNodeEditor.tsx': 'the Org chart\'s node form: a box inside the chart\'s panel, whose hooks hold its Tab (keepTabInside) and its Escape',
   'components/tasks/HomeBoardSheet.tsx': 'the Home board sheet: its own keys',
   'components/tasks/QuickTaskComposer.tsx': 'the quick task composer: its own field and Escape',
 };

@@ -204,12 +204,17 @@ test('a drag onto another VP says what it does, asks first, and puts the project
   await expect(confirm).toContainText('steps down')
 
   // Tab stays in the question: Cancel, Confirm, Cancel again, never the chart's × behind it.
+  // Each press is told apart: with two handlers moving the focus it once went to Cancel and stayed.
   await expect(page.getByTestId('org-chart-apply')).toBeFocused()
   for (let i = 0; i < 3; i++) {
     await page.keyboard.press('Tab')
     await expect(page.locator(':focus')).toHaveCount(1)
     expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="org-chart-confirm"]'))).toBe(true)
+    if (i % 2 === 0) await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    else await expect(page.getByTestId('org-chart-apply')).toBeFocused()
   }
+  await page.keyboard.press('Shift+Tab')
+  await expect(page.getByTestId('org-chart-apply')).toBeFocused()
   // Cancel changes nothing, and the focus is back on the project it asked about.
   await confirm.getByRole('button', { name: 'Cancel' }).click()
   await expect(confirm).toHaveCount(0)

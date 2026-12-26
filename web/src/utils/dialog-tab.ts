@@ -239,7 +239,9 @@ function mainScroller(panel: HTMLElement): HTMLElement | null {
 export function scrollKeyToBody(panel: HTMLElement, e: KeyboardEvent, covered?: () => boolean): void {
   if (!isScrollKey(e) || e.defaultPrevented) return;
   if (document.activeElement !== panel || e.target !== panel || covered?.()) return;
-  const body = mainScroller(panel);
+  // While a modal box stands in the panel, only a body of the box: the panel's own content is
+  // behind it, and must not scroll under a question.
+  const body = mainScroller(boxOf(panel));
   if (!body) return;
   if (!body.hasAttribute('tabindex')) {
     body.setAttribute('tabindex', '-1');
@@ -254,6 +256,19 @@ export function scrollKeyToBody(panel: HTMLElement, e: KeyboardEvent, covered?: 
 const FIELD_WITH_PARTS = /^(?:date|time|datetime-local|month|week)$/;
 
 /**
+ * The box that holds Tab: the panel, or a modal box drawn inside it while one stands (a form or a
+ * question over a sheet's own content, marked aria-modal as a dialog is): the last one drawn.
+ * 2026-12-26, measured: the Org chart's node form stands in the chart's panel, and Tab walked out
+ * of the form into the chart behind it (35 of 40 presses in Chromium, 33 in WebKit).
+ */
+function boxOf(panel: HTMLElement): HTMLElement {
+  if (typeof panel.querySelectorAll !== 'function') return panel;
+  const inner = Array.from(panel.querySelectorAll<HTMLElement>(MODAL_PANEL))
+    .filter((b) => (typeof b.getClientRects !== 'function' || b.getClientRects().length > 0) && !b.closest('[inert], [aria-hidden="true"]'));
+  return inner.at(-1) ?? panel;
+}
+
+/**
  * One Tab in a dialog: the focus goes to the panel's next stop (the one before with Shift), round
  * its ends, and the key is taken; a panel with no stop takes the focus itself. Left alone: a Tab
  * something already took (an editor that uses Tab itself), and a Tab while the focus is in another
@@ -265,11 +280,14 @@ const FIELD_WITH_PARTS = /^(?:date|time|datetime-local|month|week)$/;
  * `scrollers`: a scrolling body with nothing to focus in it is made a stop first (markScrollStops).
  * `covered`: whether a newer dialog stands over this panel; its Tab is that dialog's then.
  */
-export function keepTabInside(panel: HTMLElement, e: KeyboardEvent, opts: { behind?: (el: Element) => boolean; scrollers?: boolean; covered?: () => boolean } = {}): void {
+export function keepTabInside(dialog: HTMLElement, e: KeyboardEvent, opts: { behind?: (el: Element) => boolean; scrollers?: boolean; covered?: () => boolean } = {}): void {
   if (!isTabKey(e) || e.defaultPrevented || opts.covered?.()) return;
+  // A modal box inside the dialog's panel holds Tab while it stands: the panel's own content is
+  // behind it then, and a focus left there comes into the box.
+  const panel = boxOf(dialog);
   const active = document.activeElement;
   const inside = !!active && panel.contains(active);
-  const ours = (el: Element | null): boolean => !el || el === document.body || !!opts.behind?.(el);
+  const ours = (el: Element | null): boolean => !el || el === document.body || (panel !== dialog && dialog.contains(el)) || !!opts.behind?.(el);
   // Focus in another layer (a reader over the panel): not ours to move.
   if (!inside && !ours(active)) return;
   const back = e.shiftKey;

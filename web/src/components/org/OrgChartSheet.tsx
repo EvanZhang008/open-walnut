@@ -45,7 +45,6 @@ import type { ChannelRow } from './org-channels-model';
 import '@/styles/org-chart.css';
 import { ICON_CLOSE, ICON_PLUS, ICON_MORE } from '../common/Icons';
 import { EmptyState } from '@/components/common/EmptyState';
-import { focusStopFrom } from '@/utils/focus-walk';
 import '@/styles/header-fit.css';
 
 /** A question the sheet opens on: put `project` (a project row key) under `to`'s VP (a card key; null = its own). */
@@ -425,15 +424,10 @@ export function OrgChartSheet({ main, rows, routers = [], tasks, onClose, onPick
               role="alertdialog"
               aria-modal="true"
               aria-label={pending.title}
+              // Tab stays in the question, as in the node form: the sheet's hook keeps it in a modal
+              // box that stands in its panel (keepTabInside), so the chart behind it is not reachable
+              // until it is answered.
               data-testid="org-chart-confirm"
-              // Tab stays in the question: the chart behind it (its ×) is not reachable until it is answered.
-              onKeyDown={(e) => {
-                if (e.key !== 'Tab') return;
-                const btns = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
-                const i = btns.indexOf(document.activeElement as HTMLButtonElement);
-                e.preventDefault();
-                focusStopFrom(btns, e.shiftKey ? (i < 0 ? -1 : i - 1) : i + 1, e.shiftKey);
-              }}
             >
               <h3 className="app-modal-title oc-confirm-title">{pending.title}</h3>
               <ul className="oc-confirm-lines">

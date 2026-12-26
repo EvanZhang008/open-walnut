@@ -521,6 +521,22 @@ describe('Tab stays in the dialog', () => {
       expect(document.activeElement).toBe(el('[data-box]'))
     })
 
+    it('with a modal box in the panel, only a body of the box takes the key: the content behind it never scrolls', async () => {
+      await open(['a'])
+      const panel = el('[data-dialog="a"]')
+      put('a', '<div data-body><p>the panel\'s own words</p></div><div role="dialog" aria-modal="true" data-box><p>a question</p><button data-b1></button></div>')
+      scrolling(el('[data-body]'))
+      expect(document.activeElement).toBe(panel)
+      await key(panel, 'PageDown')
+      expect(document.activeElement).toBe(panel)
+      expect(el('[data-body]').hasAttribute('tabindex')).toBe(false)
+      // A box with a body of its own that scrolls: that body takes it.
+      const inner = document.createElement('div'); inner.setAttribute('data-inner', ''); el('[data-box]').prepend(inner)
+      scrolling(inner)
+      await key(panel, 'PageDown')
+      expect(document.activeElement).toBe(inner)
+    })
+
     it('every scroll key hands over, Space with Shift too; a letter, an arrow with Shift and a key with Command do not', async () => {
       for (const [name, extra, moves] of [['PageUp', {}, true], ['ArrowDown', {}, true], ['ArrowUp', {}, true], [' ', {}, true], [' ', { shiftKey: true }, true], ['Home', {}, true], ['End', {}, true],
         ['a', {}, false], ['ArrowDown', { shiftKey: true }, false], ['ArrowDown', { metaKey: true }, false], ['Enter', {}, false]] as const) {
@@ -645,6 +661,58 @@ describe('Tab stays in the dialog', () => {
         expect(stopped(dialog.querySelector('[data-panel]')!)).toBe(false)
         expect(stopped(dialog.querySelector('[data-in] input')!)).toBe(false)
       } finally { row.remove(); dialog.remove() }
+    })
+  })
+
+  describe('a modal box inside a dialog\'s panel (a form or a question over a sheet\'s own content)', () => {
+    const BOX = '<div role="dialog" aria-modal="true" data-box><button data-b1></button><input data-b2><button data-b3></button></div>'
+
+    it('holds Tab while it stands: round its own ends, never onto the dialog\'s keys behind it', async () => {
+      await open(['a'])
+      put('a', BOX)
+      el('[data-b3]').focus()
+      expect(await tab(el('[data-b3]'))).toBe(true)
+      expect(document.activeElement).toBe(el('[data-b1]'))
+      expect(await tab(el('[data-b1]'), true)).toBe(true)
+      expect(document.activeElement).toBe(el('[data-b3]'))
+      expect(await tab(el('[data-b3]'), true)).toBe(true)
+      expect(document.activeElement).toBe(el('[data-b2]'))
+    })
+
+    it('takes a focus left on the dialog\'s own content into the box, and gives the dialog its walk back when it is gone', async () => {
+      await open(['a'])
+      put('a', BOX)
+      // From the dialog's last key the dialog's own walk would wrap to its first: the box takes it.
+      el('[data-end="a"]').focus()
+      expect(await tab(el('[data-end="a"]'))).toBe(true)
+      expect(document.activeElement).toBe(el('[data-b1]'))
+      el('[data-key="a"]').focus()
+      expect(await tab(el('[data-key="a"]'), true)).toBe(true)
+      expect(document.activeElement).toBe(el('[data-b3]'))
+      el('[data-box]').remove()
+      el('[data-key="a"]').focus()
+      expect(await tab(el('[data-key="a"]'))).toBe(true)
+      expect(document.activeElement).toBe(el('[data-end="a"]'))
+    })
+
+    it('a box that is hidden from the page (aria-hidden) holds nothing', async () => {
+      await open(['a'])
+      put('a', BOX.replace('data-box', 'data-box aria-hidden="true"'))
+      el('[data-key="a"]').focus()
+      expect(await tab(el('[data-key="a"]'))).toBe(true)
+      expect(document.activeElement).toBe(el('[data-end="a"]'))
+    })
+
+    it('in a panel of the older hook too', async () => {
+      await open(['panel'])
+      const box = document.createElement('div'); box.innerHTML = BOX
+      el('[data-dialog="panel"]').append(box.firstElementChild!)
+      el('[data-key="panel"]').focus()
+      expect(await tab(el('[data-key="panel"]'))).toBe(true)
+      expect(document.activeElement).toBe(el('[data-b1]'))
+      el('[data-b3]').focus()
+      expect(await tab(el('[data-b3]'))).toBe(true)
+      expect(document.activeElement).toBe(el('[data-b1]'))
     })
   })
 
