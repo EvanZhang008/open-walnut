@@ -10,6 +10,8 @@ import type { AskThread, HeldAskThread } from '@open-walnut/user-status';
 import { orderedForHim, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 
+export { titleSaysQuestion } from '../../../../src/core/org/title-said';
+
 /** The task's own open threads that wait on him now (not snoozed), in his Threads' order. */
 export function waitingThreads(list: readonly OrgThread[] | null, now: number): OrgThread[] {
   return orderedForHim((list ?? []).filter((t) => !t.closed && !t.owner && t.state === 'needs' && !snoozedNow(t, now)));
@@ -29,17 +31,4 @@ export function threadShown(list: readonly OrgThread[] | null, ref: Pick<AskThre
  */
 export function heldThreadOf(list: readonly OrgThread[] | null, ref: Pick<HeldAskThread, 'id' | 'item'>, now: number): OrgThread | undefined {
   return (list ?? []).find((t) => t.id === ref.id && !t.closed && !t.owner && t.heldAsk?.id === ref.item && !snoozedNow(t, now));
-}
-
-/**
- * Whether a thread's title already says its held ask's question, as Walnut titles the thread it opens
- * for a question (threads-store.ts openAskThreadIn: the question, trimmed): then the held ask under
- * the title draws its detail, choices and box without saying the question again. A title cut short
- * (it ends in an ellipsis) says less than the question, and one of an older thread its own subject:
- * both lines show. Pure.
- */
-export function titleSaysQuestion(title: string, question: string): boolean {
-  const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
-  const q = norm(question);
-  return !!q && norm(title) === q;
 }

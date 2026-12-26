@@ -6,17 +6,16 @@
  * format with no number. A title that comes later changes the head line alone: the group, its key and its place are the same.
  *
  * Everything here is read, for the drawing alone: which messages are one Request (core/org/request-groups.ts, which
- * every write of a title asks too), or that one builds on another (`followsTo`). A status, a count of what he has read and his Acknowledge go by the boxes, as before.
+ * every write of a title asks too, with what each is called), or that one builds on another (`followsTo`). A status, a count of what he has read and his Acknowledge go by the boxes, as before.
  * A message that is no question (his "ok, thanks", a choice he made) heads no Request and keeps its own box.
  * Pure.
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
-import { requestGroups, titledIn } from '../../../../src/core/org/request-groups';
+import { namedAs, requestGroups } from '../../../../src/core/org/request-groups';
 import { asksAnswer } from '../../../../src/core/org/thread-answer-facts';
 import { isTold, sayingNow, type RequestThread, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { asFiled } from './request-view-model';
 import { splitEarlier } from '../../../../src/core/org/thread-reply-view';
-import { tldrSaid } from './thread-tldr';
 import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 type Msg = OrgThreadMessage & { reactsTo?: unknown; replies?: ThreadReply[] };
@@ -45,9 +44,8 @@ export function requestHeads(t: OrgThread): ReadonlyMap<string, RequestHead> {
   const out = new Map<string, RequestHead>();
   let n = 0;
   for (const g of requestGroups(t as unknown as RequestThread, asFiled(t) as unknown as RequestThread)) {
-    const { ids, times } = g, named = titledIn(g, byId);
-    const title = named?.asks!.trim(), about = named?.asksAbout?.trim();
-    const h: RequestHead = { id: ids[0]!, n: title ? ++n : 0, times, ...(title ? { title } : {}), ...(title && about && !tldrSaid(about, title) ? { about } : {}) };
+    const { ids, times } = g, named = namedAs(g, byId);
+    const h: RequestHead = { id: ids[0]!, n: named.title ? ++n : 0, times, ...named };
     for (const id of ids) out.set(id, h);
   }
   for (const h of new Set(out.values())) {

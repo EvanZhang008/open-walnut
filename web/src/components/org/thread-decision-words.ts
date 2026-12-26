@@ -19,29 +19,10 @@
 import { exchangesOf } from '@open-walnut/thread-view';
 import { heldReplyHost } from '../../../../src/core/org/thread-reply-view';
 import type { OrgThread } from '@/api/org-threads';
-import { titleSaysQuestion } from './thread-ask-model';
+import { questionSaidByTitle } from '../../../../src/core/org/title-said';
+export { questionSaidByTitle };
 
 const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
-/** The words that carry a sentence's meaning: four letters or more, a few common ones aside. */
-const COMMON = new Set(['about', 'after', 'also', 'before', 'could', 'does', 'from', 'have', 'into', 'just', 'more', 'next', 'only', 'should', 'that', 'their', 'them', 'then', 'there', 'they', 'this', 'what', 'when', 'which', 'will', 'with', 'would', 'your'])
-const wordsOf = (s: string): Set<string> => new Set((flat(s).match(/[\p{L}\p{N}]{4,}/gu) ?? []).filter((w) => !COMMON.has(w)));
-/** What of `part` that `whole` must hold for one to say the other (at least this share of its words). */
-const SAYS_SHARE = 0.75;
-const share = (part: Set<string>, whole: Set<string>): number => (part.size ? [...part].filter((w) => whole.has(w)).length / part.size : 0);
-
-/**
- * The title says the decision's question: the same words, the words the task first asked it in
- * (Walnut titles the thread with them), or the question in other words (most of each one's words
- * in the other, three of them at least). Pure.
- */
-export function questionSaidByTitle(title: string, question: string, firstAsked?: string): boolean {
-  if (!question.trim()) return true;
-  if (titleSaysQuestion(title, question) || (!!firstAsked?.trim() && flat(title) === flat(firstAsked))) return true;
-  // Reworded: a title that asks too (a subject of its own, with no question mark, keeps the question line).
-  if (!/\?\s*$/.test(title.trim())) return false;
-  const a = wordsOf(title), b = wordsOf(question);
-  return a.size >= 3 && b.size >= 3 && share(b, a) >= SAYS_SHARE && share(a, b) >= SAYS_SHARE;
-}
 
 /** The thread's own question for its decision box, unless its title says it. Pure. */
 export function ownQuestionOf(t: Pick<OrgThread, 'title' | 'ask' | 'reportAsk'>): string | undefined {

@@ -11,6 +11,7 @@
  * because a title came. Pure, browser-safe.
  */
 import { headsOf } from './same-question.js';
+import { tldrSaid } from './title-said.js';
 import { requestsOf, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
 
 type Msg = { id: string; answer?: { text?: string }; re?: string } & RequestFields & { replies?: ThreadReply[] };
@@ -56,4 +57,14 @@ export function requestGroups(t: RequestThread, filed: RequestThread = t): Reque
 /** The message whose title names the group: its head's, else the first of it that has one. A later one's own title is kept beside it, and is its title again when it is taken apart. Pure. */
 export function titledIn<M extends { id: string; asks?: string }>(g: RequestGroup, byId: ReadonlyMap<string, M>): M | undefined {
   return [g.head, ...g.ids].map((id) => byId.get(id)).find((m) => !!m?.asks?.trim());
+}
+
+/**
+ * What a group is called: its title and the one line about it, which is left out where it only says the title again. Empty:
+ * no agent has titled it, so it is no Request. The one rule of the card (web request-runs.ts requestHeads) and of what the
+ * server serves the phone (requests-served.ts). Pure.
+ */
+export function namedAs(g: RequestGroup, byId: ReadonlyMap<string, { id: string; asks?: string; asksAbout?: string }>): { title?: string; about?: string } {
+  const named = titledIn(g, byId), title = named?.asks!.trim(), about = named?.asksAbout?.trim();
+  return title ? { title, ...(about && !tldrSaid(about, title) ? { about } : {}) } : {};
 }
