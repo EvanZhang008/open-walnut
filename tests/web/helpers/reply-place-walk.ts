@@ -102,12 +102,13 @@ export function stayHides(el: Element): boolean {
 /**
  * A place he can use now: drawn (no hidden or inert part around it, in the accessibility tree), not taken out
  * of the keyboard's way (stay-label.tsx quietControls: tabindex -1, aria-disabled), and on a greyed card or box
- * marked live, as the stay's pointer rule reads it (thread-ack-stay.css: everything else takes no pointer).
+ * marked live or in an answer still his to read, as the stay's pointer rule reads it (thread-ack-stay.css:
+ * everything else takes no pointer).
  */
 export function usable(el: Element): boolean {
   if (el.closest('[inert], [hidden], [aria-hidden="true"]')) return false
   if ((el as HTMLButtonElement).disabled || el.getAttribute('tabindex') === '-1' || el.closest('[aria-disabled="true"]')) return false
-  if (el.closest('.org-thread[data-ack-stay], [data-ack-stay-box]') && (!el.closest('[data-stay-live]') || el.closest('[data-stay-quiet]'))) return false
+  if (el.closest('.org-thread[data-ack-stay], [data-ack-stay-box]') && ((!el.closest('[data-stay-live]') && !el.matches('[data-ack-stay-box] [data-needs-him] *')) || el.closest('[data-stay-quiet]'))) return false
   return !stayHides(el)
 }
 /** The fields he can type in now under `el`. */

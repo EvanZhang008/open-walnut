@@ -505,7 +505,7 @@ export function defineOneReplyPlaceCards(): void {
       expect(stay).toContain(`.org-thread[data-ack-stay] :is(${HIDES_WHOLE}) { visibility: hidden; }`)
       expect(stay).toContain(`.org-thread[data-ack-stay] ${SHOWS_WHOLE.split(', .org-thread > ')[0]} { visibility: visible; }`)
       expect(stay).toContain(`[data-ack-stay-box] :is(${HIDES_BOX}) { visibility: hidden; }`)
-      expect(stay).toMatch(/:not\(\[data-stay-live\], \[data-stay-live\] \*, \.thread-ack-stay-label, \.thread-ack-stay-label \*\) \{ pointer-events: none;/)
+      expect(stay).toMatch(/:not\(\[data-stay-live\], \[data-stay-live\] \*, \[data-ack-stay-box\] \[data-needs-him\] \*, \.thread-ack-stay-label, \.thread-ack-stay-label \*\) \{ pointer-events: none;/)
       expect(css('org-threads.css')).toContain('.org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > :not(.thread-ack-stay-label) { visibility: hidden; }')
       expect(css('thread-card-boxes.css')).toContain(`.org-thread[data-ack-stay] > ${SHOWS_WHOLE.split(', .org-thread > ')[1]} { visibility: visible; }`)
     })
