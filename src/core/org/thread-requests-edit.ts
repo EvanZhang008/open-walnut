@@ -16,7 +16,10 @@ export interface HeadRef {
   key: string;
   /** Every reply of the request, wherever it is stored. */
   replies: () => ThreadReply[];
-  /** The request's replies now: each stays where it is, one `on` names (by its name) goes under that message, a new one under the last message the node has read. */
+  /**
+   * The request's replies now: each stays where it is, one `on` names (by its name) goes under that message, a new one under the last message the node has read.
+   * A reply is under a message of this number or nowhere: his "Yes" or his press is a word on the request with no number of its own (`reactsTo`), so one named for it stays too.
+   */
   set: (h: { replies: ThreadReply[] }, on?: ReadonlyMap<string, number>) => void;
   /** Where a reply that names no message goes: the last message of the request the node has read (-1: the first post). */
   last: () => number;
@@ -108,7 +111,8 @@ export class Edit {
         const before = new Map(at.map((i) => [i, this.repliesAt(i)]));
         for (const [i, l] of before) for (const r of l) if (!was.has(placeKey(r))) was.set(placeKey(r), i);
         const now = new Map<number, ThreadReply[]>(at.map((i) => [i, []]));
-        for (const r of replies) now.get(on?.get(r.name) ?? was.get(placeKey(r)) ?? last())!.push(r);
+        const placeOf = (r: ThreadReply): number => { const named = on?.get(r.name); return named !== undefined && now.has(named) ? named : was.get(placeKey(r)) ?? last(); };
+        for (const r of replies) now.get(placeOf(r))!.push(r);
         for (const [i, l] of now) {
           const old = before.get(i)!;
           if (l.length === old.length && l.every((r, k) => r === old[k])) continue;
