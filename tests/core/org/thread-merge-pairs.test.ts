@@ -100,5 +100,6 @@ describe('every generated pair: every message of both stands on it as its own, a
             if (kU && mU && !fromNewer) expect(topOf(t), label).toBe(cardSummaryOf(into))
           }
     expect(checked).toBeGreaterThan(4000)
-  })
+    // Over 4000 pairs: about 22 s alone, past the usual 30 s on a busy host.
+  }, 180_000)
 })
