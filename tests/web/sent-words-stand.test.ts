@@ -183,6 +183,32 @@ describe.each(CARDS)('words he sent from a Request stay in it, on %s', (card) =>
 })
 
 // 2026-12-26: he answered a decision by its Reply and typed on: his first sentence went as the field came back, till a reload.
+// 2026-12-26: in the Time view his second "ok, thanks" was drawn twice, and its Request said "No reply yet".
+describe.each([['List', false], ['Time', true]] as const)('his short words on an answer, on the node\'s own card, in %s', (_view, time) => {
+  beforeEach(() => { which = CARDS[0]; inTime = time })
+  it('two in a row, the same words: each stands once in its Request, and nothing there waits for an answer', async () => {
+    await draw(READ)
+    const words = (n: number, re: string, req: number) => ({ id: `tm-0c00000000a${n}`, at: iso(n - 4), text: 'ok, thanks', via: 'follow-up', re, reReplies: ['A1'], reactsTo: { req }, inBox: true, readsNothing: true, act: true })
+    const stand = (when: string, first: number, second: number) => {
+      expect([times('ok, thanks', request(1)), times('ok, thanks', request(2)), times('ok, thanks')], `${when}: ${host.textContent}`).toEqual([first, second, first + second])
+    }
+    await (await openReply(() => request(1)))('ok, thanks')
+    stand('at his press', 1, 0)
+    await draw({ ...READ, messages: [...MESSAGES, words(1, PRUNED, 1)] } as never)
+    stand('once filed', 1, 0)
+    expect(host.textContent).not.toContain('No reply yet')
+    await (await openReply(() => request(2)))('ok, thanks')
+    stand('the second, at his press', 1, 1)
+    await draw({ ...READ, messages: [...MESSAGES, words(1, PRUNED, 1), words(2, WATERED, 2)] } as never)
+    stand('the second, once filed', 1, 1)
+    expect(host.textContent).not.toContain('No reply yet')
+    await (await openReply(() => request(1)))('ok, thanks')
+    await draw({ ...READ, messages: [...MESSAGES, words(1, PRUNED, 1), words(2, WATERED, 2), words(3, PRUNED, 1)] } as never)
+    stand('a third in the first', 2, 1)
+    expect(host.textContent).not.toContain('No reply yet')
+  })
+})
+
 describe.each(CARDS.flatMap((card) => [[card, 'List', false], [card, 'Time', true]] as const))('what he sends from the Reply of a decision, on %s, in %s', (card, _view, time) => {
   beforeEach(() => { which = card; inTime = time })
   const SAID = ['Yes, net it now', 'Start at the gate', 'And leave the far row']
