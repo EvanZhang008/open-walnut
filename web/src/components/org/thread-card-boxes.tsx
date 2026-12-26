@@ -217,7 +217,7 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const taken = useBoxReply(live, { ...b, ...(under ? { under } : {}), ...(decided ? { kind: 'answer' as const } : {}) }, reply), answered = !!useChoiceHeld(t.id) || !!at?.decided;
   // He answered in its own field, which greys with it: what he types on with is a reply here, in a field that stands ready before his next key.
   const root = useRef<HTMLLIElement>(null), { standReady } = taken;
-  useLayoutEffect(() => { if (answered && sentFromIn(root.current)) standReady?.(true); }, [answered, standReady]);
+  useLayoutEffect(() => { const from = answered && sentFromIn(root.current); if (from) standReady?.(from); }, [answered, standReady]);
   const below = useKeysBelow(), place = below ? 'end' : 'start';
   // His answer leaves nothing to put aside: the menu's key stays in its place, off, so his Reply beside it stands.
   const hadMenu = useStayHeld(t.id, menuPlaceOf(snooze));

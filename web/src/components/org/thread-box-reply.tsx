@@ -48,7 +48,7 @@ import { MESSAGE_KEYS } from './message-keys';
 import { useHeldState } from '@/hooks/held-state';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useAnsweredStands } from './card-foot-field';
-import { keepField, replyStays, type FieldStays } from './foot-sent';
+import { fieldStays, keepField, replyStays, type FieldStays } from './foot-sent';
 import { filedAs, saidInPlace, sentNow, settle, type SentInPlace } from './sent-in-place';
 import { FollowUp } from './thread-card-answer';
 import { boxRefOf, replyBoxOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
@@ -148,7 +148,7 @@ export function WordsAtEnd({ t, asks, boxes, to }: { t: OrgThread; /** The threa
 /** Box `b`'s Reply: its key, for the box's foot, and its field, under that foot while open. Neither with nothing to take the words, nor on new words alone of a box held above (`part`: that box has them).
  * `run`: the boxes this one Reply stands for (a Request's). `request`: that Request, whose card draws all he sent from here (`sent`) as messages of his in it, the last in the room the field had (`room`).
  * `only`: that draft alone, one more field. */
-export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefined, run: readonly Box[] = [b], request?: string, only?: string): { key: ReactNode; field: ReactNode; stands?: readonly OrgThreadMessage[]; sent: readonly SentInPlace[]; room: SentInPlace | null; /** Words of his stand in its field, sent or not. */ keeps?: boolean; /** Its field stands under the box unseen, for his next words, till he leaves it. */ standReady?: (on: boolean) => void } {
+export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefined, run: readonly Box[] = [b], request?: string, only?: string): { key: ReactNode; field: ReactNode; stands?: readonly OrgThreadMessage[]; sent: readonly SentInPlace[]; room: SentInPlace | null; /** Words of his stand in its field, sent or not. */ keeps?: boolean; /** Its field stands under the box unseen, for his next words after a send `from` another field of it, till he leaves it. */ standReady?: (from: HTMLTextAreaElement | null) => void } {
   const own = boxReplyDraftKey(t.id, b.key);
   // Drawn anew once words are saved here after it was drawn: the last ones typed on a card as it was merged away.
   useSyncExternalStore(onDraftKeys, () => (only ? '' : repliesIn(t, run).join('\n')));
@@ -184,8 +184,8 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   useLayoutEffect(() => { sentNowRef.current = sent; }, [sent]);
   // The focus is in the field under his sent words (`stays`): he may type on. Once he left it, and they are taken, it closes.
   const [stays, setStays] = useState(false);
-  const [ready, setReady] = useState(false);
-  const standReady = useLeanCallback((on: boolean) => setReady(on), []);
+  const [ready, setReady] = useState(false), readyFrom = useRef<HTMLTextAreaElement | null>(null);
+  const standReady = useLeanCallback((from: HTMLTextAreaElement | null) => { readyFrom.current = from; setReady(!!from); }, []);
   // What he sent from here before the one in the field's room, in order: it stands here for as long as he is on the card, a message in a Request, else in a line over the field.
   const [before, setBefore] = useState<readonly SentInPlace[]>([]);
   // The field is his again: what stood in its room stands with those before it (2026-12-26: on a decision he answered it was dropped
@@ -244,7 +244,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     setPresses((n) => n + 1);
   };
   // He goes on in the field under his sent words: it shows again, drawn before what he types lands in it, and clear of the card's pinned last row.
-  const again = () => { const field = fieldIn(root.current); if (!field || (open && !sent)) return; flushSync(() => { makeRoom(); setOpen(true); }); jumpTo(field, { block: 'nearest' }); };
+  const again = () => { const field = fieldIn(root.current); if (!field || (open && !sent)) return; const at = open ? null : fieldStays(field, readyFrom.current); flushSync(() => { makeRoom(); setOpen(true); }); keepField(at); jumpTo(field, { block: 'nearest' }); };
   const onWords = (value: string) => {
     if (value) { makeRoom(); went.current = false; }
     if (!onWay.current) noteBegun(draft, value, at);

@@ -90,6 +90,12 @@ export function replyStays(el: Element | null | undefined): FieldStays | null {
   return list ? { el, was: { ...placeInList(el, el.getBoundingClientRect().bottom), end: true }, unread: unreadInSight(list).filter((x) => !el.contains(x)) } : null;
 }
 
+/** The same for `field`, which comes in for what he types on with after a send from another one, `from`: it stands where that one stands, or he would look for his next letter lower down (2026-12-26: 94 px at 1568, 130 px at 390). Null: that one is not drawn any more. */
+export function fieldStays(field: Element, from: Element | null): FieldStays | null {
+  const list = from?.getClientRects().length ? scrollerOf(field) : null;
+  return list && { el: field, was: placeInList(from!), unread: unreadInSight(list).filter((x) => !x.contains(field)) };
+}
+
 /** About a line of his words, in px: that much of a message in sight is his words in sight. */
 const A_LINE = 20;
 /** Whether he sees the message drawn under one of `ids` in `card`: in what the list shows of it, between its pinned name and its own last rows. Drawn nowhere: no. */

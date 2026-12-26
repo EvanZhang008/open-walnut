@@ -30,8 +30,8 @@ export const DecidedPick = createContext<DecidedWith | undefined>(undefined);
 /** The same decision's words of his own, typed in its field. */
 export const DecidedTyped = createContext<StaySent | undefined>(undefined);
 
-/** Of the box a question stands in: its Reply stands ready (or no more) for what he types on with after his answer (thread-box-reply.tsx). */
-export const StandReadyContext = createContext<((on: boolean) => void) | undefined>(undefined);
+/** Of the box a question stands in: its Reply stands ready for what he types on with after his answer, sent `from` the question's own field (null: no more; thread-box-reply.tsx). */
+export const StandReadyContext = createContext<((from: HTMLTextAreaElement | null) => void) | undefined>(undefined);
 
 /** A thread's decision drawn as an item of its own beside the List (the Time view by conversation). */
 export const DecisionAloneContext = createContext(false);

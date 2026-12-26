@@ -159,14 +159,19 @@ const wordRoom = (s: BoxStatus, now: number): string => {
 };
 
 /**
- * ConversationWord in its message's last row (threads_keys_below): while a stay is on card `id` the word it
- * said at his press keeps its room, whatever it says now or with no word left, so the time beside it stands.
+ * ConversationWord in its message's last row (threads_keys_below): while a stay is on card `id` its room never gets smaller,
+ * whatever it says now or with no word left, so the time beside it stands: the word it said at his press, or a longer one a press
+ * since put there (2026-12-26: he put a decision aside, then answered it, and the time went 81 px left as the server took the
+ * Snooze's end away).
  */
 export function ConversationWordKept({ id, s, now }: { id: string; s: BoxStatus | null; now: number }) {
-  const first = useStayHeld(id, s);
+  const first = useStayHeld(id, s), stays = useAckStaysOf((m) => !!id && m.stays.has(id));
+  const said = s && { s, word: wordRoom(s, now) }, [most, setMost] = useState(said);
+  const room = stays && most && most.word.length >= (said?.word.length ?? 0) ? most : said;
+  if (most?.word !== room?.word) setMost(() => room);
   // While the stay holds that room the option he picked is said beside it, by his answer's own label: the word here never grows.
-  if (s) return <ConversationWord {...s} {...(s.ended && first !== s ? { ended: { how: s.ended.how } } : {})} now={now} room={wordRoom(first ?? s, now)} />;
-  return first && <WordRoom s={first} word={wordRoom(first, now)} />;
+  if (s) return <ConversationWord {...s} {...(s.ended && first !== s ? { ended: { how: s.ended.how } } : {})} now={now} room={room!.word} />;
+  return room && <WordRoom s={room.s} word={room.word} />;
 }
 
 /** The room of `word` in its row, with nothing said in it. */

@@ -105,8 +105,8 @@ export function sentFrom(box: HTMLTextAreaElement | null | undefined): void {
   redraws = new MutationObserver(keepSent);
   redraws.observe(doc.documentElement, { childList: true, subtree: true });
 }
-/** The box he sent from, pressing nothing since, is in `el`. */
-export const sentFromIn = (el: Element | null): boolean => !!sent && !!el?.contains(sent.box);
+/** The box he sent from, pressing nothing since, when it is in `el`. */
+export const sentFromIn = (el: Element | null): HTMLTextAreaElement | null => (sent && el?.contains(sent.box) ? sent.box : null);
 /** He moved the focus himself, or writes elsewhere: what he sent from is his box no more. */
 export function forgetSend(): void {
   sent = null;

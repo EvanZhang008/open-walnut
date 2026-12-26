@@ -27,12 +27,12 @@ export function KeptAnswer({ t, to }: { t: OrgThread; to: BoxReplyTo }) {
   const fields = useAnswerFields(true);
   const [gave, setGave] = useState<DecidedWith>();
   const root = useRef<HTMLDivElement>(null), standReady = useContext(StandReadyContext);
-  useLayoutEffect(() => { if (gave && sentFromIn(root.current)) standReady?.(true); }, [gave, standReady]);
+  useLayoutEffect(() => { const from = gave && sentFromIn(root.current); if (from) standReady?.(from); }, [gave, standReady]);
   const { box } = keptQuestionOf(t)!, options = t.options ?? [], recommended = options.find((o) => o.recommended)?.id;
   const send = async (text: string, images?: ImageAttachment[], pick?: string): Promise<boolean> => {
     setGave({ past: false, ...(pick ? { pick } : {}) });
     let ok = false;
-    try { ok = await to.answer(box, text, images); return ok; } finally { if (!ok) { setGave(undefined); standReady?.(false); } }
+    try { ok = await to.answer(box, text, images); return ok; } finally { if (!ok) { setGave(undefined); standReady?.(null); } }
   };
   const typed = withOption(fields, (text, images) => send(text, images));
   return (
