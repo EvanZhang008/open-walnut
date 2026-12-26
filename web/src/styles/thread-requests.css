@@ -39,11 +39,6 @@
 .org-request-asked:has(+ :is(.org-thread-box-last, .org-request-sent)) { padding-bottom: 16px; }
 /* What he sent from here, in the room its field had. */
 .org-request-asked.org-request-sent { box-sizing: border-box; padding-block: 0 10px; }
-/* It is as tall as his field was, no more: a long text the field showed six lines of scrolls here too, its time under it
-   (2026-12-26: drawn whole, it pushed what is under it down 53 px as he sent). */
-.org-request-sent :is(.org-request-top, .org-request-said) { flex: 0 1 auto; min-height: 0; }
-.org-request-sent .org-thread-q { flex: 0 1 auto; min-height: 0; overflow-y: auto; border-radius: var(--radius-md); }
-.org-request-sent .org-request-when { flex: none; }
 .org-request-top { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 /* His words: grey, as wide as the card, on every card that draws them as boxes (the one above a chat and a decision's too). */
 .org-thread-boxes-ground.is-stacked .org-thread-box .session-msg-user { width: 100%; max-width: 100%; margin: 0; border-radius: var(--radius-sm); } /* shape: his words as one block, not a key */

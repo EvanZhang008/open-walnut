@@ -229,7 +229,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
               : <Responses key={x.pieces[0]!.key} b={g.b} pieces={x.pieces} t={t} now={now} tasks={tasks} words={words} title={h.title} leave={leave} read={readAs} folded={folded} only={(y) => (inRow(y) ? ackKey : null)} apart={left.length > 0} />))}
           </Asked>
         ))}
-        {/* What he sent from here, a message of his like the others, in exactly the room its field had: nothing under this Request moves. Words longer than the field showed scroll in it, as they did there. */}
+        {/* What he sent from here, a message of his like the others, in the room its field had: nothing under this Request moves. */}
         {notYet.map((s) => <div key={s.at} className="org-request-asked org-request-sent" style={s === reply.room ? { minHeight: s.height } : undefined}><SentHere s={s} {...said} room={null} /></div>)}
         <BoxLast />
         <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
