@@ -14,9 +14,8 @@
  *   3. A shorter window: still a third of the new height (a share of the body, never a fixed size).
  *   4. The × makes the top one line; Show brings the card back, held to the same third.
  *   6. A 1280 x 800 window (2026-11-20, the proof recording: the stepper, head, box and buttons
- *      filled the third and the summary got 0 px): the summary keeps at least two lines, the top
- *      growing to at most a half for it; "Conversation" opens a list that shows and scrolls inside
- *      the card, the top still within a half.
+ *      filled the third and the summary got 0 px): with the card's boxes, what the card asks reads in
+ *      its own scroll above its choices and its field, and the chat keeps its share.
  *   5. A phone with its keyboard up (2026-11-20 review: the body shrinks to a few lines while the
  *      stepper, the choices and the box kept their size and ran over the chat): the strip and the
  *      card's words fold away, the box he types in stays in sight, and nothing runs over the chat.
@@ -30,9 +29,10 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
 import { PHONE, setKeyboardInset } from './phone-helpers'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
+import { pinPageFlags } from './page-flags'
 import { serverFlags } from './server-flags'
 import { nodeSays } from './thread-reply-card-helpers'
-import { TOP_WORD_BLOCKS_SELECTOR } from '../../../web/src/components/org/top-word-blocks'
+import { DECISION_WORDS_BLOCK, TOP_WORD_BLOCKS_SELECTOR } from '../../../web/src/components/org/top-word-blocks'
 import { fadedOverFirstLine } from './top-word-fade'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -226,10 +226,12 @@ test('the top keeps to a third of the panel: the long summary scrolls in its car
   expect(errors).toEqual([])
 })
 
-// Red on a page fault, 2026-12-26: with the reply as the card and no boxes, the lean room draws none of what the card asks.
-test('a 1280 x 800 window: the summary keeps its lines within a half, and the conversation opens and scrolls inside the card', async ({ page }) => {
+// With the card's boxes (threads_card_boxes), as he runs Threads: at 800 px the decision's box alone stands (lean,
+// SessionActionStrip ROOM_LEVELS), its own words in the room its choices and its field leave, at most 0.6 of the body.
+test('a 1280 x 800 window: what the card asks reads in full above its choices and its field, and the chat keeps its share', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
+  await pinPageFlags(page, ['threads_card_boxes'])
   await page.setViewportSize({ width: 1280, height: 800 })
   await isolateUiPrefs(page)
   await seedColumns(page, [ids.sid])
@@ -238,38 +240,50 @@ test('a 1280 x 800 window: the summary keeps its lines within a half, and the co
   await expect(panel).toBeVisible({ timeout: 30_000 })
   const card = panel.getByTestId('top-thread')
   await expect(card).toHaveAttribute('data-thread-id', ids.thread, { timeout: 30_000 })
-  // 6. The summary keeps at least two lines, the top within a half, the choices and the box in sight.
-  await measure(page, panel, 2)
+  const top = panel.getByTestId('session-top'), body = panel.locator('.session-panel-body')
+  const decision = card.locator('[data-testid="org-thread-entry"][data-kind="decision"]')
+  const words = decision.locator(DECISION_WORDS_BLOCK), field = decision.getByRole('textbox')
+  /** Inside the top block and the window, whole. */
+  const inTop = async (part: Locator, name: string) => {
+    await expect(part, name).toBeVisible()
+    const [t, p] = [await box(top), await box(part)]
+    expect(p.y, name).toBeGreaterThanOrEqual(t.y - 1)
+    expect(p.y + p.height, name).toBeLessThanOrEqual(Math.min(t.y + t.height, page.viewportSize()!.height) + 1)
+  }
+  /** The top takes at most `share` of the body, and the chat keeps the rest above the composer, over a quarter of it. */
+  const chatKeeps = async (share: number) => {
+    const [t, b, h] = [await box(top), await box(body), await box(panel.locator('.session-history').first())]
+    expect(t.height, `top ${t.height} of body ${b.height}`).toBeLessThanOrEqual(b.height * share + 1)
+    expect(h.height).toBeGreaterThan(b.height / 4)
+    expect(t.y + t.height).toBeLessThanOrEqual(h.y + 1)
+  }
+
+  // 6. The question's own words, both choices and the field, in that order; the chat keeps its share.
+  await inTop(words, 'the words of the question')
+  await expect(words.getByText('Release the new Mac app now? I recommend it.')).toBeInViewport({ ratio: 1 })
+  const choices = decision.getByTestId('org-answer-option')
+  await expect(choices).toHaveCount(2)
+  for (const choice of await choices.all()) await inTop(choice, 'a choice')
+  await inTop(field, 'the reply field')
+  const [w, first, f] = [await box(words), await box(choices.first()), await box(field)]
+  expect(w.y + w.height).toBeLessThanOrEqual(first.y + 1)
+  expect(first.y + first.height).toBeLessThanOrEqual(f.y + 1)
+  await chatKeeps(0.6)
   // No word block is faded over the first line of its words (top-word-fade.ts).
   await expect.poll(() => fadedOverFirstLine(card)).toEqual([])
-  await page.screenshot({ path: `${SHOTS}/4-800-summary.png` })
-  // "Conversation" opens a list that shows and scrolls inside the card, the top still within a half.
-  await card.getByTestId('org-thread-history').click()
-  const list = card.getByTestId('org-thread-messages')
-  await expect(list).toBeVisible()
-  // The card's id (shown here: a source checkout is a developer's) is on the card and gave way first:
-  // its line never costs the conversation its room.
-  await expect(card.getByTestId('org-thread-id')).toHaveCount(1)
-  await expect(card.getByTestId('org-thread-id')).toBeHidden()
-  await page.waitForTimeout(400)
-  const top = panel.getByTestId('session-top')
-  const [t, b, l] = [await box(top), await box(panel.locator('.session-panel-body')), await box(list)]
-  expect(t.height, `top ${t.height} of body ${b.height}`).toBeLessThanOrEqual(b.height / 2 + 1)
-  const shown = await linesShown(list)
-  expect(shown.overflow).toBe('auto')
-  expect(l.height, 'the conversation shows at least two lines').toBeGreaterThanOrEqual(36)
-  expect(l.y + l.height).toBeLessThanOrEqual(t.y + t.height + 1)
-  expect(shown.scrolls, 'the long request scrolls inside the list').toBe(true)
-  await expect.poll(() => fadedOverFirstLine(card)).toEqual([])
-  await list.hover()
-  for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, 160); await page.waitForTimeout(120) }
-  expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
-  // The box he answers in is still in sight.
-  await expect(card.getByTestId('org-thread-follow-input')).toBeVisible()
-  const i = await box(card.getByTestId('org-thread-follow-input'))
-  expect(i.y + i.height).toBeLessThanOrEqual(t.y + t.height + 1)
-  await page.screenshot({ path: `${SHOTS}/5-800-conversation.png` })
-  await card.getByTestId('org-thread-history').click()
+  // Longer than its room, it scrolls inside itself, down to its last line.
+  const shown = await linesShown(words)
+  expect(shown.lines, 'the question shows at least three lines').toBeGreaterThanOrEqual(3)
+  expect(shown).toMatchObject({ scrolls: true, overflow: 'auto' })
+  await page.screenshot({ path: `${SHOTS}/4-800-question.png` })
+  await words.hover()
+  await page.mouse.wheel(0, 4000)
+  await inTop(words.getByRole('button', { name: /^Show all/ }), 'the key to the rest of a long question')
+  await words.getByRole('button', { name: /^Show all/ }).click()
+  await words.hover()
+  await page.mouse.wheel(0, 4000)
+  await expect(words.getByText('Step 14:')).toBeInViewport({ ratio: 1 })
+  expect(await box(words)).toEqual(w)
   expect(errors).toEqual([])
 })
 
