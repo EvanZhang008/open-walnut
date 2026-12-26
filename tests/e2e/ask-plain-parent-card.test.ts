@@ -399,3 +399,91 @@ describe('a subtask puts that ask up itself (task_report_set)', () => {
     await hisAnswerReaches(sub, parent, 'th-7e4a0008', 'ask-wall0008')
   })
 })
+
+describe('the ask it put up itself (task_report_set) before the parent\'s card asked, its turn\'s end naming that card', () => {
+  const REPORT = { state: 'needs', ask: OWN_ASK, ask_more: MORE, user_kind: 'irreversible', user_kind_why: 'The edge is built over the pebbles and stays' }
+  /** The card comes after the ask: the write door met nothing. `turns` 'an earlier turn': that turn ended since, with the ask standing. */
+  async function ownAsk(no: string, turns: 'this turn' | 'an earlier turn', report: Record<string, unknown> = REPORT): Promise<{ parent: Made; sub: Made; threadId: string; askId: string; endedMs: number }> {
+    const threadId = `th-${no}`, askId = `ask-wall${no.slice(-4)}`
+    const { parent, sub } = await family(threadId, askId)
+    await writeThreadsFor(parent.id, (cur) => ({ file: { ...cur, threads: [] }, out: null }))
+    const put = await call('PUT', `/api/v1/tasks/${sub.id}/report`, report, sub.sid)
+    expect(put.status, put.text).toBe(200)
+    let endedMs = Date.now()
+    if (turns === 'an earlier turn') {
+      answers(sub, asking(report.ask as string))
+      expect(await askStatus(sub.id, sub.sid, endedMs)).toBe(true)
+      endedMs += 30_000
+    }
+    await putCard(parent.id, card(parent.id, threadId, askId, [sub.id]))
+    await settle()
+    expect((await getTask(sub.id)).status_report).toMatchObject({ state: 'needs', ask: report.ask, ask_by_self: true })
+    return { parent, sub, threadId, askId, endedMs }
+  }
+  const TURNS = ['this turn', 'an earlier turn'] as const
+  const idOf = async (sub: Made) => (await getTask(sub.id)).status_report!.ask_id!
+
+  it.each(TURNS)('written in %s: it waits on the card, as it wrote it, and his answer there reaches it', async (turns) => {
+    const { parent, sub, threadId, askId, endedMs } = await ownAsk(turns === 'this turn' ? '7e4b1001' : '7e4b1002', turns)
+    answers(sub, asking(OWN_ASK, threadId))
+    expect(await askStatus(sub.id, sub.sid, endedMs)).toBe(true)
+    await waitsOnCard(sub, parent, threadId)
+    expect((await getTask(sub.id)).status_report).toMatchObject({ ask: OWN_ASK, ask_more: MORE, ask_by_self: true })
+    await hisAnswerReaches(sub, parent, threadId, askId)
+  })
+
+  it.each(TURNS)('written in %s, said in other words by its decision\'s id: the same', async (turns) => {
+    const { parent, sub, threadId, endedMs } = await ownAsk(turns === 'this turn' ? '7e4b1003' : '7e4b1004', turns)
+    const id = await idOf(sub)
+    const asked = answers(sub, `${asking('Shall the pebbles go beneath that edge?', threadId)}\nFOR_USER_ASK_ID: ${id}`)
+    expect(await askStatus(sub.id, sub.sid, endedMs)).toBe(true)
+    expect(asked).toHaveLength(1)
+    await waitsOnCard(sub, parent, threadId)
+    // The card closes with no word of his: its own ask, as it wrote it, is his again.
+    await closeCard(parent, threadId, `ask-wall${threadId.slice(-4)}`, [sub.id])
+    await settle()
+    expect((await getTask(sub.id)).user_status).toMatchObject({ state: 'needs', ask: OWN_ASK })
+  })
+
+  it('said in other words with no card named: asked once more it names the card, and its next message says where its ask waits', async () => {
+    const { parent, sub, threadId, endedMs } = await ownAsk('7e4b1011', 'an earlier turn')
+    const say = (same?: string) => `${asking('Shall the pebbles go beneath that edge?', same)}\nFOR_USER_ASK_ID: `
+    const id = await idOf(sub)
+    const asked = answers(sub, say() + id, say(threadId) + id)
+    expect(await askStatus(sub.id, sub.sid, endedMs)).toBe(true)
+    expect(asked).toHaveLength(2)
+    await waitsOnCard(sub, parent, threadId)
+    expect(await nextNote(sub.sid)).toContain(`(${threadId}) of Terrace rebuild (${parent.id})`)
+  })
+
+  it.each(TURNS)('written in %s, about something else than what the turn\'s end names the card for: it stays on him', async (turns) => {
+    const OTHER = 'Order forty more seed trays for the spring sowing, or reuse the cracked ones?'
+    const { sub, threadId, endedMs } = await ownAsk(turns === 'this turn' ? '7e4b1005' : '7e4b1006', turns,
+      { state: 'needs', ask: OTHER, ask_more: 'Half of the trays are cracked. I recommend forty new ones: the old ones leak on the shelf.', user_kind: 'spending', user_kind_why: 'It buys trays' })
+    answers(sub, asking(OWN_ASK, threadId))
+    expect(await askStatus(sub.id, sub.sid, endedMs)).toBe(true)
+    await asksHimItself(sub, OTHER)
+    expect(await nextNote(sub.sid)).not.toContain(WAITS)
+  })
+
+  it.each(TURNS)('written in %s, and the card it names asks him no more: its ask stays on him, and it is told why', async (turns) => {
+    const { parent, sub, threadId, askId, endedMs } = await ownAsk(turns === 'this turn' ? '7e4b1007' : '7e4b1008', turns)
+    await closeCard(parent, threadId, askId, [sub.id])
+    answers(sub, asking(OWN_ASK, threadId))
+    expect(await askStatus(sub.id, sub.sid, endedMs)).toBe(true)
+    await asksHimItself(sub)
+    expect(await nextNote(sub.sid)).toContain('it does not hold')
+  })
+
+  it.each(TURNS)('written in %s, and he answered on the card before it is named: it is asked once more with what he chose, and never waits on that card', async (turns) => {
+    // A word in common with the card: of what he answered, only such cards are read by the model.
+    const ask = `${OWN_ASK.slice(0, -1)} from the wall?`
+    const { parent, sub, threadId, askId, endedMs } = await ownAsk(turns === 'this turn' ? '7e4b1009' : '7e4b1010', turns, { ...REPORT, ask })
+    await replyOnThread({ viewer: parent.id, node: parent.id, threadId, text: 'Lay the gravel', askId, by: 'human', at: new Date().toISOString() })
+    const asked = answers(sub, asking(ask, threadId))
+    expect(await askStatus(sub.id, sub.sid, endedMs)).toBe(true)
+    expect(asked).toHaveLength(2)
+    expect(asked[1]).toContain('he chose "Lay the gravel"')
+    await asksHimItself(sub, ask)
+  })
+})

@@ -31,10 +31,16 @@
  * old is over all the same (OWN_WRITE_STANDS_MS): a turn whose background work never stopped lasted
  * a day, and its answer kept the write's words with a new time (2026-12-25). No bound known
  * (a session's first turn): the write stands, as a thread op does.
+ *
+ * Naming a card of another task as the place that already asks him that decision (FOR_USER_ASK_SAME) is
+ * the one word of the answer that moves its own ask too: it then waits on that card, as it wrote it
+ * (cardForOwnAsk; before 2026-12-26 it had no effect, and he had both).
  */
 import type { StatusReport } from '../user-status.js';
 import { readDeclared } from '../ask-decision.js';
 import type { TurnBound } from '../org/reply-card-op.js';
+import { THREAD_ID_RE, threadIdNow } from '../org/threads-model.js';
+import { askKey } from '../same-ask.js';
 
 /** A turn end asked again for the same turn reads it within this of the first (report-phase.ts turnAnsweredPerson). */
 const SAME_TURN_MS = 5_000;
@@ -105,4 +111,21 @@ export function keepOwnAskWrite(report: StatusReport, prev: StatusReport | null 
   for (const f of OWN_ASK_FIELDS) delete kept[f];
   for (const f of OWN_ASK_FIELDS) if (prev[f] !== undefined) (kept as unknown as Record<string, unknown>)[f] = prev[f];
   return kept;
+}
+
+/**
+ * The card of another task that `answer` names for `own`, the ask the session wrote itself as a turn end
+ * stores it. Only when the answer asks that very ask, in its words or by its decision's id: one that names
+ * the card for something else it asks says nothing of this one, which would leave him unread. Never a card
+ * of its own (org/own-card-asks.ts) nor over a place it points at already. Whether the card asks him now is
+ * the binding's to say (decision-owner.ts bindDecisionOwnerNow).
+ */
+export async function cardForOwnAsk(taskId: string, own: StatusReport, answer: StatusReport): Promise<string | undefined> {
+  const card = answer.same_as?.toLowerCase();
+  if (!card || !THREAD_ID_RE.test(card) || !own.ask_by_self || own.state !== 'needs' || !own.ask || own.same_as) return undefined;
+  const said = readDeclared(answer.ask_id, answer.ask_new);
+  if (said.isNew || (said.id ? said.id !== own.ask_id : askKey(answer.ask) !== askKey(own.ask))) return undefined;
+  const { readThreads } = await import('../org/threads-store.js');
+  const mine = await readThreads(taskId).catch(() => null);
+  return !mine || mine.threads.some((t) => t.id === threadIdNow(mine, card)) ? undefined : card;
 }

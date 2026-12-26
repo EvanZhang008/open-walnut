@@ -133,10 +133,11 @@ async function turnEndReport(
   const { taskId } = o;
   let report = settled;
   // The ask the session wrote itself in an earlier turn (task_report_set) stays its ask (own-ask-write.ts).
-  const { keepOwnAskWrite } = await import('./own-ask-write.js');
+  const { keepOwnAskWrite, cardForOwnAsk } = await import('./own-ask-write.js');
   report = keepOwnAskWrite(report, prev, sessionId, rec?.humanInputAt);
-  // Naming the place the standing pass told it to leave the decision to, or a letter, gives way that earlier ask too.
-  if (settled.same_as && !report.same_as && ((await import('./letter-pointer.js')).letterIdOf(settled.same_as) || (await import('./standing-pointer.js')).namesFollowed(current, settled.same_as))) report = { ...report, same_as: settled.same_as };
+  const card = await cardForOwnAsk(taskId, report, settled);
+  // Naming the place the standing pass told it to leave the decision to, a letter, or a card of another task for that very ask, gives way that earlier ask too.
+  if (settled.same_as && !report.same_as && (card || (await import('./letter-pointer.js')).letterIdOf(settled.same_as) || (await import('./standing-pointer.js')).namesFollowed(current, settled.same_as))) report = { ...report, same_as: settled.same_as };
   // Named anew at this turn's end, a task is bound by its ask of now (decision-owner.ts), never by the pointer carried over.
   if (settled.same_as && settled.same_as.toLowerCase() === report.same_as?.toLowerCase() && (report.decision_owner?.apart || (await import('../decision-owner.js')).isTaskPointer(report.decision_owner))) report = { ...report, decision_owner: undefined };
   // An ask it said it handed a node above it (FOR_USER_ASK_SAME: rq-…) is a wait on that node, which
@@ -164,23 +165,25 @@ async function turnEndReport(
   const { admitTurnEndAsk } = await import('./turn-end-ask.js');
   const admitted = await admitTurnEndAsk(report, prev, { taskId, sessionId, compactedAt: rec?.lastCompactAt, midTurn: o.midTurn });
   if (!admitted) return null;
-  report = admitted;
-  if (report.same_as) {
-    const { bindDecisionOwnerNow, unboundReason } = await import('../decision-owner.js');
-    const { taskStoreSnapshot } = await import('../task-manager.js');
-    const all = await taskStoreSnapshot();
-    const bound = await bindDecisionOwnerNow(current, report, all);
-    if (bound) return bound;
-    // An invalid pointer cannot hide an ask. Keep the task's words without the reference.
-    const { same_as: named, decision_owner: owner, ...local } = report;
-    const why = await unboundReason(current, named!, all, sessionId);
-    // Kept on the report with the ask, so the same ask naming the same place again is not told again.
-    const same_as_unbound = `${named} ${local.ask_id ?? ''}`;
-    // An end its pointer's own note told already is no news.
-    if (!owner?.told_at && !owner?.apart && prev?.same_as_unbound !== same_as_unbound) o.unbound = `- You named ${named!.slice(0, 40)} as the place that already asks the user your decision, and it does not hold: ${why} Your own ask is before him now.`;
-    report = { ...local, same_as_unbound };
-  }
-  return report;
+  return boundReport(current, sessionId, admitted, prev, o);
+}
+
+/** `report` bound to the place its same_as names; one that is no pointer leaves the ask on him, with `o.unbound` the line that says why. */
+async function boundReport(current: Task, sessionId: string, report: StatusReport, prev: StatusReport | undefined, o: { unbound?: string }): Promise<StatusReport> {
+  if (!report.same_as) return report;
+  const { bindDecisionOwnerNow, unboundReason } = await import('../decision-owner.js');
+  const { taskStoreSnapshot } = await import('../task-manager.js');
+  const all = await taskStoreSnapshot();
+  const bound = await bindDecisionOwnerNow(current, report, all);
+  if (bound) return bound;
+  // An invalid pointer cannot hide an ask. Keep the task's words without the reference.
+  const { same_as: named, decision_owner: owner, ...local } = report;
+  const why = await unboundReason(current, named!, all, sessionId);
+  // Kept on the report with the ask, so the same ask naming the same place again is not told again.
+  const same_as_unbound = `${named} ${local.ask_id ?? ''}`;
+  // An end its pointer's own note told already is no news.
+  if (!owner?.told_at && !owner?.apart && prev?.same_as_unbound !== same_as_unbound) o.unbound = `- You named ${named!.slice(0, 40)} as the place that already asks the user your decision, and it does not hold: ${why} Your own ask is before him now.`;
+  return { ...local, same_as_unbound };
 }
 
 async function saveStatusAnswer(
@@ -229,10 +232,13 @@ async function saveStatusAnswer(
   const stamp = (r: StatusReport): StatusReport => ({ ...r, rule: STATUS_RULE_VERSION, ...(endedAt ? { turn_ended_at: endedAt } : {}), ...(answered ? { answered_person: true } : {}), session_id: sessionId });
   const derive: Parameters<typeof turnEndReport>[6] = { taskId, holdsAsk, midTurn: opts.midTurn };
   // What the session wrote itself in this turn (task_report_set) is this turn's report, as written (own-ask-write.ts).
-  const { ownWriteOfTurn, keepOwnTurnWrite } = await import('./own-ask-write.js');
+  const { ownWriteOfTurn, keepOwnTurnWrite, cardForOwnAsk } = await import('./own-ask-write.js');
   if (ownWriteOfTurn(prev, sessionId, bound, turnEndedMs)) {
     log.session.info('status answer kept the session\'s own write of this turn', { taskId, sessionId, state: prev.state, answerState: settled.state });
     report = stamp(keepOwnTurnWrite(prev, settled));
+    // But for the card it says asks that very ask already: it waits there.
+    const card = await cardForOwnAsk(taskId, report, settled);
+    if (card) report = await boundReport(current, sessionId, { ...report, same_as: card }, prev, derive);
   } else {
     const derived = await turnEndReport(current, sessionId, settled, prev, rec, stamp, derive);
     if (!derived) return false;

@@ -96,7 +96,7 @@ import { tasksByIdOf } from './task-tree-index.js';
 import { log } from '../logging/index.js';
 import { markerRe, wordOnAll } from './sessions/status-marker.js';
 import type { ProjectRecord, Task } from './types.js';
-import type { OrgThread } from './org/threads-model.js';
+import { THREAD_ID_RE, type OrgThread } from './org/threads-model.js';
 import { decisionNamedIn, decisionReply } from './org/thread-answer-facts.js';
 import { holdsDecisionId, holdsDecisionIdCertainly, wordsOnlyAskId } from './org/ask-id-words.js';
 import { ASK_ANSWER_HOLD_MS, SAME_ASK_REASON_MIN, SameAskError, askKey, askWords, outletVerb, sameAskText, type AskOutlet, type TreeAsk } from './same-ask.js';
@@ -633,7 +633,8 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     if (r.state !== 'needs' || !r.ask?.trim()) return keep;
     // One it left to a card is not one he is shown: said again with no card named, it is read against the open places as a new one.
     const left = !!opts.prev?.decision_owner?.thread && !opts.prev.decision_owner.apart;
-    const standing = opts.prev?.state === 'needs' && askKey(opts.prev.ask) === askKey(r.ask) && !left;
+    // Nor is one that names a card now: he may have answered that card since it asked.
+    const standing = opts.prev?.state === 'needs' && askKey(opts.prev.ask) === askKey(r.ask) && !left && !THREAD_ID_RE.test(r.same_as ?? '');
     const options = (r.ask_options ?? []).map((o) => o.label).filter((o): o is string => typeof o === 'string' && !!o.trim());
     const found = await repeatOf(opts.taskId, [
       { text: r.ask, ...(options.length ? { options } : {}), decisionId: r.ask_id ?? null },
@@ -662,13 +663,13 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     const pointed = !!card && (said?.same_as === card || word.card === card);
     // It says it is another decision, its question left out or cut short: the one it asked first stands.
     const apart = !pointed && !!word.apart && unsaidAsk(said);
+    // It asks it still, only its kind cannot be read, and says nothing of the card: nobody read the two as one, so the one it asked first stands too.
+    const unread = !pointed && !!said?.kindless_ask;
     // Its word on the card counts though its answer left the question out: that is then the one it asked first.
     const reread: R | null = pointed && !said?.ask ? { ...r, same_as: card } : said;
     const stillAsks = !!reread && reread.state === 'needs' && !!reread.ask?.trim();
     // The second answer leaves the ask out, keeps it, or asks it in words that say how it differs.
     const adopted = apart || unread ? null : reread;
-    // It asks it still, only its kind cannot be read, and says nothing of the card: nobody read the two as one, so the one it asked first stands too.
-    const unread = !pointed && !!said?.kindless_ask;
     log.session.info('ask-repeat: the status answer asks a decision he answered, asked once more', {
       taskId: opts.taskId, sessionId: opts.sessionId, node: found.answer.node, threadId: found.answer.threadId, level: found.level, standing, kept: pointed ? 'the card it points at' : adopted ? (stillAsks ? 'the ask' : 'no ask') : 'the first answer',
     });
