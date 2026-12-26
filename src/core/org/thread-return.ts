@@ -20,6 +20,8 @@
  * answer my question"; as Claude Code reads typing instead of picking): any reply of his ends the decision,
  * whatever it says, so no word of his is classified, and the node asks him there again only once his words
  * have an answer (owedSinceAsk), or in the reply that answers them (`answered`).
+ * Refused, not only told: the question asked again counts as the reply to his words, so they would read as answered
+ * and nothing would raise them again.
  * Guard: tests/core/org/thread-answer-first.test.ts.
  * Pure but for that switch; threads-model.ts updateThread calls it.
  */

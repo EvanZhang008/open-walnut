@@ -228,7 +228,8 @@ export interface WayVerdict { refusal: Extract<MergeRefusal, 'two_decisions' | '
 export type TryMerge = (from: string, into: string, stated: boolean) => string | null;
 
 /**
- * Why `from` may not go into `into` by the way rule, or null. `tryWay` makes a merge with the same
+ * Why `from` may not go into `into` by the way rule, or null: a card asks one decision, so a second one merged in would
+ * leave him with nothing to answer it on. `tryWay` makes a merge with the same
  * rule (a trial, nothing written), asked only for a call a refusal would name (it is never named when
  * refused). `stated`: the caller said the two ask one decision. Pure.
  */

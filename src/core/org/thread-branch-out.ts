@@ -42,7 +42,7 @@ export const FIRST_REQUEST_STAYS = 'This request opened the thread: it is the th
  */
 export const BRANCH_NEEDS_LAYERS = 'Sub-threads are off here (experiment threads_layers): nothing was moved. Turn them on to branch a request out.';
 
-/** Why a request is not branched out while a decision of it waits on him. */
+/** Why a request is not branched out while a decision of it waits on him: its buttons stay with this thread, and his answer would reach the wrong one. */
 export const DECISION_STAYS = 'A decision of this request still waits on his answer, and it lives on this thread: branch it out once he has answered it.';
 
 type Msg = ThreadMessage & { req?: number; reqNode?: string; reactsTo?: { req: number; reqNode?: string }; re?: string; reReplies?: string[] };
