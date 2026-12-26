@@ -265,8 +265,10 @@ describe('a card holding its task\'s ask with two follow-ups of his', () => {
     const report = await api('PUT', `/api/v1/tasks/${taskId}/report`, { state: 'needs', ask: SHED, ask_more: MORE, ask_kind: 'single', ask_options: [{ id: 'tin', label: 'Tin', recommended: true }, { id: 'felt', label: 'Felt' }] })
     expect(report.status, JSON.stringify(report.json)).toBe(200)
     await turn(asked, `${REPLY}\n\n<walnut-card thread="${shed}" state="needs" ask="${SHED}" options="Tin; Felt" kind="spending" why="It buys roofing with real money" latest="Tin or felt for the shed roof?"/>`)
-    await vi.waitFor(async () => { expect((await listed(shed)).state).toBe('needs') }, { timeout: 20_000, interval: 300 })
+    // The report alone has the row wait on him: what is drawn is read once the turn's end wrote its reply.
+    await vi.waitFor(async () => { expect(JSON.stringify(await readOne(shed))).toContain('The shed roof leaks at the ridge.') }, { timeout: 20_000, interval: 300 })
     const t = await listed(shed)
+    expect(t.state).toBe('needs')
     if (t.heldAsk) {
       const d = heldDecisionOf(t as never, t.heldAsk.ask)
       expect(d.detail).toContain('The shed roof leaks at the ridge.')
