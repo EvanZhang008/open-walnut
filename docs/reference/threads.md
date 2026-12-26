@@ -1345,7 +1345,8 @@ line of its own outside a code block with at most 3 other lines after it; a quot
   asks the very same question, or names none in the turn that put the decision: what its words add goes
   into that one message (`asksStanding`). In a later turn the same choices are no sign, and the line is a
   new asking. A decision he wrote on and did not make is asked again whole by the first line after his
-  words: the line's words, then that decision's own, with what each choice leads to (`askedAgainWhole`).
+  words: the line's words, then that decision under its own question, with what each choice leads to
+  (`askedAgainWhole`); the buttons say it only when the line asks the very same question.
 - **No thread bookkeeping in his chat.** Whatever a session writes after a hook sends its turn back
   is a chat message to him (2026-11-25: sent back about answers he had written after, a session
   closed its reply with "I've left those three threads as they are ... so I haven't marked any of

@@ -204,7 +204,7 @@ export function needsPatch(t: DecisionThread, c: CardTag, op?: TurnBound): Threa
   return {
     state: 'needs', ask, ...(c.summary?.trim() ? { reply: c.summary } : part ? { reply: part, reply_is: 'reply' as const } : summaryIsTheDecisions(t) ? {} : { reply: '' }), ...again,
     ...(replyIsCard && c.latest ? { latest: c.latest } : {}),
-    ...(c.options?.length && !kept && !again ? { options: c.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
+    ...(c.options?.length && !kept && !again?.options ? { options: c.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
     ...(c.kind ? { user_kind: c.kind } : {}), ...(c.why ? { user_kind_why: c.why } : {}),
     ...(c.since ? { since_you_wrote: c.since } : {}), ...(c.decision ? { decision: c.decision } : {}),
     ...(title ? { title: cut(title, THREAD_TITLE_MAX) } : {}),
@@ -277,16 +277,20 @@ const withDetails = (c: CardTag, stored: ReadonlyArray<{ label: string; detail?:
 /**
  * The decision he wrote on and did not make, asked again by the first line after his words: a new asking, with the
  * line's words, which answer him, over that decision's own, so its link and what each choice leads to stay before him
- * (2026-12-26). His words took it off the thread with its choices: they are read from the message that asked it. Pure.
+ * (2026-12-26). His words took it off the thread with its choices: they are read from the message that asked it, while
+ * that one is open. The buttons say what each leads to only under the very same question. The line may ask another one
+ * with these choices, so the older words stand below under their own question, what its choices lead to with them. Pure.
  */
 function askedAgainWhole(t: DecisionThread, c: CardTag): Pick<ThreadPatch, 'reply' | 'reply_is' | 'options'> | undefined {
-  if (t.state === 'needs' || !(asksNothingNew(c) || sameAskAs(t, c))) return undefined;
+  const same = sameAskAs(t, c);
+  if (t.state === 'needs' || !(asksNothingNew(c) || same)) return undefined;
   const asked = [t.opener, ...(t.messages ?? [])].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter((r) => r.kind === 'ask').reduce<ThreadReply | undefined>((a, r) => (a && a.at > r.at ? a : r), undefined);
-  const stored = asked ? choicesOf(asked) : [];
-  if (!theseChoices(stored.map((o) => o.label), c) || !summaryIsTheDecisions({ ...t, options: stored as never })) return undefined;
-  const said = descriptionNow(t) ?? '', words = lineWords(c), reply = wordsThenAsk(words, said);
-  if (pointsElsewhere(said, `${c.ask ?? ''}\n${words}`)) return undefined;
-  return { ...(words && reply !== said && reply.length <= THREAD_ANSWER_MAX ? { reply, reply_is: 'reply' as const } : {}), options: withDetails(c, stored) };
+  if (!asked || asked.acted) return undefined;
+  const stored = choicesOf(asked), said = descriptionNow(t) ?? '', words = lineWords(c);
+  if (!theseChoices(stored.map((o) => o.label), c) || !summaryIsTheDecisions({ ...t, options: stored as never }) || pointsElsewhere(said, `${c.ask ?? ''}\n${words}`)) return undefined;
+  const leads = stored.filter((o) => o.detail && !standsIn(o.detail, said)).map((o) => `- ${o.label}: ${o.detail}`).join('\n');
+  const older = (same ? [said] : [t.ask?.trim() ?? '', said, leads]).filter((p) => p && !standsIn(p, words)).join('\n\n'), reply = [words, older].filter(Boolean).join('\n\n');
+  return { ...(reply !== said && reply.length <= THREAD_ANSWER_MAX ? { reply, reply_is: 'reply' as const } : {}), ...(same ? { options: withDetails(c, stored) } : {}) };
 }
 
 /**

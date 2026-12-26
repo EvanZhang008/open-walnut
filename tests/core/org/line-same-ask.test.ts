@@ -150,13 +150,35 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   describe.each([['this session', {}], ['another task', { task: 'node-other' }]] as const)('he asks about the decision, and the answer ends with the same line, by %s', (_name, turn) => {
     const HIS = 'Does the digger fit through the gate?', ANSWER = 'Yes, with ten centimetres to spare.'
     const asksBack = async (text = HIS) => { vi.setSystemTime(NOW - 4 * 60_000); await store.fileThreadMessage(NODE, { text, via: 'chat', at: ago(4), threadId: id }) }
-    it('it is asked again whole: the answer, then its own words, its choices with what each leads to', async () => {
+    const LEADS = '- By hand: Two evenings, no cost.\n- Hire the digger: One day, 90 euros.'
+    it.each([
+      ['no question of its own: its question, words and choices stand below as text, the buttons say nothing of them', '', `${ANSWER}\n\n${ASK}\n\n${WHOLE}\n\n${LEADS}`, [undefined, undefined]],
+      ['the very same question: its words below, its buttons as they were', ` ask="${ASK}"`, `${ANSWER}\n\n${WHOLE}`, ['Two evenings, no cost.', 'One day, 90 euros.']],
+    ])('it is asked again whole, by a line with %s', async (_n, more, text, details) => {
       await put()
       await asksBack()
-      await ends(`${ANSWER}\n\n${line(id)}`, { prev: 4.5, ...turn })
-      const t = await read(id), text = `${ANSWER}\n\n${WHOLE}`
-      expect({ state: t.state, reply: t.reply, details: t.options?.map((o) => o.detail) }).toEqual({ state: 'needs', reply: text, details: ['Two evenings, no cost.', 'One day, 90 euros.'] })
+      await ends(`${ANSWER}\n\n${line(id, more)}`, { prev: 4.5, ...turn })
+      const t = await read(id)
+      expect({ state: t.state, reply: t.reply, details: t.options?.map((o) => o.detail) }).toEqual({ state: 'needs', reply: text, details })
       expect(await waits(id)).toEqual([text])
+    })
+    describe('the next question has the same Yes and No', () => {
+      const SHED = 'Shall I paint the shed green?', COMPOST = 'Shall I order the compost for 90 euros?', YES = [{ label: 'Yes', detail: 'I paint the shed, two evenings.' }, { label: 'No', detail: 'The shed stays bare.' }]
+      it.each(['Yes', 'Yes, paint it.', 'No, leave it bare.'])('after he made the first (%s) nothing of it comes back', async (his) => {
+        await put({ ask: SHED, reply: SHED, options: YES })
+        await asksBack(his)
+        await ends(`Done as you said. ${COMPOST}\n\n${line(id, '', ['Yes', 'No'])}`, { prev: 4.5, ...turn })
+        const t = await read(id)
+        expect([t.reply, ...(t.options ?? []).map((o) => o.detail)]).toEqual([`Done as you said. ${COMPOST}`, undefined, undefined])
+      })
+      it('while the first is open: no button says what the other question led to', async () => {
+        await put({ ask: SHED, reply: 'The shed is bare wood.', options: YES })
+        await asksBack('What does the compost cost?')
+        await ends(`90 euros. ${COMPOST}\n\n${line(id, '', ['Yes', 'No'])}`, { prev: 4.5, ...turn })
+        const t = await read(id)
+        expect(t.options?.map((o) => o.detail)).toEqual([undefined, undefined])
+        expect(t.reply).toBe(`90 euros. ${COMPOST}\n\n${SHED}\n\nThe shed is bare wood.\n\n- Yes: I paint the shed, two evenings.\n- No: The shed stays bare.`)
+      })
     })
     it.each([['other choices', '', ['Now', 'In spring'], ANSWER], ['words about another thing', '', LABELS, 'The hedge is next: https://garden.example/hedge.']])('with %s it is another decision, as before', async (_n, more, options, words) => {
       await put()

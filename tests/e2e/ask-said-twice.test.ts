@@ -117,7 +117,7 @@ describe('a turn that asks by its reply\'s line', () => {
     await questionAfter(await turnEnds(next, `Yes, with ten centimetres to spare.\n\n${taught(id)}`))
     await settled()
     const t = await card(id)
-    expect([t.state, t.reply, ...(t.options ?? []).map((o) => o.detail)]).toEqual(['needs', `Yes, with ten centimetres to spare.\n\n${DECISION}`, 'Two evenings, no cost.', 'One day, 90 euros.'])
+    expect([t.state, t.reply, ...(t.options ?? []).map((o) => o.detail)]).toEqual(['needs', `Yes, with ten centimetres to spare.\n\n${ASK}\n\n${DECISION}\n\n- By hand: Two evenings, no cost.\n- Hire the digger: One day, 90 euros.`, undefined, undefined])
     expect(await unread(id)).toEqual([`decides: ${t.reply}`])
   }, 90_000)
 
