@@ -99,7 +99,7 @@ export interface PlaceRead {
   opening?: boolean;
   /** A question's own row in Conversation Mode (it carries the label). */
   labelled: boolean;
-  /** It holds a card no fold takes (kept-cards.ts, card-rows.ts): its turn's newest of a thread, or one he has not read. */
+  /** It holds a card no fold takes (kept-cards.ts, card-rows.ts): its turn's newest of a thread, or one he is not through with. */
   card?: boolean;
   /** An answered turn's row before its answer. */
   beforeAnswer: boolean;

@@ -176,17 +176,19 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const running = useContext(TurnRunningContext);
   const inTurn = rowStreaming || (!turnAt && !!rowId && !!running?.has(rowId));
   const byReply = useExperimental('threads_request_response');
+  // The thread's other cards in this chat (chat-card-fold.ts). Of those below, a standing reads when they were written alone, so what a card puts there never comes back to it.
+  const drawn = useContext(DrawnCardsContext);
+  const drawnAt = drawnAtOf(rowAt, rowStreaming);
+  const cardsDrawn = useThreadCardsHeard(drawn, t ? at.id : undefined, drawnAt);
+  const belowAt = cardsDrawn.newer.filter((c) => !c.light && Number.isFinite(c.at)).map((c) => c.at).join(' ');
   const own = useMemo(() => {
-    const s = t ? partStandingOf(t, shared, now, { at: rowAt, streaming: rowStreaming, turnAt }, { words, closed: piece.closed }, byReply) : null;
+    const s = t ? partStandingOf(t, shared, now, { at: rowAt, streaming: rowStreaming, turnAt, below: belowAt ? belowAt.split(' ').map(Number) : [] }, { words, closed: piece.closed }, byReply) : null;
     return s && inTurn && !s.answer ? { answer: null, foot: null } : s;
-  }, [t, shared, now, rowAt, rowStreaming, inTurn, turnAt, words, piece.closed, byReply]);
+  }, [t, shared, now, rowAt, rowStreaming, inTurn, turnAt, belowAt, words, piece.closed, byReply]);
   const key = pressKey(piece.thread, rowAt);
   // The thread's other cards in this chat (chat-card-fold.ts): it takes over the box of an older card with
   // its very words, and it folds under a newer one that says the same again.
   // What it puts in the store is the standing it draws, read from the cards above it only (no loop).
-  const drawn = useContext(DrawnCardsContext);
-  const drawnAt = drawnAtOf(rowAt, rowStreaming);
-  const cardsDrawn = useThreadCardsHeard(drawn, t ? at.id : undefined, drawnAt);
   const standing = useMemo(() => liveStandingOf(own, words, cardsDrawn.older), [cardsDrawn.older, own, words]);
   // A light card asks nothing of him: never an Acknowledge, whatever its standing, and greyed. Light from its own
   // end line on, on a thread the chat reads here (one of another task keeps the foot that says whose it is, `bare`: its part's own state, and no key).

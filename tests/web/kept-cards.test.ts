@@ -5,7 +5,10 @@
  */
 import { describe, expect, it } from 'vitest'
 import { cardRowsOf, liveCardKeys, turnCards, type CardReply } from '../../web/src/components/sessions/kept-cards'
-import { olderNeedingHim, partTurnOf } from '../../web/src/components/sessions/card-rows'
+import { olderFolded, rowTimes } from '../../web/src/components/sessions/card-rows'
+import { partStandingOf } from '../../web/src/components/sessions/chat-thread-card-model'
+import { turnReplyRows } from '../../src/core/org/turn-wrote'
+import { joinTurnWords } from '../../src/lib/card-turn-join'
 import { joinsQuiet, type PlaceRead } from '../../web/src/components/sessions/fold-rows'
 import { cardOpenLine, CARD_STATES } from '../../src/lib/card-tag'
 import { status5Of } from '../../src/core/org/thread-status5'
@@ -51,50 +54,83 @@ describe('the turn\'s fold leaves its cards', () => {
 /** 2026-12-26: three answers of one stretch, none read, and the two older ones went into "Worked for": nothing said which one the newest card's "Needs you" was about. */
 describe('an older card of a thread, by what the server says of its reply', () => {
   const NEWS = ['The first bed is dug.', 'The second bed is too wet to dig.', 'The third bed waits for dry weather.']
-  const at = (min: number) => new Date(Date.parse('2026-12-26T08:00:00.000Z') + min * 60_000).toISOString()
-  type Row = { words: string; at: string; turnAt?: string }
+  const T0 = Date.parse('2026-12-26T08:00:00.000Z'), at = (sec: number) => new Date(T0 + sec * 1000).toISOString()
+  type Row = { role: 'user' | 'assistant'; msgId: string; text: string; timestamp: string; hidden?: string; thread?: { id: string; turnAt?: string } }
   type Stored = { text: string; at: string; acted?: boolean; ask?: boolean; note?: boolean }
+  type Part = readonly [sec: number, words: string]
+  /** The turns' rows as the server gives them, its own function placing each turn's end on the turn's last reply alone, and what the store keeps of each turn: one reply, its parts joined. */
+  const served = (...turns: Array<readonly Part[]>) => {
+    const rows: Row[] = [], stored: Stored[] = [], shapes: number[][] = []
+    for (const [n, parts] of turns.entries()) {
+      const from = rows.push({ role: 'user', msgId: `u${n}`, text: 'How are the beds?', timestamp: at(parts[0]![0] - 5) }) - 1
+      for (const [sec, words] of parts) rows.push({ role: 'assistant', msgId: `m${sec}`, text: words, timestamp: at(sec), hidden: reply(BULBS, 'answered', words).lines, thread: { id: BULBS } })
+      const end = parts.at(-1)![0] + 1
+      for (const i of turnReplyRows(rows, [{ atMs: T0 + end * 1000, value: 0, row: rows.at(-1)!.msgId }], { fromStart: true }).keys()) rows[i] = { ...rows[i]!, thread: { id: BULBS, turnAt: at(end) } }
+      stored.push({ text: joinTurnWords(parts.map((p) => p[1])).words, at: at(end) })
+      shapes.push(rows.slice(from).map((_, k) => from + k))
+    }
+    return { rows, stored, shapes }
+  }
   const threadOf = (stored: readonly Stored[]) => {
-    const replies = stored.map((r, i) => ({ id: `rp-00000000cf0${i}`, name: `A${i + 1}`, kind: r.ask ? 'ask' : r.note ? 'update' : 'answer', text: r.text, at: r.at, filedAt: r.at, placed: true, from: r.ask ? 'ask' : r.note ? 'summary' : 'answer', ...(r.ask ? { options: ['Dig', 'Wait'] } : {}), ...(r.acted ? { acted: { at: at(90), how: 'ack' } } : {}) }))
-    const t = { id: BULBS, title: 'Beds', titled: true, state: stored.some((r) => r.ask) ? 'needs' : 'answered', tno: 1, by: 'agent', createdAt: at(0), updatedAt: at(60), messages: [{ id: 'tm-00000000cf01', at: at(0), text: 'How are the beds?', via: 'chat', by: 'human', readsNothing: true, req: 1, round: 'A', replies }] }
-    return { ...t, status5: status5Of(t as never, Date.parse(at(100))) }
+    const replies = stored.map((r, i) => ({ id: `rp-00000000cf0${i}`, name: `A${i + 1}`, kind: r.ask ? 'ask' : r.note ? 'update' : 'answer', text: r.text, at: r.at, filedAt: r.at, placed: true, from: r.ask ? 'ask' : r.note ? 'summary' : 'answer', ...(r.ask ? { options: ['Dig', 'Wait'] } : {}), ...(r.acted ? { acted: { at: at(9_000), how: 'ack' } } : {}) }))
+    const t = { id: BULBS, title: 'Beds', titled: true, state: stored.some((r) => r.ask) ? 'needs' : 'answered', tno: 1, by: 'agent', createdAt: at(-60), updatedAt: at(8_000), messages: [{ id: 'tm-00000000cf01', at: at(-60), text: 'How are the beds?', via: 'chat', by: 'human', readsNothing: true, req: 1, round: 'A', replies }] }
+    return { ...t, status5: status5Of(t as never, T0 + 10_000_000) }
   }
-  const outOfFold = (rows: readonly Row[], stored: readonly Stored[] | null) => {
-    const messages = rows.map((r, i) => ({ role: 'assistant', msgId: `m${i}`, text: r.words, timestamp: r.at, hidden: reply(BULBS, 'answered', r.words).lines, thread: { id: BULBS, ...(r.turnAt ? { turnAt: r.turnAt } : {}) } })) as never as Parameters<typeof olderNeedingHim>[1]
-    const cards = cardRowsOf([rows.map((_, i) => i)], new Set(rows.keys()), (g) => ({ words: rows[g]!.words, lines: messages[g]!.hidden!, turnOf: partTurnOf(messages[g]!) }))
-    return [...cards.newest, ...olderNeedingHim(cards.older, messages, stored && [threadOf(stored)] as never)].sort()
+  /** The words of the cards no fold takes. `one`: the chat reads the turns as one stretch (nothing of his between them). */
+  const outOfFold = ({ rows, shapes }: Pick<ReturnType<typeof served>, 'rows' | 'shapes'>, stored: readonly Stored[] | null, one = true) => {
+    const messages = rows as never as Parameters<typeof olderFolded>[1]
+    const cards = cardRowsOf(one ? [shapes.flat()] : shapes, new Set(rows.keys()), (g) => (rows[g]!.hidden ? { words: rows[g]!.text, lines: rows[g]!.hidden!, ...rowTimes(messages[g]!) } : null))
+    const { copies, handled } = olderFolded(cards.older, messages, stored && [threadOf(stored)] as never)
+    return [...cards.newest, ...cards.older.map((c) => c.key).filter((g) => ![...copies, ...handled].includes(g))].sort((x, y) => x - y).map((g) => rows[g]!.text)
   }
-  const turns = NEWS.map((words, i) => ({ words, at: at(10 * i + 10) }))
-  const answers = NEWS.map((text, i) => ({ text, at: at(10 * i + 10) }))
+  const turns = served(...NEWS.map((w, i) => [[600 * i, w]] as const))
 
-  it('unread stays, whichever one he read of three turns', () => {
+  it('what he has not read stays, whichever ones he read of three turns', () => {
     for (let read = 0; read < 8; read++) {
-      const acted = answers.map((r, i) => ({ ...r, acted: !!(read & (1 << i)) }))
-      expect(outOfFold(turns, acted), `read: ${read.toString(2)}`).toEqual([0, 1, 2].filter((i) => i === 2 || !acted[i]!.acted))
+      const stored = turns.stored.map((r, i) => ({ ...r, acted: !!(read & (1 << i)) }))
+      expect(outOfFold(turns, stored), `read: ${read.toString(2)}`).toEqual(NEWS.filter((_, i) => i === 2 || !stored[i]!.acted))
     }
   })
-  it('several cards of one turn, which the store keeps as one reply: all stay until he read it', () => {
-    const rows = NEWS.map((words, i) => ({ words, at: at(i), turnAt: at(2) })), text = NEWS.join('\n\n')
-    expect(outOfFold(rows, [{ text, at: at(2) }])).toEqual([0, 1, 2])
-    expect(outOfFold(rows, [{ text, at: at(2), acted: true }])).toEqual([2])
+  it.each([5, 50, 65, 600])('several cards of one turn, %i s apart, which the store keeps as one reply: all stay until he read it', (gap) => {
+    const one = served(NEWS.map((w, i) => [gap * i, w] as const))
+    expect(one.rows.map((r) => !!r.thread?.turnAt), 'the server says the turn\'s end on its last reply alone').toEqual([false, false, false, true])
+    expect(outOfFold(one, one.stored)).toEqual(NEWS)
+    expect(outOfFold(one, one.stored.map((r) => ({ ...r, acted: true })))).toEqual([NEWS[2]])
   })
   it('a question that still waits on him stays', () => {
-    expect(outOfFold(turns.slice(0, 2), [{ ...answers[0]!, ask: true }, { ...answers[1]!, note: true, acted: true }])).toEqual([0, 1])
+    expect(outOfFold(served([[0, NEWS[0]!]], [[600, NEWS[1]!]]), [{ ...turns.stored[0]!, ask: true }, { ...turns.stored[1]!, note: true, acted: true }])).toEqual(NEWS.slice(0, 2))
   })
-  it('the same words again: one turn wrote them twice, and one card stays; two turns did, and both are his to read', () => {
-    const same = (turnAt?: string) => [{ words: NEWS[0]!, at: at(10), ...(turnAt ? { turnAt } : {}) }, { words: NEWS[0]!, at: at(20) }]
-    expect(outOfFold(same(at(20)), [{ text: NEWS[0]!, at: at(20) }])).toEqual([1])
-    expect(outOfFold(same(), [{ text: NEWS[0]!, at: at(10) }, { text: NEWS[0]!, at: at(20) }])).toEqual([0, 1])
+  describe('the same words again', () => {
+    const AGAIN = { 'the very words': NEWS[0]!, 'a paragraph more': `${NEWS[0]}\n\nIt is warm.`, 'a sentence more': `${NEWS[0]} It is warm.` }
+    it.each(Object.entries(AGAIN).flatMap(([name, words]) => [10, 90].map((gap) => [name, gap, words] as const)))('%s, by one turn %i s later: one card, at every moment', (_n, gap, words) => {
+      const one = served([[0, NEWS[0]!], [gap, words]])
+      expect(outOfFold(one, one.stored), 'filed').toEqual([words])
+      expect(outOfFold(one, null), 'the threads not read yet').toEqual([words])
+      const filing = { ...one, rows: one.rows.map((r) => (r.thread ? { ...r, thread: { id: BULBS } } : r)) }
+      expect(outOfFold(filing, []), 'its end not filed yet').toEqual([words])
+    })
+    it('by two turns: two replies, both his to read, so both stay', () => {
+      for (const gap of [20, 600]) { const two = served([[0, NEWS[0]!]], [[gap, NEWS[0]!]]); expect(outOfFold(two, two.stored)).toEqual([NEWS[0], NEWS[0]]) }
+    })
   })
-  it('threads not read yet, or no such reply on them: the newest alone', () => {
-    expect(outOfFold(turns, null)).toEqual([2])
-    expect(outOfFold(turns, [answers[2]!])).toEqual([2])
+  it('what is not known stays: the threads not read yet, a thread the chat does not hold, words no reply keeps', () => {
+    expect(outOfFold(turns, null)).toEqual(NEWS)
+    expect(outOfFold(turns, [])).toEqual(NEWS)
+    expect(outOfFold(turns, [{ ...turns.stored[2]!, acted: true }])).toEqual(NEWS)
   })
   it('live, every card stays that is no copy of a later one of its own turn', () => {
-    const live = (...said: Array<[words: string, turn: number]>) => [...liveCardKeys(said.map(([words, turn], i) => [i, { ...reply(BULBS, 'answered', words), turnOf: () => String(turn) }] as const))].sort()
+    const live = (...said: Array<[words: string, turn: number]>) => [...liveCardKeys(said.map(([words, turn], i) => [i, { ...reply(BULBS, 'answered', words), turn }] as const))].sort()
     expect(live([NEWS[0]!, 0], [NEWS[1]!, 0], [NEWS[2]!, 1])).toEqual([0, 1, 2])
     expect(live([NEWS[0]!, 0], [`${NEWS[0]} It is warm.`, 0])).toEqual([1])
     expect(live([NEWS[0]!, 0], [NEWS[0]!, 1])).toEqual([0, 1])
+  })
+  it('a Reply names a reply of several parts on the last card of its turn alone, by the rows, not by the order the words are kept in', () => {
+    const longer = `${NEWS[0]} Its frame is rotten and must go.`
+    const one = served([[0, NEWS[0]!], [15, NEWS[1]!], [300, longer]]), t = threadOf(one.stored)
+    expect(one.stored[0]!.text, 'the longer one stands first').toBe(`${longer}\n\n${NEWS[1]}`)
+    const cards = one.rows.filter((r) => r.hidden)
+    const named = cards.map((r, i) => partStandingOf(t as never, new Set(), T0 + 10_000_000, { at: r.timestamp, streaming: false, turnAt: r.thread!.turnAt, below: cards.slice(i + 1).map((x) => Date.parse(x.timestamp)) }, { words: r.text, closed: true }, true).replies?.map((x) => x.id))
+    expect(named).toEqual([undefined, undefined, ['rp-00000000cf00']])
   })
 })
 

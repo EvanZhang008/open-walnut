@@ -51,7 +51,7 @@ async function twoParts(told: boolean, ask: string, first: string, then: string)
   /** His Reply from the card of `words`, sent as the card names it. */
   const reply = async (words: string, k: number, his: string) => {
     const t = served(await read())
-    const s = partStandingOf(t, NONE, Date.now(), { at: at[k]!, streaming: false, ...(told && k ? { turnAt: repliesIn(t as never)[0]!.at } : {}) }, { words, closed: true }, true)
+    const s = partStandingOf(t, NONE, Date.now(), { at: at[k]!, streaming: false, below: at.slice(k + 1).map((x) => Date.parse(x)), ...(told && k ? { turnAt: repliesIn(t as never)[0]!.at } : {}) }, { words, closed: true }, true)
     const target = replyTargetOf(t, NONE, Date.now(), s.answer?.box ?? null, s.answer?.replies ?? s.replies)
     const cap = await prepareThreadCapture({ task: { id: flow.taskId, threads_on: true } as never, message: his, inChat: true, threadId: id, box: boxOfWire(boxWire(target.box!) as never)! } as never)
     await cap!.commit({ told: false })

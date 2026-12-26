@@ -53,9 +53,13 @@ export function unitsRepeated(earlier: string, later: string): { units: number; 
  * sentence split in two, or a long line partly repeated is an addition: said twice, nothing lost. Pure.
  */
 export function rewrites(earlier: string, later: string): boolean {
-  const r = unitsRepeated(earlier, later);
-  return r.units > 0 && r.equal === r.units;
+  return rewritesUnits(unitsSaid(earlier), unitsSaid(later));
 }
+
+/** What a text says, unit by unit (unitKey), for one compared with many. Pure. */
+export const unitsSaid = (text: string): ReadonlySet<string> => new Set(unitsOf(text).map(unitKey).filter(Boolean));
+/** `rewrites` of two texts read by unitsSaid. Pure. */
+export const rewritesUnits = (earlier: ReadonlySet<string>, later: ReadonlySet<string>): boolean => earlier.size > 0 && [...earlier].every((k) => later.has(k));
 
 /** `text` cut to at most `n` characters, back to a space near the end when there is one. Pure. */
 function cutTo(text: string, n: number): string {

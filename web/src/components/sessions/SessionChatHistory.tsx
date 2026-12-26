@@ -134,7 +134,7 @@ import { ChatCardHoldContext, ChatCardTimesContext, ChatOwnWordsContext } from '
 import { cardTimesKept, ownWordsKept, type OwnWords } from './chat-card-reply-model';
 import { DrawnCardsContext, TurnRunningContext, drawnCardsStore } from './chat-card-fold';
 import { useChatCardsOn } from './chat-cards-mode';
-import { partTurnOf, useCardRows } from './card-rows';
+import { rowTimes, useCardRows } from './card-rows';
 import { cardRowsOf, liveCardKeys } from './kept-cards';
 import { windowFromId } from './written-replies-model';
 import { HiddenOnlyReply } from './hidden-card-lines';
@@ -4562,7 +4562,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   }
   // Its cards stay out of the turn's fold, live as once saved (kept-cards.ts).
   const liveReplies = !chatCardsOn ? [] : timeline.flatMap((item) => (item.kind === 'block' && item.block.type === 'text' && !item.block.parentToolUseId
-    ? [[item.index, { words: streamReplyText(item.block.content), lines: item.block.content, turnOf: () => String(liveTurnEnds.filter((end) => end <= item.index).length) }] as const] : []));
+    ? [[item.index, { words: streamReplyText(item.block.content), lines: item.block.content, turn: liveTurnEnds.filter((end) => end <= item.index).length }] as const] : []));
   const liveCards = liveCardKeys(liveReplies);
   for (const [i] of liveReplies) { const id = (blocks[i] as { msgId?: string }).msgId; if (id) { if (liveCards.has(i)) cardsStay.current.add(id); else cardsStay.current.delete(id); } }
   const stepKinds: StepKind[] = settleWords(timeline.map((item, i): StepKind => {
@@ -4774,13 +4774,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (last && settledShapes.current.get(keyOf(last)) !== last.kind) shapes[li] = { ...last, kind: 'open', answer: -1 };
     return { shapes, running: rows.flatMap((i) => messages[i].msgId ?? []).join('\n') };
   }, [messages, isStreaming, noActionSet, threadTree, rowThreadKey]);
-  // The rows drawn whose card no fold takes: their turn's newest of a thread, and an older one he has not read (kept-cards.ts, card-rows.ts).
+  // The rows drawn whose card no fold takes: their turn's newest of a thread, and an older one he is not through with (kept-cards.ts, card-rows.ts).
   const cardsDrawn = useMemo(() => {
     if (!chatCardsOn) return cardRowsOf([], new Set(), () => null);
     const drawn = new Set(historyParts.flatMap((part) => (part.kind === 'msg' ? [part.globalIndex] : [])));
     return cardRowsOf(turnShapes.map(turnRows), drawn, (g) => {
       const m = messages[g];
-      return m?.role === 'assistant' && m.hidden ? { words: m.text ?? '', lines: m.hidden, written: m.msgId ? writtenReplies?.byId.get(m.msgId) ?? writtenReplies?.remembered(m.msgId) : undefined, turnOf: partTurnOf(m) } : null;
+      return m?.role === 'assistant' && m.hidden ? { words: m.text ?? '', lines: m.hidden, written: m.msgId ? writtenReplies?.byId.get(m.msgId) ?? writtenReplies?.remembered(m.msgId) : undefined, ...rowTimes(m) } : null;
     });
   }, [chatCardsOn, historyParts, turnShapes, messages, writtenReplies]);
   const cardRows = useCardRows(cardsDrawn, messages, cardsStay.current);

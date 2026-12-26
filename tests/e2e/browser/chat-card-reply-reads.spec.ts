@@ -87,6 +87,11 @@ for (const [width, height] of [[2504, 1363], [390, 844]] as const) for (const k 
   }
   for (const w of k.news) await expect(c.card(w), `each is a card he sees: ${w}`).toBeVisible()
   await othersStand('before')
+  // One turn's parts are one answer: the earlier card stands through a reload while he has not read it.
+  if (k.oneTurn) {
+    await page.reload()
+    for (const w of k.news) await expect(c.card(w), `after a reload, unread: ${w}`).toBeVisible({ timeout: 60_000 })
+  }
   if (!k.closed) expect(before.filter((x) => x.includes(words)), 'his to read before he replies').toHaveLength(1)
   const key = card.getByTestId('chat-thread-card-reply')
   await key.scrollIntoViewIfNeeded()

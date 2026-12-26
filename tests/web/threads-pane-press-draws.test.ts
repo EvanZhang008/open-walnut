@@ -183,7 +183,7 @@ function MessageCards({ cards }: { cards: ChatCards | null }) {
 function HistoryCards({ rows }: { rows: { cards: Parameters<typeof useCardRows>[0]; messages: Parameters<typeof useCardRows>[1]; stay: Set<string> } }) {
   return h('i', { 'data-testid': 'history-cards', 'data-rows': [...useCardRows(rows.cards, rows.messages, rows.stay)].join(' ') })
 }
-const ROWS = { cards: { newest: new Set([1]), older: [{ key: 0, thread: PRESSED, words: 'Stake them on Friday.' }] }, messages: [0, 1].map((i) => ({ role: 'assistant' as const, msgId: `m${i}`, text: 'Stake them.', timestamp: ago(20 - i) })) as never, stay: new Set<string>() }
+const ROWS = { cards: { newest: new Set([1]), older: [{ key: 0, thread: PRESSED, words: 'Stake them on Friday.', span: { from: 0, to: 0 }, again: [], oneTurn: false }] }, messages: [0, 1].map((i) => ({ role: 'assistant' as const, msgId: `m${i}`, text: 'Stake them.', timestamp: ago(20 - i) })) as never, stay: new Set<string>() }
 const BUBBLES_WITHOUT_CARDS = 20
 const LEAVES = [
   h(ReplyThreadLine, { key: 'line-pressed', thread: { id: PRESSED, title: 'As the row held it' }, side: 'answer' }),

@@ -12,7 +12,7 @@
  *
  * Kept narrow, so that two replies stay two: the same holding state; the same session where both
  * say theirs; two parts dated by the same end, or the chat's whole reply and a part dated by that
- * turn's end (within SKEW_MS of it); the reply written after every one of the messages it covers; and one's paragraphs a run
+ * turn's end (within SAME_END_MS of it); the reply written after every one of the messages it covers; and one's paragraphs a run
  * inside the other's (the same words again in a later turn, "Done." twice, are two replies). Pure, and
  * read by the web too (no node-only import).
  */
@@ -72,9 +72,9 @@ export interface ReplyWords {
 }
 
 /** Clocks of two hosts may differ by this much (thread-answer-write.ts ANSWER_CLOCK_SKEW_MS, not imported: that module reads this one's reader). */
-const SKEW_MS = 60_000;
+export const SAME_END_MS = 60_000;
 /** Two filings of the same words that close in time may be one reply (web request-one-answer.ts asks it of two boxes). */
-export const sameEnd = (a: string, b: string): boolean => Math.abs(Date.parse(a) - Date.parse(b)) <= SKEW_MS;
+export const sameEnd = (a: string, b: string): boolean => Math.abs(Date.parse(a) - Date.parse(b)) <= SAME_END_MS;
 
 /**
  * The one answer two answers are, when they are one reply of the node (see the header), else null.
@@ -92,11 +92,11 @@ export function oneReplyOf<A extends ReplyWords>(a: A | undefined, b: A | undefi
   // a part from minutes after it is a later turn's own reply (review r1 A1: a message queued while the
   // first turn ran was answered "Done." by the next turn, and read as the first turn's words, read already).
   const gap = Date.parse(p.at) - Date.parse(w.at);
-  const wholeThenPart = !w.part && !!p.part && gap >= -SKEW_MS && gap <= SKEW_MS;
+  const wholeThenPart = !w.part && !!p.part && gap >= -SAME_END_MS && gap <= SAME_END_MS;
   if (!oneEnd && !wholeThenPart) return null;
   // Written after every message it covers: an answer from before his newer message is an older reply.
   const first = Math.min(Date.parse(a.at), Date.parse(b.at));
-  if (!(Date.parse(asked) <= first + SKEW_MS)) return null;
+  if (!(Date.parse(asked) <= first + SAME_END_MS)) return null;
   const aHolds = holdsWords(a.text, b.text, !!b.clipped);
   const bHolds = holdsWords(b.text, a.text, !!a.clipped);
   if (!aHolds && !bHolds) return null;
