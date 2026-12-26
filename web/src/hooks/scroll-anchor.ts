@@ -156,7 +156,7 @@ export function roomBelow(scrollTop: number, end: number): number {
 }
 
 /** How much of a row has to be in sight for it to be seen: a line of its words, or the whole of a lower row (px). */
-const SEEN_LINE_PX = 24;
+export const SEEN_LINE_PX = 24;
 
 /**
  * Whether a row held at `top`, `height` tall, would be seen there: `sight` is the part of the box he

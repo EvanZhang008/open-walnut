@@ -15,7 +15,7 @@
  * (FEED_STABLE=0) the cells are written and nothing is judged: the table before.
  *
  * Env: FEED_VIEW = w1440 | w800 | touch; FEED_SURFACES = only,pane,org; FEED_FULL=1 every presence
- * (by default the pointer on the row and outside the list); FEED_ONLY=<part of a change's name>.
+ * (by default the pointer on the row and outside the list); FEED_ONLY=<parts of the changes' names, with | between>.
  * Its switches are those of the build the user runs, on the page and on the server: he sees no other page.
  * Output: $FEED_OUT (test-results/feed) cells-<on|off>-<view>-<surface>.json and table-*.md.
  * Invented garden data on the test server; never production.
@@ -26,6 +26,7 @@ import { STAMP, call, sel, type Node } from './threads-hold-changes'
 import { keepSocket, settled } from './threads-hold-page'
 import { CHANGES, HELD_DOT, releaseHeld, seed, takeLines, type Change, type FeedCtx, type Pick } from './thread-feed-stable-changes'
 import { discoverBrowserFixture } from './codex-test-audit'
+import { SEEN_LINE_PX } from '../../../web/src/hooks/scroll-anchor'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { loadHome, seedColumns } from './draft-helpers'
 import { pinPageFlags } from './page-flags'
@@ -36,6 +37,7 @@ const OUT = process.env.FEED_OUT ?? 'test-results/feed'
 const VIEW = (process.env.FEED_VIEW ?? 'w1440') as 'w1440' | 'w800' | 'touch'
 const SURFACES = (process.env.FEED_SURFACES ?? 'only,pane').split(',') as Array<'only' | 'pane' | 'org'>
 const STABLE = process.env.FEED_STABLE !== '0'
+const ONLY = (process.env.FEED_ONLY ?? '').split('|').filter(Boolean)
 const PROJECT = `Orchard feed ${STAMP}`
 /** The Threads switches on in the build the user runs, beside those the feed itself is made of (FLAGS). */
 const BUILD_FLAGS = [
@@ -63,16 +65,25 @@ const ids = { task: '', sid: '', lead: '', leadSid: '' }
 const TOLERANCE = 2
 
 test.describe.configure({ mode: 'serial' })
-test.setTimeout(2 * 60 * 60_000)
+// It ends by itself (2026-12-26: a run stood still after its last printed cell until the host's own limit, over an hour later): no
+// step waits longer than STEP_MS, no cell longer than CELL_MS, and past RUN_MS the cells left are named, not driven.
+const STEP_MS = 30_000
+const CELL_MS = 4 * 60_000
+const RUN_MS = 45 * 60_000
+test.setTimeout(RUN_MS + 10 * 60_000)
 const VIEWPORTS = { w1440: { viewport: { width: 1440, height: 900 } }, w800: { viewport: { width: 800, height: 900 } }, touch: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } }
-test.use(VIEWPORTS[VIEW])
+test.use({ ...VIEWPORTS[VIEW], actionTimeout: STEP_MS })
 
 type Presence = 'rest' | 'outside' | 'touch' | 'focus'
 type Pos = 'top' | 'middle' | 'boundary'
 const PRESENCES: Presence[] = VIEW === 'touch' ? ['touch', 'focus'] : process.env.FEED_FULL ? ['rest', 'outside', 'focus'] : ['rest', 'outside']
 
-/** The row at the middle of the view, the cards around it, and the nearest tall (open) card above it. */
-function pickMid(page: Page, a: { box: string; focus: boolean; prefer?: string | null }) {
+/**
+ * The row at the middle of the view, the cards around it, and the nearest tall (open) card above it. A row he sees, by the
+ * page's own rule (SEEN_LINE_PX: a line of it shows), and the first one too for a change that needs no card above (`first`):
+ * at the very top a tall first card is what he looks at, and the 17 px of the next one under it are not (2026-12-26).
+ */
+function pickMid(page: Page, a: { box: string; focus: boolean; first: boolean; prefer?: string | null }) {
   return page.evaluate((a) => {
     const box = document.querySelector<HTMLElement>(a.box)!
     const r = box.getBoundingClientRect()
@@ -84,9 +95,9 @@ function pickMid(page: Page, a: { box: string; focus: boolean; prefer?: string |
     let pick = -1
     let best = Infinity
     cards.forEach((el, i) => {
-      if ((a.prefer && el.dataset.threadId !== a.prefer) || i < 1) return
+      if ((a.prefer && el.dataset.threadId !== a.prefer) || (i < 1 && !a.first)) return
       const c = el.getBoundingClientRect()
-      if (c.bottom <= top || c.top >= bottom || (a.focus && !hasIn(el))) return
+      if (Math.min(c.bottom, bottom) - Math.max(c.top, top) < a.line || (a.focus && !hasIn(el))) return
       const d = c.top <= mid && c.bottom >= mid ? 0 : Math.min(Math.abs(c.top - mid), Math.abs(c.bottom - mid))
       if (d < best) { best = d; pick = i }
     })
@@ -97,18 +108,18 @@ function pickMid(page: Page, a: { box: string; focus: boolean; prefer?: string |
     for (let i = pick - 1; i >= 0; i--) if (cards[i]!.getAttribute('data-state') === 'answered' && cards[i]!.getBoundingClientRect().height > 110) { open = i; break }
     const idOf = (i: number) => (i >= 0 && cards[i] ? cards[i]!.dataset.threadId! : null)
     return {
-      id: el.dataset.threadId!, group: groupOf(el), top: c.top, height: c.height, above: idOf(pick - 1), aboveGroup: groupOf(cards[pick - 1]!), above2: idOf(pick - 2),
+      id: el.dataset.threadId!, group: groupOf(el), top: c.top, height: c.height, above: idOf(pick - 1), aboveGroup: pick ? groupOf(cards[pick - 1]!) : null, above2: idOf(pick - 2),
       open: idOf(open), openGroup: open >= 0 ? groupOf(cards[open]!) : null, offMid: Math.round((c.top + c.height / 2 - mid) * 10) / 10,
     }
-  }, a) as Promise<Pick | null>
+  }, { ...a, line: SEEN_LINE_PX }) as Promise<Pick | null>
 }
 
-/** The cards wholly or partly in view, by id. */
-const inView = (page: Page, box: string) => page.evaluate((b) => {
+/** The cards he sees, whole or in part, by id: at least a line of each shows. */
+const inView = (page: Page, box: string) => page.evaluate(({ b, line }) => {
   const r = document.querySelector<HTMLElement>(b)!.getBoundingClientRect()
   const top = Math.max(r.top, 0), bottom = Math.min(r.bottom, window.innerHeight)
-  return [...document.querySelectorAll<HTMLElement>(`${b} [data-testid="org-thread"]:not([data-copy])`)].filter((e) => { const c = e.getBoundingClientRect(); return e.getClientRects().length > 0 && c.bottom > top + 1 && c.top < bottom - 1 }).map((e) => e.dataset.threadId!)
-}, box)
+  return [...document.querySelectorAll<HTMLElement>(`${b} [data-testid="org-thread"]:not([data-copy])`)].filter((e) => { const c = e.getBoundingClientRect(); return e.getClientRects().length > 0 && Math.min(c.bottom, bottom) - Math.max(c.top, top) >= line }).map((e) => e.dataset.threadId!)
+}, { b: box, line: SEEN_LINE_PX })
 
 /** A point outside the list box, over the chat or the page chrome. */
 const outsidePoint = (page: Page, box: string) => page.evaluate((b) => {
@@ -151,7 +162,7 @@ async function quiet(page: Page, box: string) {
 
 interface Cell {
   surface: string; view: string; stable: boolean; pos: Pos; presence: Presence; change: string; row?: string; targetOnScreen?: boolean; judged?: boolean; exempt?: string
-  rowMaxDev?: number; visMaxDev?: number; visWorst?: string | null; visible?: number; held?: boolean; frames?: number; scrollTop?: string; note?: string; changedBy?: string
+  rowMaxDev?: number; visMaxDev?: number; visWorst?: string | null; visible?: number; held?: boolean; frames?: number; scrollTop?: string; note?: string; changedBy?: string; moves?: string[]
 }
 const round = (v: number) => Math.round(v * 10) / 10
 
@@ -200,7 +211,8 @@ async function runCell(page: Page, request: APIRequestContext, surface: 'only' |
   phase('settled')
   await setPos(page, box, pos)
   phase('placed')
-  let p = await pickMid(page, { box, focus: presence === 'focus' })
+  const first = ch.who === 'any' || ch.who === 'self'
+  let p = await pickMid(page, { box, first, focus: presence === 'focus' })
   // A change that acts on no card in view and makes the list its own first needs no row yet: the one there after that is read.
   const later = !!ch.prepare && ch.who === 'any'
   if (!p && !later) return { ...cell, note: 'cannot drive: no row with a card above it at the middle (or no Follow up box in view)' }
@@ -211,9 +223,9 @@ async function runCell(page: Page, request: APIRequestContext, surface: 'only' |
     await ch.prepare(mk(p))
     await settled(page, box)
     await setPos(page, box, pos)
-    const again = await pickMid(page, { box, focus: presence === 'focus', prefer: p?.id })
+    const again = await pickMid(page, { box, first, focus: presence === 'focus', prefer: p?.id })
       // A change of the card above, or of no card in view, takes whatever row the first step brought to the middle.
-      ?? (ch.who === 'above' || ch.who === 'any' ? await pickMid(page, { box, focus: presence === 'focus' }) : null)
+      ?? (ch.who === 'above' || ch.who === 'any' ? await pickMid(page, { box, first, focus: presence === 'focus' }) : null)
     if (!again) return { ...cell, note: 'cannot drive: the row left the middle after the first step' }
     p = { ...again, open: ch.who === 'open' ? p!.open : again.open, openGroup: ch.who === 'open' ? p!.openGroup : again.openGroup }
   }
@@ -292,6 +304,12 @@ async function runCell(page: Page, request: APIRequestContext, surface: 'only' |
     if (run.shown && drawn !== 1 && !cell.held) cell.note = `error: the entering card is neither drawn nor behind a dot at the very top (drawn ${drawn})`
   }
   cell.judged = STABLE && !cell.exempt
+  // A red says each card he saw: its name, where it stood, how tall, how far it went and in which frame it first moved.
+  if (cell.judged && Math.max(Math.abs(cell.rowMaxDev), Math.abs(cell.visMaxDev)) > TOLERANCE) {
+    const now = await page.evaluate((ws) => ws.map((id) => { const e = document.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`); return { name: e?.querySelector('[data-testid="org-thread-title"]')?.textContent?.slice(0, 20) ?? 'gone', h: e?.getBoundingClientRect().height ?? 0 } }), watch)
+    cell.moves = watch.map((id, k) => `${id === p.id ? 'the row, ' : ''}${id === run.shrinks ? 'the shorter one, ' : ''}${now[k]!.name}: at ${round(y0[k]!)}, ${round(h0[k]!)} tall then ${round(now[k]!.h)}, moved ${round(devOf(k))} from frame ${s.ys[k]!.findIndex((v) => Math.abs(v - y0[k]!) > TOLERANCE)} of ${s.frames}`)
+    await page.screenshot({ path: `${OUT}/moved-${surface}-${pos}-${presence}-${ch.name.slice(0, 24).replace(/\W+/g, '-')}.png` })
+  }
   if (run.note) cell.changedBy = run.note()
   await away()
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.())
@@ -300,6 +318,13 @@ async function runCell(page: Page, request: APIRequestContext, surface: 'only' |
   await releaseHeld(page, box)
   await settled(page, box)
   return cell
+}
+
+/** `work`, or an error that says so once it took longer than a cell may. */
+async function within<T>(work: Promise<T>, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const end = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`${what} did not end within ${CELL_MS / 60_000} min`)), CELL_MS) })
+  try { return await Promise.race([work, end]) } finally { clearTimeout(timer) }
 }
 
 async function open(page: Page, surface: 'only' | 'pane' | 'org', request: APIRequestContext): Promise<{ box: string; node: Node }> {
@@ -394,13 +419,21 @@ for (const surface of SURFACES) {
     for (const b of await page.locator(`${box} [data-testid="org-thread"]:not([data-copy]) [data-testid="org-thread-show"]`).all().then((l) => l.slice(0, 2))) await b.click().catch(() => undefined)
     fs.mkdirSync(OUT, { recursive: true })
     const cells: Cell[] = []
+    const ends = Date.now() + RUN_MS
     const name = `${STABLE ? 'on' : 'off'}-${VIEW}-${surface}${process.env.FEED_ONLY ? '-part' : ''}`
-    for (const ch of CHANGES.filter((c) => c.on.includes(surface) && (!process.env.FEED_ONLY || c.name.includes(process.env.FEED_ONLY)))) {
+    for (const ch of CHANGES.filter((c) => c.on.includes(surface) && (!ONLY.length || ONLY.some((part) => c.name.includes(part))))) {
       for (const pos of (ch.at === 'boundary' ? ['boundary'] : ch.at === 'top' ? ['top'] : ['top', 'middle']) as Pos[]) {
         for (const presence of PRESENCES) {
           let cell: Cell
-          try { cell = await runCell(page, request, surface, node, box, pos, presence, ch) } catch (e) { cell = { surface, view: VIEW, stable: STABLE, pos, presence, change: ch.name, note: `error: ${String((e as Error).message).slice(0, 900)}` } }
+          if (Date.now() > ends) { cells.push({ surface, view: VIEW, stable: STABLE, pos, presence, change: ch.name, note: `error: not driven, the run was over ${RUN_MS / 60_000} min` }); continue }
+          try { cell = await within(runCell(page, request, surface, node, box, pos, presence, ch), `${pos} ${presence} ${ch.name}`) } catch (e) {
+            // How the page stood then.
+            console.log(`[error] ${(await page.locator(`${box} [data-testid="org-thread"]:not([data-copy])`).evaluateAll((els) => els.map((el) => `${(el as HTMLElement).dataset.threadId} ${(el as HTMLElement).dataset.state} ${Math.round(el.getBoundingClientRect().top)}: ${(el as HTMLElement).innerText.replace(/\s+/g, ' ').slice(0, 160)}`)).catch(() => [])).join('\n[error] ')}`)
+            await page.screenshot({ path: `${OUT}/error-${surface}-${cells.length}.png` }).catch(() => undefined)
+            cell = { surface, view: VIEW, stable: STABLE, pos, presence, change: ch.name, note: `error: ${String((e as Error).message).slice(0, 900)}` }
+          }
           console.log(`[cell] ${name} ${pos} ${presence} | ${ch.name} | row ${cell.rowMaxDev ?? '-'} visible ${cell.visMaxDev ?? '-'} judged ${cell.judged ?? '-'} ${cell.exempt ?? ''} ${cell.held ? 'held' : ''} ${cell.note ?? ''} ${cell.changedBy ?? ''}`)
+          if (cell.moves) console.log(cell.moves.map((l) => `[moved] ${l}`).join('\n'))
           cells.push(cell)
           fs.writeFileSync(`${OUT}/cells-${name}.json`, JSON.stringify(cells, null, 1))
         }

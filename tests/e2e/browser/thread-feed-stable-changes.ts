@@ -53,7 +53,6 @@ export const TOP_DOT = '[data-testid="thread-feed-top-dot"]'
 const keepOf = (group: string | null) => (group === 'needs' ? NEEDS : { state: 'answered' })
 export const BASE_LINES = 4
 export const shortReply = (group: string | null) => (group === 'needs' ? NET_ASK : longReply(1, BASE_LINES))
-const replyIn = (c: Ctx, id: string) => c.page.locator(`${sel(c.box, id)} [data-testid="org-thread-reply"]`)
 const sleep = (page: Page, ms: number) => page.waitForTimeout(ms)
 export const lines = (k: number, count: number) => Array.from({ length: count }, (_, i) => `Row ${k}, note ${i + 1}: the soil is moist, the seedlings are up and the netting holds against the birds.`).join('\n')
 const cardHeight = (page: Page, box: string, id: string) => page.locator(sel(box, id)).evaluate((e) => e.getBoundingClientRect().height).catch(() => NaN)
@@ -180,7 +179,8 @@ async function ackHim(c: Ctx, id: string) {
   const card = c.page.locator(`${c.box} [data-testid="org-thread"][data-thread-id="${id}"]`)
   await expect.poll(() => card.evaluateAll((els) => els.every((el) => (el as HTMLElement).dataset.state === 'closed')), { timeout: 15_000 }).toBe(true)
   if (await card.count()) await inputElsewhere(c)
-  await expect(card).toHaveCount(0, { timeout: 15_000 })
+  // One that stands greyed in its place leaves by his Clear all, never by itself (the first card of the list, 2026-12-26).
+  await expect.poll(async () => { if (await card.count()) await clearAll(c); return card.count() }, { timeout: 15_000, message: 'the closed card has left the list' }).toBe(0)
 }
 async function writeLive(c: Ctx, id: string, group: string | null, from: number, to: number, steps: number, tag: string) {
   for (let s = 1; s <= steps; s++) {
@@ -200,8 +200,12 @@ async function linesFor300(c: Ctx, id: string, group: string | null): Promise<nu
   await sleep(c.page, 400)
   return Math.max(4, Math.round(300 / Math.max(per, 10)))
 }
-/** Its new words are drawn, beside the reply before them: one he has not read stays on the card (2026-12-25, a message is drawn once). */
-const grownTo = (c: Ctx, id: string, tag: string) => async () => (await replyIn(c, id).filter({ hasText: tag }).count()) > 0
+/**
+ * Its new words are drawn, beside the reply before them: one he has not read stays on the card (2026-12-25, a message is drawn once).
+ * Read from the whole card: `tag` opens them, and an opening sentence the card's head says is left out of the message itself
+ * (thread-tldr.ts bodyWithoutHead), so in the message alone it was "never drawn" (2026-12-26).
+ */
+const grownTo = (c: Ctx, id: string, tag: string) => async () => (await c.page.locator(sel(c.box, id)).filter({ hasText: tag }).count()) > 0
 /** A short card in place of one that grew: he reads it, and another of its kind comes, so the next cells read a list of the same density. */
 const putBack = (c: Ctx, id: string, group: string | null) => async () => { await clearAll(c); await ackHim(c, id); await nodeThread(c.request, c.node, group === 'needs' ? 'needs' : 'answered'); await releaseHeld(c.page, c.box); await sleep(c.page, 900) }
 
@@ -395,7 +399,8 @@ export const CHANGES: Change[] = [
       }, { timeout: 20_000 }).toEqual([])
       const head = c.page.locator(`${c.box} [data-testid="org-thread-group"][data-group="waiting"] [data-testid="org-thread-group-head"]`)
       await expect(head, 'Waiting holds them all').toBeVisible({ timeout: 20_000 })
-      if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
+      // Pressed in the page: "Go to new card" can stand over the head at the list's top, and a pointer click waits for it for ever.
+      if ((await head.getAttribute('aria-expanded')) !== 'true') await head.evaluate((el) => (el as HTMLElement).click())
       await expect(head).toHaveAttribute('aria-expanded', 'true')
       await c.page.locator(c.box).evaluate((el) => { el.scrollTop = 0 })
     },
