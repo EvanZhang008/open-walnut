@@ -45,10 +45,10 @@ describe('a park of its own survives the turn end', () => {
   })
   afterAll(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
 
-  /** The user writes, the turn answers him and parks the task itself 10 s before it ends. */
+  /** The user writes, the turn answers him and parks the task itself 10 s before it ends. No question of a case before is open: one he has not answered stands (open-ask-kept.ts). */
   const answerThenPark = async (turnEnd: number) => {
     await updateSessionRecord(SID, { humanInputAt: iso(turnEnd - 100_000), process_status: 'running' })
-    await updateTaskRaw(id, { phase: 'IN_PROGRESS' }, { source: 'test' })
+    await updateTaskRaw(id, { phase: 'IN_PROGRESS', status_report: undefined }, { source: 'test' })
     await updateTaskRaw(id, { phase: 'WAITING', phase_changed_at: iso(turnEnd - 10_000) }, { source: 'test' })
     await updateSessionRecord(SID, { process_status: 'idle' })
   }
