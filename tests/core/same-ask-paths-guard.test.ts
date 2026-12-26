@@ -37,8 +37,10 @@ describe('the shown status folds a same ask', () => {
     const callers = filesWith(/\bderiveUserStatus\(/).filter((f) => f !== 'src/core/user-status.ts')
     expect(callers, 'a new caller of deriveUserStatus must go through statusOf (user-status-sync.ts), which folds a same ask').toEqual(['src/core/user-status-sync.ts'])
     const sync = code('src/core/user-status-sync.ts')
-    expect(sync.match(/deriveUserStatus\(/g)).toHaveLength(1)
-    expect(sync).toMatch(/export function statusOf[\s\S]*?deriveUserStatus\([\s\S]*?foldSameAsk\([\s\S]*?relatives:[\s\S]*?answeredAbove\(/)
+    // The other call asks him nothing: the work beside a kept question, its report without the ask (turn-said.ts), and no needs leaves it.
+    expect(sync.match(/deriveUserStatus\(/g)).toHaveLength(2)
+    expect(sync).toMatch(/function workBesideAsk\([\s\S]*?const report = workReportOf\(input\.report\);[\s\S]*?deriveUserStatus\(said, nowMs\)[\s\S]*?if \(state === 'needs' \|\|[^\n]*return null;/)
+    expect(sync).toMatch(/function shownStatusOf[\s\S]*?deriveUserStatus\([\s\S]*?foldSameAsk\([\s\S]*?relatives:[\s\S]*?answeredAbove\(/)
     expect(code('src/core/status-consistency.ts')).toContain('statusOf(')
   })
 

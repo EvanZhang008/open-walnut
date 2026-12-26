@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { ASK_OVER, askDecisionQuestion, stampSaidDecision } from '../../src/core/ask-decision.js'
 import { askStamped, leavesQuestion, withOpenQuestion, type AskFacts } from '../../src/core/open-ask-kept.js'
-import { ASK_FIELDS } from '../../src/core/org/ask-taken-report.js'
+import { ASK_FIELDS, workReportOf } from '../../src/core/turn-said.js'
 import { deriveUserStatus, type StatusReport } from '../../src/core/user-status.js'
 
 const T = (min: number) => new Date(Date.parse('2026-12-24T22:20:00Z') + min * 60_000).toISOString()
@@ -37,6 +37,26 @@ describe('a report that asks nothing', () => {
     const waits = plain({ state: 'waiting', waiting_kind: 'outside', waiting_on: 'the delivery' })
     expect(next(waits, asks()).report.next).toBe('the delivery')
     expect(next({ ...waits, next: 'I plant.' }, asks()).report.next).toBe('the delivery; I plant.')
+    // The question's own words, or words for its lead, are no line of his.
+    for (const said of [{ ...waits, waiting_on: 'Peat or bark for the beds?' }, { ...waits, waiting_kind: 'lead' as const }]) expect(next({ ...said, next: 'I plant.' }, asks()).report.next).toBe('I plant.')
+  })
+
+  // 2026-12-26, live for hours: the kept question hid the two from the task's lead.
+  it.each([
+    ['working', plain()],
+    ['done', plain({ state: 'done' })],
+    ['on another place', plain({ state: 'waiting', waiting_kind: 'outside', waiting_on: 'the delivery', next: 'I plant.' })],
+    ['on its lead', plain({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'the lead, to merge the fence' })],
+    ['a question for its lead', plain({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'Which spade?', kindless_ask: true })],
+  ])('what the turn said of the work stays beside it, word for word: %s', (_what, said) => {
+    const r = next(said, asks())
+    expect(r.report).toMatchObject({ state: 'needs', ask: 'Peat or bark for the beds?' })
+    const stored = askStamped(r.report, asks(), r)
+    expect(workReportOf(stored)).toEqual(said)
+    // The next report says its own.
+    const later = askStamped(next(plain({ at: T(9) }), stored).report, stored, { kept: true })
+    expect(workReportOf(later)).toEqual(plain({ at: T(9) }))
+    expect(workReportOf(next(plain({ state: 'needs', ask: 'Which fence?' }), stored).report)).not.toHaveProperty('turn_said')
   })
 
   it.each([
@@ -46,9 +66,6 @@ describe('a report that asks nothing', () => {
     ['it was answered for him', plain(), { forHim: 'Garden lead' }, { why: 'Answered for you by Garden lead.' }],
     ['the task says why', plain({ close_why: ' Bark  came. ' }), {}, { why: 'Bark came.', by: 'task:garden' }],
     ['the task says why, and he wrote in the chat', plain({ close_why: 'Bark came.' }), { inChat: true }, { why: 'Bark came.', by: 'task:garden' }],
-    ['the task is done', plain({ state: 'done' }), {}, { why: ASK_OVER.unasked }],
-    ['it waits on its lead', plain({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'the lead, to merge the fence' }), {}, { why: ASK_OVER.unasked }],
-    ['its new question is for the lead', plain({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'Which spade?', kindless_ask: true }), {}, { why: ASK_OVER.unasked }],
     ['he set the line himself', plain({ by: 'human' }), {}, { why: ASK_OVER.set }],
   ])('%s: it ends, and the report remembers how', (_what, report, facts, over) => {
     const r = next(report, asks(), facts)

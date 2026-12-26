@@ -134,7 +134,7 @@ const USER_STATUS_SITES: Record<string, { n: number; kind: 'writer' | 'view'; wh
   'src/replica/away-status.ts': { n: 1, kind: 'view', why: "a host replica's reader: the status derived now, never stored" },
   'src/core/task-projection.ts': { n: 1, kind: 'view', why: "the phone's projection row" },
   'src/core/task-bulk-get.ts': { n: 1, kind: 'view', why: "task_get_bulk's row" },
-  'src/core/org/team-note.ts': { n: 1, kind: 'view', why: "a team note's view of a task" },
+  'src/core/org/team-note.ts': { n: 2, kind: 'view', why: "a team note's view of a task, and of its work beside a question it asks the user (workNewsOf)" },
   'src/core/sessions/related-open-tasks.ts': { n: 3, kind: 'view', why: 'related task rows in an answer' },
   'src/ops/tasks.ts': { n: 1, kind: 'view', why: "task_get's answer" },
   'src/ops/task-execution.ts': { n: 1, kind: 'view', why: "an answer's fields" },

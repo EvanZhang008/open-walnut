@@ -38,7 +38,6 @@ const WRITERS: Record<string, { lines: number; how: string }> = {
   'core/org/letter-thread-model.ts': { lines: 1, how: 'the letter\'s own card (writeHeldThread)' },
   'core/org/choice-thread-model.ts': { lines: 1, how: 'the Board choice\'s own card (writeHeldThread)' },
   'core/human-inbox/sign-in-card.ts': { lines: 2, how: 'the one sign-in card (writeThreadsFor): no letter or choice of its own' },
-  'core/org/ask-taken-report.ts': { lines: 1, how: 'a status report, not a thread' },
   'core/sessions/status-thread-question.ts': { lines: 1, how: 'a read for the status' },
 }
 

@@ -592,6 +592,7 @@ describe('every path that tells an ask changed compares the decision', () => {
     const WORDS = /\b(sameAskReworded|sameAskShape|askShape|sameAskText|askKey|askIsPartOf|answerHolds|findSameAsk)\(/
     const ALLOWED: Record<string, string> = {
       'src/core/same-ask.ts': 'the word tests themselves',
+      'src/core/turn-said.ts': 'not a change of an ask: a wait in the very words of the question kept beside it is not shown to him a second time as what comes next',
       'src/core/org/own-card-asks.ts': 'a turn end says a standing ask again with no id: the very same words are that ask, asked back about already; whether two decisions are one it asks the session, never the words',
       'src/core/sessions/own-ask-write.ts': 'a turn end names a card for an ask it says with no id: only the very same words are the ask the session wrote itself, which then waits on that card; with an id, the id decides',
       'src/core/sessions/standing-pointer.ts': 'after he answered the followed place, only the very words the task gave way with stay off him: a decision keeps its id across rewordings, so the id would keep a new question of it hidden with nothing left to wake the task (it tells no ask change)',

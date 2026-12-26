@@ -32,7 +32,9 @@ import { IS_EPHEMERAL } from '../../constants.js';
 import { bus, EventNames } from '../event-bus.js';
 import { log } from '../../logging/index.js';
 import { leaderPermitActive, onceOutwardDoorsOpened, outwardDoorRefusal } from '../leader/switch/doors.js';
+import { workReportOf } from '../turn-said.js';
 import type { Task } from '../types.js';
+import { workStatusOf } from '../user-status.js';
 import { ownTurnSettled } from './own-turns.js';
 import { reportIsCurrent } from '../user-status.js';
 
@@ -59,8 +61,12 @@ let bootedAt: number | null = null;
 
 // A snoozed worker (snooze.ts) still wakes its lead: a snooze keeps the user from being reminded, it does
 // not stop the team's own work (a lead's start date snoozes every worker under it that has none).
-const waitsOnItsLead = (t: Pick<Task, 'parent_task_id' | 'phase' | 'user_status'>) =>
-  !!t.parent_task_id && t.phase !== 'COMPLETE' && t.user_status?.state === 'waiting' && t.user_status.kind === 'lead';
+// Its work's own state (workStatusOf): a question open to the user beside it hides no wait from the lead.
+const waitsAs = (t: Pick<Task, 'parent_task_id' | 'phase' | 'user_status'>, kind: 'lead' | 'stuck') => {
+  const work = workStatusOf(t);
+  return !!t.parent_task_id && t.phase !== 'COMPLETE' && work?.state === 'waiting' && work.kind === kind;
+};
+const waitsOnItsLead = (t: Pick<Task, 'parent_task_id' | 'phase' | 'user_status'>) => waitsAs(t, 'lead');
 /**
  * Stuck: it meant to carry on and nothing will wake it (user-status.ts: a turn that said it works on,
  * a trigger that already did its one job). Its lead is the one to unblock it, so it wakes the lead
@@ -68,8 +74,7 @@ const waitsOnItsLead = (t: Pick<Task, 'parent_task_id' | 'phase' | 'user_status'
  * back) may still bring it back first (2026-11-13, the org reflection: a worker stopped at 17:25
  * with its status saying its tests still ran, and its lead heard nothing all night).
  */
-const stuckUnderLead = (t: Pick<Task, 'parent_task_id' | 'phase' | 'user_status'>) =>
-  !!t.parent_task_id && t.phase !== 'COMPLETE' && t.user_status?.state === 'waiting' && t.user_status.kind === 'stuck';
+const stuckUnderLead = (t: Pick<Task, 'parent_task_id' | 'phase' | 'user_status'>) => waitsAs(t, 'stuck');
 const leadsWork = (t: Pick<Task, 'parent_task_id' | 'phase' | 'user_status'>) => waitsOnItsLead(t) || stuckUnderLead(t);
 
 type WaitFacts = Pick<Task, 'status_report' | 'phase_changed_at' | 'last_session_update' | 'updated_at'>;
@@ -81,7 +86,7 @@ function waitBegan(t: WaitFacts): number {
 
 /** When a wait on its lead may wake the lead (ms); a report of the turn that began it says so: at once. */
 export function wakeAt(t: WaitFacts): number {
-  const r = t.status_report;
+  const r = workReportOf(t.status_report);
   const movedAt = Date.parse(t.phase_changed_at ?? '');
   // Only a report of the latest turn speaks for this wait (user-status.ts's rule): an older
   // one's "done" is the turn before.

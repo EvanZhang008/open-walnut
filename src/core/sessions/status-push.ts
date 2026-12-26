@@ -45,6 +45,8 @@ interface Seen {
   machine?: boolean;
   /** needs: the decision it asks (ask-decision.ts), told apart by its key, never by its words. */
   decision?: StatusDecision;
+  /** needs: its label also says where its work stands, beside the question. */
+  work?: boolean;
 }
 interface Change {
   taskId: string; title: string; from: Seen; to: Seen; at: number;
@@ -84,10 +86,13 @@ export function seenOf(task: Pick<Task, 'phase' | 'status' | 'user_status'>): Se
   // buttons on his own screens: for the task's leader it still works, no news up the org.
   const state: UserState = done ? 'done' : approvalAtWork(s) ? 'working' : s?.state ?? fallbackUserState(task.phase, task.status);
   const words = state === 'needs' ? clip(s?.ask) : state === 'waiting' || state === 'read' ? clip(s?.waitingOn) : '';
-  const label = stateWord(state, !!s?.snoozed) + (state === 'waiting' && s?.kind && s.kind !== 'other' ? ` (${s.kind === 'you' ? 'on you' : s.kind === 'task' ? 'on another task' : s.kind === 'lead' ? 'on its lead' : s.kind})` : '');
+  const onWhom = (w: Pick<UserStatus, 'state' | 'kind'> | undefined) => (w?.state === 'waiting' && w.kind && w.kind !== 'other' ? ` (${w.kind === 'you' ? 'on you' : w.kind === 'task' ? 'on another task' : w.kind === 'lead' ? 'on its lead' : w.kind})` : '');
+  // A question to the user kept past its turn's report hides no move of the work (turn-said.ts). A wait on its machine is Walnut's own (isNews).
+  const work = state === 'needs' && s?.work?.kind !== 'machine' ? s?.work : undefined;
+  const label = stateWord(state, !!s?.snoozed) + onWhom(s && { ...s, state }) + (work ? `; its work: ${stateWord(work.state)}${onWhom(work)}` : '');
   const decision = state === 'needs' ? statusDecision(s) : null;
   return {
-    key: statusMark(task), label, words, state, ...(s?.snoozed ? { snoozed: true } : {}), ...(s?.source === 'thread' ? { thread: true } : {}),
+    key: statusMark(task) + (work ? `|${label}` : ''), label, ...(work ? { work: true } : {}), words, state, ...(s?.snoozed ? { snoozed: true } : {}), ...(s?.source === 'thread' ? { thread: true } : {}),
     ...(state === 'waiting' && s?.kind === 'machine' ? { machine: true } : {}),
     ...(decision ? { decision } : {}),
   };
@@ -262,6 +267,8 @@ function isNews(c: Change): boolean {
   // Out of a machine wait whose start nobody here saw (a restart came between): only an ask, a
   // result to read or a finish is news; back to work or to a wait is the task going on.
   if (c.from.machine) return c.to.state === 'needs' || c.to.state === 'read' || c.to.state === 'done';
+  // The same question, and nothing more known of the work: no move.
+  if (c.from.state === 'needs' && c.to.state === 'needs' && c.from.work && !c.to.work && !c.from.snoozed === !c.to.snoozed) return askNews(c.from, c.to);
   return (c.from.label !== c.to.label && !(c.to.state === 'working' && c.from.state !== 'needs')) || askNews(c.from, c.to);
 }
 

@@ -31,7 +31,9 @@ import { rethrowFrozenWrite } from './org/frozen-read.js';
 import { bootPolicy } from './boot-policy.js';
 import { routineRunToClose } from './routines/run-close.js';
 import { createLateGather } from './session-channel/late-gather.js';
-import { claimsWorkNothingWakes, deriveUserStatus, dueStatus, fallbackUserState, needsCategoryOf, reportIsCurrent, rollUpAsks, taskThreadNeeds, TURN_TO_READ, wakesByItself, type UserStatus, type UserStatusInput } from './user-status.js';
+import { workReportOf } from './turn-said.js';
+import { phaseForReport } from './sessions/report-phase.js';
+import { claimsWorkNothingWakes, deriveUserStatus, dueStatus, fallbackUserState, needsCategoryOf, reportIsCurrent, rollUpAsks, taskThreadNeeds, TURN_TO_READ, wakesByItself, type UserStatus, type UserStatusInput, type WorkStatus } from './user-status.js';
 import { answeredAbove, answerContextOf, answerFor, answersOf, askKey, foldSameAsk, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
 import { groupByParent, relativeAsksOver, tasksByIdOf, tasksByParentOf, treeAround } from './same-ask-tree.js';
 import { boardFactsOf, boardIdsOf, childrenInPass, layeredTasksById, seenInPass, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
@@ -627,7 +629,7 @@ export async function nothingWakesNow(
   // asks it once more right before it goes (sessions/nothing-wakes.ts).
   const pendingNow = (): boolean => sessions.some((sid) => isReportPending(sid));
   const now = { ...input, ...triggerInputOf(task, list, s), threadSnoozeUntil: snoozeWakesTask(task.id), reportPending: input.reportPending === true || pendingNow() };
-  if (!claimsWorkNothingWakes(now, now.report, nowMs)) return { holds: false, unwaking: [] };
+  if (!claimsWorkNothingWakes(now, workReportOf(now.report), nowMs)) return { holds: false, unwaking: [] };
   // The armed triggers it saw and did not count, each with why: the session must not read one as gone.
   // Which ones is wakingTriggers' word, so a new filter there is named here too; unwakingWhy only says why.
   const waking = new Set(wakingTriggers(task, list, s).map((t) => t.id));
@@ -1276,9 +1278,51 @@ const boardOf = (facts: StatusFacts): readonly Task[] => facts.board ?? tasksLis
 export function statusOf(
   task: Task, facts: StatusFacts, childrenOf: ChildrenOf, nowMs = Date.now(),
 ): { input: UserStatusInput; status: UserStatus; own?: UserStatus } {
+  const out = shownStatusOf(task, facts, childrenOf, nowMs);
+  const work = workBesideAsk(task, out, facts, childrenOf, nowMs);
+  return work ? { ...out, status: { ...out.status, work } } : out;
+}
+
+/**
+ * Where the work stands on a task whose question outlived its report (turn-said.ts), for its lead: the status of what that
+ * report said, in the phase that report alone moves it to (the question put it on Needs you, where every wait reads as his),
+ * without his threads (the question's own card is one). Null when the status itself says it.
+ */
+function workBesideAsk(task: Task, { input, status }: { input: UserStatusInput; status: UserStatus }, facts: StatusFacts, childrenOf: ChildrenOf, nowMs: number): WorkStatus | null {
+  const report = workReportOf(input.report);
+  if (!report || report === input.report || status.state === 'done') return null;
+  const phase = (input.markedByPerson ? null : phaseForReport(report, task, input.processStatus === 'idle', !!input.triggers?.length)) ?? input.phase;
+  const said: UserStatusInput = { ...input, report, phase, threads: null };
+  const { state, kind, waitingOn, stoppedBy } = withWorkers(task, deriveUserStatus(said, nowMs), said, facts, childrenOf, nowMs);
+  if (state === 'needs' || (state === status.state && kind === status.kind)) return null;
+  return { state, ...(kind ? { kind } : {}), ...(waitingOn ? { waitingOn } : {}), ...(stoppedBy ? { stoppedBy } : {}) };
+}
+
+/** A leader's own status as its workers move it (worker-status.ts), under that experiment; else its own. */
+function withWorkers(task: Task, own: UserStatus, input: UserStatusInput, facts: StatusFacts, childrenOf: ChildrenOf, nowMs: number): UserStatus {
+  const children = sameAreaChildren(task, childrenOf);
+  if (!followsWorkers(task, facts, children)) return own;
+  // A worker not derived yet reads its phase; one that handed back (NEED_ACTION) has a result to read: a bare Needs you
+  // names no ask, and only an ask that rolls up makes its leader Needs you.
+  const workers = children.map((c): UserStatus => {
+    if (c.phase === 'COMPLETE' || c.status === 'done') return { state: 'done' };
+    if (c.user_status) return c.user_status;
+    const state = fallbackUserState(c.phase, c.status);
+    return state === 'needs' ? { state: 'read', toRead: 'result' } : { state };
+  });
+  return workerStatus(own, workers, { hasLeader: !!task.parent_task_id, wakes: !saysDone(input.report) && wakesByItself(input, nowMs) });
+}
+/** Main and a VP keep their own rule (orgNodeNeverNeeds, their Threads). */
+const followsWorkers = (task: Task, facts: StatusFacts, children: readonly Task[]): boolean => !!facts.followWorkers && !task.org_role && children.length > 0;
+const sameAreaChildren = (task: Task, childrenOf: ChildrenOf) => (childrenOf.get(task.id) ?? []).filter((child) => child.router_area_id === task.router_area_id);
+
+/** The status its report as stored gives (statusOf). */
+function shownStatusOf(
+  task: Task, facts: StatusFacts, childrenOf: ChildrenOf, nowMs: number,
+): { input: UserStatusInput; status: UserStatus; own?: UserStatus } {
   const input = statusInputOf(task, facts, nowMs);
   const derived = deriveUserStatus(input, nowMs);
-  const children = (childrenOf.get(task.id) ?? []).filter((child) => child.router_area_id === task.router_area_id);
+  const children = sameAreaChildren(task, childrenOf);
   const asks = task.org_role ? [] : rollUpAsks(children, task.id);
   const withAsks = asks.length ? { ...derived, asks } : derived;
   // Org nodes keep their question in chat, not Needs you. It is still the same decision when
@@ -1317,22 +1361,13 @@ export function statusOf(
   const own = ownThreadStillNeeds(answeredAbove(canonical, answersOf(task), nowMs, facts.personInputAt?.get(task.id)), derived, input, nowMs);
   // Its own ask item snoozed (withActions) is one more step that takes the ask off: the same rule after it.
   const shown = (s: UserStatus): UserStatus => ownThreadStillNeeds(s, derived, input, nowMs);
-  // The experiment: a leader's status follows its workers (worker-status.ts). Main and a VP keep
-  // their own rule (orgNodeNeverNeeds, their Threads); a worker not derived yet reads its phase.
-  if (!facts.followWorkers || task.org_role || !children.length) return { input, status: shown(withActions(task, facts, own, nowMs, input)) };
-  // A worker not derived yet that handed back (NEED_ACTION) has a result to read: a bare Needs you
-  // names no ask, and only an ask that rolls up makes its leader Needs you.
-  const workers = children.map((c): UserStatus => {
-    if (c.phase === 'COMPLETE' || c.status === 'done') return { state: 'done' };
-    if (c.user_status) return c.user_status;
-    const state = fallbackUserState(c.phase, c.status);
-    return state === 'needs' ? { state: 'read', toRead: 'result' } : { state };
-  });
-  return { input, status: shown(withActions(task, facts, workerStatus(own, workers, { hasLeader: !!task.parent_task_id, wakes: !saysDone(task) && wakesByItself(input, nowMs) }), nowMs, input)), own };
+  // The experiment: a leader's status follows its workers.
+  if (!followsWorkers(task, facts, children)) return { input, status: shown(withActions(task, facts, own, nowMs, input)) };
+  return { input, status: shown(withActions(task, facts, withWorkers(task, own, input, facts, childrenOf, nowMs), nowMs, input)), own };
 }
 
 /** Its own last report says it is finished, however old: a trigger still armed, or a fire that brought nothing, does not make it wait on that. */
-const saysDone = (task: Task): boolean => task.status_report?.state === 'done';
+const saysDone = (report: UserStatusInput['report']): boolean => workReportOf(report)?.state === 'done';
 
 /** The live Action needed items of a task (action-needed.ts): its pending approvals, its sessions'
  *  live prompts and its open decision letters. Its own ask and Board choice come from its status. */
@@ -1617,7 +1652,7 @@ export async function statusInputsOf(ids: ReadonlySet<string>, nowMs = Date.now(
  * host-run session is told once.
  */
 function noteIfNothingWakes(task: Task, input: UserStatusInput, facts: StatusFacts, nowMs: number): void {
-  const report = input.report;
+  const report = workReportOf(input.report);
   // Not an imported task the importer still owns: a send to its session adopts it or takes it over (adoptOnInput).
   if (!live || !report || isExternalImportTask(task) || !reportIsCurrent(input) || !claimsWorkNothingWakes(input, report, nowMs)) return;
   const sid = (typeof report.session_id === 'string' && report.session_id.trim()) || task.session_id;

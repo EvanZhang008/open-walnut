@@ -11,13 +11,10 @@
  * as its single slot; its carry spreads the newest whole, so every one rides along. At most TAKEN_MAX.
  */
 import type { StatusReport } from '../user-status.js';
-import { OWN_ASK_FIELDS } from '../sessions/own-ask-write.js';
+import { ASK_FIELDS, besideQuestion, workReportOf } from '../turn-said.js';
 import { memoryOf, sameTaskDecision, type DecisionWords } from '../ask-decision.js';
 import type { OrgThread } from './threads-model.js';
 import { holdsDecisionId, shownAskId } from './ask-id-words.js';
-
-/** Every field that makes a report's ask: the ones a session may write itself, and what stamping adds (ask-decision.ts, user-spoke.ts). */
-export const ASK_FIELDS = [...OWN_ASK_FIELDS, 'ask_rev', 'ask_said', 'ask_since', 'ask_legacy_key'] as const satisfies ReadonlyArray<keyof StatusReport>;
 
 /**
  * The most decisions a task's report keeps taken at once. A take past it is refused (takenFull): the
@@ -28,9 +25,9 @@ export const TAKEN_MAX = 5;
 /** A read never walks a chain deeper than this, whatever the data holds. */
 const CHAIN_DEPTH = 16;
 
-/** The report asking nothing of its own: its state and its other words stay. Pure. */
+/** The report asking nothing of its own: its other words stay, and its state, which is what its turn said when the question was kept past it. Pure. */
 export function withoutOwnAsk(report: StatusReport): StatusReport {
-  const next: StatusReport = { ...report };
+  const next: StatusReport = { ...workReportOf(report) };
   for (const f of ASK_FIELDS) delete next[f];
   return next;
 }
@@ -263,7 +260,7 @@ export function withTakenAskBack(r: StatusReport, which?: AskTaken, at?: string)
   const mark = okTime(at) ? at : r.at;
   const others = list.filter((e) => e !== back).map((e) => ({ ...e, next_at: earliest(e.next_at, mark) }));
   const { last_ask: _last, ...rest } = withChain(r, others) as TakenReport;
-  return { ...rest, ...back.ask, state: 'needs' };
+  return { ...besideQuestion(rest, back.ask), ...back.ask };
 }
 
 /**

@@ -18,6 +18,7 @@
  */
 
 import { log } from '../../logging/index.js';
+import { workReportOf } from '../turn-said.js';
 import type { Task } from '../types.js';
 import { reportIsCurrent } from '../user-status.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
@@ -45,7 +46,7 @@ const NAMES_DISK = /\b507\b|insufficient storage|writes (?:are )?paused|data dis
 
 /** Evidence a task waits on this cause, for each cause: a new cause must say how it knows. */
 const WAITS_ON: Record<MachineRecovery, (task: Task, sessionIds: readonly string[], refused: ReadonlySet<string>) => boolean> = {
-  disk: (task, sessionIds, refused) => sessionIds.some((sid) => refused.has(sid)) || NAMES_DISK.test(task.status_report?.waiting_on ?? ''),
+  disk: (task, sessionIds, refused) => sessionIds.some((sid) => refused.has(sid)) || NAMES_DISK.test(workReportOf(task.status_report)?.waiting_on ?? ''),
 };
 
 /** Whether `task` waits on `cause` (WAITS_ON). Pure, for tests. */
@@ -58,7 +59,7 @@ export function machineWaiters(tasks: readonly Task[], nowMs: number): Task[] {
   return tasks.filter((t) => {
     if (t.phase !== 'WAITING' && t.phase !== 'NEED_ACTION') return false;
     if (t.status === 'done' || t.org_role === 'main') return false;
-    const r = t.status_report;
+    const r = workReportOf(t.status_report);
     if (!r || r.state !== 'waiting' || r.waiting_kind !== 'machine') return false;
     const at = Date.parse(r.at);
     if (!Number.isFinite(at) || nowMs - at > MAX_REPORT_AGE_MS) return false;
@@ -108,7 +109,7 @@ export async function wakeMachineWaiters(cause: MachineRecovery, nowMs = Date.no
       const sessions = await getSessionsForTask(task.id).catch(() => []);
       sessionsOf.set(task.id, sessions);
       if (waitsOnCause(cause, task, sessions.map((s) => s.claudeSessionId), refused)) waiters.push(task);
-      else log.task.info('machine fixed: a task waits on another machine, left alone', { taskId: task.id, cause, waitingOn: task.status_report?.waiting_on?.slice(0, 120) });
+      else log.task.info('machine fixed: a task waits on another machine, left alone', { taskId: task.id, cause, waitingOn: workReportOf(task.status_report)?.waiting_on?.slice(0, 120) });
     }
     const text = machineWakeText(cause);
     for (const task of waiters.slice(0, MAX_WAKES)) {

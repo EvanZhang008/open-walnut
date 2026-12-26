@@ -39,6 +39,7 @@ import fs from 'node:fs/promises';
 import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { isProgramRunTask, type Task } from '../types.js';
+import { workStatusOf } from '../user-status.js';
 import { createEnvelopeKit } from '../peers/envelope-kit.js';
 import { buildOrgTree, projectKey, type OrgTaskNode } from './org-tree.js';
 import { newsItem, shortTitle, teamNews, type TeamNewsItem, type TeamNewsTask } from './team-news.js';
@@ -235,9 +236,10 @@ export interface TeamNoteContext {
   owed?: readonly TeamOwed[];
 }
 
-/** The task's own status says it waits on its leader, and its leader is this lead. */
+/** The task's own status says it waits on its leader, and its leader is this lead: its work's, whatever it asks the user beside (workStatusOf). */
 export function waitsOnLead(t: TeamNewsTask, leadId: string | undefined): boolean {
-  return !!leadId && t.parent_task_id === leadId && t.user_status?.state === 'waiting' && t.user_status.kind === 'lead';
+  const work = workStatusOf(t);
+  return !!leadId && t.parent_task_id === leadId && work?.state === 'waiting' && work.kind === 'lead';
 }
 
 /** A seen value: the news fingerprint, marked while the task waits on this lead with when that
@@ -261,14 +263,15 @@ const clean = (text: string | undefined) => (text ?? '').replace(/\s+/g, ' ').tr
 
 /** Stuck: it meant to carry on and nothing will wake it, so it is its lead's to unblock. */
 export function isStuck(t: TeamNewsTask): boolean {
-  return t.user_status?.state === 'waiting' && t.user_status.kind === 'stuck';
+  const work = workStatusOf(t);
+  return work?.state === 'waiting' && work.kind === 'stuck';
 }
 
 /** Stopped by the machine (user-status.ts machineStop), or waiting on it by its own report: Walnut
  *  resumes it once the cause clears, and the lead is the one to restart it when that fails. The
  *  user is not told (2026-10-28: a host drop listed two tasks under "Needs the user now"). */
 export function isMachineStop(t: TeamNewsTask): boolean {
-  const s = t.user_status;
+  const s = workStatusOf(t);
   return !!s && s.state !== 'needs' && (s.stoppedBy === 'machine' || (s.state === 'waiting' && s.kind === 'machine'));
 }
 
@@ -278,7 +281,15 @@ export function isMachineStop(t: TeamNewsTask): boolean {
 function newsKey(t: TeamNewsTask): string {
   const item = newsItem(t);
   if (item.state === 'needs') return `needs|${item.words}`;
-  return `|${isStuck(t) ? 'stuck' : ''}${isMachineStop(t) ? `|machine:${clean(t.user_status?.waitingOn)}` : ''}`;
+  return `|${stopKey(t)}`;
+}
+const stopKey = (t: TeamNewsTask): string => `${isStuck(t) ? 'stuck' : ''}${isMachineStop(t) ? `|machine:${clean(workStatusOf(t)?.waitingOn)}` : ''}`;
+
+/** The task as its work stands, with no question of its own to the user: itself when its status says both; null when only the question is known. */
+function workNewsOf(item: TeamNewsItem, t: TeamNewsTask): TeamNewsItem | null {
+  if (item.state !== 'needs') return item;
+  const { ask: _ask, source: _source, work, ...rest } = t.user_status ?? { state: 'needs' as const };
+  return work ? newsItem({ ...t, user_status: { ...rest, kind: undefined, waitingOn: undefined, ...work } }) : null;
 }
 
 function hashKey(raw: string): string {
@@ -287,9 +298,13 @@ function hashKey(raw: string): string {
   return h.toString(36);
 }
 
+/** Between what a task asks the user and what stopped its work, when it has both: each is told when it moves, not the other again. */
+const STOP_MARK = '~';
 export function teamFingerprint(t: TeamNewsTask): string {
-  return hashKey(newsKey(t));
+  const stop = t.user_status?.work && t.phase !== 'COMPLETE' ? stopKey(t) : '';
+  return hashKey(newsKey(t)) + (stop ? `${STOP_MARK}${hashKey(stop)}` : '');
 }
+const askPrint = (print: string | undefined): string | undefined => print?.split(STOP_MARK)[0];
 
 /** The fingerprint an older Walnut (form 1) wrote for the task as it is now: the words were in it. */
 function formOneFingerprint(t: TeamNewsTask): string {
@@ -342,7 +357,9 @@ export function planTeamNote(
   // A task whose own notice the lead reads (its edge, org-follow.ts) is told there, not here again.
   const news = teamNews(open).filter((i) => !ctx.told?.has(i.taskId));
   const byId = new Map(open.map((t) => [t.id, t] as const));
-  const waitOf = (i: TeamNewsItem): LeadWait => ({ ...i, waitingOn: clean(byId.get(i.taskId)?.user_status?.waitingOn) });
+  const waitOf = (i: TeamNewsItem): LeadWait => ({ ...i, waitingOn: clean(workStatusOf(byId.get(i.taskId) ?? {})?.waitingOn) });
+  // Where each one's work stands, beside what it asks the user: one with both is told in both places.
+  const works = news.flatMap((i) => workNewsOf(i, byId.get(i.taskId)!) ?? []);
   const markStuck = (i: TeamNewsItem): TeamNewsItem => (isStuck(byId.get(i.taskId)!) ? { ...i, stuck: true } : i);
   const waiting = (i: TeamNewsItem) => waitsOnLead(byId.get(i.taskId)!, ctx.leadId);
   const stopped = (i: TeamNewsItem) => isMachineStop(byId.get(i.taskId)!);
@@ -350,11 +367,11 @@ export function planTeamNote(
   const none = { done: [] as string[], ledAdded: [] as string[], ledRemoved: [] as string[] };
   if (!prev) {
     const needs = news.filter((i) => i.state === 'needs');
-    const waits = news.filter((i) => i.state !== 'needs' && waiting(i)).map(waitOf);
-    const machine = news.filter((i) => i.state !== 'needs' && !waiting(i) && stopped(i)).map(waitOf);
+    const waits = works.filter(waiting).map(waitOf);
+    const machine = works.filter((i) => !waiting(i) && stopped(i)).map(waitOf);
     // A stuck task is the lead's to unblock: always listed, and said to be stuck, whatever its old words claim.
     const stuckFirst = (a: TeamNewsItem, b: TeamNewsItem) => Number(isStuck(byId.get(b.taskId)!)) - Number(isStuck(byId.get(a.taskId)!));
-    const moved = news.filter((i) => i.state !== 'needs' && !waiting(i) && !stopped(i) && (i.reported || isStuck(byId.get(i.taskId)!)))
+    const moved = works.filter((i) => !waiting(i) && !stopped(i) && ((i.reported && !byId.get(i.taskId)!.user_status?.work) || isStuck(byId.get(i.taskId)!)))
       .sort(stuckFirst).slice(0, 5).map(markStuck);
     const any = needs.length + waits.length + machine.length + moved.length + asks.length + owed.length > 0;
     return { kind: any ? 'now' : 'none', needs, waits, machine, moved, asks, led, ...none, ...owedPart, next };
@@ -369,17 +386,20 @@ export function planTeamNote(
   const waits: LeadWait[] = [];
   const machine: LeadWait[] = [];
   const moved: TeamNewsItem[] = [];
-  for (const item of news) {
-    const before = prev.seen[item.taskId];
-    if (before === seen[item.taskId]) continue;
+  const workOf = new Map(works.map((i) => [i.taskId, i] as const));
+  for (const told of news) {
+    const before = prev.seen[told.taskId];
+    if (before === seen[told.taskId]) continue;
     const [was, wasWaiting] = splitSeen(before);
-    const [is, isWaiting] = splitSeen(seen[item.taskId]);
-    const t = byId.get(item.taskId)!;
+    const [is, isWaiting] = splitSeen(seen[told.taskId]);
+    const t = byId.get(told.taskId)!;
     // What needs the user is said first, a new task's ask included.
-    if (item.state === 'needs') { if (was !== is) needs.push(item); }
+    if (told.state === 'needs' && askPrint(was) !== askPrint(is)) needs.push(told);
+    const item = workOf.get(told.taskId);
+    if (!item) continue;
     // Then what now waits on this lead: its to act on, unless the worker said so to the lead itself.
     // A wait that ended is no news by itself.
-    else if (isWaiting !== undefined && isWaiting !== wasWaiting) { if (!ctx.toldLead?.(item.taskId)) waits.push(waitOf(item)); }
+    if (isWaiting !== undefined && isWaiting !== wasWaiting) { if (!ctx.toldLead?.(item.taskId)) waits.push(waitOf(item)); }
     // Then what the machine stopped: Walnut's to resume, the lead's when Walnut cannot.
     else if (isMachineStop(t)) { if (was !== is) machine.push(waitOf(item)); }
     // Then a task newly stuck: it meant to carry on and nothing will wake it. Progress is no news,

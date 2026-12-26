@@ -40,7 +40,7 @@ function shortValue(v: unknown, max = 160): unknown {
   return v
 }
 
-/** What the task asks the user now, cut to its state and its words. */
+/** What the task asks the user now, cut to its state and its words, and where its work stands beside an open question (UserStatus.work). */
 function shortStatus(us: unknown): Obj | undefined {
   if (!isObj(us) || typeof us.state !== 'string') return undefined
   return {
@@ -48,6 +48,7 @@ function shortStatus(us: unknown): Obj | undefined {
     ...(typeof us.ask === 'string' && us.ask ? { ask: cutText(us.ask, 300) } : {}),
     ...(typeof us.waitingOn === 'string' && us.waitingOn ? { waitingOn: cutText(us.waitingOn, 200) } : {}),
     ...(typeof us.until === 'string' && us.until ? { until: us.until } : {}),
+    ...(isObj(us.work) ? { work: { ...us.work, ...(typeof us.work.waitingOn === 'string' ? { waitingOn: cutText(us.work.waitingOn, 200) } : {}) } } : {}),
   }
 }
 

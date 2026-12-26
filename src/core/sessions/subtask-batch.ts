@@ -22,7 +22,7 @@ import path from 'node:path';
 import fsp from 'node:fs/promises';
 import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
-import { fallbackUserState, stateWord, storedUserState, type UserStatus } from '../user-status.js';
+import { fallbackUserState, stateWord, storedUserState, workStatusOf, type UserStatus } from '../user-status.js';
 import type { Task } from '../types.js';
 
 /** One open subtask as a notice names it. */
@@ -34,6 +34,8 @@ export interface OpenSibling {
   why?: string;
   /** Its start date is still to come. */
   snoozed?: boolean;
+  /** Its work goes on beside a question to the user it asked earlier (turn-said.ts): not settled. */
+  atWork?: boolean;
 }
 
 /** Names shown in one notice; the rest are counted. */
@@ -80,7 +82,7 @@ export async function openSiblings(parentTaskId: string, exclude: ReadonlySet<st
     .map((t) => {
       const state = stateOf(t);
       const why = whyOf(t, state);
-      return { id: t.id, title: t.title || 'untitled', state, ...(why ? { why } : {}), ...(t.user_status?.snoozed ? { snoozed: true } : {}) };
+      return { id: t.id, title: t.title || 'untitled', state, ...(why ? { why } : {}), ...(t.user_status?.snoozed ? { snoozed: true } : {}), ...(state !== 'working' && workStatusOf(t)?.state === 'working' ? { atWork: true } : {}) };
     });
 }
 
@@ -118,7 +120,7 @@ export function siblingFingerprint(s: OpenSibling): string {
 
 /** No subtask left Working: the team has settled for now. */
 export function teamSettled(open: readonly OpenSibling[] | null): boolean {
-  return !open || !open.some((s) => s.state === 'working');
+  return !open || !open.some((s) => s.state === 'working' || s.atWork);
 }
 
 // ── Held completions ──

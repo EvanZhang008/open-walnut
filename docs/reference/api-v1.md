@@ -1006,7 +1006,9 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   end it: a new `ask`, or `close_why` (one line the user reads on its card; with `state: needs` or empty it is `400 bad_request`).
   Op: `task_report_set` (and `task_update`'s `report`).
   `user_status` (added 2026-10) is the ONE status the user sees, present on open
-  tasks: `{ state, kind?, ask?, source?, waitingOn?, until?, now?, next?, at?, stale? }`.
+  tasks: `{ state, kind?, ask?, source?, waitingOn?, until?, now?, next?, at?, stale?, work? }`.
+  `work` (additive, 2026-12-26; `{ state, kind?, waitingOn?, stoppedBy? }`) is there only while a question
+  asked before the last report is still open and the work itself stands elsewhere: the status it would read with no question.
   `state` is `needs` (only what the user alone can decide, approve or do; `ask`
   says what, `source` where it lives: `prompt`, `letter`, `choice`, `error` or
   `session`), `read` (added 2026-11-02: nothing is asked, only something to read;

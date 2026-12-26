@@ -203,7 +203,7 @@ it('his own close of its card ends it', async () => {
   expect([task.status_report?.ask, task.status_report?.last_ask?.over?.why, task.user_status?.state === 'needs']).toEqual([undefined, 'You closed its card.', false])
 }, 60_000)
 
-// 2026-12-26, live for an hour: the kept question made the task's status Needs you, and its lead was told of neither.
+// 2026-12-26, live for hours: the kept question made the task's status Needs you, and its lead was told of neither.
 it.each([
   ['waiting on its lead, by task_report_set', 'kept-lead-1', { state: 'waiting', waiting_kind: 'lead', waiting_on: 'the lead, to merge the fence change' }],
   ['waiting on its lead, at the turn\'s end', 'kept-lead-2', ['FOR_USER_STATE: waiting', 'FOR_USER_ASK: none', 'FOR_USER_WAITING_ON: lead: to merge the fence change']],
@@ -214,6 +214,10 @@ it.each([
   await derive(id)
   const task = await getTask(id)
   expect(waitsOnLead(task, leadId), JSON.stringify([task.phase, task.status_report, task.user_status])).toBe(true)
+  // His Needs you still shows the question.
+  expect(task.user_status).toMatchObject({ state: 'needs', ask: ASK, work: { state: 'waiting', kind: 'lead' } })
+  // Asked open still, the next task's same question would be folded into it.
+  await updateTask(id, { phase: 'COMPLETE' }, { source: 'api' })
 }, 60_000)
 
 it('a new question replaces it; a completed task has nothing to ask; each says so on the card', async () => {

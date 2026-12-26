@@ -10,8 +10,10 @@
  * told as every new one is. A lead that hears of a finished task twice loses a turn; one that never
  * hears of it leaves the task waiting for hours.
  */
+import { workReportOf } from '../turn-said.js';
 import type { Task } from '../types.js';
 import { reportIsCurrent } from '../user-status.js';
+import { workStatusOf } from '../user-status.js';
 
 /** What a task armed for itself: its trigger's fire (through this server or its host) and its wait_until clock. */
 const OWN_WAKES: ReadonlySet<string> = new Set(['routine-trigger', 'trigger-host-delivery', 'wait-until']);
@@ -27,7 +29,10 @@ const waits = new Map<string, OneWait>();
 /** Waits a turn just ended whose message is not known yet: a turn's start may be read before its send is (phase.ts). */
 const started = new Map<string, OneWait>();
 
-const onItsLead = (t: Row): boolean => !!t.parent_task_id && t.phase !== 'COMPLETE' && t.user_status?.state === 'waiting' && t.user_status.kind === 'lead';
+const onItsLead = (t: Row): boolean => {
+  const work = workStatusOf(t);
+  return !!t.parent_task_id && t.phase !== 'COMPLETE' && work?.state === 'waiting' && work.kind === 'lead';
+};
 
 /**
  * What its report asks of the lead. A finished task asks for one look, whatever its words: they are
@@ -36,11 +41,13 @@ const onItsLead = (t: Row): boolean => !!t.parent_task_id && t.phase !== 'COMPLE
  * words its lead was told and asks for the same ones when nothing changed (sameWaitQuestion).
  */
 function asksOf(t: Row): string {
-  const r = t.status_report;
+  const r = workReportOf(t.status_report);
   return [r?.state, r?.waiting_kind, leadWords(t) ?? ''].join('|');
 }
-const leadWords = (t: Row): string | undefined =>
-  (t.status_report?.waiting_kind === 'lead' && t.status_report.waiting_on?.replace(/\s+/g, ' ').trim()) || undefined;
+const leadWords = (t: Row): string | undefined => {
+  const r = workReportOf(t.status_report);
+  return (r?.waiting_kind === 'lead' && r.waiting_on?.replace(/\s+/g, ' ').trim()) || undefined;
+};
 
 /** The wait `task` is in now, joined to the one known before when it is the same. */
 function waitOf(task: Row, nowMs: number): OneWait | undefined {
@@ -68,8 +75,7 @@ export function noteTurnInput(task: Row, source: string | undefined, nowMs = Dat
   if (wait) { waits.set(task.id, wait); return; }
   // Its status is written a moment after its phase and report: only a settled one says it waits on
   // something else (ownTurnSettled saw to that for an open turn).
-  const s = task.user_status;
-  if (!known(task.id, nowMs)?.open && s?.state !== 'working' && !s?.transient) waits.delete(task.id);
+  if (!known(task.id, nowMs)?.open && workStatusOf(task)?.state !== 'working' && !task.user_status?.transient) waits.delete(task.id);
 }
 
 /** A turn start moved the phase: no message through this server opened it, unless its send is read just after. */
@@ -112,8 +118,8 @@ export function ownTurnSettled(task: Row, nowMs = Date.now()): string[] | null {
   // Its status may still read as it did before the turn: only a report written since, once the turn is over, counts.
   if (!w.open || task.phase === 'IN_PROGRESS' || task.status_report?.at === w.reportAt) return null;
   const reported = !!task.phase_changed_at && reportIsCurrent({ report: task.status_report, phaseChangedAt: task.phase_changed_at });
-  const s = task.user_status;
-  if (!reported || !s || s.state === 'working' || s.transient) return null;
+  const work = workStatusOf(task);
+  if (!reported || !work || work.state === 'working' || task.user_status?.transient) return null;
   if (!onItsLead(task) || asksOf(task) !== w.asks) { waits.delete(task.id); return null; }
   const now = task.phase_changed_at!;
   if (w.times.includes(now)) return null; // the row as it was before the turn's own phase move

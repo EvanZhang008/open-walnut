@@ -22,6 +22,7 @@
 
 import { log } from '../../logging/index.js';
 import { cutEnd } from '../text-cut.js';
+import { workReportOf } from '../turn-said.js';
 import { isContextFullText } from './context-full.js';
 import { buildWalnutMessage, escapeBody, isWalnutFrame, parseWalnutMessage } from '../peers/walnut-message-tag.js';
 import type { EnvelopeHandedOn } from '../peers/envelope-kit.js';
@@ -294,7 +295,7 @@ export async function targetAtWork(
 ): Promise<TargetAtWork | null> {
   try {
     const since = Math.max(Date.parse(r.createdAt) || 0, now - requestWaitMs(r));
-    let task: { phase?: string; session_id?: string | null; status_report?: { state?: string; at?: string } } | undefined;
+    let task: { phase?: string; session_id?: string | null; status_report?: import('../user-status.js').StatusReport } | undefined;
     if (r.toTaskId) {
       const { listTasksByIds } = await import('../task-manager.js');
       task = (await listTasksByIds([r.toTaskId]).catch(() => []))[0];
@@ -312,7 +313,7 @@ export async function targetAtWork(
     const answered = rows.some((x) => x.id !== r.id && x.status === 'replied' && !!x.settledAt && Date.parse(x.settledAt) >= since
       && ((!!r.toTaskId && x.toTaskId === r.toTaskId) || (!!r.toSessionId && x.toSessionId === r.toSessionId)));
     if (answered) return 'an answer just sent';
-    const report = task?.status_report;
+    const report = workReportOf(task?.status_report);
     if (report?.state === 'working' && !!report.at && Date.parse(report.at) >= since) return 'a status report of working';
     // The record can be stale (a restart, a dropped daemon link wrote a live CLI stopped): its host decides.
     if (rec && (await probeHost(rec, now))?.working) return 'its host says it is at work';

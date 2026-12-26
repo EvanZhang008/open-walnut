@@ -117,6 +117,22 @@ describe('who hears it', () => {
     expect(pendingStatusNote('s-w')).toBeNull();
   });
 
+  // 2026-12-26: a question kept past its turn's report (src/core/turn-said.ts) hid every move of the work from whoever follows it.
+  it('a task that asks the user the same still: its leader hears where its work went, once, and nothing when only that is gone', async () => {
+    const at = (work?: NonNullable<Task['user_status']>['work']) => emit(task('w', { parent_task_id: 'lead', user_status: { ...needs('Sign in on the Mac'), ...(work ? { work } : {}) } }));
+    const settle = () => flushStatusPush(Date.now() + SETTLE_MS + 1);
+    at({ state: 'waiting', kind: 'lead', waitingOn: 'the lead, to merge it' });
+    expect(await settle()).toBe(1);
+    expect(ride()).toContain('Needs you → Needs you; its work: Waiting (on its lead)');
+    expect(ride()).toContain('It asks the user: "Sign in on the Mac".');
+    pendingStatusNote('s-lead')!.markTold();
+    at({ state: 'waiting', kind: 'lead', waitingOn: 'the lead, to merge the change' });
+    at();
+    // A wait on its machine is Walnut's own.
+    at({ state: 'waiting', kind: 'machine', waitingOn: 'the host' });
+    expect(await settle()).toBe(0);
+  });
+
   it('a snoozed task: its leader still hears (team work goes on); its VP and Main, who tell the user, do not', async () => {
     sessions.find((s) => s.claudeSessionId === 's-vp')!.process_status = 'running';
     emit(task('w', { parent_task_id: 'lead', phase: 'WAITING', user_status: { state: 'waiting', kind: 'time', waitingOn: 'Snoozed until 2026-11-13', snoozed: { until: '2026-11-13' } } }));

@@ -274,6 +274,53 @@ describe('what reaches the lead without a message from anyone', () => {
     _setLeadWaitClocksForTesting()
   })
 
+  // 2026-12-26, live for hours: a question to the user kept past its turn's report made the status Needs you, and no lead heard
+  // that the task was done, waited on it, or had stopped. `at`: when the lead is due to be woken, minutes from now.
+  it.each([
+    ['is done', 'Paint the gate', { state: 'done', now: 'The gate is painted.' }, 0, /Waiting on you:\n(?:- .*\n)*- "Paint the gate".*It said: The gate is painted\./],
+    ['waits on it', 'Paint the shed', { state: 'waiting', waiting_kind: 'lead', waiting_on: 'the lead, to merge the shed change', now: 'The shed is painted.' }, 0, /Waiting on you:\n(?:- .*\n)*- "Paint the shed".*: the lead, to merge the shed change\. It said: The shed is painted\./],
+    ['stopped though its report says it works on', 'Paint the bench', { state: 'working', now: 'The second coat dries.' }, 11, /Waiting on you:\n(?:- .*\n)*- "Paint the bench".*its session stopped before it said it needs anything\. It said: The second coat dries\./],
+    ['stopped inside a turn of its own watch', 'Paint the arbor', { state: 'working', now: 'The first coat dries.' }, 2, /Stuck \(nothing will wake it\):\n- "Paint the arbor"|"Paint the arbor" \(stuck: it stopped/],
+  ] as const)('a worker with a question open to the user that %s tells the lead, once, and his Needs you keeps the question', async (_what, title, said, due, line) => {
+    _setLeadWaitClocksForTesting(10 * 60_000, 0, 60_000)
+    const sid = `55555555-6666-4777-8888-${Buffer.from(title).toString('hex').slice(-12)}`, ask = `Which green for "${title}"?`
+    const id = (await addTask({ title, project: 'Garden', parent_task_id: leadId })).task.id
+    await createSessionRecord(sid, id, 'Garden', WALNUT_HOME)
+    const stuck = title === 'Paint the arbor'
+    await updateSessionRecord(sid, { process_status: 'stopped' })
+    await updateTaskRaw(id, { session_id: sid, phase: 'IN_PROGRESS' } as never, { source: 'test' })
+    const { setTaskReport } = await import('../../src/core/sessions/report-set.js')
+    const self = { sessionId: sid, taskId: id } as never
+    await setTaskReport(id, { state: 'needs', ask, user_kind: 'user_own', user_kind_why: 'it is his own garden' }, self)
+    await until('it asks him', async () => (await getTask(id)).user_status?.ask === ask)
+    _resetTeamNoteClaimsForTesting()
+    // The question alone is no wait on the lead.
+    expect(await tellLead(leadId, Date.now() + due * 60_000)).toBe(false)
+    const { withOpenQuestion } = await import('../../src/core/open-ask-kept.js')
+    const { applyReportPhase } = await import('../../src/core/sessions/report-phase.js')
+    // Its next turn's end, as the status question stores it.
+    const turnEnds = async () => {
+      const at = new Date().toISOString(), prev = (await getTask(id)).status_report!
+      const { report: stored, kept } = withOpenQuestion({ ...said, at, session_id: sid }, prev, {}, `task:${id}`, at)
+      expect(kept).toBe(true)
+      await updateTaskRaw(id, { status_report: stored, ...(stuck ? { phase: 'IN_PROGRESS' } : {}) } as never, { emitEvent: true, source: 'status-report' })
+      if (!stuck) await applyReportPhase(id, sid, stored, Date.now())
+      await until('its work stands beside the question', async () => !!(await getTask(id)).user_status?.work)
+    }
+    await turnEnds()
+    expect((await getTask(id)).user_status).toMatchObject({ state: 'needs', ask, work: { state: 'waiting', kind: stuck ? 'stuck' : 'lead' } })
+    _resetTeamNoteClaimsForTesting()
+    expect(await tellLead(leadId, Date.now() + due * 60_000)).toBe(true)
+    const text = (await getQueue(LEAD_SID)).map((m) => m.message).join('\n')
+    expect(text).toMatch(line)
+    expect(text.split(ask).length - 1, 'the question itself is told once').toBeLessThanOrEqual(1)
+    _resetTeamNoteClaimsForTesting()
+    expect(await tellLead(leadId, Date.now() + (due + 2) * 60_000)).toBe(false)
+    for (const m of await getQueue(LEAD_SID)) await deleteMessage(LEAD_SID, m.id)
+    await completeTask(id)
+    _setLeadWaitClocksForTesting()
+  })
+
   // 2026-12-25: a lead was listed one unchanged task five times in a night, once per fire of its triggers.
   it('its own trigger\'s turns tell the lead nothing again; the turn after a message does', async () => {
     _setLeadWaitClocksForTesting(10 * 60_000, 0)

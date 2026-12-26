@@ -14,6 +14,7 @@
  */
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
+import { workStatusOf } from '../user-status.js';
 import { isAcpEngine } from '../agents/engine-registry.js';
 export type { TaskWatch } from './task-record-types.js';
 
@@ -52,7 +53,8 @@ export function watchDueAt(task: Pick<Task, 'watch' | 'status_report' | 'complet
 export function watchLine(task: Pick<Task, 'id' | 'title' | 'status_report' | 'user_status'>, nowMs: number): string {
   const r = task.status_report;
   const state = task.user_status?.state ?? r?.state ?? 'unknown';
-  const words = [r?.ask && state === 'needs' ? `It asks the user: "${r.ask}".` : '', r?.now ? `Now: ${r.now}` : '', r?.next ? `Next: ${r.next}` : '']
+  const work = workStatusOf(task);
+  const words = [work && work !== task.user_status ? `Its work: ${work.state}${work.waitingOn ? `, on ${work.waitingOn}` : ''}.` : '', r?.ask && state === 'needs' ? `It asks the user: "${r.ask}".` : '', r?.now ? `Now: ${r.now}` : '', r?.next ? `Next: ${r.next}` : '']
     .filter(Boolean).join(' ');
   const title = task.title.replace(/\s+/g, ' ').slice(0, 120).replace(/"/g, "'");
   return `- Your watch on "${title}" (${task.id}) ran out at ${new Date(nowMs).toISOString().slice(11, 16)} UTC and Walnut asked it: ${state}.${words ? ` ${words}` : ''}`;

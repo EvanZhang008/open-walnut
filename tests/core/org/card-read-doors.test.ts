@@ -117,7 +117,7 @@ describe('every door that hands him a card reads it', () => {
       'core/task-lines.ts': 'a task\'s line for a letter or choice: no card text of its own',
       'core/user-status.ts': 'the status he reads, derived from the cards above',
       'core/user-status-sync.ts': 'the status he reads, derived from the cards above',
-      'core/open-ask-kept.ts': 'the question his report asked already, kept as it was read then beside a report that asks nothing',
+      'core/turn-said.ts': 'the question his report asked already, kept as it was read then beside a report that asks nothing',
       'core/action-needed.ts': 'the status he reads, derived from an action item',
       'core/org/thread-message-numbers.ts': 'only read: the task\'s question on the card a merge keeps, while the other\'s first post is filed there',
       'core/org/thread-merge-way.ts': 'a merge carries a needs already read at its own door onto the card that stays',

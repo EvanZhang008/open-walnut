@@ -261,6 +261,9 @@ export interface StatusReport {
   ask_said?: true;
   /** As said only, on a report that asks nothing: why its open question is over (open-ask-kept.ts); never stored. */
   close_why?: string;
+  /** needs, a question kept past a report that did not ask it (open-ask-kept.ts): what that report said of
+   *  the work. Who asks where the work stands, or what the task just told its lead, reads it (turn-said.ts workReportOf). */
+  turn_said?: TurnSaid;
   /** Any other report: the decision the task last asked, so asking it again soon keeps its id. */
   last_ask?: AskMemory;
   /** Its word on each of its threads (FOR_USER_THREAD, sessions/status-threads.ts): written to the threads, never stored here. */
@@ -499,6 +502,10 @@ export const COMPLETE_IS_VERIFIED = 'A COMPLETE task counts as verified by the u
 
 export interface UserStatus {
   state: UserState;
+  /** Where the work itself stands, on a task whose open question outlived its report (StatusReport.turn_said):
+   *  the status it would show with no question. His Needs you never reads it; its lead's note, a wait and
+   *  whoever asks what the task just told do (workStatusOf). Absent: the status says both. */
+  work?: WorkStatus;
   /** waiting only. */
   kind?: WaitKind;
   /** needs: what the user must do. */
@@ -1110,6 +1117,15 @@ export function queuedWaitingOn(q: { host?: string; reason?: string; mac_why?: s
 export function startedPhaseOf(input: UserStatusInput): UserStatusInput {
   if (input.phase !== 'TODO' || !input.hasSession || input.startInFlight || input.startFailed) return input;
   return { ...input, phase: 'NEED_ACTION' };
+}
+
+/** What a turn said of the work, beside a question it did not ask again. */
+export type TurnSaid = Pick<StatusReport, 'state' | 'waiting_kind' | 'waiting_on' | 'kindless_ask' | 'next'>;
+export type WorkStatus = Pick<UserStatus, 'state' | 'kind' | 'waitingOn' | 'stoppedBy'>;
+
+/** Where the task's work stands, whatever question to the user is still open beside it (UserStatus.work). Pure. */
+export function workStatusOf<S extends Partial<WorkStatus>>(t: { user_status?: (S & { work?: WorkStatus }) | null }): S | WorkStatus | undefined {
+  return t.user_status?.work ?? t.user_status ?? undefined;
 }
 
 export function deriveUserStatus(raw: UserStatusInput, nowMs: number = Date.now()): UserStatus {

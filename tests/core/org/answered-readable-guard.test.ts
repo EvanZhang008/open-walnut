@@ -336,7 +336,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/sessions/status-thread-line.ts': [7, 'a line\'s patch (TARGET, the done path, linePatch\'s shorthand `{ state }`), checked by readablePlan, where it fills or refuses; readablePlan\'s own read of the state the patch leaves; and a done line\'s close of a card his reaction is on (reactedOnItsCard), answered with its answers read, through updateThread'],
   'src/core/sessions/status-thread-split.ts': [2, 'a status answer line as parsed, written through the line plan'],
   'src/core/sessions/status-threads.ts': [4, 'the status question\'s rows and words, never stored; the status answer\'s parsed lines, written through the line plan (their state alone); and a task\'s report state'],
-  'src/core/user-status-sync.ts': [1, 'a task\'s user state, not a thread'],
+  'src/core/user-status-sync.ts': [2, 'a task\'s user state, and its work\'s beside a question he has open, not a thread'],
   'src/ops/org-answer-shapes.ts': [1, 'an op answer\'s row, never stored'],
   'src/ops/org-threads.ts': [6, 'prose in an op description; the state words the two write ops take; and the word an agent wrote read as the one the store takes (lib/card-line-words.ts olderState), sent to the route, where updateThread and openThread check it'],
   'src/web/routes/org-threads-v1.ts': [3, 'the open body\'s state, opened as given, and the PATCH body\'s (its done read as answered), checked by updateThread; and a task\'s report state in an answer'],
