@@ -69,7 +69,7 @@ export function withAnswersInPlace<B extends CardBoxes<OrgThreadMessage>>(boxes:
   if (!drawn.size) return boxes;
   // The card of a question is the one its own box is in: his answer to an earlier one may hold it.
   const cardOf = (b: Box, seen: readonly Box[] = []): string => {
-    const q = b.kind === 'decision' || seen.includes(b) ? undefined : b.messages.map((m) => at.get(m.id)).find((x) => !!x && x !== b);
+    const q = b.kind === 'decision' || seen.includes(b) ? undefined : [...b.messages].reverse().map((m) => at.get(m.id)).find((x) => !!x && x !== b);
     return q && q.kind !== 'decision' ? cardOf(q, [...seen, b]) : runOfBox(heads, b);
   };
   const now = (b: Box): Box[] => {

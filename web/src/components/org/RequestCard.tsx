@@ -207,7 +207,8 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // What nobody replied to yet and is his answer to a decision says so there, beside its time, once.
   const owed = new Set(segs.flatMap((g) => (g.items.some((x) => 'pieces' in x && x.pieces.some(noReplyYet)) ? g.b.messages.at(-1)?.id ?? [] : [])));
   const answer = (x: Piece): ReactNode => { const m = x.p.answered?.[0]; return m && !saidThere(m) ? <AnswerGiven m={m} pick={x.p.chose?.pick} yet={owed.has(m.id)} t={t} now={now} heads={heads} onShow={beside ? (y) => onShow(y, x.b) : null} /> : null; };
-  const saysThere = (b: Box): boolean => { const m = b.messages.at(-1); return !!m && !!b.inDecision?.includes(m.id) && !saidThere(m); };
+  const saidIn = new Set(all.flatMap((x) => { const m = x.p.answered?.[0]; return m && (m.images?.length || besidePick(hisWords(m, t), x.p.chose?.pick).trim()) ? [m.id] : []; }));
+  const saysThere = (b: Box): boolean => { const m = b.messages.at(-1); return !!m && !!b.inDecision?.includes(m.id) && !saidThere(m) && saidIn.has(m.id); };
   // A box with nothing left but his answer to a decision, drawn there, takes no room here.
   const empty = ({ b, items }: Seg): boolean => saysThere(b) && items.every((x) => ('m' in x ? !sentAs(x.m) && !!b.inDecision!.includes(x.m.id) : x.pieces.every(noReplyYet)));
   // The Request's one status, beside its name: what asks him to read it says so there, whatever the thread's own head says.
@@ -442,7 +443,7 @@ function useReadAsDrawn(threadId: string, pieces: readonly Piece[], holds: boole
   const by = (x: Piece) => x.each.own?.id ?? x.key;
   for (const x of pieces) {
     if (greyed(x)) was.current.set(by(x), false);
-    else if (isThrough(x) && justCleared(threadId)) was.current.set(by(x), true);
+    else if (isThrough(x) && !waits(x) && justCleared(threadId)) was.current.set(by(x), true);
     else if (!was.current.has(by(x))) was.current.set(by(x), wasInLine(threadId, by(x)) ?? (holds && isThrough(x) && !x.gave && !(drawn.current && didOf(x.each).none) && !waits(x)));
   }
   drawn.current = true;

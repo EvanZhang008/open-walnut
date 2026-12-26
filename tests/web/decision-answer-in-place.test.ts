@@ -24,6 +24,7 @@ const { status5Of } = await import('../../src/core/org/thread-status5')
 const { fileMessage } = await import('../../src/core/org/threads-model')
 const { withRequests } = await import('../../src/core/org/thread-requests-write')
 const { answersIn } = await import('../../web/src/components/org/decision-answer')
+const { noteCleared } = await import('../../web/src/components/org/ack-stay-release')
 const { boxesIn, itemsOfThread } = await import('../../web/src/components/org/thread-time-model')
 const { requestSwitches } = await import('../helpers/request-page')
 const { seeded } = await import('../helpers/made-up-threads')
@@ -83,6 +84,12 @@ class Thread {
   /** He answers the question it asks him, as his press on its card sends it. */
   answers(text: string, min: number): this {
     const next = fileMessage(this.file, { text, via: 'follow-up', at: at(min), threadId: this.id, answers: { ask_id: this.t.askId }, ...(DAYS.includes(text.split('\n')[0]!) ? { chose: true } : {}) } as never) as Loose
+    this.put(next.file.threads[0], min)
+    return this
+  }
+  /** He writes something of his own on the card. */
+  says(text: string, min: number, how: Loose = {}): this {
+    const next = fileMessage(this.file, { text, via: 'follow-up', at: at(min), threadId: this.id, ...how } as never) as Loose
     this.put(next.file.threads[0], min)
     return this
   }
