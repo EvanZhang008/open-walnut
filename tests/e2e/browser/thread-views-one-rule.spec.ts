@@ -106,7 +106,7 @@ for (const width of WIDTHS) {
     }
     expect(went).toEqual(asks)
     const thread = (id: string) => id.split('/').find((x) => x.startsWith('th-'))
-    expect(new Set(asks.map(thread)).size, 'two of one thread among them').toBeLessThan(asks.length)
+    expect(new Set(asks.map((it) => thread(it))).size, 'two of one thread among them').toBeLessThan(asks.length)
     await toEnd(page)
     expect(await dots(page), 'one for each red dot').toBe(talks)
     expect(talks, 'more than the threads they are on').toBeGreaterThan(threads)

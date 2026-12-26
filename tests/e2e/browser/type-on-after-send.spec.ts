@@ -22,6 +22,7 @@ import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-ca
 import { covered, goesOn, moved, readsPlaces, WAYS, wordsBy, type Way } from './goes-on-helpers'
 import { waitForSessionLink } from './home-search-open'
 import { stubEngine } from './send-waits-helpers'
+import { beforeAnySend } from './sent-row-time'
 import { useSyntheticMic } from './stt-failure-helpers'
 import { composerMic } from './voice-selection-helpers'
 import { PROD } from './thread-leave-stay-helpers'
@@ -145,7 +146,7 @@ for (const [s, [width, height]] of SIZES.entries()) test(`goes on from his answe
   const ids = (['chat', 'float'] as const).map((_, i) => [...ways, null].map((_w, k) => `th-0000a2${s}${i}000${k}`)), threads = ids.flat().map((id) => threadOf(id, 'ask', ids[1]!.includes(id) ? LONG : ''))
   writeLeadThreads(walnutHome, lead, threads)
   const said = (id: string) => `Pots of ${id.slice(-5)} stand in the shed.`, end = (id: string) => `<walnut-card thread="${id}" state="needs" ask="May I throw away the old pots?" options="Yes; No" latest="The old pots"/>`
-  const rows = [{ role: 'user', msgId: 'tp-1', timestamp: at(12), text: 'what about the old pots' },
+  const rows = [{ role: 'user', msgId: 'tp-1', timestamp: beforeAnySend(at(12)), text: 'what about the old pots' },
     { role: 'assistant', msgId: 'tp-2', timestamp: at(10), text: ids[0]!.map(said).join('\n\n'), hidden: ids[0]!.map((id) => `${cardOpenLine(id)}\n${end(id)}`).join('\n'), wrote: ids[0]!.map((id) => ({ id, title: threads.find((t) => t.id === id)!.title })) }]
   const raw = ids[0]!.map((id) => [cardOpenLine(id), said(id), end(id)].join('\n')).join('\n\n')
   await isolateUiPrefs(page)
