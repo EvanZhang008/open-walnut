@@ -396,7 +396,8 @@ function useTopFloat(ref: RefObject<HTMLDivElement | null>, on: boolean, leaves:
       }
       el.dataset.float = '';
       floats.set(body, el);
-      const next = `${el.offsetHeight}px`;
+      // Its exact height: the part of a pixel a whole number leaves out stands in the flow, and the chat's words moved by it as the top went.
+      const next = `${el.getBoundingClientRect().height}px`;
       if (body.style.getPropertyValue('--sp-top-h') !== next) rowsStay(body, () => body.style.setProperty('--sp-top-h', next));
     };
     apply();
@@ -450,11 +451,11 @@ function rowPlace(body: HTMLElement): (() => void) | null {
     box.scrollTop += moved;
     box.dispatchEvent(new CustomEvent(ROWS_HELD_EVENT, { detail: box.scrollTop - from }));
     const short = was - row.getBoundingClientRect().top;
-    if (short >= 1 && !floats.has(body)) keepRoom(body, box, roomOf(body) + Math.round(short));
+    if (short >= 1 && !floats.has(body)) keepRoom(body, box, roomOf(body) + short);
   };
 }
 
-/** The room kept above a chat's first row (px), and its watch of the scroll. */
+/** The room kept above a chat's first row (px, exact: in whole pixels the words moved by the part of one left over), and its watch of the scroll. */
 const rooms = new WeakMap<HTMLElement, { px: number; end: () => void }>();
 /** The px kept there now: none once a floating top, or another chat in the body, wrote the variable. */
 const roomOf = (body: HTMLElement): number => {
@@ -503,7 +504,7 @@ function useRowsStayAsItGoes(ref: RefObject<HTMLDivElement | null>, shown: boole
     const kept = shown && parent ? roomOf(parent) : 0;
     if (!kept || !el || !parent || !box) return;
     const css = getComputedStyle(el);
-    keepRoom(parent, box, Math.round(kept - el.offsetHeight - (parseFloat(css.marginTop) || 0) - (parseFloat(css.marginBottom) || 0)));
+    keepRoom(parent, box, kept - el.getBoundingClientRect().height - (parseFloat(css.marginTop) || 0) - (parseFloat(css.marginBottom) || 0));
   }, [ref, shown]);
 }
 

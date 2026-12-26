@@ -4,7 +4,7 @@
  *  1. The only card above the chat, the chat's top in flow: the top keeps its room until the card
  *     has faded, then the chat's box takes the room in by the glide, and its words never move: a chat
  *     too short to scroll keeps the room above its first row (SessionActionStrip.tsx keepRoom).
- *  2. The top floating on glass over the chat (chat_glass_edges): the chat takes the room back by the glide.
+ *  2. The same with the top floating on glass over the chat (chat_glass_edges).
  *  3. A task row's card in the lead's Tasks (the row is the card): it fades with its section, whose
  *     head goes with it, then the sections below glide up. (On Home by state a row whose card goes
  *     moves to another section, its asks with it: that is the row's move, never a close of the card.)
@@ -210,7 +210,7 @@ test.afterAll(async ({ request }) => {
 })
 
 for (const glass of [false, true]) {
-  test(`the only card above the chat${glass ? ', on glass' : ''}: ${glass ? 'the chat keeps its room until the card faded, then takes it back by the glide' : 'it fades in its place, and the words of the chat under it never move'}`, async ({ page, request }) => {
+  test(`the only card above the chat${glass ? ', on glass' : ''}: it fades in its place, and the words of the chat under it never move`, async ({ page, request }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     const label = glass ? 'Glass' : 'Top'
@@ -221,7 +221,7 @@ for (const glass of [false, true]) {
     await expect(chip).toBeVisible({ timeout: 30_000 })
     if ((await chip.getAttribute('aria-pressed')) === 'true') await chip.click()
     const top = panel.getByTestId('session-top')
-    await video.caption(`The only card above the chat${glass ? ' (on glass)' : ''}: Acknowledge, it fades in place, ${glass ? 'then the chat takes its room back' : 'and the chat stays where it is'}`)
+    await video.caption(`The only card above the chat${glass ? ' (on glass)' : ''}: Acknowledge, it fades in place, and the chat stays where it is`)
     const r = await denseSample(`the only card above the chat${glass ? ' on glass' : ''}`, async (n) => {
       if (n) await api.fresh(request, `${label}${n}`, 1)
       await expect(top).toBeVisible({ timeout: 15_000 })
@@ -243,7 +243,9 @@ for (const glass of [false, true]) {
     expect(r.frames.at(-1)!.ghosts.length).toBe(0)
     const reasons: string[] = []
     const words = ['first', 'last'], frame = ['chip', 'composer']
-    const m = glass ? expectClose(r, words, frame, 'chat-top-glass', reasons) : expectClose(r, [], [...words, ...frame], 'chat-top', reasons, true)
+    // The room the card left is kept at its exact height (SessionActionStrip.tsx keepRoom), so not even part of a pixel of it goes.
+    for (const id of words) expect(maxMove(r, id), `${id}: the words stand still`).toBeLessThan(0.1)
+    const m = expectClose(r, [], [...words, ...frame], glass ? 'chat-top-glass' : 'chat-top', reasons, true)
     measured[glass ? 'chatTopGlass' : 'chatTop'] = m
     console.log(`close motion, the only card above the chat${glass ? ' on glass' : ''}`, JSON.stringify(m))
     await video.stop(glass ? 'close-motion-chat-top-glass' : 'close-motion-chat-top')
