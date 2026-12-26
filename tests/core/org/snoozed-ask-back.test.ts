@@ -102,6 +102,14 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await step(247); expect(await seen()).toEqual(ASKED)
     expect(sends).toHaveLength(1)
   })
+
+  it('once a snooze ended, it is no news to read while its task asks nothing for a while', async () => {
+    now(5); await patchThread(N, (await stored()).id, { snooze: at(245) } as Any, 'human')
+    await step(247)
+    expect((await stored()).snoozed?.ended).toBeTruthy()
+    task = { ...task, user_status: { state: 'working', source: 'session', at: at(248), actions: [] } }
+    now(249); expect(await seen()).toMatchObject({ page: 'wait', shown: false })
+  })
 })
 
 describe('a decision a plain reply left open', () => {

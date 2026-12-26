@@ -327,7 +327,9 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
       if (stands) standing = true;
       // One that stands is his to answer; one that no longer stands is history.
       // The card Walnut opened for the task's question, put aside by him while the task still asks it: aside with it.
-      const aside = r === its && !stands && !r.acted && holdsItsAsk(t) ? (t as { snoozed?: ReplySnooze }).snoozed : undefined;
+      // A snooze that ended puts nothing aside: the question then waits as one with none does, never news to read.
+      const put = (t as { snoozed?: ReplySnooze & { ended?: unknown } }).snoozed;
+      const aside = r === its && !stands && !r.acted && holdsItsAsk(t) && !put?.ended ? put : undefined;
       const said: Served5 = { key, reply, ...(r === its && opener?.id && opener.id !== key ? { post: opener.id } : {}), item: { author: 'node', kind: r.kind, decision: decidesNow(r, t, stands), acted: (!stands && !aside) || !!r.acted, ...(snoozed ?? aside ? { snoozed: snoozed ?? aside } : {}) }, ...(stands ? { boxes: [DECISION_KEY] } : saidIn(r)), ...(stands ? {} : { ended: askEnd(r, t.messages as never) }) };
       out.push(said);
       if (r === its) post = { asks: r, item: said };
