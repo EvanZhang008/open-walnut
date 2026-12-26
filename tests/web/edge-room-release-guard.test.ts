@@ -102,8 +102,8 @@ describe('room at an edge of a box', () => {
     expect(hook).toContain('const own = held.read && (onRowRef.current?.() ?? true);')
     expect(hook).toContain('const wants = own ? slackStep(room.top.px, raw) : held.read ? standInStep(room.top.px, raw) : { slack: room.top.px, scrollTop: raw };')
     expect(hook.match(/slackStep\(/g)).toHaveLength(1)
-    // Every keep reads the rows at rest, and a glide due starts after the row is picked.
-    expect(hook).toMatch(/atRest\(glides\.current, \(\) => keepAt\(box, from, his\)\);[\s\S]{0,200}glides\.current = glideOn\(glides\.current, box, shift\)/)
+    // Every keep reads the rows at rest (one read of the row list for the whole look), and a glide due starts after the row is picked.
+    expect(hook).toMatch(/atRest\(glides\.current, \(\) => inOneLook\(\(\) => keepAt\(box, from, his\)\)\);[\s\S]{0,200}glides\.current = glideOn\(glides\.current, box, shift\)/)
     // A new glide starts where the rows are drawn: one still playing carries its offset into it.
     const glide = fs.readFileSync(path.join(SRC, 'hooks/room-glide.ts'), 'utf8')
     expect(glide).toMatch(/export function glideOn\([^)]*\): Animation\[\] \{\s*const from = shift \+ glideLeft\(glides\);\s*endGlides\(glides\);\s*return glideRows\(box, from\);/)

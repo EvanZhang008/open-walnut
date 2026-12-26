@@ -174,7 +174,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const sentInBox = useKeysBelow();
   // The greyed set, one copy for the list and its cards (ack-stay-store.tsx): his press draws its card first (`setPressed`), the list right after.
   const [model] = useState(() => staysModel({ key, m: (opts?.keep && keptStays.get(opts.keep)) || NO_STAYS }, opts?.keep ? keepAs(opts.keep) : undefined));
-  const { set: setHeld, press: setPressed, latest } = model;
+  const { set: setHeld, press: setPressed, latest, drawn } = model;
   const held = useSyncExternalStore(model.held.subscribe, model.held.get);
   // His answers the server did not take, by thread, in order: what a list that moved on after one goes back to (top-onward.tsx).
   const [refused, setRefused] = useState<readonly string[]>([]);
@@ -264,7 +264,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   }, [m.deadline, clearOn]);
   // His Clear all, and the Undo of it (stay-clear-all.ts): the list's one, for its cards' keys and for the Organize menu.
   // Each write of his says it is on its way (`pressOut`).
-  const { clear: listClear, pressOut } = useClearAll({ on: on && clearOn, listKey: key, m, latest, setModel: (f) => setHeld((h) => ({ key: h.key, m: f(h.m) })) });
+  const { clear: listClear, pressOut } = useClearAll({ on: on && clearOn, listKey: key, m, drawn, setModel: (f) => setHeld((h) => ({ key: h.key, m: f(h.m) })) });
   const clearCount = listClear?.n ?? 0, clearNow = listClear?.run;
   const clear = useMemo(() => (clearNow ? clearOf(clearCount, clearNow) : null), [clearCount, clearNow]);
 

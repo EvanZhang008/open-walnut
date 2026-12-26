@@ -10,7 +10,7 @@
  * It only lets go of what the page holds; the server had his presses already. So its Undo (`back`) puts
  * the same greyed cards and messages back where they stood and writes nothing.
  */
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { greysSome, type AckStays } from './ack-stay';
 import { backCount, clearPast, greyedCount, putBack } from './ack-stay-draw';
@@ -47,8 +47,8 @@ export interface ClearAll {
   pressOut: (id: string) => () => void;
 }
 
-/** `latest`: the model as drawn. `key`: the list; another one shown has nothing to put back. */
-export function useClearAll({ on, listKey, m, latest, setModel }: { on: boolean; listKey: string; m: AckStays; latest: RefObject<AckStays>; setModel: SetModel }): ClearAll {
+/** `drawn`: the model as the page last drew it, never a press made since. `key`: the list; another one shown has nothing to put back. */
+export function useClearAll({ on, listKey, m, drawn, setModel }: { on: boolean; listKey: string; m: AckStays; drawn: { readonly current: AckStays }; setModel: SetModel }): ClearAll {
   const [cleared, setCleared] = useState<{ key: string; m: AckStays } | null>(null);
   // His writes still on their way, by card (his press, his choice, his Undo, his Reopen): let go now, such a card would leave and come back.
   const out = useRef(new Map<string, number>());
@@ -78,7 +78,7 @@ export function useClearAll({ on, listKey, m, latest, setModel }: { on: boolean;
     setModel((now) => clearPast(now, new Set([...now.stays].filter(([id, s]) => seen.stays.get(id) !== s || c.next.stays.has(id)).map(([id]) => id))).next);
   }, [listKey]);
   const run = useLeanCallback((from?: HTMLElement): void => {
-    const seen = latest.current;
+    const seen = drawn.current;
     const writes = cardsWithWords(seen.stays.keys());
     const later = [...seen.stays].filter(([id, s]) => !writes.has(id) && (out.current.has(id) || s.pending)).map(([id]) => id);
     waits.current = later.length ? { ids: new Set(later), from, row: from?.closest<HTMLElement>(CLEAR_ROWS) ?? undefined } : null;

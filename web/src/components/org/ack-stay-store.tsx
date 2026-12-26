@@ -40,6 +40,8 @@ export interface StaysModel {
   cards: AckStaysStore;
   /** The set as it is now, for a handler. */
   latest: { readonly current: AckStays };
+  /** The set as the page last drew it, for an act on all he sees (his Clear all): a press made in the same turn is not on it yet. */
+  drawn: { readonly current: AckStays };
   /** Any change but his press: the cards and the list draw it in one commit. */
   set: (change: (h: StaysHeld) => StaysHeld) => void;
   /** His press: its card draws it in the frame after it, the list once that frame is painted. */
@@ -53,7 +55,9 @@ export interface StaysModel {
 /** A list's model, `first` its set at the start. Built here, so it holds no render of the list (useLeanCallback.ts).
  *  `kept`: told the set at his press, before any frame: a card taken down in that frame comes back greyed (AckStayOpts.keep). */
 export function staysModel(first: StaysHeld, kept?: (m: AckStays) => void): StaysModel {
-  let now = first;
+  let now = first, drawn = first.m;
+  // React draws a change told in this turn before a microtask asked for after it.
+  const noteDrawn = () => queueMicrotask(() => { drawn = now.m; });
   const cards = new Set<() => void>(), lists = new Set<() => void>();
   const tell = (whom: Set<() => void>) => { for (const fn of [...whom]) fn(); };
   const change = (f: (h: StaysHeld) => StaysHeld): boolean => {
@@ -61,6 +65,7 @@ export function staysModel(first: StaysHeld, kept?: (m: AckStays) => void): Stay
     if (next.key === now.key && next.m === now.m && next.left === now.left) return false;
     now = next;
     tell(cards);
+    noteDrawn();
     return true;
   };
   let acts: Array<() => void> | null = null;
@@ -74,6 +79,7 @@ export function staysModel(first: StaysHeld, kept?: (m: AckStays) => void): Stay
     held: { get: () => now, subscribe: listen(lists) },
     cards: { get: () => now.m, subscribe: listen(cards) },
     latest: { get current() { return now.m; } },
+    drawn: { get current() { return drawn; } },
     set: (f) => { if (change(f)) tell(lists); },
     press: (f) => { if (change(f)) { kept?.(now.m); soon(); } },
     afterPress: (act) => new Promise((done) => soon(() => done(act()))),
@@ -81,7 +87,7 @@ export function staysModel(first: StaysHeld, kept?: (m: AckStays) => void): Stay
       if (now !== from) return;
       const news = now.m !== to.m;
       now = to;
-      if (news) tell(cards);
+      if (news) { tell(cards); noteDrawn(); }
       if (again) tell(lists);
     },
   };

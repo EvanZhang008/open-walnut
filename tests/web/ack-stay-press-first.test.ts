@@ -65,6 +65,17 @@ describe('his press', () => {
   })
 })
 
+describe('what his Clear all reads', () => {
+  it('is the set as last drawn: a press made in the same turn is not on it, the next turn it is', async () => {
+    const m = model()
+    m.press((h) => ({ ...h, m: at(1) }))
+    expect(m.drawn.current.deadline).toBe(null)
+    await Promise.resolve()
+    expect(m.drawn.current.deadline, 'drawn on its card, before the list hears of it').toBe(1)
+    expect(seen).toEqual(['cards 1'])
+  })
+})
+
 describe('any other change', () => {
   it('is drawn by the cards and the list together', () => {
     const m = model()
