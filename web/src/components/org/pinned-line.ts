@@ -3,7 +3,7 @@
  * the line under the name, and the time beside it, go as he scrolls, as the messages do. They are in the head, which is
  * pinned whole, so how much of their row has gone is told to the head's CSS (`--line-gone`, thread-keys-below.css) and is
  * clipped off there: nothing is laid out anew, so nothing he reads moves. One scroll listener for every card, every head
- * read before any write. An item of By conversation pins its Request's title the same way: its first line stays, the lines under it go.
+ * read before any write. A Request's title is pinned the same way in every view: its first line stays, the lines under it go.
  */
 
 interface Pinned { card: HTMLElement; row: number; /** How far under its card's top the head stands before it is pinned. */ from: number }

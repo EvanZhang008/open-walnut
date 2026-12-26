@@ -274,38 +274,45 @@ export function FoldLate({ id, ground, late, fold }: { id: string; ground: RefOb
   return null;
 }
 
-/** The card, or the item of By conversation, each watched name stands on. */
-const cardOfName = new WeakMap<Element, HTMLElement>();
+/** What each watched name stands on; `own`: the card's own name, which the names of its Requests pin under. */
+const onOf = new WeakMap<Element, { box: HTMLElement; own: boolean }>();
 const ITEM = '.thread-time-item';
 let names: ResizeObserver | null = null;
-/** One watch for every card's name, every name read before any write: card by card, each write made the next read lay the page out again (2026-12-25, as box-last.tsx). */
+/** One watch for every pinned name, every name read before any write: card by card, each write made the next read lay the page out again (2026-12-25, as box-last.tsx). */
 const nameSizes = (): ResizeObserver => (names ??= new ResizeObserver((entries) => {
   const read = entries.map((e) => {
-    const head = e.target as HTMLElement, card = cardOfName.get(head), item = !!card?.matches(ITEM);
-    return { head, card, item, px: Math.floor(head.getBoundingClientRect().height), row: item ? linesUnder(head) : lineRow(head), from: item && head.parentElement === card ? parseFloat(getComputedStyle(card!).paddingTop) || 0 : 0 };
+    const head = e.target as HTMLElement, on = onOf.get(head), item = !!on?.box.matches(ITEM);
+    return { head, on, px: Math.floor(head.getBoundingClientRect().height), row: on?.own ? lineRow(head) : linesUnder(head), from: item ? parseFloat(getComputedStyle(on!.box).paddingTop) || 0 : 0 };
   });
-  // On a narrow list the row under the name goes as he scrolls: a Request's name pins under the name alone.
-  for (const { head, card, item, px, row, from } of read) if (card) {
-    if (!item) card.style.setProperty('--thread-head', `${px - row}px`);
-    letLineGo(head, item ? head.parentElement ?? card : card, row, from);
+  // On a narrow list the row under a card's name goes as he scrolls: a Request's name pins under the name alone. Under a Request's own first line, its lines go.
+  for (const { head, on, px, row, from } of read) if (on) {
+    if (on.own) on.box.style.setProperty('--thread-head', `${px - row}px`);
+    letLineGo(head, on.box, row, from);
   }
 }));
+function watchName(head: HTMLElement, box: HTMLElement, own: boolean): () => void {
+  const size = nameSizes();
+  onOf.set(head, { box, own });
+  size.observe(head);
+  return () => { size.unobserve(head); letLineGo(head, box, 0); if (own) box.style.removeProperty('--thread-head'); };
+}
 
 /**
  * Tells the card's CSS how tall its pinned name is (`--thread-head`), so a Request's title pins right under it. Told by the watch's
- * first answer, before the card's first paint. An item of By conversation has one pinned name: its Request's title, else its thread's.
+ * first answer, before the card's first paint. An item of By conversation pins its Request's title (usePinnedTitle), else its thread's name.
  */
 export function usePinnedName(ground: RefObject<HTMLElement | null>, on: boolean): void {
   useLayoutEffect(() => {
     if (!on || typeof ResizeObserver === 'undefined') return undefined;
-    const card = ground.current?.closest<HTMLElement>(`.org-thread, ${ITEM}`);
-    const head = card?.querySelector<HTMLElement>(card.matches(ITEM) ? PINNED_IN_ITEM : ':scope > .org-thread-head, :scope > .ask-card > .ask-card-question');
-    if (!card || !head) return undefined;
-    const size = nameSizes();
-    cardOfName.set(head, card);
-    size.observe(head);
-    return () => { size.unobserve(head); letLineGo(head, card, 0); card.style.removeProperty('--thread-head'); };
+    const card = ground.current?.closest<HTMLElement>(`.org-thread, ${ITEM}`), item = !!card?.matches(ITEM);
+    const head = card?.querySelector<HTMLElement>(item ? ':scope:not(:has(.org-request-asks)) > .thread-time-head' : ':scope > .org-thread-head, :scope > .ask-card > .ask-card-question');
+    return card && head ? watchName(head, card, !item) : undefined;
   }, [ground, on]);
 }
-/** The one pinned name of an item (thread-time.css pins the same). */
-const PINNED_IN_ITEM = `.org-request-title:has(.org-request-asks), :scope:not(:has(.org-request-asks)) > .thread-time-head`;
+/** A Request's title, pinned in every view the same way: its first line stays while its words are read, the lines under it go. */
+export function usePinnedTitle(title: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    const head = title.current, box = head?.parentElement;
+    return head && box && typeof ResizeObserver !== 'undefined' ? watchName(head, box, false) : undefined;
+  }, [title]);
+}

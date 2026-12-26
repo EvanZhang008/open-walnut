@@ -38,8 +38,7 @@
 .thread-time-item .org-request-title:has(.org-request-asks), .thread-time-item:not(.is-line, :has(.org-request-asks)) > .thread-time-head {
   position: sticky; top: var(--head-top); z-index: var(--over-words, 2); background: var(--item-ground); box-shadow: 0 -6px 0 var(--item-ground); clip-path: inset(-6px -16px var(--line-gone, 0px));
 }
-.thread-time-item [data-one-line] { box-sizing: border-box; min-height: var(--name-full); }
-.thread-time-item .org-request-title[data-one-line] :is(.org-request-head, .wn-disclosure-label), .thread-time-item [data-one-line] > .thread-time-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.thread-time-item [data-one-line] > .thread-time-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .thread-time-item .org-request-title:not(:has(.org-request-asks)) { position: static; }
 .thread-time-item .org-request-response:is([data-needs-him], :has(> .org-request-foot .thread-ack-stay-label)) > .org-request-words { margin-bottom: -96px; }
 .thread-time-item .org-request-response:is([data-needs-him], :has(> .org-request-foot .thread-ack-stay-label)) > .org-request-foot {

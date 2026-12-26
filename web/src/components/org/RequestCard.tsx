@@ -24,7 +24,7 @@ import { MESSAGE_KEYS } from './message-keys';
 import { EachResponse } from './EachResponse';
 import { asksNow } from './decision-ended';
 import { eachOf, eachWord, type Each } from './request-each';
-import { RunFold, requestLine, runName, useLine, type Did } from './request-folds';
+import { RunFold, requestLine, runName, useLine, usePinnedTitle, type Did } from './request-folds';
 import type { RequestHead } from './request-runs';
 import { answeredWith } from './request-stored-words';
 import { justCleared } from './ack-stay-release';
@@ -148,6 +148,8 @@ export function RequestRow({ rests, done, ...card }: RequestRowProps) {
 
 export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave, tasks, status, grey: isGrey, readWith, words, onShow, reply: to, snooze, fold, opened, late }: RequestCardProps) {
   const beside = useChatBeside();
+  const titleRef = useRef<HTMLDivElement>(null);
+  usePinnedTitle(titleRef);
   const last = run[run.length - 1]!.b;
   // What its one Acknowledge reads: every Response he has not read, as each is drawn.
   const reads = run.flatMap(({ b, earlier }) => (!earlier && b.ack ? [b] : []));
@@ -220,7 +222,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   return (
     <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} data-late={late} data-opened={opened ? '' : undefined} data-merged-from={fromThreads(run.map((x) => x.b))} {...(grey ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open || left.length ? {} : { ...stay.attrs })}>
       <AtPressRoot scope={ENTRY_ROWS}>
-        <div className="org-request-title" data-open={fold ? '' : undefined}>
+        <div ref={titleRef} className="org-request-title" data-open={fold ? '' : undefined}>
           {fold
             ? <FoldName open turn={fold} h={h} his={hisOwn} says={says} />
             : <><h4 className="org-request-head"><Name h={h} his={hisOwn} /></h4><span className="org-request-state" data-needs={needs ? '' : undefined} data-testid="org-request-state">{needs ? eachWord('read') : says}</span></>}

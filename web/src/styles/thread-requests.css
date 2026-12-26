@@ -9,6 +9,7 @@
      ... Acknowledged · 3
 
    What he is done with is one line in its place (request-folds.tsx). Red is a message that needs him, and nothing else. */
+:is(.org-thread, .thread-time-item) { --name-leaves: 140px; }
 .org-thread { --request-edge: 18px; --thread-head: 44px; }
 .org-thread-boxes-ground.is-requests { border-top: 0; padding-top: 2px; }
 .org-thread-boxes-ground.is-requests > .org-thread-boxes { gap: 12px; }
@@ -18,8 +19,15 @@
 .org-request-title {
   position: sticky; top: calc(var(--head-top, 0px) + var(--thread-head)); z-index: var(--over-words, 2);
   display: flex; align-items: flex-start; gap: 12px; padding: 12px var(--request-edge) 6px; background: inherit;
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  border-radius: var(--radius-md) var(--radius-md) 0 0; clip-path: inset(-6px -16px var(--line-gone, 0px));
 }
+/* Pinned, it is its first line, the lines under it gone as he scrolls (components/org/pinned-line.ts). */
+:is(.org-request-title, .thread-time-head)[data-one-line] { box-sizing: border-box; min-height: var(--name-full); }
+.org-request-title[data-one-line] :is(.org-request-head, .wn-disclosure-label) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* It leaves with the last line of its words: over the rows of keys under them it named nothing he could still read (2026-12-26). A pinned
+   thing stops where its own margin meets its box's end; the row after it gives the margin back, so nothing stands elsewhere. */
+.org-thread-box > .org-request-title:not(:last-child) { margin-bottom: var(--name-leaves); }
+.org-thread-box > .org-request-title + * { margin-top: calc(-1 * var(--name-leaves)); }
 .org-thread-box.is-request { background-color: var(--card-bg); }
 .org-request-head { margin: 0; flex: 1; min-width: 0; font-size: var(--font-size-lg); line-height: 22px; font-weight: 650; color: var(--fg); overflow-wrap: anywhere; }
 /* The word beside it comes and goes; its room does not, so the name never wraps anew. */
