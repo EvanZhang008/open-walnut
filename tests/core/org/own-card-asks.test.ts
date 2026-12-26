@@ -16,7 +16,9 @@ import { __resetOwnCardAsks, askAgainBesideOwnCard } from '../../../src/core/org
 import { keepAskOnThread } from '../../../src/core/org/thread-report-ask.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
-import { fileThreadMessage, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
+import { fileThreadMessage, openNodeThread, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
+import { replyOnThread } from '../../../src/core/org/thread-reply.js'
+import { refuseSameAsk } from '../../../src/core/same-ask-tree.js'
 import { readStatusReport } from '../../../src/core/session-hooks/builtins.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { setTaskReport } from '../../../src/core/sessions/report-set.js'
@@ -152,6 +154,59 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await up({ ask: AGAIN }); await derive()
     expect((await threads()).filter((t) => t.state === 'needs' || t.reportAsk).map((t) => t.id)).toEqual([U])
     expect((await task()).status_report.ask).toBeUndefined()
+  })
+
+  /** A second thread of his, and the write that puts another decision on it. */
+  const second = async () => {
+    const U = (await fileThreadMessage(id, { text: 'And the gate?', via: 'chat', at: new Date(Date.now() + 5).toISOString(), newThread: true } as Any)).thread.id
+    const up = (more: Any = {}) => patchThread(id, U, { state: 'needs', ask: CARD, reply: 'Larch is cheaper, oak lasts. Once you pick, I order the posts.', options: OPTIONS.map((label) => ({ label })), ...KIND, ...more } as Any, `task:${id}` as Any).then(() => 'written', (e: Any) => e.code as string)
+    return { U, up }
+  }
+
+  // 2026-12-26: he had answered the report's question on its card, the task had not read it yet, and every other decision
+  // of the task was refused as beside a question he was still asked.
+  it('a question he answered on its card asks him no more, read by the task or not: another decision goes up at every door', async () => {
+    await report(OTHER); await derive()
+    const place = (await threads()).find((t) => t.reportAsk)!
+    const { U, up } = await second()
+    expect(await up()).toBe('same_ask')
+    await replyOnThread({ viewer: id, node: id, threadId: place.id, text: 'Yes, two bags.', by: 'human', at: new Date(Date.now() + 10).toISOString() } as Any)
+    expect(await up()).toBe('written')
+    const made = await openNodeThread(id, { title: 'Paint or oil for the gate?', text: 'Paint lasts longer, oil is quicker.', from: 'task', state: 'needs', options: OPTIONS.map((label) => ({ label })), ...KIND } as Any, `task:${id}` as Any)
+    expect((await threads()).filter((t) => t.state === 'needs').map((t) => t.id).sort()).toEqual([U, made.id].sort())
+    for (const what of ['letter', 'choice'] as const) {
+      await expect(refuseSameAsk(id, 'Which lock for the gate?', what)).resolves.toBeUndefined()
+      // The words he just answered are not sent him again: the task is told where his answer is.
+      const again = await refuseSameAsk(id, OTHER, what).catch((e: Any) => e)
+      expect(again?.code).toBe('same_ask')
+      for (const says of [place.id, 'already answered', 'thread_get', 'same_ask_reason']) expect(again.message).toContain(says)
+      await expect(refuseSameAsk(id, OTHER, what, { same_ask_reason: 'this grit is for the drive' })).resolves.toBeUndefined()
+    }
+  })
+
+  it('asked again after his answer, the same question waits on him: another decision beside it is asked back', async () => {
+    await report(OTHER); await derive()
+    const place = (await threads()).find((t) => t.reportAsk)!, asked = (await task()).status_report
+    const { up } = await second()
+    const after = (ms: number) => new Date(Date.parse(asked.at) + ms).toISOString()
+    await replyOnThread({ viewer: id, node: id, threadId: place.id, text: 'Yes, two bags.', by: 'human', at: after(10) } as Any)
+    await updateTaskRaw(id, (t: Any) => ({ status_report: { ...t.status_report, at: after(20) } } as Any), { push: false }); await derive()
+    const now = (await task()).status_report
+    expect([now.ask_id, now.at > asked.at]).toEqual([asked.ask_id, true])
+    expect(await up()).toBe('same_ask')
+  })
+
+  it('said to be another decision once, the card is not refused again when its words change', async () => {
+    await report(OTHER); await derive()
+    const { U, up } = await second()
+    expect(await up({ same_ask_reason: 'the wood is not the grit' })).toBe('written')
+    expect(await up({ reply: 'Larch is cheaper, oak lasts twenty years. Once you pick, I order the posts.' })).toBe('written')
+    await patchThread(id, U, { state: 'working', reply: 'Asking the yard for prices.' } as Any, `task:${id}` as Any)
+    expect(await up({ reply: 'Larch is 40, oak is 90. Once you pick, I order the posts.' })).toBe('written')
+    // Another question of its own since: nothing was said of the card beside that one.
+    await patchThread(id, U, { state: 'working', reply: 'Asking the yard again.' } as Any, `task:${id}` as Any)
+    await report('Which day should the yard deliver?'); await derive()
+    expect(await up({ reply: 'Larch is 45, oak is 95. Once you pick, I order the posts.' })).toBe('same_ask')
   })
 
   it('a card line of a reply is written, and that turn\'s end asks', async () => {

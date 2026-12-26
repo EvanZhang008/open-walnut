@@ -326,11 +326,12 @@ export async function refuseSameAsk(
   // that ask again in a second place, whatever its words (2026-11-30: a task asked for a sign-in code
   // on its Needs you, then sent a decision letter for it while he was away; he read it twice).
   // A Board choice about a task that asks the same on its own Needs you, in the same words, likewise.
-  const shown = (what === 'letter' || what === 'choice') && self ? ownShownAsk(self, { personAt: await personInputAtOf(self) }) : null;
-  const own = shown && (what === 'letter' || sameAskText(text, shown)) ? shown : null;
+  const shown = (what === 'letter' || what === 'choice') && self ? await ownAskNow(self) : null;
+  // Answered on its card and not read yet: another decision goes out, the same words again do not.
+  const own = shown && ((what === 'letter' && !shown.answeredOn) || sameAskText(text, shown.ask)) ? shown.ask : null;
   if (own) {
-    log.task.info('same-ask: refused, its own status asks the user', { taskId, what });
-    throw new SameAskError(ownAskMessage(own, what), { taskId, title: self!.title, ask: own, where: 'status', relation: 'elsewhere' });
+    log.task.info('same-ask: refused, its own status asks the user', { taskId, what, answeredOn: shown?.answeredOn });
+    throw new SameAskError(ownAskMessage(own, what, taskId, shown?.answeredOn), { taskId, title: self!.title, ask: own, where: 'status', relation: 'elsewhere' });
   }
   // Answered already for the user by a lead, VP or Main: the whole ask, or one part of it again.
   const answers = answersOf(self);
@@ -382,6 +383,20 @@ export function ownShownAsk(
   if (opts.personAt && Date.parse(opts.personAt) >= at) return null;
   if (answerFor(answersOf(self), r.ask, opts.nowMs ?? Date.now())) return null;
   return r.ask;
+}
+
+/**
+ * What `self` asks him at this moment (ownShownAsk), or null. `answeredOn`: the card that holds it, when he answered it there
+ * and the task has yet to read him: it waits on him no more, so no other decision is refused beside it (2026-12-26: each was).
+ */
+export async function ownAskNow(self: Task): Promise<{ ask: string; answeredOn?: string } | null> {
+  const ask = ownShownAsk(self, { personAt: await personInputAtOf(self) }), report = self.status_report;
+  if (!ask) return null;
+  if (!report?.ask_id) return { ask };
+  const [{ readThreads }, { repliedSinceAsk }] = await Promise.all([import('./org/threads-store.js'), import('./org/ask-threads.js')]);
+  const { threads } = await readThreads(self.id).catch(() => ({ threads: [] }));
+  const card = threads.find((t) => t.reportAsk?.id === report.ask_id && repliedSinceAsk(t, report.at));
+  return card ? { ask, answeredOn: card.id } : { ask };
 }
 
 /** Whether `text` (with its decision) is the ask the task's own report already holds, written again. */

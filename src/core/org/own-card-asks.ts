@@ -42,10 +42,10 @@ const cut = (s: string, max: number): string => { const w = s.replace(/\s+/g, ' 
 const named = (cards: readonly OwnCard[]): string => cards.slice(0, 5).map((c) => `${c.id} "${cut(c.title, 80)}" asks "${cut(c.ask, 160)}"`).join('; ');
 const ONCE = 'He sees one decision once: put twice, he answers one and the other goes on waiting.';
 
-/** What the cards ask that a task was asked about already, by task: its question that still stands is not asked about them again. A restart forgets them: asked once more. */
-const told = new Map<string, Set<string>>();
-const tell = (taskId: string, cards: readonly Pick<OwnCard, 'ask'>[]): void => {
-  told.set(taskId, new Set([...(told.get(taskId) ?? []), ...cards.map((c) => askKey(c.ask))]));
+/** What the cards ask that a task was asked about already, by task, each with its own question they were told apart from: not asked about them again while that stands. A restart forgets them: asked once more. */
+const told = new Map<string, Map<string, string>>();
+const tell = (taskId: string, cards: readonly Pick<OwnCard, 'ask'>[], own: string | undefined): void => {
+  told.set(taskId, new Map([...(told.get(taskId) ?? []), ...cards.map((c) => [askKey(c.ask), askKey(own)] as const)]));
   if (told.size > 500) told.delete(told.keys().next().value!);
 };
 /** `report` asks what `prev` asked, and its writer said of each of these cards that they are another decision. */
@@ -59,14 +59,17 @@ async function besideNow(taskId: string, report: StatusReport): Promise<{ cards:
   const task = await getTask(taskId).catch(() => null);
   if (!task) return { cards: [], prev: null };
   const prev = task.status_report ?? null, cards = ownCardsBeside(task, (await readThreads(taskId)).threads, report);
-  return { cards: settled(taskId, cards, report, prev) ? [] : cards, prev };
+  if (!cards.length || !settled(taskId, cards, report, prev)) return { cards, prev };
+  // The same question in new words: what was said of these cards holds for them too.
+  tell(taskId, cards, report.ask);
+  return { cards: [], prev };
 }
 
 /** The report door: why `report` is not stored yet, or null. `input`: what the caller sent (same_ask_reason: another decision). */
 export async function refuseBesideOwnCard(taskId: string, report: StatusReport, input: { same_ask_reason?: unknown } | null | undefined): Promise<string | null> {
   const { cards } = await besideNow(taskId, report);
   if (!cards.length) return null;
-  if (sameAskReasonOf(input)) { tell(taskId, cards); return null; }
+  if (sameAskReasonOf(input)) { tell(taskId, cards, report.ask); return null; }
   log.task.info('own card asks: the report asks beside a card of the task that waits on him, asked back', { taskId, cards: cards.map((c) => c.id) });
   return `Not put on the user: ${cards.length > 1 ? 'cards of this task already wait' : 'a card of this task already waits'} on his decision: ${named(cards)}. ${ONCE} `
     + `The same decision: send this again with same_as "${cards[0]!.id}"${cards.length > 1 ? ' (the card that asks it)' : ''}, and it stays on that card alone. `
@@ -97,8 +100,8 @@ export async function askAgainBesideOwnCard<R extends StatusReport>(o: {
     // Its word on these cards counts though its answer left the question out or cut it short: that is then the one it asked first.
     const { card, apart } = sameWordAlone(heard, read, cards.map((c) => c.id));
     if (card) return { report: { ...o.report, same_as: card } };
-    if (apart === 'different' || (apart && unsaidAsk(read))) tell(o.taskId, cards);
-    else if (read) { if (asksOwn(read)) tell(o.taskId, cards); return { report: read, lines: heard }; }
+    if (apart === 'different' || (apart && unsaidAsk(read))) tell(o.taskId, cards, o.report.ask);
+    else if (read) { if (asksOwn(read)) tell(o.taskId, cards, read.ask); return { report: read, lines: heard }; }
     return keep;
   } catch (err) {
     log.session.debug('own card asks: the turn-end check failed, the answer is kept', { taskId: o.taskId, error: err instanceof Error ? err.message : String(err) });
@@ -109,19 +112,23 @@ export async function askAgainBesideOwnCard<R extends StatusReport>(o: {
 /**
  * The other order: a card (`card`, as the write would leave it) put before him by an op while the task's report asks him
  * already. Why it is not written yet, or null: the report asks nothing, the card is known to ask it (it takes the question
- * then: askNowOnThread), it names the question's own card as replaced, or the call says how they differ.
+ * then: askNowOnThread), it names the question's own card as replaced, or the task said how they differ, in this call or before.
  */
 export async function refuseBesideOwnAsk(
   taskId: string, card: OrgThread, input: { same_ask_reason?: unknown; supersedes?: unknown },
 ): Promise<string | null> {
   if (!(await replyTagOn())) return null;
-  const [{ getTask }, { ownShownAsk, personInputAtOf }, { readThreads }] = await Promise.all([import('../task-manager.js'), import('../same-ask-tree.js'), import('./threads-store.js')]);
+  const [{ getTask }, { ownAskNow }, { readThreads }] = await Promise.all([import('../task-manager.js'), import('../same-ask-tree.js'), import('./threads-store.js')]);
   const task = await getTask(taskId).catch(() => null), report = task?.status_report;
-  if (!task || !asksOwn(report) || !ownShownAsk(task, { personAt: await personInputAtOf(task) })) return null;
+  if (!task || !asksOwn(report)) return null;
+  const now = await ownAskNow(task);
+  if (!now || now.answeredOn) return null;
   if (needsThreadOf([card], reportWords(report, report.ask_id))) return null;
   const place = (await readThreads(taskId)).threads.find((t) => t.reportAsk?.id === report.ask_id && !t.closed && !t.movedTo);
   if (place && Array.isArray(input.supersedes) && input.supersedes.includes(place.id)) return null;
-  if (sameAskReasonOf(input)) { tell(taskId, [{ ask: threadWords(card).ask ?? '' }]); return null; }
+  const asks = threadWords(card).ask ?? '';
+  if (sameAskReasonOf(input)) { tell(taskId, [{ ask: asks }], report.ask); return null; }
+  if (asks && told.get(taskId)?.get(askKey(asks)) === askKey(report.ask)) return null;
   log.task.info('own card asks: a card asks beside the task\'s own question, asked back', { taskId, threadId: card.id, place: place?.id });
   return `Not handed to the user: your own status already asks him "${cut(report.ask ?? '', 200)}"${place ? ` (on ${place.id === card.id ? 'this very card' : `the card ${place.id}`})` : ''}. ${ONCE} `
     + 'The same decision: leave it there and give this thread no decision; to have it on this card instead, first set your status to working (task_report_set), then send this again. '

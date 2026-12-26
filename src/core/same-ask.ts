@@ -790,9 +790,14 @@ export function answeredAskMessage(answer: AskAnswer, what: AskOutlet): string {
     + `Act on that answer. If it leaves a different decision open, ask that one in its own words, or pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why it is not answered.`;
 }
 
-/** The refusal's words for a decision letter that asks again what the task's own Needs you asks. */
-export function ownAskMessage(ownAsk: string, what: AskOutlet): string {
+/** The refusal's words for a decision letter that asks again what the task's own Needs you asks. `answeredOn`: the card he answered it on, not read yet. */
+export function ownAskMessage(ownAsk: string, what: AskOutlet, taskId?: string, answeredOn?: string): string {
   const asks = `"${ownAsk.replace(/\s+/g, ' ').slice(0, 200)}"`;
+  if (answeredOn) {
+    return `${outletVerb(what)}: the user already answered this on the card ${answeredOn}: ${asks}. `
+      + `Read his answer there first (thread_get {"id":"${answeredOn}","task":"${taskId}"}) and act on it. `
+      + `If it really is a separate decision, pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why.`;
+  }
   if (what === 'choice') {
     return `${outletVerb(what)}: the task it is about already asks the user this on his Needs you: ${asks}. `
       + 'Leave the choice off the Board and name that task there instead (<walnut-task>); its answer reaches you through that task. '
