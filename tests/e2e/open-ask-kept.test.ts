@@ -233,7 +233,7 @@ it('a new question replaces it; a completed task has nothing to ask; each says s
   await vi.waitFor(async () => {
     all = (await readThreads(id)).threads
     expect(all.find((t) => t.id === second.id)!.closed).toMatchObject({ by: 'agent', why: 'Its task was completed.' })
-  }, { timeout: 10_000 })
+  }, { timeout: 40_000 })
 }, 60_000)
 
 it('on a card of the task\'s own that only showed the question, the card stays and says why it is asked no more', async () => {

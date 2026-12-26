@@ -12,8 +12,7 @@
  */
 import { workReportOf } from '../turn-said.js';
 import type { Task } from '../types.js';
-import { reportIsCurrent } from '../user-status.js';
-import { workStatusOf } from '../user-status.js';
+import { reportIsCurrent, workStatusOf } from '../user-status.js';
 
 /** What a task armed for itself: its trigger's fire (through this server or its host) and its wait_until clock. */
 const OWN_WAKES: ReadonlySet<string> = new Set(['routine-trigger', 'trigger-host-delivery', 'wait-until']);

@@ -1285,13 +1285,18 @@ export function statusOf(
 
 /**
  * Where the work stands on a task whose question outlived its report (turn-said.ts), for its lead: the status of what that
- * report said, in the phase that report alone moves it to (the question put it on Needs you, where every wait reads as his),
- * without his threads (the question's own card is one). Null when the status itself says it.
+ * report said, in the phase the task would be in with no question (the question put it on Needs you, where every wait reads
+ * as his): the one that report moves it to, else the one its turn's end left. That is handed back, but In Progress while
+ * work of its own runs on (phase.ts session:result, turn-end-edge.ts turnEndWorkContinues). Without his threads: the
+ * question's own card is one. Null when the status itself says it.
+ * Known gap: a worker parked on its watch or schedule loses that park to the question, so once it says done its lead is
+ * asked to look at it, where its twin with no question waits for the next run.
  */
 function workBesideAsk(task: Task, { input, status }: { input: UserStatusInput; status: UserStatus }, facts: StatusFacts, childrenOf: ChildrenOf, nowMs: number): WorkStatus | null {
   const report = workReportOf(input.report);
   if (!report || report === input.report || status.state === 'done') return null;
-  const phase = (input.markedByPerson ? null : phaseForReport(report, task, input.processStatus === 'idle', !!input.triggers?.length)) ?? input.phase;
+  const moved = input.markedByPerson ? input.phase : phaseForReport(report, task, input.processStatus === 'idle', !!input.triggers?.length);
+  const phase = moved ?? (input.outliving?.length ? 'IN_PROGRESS' : input.phase);
   const said: UserStatusInput = { ...input, report, phase, threads: null };
   const { state, kind, waitingOn, stoppedBy } = withWorkers(task, deriveUserStatus(said, nowMs), said, facts, childrenOf, nowMs);
   if (state === 'needs' || (state === status.state && kind === status.kind)) return null;

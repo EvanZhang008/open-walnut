@@ -34,9 +34,8 @@ import { log } from '../../logging/index.js';
 import { leaderPermitActive, onceOutwardDoorsOpened, outwardDoorRefusal } from '../leader/switch/doors.js';
 import { workReportOf } from '../turn-said.js';
 import type { Task } from '../types.js';
-import { workStatusOf } from '../user-status.js';
 import { ownTurnSettled } from './own-turns.js';
-import { reportIsCurrent } from '../user-status.js';
+import { reportIsCurrent, workStatusOf } from '../user-status.js';
 
 const SUBSCRIBER = 'org-lead-waits';
 const SETTLE_MS = 60_000;

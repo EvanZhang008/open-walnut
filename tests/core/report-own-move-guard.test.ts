@@ -25,6 +25,7 @@ const SITES: Record<string, { moves: number; why: string }> = {
   'src/core/sessions/report-phase.ts': { moves: 1, why: 'a turn end\'s own report moves its task (applyReportPhase), at once or at start' },
   'src/core/sessions/report-set.ts': { moves: 1, why: 'a report set by a call (task_report_set, task_update, a person) moves its task' },
   'src/core/phase.ts': { moves: 0, why: 'standingRoutineWaits only asks what the last report would park; the park is Walnut\'s, at the reap of an idle session, long after that turn' },
+  'src/core/user-status-sync.ts': { moves: 0, why: 'workBesideAsk only asks where the report alone would put a task with a question open, to read its work there; it writes no phase' },
 }
 
 /** The calls in `text` that write a phase, printed without comments. */
