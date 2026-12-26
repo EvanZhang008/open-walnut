@@ -35,21 +35,33 @@ function asHeRead(t: OrgThread, at: string | undefined): OrgThread {
   return heldOn(t, { id: ask.id, ask: ask.ask ?? '', ...(ask.options?.length ? { options: ask.options.map((label, i) => ({ id: `o${i + 1}`, label })) } : {}) }, ask.at);
 }
 
+const sameReply = (a: ThreadReply, b: ThreadReply): boolean => (a.id && b.id ? a.id === b.id : a.name === b.name && a.at === b.at && a.kind === b.kind);
+
+/** The decisions the status rule says wait on `t`, read as it is: when each was asked, the reply it is, and all its words. */
+function decisionsOn(t: OrgThread): { asked: string[]; replies: ThreadReply[]; said: DecisionSaid[] } {
+  const items = statusItemsOf(t as unknown as Status5Thread).filter((x) => x.item.author === 'node' && x.item.decision);
+  const replies = items.flatMap((x) => (x.reply ? [x.reply.r] : []));
+  const { needsAt, heldAsk } = t as { needsAt?: string; heldAsk?: { at?: string } };
+  return {
+    asked: items.map((x) => x.reply?.r.at ?? heldAsk?.at ?? needsAt ?? ''),
+    replies,
+    said: replies.length ? decisionsSaid(t as never).filter((d) => replies.some((r) => sameReply(r, d.reply))) : [],
+  };
+}
+
 /** The decisions that wait on him on `t`; `at`: his message judged (its own words are no answer to them yet). Pure. */
 export function waitingDecisions(t: OrgThread, at?: string): WaitingDecisions {
   const read = asHeRead(t, at);
-  const items = statusItemsOf(read as unknown as Status5Thread).filter((x) => x.item.author === 'node' && x.item.decision);
-  if (!items.length) return { asked: [], says: () => false, is: () => false };
-  const same = (a: ThreadReply, b: ThreadReply): boolean => (a.id && b.id ? a.id === b.id : a.name === b.name && a.at === b.at && a.kind === b.kind);
-  const replies = items.flatMap((x) => (x.reply ? [x.reply.r] : []));
-  const said: DecisionSaid[] = decisionsSaid(read as never).filter((d) => replies.some((r) => same(r, d.reply)));
+  // The task's question read onto the card stands over the card's own decision, which waits on him just the same: both readings count.
+  const on = (read === t ? [t] : [read, t]).map(decisionsOn);
+  const asked = on.flatMap((x) => x.asked), replies = on.flatMap((x) => x.replies), said = on.flatMap((x) => x.said);
+  if (!asked.length) return { asked, says: () => false, is: () => false };
   // The first post (and a summary written with it) of a thread that holds the letter, the Board choice or the question it was opened for.
   const post = heldAskSeen(read as never);
-  const { needsAt, heldAsk } = read as { needsAt?: string; heldAsk?: { at?: string } };
   return {
-    asked: items.map((x) => x.reply?.r.at ?? heldAsk?.at ?? needsAt ?? ''),
+    asked,
     says: (id, when, text) => post.some((p) => p.id === id && p.at === when)
       || said.some((d) => inDecision(text, id === 'opener' || id === 'description' ? [] : exchangesOf(t).find((x) => x.messages.some((m) => m.id === id))?.messages ?? [{ id }], d)),
-    is: (r) => replies.some((x) => same(x, r)) || (post.length > 0 && isOpenerCopy(r)),
+    is: (r) => replies.some((x) => sameReply(x, r)) || (post.length > 0 && isOpenerCopy(r)),
   };
 }

@@ -234,6 +234,25 @@ describe.each([
     expect(await read(id)).toEqual(t)
   })
 
+  it.each([['unread', false], ['acknowledged before', true]] as const)('two decisions on one card, the task\'s and its own, the answers there %s: neither is read or answered', async (_what, acked) => {
+    const q1 = await say('Where does the compost bin go?', 50)
+    const id = q1.thread.id
+    await answer(q1.message.id, BIN, 45)
+    const q2 = await say('And the leaf cage?', 40, id)
+    await answer(q2.message.id, CAGE, 29)
+    if (acked) for (const m of [q1, q2]) { then(25); await store.patchThread(NODE, id, { ack_answer: m.message.id } as never, 'human') }
+    await taskAsks(id, 20)
+    then(10)
+    await decide(id)
+    const his = await say('What does each cost?', 5, id)
+    const before = await read(id)
+    expect([before.reportAsk?.id, before.state, decides(before)]).toEqual(['ask-gate01', 'working', ['Oak or larch for the cage?']])
+    expect(await seen(id, his.message.id)).toEqual(acked ? [{ thread: id, why: 'decides' }] : [])
+    const t = await read(id)
+    if (acked) expect(t).toEqual(before)
+    expect([acts(t), t.entriesRead, t.reportAsk, decides(t)]).toEqual([[[BIN, acked ? 'ack' : null], [CAGE, acked ? 'ack' : 'reply'], ['Oak or larch for the cage?', null]], before.entriesRead, before.reportAsk, decides(before)])
+  })
+
   it('a letter that waits on the card: the answer beside it is read, the letter is neither read nor answered', async () => {
     const { id, his } = await goesOn()
     const letter = { id: 'lt-aaaaaa000001', task: NODE, subject: 'Order the oak for the cage?', options: [{ id: 'y', label: 'Order it' }, { id: 'n', label: 'Not yet' }], createdAt: ago(10) }
