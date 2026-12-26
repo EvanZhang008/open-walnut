@@ -166,7 +166,9 @@ enum OrgThreadItems {
             if let m = x.message { his.append(m); continue }
             let working = x.reply?.onlyTells == true
             // Progress says nothing for him, and his question still waits for what comes after it.
-            let lines = working && x.id != newest ? [] : said(&his, before: x)
+            let (lines, passed) = working && x.id != newest ? ([], []) : said(&his, before: x, on: t)
+            // Asked before these and answered past, with no reply of its own: never in another question's box.
+            out.earlier += waiting(passed, [], on: t)
             let unread = !closed && (x.status == "read" || x.status == "wait")
             var b = OrgThreadBoxes.Box(key: lines.first?.id ?? x.id, kind: kind(x.reply), messages: lines,
                                        text: x.reply?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? question, at: x.at, asked: lines.first?.at)
@@ -190,9 +192,10 @@ enum OrgThreadItems {
             // folds that behind Earlier, where the phone draws no key).
             if b.ack != nil || x.id == newest || x.id == newestWords { out.open.append(b) } else { out.earlier.append(b) }
         }
-        if var b = waiting(his, sending, on: t) {
-            b.picked = picks.intersection(his.map(\.id))
-            out.open.append(b)
+        out.open += waiting(his, sending, on: t).map { b in
+            var b = b
+            b.picked = picks.intersection(b.messages.map(\.id))
+            return b
         }
         if decides, out.decision == nil {
             var b = OrgThreadBoxes.Box(key: OrgAckStay.decisionBox, kind: .decision, messages: [], text: question, at: t.replyAt ?? "")
@@ -212,15 +215,32 @@ enum OrgThreadItems {
         return out
     }
 
-    /// His lines nothing came after, `his` and those on their way, as one box; nil: he said none. Pure.
-    static func waiting(_ his: [OrgThreadMessage], _ sending: [OrgThreadSent], on t: OrgThread) -> OrgThreadBoxes.Box? {
-        let all = his + sending.compactMap(\.message)
-        guard let first = all.first, let last = all.last else { return nil }
-        var b = OrgThreadBoxes.Box(key: first.id, kind: .waiting, messages: all, text: nil, at: last.at, asked: first.at)
-        b.named = .init(re: (his.last ?? last).id, reply: nil)
-        b.waits = t.closed == nil && all.contains { $0.reactsTo == nil && OrgThreadEntries.toldWaits(t, $0) }
-        b.sending = sending.map(\.stage).min { $0.rawValue < $1.rawValue }
-        return b
+    /// Whether his line `m` goes on in the box of `lines`, the ones right before it: one he typed in no box, or in
+    /// theirs, of the same request. What he writes under another question is a question of its own, whatever stands
+    /// before it (server same-question.ts joinsAfter). 2026-12-26: his Reply on an answered question stood in the box
+    /// of the next one, which had no answer yet, under its time and its one "No reply yet". Pure.
+    static func together(_ lines: some BidirectionalCollection<OrgThreadMessage>, _ m: OrgThreadMessage) -> Bool {
+        if let re = m.re, !lines.contains(where: { $0.id == re || ($0.re == re && $0.replyTo == m.replyTo) }) { return false }
+        if m.reactsTo != nil { return true }
+        guard let req = m.req, let before = lines.last(where: { $0.req != nil }) else { return true }
+        return before.req == req && before.reqNode == m.reqNode
+    }
+
+    /// His lines nothing came after, `his` and those on their way, one box for each question (`together`). Pure.
+    static func waiting(_ his: [OrgThreadMessage], _ sending: [OrgThreadSent], on t: OrgThread) -> [OrgThreadBoxes.Box] {
+        var runs: [[OrgThreadMessage]] = []
+        for m in his + sending.compactMap(\.message) {
+            if let last = runs.last, together(last, m) { runs[runs.count - 1].append(m) } else { runs.append([m]) }
+        }
+        return runs.map { lines in
+            let own = sending.filter { s in lines.contains { $0.id == s.message?.id } }
+            let filed = lines.last { m in !own.contains { $0.message?.id == m.id } }
+            var b = OrgThreadBoxes.Box(key: lines[0].id, kind: .waiting, messages: lines, text: nil, at: lines.last!.at, asked: lines[0].at)
+            b.named = .init(re: (filed ?? lines.last!).id, reply: nil)
+            b.waits = t.closed == nil && lines.contains { $0.reactsTo == nil && OrgThreadEntries.toldWaits(t, $0) }
+            b.sending = own.map(\.stage).min { $0.rawValue < $1.rawValue }
+            return b
+        }
     }
 
     /// What he did on the node's message `r`: his words in place of an option are a reply (the server stores
@@ -255,21 +275,24 @@ enum OrgThreadItems {
     }
 
     /// Takes off `his` the lines the node's message `x` follows: up to the last of its own request, or
-    /// of one it answers too (`for`), with an "ok, thanks" after them. A question sent after those
-    /// still waits for its own reply, so it stays (server cardBoxesOf `said`).
-    private static func said(_ his: inout [OrgThreadMessage], before x: Item) -> [OrgThreadMessage] {
+    /// of one it answers too (`for`), with an "ok, thanks" after them. A question of another request that
+    /// still waits for its own reply stays, asked before those or after; `passed`: one the node answered past.
+    private static func said(_ his: inout [OrgThreadMessage], before x: Item, on t: OrgThread) -> (lines: [OrgThreadMessage], passed: [OrgThreadMessage]) {
         func asked(_ m: OrgThreadMessage) -> Bool { m.reactsTo == nil && m.req != nil }
-        var upTo = his.count
-        if let head = x.head, head != "description" {
-            upTo = (his.lastIndex { m in
-                ([x] + x.copies).contains { x in
-                    m.id == x.head || (asked(m) && m.reqNode == x.reqNode && ((x.head != "opener" && m.req == x.req) || x.reply?.answers?.contains(m.req!) == true))
-                }
-            } ?? -1) + 1
-            while upTo < his.count, !asked(his[upTo]) { upTo += 1 }
+        func own(_ m: OrgThreadMessage) -> Bool {
+            ([x] + x.copies).contains { x in
+                m.id == x.head || (asked(m) && m.reqNode == x.reqNode && ((x.head != "opener" && m.req == x.req) || x.reply?.answers?.contains(m.req!) == true))
+            }
         }
-        defer { his.removeFirst(upTo) }
-        return Array(his.prefix(upTo))
+        var upTo = his.count, others: [OrgThreadMessage] = []
+        if let head = x.head, head != "description" {
+            upTo = (his.lastIndex(where: own) ?? -1) + 1
+            while upTo < his.count, !asked(his[upTo]) { upTo += 1 }
+            others = his.prefix(upTo).filter { asked($0) && !own($0) }
+        }
+        let lines = his.prefix(upTo).filter { m in !others.contains { $0.id == m.id } }
+        his = others.filter { OrgThreadEntries.toldWaits(t, $0) } + his.dropFirst(upTo)
+        return (lines, others.filter { !OrgThreadEntries.toldWaits(t, $0) })
     }
 
     // MARK: - His Acknowledge, before the server answers

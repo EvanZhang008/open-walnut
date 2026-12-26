@@ -52,6 +52,33 @@ final class OrgThreadSentTests: XCTestCase {
         XCTAssertEqual(OrgThreadBoxes.ref(row)?.re, "tm-aaaa02")
     }
 
+    /// 2026-12-26: his words under an answered question stood in the box of the next one, not answered yet.
+    func testWordsUnderAnotherQuestionAreABoxOfTheirOwn() throws {
+        let hot = filed("tm-aaaa02", "Is it rated for hot water?")
+        let own = #"{"id":"tm-aaaa03","at":"2026-12-26T10:00:04.000Z","text":"And for the front?","req":3,"re":"tm-aaaa01","inBox":true,"replyTo":{"id":"rp-0000000001"}}"#
+        let before = try thread(hot), after = try thread(hot, own)
+        let ref = OrgThreadBoxes.Ref(re: "tm-aaaa01", at: nil, reply: "A1")
+        let sent = OrgThreadSent("And for the front?", on: before, ref: ref, now: Self.now)
+        for (b, stage) in [(boxes(before, [sent]), OrgThreadSent.Stage?.some(.sending)), (boxes(after), nil)] {
+            let two = b.open.suffix(2)
+            XCTAssertEqual(two.map { $0.messages.map(\.text) }, [["Is it rated for hot water?"], ["And for the front?"]])
+            XCTAssertEqual(two.map(\.kind), [.waiting, .waiting])
+            XCTAssertEqual(two.map(\.sending), [nil, stage], "only the one on its way says so")
+            XCTAssertEqual(two.last?.asked, two.last?.messages.first?.at, "its own time")
+        }
+        // "Thanks" there never goes to the other question either, though the server files it as a reaction.
+        let thanks = try thread(hot, own.replacingOccurrences(of: #""req":3"#, with: #""reactsTo":{}"#))
+        XCTAssertEqual(boxes(thanks).open.first { $0.messages.first?.id == "tm-aaaa02" }?.messages.count, 1)
+        // Two in a row under that question are one box, and so are words typed on a question still waiting.
+        let again = OrgThreadSent("The blue one?", on: after, ref: ref, now: Self.now)
+        XCTAssertEqual(boxes(after, [again]).open.last?.messages.map(\.text), ["And for the front?", "The blue one?"])
+        let more = OrgThreadSent("At sixty degrees?", on: before, ref: .init(re: "tm-aaaa02", at: nil), now: Self.now)
+        XCTAssertEqual(boxes(before, [more]).open.last?.messages.map(\.text), ["Is it rated for hot water?", "At sixty degrees?"])
+        // An older server numbered it with the question before it: the box he wrote in still decides.
+        let old = try thread(hot, own.replacingOccurrences(of: #""req":3"#, with: #""req":2"#))
+        XCTAssertEqual(boxes(old).open.suffix(2).map(\.messages.count), [1, 1])
+    }
+
     func testItNamesTheReplyHeWroteItOnAndIsTheNewestWhateverThePhonesClockSays() throws {
         let t = try thread()
         let s = OrgThreadSent("Good", on: t, ref: .init(re: "tm-aaaa01", at: nil, reply: "A1"), now: WalnutTask.parseISO("2026-12-26T08:00:00.000Z")!)

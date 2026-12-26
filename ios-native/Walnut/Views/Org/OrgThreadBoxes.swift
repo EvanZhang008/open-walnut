@@ -444,7 +444,7 @@ enum OrgThreadBoxes {
                               decision: decision && !bodyless, decisionText: decisionText, readUpdate: readUpdate, closed: t.closed != nil,
                               wholeOf: wholeOf, history: historyOf(shown, entries: entries, exchanges: xs),
                               toldWaits: { ex in ex.messages.contains { OrgThreadEntries.toldWaits(t, $0) } }))
-        if let own = OrgThreadItems.waiting([], sending, on: t) { out.open.append(own) }
+        out.open += OrgThreadItems.waiting([], sending, on: t)
         out.clippedBesideUpdate = out.open.contains { $0.kind == .update } && xs.contains { cut($0.answer) }
         return decision && !bodyless ? withoutRepeats(out, title: t.title, question: t.ask) : out
     }

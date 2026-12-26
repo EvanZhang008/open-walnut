@@ -128,7 +128,7 @@ enum OrgThreadEntries {
         while i < m.count {
             let first = m[i]
             var j = i + 1
-            while j < m.count && sameAnswer(first.answer, m[j].answer) { j += 1 }
+            while j < m.count && sameAnswer(first.answer, m[j].answer) && (first.answer != nil || OrgThreadItems.together(m[i..<j], m[j])) { j += 1 }
             if let answer = first.answer {
                 // A message whose reply was not found, sent before the same reply covered a later one, was covered by it too.
                 var k = j

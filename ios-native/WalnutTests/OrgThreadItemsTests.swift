@@ -96,6 +96,24 @@ final class OrgThreadItemsTests: XCTestCase {
         XCTAssertNil(b.open[1].ack)
     }
 
+    /// The answer to what he asked last leaves the question before it waiting, in a box of its own.
+    func testAnAnswerToALaterQuestionLeavesTheOneBeforeItWaiting() throws {
+        let b = boxes(try thread("working", "read", served: ["rp-000000000011": "read"],
+                                 his("bbbb01", "09:00", "What grows in shade?", req: 1),
+                                 his("bbbb02", "09:05", "And in sun?", req: 2, reply("11", "A1", "09:10", "Sage.", kind: "answer", from: "answer"))))
+        XCTAssertEqual(b.open.map(\.key), ["tm-bbbb02", "tm-bbbb01"])
+        XCTAssertEqual(b.open.map { $0.messages.map(\.id) }, [["tm-bbbb02"], ["tm-bbbb01"]])
+        XCTAssertEqual(b.open.map(\.kind), [.answer, .waiting])
+
+        // The server says the node answered past it (`result_since`): behind Earlier, still not in the other's box.
+        let past = his("bbbb01", "09:00", "What grows in shade?", req: 1).replacingOccurrences(of: #""via":"chat""#, with: #""via":"chat","result_since":true"#)
+        let o = boxes(try thread("answered", "read", served: ["rp-000000000011": "read"], past,
+                                 his("bbbb02", "09:05", "And in sun?", req: 2, answered: ("09:10", "Sage."), reply("11", "A1", "09:10", "Sage.", kind: "answer", from: "answer"))))
+        XCTAssertEqual(o.open.map { $0.messages.map(\.id) }, [["tm-bbbb02"]])
+        XCTAssertEqual(o.earlier.map { $0.messages.map(\.id) }, [["tm-bbbb01"]])
+        XCTAssertEqual(o.earlier.map { OrgKeysBelow.status($0, earlier: true, closed: false) }, [.acknowledged], "an old question says it waits again")
+    }
+
     /// A message he is done with says what he did on it, and one put aside when it comes back.
     func testAMessageSaysWhatHeDidOnItAndWhenItComesBack() throws {
         func node(_ n: String, _ at: String, _ text: String, _ more: String) -> String {

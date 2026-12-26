@@ -323,6 +323,9 @@ final class ThreadKeysBelowUITests: XCTestCase {
         // It stands after two other conversations: it says which one it replies to.
         XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.replyTo") == ["Reply to: How long a hose for the\u{2026}"] },
                       "his reply names \(labels(app, Self.hose, "org.thread.box.replyTo"))")
+        // Not in the box of the question before it, which waits for an answer of its own.
+        XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.waits") == ["No reply yet", "No reply yet"] },
+                      "it shares a box with another question: \(labels(app, Self.hose, "org.thread.box.waits"))")
         shot(app, "3-sent")
     }
 
