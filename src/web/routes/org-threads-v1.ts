@@ -1075,6 +1075,8 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   if (b.options !== undefined) patch.options = b.options
   // Several answers he read, each as his card drew it (core/org/thread-answer-ack.ts; threads_reply_is_card).
   if (b.ack_answers !== undefined) {
+    // Its own code: the card says it can never go, where every other refusal says try again (thread-write-failure.tsx).
+    if (Array.isArray(b.ack_answers) && b.ack_answers.length > ACK_ANSWERS_MAX) throw new RouteError(400, 'too_many', `ack_answers names ${b.ack_answers.length} answers: at most ${ACK_ANSWERS_MAX} in one call. Send them in several.`)
     const seen = parseAckAnswers(b.ack_answers)
     if (!seen) throw new RouteError(400, 'bad_request', `ack_answers must be 1 to ${ACK_ANSWERS_MAX} items, each { "id": "tm-..." (or "opener", "description"), "at": "<the answer's time as his card drew it>" }.`)
     patch.ack_answers = seen
@@ -1087,6 +1089,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   if (b.unack !== undefined) patch.unack = b.unack as ThreadPatch['unack']
   // Replies he acknowledged by name (core/org/thread-requests-write.ts actOnNamed).
   if (b.ack_replies !== undefined) {
+    if (Array.isArray(b.ack_replies) && b.ack_replies.length > ACK_REPLIES_MAX) throw new RouteError(400, 'too_many', `ack_replies names ${b.ack_replies.length} replies: at most ${ACK_REPLIES_MAX} in one call. Send them in several.`)
     const named = parseAckReplies(b.ack_replies)
     if (!named) throw new RouteError(400, 'bad_request', `ack_replies must be 1 to ${ACK_REPLIES_MAX} items, each { "req": <the request's number>, "name": "A1" } (and "node" when another node numbered it).`)
     patch.ack_replies = named

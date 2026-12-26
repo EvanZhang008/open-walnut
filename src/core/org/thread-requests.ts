@@ -712,8 +712,8 @@ export function postAsk(round: string, replies: readonly ThreadReply[], from?: s
   return replies.find((r) => r !== first && wasQuestion(r) && (from === 'letter' || r.at === first.at)) ?? null;
 }
 
-/** At most this many replies one Acknowledge names by name (`ack_replies`). */
-export const ACK_REPLIES_MAX = 100;
+/** At most this many replies one Acknowledge names by name (`ack_replies`): more than any card holds (thread-answer-ack.ts ACK_ANSWERS_MAX). */
+export const ACK_REPLIES_MAX = 1000;
 
 /**
  * `ack_replies` as sent by the retired request view, or null when it is not one: 1 to ACK_REPLIES_MAX

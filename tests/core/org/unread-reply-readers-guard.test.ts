@@ -128,7 +128,7 @@ const SIGHT = [
   'src/core/org/thread-view.ts > unreadReplies',
   'src/core/org/thread-view.ts > forHimInList',
   'src/core/org/thread-groups.ts > threadGroupWhy',
-  'src/core/org/thread-answer-ack.ts > ackAnswerOn',
+  'src/core/org/thread-answer-ack.ts > answerMark',
   'src/core/org/thread-answer-ack.ts > cardSeenOf',
   'web/src/components/org/thread-card-ack.ts > holdAckDrawn',
   'web/src/components/org/PoppedThreadCard.tsx > PoppedThreadCard',

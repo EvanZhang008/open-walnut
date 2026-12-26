@@ -45,6 +45,8 @@ export const MERGED_WORDS = 'Not saved: this thread was merged into another. Cop
 export const TOO_LATE_WORDS = 'Too late to undo.';
 /** An Undo the server could not start just now (its record was busy): nothing was changed, and the Undo is still offered. English UI text. */
 export const UNDO_BUSY_WORDS = 'Not undone: Walnut was busy. Press Undo again.';
+/** One press that names more messages than the server reads at once: pressed again it is refused again, so it never says so. English UI text. */
+export const TOO_MANY_WORDS = 'Not saved: too many messages for one press. Acknowledge them one request at a time.';
 /** Any other refusal. English UI text. */
 export const NOT_SAVED_WORDS = 'Not saved. Try again.';
 /** His Acknowledge answered as another thread's: nothing of this card was read. English UI text. */
@@ -81,6 +83,7 @@ export function failureWords(err: unknown): string {
   if (code === 'thread_merged') return MERGED_WORDS;
   if (undoGone(err)) return TOO_LATE_WORDS;
   if (code === 'undo_busy') return UNDO_BUSY_WORDS;
+  if (code === 'too_many') return TOO_MANY_WORDS;
   // No answer (a proxy's or a host's 502 to 504): the server was not reached.
   if (err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504) return UNREACHED_WORDS;
   return NOT_SAVED_WORDS;

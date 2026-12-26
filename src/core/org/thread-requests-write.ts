@@ -915,17 +915,22 @@ export function numbersDue(t: OrgThread): boolean {
  * update read one he had not seen, on another item (2026-12-25).
  */
 function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, shared: () => ReadonlySet<string>, only?: (r: ThreadReply) => boolean, pressed = false, named = false): void {
-  if (seen === 'all') { for (const key of e.keys()) stampRequest(e, key, undefined, at, how, only, pressed); return; }
+  if (seen !== 'all' && !seen.length) return;
+  // The requests whose replies answer another one too, looked for once: with every request read again for each name, a thousand held the server 11 s.
+  const linked = e.keys().filter((k) => e.head(k)?.replies().some((r) => r.for?.length));
+  if (seen === 'all') { for (const key of e.keys()) stampRequest(e, key, undefined, at, how, only, pressed, linked); return; }
+  // Marking a reply changes no exchange: they are worked out once for all he named.
+  const all = exchangesOf(e.t);
   for (const s of seen) {
     const upTo = s.at || undefined;
-    const said = saidIn(e.t, s.id, shared);
+    const said = saidIn(e.t, s.id, shared, all);
     // The very words he saw there, filed a moment later than the turn that said them ended: a time alone would leave them his to read.
     const seenWords = upTo && e.t.messages.find((m) => m.id === s.id && m.answer?.at === upTo)?.answer?.text.trim();
     const upToSeen = (r: ThreadReply): boolean => !upTo || (named ? r.at === upTo : r.at <= upTo) || (!!seenWords && r.text.trim() === seenWords);
     const home = s.id === 'description' ? null : boxKey(e, s.id);
-    for (const key of s.id === 'description' ? e.keys() : exchangeKeys(e, s.id)) {
+    for (const key of s.id === 'description' ? e.keys() : exchangeKeys(e, s.id, all)) {
       const away = home !== null && key !== home;
-      stampRequest(e, key, undefined, at, how, (r) => said(r, away) && upToSeen(r) && (!only || only(r)), pressed);
+      stampRequest(e, key, undefined, at, how, (r) => said(r, away) && upToSeen(r) && (!only || only(r)), pressed, linked);
     }
   }
 }
@@ -939,14 +944,13 @@ function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, sh
  * that one answer covered together with this box's: only that answer itself is read there, never its older words (2026-12-25:
  * his line under one item read three answers under another, which then folded away). Pure.
  */
-function saidIn(t: OrgThread, box: string, shared: () => ReadonlySet<string>): (r: ThreadReply, away?: boolean) => boolean {
+function saidIn(t: OrgThread, box: string, shared: () => ReadonlySet<string>, all: ReturnType<typeof exchangesOf<OrgThread['messages'][number]>>): (r: ThreadReply, away?: boolean) => boolean {
   if (box === 'description') {
     // Up to the summary he saw: one that came while he typed is not read by his words (2026-12-24, the user: "he read it or he did not").
     const read = t.closed ? undefined : t.entriesRead?.description ?? '';
     return (r) => r.from === 'summary' && (read === undefined || r.at <= read);
   }
   if (t.closed) return () => true;
-  const all = exchangesOf(t);
   const mine = all.find((x) => (box === 'opener' ? !!x.opener : !!x.answer && x.messages.some((m) => m.id === box)));
   if (!mine) return () => false;
   const own = mine.opener ?? mine.answer!, from = mine.opener ? 'opener' : 'answer';
@@ -1005,10 +1009,10 @@ function actOnNamedKey(e: Edit, key: string, names: ReadonlySet<string>, at: str
  * one answer covers, so an act on it stamps the request of every message there, as its read mark marks
  * every one of them (thread-answer-ack.ts ackAnswerOn), never only the named message's.
  */
-export function exchangeKeys(e: Edit, box: string): string[] {
+export function exchangeKeys(e: Edit, box: string, all = exchangesOf(e.t)): string[] {
   // The one grouping (exchangesOf), so a message of his it folds into the exchange is stamped too; a
   // box with no answer yet is its own message.
-  const x = exchangesOf(e.t).find((y) => y.answer && y.messages.some((m) => m.id === box));
+  const x = all.find((y) => y.answer && y.messages.some((m) => m.id === box));
   const ids = x ? x.messages.map((m) => m.id) : [box];
   const keys = new Set<string>();
   for (const id of ids) { const key = boxKey(e, id); if (key) keys.add(key); }
@@ -1027,14 +1031,14 @@ const readsWords = (r: ThreadReply, t: OrgThread, how: ReplyAct): boolean => car
  * Mark a request's replies acted on: those said by `upTo` (all when absent) that `only` keeps, the
  * replies stored under another request that answer this one too (ThreadReply.for) included. A
  * decision is read only by an act that answers it (a choice, a close): an Acknowledge, a reaction or a
- * box reply leaves it waiting on him (review 2026-12-08, finding 2). Words it came with are read as any words are
+ * box reply leaves it waiting on him (review 2026-12-08, finding 2). `linked`: the requests that hold such replies, when the caller found them. Words it came with are read as any words are
  * (readsWords): the decision waits on, and once it is over they are read still.
  */
-function stampRequest(e: Edit, key: string, upTo: string | undefined, at: string, how: ReplyAct, only?: (r: ThreadReply) => boolean, pressed = false): void {
+function stampRequest(e: Edit, key: string, upTo: string | undefined, at: string, how: ReplyAct, only?: (r: ThreadReply) => boolean, pressed = false, linked: readonly string[] = e.keys()): void {
   const k = key.lastIndexOf('#');
   const node = key.slice(0, k);
   const no = Number(key.slice(k + 1));
-  for (const other of e.keys()) {
+  for (const other of new Set([key, ...linked])) {
     const head = e.head(other);
     const replies = head?.replies();
     if (!head || !replies?.length) continue;

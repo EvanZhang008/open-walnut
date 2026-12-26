@@ -9,7 +9,7 @@
  * `already_read` is said only when none is. The old marks (`answers`) read the answer itself while it is unread by them.
  * What he saw bounds it (`at`): a reply said since is not read (`thread_changed`). A decision is never read here. Pure, browser-safe.
  */
-import { ackAnswerOn, nodeEntriesOn, type AckRefusal, type AckSeen } from './thread-answer-ack.js';
+import { pressReader, type AckRefusal, type AckSeen } from './thread-answer-ack.js';
 import type { ViewMessage, ViewThread } from './thread-view.js';
 import { sameEnd, twoTurns } from './one-reply.js';
 import { splitEarlier } from './thread-reply-view.js';
@@ -46,21 +46,28 @@ export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: 
   const requests = requestsOf(t as unknown as RequestThread);
   const items = statusItemsOf(t as unknown as Status5Thread).flatMap((x) => (x.reply?.req !== undefined ? [{ req: x.reply.req, node: x.reply.node, r: x.reply.r, id: x.key, boxes: x.boxes ?? [] }] : []));
   const nameOf = (x: (typeof items)[number]): PressedReply => ({ req: x.req, ...(x.node ? { node: x.node } : {}), name: x.r.name });
-  const add = (xs: typeof items): void => { for (const n of xs.map(nameOf)) if (!replies.some((y) => sameReply(y, n))) replies.push(n); };
+  // One reading of the thread for every name of the press, and each name finds its replies by itself.
+  const reads = pressReader(t, shared);
+  const named = new Map(items.map((x) => [replyKey(nameOf(x)), x] as const).reverse()), byId = new Map(items.map((x) => [x.id, x] as const).reverse());
+  const inBox = new Map<string, typeof items>();
+  for (const x of items) for (const b of new Set(x.boxes)) { const l = inBox.get(b); if (l) l.push(x); else inBox.set(b, [x]); }
+  const summaries = items.filter((x) => x.r.from === 'summary');
+  const added = new Set<string>();
+  const add = (xs: typeof items): void => { for (const n of xs.map(nameOf)) if (!added.has(replyKey(n))) { added.add(replyKey(n)); replies.push(n); } };
   for (const s of seen) {
     const since = (r: ThreadReply): boolean => !!s.at && r.at > s.at;
     // One reply by its own name: that one alone, never what was written under that name since.
     if (namesReply(s.id)) {
-      const named = replyOfBox(s.id);
-      const one = items.find((x) => (named ? sameReply(nameOf(x), named) : x.id === s.id));
+      const name = replyOfBox(s.id);
+      const one = name ? named.get(replyKey(name)) : byId.get(s.id);
       const code = !one ? 'no_message' : one.r.kind === 'ask' ? 'no_answer' : !unread(one.r) ? 'already_read' : since(one.r) ? 'thread_changed' : barred(one.r);
       if (code) refused.push({ id: s.id, code, ...(one ? { at: one.r.at } : {}) }); else add([one!]);
       continue;
     }
     const own = NODE_BOXES.has(s.id);
-    const old = own ? nodeEntriesOn(t, [s], shared) : ackAnswerOn(t, s.id, s.at ?? '', shared, s.at);
+    const old = own ? reads.node(s) : reads.answer(s.id, s.at);
     // The summary's box draws one summary: the one of the time he saw, or the newest for a press that names no time.
-    const box = items.filter((x) => unread(x.r) && (s.id === 'description' ? x.r.from === 'summary' : x.boxes.includes(s.id)));
+    const box = (s.id === 'description' ? summaries : inBox.get(s.id) ?? []).filter((x) => unread(x.r));
     const newest = box.reduce((a, x) => (x.r.at > a ? x.r.at : a), '');
     const there = box.filter((x) => !since(x.r) && (s.id !== 'description' || x.r.at === (s.at || newest)));
     const slot = t.messages.find((m) => m.id === s.id)?.answer;
@@ -75,7 +82,7 @@ export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: 
     if (oldReads || may.length) continue;
     const said = 'read' in old ? old.refused[0] : old.ok ? undefined : old;
     // Nothing unread there by either record, whatever time he names: read already, never changed since.
-    const done = !box.length && !own && said?.code === 'thread_changed' && !ackAnswerOn(t, s.id, '', shared).ok;
+    const done = !box.length && !own && said?.code === 'thread_changed' && !reads.answer(s.id).ok;
     const code = there.length ? barred(there[0]!.r)! : box.some((x) => since(x.r)) ? 'thread_changed' : done ? 'already_read' : said?.code ?? 'already_read';
     refused.push({ id: s.id, code, ...(newest ? { at: newest } : {}), ...(said?.code === code ? { message: said.message } : {}) });
   }
@@ -83,10 +90,10 @@ export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: 
   if (!replies.length) return { answers, replies, ...told };
   const marks = seen.filter((s) => !namesReply(s.id));
   // One reply kept under two of his messages is read once: the same words of the same turn's end, wherever they are.
-  const has = (r: { no?: number; node?: string }, x: ThreadReply): boolean => replies.some((y) => y.req === r.no && y.node === r.node && y.name === x.name);
+  const has = (r: { no?: number; node?: string }, x: ThreadReply): boolean => r.no !== undefined && added.has(replyKey({ req: r.no, ...(r.node ? { node: r.node } : {}), name: x.name }));
   const read = requests.flatMap((r) => r.replies.filter((x) => has(r, x)));
   for (const r of requests) for (const x of r.replies) {
-    if (r.no !== undefined && unread(x) && !has(r, x) && read.some((y) => sameEnd(y.at, x.at) && !twoTurns(y, x) && ownWordsOf(y) === ownWordsOf(x))) replies.push({ req: r.no, ...(r.node ? { node: r.node } : {}), name: x.name });
+    if (r.no !== undefined && unread(x) && !has(r, x) && read.some((y) => sameEnd(y.at, x.at) && !twoTurns(y, x) && ownWordsOf(y) === ownWordsOf(x))) { const n = { req: r.no, ...(r.node ? { node: r.node } : {}), name: x.name }; added.add(replyKey(n)); replies.push(n); }
   }
   // The last of what the thread has for him: his press names the boxes too, so it ends the card as any last Acknowledge does.
   // A message with no answer slot (its answer came by a card line) has nothing the old marks could read: named, it refuses the whole press.
@@ -94,7 +101,7 @@ export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: 
   return { answers: leavesUnread(t, replies, answers) || answers.length ? answers : marks.filter((s) => s.id === 'opener' || s.id === 'description' || slot.has(s.id)), replies, ...told };
 }
 
-const sameReply = (a: PressedReply, b: PressedReply): boolean => a.req === b.req && (a.node ?? undefined) === (b.node ?? undefined) && a.name === b.name;
+const replyKey = (r: PressedReply): string => `${r.node ?? ''}#${r.req} ${r.name}`;
 
 /** `t` keeps a reply for him that a press on `replies`, and on the old marks `seen`, does not read. Pure. */
 export function leavesUnread(t: object, replies: readonly PressedReply[], seen: readonly AckSeen[] = []): boolean {

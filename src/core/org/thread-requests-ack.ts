@@ -16,7 +16,7 @@
  */
 import type { OrgThread } from './threads-model.js';
 import { carriesWords, replyBox, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
-import { ackAnswerOn, nodeEntriesOn, type AckRefusal, type AckSeen } from './thread-answer-ack.js';
+import { ackAnswerOn, pressReader, type AckRefusal, type AckSeen } from './thread-answer-ack.js';
 import { BRANCH_OUT } from './box-ref.js';
 import { isOpenerCopy, reworded } from './thread-message-fields.js';
 import { heldForHisAct } from './thread-view.js';
@@ -45,7 +45,7 @@ export interface NamedRead {
 }
 
 export function namedRepliesRead(t: OrgThread, named: readonly NamedReply[], shared?: ReadonlySet<string>, opts: { asksInWords?: boolean } = {}): NamedRead[] {
-  const requests = requestsOf(t as unknown as RequestThread);
+  const requests = requestsOf(t as unknown as RequestThread), reads = pressReader(t, shared);
   return named.map((n): NamedRead => {
     const box = replyBox(n);
     const r = requests.find((q) => q.no === n.req && (q.node ?? undefined) === (n.node ?? undefined));
@@ -59,12 +59,12 @@ export function namedRepliesRead(t: OrgThread, named: readonly NamedReply[], sha
       if (!opts.asksInWords || !askInWords(x, t)) return { n, box, reply: x, code: 'no_answer' };
       if (x.acted) return { n, box, reply: x, code: 'already_read' };
       // Its words as the thread's summary: the old entry that holds them is read with it, when unread now.
-      const got = x.from === 'summary' ? nodeEntriesOn(t, [{ id: 'description', at: x.at }], shared) : null;
+      const got = x.from === 'summary' ? reads.node({ id: 'description', at: x.at }) : null;
       return { n, box, reply: x, ask: true, ...((got?.read.description ?? got?.read.opener) !== undefined ? { seen: { id: 'description', at: x.at } } : {}) };
     }
     if (x.from === 'opener' || x.from === 'summary') {
       const id = x.from === 'opener' ? 'opener' : 'description';
-      const got = nodeEntriesOn(t, [{ id, at: x.at }], shared);
+      const got = reads.node({ id, at: x.at });
       if (got.read.opener === undefined && got.read.description === undefined) return { n, box, reply: x, code: got.refused[0]?.code ?? 'already_read' };
       return { n, box, reply: x, seen: { id, at: x.at } };
     }
@@ -72,7 +72,7 @@ export function namedRepliesRead(t: OrgThread, named: readonly NamedReply[], sha
     const m = t.messages.find((y) => mine.has(y.id) && y.answer?.at === x.at);
     if (!m) return { n, box, reply: x, code: 'no_message' };
     const held = heldForHisAct(m.answer);
-    const one = ackAnswerOn(t, m.id, x.at, shared, x.at);
+    const one = reads.answer(m.id, x.at);
     return one.ok ? { n, box, reply: x, seen: { id: m.id, at: x.at }, ...(held ? { held } : {}) } : { n, box, reply: x, code: one.code, ...(held ? { held } : {}) };
   });
 }

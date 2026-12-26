@@ -18,7 +18,7 @@
  */
 import { ACK_REPLIES_MAX } from './thread-requests.js';
 import { joinedCardAt } from './choice-card-at.js';
-import { answerForHim, cardView, exchangesOf, heldForHisAct, hisOpener, holdingAckRead, isInterim, seenFrom, summaryAt, unreadReplyOf, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
+import { answerForHim, cardView, exchangesOf, heldForHisAct, hisOpener, holdingAckRead, isInterim, seenFrom, summaryAt, unreadReplyOf, type CardEntry, type CardView, type ThreadExchange, type ViewMessage, type ViewThread } from './thread-view.js';
 import { unansweredOf, type Status5Thread } from './thread-status5.js';
 
 export type AnswerAck<M extends ViewMessage> =
@@ -37,8 +37,8 @@ export interface AckSeen { id: string; at?: string }
 
 /**
  * At most this many answers in one ack_answers, so one press reads the whole card in one write, with one Undo. It was 50, and
- * "Acknowledge all" of a card with 66 unread was refused (2026-12-26). No higher while each name builds the card anew: at 200
- * one press held the server for 2.5 s.
+ * "Acknowledge all" of a card with 66 unread was refused (2026-12-26). A press builds the card once, however many it names
+ * (pressReader; tests/core/org/thread-ack-many.test.ts counts): built anew for each, 200 names held the server for 2.5 s.
  */
 export const ACK_ANSWERS_MAX = ACK_REPLIES_MAX;
 
@@ -63,22 +63,54 @@ export function owesHim(t: { messages: readonly ViewMessage[] }, which: (m: View
  * counts the entries his card draws.
  */
 export function ackAnswerOn<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, messageId: string, at: string, shared: ReadonlySet<string> = NONE, seenAt?: string): AnswerAck<M> {
+  const one = answerMark(t, exchangeAt(t)(messageId), messageId, at, seenAt);
+  if (!one.ok) return one;
+  const messages = withMarks(legacyReadMarks(t), marksOf(one));
+  const read = { ...t, messages };
+  // Last only with nothing left for him on it: no entry, and no answer still owed him (owesHim).
+  return { ok: true, messages, answer: one.answer, last: !cardView(read, shared, { reply: true }).entries?.length && !owesHim(read) };
+}
+
+type AnswerMark<M extends ViewMessage> = { ok: true; x: ThreadExchange<M>; answer: { text: string; at: string }; markAt: string } | Extract<AnswerAck<M>, { ok: false }>;
+
+/** What his press on the answer to `messageId`, which stands in the exchange `x` of `t`, reads (`markAt`: as of when), or why nothing: the one judge of a name, and it builds nothing. Pure. */
+function answerMark<M extends ViewMessage>(t: { id?: string }, x: ThreadExchange<M> | undefined, messageId: string, at: string, seenAt?: string): AnswerMark<M> {
   const where = t.id ? ` in thread ${t.id}` : '';
-  const x = exchangesOf(t).find((e) => e.messages.some((m) => m.id === messageId));
   if (!x) return { ok: false, code: 'no_message', status: 404, message: `No message ${messageId}${where}: acknowledge an answer by a message of his it answers (tm-...), as the thread lists it now.` };
   if (!x.answer) return { ok: false, code: 'no_answer', status: 409, message: `Message ${messageId}${where} has no answer yet: there is nothing to acknowledge on it.` };
   // Holding words with words for him (answerForHim) are read like an answer; the question still waits for its result.
   if (isInterim(x) && !answerForHim(x.answer)) return { ok: false, code: 'no_answer', status: 409, message: `Message ${messageId}${where} has only holding words so far (the node is still on it): there is nothing to acknowledge on it yet.` };
   if (seenAt !== undefined && seenAt !== x.answer.at) return { ok: false, code: 'thread_changed', status: 409, message: `The answer to ${messageId}${where} changed after he saw it (he saw the one of ${seenAt}, it is now the one of ${x.answer.at}): it stays on his card for him to read.` };
   if (x.known) return { ok: false, code: 'already_read', status: 409, message: `The answer to ${messageId}${where} is read already: it is with the earlier messages, and nothing is left to acknowledge on it.` };
-  const own = new Set(x.messages.map((m) => m.id));
   // A read mark covers the words he read, never a later text: holding words are read as of their own
   // time (when he could first see them, seenFrom), so a result filed after his click with an earlier time (the turn's end) is unread again.
   const markAt = isInterim(x) ? seenFrom(x.answer) : at;
-  const messages = legacyReadMarks(t).map((m) => (own.has(m.id) && !(m.readAt && m.readAt >= markAt) ? { ...m, readAt: markAt } : m));
-  const read = { ...t, messages };
-  // Last only with nothing left for him on it: no entry, and no answer still owed him (owesHim).
-  return { ok: true, messages, answer: { text: x.answer.text, at: x.answer.at }, last: !cardView(read, shared, { reply: true }).entries?.length && !owesHim(read) };
+  return { ok: true, x, answer: { text: x.answer.text, at: x.answer.at }, markAt };
+}
+
+/** The exchange each message of `t` stands in, all worked out once. Pure. */
+function exchangeAt<M extends ViewMessage>(t: ViewThread<M>): (messageId: string) => ThreadExchange<M> | undefined {
+  const by = new Map<string, ThreadExchange<M>>();
+  for (const x of exchangesOf(t)) for (const m of x.messages) if (!by.has(m.id)) by.set(m.id, x);
+  return (id) => by.get(id);
+}
+const marksOf = <M extends ViewMessage>(one: Extract<AnswerMark<M>, { ok: true }>): Map<string, string> => new Map(one.x.messages.map((m) => [m.id, one.markAt]));
+const withMarks = <M extends ViewMessage>(messages: M[], marks: ReadonlyMap<string, string>): M[] =>
+  messages.map((m) => { const markAt = marks.get(m.id); return markAt !== undefined && !(m.readAt && m.readAt >= markAt) ? { ...m, readAt: markAt } : m; });
+
+/**
+ * What a press may read of `t`, name by name, from one reading of it: its exchanges and its card are each worked out once, by
+ * the first name that asks. For every reader that judges the names of a press one at a time. Pure.
+ */
+export function pressReader<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, shared: ReadonlySet<string> = NONE) {
+  let where: ReturnType<typeof exchangeAt<M>> | undefined;
+  let entries: readonly CardEntry<M>[] | undefined;
+  return {
+    /** The answer to a message of his, as he saw it at `seenAt` (none: whatever it says). */
+    answer: (messageId: string, seenAt?: string) => answerMark(t, (where ??= exchangeAt(t))(messageId), messageId, seenAt ?? '', seenAt),
+    /** One of the node's own entries. */
+    node: (s: AckSeen) => nodeEntriesOn(t, [s], shared, (entries ??= cardView(t, shared, { reply: true }).entries ?? [])),
+  };
 }
 
 /** The answers a patch acknowledges: `ack_answer` (with `ack_answer_at`, what he saw) and `ack_answers`; none when it names none. */
@@ -128,11 +160,10 @@ export type NodeEntriesRead = NonNullable<ViewThread['entriesRead']>;
  * The node's own entries in `seen`, each read on its own (a boxed card's box Acknowledge names one
  * alone, threads_card_boxes): read as of its own time when the card draws it now at the time he saw,
  * else refused (`thread_changed` when it was rewritten since, `already_read` when it is not on the
- * card). "description" on a card whose summary is its first post reads that post. Pure.
+ * card). "description" on a card whose summary is its first post reads that post. `entries`: the card's, worked out already. Pure.
  */
-export function nodeEntriesOn<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, seen: readonly AckSeen[], shared: ReadonlySet<string> = NONE): { read: NodeEntriesRead; refused: Array<{ id: string; code: AckRefusal; message: string }> } {
+export function nodeEntriesOn<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, seen: readonly AckSeen[], shared: ReadonlySet<string> = NONE, entries: readonly CardEntry<M>[] = cardView(t, shared, { reply: true }).entries ?? []): { read: NodeEntriesRead; refused: Array<{ id: string; code: AckRefusal; message: string }> } {
   const where = t.id ? ` in thread ${t.id}` : '';
-  const entries = cardView(t, shared, { reply: true }).entries ?? [];
   const read: NodeEntriesRead = {};
   const refused: Array<{ id: string; code: AckRefusal; message: string }> = [];
   for (const s of seen) {
@@ -206,13 +237,23 @@ function answersRead<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, 
   // Only node entries named: a box's own Acknowledge of one of them, read on its own.
   if (nodeSeen.length && nodeSeen.length === seen.length) return nodeEntriesAck(t, nodeSeen, shared);
   let first: Extract<AnswerAck<M>, { ok: false }> | undefined;
+  // Each name as if read after the ones before it, from one reading of the thread: what this press read is known from then on.
+  let where = exchangeAt(t);
+  const marks = new Map<string, string>(), readNow = new Set<string>();
   for (const s of seen) {
     if (NODE_ENTRIES.has(s.id)) continue;
-    const one = ackAnswerOn(cur, s.id, at, shared, s.at);
+    const x = where(s.id);
+    const one = answerMark(t, x && readNow.has(x.messages[0]!.id) ? { ...x, known: true } : x, s.id, at, s.at);
     if (!one.ok) { skipped.push({ id: s.id, code: one.code }); first ??= one; continue; }
-    cur = { ...cur, messages: one.messages };
     answers.push(one.answer);
+    for (const [id, markAt] of marksOf(one)) marks.set(id, markAt);
+    if (one.markAt >= seenFrom(one.x.answer!)) readNow.add(one.x.messages[0]!.id);
+    if (answers.length > 1) continue;
+    // The first mark on a thread read by an old known mark gives the others theirs (legacyReadMarks): read once more, and never again.
+    const kept = legacyReadMarks(t);
+    if (kept !== t.messages) { cur = { ...t, messages: withMarks(kept, marks) }; where = exchangeAt(cur); }
   }
+  if (marks.size) cur = { ...cur, messages: withMarks(cur.messages, marks) };
   // The node's entries he named beside the answers, read as they were drawn (nodeEntriesOn).
   const own = nodeSeen.length ? nodeEntriesOn(cur, nodeSeen, shared).read : {};
   if (Object.keys(own).length) cur = { ...cur, entriesRead: { ...cur.entriesRead, ...own } };
@@ -236,8 +277,8 @@ function answersRead<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, 
   // D1: a waiting card's "Acknowledge n replies" read its replies and dropped its update's mark, so the
   // update came back with its Acknowledge after the stay). With no answer read, they are read on their
   // own (nodeEntriesAck).
-  const marks = answers.length && closesOn(t, { last, skipped }) ? {} : own;
-  const entriesRead = Object.keys(marks).length ? { entriesRead: { ...t.entriesRead, ...marks } } : {};
+  const kept = answers.length && closesOn(t, { last, skipped }) ? {} : own;
+  const entriesRead = Object.keys(kept).length ? { entriesRead: { ...t.entriesRead, ...kept } } : {};
   return { ok: true, messages: cur.messages, answers, last, ...(readAll && owes ? { owed: true } : {}), skipped, ...entriesRead };
 }
 

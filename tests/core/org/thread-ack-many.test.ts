@@ -13,7 +13,8 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { ACK_ANSWERS_MAX, parseAckAnswers } from '../../../src/core/org/thread-answer-ack.js'
+import { ACK_ANSWERS_MAX, ackAnswerOn, ackAnswersOn, parseAckAnswers } from '../../../src/core/org/thread-answer-ack.js'
+import { cardsWorkedOut, exchangesWorkedOut, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
 import { ACK_REPLIES_MAX, parseAckReplies, requestsOf } from '../../../src/core/org/thread-requests.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
@@ -38,23 +39,44 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   })
 
   /** A card with MANY questions of his, each answered and none read. */
-  async function manyAnswered() {
+  async function manyAnswered(many = MANY) {
     const first = await store.fileThreadMessage(NODE, { text: 'Is bed 1 dug?', via: 'chat', at: ago(300) })
     const ids = [first.message.id]
-    for (let i = 1; i < MANY; i++) ids.push((await store.fileThreadMessage(NODE, { text: `Is bed ${i + 1} dug?`, via: 'chat', at: ago(300 - i), threadId: first.thread.id })).message.id)
+    for (let i = 1; i < many; i++) ids.push((await store.fileThreadMessage(NODE, { text: `Is bed ${i + 1} dug?`, via: 'chat', at: ago(300 - i), threadId: first.thread.id })).message.id)
     await store.setThreadAnswers(NODE, new Map(ids.map((id, i) => [id, { text: `Bed ${i + 1} is dug and raked.`, at: ago(200 - i) }])))
     return first.thread.id
   }
   const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
   const unread = async (id: string) => requestsOf(await read(id)).flatMap((r) => r.replies).filter((r) => !r.acted).length
 
+  // As the page sends it, through what the route takes.
+  const pressOf = (t: Awaited<ReturnType<typeof read>>, how: string) => (how === 'by its answers'
+    ? { ack_answers: parseAckAnswers(t.messages.map((m) => ({ id: m.id, at: m.answer!.at })))! }
+    : how === 'by its replies' ? { ack_replies: parseAckReplies(requestsOf(t).flatMap((r) => r.replies.map((x) => ({ req: r.no, name: x.name }))))! }
+      : { ack_answers: parseAckAnswers(requestsOf(t).flatMap((r) => r.replies.map((x) => ({ id: x.id, at: x.at }))))! })
+
+  // 2026-12-26: each name built the card anew, before the write and again under its lock, so 200 names held the server 2.5 s.
+  it.each(['by its answers', 'by its replies', 'by the ids of its replies'])('a press builds the card as often for forty names as for ten, named %s, and so does its Undo', async (how) => {
+    const works = async (many: number) => {
+      const id = await manyAnswered(many), named = pressOf(await read(id), how)
+      expect(Object.values(named)[0]).toHaveLength(many)
+      const count = async (act: () => Promise<unknown>) => { const was = [cardsWorkedOut(), exchangesWorkedOut()]; await act(); return [cardsWorkedOut() - was[0]!, exchangesWorkedOut() - was[1]!] }
+      const press = await count(() => store.patchThread(NODE, id, named, 'human'))
+      expect(await unread(id)).toBe(0)
+      const rec = (await read(id)).ackUndo!.at(-1)!
+      const undo = await count(() => store.patchThread(NODE, id, { unack: { at: rec.at, boxes: [...rec.boxes] } }, 'human'))
+      expect(await unread(id)).toBe(many)
+      return { press, undo }
+    }
+    const ten = await works(10)
+    expect(ten.press[0], 'the count counts').toBeGreaterThan(0)
+    expect(await works(40)).toEqual(ten)
+  })
+
   it.each(['by its answers', 'by its replies'])('one press reads all of them, named %s, and its one Undo brings them all back', async (how) => {
     const id = await manyAnswered(), t = await read(id)
     expect(await unread(id)).toBe(MANY)
-    // As the page sends it, through what the route takes.
-    const named = how === 'by its answers'
-      ? { ack_answers: parseAckAnswers(t.messages.map((m) => ({ id: m.id, at: m.answer!.at })))! }
-      : { ack_replies: parseAckReplies(requestsOf(t).flatMap((r) => r.replies.map((x) => ({ req: r.no, name: x.name }))))! }
+    const named = pressOf(t, how)
     expect(Object.values(named)[0]).toHaveLength(MANY)
     const pressed = await store.patchThread(NODE, id, named, 'human')
     expect(await unread(id)).toBe(0)
@@ -70,6 +92,36 @@ it('still refuses a press that names more than any card holds', () => {
   expect(parseAckReplies(Array.from({ length: ACK_REPLIES_MAX + 1 }, () => ({ req: 1, name: 'A1' })))).toBeNull()
 })
 
-it('one name sent many times in a press counts once: each builds the card anew', () => {
+it('one name sent many times in a press counts once', () => {
   expect(parseAckAnswers(Array.from({ length: ACK_ANSWERS_MAX }, () => ({ id: 'tm-a70001', at: '2026-12-26T16:00:00.000Z' })))).toHaveLength(1)
+})
+
+/** What one press names of a thread is read exactly as if each name were pressed after the one before it. */
+describe('a press of several names reads what those presses one by one read', () => {
+  const T = (min: number) => new Date(Date.UTC(2026, 11, 10, 12, min)).toISOString()
+  const q = (n: number, said: Partial<NonNullable<ViewMessage['answer']>> | null, more: Partial<ViewMessage> = {}): ViewMessage => ({ id: `tm-b0000${n}`, at: T(n), text: `Is bed ${n} dug?`, ...(said ? { answer: { at: T(10 + n), text: `Bed ${n} is dug.`, ...said } } : {}), ...more }) as ViewMessage
+  // All asked before the first answer, so no message of his reads one; two of them share an answer.
+  const seven = [q(1, {}), q(2, { at: T(13), text: 'Both are dug.' }), q(3, { at: T(13), text: 'Both are dug.' }), q(4, { interim: true, text: 'On it.' } as never), q(5, null), q(6, {}), q(7, {}, { readAt: T(20) })]
+  const threads: Array<[string, Partial<ViewThread>]> = [
+    ['with no known mark', { messages: seven }],
+    ['read up to the third by an old known mark', { messages: seven.map(({ readAt: _r, ...m }) => m) as ViewMessage[], known: { through: 'tm-b00003', at: T(13), by: 'node' } as never }],
+    ['an old known mark from before one of them was answered', { messages: seven.map(({ readAt: _r, ...m }) => m) as ViewMessage[], known: { through: 'tm-b00007', at: T(12), by: 'node' } as never }],
+  ]
+  it.each(threads)('%s', (_name, over) => {
+    const t = { id: 'th-b0000001', state: 'answered', createdAt: T(0), updatedAt: T(15), ...over } as unknown as ViewThread & { id: string }
+    const all = t.messages.map((m) => ({ id: m.id, at: m.answer?.at ?? T(1) }))
+    const orders = [all, [...all].reverse(), [all[2]!, all[1]!, { ...all[5]!, at: T(1) }, all[5]!, all[5]!, { id: 'tm-ffffff', at: T(1) }, all[0]!, all[6]!]]
+    for (const seen of orders) {
+      let cur = t
+      const answers: string[] = [], skipped: string[] = []
+      for (const s of seen) {
+        const one = ackAnswerOn(cur, s.id, T(30), undefined, s.at)
+        if (one.ok) { cur = { ...cur, messages: one.messages }; answers.push(one.answer.text) } else skipped.push(`${s.id} ${one.code}`)
+      }
+      expect(answers.length, 'something is read').toBeGreaterThan(1)
+      const press = ackAnswersOn(t, seen, T(30))
+      if (!press.ok) throw new Error(press.message)
+      expect({ messages: press.messages, answers: press.answers.map((a) => a.text), skipped: press.skipped.map((x) => `${x.id} ${x.code}`) }).toEqual({ messages: cur.messages, answers, skipped })
+    }
+  })
 })

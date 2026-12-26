@@ -661,7 +661,12 @@ export interface CardViewOptions { reply?: boolean }
 export const STAND_IN_MAX = 160;
 const STAND_IN_MIN = 12;
 
+let cardsWorked = 0;
+/** How many cards cardView built (the work-per-press guard: tests/core/org/thread-ack-many.test.ts). */
+export const cardsWorkedOut = (): number => cardsWorked;
+
 export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: ReadonlySet<string> = NONE, opts: CardViewOptions = {}): CardView<M> {
+  cardsWorked++;
   // A message joined only for its timing is not on the card until the node checked it is this subject.
   const shown = cardMessages(whole);
   const t = shown === whole.messages ? whole : { ...whole, messages: shown };

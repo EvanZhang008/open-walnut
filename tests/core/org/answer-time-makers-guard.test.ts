@@ -45,7 +45,7 @@ const MAKERS: Readonly<Record<string, Kind>> = {
   'threads-model.ts withHandedTo': KIND.kept,
   'thread-handed-on.ts handOffHold': KIND.kept,
   'thread-handed-result.ts withResultOf': KIND.kept,
-  'thread-answer-ack.ts ackAnswerOn': KIND.kept,
+  'thread-answer-ack.ts answerMark': KIND.kept,
   'reflection/candidates.ts taskCandidates': KIND.kept,
   'reflection/candidates.ts threadCandidates': KIND.kept,
   'reflection/inputs.ts threadsFromRecords': KIND.kept,

@@ -110,6 +110,18 @@ describe.each([true, false])('threads_request_response %s', (on) => {
     expect(unread(await read(id))).toEqual([])
   })
 
+  it('Acknowledge all takes more than a hundred names; past the limit it says there are too many, and nothing is read', async () => {
+    const { id, t } = await thread()
+    const names = replies(t).map((r) => ({ id: r.id, at: r.at }))
+    const pad = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `rp-0000ad${i}`, at: names[0]!.at }))
+    const over = await press(id, { ack_answers: [...names, ...pad(1000)] })
+    expect(over.status).toBe(400)
+    expect(JSON.stringify(await over.json())).toContain('too_many')
+    expect(unread(await read(id))).toEqual(SAID)
+    expect((await press(id, { ack_answers: [...names, ...pad(200)] })).status).toBe(200)
+    expect(unread(await read(id))).toEqual([])
+  })
+
   it('one reply filed under two of his messages: a press naming both, its Undo, and his words on it read both', async () => {
     const id = TWICE[`${on}`], t = await read(id), both = replies(t)
     expect(unread(t), JSON.stringify(t)).toEqual(['Both are dry.', 'Both are dry.'])
