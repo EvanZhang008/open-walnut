@@ -22,7 +22,7 @@ import { NetError } from './net-error.js'
 import { accountDoorsGuarded, linkCutDoorHeld, linkCutDoorRefusal } from '../leader/switch/doors.js'
 import { joinedOf, localMembers, markRemoving, netRows, reconcileHosts, removalsPending, setJoined, type HostRows } from './net-rows.js'
 import { clearLeftovers, leftoverJoins, type Daemon } from './net-local.js'
-import { cutOffByNoRelay, relayChoice, relaysOfChoice, type RelayChoice } from './net-relay.js'
+import { cutOffByNoRelay, needRelay, relayChoice, relaysOfChoice, type RelayChoice } from './net-relay.js'
 import { machineLinks, noteSeen, runningChoice, waitForModes } from './net-seen.js'
 import { keepWhere, noteWhere, withWhere } from './net-where.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
@@ -319,8 +319,8 @@ async function pushTargets(): Promise<Array<[string, string]>> {
 interface SyncLead { lead: NetLead | null; refused: boolean }
 
 /** Every connected machine at once; a slow one holds up nothing (an invite never waits on it). */
-async function pushToHosts(s: NetState, view: SyncLead, relayMoved = false): Promise<NetPushOutcome[]> {
-  const targets = await pushTargets()
+async function pushToHosts(s: NetState, view: SyncLead, relayMoved = false, keep: ReadonlySet<string> = new Set()): Promise<NetPushOutcome[]> {
+  const targets = (await pushTargets()).filter(([name]) => !keep.has(name))
   const all = await Promise.allSettled(targets.map(([name, endpoint]) => pushToHost(name, endpoint, s, relayMoved, view)))
   return all.map((r, i) => (r.status === 'fulfilled' ? r.value : { host: targets[i]![0], endpoint: targets[i]![1], told: false, why: String(r.reason) }))
 }
@@ -457,7 +457,14 @@ function runSync(opts: { enable?: boolean; adopt?: string[] }, report: SyncRepor
         if (modes === null) throw new NetError(409, 'net_starting', "This machine's walnut-net is still starting; try again in a minute.")
         if (!modes) throw new NetError(409, 'net_too_old', "This machine's walnut-net is older than this Walnut; the relay changes once the new version is downloaded.")
       }
-      if (relayMoved) { report.pushed = pushToHosts({ ...state }, { lead, refused: false }, true); await report.pushed }
+      if (relayMoved) {
+        // The companion given up and public relays never picked: a machine that needs a relay keeps the
+        // companion's, so pairing it again finds the machine there (on none it could never be told).
+        const keep = new Set(state.relay === 'none' && appliedRelay === 'own' ? needRelay(await machineLinks(local)).map((m) => m.host ?? m.name) : [])
+        if (keep.size) log.session.warn('net: machines that need a relay stay on the companion\'s, out of reach until one is paired or a relay is picked', { hosts: [...keep] })
+        report.pushed = pushToHosts({ ...state }, { lead, refused: false }, true, keep)
+        await report.pushed
+      }
       // Walnut Connect's phones and door ride the same config (core/connect/connect-net.ts).
       const { connectNetFields } = await import('../connect/connect-net.js')
       const reserved = [...(state.macId ? [state.macId] : []), ...state.members.map((m) => m.id)]

@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   writes: 0,
   paired: false,
   running: null as string | null,
+  links: [] as Array<Record<string, unknown>>,
   configs: [] as Array<{ to: 'mac' | 'box'; body: Record<string, unknown> }>,
 }))
 
@@ -44,7 +45,7 @@ vi.mock('../../../src/providers/daemon-connection.js', () => ({
   }),
 }))
 vi.mock('../../../src/core/net/net-seen.js', () => ({
-  machineLinks: async () => ({}), noteSeen: async () => {}, runningChoice: async () => h.running, waitForModes: async () => true,
+  machineLinks: async () => h.links, noteSeen: async () => {}, runningChoice: async () => h.running, waitForModes: async () => true,
 }))
 vi.mock('../../../src/core/net/net-rows.js', () => ({
   joinedOf: () => ({}), localMembers: () => [{ id: 'a'.repeat(64), name: 'Mac', role: 'mac' }, { id: 'b'.repeat(64), name: 'box', role: 'host' }],
@@ -73,7 +74,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async () => new Response(JSON.stringify({
     members: [{ id: MAC, name: 'Mac', role: 'mac' }, { id: BOX, name: 'box', role: 'host' }], relays: [COMPANION_RELAY], relayRoots: [],
   }), { status: 200 }))
-  h.doc = {}; h.writes = 0; h.paired = false; h.running = null; h.configs = []
+  h.doc = {}; h.writes = 0; h.paired = false; h.running = null; h.links = []; h.configs = []
 })
 afterEach(() => { resetNetForTest(); vi.unstubAllGlobals(); delete process.env.WALNUT_NET_ACTIVE })
 
@@ -124,6 +125,21 @@ describe('public relays only when picked', () => {
     expect(modes('mac')).toContain('none')
     expect(modes('mac')).not.toContain('public')
     expect(modes('box')).not.toContain('public')
+  })
+
+  it('a machine that needs a relay is not told No relay when the companion is given up, so pairing it again finds it', async () => {
+    h.doc = { net: { enabled: true, relay: 'own' }, hosts: box }
+    h.running = 'own'
+    h.links = [{ host: 'box', name: 'The box', connected: true, path: 'relay', own: ['10.0.0.5:41000'] }]
+    h.configs = []
+    expect((await syncNet()).error).toBeNull()
+    expect(modes('mac')).toEqual(['none'])
+    expect(modes('box')).toEqual([])
+    // One it reaches with no relay is told as before.
+    resetNetForTest()
+    h.links = [{ host: 'box', name: 'The box', connected: true, path: 'direct', at: '192.168.1.7:41000', own: ['192.168.1.7:41000'] }]
+    await sync()
+    expect(modes('box')).toContain('none')
   })
 
   it('a pick of public relays made before pairing a companion is still the user\'s after it is given up', async () => {

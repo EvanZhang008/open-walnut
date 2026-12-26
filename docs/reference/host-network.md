@@ -322,8 +322,9 @@ keeps the old way until the Mac reaches it again, and the Mac still finds it the
   which had dropped that relay as one the PC merely named, never found it again.
 - With a companion paired and no pick, `net.relay` is kept as `own`, so unpairing later goes to
   No relay, not to public relays nobody picked (a pick of Public relays made before is kept).
-  A machine that needs a relay is then cut off: pick Public relays and add it again with a new
-  link. An older Walnut reads `own` without a companion as public relays, so going back works. A machine on public relays that is away when a companion is
+  A machine that needs a relay is then out of reach, but it is told nothing and stays on the
+  companion's relay: it is back once that companion is paired again, else pick Public relays
+  and add it again with a new link. An older Walnut reads `own` without a companion as public relays, so going back works. A machine on public relays that is away when a companion is
   paired is not dialled on the n0 relay it was last seen on (walnut-net 0.3.1 on; before it,
   for 14 days after it was last seen there, `relayAt`): it needs a new invite, or to come up
   on the companion's relay by itself.

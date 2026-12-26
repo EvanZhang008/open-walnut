@@ -44,7 +44,7 @@ const REFUSED = 'Only mac-primary itself or the Mac this cloud companion belongs
  */
 const HERE = thisMachine()
 const HERE_LABEL = thisMachineLabel()
-const UNPAIR_WARNING = `Unpairing ${HERE} stops cloud sync, cuts your phones off from ${HERE} through the companion, and takes the Cloud host offline. Pairing it again needs a new token made on the companion.`
+const UNPAIR_WARNING = `Unpairing ${HERE} stops cloud sync, cuts your phones off from ${HERE} through the companion, takes the Cloud host offline, and cuts off machines that connect only through its relay. Pairing it again needs a new token made on the companion.`
 const UNPAIRED = `${HERE_LABEL} is no longer paired with the cloud companion.`
 
 /** Settings › Phones & Cloud › Devices, by real clicks. */

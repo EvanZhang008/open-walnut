@@ -62,7 +62,7 @@ const MAC = [
   'Not installed on this Mac.',
   'This Mac is no longer paired with it.',
   'This Mac is no longer paired with the cloud companion.',
-  'Unpairing this Mac stops cloud sync, cuts your phones off from this Mac through the companion, and takes the Cloud host offline. Pairing it again needs a new token made on the companion.',
+  'Unpairing this Mac stops cloud sync, cuts your phones off from this Mac through the companion, takes the Cloud host offline, and cuts off machines that connect only through its relay. Pairing it again needs a new token made on the companion.',
   'This Mac searches by keyword only, so there is nothing to copy.',
   'This Mac has 3 notes now, far fewer than the copy there. Walnut kept them there, in case this Mac lost them by mistake. If you removed them on purpose, remove them there too.',
   'Runs on this Mac; works on any Mac.',

@@ -58,7 +58,7 @@ export function roleNote(role: 'simulator' | 'self' | 'browser'): string {
 /** Said before "Unpair this Mac" goes through: what stops working, and the way back. */
 export function unpairSelfWarning(): string {
   const here = localHostWords();
-  return `Unpairing ${here} stops cloud sync, cuts your phones off from ${here} through the companion, and takes the Cloud host offline. Pairing it again needs a new token made on the companion.`;
+  return `Unpairing ${here} stops cloud sync, cuts your phones off from ${here} through the companion, takes the Cloud host offline, and cuts off machines that connect only through its relay. Pairing it again needs a new token made on the companion.`;
 }
 
 /** What the code in the dialog reaches, in the words the cards use. */

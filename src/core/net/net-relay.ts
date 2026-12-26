@@ -62,6 +62,8 @@ export function directAddr(link: unknown): string | null {
 }
 
 export interface MachineLink {
+  /** Its key in `hosts` (the name is its label). */
+  host?: string
   name: string
   /** Reached now, and how. */
   connected: boolean
@@ -79,5 +81,10 @@ export interface MachineLink {
  * reached again to be told otherwise. One that is away is not told, so it is safe.
  */
 export function cutOffByNoRelay(machines: MachineLink[]): string[] {
-  return machines.filter((m) => m.connected && !(m.path === 'direct' && m.at && m.own.includes(m.at))).map((m) => m.name)
+  return needRelay(machines).map((m) => m.name)
+}
+
+/** The same machines, whole. */
+export function needRelay(machines: MachineLink[]): MachineLink[] {
+  return machines.filter((m) => m.connected && !(m.path === 'direct' && m.at && m.own.includes(m.at)))
 }

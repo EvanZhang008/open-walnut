@@ -85,7 +85,7 @@ export async function machineLinks(local: Daemon): Promise<MachineLink[]> {
       } catch { /* treated as a router in between */ }
     }
     const connected = netLinkUp(link)
-    return { name: typeof h.label === 'string' && h.label ? h.label : alias, connected, path: link?.path, at: directAddr(link), own }
+    return { host: alias, name: typeof h.label === 'string' && h.label ? h.label : alias, connected, path: link?.path, at: directAddr(link), own }
   }))
 }
 
