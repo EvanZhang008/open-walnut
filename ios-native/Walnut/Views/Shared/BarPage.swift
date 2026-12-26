@@ -25,8 +25,13 @@ extension View {
     /// iOS 26 the bar's own background covers what scrolls under it, so a
     /// large-title screen gets no strip there.
     func barPage(_ color: Color, largeTitle: Bool = false) -> some View {
-        modifier(BarPage(color: color, largeTitle: largeTitle))
+        modifier(BarPage(color: color, largeTitle: largeTitle)).environment(\.barGround, color)
     }
+}
+
+extension EnvironmentValues {
+    /// What the page's bar stands on (`barPage`), for a row a page draws right under it.
+    @Entry var barGround = Color(uiColor: .systemGroupedBackground)
 }
 
 /// When a large-title screen's strip shows. `top` is the scroller's top inset,

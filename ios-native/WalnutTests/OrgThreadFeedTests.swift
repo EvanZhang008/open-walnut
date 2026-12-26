@@ -102,6 +102,38 @@ final class OrgThreadFeedTests: XCTestCase {
         _ = other.scrolled(offset: 2, view: 2...600)
         _ = arrange(other, [("needs", [asks])], open: ["needs"])
         XCTAssertNil(other.topDot)
+        // His field held the screen as the question came in over it: only then is it above (2026-12-26, no dot at all).
+        XCTAssertTrue(other.scrolled(offset: 200, view: 200...800), "the list draws the dot")
+        XCTAssertEqual(other.topDot, "th-ccccc1")
+        XCTAssertEqual(other.topDotLabel, "Go to new question")
+        // Seen, then pushed up by the keyboard of the field he goes into: no news.
+        let typed = OrgThreadFeedHold(), field = UITextView()
+        _ = arrange(typed, [("needs", [was])], open: ["needs"])
+        card(typed, "th-ccccc1", y: 42, height: 300)
+        _ = typed.scrolled(offset: 2, view: 2...600)
+        _ = arrange(typed, [("needs", [asks])], open: ["needs"])
+        typed.field = field
+        XCTAssertFalse(typed.scrolled(offset: 200, view: 200...500))
+        XCTAssertNil(typed.topDot)
+    }
+
+    func testTheTopDotSaysADecisionBeforeANewCard() throws {
+        XCTAssertEqual([true, false].map(OrgThreadFeed.topDotWord), ["Decide", "New"])
+        var asks = try thread("th-ccccc1", updated: "2026-12-05T09:00:00.000Z", changed: "2026-12-05T09:00:00.000Z", state: "needs")
+        asks.ask = "Which one?"
+        let hold = OrgThreadFeedHold(), seen = try thread("th-ccccc2", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z")
+        let new = try thread("th-ccccc3", updated: "2026-12-06T09:00:00.000Z", changed: "2026-12-06T09:00:00.000Z")
+        _ = arrange(hold, [("needs", [seen])], open: ["needs"])
+        head(hold, "needs", y: 0)
+        card(hold, "th-ccccc2", y: 42, height: 1200)
+        _ = hold.scrolled(offset: 500, view: 500...900)
+        _ = arrange(hold, [("needs", [seen])], open: ["needs"])
+        _ = arrange(hold, [("needs", [new, seen])], open: ["needs"])
+        XCTAssertEqual(hold.topDot, "th-ccccc3")
+        XCTAssertEqual(hold.topDotWord, "New")
+        _ = arrange(hold, [("needs", [new, asks, seen])], open: ["needs"])
+        XCTAssertEqual(hold.topDot, "th-ccccc1", "the decision, though the other came first")
+        XCTAssertEqual(hold.topDotWord, "Decide")
     }
 
     func testAThreadReadByItsIdKeepsTheTimeTheListReadGaveIt() throws {

@@ -155,4 +155,6 @@ enum OrgThreadFeed {
     static func dotLabel(_ count: Int) -> String { count > 1 ? "Show new cards" : "Show new card" }
     static let topDotLabel = "Go to new card"
     static let topQuestionLabel = "Go to new question"
+    /// What the one for what is above says: a decision waits there, or a card he has not seen.
+    static func topDotWord(decision: Bool) -> String { decision ? "Decide" : "New" }
 }

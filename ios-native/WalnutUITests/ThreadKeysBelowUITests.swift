@@ -392,6 +392,12 @@ final class ThreadKeysBelowUITests: XCTestCase {
             XCTAssertTrue(app.keyboards.element.exists, "\(name): the keyboard went away")
             XCTAssertEqual(now, was, accuracy: 2, "\(name): his field moved")
         }
+        // The question came in over what he sees, whichever field he types in: said right under the bar, at the
+        // right, on a row of its own, so on no word and no key.
+        let dot = element(app, "org.threads.feedTopDot"), bar = app.navigationBars.element(boundBy: 0).frame
+        XCTAssertTrue(dot.waitForExistence(timeout: 5), "nothing says a question came")
+        XCTAssertEqual(dot.frame.midY, bar.maxY + 18, accuracy: 8, "it lies on the list")
+        XCTAssertGreaterThan(dot.frame.midX, app.frame.midX, "it is not at the right")
         // Typed to the app, never to the field: a tap of the test's own would hide a lost cursor.
         app.typeText("tonight")
         XCTAssertTrue(waitForValue(input, "Fit it tonight"), "his words read \(input.value ?? "nothing")")

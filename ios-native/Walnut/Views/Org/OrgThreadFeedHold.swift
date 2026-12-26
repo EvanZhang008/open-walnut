@@ -41,6 +41,9 @@ final class OrgThreadFeedHold {
     private var asked: [String: String] = [:]
     /// The cards of `unseen` there for a new question of theirs, not as new cards.
     private var asking: Set<String> = []
+    /// Cards whose new question came at a top he could see: laid out, it may have come in over what he sees
+    /// (his field holds the screen), and only then is it known. Till he scrolls himself.
+    private var askedInSight: Set<String> = []
     /// How each entering card last landed, so a landing is logged once, not once a frame.
     private var logged: [String: OrgThreadFeed.Landing] = [:]
 
@@ -59,7 +62,8 @@ final class OrgThreadFeedHold {
     /// Where the pinned rows of a tall card stand (`OrgCardPins`).
     let pins = OrgPinBand()
     /// The field of a card he last typed in (`OrgThreadFeedScrollProbe` tells it).
-    weak var field: UIView?
+    /// What he saw as he went into it he has seen: the keyboard that pushes it up makes it no news.
+    weak var field: UIView? { didSet { askedInSight = [] } }
     /// The cards' boxes he speaks into now, till their words are in (`ReplyBox` tells it).
     private var dictating: Set<ObjectIdentifier> = []
     /// He stopped typing or speaking in a card: what waited may show (`isDue`).
@@ -129,7 +133,9 @@ final class OrgThreadFeedHold {
 
     var waitingIDs: Set<String> { Set(waiting.map(\.id)) }
     var dots: [OrgThreadFeed.Dot] { OrgThreadFeed.dots(waiting) }
-    var topDot: String? { unseen.first }
+    /// A decision goes before a card that is only new.
+    var topDot: String? { unseen.first { asked[$0] != nil } ?? unseen.first }
+    var topDotWord: String { OrgThreadFeed.topDotWord(decision: topDot.map { asked[$0] != nil } == true) }
     var topDotLabel: String { topDot.map(asking.contains) == true ? OrgThreadFeed.topQuestionLabel : OrgThreadFeed.topDotLabel }
 
     /// The decision card `t` puts to him, as it is worded; nil: none. Pure.
@@ -141,15 +147,21 @@ final class OrgThreadFeedHold {
     /// he sees, the top dot says so (2026-12-24: it came while he typed further down, and nothing showed it).
     private func noteQuestions(_ all: [OrgThread], forHim: (OrgThread) -> Bool) {
         for t in all where drawn != nil {
-            guard let q = Self.question(t), q != asked[t.id], forHim(t), let view, let r = rows[t.id],
-                  r.frame.minY < view.lowerBound - 1, r.frame.maxY > view.lowerBound + 1, !unseen.contains(t.id) else { continue }
-            unseen.append(t.id)
-            asking.insert(t.id)
+            guard let q = Self.question(t), q != asked[t.id], forHim(t), !unseen.contains(t.id) else { continue }
+            if !noteAbove(t.id) { askedInSight.insert(t.id) }
         }
         asked = Dictionary(all.compactMap { t in Self.question(t).map { (t.id, $0) } }) { a, _ in a }
         // Answered lower in the card, taken back, closed: nothing to go to.
         let over = asking.filter { asked[$0] == nil }
         unseen.removeAll { over.contains($0) }
+        askedInSight = askedInSight.filter { asked[$0] != nil }
+    }
+    /// The question of card `id` is over what he sees, the card itself still in sight: the top dot says so.
+    private func noteAbove(_ id: String) -> Bool {
+        guard let view, let r = rows[id], r.frame.minY < view.lowerBound - 1, r.frame.maxY > view.lowerBound + 1 else { return false }
+        unseen.append(id)
+        asking.insert(id)
+        return true
     }
 
     /// How many cards of section `key` wait (its head counts them).
@@ -456,6 +468,10 @@ final class OrgThreadFeedHold {
         // His own scroll: from here on he reads, and nothing he sees moves.
         if scroll?.isTracking == true { backUntil = .distantPast }
         if isDue { return true }
+        if scroll?.isTracking == true { askedInSight = [] }
+        let above = askedInSight.filter(noteAbove)
+        askedInSight.subtract(above)
+        if !above.isEmpty { return true }
         guard !waiting.isEmpty || !unseen.isEmpty, let view = self.view else { return false }
         let before = waiting.map(\.id)
         let now = decide().waiting.map(\.id)
@@ -544,20 +560,20 @@ struct OrgThreadFeedScrollProbe: UIViewRepresentable {
 }
 
 /// The one plain red dot where new cards wait (rule 17: no number, no word): a button that takes no
-/// room, centred across the list's width; his tap draws them there.
+/// room, centred across the list's width; his tap draws them there. `above`: the one for what is above.
 struct OrgThreadFeedDot: View {
     let label: String
     var identifier = "org.threads.feedDot"
-    /// The card it tells of is above what he sees: an arrow says so, over the words it lies on. A bare dot
-    /// there read as a stain on them (his screenshots, 2026-12-25).
-    var above = false
+    /// What waits above what he sees, by its word: an arrow says where. A bare dot there read as a stain
+    /// (his screenshots, 2026-12-25).
+    var above: String? = nil
     let onTap: () -> Void
 
     init(dot: OrgThreadFeed.Dot, onTap: @escaping () -> Void) {
         self.init(label: OrgThreadFeed.dotLabel(dot.ids.count), onTap: onTap)
     }
 
-    init(label: String, identifier: String = "org.threads.feedDot", above: Bool = false, onTap: @escaping () -> Void) {
+    init(label: String, identifier: String = "org.threads.feedDot", above: String? = nil, onTap: @escaping () -> Void) {
         self.label = label
         self.identifier = identifier
         self.above = above
@@ -567,12 +583,13 @@ struct OrgThreadFeedDot: View {
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 6) {
-                if above { Image(systemName: "chevron.up").font(.footnote.weight(.semibold)).foregroundStyle(.primary) }
-                Circle().fill(Theme.needsText).frame(width: above ? 8 : 10, height: above ? 8 : 10)
+                if above != nil { Image(systemName: "chevron.up").font(.footnote.weight(.semibold)).foregroundStyle(.primary) }
+                Circle().fill(Theme.needsText).frame(width: above != nil ? 8 : 10, height: above != nil ? 8 : 10)
+                if let above { Text(above).font(.footnote.weight(.semibold)).foregroundStyle(.primary).lineLimit(1) }
             }
-            .padding(.horizontal, above ? 12 : 0)
-            .frame(height: above ? 32 : nil)
-            .background { if above { Capsule().fill(.regularMaterial).overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)) } }
+            .padding(.horizontal, above != nil ? 12 : 0)
+            .padding(.vertical, above != nil ? 6 : 0)
+            .background { if above != nil { Capsule().fill(Color(uiColor: .secondarySystemFill)) } }
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }

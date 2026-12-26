@@ -146,6 +146,7 @@ struct OrgThreadsView: View {
     /// the screen held still (`OrgThreadFeed`, `OrgThreadFeedHold`).
     private var feedOn: Bool { ServerClientSettings.shared.isOn(OrgThreadFeed.flagID) }
     @State private var feed = OrgThreadFeedHold()
+    @Environment(\.barGround) private var barGround
     /// The cards built now: those near his screen (`OrgCardWindow`).
     @State private var cardWindow = OrgCardWindow()
     /// Bumped when the cards waiting or the top dot change: the list draws again.
@@ -380,10 +381,16 @@ struct OrgThreadsView: View {
                 if feed.scrolled(offset: v.offset, view: v.top...max(v.top, v.bottom)), feedOn { Task { @MainActor in feedTick += 1 } }
                 readingCard?.at(feed.cardPastItsTitle)
             }
-            .overlay(alignment: .top) {
-                // A card for him that landed above the view, not seen since: one dot at the list's top edge.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                // Something for him landed above the view, not seen since: said at the bar's lower edge, on the
+                // bar's own ground, so it lies on no words and no key. What he sees stays where it is.
                 if feedOn, let id = (feedTick >= 0 ? feed.topDot : nil) {
-                    OrgThreadFeedDot(label: feed.topDotLabel, identifier: "org.threads.feedTopDot", above: true) { goToTopDot(id, proxy: proxy) }
+                    OrgThreadFeedDot(label: feed.topDotLabel, identifier: "org.threads.feedTopDot", above: feed.topDotWord) { goToTopDot(id, proxy: proxy) }
+                        // Its touch reaches past the row, which is no taller than it has to be.
+                        .padding(.vertical, -4)
+                        .padding(.trailing, 16)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .background(barGround)
                 }
             }
             .overlay(alignment: .top) {
