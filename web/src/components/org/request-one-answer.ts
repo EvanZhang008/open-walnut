@@ -118,7 +118,7 @@ export function requestBoxes(drawn: CardBoxes<OrgThreadMessage>, t: OrgThread, c
 }
 
 /** Whether the last of his words in a box, with nothing under them, is on the server's one list of what nobody answered (thread-status5.ts Status5.unanswered). Pure. */
-export function unansweredIn(t: OrgThread): (b: Box) => boolean {
+function unansweredIn(t: OrgThread): (b: Box) => boolean {
   const waits = new Set((t as { status5?: { unanswered?: string[] } }).status5?.unanswered);
   return (b) => b.kind === 'waiting' && !b.text?.trim() && waits.has(lastAsked(b)?.id ?? '');
 }
@@ -127,7 +127,7 @@ export function unansweredIn(t: OrgThread): (b: Box) => boolean {
  * His words with nothing under them wait or not by that list, in every view, never by the box
  * the card had them in: one box over two questions of his, cut where the next is another Request, told the first it waits for
  * nothing the moment the second was answered (2026-12-26: its "No reply yet" went, and nobody had answered it). Words that say
- * they answer none of his (ThreadReply.noAnswer), and any said after a question that list says waits ("Still at it" took its "No reply yet" away), stand beside such a question, with their own key, and never for its answer. By conversation asks it too (thread-time-model.ts itemsOfThread). Pure.
+ * they answer none of his (ThreadReply.noAnswer), and any said after a question that list says waits ("Still at it" took its "No reply yet" away), stand beside such a question, with their own key, and never for its answer. Pure.
  */
 export function waitingAsServed(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
   const owed = unansweredIn(t), off = (b: Box): boolean => b.waits === false && owed(b);

@@ -138,11 +138,13 @@ it('one he asked again in and got no answer stands on its own line, which says s
 
 it('his "ok, thanks" after the answer to what he asked again asks nothing: the Request is in the line of the handled ones', async () => {
   const t = row(4) as unknown as { messages: Array<Record<string, unknown>> }
-  // The answer to his second question stands under his first one; his thanks came last.
-  t.messages = t.messages.map((m, i) => ({ ...m, readAt: at(1), replies: [reply(String(i + 1), 100 - i * 5 - 1, `Bed ${i + 1} is planted.`, ACK(3)), ...(i === 2 ? [reply('9', 6, 'The neighbour waters it.', ACK(5))] : [])] }))
+  // The answer to his second question is stored under his first one, for the whole Request (no `placed`), so the server says it is answered; his thanks came last.
+  t.messages = t.messages.map((m, i) => ({ ...m, readAt: at(1), replies: [reply(String(i + 1), 100 - i * 5 - 1, `Bed ${i + 1} is planted.`, ACK(3)), ...(i === 2 ? [{ ...reply('9', 6, 'The neighbour waters it.', ACK(5)), placed: undefined }] : [])] }))
   t.messages.push({ id: 'tm-0a1b2c3d4fff', at: at(8), text: 'And who waters bed 3?', asks: 'Bed 3 planted', sameAs: 'tm-0a1b2c3d4f02', req: 3, round: 'A', via: 'chat', by: 'human' })
   t.messages.push({ id: 'tm-0a1b2c3d4ffe', at: at(4), text: 'ok, thanks', reactsTo: { req: 3 }, via: 'chat', by: 'human' })
-  await draw({ ...t, state: 'answered', status5: status5Of({ ...t, state: 'answered' } as never, NOW) })
+  const status5 = status5Of({ ...t, state: 'answered' } as never, NOW)
+  expect(status5.unanswered).toBeUndefined()
+  await draw({ ...t, state: 'answered', status5 })
   expect(lines()).toEqual(['4 requestsAcknowledged'])
 })
 

@@ -25,6 +25,7 @@ const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { ConversationList } = await import('../../web/src/components/org/ThreadTimeList')
 const { status5Of } = await import('../../src/core/org/thread-status5')
+const { byConversation } = await import('../../web/src/components/org/thread-time-model')
 const { runName } = await import('../../web/src/components/org/request-folds')
 const { requestSwitches } = await import('../helpers/request-page')
 
@@ -168,6 +169,74 @@ it('the one box of the card above a chat brings back none of what he handled', a
     await draw(t, 'chat')
     expect(host.textContent).not.toMatch(/bed is dug|gravel|tape is out|measured/)
   }
+})
+
+/** An answer from before replies had records stands in the `answer` of his message; he asked on in that Request, and the newer answer is to read. `mark`: what says he read the old one. */
+const oldAnswer = (n: number, mark: Row, last: Row = {}) => thread(n, [
+  his(1, 90, 'Does the bed drain?', { asks: 'Drain', ownAnswer: undefined, answer: { text: 'It drains by noon.', at: at(80) }, ...('readAt' in mark ? mark : {}) }),
+  his(2, 50, 'and how deep is it', { sameAs: 'tm-0a1b2c3d4f01', replies: [reply(2, 40, 'Two feet deep.', last)] }),
+], 'readAt' in mark ? {} : mark)
+
+it.each((['list', 'conversation'] as View[]).flatMap((view) => ([['what he wrote after it', {}], ['his Acknowledge of the card', { ackedAt: at(60) }]] as Array<[string, Row]>).map(([by, mark]) => [view, by, mark] as const)))('an old answer no reply records is in the line, as an update, once the thread says he read it: %s, by %s', async (view, _by, mark) => {
+  const t = oldAnswer(view === 'list' ? 11 : 12, mark)
+  expect((t.status5 as { boxes: Row }).boxes['tm-0a1b2c3d4f01'], 'the server says that message is over').toBe('acknowledged')
+  await draw(t, view)
+  expect([folds(), whole()]).toEqual([['1 update'], ['Two feet deep.']])
+  await click(host.querySelector('[data-testid="org-request-read"]')!)
+  expect(whole()).toContain('It drains by noon.')
+})
+
+it.each(['list', 'conversation'] as View[])('an old answer the thread does not say he read stands whole: %s', async (view) => {
+  // What he writes in one place reads nothing in another: his next question is no word that he read this answer.
+  const t = oldAnswer(view === 'list' ? 13 : 14, {}) as { messages: Row[] } & Row
+  await draw(serve({ ...t, messages: t.messages.map((m, i) => (i ? { ...m, readsNothing: true } : m)) }), view)
+  expect([folds(), whole()]).toEqual([[], ['It drains by noon.', 'Two feet deep.']])
+})
+
+/** Requests he is through with; in the second he asked on twice, and only the later one was answered: nobody answered `and how deep is it`. */
+const passedOver = (n: number, more: Row = {}, middle: Row = {}) => thread(n, [
+  his(1, 200, 'Dig bed one.', { asks: 'Bed one', replies: [reply(1, 195, 'Bed one is dug.', { acted: ACK })] }),
+  his(2, 190, 'Does bed two drain?', { asks: 'Drain', replies: [reply(2, 185, 'It drains by noon.', { acted: ACK })] }),
+  his(3, 180, 'and how deep is it', { sameAs: 'tm-0a1b2c3d4f02', ownAnswer: undefined, ...middle }),
+  his(4, 170, 'and who dug it', { sameAs: 'tm-0a1b2c3d4f02', replies: [reply(4, 165, 'The neighbour did.', { acted: ACK })] }),
+  his(5, 160, 'Order the beans.', { asks: 'Beans', replies: [reply(5, 155, 'They are ordered.', { acted: ACK })] }),
+  his(6, 150, 'Order the peas.', { asks: 'Peas', replies: [reply(6, 145, 'Those too.', { acted: ACK })] }),
+], { state: 'working', ...more })
+const requestRow = (id: string) => host.querySelector(`[data-testid="org-thread-entry"][data-request="${id}"]`)
+
+it.each([['nothing said to it', {}], ['words that only tell', { replies: [told(3, 175, 'The tape is out.')] }]] as Array<[string, Row]>)('a Request with a question nobody answered, one he asked on after, is a line of its own that says so: %s', async (_how, middle) => {
+  const t = passedOver('replies' in middle ? 15 : 16, {}, middle)
+  expect((t.status5 as { unanswered?: string[] }).unanswered).toEqual(['tm-0a1b2c3d4f03'])
+  await draw(t)
+  expect(folds()).toEqual(['Requests 3 to 4'])
+  const said = () => text(requestRow('tm-0a1b2c3d4f02')!.querySelector('.org-request-title')!)
+  expect(said()).toMatch(/^Request 2 Drain.*No reply yet$/)
+  expect(text(requestRow('tm-0a1b2c3d4f01')!)).toMatch(/Acknowledged$/)
+  // Opened, its name says the same.
+  await click(requestRow('tm-0a1b2c3d4f02')!.querySelector('[data-testid="org-thread-box-line"]')!)
+  expect(said()).toMatch(/No reply yet$/)
+  expect(said()).not.toContain('Acknowledged')
+})
+
+it('answered by the list the server keeps, that Request is in the line of the others again', async () => {
+  const t = passedOver(17, { state: 'answered' })
+  expect((t.status5 as { unanswered?: string[] }).unanswered).toBeUndefined()
+  await draw(t)
+  expect(folds()).toEqual(['Requests 1 to 4'])
+})
+
+it('by conversation a question nobody answered is not one he is done with, and asks nothing of him', async () => {
+  const items = byConversation([passedOver(18)] as never, NOBODY, NOW, { everyAck: true, once: true, status: true, decision: (x: unknown) => ({ stored: x, decides: false }) } as never)
+  const its = items.filter((c) => (c.run ?? [c.b!]).some((b) => b.messages.some((m) => m.id === 'tm-0a1b2c3d4f03')))
+  expect(its.map((c) => [c.read, c.his])).toEqual([[false, true]])
+  expect(items.filter((c) => !c.read)).toHaveLength(1)
+})
+
+it('a question with an old answer no reply records never says No reply yet over that answer', async () => {
+  const t = passedOver(19, {}, { answer: { text: 'Two feet deep.', at: at(175) } })
+  expect((t.status5 as { unanswered?: string[] }).unanswered, 'the list reads replies alone').toEqual(['tm-0a1b2c3d4f03'])
+  await draw(t)
+  expect(host.textContent).not.toContain('No reply yet')
 })
 
 it('a line counts what he did nothing on by itself', () => {

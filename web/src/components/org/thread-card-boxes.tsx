@@ -567,7 +567,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const none = run.every((x) => x.b.waits === false && !x.b.text?.trim() && !x.b.live && !x.b.more?.length && !x.b.handedTo) && !!conv && cardBoxStatus(conv, boxes, b, { earlier, below })?.status === 'acknowledged';
     const status = none ? null : wordOf(b, earlier);
     // A decision he answered stands whole while nobody replied to that.
-    const done = inPlace && !(run.some((x) => x.b.inDecision) && owedIn(run.map((x) => x.b))) && run.every((x) => quiet(x.b, x.earlier)), rests = done && run.every((x) => drawnQuiet(x.b));
+    const done = inPlace && !(run.some((x) => x.b.inDecision) && owedIn(run.map((x) => x.b), t)) && run.every((x) => quiet(x.b, x.earlier)), rests = done && run.every((x) => drawnQuiet(x.b));
     // One card, so grey only when he has done his part on every message in it (greyBox).
     const grey = run.every((x) => greyOf(x.b, x.earlier));
     // Its answer stands in another card and is read there: this one greys with that card's press.
@@ -583,7 +583,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const isRequest = ([{ b, earlier }]: Line[]): boolean => !!heads && b!.kind !== 'decision' && !(fold && !earlier && !b!.part && b!.key === fold.key);
   // He is through with all of it, as the card was drawn, and wrote nothing in it he did not send: one with others like it. A
   // question of his with no answer is none: "Requests 1 to 2, Acknowledged" stood over it, and nothing said it still waits (2026-12-26).
-  const rested = (run: Line[]): boolean => inPlace && isRequest(run) && !owedIn(run.map((x) => x.b)) && run.every((x) => drawnQuiet(x.b) && (throughWith(x) || pressed(x.b))) && !repliesIn(t, run.map((x) => x.b)).length && !footIn(run, sent);
+  const rested = (run: Line[]): boolean => inPlace && isRequest(run) && !owedIn(run.map((x) => x.b), t) && run.every((x) => drawnQuiet(x.b) && (throughWith(x) || pressed(x.b))) && !repliesIn(t, run.map((x) => x.b)).length && !footIn(run, sent);
   const rows = (line: Line[], merges: readonly MergedIn[] = []): ReactNode[] => {
     const out: ReactNode[] = [], runs = runsIn(line);
     let next = 0;

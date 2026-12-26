@@ -6,6 +6,7 @@
  * press names exactly that one (thread-requests.ts replyBox). The same reply filed under another question is read with it.
  * Pure.
  */
+import { exchangesOf } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { sameEnd, twoTurns } from '../../../../src/core/org/one-reply';
 import { hisOwnAct, replyBox, requestsOf, type RequestThread, type ThreadReply } from '../../../../src/core/org/thread-requests';
@@ -106,9 +107,12 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const statusOf = (r: ThreadReply) => replyStatusOf(t as Parameters<typeof replyStatusOf>[0], readAs.get(r) ?? r, false);
   const unread = all.filter(({ r }) => statusOf(r) === 'read');
   // One no reply records (written before replies had ids) goes by what the server says of the message it is under, once that
-  // is over. Never the question he is asked now, nor an answer he has not read.
+  // is over. Never the question he is asked now, nor an answer he has not read. Whether he has is the thread's one word for it
+  // (thread-view.ts exchangesOf `known`: its own mark, his Acknowledge of the card, what he wrote after it), not the mark on the
+  // message alone (2026-12-26: read by the others, it stood whole with its date, no status and no key, and nothing put it away).
+  const old = base.length ? [] : (b.messages as ReadonlyArray<OrgThreadMessage & { readAt?: string }>).filter((m) => !!m.answer && flat(ownPart(m.answer.text)) === flat(words));
   const unrecorded = !base.length && !holders.some((m) => m.replies?.some((r) => r.kind === 'ask' && says(r) && asksNow(r, m.replies!, t)))
-    && !b.messages.some((m) => { const { answer, readAt } = m as OrgThreadMessage & { readAt?: string }; return !!answer && !readAt && flat(ownPart(answer.text)) === flat(words); });
+    && !old.some((m) => !exchangesOf(t).some((x) => x.known && x.messages.some((y) => y.id === m.id)));
   const boxes = (t as { status5?: Status5 }).status5?.boxes;
   // The summary no reply records is a message too, and the server's word for it is its box's (thread-status5.ts unreadUnrecorded).
   if (unrecorded && boxes?.[SUMMARY] === 'read' && saysSummary(t as unknown as Status5Thread, p.text)) {
@@ -126,5 +130,5 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const ends = status === 'acknowledged' ? base.flatMap(({ r }) => (r.kind === 'ask' ? endedOf(t, r.id ?? (isOpenerCopy(r) ? (t.opener as { id?: string } | undefined)?.id : undefined), r) ?? [] : [])) : [];
   const ended = ends.find((e) => e.how === 'replied') ?? ends[0];
   const replied = status === 'acknowledged' && base.length > 0 && base.every(({ r }) => r.acted?.how === 'reply' || r.acted?.how === 'reaction');
-  return { ...(status ? { status } : {}), ...(ended ? { ended } : {}), acks, ...(own ? { own: name(own) } : {}), ...(own?.r.id && own.r.kind !== 'ask' ? { reply: { id: own.r.id, at: own.r.at } } : {}), ...(replied ? { replied } : {}), ...(p.none && status === 'acknowledged' && own && !hisOwnAct(own.r.acted?.how) ? { untouched: true as const } : {}), ...(status === 'acknowledged' && !ended && base.length > 0 && base.every(({ r }) => r.acted?.how === 'told' || r.acted?.how === 'done') ? { passed: true as const } : {}), ...(unrecorded && !status ? { unkept: true as const } : {}) };
+  return { ...(status ? { status } : {}), ...(ended ? { ended } : {}), acks, ...(own ? { own: name(own) } : {}), ...(own?.r.id && own.r.kind !== 'ask' ? { reply: { id: own.r.id, at: own.r.at } } : {}), ...(replied ? { replied } : {}), ...(p.none && status === 'acknowledged' && own && !hisOwnAct(own.r.acted?.how) ? { untouched: true as const } : {}), ...(status === 'acknowledged' && !ended && (base.length > 0 ? base.every(({ r }) => r.acted?.how === 'told' || r.acted?.how === 'done') : old.length > 0 && !old.some((m) => m.readAt)) ? { passed: true as const } : {}), ...(unrecorded && !status ? { unkept: true as const } : {}) };
 }

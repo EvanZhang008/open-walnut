@@ -34,7 +34,7 @@ import type { RequestHead } from './request-runs';
 import { answeredAtWords } from './request-answered-words';
 import { justCleared } from './ack-stay-release';
 import { keepsRead, wasInLine } from './drawn-open';
-import { answersAt, besideOwn, ownWords } from './request-more-answers';
+import { answersAt, besideOwn, nobodyAnswered, ownWords } from './request-more-answers';
 import { isWord, lastAsked } from './request-reactions';
 import { acksOf } from './request-one-answer';
 import { AtPressRoot, BoxAloneContext, useBoxStay } from './stay-label';
@@ -144,7 +144,7 @@ export function RequestRow({ rests, done, ...card }: RequestRowProps) {
   const last = run[run.length - 1]!.b;
   // Folded, it says what it says whole: a question nobody answered, never "Acknowledged" over it. One he put aside says until when.
   const parts = run.map(({ b }) => piecesOf(t, b)), at = answeredAtWords(last, t, heads, h.id, now);
-  const says = waitsIn(inTime(run, parts, () => undefined)) && !parts.some((ps) => ps.some((x) => x.each.status === 'wait')) ? NO_REPLY : (parts.every((ps) => ps.every((x) => !x.p.text?.trim())) && at?.n ? at.words : status) ?? (last.kind === 'waiting' && last.waits !== false && !parts.at(-1)!.some((x) => x.asked) ? NO_REPLY : null);
+  const says = (waitsIn(inTime(run, parts, () => undefined)) || run.map(({ b }) => b).some(nobodyAnswered(t))) && !parts.some((ps) => ps.some((x) => x.each.status === 'wait')) ? NO_REPLY : (parts.every((ps) => ps.every((x) => !x.p.text?.trim())) && at?.n ? at.words : status) ?? (last.kind === 'waiting' && last.waits !== false && !parts.at(-1)!.some((x) => x.asked) ? NO_REPLY : null);
   return (
     <li className="org-thread-box is-request is-line" data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={last.key} data-ack-id={last.ackId} data-merged-from={fromThreads(run.map((x) => x.b))} data-folded="">
       <div ref={titleRef} className="org-request-title" data-titled={h.title ? '' : undefined}>
@@ -177,7 +177,8 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const answers = useAnsweredHere(), parts = run.map(({ b }) => piecesOf(t, b).map(answers.held));
   const segs = inTime(run, parts, (b) => answeredAtWords(b, t, heads, h.id, now)?.words);
   // Something he asked here has no answer yet: still being written, or said so on the card ("No reply yet"), under words he has read too.
-  const open = (last !== lead && !!last.live) || waitsIn(segs);
+  // One he asked before a later answer has no row of its own: the Request's head says it.
+  const inRows = (last !== lead && !!last.live) || waitsIn(segs), open = inRows || run.map(({ b }) => b).some(nobodyAnswered(t));
   const readThere = useAckStaysOf((all) => !!readWith && boxGreyed(all, t.id, readWith.id, readWith.at));
   const grey = isGrey || (readThere && !open);
   // Words of his on their way take no Reply yet: the last message there is.
@@ -223,7 +224,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // All he can read is read and a question of his has no answer: "No reply yet" says it, never "Acknowledged" at its head. One he put aside says until when.
   // What he sent from here waits too, from his press on: till the card draws it as filed, no row is there to say it.
   const asks = notYet.some((s) => asksAnswer({ text: s.words }) && unansweredYet(s, t.messages));
-  const says = (open || asks) && !needs && !all.some((x) => x.each.status === 'wait') ? (open ? null : NO_REPLY) : status;
+  const says = (open || asks) && !needs && !all.some((x) => x.each.status === 'wait') ? (inRows ? null : NO_REPLY) : status;
   // `lead`, the newest of them, is what the press is named by; one he greyed before is read already. Every Response drawn unread is
   // named too: a box's own mark knows one of its answers, and five drawn were two read (2026-12-24, QA).
   // One he is through with is none of this press: his Undo of it would stand for that one too, and take its keys (2026-12-25).

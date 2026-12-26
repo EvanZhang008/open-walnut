@@ -16,14 +16,14 @@ import { cardView, changedForHimAt, snoozedNow } from '@open-walnut/thread-view'
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { questionAt } from '../../../../src/core/org/choice-reads';
 import { asksByStatus, conversationsOf } from './conversation-status';
-import { owedIn, withMoreAnswers } from './request-more-answers';
+import { owedIn, nobodyAnswered, withMoreAnswers } from './request-more-answers';
 import { withOlderWords } from './request-older-words';
 import { withAnsweredAt } from './request-answered-at';
 import { withAnswersInPlace } from './decision-answer';
 import { withDecidedQuestions, withQuestionAtHome } from './request-decided';
 import { withUnreadInView } from './request-unread-in-view';
 import { withUnnamed } from './request-unnamed';
-import { oneAnswerOnce, unansweredIn, waitingAsServed } from './request-one-answer';
+import { oneAnswerOnce, waitingAsServed } from './request-one-answer';
 import { withHisWords } from './request-reactions';
 import { everyBoxAck } from './thread-card-ack';
 import { asStored } from './request-stored-words';
@@ -112,15 +112,16 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
   // The decision's item says its own words alone: what was said on the way to it is an item of its own while he has it to read.
   const alone = <B extends CardBoxes<OrgThreadMessage>>(b: B): B => (b.decision?.more ? { ...b, decision: { ...b.decision, more: undefined } } : b);
   const boxes = facts.once ? withAnswersInPlace(withAnsweredAt(withOlderWords(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(alone(withQuestionAtHome(withDecidedQuestions(decisionApart(oneAnswerOnce(withMoreAnswers(each, kept), t)), t), t)), whole), t, conversationsOf(t))), t), t), t), heads) : each;
-  const conv = facts.status ? conversationsOf(t) : null, owed = unansweredIn(t);
-  const waits = new Set((t as { status5?: { unanswered?: string[] } }).status5?.unanswered), besideNone = (b: CardBox<OrgThreadMessage>): boolean => !!b.more?.some((r) => r.none) && b.messages.some((m) => waits.has(m.id));
+  const conv = facts.status ? conversationsOf(t) : null, unanswered = nobodyAnswered(t);
+  // A decision's item asks him, whatever stands beside it.
+  const owed = (b: CardBox<OrgThreadMessage>): boolean => !!facts.once && b.kind !== 'decision' && unanswered(b);
   const of = (b: CardBox<OrgThreadMessage>, earlier: boolean): Conversation => {
     // The earlier note its newest words carry is read with them (one Acknowledge for both): the card's update, before it is drawn in a question's item.
     const ack = b.ack ?? (b.readBy ? null : readsWithOf(card, b)) ?? null;
     const box = ack === b.ack ? b : { ...b, ack };
     const by = b.kind === 'decision' ? null : asksByStatus(conv, box);
-    // A sentence of his nobody answered is never one he is done with: folded as read, it said nothing of that (2026-12-26). Nor with words he read beside it that answer none, nor his answer to a decision.
-    const read = by === 'asks' || (facts.once && (owed(b) || besideNone(b) || (!!b.inDecision && owedIn([b])))) ? false : by === 'through' || (earlier ? !b.unread : facts.everyAck && NODE_WORDS.has(b.kind) && !ack && !b.live && !b.seen);
+    // A sentence of his nobody answered is never one he is done with: folded as read, it said nothing of that (2026-12-26), whatever words he read stand beside it: the list the card's own Requests ask. Nor his answer to a decision.
+    const read = by === 'asks' || owed(b) || (facts.once && !!b.inDecision && owedIn([b], t)) ? false : by === 'through' || (earlier ? !b.unread : facts.everyAck && NODE_WORDS.has(b.kind) && !ack && !b.live && !b.seen);
     // The answers that came after the first are its words too: a new one is as new here as one of its own.
     const news = latest(b.at, ...(b.more ?? []).map((r) => r.at));
     return {
@@ -129,7 +130,7 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
       said: b.kind !== 'waiting' ? news : by === 'asks' ? latest(...(b.more ?? []).map((r) => r.at)) : '',
       read,
       // One the store moved the answer of to another message of his may still hold a message he has to read.
-      his: by !== 'asks' && (b.kind === 'waiting' || (by === 'works' && !read)),
+      his: by !== 'asks' && (b.kind === 'waiting' || owed(b) || (by === 'works' && !read)),
     };
   };
   return byRequest([...(boxes.decision ? [of(boxes.decision, false)] : []), ...boxes.open.map((b) => of(b, false)), ...boxes.earlier.map((b) => of(b, true))], (b) => (b.kind === 'decision' ? undefined : runOfBox(heads, b)));

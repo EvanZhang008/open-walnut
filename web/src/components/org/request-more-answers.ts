@@ -18,6 +18,7 @@
 import type { ViewMessage } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { holdsWords, sameEnd, twoTurns } from '../../../../src/core/org/one-reply';
+import { hasOwnAnswer } from '../../../../src/core/org/thread-answer-facts';
 import { earlierHeadFor, notesIn, splitEarlier } from '../../../../src/core/org/thread-reply-view';
 import { hisOwnAct, isAnswerToHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
@@ -153,8 +154,20 @@ export const moreBox = <M extends ViewMessage>(b: Pick<CardBox<M>, 'key' | 'ackI
 /** `x` answers what he asked last, at `asked`: said after it, and no words that say they answer none (waitingAsServed). THE test of the drawn Request (RequestCard.tsx) and of its fold. Pure. */
 export const answersAt = (x: Pick<Box, 'text' | 'at' | 'live' | 'none'>, asked: string): boolean => !!x.live || (!!x.text?.trim() && !x.none && x.at > asked);
 
-/** The last thing he asked in these boxes of one Request has no answer yet: the Request says "No reply yet" (RequestCard.tsx), so it is none he is through with. Pure. */
-export function owedIn(run: readonly Box[]): boolean {
+/**
+ * Whether a box holds a question of his nobody answered: THE server's one list (thread-status5.ts Status5.unanswered), whatever was answered
+ * after that question (2026-12-26: one in the middle of its Request was in "Requests 4 to 6, Acknowledged"). The list reads replies alone, so one whose
+ * answer stands in the place answers had before replies is answered as he sees it, and never says "No reply yet" over those words. Pure.
+ */
+export function nobodyAnswered(t: OrgThread): (b: Pick<Box, 'messages'>) => boolean {
+  const listed = new Set((t as { status5?: { unanswered?: string[] } }).status5?.unanswered);
+  const old = (m: Msg): boolean => !m.replies?.length && hasOwnAnswer(m);
+  return (b) => listed.size > 0 && (b.messages as readonly Msg[]).some((m) => listed.has(m.id) && !old(m));
+}
+
+/** Something he asked in these boxes of one Request of `t` has no answer yet: by that list, or the last of it as the boxes stand (what he just sent is on no list). The Request says "No reply yet" (RequestCard.tsx), so it is none he is through with. Pure. */
+export function owedIn(run: readonly Box[], t: OrgThread): boolean {
+  if (run.some(nobodyAnswered(t))) return true;
   // His short word on an answer asks nothing (RequestCard.tsx inTime reads the same).
   const asked = run.flatMap((b) => b.messages.filter((m) => !isWord(m)).map((m) => m.at)).sort().pop() ?? '';
   const answered = run.some((b) => { const { before, after } = besideOwn(b); return [...before, ownWords(b), ...after].some((x) => answersAt(x, asked)); });
