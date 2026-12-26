@@ -392,6 +392,8 @@ test('a task with Threads on: its letter still shows above its thread; the switc
   page.on('pageerror', (err) => pageErrors.push(err.message))
   // Turned off below on this page only (page-flags.ts set), as Settings tells a page.
   const flags = await pinPageFlags(page, PAGE_FLAGS)
+  // Room for both: in a shorter chat the letter gives way to the card's choices (snug, top-thread.css).
+  await page.setViewportSize({ width: 1440, height: 1300 })
   await isolateUiPrefs(page)
   await seedColumns(page, [ids.taskSid])
   await loadHome(page)
@@ -435,7 +437,8 @@ test('a branch card above the chat: its "Parent:" title opens the closed Threads
   const { thread: parent } = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.lead}/threads`, { text: `${parentTitle}, how does it stand?` })
   await nodeSays(request, ids.lead, parent.id, { title: parentTitle, reply: `${parentTitle}: under way.`, state: 'working' })
   const branch = await needsThread(request, ids.lead, ids.leadSid, `Roof tiles or sheet ${STAMP}`)
-  await patch(request, `/api/v1/tasks/${ids.lead}/threads/${branch}`, { branch_of: parent.id })
+  // The lead's agent groups it, as in use: the line names the lead, with its Undo.
+  await patch(request, `/api/v1/tasks/${ids.lead}/threads/${branch}`, { branch_of: parent.id }, ids.leadSid)
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
@@ -452,7 +455,7 @@ test('a branch card above the chat: its "Parent:" title opens the closed Threads
   }
   await expect(top).toHaveAttribute('data-thread-id', branch)
   const line = top.getByTestId('org-thread-parent-line')
-  await expect(line).toHaveText(`${PARENT_LABEL}: ${parentTitle}`)
+  await expect(line).toHaveText(`${PARENT_LABEL}: ${parentTitle} \u00b7 grouped by ${PROJECT} VP \u00b7 Undo`)
   await shot(page, '10-part-of', page.getByTestId('org-detail'))
   // The parent is no card on the top: the click opens the Threads pane, on the parent's card, in view and marked.
   await line.getByTestId('org-thread-parent-link').click()

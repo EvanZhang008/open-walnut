@@ -127,7 +127,8 @@ test('a lead\'s turn end: nothing in his Threads comes and goes, the cards keep 
   await page.evaluate(() => { (window as unknown as { __probeOn: boolean }).__probeOn = true })
   const composer = detail.locator('.chat-input-textarea').first()
   await composer.click()
-  await page.keyboard.type('snapshot-clean-turn:Noted, thanks. reword-threads')
+  // A turn as long as a short real one: his message stands in Pending triage while it runs, by design.
+  await composer.fill('snapshot-long-turn:6000\nNoted, thanks. reword-threads')
   await page.keyboard.press('Enter')
   await video.caption('He sends a chat message: the turn ends and its status answer comes')
   // The status answer writes a thread's state alone, never its words (status-thread-line.ts stateOnlyLine).

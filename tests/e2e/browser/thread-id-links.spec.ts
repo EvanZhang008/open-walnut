@@ -118,7 +118,7 @@ test.beforeAll(async ({ request }) => {
   await removeTask(request, trellis)
   // A thread of a task in another project that never ran a session: no chat to open its Threads beside.
   ids.pruning = await thread(request, await taskWithThreads(request, ORCHARD, `Orchard ${STAMP}`), `When should the apple trees be pruned? ${STAMP}`)
-  const closed = await request.patch(`/api/v1/tasks/${ids.beds}/threads/${ids.mulch}`, { data: { close: 'acked' } })
+  const closed = await request.patch(`/api/v1/tasks/${ids.beds}/threads/${ids.mulch}`, { data: { close: 'dropped' } })
   expect(closed.ok(), await closed.text()).toBe(true)
   // The agent's reply names a thread of its own task, a closed one, one of another task and one no thread has.
   ids.bedsSid = await session(request, ids.beds, [

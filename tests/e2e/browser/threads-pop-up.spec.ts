@@ -609,7 +609,7 @@ test('on, top of the chat in a short window: a decision of a task below keeps it
     await page.setViewportSize({ width: 1280, height: 1400 })
     await expect(room).toHaveAttribute('data-room', 'full', { timeout: 10_000 })
     await expect(question).toBeVisible()
-    await expect(card.getByTestId('org-thread-popped-summary')).toBeVisible()
+    await expect(card.getByTestId('org-thread-reply')).toBeVisible()
     // A shorter window folds the card by steps (SessionActionStrip ROOM_LEVELS). At each folded
     // level the question stays, on one line above what is left of the card.
     const levelAt = async (want: 'lean' | 'min') => {
@@ -646,7 +646,7 @@ test('on, top of the chat in a short window: a decision of a task below keeps it
     await expect.poll(() => room.getAttribute('data-room'), { timeout: 5_000 }).toMatch(/^(full|snug)$/)
     // It settles there: a level that came and went would show as a card flashing.
     for (let i = 0; i < 6; i++) { await page.waitForTimeout(150); expect(await room.getAttribute('data-room')).toMatch(/^(full|snug)$/) }
-    await expect(card.getByTestId('org-thread-popped-summary')).toBeVisible()
+    await expect(card.getByTestId('org-thread-reply')).toBeVisible()
     const words = (await card.locator('.ask-card-detail').boundingBox())!
     expect(words.height).toBeGreaterThanOrEqual(30)
     const choices = card.getByTestId('org-answer-option')
@@ -664,7 +664,7 @@ test('on, top of the chat in a short window: a decision of a task below keeps it
     await levelAt('lean')
     await expect(question).toBeVisible()
     await expect(question).toContainText('Which hedge goes along the north fence')
-    await expect(card.getByTestId('org-thread-popped-summary')).toBeHidden()
+    await expect(card.getByTestId('org-thread-reply')).toBeHidden()
     const q = (await question.boundingBox())!
     const first = (await card.getByTestId('org-answer-option').first().boundingBox())!
     expect(q.height).toBeLessThan(32)

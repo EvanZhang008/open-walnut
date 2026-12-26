@@ -24,6 +24,7 @@ import { closeSessionKebab, openSessionKebab } from './session-kebab-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
 import { mainComposer } from './threads-helpers'
 import { expectSplitBar } from './split-bar'
+import { chatForThread } from './thread-reply-card-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const API = `http://localhost:${TEST_PORT}`
@@ -81,7 +82,7 @@ async function quickStart(page: Page, composer: Locator, prompt: string): Promis
   return out
 }
 
-test('a leader turns Threads on from its menu, files his asks there, and turns them off', async ({ page }) => {
+test('a leader turns Threads on from its menu, files his asks there, and turns them off', async ({ page, request }) => {
   test.setTimeout(300_000)
   const engine = test.info().project.name
   const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
@@ -137,8 +138,10 @@ test('a leader turns Threads on from its menu, files his asks there, and turns t
 
   // ── 3. His message is filed as a thread; the leader keeps it; a Follow up lands under it ──
   const composer = mainComposer(panel)
-  await composer.fill('snapshot-clean-turn:The humidity reading climbs after watering.')
+  const humidity = chatForThread(fixtureRoot, 'The humidity reading climbs after watering.')
+  await composer.fill(humidity.message)
   await composer.press('Enter')
+  await humidity.take(request, leader, 'Humidity after watering')
   await expect.poll(async () => (await threadsOf(leader)).length, { timeout: 20_000 }).toBe(1)
   const [thread] = await threadsOf(leader)
   // In progress until the leader writes it up: counted, out of his sight.

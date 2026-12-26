@@ -139,12 +139,15 @@ test('a long thread card reads whole, its paths short, its answer right after it
     return { before, after }
   })
   expect(longer.after - longer.before, 'the short names save lines').toBeGreaterThanOrEqual(line * 2 - 1)
-  // Its choices and its box come right after its words (only the one-line Conversation toggle between).
+  // Its choices and its box come right after its words (only the message's time, its Task row and the one-line Earlier between).
   const options = needs.getByTestId('org-answer-option')
   await expect(options).toHaveCount(OPTIONS.length)
   const bodyBox = (await body.boundingBox())!
   const first = (await options.first().boundingBox())!
-  expect(first.y - (bodyBox.y + bodyBox.height), 'the choices follow the words').toBeLessThan(72)
+  // The message's own time stands right under its words, then its Task row and the Earlier line.
+  const said = (await needs.locator('.org-thread-entry-meta').last().boundingBox())!
+  expect(said.y - (bodyBox.y + bodyBox.height), 'its time follows the words').toBeLessThan(24)
+  expect(first.y - (said.y + said.height), 'the choices follow the message').toBeLessThan(72)
   const last = (await options.last().boundingBox())!
   const box = (await needs.getByTestId('org-thread-follow-input').boundingBox())!
   expect(box.y - (last.y + last.height), 'the box follows the choices').toBeLessThan(24)

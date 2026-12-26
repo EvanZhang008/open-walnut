@@ -462,7 +462,8 @@ test('flag on: an answer after his Follow up brings the card back; a background 
   await cardOf(page, reading).getByTestId('org-thread-title').hover()
   const below = held[held.length - 1]!
   await call(request, 'patch', `${threadsUrl()}/${below}`, { reply: `News on it ${STAMP}: done twice over.`, state: 'answered' }, ids.sid)
-  await expect(cardOf(page, below).getByTestId('org-thread-reply')).toContainText('done twice over', { timeout: 15_000 })
+  // Beside its first answer, which he has not read: each is a message of its own.
+  await expect(cardOf(page, below).getByTestId('org-thread-reply').filter({ hasText: 'done twice over' })).toHaveCount(1, { timeout: 15_000 })
   expect(await order()).toEqual(held)
   await video.caption('A change he did not make: the card under the pointer keeps its place')
   await video.hold(1500)

@@ -26,12 +26,13 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { showTasks } from './org-view-helpers'
 import { openSessionKebab } from './session-kebab-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
-import { nodeSays } from './thread-reply-card-helpers'
+import { chatForThread, nodeSays } from './thread-reply-card-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Reply lines ${STAMP}`
 const made: string[] = []
+let fixtureRoot = ''
 const ids = { lead: '', leadSid: '', opened: '', work: '', workSid: '' }
 const SHOTS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/shots`
 const FOLDERS = `What should the two folders in Notes be called? ${STAMP}`
@@ -117,7 +118,7 @@ test.beforeAll(async ({ request }) => {
   made.push(ids.work)
   const on = await request.patch(`/api/tasks/${ids.work}`, { data: { threads_on: true } })
   expect(on.ok(), await on.text()).toBe(true)
-  const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  ;({ fixtureRoot } = await discoverBrowserFixture(TEST_PORT))
   await post(request, '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started. MOCK_PERSIST_TURNS', taskId: ids.work })
   await expect.poll(async () => (ids.workSid = (await (await request.get(`/api/tasks/${ids.work}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   // MOCK_PERSIST_TURNS: the mock CLI files each later turn as its transcript, so his lines come back as history rows.
@@ -147,15 +148,14 @@ test('on: each message shows the thread it went to, and a click opens that threa
   const composer = chat(page).locator('.chat-input-textarea[data-draft-key^="draft:session:"]')
   await expect(composer).toBeVisible({ timeout: 30_000 })
 
-  // 1. A request only typed into the chat is filed under its own new thread for the lead, but it
-  //    answered no thread, so neither it nor the lead's answer carries a line (ffb4f67074, 2026-11-20,
-  //    the user: "i am just tlaiing in main chat").
+  // 1. A request only typed into the chat, which the lead's new thread takes: it answered no thread,
+  //    so neither it nor the lead's answer carries a line (ffb4f67074, 2026-11-20, the user: "i am just tlaiing in main chat").
   await composer.click()
-  await page.keyboard.type(FOLDERS, { delay: 15 })
+  const asked = chatForThread(fixtureRoot, FOLDERS)
+  await composer.fill(asked.message)
   await composer.press('Enter')
-  await expect.poll(async () => (await threads(request)).find((t) => t.messages.some((m) => m.text === FOLDERS))?.id ?? '', { timeout: 30_000 }).not.toBe('')
-  const folders = (await threads(request)).find((t) => t.messages.some((m) => m.text === FOLDERS))!.id
-  await expect(chat(page).getByText(`I processed your message: ${FOLDERS}`)).toBeVisible({ timeout: 60_000 })
+  const folders = await asked.take(request, ids.lead, `Notes folders ${STAMP}`)
+  await expect(chat(page).getByText(/^Long turn \d+ ran to completion\.$/)).toBeVisible({ timeout: 60_000 })
   await expect(bubble(page, FOLDERS)).toBeVisible()
   await expect(lineUnder(page, FOLDERS)).toHaveCount(0)
   await expect(chat(page).locator(`[data-testid="msg-reply-thread"][data-thread-id="${folders}"]`)).toHaveCount(0)
@@ -229,16 +229,13 @@ test('a task with Threads on: its chat names the thread, and the line opens its 
   const composer = panel.locator('.chat-input-textarea[data-draft-key^="draft:session:"]')
   await expect(composer).toBeVisible({ timeout: 30_000 })
   await composer.click()
-  await page.keyboard.type(ASK_WORK, { delay: 15 })
+  const asked = chatForThread(fixtureRoot, ASK_WORK)
+  await composer.fill(asked.message)
   await composer.press('Enter')
-  let thread = ''
-  await expect.poll(async () => {
-    const list = ((await (await request.get(`/api/v1/tasks/${ids.work}/threads`)).json()) as { threads: Thread[] }).threads
-    return (thread = list.find((t) => t.messages.some((m) => m.text === ASK_WORK))?.id ?? '')
-  }, { timeout: 30_000 }).not.toBe('')
+  const thread = await asked.take(request, ids.work, `Old parser ${STAMP}`)
   const lineOf = (words: string) => panel.locator('.session-msg-user').filter({ hasText: words }).last().locator('xpath=following-sibling::*[1][@data-testid="msg-reply-thread"]')
-  // Only typed in the chat: filed for the task, no line (ffb4f67074).
-  await expect(panel.getByText(`I processed your message: ${ASK_WORK}`)).toBeVisible({ timeout: 60_000 })
+  // Only typed in the chat: on the task's thread, no line (ffb4f67074).
+  await expect(panel.getByText(/^Long turn \d+ ran to completion\.$/)).toBeVisible({ timeout: 60_000 })
   await expect(lineOf(ASK_WORK)).toHaveCount(0)
   // The task answers it on its thread; his follow-up from the card in its Threads names it.
   const answered = await request.patch(`/api/v1/tasks/${ids.work}/threads/${thread}`, { data: { reply: 'Done: the old parser is behind a switch now.', state: 'answered' }, headers: { 'x-walnut-caller-sid': ids.workSid } })
@@ -266,7 +263,7 @@ test('a task with Threads on: its chat names the thread, and the line opens its 
 test('top_thread on: a line about a thread the top lists steps the top to it', async ({ page, request }) => {
   await flag(request, true)
   await flag(request, true, 'top_thread')
-  const folders = (await threads(request)).find((t) => t.messages.some((m) => m.text === FOLDERS))!.id
+  const folders = (await threads(request)).find((t) => t.messages.some((m) => m.text.includes(FOLDERS)))!.id
   // Both of his threads answered: both are his to read, so the top lists both ("1 / 2").
   for (const id of [folders, ids.opened]) await nodeSays(request, ids.lead, id, { reply: `Done, see the notes ${STAMP}.`, state: 'answered' })
   await isolateUiPrefs(page)

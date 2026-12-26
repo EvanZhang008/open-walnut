@@ -2025,7 +2025,10 @@ if (outputFormat === 'stream-json') {
         onInterrupt = null;
         streamedPartial = null;
         const text = `Long turn ${seq} ran to completion.`;
-        emit({ type: 'assistant', message: { id: `msg_long_done_${seq}`, type: 'message', role: 'assistant', model: 'mock-model', content: [{ type: 'text', text }], stop_reason: 'end_turn', usage: { input_tokens: 20, output_tokens: 8 } }, session_id: sid });
+        const done = { type: 'assistant', message: { id: `msg_long_done_${seq}`, type: 'message', role: 'assistant', model: 'mock-model', content: [{ type: 'text', text }], stop_reason: 'end_turn', usage: { input_tokens: 20, output_tokens: 8 } }, session_id: sid };
+        // In its transcript where the session asked for that (MOCK_PERSIST_TURNS), as a plain turn's.
+        persistPlainTurn(sid, message, done);
+        emit(done);
         emit({ type: 'result', subtype: 'success', is_error: false, duration_ms: holdMs, num_turns: 1, result: text, session_id: sid, total_cost_usd: nextSnapshotCost(0.001), usage: { input_tokens: 20, output_tokens: 8 } });
         emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'idle' });
         armSnapshotNextTurn();

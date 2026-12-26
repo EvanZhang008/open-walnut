@@ -91,6 +91,30 @@ export async function nodeOpens(request: APIRequestContext, node: string, data: 
   return ((await res.json()) as { thread: { id: string } }).thread.id
 }
 
+/**
+ * What he types into a chat is chat until a thread takes it, and only the turn that reads it can take it. `words` as a
+ * message whose turn runs until `take` has the node's session open a thread for it; `take` answers that thread's id.
+ */
+export function chatForThread(fixtureRoot: string, words: string): { message: string; take: (request: APIRequestContext, node: string, title: string) => Promise<string> } {
+  const gate = `${fixtureRoot}/turn-ends-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+  return {
+    message: `snapshot-long-turn:60000 until:${gate}\n${words}`,
+    take: async (request, node, title) => {
+      const url = `/api/v1/tasks/${node}/threads`, sid = await sessionOf(request, node)
+      let id = ''
+      // Named by its number, so a call that comes before the session read his message opens nothing.
+      await expect.poll(async () => {
+        const held = ((await (await request.get(url)).json()) as { threads: Array<{ messages: Array<{ text: string; req?: number }> }> }).threads.flatMap((t) => t.messages).find((m) => m.text.includes(words))
+        if (!held?.req) return ''
+        const res = await request.post(`${url}/open`, { data: { from: 'chat', title, messages: [`#${held.req}`], separate_reason: `${title} is a matter of its own` }, headers: { 'x-walnut-caller-sid': sid } })
+        return (id = res.ok() ? ((await res.json()) as { thread: { id: string } }).thread.id : '')
+      }, { timeout: 30_000, message: `a thread for "${words}"` }).not.toBe('')
+      fs.writeFileSync(gate, '')
+      return id
+    },
+  }
+}
+
 export async function removeTask(request: APIRequestContext, id: string): Promise<void> {
   const task = (await (await request.get(`/api/tasks/${id}`)).json()).task as { session_id?: string } | undefined
   if (task?.session_id) await request.post(`/api/v1/sessions/${task.session_id}/terminate`, { data: { force: true } })

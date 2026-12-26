@@ -32,6 +32,7 @@ import { PHONE, setKeyboardInset } from './phone-helpers'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
 import { serverFlags } from './server-flags'
 import { nodeSays } from './thread-reply-card-helpers'
+import { TOP_WORD_BLOCKS_SELECTOR } from '../../../web/src/components/org/top-word-blocks'
 import { fadedOverFirstLine } from './top-word-fade'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -47,7 +48,9 @@ const WHY = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision o
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
-test.use({ viewport: { width: 1280, height: 1550 } })
+/** Tall enough that a third holds the strip, the card's rows and three lines of its words. */
+const TALL = { width: 1280, height: 2000 }
+test.use({ viewport: TALL })
 
 async function call<T>(request: APIRequestContext, method: 'post' | 'patch', url: string, data: unknown, sid?: string): Promise<T> {
   const res = await request[method](url, { data, ...(sid ? { headers: { 'x-walnut-caller-sid': sid } } : {}) })
@@ -64,6 +67,9 @@ const LONG = Array.from({ length: 14 }, (_, i) => `Step ${i + 1}: the release no
 const ASK = Array.from({ length: 6 }, (_, i) => `Question ${i + 1} from me: is the ${STAMP} app ready for people, and what is still open before we ship it?`).join(' ')
 
 const box = async (l: Locator) => (await l.boundingBox())!
+
+/** The block of the card's words that gives way: the message's box, whose words stand whole inside it. */
+const wordsOf = (card: Locator) => card.locator(`:is(${TOP_WORD_BLOCKS_SELECTOR}):not(:is(${TOP_WORD_BLOCKS_SELECTOR}) *)`).first()
 
 /** How much of a block shows, in lines of its own text, and whether it scrolls inside itself. */
 async function linesShown(l: Locator): Promise<{ lines: number; scrolls: boolean; overflow: string }> {
@@ -88,7 +94,7 @@ async function measure(page: Page, panel: Locator, share: 3 | 2 = 3): Promise<vo
   const [t, b] = [await box(top), await box(body)]
   expect(t.height, `top ${t.height} of body ${b.height}`).toBeLessThanOrEqual(b.height / share + 1)
   // The words he must read: at least two lines of the summary, inside the top block.
-  const summary = panel.getByTestId('top-thread').locator('.org-thread-summary').first()
+  const summary = wordsOf(panel.getByTestId('top-thread'))
   await expect(summary).toBeVisible()
   expect((await linesShown(summary)).lines, 'the summary shows at least two lines').toBeGreaterThanOrEqual(2)
   const s = await box(summary)
@@ -181,7 +187,7 @@ test('the top keeps to a third of the panel: the long summary scrolls in its car
   await video.hold(1500)
 
   // 2. The long summary scrolls inside the card.
-  const summary = card.locator('.org-thread-summary').first()
+  const summary = wordsOf(card)
   const scroll = await summary.evaluate((el) => ({ h: el.scrollHeight, c: el.clientHeight, y: getComputedStyle(el).overflowY }))
   expect(scroll.h, 'the summary is longer than its room').toBeGreaterThan(scroll.c)
   expect(scroll.y).toBe('auto')
@@ -192,13 +198,16 @@ test('the top keeps to a third of the panel: the long summary scrolls in its car
   await measure(page, panel)
   await video.hold(1000)
 
-  // 3. A shorter window: a share of the new height (a half at most, for the summary's lines).
+  // 3. Shorter windows: a share of the new height (a half at most, for the summary's lines). At his
+  // 1550 px the strip, the card's message rows and three lines of its words no longer fit a third.
+  await page.setViewportSize({ width: 1280, height: 1550 })
+  await measure(page, panel, 2)
   await page.setViewportSize({ width: 1280, height: 1000 })
   await video.caption('A shorter window: a third, or a half so the summary keeps its lines')
   await measure(page, panel, 2)
   await page.screenshot({ path: `${SHOTS}/2-shorter.png` })
   await video.hold(1000)
-  await page.setViewportSize({ width: 1280, height: 1550 })
+  await page.setViewportSize(TALL)
 
   // 4. The ×: one line. Show: the card again, held to the same third.
   await video.caption('The × makes it one line; Show brings it back')
@@ -217,6 +226,7 @@ test('the top keeps to a third of the panel: the long summary scrolls in its car
   expect(errors).toEqual([])
 })
 
+// Red on a page fault, 2026-12-26: with the reply as the card and no boxes, the lean room draws none of what the card asks.
 test('a 1280 x 800 window: the summary keeps its lines within a half, and the conversation opens and scrolls inside the card', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
