@@ -49,7 +49,7 @@ function readFields(): Map<string, string> {
   // The checks the branch hands the patch to, and the fields of the object type each takes.
   const callees = [...new Set([...branch.matchAll(/\.?\b([A-Za-z]+)\((?:[^()]|\([^()]*\))*\brest\b(?![.\w])/g)].map((m) => m[1]))]
   expect(callees.length).toBeGreaterThan(0)
-  const sources = ['threads-store.ts', 'thread-supersede.ts', 'threads-model.ts'].map((f) => [f, read(f)] as const)
+  const sources = ['threads-store.ts', 'thread-supersede.ts', 'threads-model.ts', '../ask-repeat.ts'].map((f) => [f, read(f)] as const)
   for (const name of callees) {
     // The model's own update runs every rule of a write; its return rules are returnLack, read above.
     if (name === 'updateThread') continue
@@ -75,6 +75,7 @@ const FULL: CardTag = {
 /** Read by the refusal and not carried by a line, each with why. */
 const NOT_CARRIED: Record<string, string> = {
   supersedes: 'a line names no other ask it replaces; a new decision names its old thread itself (reply-card-decision.ts openNewDecision)',
+  same_ask_reason: 'a line that asks what he answered already is told so once, and the same line in the next reply goes through (ask-repeat.ts)',
   ref: 'a line points at nothing outside: the thread it names is the item',
   tasks: 'a line names no tasks: the thread keeps its own list',
   add_tasks: 'a line names no tasks: the thread keeps its own list',

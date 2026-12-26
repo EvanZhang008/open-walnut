@@ -45,7 +45,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { choiceReadsNow } from '../../src/core/org/choice-reads-switch.js'
 import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
-import { readThreads } from '../../src/core/org/threads-store.js'
+import { patchThread, readThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { askAgainIfRepeat, asksOnceOn } from '../../src/core/ask-repeat.js'
 import type { StatusReport } from '../../src/core/user-status.js'
@@ -361,7 +361,10 @@ describe('a decision he answered can still be asked', () => {
   it('same_ask_reason lets it through at once', async () => {
     const D: Decision = { ask: 'Which hose goes to the lower beds?', picks: ['The long green one', 'The short one'] }
     const { w } = await answered('Hoses', D)
-    went(await cardAsks(w, await plainCard(w, 'Hose burst'), D, { same_ask_reason: 'The long hose he chose burst this morning, so the choice is open again.' }))
+    // The card's route and op take no reason since 2026-12-26: there the same write again is the way. The store's own door reads one.
+    const card = await plainCard(w, 'Hose burst')
+    const now = await patchThread(w.id, card, { state: 'needs', ask: D.ask, reply: REPLY, options: D.picks.map((label) => ({ label })), ...KIND, same_ask_reason: 'The long hose he chose burst this morning, so the choice is open again.' }, `task:${w.id}`, undefined, { author: true })
+    expect(now.state).toBe('needs')
   })
 
   it('new choices that leave his out go through, on its own card and another task\'s', async () => {
@@ -407,14 +410,23 @@ describe('a decision he answered can still be asked', () => {
   it('a pick with words of his beside it is his answer', async () => {
     const D: Decision = { ask: 'Which gravel goes on the path?', picks: ['The grey gravel', 'The white gravel'] }
     await answered('Gravel', D, `${D.picks[0]}\nonly on the front half`)
-    const other = await node('Path')
-    refused(await cardAsks(other, await plainCard(other, 'Path edge'), { ask: D.ask, picks: [D.picks[0], 'Bark chips'] }), D.picks[0])
+    const mixed: Decision = { ask: D.ask, picks: [D.picks[0], 'Bark chips'] }
+    refused(await reportAsks(await node('Path'), mixed), D.picks[0])
+    // A card is held against the same choices alone (2026-12-26): his choice beside a new one is another decision there.
+    const edge = await node('Path edge')
+    refused(await cardAsks(edge, await plainCard(edge, 'Edge'), D), D.picks[0])
+    went(await cardAsks(edge, await plainCard(edge, 'Edge again'), mixed))
   })
 })
 
-/** The conditions changed after he answered: the task asks the same decision again and says why, so his old answer is void. */
-describe('a decision he answered, asked again with a reason, waits on him', () => {
+/** The conditions changed after he answered: the task asks the same decision again all the same, so his old answer is void. */
+describe('a decision he answered, asked again all the same, waits on him', () => {
   const REASON = { same_ask_reason: 'What he chose broke this morning, so the choice is open again.' }
+  /** The task puts it on another card of its own: told once what he chose, then written (a card takes no reason, a report does). */
+  async function cardAsksAnew(w: Node, id: string, d: Decision): Promise<void> {
+    refused(await cardAsks(w, id, d), d.picks[0])
+    went(await cardAsks(w, id, d))
+  }
   /** What the turn-end door asks the session when its report asks `d` (nothing: it is stored as said). */
   async function askedAtTurnEnd(w: Node, d: Decision, prev: StatusReport | null = null): Promise<string[]> {
     const asked: string[] = []
@@ -428,24 +440,26 @@ describe('a decision he answered, asked again with a reason, waits on him', () =
     const D: Decision = { ask: 'Which hose goes to the lower garden beds this month?', picks: ['The long green one', 'The short one'] }
     const { w } = await answered('Hoses', D)
     const again = await plainCard(w, 'Hose burst')
-    went(await cardAsks(w, again, D, REASON))
-    const beds = await node('Lower beds')
-    const card = await plainCard(beds, 'Water for the beds')
-    const r = await cardAsks(beds, card, D)
+    await cardAsksAnew(w, again, D)
+    const r = await reportAsks(await node('Lower beds'), D)
     expect(r.status, r.text).toBe(409)
     expect(r.text).toContain('The user is already asked this on the card')
     expect(r.text).toContain(again)
     expect(r.text).not.toContain('he chose')
+    // A card is written beside one that still waits on him (2026-12-26).
+    const upper = await node('Upper beds')
+    went(await cardAsks(upper, await plainCard(upper, 'Water for the beds'), D))
     // His next answer is the one told.
     await pick(w, again, D.picks[1])
-    refused(await cardAsks(beds, card, D), `he chose \\"${D.picks[1]}`)
+    const side = await node('Side beds')
+    refused(await cardAsks(side, await plainCard(side, 'Water beside the beds'), D), `he chose \\"${D.picks[1]}`)
   })
 
   it('the turn that put it up is not asked about it at its end', async () => {
     const D: Decision = { ask: 'Which net covers the cherry tree this summer?', picks: ['The fine net', 'The old fruit net'] }
     const { w } = await answered('Cherries', D)
     const again = await plainCard(w, 'The net tore')
-    went(await cardAsks(w, again, D, REASON))
+    await cardAsksAnew(w, again, D)
     expect(asksHim(await cardOf(w, again))).toBe(true)
     expect(await askedAtTurnEnd(w, D)).toEqual([])
   })

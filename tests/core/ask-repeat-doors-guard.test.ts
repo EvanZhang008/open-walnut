@@ -2,13 +2,16 @@
  * Every door that puts an ask before him goes through the lookup of a decision he answered
  * (src/core/ask-repeat.ts, experiment asks_once_across_org), read from the SOURCE so a door added
  * later fails here until it is wired or listed with why:
- *  1. every file that calls refuseSameAsk is a listed op door (a report, a card, a letter, a Board
+ *  1. every file that calls refuseSameAsk is a listed op door (a report, a letter, a Board
  *     choice), and refuseSameAsk calls refuseRepeat after its own checks;
  *  2. every member of AskOutlet (same-ask.ts) is one of those doors;
  *  3. every writer of a task's status_report is an op door, the turn-end store (which asks the session
  *     once more before it stores a new ask he answered: askAgainIfRepeat), or listed with why it puts
  *     no new ask on him;
- *  4. the lookup runs the privacy rule on its inputs before any text is built, and only the op doors
+ *  4. the card door (a card opened in needs, moved there, or put up by a card line) is no caller of
+ *     refuseSameAsk: a card is refused for one case alone, a decision he answered asked again word for word
+ *     (refuseAnsweredOnCard), since a decision turned away can cost him the question and one shown twice a look;
+ *  5. the lookup runs the privacy rule on its inputs before any text is built, and only the op doors
  *     and the turn-end store call it.
  */
 import { describe, it, expect } from 'vitest'
@@ -103,6 +106,21 @@ describe('every door that asks him a decision reads what he answered', () => {
     expect(src).toMatch(/afterStore = again\.after[\s\S]*applyStatusAnswer\([\s\S]*if \(stored\) await afterStore\?\.\(\)/)
     expect(filesWith(/\baskAgainIfRepeat\(/).filter((f) => f !== 'src/core/ask-repeat.ts')).toEqual([TURN_END])
     expect(filesWith(/\brepeatOf\(/)).toEqual(['src/core/ask-repeat.ts'])
+  })
+
+  it('the card door reads what he answered at both ways a card is put before him, and nothing but that', () => {
+    expect(filesWith(/\brefuseAnsweredOnCard\(/).filter((f) => f !== 'src/core/ask-repeat.ts')).toEqual(['src/core/org/threads-store.ts'])
+    const store = code('src/core/org/threads-store.ts')
+    // Right after the other refusal of a card about his answers, on the card as the write leaves it.
+    expect(store.match(/refuseOverHisReply\(taskId, by, dry\);\n[^\n]*refuseAnsweredOnCard\(taskId, dry, by, (?:input|rest)\);/g)).toHaveLength(2)
+    expect(store.match(/refuseAnsweredOnCard\(/g)).toHaveLength(2)
+    // Only what he answered (`standing`: never an open ask, never the model), only for certain; the user's own writes never.
+    const src = code('src/core/ask-repeat.ts')
+    const door = src.slice(src.indexOf('export async function refuseAnsweredOnCard('), src.indexOf('async function refuseAfterEnd('))
+    expect(door).toMatch(/if \(by === 'human' \|\| sameAskReasonOf\(input\)\) return;/)
+    expect(door).toMatch(/repeatOf\(taskId, \{[^\n]*certain: true \}, \{ standing: true \}\)/)
+    // A held reply's line is tried before its turn's end, which nobody is told of: that try spends nothing.
+    expect(code('src/core/org/reply-held-decision.ts')).toMatch(/catch \(err\) \{[\s\S]*?refusalUnread\(err\);/)
   })
 
   it('only refuseSameAsk calls refuseRepeat', () => {

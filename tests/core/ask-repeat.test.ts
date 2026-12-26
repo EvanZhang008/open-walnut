@@ -133,6 +133,17 @@ describe('how sure the new ask repeats it', () => {
     expect(repeatLevel({ text: ASK, yesNo: true }, answer({ own: true, options: ['Yes', 'No'], pick: 'No', chose: 'No' }))).toBe('words')
   })
 
+  it('a card (certain): another task\'s answer too counts only by the question and choices word for word', () => {
+    const a = answer({ options: ['Wait for the rain', 'Water tonight'], pick: 'Wait for the rain' })
+    const card = (text: string, options?: string[]) => repeatLevel({ text, options, certain: true }, a)
+    expect(card(`  ${ASK.toUpperCase()}`, ['wait for the rain', 'Water tonight'])).toBe('words')
+    expect(card(ASK, ['Wait for the rain', 'Buy a sprinkler'])).toBeNull()
+    expect(card(ASK)).toBeNull()
+    expect(card('Should we water the tomato beds tonight, or wait for the forecast rain to do it?', ['Wait for the rain', 'Water tonight'])).toBeNull()
+    // A record too old to say its choices is certain of nothing.
+    expect(repeatLevel({ text: ASK, options: ['Wait for the rain', 'Water tonight'], certain: true }, answer())).toBeNull()
+  })
+
   it('a wording read exactly (a card\'s summary): never alike', () => {
     expect(repeatLevel({ text: 'Should we water the tomato beds tonight, or wait for the forecast rain to do it for us?', exact: true }, answer())).toBeNull()
     expect(repeatLevel({ text: ASK, exact: true }, answer())).toBe('words')

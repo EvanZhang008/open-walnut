@@ -183,11 +183,6 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     // Its card waits on him: a report the other task writes for it.
     await card()
     says(await setTaskReport(id, { state: 'needs', ask: AGAIN, ask_kind: 'single', ask_options: OPTIONS, ask_more: 'Once you pick, I order them.', ...KIND }, { taskId: S, title: 'Writer', sessionId: SID }).catch((e: Any) => e), [CARD], `thread_get {"id":"${T}","task":"${id}"}`)
-    // Its report asks him: a card the other task puts on its Threads.
-    await patchThread(id, T, { state: 'closed', close_why: 'The posts are ordered.' } as Any, `task:${id}` as Any).catch(() => {})
-    await report(OTHER, { same_ask_reason: 'it is about grit, not about the posts' }); await derive()
-    const U = (await fileThreadMessage(id, { text: 'And the gate?', via: 'chat', at: new Date(Date.now() + 5).toISOString(), newThread: true } as Any)).thread.id
-    says(await patchThread(id, U, { state: 'needs', ask: 'Paint or oil for the gate?', reply: 'Paint lasts longer. Once you pick, I start.', options: OPTIONS.map((label) => ({ label })), ...KIND } as Any, `task:${S}` as Any).catch((e: Any) => e), [OTHER], `task_get {"id":"${id}"}`)
   })
 
   /** A second thread of his, and the write that puts another decision on it. */

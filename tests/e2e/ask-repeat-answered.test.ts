@@ -4,11 +4,11 @@
  * places in other teams asked him the same thing again).
  *
  *   Orchard lead (a top-level task) -> Pump task (its card asks the decision; he presses "Wait for the timer" from the lead's view)
- *   Allotment lead (another top-level task) -> tasks that ask the same decision through a report
+ *   Allotment lead (another top-level task) -> tasks that ask the same decision through a report or a card
  *
  * Held here through the real routes: the same question word for word on a report (task_report_set) is
  * refused once (409 same_ask) naming his card and his choice, and the same write again goes through;
- * a card (thread_update) is written at once; alike words on a report likewise; other words are refused once when the fast
+ * a card (thread_update) likewise, but one in alike words is written at once; alike words on a report are refused once; other words are refused once when the fast
  * model says his answer settles them (asks_same_by_meaning on), and go through when it says NONE or
  * that switch is off; a private task on either side is refused nothing, and no words of the private
  * side reach the other; the switch off is today's behaviour; an answer older than 7 days is nothing.
@@ -161,7 +161,7 @@ afterAll(async () => {
 })
 
 describe('another team asks the decision he answered', () => {
-  it('the same question word for word: refused once naming his card and his choice, and again goes through; a card is written at once', async () => {
+  it('the same question word for word: refused once naming his card and his choice, and again goes through; a card likewise', async () => {
     const w = await taskWithSession('North greenhouse watering', 'Allotment', allotmentLead)
     const first = await report(w, ASK, PUMP_PICKS)
     expect(first.status, first.text).toBe(409)
@@ -176,7 +176,18 @@ describe('another team asks the decision he answered', () => {
     const other = await taskWithSession('South greenhouse watering', 'Terrace', await teamOf('Terrace'))
     const tid = await openCard(other, 'Pump for the south greenhouse')
     const card = await toNeeds(other, tid)
-    expect(card.status, card.text).toBe(200)
+    expect(card.status, card.text).toBe(409)
+    expect(card.text).toContain('Not handed to the user: The user already answered this on the card \\"Greenhouse pump restart\\"')
+    expect(card.text).toContain(`he chose \\"${CHOSE}\\"`)
+    expect((await readThreads(other.id)).threads.find((t) => t.id === tid)?.state).not.toBe('needs')
+    // A card in other words is never held against it.
+    const near = await openCard(other, 'The pump again')
+    const alike = await toNeeds(other, near, ALIKE)
+    expect(alike.status, alike.text).toBe(200)
+    // Taken back, so no later case meets it.
+    expect((await call('PATCH', `/api/v1/tasks/${other.id}/threads/${near}`, { close: 'dropped' })).status).toBe(200)
+    const again2 = await toNeeds(other, tid)
+    expect(again2.status, again2.text).toBe(200)
     expect((await call('PATCH', `/api/v1/tasks/${other.id}/threads/${tid}`, { close: 'dropped' })).status).toBe(200)
   })
 
