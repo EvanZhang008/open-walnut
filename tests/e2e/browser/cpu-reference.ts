@@ -14,6 +14,33 @@ import { readFileSync } from 'node:fs'
 import { cpus, loadavg } from 'node:os'
 import type { Page } from '@playwright/test'
 
+/** The page's main-thread CPU so far in ms (CDP thread ticks), on Chromium; null elsewhere. */
+export async function cpuClock(page: Page, engine: string): Promise<(() => Promise<number>) | null> {
+  if (engine !== 'chromium') return null
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Performance.enable', { timeDomain: 'threadTicks' })
+  return async () => ((await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration')?.value ?? 0) * 1000
+}
+
+/**
+ * What `script` answers, and the main-thread CPU it took, in ms (Chromium): the thread's own clock read before it and after
+ * it. A frame the page draws before the second read can count too, so it is never more than `script`'s own wall time, which
+ * it answers as `ms`: work takes no more than either, and a wait for a core is in the wall time alone. The clock is awaited
+ * at each step: asked for in one go, both reads came before the script and every click cost 0 (2026-12-26).
+ */
+export async function cpuOfScript<A, R extends { ms: number }>(page: Page, script: (arg: A) => R | Promise<R>, arg: A): Promise<{ cpu: number; value: R }> {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Performance.enable', { timeDomain: 'threadTicks' })
+  const threadMs = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'ThreadTime')!.value * 1000
+  const before = await threadMs()
+  const ran = await cdp.send('Runtime.evaluate', { expression: `(${script.toString()})(${JSON.stringify(arg)})`, awaitPromise: true, returnByValue: true })
+  const cpu = (await threadMs()) - before
+  await cdp.detach()
+  if (ran.exceptionDetails) throw new Error(ran.exceptionDetails.exception?.description ?? ran.exceptionDetails.text)
+  const value = ran.result.value as R
+  return { cpu: Math.round(Math.min(cpu, value.ms)), value }
+}
+
 /**
  * Main-thread CPU of a fixed draw in this page: 3,000 two-line rows built, laid out and taken
  * away, five times; the median, in ms. It does the kind of work a first render does (markup,

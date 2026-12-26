@@ -17,7 +17,7 @@ import { openSessionBoard } from './board-view-helpers'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 import { call, getTask, kanbanApi, cleanKanbanTeam, seedKanbanTeam, type KanbanApi, type KanbanTeam, pickCardsView } from './board-kanban-fixture'
 import { keepCornerToBoard } from './board-kanban-corner'
-import { cpuBudget, longTaskBudget, machineQuiet, referenceDrawMs, traceTaskTimes } from './cpu-reference'
+import { cpuBudget, cpuClock, longTaskBudget, machineQuiet, referenceDrawMs, traceTaskTimes } from './cpu-reference'
 import { serveProductionBundle } from './production-bundle'
 import {
   DRAG_CPU_MS, DRAG_CPU_REFS, DRAG_TASK_MS, OPEN_CPU_MS, OPEN_CPU_REFS, PUSH_TASK_MS, TRACE_FROM_MS, longTasks, onlyTeamFrames, watchLongTasks,
@@ -327,14 +327,6 @@ test('C67: a hover holds the layout while sessions push status and a card parks;
 })
 
 const OPEN_WALL_REFS = 6 // wall reference draws the open may take: 1 s beside the fast core's 165 ms one
-
-/** The page's main-thread CPU so far in ms (CDP thread ticks), on Chromium; null elsewhere. */
-async function cpuClock(page: Page, engine: string): Promise<(() => Promise<number>) | null> {
-  if (engine !== 'chromium') return null
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Performance.enable', { timeDomain: 'threadTicks' })
-  return async () => ((await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration')?.value ?? 0) * 1000
-}
 
 test('C50: 37 cards are on screen and live within 1s of the Board click; no task of a drag takes over 30ms', async ({ page }, info) => {
   test.setTimeout(240_000)

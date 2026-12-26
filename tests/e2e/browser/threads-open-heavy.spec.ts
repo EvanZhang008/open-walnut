@@ -8,7 +8,8 @@
  * (heavy-page-fixture.ts), with every experiment off and on (his Mac app runs every_experiment).
  *
  *  1. The click's work before its first frame (the click dispatched in the page, and the style and
- *     layout it leaves, timed in the page) is within the paint budget grown by how much slower this
+ *     layout it leaves, in ms of the main thread's CPU: the wall clock on a shared machine also counts
+ *     the page's wait for a core, 2026-12-26, one close of four read 117 ms beside 49 to 70) is within the paint budget grown by how much slower this
  *     machine draws a fixed reference (cpu-reference.ts), on every open, the first with the view's
  *     code and threads not read yet included.
  *  2. The first frame lists every open thread, its first cards drawn whole and the rest as their
@@ -24,7 +25,7 @@ import { serveProductionBundle } from './production-bundle'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
 import { HEAVY_HOME_SESSIONS, HEAVY_PIN_SESSIONS } from './heavy-page-fixture'
-import { longTaskBudget, referenceDrawMs } from './cpu-reference'
+import { cpuClock, cpuOfScript, longTaskBudget, referenceDrawMs } from './cpu-reference'
 import { pinPageFlags } from './page-flags'
 import { TEST_PORT, call, removeMade, taskWithThreads } from './threads-view-search-helpers'
 import { holdServerFlags } from './server-flags'
@@ -70,16 +71,21 @@ const SHOWN = '[data-testid="org-thread"], [data-testid="org-thread-soon"]'
 const WHOLE = '[data-testid="org-thread"], [data-testid="org-request"]'
 const SOON = '[data-testid="org-thread-soon"], [data-testid="org-request-soon"]'
 
+interface Opened { cpu: number; ms: number; shown: number; whole: number; soon: number }
 /**
  * The click dispatched in the page, and the style and layout it leaves: a floor of the main thread's
  * work before its first frame (React renders a click's update in a microtask after the event). And
- * what `pane` holds right after it: what that first frame shows.
+ * what `pane` holds right after it: what that first frame shows. `cpu` is that work and is judged; `ms`, the
+ * wall time it took, is only told: on a shared machine it also counts the page's wait for a core.
  */
-async function openCounted(target: Locator, pane: string): Promise<{ ms: number; shown: number; whole: number; soon: number }> {
-  return target.evaluate(async (el, sel) => {
+async function openCounted(target: Locator, pane: string): Promise<Opened> {
+  await target.evaluate((el) => el.setAttribute('data-counted-click', ''))
+  const { cpu, value } = await cpuOfScript(target.page(), async (sel) => {
+    const el = document.querySelector<HTMLElement>('[data-counted-click]')!
+    el.removeAttribute('data-counted-click')
     void document.body.offsetHeight
     const t0 = performance.now()
-    ;(el as HTMLElement).click()
+    el.click()
     await new Promise<void>((r) => queueMicrotask(r))
     void document.body.offsetHeight
     const ms = Math.round(performance.now() - t0)
@@ -87,9 +93,10 @@ async function openCounted(target: Locator, pane: string): Promise<{ ms: number;
     const n = (q: string) => root?.querySelectorAll(q).length ?? 0
     return { ms, shown: n(sel.shown), whole: n(sel.whole), soon: n(sel.soon) }
   }, { pane, shown: SHOWN, whole: WHOLE, soon: SOON })
+  return { cpu, ...value }
 }
 
-const clickCost = async (target: Locator): Promise<number> => (await openCounted(target, 'body')).ms
+const clickCost = (target: Locator): Promise<Opened> => openCounted(target, 'body')
 
 async function openHeavyHome(page: Page): Promise<Locator> {
   await serveProductionBundle(page)
@@ -112,30 +119,34 @@ for (const every of [false, true]) test(`a task's Threads view opens within the 
   await expect(chip).toBeVisible({ timeout: 30_000 })
   const open: number[] = []
   const close: number[] = []
+  // The same clicks by the wall clock, told beside them.
+  const wall = { open: [] as number[], close: [] as number[] }
+  const count = (kind: 'open' | 'close', c: Opened) => { (kind === 'open' ? open : close).push(c.cpu); wall[kind].push(c.ms) }
   // The first open loads the view's code and reads the threads; the cards come with the read.
-  open.push(await clickCost(chip))
+  count('open', await clickCost(chip))
   await expect(pane).toBeVisible({ timeout: 30_000 })
   await expect(pane.locator(SOON)).toHaveCount(0, { timeout: 15_000 })
   const drawn = await pane.locator(SHOWN).count()
-  close.push(await clickCost(chip))
+  count('close', await clickCost(chip))
   await expect(pane).toHaveCount(0)
   await page.waitForTimeout(800)
   const firstFrame: Array<{ shown: number; whole: number; soon: number }> = []
   for (let i = 0; i < 3; i++) {
-    const { ms, ...seen } = await openCounted(chip, `${REAL_PANEL}[data-session-id="${lead.sid}"] [data-testid="session-threads-pane"]`)
-    open.push(ms)
-    firstFrame.push(seen)
+    const seen = await openCounted(chip, `${REAL_PANEL}[data-session-id="${lead.sid}"] [data-testid="session-threads-pane"]`)
+    count('open', seen)
+    firstFrame.push({ shown: seen.shown, whole: seen.whole, soon: seen.soon })
     await expect(pane.locator(SOON)).toHaveCount(0, { timeout: 15_000 })
     await page.waitForTimeout(800)
-    close.push(await clickCost(chip))
+    count('close', await clickCost(chip))
     await expect(pane).toHaveCount(0)
     await page.waitForTimeout(800)
   }
-  const reference = await referenceDrawMs(page, () => page.evaluate(() => performance.now()))
+  const reference = await referenceDrawMs(page, (await cpuClock(page, browserName))!)
   const budget = longTaskBudget(100, reference)
-  const facts = JSON.stringify({ browserName, every, open, close, drawn, firstFrame, reference, budget })
+  const facts = JSON.stringify({ browserName, every, open, close, wall, drawn, firstFrame, reference, budget })
   console.log('THREADS OPEN ' + facts)
   test.info().annotations.push({ type: 'threads-open', description: facts })
+  expect(Math.max(...open), `the clock saw the work of the clicks: ${facts}`).toBeGreaterThan(5)
   expect(drawn, `every open thread is in the view: ${facts}`).toBeGreaterThanOrEqual(OPEN)
   for (const f of firstFrame) {
     expect(f.shown, `the first frame lists every open thread, drawn or its title: ${facts}`).toBe(drawn)
@@ -143,8 +154,8 @@ for (const every of [false, true]) test(`a task's Threads view opens within the 
     expect(f.whole, `the first frame draws its first cards whole: ${facts}`).toBeGreaterThan(0)
     expect(f.soon, `the rest come in the frames after, not in the click's: ${facts}`).toBeGreaterThan(0)
   }
-  expect(Math.max(...open), `opening the Threads view: the click's work before its first frame, ms (budget ${budget}): ${facts}`).toBeLessThanOrEqual(budget)
-  expect(Math.max(...close), `closing it, ms (budget ${budget}): ${facts}`).toBeLessThanOrEqual(budget)
+  expect(Math.max(...open), `opening the Threads view: the click's work before its first frame, ms of CPU (budget ${budget}): ${facts}`).toBeLessThanOrEqual(budget)
+  expect(Math.max(...close), `closing it, ms of CPU (budget ${budget}): ${facts}`).toBeLessThanOrEqual(budget)
 })
 
 /** Each frame, the rows of the pane's list on screen: whether each is still a stand-in (cards-soon.tsx), and where a card stands. */
