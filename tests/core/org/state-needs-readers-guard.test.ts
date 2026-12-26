@@ -138,6 +138,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/user-status.ts': [2, 'task'],
   'src/core/worker-status.ts': [1, 'task'],
   'src/lib/card-merge-line.ts': [1, 'line'],
+  'src/lib/card-question.ts': [1, 'line'],
   'src/lib/card-tag.ts': [1, 'line'],
   'src/lib/card-turn.ts': [1, 'line'],
   'src/web/routes/org-threads-v1.ts': [3, 'line'],
