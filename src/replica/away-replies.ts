@@ -3,8 +3,9 @@
  * covers) from this host's own `walnut` calls, as the host daemon's own away answer gives it
  * (offline-host-core.ts opReply / opReplies), and while the Mac answers as its handleLocal does
  * (localReply). The request comes from this host's journal (a row the daemon opened, read with
- * `follower.pending`) or this server's copy of the Mac's pending requests; the asker must run
- * here. The words are the server's (structured-reply.ts composeReplyText) in the reply envelope;
+ * `follower.pending`), this server's copy of the Mac's requests, or what a session here opened at the
+ * Mac that no list has named yet (`opened` of `follower.pending`, opened-requests-core.ts); the asker
+ * must run here. The words are the server's (structured-reply.ts composeReplyText) in the reply envelope;
  * the daemon writes them into the asker's session and settles the request (`follower.peer`
  * kind `reply`: its own row turns `replied`, a copy's gets a `settle` record, the score rides).
  * Away, an asker stopped on this host (the request names no other) is started with the answer
@@ -16,6 +17,10 @@
  * the daemon relays it under this call's message id and settles the request here under its op id);
  * what it cannot carry (nobody leads, no host named for the asker, an older daemon), and a request
  * this host does not hold, is held for the Mac, as the daemon holds it; online, it is left to the Mac.
+ * Away, a request the Mac settled WITHOUT an answer (a turn end's notice, overdue) still takes one, as
+ * it does on the Mac (session-request-status.ts answersLate): the settle turns it replied there. One
+ * already answered, or withdrawn, is the Mac's. Each answer not delivered here is logged with a code
+ * (not-delivered-why.ts).
  */
 
 import type { ReplicaWrite } from './dispatch.js'
@@ -25,7 +30,9 @@ import { createEnvelopeKit } from '../core/peers/envelope-kit.js'
 import { escapeSenderWords } from '../providers/offline-host-core.js'
 import { attachJudgeFirst } from '../core/session-channel/host-judged-lines.js'
 import { notStarted, RESUME_TIMEOUT_MS, startsStopped } from './away-resume.js'
+import type { NotDeliveredWhy } from './not-delivered-why.js'
 import type { AwaySendsDeps, HostSession } from './away-sends.js'
+import { answersLate } from '../core/session-request-status.js'
 
 export const kit = createEnvelopeKit()
 
@@ -59,7 +66,7 @@ export interface ReplyContext {
   admitComplete(taskId: string | undefined, b: Record<string, unknown>, text: string, mode: 'send' | 'reply'): Promise<{ text: string } | { error: PortAnswer }>
   peerAnswer(r: Awaited<ReturnType<ReplicaWrite['call']>>): { ok: true; reply: Record<string, unknown> } | { ok: false; answer: PortAnswer }
   /** Held for the Mac, as the daemon holds a call nothing here can answer (away only). */
-  hold(why: string): Promise<PortAnswer>
+  hold(why: NotDeliveredWhy): Promise<PortAnswer>
 }
 
 /**
@@ -67,13 +74,23 @@ export interface ReplyContext {
  * later asker's answer is told as not settled, never held, or the replay would answer the first
  * again), the Mac's online.
  */
-const notHere = (ctx: ReplyContext, why: string, mayHold: boolean) => (ctx.online || !mayHold
-  ? Promise.resolve(serverDelivers(`${why}; your Mac routes the answer.`))
-  : ctx.hold(why))
+const notHere = (ctx: ReplyContext, why: string, mayHold: boolean, code: NotDeliveredWhy) => {
+  if (!ctx.online && mayHold) return ctx.hold(code)
+  if (!ctx.online) ctx.deps.log('info', 'replica: an answer to a later asker was not delivered here', { sessionId: ctx.sid, why: code, opId: ctx.w.opId })
+  return Promise.resolve(serverDelivers(`${why}; your Mac routes the answer.`))
+}
 
-/** The request `id` as this host holds it: its journal's own row first (the latest record of it), else the copy's pending one. */
-function requestLookup(ctx: ReplyContext): (id: string) => Promise<{ row: FoundRequest; own: boolean } | null> {
+/** What `opened` of `follower.pending` holds of a request (opened-requests-core.ts OpenedRequest). */
+interface OpenedHere extends FoundRequest { openedAt: number }
+type Lookup = { row: FoundRequest; own: boolean } | { none: NotDeliveredWhy }
+
+/**
+ * The request `id` as this host holds it: its journal's own row first (the latest record of it), else
+ * the copy's, else, away, one a session here opened at the Mac that the copy is too old to name.
+ */
+function requestLookup(ctx: ReplyContext): (id: string) => Promise<Lookup> {
   let own: Map<string, FoundRequest> | null = null
+  const opened = new Map<string, OpenedHere>()
   return async (id) => {
     if (!own) {
       own = new Map()
@@ -85,6 +102,10 @@ function requestLookup(ctx: ReplyContext): (id: string) => Promise<{ row: FoundR
           const row = x.row as FoundRequest | undefined
           if (row && typeof row.id === 'string') own.set(row.id, row)
         }
+        // Online the Mac's own list is the one to ask. A daemon that knows none names none.
+        for (const o of (!ctx.online && Array.isArray(r.opened) ? r.opened : []) as Array<Partial<OpenedHere> | null>) {
+          if (o && typeof o.id === 'string' && typeof o.fromSessionId === 'string' && typeof o.openedAt === 'number') opened.set(o.id, { ...o, preview: typeof o.preview === 'string' ? o.preview : '' } as OpenedHere)
+        }
       } catch (err) {
         ctx.deps.log('warn', 'replica: this host\'s request rows could not be read for an answer', { error: err instanceof Error ? err.message : String(err) })
       }
@@ -92,9 +113,16 @@ function requestLookup(ctx: ReplyContext): (id: string) => Promise<{ row: FoundR
     const mine = own.get(id)
     if (mine) return { row: mine, own: true }
     const copy = await ctx.deps.requestCopy(id)
-    // Only a request still pending in the Mac's copy (the daemon's copy holds only those): a settled one is the Mac's to call late.
-    if (copy && copy.status === 'pending' && typeof copy.fromSessionId === 'string') return { row: copy as unknown as FoundRequest, own: false }
-    return null
+    // Pending in the Mac's copy, or, away, settled there without an answer: this one settles it. An
+    // answered or withdrawn one is the Mac's, whatever this host remembers of its opening.
+    if (copy && typeof copy.fromSessionId === 'string') {
+      const takes = copy.status === 'pending' || (!ctx.online && copy.status !== 'withdrawn' && answersLate(String(copy.status)))
+      return takes ? { row: copy as unknown as FoundRequest, own: false } : { none: 'request_settled' }
+    }
+    // A copy made after it was opened that does not name it: the Mac has it no more.
+    const mem = opened.get(id)
+    if (mem && (ctx.deps.requestsAsOf?.() ?? 0) <= mem.openedAt) return { row: mem, own: false }
+    return { none: 'request_not_held' }
   }
 }
 
@@ -105,7 +133,7 @@ async function replyOne(ctx: ReplyContext, find: ReturnType<typeof requestLookup
   const { b, me, sid, online, deps } = ctx
   const mayHold = part === 0
   const hit = await find(id)
-  if (!hit) return notHere(ctx, `Request ${id} is not held by this host`, mayHold)
+  if ('none' in hit) return notHere(ctx, `Request ${id} is not held by this host`, mayHold, hit.none)
   const row = hit.row
   if (!(row.toSessionId === sid || (!!row.toTaskId && row.toTaskId === me.taskId))) {
     return online ? serverDelivers('that request was not addressed to this session') : refusalAnswer('bad_request', `request ${id} was not addressed to this session`)
@@ -127,11 +155,11 @@ async function replyOne(ctx: ReplyContext, find: ReturnType<typeof requestLookup
     const why = `The asking session (${asker.slice(0, 8)}) is not running on this host`
     // Stopped here: listed on this host, not running, and the request names no other host for it.
     const stopped = !!askerHere && !hit.row.fromHost && startsStopped(deps, online, b)
-    if (stopped) return await answerAsker(ctx, { ...given, start: true }) ?? notHere(ctx, why, mayHold)
+    if (stopped) return await answerAsker(ctx, { ...given, start: true }) ?? notHere(ctx, why, mayHold, 'asker_not_running')
     const relayed = !online && deps.capabilities()?.includes(PEER_RELAY_CAP) === true
       ? await relayToAsker(ctx, { id, asker, askerTask, text, mid, part, rest })
       : null
-    return relayed ?? notHere(ctx, why, mayHold)
+    return relayed ?? notHere(ctx, why, mayHold, askerHere ? 'asker_not_running' : 'asker_elsewhere')
   }
   return (await answerAsker(ctx, given))!
 }
@@ -223,7 +251,7 @@ export async function replyTo(ctx: ReplyContext, text: string): Promise<PortAnsw
   const byAsker = new Map<string, string[]>()
   for (const id of ids as string[]) {
     const hit = await find(id)
-    if (!hit) return notHere(ctx, `Request ${id} is not held by this host`, true)
+    if ('none' in hit) return notHere(ctx, `Request ${id} is not held by this host`, true, hit.none)
     if (!(hit.row.toSessionId === ctx.sid || (!!hit.row.toTaskId && hit.row.toTaskId === ctx.me.taskId))) {
       return refusalAnswer('bad_request', `request ${id} was not addressed to this session`)
     }

@@ -246,6 +246,11 @@ export function copyRoundHeardSince(kind: string, since: number, withinMs: numbe
   })
 }
 
+/** When the newest whole round of `kind` held here was made (the leader's clock), or null: none known. */
+export function copyRoundAsOf(kind: string): number | null {
+  return roundClock.get(kind) ?? null
+}
+
 /** The copies' age (the oldest completed round of every kind that has one), or null when none completed. */
 export function copiesAsOf(): number | null {
   let oldest: number | null = null

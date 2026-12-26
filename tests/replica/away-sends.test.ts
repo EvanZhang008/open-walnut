@@ -27,9 +27,10 @@ const C = 'cccccccc-3333-4333-8333-333333333333'
 const JOB: WriteActor = { kind: 'plugin-job', plugin: 'acme', job: 'sync' }
 const OP = writeOpId('oc-feedfacefeedface', 'POST', '/messages', 0)
 
-function harness(over: Partial<AwaySendsDeps> = {}, o: { actor?: WriteActor; peer?: (p: Record<string, unknown>) => ReplicaWriteResult; pending?: unknown[] } = {}) {
+function harness(over: Partial<AwaySendsDeps> = {}, o: { actor?: WriteActor; peer?: (p: Record<string, unknown>) => ReplicaWriteResult; pending?: unknown[]; opened?: unknown[] } = {}) {
   const calls: Array<Record<string, unknown>> = []
   const sends: Array<{ sid: string; text: string }> = []
+  const logs: Array<{ msg: string; data?: Record<string, unknown> }> = []
   const tasks: Record<string, Record<string, unknown>> = {
     ta: { id: 'ta', title: 'Lead' }, tb: { id: 'tb', title: 'Worker', parent_task_id: 'ta' }, tc: { id: 'tc', title: 'Other worker', parent_task_id: 'ta' },
     t3: { id: 't3', title: 'Has a session here' },
@@ -46,12 +47,12 @@ function harness(over: Partial<AwaySendsDeps> = {}, o: { actor?: WriteActor; pee
     hostKey: 'devbox',
     capabilities: () => ['journal-v2', 'follower-peer-v1', 'follower-peer-handoff-v1'],
     request: async (cmd) => (cmd === 'follower.pending'
-      ? { records: o.pending ?? [] }
+      ? { records: o.pending ?? [], ...(o.opened ? { opened: o.opened } : {}) }
       : { host: 'devbox', sessions: [{ sid: A, taskId: 'ta', taskTitle: 'Lead', state: 'idle' }, { sid: B, taskId: 'tb', taskTitle: 'Worker', state: 'working' }, { sid: C, taskId: 'tc', taskTitle: 'Other worker', state: 'idle' }] }),
     leaderAnswers: () => false,
     frame: async (text) => `[framed] ${text}`,
     sessionsOfTask: async (id) => (id === 't3' ? [{ sid: 'sid-3', host: 'devbox', startedAt: '2026-11-18T00:00:00Z' }] : []),
-    log: () => {},
+    log: (_level, msg, data) => { logs.push({ msg, data }) },
     ...over,
   }
   const handler = awaySends(deps)
@@ -74,7 +75,7 @@ function harness(over: Partial<AwaySendsDeps> = {}, o: { actor?: WriteActor; pee
       handler(req, res, () => reject(new Error('passed on')))
     })
   }
-  return { post, calls, sends }
+  return { post, calls, sends, logs }
 }
 
 describe('a message from this host, the follower\'s own rules', () => {
@@ -160,6 +161,93 @@ describe('a message from this host, the follower\'s own rules', () => {
     const h = harness()
     await h.post({ in_reply_to: 'rq-abcdef000000', text: 'late answer' })
     expect(h.calls).toEqual([expect.objectContaining({ kind: 'hold', fromSessionId: B, callId: 'oc-feedfacefeedface', args: { in_reply_to: 'rq-abcdef000000', text: 'late answer', messageId: 'qm-host-feedfacefeedface' } })])
+  })
+})
+
+describe('an answer to a request the copy does not name as pending', () => {
+  const T0 = Date.parse('2026-12-26T18:37:28Z')
+  const RQ = 'rq-0a0a0a0a0a0a'
+  const opened = [{ id: RQ, fromSessionId: C, toSessionId: B, toTaskId: 'tb', preview: 'count the trays', openedAt: T0 }]
+  const copyOf = (status: string) => ({ requestCopy: async () => ({ id: RQ, fromSessionId: C, toSessionId: B, toTaskId: 'tb', preview: 'p', status }) })
+  const answer = (h: ReturnType<typeof harness>) => h.post({ in_reply_to: RQ, text: 'forty trays' })
+  const why = (h: ReturnType<typeof harness>) => h.logs.filter((l) => typeof l.data?.why === 'string').map((l) => l.data!.why)
+
+  it('one a session here opened at the Mac is delivered to its asker here', async () => {
+    const h = harness({}, { opened })
+    expect((await answer(h)).body).toMatchObject({ repliedTo: RQ, targetSessionId: C })
+    expect(h.calls).toEqual([expect.objectContaining({ kind: 'reply', requestId: RQ, toSessionId: C, online: false })])
+    expect(String(h.calls[0]!.text)).toContain('count the trays')
+    // The copy's newest round was made before it was opened, or none is known.
+    const older = harness({ requestsAsOf: () => T0 - 1 }, { opened })
+    await answer(older)
+    expect(older.calls.map((c) => c.kind)).toEqual(['reply'])
+  })
+
+  it('its own row is read first, then the copy, then this', async () => {
+    const row = { kind: 'row', seq: 1, row: { id: RQ, fromSessionId: A, toSessionId: B, toTaskId: 'tb', preview: 'own', status: 'pending' } }
+    const own = harness(copyOf('pending'), { opened, pending: [row] })
+    await answer(own)
+    expect(own.calls[0]).toMatchObject({ kind: 'reply', toSessionId: A })
+    const copy = harness({ requestCopy: async () => ({ id: RQ, fromSessionId: A, toSessionId: B, preview: 'copy', status: 'pending' }) }, { opened })
+    await answer(copy)
+    expect(copy.calls[0]).toMatchObject({ kind: 'reply', toSessionId: A })
+  })
+
+  it('a copy made after it was opened that does not name it: the Mac has it no more', async () => {
+    const h = harness({ requestsAsOf: () => T0 + 1 }, { opened })
+    await answer(h)
+    expect(h.calls.map((c) => c.kind)).toEqual(['hold'])
+    expect(why(h)).toEqual(['request_not_held'])
+  })
+
+  it.each(['replied', 'withdrawn'])('one the copy holds as %s stays the Mac\'s, whatever this host remembers of it', async (status) => {
+    const h = harness(copyOf(status), { opened })
+    await answer(h)
+    expect(h.calls.map((c) => c.kind)).toEqual(['hold'])
+    expect(why(h)).toEqual(['request_settled'])
+  })
+
+  it.each(['notified', 'expired'])('one the Mac settled without an answer (%s) still takes one, as it does there', async (status) => {
+    const h = harness(copyOf(status))
+    expect((await answer(h)).body).toMatchObject({ repliedTo: RQ, targetSessionId: C })
+    expect(h.calls.map((c) => c.kind)).toEqual(['reply'])
+  })
+
+  it('while the Mac answers, both are the Mac\'s', async () => {
+    for (const h of [harness({ leaderAnswers: () => true }, { opened }), harness({ leaderAnswers: () => true, ...copyOf('notified') })]) {
+      expect((await answer(h)).body.error).toMatchObject({ code: 'needs_leader', why: 'server_delivers' })
+      expect(h.calls).toEqual([])
+    }
+  })
+})
+
+describe('what is not delivered here says why, as a code (not-delivered-why.ts)', () => {
+  const GONE = 'ffffffff-0000-4000-8000-000000000000'
+  const row = (from: string) => ({ kind: 'row', seq: 1, row: { id: 'rq-aaaaaa000001', fromSessionId: from, toSessionId: B, toTaskId: 'tb', preview: 'p', status: 'pending' } })
+  const refuses = { peer: () => ({ kind: 'refused', code: 'needs_leader', message: 'the cloud companion leads' }) as ReplicaWriteResult }
+  it.each([
+    ['a request this host holds nowhere', { in_reply_to: 'rq-abcdef000000', text: 'tray words' }, {}, 'request_not_held'],
+    ['an asker of another host', { in_reply_to: 'rq-aaaaaa000001', text: 'tray words' }, { pending: [row(GONE)] }, 'asker_elsewhere'],
+    ['a target with nothing here', { to: 't3', text: 'tray words' }, {}, 'target_elsewhere'],
+    ['an answer for the user', { to: 'tc', text: 'tray words', answers_ask: true }, {}, 'answer_for_user'],
+  ])('%s, held or refused the hold', async (_what, body, o, code) => {
+    for (const peer of [{}, refuses]) {
+      const h = harness({}, { ...o, ...peer })
+      await h.post(body)
+      const said = h.logs.filter((l) => l.data?.why !== undefined)
+      expect(said).toHaveLength(1)
+      expect(said[0]!.data).toMatchObject({ sessionId: B, why: code, opId: OP, ...('peer' in peer ? { refused: 'needs_leader' } : {}) })
+      expect(JSON.stringify(said)).not.toContain('tray words')
+    }
+  })
+
+  it('the asker stopped here, and a kept-local target', async () => {
+    const stopped = harness({ request: async (cmd) => (cmd === 'follower.pending' ? { records: [row(C)] } : { host: 'devbox', sessions: [{ sid: B, taskId: 'tb', state: 'working' }, { sid: C, taskId: 'tc', state: 'stopped' }] }) })
+    await stopped.post({ in_reply_to: 'rq-aaaaaa000001', text: 'x' })
+    expect(stopped.logs.map((l) => l.data?.why).filter(Boolean)).toEqual(['asker_not_running'])
+    const kept = harness({ keptLocal: async () => true })
+    await kept.post({ to: 'tc', text: 'x' })
+    expect(kept.logs.map((l) => l.data?.why).filter(Boolean)).toEqual(['target_kept_local'])
   })
 })
 

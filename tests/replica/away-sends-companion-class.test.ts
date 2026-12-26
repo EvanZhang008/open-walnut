@@ -28,12 +28,12 @@ type Outcome =
 const ROOT = path.resolve(__dirname, '../..')
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 
-/** The away-sends.ts hold() reasons (the 5th argument), as written. */
+/** The away-sends.ts hold() reasons (the 5th argument, a code of not-delivered-why.ts), as written. */
 const SENDS_HOLDS: Record<string, Outcome> = {
-  '\'answering a task\\\'s ask of the user is recorded by your Mac\'': { via: 'held', why: 'an answer for the user is recorded on the asking task by the Mac alone; the companion refuses answers_ask too' },
-  '\'its target is kept local on your Mac\'': { via: 'held', why: 'host privacy: a kept-local task is never the companion\'s; held on the host as task_kept_local (local-calls.ts awayReply, HELD_WHEN kept_local)' },
-  'target.elsewhere': { via: 'companion', how: 'the daemon refuses the hold while the companion leads (companion_leads), and the companion delivers it to the host its target runs on (routeSend); a target with no running session is held for the Mac (routeSend\'s needsPrimary)' },
-  stopped: { via: 'here', how: 'a session of the target is stopped on this host: the daemon starts it with the message (follower.peer {resume}, startForMessage); held only for a reason of STOPPED_HERE_HELD' },
+  '\'answer_for_user\'': { via: 'held', why: 'an answer for the user is recorded on the asking task by the Mac alone; the companion refuses answers_ask too' },
+  '\'target_kept_local\'': { via: 'held', why: 'host privacy: a kept-local task is never the companion\'s; held on the host as task_kept_local (local-calls.ts awayReply, HELD_WHEN kept_local)' },
+  'target.code': { via: 'companion', how: 'the daemon refuses the hold while the companion leads (companion_leads), and the companion delivers it to the host its target runs on (routeSend); a target with no running session is held for the Mac (routeSend\'s needsPrimary)' },
+  '\'target_not_started\'': { via: 'here', how: 'a session of the target is stopped on this host: the daemon starts it with the message (follower.peer {resume}, startForMessage); held only for a reason of STOPPED_HERE_HELD' },
 }
 
 /**
@@ -81,7 +81,7 @@ const STOPPED_HERE_HELD: Record<string, string> = {
 /**
  * Every condition on which the host's own server holds a message to a session stopped here, or never
  * asks the daemon to start one, as written (away-sends.ts, away-replies.ts, away-resume.ts), each with
- * why. The words a hold carries say nothing of it: they are the same `stopped` text whichever fired.
+ * why. The code a hold is logged with says nothing of it: it is `target_not_started` whichever fired.
  */
 const NOT_STARTED_WHEN: Record<string, string> = {
   // away-sends.ts: the holds of a stopped target.
@@ -227,8 +227,8 @@ describe('a message not delivered on its host while the Mac is away: every reaso
   it('every condition the host\'s own server holds a stopped target on is stated, and none is stale', () => {
     const sends = read('src/replica/away-sends.ts')
     const found: string[] = []
-    const holds = [...sends.matchAll(/\n *if \((.*)\) return hold\(w, sid, b, mid, stopped\)/g)].map((m) => m[1]!)
-    expect(holds, 'a hold of a stopped target not written as `if (...) return hold(w, sid, b, mid, stopped)`: this check cannot read it').toHaveLength(argsOf(sends, 'hold', 4).filter((r) => r === 'stopped').length)
+    const holds = [...sends.matchAll(/\n *if \((.*)\) return hold\(w, sid, b, mid, 'target_not_started'\)/g)].map((m) => m[1]!)
+    expect(holds, 'a hold of a stopped target not written as `if (...) return hold(w, sid, b, mid, \'target_not_started\')`: this check cannot read it').toHaveLength(argsOf(sends, 'hold', 4).filter((r) => r === '\'target_not_started\'').length)
     found.push(...holds)
     const resolve = bodyAfter(sends, 'async function resolveTarget(')
     const elsewhere = [...resolve.matchAll(/\n *if \((.*)\) return \{ elsewhere: /g)].map((m) => m[1]!)

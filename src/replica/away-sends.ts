@@ -55,9 +55,11 @@ import { admitRetiredLeadRule, directionDecides, handOffOf, holdsQuietly, opensR
 import { clampReplyTimeoutSecs } from '../core/session-requests.js'
 import type { Overlay } from './overlay.js'
 import { log } from '../logging/index.js'
+import { copyRoundAsOf } from '../core/replication/kind-follower.js'
 import { attachJudgeFirst } from '../core/session-channel/host-judged-lines.js'
 import { KEPT_LOCAL_CODE } from './kept-local-calls.js'
 import { notStarted, RESUME_TIMEOUT_MS, startsStopped } from './away-resume.js'
+import type { NotDeliveredWhy } from './not-delivered-why.js'
 
 /** The daemon capability `follower.peer` rides on. */
 export const PEER_CAP = 'follower-peer-v1'
@@ -87,6 +89,8 @@ export interface AwaySendsDeps {
   session(sid: string): Promise<{ title?: string; taskId?: string; acp?: boolean } | null>
   /** A reply request as the copy holds it, or null. */
   requestCopy(id: string): Promise<Record<string, unknown> | null>
+  /** When the newest whole round of the requests copy was made (the leader's clock), or null: none known. */
+  requestsAsOf?(): number | null
   /** `to` is above `from` in the org (core/sessions/reply-direction.ts goesUpIn, over the tasks as this replica shows them). */
   goesUp(fromTaskId: string | undefined, toTaskId: string | undefined): Promise<boolean>
   /** A lead that handed its project over, as the Mac refuses a message to it (org/retired-lead.ts retiredLeadRefusal), or null. */
@@ -197,33 +201,33 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
    * a session of it is listed here; the daemon starts one with the message (`mayStart`), `sid` only
    * when the call named that session, and `stopped` says why it is held when it does not.
    */
-  async function resolveTarget(to: string, view: { sessions: HostSession[] }, online: boolean, mayStart: boolean): Promise<{ sid: string; taskId?: string; title?: string; stopped?: undefined } | { stopped: string; sid?: string; taskId?: string; title?: string } | { elsewhere: string } | { error: PortAnswer }> {
+  async function resolveTarget(to: string, view: { sessions: HostSession[] }, online: boolean, mayStart: boolean): Promise<{ sid: string; taskId?: string; title?: string; stopped?: undefined } | { stopped: string; sid?: string; taskId?: string; title?: string } | { elsewhere: string; code: NotDeliveredWhy } | { error: PortAnswer }> {
     const ref = to.trim()
     const found = online ? { task: (await deps.task(ref)) ?? undefined } : await deps.findTask(ref)
     if ('ambiguous' in found && found.ambiguous) return { error: refusalAnswer('ambiguous_peer', `"${ref}" matches several tasks`) }
     const task = found.task
     if (task) {
       const current = str(task.session_id)
-      if (current && (await deps.session(current))?.acp) return { elsewhere: `Task ${task.id} runs on an ACP engine` }
+      if (current && (await deps.session(current))?.acp) return { elsewhere: `Task ${task.id} runs on an ACP engine`, code: 'target_acp' }
       const live = liveIn(view, task.id)
-      if (online && live.length !== 1) return { elsewhere: `Task ${task.id} does not run exactly one session here` }
+      if (online && live.length !== 1) return { elsewhere: `Task ${task.id} does not run exactly one session here`, code: 'target_elsewhere' }
       const none = `Task ${task.id} has no session running on this host`
       const last = mayStart ? view.sessions.find((x) => x.sid === current && x.taskId === task.id) ?? view.sessions.find((x) => x.taskId === task.id) : undefined
       if (!live.length && last) return { stopped: none, taskId: task.id, title: str(last.title) || str(task.title) }
-      if (!live.length) return { elsewhere: none }
+      if (!live.length) return { elsewhere: none, code: 'target_elsewhere' }
       const s = live.find((x) => x.sid === current) ?? live[0]!
       return { sid: s.sid, taskId: task.id, title: str(s.title) || str(task.title) }
     }
     const printed = online ? /\[([0-9a-f][0-9a-f-]{7,})\]\s*$/i.exec(ref)?.[1] : undefined
     const key = online ? (printed ?? ref).toLowerCase() : ref
-    if (online && (key.length < 8 || !/^[0-9a-f-]+$/.test(key))) return { elsewhere: `"${ref}" is the server's to resolve` }
+    if (online && (key.length < 8 || !/^[0-9a-f-]+$/.test(key))) return { elsewhere: `"${ref}" is the server's to resolve`, code: 'target_elsewhere' }
     const exact = view.sessions.filter((s) => (online ? s.sid.toLowerCase() : s.sid) === key)
     const hits = exact.length ? exact : key.length >= 8 ? view.sessions.filter((s) => (online ? s.sid.toLowerCase() : s.sid).startsWith(key)) : []
-    if (hits.length !== 1 || (!isLive(hits[0]) && !mayStart)) return { elsewhere: `"${ref}" is not a session running on this host` }
+    if (hits.length !== 1 || (!isLive(hits[0]) && !mayStart)) return { elsewhere: `"${ref}" is not a session running on this host`, code: 'target_elsewhere' }
     const s = hits[0]!
-    if ((await deps.session(s.sid))?.acp) return { elsewhere: `Session ${s.sid} runs on an ACP engine` }
+    if ((await deps.session(s.sid))?.acp) return { elsewhere: `Session ${s.sid} runs on an ACP engine`, code: 'target_acp' }
     if (!isLive(s)) return { stopped: `"${ref}" is not a session running on this host`, sid: s.sid, ...(s.taskId ? { taskId: s.taskId } : {}), ...(s.title ? { title: s.title } : {}) }
-    if (online && s.taskId && liveIn(view, s.taskId).length !== 1) return { elsewhere: 'another session of that task runs here too' }
+    if (online && s.taskId && liveIn(view, s.taskId).length !== 1) return { elsewhere: 'another session of that task runs here too', code: 'target_elsewhere' }
     return { sid: s.sid, ...(s.taskId ? { taskId: s.taskId } : {}), ...(s.title ? { title: s.title } : {}) }
   }
 
@@ -241,14 +245,17 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
    * companion; a kept-local target's never goes there (the host privacy rule), so its refusal names
    * `task_kept_local`, which local-calls.ts awayReply carries to the daemon, which holds the call
    * itself (follower-gateway-core.ts settle, offline-host-core.ts HELD_WHEN kept_local).
+   * `why` (not-delivered-why.ts) is logged whether it was held or not: nothing else says why this host
+   * did not deliver it.
    */
-  async function hold(w: ReplicaWrite, sid: string, b: Record<string, unknown>, mid: string, why: string, keptLocal = false): Promise<PortAnswer> {
+  async function hold(w: ReplicaWrite, sid: string, b: Record<string, unknown>, mid: string, why: NotDeliveredWhy, keptLocal = false): Promise<PortAnswer> {
     const callId = callIdOfOpId(w.opId)
     const raw = await w.call('follower.peer', { kind: 'hold', fromSessionId: sid, args: { ...b, messageId: mid }, ...(callId ? { callId } : {}) }, { timeoutMs: PEER_TIMEOUT_MS })
+    if (raw.kind === 'refused') deps.log('info', 'replica: a message was not delivered here, and this host does not hold it now', { sessionId: sid, why, refused: raw.code, opId: w.opId })
     if (keptLocal && raw.kind === 'refused' && raw.code === 'needs_leader') return refusalAnswer(KEPT_LOCAL_CODE, KEPT_LOCAL_SEND_WORDS, { why: KEPT_LOCAL_CODE })
     const r = peerAnswer(raw)
     if (!r.ok) return r.answer
-    deps.log('info', 'replica: a message was held for the Mac, its target does not run here', { sessionId: sid, why, seq: r.reply.seq, opId: w.opId })
+    deps.log('info', 'replica: a message was not delivered here, and is held for the Mac', { sessionId: sid, why, seq: r.reply.seq, opId: w.opId })
     return { answered: false, status: 202, body: { ...r.reply, delivery: 'queued', targetSessionId: null } }
   }
 
@@ -260,7 +267,7 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     // What the Mac alone decides: an answer for the user, and online a hand-off, a structured reply, or no words.
     if (b.withdraw_ask === true && b.answers_ask !== true) return refusalAnswer('bad_request', 'withdraw_ask requires answers_ask: true')
     // Away, an answer for the user is held whole for the Mac, as the daemon's own away answer holds it (holdWrite).
-    if (b.answers_ask === true && !online) return hold(w, sid, b, sendMessageIdOf(b.messageId, w.opId), 'answering a task\'s ask of the user is recorded by your Mac')
+    if (b.answers_ask === true && !online) return hold(w, sid, b, sendMessageIdOf(b.messageId, w.opId), 'answer_for_user')
     if (b.answers_ask === true || (online && (b.answers_ask !== undefined || b.withdraw_ask !== undefined))) return serverDelivers('Answering a task\'s ask of the user in their place needs your Mac.')
     if (online && (b.hands_on !== undefined || b.result !== undefined || b.evidence !== undefined || b.not_done !== undefined || b.score !== undefined || !text)) {
       return serverDelivers('Your Mac delivers this one.')
@@ -281,7 +288,7 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     const to = str(b.to)
     if (!to) return refusalAnswer('bad_request', '`to` is required (or pass in_reply_to)')
     // This host holds nothing of a task the Mac keeps local (kept-local-calls.ts): its message waits for the Mac, by id.
-    if (!online && await deps.keptLocal?.(to).catch(() => false)) return hold(w, sid, b, mid, 'its target is kept local on your Mac', true)
+    if (!online && await deps.keptLocal?.(to).catch(() => false)) return hold(w, sid, b, mid, 'target_kept_local', true)
     const named = online ? undefined : (await deps.findTask(to)).task?.id
     const earlyLead = named ? await retired(me.taskId, named, b, text) : { text }
     if ('error' in earlyLead) return earlyLead.error
@@ -293,7 +300,7 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
       const complete = await admitComplete(named, b, text, 'send')
       return 'error' in complete ? complete.error : target.error
     }
-    if ('elsewhere' in target) return online ? serverDelivers(`${target.elsewhere}; your Mac delivers it.`) : hold(w, sid, b, mid, target.elsewhere)
+    if ('elsewhere' in target) return online ? serverDelivers(`${target.elsewhere}; your Mac delivers it.`) : hold(w, sid, b, mid, target.code)
     if (online && target.sid === sid) return serverDelivers('the target is the calling session')
     // A COMPLETE target (and a forced reopen of one), and a lead that handed over, are the Mac's to decide online.
     if (online && target.taskId && ((await deps.task(target.taskId))?.phase === 'COMPLETE' || await deps.retiredLead(undefined, target.taskId))) {
@@ -306,7 +313,7 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     if ('error' in admitted) return admitted.error
     const stopped = target.stopped
     // A complete task is reopened by the Mac alone (host-trigger-target.ts), forced or not.
-    if (stopped !== undefined && target.taskId && (await deps.task(target.taskId))?.phase === 'COMPLETE') return hold(w, sid, b, mid, stopped)
+    if (stopped !== undefined && target.taskId && (await deps.task(target.taskId))?.phase === 'COMPLETE') return hold(w, sid, b, mid, 'target_not_started')
     // The server's default (send-rules.ts opensRequest): a session asking another wants the answer,
     // except a note up to its own leaders (a report); a note that asks nothing (wake false, not forced)
     // is delivered now, since this host cannot hold it quietly, and opens none (online such a note went
@@ -333,7 +340,7 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
       kind: 'send', online, ...(stopped !== undefined ? { resume: true } : {}), fromSessionId: sid, ...(target.sid ? { toSessionId: target.sid } : {}), ...(target.taskId ? { toTaskId: target.taskId } : {}),
       text: envelope, dupText: text, messageId: mid, ...(ask ? { ask } : {}), ...(handOff ? { handOff } : {}),
     }, { timeoutMs: stopped !== undefined ? RESUME_TIMEOUT_MS : PEER_TIMEOUT_MS })
-    if (stopped !== undefined && notStarted(raw)) return hold(w, sid, b, mid, stopped)
+    if (stopped !== undefined && notStarted(raw)) return hold(w, sid, b, mid, 'target_not_started')
     const r = peerAnswer(raw)
     if (!r.ok) return r.answer
     // Held once already (this call asked again after its hold): the hold's own answer.
@@ -430,6 +437,7 @@ export function wireAwaySends(o: {
       return { ...(rec.title ? { title: rec.title } : {}), ...(rec.taskId ? { taskId: rec.taskId } : {}), ...(engineCaps(rec.engine).runtimeKind === 'native' ? {} : { acp: true }) }
     },
     requestCopy: async (id) => ((await (await import('../core/session-requests.js')).getSessionRequest(id).catch(() => undefined)) ?? null) as Record<string, unknown> | null,
+    requestsAsOf: () => copyRoundAsOf('requests'),
     // Over the tasks as this replica shows them: a task made on this host (only in its journal) is in the walk.
     goesUp: async (from, to) => {
       if (!from || !to || from === to) return false

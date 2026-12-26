@@ -206,7 +206,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   team_resume: macWrite('Resuming a team', C_SESSIONS),
 
   // ── messages and requests ──
-  task_send: host('a send to a session running here, a reply asked for or not, and an in_reply_to answer are delivered here; a target not running here is held for the leader', SENDS, P_SEND),
+  task_send: host('a send to a session running here, a reply asked for or not, and an in_reply_to answer are delivered here (an answer also to a request the leader opened just before it left, or settled without one); a target not running here is held for the leader', SENDS, P_SEND),
   session_send: host('as task_send (deprecated name)', SENDS, P_SEND),
   session_start: host('as task_start (deprecated name)', STARTS, partRefused('a start under its old name: the companion\'s gateway routes a start only as task_start (ROUTED_OPS)')),
   request_get: read('the requests copy with the requests this host opened or settled alone folded over it (away-requests.ts)'),
