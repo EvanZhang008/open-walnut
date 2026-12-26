@@ -714,7 +714,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const {
     items: slashCommands, search: searchSlashCommands, refresh: refreshSlashCommands,
     status: slashCommandsStatus, onPaletteOpen: onSlashPaletteOpen,
-  } = useSlashCommands(session?.cwd, session?.host, sessionId || undefined);
+  } = useSlashCommands(session?.cwd, session?.host, sessionId || undefined, !missing);
 
   // `/model` from the composer opens the model pill's picker — the pill owns the
   // open state, so this bumps the nonce it watches.

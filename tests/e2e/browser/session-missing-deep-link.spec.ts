@@ -38,13 +38,13 @@ test('a deep link to an unknown session id shows an explicit not-found panel', a
 
   // Once it has given up it must stop polling — the old code kept remounting and
   // re-running the 30-retry loop.
-  let requestsAfterGiveUp = 0
+  const afterGiveUp: string[] = []
   page.on('request', (req) => {
-    if (req.url().includes(`/api/sessions/${UNKNOWN_ID}`)) requestsAfterGiveUp++
+    if (req.url().includes(`/api/sessions/${UNKNOWN_ID}`)) afterGiveUp.push(req.url())
   })
   // Longer than the panel's slowest poll (its servers, every 20 s): 3 s saw one only by chance.
   await page.waitForTimeout(21_000)
-  expect(requestsAfterGiveUp).toBe(0)
+  expect(afterGiveUp).toEqual([])
 
   // Closing removes the dead column (state + sessionStorage) so a reload can't
   // resurrect it.
