@@ -226,7 +226,9 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   useEffect(() => { if (presses) goTo(fieldIn(root.current)); }, [presses]);
   // He sent from it and has written nothing since, whether or not his words stand over it (threads_keys_below).
   const went = useRef(false);
-  useEffect(() => { if (!stays && (sent || went.current) && !onWay.current && !fieldHolds(root.current)) setOpen(false); }, [sent, stays]);
+  // Closed in the step he leaves it, before any press: a click on Reply takes the focus out first, and a close that came after it lost
+  // his press (2026-12-26, Time by conversation: his second Reply opened no field).
+  useLayoutEffect(() => { if (!stays && (sent || went.current) && !onWay.current && !fieldHolds(root.current)) setOpen(false); }, [sent, stays]);
   // Ready, and the focus never came into it: he had gone elsewhere already.
   useEffect(() => {
     if (!ready) return undefined;
