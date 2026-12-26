@@ -55,7 +55,7 @@ vi.mock('../../../src/core/net/net-rows.js', () => ({
 vi.mock('../../../src/core/net/net-local.js', () => ({ clearLeftovers: async () => {}, leftoverJoins: async () => [] }))
 vi.mock('../../../src/core/net/net-where.js', () => ({ keepWhere: async () => {}, noteWhere: vi.fn(), withWhere: (members: unknown) => members }))
 
-import { relayNow, resetNetForTest, setRelay, syncNet } from '../../../src/core/net/net-mac.js'
+import { relayNow, resetNetForTest, retellNet, setRelay, syncNet } from '../../../src/core/net/net-mac.js'
 
 const box = { box: { hostname: 'box.walnut-net.invalid', transport: 'net', endpoint: BOX, enabled: true } }
 const modes = (to: 'mac' | 'box') => h.configs.filter((c) => c.to === to).map((c) => c.body.relayMode ?? 'own')
@@ -135,6 +135,14 @@ describe('public relays only when picked', () => {
     expect((await syncNet()).error).toBeNull()
     expect(modes('mac')).toEqual(['none'])
     expect(modes('box')).toEqual([])
+    // Nor by any later push, linked directly by then or not; paired again, it is told as ever.
+    expect((await syncNet()).error).toBeNull()
+    expect((await retellNet()).missed).toEqual([{ host: 'box', why: expect.stringContaining('needs a relay') }])
+    expect(modes('box')).toEqual([])
+    h.paired = true
+    await sync()
+    expect(new Set([...modes('mac'), ...modes('box')])).toEqual(new Set(['own']))
+    h.paired = false
     // One it reaches with no relay is told as before.
     resetNetForTest()
     h.links = [{ host: 'box', name: 'The box', connected: true, path: 'direct', at: '192.168.1.7:41000', own: ['192.168.1.7:41000'] }]

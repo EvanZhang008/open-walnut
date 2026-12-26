@@ -58,6 +58,9 @@ const state: NetState = { enabled: false, macId: null, companion: false, relay: 
 // The relay this Mac's walnut-net was last configured with: on a change the machines are
 // told first, while this Mac still reaches them the old way.
 let appliedRelay: RelayChoice | null = null
+// The companion given up and no relay picked: machines that need one keep the companion's, so pairing it
+// again finds them there (on none they could never be told). Until then no push hands them No relay.
+const keptOnOwn = new Set<string>()
 
 export async function companionPaired(): Promise<boolean> {
   const { getCloudPairingEndpointAsync } = await import('../pairing-targets.js')
@@ -261,6 +264,7 @@ async function pushToHost(name: string, endpoint: string, s: NetState, relayMove
   if (removing.has(endpoint)) return { host: name, endpoint, told: false, skipped: true, why: 'being removed' }
   const conn = peekDaemonConnection(name)
   if (!conn?.connected) return { host: name, endpoint, told: false, why: 'not connected' }
+  if (s.relay === 'none' && keptOnOwn.has(name)) return { host: name, endpoint, told: false, why: 'it needs a relay and stays on the companion\'s' }
   if (!conn.hasCapability('net-v1')) return { host: name, endpoint, told: false, why: 'its Walnut server has no host network' }
   // An older daemon drops the relay mode and would run with no relay at all: it keeps the
   // companion's relay it has until it is updated.
@@ -319,8 +323,8 @@ async function pushTargets(): Promise<Array<[string, string]>> {
 interface SyncLead { lead: NetLead | null; refused: boolean }
 
 /** Every connected machine at once; a slow one holds up nothing (an invite never waits on it). */
-async function pushToHosts(s: NetState, view: SyncLead, relayMoved = false, keep: ReadonlySet<string> = new Set()): Promise<NetPushOutcome[]> {
-  const targets = (await pushTargets()).filter(([name]) => !keep.has(name))
+async function pushToHosts(s: NetState, view: SyncLead, relayMoved = false): Promise<NetPushOutcome[]> {
+  const targets = await pushTargets()
   const all = await Promise.allSettled(targets.map(([name, endpoint]) => pushToHost(name, endpoint, s, relayMoved, view)))
   return all.map((r, i) => (r.status === 'fulfilled' ? r.value : { host: targets[i]![0], endpoint: targets[i]![1], told: false, why: String(r.reason) }))
 }
@@ -458,11 +462,11 @@ function runSync(opts: { enable?: boolean; adopt?: string[] }, report: SyncRepor
         if (!modes) throw new NetError(409, 'net_too_old', "This machine's walnut-net is older than this Walnut; the relay changes once the new version is downloaded.")
       }
       if (relayMoved) {
-        // The companion given up and public relays never picked: a machine that needs a relay keeps the
-        // companion's, so pairing it again finds the machine there (on none it could never be told).
-        const keep = new Set(state.relay === 'none' && appliedRelay === 'own' ? needRelay(await machineLinks(local)).map((m) => m.host ?? m.name) : [])
-        if (keep.size) log.session.warn('net: machines that need a relay stay on the companion\'s, out of reach until one is paired or a relay is picked', { hosts: [...keep] })
-        report.pushed = pushToHosts({ ...state }, { lead, refused: false }, true, keep)
+        const need = state.relay === 'none' && appliedRelay === 'own' ? needRelay(await machineLinks(local)) : []
+        keptOnOwn.clear()
+        for (const m of need) keptOnOwn.add(m.host ?? m.name)
+        if (need.length) log.session.warn('net: machines that need a relay stay on the companion\'s; pair it again to reach them', { hosts: [...keptOnOwn] })
+        report.pushed = pushToHosts({ ...state }, { lead, refused: false }, true)
         await report.pushed
       }
       // Walnut Connect's phones and door ride the same config (core/connect/connect-net.ts).
@@ -707,6 +711,8 @@ export async function setRelay(pick: unknown): Promise<NetState> {
     return { write: true, result: undefined }
   })
   if (syncing) await syncing.catch(() => {})
+  // Picked by hand: every machine moves (No relay was checked above).
+  keptOnOwn.clear()
   const s = await syncNet()
   if (s.error) throw new NetError(502, 'not_applied', `Saved; it applies once the host network answers: ${s.error}`)
   return s
@@ -726,6 +732,7 @@ export function resetNetForTest(): void {
   stopNet()
   Object.assign(state, { enabled: false, macId: null, companion: false, relay: 'none', relays: [], relayRoots: [], members: [], syncedAt: null, error: null })
   appliedRelay = null
+  keptOnOwn.clear()
   syncing = null
   leftoversTaken = false
 }
