@@ -568,10 +568,12 @@ struct OrgThreadsView: View {
             let p = k.split(separator: "\n", maxSplits: 1).map(String.init)
             return p.count == 2 && p[0] == t.id ? p[1] : nil
         }) }
+        let sent = OrgKeysBelow.inForce(ServerClientSettings.shared.isOn) ? store.sent(on: t) : []
         let drawnCard = OrgThreadCard(
-            thread: t, all: store.threads ?? [], shared: shared, name: name, now: now, snoozed: snoozed,
+            thread: OrgThreadSent.drawn(t, sent), all: store.threads ?? [], shared: shared, name: name, now: now, snoozed: snoozed,
             busy: store.busyThreadId == t.id, canFollowUp: sessionId != nil,
-            opensAt: t.id == focusThreadId && activeFocus?.at != store.spentFocus ? activeFocus?.at : nil, compact: compact, followUpSentAt: store.followUpSent(t, drawsHis: OrgThreadBoxes.inForce(ServerClientSettings.shared.isOn)),
+            opensAt: t.id == focusThreadId && activeFocus?.at != store.spentFocus ? activeFocus?.at : nil, compact: compact,
+            followUpSentAt: sent.contains { $0.filed == nil } ? nil : store.followUpSent(t, drawsHis: OrgThreadBoxes.inForce(ServerClientSettings.shared.isOn)), sent: sent,
             followUpKey: OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id), nodeTaskId: store.taskId, nodeSessionId: sessionId,
             nodeSessionPlace: drawn.place,
             approvals: drawn.approvals[t.id] ?? [],
@@ -612,7 +614,7 @@ struct OrgThreadsView: View {
                 if !ok { undo?() }
                 return ok
             },
-            onBoxFollowUp: { ref, boxKey, text, images in
+            onBoxFollowUp: { ref, draftKey, text, images in
                 // A card greyed whole sends nothing from any of its boxes (each field is inert too), but a
                 // Reply that reads nothing goes: he can reply to every conversation (threads_keys_below).
                 guard !stayed || (ref.at == nil && ServerClientSettings.shared.isOn(OrgKeysBelow.experimentID)), let sessionId else { return .notSent(nil) }
@@ -622,7 +624,7 @@ struct OrgThreadsView: View {
                 // question live in it (web stayFollowed). It keeps its place while it sends, and a
                 // send not sent greys nothing.
                 var press: (whole: Bool, ids: [String], key: String?)?
-                let outcome = await store.followUpBox(t.id, sessionId: sessionId, box: ref, boxKey: boxKey, text: text, images: images,
+                let outcome = await store.followUpBox(t.id, sessionId: sessionId, box: ref, draftKey: draftKey, text: text, images: images,
                                                       staysInPlace: ackStaysOn) {
                     if ackStaysOn, let seen = ref.seen { press = pressFollowed(t, seen) }
                 }
@@ -641,7 +643,7 @@ struct OrgThreadsView: View {
                 feed.acted(t.id)
                 let undo: (() -> Void)? = ackStaysOn ? holdChoice(t, word: OrgAckStay.choseWord(pick.label), owed: pick.owed) : nil
                 let ok = await store.followUp(t.id, sessionId: sid, text: AnswerFields.optionWithWords(pick.label, pick.words), images: pick.images,
-                                              marksCard: pick.draftKey == nil || !ackStaysOn, staysInPlace: undo != nil, draftKey: pick.draftKey)
+                                              marksCard: pick.draftKey == nil || !ackStaysOn, staysInPlace: undo != nil, draftKey: pick.draftKey, asMessage: false)
                 if !ok { undo?() }
                 return ok
             },
@@ -1486,6 +1488,8 @@ struct OrgThreadCard: View {
     var compact = false
     /// His last Follow up on it from this phone, said on the card for a few minutes while its words are not on it.
     var followUpSentAt: Date? = nil
+    /// What he sent from here this visit: drawn as his messages till the thread holds them (`filed`).
+    var sent: [OrgThreadSent] = []
     /// This thread's Follow up draft (`OrgThreadFollowUpDraft.key`).
     var followUpKey = ""
     /// The node's own task (left out of `@`) and its chat (whose commands `/` lists).
@@ -1601,8 +1605,8 @@ struct OrgThreadCard: View {
     /// The option he took last.
     @State private var pickedId: String? = nil
     @State private var answerFields = AnswerFields()
-    /// What the card's own field sent last, and the line under it then: they stand there while his answer
-    /// holds the card greyed, so his press changes no height.
+    /// The words of the card's own field that went with an option he pressed, and the line under it then: they
+    /// stand there while his choice holds the card greyed, so his press changes no height.
     @State private var sentWords: String?
     @State private var sentLine: String?
     /// The height of the line under the field, kept over the keyboard with it.
@@ -1647,8 +1651,8 @@ struct OrgThreadCard: View {
     private var boxes: OrgThreadBoxes.Boxes? {
         guard boxed else { return nil }
         let decision = waitsOnHim, bodyless = known || t.askedIn != nil, byReply = ServerClientSettings.shared.acksByReply
-        return memo.boxes(.init(thread: t, shared: shared, now: now, decision: decision, bodyless: bodyless, byReply: byReply)) {
-            let b = OrgThreadBoxes.of(t, shared: shared, decision: decision, now: now, bodyless: bodyless, byReply: byReply)
+        return memo.boxes(.init(thread: t, shared: shared, now: now, decision: decision, bodyless: bodyless, byReply: byReply, sent: sent)) {
+            let b = OrgThreadBoxes.of(t, shared: shared, decision: decision, now: now, bodyless: bodyless, byReply: byReply, sent: sent)
             return b.isEmpty ? nil : b
         }
     }
@@ -1846,7 +1850,8 @@ struct OrgThreadCard: View {
                                   choices: b.decision != nil && drawsChoices ? AnyView(optionButtons) : nil, live: live,
                                   stayedBoxes: ackStayedBoxes, fadingBoxes: ackFadingBoxes,
                                   followedBoxes: ackFollowedBoxes, choseWord: choseWhereChoices, below: boxBelow,
-                                  merges: mergesDrawn.map { .init(lines: $0, undone: undoneChanges, busy: busy, onUndo: onUndoChange) })
+                                  merges: mergesDrawn.map { .init(lines: $0, undone: undoneChanges, busy: busy, onUndo: onUndoChange) },
+                                  wrote: sent.compactMap(\.filed))
             } else if let b = boxes ?? (live != nil ? OrgThreadBoxes.Boxes() : nil) {
                 // Its follow-ups as boxes, each answer whole with its own Acknowledge (OrgThreadBoxViews.swift);
                 // a decision's choices in its own box.
@@ -2367,12 +2372,12 @@ struct OrgThreadCard: View {
         let card = followUpKey, owed = othersWait, choices = choicesKey
         answerFields.press(decisionDrafts) { words, images, draft in
             // One send at a time for the card, whichever of its boxes it leaves from.
-            guard OrgThreadFollowUpSends.shared.begin(card) else { return false }
+            guard OrgThreadFollowUpSends.shared.begin(card, from: draft) else { return false }
             defer { OrgThreadFollowUpSends.shared.end(card) }
             pickedKey = choices
             pickedId = o.id
             sentWords = ComposerRefs.inline(words).body
-            sentLine = OrgKeysBelow.sentLine(fieldLine, choice: true)
+            sentLine = OrgKeysBelow.sentLine(fieldLine)
             let ok = await onPick(.init(label: o.label, words: words, images: images, owed: owed, draftKey: draft))
             // Not sent: he can press again.
             if !ok { pickedKey = nil }
@@ -2577,11 +2582,11 @@ struct OrgThreadCard: View {
                 letsGo: greyed, slim: true, inert: greyed,
                 failureWords: boxRefusals[b.key], focusRequest: focus
             ) { text, images in
-                guard let ref = OrgThreadBoxes.ref(b), OrgThreadFollowUpSends.shared.begin(card) else { return false }
+                guard let ref = OrgThreadBoxes.ref(b), OrgThreadFollowUpSends.shared.begin(card, from: key) else { return false }
                 defer { OrgThreadFollowUpSends.shared.end(card) }
                 boxRefusals[b.key] = nil
                 send(.started)
-                let outcome = await onBoxFollowUp(ref, b.key, text, images)
+                let outcome = await onBoxFollowUp(ref, key, text, images)
                 if case .notSent(let words) = outcome {
                     boxRefusals[b.key] = words
                     send(.notRead)
@@ -2644,7 +2649,9 @@ struct OrgThreadCard: View {
     }
     /// The card's field holds words that did not go with his press: they stay his to finish and send on a card
     /// that press greyed (2026-12-24: a reply he had typed was locked till he left the page).
-    private var keepsWords: Bool { keysBelow && fieldLock != nil && (sentWords ?? "").isEmpty }
+    private var keepsWords: Bool {
+        keysBelow && fieldLock != nil && (sentWords ?? "").isEmpty && !OrgThreadFollowUpSends.shared.takes(followUpKey, of: followUpKey)
+    }
     /// Out of a question that is over, into the field he sees; never under his fingers, nor while they are on their way.
     private func rehomeAnswer() {
         guard keysBelow, canFollowUp, !closed, !boxFieldsOn, !OrgThreadFollowUpSends.shared.inFlight.contains(followUpKey),
@@ -2669,7 +2676,7 @@ struct OrgThreadCard: View {
                 failureNote: "Not sent. Your words and pictures are still here.",
                 requiresWords: false, failureWords: boxRefusals[b.key], focusRequest: focus, answers: answerFields
             ) { text, images in
-                guard OrgThreadFollowUpSends.shared.begin(card) else { return false }
+                guard OrgThreadFollowUpSends.shared.begin(card, from: draft) else { return false }
                 defer { OrgThreadFollowUpSends.shared.end(card) }
                 let answers = OrgKeysBelow.answersDecision(open: decisionLock, lock: OrgThreadFollowUpDraft.lock(card: draft))
                 if closed || answers {
@@ -2677,16 +2684,17 @@ struct OrgThreadCard: View {
                     if ok { send(.taken) }
                     return ok
                 }
-                return await sendToBox(b, ref: OrgKeysBelow.replyRef(b, reads: !readsNothing), text: text, images: images, send: send)
+                return await sendToBox(b, ref: OrgKeysBelow.replyRef(b, reads: !readsNothing), from: draft, text: text, images: images, send: send)
             })
     }
 
-    /// Sends his words from conversation `b` (the caller holds the card's one send); true once they left the field.
-    private func sendToBox(_ b: OrgThreadBoxes.Box, ref: OrgThreadBoxes.Ref, text: String, images: [SelectedImage],
+    /// Sends his words to conversation `b` from the field that keeps them under `draftKey` (the caller holds the
+    /// card's one send); true once they left the field.
+    private func sendToBox(_ b: OrgThreadBoxes.Box, ref: OrgThreadBoxes.Ref, from draftKey: String, text: String, images: [SelectedImage],
                            send: (OrgThreadBoxSend) -> Void = { _ in }) async -> Bool {
         boxRefusals[b.key] = nil
         if ref.at != nil { send(.started) }
-        let outcome = await onBoxFollowUp(ref, b.key, text, images)
+        let outcome = await onBoxFollowUp(ref, draftKey, text, images)
         if case .notSent(let words) = outcome {
             boxRefusals[b.key] = words
             send(.notRead)
@@ -2721,14 +2729,14 @@ struct OrgThreadCard: View {
             sent: held ? sentWords : nil,
             roomBelow: fieldLine == nil ? 0 : lineHeight + 8
         ) { text, images in
-            guard OrgThreadFollowUpSends.shared.begin(key) else { return false }
+            guard OrgThreadFollowUpSends.shared.begin(key, from: key) else { return false }
             defer { OrgThreadFollowUpSends.shared.end(key) }
             if case .conversation(let b, let ref) = fieldTarget {
                 sentWords = nil
-                return await sendToBox(b, ref: ref, text: text, images: images)
+                return await sendToBox(b, ref: ref, from: key, text: text, images: images)
             }
-            sentWords = waitsOnHim ? ComposerRefs.inline(text).body : nil
-            sentLine = OrgKeysBelow.sentLine(fieldLine, choice: false)
+            // They stand on the card as his message.
+            sentWords = nil
             return await onFollowUp(text, images, waitsOnHim ? DecisionAnswer(owed: othersWait) : nil, nil)
         }
         // They stood for that answer: a later press on the card shows none of them.
@@ -2884,6 +2892,11 @@ enum OrgThreadFollowUpDraft {
     nonisolated static let kept = 10
 
     nonisolated static func key(nodeId: String, threadId: String) -> String { "\(prefix)\(nodeId)/\(threadId)" }
+    /// The thread of node `nodeId` whose card, or a conversation on it, keeps its words under `key`; nil: another's.
+    nonisolated static func threadId(of key: String, nodeId: String) -> String? {
+        let node = "\(prefix)\(nodeId)/"
+        return key.hasPrefix(node) ? String(key.dropFirst(node.count).prefix { $0 != ":" }) : nil
+    }
 
     /// The box's identifiers on a thread's card (`<this>.input`, `<this>.send`, ...): one per
     /// thread, so each card's field and Send are told apart.
@@ -2898,11 +2911,19 @@ enum OrgThreadFollowUpDraft {
 final class OrgThreadFollowUpSends {
     static let shared = OrgThreadFollowUpSends()
     private(set) var inFlight: Set<String> = []
-    private init() {}
+    /// The field whose words each takes, by its draft key; none for an option pressed alone.
+    private var fields: [String: String] = [:]
+    init() {}
 
     /// False when one is already on its way for `key`.
-    func begin(_ key: String) -> Bool { inFlight.insert(key).inserted }
-    func end(_ key: String) { inFlight.remove(key) }
+    func begin(_ key: String, from field: String?) -> Bool {
+        guard inFlight.insert(key).inserted else { return false }
+        fields[key] = field
+        return true
+    }
+    func end(_ key: String) { inFlight.remove(key); fields[key] = nil }
+    /// The words of `field` are on their way, not only an answer from elsewhere on its card `key`.
+    func takes(_ field: String, of key: String) -> Bool { inFlight.contains(key) && fields[key] == field }
 }
 
 /// Chips that wrap onto the next line instead of running off the screen.

@@ -310,30 +310,39 @@ struct ReplyBox: View {
             guard option != nil || sendable(words: words, pictures: images) else { return }
             leaves(shown, images)
             let taken = await (option ?? onSend)(suggest.outgoing(words), images)
-            returns(taken: taken)
+            if taken { drafts.taken(draftKey) } else { drafts.sends(draftKey, whenTaken: nil); onItsWay = nil }
             AppLog.info("composer", "reply box sent", ["box": idPrefix, "taken": String(taken), "images": String(images.count)])
-            guard taken else {
-                failed = true
-                return
-            }
-            drafts.setReturnNote(nil, key: draftKey)
-            let after = Self.afterReceipt(
-                sent: shown, sentPictures: images.map(\.id),
-                draft: drafts.draft(draftKey), draftPictures: drafts.images(draftKey).map(\.id))
-            if after.words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, after.pictures.isEmpty {
-                field.clear(sent: words)
-                drafts.clear(draftKey)
-                suggest.reset()
-                return
-            }
-            if after.words != drafts.draft(draftKey) {
-                field.replace(with: after.words, caret: (after.words as NSString).length)
-            }
-            // The references only the sent words held go; the ones still in the box stay.
-            suggest.forgetRefs(notIn: after.words)
-            drafts.setImages(drafts.images(draftKey).filter { after.pictures.contains($0.id) }, key: draftKey)
-            if after.remainder { sentNote = "Sent: \u{201C}\(Self.clip(words))\u{201D}. What you wrote after it is still here." }
+            failed = !taken
         }
+    }
+
+    /// What went (`shown`, `images`) was taken: it leaves the draft, on disk too, and what he wrote since stays.
+    private func settles(_ shown: String, _ images: [SelectedImage]) {
+        // The field shows the draft again, what went with it, which leaves it next.
+        field.expectsNoEcho()
+        onItsWay = nil
+        let kept = drafts.draft(draftKey)
+        field.replace(with: kept, caret: (kept as NSString).length)
+        let words = shown.trimmingCharacters(in: .whitespacesAndNewlines)
+        drafts.setReturnNote(nil, key: draftKey)
+        let after = Self.afterReceipt(
+            sent: shown, sentPictures: images.map(\.id),
+            draft: drafts.draft(draftKey), draftPictures: drafts.images(draftKey).map(\.id))
+        if after.words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, after.pictures.isEmpty {
+            field.clear(sent: words)
+            drafts.clear(draftKey)
+            suggest.reset()
+            return
+        }
+        if after.words != drafts.draft(draftKey) {
+            field.replace(with: after.words, caret: (after.words as NSString).length)
+        }
+        // The references only the sent words held go; the ones still in the box stay.
+        suggest.forgetRefs(notIn: after.words)
+        drafts.setImages(drafts.images(draftKey).filter { after.pictures.contains($0.id) }, key: draftKey)
+        drafts.setDraft(after.words, key: draftKey)
+        drafts.persistNow()
+        if after.remainder { sentNote = "Sent: \u{201C}\(Self.clip(words))\u{201D}. What you wrote after it is still here." }
     }
 
     /// What was just read goes out of sight till the answer (`onItsWay`). A composition's input session ends
@@ -341,19 +350,12 @@ struct ReplyBox: View {
     private func leaves(_ words: String, _ images: [SelectedImage]) {
         suggest.attach(draftKey: draftKey)
         onItsWay = OnItsWay(words: words, pictures: images.map(\.id))
+        // At the receipt where the send can say so, before its owner reads anything again.
+        drafts.sends(draftKey) { settles(words, images) }
+        list?.hold(field: fieldRow)
         field.clear(sent: words)
         if field.committedComposition { field.endEditing() }
     }
-    /// The answer came: the draft holds what went and what he wrote since, and the field shows it again. Not
-    /// taken, that is what he sees; taken, what went leaves it next (`afterReceipt`).
-    private func returns(taken: Bool) {
-        guard !taken else { onItsWay = nil; return }
-        field.expectsNoEcho()
-        onItsWay = nil
-        let kept = drafts.draft(draftKey)
-        field.replace(with: kept, caret: (kept as NSString).length)
-    }
-
     /// What the draft keeps once the owner took `sent`: what he wrote after it, never the part
     /// that went out (2026-11-08 review, round 3: "Approve" sent, " and ship it" added on the
     /// way, and the next Send sent "Approve" a second time). Words that do not start with the

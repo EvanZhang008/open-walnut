@@ -43,6 +43,8 @@ struct OrgThreadBoxStack: View {
     var below: OrgBoxBelow? = nil
     /// The threads merged into the card, each on a line among its messages.
     var merges: OrgThreadMergedIn.Drawn? = nil
+    /// The messages of his he wrote here this visit: drawn whole as he sent them, so they stay so.
+    var wrote: [String] = []
     /// What came from one of them is shown: its boxes ringed a moment, the first brought into view.
     @State private var came: (from: String, ask: Int)?
     @State private var cameFirst: String?
@@ -135,7 +137,7 @@ struct OrgThreadBoxStack: View {
         let quiet = boxes.open.filter { b in
             !stayed && !stayedBoxes.contains(OrgAckStay.stayKey(b)) && status(b).map { OrgKeysBelow.quiet(b, status: $0) } == true
         }
-        return drawnOpen.draw(thread.id, open: ([boxes.decision].compactMap { $0 } + boxes.open).map(\.key), quiet: Set(quiet.map(\.key)))
+        return drawnOpen.draw(thread.id, open: ([boxes.decision].compactMap { $0 } + boxes.open).map(\.key) + wrote, quiet: Set(quiet.map(\.key)))
     }
 
     /// Words the list read cut are drawn (open, or behind an opened Earlier), or one sits beside an update.
@@ -682,7 +684,7 @@ struct OrgThreadBoxRow: View {
                     .foregroundStyle(Theme.secondaryOnCard)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("org.thread.box.time")
-                    ForEach(box.messages) { m in
+                    ForEach(box.messages, id: \.drawnId) { m in
                         let later = place?.later[m.id]
                         if let later { heading(later.title, about: later.about).padding(.top, 6) }
                         if let to = replyTo[m.id] {
@@ -742,7 +744,7 @@ struct OrgThreadBoxRow: View {
                     .accessibilityIdentifier("org.thread.box.reply")
                     // Beside his own answer's row it would be the same key twice; its room is kept, so nothing
                     // moves when he chooses.
-                    .orgDrawnHidden(asksOwnAnswer(k))
+                    .orgDrawnHidden(asksOwnAnswer(k) || box.sending != nil)
             }
             // Pressed, it keeps its room for the visit (its Undo stands there once filed), so Reply never
             // slides to where he just pressed.
@@ -796,9 +798,8 @@ struct OrgThreadBoxRow: View {
         // (web `onMessage`).
         // On a card he just snoozed the card's last row says so, and its boxes no longer ask.
         if status(k) == .wip || snoozed, !boxStayed, live?.writing != true {
-            if live == nil, status(k) == .wip, OrgKeysBelow.owed(in: [box]) {
-                Text(OrgKeysBelow.noReplyWords)
-                    .font(.footnote).foregroundStyle(Theme.secondaryOnCard).accessibilityIdentifier("org.thread.box.waits")
+            if let word = box.sending?.word ?? (live == nil && status(k) == .wip && OrgKeysBelow.owed(in: [box]) ? OrgKeysBelow.noReplyWords : nil) {
+                Text(word).font(.footnote).foregroundStyle(Theme.secondaryOnCard).accessibilityIdentifier("org.thread.box.waits")
             } else if let time, !time.isEmpty { Text(time).font(.caption).foregroundStyle(Theme.secondaryOnCard) }
         } else if boxStayed || (stayed && !snoozed) {
             // A decision he answered: "Chose" (which, is marked among its choices), or "Replied" for words he typed.
@@ -850,7 +851,7 @@ struct OrgThreadBoxRow: View {
     @ViewBuilder
     private var plainBody: some View {
         headLine
-        ForEach(box.messages) { m in OrgThreadBubble(message: m) }
+        ForEach(box.messages, id: \.drawnId) { m in OrgThreadBubble(message: m) }
         words
         // Its own Follow up field, above its time line: greyed and inert with a greyed box or card.
         if !earlier, let field { field(stayed) }

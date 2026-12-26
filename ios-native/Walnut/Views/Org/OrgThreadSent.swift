@@ -1,0 +1,129 @@
+import Foundation
+
+/// Words he sent to a thread, a message of his on its card from his press on (the web's sent-in-place.ts), till
+/// the thread's own copy of them is drawn there and takes the row's place. One the server did not take is no
+/// message: its record goes, and the words are in his field again. One the server holds for his Mac is on disk
+/// with the other held sends (`HeldSessionSends`), so it stands here after a restart too.
+struct OrgThreadSent: Equatable {
+    /// The row it is drawn as, an id of the phone's own.
+    let row: String
+    /// His words as they are drawn; nil once the thread's own copy is on the card.
+    var message: OrgThreadMessage?
+    /// The send's own id, which the server keeps on the message it files (`OrgThreadMessage.key`).
+    var key = ""
+    /// The server holds it for his Mac.
+    var held = false
+    /// When the server took it; nil while it is on its way.
+    var takenAt: Date? = nil
+    /// The thread's own message it is now.
+    var filed: String? = nil
+
+    /// How far it got.
+    enum Stage: Int {
+        case sending, held, taken
+        /// What the row says of it; once taken, what any question of his says.
+        var word: String? {
+            switch self {
+            case .sending: return "Sending"
+            case .held: return SessionQueuedMessage.statusNote(status: "held", stage: nil)
+            case .taken: return nil
+            }
+        }
+    }
+    var stage: Stage { held ? .held : takenAt == nil ? .sending : .taken }
+
+    /// One the server holds, as it was drawn at his press.
+    init(held message: OrgThreadMessage, key: String) { row = message.id; self.message = message; self.key = key; held = true }
+
+    /// `text` as a message of `t`, the newest there. `ref`: what he wrote it on.
+    init(_ text: String, on t: OrgThread?, ref: OrgThreadBoxes.Ref?, now: Date) {
+        // Never before what he answers, whatever the phone's clock says.
+        let at = ([OrgThreadModel.stamp(now)] + (t.map { [OrgAckStay.changedAt($0)] + $0.messages.map(\.at) } ?? [])).max()!
+        var m = OrgThreadMessage(id: "sending-\(UUID().uuidString)", at: at, text: text, via: "follow-up")
+        if let ref {
+            m.re = ref.re
+            m.inBox = true
+            m.replyTo = t.flatMap { Self.target(ref, in: $0) }
+        }
+        row = m.id
+        message = m
+    }
+
+    /// The agent's message `ref` names, by its id.
+    private static func target(_ ref: OrgThreadBoxes.Ref, in t: OrgThread) -> OrgThreadMessage.Target? {
+        guard let name = ref.reply else { return nil }
+        let kept = ref.re == "opener" ? t.opener?.replies : t.messages.first { $0.id == ref.re }?.replies
+        guard let r = kept?.list.first(where: { $0.name == name }), let id = r.id ?? (r.from == "opener" ? t.opener?.id : nil) else { return nil }
+        return .init(id: id)
+    }
+
+    /// The message of `t` filed under this send, by the send's id alone: he may say the same twice, or two at once.
+    func filedAs(_ t: OrgThread) -> String? {
+        key.isEmpty ? nil : t.messages.first { $0.key == key }?.id
+    }
+
+    /// It is still looked for after a read begun at `asked` that did not have it: on its way, held, or taken
+    /// since. One taken before was filed by then, under no name of ours (an older server) or on another card: the
+    /// card's "Follow up sent" line says it. Pure.
+    func waits(read asked: Date) -> Bool { held || takenAt.map { $0 > asked } ?? true }
+
+    /// After a read begun at `asked`: `live`, the thread as it brought it, and `drawn`, as the card had it by
+    /// then. Nil: it stands no more. Pure.
+    func read(asked: Date, live: OrgThread?, drawn: OrgThread?) -> OrgThreadSent? {
+        var s = self
+        if s.filed == nil, let live { s.filed = s.filedAs(live) }
+        // On the card as the thread's own: only which row that is drawn in is still needed.
+        if let id = s.filed, drawn?.messages.contains(where: { $0.id == id }) == true { s.message = nil }
+        return s.filed != nil || s.waits(read: asked) ? s : nil
+    }
+
+    /// What became of one the server held (`HeldSessionSends.settled`): there, the next read has it; not, its
+    /// words are in the field again. Pure.
+    static func settled(_ all: [OrgThreadSent], key: String, delivered: Bool, now: Date) -> [OrgThreadSent] {
+        all.compactMap { s in
+            guard s.held, s.key == key, s.filed == nil else { return s }
+            guard delivered else { return nil }
+            var s = s
+            s.held = false
+            s.takenAt = now
+            return s
+        }
+    }
+
+    /// `row` goes under the send id `key`. The same send tried again (Walnut ended before it knew the first had
+    /// been taken) is the row that stands for it already. The row it is, and the rows then. Pure.
+    static func named(_ all: [OrgThreadSent], row: String?, key: String) -> (row: String?, all: [OrgThreadSent]) {
+        guard let row else { return (nil, all) }
+        var all = all
+        if let old = all.firstIndex(where: { $0.key == key && $0.row != row }) {
+            all[old].held = false
+            let kept = all[old].row
+            all.removeAll { $0.row == row }
+            return (kept, all)
+        }
+        if let i = all.firstIndex(where: { $0.row == row }) { all[i].key = key }
+        return (row, all)
+    }
+
+    /// Those of `all` that stand on the card as it is drawn (`drawn`): its own message (`filed`), or a row of
+    /// its own (`filed` nil). `live`: the thread as last read. One filed once and gone from there since (moved
+    /// to another card) stands no more. Pure.
+    static func standing(_ all: [OrgThreadSent], on drawn: OrgThread, live: OrgThread?) -> [OrgThreadSent] {
+        all.compactMap { s in
+            var s = s
+            let was = s.filed
+            s.filed = s.filedAs(drawn)
+            if s.filed != nil { return s }
+            return s.message != nil && (was == nil || live?.messages.contains { $0.id == was } == true) ? s : nil
+        }
+    }
+
+    /// `t` with the filed ones drawn as the rows they took over, so nothing on the card is built anew. Pure.
+    static func drawn(_ t: OrgThread, _ sent: [OrgThreadSent]) -> OrgThread {
+        var t = t
+        for s in sent {
+            if let id = s.filed, let i = t.messages.firstIndex(where: { $0.id == id }) { t.messages[i].drawnAs = s.row }
+        }
+        return t
+    }
+}

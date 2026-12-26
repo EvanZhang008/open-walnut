@@ -416,6 +416,9 @@ final class OrgThreadFeedHold {
         anchor = (id, r.by, r.frame.minY)
     }
 
+    /// His words leave field `row` for the card over it: the field holds the screen.
+    func hold(field row: String) { if inView(row), let r = rows[row] { anchor = (row, r.by, r.frame.minY) } }
+
     /// The list glides for `seconds` (greyed cards leaving together): the first
     /// correction meanwhile glides too.
     func gliding(_ seconds: TimeInterval) { glide = (Date().addingTimeInterval(seconds), seconds) }

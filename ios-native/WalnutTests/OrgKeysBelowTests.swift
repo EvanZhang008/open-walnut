@@ -388,9 +388,8 @@ final class OrgKeysBelowTests: XCTestCase {
     func testTheLineUnderTheGreyedFieldSaysHisWordsAreSentInTheSameHeight() {
         let ask = OrgKeysBelow.decisionLock("Which colour?")
         let before = OrgKeysBelow.fieldLine(.decision, lock: ask, newest: nil, question: "Which colour?", options: true)
-        XCTAssertEqual(OrgKeysBelow.sentLine(before, choice: true), "Answers: Which colour?\nSent with your choice")
-        XCTAssertEqual(OrgKeysBelow.sentLine("Answers: Which colour?", choice: false), "Sent")
-        XCTAssertNil(OrgKeysBelow.sentLine(nil, choice: true), "a line appears and the card grows")
+        XCTAssertEqual(OrgKeysBelow.sentLine(before), "Answers: Which colour?\nSent with your choice")
+        XCTAssertNil(OrgKeysBelow.sentLine(nil), "a line appears and the card grows")
     }
 
     /// The same walk: his Reply to the first conversation stood last on the card and named none.

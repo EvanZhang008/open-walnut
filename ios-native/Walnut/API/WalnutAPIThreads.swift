@@ -62,6 +62,8 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     let id: String
     let at: String
     let text: String
+    /// The send it was filed under (server ThreadMessage.key): the id the phone gave its Follow up.
+    var key: String? = nil
     var images: [String]? = nil
     /// chat | follow-up | letter | import | split
     var via: String? = nil
@@ -115,6 +117,9 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     var asks: String? = nil
     /// The thread it was in before a merge brought it here (additive, 2026-12-25).
     var mergedFrom: String? = nil
+    /// The phone's own: the row it took over on the card (`OrgThreadSent`), whose place and view it keeps.
+    var drawnAs: String? = nil
+    var drawnId: String { drawnAs ?? id }
 }
 
 /// One message of the node as its thread stores it (server thread-requests.ts ThreadReply). `id`

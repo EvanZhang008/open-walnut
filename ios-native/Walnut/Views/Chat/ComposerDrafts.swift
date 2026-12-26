@@ -161,6 +161,12 @@ final class ComposerDrafts {
         if value.isEmpty { files[key] = nil } else { files[key] = value }
     }
 
+    /// What a box does once what it sent was taken: those words leave its draft. Run once, by the send at its
+    /// receipt where it can say so, else by the box as its owner answers.
+    @ObservationIgnored private var whenTaken: [String: @MainActor () -> Void] = [:]
+    func sends(_ key: String, whenTaken settle: (@MainActor () -> Void)?) { whenTaken[key] = settle }
+    func taken(_ key: String) { whenTaken.removeValue(forKey: key)?() }
+
     /// Every file any draft holds, so a launch-time sweep keeps their copies.
     var heldFileIDs: Set<String> { Set(files.values.flatMap { $0.map(\.id) }) }
 
@@ -205,7 +211,8 @@ final class ComposerDrafts {
         }
     }
 
-    private func persistNow() {
+    /// On disk now, not at the next write (`schedulePersist`).
+    func persistNow() {
         persistTask?.cancel()
         persistTask = nil
         var snapshot = text

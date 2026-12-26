@@ -153,8 +153,8 @@ enum OrgThreadItems {
     /// decision, and the newest; the older ones he read are behind Earlier. Nil: `of` has no list.
     /// `decides`: the card asks him its decision. `bodyless`: its body is its acknowledgement or the
     /// task that asks it, so only what he has not read is open. `question`: the words of a decision
-    /// held by reference.
-    static func boxes(_ t: OrgThread, decides: Bool, bodyless: Bool = false, question: String? = nil) -> OrgThreadBoxes.Boxes? {
+    /// held by reference. `sending`: his words this list does not hold yet, where they will stand once it does.
+    static func boxes(_ t: OrgThread, decides: Bool, bodyless: Bool = false, question: String? = nil, sending: [OrgThreadSent] = []) -> OrgThreadBoxes.Boxes? {
         guard let items = of(t) else { return nil }
         let picks = Self.picks(items)
         let closed = t.closed != nil
@@ -190,11 +190,8 @@ enum OrgThreadItems {
             // folds that behind Earlier, where the phone draws no key).
             if b.ack != nil || x.id == newest || x.id == newestWords { out.open.append(b) } else { out.earlier.append(b) }
         }
-        if let first = his.first, let last = his.last {
-            var b = OrgThreadBoxes.Box(key: first.id, kind: .waiting, messages: his, text: nil, at: last.at, asked: first.at)
-            b.named = .init(re: last.id, reply: nil)
+        if var b = waiting(his, sending, on: t) {
             b.picked = picks.intersection(his.map(\.id))
-            b.waits = !closed && his.contains { $0.reactsTo == nil && OrgThreadEntries.toldWaits(t, $0) }
             out.open.append(b)
         }
         if decides, out.decision == nil {
@@ -205,14 +202,25 @@ enum OrgThreadItems {
         }
         if bodyless {
             if let d = out.decision { out.open.append(d.asUpdate); out.decision = nil }
-            out.earlier += out.open.filter { $0.ack == nil }
-            out.open.removeAll { $0.ack == nil }
-        } else if out.decision == nil, !out.open.contains(where: { $0.ack != nil || $0.stillWaits }) {
+            out.earlier += out.open.filter { $0.ack == nil && $0.sending == nil }
+            out.open.removeAll { $0.ack == nil && $0.sending == nil }
+        } else if out.decision == nil, !out.open.contains(where: { $0.ack != nil || $0.stillWaits || $0.sending != nil }) {
             // Nothing on it is open.
             out.earlier += out.open
             out.open = []
         }
         return out
+    }
+
+    /// His lines nothing came after, `his` and those on their way, as one box; nil: he said none. Pure.
+    static func waiting(_ his: [OrgThreadMessage], _ sending: [OrgThreadSent], on t: OrgThread) -> OrgThreadBoxes.Box? {
+        let all = his + sending.compactMap(\.message)
+        guard let first = all.first, let last = all.last else { return nil }
+        var b = OrgThreadBoxes.Box(key: first.id, kind: .waiting, messages: all, text: nil, at: last.at, asked: first.at)
+        b.named = .init(re: (his.last ?? last).id, reply: nil)
+        b.waits = t.closed == nil && all.contains { $0.reactsTo == nil && OrgThreadEntries.toldWaits(t, $0) }
+        b.sending = sending.map(\.stage).min { $0.rawValue < $1.rawValue }
+        return b
     }
 
     /// What he did on the node's message `r`: his words in place of an option are a reply (the server stores

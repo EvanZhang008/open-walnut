@@ -76,7 +76,7 @@ enum OrgBoxRow: Identifiable, Equatable {
 
     var id: String {
         switch self {
-        case .one(let b, _): return b.key
+        case .one(let b, _): return b.drawnId
         case .run(let run): return "run\n\(run[0].key)"
         case .merged(let m): return "merged\n\(m.id)"
         }

@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// Session sends the server held for a computer that was away (a 202 `queued`, the cloud
@@ -24,8 +25,17 @@ enum HeldSessionSends {
     enum Origin: Codable, Equatable {
         /// The Action Button's Talk to Walnut: its list of takes.
         case talk
-        /// A thread's Follow up box (`OrgThreadFollowUpDraft.key`).
-        case thread(draftKey: String)
+        /// A thread's Follow up box (`OrgThreadFollowUpDraft.key`), and his message as its card draws it till
+        /// the thread has it (`OrgThreadSent`); nil for an option he pressed.
+        case thread(draftKey: String, row: OrgThreadMessage? = nil)
+
+        /// For the log, which leaves the phone: the kind and its ids, never his words.
+        var logged: String {
+            switch self {
+            case .talk: return "talk"
+            case .thread(let key, _): return key
+            }
+        }
     }
 
     struct Record: Codable, Equatable {
@@ -112,6 +122,8 @@ enum HeldSessionSends {
 
     @MainActor private static var following = false
     @MainActor private static var lastFollow: Date?
+    /// What became of one, said as it is known: it got there, or its words are back where he typed them.
+    @MainActor static let settled = PassthroughSubject<(messageId: String, delivered: Bool), Never>()
 
     /// What is known of one held send.
     enum Fate: Equatable {
@@ -146,14 +158,16 @@ enum HeldSessionSends {
                 continue
             case .delivered:
                 remove(messageId: record.messageId)
+                settled.send((messageId: record.messageId, delivered: true))
                 AppLog.info("held-send", "went through", ["sessionId": record.sessionId, "messageId": record.messageId])
             case .notSent(let reason):
                 let said = record.pictures == true ? reason + " Its pictures were not kept on this iPhone." : reason
                 putBack(record, reason: said, talkOutbox: talkOutbox, drafts: drafts, now: now)
                 if record.origin == .talk { backToTalk = true }
                 remove(messageId: record.messageId)
+                settled.send((messageId: record.messageId, delivered: false))
                 AppLog.warn("held-send", "came back not sent", [
-                    "sessionId": record.sessionId, "messageId": record.messageId, "origin": "\(record.origin.map { "\($0)" } ?? "session")",
+                    "sessionId": record.sessionId, "messageId": record.messageId, "origin": record.origin?.logged ?? "session",
                 ])
             }
         }
@@ -210,7 +224,7 @@ enum HeldSessionSends {
                 id: UUID().uuidString, messageId: SendRetryPolicy.newMessageId(), createdAt: record.heldAt, text: record.text,
                 recordingID: nil, reason: reason, attempts: 1, updatedAt: now
             ))
-        case .thread(let key)?:
+        case .thread(let key, _)?:
             // Back in the box it was typed in, after whatever is being written there now, and the
             // box says why (`ComposerDrafts.returnNote`). Its old id is spent (the server answers it
             // "not sent" for good), so the same words sent again go under a new one, even when Walnut

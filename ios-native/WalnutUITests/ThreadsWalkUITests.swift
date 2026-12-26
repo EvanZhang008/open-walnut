@@ -224,7 +224,18 @@ final class ThreadsWalkUITests: XCTestCase {
         guard send.waitForExistence(timeout: 5) else { return missing("send-key") }
         if !send.isHittable { _ = bring(send, "send-key") }
         guard send.isHittable else { return missing("send-key-in-sight") }
-        press(send, on: D.long, "send")
+        press(send, on: D.long, "send") {
+            // His words stand on the card as his message from the press on, the field where it was.
+            XCTAssertTrue(self.said(D.long, "Three then, and brass ones.").waitForExistence(timeout: 1.5), "his words are nowhere on the card")
+            XCTAssertLessThan(self.said(D.long, "Three then, and brass ones.").frame.maxY, input.frame.minY, "his words are not over the field")
+        }
+        XCTAssertEqual(card(D.long).staticTexts.matching(NSPredicate(format: "identifier == 'org.thread.box.bubble' AND label == %@", "Three then, and brass ones.")).count, 1,
+                       "his words stand twice")
+    }
+
+    /// His message with these words on card `id`.
+    private func said(_ id: String, _ words: String) -> XCUIElement {
+        card(id).staticTexts.matching(NSPredicate(format: "identifier == 'org.thread.box.bubble' AND label == %@", words)).firstMatch
     }
 
     // MARK: - Steps
@@ -249,12 +260,14 @@ final class ThreadsWalkUITests: XCTestCase {
     }
 
     /// His press on `key`, with the screen at once, one second and four seconds after it, and where the card stood.
-    private func press(_ key: XCUIElement, on id: String, _ what: String) {
+    /// `atOnce`: what has to be there by then.
+    private func press(_ key: XCUIElement, on id: String, _ what: String, atOnce: () -> Void = {}) {
         let before = readOnce(card(id))?.frame
         key.tap()
         let pressed = Date()
         shot("\(what)-at-once")
         let first = Date().timeIntervalSince(pressed)
+        atOnce()
         rest(1 - Date().timeIntervalSince(pressed))
         shot("\(what)-after-1s")
         rest(4 - Date().timeIntervalSince(pressed))

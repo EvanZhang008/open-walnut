@@ -78,14 +78,20 @@ enum OrgThreadBoxes {
         /// What he did on it where that was no plain Acknowledge, and when it comes back once put aside.
         var did: OrgStatusWords.Did?
         var snoozedUntil: String?
+        /// Its last words are not on the thread as read yet (`OrgThreadSent`), and how far they got. Nil: every
+        /// word of it is.
+        var sending: OrgThreadSent.Stage?
         var id: String { key }
+        /// What its row is drawn under: his question that took over the row of his send keeps that one, answered
+        /// too, so the Reply he types in it is the same field.
+        var drawnId: String { messages.first?.drawnAs ?? key }
 
         static func == (a: Box, b: Box) -> Bool {
             a.key == b.key && a.kind == b.kind && a.messages == b.messages && a.text == b.text && a.at == b.at
                 && a.asked == b.asked && a.ack == b.ack && a.seen == b.seen && a.handedTo == b.handedTo
                 && a.history == b.history && a.before == b.before && a.unread == b.unread
                 && a.shared == b.shared && a.answer == b.answer && a.cut == b.cut && a.waits == b.waits
-                && a.status == b.status && a.named == b.named && a.did == b.did && a.snoozedUntil == b.snoozedUntil
+                && a.status == b.status && a.named == b.named && a.did == b.did && a.snoozedUntil == b.snoozedUntil && a.sending == b.sending
         }
     }
 
@@ -402,10 +408,13 @@ enum OrgThreadBoxes {
     /// The card's boxes from the thread as the phone holds it (web boxesOfCard). `decision`: it
     /// waits on his decision. `bodyless`: a card whose body is its acknowledgement or the task that
     /// asks it (known, asked in a task): nothing open, its words behind Earlier (web `boxCard`).
-    /// `byReply`: the server reads one reply by its name, so the boxes are the thread's list. Pure.
-    static func of(_ t: OrgThread, shared: Set<String>, decision: Bool, now: Date, bodyless: Bool = false, byReply: Bool = false) -> Boxes {
+    /// `byReply`: the server reads one reply by its name, so the boxes are the thread's list. `sent`: what he
+    /// sent here; what the thread as read does not hold yet is its newest. Pure.
+    static func of(_ t: OrgThread, shared: Set<String>, decision: Bool, now: Date, bodyless: Bool = false, byReply: Bool = false,
+                   sent: [OrgThreadSent] = []) -> Boxes {
         OrgThreadsPerf.count(.boxes)
-        if byReply, let list = OrgThreadItems.boxes(t, decides: decision, bodyless: bodyless, question: OrgThreadEntries.descriptionOf(t)) {
+        let sending = sent.filter { $0.filed == nil }
+        if byReply, let list = OrgThreadItems.boxes(t, decides: decision, bodyless: bodyless, question: OrgThreadEntries.descriptionOf(t), sending: sending) {
             return decision && !bodyless ? withoutRepeats(list, title: t.title, question: t.ask) : list
         }
         var shown = t
@@ -435,6 +444,7 @@ enum OrgThreadBoxes {
                               decision: decision && !bodyless, decisionText: decisionText, readUpdate: readUpdate, closed: t.closed != nil,
                               wholeOf: wholeOf, history: historyOf(shown, entries: entries, exchanges: xs),
                               toldWaits: { ex in ex.messages.contains { OrgThreadEntries.toldWaits(t, $0) } }))
+        if let own = OrgThreadItems.waiting([], sending, on: t) { out.open.append(own) }
         out.clippedBesideUpdate = out.open.contains { $0.kind == .update } && xs.contains { cut($0.answer) }
         return decision && !bodyless ? withoutRepeats(out, title: t.title, question: t.ask) : out
     }

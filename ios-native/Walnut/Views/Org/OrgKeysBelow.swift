@@ -44,6 +44,8 @@ enum OrgKeysBelow {
     /// with (web cardBoxStatus). `writing`: its answer is being written now. `served`: the server's
     /// word for it (`status5.boxes`), which wins over every rule here. `finished`: the thread's own is Done. Pure.
     static func status(_ b: OrgThreadBoxes.Box, earlier: Bool, closed: Bool, writing: Bool = false, served: [String: String]? = nil, finished: Bool = false) -> Status {
+        // His words on their way are at work, whatever the thread was till now.
+        if b.sending != nil { return .wip }
         if !writing, !earlier, !closed, b.stillWaits, b.ack == nil { return waiting(b, served: served, finished: finished) }
         // The one message it draws says its own.
         if !writing, let own = b.status ?? (b.named == nil ? nil : "acknowledged") { return keyed(Status(rawValue: own) ?? .acknowledged, b) }
@@ -223,12 +225,11 @@ enum OrgKeysBelow {
         }
     }
 
-    /// The same line once the words went with his answer (`choice`: an option he pressed): they still stand in
-    /// the greyed field, and nothing else says they are sent. It takes the last line's place, so the card
-    /// keeps its height. Pure.
-    static func sentLine(_ line: String?, choice: Bool) -> String? {
+    /// The same line once the words went with an option he pressed: they still stand in the greyed field, and
+    /// nothing else says they are sent. It takes the last line's place, so the card keeps its height. Pure.
+    static func sentLine(_ line: String?) -> String? {
         guard let line else { return nil }
-        return (line.components(separatedBy: "\n").dropLast() + [choice ? "Sent with your choice" : "Sent"]).joined(separator: "\n")
+        return (line.components(separatedBy: "\n").dropLast() + ["Sent with your choice"]).joined(separator: "\n")
     }
 
     /// What his message `m` replies to, named over it as under the field he typed it in, where nothing else
