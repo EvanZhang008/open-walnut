@@ -80,7 +80,7 @@ import { decisionBoxSeen } from './choice-reads.js';
 import { decisionReadOn, decisionReads, repeatsSeen } from './choice-reads-seen.js';
 import { heldAskSeen } from './held-marks.js';
 import { choiceReadsNow } from './choice-reads-switch.js';
-import { waitingDecisions } from './thread-decision-waits.js';
+import { taskAskWaits, waitingDecisions } from './thread-decision-waits.js';
 import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-box-follow-up.js';
 import { marksAskId } from './ask-id-words.js';
 import { BRANCH_OUT } from './box-ref.js';
@@ -1103,7 +1103,9 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const answersItsLetter = answerBeforeAskNow() && input.via === 'letter' && !!named && !toOldLetter;
   // His answer to the decision waiting on him, from its card (threads_choice_reads_box): it reads the
   // decision's own box alone (not sent live, only one written before he sent); never a box message, a reopen.
-  const chose = !notHis && choiceReadsNow() && (input.via === 'follow-up' || answersItsLetter) && !inBox && !!named && named === target && isOpen(named) && !reopened && named.state === 'needs';
+  // The question of its task's report waits on a card stored in another state: his answer to it reads nothing beside it either.
+  const taskAsks = !!named && named.state !== 'needs' && taskAskWaits(named);
+  const chose = !notHis && choiceReadsNow() && (input.via === 'follow-up' || answersItsLetter) && !inBox && !!named && named === target && isOpen(named) && !reopened && (named.state === 'needs' || taskAsks);
   if (chose) { message.chose = true; message.notLive = true; message.readsNothing = true; }
   // What he types in the chat reads no answer by itself, on a thread that waits on his decision as on any other: the decision's own box alone
   // (2026-12-26: his words there marked every answer of the card read in the old marks, and the agent's word could read none of them after).
@@ -1167,7 +1169,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // only when it was written before he sent and nothing newer was asked since (his send's own time).
     const sentAt = input.notLive || input.filedLate ? input.at : undefined;
     const onDecision = chose || chatOnDecision;
-    const choiceSeen = onDecision ? decisionBoxSeen(target, sharedAnswers(file.threads), sentAt) : null;
+    // That question is a box of its own: the card's own words are another message.
+    const choiceSeen = onDecision && !taskAsks ? decisionBoxSeen(target, sharedAnswers(file.threads), sentAt) : null;
     // With the words that box carries, and nothing else on the card (choice-reads-seen.ts).
     const read = onDecision ? decisionReadOn(rest, [...(choiceSeen ? [choiceSeen] : []), ...repeatsSeen(target, sharedAnswers(file.threads), sentAt), ...(answerBeforeAskNow() ? heldAskSeen(target) : [])], input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : reacted(rest);
     // Words of his on the task's own question, shown on this card, end it as they end the card's own (thread-return.ts).

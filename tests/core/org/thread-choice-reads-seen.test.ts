@@ -118,6 +118,24 @@ describe.each([['files', false], ['the database', true]] as const)('his answer t
     expect(boxes(r.thread)).toEqual([M1, 'description'])
   })
 
+  it.each([
+    ['an option click', 'Hazel poles'],
+    ['a typed reply', 'Hazel, and tie them at the top'],
+  ])('the question of the task\'s report, put on a card stored as answered: %s leaves the answers beside it unread', async (_what, words) => {
+    const { ask, needsAt: _asked, options, ...t } = decisionCard(6)
+    await seed([{ ...t, state: 'answered', reportAsk: { id: 'ak-00000000c5', at: at(6), ask, options: options.map((o) => o.label) } }])
+    const before = await read()
+    expect(boxes(before)).toEqual(['opener', M1, 'description'])
+    const r = await choose(words, drawn(before))
+    expect(r.message.chose).toBe(true)
+    expect(boxes(r.thread)).toEqual(['opener', M1, 'description'])
+    closeThreadsDb()
+    expect(boxes(await read())).toEqual(['opener', M1, 'description'])
+    // Answered: his next words on the card are no answer to it.
+    const next = await store.fileThreadMessage(NODE, { text: 'And how wide apart?', via: 'follow-up', threadId: ID, at: at(25) })
+    expect(next.message.chose).toBeUndefined()
+  })
+
   it('an answer that came after his press stays unread', async () => {
     const t = decisionCard(4)
     const later = { id: M2, at: at(12), text: 'Do they need netting?', via: 'chat', readsNothing: true, answer: { text: 'Only against pigeons.', at: at(16), part: true } }

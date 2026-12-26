@@ -28,10 +28,15 @@ export interface WaitingDecisions {
   is: (r: ThreadReply) => boolean;
 }
 
-/** `t` with its task's question as his card shows it: it waits on him unless he answered it before `at` (when given: his words from then on are what is being judged). */
+/** The question of the task's report waits on him on `t`, which may be stored in another state: he answered it not yet, or not before `at` (when given: his words from then on are what is being judged). Pure. */
+export function taskAskWaits(t: OrgThread, at?: string): boolean {
+  return !!t.reportAsk && openNotWaiting(t) && !repliedSinceAsk(at === undefined ? t : { messages: t.messages.filter((m) => m.at < at) }, t.reportAsk.at);
+}
+
+/** `t` with its task's question as his card shows it while it waits on him (taskAskWaits). */
 function asHeRead(t: OrgThread, at: string | undefined): OrgThread {
   const ask = t.reportAsk;
-  if (!ask || !openNotWaiting(t) || repliedSinceAsk(at === undefined ? t : { messages: t.messages.filter((m) => m.at < at) }, ask.at)) return t;
+  if (!ask || !taskAskWaits(t, at)) return t;
   return heldOn(t, { id: ask.id, ask: ask.ask ?? '', ...(ask.options?.length ? { options: ask.options.map((label, i) => ({ id: `o${i + 1}`, label })) } : {}) }, ask.at);
 }
 
