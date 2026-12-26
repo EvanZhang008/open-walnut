@@ -6,7 +6,7 @@
  *  1. his request on one VP's Threads, answered and handed to a task; he moves it to another VP: the
  *     thread leaves the first VP's open list for its closed list, reading "Moved to <the other VP>",
  *     and shows on the other VP's Threads with his words, the answer, the summary and "Moved here
- *     from <the first VP>";
+ *     from <the first VP> by you · Undo";
  *  2. there he follows it up from the card: the message lands under that thread on that VP.
  * The fixture is shared, so this file makes its own projects and removes what it made.
  */
@@ -111,7 +111,11 @@ test('moving his thread by hand takes it to the other VP, and he follows it up t
   await openNode(page, TO)
   const there = card(page, ids.thread)
   await expect(there.getByTestId('org-thread-title')).toHaveText(`Bot lessons ${STAMP}`)
-  await expect(there.getByTestId('org-thread-moved-from')).toContainText('Moved here from')
+  // While he can take the move back, its one line says where from and by whom, with its Undo (ThreadUndoLine.tsx), never a second line beside it.
+  const line = there.getByTestId('org-thread-undo-line')
+  await expect(line).toHaveText(`Moved here from ${FROM} VP by you \u00b7 Undo`)
+  await expect(line.getByTestId('org-thread-undo-change')).toBeEnabled()
+  await expect(there.getByTestId('org-thread-moved-from')).toHaveCount(0)
   await expect(there.getByTestId('org-thread-reply')).toContainText('A research task is on it')
   await there.getByTestId('org-thread-history').click()
   await expect(there.getByTestId('org-thread-message').first()).toContainText(`What can our org learn from this open-source bot? ${STAMP}`)
