@@ -15,10 +15,13 @@
  *    (thread-task-ask.ts threadAskedIn). The join's stricter rule (thread-one-matter.ts
  *    waitsOnHisDecision) answers another question: whether his words may go into the card, never
  *    whether it may close.
+ *  - His question was answered and he has not read it (2026-12-26, his lead: five cards were closed so in two days, ten
+ *    answers with them; off his list, he believes nobody answered). thread-status5.ts says what he has not read; news of the
+ *    work holds no close, and a merge takes what is unread along.
  * Pure.
  */
 import { holdsHeld, liveHeld } from './held-marks.js';
-import { unansweredOf, type Status5, type Status5Thread } from './thread-status5.js';
+import { status5Of, unansweredOf, type Status5, type Status5Thread } from './thread-status5.js';
 import { nameIt, unnamedAnswer } from './unnamed-answer.js';
 import type { OrgThread } from './threads-model.js';
 
@@ -102,7 +105,27 @@ export function questionRefusal(t: OwedThread & { id: string }, what: string, on
   return { code: 'no_answer', status: 409, message: say(n) };
 }
 
-/** His decision, then his questions: what a close that needs no reaction of his is refused for (thread-node-close.ts). Pure. */
+/** The answers under his messages on `t` that he is not through with (unread, or put aside until later), oldest first, by id. Pure. */
+export function unreadAnswers(t: OwedThread): string[] {
+  const under = t.messages.flatMap((m) => ((m.replies ?? []) as ReadonlyArray<{ id?: string; kind?: string }>).filter((r) => r.kind === 'answer'));
+  if (!under.length) return [];
+  const { messages } = status5Of(t as unknown as Status5Thread, Date.now());
+  return under.flatMap((r) => (r.id && messages[r.id] && messages[r.id] !== 'acknowledged' ? [r.id] : []));
+}
+
+/** At most this many answers are named in a refusal. */
+const NAMED_MAX = 3;
+
+/** Why `what` ("closed") of thread `t` is refused for an answer he has not read, or null. `fresh`: it is the reply of the same write, which no id names yet. */
+export function unreadRefusal(t: OwedThread & { id: string }, what: string, fresh = false): OwedRefusal | null {
+  const ids = unreadAnswers(t);
+  if (!ids.length) return null;
+  if (fresh) return { code: 'no_answer', status: 409, message: `Not ${what}: the reply of this call answers what he asked, and closed he never sees it. Write it without the close and leave the card done until he acknowledges it.` };
+  const more = ids.length > NAMED_MAX ? ` and ${ids.length - NAMED_MAX} more` : '';
+  return { code: 'no_answer', status: 409, message: `Not ${what}: he has not read your answer to what he asked (${ids.slice(0, NAMED_MAX).join(', ')}${more}). Off his list, he believes nobody answered. Leave the card done until he acknowledges it, or close on his words: user_words, no close_why.` };
+}
+
+/** His decision, his questions, then the answers he has not read: what a close that needs no reaction of his is refused for (thread-node-close.ts). */
 export function owedRefusal(t: OwedThread & DecisionThread, what: string): OwedRefusal | null {
-  return decisionRefusal(t, what) ?? questionRefusal(t, what);
+  return decisionRefusal(t, what) ?? questionRefusal(t, what) ?? unreadRefusal(t, what);
 }

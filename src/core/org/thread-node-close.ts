@@ -16,11 +16,11 @@
  * close with close_why (threads-model.ts updateThread). A reply's card line state="done" is not such a
  * close: it is read as before the switch (sessions/status-thread-line.ts). Refused: a thread that waits on his
  * decision (needs or its options, as the read's Needs you group reads it), one that holds a question of
- * his without its answer (holding words only, or none), both by the read's own rule (thread-owed.ts). Any
+ * his without its answer (holding words only, or none) or with one he has not read, all by the read's own rule (thread-owed.ts). Any
  * node may close any thread this way, whoever holds it (2026-12-19, the user: "every task can change the
  * thread status"). Such a close claims no reaction of his: what he had not read is handled with it, by the node's
- * word (2026-12-25, thread-close-handled.ts). An unread answer to something he asked is no reason to refuse here:
- * thread_update's `close` tells the node to leave such a card answered, and why (ops/org-threads.ts).
+ * word (2026-12-25, thread-close-handled.ts). An answer to something he asked that he has not read refuses the close
+ * (2026-12-26): the words alone that asked a node to leave such a card did not hold.
  */
 import { experimentCache } from '../experimental-cache.js';
 import { owedRefusal } from './thread-owed.js';
@@ -59,8 +59,8 @@ export function closeWhyOf(raw: unknown): string | NodeCloseRefusal {
 
 /**
  * Why thread `t` may not be closed as finished, or null when it may: never while it waits on his
- * decision nor while a question of his has no answer, both by the rule its read uses (thread-owed.ts
- * owedRefusal), so a thread thread_get reads as answered with none unanswered closes. Any node's close
+ * decision, nor while a question of his has no answer or one he has not read, all by the rule its read uses
+ * (thread-owed.ts owedRefusal). Any node's close
  * meets the same rule, whoever holds the thread. Pure.
  */
 export function finishedCloseRefusal(t: OrgThread): NodeCloseRefusal | null {

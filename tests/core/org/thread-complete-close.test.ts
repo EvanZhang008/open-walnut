@@ -135,7 +135,7 @@ describe('a completed task\'s answered threads close into Done (threads_complete
 
   it('a message he has not read keeps the card open, whatever the rest; read, it closes (2026-12-25)', () => {
     // Until then it went to Done with the message in it still asking him to read it.
-    expect(verdict(thread('th-sage', {}, 2 * DAY, true))).toEqual({ closes: false, why: 'waits', waits: 'unread' });
+    expect(verdict(thread('th-sage', {}, 2 * DAY, true))).toMatchObject({ closes: false, why: 'owed' });
     expect(completeCloseFile(fileOf(thread('th-sage', {}, 2 * DAY, true)), task(), { now: NOW }).closed).toEqual([]);
     // Read by himself, a proof only the summary names or one answer under two threads leaves no doubt.
     const proof = thread('th-fern', { reply: 'Straw is down: /tmp/garden/straw.mp4' });

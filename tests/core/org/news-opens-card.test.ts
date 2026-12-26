@@ -156,11 +156,12 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect((await card(id)).closed).toBeUndefined()
   })
 
-  it('the close itself, with last words, stays: they are handled with it, and marking them unread opens nothing', async () => {
+  it('a close whose own words answer him is refused, and one on his words stays: they are handled with it, and marking them unread opens nothing', async () => {
     clock(0)
-    const id = (await store.fileThreadMessage(N, { text: 'How is the front bed?', via: 'chat', at: at(0) } as never)).thread.id
+    const id = (await store.fileThreadMessage(N, { text: 'How is the front bed? Close it once it is dug.', via: 'chat', at: at(0) } as never)).thread.id
     clock(1); await node(id, { title: 'Front bed', state: 'answered', reply: FIRST })
-    clock(2); await node(id, { reply: NEWS, close: 'acked', close_why: 'Both beds are dug.' })
+    clock(2); await expect(node(id, { reply: NEWS, close: 'acked', close_why: 'Both beds are dug.' })).rejects.toMatchObject({ code: 'no_answer' })
+    await node(id, { close: 'acked', user_words: 'Close it once it is dug.' })
     const t = await card(id)
     expect(t.closed).toMatchObject({ how: 'acked', at: at(2) })
     expect(t.openedAgain).toBeUndefined()

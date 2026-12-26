@@ -129,7 +129,7 @@ import { answeredReadable, nothingToReadText } from './thread-answered-readable.
 import { replyWithEarlier } from './reply-earlier.js';
 import { THREAD_REPLY_MAX, clipTo as clip } from './thread-answer-max.js';
 import { closeWhyOf, finishedCloseRefusal, FINISHED_DOOR, nodeClosesNow } from './thread-node-close.js';
-import { questionRefusal } from './thread-owed.js';
+import { questionRefusal, unreadRefusal } from './thread-owed.js';
 
 export { isPlainReaction };
 
@@ -1969,6 +1969,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // Acknowledge was his reaction (thread-known.ts ackHoldsResult; 2026-11-23, a node refused
     // not_reacted three times on cards he had acknowledged).
     if (by !== 'human' && !ownUnseen) refuseOwedKnownClose(cur, patch.user_words);
+    // Any later message of his passes for a reaction below, so an answer he has not read is asked of here too; only his words that ask for the close pass it.
+    const unread = by === 'human' || closeAskOf(cur, patch.user_words) ? null : unreadRefusal(cur, 'closed');
+    if (unread) throw new ThreadError(unread.code, unread.status, unread.message);
     const ackCovers = ackHoldsResult(cur);
     // Nothing left on it for him, by the settled rule (thread-settle.ts): no reaction of his is needed.
     // threads_branch_keeps_parent: a refusal says which open sub-card kept it (thread-settle.ts namingOpenSubCards).

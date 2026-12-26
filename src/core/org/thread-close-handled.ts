@@ -10,10 +10,11 @@
  * whoever opens the card again, those same messages are his to read again. His own close and the ones Walnut makes by
  * itself carry no such field and pass through as they are. Pure.
  */
-import type { OrgThread, ThreadsFile } from './threads-model.js';
+import { ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { undoPress } from './thread-ack-undo.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 import { replyBox, type RequestFields, type ThreadReply } from './thread-requests.js';
+import { unreadRefusal } from './thread-owed.js';
 import { status5Of, type Status5Thread } from './thread-status5.js';
 
 type Head = RequestFields & { id?: string };
@@ -30,9 +31,11 @@ function withReplies(t: OrgThread, each: (r: ThreadReply, name: string | undefin
   return opener === t.opener && messages.every((m, i) => m === t.messages[i]) ? t : { ...t, ...(opener ? { opener } : {}), messages };
 }
 
-/** `t`, just closed by an agent, with what he had not read handled by that close. */
+/** `t`, just closed by an agent, with what he had not read handled by that close. Refused with an answer of his in it: what stood there was asked before the write (thread-node-close.ts), so this one came with it. */
 function handled(t: OrgThread): OrgThread {
   const closed = t.closed!, at = closed.at;
+  const refused = closed.why && !closed.onHisWord ? unreadRefusal(t, 'closed', true) : null;
+  if (refused) throw new ThreadError(refused.code, refused.status, refused.message);
   const says = status5Of(t as unknown as Status5Thread, Date.parse(at)).messages;
   const unread: string[] = [];
   const next = withReplies(t, (r, name) => {

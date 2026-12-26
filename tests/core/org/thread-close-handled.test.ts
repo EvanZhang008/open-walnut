@@ -17,9 +17,10 @@ import { setExperimentConfigReader } from '../../../src/core/experimental-cache.
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { closedKept, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { closedKept, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { withCloseHandled } from '../../../src/core/org/thread-close-handled.js'
 import { forgetNodeCloses, setNodeCloses } from '../../../src/core/org/thread-node-close.js'
+import { staleCardsOf } from '../../../src/core/org/organize/stale.action.js'
 import { completeClosedThread } from '../../../src/core/org/thread-complete-close.js'
 import type { ThreadReply } from '../../../src/core/org/thread-requests.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
@@ -30,6 +31,8 @@ const FIRST = 'The new seal is in the pump and it holds water since this morning
 const SECOND = 'The hose at the greenhouse leaks at its joint; I put a washer in and it is dry now.'
 const LAST = 'Both are done: the pump runs and the hose is dry since noon.'
 const WHY = 'The pump runs again; nothing is left to do.'
+/** His words that ask for the close (twoUnread). */
+const HIS = 'When it is done, close it.'
 let NODE = '', n = 0
 const by = () => `task:${NODE}` as const
 const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
@@ -45,6 +48,13 @@ async function twoUnread(): Promise<string> {
   return thread.id
 }
 
+/** The same two on a card of the node's own, on which he asked nothing: news of the work. */
+async function twoNews(): Promise<string> {
+  const { id } = await store.openNodeThread(NODE, { title: 'Greenhouse hose', text: FIRST, reply: FIRST, from: 'node', state: 'answered' }, by())
+  await store.patchThread(NODE, id, { state: 'answered', reply: SECOND }, by())
+  return id
+}
+
 afterAll(async () => { setThreadsRequests(false); forgetNodeCloses(); setExperimentConfigReader(undefined as never); closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 describe.each([['files', false], ['the database', true]] as const)('an agent closes a card with unread messages, on %s', (_name, onDb) => {
@@ -58,23 +68,24 @@ describe.each([['files', false], ['the database', true]] as const)('an agent clo
   })
 
   /** Every door's close: the task's own update, one with last words, another task's, one on his words (a card line's close), a status line's. */
-  const DOORS: ReadonlyArray<[string, (id: string) => Promise<unknown>, number]> = [
-    ['its update with the reason', (id) => store.patchThread(NODE, id, { close: 'acked', close_why: WHY }, by()), 2],
-    ['its update with last words', (id) => store.patchThread(NODE, id, { close: 'acked', close_why: WHY, reply: LAST }, by()), 3],
-    ['another task\'s update', (id) => store.patchThread(NODE, id, { close: 'dropped', close_why: WHY }, 'task:node-shed'), 2],
+  const DOORS: ReadonlyArray<[string, (id: string) => Promise<unknown>, number, (() => Promise<string>)?]> = [
+    ['its update with the reason', (id) => store.patchThread(NODE, id, { close: 'acked', close_why: WHY }, by()), 2, twoNews],
+    ['its update with last words', (id) => store.patchThread(NODE, id, { close: 'acked', close_why: WHY, reply: LAST }, by()), 3, twoNews],
+    ['another task\'s update', (id) => store.patchThread(NODE, id, { close: 'dropped', close_why: WHY }, 'task:node-shed'), 2, twoNews],
     ['a line on his own words', (id) => store.patchThread(NODE, id, { close: 'acked', user_words: 'When it is done, close it.' }, by()), 2],
     ['a status line on his own words', (id) => store.writeOwnThreads(NODE, () => ({ writes: [{ id, patch: { close: 'acked', user_words: 'When it is done, close it.' } }], opens: [] }) as never, by()), 2],
   ]
-  it.each(DOORS)('%s', async (_door, close, unread) => {
-    const id = await twoUnread()
+  it.each(DOORS)('%s', async (_door, close, unread, make = twoUnread) => {
+    const id = await make()
     expect(says(await read(id))).toEqual(['read', 'read', 'read'])
     await close(id)
     const t = await read(id)
     expect(says(t)).toEqual(['done', ...Array(unread).fill('acknowledged')])
     // The node's word at the close's time, no act of his; the older marks a phone reads say the same.
     expect(replies(t).map((r) => r.acted)).toEqual(Array(unread).fill({ at: t.closed!.at, how: 'done' }))
-    expect(t.closed!.unread).toEqual(replies(t).map((r) => (r as { id?: string }).id))
-    expect([hasThreadNews(t), t.reactedAt]).toEqual([false, undefined])
+    expect(t.closed!.unread).toEqual(replies(t).map((r) => (r as { id?: string }).id ?? t.opener!.id))
+    expect(t.reactedAt).toBeUndefined()
+    if (t.messages.length) expect(hasThreadNews(t)).toBe(false)
     // Words he never read are never pruned with the closed card.
     expect(closedKept(t)).toBe(true)
     // The close undone, they are his again.
@@ -83,6 +94,49 @@ describe.each([['files', false], ['the database', true]] as const)('an agent clo
     expect(open.closed).toBeUndefined()
     expect(says(open)).toEqual(['read', ...Array(unread).fill('read')])
     expect(hasThreadNews(open)).toBe(true)
+  })
+
+  it('refused while he has not read an answer to what he asked, whoever closes it, also when he put it aside', async () => {
+    const id = await twoUnread(), [one, two] = replies(await read(id)) as Array<ThreadReply & { id: string }>
+    const close = (who: string = by(), more = {}) => store.patchThread(NODE, id, { close: 'acked', close_why: WHY, ...more } as never, who as never)
+    for (const who of [by(), 'task:node-shed', 'agent']) await expect(close(who)).rejects.toMatchObject({ code: 'no_answer', message: expect.stringMatching(new RegExp(`${one!.id}, ${two!.id}.*Leave the card done until he acknowledges`)) })
+    await expect(store.patchThread(NODE, id, { close: 'dropped', close_why: WHY }, by())).rejects.toMatchObject({ code: 'no_answer' })
+    const req = (await read(id)).messages[0]!.req!
+    await store.patchThread(NODE, id, { ack_replies: [{ req, name: one!.name }] } as never, 'human')
+    await expect(close()).rejects.toMatchObject({ message: expect.not.stringContaining(one!.id) })
+    await store.patchThread(NODE, id, { snooze_replies: { until: new Date(Date.now() + 3_600_000).toISOString(), replies: [{ req, name: two!.name }] } } as never, 'human').catch(() => {})
+    await expect(close()).rejects.toMatchObject({ code: 'no_answer' })
+    const t = await read(id)
+    expect([t.closed, says(t).includes('done')]).toEqual([undefined, false])
+  })
+
+  it.each([['by itself', {}], ['with new words', { reply: LAST }], ['dropped', { close: 'dropped' }]] as const)('refused without a reason too, %s, though he wrote on another card since', async (_how, more) => {
+    const id = await twoUnread(), [one] = replies(await read(id)) as Array<ThreadReply & { id: string }>
+    await store.fileThreadMessage(NODE, { text: 'The gate is painted, thanks.', via: 'threads', at: new Date(Date.now() + 1_000).toISOString() })
+    for (const who of [by(), 'task:node-shed']) await expect(store.patchThread(NODE, id, { close: 'acked', ...more } as never, who as never)).rejects.toMatchObject({ code: 'no_answer', message: expect.stringContaining(one!.id) })
+    await expect(store.patchThread(NODE, id, { close: 'acked', known: 'all' } as never, by())).rejects.toBeInstanceOf(ThreadError)
+    expect([(await read(id)).closed, replies(await read(id)).map((r) => r.acted)]).toEqual([undefined, [undefined, undefined]])
+  })
+
+  it('a card kept open by such an answer is still in his pile of stale cards', async () => {
+    const { thread: { id }, message } = await store.fileThreadMessage(NODE, { text: 'How is the pump?', via: 'chat', at: new Date(Date.now() - 60_000).toISOString() })
+    await store.setThreadAnswers(NODE, new Map([[message.id, { text: FIRST, at: new Date().toISOString() }]]))
+    await store.patchThread(NODE, id, { state: 'answered' }, by())
+    await expect(store.patchThread(NODE, id, { close: 'acked', close_why: WHY }, by())).rejects.toMatchObject({ code: 'no_answer' })
+    expect(staleCardsOf(await store.readThreads(NODE), Date.now() + 5 * 86_400_000).map((t) => t.id)).toEqual([id])
+  })
+
+  it('refused with an answer of its own in the same call: closed, he would never see it', async () => {
+    const { thread: { id } } = await store.fileThreadMessage(NODE, { text: 'How is the pump?', via: 'threads', at: new Date(Date.now() - 60_000).toISOString() })
+    await store.patchThread(NODE, id, { state: 'answered', reply: FIRST }, by())
+    await store.patchThread(NODE, id, { state: 'working' }, by())
+    await store.patchThread(NODE, id, { ack_replies: [{ req: (await read(id)).messages[0]!.req!, name: replies(await read(id))[0]!.name }] } as never, 'human')
+    expect([(await read(id)).closed, replies(await read(id)).map((r) => r.acted?.how)]).toEqual([undefined, ['ack']])
+    await expect(store.patchThread(NODE, id, { close: 'acked', close_why: WHY, reply: LAST }, by())).rejects.toMatchObject({ code: 'no_answer', message: expect.stringContaining('the reply of this call') })
+    // Nothing of it is stored; without the words the same card closes.
+    expect([(await read(id)).closed, replies(await read(id)).length]).toEqual([undefined, 1])
+    await store.patchThread(NODE, id, { close: 'acked', close_why: WHY }, by())
+    expect((await read(id)).closed).toMatchObject({ why: WHY })
   })
 
   it('a first post he never read, and one he read before', async () => {
@@ -97,7 +151,7 @@ describe.each([['files', false], ['the database', true]] as const)('an agent clo
     await store.patchThread(NODE, id, { ack_replies: [{ req: (await read(id)).messages[0]!.req!, name: one!.name }] } as never, 'human')
     const his = replies(await read(id))[0]!.acted
     expect(his?.how).toBe('ack')
-    await store.patchThread(NODE, id, { close: 'acked', close_why: WHY }, by())
+    await store.patchThread(NODE, id, { close: 'acked', user_words: HIS }, by())
     expect(replies(await read(id)).map((r) => r.acted?.how)).toEqual(['ack', 'done'])
     await store.patchThread(NODE, id, { reopen: true }, 'human')
     expect(replies(await read(id)).map((r) => r.acted)).toEqual([his, undefined])
@@ -105,7 +159,7 @@ describe.each([['files', false], ['the database', true]] as const)('an agent clo
 
   it('his Acknowledge on a message the close had handled is his: reopened, that one stays read and the other is unread', async () => {
     const id = await twoUnread(), t = await read(id), name = replies(t)[0]!.name
-    await store.patchThread(NODE, id, { close: 'acked', close_why: WHY }, by())
+    await store.patchThread(NODE, id, { close: 'acked', user_words: HIS }, by())
     // His page still drew the card open.
     await store.patchThread(NODE, id, { ack_replies: [{ req: t.messages[0]!.req!, name }] } as never, 'human')
     expect(replies(await read(id)).map((r) => r.acted?.how)).toEqual(['ack', 'done'])

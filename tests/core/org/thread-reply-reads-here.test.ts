@@ -213,7 +213,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
 
   /** Everyone who can close a card while he has unread messages there. */
   const CLOSERS: ReadonlyArray<[string, (id: string) => Promise<unknown>]> = [
-    ['an agent', (id) => store.patchThread(NODE, id, { close: 'acked', close_why: 'The hedge and the gate are done.' } as never, `task:${NODE}`)],
+    ['an agent, on his words', (id) => store.patchThread(NODE, id, { close: 'acked', user_words: 'Is the hedge cut?' } as never, `task:${NODE}`)],
     ['Walnut', (id) => store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? settledThread(t, ago(95), new Date().toISOString()) : t)) } }))],
     ['him', (id) => store.patchThread(NODE, id, { close: 'dropped' } as never, 'human')],
   ]

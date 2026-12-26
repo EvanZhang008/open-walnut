@@ -319,7 +319,7 @@ const UPDATE_INPUT = {
   // Kept small (thread-op-size.test.ts): the route checks each item (thread-requests.ts parseAckReplies).
   ack_replies: z.array(z.object({ req: z.number(), node: z.string().optional(), name: z.string() })).max(ACK_REPLIES_MAX).optional().describe('Replies he read: request number, name (A1)'),
   answer_off: z.string().max(40).optional().describe('His message (tm-...) with a wrong answer from Walnut: it comes off for good'),
-  close: z.enum(['acked', 'dropped']).optional().describe('acked (finished) or dropped (not wanted); what he has not read counts as handled. Not over an unread answer or a decision of his: off his list, he believes nobody answered. Leave it answered until he acknowledged. Before he reacted, only with user_words or close_why'),
+  close: z.enum(['acked', 'dropped']).optional().describe('acked (finished) or dropped (not wanted); progress he has not read counts as handled. Refused over an unread answer or a decision of his: off his list, he believes nobody answered. Before he reacted, only with user_words or close_why'),
   close_why: z.string().max(200).optional().describe('With close: why it is over, in one line'),
   user_words: z.string().max(500).optional().describe('His exact words. With close: asking for it, from his latest message here, after all else said in it (merge the thread holding them first). With merge_into: asking to combine them'),
   reopen: z.boolean().optional().describe('Reopen a closed thread'),

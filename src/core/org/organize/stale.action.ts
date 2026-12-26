@@ -5,8 +5,8 @@
  *
  *   the pile   the rule of thread-tidy-stale.ts (staleAnswered: open, answered, not watched or
  *              snoozed, nothing changed on it for TIDY_STALE_MS, holding a reply he has not reacted
- *              to; and the node may close it as finished, finishedCloseRefusal: never one that
- *              waits on his decision or holds a question of his without its answer). Not that
+ *              to; never one that waits on his decision or holds a question of his without its answer,
+ *              thread-owed.ts). An answer he has not read keeps no card out: those are the pile. Not that
  *              file's floor of three cards nor its cap of eight names: he asked, so one card is
  *              enough and every card is named. Never a card flagged Outdated (outdated.ts): its
  *              agent answered already, and the flag does not move the card's time, so it would be
@@ -46,7 +46,7 @@ import { log } from '../../../logging/index.js';
 import { homeWritesStopped } from '../../../lib/leader-clocks.js';
 import { THREADS_WRITE_END } from '../../../lib/turn-end-marker.js';
 import { buildWalnutMessage } from '../../peers/walnut-message-tag.js';
-import { finishedCloseRefusal } from '../thread-node-close.js';
+import { decisionRefusal, questionRefusal } from '../thread-owed.js';
 import { staleAnswered, TIDY_STALE_MS } from '../thread-tidy-stale.js';
 import type { OrgThread, ThreadsFile } from '../threads-model.js';
 import { validMerges, withStale } from './merge-record.js';
@@ -80,7 +80,7 @@ export const STALE_PROMPT_DEFAULT = [
 export function staleCardsOf(file: Pick<ThreadsFile, 'taskId' | 'threads'>, now: number): OrgThread[] {
   const old = file.threads.filter((t) => staleAnswered(t, now));
   if (!old.length) return [];
-  return old.filter((t) => !outdatedOf(t) && !finishedCloseRefusal(t)).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+  return old.filter((t) => !outdatedOf(t) && !decisionRefusal(t, 'closed') && !questionRefusal(t, 'closed')).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
 }
 
 /** One row per task that owns stale cards, in the order given (the node first). Pure. */
