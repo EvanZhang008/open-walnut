@@ -5266,7 +5266,8 @@ function releaseGatewayRelays(): void {
     // The same predicate the handover check reads (daemon-relay-hold.ts): a read does not hold it because of this answer.
     entry.respond(relayStopAnswersAsRead(entry.call)
       ? gatewayError('hub_unreachable', 'the Walnut server on this host is restarting; this read was not answered, try again', { stopping: true })
-      : gatewayError('hub_timeout', 'the Walnut server on this host restarted while the leader had this call: it may have run, so check before running it again'))
+      // Its relay goes with this process: an `unknown` of the next server is final (lost-call-follow.ts).
+      : gatewayError('hub_timeout', 'the Walnut server on this host restarted while the leader had this call: it may have run, so check before running it again', { relayOnLink: false }))
   }
 }
 

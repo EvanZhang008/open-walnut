@@ -46,11 +46,11 @@ import { SKILL_POINTER, formatOpHelp, formatToolsTable, inGroup, type ToolGroupR
 import { failureOnStdout, gatewayFailureCode, renderToolCallFailure, splitToolsJsonFlag, toolCallFailure } from './tool-call-output.js'
 import { CLIENT_REFUSAL_CODES, reportRefusedCheckCall } from './check-call-report.js'
 import { CLI_EXPORT_CODE, cliExportRefusal, holdsUserData, stdoutFile, workPlaces } from './cli-export-brake.js'
-import { NO_REPLY, awayLines, brokeAfterSend, callerRunId, catalogAwayLines, dropRunId, idempotentByRunId, linesOnSignal, lostRunLines, namedOnSignal, neverSent, refusedRunId } from './host-exec-run-id.js'
+import { BAD_ANSWER, ENTRY_LOST, NO_REPLY, awayLines, brokeAfterSend, callerRunId, catalogAwayLines, dropRunId, idempotentByRunId, linesOnSignal, lostRunLines, namedOnSignal, neverSent, refusedRunId } from './host-exec-run-id.js'
 import { NO_ANSWER_CODES, hubAnswered, noAnswerSpoolFile, spoolNoAnswer, tellSpooledNoAnswers } from '../lib/no-answer-report.js'
 import { CALL_ID_ARG, callIdFor, callIdInJsonText, isCallId, lostCallDetail, lostCallLines, newCallId } from '../lib/op-call-id.js'
 import { AFTER_WAKE_CALLER_GRACE_MS, awakeStopwatch, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
-import { callStarted, followWithinWaitMs, gatewayRelayOnLinkOf, keptWords, recoverLostCall, stoppedUnderCall } from './lost-call-follow.js'
+import { callStarted, followWithinWaitMs, gatewayRelayOnLinkOf, keptWords, lostDetailShown, recoverLostCall, stoppedUnderCall } from './lost-call-follow.js'
 import { argsWithWaitLeft, clientDefaultWaitMs } from '../ops/wait-args.js'
 import { PROGRAM_CLIENT, cliAnswerText } from '../lib/tool-answer-size.js'
 import { answerForShell } from '../lib/tool-answer-fit.js'
@@ -500,8 +500,6 @@ export function probeSocket(socketPath: string): WalnutSocketInfo | null {
 // ── socket transport ──
 
 class WalnutCliTimeoutError extends Error { readonly code = NO_REPLY }
-/** The code of a line the host call entry took whose answer was lost: it was sent (neverSent says no). */
-const ENTRY_LOST = 'ENTRY_LOST'
 
 /**
  * One request line to this host's Walnut: the host call entry first when the daemon gave this
@@ -588,7 +586,7 @@ function requestOverSocketOnly(
         try {
           resolve(JSON.parse(line) as GatewayResponse)
         } catch {
-          reject(new Error('malformed response from agent socket'))
+          reject(Object.assign(new Error('malformed response from agent socket'), { code: BAD_ANSWER }))
         }
       })
     })
@@ -780,9 +778,9 @@ function callDeadline(line: GatewayLine, at: number): number {
  * Whether the op is a core read, as the server names it (`resendsLost` on its one-op row): a call of one
  * whose socket broke may go again (lost-call-follow.ts `isRead`). No answer reads as no.
  */
-async function opResendsLost(socketPath: string, sid: string, name: string): Promise<boolean> {
+async function opResendsLost(socketPath: string, sid: string, name: string, timeoutMs: number): Promise<boolean> {
   try {
-    const r = await requestOverSocket(socketPath, gatewayListLine('tools.list', sid, { name }, HUB_CATALOG_TIMEOUT_MS))
+    const r = await requestOverSocket(socketPath, gatewayListLine('tools.list', sid, { name }, timeoutMs))
     return r.ok && Array.isArray(r.result.ops)
       && (r.result.ops as Array<{ name?: unknown; resendsLost?: unknown }>).some((o) => o?.name === name && o.resendsLost === true)
   } catch { return false }
@@ -1196,7 +1194,7 @@ export async function runWalnutCli(argv: string[], daemonCommands?: () => Promis
   const send = (l: GatewayLine): Promise<GatewayResponse> => requestRidingRestart(socketPath, l).catch((err: unknown): GatewayResponse => {
     if (parsed.kind !== 'tools.call' || inCheck || !brokeAfterSend(err)) throw err
     broke = err
-    return stoppedUnderCall("this host's Walnut server went away before it answered")
+    return stoppedUnderCall(err, "this host's Walnut server went away before it answered")
   })
   try {
     resp = await send(line)
@@ -1226,7 +1224,7 @@ export async function runWalnutCli(argv: string[], daemonCommands?: () => Promis
       unarmRun = linesOnSignal(lostRunNotes())
       const end = await recoverLostCall({
         callId, startedAt, rerun: callIdNamed, readOnly, idempotent: idempotentByRunId(parsed.name, callArgs), relayOnLink: gatewayRelayOnLinkOf(resp), waitMs: wait, followMs,
-        ...(broke !== null ? { isRead: async () => (readOnly = await opResendsLost(socketPath, sid, parsed.name)) } : {}),
+        ...(broke !== null ? { isRead: async (ms) => (readOnly = await opResendsLost(socketPath, sid, parsed.name, ms)) } : {}),
         read: (id, ms) => requestRidingRestart(socketPath, toolsCallLineWithin(sid, { name: 'op_result', args: { call_id: id }, callId: newCallId(), client: 'cli' }, ms)),
         // Its own wait is mostly spent by then: an op_result that gets no answer either ends the follow.
         stopOnNoAnswer: true,
@@ -1308,7 +1306,8 @@ export async function runWalnutCli(argv: string[], daemonCommands?: () => Promis
   }
 
   if (!resp.ok && parsed.kind === 'tools.call') {
-    const { code, message, detail } = resp.error
+    const { code, message } = resp.error
+    const detail = lostDetailShown(resp.error.detail)
     const notes = formatErrorLines(resp.error).slice(1)
     if (code === 'hub_timeout' || runUnknown) notes.push(...lostRunNotes())
     if (code === 'hub_unreachable' && !runUnknown) notes.push(...awayLines(parsed.name, callArgs))
@@ -1704,7 +1703,7 @@ export function gatewayOpCall(socketPath: string, sid: string, o: { tellLost?: b
       const message = err instanceof Error ? err.message : String(err)
       if (!brokeAfterSend(err)) return { ok: false, message: neverSent(err) ? message : lostWords(message) }
       broke = true
-      resp = stoppedUnderCall(`this host's Walnut server went away before it answered (${message})`)
+      resp = stoppedUnderCall(err, `this host's Walnut server went away before it answered (${message})`)
     }
     if (!resp.ok && resp.error.code === 'hub_timeout' && !insideCheck()) {
       const end = await recoverLostCall({

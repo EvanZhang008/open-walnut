@@ -49,6 +49,7 @@
  * Ratchet: tests/providers/lost-call-decision-ratchet.test.ts (every op, every hub_timeout producer).
  */
 import { GATEWAY_MIN_RELAY_MS, type GatewayResponse } from './gateway-core.js'
+import { gatewayEnded } from './host-exec-run-id.js'
 import { armAwake, awakeSinceMs, awakeStopwatch, sleptSince, type AwakeMark } from '../lib/awake-deadline.js'
 
 /**
@@ -110,7 +111,7 @@ export interface LostFollowDeps {
    * sent again now). Otherwise op_result is read again within the follow: the relay may still be on
    * its way to the server.
    */
-  unknownEnds?: (read: LostEnded) => boolean
+  unknownEnds?: (read: LostEnded) => boolean | Promise<boolean>
 }
 
 /** A follow that ended with no answer kept. */
@@ -156,7 +157,7 @@ export async function followLostCall(callId: string, deps: LostFollowDeps): Prom
       if (b.state === 'unknown') {
         const at = typeof b.held_since === 'string' ? Date.parse(b.held_since) : NaN
         const unknown: LostEnded = { kind: 'ended', state: 'unknown', ...keeps, ...(Number.isFinite(at) ? { heldSince: at } : {}) }
-        if (deps.unknownEnds?.(unknown)) return unknown
+        if (await deps.unknownEnds?.(unknown)) return unknown
         last = unknown
         nextPollMs = unknownPollMs
         unknownPollMs = Math.min(unknownPollMs * 2, Math.max(pollMs, LOST_UNKNOWN_POLL_MAX_MS))
@@ -197,6 +198,10 @@ export function resendWaitMs(startedAt: AwakeMark, waitMs: number, slept = slept
   return slept ? waitMs : Math.max(0, waitMs - awakeSinceMs(startedAt))
 }
 
+/** How long a server may take to say whether an op only reads (LostCallInput.isRead): what is left of the wait, within these. */
+const LOST_ROW_MIN_MS = 5_000
+const LOST_ROW_MAX_MS = 20_000
+
 /** What a follow may run past the caller's wait, so one op_result read still fits. */
 export const LOST_FOLLOW_GRACE_MS = 10_000
 
@@ -232,10 +237,11 @@ export interface LostCallInput extends LostFollowDeps {
   readOnly: boolean
   /**
    * For a client that does not know (the CLI holds no catalog, and a broken socket named nothing):
-   * whether the op only reads. Asked once, after op_result answered that nothing of the call is kept,
-   * so a server is there to say it.
+   * whether the op only reads. Asked once, when op_result first answers that nothing of the call is kept:
+   * a server is there to say it, and a read goes again then, wherever its first send may still be. It
+   * gets `timeoutMs`: a server that just started may be slow to say (LOST_ROW_MAX_MS).
    */
-  isRead?: () => Promise<boolean>
+  isRead?: (timeoutMs: number) => Promise<boolean>
   /** A write its caller made idempotent by its own run id (idempotentByRunId on the call's name and arguments). */
   idempotent?: boolean
   /** How long the caller waits for the call in all (its gateway wait). */
@@ -266,14 +272,25 @@ export function gatewayRelayOnLinkOf(resp: GatewayResponse): boolean | undefined
 
 /**
  * What a call gets when this host's Walnut stopped under it with no word (brokeAfterSend): a lost
- * answer whose relay went with that process, so nothing of it can arrive any more and an `unknown`
- * is final. Said here because a deploy hands over: the next server runs, and counts its `held_since`,
- * a second or so before the old one stops, so a call sent in between left after `held_since` and
- * still never reaches it. 2026-12-25 17:55:58Z and 12-26 05:01:38Z: two reads sent there were taken
- * for calls still on their way, followed for their whole 90 s and failed, never sent again.
+ * answer. Where the gateway itself ended (gatewayEnded), the relay went with that process and nobody
+ * sends it again, so an `unknown` ends the follow. Said here because a deploy hands over: the next
+ * server runs, and counts its `held_since`, a second or so before the old one stops, so a call sent in
+ * between left after `held_since` and still never reaches it. 2026-12-25 17:55:58Z and 12-26
+ * 05:01:38Z: two reads sent there were taken for calls still on their way, followed for their whole
+ * 90 s and failed, never sent again. (Bytes a dying manager had put on a stalled link could still be
+ * read later; the caller is told "it may have run" and the read that finds out, so it never hears "no".)
  */
-export function stoppedUnderCall(message: string): GatewayResponse {
-  return { ok: false, error: { code: 'hub_timeout', message, detail: { relayOnLink: false } } }
+export function stoppedUnderCall(err: unknown, message: string): GatewayResponse {
+  return { ok: false, error: { code: 'hub_timeout', message, ...(gatewayEnded(err) ? { detail: RELAY_GONE } : {}) } }
+}
+/** The `detail` of a lost answer whose relay nobody holds any more. */
+const RELAY_GONE = { relayOnLink: false } as const
+
+/** A lost answer's `detail` as its caller is shown it: what the relay said to the rule above is no answer of the op's. */
+export function lostDetailShown(detail: unknown): unknown {
+  if (!detail || typeof detail !== 'object' || !('relayOnLink' in detail)) return detail
+  const { relayOnLink: _said, ...rest } = detail as Record<string, unknown>
+  return Object.keys(rest).length > 0 ? rest : undefined
 }
 
 const RESEND_REASON: Record<ResendWhy, string> = {
@@ -297,14 +314,17 @@ export async function recoverLostCall(c: LostCallInput): Promise<LostCallEnd | n
   const slept = sleptSince(c.startedAt)
   let why: ResendWhy = 'read'
   if (!c.readOnly) {
-    // An `unknown` ends the follow when the call can no longer reach that server run, or would go again
-    // now; `slept` is the one reading the resend below uses too.
-    const read = await followLostCall(c.callId, { ...c, unknownEnds: (r) => !mayStillLand(r, c) || (writeResendWhy(r, c) !== null && resendWaitMs(c.startedAt, c.waitMs, slept) >= LOST_RESEND_MIN_MS) })
+    // `slept` is the one reading the resend below uses too.
+    const roomMs = () => resendWaitMs(c.startedAt, c.waitMs, slept) - LOST_RESEND_MIN_MS
+    let asked: Promise<boolean> | undefined
+    const isRead = async (): Promise<boolean> => (c.isRead && roomMs() >= 0 ? (asked ??= c.isRead(Math.min(LOST_ROW_MAX_MS, Math.max(LOST_ROW_MIN_MS, roomMs())))) : false)
+    // An `unknown` ends the follow when the call can no longer reach that server run, or would go again now.
+    const read = await followLostCall(c.callId, { ...c, unknownEnds: async (r) => !mayStillLand(r, c) || (roomMs() >= 0 && (writeResendWhy(r, c) !== null || await isRead())) })
     if (read?.kind === 'done') return { kind: 'answered', resp: read.resp }
     if (read?.kind === 'kept') return read.writes.length > 0 ? read : null
     const writeWhy = writeResendWhy(read, c)
     if (writeWhy) why = writeWhy
-    else if (read?.kind !== 'ended' || !c.isRead || resendWaitMs(c.startedAt, c.waitMs, slept) < LOST_RESEND_MIN_MS || !(await c.isRead())) return null
+    else if (read?.kind !== 'ended' || !(await isRead())) return null
   } else if (resendWaitMs(c.startedAt, c.waitMs, slept) >= LOST_RESEND_MIN_MS) {
     // A moment first, spread: the reads a starved server lost together do not all come back at once.
     await (c.sleep ?? pause)((c.pauseMs ?? readResendPauseMs)())

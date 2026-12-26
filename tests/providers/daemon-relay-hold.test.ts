@@ -134,5 +134,7 @@ describe('the handover check and the stop read one rule (guard)', () => {
 
   it('the stop answers a relay as a read by the same predicate the handover check skips', () => {
     expect(body('function releaseGatewayRelays(')).toContain('relayStopAnswersAsRead(entry.call)')
+    // Its relay ends with it, so the next server's `unknown` is final: a write is not followed for its whole wait.
+    expect(body('function releaseGatewayRelays(')).toMatch(/'hub_timeout'[^\n]*\{ relayOnLink: false \}/)
   })
 })

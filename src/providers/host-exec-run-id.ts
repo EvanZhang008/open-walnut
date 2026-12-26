@@ -140,6 +140,20 @@ export function brokeAfterSend(err: unknown): boolean {
 
 /** The code of a request whose own time ran out with no answer (wn-cli.ts WalnutCliTimeoutError). */
 export const NO_REPLY = 'NO_REPLY'
+/** The code of a line the host call entry took whose answer was lost: it was sent (neverSent says no). */
+export const ENTRY_LOST = 'ENTRY_LOST'
+/** The code of an answer on the gateway's socket that could not be read. */
+export const BAD_ANSWER = 'BAD_ANSWER'
+
+/**
+ * Of what brokeAfterSend counts, the gateway's own socket ended, so the process manager that held the
+ * call's relay went with it. Not a lost call entry (it may be another process than the manager) nor an
+ * answer that could not be read (the manager is there): their relay may still be on its way.
+ */
+export function gatewayEnded(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code
+  return brokeAfterSend(err) && code !== ENTRY_LOST && code !== BAD_ANSWER
+}
 
 /** Take the run id back out of `args` (for a server older than it, which refused it). */
 export function dropRunId(name: string, args: Record<string, unknown>): void {

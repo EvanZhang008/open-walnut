@@ -12,8 +12,8 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js'
 import { createWalnutMcpHandler } from '../../src/providers/walnut-mcp-stdio.js'
-import { LOST_FOLLOW_GRACE_MS, LOST_FOLLOW_MS, RESEND_SKEW_MS, followWithinWaitMs, gatewayRelayOnLinkOf, keptWords, stoppedUnderCall } from '../../src/providers/lost-call-follow.js'
-import { NO_REPLY, brokeAfterSend } from '../../src/providers/host-exec-run-id.js'
+import { LOST_FOLLOW_GRACE_MS, LOST_FOLLOW_MS, RESEND_SKEW_MS, followWithinWaitMs, gatewayRelayOnLinkOf, keptWords, lostDetailShown, stoppedUnderCall } from '../../src/providers/lost-call-follow.js'
+import { BAD_ANSWER, ENTRY_LOST, NO_REPLY, brokeAfterSend, gatewayEnded } from '../../src/providers/host-exec-run-id.js'
 import type { GatewayResponse } from '../../src/providers/gateway-core.js'
 import { armAwakeForTest, recoverLostCall } from './lost-call-test-kit.js'
 
@@ -88,24 +88,29 @@ describe('what a lost write\'s caller is told, by what op_result says', () => {
 describe('a client that does not know whether the op only reads (the CLI, whose socket broke)', () => {
   /** op_result on the server that came up after the call left: nothing kept, and nothing says a copy is safe. */
   const AFTER = answer({ state: 'unknown', held_since: new Date(T0 + 5_000).toISOString(), resend_ids: true })
-  const ask = async (says: GatewayResponse, isRead: boolean, spentMs = 0, relayOnLink: boolean | undefined = gatewayRelayOnLinkOf(stoppedUnderCall('gone'))) => {
+  const ask = async (says: GatewayResponse | GatewayResponse[], isRead: boolean, spentMs = 0, broke: unknown = RESET) => {
     const c = armAwakeForTest(T0)
     const startedAt = c.mark()
     c.awake(spentMs)
     const order: string[] = []
+    let rowMs = 0
+    let looks = 0
     const end = await recoverLostCall({
-      callId: 'oc-1', startedAt, rerun: false, readOnly: false, waitMs: 60_000, relayOnLink,
-      isRead: async () => { order.push('row'); return isRead },
-      read: async () => { order.push('op_result'); return says },
+      callId: 'oc-1', startedAt, rerun: false, readOnly: false, waitMs: 60_000, relayOnLink: gatewayRelayOnLinkOf(stoppedUnderCall(broke, 'gone')),
+      isRead: async (ms) => { order.push('row'); rowMs = ms; return isRead },
+      read: async () => { order.push('op_result'); return Array.isArray(says) ? says[Math.min(looks++, says.length - 1)] : says },
       sleep: async (ms) => { c.awake(ms) },
       resend: async () => { order.push('again'); return { ok: true, result: {} } },
     })
-    return { order, end: end?.kind ?? null }
+    return { order, end: end?.kind ?? null, rowMs }
   }
 
   it('asks once the next server answered, and only then sends a read again', async () => {
-    expect(await ask(AFTER, true)).toEqual({ order: ['op_result', 'row', 'again'], end: 'resent' })
-    expect(await ask(AFTER, false)).toEqual({ order: ['op_result', 'row'], end: null })
+    expect(await ask(AFTER, true)).toMatchObject({ order: ['op_result', 'row', 'again'], end: 'resent' })
+    expect(await ask(AFTER, false)).toMatchObject({ order: ['op_result', 'row'], end: null })
+    // A server that just started may be slow to say it: 20 s at most, never less than 5 s.
+    expect((await ask(AFTER, true)).rowMs).toBe(20_000)
+    expect((await ask(AFTER, true, 50_000)).rowMs).toBe(5_000)
   })
 
   /**
@@ -123,8 +128,20 @@ describe('a client that does not know whether the op only reads (the CLI, whose 
     ['after', 5_000, false],
   ])('held since %s: one look, then a read goes again and a write only where nothing of it ran', async (_when, offsetMs, safe) => {
     const says = answer({ state: 'unknown', held_since: new Date(T0 + offsetMs).toISOString(), resend_ids: true })
-    expect(await ask(says, true)).toEqual({ order: safe ? ['op_result', 'again'] : ['op_result', 'row', 'again'], end: 'resent' })
-    expect(await ask(says, false)).toEqual({ order: safe ? ['op_result', 'again'] : ['op_result', 'row'], end: safe ? 'resent' : null })
+    expect(await ask(says, true)).toMatchObject({ order: safe ? ['op_result', 'again'] : ['op_result', 'row', 'again'], end: 'resent' })
+    expect(await ask(says, false)).toMatchObject({ order: safe ? ['op_result', 'again'] : ['op_result', 'row'], end: safe ? 'resent' : null })
+  })
+
+  // Its process manager may be alive and still hold the relay (review of 2026-12-26: a write there answered
+  // `unknown`, then `running`, then `done`, and a follow ended at the first look lost its answer).
+  it.each([
+    ['a lost call entry', Object.assign(new Error('entry closed'), { code: ENTRY_LOST })],
+    ['an answer that could not be read', Object.assign(new Error('malformed'), { code: BAD_ANSWER })],
+  ])('%s: a read goes again at the first look, a write is followed to its answer', async (_what, broke) => {
+    const early = answer({ state: 'unknown', held_since: new Date(T0 - 1_000).toISOString(), resend_ids: true })
+    expect(await ask(early, true, 0, broke)).toMatchObject({ order: ['op_result', 'row', 'again'], end: 'resent' })
+    const landed = await ask([early, STATES.running.says, STATES.done.says], false, 0, broke)
+    expect(landed).toMatchObject({ order: ['op_result', 'row', 'op_result', 'op_result'], end: 'answered' })
   })
 
   it('never asks where the record already says, where no server answers, or with no wait left', async () => {
@@ -205,5 +222,18 @@ describe('an MCP call whose socket broke after it was sent', () => {
     expect(brokeAfterSend(NO_SOCKET)).toBe(false)
     expect(brokeAfterSend(Object.assign(new Error('x'), { code: 'cancelled' }))).toBe(false)
     expect(brokeAfterSend(Object.assign(new Error('x'), { code: NO_REPLY }))).toBe(false)
+  })
+
+  it('only the gateway\'s own socket ending says the relay is gone', () => {
+    expect(gatewayEnded(RESET)).toBe(true)
+    expect(gatewayEnded(new Error('agent socket closed without a response'))).toBe(true)
+    for (const code of [ENTRY_LOST, BAD_ANSWER, NO_REPLY, 'cancelled', 'ENOENT']) expect(gatewayEnded(Object.assign(new Error('x'), { code })), code).toBe(false)
+  })
+
+  it('what the relay said to the rule is never shown as the op\'s answer', () => {
+    expect(lostDetailShown({ relayOnLink: true })).toBeUndefined()
+    expect(lostDetailShown({ relayOnLink: false, call_id: 'oc-1' })).toEqual({ call_id: 'oc-1' })
+    expect(lostDetailShown({ candidates: [] })).toEqual({ candidates: [] })
+    expect(lostDetailShown(undefined)).toBeUndefined()
   })
 })
