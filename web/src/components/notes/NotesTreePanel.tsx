@@ -375,8 +375,10 @@ export const NotesTreePanel = memo(function NotesTreePanel({
   // The hit the arrow keys are on, by path: the hybrid answer may reorder or
   // shorten the list, and an index would then point at another note or past the end.
   const [activeHitPath, setActiveHitPath] = useState<string | null>(null);
-  // Enter pressed before the typed query's first answer: opens its first hit when it lands.
-  const enterPendingRef = useRef(false);
+  // The search box Enter was pressed in before the typed query's first answer: opens its first hit when
+  // it lands, for a person still in the box. While the notes are being indexed that can be a minute, and
+  // one who left the box is writing by then: the page would turn to another note under their hands.
+  const enterPendingRef = useRef<HTMLInputElement | null>(null);
   const landResults = useCallback((seq: number, results: SearchResult[]) => {
     if (toppedSeqRef.current !== seq) {
       toppedSeqRef.current = seq;
@@ -387,7 +389,7 @@ export const NotesTreePanel = memo(function NotesTreePanel({
   }, []);
   const handleSearchChange = useCallback((value: string) => {
     setSearchQuery(value);
-    enterPendingRef.current = false;
+    enterPendingRef.current = null;
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     searchAbortRef.current?.abort();
     searchAbortRef.current = null;
@@ -548,7 +550,7 @@ export const NotesTreePanel = memo(function NotesTreePanel({
     if (e.key === 'Enter') {
       if (!searchQuery.trim()) return;
       e.preventDefault();
-      if (!listIsCurrent) { enterPendingRef.current = true; return; }
+      if (!listIsCurrent) { enterPendingRef.current = e.currentTarget; return; }
       const hit = searchHits.find((h) => h.path === activeHitPath) ?? searchHits[0];
       if (hit) openHit(hit, true);
       return;
@@ -565,8 +567,11 @@ export const NotesTreePanel = memo(function NotesTreePanel({
   }, [searchQuery, searchHits, activeHitPath, openHit, handleSearchChange]);
 
   useEffect(() => {
-    if (!enterPendingRef.current || toppedSeqRef.current !== searchSeqRef.current) return;
-    enterPendingRef.current = false;
+    const box = enterPendingRef.current;
+    if (!box || toppedSeqRef.current !== searchSeqRef.current) return;
+    enterPendingRef.current = null;
+    // A box that went out of sight (its page or pane hidden) may have lost the focus with no blur.
+    if (document.activeElement !== box) return;
     if (searchHits[0]) openHit(searchHits[0], true);
   }, [searchHits, openHit]);
 
@@ -1004,6 +1009,7 @@ export const NotesTreePanel = memo(function NotesTreePanel({
       value={searchQuery}
       setText={handleSearchChange}
       onKeyDown={handleSearchKeyDown}
+      onBlur={() => { enterPendingRef.current = null; }}
       className="notes-search-input"
       aria-label="Search notes"
       onClear={() => handleSearchChange('')}

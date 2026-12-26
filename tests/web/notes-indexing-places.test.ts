@@ -252,6 +252,52 @@ describe('Enter while a search of the notes has no answer', () => {
     }
   })
 
+  describe('in the notes page search', () => {
+    const openTree = async () => {
+      const { NotesTreePanel } = await import('../../web/src/components/notes/NotesTreePanel')
+      const onSelect = vi.fn()
+      await draw(NotesTreePanel, { ...TREE, onSelect })
+      const box = host.querySelector('input')!
+      focusOn(box)
+      await type('roses')
+      await pass(1_000)
+      await enter()
+      await pass(1_000)
+      expect(words()).toContain('Indexing notes\u2026')
+      return { onSelect, box }
+    }
+    const focusOn = (el: unknown) => Object.defineProperty(dom.document, 'activeElement', { value: el, configurable: true })
+    /** The box loses the focus, as the browser tells it. */
+    const leave = async (box: Element) => {
+      focusOn(dom.document.body)
+      await act(async () => { box.dispatchEvent(new dom.window.Event('focusout', { bubbles: true })) })
+    }
+    const built = async () => { server.index = 'whole'; await pass(5_000) }
+
+    it('opens the first hit once it is there, for a person still in the box', async () => {
+      const { onSelect } = await openTree()
+      await built()
+      expect(onSelect.mock.calls.map((c) => c[0])).toEqual([NOTE.path])
+    })
+
+    it('opens nothing for a person who left the box, not even one who came back to it', async () => {
+      const { onSelect, box } = await openTree()
+      await leave(box)
+      focusOn(box)
+      await built()
+      expect(onSelect).not.toHaveBeenCalled()
+      expect(words()).toContain('Roses')
+    })
+
+    it('opens nothing when the box lost the focus with no word of it (its page was hidden)', async () => {
+      const { onSelect } = await openTree()
+      focusOn(dom.document.body)
+      await built()
+      expect(onSelect).not.toHaveBeenCalled()
+      expect(words()).toContain('Roses')
+    })
+  })
+
   it('makes no note from the notes page search', async () => {
     const { NotesTreePanel } = await import('../../web/src/components/notes/NotesTreePanel')
     const made = vi.fn()
