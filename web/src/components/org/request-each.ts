@@ -28,9 +28,9 @@ export interface Each {
   /** A question that waits on him no more: how it ended. */
   ended?: Ended;
   /** What its Acknowledge names: the replies of it he has not read. */
-  acks: Array<{ id: string; at: string; words: string }>;
+  acks: Array<{ id: string; at: string; words?: string }>;
   /** Its own name for a press, read or not: his Undo finds the press by it. */
-  own?: { id: string; at: string; words: string };
+  own?: { id: string; at: string; words?: string };
   /** The one reply it is, as a send from it names it (core/org/box-ref.ts `reply`): none for a question he is asked. */
   reply?: { id: string; at: string };
   /** What he did with it was write back, a short "ok, thanks" too: it says so, not "Acknowledged". */
@@ -80,14 +80,14 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const boxes = (t as { status5?: Status5 }).status5?.boxes;
   // The summary no reply records is a message too, and the server's word for it is its box's (thread-status5.ts unreadUnrecorded).
   if (unrecorded && boxes?.[SUMMARY] === 'read' && saysSummary(t as unknown as Status5Thread, p.text)) {
-    const summary = { id: SUMMARY, at: p.at, words: p.text };
+    const summary = { id: SUMMARY, at: p.at };
     return { status: 'read', acks: [summary], own: summary };
   }
   const over = unrecorded && (mine.size ? [...mine] : [POST]).every((id) => boxes?.[id] === 'acknowledged');
   const status = unread.length ? 'read' : base[0] ? statusOf(base[0].r) : over ? 'acknowledged' as const : undefined;
   // By its request's number and its name; the first post, and one of a thread with no numbers, by the box the store reads it by.
   const name = ({ m, r }: (typeof of)[number]) => (m.req !== undefined && !isOpenerCopy(r)
-    ? { id: replyBox({ req: m.req, ...(m.reqNode ? { node: m.reqNode } : {}), name: r.name }), at: r.at, words: r.text } : { id: m.id, at: r.at, words: r.text });
+    ? { id: replyBox({ req: m.req, ...(m.reqNode ? { node: m.reqNode } : {}), name: r.name }), at: r.at, words: r.text } : { id: m.id, at: r.at });
   // Named by itself first, then by its copies.
   const own = base[0];
   const acks = [...unread.filter((x) => x === own), ...unread.filter((x) => x !== own)].map(name);

@@ -9,11 +9,12 @@
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { eachOf } from './request-each';
 import { besideOwn, ownWords } from './request-more-answers';
-import type { ThreadConversations } from './conversation-status';
+import { replyStatusOf, type ThreadConversations } from './conversation-status';
+import { standingAsk } from '../../../../src/core/org/thread-requests';
 import type { CardBox, CardBoxes } from './thread-card-boxes-model';
 
 type Box = CardBox<OrgThreadMessage>;
-export type DrawnKey = { id: string; at: string; words: string };
+export type DrawnKey = { id: string; at: string; words?: string };
 
 /** One reply of the thread, by its own id, as a send from it names it (core/org/box-ref.ts `reply`). */
 export type ReplyRef = { id: string; at: string };
@@ -40,4 +41,4 @@ export function namedAsDrawn(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, h
 }
 
 /** Some reply on the thread is his to read: with no key on a card that draws one message, it stands in none of its words, so the card has none that would read it unseen. */
-export const holdsUnread = (held: ThreadConversations | null): boolean => Object.values(held?.of?.status5.messages ?? {}).includes('read');
+export const holdsUnread = (held: ThreadConversations | null): boolean => !!held?.of && held.requests.some((v) => v.replies.some((r) => replyStatusOf(held.of!, r, standingAsk(v.replies, held.of!) === r) === 'read'));

@@ -17,10 +17,10 @@
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
 import { descriptionOf } from '../../../../src/core/org/thread-reply-view';
-import { replyBox, replyOfBox, type ThreadReply } from '../../../../src/core/org/thread-requests';
-import { messageStatus, type MessageStatus5 } from '../../../../src/core/org/thread-status5';
+import { replyBox, replyOfBox, standingAsk, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import type { MessageStatus5 } from '../../../../src/core/org/thread-status5';
 import { hisOpener } from '../../../../src/core/org/thread-view';
-import type { ThreadConversations } from './conversation-status';
+import { replyStatusOf, type ThreadConversations } from './conversation-status';
 import { openerBoxOf } from './request-more-answers';
 import { ownPart } from './request-runs';
 import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
@@ -41,10 +41,9 @@ function saidOn(t: OrgThread, held: ThreadConversations): Said[] {
   return held.requests.flatMap((v) => v.replies.flatMap((r): Said[] => {
     const copy = isOpenerCopy(r);
     if (copy && hisOpener(opener)) return [];
-    const id = r.id ?? (copy ? opener?.id : undefined);
     return [{ r, words: own(copy ? opener?.text ?? r.text : r.text), asked: v.messageIds, under: (copy ? undefined : under.get(`${r.name} ${r.at}`)) ?? v.messageIds[v.messageIds.length - 1] ?? OPENER,
       ...(v.no !== undefined && !copy ? { name: { id: replyBox({ req: v.no, ...(v.node ? { node: v.node } : {}), name: r.name }), at: r.at, words: r.text } } : {}),
-      status: held.of?.status5.messages[id ?? ''] ?? messageStatus({ author: 'node', kind: r.kind, acted: !!r.acted }, 0) }];
+      status: replyStatusOf(held.of ?? t, r, standingAsk(v.replies, t) === r) }];
   }));
 }
 
