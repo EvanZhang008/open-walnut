@@ -614,6 +614,41 @@ describe('the chat-current budgets', () => {
       expect(rows('current')).toEqual([expect.objectContaining({ currentMs: 9_040, held: true, heldShort: true, failedReads: 1 })]);
     });
 
+    it('its host never says: no slow open of anyone, whether he stays or leaves, and the row says why and when it was drawn', async () => {
+      const said = { excluded: 'held-unanswered', counted: [], held: true, heldDrawnMs: 340, failedReads: 2 };
+      const stays = heldOpen('held-silent');
+      stays.h.paint(800); stays.ask.asked('failed'); stays.ask.asked('failed');
+      stays.h.paint(120_000); await vi.advanceTimersByTimeAsync(120_000);
+      expect(rows('not current')).toEqual([expect.objectContaining({ ...said, outcome: 'read-failed' })]);
+      const leaves = heldOpen('held-silent-left');
+      leaves.h.paint(800); leaves.ask.asked('failed'); leaves.ask.asked('failed');
+      leaves.h.paint(40_000); leaves.stop(); await Promise.resolve();
+      expect(rows('left')).toEqual([expect.objectContaining(said)]);
+      for (const budget of ['chatCurrent', 'chatCurrentMount', 'chatLeft']) expect(samples(budget)).toEqual([]);
+    });
+
+    it('its host said what was missing, then no read brought it: as any open whose reads failed', async () => {
+      const { h, ask } = heldOpen('held-short-silent');
+      h.paint(800); ask.asked('short'); ask.asked('failed');
+      h.paint(120_000); await vi.advanceTimersByTimeAsync(120_000);
+      expect(rows('not current')).toEqual([expect.objectContaining({ outcome: 'read-failed', excluded: 'read-failed', counted: [], heldShort: true, failedReads: 1 })]);
+      expect(samples('chatCurrent')).toEqual([]);
+    });
+
+    it('its rows never drawn: a slow open, though its host says nothing either', async () => {
+      const h = harness();
+      paints.queue = [];
+      beginSessionOpen('held-undrawn', 'home-column');
+      stops.push(observeSessionOpen(h.panel, 'held-undrawn', () => 'claude'));
+      const read = sessionOpenCurrentRecorder('held-undrawn');
+      h.show(); h.paint(100); h.paint(116); h.paint(300);
+      const done = noteSessionReadHeld('held-undrawn');
+      read.held(change, () => {})!.asked('failed');
+      h.paint(120_000); await vi.advanceTimersByTimeAsync(120_000);
+      done();
+      expect(rows('not current')).toEqual([expect.objectContaining({ outcome: 'timeout', counted: ['chatCurrent'] })]);
+    });
+
     it('left while the ask is out: current at its draw, said to be unasked; left once the ask failed or it was short: a left row', async () => {
       const out = heldOpen('held-left');
       out.h.paint(400); out.stop(); await Promise.resolve();

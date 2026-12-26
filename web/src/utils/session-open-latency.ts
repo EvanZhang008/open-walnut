@@ -174,6 +174,9 @@ function notCounted(wait: OpenWait, left = false): string | undefined {
   if (wait.hidden) return 'hidden';
   if (wait.entry.endsWith(':visible')) return 'already-shown';
   if (!wait.seen && wait.attempt.viewportSeen !== true) return 'not-visible';
+  // The rows a server held from before the click were drawn, and its host never said whether they are all:
+  // no one waited for them, and when they were known to be all is not known.
+  if (wait.held?.state === 'failed' && wait.held.readyMs !== undefined) return 'held-unanswered';
   // A chat he left is timed to the leaving: how the page hides it then is no matter.
   if (!left && (wait.attempt.panelHiddenNow ?? wait.attempt.chatHiddenNow)?.() === true) return 'hidden-by-page';
   return undefined;
@@ -453,7 +456,7 @@ function drawnNext(wait: OpenWait, afterCommit?: (then: () => void) => void): vo
 
 /** What the host said after a held page was shown. Every call after the open's end does nothing. */
 export interface HeldPageAsk {
-  /** The host's answer to the ask: nothing new, something it lacked (`filled` follows), or none. */
+  /** The host's answer to the ask: nothing new, something it lacked (`filled` follows), or none (`failed`: of a read after it too). */
   asked(answer: 'same' | 'short' | 'failed'): void;
   /** A read that reached the host after `short` or `failed`; `changed`: it changed the rows shown. */
   read(changed: boolean, afterCommit?: (then: () => void) => void): void;
@@ -469,10 +472,10 @@ function heldPageOf(wait: OpenWait): HeldPageAsk {
   const short = () => { held.state = 'short'; held.short = true; held.readyMs = wait.drawnMs = wait.settledMs = undefined; };
   return {
     asked(answer) {
-      if (wait.done || held.state !== 'asking') return;
-      if (answer === 'same') same('same');
-      else if (answer === 'short') short();
-      else { held.state = 'failed'; wait.failed = { outcome: 'stale', reads: (wait.failed?.reads ?? 0) + 1 }; }
+      if (wait.done) return;
+      if (answer === 'failed') wait.failed = { outcome: 'stale', reads: (wait.failed?.reads ?? 0) + 1 };
+      if (held.state !== 'asking') return;
+      if (answer === 'same') same('same'); else if (answer === 'short') short(); else held.state = 'failed';
     },
     read(changed, afterCommit) {
       if (wait.done || (held.state !== 'short' && held.state !== 'failed')) return;
@@ -495,7 +498,8 @@ function endUnasked(wait: OpenWait): boolean {
 function heldFields(wait: OpenWait): Record<string, unknown> {
   const { held } = wait;
   if (!held) return {};
-  return { held: true, ...(held.short ? { heldShort: true, heldLandedMs: held.landedMs } : {}), ...(held.state === 'unasked' || held.state === 'asking' ? { heldUnasked: true } : {}) };
+  return { held: true, ...(held.short ? { heldShort: true, heldLandedMs: held.landedMs } : {}), ...(held.state === 'unasked' || held.state === 'asking' ? { heldUnasked: true } : {}),
+    ...(held.state === 'failed' && held.readyMs !== undefined ? { heldDrawnMs: held.readyMs } : {}) };
 }
 
 /** What the open's full read changed on screen: rows shown before and after, and how many of
@@ -634,7 +638,9 @@ function watchFrames(sessionId: string, attempt: OpenAttempt): void {
  */
 function endUnreached(wait: OpenWait): void {
   if (endUnasked(wait)) return;
-  const readFailed = wait.failed !== undefined && wait.landedMs === undefined && !readsOnTheirWay(wait.sessionId);
+  // A held page's rows landed, but what they lacked did not (`short`), or its host said nothing (`failed`).
+  const open = wait.landedMs === undefined || wait.held?.state === 'short' || wait.held?.state === 'failed';
+  const readFailed = wait.failed !== undefined && open && !readsOnTheirWay(wait.sessionId);
   const excluded = notCounted(wait) ?? (readFailed ? 'read-failed' : !wait.bound && !wait.takesNextLanding ? 'no-read' : undefined);
   endWait(wait, 'not current', CURRENT_WAIT_MS, { outcome: readFailed ? 'read-failed' : 'timeout' },
     [[isPersonsOpen(wait.entry) ? 'chatCurrent' : 'chatCurrentMount', CURRENT_WAIT_MS]], excluded);

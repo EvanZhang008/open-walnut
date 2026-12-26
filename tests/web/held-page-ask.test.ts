@@ -117,6 +117,12 @@ describe('an open answered from a held page', () => {
     await wait(2_000)
     expect(shown).toEqual(['u-1', 'a-1', 'u-2', 'a-2'])
     expect(fake.line).toEqual(['held', 'short', 'read changed'])
+    // Both of the host itself: what another window read moments before may lack what was just said.
+    expect(deltas().map((a) => a.fromHost)).toEqual([true, true])
+    await act(async () => { root.render(createElement(Chat, { sid: 's-1', version: 1 })) })
+    await wait(100)
+    expect(deltas()).toHaveLength(3)
+    expect(deltas()[2]!.fromHost, 'a turn\'s end after it reads as ever').toBeUndefined()
   })
 
   it('a row still open when it was held, answered again: the same words draw nothing, others are shown', async () => {
@@ -175,6 +181,22 @@ describe('an open answered from a held page', () => {
     expect(fake.asks.at(-1)).toMatchObject({ sid: 's-2', heldOk: true })
   })
 
+  it('after a short page, a chat left and come back to begins as any open', async () => {
+    const more = () => ({ messages: [row('u-2'), row('a-2')], cursor: 4, delta: true })
+    fake.news = [more, more]
+    await open()
+    await wait(2_000)
+    expect(shown).toHaveLength(4)
+    fake.open.held = false
+    await open('s-2', 1)
+    Object.assign(fake, { asks: [], cached: { messages: [row('u-1'), row('a-1')], msgCount: 2 } })
+    await act(async () => { root.render(createElement(Chat, { sid: 's-1', version: 1 })) })
+    await act(async () => { root.render(createElement(Chat, { sid: 's-1', version: 0 })) })
+    await wait(100)
+    expect(fake.asks.length).toBeGreaterThan(0)
+    expect(fake.asks.every((a) => a.since === undefined)).toBe(true)
+  })
+
   it('a host that does not answer: read on as at a turn\'s end, which says the chat may be old', async () => {
     const refused = () => { throw Object.assign(new Error('the host does not answer'), { status: 503 }) }
     ;(window as unknown as { __staleBannerGraceMs?: number }).__staleBannerGraceMs = 0
@@ -187,12 +209,13 @@ describe('an open answered from a held page', () => {
       expect(deltas()).toHaveLength(2)
       expect(shown).toEqual(['u-1', 'a-1'])
       expect(stale).toBeTruthy()
-      expect(fake.line).toEqual(['held', 'failed'])
+      expect(fake.line).toEqual(['held', 'failed', 'failed'])
+      expect(deltas().map((a) => a.fromHost)).toEqual([true, true])
       // The banner's own retry reads whole, from the host: told as the read that reached it.
       fake.down = false
       await wait(12_000)
       expect(stale).toBe(null)
-      expect(fake.line).toEqual(['held', 'failed', 'read same'])
+      expect(fake.line).toEqual(['held', 'failed', 'failed', 'read same'])
       expect(fake.asks.at(-1)!.heldOk).toBeUndefined()
     }
   })

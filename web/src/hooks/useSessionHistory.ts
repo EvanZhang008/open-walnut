@@ -321,6 +321,9 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   /** The open's line while it waits for what its host says after a held page: told by the read that reaches the host. */
   const heldPageRef = useRef<HeldPageAsk | null>(null);
   const heldPageRead = (changed: boolean) => { heldPageRef.current?.read(changed, afterRowsCommit); heldPageRef.current = null; };
+  /** Set from the question after a held page to a delta its host answered: each delta between is asked of the host
+   *  itself, as another window's answer of moments ago may lack what the host just said. */
+  const askHostRef = useRef(false);
   // Lazy tail load: how many messages exist BEFORE messages[0] at the source
   // (`?tail=` slice). cursor space includes them; planDeltaMerge gets this as
   // baseOffset so its length guard still adds up.
@@ -506,6 +509,10 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       // session's cursor and anchor (tests/web/turn-end-read-hook.test.ts).
       cursorRef.current = 0;
       cursorKnownRef.current = false;
+      // Nor does a chat left keep its count: back on it, its load is a first one (one of this chat is not
+      // dropped here, which would run this load twice).
+      setHeldDeltaRuns((r) => (r.sid === null || r.sid === sessionId ? r : { sid: null, n: 0 }));
+      askHostRef.current = false;
       // Once per session, never again when an offscreen column comes back into
       // view: what it already showed must not leave the screen while it re-checks.
       setFirstCheckPending(true);
@@ -570,7 +577,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             // A stale rebuild would replace a fresher local view with the
             // server's old parse AND corrupt the cursor: skip it, the next
             // healthy turn retries the rebuild.
-            if (full.stale) { setStale(full.staleReason ?? 'live read failed'); return; }
+            if (full.stale) { heldPageRef.current?.asked('failed'); setStale(full.staleReason ?? 'live read failed'); return; }
             setStale(null);
             const heldLen = messagesRef.current.length;
             const before = messagesRef.current;
@@ -595,7 +602,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
               gaps: folded.gaps,
             });
           })
-          .catch(() => { if (!cancelled) setLoadingFrom(null); /* keep current view; next turn retries */ })
+          .catch(() => { if (!cancelled) { heldPageRef.current?.asked('failed'); setLoadingFrom(null); } /* keep current view; next turn retries */ })
           .finally(() => { if (!cancelled) setFirstCheckPending(false); });
       };
       // The held rows' thread lines, only when a turn's write asked for them (useTurnWroteRefresh.ts).
@@ -613,10 +620,13 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
         // — but must not be SHORTER than what we hold either (refreshTail).
         tail: refreshTail(messagesRef.current.length),
         signal: controller.signal,
+        ...(askHostRef.current ? { fromHost: true } : {}),
       })
         .then((result) => {
           result = keptOverUnread(result);
           if (cancelled) return;
+          if (!result.stale) askHostRef.current = false;
+          else if (!result.loading) heldPageRef.current?.asked('failed');
           endP2(`+${result.messages.length} msgs (delta=${result.delta})`);
           // A fetch that SUCCEEDED clears any previous failure. Without this the
           // error was only reset on session switch / version bump, so a single
@@ -712,6 +722,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             rebuildFull();
             return;
           }
+          heldPageRef.current?.asked('failed');
           if (timedOut || (typeof status === 'number' && status >= 500)) {
             setStale(timedOut ? 'history read timed out' : (e.message || 'live read failed'));
           } else setError(e.message);
@@ -760,8 +771,9 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           ask?.asked(same ? 'same' : now.stale ? 'failed' : 'short');
           if (same) return;
           if (!now.stale) log.info('session-open', 'held page was short', { sessionId, rows: now.messages.length, revised: now.revisedMessages?.length ?? 0, delta: !!now.delta });
+          askHostRef.current = true;
           runHeldDelta();
-        }).catch(() => { if (!cancelled) { ask?.asked('failed'); runHeldDelta(); } });
+        }).catch(() => { if (!cancelled) { ask?.asked('failed'); askHostRef.current = true; runHeldDelta(); } });
       }, HELD_ASK_AFTER_MS);
     };
     const dropRecorders = () => { for (const r of recorders) r.drop(); heldPageRef.current?.drop(); };
