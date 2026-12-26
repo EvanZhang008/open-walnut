@@ -86,4 +86,6 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   { on: '2026-12-26', wording: ['ed92ff2dc982', '76d251f6edfb'] },
   { on: '2026-12-26', wording: ['78cf4dda1c5c', '76d251f6edfb'] },
   { on: '2026-12-26', wording: ['86af5c4aa3ad', 'ac1a79e84d01'] },
+  // thread-rules.ts: each block of a card in one message is filed by its own line.
+  { on: '2026-12-26', meaning: 'd0f5d315e1e5', why: 'answers to two of his questions were joined into one, under neither' },
 ];

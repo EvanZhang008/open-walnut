@@ -275,6 +275,7 @@ ccfbe41021c8 Nor does it end a turn with work left: do what waits on nothing now
 cdfe5d698069 No approval chains, no ceremony.
 ce17af0a4a51 - What you must not lose goes in your task directory, `$WALNUT_TASK_DIR`: drafts, plans, notes, clones, worktrees, unmerged commits, evidence.
 cfa00ef46f2e For "how is it going" read org_get (one line per project); for detail, coordination or short evidence, talk to that project's contact with org_send (it makes the lead on first contact and starts or messages it).
+d0f5d315e1e5 Answers to two of his requests on one card: two such blocks, each with its own line.
 d21eb400d788 - The task you hand the work to, never you, has the most context, so it decides and finishes the work: plan to commit, and deploy where the repo says done means deployed.
 d334adab8373 The user's inbox is only for what needs them: send a letter (human_inbox_send) when you are blocked on their decision, something needs their review, or they asked for one (a digest, a report, "tell me when").
 d4edb3cbdba1 A compaction's summary copies your note's User Request word for word and writes each cut you made as your own call they have not agreed to, else it reads as the goal later.

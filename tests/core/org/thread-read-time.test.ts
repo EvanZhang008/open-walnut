@@ -139,7 +139,12 @@ describe('reading time', () => {
     // thread-chat-answers.ts: an answer he read in the chat, filed by hand: his message holds the read time its reply holds.
     const chat = fs.readFileSync('src/core/org/thread-chat-answers.ts', 'utf8');
     expect(chat.match(/.*\breadAt:\s[^,}]+/g)?.map((w) => w.trim())).toEqual([expect.stringMatching(/marks && isRaw\(put\.acted\) \? \{ readAt: put\.acted\.at$/)]);
-    const reviewed = new Set(['threads-model.ts', 'thread-answer-ack.ts', 'thread-ack-undo.ts', 'thread-one-of-two.ts', 'thread-chat-answers.ts']);
+    // thread-requests-replies.ts placedUnder: a reply put under the message it answers, by hand: the time he read its words goes with their copy, never over a time that message has.
+    const placed = fs.readFileSync('src/core/org/thread-requests-replies.ts', 'utf8');
+    expect(placed.match(/.*\breadAt:\s[^,}]+/g)?.map((w) => w.trim())).toEqual([expect.stringMatching(/slot\.readAt && !e\.msgs\[i\]!\.readAt \? \{ readAt: slot\.readAt$/)]);
+    // thread-placed-list.ts: leaves the read time out of what it compares before and after that move, and writes none.
+    expect(fs.readFileSync('src/core/org/thread-placed-list.ts', 'utf8').match(/\breadAt:\s[^,}]+/g)).toEqual(['readAt: _r']);
+    const reviewed = new Set(['threads-model.ts', 'thread-answer-ack.ts', 'thread-ack-undo.ts', 'thread-one-of-two.ts', 'thread-chat-answers.ts', 'thread-requests-replies.ts', 'thread-placed-list.ts']);
     for (const other of fs.readdirSync('src/core/org').filter((f) => f.endsWith('.ts') && !reviewed.has(f))) {
       const text = fs.readFileSync(`src/core/org/${other}`, 'utf8');
       expect(/\breadAt:\s/.test(text), `${other} writes a thread read mark`).toBe(false);
