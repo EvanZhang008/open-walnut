@@ -14,7 +14,7 @@
   cursor: pointer; padding: 2px 6px; border-radius: var(--radius-full);
 }
 .xfer-close:hover { background: var(--bg-hover); color: var(--fg); }
-.xfer-intro { margin-top: 4px; font-size: var(--font-size-md); color: var(--fg-muted); }
+.xfer-intro { margin-top: 4px; } /* its look is the family's (wn-dialog-lede) */
 .xfer-body { margin-top: 12px; overflow-y: auto; min-height: 0; padding-right: 2px; }
 .xfer-fields { border: none; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .xfer-fields:disabled { opacity: var(--off-fade); }

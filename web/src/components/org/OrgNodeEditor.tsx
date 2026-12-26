@@ -139,8 +139,8 @@ export function OrgNodeEditor({ mode, onClose, onBusy, onDone }: Props) {
     <div className="oc-confirm-layer">
       <form className="oc-confirm oc-form wn-dialog" role="dialog" aria-modal="true" aria-label={title} data-testid="org-node-editor" onKeyDown={onFormKey} onSubmit={(e) => { e.preventDefault(); gate.send(); }}>
         <h3 className="app-modal-title oc-confirm-title">{title}</h3>
-        {mode.kind === 'new-vp' && <p className="oc-form-hint">A VP with no project yet: drag projects onto it once it is made.</p>}
-        {mode.kind === 'new-project' && <p className="oc-form-hint">A project comes with its own VP. Drag it under another VP whenever you like.</p>}
+        {mode.kind === 'new-vp' && <p className="oc-form-lede wn-dialog-lede">A VP with no project yet: drag projects onto it once it is made.</p>}
+        {mode.kind === 'new-project' && <p className="oc-form-lede wn-dialog-lede">A project comes with its own VP. Drag it under another VP whenever you like.</p>}
         {needsName && (
           <label className="oc-field">
             <span>{mode.kind === 'new-project' ? 'Project' : 'Name'}</span>

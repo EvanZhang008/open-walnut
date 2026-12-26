@@ -207,6 +207,7 @@
 .topic-error { margin: 6px 0 0; color: var(--error); font-size: var(--font-size-sm); }
 .app-modal.topic-dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; box-sizing: border-box; }
 .topic-dialog .topic-muted:first-of-type { margin-top: 6px; }
+.topic-dialog-lede { margin: 6px 0 0; } /* its look is the family's (wn-dialog-lede) */
 .topic-field-label { display: block; margin-top: 14px; font-size: var(--font-size-sm); font-weight: 600; color: var(--fg-muted); }
 .topic-field-label + .app-modal-input, .topic-field-label + .mic-field .app-modal-input { margin-top: 4px; }
 .topic-first-text { resize: vertical; font-family: inherit; min-height: 64px; }

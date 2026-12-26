@@ -264,12 +264,12 @@
 .project-scripts-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   position: sticky; top: -20px; z-index: 2;
-  margin: -20px var(--dialog-bleed) 0; padding: 20px var(--dialog-inset) 8px;
+  margin: -20px var(--dialog-bleed) 0; padding: 20px var(--dialog-inset) 4px;
   background: inherit; border-radius: var(--radius-md) var(--radius-md) 0 0;
 }
 /* The header rule (header-fit.css): the close keeps its size; the title cuts last. */
 .project-scripts-head > .session-panel-close { flex: none; }
-.project-scripts-lede { margin-top: 6px; font-size: var(--font-size-md); color: var(--fg-secondary); line-height: 1.5; }
+.project-scripts-lede { margin-top: 0; } /* its look is the family's (wn-dialog-lede); it starts as far under the title as the transfer dialog's */
 .project-scripts-list { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
 .project-scripts-row {
   display: flex;

@@ -95,7 +95,7 @@ export function NewTopicDialog({ initial, onClose, onMade }: {
       <div className={`app-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} role="dialog" aria-modal="true" aria-label="New topic" data-testid="topic-new-dialog" onMouseDown={onClose}>
         <div className="app-modal topic-dialog wn-dialog" onMouseDown={(e) => e.stopPropagation()}>
           <div className="app-modal-title">New topic</div>
-          <p className="topic-muted">A group chat of tasks, VPs and people. A message wakes the members it names with @, or everyone when it names no one.</p>
+          <p className="topic-dialog-lede wn-dialog-lede">A group chat of tasks, VPs and people. A message wakes the members it names with @, or everyone when it names no one.</p>
           <label className="topic-field-label" htmlFor="topic-new-title">Title</label>
           <MicInput
             id="topic-new-title"

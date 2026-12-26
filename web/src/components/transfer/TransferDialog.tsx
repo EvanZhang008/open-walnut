@@ -220,7 +220,7 @@ export function TransferDialog({ options, loadError, form, busy, error, onChange
           <div className="app-modal-title" data-fit-title="">Transfer to another harness or host</div>
           <button type="button" className="btn btn-icon wn-dialog-close" onClick={onClose} aria-label="Close">{ICON_CLOSE}</button>
         </div>
-        <div className="xfer-intro">
+        <div className="xfer-intro wn-dialog-lede">
           Same task, same conversation: only where and how it runs changes.{options?.source ? ` ${sourceLine(options)}.` : ''}
         </div>
         <div className="xfer-body">{body}</div>

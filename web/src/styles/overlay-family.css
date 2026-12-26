@@ -341,6 +341,15 @@ html .wn-dialog-close {
   flex: none;
 }
 
+/* The sentence under a dialog's title that says what the dialog is for: the look of a confirm's
+   message (.app-modal-message, globals.css). The class sets its type and colour; a dialog's own
+   class keeps only where it stands. Guard: tests/web/dialog-lede-guard.test.ts. */
+.wn-dialog-lede {
+  font-size: var(--font-size-md);
+  line-height: 1.5;
+  color: var(--fg-secondary);
+}
+
 html .wn-dialog-foot {
   display: flex;
   justify-content: flex-end;

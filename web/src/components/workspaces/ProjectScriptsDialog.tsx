@@ -283,7 +283,7 @@ export function ProjectScriptsDialog({ project, cwd, host, onClose, onSaved }: {
           <div className="app-modal-title" data-fit-title="">Scripts · {project}</div>
           <button className="btn btn-icon wn-dialog-close" onClick={onClose} title="Close (Esc)" aria-label="Close">{ICON_CLOSE}</button>
         </div>
-        <div className="project-scripts-lede">
+        <div className="project-scripts-lede wn-dialog-lede">
           Commands for this project's workspaces: a setup script runs by itself in every new isolated
           workspace, and a teardown script when its task completes.
         </div>

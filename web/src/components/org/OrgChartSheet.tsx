@@ -313,7 +313,7 @@ export function OrgChartSheet({ main, rows, routers = [], tasks, onClose, onPick
         <header className="org-sheet-head wn-dialog-head" data-fit-header="" data-fit-top="">
           <div className="org-sheet-intro">
             <h2 className="pane-title org-sheet-title" data-fit-title="">Org chart</h2>
-            <p className="org-sheet-hint">Drag a project onto another VP to put it under that VP. Nothing changes until you confirm.</p>
+            <p className="org-sheet-hint wn-dialog-lede">Drag a project onto another VP to put it under that VP. Nothing changes until you confirm.</p>
           </div>
           <button type="button" className="btn btn-icon wn-dialog-close" onClick={onClose} aria-label="Close the org chart" title="Close">{ICON_CLOSE}</button>
         </header>
