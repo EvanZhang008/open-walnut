@@ -31,10 +31,11 @@ function withReplies(t: OrgThread, each: (r: ThreadReply, name: string | undefin
   return opener === t.opener && messages.every((m, i) => m === t.messages[i]) ? t : { ...t, ...(opener ? { opener } : {}), messages };
 }
 
-/** `t`, just closed by an agent, with what he had not read handled by that close. Refused with an answer of his in it: what stood there was asked before the write (thread-node-close.ts), so this one came with it. */
+/** `t`, just closed by an agent, with what he had not read handled by that close. Refused with an answer of his in it, reason or none: what stood there was asked before the write (thread-owed.ts), so this one came with it. */
 function handled(t: OrgThread): OrgThread {
   const closed = t.closed!, at = closed.at;
-  const refused = closed.why && !closed.onHisWord ? unreadRefusal(t, 'closed', true) : null;
+  // On words of his that ask for it, or with words its line calls nothing for him (thread-done-kind.ts), it stands.
+  const refused = closed.quoted || t.doneAt === at ? null : unreadRefusal(t, 'closed', true);
   if (refused) throw new ThreadError(refused.code, refused.status, refused.message);
   const says = status5Of(t as unknown as Status5Thread, Date.parse(at)).messages;
   const unread: string[] = [];

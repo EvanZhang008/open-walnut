@@ -21,6 +21,9 @@ import { closedKept, ThreadError, type OrgThread, type ThreadsFile } from '../..
 import { withCloseHandled } from '../../../src/core/org/thread-close-handled.js'
 import { forgetNodeCloses, setNodeCloses } from '../../../src/core/org/thread-node-close.js'
 import { staleCardsOf } from '../../../src/core/org/organize/stale.action.js'
+import { ackHoldsResult } from '../../../src/core/org/thread-known.js'
+import { ackKnown } from '../../../src/core/org/thread-ack.js'
+import { patchForLine } from '../../../src/core/sessions/status-threads.js'
 import { completeClosedThread } from '../../../src/core/org/thread-complete-close.js'
 import type { ThreadReply } from '../../../src/core/org/thread-requests.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
@@ -137,6 +140,38 @@ describe.each([['files', false], ['the database', true]] as const)('an agent clo
     expect([(await read(id)).closed, replies(await read(id)).length]).toEqual([undefined, 1])
     await store.patchThread(NODE, id, { close: 'acked', close_why: WHY }, by())
     expect((await read(id)).closed).toMatchObject({ why: WHY })
+  })
+
+  it.each([['with no reason', {}], ['with a reason', { close_why: WHY }], ['dropped', { close: 'dropped' }]] as const)('a card he acknowledged is not closed over a new answer in the same call, %s; without the words it closes', async (_how, more) => {
+    const { thread: { id } } = await store.fileThreadMessage(NODE, { text: 'How is the pump?', via: 'threads', at: new Date(Date.now() - 60_000).toISOString() })
+    await store.patchThread(NODE, id, { state: 'answered', reply: FIRST }, by())
+    await store.patchThread(NODE, id, { state: 'working' }, by())
+    await store.patchThread(NODE, id, { ack_replies: [{ req: (await read(id)).messages[0]!.req!, name: replies(await read(id))[0]!.name }] } as never, 'human')
+    // The whole card acknowledged, held open by a task of it at work.
+    await store.writeThreadsFor(NODE, (cur) => ({ out: null, file: ackKnown(cur, id, new Date().toISOString()).file }))
+    await store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, ackedResult: true } : t)) } }))
+    expect([(await read(id)).closed, ackHoldsResult(await read(id) as never)]).toEqual([undefined, true])
+    for (const who of [by(), 'task:node-shed']) await expect(store.patchThread(NODE, id, { close: 'acked', reply: LAST, ...more } as never, who as never)).rejects.toMatchObject({ code: 'no_answer' })
+    expect([(await read(id)).closed, replies(await read(id)).length]).toEqual([undefined, 1])
+    await store.patchThread(NODE, id, { close: 'acked', ...more } as never, by())
+    expect((await read(id)).closed).toBeTruthy()
+  })
+
+  it('a done line with words closes the card the task opened, and the other line of that turn is stored with it', async () => {
+    const own = await twoNews(), later = (sec: number) => new Date(Date.now() - sec * 1000).toISOString()
+    const { message } = await store.fileThreadMessage(NODE, { text: 'Is the joint tight?', via: 'threads', at: later(50), threadId: own })
+    await store.setThreadAnswers(NODE, new Map([[message.id, { text: 'Tight, no drop in an hour.', at: later(40) }]]))
+    await store.patchThread(NODE, own, { state: 'working' }, by())
+    const t = await read(own)
+    await store.patchThread(NODE, own, { ack_replies: t.messages.flatMap((m) => (m.replies ?? []).map((r) => ({ req: m.req!, name: r.name }))) } as never, 'human')
+    // Ten minutes ago, all of it: he had the time to read it before he wrote.
+    await store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((x) => (x.id !== own ? x : JSON.parse(JSON.stringify(x).replace(/"\d{4}-\d\d-\d\dT[\d:.]+Z"/g, (iso) => JSON.stringify(new Date(Date.parse(JSON.parse(iso)) - 600_000).toISOString()))))) } }))
+    await store.fileThreadMessage(NODE, { text: 'Ok, thanks.', via: 'threads', at: later(5), threadId: own })
+    const { thread: { id: other } } = await store.fileThreadMessage(NODE, { text: 'How is the pump?', via: 'threads', at: later(2) })
+    const done = patchForLine(await read(own), { id: own, title: 'Greenhouse hose', state: 'done', progress: LAST })
+    expect(done).toMatchObject({ close: 'dropped', reply: LAST })
+    await store.writeOwnThreads(NODE, () => ({ writes: [{ id: own, patch: done, line: true }, { id: other, patch: { state: 'answered', reply: FIRST }, line: true }], opens: [] }) as never, by())
+    expect([(await read(own)).closed?.how, (await read(other)).reply]).toEqual(['dropped', FIRST])
   })
 
   it('a first post he never read, and one he read before', async () => {

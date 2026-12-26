@@ -159,7 +159,7 @@ describe('the write each line makes', () => {
   // His own request is marked done, not closed: he sees it with its answer for a day (thread-done-kind.ts).
   it('done closes a subject the task opened, and answers his own request, marked done', () => {
     const own = { ...base, state: 'working' as const, opener: { text: 'Fence work started.', at: base.createdAt, from: 'node' as const, by: 'task:t1' as const } }
-    expect(patchForLine(own, { id: base.id, title: base.title, state: 'done', progress: 'The fence is up.' })).toEqual({ close: 'dropped', reply: 'The fence is up.' })
+    expect(patchForLine(own, { id: base.id, title: base.title, state: 'done', progress: 'The fence is up.' })).toEqual({ close: 'dropped', reply: 'The fence is up.', line_done: true })
     expect(patchForLine({ ...base, state: 'working' }, { id: base.id, title: base.title, state: 'done', progress: 'The fence is up.' })).toEqual({ state: 'answered', reply: 'The fence is up.', line_done: true })
   })
   // 2026-11-22: a task set its thread pending four times while its land sat in the queue; each

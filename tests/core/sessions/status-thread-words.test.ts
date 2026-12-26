@@ -40,7 +40,7 @@ describe('a line\'s words', () => {
     const { f, id } = asked()
     for (const progress of WORDS) {
       const close = planThreadWrites(f, [{ id, title: 'x', state: 'done', progress }], [], { seen: [{ id }] }).writes.find((w) => w.patch.close)
-      expect(close?.patch, progress).toEqual({ close: 'acked', reply: progress })
+      expect(close?.patch, progress).toEqual({ close: 'acked', reply: progress, line_done: true })
       expect(planThreadWrites(emptyThreads('lead-1'), [], [{ title: 'Spring seed order', state: 'working', progress }]).opens[0].text).toBe(progress)
     }
   })

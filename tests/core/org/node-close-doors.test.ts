@@ -70,7 +70,7 @@ const DIRECT_DOORS: Record<string, { n: number; what: string }> = {
 
 /** Each write that asks updateThread for a close, and what it rests on. `rule`: a node's own close, which must apply the finished-close rule there. */
 const PATCH_DOORS: Record<string, { n: number; what: string; rule?: RegExp }> = {
-  'src/core/sessions/status-thread-line.ts': { n: 3, what: 'a reply\'s card line done, not a finished close, as on main: his Acknowledge covering it, a thread the node opened, his reaction to the answer (each held to his reaction by the seen check)' },
+  'src/core/sessions/status-thread-line.ts': { n: 2, what: 'a reply\'s card line done, not a finished close, as on main: his Acknowledge covering it, a thread the node opened, his reaction to the answer (each held to his reaction by the seen check)' },
   'src/core/org/threads-store.ts': { n: 3, what: 'his Acknowledge of the last entry, by its box or by the names of its replies, and a place: closed after his Acknowledge (each rests on his act)' },
   'src/core/org/reply-card-decision.ts': { n: 1, what: 'his own decision on the card, quoted as user_words' },
   'src/core/org/card-line-below.ts': { n: 1, what: 'a card line on a thread another node holds closing it on his own words, quoted as user_words (any task writes any thread)' },

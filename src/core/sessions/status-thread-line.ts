@@ -177,6 +177,10 @@ function doneNothingToSee(t: OrgThread, reply: string | undefined, taskId: strin
 
 const none = (why: LineUnwrittenReason): LinePlan => ({ patch: null, why });
 const wrote = (patch: ThreadPatch): LinePlan => ({ patch, why: 'written' });
+/** The close a done line makes, the one shape of it: its words are nothing for him by the line's own word, or the close would be refused over them (thread-close-handled.ts), and every other line of the turn with it. */
+function closes(close: 'acked' | 'dropped', reply: string | undefined, more: Pick<ThreadPatch, 'state'> = {}): LinePlan {
+  return wrote({ close, ...more, ...(reply ? { reply, line_done: true } : {}) });
+}
 
 function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string, settled = false): LinePlan {
   // A thread waiting on him takes a line as any other (2026-12-21: the node moves its card as it sees fit).
@@ -190,10 +194,10 @@ function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string, settle
   // words on the closed card; any other line writes nothing (real news is the node's thread_update), but the words of
   // the chat reply itself, when the card does not say them yet: they are the node's own as that call's are (lineMay).
   const tells = line.state !== 'done' && !!line.part && newWords(t, reply);
-  if (ackHoldsResult(t) && !tells) return line.state === 'done' ? wrote({ close: 'acked', ...(reply ? { reply } : {}) }) : none('acked');
+  if (ackHoldsResult(t) && !tells) return line.state === 'done' ? closes('acked', reply) : none('acked');
   if (line.state === 'done') {
     // A subject the task opened itself ends closed; his own request is answered, and he closes it.
-    if (nodeOpened(t)) return wrote({ close: 'dropped', ...(reply ? { reply } : {}) });
+    if (nodeOpened(t)) return closes('dropped', reply);
     const own = line.part ? { patch: { reply } as Pick<ThreadPatch, 'reply' | 'words_over'> } : lineSummary(t, reply, settled);
     const card = 'same' in own ? t.reply : own.patch.reply;
     // It is the finished kind, nothing for him to review (org/thread-done-kind.ts),
@@ -437,7 +441,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     const reacted = reactedOnItsCard(t);
     const own = !t.closed && line.state === 'done' && !ackHoldsResult(t) && (seen.has(t.id) || reacted) && !wroteSinceQuestion(file, line.hisAt) && (t.state === 'answered' || reacted) && !nodeOpened(t);
     const words = line.progress || undefined;
-    const planned: LinePlan = own ? wrote({ close: 'acked', ...(t.state !== 'answered' ? { state: 'answered' as const } : {}), ...(words ? { reply: words } : {}) }) : lineOutcome(t, line, file.taskId);
+    const planned: LinePlan = own ? closes('acked', words, t.state !== 'answered' ? { state: 'answered' } : {}) : lineOutcome(t, line, file.taskId);
     const plan = readablePlan(t, line, replyIsCard ? withReplyMarks(t, line, planned) : planned);
     if (plan === 'nothing_to_read') { outcomes.push({ id: t.id, why: 'nothing_to_read', news: true }); continue; }
     if (!plan.patch) {
