@@ -250,7 +250,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await write(id, 'Start at the low branches, and mind the nest')
       const box = await fromReply(id, one)
       const title = (t: Awaited<ReturnType<typeof read>>, said: object) => withRequestWords(t, said as never, () => true, () => requestHomes([t]))
-      const titles = (t: object) => [...new Set([...requestHeads(t as never).values()].map((h) => h.title))]
+      const titles = (t: object) => [...new Set([...requestHeads(t as never).values()].flatMap((h) => h.title ?? []))]
       const NEW = { request: 'new', requestTitle: 'When the plums come' }
       // His newest words are part of the first Request: "new" names none there, its own number does.
       const answered = await read(id), kept = title(answered, NEW)
