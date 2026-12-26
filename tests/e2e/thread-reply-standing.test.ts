@@ -17,6 +17,7 @@ import { WALNUT_HOME } from '../../src/constants.js';
 import { startServer, stopServer } from '../../src/web/server.js';
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js';
 import { createSessionRecord } from '../../src/core/session-tracker.js';
+import { settleUserStatusSync, stopUserStatusSync } from '../../src/core/user-status-sync.js';
 import { executeOp } from '../../src/ops/index.js';
 import { fileThreadMessage, mergeThread, readThreads } from '../../src/core/org/threads-store.js';
 import { hisLastUnanswered } from '../../src/core/org/thread-reply-standing.js';
@@ -51,6 +52,9 @@ async function shownOnRoute(lead: Lead, id: string): Promise<boolean | undefined
 beforeAll(async () => {
   _resetOrgEnabledForTesting(true);
   server = await startServer({ port: 0, dev: true });
+  // The status written by hand below must outlive the server's own sweep.
+  await settleUserStatusSync();
+  stopUserStatusSync();
   root = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });
 afterAll(async () => { toldLog.stop(); _resetOrgEnabledForTesting(); await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
