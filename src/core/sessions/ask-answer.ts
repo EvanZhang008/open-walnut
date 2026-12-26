@@ -32,7 +32,7 @@ import { isLiveSessionStatus } from '../routines/session-target.js';
 import { briefTeam } from '../user-status.js';
 import { decisionSinceOf, settleCheck, usersWordsLine, verifyUsersWords, type UsersWordsCheck, type UserSaid } from './user-spoke.js';
 import { reportDecision } from '../ask-decision.js';
-import { answerHolds, askAnswerLine, askKey, keptAnswers, type AskAnswer, type SameAskFold } from '../same-ask.js';
+import { answerHolds, answersOf, askAnswerLine, askKey, keptAnswers, type AskAnswer, type SameAskFold } from '../same-ask.js';
 import { awaitsUserDecision } from '../human-inbox/open-decision.js';
 import { openOwed } from '../peers/structured-reply.js';
 import { holdKind, holdNeedsUsersWords, OWED_KIND_UNKNOWN } from './owed-kind.js';
@@ -366,8 +366,9 @@ const oneLine = (s: string, max: number): string => s.replace(/\s+/g, ' ').trim(
  * `told`: it may be told that ask's words, who answered and what (owner-reask.ts foldMayBeTold); else ids alone,
  * with the call that reads the answer, and its own ask in its own words. Pure.
  */
-export function foldAnsweredBody(self: Pick<Task, 'status_report'>, fold: Pick<SameAskFold, 'id' | 'title' | 'ask' | 'matter'>, holder: Pick<Task, 'ask_answered'> | undefined, told: boolean): string {
-  const answer = holder?.ask_answered?.key && holder.ask_answered.key === askKey(fold.ask) ? holder.ask_answered : null;
+export function foldAnsweredBody(self: Pick<Task, 'status_report'>, fold: Pick<SameAskFold, 'id' | 'title' | 'ask' | 'matter'>, holder: Pick<Task, 'ask_answered' | 'asks_answered'> | undefined, told: boolean): string {
+  // Not the newest alone: that task may have had another question answered since.
+  const answer = answersOf(holder).find((a) => a.key === askKey(fold.ask));
   const mine = told ? fold.ask : self.status_report?.ask;
   const read = answer ? `task_get {"id":"${fold.id}","fields":["ask_answered","asks_answered"]}` : `task_history ${fold.id}`;
   return [

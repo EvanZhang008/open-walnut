@@ -40,6 +40,7 @@ import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { readUserAsks } from '../../src/core/sessions/user-asks.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import type { StatusReport } from '../../src/core/user-status.js'
+import { executeOp } from '../../src/ops/index.js'
 import { getQueue, markNextProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
 import { fileThreadMessage } from '../../src/core/org/threads-store.js'
 
@@ -309,6 +310,50 @@ describe('a teammate whose same ask read answered there', () => {
     expect((await getTask(other.id)).asks_withdrawn).toMatchObject([{ via: { id: holder.id }, told: 'next_message' }])
     await userWrites(other.id, 'what is left on the checklist?')
     expect(await queued(other.sid)).toContain(NOTE)
+  })
+
+  /** Two tasks beside each other that ask one thing, the holder's answered, and the one behind it then of another project; `hidden`: the holder is private. */
+  async function apartPair(title: string, ask: string, hidden: boolean) {
+    const [a, b] = [await asking(title, ask), await idleTask(`Jam jars for ${ask.length}`)]
+    await asksAgain(b.id, b.sid, ask)
+    const [holder, other] = (await getTask(a.id)).user_status?.sameAsk ? [b, a] : [a, b]
+    expect((await answer({ to: holder.id, text: 'Only from the east slope.' })).status).toBe(202)
+    await asksAgain(holder.id, holder.sid, ask)
+    await asksAgain(other.id, other.sid, ask)
+    await updateTaskRaw(other.id, { project: 'Quince' } as never, { source: 'test' })
+    if (hidden) await updateTaskRaw(holder.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: new Date().toISOString() } } as never, { source: 'test' })
+    await settle()
+    expect((await getTask(other.id)).user_status?.sameAsk).toMatchObject({ id: holder.id, answered: true })
+    return { holder, other, title: (await getTask(holder.id)).title }
+  }
+  /** The note of the withdrawal alone: another notice (its own task moved) may ride the same message. */
+  const noteIn = async (sid: string): Promise<string> => /<walnut-message [^>]*outcome="answer-withdrawn"[\s\S]*?<\/walnut-message>/.exec(await queued(sid))?.[0] ?? ''
+
+  it.each(['with its next message', 'in its running turn'])('one that may not be told of the holder hears it by ids, with the call that reads it: %s', async (when) => {
+    const now = when === 'in its running turn'
+    const ask = now ? 'Graft the medlar onto the old rootstock before the thaw?' : 'Pick the damsons early this year, or leave them for the birds?'
+    const { holder, other, title } = await apartPair(now ? 'Medlar graft' : 'Damson harvest', ask, true)
+    if (now) { await drain(other.sid); await updateSessionRecord(other.sid, { process_status: 'running' } as never) }
+    const w = await withdraw(holder.id, { reason: 'He wrote that the slope is closed.' })
+    expect(w.json, JSON.stringify(w.json)).toMatchObject({ teammates: [{ id: other.id, told: now ? 'now' : 'next_message' }] })
+    if (!now) await userWrites(other.id, 'how far are you?')
+    const note = await noteIn(other.sid)
+    const read = `task_get {"id":"${holder.id}","fields":["asks_withdrawn"]}`
+    expect(note).toContain(`to the ask of the task ${holder.id}, the same as yours, which you were told was answered there, was taken back (${read} reads it and why).`)
+    for (const words of [title, ask, 'east slope', 'the slope is closed', (await getTask(lead)).title]) expect(note).not.toContain(words)
+    // The call works as written for the session that reads it.
+    const got = await executeOp('task_get', JSON.parse(/task_get (\{.*?\})/.exec(note)![1]!), { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: other.sid, forAgent: 'mcp' })
+    expect(got.ok, JSON.stringify(got)).toBe(true)
+    for (const words of ['east slope', 'the slope is closed']) expect(JSON.stringify(got)).toContain(words)
+  })
+
+  it('one of another project hears it in full where nothing is private', async () => {
+    const ask = 'Swap the cherry nets for the finer mesh this spring?'
+    const { holder, other, title } = await apartPair('Cherry nets', ask, false)
+    await withdraw(holder.id, { reason: 'He wants to see the mesh first.' })
+    await userWrites(other.id, 'how far are you?')
+    const note = await noteIn(other.sid)
+    for (const words of [`"${title}" (${holder.id})`, ask, 'east slope', 'He wants to see the mesh first.']) expect(note).toContain(words)
   })
 })
 

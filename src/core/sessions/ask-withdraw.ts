@@ -64,16 +64,23 @@ export function reportStillAsks(t: Pick<Task, 'phase' | 'status_report'>, answer
   return answerHolds(answer as AskAnswer, r.ask, Date.parse(answer.at));
 }
 
-/** The Walnut note a task hears once. Pure. */
-export function withdrawnNoteBody(w: AskAnswerWithdrawal): string {
+/**
+ * The Walnut note a task hears once. `told`: it may be told the words of the task that held the ask (`via`,
+ * owner-reask.ts foldMayBeTold); else its id alone, with the call that reads them, and none once that task is `gone`. Pure.
+ */
+export function withdrawnNoteBody(w: AskAnswerWithdrawal, o: { told: boolean; gone?: boolean }): string {
   const one = (s: string, n: number) => s.replace(/\s+/g, ' ').trim().slice(0, n);
   const where = w.via
     ? `to the ask of the user that "${one(w.via.title, 80)}" (${w.via.id}) asked, the same as yours, which you were told was answered there`
     : 'to your ask of the user';
   return [
-    `${one(w.byTitle, 80)} took back the answer ${one(w.answeredByTitle, 80)} gave in the user's place (${w.answeredAt.slice(0, 16).replace('T', ' ')} UTC) `
-      + `${where}: "${one(w.ask, 200)}". The answer was: "${one(w.text, 300)}".`,
-    ...(w.reason ? [`Why: ${one(w.reason, 300)}`] : []),
+    ...(w.via && !o.told ? [
+      `The answer given in the user's place to the ask of the task ${w.via.id}${o.gone ? ', which is gone' : ''}, the same as yours, which you were told was answered there, was taken back${o.gone ? '' : ` (task_get {"id":"${w.via.id}","fields":["asks_withdrawn"]} reads it and why)`}.`,
+    ] : [
+      `${one(w.byTitle, 80)} took back the answer ${one(w.answeredByTitle, 80)} gave in the user's place (${w.answeredAt.slice(0, 16).replace('T', ' ')} UTC) `
+        + `${where}: "${one(w.ask, 200)}". The answer was: "${one(w.text, 300)}".`,
+      ...(w.reason ? [`Why: ${one(w.reason, 300)}`] : []),
+    ]),
     'Do not act on that answer any more.',
     w.needsAgain
       ? 'The ask is back on the user\'s Needs you: wait for his own answer. If what you ask has changed, ask it again in your status in its new words.'
@@ -81,9 +88,16 @@ export function withdrawnNoteBody(w: AskAnswerWithdrawal): string {
   ].join('\n');
 }
 
-const noteOf = async (w: AskAnswerWithdrawal): Promise<string> => {
+/** The note for `task`, judged as it is written: one that rides a later message may be hours old. */
+const noteOf = async (task: Task, w: AskAnswerWithdrawal): Promise<string> => {
   const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js');
-  return buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: 'answer-withdrawn', note: 'an answer given in the user\'s place was taken back' }, body: withdrawnNoteBody(w) });
+  let o: { told: boolean; gone?: boolean } = { told: true };
+  if (w.via) {
+    const { id } = w.via;
+    const all = await (await import('../task-manager.js')).taskStoreSnapshot();
+    o = { told: await (await import('./owner-reask.js')).foldMayBeTold(task, { id, ask: w.ask }, all), gone: !all.some((t) => t.id === id) };
+  }
+  return buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: 'answer-withdrawn', note: 'an answer given in the user\'s place was taken back' }, body: withdrawnNoteBody(w, o) });
 };
 
 const sameEntry = (a: AskAnswerWithdrawal, b: AskAnswerWithdrawal) => a.at === b.at && a.key === b.key && a.via?.id === b.via?.id;
@@ -192,7 +206,7 @@ async function tellNow(task: Task, w: AskAnswerWithdrawal, live: SessionRecord |
     const guard = await liveSendGuard(await liveDelivery(live.claudeSessionId));
     const { sendMessageToSession } = await import('../session-message-queue.js');
     const { WAIT_UNTIL_SEND_SOURCE } = await import('../task-wait-until.js');
-    await sendMessageToSession(live.claudeSessionId, await noteOf(w), {
+    await sendMessageToSession(live.claudeSessionId, await noteOf(task, w), {
       source: WAIT_UNTIL_SEND_SOURCE, taskId: task.id, ...guard,
       // Its report no longer asks: it may have acted on the answer, so an idle session hears it now.
       wakeReason: 'an answer it may have acted on was taken back',
@@ -232,7 +246,7 @@ export async function pendingWithdrawnNote(sessionId: string): Promise<{ text: s
     // Answered again since: the newer answer is what it hears, not this.
     await mark('not', stale);
     if (!live.length) return null;
-    const text = (await Promise.all(live.map(noteOf))).join('\n\n');
+    const text = (await Promise.all(live.map((w) => noteOf(task, w)))).join('\n\n');
     return { text, markTold: () => mark('now', live) };
   } catch {
     return null;
