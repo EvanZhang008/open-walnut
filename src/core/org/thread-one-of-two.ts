@@ -3,14 +3,16 @@
  * by the ids of the two (step `one_of_two` of thread-one-shape-run.ts). Writes store one answer once since 2026-12-26
  * (thread-requests-replies.ts storedOnce); this is for what was stored before, and it leaves what that rule leaves: the
  * message under the newest of the requests it answers, naming the others in `for`. (Two of one Request are step
- * `said_once`, which leaves two of different Requests as they are.)
+ * `said_once`, which leaves two of different Requests as they are.) One that corrects an answer stays by the answer it
+ * corrects, also when the other is under a newer request: `replaces` names a reply of its own request alone, so under any
+ * other the wrong answer would read as his current one again.
  *
  * The one that stays keeps its id, name, time and words. It is read as the two were: handled when he pressed on either,
  * else his to read when either was, else as it is. What only the other held of a TL;DR or a writer it takes. Pure.
  *
  * Refused, and named with why: one that is not on the thread, two whose words are not the same, a decision, the thread's
  * first post, two of one request (`same_request`), of two nodes' numbers, or with none, one that another message names, one
- * that holds more than its words, and a pair that would change anything else he reads, decides or waits for.
+ * that holds more than its words (or two that each correct another answer), and a pair that would change anything else he reads, decides or waits for.
  */
 import { answerMark } from './answer-mark.js';
 import { norm } from './thread-text-stands.js';
@@ -38,7 +40,7 @@ export function onePairs(kept: Raw, items: ReadonlyArray<Omit<PairItem, 'thread'
 const numbers = (x: unknown): number[] => (Array.isArray(x) ? x.filter((n): n is number => typeof n === 'number') : []);
 const keyOf = (h: Raw): string => requestKey(h.req as number, h.reqNode as string | undefined);
 /** What each of these is judged by itself, not as a field the other must hold too. */
-const JUDGED: ReadonlySet<string> = new Set(['for', 'noAnswer', 'carried', 'snoozed', 'unread']);
+const JUDGED: ReadonlySet<string> = new Set(['for', 'noAnswer', 'carried', 'snoozed', 'unread', 'replaces', 'corrects']);
 /** What the one that stays takes when it has none. */
 const TAKEN = ['by', 'tldr'] as const;
 /** How far he is with it: pressed by him, his to read now, to read later, handled by another, only telling how the work goes. */
@@ -58,9 +60,12 @@ function asOne(t: Raw, a: string, b: string, read: ReadBy, now: number, named: R
 
   // One that answers none of his says nothing of the request it is under.
   const place = ({ head, r }: Placed): number => (r.noAnswer ? 0 : heads.length) + heads.findIndex((h) => typeof h.req === 'number' && keyOf(h) === keyOf(head));
-  const [stay, gone] = place(x) > place(y) ? [x, y] : [y, x];
+  // A name no reply of its request has now says nothing.
+  const corrects = ({ head, r }: Placed): boolean => r.replaces !== undefined && all.some((o) => o.r !== r && o.r.name === r.replaces && typeof o.head.req === 'number' && keyOf(o.head) === keyOf(head));
+  const [newest, older] = place(x) > place(y) ? [x, y] : [y, x];
+  const [stay, gone] = corrects(older) && !corrects(newest) && !older.r.noAnswer === !newest.r.noAnswer ? [older, newest] : [newest, older];
   if (namesIt(gone, stay, all, heads, named)) return 'named';
-  if (moreThan(gone.r).some((k) => !JUDGED.has(k) && !((TAKEN as readonly string[]).includes(k) && stay.r[k] === undefined) && !same(gone.r[k], stay.r[k]))) return 'holds_more';
+  if (corrects(gone) || moreThan(gone.r).some((k) => !JUDGED.has(k) && !((TAKEN as readonly string[]).includes(k) && stay.r[k] === undefined) && !same(gone.r[k], stay.r[k]))) return 'holds_more';
 
   const as = standing(gone.r) > standing(stay.r) ? gone : stay;
   const others = [...new Set([...numbers(stay.r.for), ...(gone.r.noAnswer ? [] : [...numbers(gone.r.for), gone.head.req as number])])].filter((n) => n !== stay.head.req).sort((m, n) => m - n);

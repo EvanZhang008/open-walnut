@@ -7,8 +7,10 @@
  * knows those words by a mark of theirs (a slot already filed, a summary a merge brought, what was combined or told)
  * gets the mark of the new ones, or it would take them for news. Pure.
  *
- * Refused, and named with why: a thread or a message that is not there, words of his own, a decision (its question stands
- * in its task's report too), `from` that does not stand in the message exactly once, a change that changes nothing, and one
+ * A decision keeps its id, its question (`ask`), its choices and since when it waits on him: only the words around them change.
+ *
+ * Refused, and named with why: a thread or a message that is not there, words of his own, a decision on a card that holds one
+ * of a report, a letter or a Board choice (the same words stand there too: HELD), `from` that does not stand in the message exactly once, a change that changes nothing, and one
  * that some place has no room for. Items are taken in the order of the list, each on what the one before it left.
  */
 import { answerMark } from './answer-mark.js';
@@ -38,6 +40,8 @@ export function rewordList(kept: Raw, items: ReadonlyArray<Omit<RewordItem, 'thr
   return out;
 }
 
+/** What says a card's decision is held in another record too: its task's report (or the one of the task it names), a letter, a Board choice. */
+const HELD = ['reportAsk', 'askThread', 'heldAsk', 'askOwner', 'letter', 'choice'] as const;
 const isText = (x: unknown): x is string => typeof x === 'string';
 const ownOf = (text: string): string => splitEarlier(text).head;
 /** The same message: the same words, or one the store's own cut of the other. An older note under either is no part of it. */
@@ -49,7 +53,8 @@ function reworded(t: Raw, { reply, from, to }: Omit<RewordItem, 'thread'>): { ma
   if (!r) return Array.isArray(t.messages) && t.messages.some((m: unknown) => isRaw(m) && m.id === reply) ? 'his_words' : 'reply_not_found';
   const text = isText(r.text) ? r.text : '', onPost = isPost || r.from === 'opener';
   if (r.by === 'human' || (r.from === 'summary' && t.reply_by === 'human' && r.at === t.replyAt)) return 'his_words';
-  if (r.kind === 'ask' || r.ask) return 'decision';
+  const asks = r.kind === 'ask' || !!r.ask;
+  if (asks && HELD.some((k) => t[k] !== undefined)) return 'decision';
   const at = text.indexOf(from);
   if (at < 0) return 'not_there';
   if (text.indexOf(from, at + 1) >= 0) return 'more_than_once';
@@ -128,7 +133,8 @@ function reworded(t: Raw, { reply, from, to }: Omit<RewordItem, 'thread'>): { ma
   marksOf(made, t, String(r.at), ...marks);
 
   const its = isPost ? made.opener as Raw : storedReplies(made).find((x) => x.id === reply)!;
-  const still = ([['tldr', its.tldr], ['latest', made.latest], ['title', made.title], ['description', made.description], ['earlier note', isText(made.reply) ? splitEarlier(made.reply).note : undefined]] as const).filter(([, s]) => isText(s) && s.includes(from)).map(([k]) => k);
+  const choices = asks ? [its.options, its.choices].flatMap((x) => (Array.isArray(x) ? x : [])).flatMap((c: unknown) => (isRaw(c) ? [c.label, c.detail] : [c])) : [];
+  const still = ([['question', asks ? [its.ask, made.ask].find((s) => isText(s) && s.includes(from)) : undefined], ['choices', choices.find((s) => isText(s) && s.includes(from))], ['tldr', its.tldr], ['latest', made.latest], ['title', made.title], ['description', made.description], ['earlier note', isText(made.reply) ? splitEarlier(made.reply).note : undefined]] as const).filter(([, s]) => isText(s) && s.includes(from)).map(([k]) => k);
   return { made, places: [...places], still, characters };
 }
 

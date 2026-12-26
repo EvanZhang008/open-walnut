@@ -105,6 +105,56 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(says(await stored())).toEqual([{ under: 1, id: rp(1), for: undefined }])
   })
 
+  // His message 1 and 3 asked it again (the newest holds the one with a TL;DR); under 2 a slot written again put it, over its first answer.
+  const corrected = (newest: Raw = {}, older: Raw = {}): Raw => beans({}, {}, { messages: [
+    his(1), his(2, [reply(4, 15, 'The beans go in now.', { acted: { at: at(18), how: 'reply' } }), reply(1, 20, SAID, { name: 'A2', replaces: 'A1', sid: '5e55104a-0000-4000-8000-0000000b0a01', host: '__local__', ...older })], { answer: { text: SAID, at: at(20) }, answerFiled: answerMark({ text: SAID, at: at(20) }) }),
+    his(3, [reply(2, 20, SAID, { from: 'summary', for: [1], write: 'w-1', tldr: 'After the frost.', ...newest })]),
+  ] })
+
+  it('one that corrects an answer stays by the answer it corrects, names the newer request too, and that answer is still told as replaced', async () => {
+    await put(corrected())
+    const was = await stored(), before = await read(), { plan, wrote } = await step({}), t = await stored()
+    expect(plan.one_of_two).toEqual({ made_one: [{ node: N, thread: T, stays: rp(1), gone: rp(2), answers: [1, 3, 2], read: 'unread' }], refused: [] })
+    expect([says(t), wrote.not_adding_up.count]).toEqual([[{ under: 2, id: rp(1), for: [1, 3] }], 0])
+    expect(t.messages[1].replies[0]).toEqual(was.messages[1].replies[0])
+    expect(t.messages[1].replies[1]).toEqual({ ...was.messages[1].replies[1], for: [1, 3], tldr: 'After the frost.' })
+    const now = await read()
+    expect([now.waits, now.status[rp(1)], now.status[rp(4)]]).toEqual([before.waits, 'read', before.status[rp(4)]])
+    // The next writes leave it there.
+    await patchThread(N, T, { title: 'The beans' }, BY)
+    expect(says(await stored())).toEqual([{ under: 2, id: rp(1), for: [1, 3] }])
+    await undo()
+    expect((await stored()).messages[2].replies[0]).toEqual(was.messages[2].replies[0])
+  })
+
+  it('a correction of an answer that is not there says nothing: the newest stays', async () => {
+    await put(corrected({}, { replaces: 'A7' }))
+    expect((await dry({})).one_of_two).toMatchObject({ made_one: [{ stays: rp(2), gone: rp(1), answers: [1, 2, 3] }], refused: [] })
+  })
+
+  it('two that each correct an answer of their own request, by the same name too, stay two', async () => {
+    const t = corrected({ name: 'A2', replaces: 'A1' })
+    t.messages[2].replies.unshift(reply(5, 16, 'Three to a pole.', { acted: { at: at(18), how: 'reply' } }))
+    await put(t)
+    expect((await dry({})).one_of_two).toMatchObject({ made_one: [], refused: [{ why: 'holds_more' }] })
+  })
+
+  // `for` names no request of another node: the two stay, and the step `settled` marks one of them handled, the other still his to read.
+  it.each([['filed later', 21, { in: rp(2) }], ['of one time', 20, {}]])("one under another node's request stays two, and `settled` leaves one of them to read (%s)", async (_what, filed, by) => {
+    const t = beans({}, {}, { messages: [
+      his(9, [reply(4, 15, 'The beans go in now.', { name: 'A1', acted: { at: at(18), how: 'reply' } }), reply(1, 20, SAID, { name: 'A2', replaces: 'A1' })], { reqNode: 'bed-z', answer: { text: SAID, at: at(20) }, answerFiled: answerMark({ text: SAID, at: at(20) }) }),
+      his(10, [reply(2, 20, SAID, { from: 'summary', tldr: 'After the frost.', filedAt: at(filed) })]),
+    ] })
+    await put(t)
+    expect((await dry({})).one_of_two!.refused.map((x) => x.why)).toEqual(['another_node'])
+    const was = await stored(), before = await read()
+    const plan = await runOneShape({ dryRun: true, step: 'settled', settle: [{ thread: T, reply: rp(1), ...by }] }), wrote = await runOneShape({ dryRunAt: plan.at, step: 'settled' })
+    expect([plan.settled!.marked.map((x) => x.reply), plan.settled!.refused, wrote.after.unread, wrote.not_adding_up.count]).toEqual([[rp(1)], [], plan.before.unread - 1, 0])
+    const is = await stored(), now = await read()
+    expect([is.messages[0].replies[1].replaces, is.messages[1]]).toEqual(['A1', was.messages[1]])
+    expect([before.status[rp(2)], now.status[rp(2)], now.status[rp(1)] === 'read', now.waits]).toEqual(['read', 'read', false, before.waits])
+  })
+
   it('refuses with why, by id, and does the rest', async () => {
     const more = beans({}, {}, { messages: [
       his(1, [reply(1, 20, SAID), reply(4, 21, 'The poles are ash.', { name: 'A2' }), reply(5, 22, SAID, { name: 'A3' })]), his(2, [reply(2, 20, SAID)]),

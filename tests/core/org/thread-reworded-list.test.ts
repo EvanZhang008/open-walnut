@@ -1,7 +1,7 @@
 /**
  * A few words of one stored message of the node put otherwise (src/core/org/thread-reworded-list.ts, the step `reword` of
  * thread-one-shape-run.ts): in that message and wherever the thread keeps that same message, and nothing else moves; never
- * his own words nor a decision; counted first and taken back whole. On both stores, with the switches of daily use.
+ * his own words nor a decision another record holds too; counted first and taken back whole. On both stores, with the switches of daily use.
  * A temp home; invented garden data.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,7 +18,7 @@ import { runOneShape, takeOneShapeBack } from '../../../src/core/org/thread-one-
 import { rewordList, type RewordItem } from '../../../src/core/org/thread-reworded-list.js'
 import { clipTo, THREAD_ANSWER_MAX, THREAD_REPLY_MAX } from '../../../src/core/org/thread-answer-max.js'
 import { EARLIER_LABEL, replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
-import { statusItemsOf } from '../../../src/core/org/thread-status5.js'
+import { status5Of, statusItemsOf } from '../../../src/core/org/thread-status5.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { patchThread, readThreads, setThreadAnswers, storedThreads } from '../../../src/core/org/threads-store.js'
@@ -142,9 +142,9 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   })
 
   it('refuses with why, by id, and does the rest of the list', async () => {
-    const twice = reply(30, `${FROM} dig. ${FROM} plant.`), ask = reply(31, `${FROM} pick the wood.`, { kind: 'ask', ask: { text: 'Oak or pine?', options: ['Oak', 'Pine'] } })
+    const twice = reply(30, `${FROM} dig. ${FROM} plant.`), ask = reply(31, `${FROM} pick the wood.`, { kind: 'ask', ask: 'Oak or pine?', options: ['Oak', 'Pine'] })
     const mine = reply(32, `${FROM} wait for me.`, { by: 'human', from: 'summary' }), full = reply(33, `${FROM}${'x'.repeat(THREAD_ANSWER_MAX - FROM.length)}`)
-    await put(card([his(1, [twice, ask, mine, full, reply(20, OLD)])]), { ...card([his(7)]), id: B, tno: 2 })
+    await put(card([his(1, [twice, ask, mine, full, reply(20, OLD)])], { askThread: { id: 'ask-00000001', at: at(1) } }), { ...card([his(7)]), id: B, tno: 2 })
     const was = await stored()
     const { plan, wrote } = await step({ thread: 'th-0000000000ff' }, { thread: B }, { reply: tm(1) }, { reply: rp(99) }, { reply: rp(30) }, { reply: rp(31) }, { reply: rp(32) }, { reply: rp(33), to: `${FROM} now` }, { from: 'the fence' }, { to: FROM }, {})
     const no = (reply: string, why: string, thread = A) => ({ node: N, thread, reply, why })
@@ -159,6 +159,44 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     want[0]!.messages[0].answer.text = NEW
     want[0]!.messages[0].answerFiled = answerMark({ at: at(20), text: NEW })
     expect(await stored()).toEqual(want)
+  })
+
+  const ID = 'ask-00000000000d', PICKS = [{ id: 'o1', label: 'Oak', detail: 'It lasts.' }, { id: 'o2', label: 'Pine' }]
+  /** The card's own decision: two choices, its words in the card's summary too, waiting on him. */
+  const wood = (more: Raw = {}, its: Raw = {}): Raw => card(
+    [his(1, [reply(20, OLD, { from: 'summary', kind: 'ask', ask: 'Oak or pine?', options: ['Oak', 'Pine'], choices: PICKS, askId: ID, ...its })], { answer: undefined, answerFiled: undefined })],
+    { state: 'needs', ask: 'Oak or pine?', options: PICKS, askId: ID, needsAt: at(20), reply: OLD, replyKey: replyKeyOf(OLD), replyAt: at(20), reply_by: BY, ...more })
+
+  it("the card's own decision: only its words change, it is the same question and waits on him as before", async () => {
+    await put(wood())
+    const was = await stored(), status = async () => status5Of((await readThreads(N)).threads[0]! as never, Date.now()), before = await status()
+    expect(before.messages[rp(20)], 'it waits on him').toBe('decide')
+    const { plan, wrote } = await step({}), want = swap(was)
+    want[0]!.messages[0].replies[0].text = NEW
+    Object.assign(want[0]!, { reply: NEW, replyKey: replyKeyOf(NEW) })
+    expect(plan.reword).toEqual({ changed: [{ node: N, thread: A, reply: rp(20), places: ['message', 'summary'], still: [] }], refused: [] })
+    expect([plan.after.decisions, wrote.after, wrote.not_adding_up.count]).toEqual([1, plan.after, 0])
+    expect(await stored()).toEqual(want)
+    expect(await status()).toEqual(before)
+    // The node's next write is about the same question: not asked anew.
+    await patchThread(N, A, { title: 'The gate wood' }, BY)
+    const [t] = await stored()
+    expect([t!.askId, t!.needsAt, t!.messages[0].replies.map((r: Raw) => [r.id, r.askId, r.at])]).toEqual([ID, at(20), [[rp(20), ID, at(20)]]])
+    await undo()
+    expect((await stored())[0]!.messages[0].replies[0].text).toBe(OLD)
+  })
+
+  it.each([
+    ['reportAsk', { id: ID, at: at(20) }], ['askThread', { id: ID, at: at(20) }], ['heldAsk', { id: ID }], ['askOwner', { task: 'bed-z', at: at(20) }], ['letter', { id: 'lt-00000001' }], ['choice', { board: 'b', id: 'c' }],
+  ])('a decision on a card with %s is another record\'s too: refused', (k, v) => {
+    expect(rewordList(wood({ [k]: v }), list([{}]))).toMatchObject({ done: [], refused: [{ reply: rp(20), why: 'decision' }] })
+  })
+
+  it('a question or a choice that says those words itself is named, not changed', () => {
+    const t = wood({ ask: `${FROM} pick.` }, { ask: `${FROM} pick.`, choices: [{ label: 'Oak', detail: `${FROM} saw it.` }, { label: 'Pine' }] })
+    const { made, done } = rewordList(t, list([{}])), r = (made.messages as Raw[])[0]!.replies[0]
+    expect(done[0]!.still).toEqual(['question', 'choices'])
+    expect([made.ask, r.ask, r.choices, r.text]).toEqual([t.ask, t.ask, t.messages[0].replies[0].choices, NEW])
   })
 
   it('two changes of one message, and a line of its own words is named, not changed', async () => {
