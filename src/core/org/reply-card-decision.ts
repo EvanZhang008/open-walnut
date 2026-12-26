@@ -27,6 +27,7 @@ import { asksHim } from './ask-alike.js';
 import { slotsAmong } from '../../lib/card-merge-line.js';
 import { saidLinesNow } from './reply-said.js';
 import { wordsThenAsk } from './thread-requests-replies.js';
+import { asksAboutDecision } from './thread-decision-words.js';
 import { validReplies, type ThreadReply } from './thread-requests.js';
 import { choicesOf } from './thread-ask-choices.js';
 import { standsIn } from './thread-text-stands.js';
@@ -278,14 +279,15 @@ const withDetails = (c: CardTag, stored: ReadonlyArray<{ label: string; detail?:
  * The decision he wrote on and did not make, asked again by the first line after his words: a new asking, with the
  * line's words, which answer him, over that decision's own, so its link and what each choice leads to stay before him
  * (2026-12-26). His words took it off the thread with its choices: they are read from the message that asked it, while
- * that one is open. The buttons say what each leads to only under the very same question. The line may ask another one
+ * he has not made it. The buttons say what each leads to only under the very same question. The line may ask another one
  * with these choices, so the older words stand below under their own question, what its choices lead to with them. Pure.
  */
 function askedAgainWhole(t: DecisionThread, c: CardTag): Pick<ThreadPatch, 'reply' | 'reply_is' | 'options'> | undefined {
   const same = sameAskAs(t, c);
   if (t.state === 'needs' || !(asksNothingNew(c) || same)) return undefined;
   const asked = [t.opener, ...(t.messages ?? [])].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter((r) => r.kind === 'ask').reduce<ThreadReply | undefined>((a, r) => (a && a.at > r.at ? a : r), undefined);
-  if (!asked || asked.acted) return undefined;
+  // Any words of his end it there: it is not made while they ask about it (thread-decision-words.ts), and is once he pressed or said what he wants.
+  if (!asked || (asked.acted && !(asked.acted.how === 'reply' && (t.messages ?? []).some((m) => m.at > asked.at && asksAboutDecision(m.text))))) return undefined;
   const stored = choicesOf(asked), said = descriptionNow(t) ?? '', words = lineWords(c);
   if (!theseChoices(stored.map((o) => o.label), c) || !summaryIsTheDecisions({ ...t, options: stored as never }) || pointsElsewhere(said, `${c.ask ?? ''}\n${words}`)) return undefined;
   const leads = stored.filter((o) => o.detail && !standsIn(o.detail, said)).map((o) => `- ${o.label}: ${o.detail}`).join('\n');

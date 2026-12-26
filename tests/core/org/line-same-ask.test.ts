@@ -151,6 +151,13 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const HIS = 'Does the digger fit through the gate?', ANSWER = 'Yes, with ten centimetres to spare.'
     const asksBack = async (text = HIS) => { vi.setSystemTime(NOW - 4 * 60_000); await store.fileThreadMessage(NODE, { text, via: 'chat', at: ago(4), threadId: id }) }
     const LEADS = '- By hand: Two evenings, no cost.\n- Hire the digger: One day, 90 euros.'
+    it('the same where his question ended the ask, as his message in the app does', async () => {
+      await put()
+      await asksBack()
+      await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t, messages: t.messages.map((m: any) => ({ ...m, ...(m.replies ? { replies: m.replies.map((r: any) => (r.kind === 'ask' ? { ...r, acted: { at: ago(4), how: 'reply', ended: true } } : r)) } : {}) })) })) } as never, out: undefined, changed: { kind: 'updated', threadId: id } }))
+      await ends(`${ANSWER}\n\n${line(id)}`, { prev: 4.5, ...turn })
+      expect((await read(id)).reply).toBe(`${ANSWER}\n\n${ASK}\n\n${WHOLE}\n\n${LEADS}`)
+    })
     it.each([
       ['no question of its own: its question, words and choices stand below as text, the buttons say nothing of them', '', `${ANSWER}\n\n${ASK}\n\n${WHOLE}\n\n${LEADS}`, [undefined, undefined]],
       ['the very same question: its words below, its buttons as they were', ` ask="${ASK}"`, `${ANSWER}\n\n${WHOLE}`, ['Two evenings, no cost.', 'One day, 90 euros.']],
