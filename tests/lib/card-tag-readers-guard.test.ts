@@ -567,6 +567,8 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['web/src/components/sessions/kept-cards.ts', 'hasCardLine', 'lines', 'the lines Walnut left out of one reply, whole'],
     ['web/src/components/sessions/kept-cards.ts', 'readCardTags', 'lines', 'the same lines, whole'],
     ['web/src/components/sessions/chat-card-reply-model.ts', 'hasCardLine', 'r.hidden', 'one chat row\'s hidden text, whole (did this row write on a card?)'],
+    ['web/src/components/sessions/chat-card-reply-model.ts', 'hasCardLine', 'block.content', 'one text block of the running turn, whole (is there a card line at all?)'],
+    ['web/src/components/sessions/chat-card-reply-model.ts', 'hasCardLine', 'splitInternalLines', 'the hidden lines of that whole block, as the store would keep them'],
     ['src/core/org/reply-held-decision.ts', 'readTurnBlocks', 'reply', 'the held reply whole, as the Stop check read it'],
     ['src/core/org/reply-card-earlier.ts', 'readTurnBlocks', 'replies', 'each whole message of the turn, as the stream gave it'],
     ['src/core/org/thread-answer-rows.ts', 'readCardTags', 'row.hidden', 'a transcript row\'s hidden lines, whole (an opening among them?)'],
