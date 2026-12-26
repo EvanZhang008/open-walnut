@@ -80,20 +80,30 @@ describe('fixture servers own their home', () => {
     const path = await import('node:path')
     const dir = path.join(__dirname, '../e2e/browser')
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.ts')).map((f) => fs.readFileSync(path.join(dir, f), 'utf8'))
-    const defaulted = new Set<string>()
-    for (const src of files) {
-      for (const m of src.matchAll(/function\s+(\w+)\s*\(([^)]*)\)/g)) {
-        const params = m[2].split(',').slice(1)
-        if (params.some((p) => p.includes('='))) defaulted.add(m[1])
-      }
-    }
+    /** The functions a file writes whose later parameters have defaults. */
+    const written = (src: string) => [...src.matchAll(/function\s+(\w+)\s*\(([^)]*)\)/g)]
+      .filter((m) => m[2].split(',').slice(1).some((p) => p.includes('=')))
+      .map((m) => m[1])
+    const defaulted = new Set(files.flatMap((src) => written(src)))
     expect(defaulted.has('orphanRoot')).toBe(true)
-    const pointFree: string[] = []
-    for (const src of files) {
-      for (const m of src.matchAll(/\.(map|filter|forEach|flatMap|some|every|find)\((\w+)\)/g)) {
-        if (defaulted.has(m[2])) pointFree.push(`.${m[1]}(${m[2]})`)
-      }
+    /** The names among them that mean those functions in this file: its own, and the ones it imports. A function
+     *  of the same name that another spec keeps to itself is not one (2026-12-26: two specs' own `thread`). */
+    const meant = (src: string) => new Set([
+      ...written(src),
+      ...[...src.matchAll(/import\s+(?:\w+\s*,\s*)?\{([^}]*)\}/g)]
+        .flatMap((m) => m[1].split(',').map((n) => n.trim().replace(/^type\s+/, '').split(/\s+as\s+/)))
+        .filter(([name]) => defaulted.has(name))
+        .map((names) => names.at(-1)!),
+    ])
+    const pointFree = (src: string) => {
+      const names = meant(src)
+      return [...src.matchAll(/\.(map|filter|forEach|flatMap|some|every|find)\((\w+)\)/g)]
+        .filter((m) => names.has(m[2])).map((m) => m[0])
     }
-    expect(pointFree).toEqual([])
+    const own = 'function orphanRoot(pid: number, ppid = parent) {}\n'
+    expect(pointFree(`${own}pids.map(orphanRoot)`)).toEqual(['.map(orphanRoot)'])
+    expect(pointFree("import { orphanRoot as root } from './reap.js'\npids.map(root)")).toEqual(['.map(root)'])
+    expect(pointFree('const orphanRoot = (pid: number) => pid\npids.map(orphanRoot)')).toEqual([])
+    expect(files.flatMap(pointFree)).toEqual([])
   })
 })
