@@ -21,9 +21,9 @@ import { eachMessageRead } from './reads-nothing.js';
 import { unreadByNode } from './thread-requests-edit.js';
 import { unansweredOf, withOthers, type Status5Thread } from './thread-status5.js';
 import { reachedAt } from './thread-reply-standing.js';
-import { validReplies, type RequestThread } from './thread-requests.js';
+import { requestOn, validReplies, type RequestThread } from './thread-requests.js';
 
-type His = { id: string; at: string; arrivedAt?: string; req?: number; reqNode?: string; ownAnswer?: true; passedAt?: string };
+type His = { id: string; at: string; arrivedAt?: string; req?: number; reqNode?: string; reactsTo?: { req: number; reqNode?: string }; ownAnswer?: true; passedAt?: string };
 /** A Request that waits: its newest waiting message's number, with the node that gave it when another. */
 export interface WaitingRequest { req?: number; node?: string }
 
@@ -34,7 +34,7 @@ export interface UnnamedAnswer {
   which: WaitingRequest[];
 }
 
-const asWaiting = (ms: readonly His[]): WaitingRequest => { const m = ms[ms.length - 1]!; return { ...(m.req !== undefined ? { req: m.req } : {}), ...(m.reqNode ? { node: m.reqNode } : {}) }; };
+const asWaiting = (ms: readonly His[]): WaitingRequest => { const on = requestOn(ms[ms.length - 1]!); return { ...(on ? { req: on.req } : {}), ...(on?.reqNode ? { node: on.reqNode } : {}) }; };
 
 /** `t` once the agent hands it back: while work goes on, a question an answer stands for reads as waiting for a moment. */
 const handedBack = (t: Status5Thread): Status5Thread => (t.state === 'answered' || t.state === 'pending' ? t : { ...t, state: 'answered' });

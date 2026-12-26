@@ -21,6 +21,7 @@
  * Pure.
  */
 import { holdsHeld, liveHeld } from './held-marks.js';
+import { requestOn } from './thread-requests.js';
 import { status5Of, unansweredOf, type Status5, type Status5Thread } from './thread-status5.js';
 import { eachMessageRead } from './reads-nothing.js';
 import { keptDecisions } from './undecided.js';
@@ -103,7 +104,7 @@ export function questionRefusal(t: OwedThread & { id: string }, what: string, on
   if (!q) return null;
   const why = q.why === 'holding' ? 'only your holding words' : 'none under it, nothing of yours since';
   // While several of his Requests wait, a thread_update answers none of them: the line that names it does (unnamed-answer.ts).
-  const req = (unnamedAnswer(t as never)?.which.length ?? 0) > 1 ? (t.messages.find((m) => m.id === q.id) as { req?: number }).req : undefined;
+  const req = (unnamedAnswer(t as never)?.which.length ?? 0) > 1 ? requestOn(t.messages.find((m) => m.id === q.id) as Parameters<typeof requestOn>[0])?.req : undefined;
   const call = req === undefined ? answerCall(t.id) : `on your card line, ${nameIt({ req })}`;
   const say = (n: number) => `Not ${what}: his message ${q.id} ${JSON.stringify(clip(q.text, n))} has no answer yet (${why}). Answer it: ${call}; or close on his words: user_words, no close_why.`;
   let n = QUOTE_MAX;

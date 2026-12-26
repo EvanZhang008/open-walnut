@@ -47,7 +47,7 @@ import { descriptionOf, earlierNoteOf, EARLIER_HEADS, EARLIER_LABEL, notesIn, sp
 import { CUT_MARK } from './thread-answer-max.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
 import { sameDoor, sameEnd, type FromWrite } from './one-reply.js';
-import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carriesWords, FIRST_ROUND, higherSays, isTold, replyPlace, sayingNow, TOLD, wasQuestion, requestKey, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carriesWords, FIRST_ROUND, higherSays, isTold, replyPlace, sayingNow, TOLD, wasQuestion, requestKey, requestOn, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { keepAsWaited, stillWaiting, toldAt, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
 import { recordsInto } from './thread-merged-record.js';
 import { UNDO_SHOWN_MS } from './thread-undoable.js';
@@ -359,12 +359,14 @@ function namesNow(e: Edit, ev: Filing, place: SaidPlace, owed: boolean): boolean
  * under `kept`, his newest request or where they were said before, and answer nothing there (`noAnswer`).
  */
 function unnamedPlace(e: Edit, ev: Filing, to: readonly string[], grown: string | undefined, kept: string): [string, Filing] {
-  const at = to.map((id) => e.msgs.findIndex((m) => m.id === id)).filter((i) => i >= 0 && e.msgs[i]!.req !== undefined);
-  const keys = [...new Set(at.map((i) => requestKey(e.msgs[i]!.req!, e.msgs[i]!.reqNode)))];
+  const at = to.flatMap((id) => { const i = e.msgs.findIndex((m) => m.id === id), on = i < 0 ? undefined : requestOn(e.msgs[i]!), key = on && requestKey(on.req, on.reqNode); return key && e.head(key) ? [{ key, i }] : []; });
+  const keys = [...new Set(at.map((x) => x.key))];
+  // What he did on a request with no number of its own holds no words of the agent's: they stand under the last message there.
+  const { i } = at.at(-1) ?? { i: -1 }, under = i >= 0 && e.msgs[i]!.req !== undefined ? { to: i } : {};
   if (!keys.length) return grown ? [grown, ev] : [kept, { ...ev, noAnswer: true }];
   // A decision was never filed before as an answer was (filedBefore): it stands under the last of them and names the others.
-  if (ev.kind === 'ask') { const last = keys.at(-1)!, node = splitRequestKey(last).node, others = keys.slice(0, -1).filter((k) => splitRequestKey(k).node === node).map((k) => splitRequestKey(k).req); return [last, { ...ev, to: at.at(-1)!, ...(others.length ? { for: others } : {}) }]; }
-  return storedOnce(e, grown ? ev : { ...ev, to: at.at(-1)! }, grown ? [...keys, grown] : keys);
+  if (ev.kind === 'ask') { const last = keys.at(-1)!, node = splitRequestKey(last).node, others = keys.slice(0, -1).filter((k) => splitRequestKey(k).node === node).map((k) => splitRequestKey(k).req); return [last, { ...ev, ...under, ...(others.length ? { for: others } : {}) }]; }
+  return storedOnce(e, grown ? ev : { ...ev, ...under }, grown ? [...keys, grown] : keys);
 }
 
 /**

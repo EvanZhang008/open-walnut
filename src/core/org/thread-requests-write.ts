@@ -42,7 +42,7 @@ import { readsAsPlainReaction } from './plain-reaction.js';
 import { decidesInWords } from './thread-decision-words.js';
 import { optionNamedBy } from '../ask-options.js';
 import { waitingDecisions } from './thread-decision-waits.js';
-import { FIRST_ROUND, answeredByHim, isTold, answerMark, answerReply, actSettlesDecision, decisionSettled, askStands, carriesWords, isPointerThread, normalizeRequestFields, openerReply, postReplies, requestKey, requestsOf, roundLetter, standingAsk, validTno, actedOn, type ReplyAct, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { FIRST_ROUND, answeredByHim, isTold, answerMark, answerReply, actSettlesDecision, decisionSettled, askStands, carriesWords, isPointerThread, normalizeRequestFields, openerReply, postReplies, requestKey, requestOn, requestsOf, roundLetter, standingAsk, validTno, actedOn, type ReplyAct, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { ASK_OVER, type AskOver } from '../ask-decision.js';
@@ -757,7 +757,8 @@ function boxKey(e: Edit, box: string): string | null {
   if (box === 'description') return null;
   if (box === 'opener') return e.opener?.req !== undefined ? requestKey(e.opener.req, e.opener.reqNode) : null;
   const m = e.msgs.find((x) => x.id === box);
-  return m?.req !== undefined ? requestKey(m.req, m.reqNode) : m?.reactsTo ? requestKey(m.reactsTo.req, m.reactsTo.reqNode) : null;
+  const on = m && requestOn(m);
+  return on ? requestKey(on.req, on.reqNode) : null;
 }
 
 const ownWords = (r: ThreadReply): string => flat(splitEarlier(r.text).head || r.text);

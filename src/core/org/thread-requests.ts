@@ -302,6 +302,8 @@ export function replyOfBox(box: string): { req: number; node?: string; name: str
   const m = /^(.*)#(\d+) (\S+)$/.exec(box);
   return m ? { req: Number(m[2]), ...(m[1] ? { node: m[1] } : {}), name: m[3]! } : null;
 }
+/** The request a message of his is on: the one it is numbered in, or the one it acts on (reactsTo). Pure. */
+export const requestOn = (m: { req?: number; reqNode?: string; reactsTo?: { req: number; reqNode?: string } }): { req: number; reqNode?: string } | undefined => (m.req !== undefined ? { req: m.req, ...(m.reqNode ? { reqNode: m.reqNode } : {}) } : m.reactsTo);
 export function splitRequestKey(key: string): { node: string; req: number } {
   const k = key.lastIndexOf('#');
   return { node: key.slice(0, k), req: Number(key.slice(k + 1)) };
