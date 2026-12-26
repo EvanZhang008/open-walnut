@@ -22,7 +22,9 @@ const LIMIT_PX = 1
 const AFTER_MS = 1_500
 let n = 0
 
-test.setTimeout(5 * 60_000)
+test.setTimeout(2 * 60_000)
+/** A step that finds nothing to act on says so soon: nine cases once waited out five minutes each. */
+test.use({ actionTimeout: 15_000 })
 
 let yard: TypingYard
 
