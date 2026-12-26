@@ -10,17 +10,19 @@ import { useOrgThreads, useOrgThreadsShown, useThreadsSource } from '@/component
 import { ReplyThreadsContext } from './reply-thread-line';
 
 /**
- * Reads the task's threads (while `taskId` is given) and hands where they are kept to the leaves of
+ * Reads the task's threads (while `reads`) and hands where they are kept to the leaves of
  * the chat's messages that print something of them (ReplyThreadsContext, read through useThreadsOf).
+ * Main's and a lead's chat reads none itself: its cards do, and what else asks hears them here (2026-12-26: it was given
+ * nowhere to ask, so its history never knew which cards he was through with, and folded none).
  * Without a task it hands on the one of the host above (the Org page's node). What it hands on is
  * the same object while the task is the same, so a write of a thread draws the leaf whose answer
  * changed and no other message; its children are the panel's, made by the panel: they draw when the
  * panel does.
  */
-export function ThreadsOfChat({ taskId, children }: { taskId: string | undefined; children: ReactNode }) {
+export function ThreadsOfChat({ taskId, reads = true, children }: { taskId: string | undefined; reads?: boolean; children: ReactNode }) {
   const outer = useContext(ReplyThreadsContext);
   // Mounted for as long as the chat shows: it starts the reads and hears the node's events.
-  useOrgThreads(taskId, !!taskId);
+  useOrgThreads(taskId, reads && !!taskId);
   const own = useThreadsSource(taskId, !!taskId);
   return <ReplyThreadsContext.Provider value={taskId ? own : outer}>{children}</ReplyThreadsContext.Provider>;
 }

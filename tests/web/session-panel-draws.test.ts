@@ -612,6 +612,8 @@ const HISTORY_CONTEXTS: Record<string, { reads: number; why: string }> = {
  * asked by this panel's own session id: a card over another chat gives this one the same answer.
  * 2026-12-24: the modes the mode key goes through (web/src/hooks/useEnabledModes.ts), a config value
  * every panel shows alike, changed in Settings: a store now, where it was a state set from an effect.
+ * 2026-12-26: where the threads this chat's own list does not hold live (web/src/components/sessions/thread-refs-store.ts,
+ * read by card-rows.ts), asked by the ids of this chat's own cards: another chat's answer changes nothing here.
  */
 const BODY_STORES: Record<string, number> = {
   '(body)': 26,
@@ -649,7 +651,7 @@ const BODY_STORES: Record<string, number> = {
 
 const HISTORY_STORES: Record<string, number> = {
   '(body)': 17,
-  'useCardRows': 1,
+  'useCardRows': 2,
   'useChatCardsOn': 1,
   'useChatCardsOn>useChatCardsView>useView': 1,
   'useReleaseOffscreenLayers': 1,

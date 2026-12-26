@@ -180,8 +180,9 @@ function MessageCards({ cards }: { cards: ChatCards | null }) {
   return h('i', { 'data-testid': 'bubble', 'data-card-ids': ids ? [...ids].join(' ') : '' })
 }
 /** The history as far as it reads the threads: which older card he has not read, so no fold takes it (SessionChatHistory). */
-function HistoryCards({ rows }: { rows: { cards: Parameters<typeof useCardRows>[0]; messages: Parameters<typeof useCardRows>[1]; stay: Set<string> } }) {
-  return h('i', { 'data-testid': 'history-cards', 'data-rows': [...useCardRows(rows.cards, rows.messages, rows.stay)].join(' ') })
+const NO_BOX = { current: null }
+function HistoryCards({ rows }: { rows: { cards: Parameters<typeof useCardRows>[1]; messages: Parameters<typeof useCardRows>[2]; stay: Set<string> } }) {
+  return h('i', { 'data-testid': 'history-cards', 'data-rows': [...useCardRows(NODE, rows.cards, rows.messages, rows.stay, NO_BOX, null)].join(' ') })
 }
 const ROWS = { cards: { newest: new Set([1]), older: [{ key: 0, thread: PRESSED, words: 'Stake them on Friday.', span: { from: 0, to: 0 }, again: [], oneTurn: false }] }, messages: [0, 1].map((i) => ({ role: 'assistant' as const, msgId: `m${i}`, text: 'Stake them.', timestamp: ago(20 - i) })) as never, stay: new Set<string>() }
 const BUBBLES_WITHOUT_CARDS = 20

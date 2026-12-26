@@ -3554,7 +3554,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
 
   return (
     <ReplyThreadContext.Provider value={replyHost}>
-    <ThreadsOfChat taskId={threadsReadable ? sessionTask?.id : undefined}>
+    <ThreadsOfChat taskId={ownKeeps || threadsReadable ? sessionTask?.id : undefined} reads={threadsReadable}>
     <SessionUsageOpenContext.Provider value={openUsageFor}>
     <PlanContentContext.Provider value={planContentValue}>
     <SessionPinsContext.Provider value={pinsApi}>

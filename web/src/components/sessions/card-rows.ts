@@ -1,16 +1,24 @@
 /**
  * The saved rows of a chat whose card no fold takes (kept-cards.ts): a turn's newest card of each thread, and every older one
  * but those the server says he is through with and copies of a later one. What is not known stays: the threads not read yet, a
- * thread this chat does not hold, words no reply of it keeps. One he reads here stays where it is until the chat is opened
- * again: nothing folds under his eyes, his own press included.
+ * thread that lives in another task, words no reply of it keeps. Known to be over with no word of the reply itself (2026-12-26
+ * review: cards he was through with came out for good): a thread no task holds any more (a closed one goes after a week), and
+ * a thread served with no statuses (the experiment off, an older server), whose older cards fold as they always did.
+ *
+ * Nothing folds under his eyes. The page is drawn before the threads are read, never held for them, so what they then say he is
+ * through with folds only out of his sight, the line he reads staying where it is (reader-anchor.ts); what he sees, and one he
+ * reads here, stays where it is until the chat is opened again.
  */
-import { useMemo } from 'react';
+import { useMemo, useRef, useSyncExternalStore, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
+import type { ServedStatus5 } from '@/components/org/conversation-status';
 import type { SessionHistoryMessage } from '@/types/session';
 import { partKept, rowThreadsOf } from './chat-thread-card-model';
 import { threadNow } from './hidden-card-lines-model';
 import type { cardRowsOf } from './kept-cards';
 import { useThreadsOf, type HostThread } from './reply-thread-line';
+import { placeOf } from './thread-elsewhere';
+import { refsStamp, subscribeThreadRefs, threadRefOf } from './thread-refs-store';
 
 /** When a row was written, and when its turn's end filed it where it is the turn's last reply (ReplyThread.turnAt). */
 export const rowTimes = (m: SessionHistoryMessage): { at?: string; turnAt?: string | undefined } => ({ ...(m.timestamp ? { at: m.timestamp } : {}), turnAt: rowThreadsOf(m).find((e) => e.turnAt)?.turnAt });
@@ -18,30 +26,85 @@ export const rowTimes = (m: SessionHistoryMessage): { at?: string; turnAt?: stri
 /** A reply's id without its part (`msg~2`), as the live stream names it. */
 const replyIdOf = (m: SessionHistoryMessage | undefined) => m?.msgId?.split('~')[0];
 
-type Older = ReturnType<typeof cardRowsOf>['older'];
-/** Of the older cards (cardRowsOf), the rows of those a fold takes: `copies` of a later card, one reply of the node, and those he is through with (`handled`). `read`: the threads were. Pure. */
-export function olderFolded(older: Older, messages: readonly SessionHistoryMessage[], threads: readonly HostThread[] | null): { read: boolean; copies: number[]; handled: number[] } {
-  const copies: number[] = [], handled: number[] = [];
+type Cards = ReturnType<typeof cardRowsOf>;
+/**
+ * Of the older cards (cardRowsOf), the rows of those a fold takes: `copies` of a later card, one reply of the node, and those he
+ * is through with (`handled`). `away`: those whose thread this chat's list does not hold, with its id: gone, or another task's.
+ * `read`: the threads were.
+ */
+export interface OlderFolded { read: boolean; copies: number[]; handled: number[]; away: Array<{ row: number; id: string }> }
+
+/** What the threads say of the older cards (OlderFolded). Pure. */
+export function olderFolded(older: Cards['older'], messages: readonly SessionHistoryMessage[], threads: readonly HostThread[] | null): OlderFolded {
+  const copies: number[] = [], handled: number[] = [], away: OlderFolded['away'] = [];
   for (const c of older) {
     const m = messages[c.key];
-    const id = threads && m && threadNow(c.thread, threads, undefined, rowThreadsOf(m).map((e) => e.id)).thread.id;
-    const t = id ? threads.find((x) => x.id === id) as OrgThread | undefined : undefined;
+    const at = threads && m ? threadNow(c.thread, threads, undefined, rowThreadsOf(m).map((e) => e.id)).thread : null;
+    const t = at && !at.node && !at.away ? threads!.find((x) => x.id === at.id) as (OrgThread & ServedStatus5) | undefined : undefined;
     const kept = t && partKept(t, c.words, c.span);
     // The same words again are a copy where the thread keeps one reply for both, or the later one's alone: two turns' are two replies.
     const copy = kept ? c.again.some((y) => partKept(t, y.words, y.span)?.id === kept.id) : c.oneTurn;
-    if (copy) copies.push(c.key); else if (kept?.handled) handled.push(c.key);
+    if (copy) copies.push(c.key);
+    else if (kept?.handled || (t && !t.status5)) handled.push(c.key);
+    else if (at?.away) away.push({ row: c.key, id: at.id });
   }
-  return { read: !!threads, copies, handled };
+  return { read: !!threads, copies, handled, away };
 }
 
-/** `stay`: the replies whose card this view had out of the fold, the live stream's own among them; the rows it keeps join it. */
-export function useCardRows(cards: ReturnType<typeof cardRowsOf>, messages: readonly SessionHistoryMessage[], stay: Set<string>): ReadonlySet<number> {
+/** What this view of the chat knows of its cards, beside the threads. */
+export interface CardView {
+  /** The reply a row holds, by its id. */
+  idOf: (row: number) => string | undefined;
+  /** The replies whose card stays out of the fold until the chat is opened again, and those whose card was out as last drawn: both kept up here. */
+  stay: Set<string>; out: Set<string>;
+  /** Whether he sees the row, as the page stands. */
+  inView: (row: number) => boolean;
+  /** The row's turn goes on: its end opens and files its threads, so one not found is not one that is gone. */
+  running: (row: number) => boolean;
+  /** Whether no task holds this thread; undefined: the server has not said. */
+  gone: (id: string) => boolean | undefined;
+}
+
+/** The rows whose card is out of every fold now. */
+export function cardsOut(cards: Cards, folded: OlderFolded, v: CardView): ReadonlySet<number> {
+  const copies = new Set(folded.copies), handled = new Set(folded.handled), unsaid = new Set<number>();
+  for (const { row, id } of folded.away) if (!v.running(row)) { const gone = v.gone(id); if (gone) handled.add(row); else if (gone === undefined) unsaid.add(row); }
+  /** One that was out and that he sees is his to keep, from the moment the threads are read. */
+  const stays = (row: number): boolean => {
+    const id = v.idOf(row);
+    if (!id) return false;
+    if (!v.stay.has(id) && v.out.has(id) && v.inView(row)) v.stay.add(id);
+    return v.stay.has(id);
+  };
+  for (const row of unsaid) stays(row);
+  const rows = new Set([...cards.newest, ...cards.older.map((c) => c.key).filter((row) => !copies.has(row) && (!handled.has(row) || stays(row)))]);
+  v.out.clear();
+  for (const row of rows) { const id = v.idOf(row); if (id) { v.out.add(id); if (folded.read && !unsaid.has(row)) v.stay.add(id); } }
+  return rows;
+}
+
+/** `chat`: the task whose threads they are. `stay`: CardView's, the live stream's own cards among them. `running`: the ids of the rows whose turn goes on, one a line (none: null). */
+export function useCardRows(chat: string | undefined, cards: Cards, messages: readonly SessionHistoryMessage[], stay: Set<string>, box: RefObject<HTMLElement | null>, running: string | null): ReadonlySet<number> {
   const folded = useThreadsOf((threads) => olderFolded(cards.older, messages, threads), [cards, messages]);
+  // A card out of the fold asks where its thread is itself (thread-elsewhere.ts): the answer is heard here.
+  const away = useMemo(() => folded.away.map((a) => a.id), [folded]);
+  const stamp = useSyncExternalStore(subscribeThreadRefs, () => (chat && away.length ? refsStamp(chat, away) : ''));
+  const out = useRef(new Set<string>());
   return useMemo(() => {
-    const copies = new Set(folded.copies), handled = new Set(folded.handled);
-    const stays = (g: number) => { const id = replyIdOf(messages[g]); return !!id && stay.has(id); };
-    const rows = new Set([...cards.newest, ...cards.older.map((c) => c.key).filter((g) => !copies.has(g) && (!handled.has(g) || stays(g)))]);
-    if (folded.read) for (const g of rows) { const id = replyIdOf(messages[g]); if (id) stay.add(id); }
-    return rows;
-  }, [cards, folded, messages, stay]);
+    const going = new Set(running?.split('\n'));
+    return cardsOut(cards, folded, {
+      idOf: (row) => replyIdOf(messages[row]), stay, out: out.current,
+      inView: (row) => sees(box.current, messages[row]?.msgId),
+      running: (row) => going.has(messages[row]?.msgId ?? ''),
+      gone: (id) => { const ref = chat ? threadRefOf(chat, id) : undefined; return ref && !!placeOf({ id, away: true }, chat, ref).gone; },
+    });
+  }, [cards, folded, messages, stay, box, running, chat, stamp]);
+}
+
+/** Whether any of the row of message `id` shows in `box`. */
+function sees(box: HTMLElement | null, id: string | undefined): boolean {
+  const row = id ? box?.querySelector(`[data-message-id="${CSS.escape(id)}"]`)?.getBoundingClientRect() : undefined;
+  if (!box || !row?.height) return false;
+  const view = box.getBoundingClientRect();
+  return row.bottom > view.top && row.top < view.bottom;
 }

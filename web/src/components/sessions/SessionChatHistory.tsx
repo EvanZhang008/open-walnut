@@ -4783,7 +4783,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       return m?.role === 'assistant' && m.hidden ? { words: m.text ?? '', lines: m.hidden, written: m.msgId ? writtenReplies?.byId.get(m.msgId) ?? writtenReplies?.remembered(m.msgId) : undefined, ...rowTimes(m) } : null;
     });
   }, [chatCardsOn, historyParts, turnShapes, messages, writtenReplies]);
-  const cardRows = useCardRows(cardsDrawn, messages, cardsStay.current);
+  const cardRows = useCardRows(replyHost?.chat, cardsDrawn, messages, cardsStay.current, containerRef, runningKey);
   // processToolsOf's per-part answers; a new map whenever what they read changes.
   const processToolsCache = useMemo(
     () => new WeakMap<HistoryPart, SessionHistoryTool[] | null>(),

@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { cardRowsOf, liveCardKeys, turnCards, type CardReply } from '../../web/src/components/sessions/kept-cards'
-import { olderFolded, rowTimes } from '../../web/src/components/sessions/card-rows'
+import { cardsOut, olderFolded, rowTimes, type CardView } from '../../web/src/components/sessions/card-rows'
 import { partStandingOf } from '../../web/src/components/sessions/chat-thread-card-model'
 import { turnReplyRows } from '../../src/core/org/turn-wrote'
 import { joinTurnWords } from '../../src/lib/card-turn-join'
@@ -76,13 +76,14 @@ describe('an older card of a thread, by what the server says of its reply', () =
     const t = { id: BULBS, title: 'Beds', titled: true, state: stored.some((r) => r.ask) ? 'needs' : 'answered', tno: 1, by: 'agent', createdAt: at(-60), updatedAt: at(8_000), messages: [{ id: 'tm-00000000cf01', at: at(-60), text: 'How are the beds?', via: 'chat', by: 'human', readsNothing: true, req: 1, round: 'A', replies }] }
     return { ...t, status5: status5Of(t as never, T0 + 10_000_000) }
   }
-  /** The words of the cards no fold takes. `one`: the chat reads the turns as one stretch (nothing of his between them). */
-  const outOfFold = ({ rows, shapes }: Pick<ReturnType<typeof served>, 'rows' | 'shapes'>, stored: readonly Stored[] | null, one = true) => {
+  /** One chat opened, its turns read as one stretch (nothing of his between them): each call draws it with the threads as given, and gives the words of the cards no fold takes. */
+  const opened = ({ rows, shapes }: Pick<ReturnType<typeof served>, 'rows' | 'shapes'>, view: Partial<CardView> = {}) => {
     const messages = rows as never as Parameters<typeof olderFolded>[1]
-    const cards = cardRowsOf(one ? [shapes.flat()] : shapes, new Set(rows.keys()), (g) => (rows[g]!.hidden ? { words: rows[g]!.text, lines: rows[g]!.hidden!, ...rowTimes(messages[g]!) } : null))
-    const { copies, handled } = olderFolded(cards.older, messages, stored && [threadOf(stored)] as never)
-    return [...cards.newest, ...cards.older.map((c) => c.key).filter((g) => ![...copies, ...handled].includes(g))].sort((x, y) => x - y).map((g) => rows[g]!.text)
+    const cards = cardRowsOf([shapes.flat()], new Set(rows.keys()), (g) => (rows[g]!.hidden ? { words: rows[g]!.text, lines: rows[g]!.hidden!, ...rowTimes(messages[g]!) } : null))
+    const v: CardView = { idOf: (g) => rows[g]?.msgId, stay: new Set(), out: new Set(), inView: () => false, running: () => false, gone: () => undefined, ...view }
+    return (threads: readonly object[] | null, now: Partial<CardView> = {}) => [...cardsOut(cards, olderFolded(cards.older, messages, threads as never), { ...v, ...now })].sort((x, y) => x - y).map((g) => rows[g]!.text)
   }
+  const outOfFold = (chat: Pick<ReturnType<typeof served>, 'rows' | 'shapes'>, stored: readonly Stored[] | null) => opened(chat)(stored && [threadOf(stored)])
   const turns = served(...NEWS.map((w, i) => [[600 * i, w]] as const))
 
   it('what he has not read stays, whichever ones he read of three turns', () => {
@@ -117,6 +118,57 @@ describe('an older card of a thread, by what the server says of its reply', () =
     expect(outOfFold(turns, null)).toEqual(NEWS)
     expect(outOfFold(turns, [])).toEqual(NEWS)
     expect(outOfFold(turns, [{ ...turns.stored[2]!, acted: true }])).toEqual(NEWS)
+  })
+  describe('with no word of the reply itself', () => {
+    const gone = () => true, elsewhere = () => false
+    it('a thread no task holds any more is over: closed ones go after a week, and its cards never come back out for good', () => {
+      expect(opened(turns)([], { gone })).toEqual([NEWS[2]])
+      expect(opened(turns)(null, { gone }), 'not before the threads are read').toEqual(NEWS)
+    })
+    it('one in another task, one that moved there, and one the server has said nothing of yet stay', () => {
+      expect(opened(turns)([], { gone: elsewhere })).toEqual(NEWS)
+      expect(opened(turns)([])).toEqual(NEWS)
+      expect(opened(turns)([{ id: BULBS, title: 'Beds', movedTo: { task: 'node-other' }, messages: [] }], { gone })).toEqual(NEWS)
+    })
+    it('a thread its turn opens is filed when that turn ends: not found before, it is not gone, then or after', () => {
+      const draw = opened(turns)
+      expect(draw([], { gone, running: () => true })).toEqual(NEWS)
+      expect(draw([], { gone })).toEqual(NEWS)
+    })
+    it('a server that says no statuses: the newest card alone, as before there were any; two of one turn that say the same stay one', () => {
+      const { status5: _s, ...bare } = threadOf(turns.stored)
+      expect(opened(turns)([bare])).toEqual([NEWS[2]])
+      const two = served([[0, NEWS[0]!], [10, NEWS[0]!]]), { status5: _t, ...one } = threadOf(two.stored)
+      expect(opened(two)([one])).toEqual([NEWS[0]])
+    })
+  })
+  describe('the threads are read after the chat is drawn', () => {
+    const THROUGH = [threadOf(turns.stored.map((r) => ({ ...r, acted: true })))]
+    /** He sees the row of the second card. */
+    const inView = (g: number) => turns.rows[g]!.text === NEWS[1]
+    it.each([['handled', THROUGH, {}], ['gone', [], { gone: () => true }]] as const)('%s: a card he sees stays, one out of his sight folds', (_n, threads, now) => {
+      const draw = opened(turns, { inView })
+      expect(draw(null)).toEqual(NEWS)
+      expect(draw(threads, now)).toEqual(NEWS.slice(1))
+      expect(draw(threads, { ...now, inView: () => false }), 'and stays once he has scrolled on').toEqual(NEWS.slice(1))
+      expect(opened(turns, { inView })(threads, now), 'opened again, it is in the fold from the first draw').toEqual([NEWS[2]])
+    })
+    it('where a thread lives is answered later still: the same then', () => {
+      const draw = opened(turns, { inView })
+      draw(null)
+      expect(draw([])).toEqual(NEWS)
+      expect(draw([], { gone: () => true, inView: () => false }), 'the cards above it grew meanwhile and took it out of his sight').toEqual(NEWS.slice(1))
+    })
+    it('one he reads while the chat is open stays, in his sight or not', () => {
+      const draw = opened(turns)
+      expect(draw([threadOf(turns.stored)])).toEqual(NEWS)
+      expect(draw(THROUGH)).toEqual(NEWS)
+    })
+    it('a card he sees that a later one says again is still one card', () => {
+      const one = served([[0, NEWS[0]!], [10, `${NEWS[0]} It is warm.`]])
+      const draw = opened(one, { inView: () => true, out: new Set(['m0']) })
+      expect(draw([threadOf(one.stored)])).toEqual([`${NEWS[0]} It is warm.`])
+    })
   })
   it('live, every card stays that is no copy of a later one of its own turn', () => {
     const live = (...said: Array<[words: string, turn: number]>) => [...liveCardKeys(said.map(([words, turn], i) => [i, { ...reply(BULBS, 'answered', words), turn }] as const))].sort()
