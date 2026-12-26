@@ -156,6 +156,29 @@ describe('a thread of Requests', () => {
     expect(words(request(1))).toBe('Request 1 Can the old alarm go off?No reply yet')
   })
 
+  it('a sentence of his that nothing answered and that waits for nothing has nothing under it: no row, no "Acknowledged"', async () => {
+    const his = (n: number, min: number, text: string, more: Row = {}) => asked(n, min, text, { readAt: at(3), ...more })
+    const answer = 'Both open and close.', done = { answer: { text: answer, at: at(100), part: true }, replies: [reply(100, answer, read)] }
+    const LAST = his(2, 120, 'can you check them while you are there', { asks: 'Do the vents work?', ...done }), FIRST = 'the vents on the south side'
+    const CASES: Record<string, Row> = {
+      'before the answered one': { messages: [his(1, 200, FIRST), LAST] },
+      'in the Request that has the answer': { messages: [his(1, 200, FIRST, { asks: 'Do the vents work?', req: 2 }), LAST] },
+      // Its old answer place holds the words of the one before, whose reply they are.
+      // Its old answer place holds the words of the one before, whose reply they are; neither has a title.
+      'after it, about it': { messages: [{ ...LAST, asks: undefined }, his(1, 80, FIRST, { reactsTo: { req: 2 }, answer: LAST.answer })] },
+      'titled, about it': { messages: [LAST, his(1, 80, FIRST, { asks: 'Which vents?', reactsTo: { req: 7 }, answer: LAST.answer })] },
+      'before two, answered by the last': { reply: answer, replyAt: at(60), messages: [his(1, 200, FIRST, { asks: 'Which vents?' }), his(2, 120, 'and the beds', { asks: 'Which beds?' }), his(7, 70, 'both please', { replies: [reply(60, answer, { ...read, for: [2] })] })] },
+    }
+    for (const [name, its] of Object.entries(CASES)) {
+      await draw({ ...CARD, id: 'th-0b1c2d3e5d0a', ...its, messages: [...(its.messages as Row[]), asked(3, 5, 'and what about the hose', { asks: 'Is the hose mended?' })] })
+      for (const fold of [...host.querySelectorAll('[data-testid="org-request-fold"] button[aria-expanded="false"]')]) await press(fold)
+      for (const line of [...host.querySelectorAll('[data-request][data-folded] .org-request-title button')]) await press(line)
+      const all = [...host.querySelectorAll('[data-request]')].map(words), own = all.find((x) => x.includes(FIRST))!
+      expect(own, name).not.toMatch(/No reply/)
+      if (!own.includes(answer)) expect(own, name).not.toContain('Acknowledged')
+    }
+  })
+
   it('inside an open Request the messages he handled are one line, and a press shows them', async () => {
     await draw(ROWS.mixed!)
     const fold = request(3).querySelector('[data-testid="org-request-fold"]')!

@@ -203,6 +203,13 @@ describe.each(Object.keys(VIEWS))('words stored as a reply, in %s', (view) => {
     expect(says({ messages: [his(10, 300, { answer: old(TRAYS, at(200)), replies: [reply('C1', at(200), TRAYS)] }), his(11, 150)] }, 11)).toEqual([undefined, undefined])
   })
 
+  it('a reply that opened the card too is one message, under what he asked, with its key; a first post that says more keeps its box', () => {
+    const post = (text: string, when: string, ...more: Row[]) => ({ id: id('rp'), text, at: when, from: 'node', by: 'agent', req: 9, round: 'A', replies: [reply('Z1', when, text, { kind: 'update', from: 'opener' }), ...more] })
+    const of = (opener: Row) => VIEWS[view]!(thread({ opener, messages: [his(123, 300, { replies: [reply('A1', at(200), TRAYS)] })] })).pieces.map((p) => [p.req.join(), p.text, p.acks.some((a) => a.id === '#123 A1'), p.open]).sort()
+    for (const s of [0, 2]) expect(of(post(TRAYS, at(200, s)))).toEqual([['123', TRAYS, true, true]])
+    expect(of(post(`The shelves are up.\n\n${TRAYS}`, at(200)))).toEqual([['', `The shelves are up.\n\n${TRAYS}`, false, true], ['123', TRAYS, true, true]])
+  })
+
   it('an answer he read stays under its own message, whatever the next one was told later in the same words', () => {
     const raw = thread({ messages: [his(1, 500, { replies: [reply('A1', at(480), TRAYS, { acted: { how: 'ack', at: at(400) } })] }), his(2, 350, { replies: [told('B1', at(300), TRAYS)] })] })
     expect(says(raw, view).map(([req, text]) => [req, text]).sort()).toEqual([['1', TRAYS], ['2', TRAYS]])

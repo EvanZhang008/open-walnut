@@ -189,7 +189,15 @@ export function asStored(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): { bo
     const words = wordsOf(b.text), holder = (r: ThreadReply): boolean => !isOpenerCopy(r) && cameWith(r, b) && within(r.text, b.text!.trim());
     return !!words && !by.has(words) && !post.some((r) => wordsOf(r.text) === words) && (post.some(holder) || [...byId.values()].some((m) => m.replies?.some(holder)));
   };
-  const [open, earlier] = [boxes.open.filter((b) => !inReply(b)).flatMap(one), boxes.earlier.filter((b) => !inReply(b)).flatMap(one)];
+  // The first post that is a reply to him by the same write: he asked, and that reply opened the card too. It is one message, under what he asked, with its key
+  // (2026-12-26: one he had not read was drawn as the post alone). A post with more stored under it keeps its box.
+  const postIsReply = (b: Box): boolean => {
+    const o = t.opener as (NonNullable<OrgThread['opener']> & FromWrite) | undefined;
+    if (b.kind !== 'opener' || b.messages.length || b.live || !o || post.some((r) => !isOpenerCopy(r))) return false;
+    return !!by.get(wordsOf(b.text))?.some(({ r }) => r.kind !== 'ask' && !isTold(r) && !r.noAnswer && sameEnd(r.at, o.at) && !twoTurns(r, o));
+  };
+  const stays = (b: Box): boolean => !inReply(b) && !postIsReply(b);
+  const [open, earlier] = [boxes.open.filter(stays).flatMap(one), boxes.earlier.filter(stays).flatMap(one)];
   const same = decision === boxes.decision && open.length === boxes.open.length && earlier.length === boxes.earlier.length && open.every((b, i) => b === boxes.open[i]) && earlier.every((b, i) => b === boxes.earlier[i]);
   return { boxes: same ? boxes : { ...boxes, decision, open, earlier }, kept, whole };
 }
