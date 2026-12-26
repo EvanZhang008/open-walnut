@@ -26,6 +26,7 @@ import { queuedLines, queuedUnread } from './reply-queued.js';
 import { asksHim } from './ask-alike.js';
 import { slotsAmong } from '../../lib/card-merge-line.js';
 import { saidLinesNow } from './reply-said.js';
+import { threadTitleOf } from './request-titles.js';
 import { type SaidRefusal } from './thread-requests-said.js';
 
 const cut = (s: string, max: number) => s.slice(0, cutEnd(s, max));
@@ -184,6 +185,7 @@ export function needsPatch(t: DecisionThread, c: CardTag): ThreadPatch {
   const ask = cut(c.ask ?? '', THREAD_ASK_MAX);
   // threads_reply_is_card: with no summary of its own, the reply's words above the line are the decision's description (reply-part.ts).
   const replyIsCard = replyIsCardNow();
+  const title = threadTitleOf(c, t);
   const part = replyIsCard && !c.summary?.trim() ? replyPartText(c.part) : '';
   const stored = t.options ?? [];
   const kept = JSON.stringify(stored.map((o) => o.label)) === JSON.stringify(c.options ?? []) && stored.findIndex((o) => o.recommended) <= 0;
@@ -193,7 +195,7 @@ export function needsPatch(t: DecisionThread, c: CardTag): ThreadPatch {
     ...(c.options?.length && !kept ? { options: c.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
     ...(c.kind ? { user_kind: c.kind } : {}), ...(c.why ? { user_kind_why: c.why } : {}),
     ...(c.since ? { since_you_wrote: c.since } : {}), ...(c.decision ? { decision: c.decision } : {}),
-    ...(c.title ? { title: cut(c.title, THREAD_TITLE_MAX) } : {}),
+    ...(title ? { title: cut(title, THREAD_TITLE_MAX) } : {}),
   };
 }
 
@@ -368,7 +370,7 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   const store = await import('./threads-store.js');
   const by = `task:${taskId}` as const;
   const input = {
-    title: card.title ? cut(card.title, THREAD_TITLE_MAX) : before.title, text: patch.ask ?? '', reply: patch.reply, from: 'node' as const, state: 'needs' as const, ask: patch.ask,
+    title: cut(threadTitleOf(card, {}) ?? before.title, THREAD_TITLE_MAX), text: patch.ask ?? '', reply: patch.reply, from: 'node' as const, state: 'needs' as const, ask: patch.ask,
     ...(card.options?.length ? { options: card.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
     ...(patch.user_kind ? { user_kind: patch.user_kind } : {}), ...(patch.user_kind_why ? { user_kind_why: patch.user_kind_why } : {}),
     // threads_explicit_open: the new decision is the same request asked again, so it keeps what he asked and why (thread-label-check.ts).

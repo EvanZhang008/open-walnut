@@ -328,7 +328,7 @@ describe('the boxes of a card drawn as Requests', () => {
       expect(ids(requestBoxes(boxes([wait(told)]), thread(...told)))).toEqual([['m1', 'Looking at the first.'], ['m2', null]])
       const row = [{ ...msg('m1', 1), req: 1 }, { ...msg('m2', 2), req: 2 }]
       expect(ids(requestBoxes(boxes([wait(row)]), thread(...row)))).toEqual([['m1+m2', null]])
-      expect([...new Set(requestHeads(thread(...row)).values())].map((h) => [h.id, h.n, h.times])).toEqual([['m1', 1, 1]])
+      expect([...new Set(requestHeads(thread(...row)).values())].map((h) => [h.id, h.n, h.times])).toEqual([['m1', 0, 1]])
     })
 
     // 2026-12-24, his card: "need me to read but no message". Read by the old mark of its message, unread by its reply.

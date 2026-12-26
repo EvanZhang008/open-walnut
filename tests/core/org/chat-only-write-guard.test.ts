@@ -67,7 +67,7 @@ const WALNUT_KEEPS = new Set(['patchThread'])
 const KEEPS_ELSEWHERE: Record<string, string> = {
   'src/core/org/turn-wrote.ts': 'the turn\'s marks (markTurnLines)',
   'src/core/org/thread-entry-read.ts': 'entry stamps (settleEntries)',
-  'src/core/org/request-asks-fill.ts': 'the plain line of an old question, added later: no word of the node\'s on the thread',
+  'src/core/org/request-titles.ts': 'the title of a Request: no word of the node\'s on the thread',
 }
 
 /** Each top-level function of `src` that calls mutateThreads, with whether it keeps the mark. */

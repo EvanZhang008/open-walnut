@@ -1,7 +1,9 @@
 /**
  * A thread's Requests and which boxes of its card make each one (experiment threads_request_response;
  * 2026-12-23, the user, of the design page: "build it like this page"). A Request is one question of his: its
- * plain line (`asks`), each time he asked it in his own words, and under each the Response of that time.
+ * title (`asks`), each time he asked it in his own words, and under each the Response of that time. With no title on any
+ * message of it, it is none (2026-12-25, the user: "why request has no title etc?"): words of his, drawn in the same
+ * format with no number. A title that comes later changes the head line alone: the group, its key and its place are the same.
  *
  * Everything here is read, for the drawing alone: the stored requests (thread-requests.ts requestsOf), the
  * agent's word that two of them are one question (core/org/same-question.ts headsOf) or that one builds on
@@ -15,6 +17,7 @@ import { asksAnswer } from '../../../../src/core/org/thread-answer-facts';
 import { isTold, sayingNow, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { entriesOf } from './request-view-model';
 import { splitEarlier } from '../../../../src/core/org/thread-reply-view';
+import { tldrSaid } from './thread-tldr';
 import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 type Msg = OrgThreadMessage & { reactsTo?: unknown; replies?: ThreadReply[] };
@@ -24,17 +27,19 @@ type Box = CardBox<OrgThreadMessage>;
 export interface RequestHead {
   /** The first message that asked it. */
   id: string;
-  /** Its place among his Requests on this thread, by when each was first asked: what "Request 2" says. 0: in no Request (looseHead). */
+  /** Its place among his Requests on this thread, by when each was first asked: what "Request 2" says. 0: no Request, for no agent has given it a title, or in none (looseHead). */
   n: number;
-  /** What he asks, in the agent's one plain line; none when no agent wrote it (an older thread). */
+  /** What he wants, in the agent's few words: what makes it a Request. */
   title?: string;
+  /** What he wants and why, in one line; none where it only says the title again. */
+  about?: string;
   /** How many times he asked it. */
   times: number;
   /** The Request it builds on. */
   follows?: { id: string; n: number };
 }
 
-/** The Request of each message of his that asks, by message id. Pure. */
+/** The Request of each message of his that asks, by message id (`n` 0: its words have no title, so they are none yet). Pure. */
 export function requestHeads(t: OrgThread): ReadonlyMap<string, RequestHead> {
   const msgs = t.messages as readonly Msg[];
   const heads = headsOf(msgs as unknown as Parameters<typeof headsOf>[0]);
@@ -66,14 +71,16 @@ export function requestHeads(t: OrgThread): ReadonlyMap<string, RequestHead> {
   }
   const out = new Map<string, RequestHead>();
   const inOrder = [...groups.values()].map((g) => ({ ...g, ids: g.ids.sort((a, b) => place.get(a)! - place.get(b)!) })).sort((a, b) => place.get(a.ids[0]!)! - place.get(b.ids[0]!)!);
-  inOrder.forEach(({ ids, times }, i) => {
-    const title = ids.map((id) => byId.get(id)?.asks?.trim()).find(Boolean);
-    const h: RequestHead = { id: ids[0]!, n: i + 1, times, ...(title ? { title } : {}) };
+  let n = 0;
+  inOrder.forEach(({ ids, times }) => {
+    const named = ids.map((id) => byId.get(id)!).find((m) => m.asks?.trim());
+    const title = named?.asks!.trim(), about = named?.asksAbout?.trim();
+    const h: RequestHead = { id: ids[0]!, n: title ? ++n : 0, times, ...(title ? { title } : {}), ...(title && about && !tldrSaid(about, title) ? { about } : {}) };
     for (const id of ids) out.set(id, h);
   });
   for (const h of new Set(out.values())) {
     const on = msgs.filter((m) => m.followsTo && out.get(m.id) === h).map((m) => out.get(m.followsTo!)).find((x) => !!x && x !== h);
-    if (on && on !== h) h.follows = { id: on.id, n: on.n };
+    if (on?.n && h.n) h.follows = { id: on.id, n: on.n };
   }
   return out;
 }

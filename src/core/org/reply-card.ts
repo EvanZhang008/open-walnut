@@ -59,6 +59,7 @@ import { writtenAsOne } from './thread-filings.js';
 import { keepsThreads } from './keeps-threads.js';
 import { settledByWalnut } from './thread-settle.js';
 import { closedByHim } from './thread-closed-by.js';
+import { threadTitleOf } from './request-titles.js';
 import { goesOnAsks, readByHisWords } from './thread-goes-on.js';
 import { resetDoneReadsShared } from './done-read.js';
 import { doneReadTimes } from './done-has-result.js';
@@ -176,7 +177,9 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
       threads.push({ ...mark, title: t.title, state, ...(progress ? { progress } : {}), ...(part?.part ? { part: true as const } : {}), ...(latest ? { latest } : {}), ...(said && his && !progress && endsMatter(c.state) ? { filed: true as const } : {}), ...(doneHeld ? { doneHeld: true as const } : {}) });
     }
     // A line's title is written whenever it says another one (2026-12-21: no subject is kept from a rename).
-    if (c.title && (c.title.trim() !== t.title.trim() || !t.titled)) titles.push({ ...mark, title: cut(c.title, THREAD_TITLE_MAX) });
+    // A Request's title names an untitled thread too, and no other (request-titles.ts).
+    const title = threadTitleOf(c, t);
+    if (title && (title.trim() !== t.title.trim() || !t.titled)) titles.push({ ...mark, title: cut(title, THREAD_TITLE_MAX) });
     if (c.seen && wroteSinceAnswer(file, t)) seen.push(mark);
     spoke.push({ id: t.id, upTo });
   }
@@ -402,7 +405,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
       // Every line whose new words wrote nothing is counted now, before the part answers, so a throw there lists only written lines (told with threads_line_words_current).
       refuse(...unwrittenRefusals(said.outcomes ?? [])); x.unwritten.push(...unwrittenOf(said.outcomes ?? []));
       if (replyIsCardNow()) await (await import('./reply-part-answers.js')).filePartAnswers({ taskId: task.id, sessionId, file: nowFile, cards: all, saw: (t, m) => sawMessage(t, m, x.saw), queued: x.saw.queued, turn: x.turn, lines: x.lines, asked: { sid: sessionId, began, since: [began, ...(mine.early?.values() ?? [])].sort()[0]! }, own: x.own, ...(x.again ? { again: x.again } : {}), ...(x.prevEndedAt ? { since: x.prevEndedAt } : {}), ...(saidLines ? { said: saidLines, saidOut } : {}), saidByAsk, besideAsk: (id, at) => refuse(refusal.beside(id, at)), elsewhere: (write) => { elsewhere.push(write); } });
-      if (cards.some((c) => c.same || c.follows || c.asks)) saidOut.push(...await (await import('./request-words-write.js')).writeRequestWords(task.id, cards, (t, m) => sawMessage(t, m, x.saw), closing)); // threads_request_response: what a line says of his newest message there
+      if (cards.some((c) => c.same || c.follows || c.asks || c.requestTitle || c.requestAbout)) saidOut.push(...await (await import('./request-words-write.js')).writeRequestWords(task.id, cards, (t, m) => sawMessage(t, m, x.saw), closing)); // threads_request_response: what a line says of his newest message there
       if (cards.some((c) => c.state === 'waiting' || c.aside)) refuse(...await (await import('./reply-card-until.js')).writeUntil(task.id, cards, new Set(lines.spoke.map((s) => s.id)), nowFile, x.saw.endedAt)); // a snoozed line has a time: its until, the one that runs, or the default
     }); for (const write of elsewhere) await write(); // words on another node's thread: after, never inside (thread-filings.ts)
     refuse(...saidOut.map(refusal.said)); // a place the store refused, the reply filed by the rule

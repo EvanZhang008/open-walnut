@@ -61,7 +61,7 @@ function message(w: Width, card: number, n: number, read = false) {
   const id = msg(w, card, n), [text, answer] = QA[n - 1]!, when = at(59 - n * 10)
   const acted = read ? { acted: { how: 'ack', at: at(25) } } : {}
   return {
-    id, at: at(60 - n * 10), text, via: 'chat', req: n, round: 'A', readsNothing: true, ...(read ? { readAt: at(25) } : {}),
+    id, at: at(60 - n * 10), text, via: 'chat', req: n, round: 'A', readsNothing: true, asks: `Bed ${n}`, ...(read ? { readAt: at(25) } : {}),
     answer: { text: answer, at: when, part: true }, replies: [{ name: 'A1', id: rp(id), at: when, filedAt: when, kind: 'answer', text: answer, from: 'answer', ...acted }],
   }
 }

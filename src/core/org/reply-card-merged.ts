@@ -45,8 +45,8 @@ export function onTarget(c: CardTag, target: string): CardTag {
  * kept line's own word first. Its summary only when the kept line has no words. The reply words come from the one join. Pure.
  */
 function withSaidOf(into: CardTag, from: CardTag): CardTag {
-  const { summary, continues, replaces, same, follows, asks } = from;
-  const said = { ...(continues ? { continues } : {}), ...(replaces ? { replaces } : {}), ...(same ? { same } : {}), ...(follows ? { follows } : {}), ...(asks ? { asks } : {}) };
+  const { summary, continues, replaces, same, follows, asks, requestTitle, requestAbout } = from;
+  const said = { ...(continues ? { continues } : {}), ...(replaces ? { replaces } : {}), ...(same ? { same } : {}), ...(follows ? { follows } : {}), ...(asks ? { asks } : {}), ...(requestTitle && !into.requestTitle ? { requestTitle, ...(requestAbout ? { requestAbout } : {}) } : {}) };
   return { ...said, ...(summary !== undefined && !worded(into) ? { summary } : {}), ...into };
 }
 

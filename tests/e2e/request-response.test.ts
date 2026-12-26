@@ -7,6 +7,8 @@
  *   (a2) he takes the third out by the thread's split route (within), and puts it back;
  *   (b) same="#9" is no message of his there: told once, the rest of the line (its follows and asks) written;
  *   (c) he says they were two questions, the agent answers with same="": the pointers gone, the answers untouched;
+ *   (c2) title= and about= open the Request of his message, a later line and thread_update `request` say it better, one or a
+ *       list, and nothing else of the thread moves; a wrong number or no title writes nothing;
  *   (d) the switch off: the line may not say it, and nothing new is stored.
  * Invented garden data. Mocked: constants, the daemon file reader, the CLI, the side question's answer.
  */
@@ -115,13 +117,38 @@ describe('one question asked three times', () => {
     expect(t.messages.slice(0, 4).map((m) => [m.id, m.answer?.text])).toEqual(before)
   }, 90_000)
 
+  it('(c2) the agent titles his Requests, on its line or by a call, and a title moves nothing else', async () => {
+    type Titled = { asks?: string; asksAbout?: string }
+    const titles = async () => (await stored(id)).messages.map((m) => (m as Titled).asks ?? null)
+    /** Every field of the node's file but the titles. */
+    const bare = async () => { const f = await readThreads(flow.taskId); return { ...f, threads: f.threads.map((t) => ({ ...t, messages: t.messages.map((m) => { const { asks: _a, asksAbout: _b, ...rest } = m as typeof m & Titled; return rest }) })) } }
+    const patch = async (request: unknown, more: object = {}) => { const res = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ request, ...more }) }); return { status: res.status, body: JSON.stringify(await res.json()) } }
+    const name = (await stored(id)).title
+    await answers(id, 'And in the clay bed, uh, how deep then?', 'In clay, 10 cm.', ' title="Depth in the clay bed" about="How deep the tulips go in clay, for the lower bed"')
+    await vi.waitFor(async () => { expect((await titles()).at(-1)).toBe('Depth in the clay bed') }, { timeout: 10_000, interval: 200 })
+    expect((await stored(id)).messages.at(-1)).toMatchObject({ asksAbout: 'How deep the tulips go in clay, for the lower bed' })
+    expect((await stored(id)).title, 'a named thread keeps its name').toBe(name)
+    const before = await bare()
+    const one = await patch({ in: '#6', title: 'Bulb depth in clay' })
+    expect([one.status, one.body]).toEqual([200, expect.stringContaining('The Request of #6 is titled \\"Bulb depth in clay\\".')])
+    expect((await patch([{ in: '#2', title: 'Depth in pots', about: 'For the terrace' }, { in: '#3', title: 'Depth in the first bed' }])).status).toBe(200)
+    expect(await titles()).toEqual(['How deep do tulip bulbs go?', 'Depth in pots', 'Depth in the first bed', 'How deep do daffodils go?', null, 'Bulb depth in clay'])
+    expect(await bare()).toEqual(before)
+    for (const [bad, why] of [[{ in: '#6' }, '#6 is given no title'], [[{ in: '#5', title: 'Pots' }, { in: '#99', title: 'x' }], '#99 is no message of his']] as const) {
+      const no = await patch(bad, { latest: 'Never written' })
+      expect([no.status, no.body]).toEqual([400, expect.stringContaining(`request: ${why}`)])
+    }
+    expect((await titles())[4]).toBeNull()
+    expect(await bare()).toEqual(before)
+  }, 90_000)
+
   it('(d) off, the line may not say it and nothing is stored', async () => {
     await setTag(true, { ...FLAGS, threads_request_response: false })
     await vi.waitFor(() => { expect(requestResponseNow()).toBe(false) }, { timeout: 5000 })
     await say('The pots again: how deep?', id)
     await questionAfter(await turnEnds(await cliTakes(), `In pots, 10 cm.\n\n<walnut-card thread="${id}" state="answered" same="#5" asks="How deep in pots?"/>`))
-    await vi.waitFor(async () => { expect((await stored(id)).messages).toHaveLength(6) }, { timeout: 10_000, interval: 200 })
+    await vi.waitFor(async () => { expect((await stored(id)).messages).toHaveLength(7) }, { timeout: 10_000, interval: 200 })
     expect((await stored(id)).messages.at(-1)).not.toMatchObject({ asks: expect.anything() })
-    expect(await questions(id)).toEqual([1, 1, 1, 1, 1, 1])
+    expect(await questions(id)).toEqual([1, 1, 1, 1, 1, 1, 1])
   }, 90_000)
 })

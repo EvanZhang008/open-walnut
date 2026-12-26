@@ -68,8 +68,10 @@ export interface OrgThreadMessage {
   };
   /** The ask it answers; `stale`: the thread asked something else by then. */
   answers?: { ask_id: string; stale?: boolean };
-  /** threads_request_response: what it asks in the agent's one plain line, and the messages it asks again (`sameAs`) or builds on (`followsTo`). */
+  /** threads_request_response: the title of its Request in the agent's words (none on any message of it: it is no Request), and the messages it asks again (`sameAs`) or builds on (`followsTo`). */
   asks?: string;
+  /** With `asks`: one line of what is wanted and why. */
+  asksAbout?: string;
   sameAs?: string;
   /** He took it out of the question it was joined to (this one): a Request of its own, which he can put back. */
   apartFrom?: string;

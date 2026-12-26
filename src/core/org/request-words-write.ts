@@ -11,9 +11,9 @@
  *   that says "these are two questions" is newer than the grouped ones, and is itself no part of them.
  * - follows="#57": his message is a new question that goes on from #57 (RequestFields.followsTo).
  *   follows="" takes it off his newest message.
- * - asks="...": the question in one plain line, the head of its Request on the card (RequestFields.asks).
- *   Written once: a later line never rewords a head he has read. Which one a question asked several times
- *   shows is the card's to choose.
+ * - title="..." about="...": the title and description of the Request his message is in, after what same said of it
+ *   (request-titles.ts): it opens that Request, or titles it again, as often as the title no longer fits.
+ *   asks="..." is an older prompt's title: written once, only where that Request has none.
  * - "His newest message" is the newest one of his the reply saw (reply-card.ts sawMessage): one he sent
  *   while the turn ran, or still queued, is never spoken for by a line that did not read it.
  * - A number that is no message of his on this thread refuses that attribute whole, in the words a
@@ -24,12 +24,13 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { headsOf } from './same-question.js';
 import { requestResponseNow } from './request-response-switch.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
-import { isPointerThread, requestKey, splitRequestKey } from './thread-requests.js';
+import { askedKey, titleRequest, writeTitles } from './request-titles.js';
+import { isPointerThread, splitRequestKey } from './thread-requests.js';
 import { keyOf, notHere, requestHomes, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
-import { threadIdNow, type OrgThread, type ThreadMessage } from './threads-model.js';
+import { ThreadError, threadIdNow, type OrgThread, type ThreadMessage } from './threads-model.js';
 
 /** What a line says of his newest message there. */
-export type RequestWords = Pick<CardTag, 'same' | 'follows' | 'asks'>;
+export type RequestWords = Pick<CardTag, 'same' | 'follows' | 'asks' | 'requestTitle' | 'requestAbout'>;
 type Attr = 'same' | 'follows';
 type Why = Pick<SaidRefusal, 'code'> & { why: string };
 type Saw = (t: OrgThread, m: ThreadMessage) => boolean;
@@ -45,14 +46,19 @@ export function withRequestWords(t: OrgThread, said: RequestWords, saw: Saw, hom
     const got = shut(now, closing) ?? (what === 'same' ? withSameQuestion : withFollows)(now, nos, saw, homes);
     if (isWhy(got)) refused.push({ what, ...got }); else now = got;
   }
-  // His thanks after it asks nothing: the head of the request before it is not that turn's to write.
-  if (said.asks && !shut(now, closing)) {
-    const e = new Edit(now);
-    const newest = [...e.msgs].reverse().find((m) => saw(now, m));
-    if (newest && keyIn(newest) && !newest.asks) e.setMessage(e.msgs.indexOf(newest), { asks: said.asks });
-    now = e.t;
-  }
-  return { t: now, refused };
+  return { t: withTitleWords(now, said, saw, closing), refused };
+}
+
+/** Whether a line titles a Request. */
+const titles = (c: RequestWords): boolean => !!(c.requestTitle || c.requestAbout || c.asks);
+
+/** `t` with the Request his newest message there `saw` keeps is in titled as a line says (itself when it stands so). His thanks asks nothing: the title of the Request before it is not that turn's to write. Pure. */
+export function withTitleWords(t: OrgThread, said: RequestWords, saw: Saw, closing = false): OrgThread {
+  if (!titles(said) || shut(t, closing)) return t;
+  const e = new Edit(t);
+  const newest = [...e.msgs].reverse().find((m) => saw(t, m));
+  if (newest && askedKey(newest)) titleRequest(e, newest, said.requestTitle || said.requestAbout ? { title: said.requestTitle, about: said.requestAbout } : { title: said.asks, once: true });
+  return e.t;
 }
 
 function shut(t: OrgThread, closing: boolean): Why | null {
@@ -72,10 +78,10 @@ function withFollows(t: OrgThread, nos: readonly number[], saw: Saw, homes: Home
   if (nos.length) {
     const key = keyOf(e, nos[0]!);
     if (!key) return notHere(e, nos[0]!, homes);
-    if (!e.msgs.some((m) => keyIn(m) === key)) return { code: 'opener', why: `#${nos[0]} is the first post of ${t.id}, not a message of his` };
-    const own = keyIn(newest)!;
+    if (!e.msgs.some((m) => askedKey(m) === key)) return { code: 'opener', why: `#${nos[0]} is the first post of ${t.id}, not a message of his` };
+    const own = askedKey(newest)!;
     // Read there already by the box he typed it in: the line says what stands (thread-requests-write.ts askedIn).
-    if (rootOf(e, key) === rootOf(e, own) && e.msgs.some((m) => keyIn(m) === own && m.sameAs && m.sameAs === m.re)) return t;
+    if (rootOf(e, key) === rootOf(e, own) && e.msgs.some((m) => askedKey(m) === own && m.sameAs && m.sameAs === m.re)) return t;
     if (rootOf(e, key) === rootOf(e, own)) return { code: 'own', why: `#${nos[0]} is that same question: name the earlier one it goes on from` };
     followsTo = firstOf(e, key).id;
   }
@@ -90,12 +96,12 @@ function withSameQuestion(t: OrgThread, same: readonly number[], saw: Saw, homes
   const newest = his[his.length - 1];
   if (!newest) return noneSeen(t);
   if (!same.length) return ungrouped(e, his, t.id);
-  const own = keyIn(newest)!;
+  const own = askedKey(newest)!;
   const named: string[] = [];
   for (const n of same) {
     const key = keyOf(e, n);
     if (!key) return notHere(e, n, homes);
-    if (!e.msgs.some((m) => keyIn(m) === key)) return { code: 'opener', why: `#${n} is the first post of ${t.id}, not a message of his` };
+    if (!e.msgs.some((m) => askedKey(m) === key)) return { code: 'opener', why: `#${n} is the first post of ${t.id}, not a message of his` };
     // He took it out of that question himself: his word stands over the agent's (request-apart.ts).
     if (key !== own && takenOutOf(e, own, key)) return { code: 'apart', why: `he made #${splitRequestKey(own).req} a request of its own, apart from #${n}` };
     if (key !== own) named.push(key);
@@ -113,25 +119,24 @@ function withSameQuestion(t: OrgThread, same: readonly number[], saw: Saw, homes
   return e.t;
 }
 
-const keyIn = (m: Pick<Msg, 'req' | 'reqNode' | 'reactsTo'>): string | null => (m.req === undefined || m.reactsTo ? null : requestKey(m.req, m.reqNode));
-const firstOf = (e: Edit, key: string): Msg => e.msgs.find((m) => keyIn(m) === key)!;
+const firstOf = (e: Edit, key: string): Msg => e.msgs.find((m) => askedKey(m) === key)!;
 /** The request that heads the question of request `key`. */
 function rootOf(e: Edit, key: string): string {
   const head = headsOf(e.msgs).get(firstOf(e, key).id);
-  return head === undefined ? key : keyIn(e.msgs.find((m) => m.id === head)!)!;
+  return head === undefined ? key : askedKey(e.msgs.find((m) => m.id === head)!)!;
 }
 
 /** He took request `own` out of the question request `key` stands in. */
 function takenOutOf(e: Edit, own: string, key: string): boolean {
   const heads = headsOf(e.msgs);
-  const from = e.msgs.find((m) => keyIn(m) === own && m.apartFrom && !m.sameAs)?.apartFrom;
+  const from = e.msgs.find((m) => askedKey(m) === own && m.apartFrom && !m.sameAs)?.apartFrom;
   return !!from && (heads.get(from) ?? from) === (heads.get(firstOf(e, key).id) ?? firstOf(e, key).id);
 }
 
 /** Request `key` holds one pointer: `from`, a message of it, at message `to`. */
 function point(e: Edit, key: string, from: string, to: string): void {
   e.msgs.forEach((m, i) => {
-    if (keyIn(m) !== key) return;
+    if (askedKey(m) !== key) return;
     const sameAs = m.id === from ? to : undefined;
     if (m.sameAs !== sameAs) e.setMessage(i, { sameAs });
   });
@@ -151,25 +156,28 @@ const refusalOf = (thread: string, said: RequestWords, { what, code, why }: Why 
   const attr = `${what}="${said[what]!.map((n) => `#${n}`).join(' ')}"`;
   return { thread, what, code, text: `${thread}: its line's ${attr} was not applied (${why}), so his messages there stand as they were.` };
 };
+const noThread = (err: unknown): void => { if (!(err instanceof ThreadError && err.code === 'no_thread')) throw err; };
 const isWhy = (x: OrgThread | Why): x is Why => 'why' in x && 'code' in x;
 
 /** Write what the turn's lines say of his messages, each line once (the last line naming a thread wins); answers what was refused. `closing`: the threads this turn's lines closed. */
 export async function writeRequestWords(taskId: string, cards: readonly CardTag[], saw: Saw, closing: ReadonlySet<string> = new Set()): Promise<SaidRefusal[]> {
   if (!requestResponseNow()) return [];
-  const by = new Map(cards.filter((c) => (c.same || c.follows || c.asks) && !c.merge).map((c) => [c.thread, c]));
+  const by = new Map(cards.filter((c) => (c.same || c.follows || titles(c)) && !c.merge).map((c) => [c.thread, c]));
   const refused: SaidRefusal[] = [];
   const { writeThreadsFor } = await import('./threads-store.js');
   for (const [thread, said] of by) {
-    refused.push(...await writeThreadsFor(taskId, (cur) => {
+    if (said.same || said.follows) refused.push(...await writeThreadsFor(taskId, (cur) => {
       const id = threadIdNow(cur, thread);
       const t = cur.threads.find((x) => x.id === id && !isPointerThread(x));
       // A line for a thread that is not here is refused as a whole line already (reply-card.ts cardLines).
       if (!t) return { file: cur, out: [] as SaidRefusal[] };
-      const got = withRequestWords(t, said, saw, () => requestHomes(cur.threads), closing.has(thread));
+      const got = withRequestWords(t, { same: said.same, follows: said.follows }, saw, () => requestHomes(cur.threads), closing.has(thread));
       const out = got.refused.map((r) => refusalOf(t.id, said, r));
       if (got.t === t) return { file: cur, out };
       return { file: { ...cur, threads: cur.threads.map((x) => (x === t ? got.t : x)) }, out, changed: { kind: 'updated' as const, threadId: t.id } };
     }));
+    // On its own, as every title: no state, time or mark moves with it. A thread that is not here is refused as a whole line already.
+    if (titles(said)) await writeTitles(taskId, thread, (home) => { const to = withTitleWords(home, said, saw, closing.has(thread)); return new Map(to === home ? [] : [[home, to]]); }, { closedToo: true }).catch(noThread);
   }
   return refused;
 }

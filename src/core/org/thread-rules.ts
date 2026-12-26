@@ -160,9 +160,13 @@ export const SAID_RULE = SAID_MARK + ' continues="#57"; '
  * sessions run on, invented garden talks: a question asked again named the first one 27 of 27 times, one that
  * builds on an answer 11 of 11, a thanks wrote no question 5 of 5 (2026-12-23). The line opens "You asked:" (2026-12-24,
  * the user, of a line without it: "I want you to be specific, like you asked: xxx, so that I am clear").
+ * title= opens the Request his message is in, and says it better later (2026-12-25, the user: "I want AI when create out a title
+ * for the request"; "if the request change a bit u can change the title"); a Request with none is drawn as his words alone.
+ * It replaced asks=, which an older prompt still writes (lib/card-said-places.ts requestTitled).
  */
-export const REQUEST_RULE = 'Head each question of his with one plain line repeating it, opening "You asked:" (a thing to do: "You want:") in his language, its answers under it: long after, his own words no longer tell him what he asked, and he must see the line is his. Write it for his newest there: '
-  + 'asks="<his question, no quote marks>"; same="#57" too if it asks #57 again, follows="#57" if it builds on your answer to #57 (same="" or follows="" undoes). ';
+export const REQUEST_RULE = 'Head each question of his with one plain line repeating it, opening "You asked:" (a thing to do: "You want:") so he sees it is his, its answers under it; and title his newest there: '
+  + 'title="<what is wanted, in few words>" about="<what and why, one line>", again when it no longer fits. All in his reply language: long after, he reads the title alone and his own words no longer tell him what he asked, so never copy them, nor write "he". '
+  + 'same="#57" too if it asks #57 again, follows="#57" if it builds on your answer to #57 (same="" or follows="" undoes). ';
 /**
  * The sentence of the card rules SAID_RULE goes before: right after the states, once in every form of
  * the rules (tests/core/org/thread-one-tag-size.test.ts).

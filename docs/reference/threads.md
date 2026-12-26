@@ -454,8 +454,8 @@ yet. "Every experiment on" turns it on.
   refuses the attributes and the store hears no word.
 - **What each message of his asks** (`threads_request_response`, its own switch, off; in force only with
   the line's word above): each question of his is a Request and the reply to it its Response. A card line
-  may say of his newest message there that the reply saw: `asks="..."`, the question in one plain line;
-  `same="#57"` (one or several), it asks those again; `follows="#57"`, it builds on the answer to that one.
+  may say of his newest message there that the reply saw: `title="..."` and `about="..."`, the title and the
+  description of its Request (below); `same="#57"` (one or several), it asks those again; `follows="#57"`, it builds on the answer to that one.
   Only the agent says it, but for the box he typed in (below); nothing reads his words for it. Stored on his message (`asks`, `sameAs`,
   `followsTo`) by one write of its own at the turn's end (`request-words-write.ts` writeRequestWords),
   after the turn's replies are filed: his words, his numbers and every answer stay where they are, so
@@ -464,12 +464,21 @@ yet. "Every experiment on" turns it on.
   place; one in a form nothing can read is left out, and the line stands. `same-question.ts` headsOf is
   the one reading of `sameAs` (a pointer to a message not on the thread, or in a circle, joins nothing),
   for the card's drawing alone: every status, count and Acknowledge goes by each stored request.
+  A Request exists only once an agent gave it a title (2026-12-25, the user: "why request has no title etc?"): it is
+  opened on purpose, never by Walnut. The title (`asks`) and its description (`asksAbout`) are stored once, on the first
+  message of the Request, by one write whatever the door (`request-titles.ts` titleRequest, writeTitles): a card line;
+  `thread_update` `request: {"in":"#18","title","about"}` (`request-call.ts`; the route takes a list, all of it written or
+  none); the lines added to older questions (`request-asks-fill.ts`). A line titles it again as often as the title no
+  longer fits; `asks="..."`, what an older prompt writes, counts while it has none. A title is no message: it moves no
+  state, time, mark or number, and the page that shows the card is told. A line's title names an untitled thread too, and
+  never renames one that has a name (that is `thread_update`'s title).
   His words typed in the box of a question (`re`) are that question's too, whatever stands before them in time: a
   number of their own, so the state of both stays right, and the same pointer (`thread-requests-write.ts` askedIn).
   Only a line typed in no box joins the one before it by time (`joinsAfter`).
   The card (`RequestCard.tsx`, which boxes: `request-runs.ts`; with `threads_keys_below`, never the one box above
   a chat) draws one white card per Request, in the place of its first box: "Request 2" (its place by when it was
-  first asked, not the `#57`), the plain line, "Asked twice" or a link "Follow-up to Request 1", then each time he
+  first asked among those with a title, not the `#57`), its title, its description on one grey line under it (none where it
+  only says the title again; never on a folded one), "Asked twice" or a link "Follow-up to Request 1", then each time he
   asked with its Response under it, and one last row whose Acknowledge reads every Response there in one write.
   The card's own key counts Requests. A Request hides behind Load earlier whole or not at all, and opened from
   there it shows its Responses, one stored only as a reply under his message included. What he has in front of him

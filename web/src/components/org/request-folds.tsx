@@ -99,12 +99,13 @@ export const runName = (did: readonly string[]): string => `${new Set(did).size 
 /** The key of a Request's own line. */
 export const requestLine = (thread: string, id: string): string => `thread-request\n${thread}\n${id}`;
 
-/** What the one line of handled Requests says: which they are, and how many updates stand among them (2026-12-25, the user: "you have that three dots thing, collapse everything together"). Pure. */
-export function requestsName(numbers: readonly number[], updates: number): string {
+/** What the one line of handled Requests says: which they are, and how many messages of his with no title and updates stand among them (2026-12-25, the user: "you have that three dots thing, collapse everything together"). Pure. */
+export function requestsName(numbers: readonly number[], updates: number, messages = 0): string {
   const n = numbers.length, first = numbers[0], last = numbers[n - 1];
   const asked = !n ? '' : n === 1 ? `Request ${first}` : last! - first! === n - 1 ? `Requests ${first} to ${last}` : `${n} requests`;
-  const said = updates ? `${updates} update${updates > 1 ? 's' : ''}` : '';
-  return [asked, said].filter(Boolean).join(' and ');
+  const count = (k: number, what: string): string => (k ? `${k} ${what}${k > 1 ? 's' : ''}` : '');
+  const said = [asked, count(messages, 'message'), count(updates, 'update')].filter(Boolean);
+  return said.length > 2 ? `${said[0]}, ${said[1]} and ${said[2]}` : said.join(' and ');
 }
 
 /** The line of handled Requests side by side. They stand after it in the card's own list while it is open, so none is ever made anew as it joins or leaves (drawn-open.ts foldsOf). */

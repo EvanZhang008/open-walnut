@@ -36,7 +36,8 @@ const keepers = () => keeperPrompts().filter((k) => k.keeps)
 const CAPS: Record<string, number> = { task: 2_970, 'task, Threads only': 3_300, org: 2_875, 'org, Brief off': 2_858 }
 /** The two gated sentences: what a reply is to an earlier request, and what his newest message asks. */
 const SAID_MAX = 221
-const REQUEST_MAX = 430
+// 2026-12-25: + 125 for title= and about= in place of asks= (the user wants each Request titled by the agent, and titled again as it changes).
+const REQUEST_MAX = 555
 
 afterEach(() => { setOneMatter(false); setReplyIsCard(false); setReplyTag(false); setThreadsKept(false); setThreadsRequests(false); setRequestResponse(false); setCardFull(false) })
 
@@ -167,7 +168,7 @@ describe('the agent\'s word on its reply: its sentences, only while the contract
 
   it('every attribute the request sentence shows is one the reader takes', () => {
     const read = (v: string) => readCardTags(`15 cm.\n<walnut-card thread="th-aaaaaaaaaaaa" state="answered" latest="15 cm" ${v}/>`, { reply: true, said: true, request: true })
-    for (const [, v] of REQUEST_RULE.matchAll(/((?:same|follows|asks)="[^"]*")/g)) expect(read(v!).errors, v).toEqual([])
+    for (const [, v] of REQUEST_RULE.matchAll(/((?:same|follows|title|about)="[^"]*")/g)) expect(read(v!).errors, v).toEqual([])
   })
 })
 

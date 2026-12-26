@@ -165,8 +165,10 @@ export interface RequestFields extends ItemFields {
   followsTo?: string;
   /** He (or an agent for him) took it out of the question it was joined to: the message it pointed at, so it can go back (request-apart.ts). */
   apartFrom?: string;
-  /** What his message asks, in one plain line of the agent's (threads_request_response): the head of its Request on the card; his own words stay as typed. */
+  /** The title of the Request this message is in, in the agent's words (threads_request_response), on the first message of it (request-titles.ts): with none on any message of it, it is no Request. His own words stay as typed. */
   asks?: string;
+  /** With `asks`: that Request's description, what is wanted and why in a line. */
+  asksAbout?: string;
   /** On the request's head only: its round letter in its thread (A, B, ...). */
   round?: string;
   /** On the request's head only: the node's replies to it, oldest first. */

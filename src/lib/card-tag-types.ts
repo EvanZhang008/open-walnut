@@ -78,6 +78,9 @@ export interface CardTag {
   follows?: number[];
   /** With `request`: what his newest message there asks, in one plain line of the agent's (ASKS_MAX). */
   asks?: string;
+  /** The title and description of the Request his newest message there is in (card-said-places.ts requestTitled). An untitled thread takes the title too. */
+  requestTitle?: string;
+  requestAbout?: string;
   /**
    * Read with CardReadOptions `reply` only: the reply's text this line stands under, raw (card lines
    * out, trimmed; the server takes its other internal lines out: core/org/reply-part.ts). '' for a

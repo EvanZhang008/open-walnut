@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { CONTINUES_MAX, readCardTags } from '../../src/lib/card-tag.js'
-import { ASKS_MAX } from '../../src/lib/card-said-places.js'
+import { ASKS_MAX, REQUEST_ABOUT_MAX } from '../../src/lib/card-said-places.js'
 
 const BED = 'th-1a2b3c4d5e6f'
 const WORDS = 'The bulbs go 15 cm deep.'
@@ -115,6 +115,17 @@ describe('with the switch on', () => {
     expect([...long].length).toBeLessThanOrEqual(ASKS_MAX)
     expect(long).toMatch(/(How|deep|do|they|go)\u2026$/)
     for (const attr of ['follows="#3"', 'asks="How deep?"']) expect(on(`state="answered" ${attr}`).errors[0], attr).toMatch(/is no attribute of a card line/)
+  })
+
+  it('title and about are the Request\'s; the thread\'s beside an older prompt\'s asks, beside apart, and with the switch off', () => {
+    const read = (attrs: string) => readCardTags(line(attrs), { said: true, request: true }).cards[0]
+    expect(read('state="answered" title=" Tulip  depth " about="How deep, for the wall bed"')).toEqual({ thread: BED, state: 'answered', requestTitle: 'Tulip depth', requestAbout: 'How deep, for the wall bed' })
+    expect(read('state="needs" ask="Plant now?" title="Tulip depth"')).toMatchObject({ state: 'needs', requestTitle: 'Tulip depth' })
+    expect(read('state="answered" title="Bulbs" asks="How deep?"')).toEqual({ thread: BED, state: 'answered', title: 'Bulbs', asks: 'How deep?' })
+    expect(read('state="answered" title="The hose" apart="another matter"')).toEqual({ thread: BED, state: 'answered', title: 'The hose', apart: 'another matter' })
+    expect([...read(`state="answered" title="x" about="${'how deep they go '.repeat(30)}"`)!.requestAbout!].length).toBeLessThanOrEqual(REQUEST_ABOUT_MAX)
+    expect(on('state="answered" title="Bulbs"').cards[0]).toEqual({ thread: BED, state: 'answered', title: 'Bulbs' })
+    expect(on('state="answered" about="How deep"').errors[0]).toMatch(/^"about" is no attribute of a card line/)
   })
 
   it('a line that says neither reads exactly as with the switch off', () => {

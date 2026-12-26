@@ -40,6 +40,7 @@ const ON_PLAIN: Record<Attr, string | { never: string }> = {
   same: ' same="#3"',
   follows: ' follows="#3"',
   asks: ' asks="How deep do the seeds go?"',
+  about: ' about="How deep the seeds go in the north bed"',
   merge: { never: ` merge="${B}"` },
   ask: { never: ' ask="Which bed gets the mint?"' },
   options: { never: ' options="North (recommended);South"' },
@@ -158,7 +159,7 @@ describe('two plain state lines of one thread: the first is read, only the later
     expect(lost.errors).toEqual([`${once(2)}${LATER_WORDS_ON_NO_CARD}`])
     // Lines with no words first, then three more: the first with words is read, the others are told in one error.
     const late = readCardTags(`${a}\n${c}\n\n${WORDS}\n\n${b}\n${c}`, REPLY_READ)
-    expect(late.cards).toEqual([{ thread: A, state: 'answered', title: 'Herb bed', part: WORDS }])
+    expect(late.cards).toEqual([{ thread: A, state: 'answered', requestTitle: 'Herb bed', part: WORDS }])
     expect(late.errors).toEqual([`4 card lines name ${A}: one line per thread: the first with words above it was read, the others were not`])
   })
 })

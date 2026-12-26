@@ -1,7 +1,7 @@
 /**
  * One Request of a thread: a box read from top to bottom in one column (experiment threads_request_response; 2026-12-24,
- * the user: "the request is the first line with its title, then its content, then the response"): its number and name, his
- * words on grey, unchanged, and every message to him, by their time alone, each with its time and its status under it. Its
+ * the user: "the request is the first line with its title, then its content, then the response"): its number and title, the line
+ * that describes it, his words on grey, unchanged, and every message to him, by their time alone, each with its time and its status under it. Its
  * name stays in sight under the thread's while he scrolls it. One row at its end: Reply, one Acknowledge (it reads every
  * message of the box he has not read, in one write, so one Undo gives them back) and its menu. What he is done with is one line in its place (request-folds.tsx).
  *
@@ -50,11 +50,11 @@ type Box = CardBox<OrgThreadMessage>;
 export type Heads = ReadonlyMap<string, RequestHead>;
 type Show = (m: OrgThreadMessage, b?: Box) => void;
 
-/** A Request's first line: its number and, where the agent wrote it, what he asks. One in no Request says what it is (`his`: words of his). */
+/** A Request's first line: its number and its title. One that is no Request says what it is (`his`: words of his). */
 const Name = ({ h, his }: { h: RequestHead; his?: boolean }) => <><span className="org-request-name">{h.n ? `Request ${h.n}` : his ? 'Message' : 'Update'}</span>{h.title && <> <span className="org-request-asks" data-testid="org-request-asks">{h.title}</span></>}</>;
 
 /** What a Request with no title is called where its words are not in sight: the first of them. */
-const nameOf = (h: RequestHead, t: OrgThread, b: Box): string => { const m = h.n ? t.messages.find((x) => x.id === h.id) : b.messages[0]; return h.title ?? opening(m ? hisWords(m, t) : b.text ?? ''); };
+const nameOf = (h: RequestHead, t: OrgThread, b: Box): string => { const m = t.messages.find((x) => x.id === h.id) ?? b.messages[0]; return h.title ?? opening(m ? hisWords(m, t) : b.text ?? ''); };
 
 /** His messages of one box, each with its time under it; over a decision the Request it is of is named (`shown`: the one the card's head names already). */
 export function RequestAsked({ bubbles, heads, shown, t, now, onShow }: { bubbles: readonly OrgThreadMessage[]; heads: Heads; shown?: string; t: OrgThread; now: number; onShow: Show | null }) {
@@ -65,7 +65,7 @@ export function RequestAsked({ bubbles, heads, shown, t, now, onShow }: { bubble
     if (h) at = h.id;
     return (
       <div key={m.id} className="org-request-top">
-        {starts && <h4 className="org-request-head"><Name h={h} /></h4>}
+        {starts && <h4 className="org-request-head"><Name h={h} his /></h4>}
         <div className="org-request-said">
           <Bubble m={m} t={t} onShow={onShow} />
           <span className="org-request-when" title={fullTime(m.at)}>{clock(m.at, now)}</span>
@@ -202,6 +202,7 @@ export function RequestCard({ run, heads, h, t, now, state, leave, tasks, status
             ? <FoldName open turn={fold} h={h} his={hisOwn} says={says} />
             : <><h4 className="org-request-head"><Name h={h} his={hisOwn} /></h4><span className="org-request-state" data-needs={needs ? '' : undefined} data-testid="org-request-state">{needs ? eachWord('read') : says}</span></>}
         </div>
+        {h.about && <div className="org-thread-tldr org-request-about" data-testid="org-request-about" title={h.about}>{h.about}</div>}
         {segs.map((g) => (
           <Asked key={g.key} b={g.b} earlier={g.earlier} last={g.last} t={t} state={state} read={open && greyed(g.b)}>
             {g.items.map((x) => ('m' in x
@@ -221,7 +222,7 @@ export function RequestCard({ run, heads, h, t, now, state, leave, tasks, status
             {reply.key}
             {live && <LiveRoom ack>Acknowledge</LiveRoom>}
             {all.some(inRow) ? null : ackKey}
-            {((beside && his.messages.length > 0) || snooze) && <CardBoxMenu label="More for this request" onShow={beside && his.messages.length > 0 ? () => onShow(his.messages[his.messages.length - 1]!, his) : null} snooze={snooze} />}
+            {((beside && his.messages.length > 0) || snooze) && <CardBoxMenu label={h.n ? 'More for this request' : hisOwn ? 'More for this message' : 'More for this update'} onShow={beside && his.messages.length > 0 ? () => onShow(his.messages[his.messages.length - 1]!, his) : null} snooze={snooze} />}
           </span>
         </div>
         {reply.field}

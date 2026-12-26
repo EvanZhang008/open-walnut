@@ -36,6 +36,25 @@ export function asksLine(v: string): string {
   return `${(space > ASKS_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}\u2026`;
 }
 
+/** A Request's description: at most this long (longer is cut at a word). */
+export const REQUEST_ABOUT_MAX = 300;
+/** A description: plain words, cut at a word where it is longer than its room. Pure. */
+export function aboutText(v: string): string {
+  const flat = v.replace(/\s+/gu, ' ').trim();
+  if ([...flat].length <= REQUEST_ABOUT_MAX) return flat;
+  return `${[...flat].slice(0, REQUEST_ABOUT_MAX - 1).join('').replace(/\s+\S*$/u, '')}\u2026`;
+}
+
+/**
+ * The Request a line titles (CardReadOptions `request`): `title`, what is wanted in a few words, and `about`, its
+ * description, for the one his newest message there is in. A line that says asks= is an older prompt's: its title is
+ * the thread's own, as is one beside apart=, which names the thread it opens. Pure.
+ */
+export function requestTitled(v: { title?: string; about?: string; asks?: string; apart?: string }): Pick<CardTag, 'requestTitle' | 'requestAbout'> {
+  if (v.asks?.trim() || v.apart !== undefined) return {};
+  return { ...(v.title?.trim() ? { requestTitle: asksLine(v.title) } : {}), ...(v.about?.trim() ? { requestAbout: aboutText(v.about) } : {}) };
+}
+
 /**
  * What a line says of his newest message there (CardReadOptions `request`): `same`, his messages it asks
  * again; `follows`, the one it goes on from as a new question (an empty value, or "none", takes either

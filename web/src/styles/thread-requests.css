@@ -28,6 +28,9 @@
 .org-request-state[data-needs] { color: var(--fg); font-weight: 600; }
 .org-request-state[data-needs]::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-inline-end: 6px; border-radius: 50%; background: var(--error); vertical-align: middle; }
 
+/* What it is about, under its title: the line a card's own head has (org-threads.css .org-thread-tldr), on one line. Not pinned with the title. */
+.org-request-about { padding: 0 var(--request-edge) 4px; color: var(--fg-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 /* --- messages */
 .org-request-asked { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 4px var(--request-edge) 6px; }
 /* What he was answered before a decision, a row of its own over it: no name line and no last row, so their room is its own. */

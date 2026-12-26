@@ -21,7 +21,21 @@ describe('the Requests of a thread', () => {
     expect(heads.get('m3')).toBe(heads.get('m1'))
     expect(heads.get('m1')).toMatchObject({ id: 'm1', n: 1, times: 2, title: 'Why does the heater stop?' })
     expect(heads.get('m2')).toMatchObject({ n: 2, times: 1, follows: { id: 'm1', n: 1 } })
-    expect(heads.get('m5')).toEqual({ id: 'm5', n: 3, times: 1 })
+    // No title on any message of it: no Request, so no number; its words are drawn all the same.
+    expect(heads.get('m5')).toEqual({ id: 'm5', n: 0, times: 1 })
+  })
+  it('only those with a title are numbered, in the order he asked; one that comes later moves no group', () => {
+    const ms = [m('m1', 1), m('m2', 2, { asks: 'The pump' }), m('m3', 3, { answer: { text: 'Yes.', at: '1' } }), m('m4', 4, { followsTo: 'm1' }), m('m5', 5, { asks: 'The hose', asksAbout: 'Long enough for bed 3?', followsTo: 'm1' })]
+    const shown = (messages: unknown[]) => [...new Set(requestHeads(thread(messages)).values())].map((h) => [h.id, h.n, h.title])
+    const none = shown(ms.map(({ asks: _a, ...x }: Record<string, unknown>) => x))
+    expect(none.map(([, n]) => n)).toEqual(none.map(() => 0))
+    const some = shown(ms)
+    expect(some.filter(([, n]) => n)).toEqual([['m1', 1, 'The pump'], ['m5', 2, 'The hose']])
+    expect(requestHeads(thread(ms)).get('m5')).toMatchObject({ about: 'Long enough for bed 3?' })
+    expect(requestHeads(thread(ms)).get('m5'), 'what it goes on from is no Request').not.toHaveProperty('follows', { id: 'm4', n: 0 })
+    const titled = shown(ms.map((x) => (x.id === 'm3' ? { ...x, asks: 'The timer' } : x)))
+    expect(titled.map(([id]) => id)).toEqual(some.map(([id]) => id))
+    expect(titled.map(([, n]) => n)).toEqual([1, 2, 0, 3])
   })
   it('his thanks asks nothing, so it is no Request', () => {
     expect(heads.get('m4')).toBeUndefined()
@@ -38,8 +52,8 @@ describe('the Requests of a thread', () => {
     expect(runsOf(line, (b) => runOfBox(heads, b as Box)).map((r) => r.map((x) => x.b.key))).toEqual([['m1', 'm3'], ['m2'], ['m5']])
     expect(runOfBox(heads, box('m3', t, { kind: 'decision' }))).toBe('decision m3')
   })
-  it('words on their way to the thread are a Request of their own', () => {
-    expect(requestHeads(thread([{ ...m('m1', 57), replies: [{ name: 'A1', at: '1', filedAt: '1', kind: 'answer', text: 'Yes.', from: 'answer' }] } as never, m('m2', undefined)])).get('m2')).toMatchObject({ n: 2 })
+  it('words on their way to the thread are no Request yet: they stand by themselves', () => {
+    expect(requestHeads(thread([{ ...m('m1', 57), replies: [{ name: 'A1', at: '1', filedAt: '1', kind: 'answer', text: 'Yes.', from: 'answer' }] } as never, m('m2', undefined)])).get('m2')).toEqual({ id: 'm2', n: 0, times: 1 })
   })
 })
 

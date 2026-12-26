@@ -64,7 +64,7 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   const heads = asRequests ? requestHeads(t) : null;
   const keys = ({ left, written }: { left: boolean; written?: boolean }) => {
     const read = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].filter((b) => b.ack && !(left && greyed(b.ack)) && !(written && b.live));
-    return { n: new Set(read.map((b) => drawnRun(t.id, b.key) ?? runOfBox(heads, b))).size, requests: read.every((b) => !!headOfBox(heads, b)) };
+    return { n: new Set(read.map((b) => drawnRun(t.id, b.key) ?? runOfBox(heads, b))).size, requests: read.every((b) => !!headOfBox(heads, b)?.n) };
   };
   // One left has its own Acknowledge, and a second key for the same press is one too many (2026-12-25, the user: "I don't want
   // extra things like this"). Where this key stood while he looked its room stays, so nothing beside it moves; drawn anew, not even that.

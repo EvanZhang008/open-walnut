@@ -569,8 +569,9 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
       if (fold === undefined || !said.has(fold)) mergesTo(runAt(run));
       if (fold !== undefined && !said.has(fold)) {
         said.add(fold);
-        const those = runs.filter((x) => lineOf(x) === fold), numbers = those.flatMap((x) => headOfBox(heads, x[0]!.b)?.n ?? []);
-        out.push(<RunLine key={`fold/${fold}`} id={lineKey(fold)} name={requestsName(numbers, those.length - numbers.length)} says={those.every(rested) ? STATUS5_WORDS.acknowledged : undefined} from={fromThreads(those.flat().map((x) => x.b))} />);
+        const those = runs.filter((x) => lineOf(x) === fold), numbers = those.flatMap((x) => headOfBox(heads, x[0]!.b)?.n || []);
+        const his = those.filter((x) => !headOfBox(heads, x[0]!.b)?.n && x[0]!.b.messages.length > 0).length;
+        out.push(<RunLine key={`fold/${fold}`} id={lineKey(fold)} name={requestsName(numbers, those.length - numbers.length - his, his)} says={those.every(rested) ? STATUS5_WORDS.acknowledged : undefined} from={fromThreads(those.flat().map((x) => x.b))} />);
       }
       if (fold !== undefined && !lines.value.isOpen(lineKey(fold))) continue;
       out.push(isRequest(run) ? request(run) : row(run[0]!.b, run[0]!.earlier));

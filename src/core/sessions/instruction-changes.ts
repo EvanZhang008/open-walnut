@@ -71,4 +71,7 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   { on: '2026-12-25', meaning: '5f283b573060', why: 'without the two lines his chat draws no card, and he cannot find what was answered on the thread' },
   { on: '2026-12-25', wording: ['cbdcc2dc7584', 'e2c7ada5ad0b'] },
   { on: '2026-12-25', wording: ['3da61521e6b2', '7cff930c1092'] },
+  // thread-rules.ts REQUEST_RULE: title= and about= took the place of asks=.
+  { on: '2026-12-26', wording: ['3f44d2b9a661', '5b5717eef9af'] },
+  { on: '2026-12-26', meaning: '69ea6df77877', why: 'with no title a Request has no name on his page, and he cannot tell it from the others' },
 ];

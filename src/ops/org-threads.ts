@@ -275,7 +275,7 @@ defineOp({
 
 /** A type, not an interface: withOutcome takes it as a Record. */
 /** `card_note`: what the read of an answered card this call put in his sight leaves unsaid (core/org/card-full.ts, threads_card_full). */
-type CardRead = { card_note?: string }
+type CardRead = { card_note?: string; /** The Requests it titled, a sentence each (core/org/request-call.ts requestDone). */ request_done?: string[] }
 type PatchAnswer = { thread: ThreadView; merged?: string; merged_on?: { task: string; title: string }; closed_already?: true; skipped?: Array<{ id: string; code: string }> } & CardRead
 
 /** What an acknowledge named that was not read, said in the answer (never a write that read nothing with no word). */
@@ -334,6 +334,8 @@ const UPDATE_INPUT = {
   artifacts: z.array(z.object({ kind: z.enum(['link', 'file', 'cr']), ref: z.string(), title: z.string().optional() })).max(20).optional().describe('What it produced: links, files, CRs (replaces the list; [] clears)'),
   merge_into: THREAD_ID.optional().describe('Put this thread into that open one, the same matter only: its title leaves his list. A related one goes under it (branch_of). With left_open once you wrote here, nothing else'),
   left_open: z.string().optional().describe('With merge_into: what is still open here, a line each (a decision, a question, a reply owed, work going on), then its context; nothing: "none". It goes on the kept thread: what you leave out is lost with this title. A decision waiting on him moves with its buttons; one he only wrote on does not: ask it there again'),
+  // One object, bare types: the route checks it, and takes a list of them too (core/org/request-call.ts).
+  request: z.object({ in: z.string(), title: z.string(), about: z.string().optional() }).optional().describe('Titles the Request his message in ("#18") is in, or titles it again, in his reply language: title, what is wanted, few words; about, what and why, a line'),
   branch_of: BRANCH_OF_ARG,
   branch_name: z.string().max(120).optional().describe('With branch_of a tp- id no thread carries: its name'),
   task: TASK_ARG,
@@ -402,7 +404,7 @@ defineOp({
     const why = patch.close && typeof patch.close_why === 'string' && await nodeClosesOn().catch(() => false) ? closeWhyOf(patch.close_why) : null
     const was = typeof why === 'string' && body.thread?.closed && body.thread.closed.why !== why ? body.thread.closed : null
     if (was) body = { ...body, closed_already: true }
-    const long = [skippedNote(body), body.card_note].filter(Boolean).join(' ') || null
+    const long = [...(body.request_done ?? []), skippedNote(body), body.card_note].filter(Boolean).join(' ') || null
     return withOutcome(
       body,
       body.merged ? `Thread ${body.merged} is now under ${body.thread.id} "${body.thread.title}"${body.merged_on ? ` on ${body.merged_on.title}'s Threads (${body.merged_on.task}; yours closed as moved)` : ''} (${body.thread.messages?.length ?? 0} messages).`

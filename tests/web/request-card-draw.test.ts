@@ -136,14 +136,15 @@ describe('a thread of Requests', () => {
     expect(host.querySelector('[data-testid="org-thread-history"]')).toBeNull()
     const all = Array.from(host.querySelectorAll<HTMLElement>('[data-request]')).map((el) => `${el.getAttribute('data-n')}${el.hasAttribute('data-folded') ? '' : ' whole'}`)
     // The two he is done with, side by side, are one line; a press shows each as its own.
-    expect(all).toEqual(['3 whole', '4', '5'])
+    // His last words have no title yet: no Request, so no number.
+    expect(all).toEqual(['3 whole', '4', 'null'])
     const run = host.querySelector('[data-testid="org-request-fold"] button')!
     expect(words(run)).toBe('Requests 1 to 2Acknowledged')
     await press(run)
     expect(words(request(1))).toBe('Request 1 Why does the heater stop at night?Acknowledged')
     expect(words(request(4))).toBe('Request 4 Should we fit a bigger switch?No reply yet')
     // No title: the first of his words stand for one.
-    expect(words(request(5))).toContain('ok and what about the hose')
+    expect(words([...host.querySelectorAll('[data-request]')].pop()!)).toBe('Message ok and what about the hoseNo reply yet')
   })
 
   it('a Request he read, with a question in it nobody answered, says so on its line too, never Acknowledged', async () => {

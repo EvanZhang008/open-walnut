@@ -68,9 +68,9 @@ afterEach(async () => {
 
 const reply = (n: string, minAgo: number, text: string, acted?: object) => ({ name: `A${n}`, id: `rp-0a1b2c3d4e${n.padStart(2, '0')}`, at: at(minAgo), filedAt: at(minAgo), kind: 'update', text, from: 'summary', placed: true, ...(acted ? { acted } : {}) })
 const ACK = (min: number) => ({ how: 'ack', at: at(min) })
-/** Requests `read` all acknowledged, then one with an unread answer; `loose`: an update of the agent's own, in none, read too. */
-const row = (n: number, { loose = false, last = undefined as object | undefined } = {}) => {
-  const messages = Array.from({ length: n }, (_, i) => ({ id: `tm-0a1b2c3d4f${String(i).padStart(2, '0')}`, at: at(100 - i * 5), text: `Plant bed ${i + 1}.`, title: `Bed ${i + 1}`, via: 'chat', by: 'human', req: i + 1, round: 'A', replies: [reply(`${i + 1}`, 99 - i * 5, `Bed ${i + 1} is planted.`, i < n - 1 ? ACK(50) : last)] }))
+/** Requests `read` all acknowledged, then one with an unread answer; `loose`: an update of the agent's own, in none, read too; `untitled`: the first so many have no title. */
+const row = (n: number, { loose = false, untitled = 0, last = undefined as object | undefined } = {}) => {
+  const messages = Array.from({ length: n }, (_, i) => ({ id: `tm-0a1b2c3d4f${String(i).padStart(2, '0')}`, at: at(100 - i * 5), text: `Plant bed ${i + 1}.`, title: `Bed ${i + 1}`, ...(i < untitled ? {} : { asks: `Bed ${i + 1} planted` }), via: 'chat', by: 'human', req: i + 1, round: 'A', replies: [reply(`${i + 1}`, 99 - i * 5, `Bed ${i + 1} is planted.`, i < n - 1 ? ACK(50) : last)] }))
   const opener = loose ? { id: 'rp-0a1b2c3d4eff', from: 'node', by: 'agent', at: at(101), text: 'Seeds came today.', req: 90, round: 'A', replies: [{ name: 'A1', at: at(101), filedAt: at(101), kind: 'answer', text: 'Seeds came today.', from: 'opener', acted: ACK(50) }] } : undefined
   const t = { id: 'th-0a1b2c3d4f08', title: 'Beds', titled: true, state: last ? 'working' : 'answered', createdAt: at(110), updatedAt: at(5), messages, ...(opener ? { opener } : {}) }
   return { ...t, status5: status5Of(t as never, NOW) } as never as { id: string }
@@ -106,6 +106,9 @@ it('names a run of them, whatever their numbers', () => {
   expect(requestsName([1, 2, 5], 1)).toBe('3 requests and 1 update')
   expect(requestsName([4], 2)).toBe('Request 4 and 2 updates')
   expect(requestsName([], 2)).toBe('2 updates')
+  expect(requestsName([], 0, 1)).toBe('1 message')
+  expect(requestsName([2, 3], 0, 2)).toBe('Requests 2 to 3 and 2 messages')
+  expect(requestsName([1], 1, 1)).toBe('Request 1, 1 message and 1 update')
 })
 
 it('ten he is done with are one line, the one he has not read stands open under it, and Expand all opens every one', async () => {
@@ -122,6 +125,30 @@ it('a message in no Request is in that line too, and drawn as the others are', a
   expect(lines()).toEqual(['Requests 1 to 3 and 1 updateAcknowledged'])
   await click(host.querySelector('[data-testid="org-request-read"]')!)
   expect(entries().every((x) => x.classList.contains('is-request')), host.innerHTML.slice(0, 3000)).toBe(true)
+})
+
+it('words with no title are drawn in the same box with no number, count for no Request, and keep that box when the title comes', async () => {
+  await draw(row(4, { untitled: 4 }))
+  expect(lines()).toEqual(['3 messagesAcknowledged'])
+  expect(host.textContent).not.toMatch(/Request \d/)
+  await click(host.querySelector('[data-testid="org-request-read"]')!)
+  const order = () => [...host.querySelectorAll('[data-request]')].map((x) => x.getAttribute('data-request'))
+  const [before, his] = [order(), card(4)]
+  expect(his.querySelector('.org-request-name')!.textContent).toBe('Message')
+  expect(his.querySelector('[data-testid="org-request-about"]')).toBeNull()
+  const t = row(4, { untitled: 3 }) as unknown as { messages: Array<{ asksAbout?: string }> }
+  t.messages[3]!.asksAbout = 'The one by the wall, before the frost.'
+  await draw(t)
+  expect(card(4), 'the same box').toBe(his)
+  expect(order()).toEqual(before)
+  expect(his.querySelector('.org-request-head')!.textContent).toBe('Request 1 Bed 4 planted')
+  expect(his.querySelector('[data-testid="org-request-about"]')!.textContent).toBe('The one by the wall, before the frost.')
+  // Another title and a description that only says it again: the head line alone changes.
+  t.messages[3] = { ...t.messages[3], asks: 'Bed 4 planted early', asksAbout: 'Bed 4 planted early.' } as never
+  await draw({ ...t, messages: [...t.messages] })
+  expect(card(4)).toBe(his)
+  expect(his.querySelector('.org-request-head')!.textContent).toBe('Request 1 Bed 4 planted early')
+  expect(his.querySelector('[data-testid="org-request-about"]')).toBeNull()
 })
 
 it('one done with elsewhere while the card is open stays as he sees it, and is a line once it is out of his sight', async () => {

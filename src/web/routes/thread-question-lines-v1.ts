@@ -2,9 +2,10 @@
  * The plain line at the head of a question he asked before threads_request_response was on
  * (core/org/request-asks-fill.ts):
  *
- *   POST /api/v1/tasks/:id/threads/:thread/question-lines { lines: [{ message: 'tm-...', asks }], undo?: true }
+ *   POST /api/v1/tasks/:id/threads/:thread/question-lines { lines: [{ message: 'tm-...', asks, about? }], undo?: true }
  *     -> { task_id, thread, written: ['tm-...'], left: [{ message, why }] }
  *     why: no_question, empty, too_long (over 160 characters), has_line (its Request has one, never reworded), not_this_line (undo: it says something else now)
+ *     about: its Request's description, one line of what is wanted and why.
  *     undo: true takes off exactly these lines, on a closed thread and with the experiment off too: give it what a write answered as `written`.
  *
  * 409 request_response_off while the experiment is off (nothing is written) and 409 thread_closed, neither for an undo; 404 for
@@ -24,9 +25,9 @@ const LINES_MAX = 100
 
 function linesOf(v: unknown): QuestionLine[] {
   const ok = Array.isArray(v) && v.length > 0 && v.length <= LINES_MAX
-    && v.every((l) => l && typeof l === 'object' && typeof l.message === 'string' && THREAD_MESSAGE_ID_RE.test(l.message) && typeof l.asks === 'string')
-  if (!ok) throw new RouteError(400, 'bad_request', `lines must list 1 to ${LINES_MAX} of { message: a tm- id of this thread, asks: its question in one plain line }.`)
-  return (v as QuestionLine[]).map(({ message, asks }) => ({ message, asks }))
+    && v.every((l) => l && typeof l === 'object' && typeof l.message === 'string' && THREAD_MESSAGE_ID_RE.test(l.message) && typeof l.asks === 'string' && (l.about === undefined || typeof l.about === 'string'))
+  if (!ok) throw new RouteError(400, 'bad_request', `lines must list 1 to ${LINES_MAX} of { message: a tm- id of this thread, asks: its question in one plain line, about?: what is wanted and why }.`)
+  return (v as QuestionLine[]).map(({ message, asks, about }) => ({ message, asks, ...(about !== undefined ? { about } : {}) }))
 }
 
 threadQuestionLinesV1Router.post('/tasks/:id/threads/:thread/question-lines', leaderOnly, route(async (req, res) => {

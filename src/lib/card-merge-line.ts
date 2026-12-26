@@ -21,7 +21,7 @@ import type { CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
 import { stripAboutTag } from '../core/org/message-about.js';
 
 /** What a merge line may carry beside thread, merge and words, with `mergeRides`: the reply's state and the card's details. */
-export const MERGE_DETAILS = ['state', 'latest', 'title'] as const;
+export const MERGE_DETAILS = ['state', 'latest', 'title', 'about'] as const;
 
 /**
  * One card line read: the ordinary lines it stands for (a decision merge line is two), and what it said that is not written.
@@ -55,7 +55,7 @@ export function mergeLine(thread: string, merge: string, got: ReadonlyMap<string
     return got.has('latest') ? { cards: [card], ...said, note: `${thread}: latest="..." on its merge line was not written: the merge removes ${thread}, and ${merge} keeps its own newest line; give ${merge}'s latest on a line of ${merge}` } : { cards: [card], ...said };
   }
   const ends = new Map(got);
-  for (const a of ['merge', 'words', 'title']) ends.delete(a);
+  for (const a of ['merge', 'words', 'title', 'about']) ends.delete(a);
   ends.set('thread', merge);
   const read = decisionOf(merge, ends);
   // Its error names the line's own thread, which the session wrote (the decision is on the target).
