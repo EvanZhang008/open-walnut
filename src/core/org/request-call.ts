@@ -30,7 +30,7 @@ export function requestCallOf(v: unknown): RequestCall[] | null {
     const no = typeof at === 'number' || typeof at === 'string' ? NO.exec(String(at).trim())?.[1] : undefined;
     if (!no) return refuse(`in is the number of a message of his ("#18"), not ${JSON.stringify(at) ?? 'left out'}`, FORM);
     const line = asksLine(said(title) ?? '');
-    if (!line) return refuse(`#${no} is given no title`, FORM.replace('#18', `#${no}`));
+    if (!line) return refuse(`#${no} is given no title`, FORM.replace('#18', () => `#${no}`));
     return { in: Number(no), title: line, ...(said(about) ? { about: aboutText(said(about)!) } : {}) };
   });
 }

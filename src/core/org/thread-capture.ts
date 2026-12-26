@@ -523,7 +523,7 @@ function cardLineWords(s: Pick<ThreadHintState, 'threadId' | 'created' | 'untitl
   if (!s.untitled && !s.created) return ` End your reply with: ${line} (${states}).`;
   const merge = s.created && s.open.length ? ` Same subject as an open one: ${joinWords(s.threadId)} instead.${threadsLayersNow() ? ' A separate question of one: add under="th-...".' : ''}` : '';
   // With Requests on, that title names his Request too, which has none without it (request-titles.ts threadTitleOf).
-  return ` End your reply with: ${line.replace(/\/>$/, `${requestResponseNow() ? ' request="new"' : ''} title="..."/>`)} (${states}; title: a short one of your own).${merge}`;
+  return ` End your reply with: ${line.replace(/\/>$/, () => `${requestResponseNow() ? ' request="new"' : ''} title="..."/>`)} (${states}; title: a short one of your own).${merge}`;
 }
 
 /** A thread the node should look at again: why, in a few words. */

@@ -202,7 +202,7 @@ export function RequestCard({ run, heads, h, t, now, state, leave, tasks, status
             ? <FoldName open turn={fold} h={h} his={hisOwn} says={says} />
             : <><h4 className="org-request-head"><Name h={h} his={hisOwn} /></h4><span className="org-request-state" data-needs={needs ? '' : undefined} data-testid="org-request-state">{needs ? eachWord('read') : says}</span></>}
         </div>
-        {h.about && <div className="org-thread-tldr org-request-about" data-testid="org-request-about" title={h.about}>{h.about}</div>}
+        {h.about && <div className="org-thread-tldr org-request-about" data-testid="org-request-about">{h.about}</div>}
         {segs.map((g) => (
           <Asked key={g.key} b={g.b} earlier={g.earlier} last={g.last} t={t} state={state} read={open && greyed(g.b)}>
             {g.items.map((x) => ('m' in x
