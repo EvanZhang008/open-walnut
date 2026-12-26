@@ -375,7 +375,7 @@ export async function startOnJudgingHost<T extends StartData>(
   }
   // A saved mode the start did not carry is told to the host after the link, so the slots end where it says.
   const sid = a.sessionId
-  detach(saved && seededId ? linked.then(() => tellHostSavedMode(seededId, sid, host, saved, data.mode)) : linked)
+  detach(saved && seededId ? linked.then(() => tellHostSavedMode(seededId, sid, host, saved, data.mode, { answered: true })) : linked)
   return { claudeSessionId: a.sessionId, title: typeof a.title === 'string' ? a.title : '' }
 }
 

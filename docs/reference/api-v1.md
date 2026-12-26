@@ -4686,6 +4686,12 @@ an id outside `[A-Za-z0-9_-]`.
   required. Archiving clears the owning task's session slots; archiving a
   terminal-state session is tolerated; a live mode switch that the CLI rejects
   → `409 conflict`.
+  - A `mode` change of a session another host runs (additive, 2026-12): `409`
+    `host_not_ready` when nothing was changed (that host does not hold the
+    session yet, cannot be reached, or the change was not sent in time), and
+    `409` `host_mode_unconfirmed` when the change was sent and that host did
+    not confirm it: it may still take effect, so read the session's mode before
+    asking again. `message` is a sentence for the person in both.
   - Optional (additive, 2026-12): `"expectedHash"` with `"human_note"`, the note
     it was made from (as on `PUT /tasks/:id/note`). Another note there now →
     `409 conflict` with `currentHash` and `serverContent` beside `error`. Not

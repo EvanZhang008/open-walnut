@@ -4471,9 +4471,11 @@ export class ClaudeCodeSession {
       this._outputFile = result.outputFile
       this._turnStartOffset = result.fileSize
       // Before anything below persists the record: a pick made while this spawn
-      // was on its way is the session's effort now, not the launch value.
-      this.adoptEffortHeldForSpawn(preassignedId ?? (isResume ? resumeSessionId : null))
+      // was on its way is the session's model and effort now, not the launch values.
+      // The model first: whether the CLI is told the effort is judged by the model
+      // the session runs (a pick from a model that takes no effort to one that does).
       this.adoptModelHeldForSpawn(preassignedId ?? (isResume ? resumeSessionId : null))
+      this.adoptEffortHeldForSpawn(preassignedId ?? (isResume ? resumeSessionId : null))
       // Its CLI can be told from here on: a mode saved while this start was on its way goes to
       // it now. Only the start this instance still runs on: one a Restart replaced meanwhile
       // leaves it to the newer start's landing.
@@ -12228,11 +12230,24 @@ export class ClaudeCodeSession {
       }))
   }
 
-  /** Adopt the model held for this session's spawn (core/sessions/model-held-for-spawn.ts), as the
-   *  effort above: the record already carries it, so the instance agrees before it persists, and
-   *  the CLI, which was spawned with the launch model, is told. */
+  /** Adopt the model picked for this session while no CLI could take it
+   *  (core/sessions/model-held-for-spawn.ts), as the effort above: the record carries the pick, so
+   *  the instance agrees before it persists, and the CLI, which was spawned with another model,
+   *  is told. The record is read now, never a value kept from the pick: it holds the session's
+   *  last model, whoever saved it since (a later pick a CLI took, a model put back), and a kept
+   *  value was adopted over that one. A record that says the model this CLI was spawned with
+   *  owes it nothing. */
   private adoptModelHeldForSpawn(sessionId: string | null | undefined): void {
-    const held = sessionId ? takeModelHeldForSpawn(sessionId) : undefined
+    if (!sessionId || !takeModelHeldForSpawn(sessionId)) return
+    let held: string | undefined
+    try {
+      held = sessionPort().records.tracker.getSessionByClaudeIdSync(sessionId)?.cliModel || undefined
+    } catch (err) {
+      log.session.warn('model picked during the spawn: the record could not be read, the CLI keeps the model it was spawned with', {
+        sessionId, error: err instanceof Error ? err.message : String(err),
+      })
+      return
+    }
     if (!held || held === this._spawnModel) return
     this._cliModel = held
     log.session.info('model picked during the spawn adopted', {

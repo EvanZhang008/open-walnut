@@ -18,7 +18,7 @@ import { _setActiveLeaderSideForTesting } from '../../src/core/session-channel/l
 import { _resetHostSessionTasksForTesting } from '../../src/core/session-channel/leader-tasks.js'
 import { _resetRemoteJudgedSessionsForTesting, setRemoteJudgedCaller, type HostCallBody } from '../../src/providers/remote-judged-session.js'
 import type { LeaderSide } from '../../src/core/session-channel/leader-side.js'
-import { createSessionRecord, getSessionByClaudeId } from '../../src/core/session-tracker.js'
+import { applyHostChannelBatch, createSessionRecord, getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { _resetOwedRowsForTesting } from '../../src/core/session-channel/answered-rows.js'
 import { changeSessionMode } from '../../src/core/sessions/session-lifecycle.js'
 import { _resetHostJudgedModeForTesting } from '../../src/core/sessions/host-judged-mode.js'
@@ -91,7 +91,7 @@ export async function start(sid: string, launch?: SessionMode, extra: Record<str
  * The start of `sid` handed to its host, which answers only when the test lets it: until then the
  * hand-over is unanswered. `answer`: what the host says then (it takes the start by default).
  */
-export async function startHeld(sid: string, launch: SessionMode, answer?: Record<string, unknown>) {
+export async function startHeld(sid: string, launch: SessionMode | undefined, answer?: Record<string, unknown>) {
   const held = gate()
   /** What the host had been told for the session when it answered the start. */
   let toldAtAnswer: unknown[] | null = null
@@ -116,6 +116,21 @@ export async function pickInWindow(sid: string, mode: SessionMode) {
   const failed = answered.then(() => null, (err: unknown) => err)
   await vi.waitFor(() => expect(_handOverWaitersForTesting(sid)).toBe(before + 1), WAIT)
   return { answered, failed }
+}
+
+let rowSeq = 0
+/**
+ * The host's own row of `sid` comes to this server over its channel, saying `mode`: what the
+ * leader's apply writes before it says the session was born (session-channel/leader-apply.ts). The
+ * start's hand is used up by it, so the store answers that the row has landed (answered-rows.ts).
+ */
+export async function hostRowLands(sid: string, mode: SessionMode): Promise<void> {
+  const seq = ++rowSeq
+  const applied = await applyHostChannelBatch({
+    hostId: HOST, renames: [], cursor: { logId: 'L-host-start', seq },
+    rows: [{ sid, born: true, seq, patch: { claudeSessionId: sid, taskId: TASK, project: 'p', host: HOST, judge: 'host', process_status: 'running', mode, startedAt: 'x', lastActiveAt: 'x', messageCount: 0 } }],
+  })
+  expect(applied.written).toEqual([sid])
 }
 
 /** beforeEach: empty stores, the host judges its own sessions, and a host that takes what it is sent. */

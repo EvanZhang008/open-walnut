@@ -11,7 +11,8 @@
  * The overlay's LIFETIME rules are what make it safe, and they are what this
  * file pins:
  *  - a newer ACCEPTED snapshot is the server's own answer and retires `mode`;
- *  - an equal or older snapshot must NOT clobber a pending pick;
+ *  - an equal or older snapshot must NOT clobber a pending pick, and neither must a fetched record
+ *    that says the picked mode while the store's own status still says the mode before;
  *  - a failed write reverts to the stored value on every surface at once;
  *  - settings no snapshot carries (model / effort / output_mode / ACP model)
  *    retire when a fetched record CONFIRMS them, and a stale record cannot.
@@ -22,7 +23,9 @@ import path from 'node:path';
 import {
   applySessionSettings,
   clearSessionSettings,
+  markSessionModeOut,
   resolveSessionRecordStatus,
+  seedSessionStatus,
   sessionStatusStore,
 } from '../../web/src/stores/session-status-store';
 
@@ -161,6 +164,164 @@ describe('pending mode overlay', () => {
     } finally {
       unsubscribe();
     }
+  });
+});
+
+/**
+ * 2026-12-25 (review 3). The server's answer to a mode change of a session another machine runs is
+ * this server's row as it stands, under the revision the page already holds, saying the mode that
+ * machine took (src/core/sessions/session-lifecycle.ts patchSession). The record's mode equalled
+ * the pending pick, so the pick was dropped; its status half was then refused (equal revision,
+ * other content), and every reader went back to the mode before the pick until that machine's own
+ * record came. Shift+Tab in that moment stepped on from the wrong mode.
+ */
+describe('a fetched record that says the pending mode', () => {
+  /** A session record as PATCH /api/sessions/:id answers it, whole. */
+  const answer = (mode: string, rev: number | undefined) => ({
+    claudeSessionId: SID, taskId: 'task-1', project: 'p', title: 'T', cwd: '/w', host: 'devbox', judge: 'host',
+    process_status: 'running', mode, planCompleted: false, archived: false, provider: 'cli', engine: 'claude',
+    startedAt: '2026-09-03T00:00:00.000Z', lastActiveAt: '2026-09-03T00:00:00.000Z', messageCount: 3,
+    ...(rev === undefined ? {} : { statusRevision: rev, statusUpdatedAt: '2026-09-03T00:00:00.000Z' }),
+  });
+
+  it('under the revision the store already holds leaves the pick showing, and the first newer snapshot retires it', () => {
+    sessionStatusStore.applyVersioned(snapshot('bypass', 4), 'ws');
+    applySessionSettings(SID, { mode: 'plan' });
+
+    seedSessionStatus(answer('plan', 4), 'rest:session');
+    expect(sessionStatusStore.getStatus(SID)?.mode).toBe('plan');
+    expect(resolvedMode()).toBe('plan');
+    expect(sessionStatusStore.getSettings(SID)).toEqual({ mode: 'plan' });
+
+    // The other machine's own record of the change.
+    expect(sessionStatusStore.applyVersioned(snapshot('plan', 5), 'ws')).toBe('accepted');
+    expect(sessionStatusStore.getSettings(SID)).toBeNull();
+    expect(resolvedMode()).toBe('plan');
+  });
+
+  it('never moves a reader back, whatever the record\'s revision: older, equal or none', () => {
+    for (const rev of [3, 4, undefined]) {
+      sessionStatusStore.clearForTesting();
+      sessionStatusStore.applyVersioned(snapshot('bypass', 4), 'ws');
+      applySessionSettings(SID, { mode: 'plan' });
+      const seen: unknown[] = [];
+      const unsubscribe = sessionStatusStore.subscribe(() => { seen.push(sessionStatusStore.getStatus(SID)?.mode); });
+      try {
+        seedSessionStatus(answer('plan', rev), 'rest:session');
+      } finally {
+        unsubscribe();
+      }
+      expect(resolvedMode(), String(rev)).toBe('plan');
+      expect(seen.filter((mode) => mode !== 'plan'), String(rev)).toEqual([]);
+    }
+  });
+
+  it('retires the mark once the store\'s own status says that mode too: nothing is left for it to add', () => {
+    sessionStatusStore.applyVersioned(snapshot('bypass', 4), 'ws');
+    applySessionSettings(SID, { mode: 'plan' });
+    // The record is newer: its status half is accepted, and the accept retires the mark.
+    seedSessionStatus(answer('plan', 5), 'rest:session');
+    expect(sessionStatusStore.getSettings(SID)).toBeNull();
+    expect(resolvedMode()).toBe('plan');
+
+    // A mark over a status that already says its mode goes with the next record that says it.
+    applySessionSettings(SID, { mode: 'plan' });
+    expect(sessionStatusStore.getSettings(SID)).toEqual({ mode: 'plan' });
+    seedSessionStatus(answer('plan', 5), 'rest:session');
+    expect(sessionStatusStore.getSettings(SID)).toBeNull();
+    expect(resolvedMode()).toBe('plan');
+  });
+
+  it('a record that says another mode retires nothing', () => {
+    sessionStatusStore.applyVersioned(snapshot('bypass', 4), 'ws');
+    applySessionSettings(SID, { mode: 'plan' });
+    seedSessionStatus(answer('bypass', 4), 'rest:session');
+    expect(sessionStatusStore.getSettings(SID)).toEqual({ mode: 'plan' });
+    expect(resolvedMode()).toBe('plan');
+  });
+});
+
+// 2026-12-25: a mode picked in the first moments of a session another machine runs showed on the
+// pill, went back to the mode before for a tenth of a second, and showed again. The change was
+// still waiting for the session to reach that machine; the session's own event of its start
+// landing came meanwhile, under a newer revision, still saying the mode it started in.
+describe('a pending mode whose change is still out', () => {
+  it('stays through a newer snapshot that still says the mode before, and goes with the one that says the pick', () => {
+    sessionStatusStore.applyVersioned(snapshot('bypass', 4), 'ws');
+    applySessionSettings(SID, { mode: 'plan' });
+    markSessionModeOut(SID, true);
+    const seen: unknown[] = [];
+    const unsubscribe = sessionStatusStore.subscribe(() => { seen.push(sessionStatusStore.getStatus(SID)?.mode); });
+    try {
+      // The session's own event from before the change reached it.
+      expect(sessionStatusStore.applyVersioned(snapshot('bypass', 5, { process_status: 'idle' }), 'ws')).toBe('accepted');
+      expect(sessionStatusStore.getSettings(SID)).toEqual({ mode: 'plan' });
+      expect(resolvedMode()).toBe('plan');
+      // The change reached it.
+      expect(sessionStatusStore.applyVersioned(snapshot('plan', 6), 'ws')).toBe('accepted');
+    } finally {
+      unsubscribe();
+    }
+    expect(sessionStatusStore.getSettings(SID)).toBeNull();
+    expect(resolvedMode()).toBe('plan');
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.filter((mode) => mode !== 'plan')).toEqual([]);
+  });
+
+  it('once answered, the next newer snapshot is the server\'s word again, whatever it says', () => {
+    sessionStatusStore.applyVersioned(snapshot('bypass', 4), 'ws');
+    applySessionSettings(SID, { mode: 'plan' });
+    markSessionModeOut(SID, true);
+    sessionStatusStore.applyVersioned(snapshot('bypass', 5), 'ws');
+    markSessionModeOut(SID, false);
+    expect(resolvedMode()).toBe('plan');
+    sessionStatusStore.applyVersioned(snapshot('bypass', 6), 'ws');
+    expect(sessionStatusStore.getSettings(SID)).toBeNull();
+    expect(resolvedMode()).toBe('bypass');
+  });
+
+  it('a refusal takes the pick off though it was out, and the next pick starts unmarked', () => {
+    sessionStatusStore.applyVersioned(snapshot('bypass', 4), 'ws');
+    applySessionSettings(SID, { mode: 'plan' });
+    markSessionModeOut(SID, true);
+    sessionStatusStore.applyVersioned(snapshot('bypass', 5), 'ws');
+    clearSessionSettings(SID, ['mode']);
+    expect(resolvedMode()).toBe('bypass');
+
+    applySessionSettings(SID, { mode: 'plan' });
+    sessionStatusStore.applyVersioned(snapshot('bypass', 6), 'ws');
+    expect(sessionStatusStore.getSettings(SID)).toBeNull();
+    expect(resolvedMode()).toBe('bypass');
+  });
+
+  it('a pick nobody marked as out is retired by the first newer snapshot, as before', () => {
+    sessionStatusStore.applyVersioned(snapshot('bypass', 4), 'ws');
+    applySessionSettings(SID, { mode: 'plan' });
+    sessionStatusStore.applyVersioned(snapshot('bypass', 5), 'ws');
+    expect(sessionStatusStore.getSettings(SID)).toBeNull();
+    expect(resolvedMode()).toBe('bypass');
+  });
+
+  it('another setting written meanwhile keeps the mark, and a newer pick is out only once its own changer says so', () => {
+    sessionStatusStore.applyVersioned(snapshot('bypass', 4), 'ws');
+    applySessionSettings(SID, { mode: 'plan' });
+    markSessionModeOut(SID, true);
+    applySessionSettings(SID, { effort: 'max' });
+    sessionStatusStore.applyVersioned(snapshot('bypass', 5), 'ws');
+    expect(resolvedMode()).toBe('plan');
+
+    applySessionSettings(SID, { mode: 'default' });
+    sessionStatusStore.applyVersioned(snapshot('bypass', 6), 'ws');
+    expect(sessionStatusStore.getSettings(SID)).toEqual({ effort: 'max' });
+    expect(resolvedMode()).toBe('bypass');
+  });
+
+  it('marking a session with no pending mode does nothing', () => {
+    sessionStatusStore.applyVersioned(snapshot('bypass', 4), 'ws');
+    markSessionModeOut(SID, true);
+    applySessionSettings(SID, { mode: 'plan' });
+    sessionStatusStore.applyVersioned(snapshot('bypass', 5), 'ws');
+    expect(resolvedMode()).toBe('bypass');
   });
 });
 

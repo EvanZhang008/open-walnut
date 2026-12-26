@@ -327,3 +327,60 @@ describe('a host holding an older settled stop than the record', () => {
     expect(await sessionStops.adoptHostFence(SID, FAILED_STOP, OLDER)).toBe(true)
   })
 })
+
+// 2026-12-26 (the walk of the first moments of a session its host runs, 2 of 5 runs): a Stop came
+// while the host's start was still in its steps before the spawn (4 s on the first session of a
+// run). The host had no link to ask yet, so the stop stayed unconfirmed; the start met it at its
+// dispatch and was refused; the link's coming up then confirmed the stop. The session read
+// stopped, and its next message was written to the refused start's transport: the daemon had
+// never heard of the session, the write could not be confirmed ("could not confirm the process
+// identity"), and the message waited for good with no CLI started.
+describe('a Stop that comes while a fresh start is still in its steps before the spawn', () => {
+  it('ends stopped, and the next message starts the session instead of being written to a CLI that never ran', async () => {
+    const send = vi.fn(async (command: string) => {
+      if (command === 'stop') return { ok: true, stopped: true, noop: true }
+      // What a daemon that never heard of the session answers a write and an attach.
+      if (command === 'send') return { ok: false, reason: 'not_found' }
+      if (command === 'attach') return { ok: false, error: `attach: session not found: ${SID}` }
+      return { ok: true }
+    })
+    const connection = { connected: false, send, hasCapability: () => false, onEvent: () => () => {} }
+    vi.spyOn(daemonConnections, 'getConnectedDaemonConnection').mockReturnValue(connection as never)
+    const transport = new RemoteSessionManager(SID, HOST, { hostname: '127.0.0.1' })
+    Object.assign(transport, { conn: connection })
+    vi.spyOn(transport as never, 'ensureConnected').mockResolvedValue(undefined as never)
+
+    // The start read its fence, then went into its steps before the spawn. The Stop comes now:
+    // no link to ask yet, so it stays unconfirmed.
+    const fenceAtStart = await sessionStops.fence(SID)
+    expect((await sessionStops.request(SID)).state).toBe('pending')
+    expect(send).not.toHaveBeenCalled()
+
+    // The start reaches its dispatch: refused, and nothing leaves.
+    await expect(transport.start({ args: [], cwd: '/tmp', message: 'first', resume: false, stopFence: fenceAtStart, onOutput: () => {}, onExit: () => {} } as never))
+      .rejects.toBeInstanceOf(SessionStopSupersededError)
+    expect(send).not.toHaveBeenCalled()
+
+    // The link comes up, and the stop that waited is sent again: confirmed.
+    connection.connected = true
+    await sessionStops.flush(HOST, connection as never)
+    expect(await getSessionByClaudeId(SID)).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', stopRequest: { state: 'confirmed' } })
+
+    // The next message, through the object the runner still holds of the refused start.
+    const session = new ClaudeCodeSession('stop-task', 'test', '/bin/true')
+    Object.assign(session, { claudeSessionId: SID, _transport: transport, _processStatus: 'stopped', _active: false, resultEmitted: true })
+    const started = vi.spyOn(session, 'send').mockImplementation((() => {}) as never)
+    const runner = new SessionRunner('/bin/true')
+    const internals = runner as unknown as { sessions: Map<string, ClaudeCodeSession>; processNext(sid: string): Promise<void> }
+    internals.sessions.set('stop-task', session)
+    await enqueueMessage(SID, 'again')
+    await internals.processNext(SID)
+    await vi.waitFor(() => expect(started).toHaveBeenCalledTimes(1))
+    // Started as the session it is, and never written to the daemon as a line of a running CLI.
+    expect(started.mock.calls[0]![2]).toBe(SID)
+    const commands = send.mock.calls.map(([command]) => command)
+    expect(commands).not.toContain('send')
+    expect(commands).not.toContain('attach')
+    expect(commands.filter((command) => command === 'stop')).toHaveLength(1)
+  })
+})

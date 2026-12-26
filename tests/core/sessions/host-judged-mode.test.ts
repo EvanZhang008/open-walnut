@@ -4,7 +4,7 @@
  * slots. The changes of one session go to the host one at a time, in the order they were asked,
  * each within its own time from the moment it was asked; a session taken back meanwhile takes the
  * change this server's own way; and a mode saved before the session was its host's is told once
- * the host has it, never over a mode picked since.
+ * the host has it, never over a mode picked since and never as a guess (savedModeVerdict).
  *
  * The host, the row store, the hand-over and this server's own mode change are stand-ins: what is
  * real is the order, the clock and the saved mode's mark.
@@ -22,6 +22,8 @@ const m = vi.hoisted(() => ({
   waits: [] as Array<[string, number]>,
   /** The link of a session to its task that is still being written. */
   linking: new Map<string, Promise<void>>(),
+  /** Sessions whose host's own row has come to this server (answered-rows.ts storeState). */
+  landed: new Set<string>(),
   /** This server's own mode change (session-lifecycle.ts changeSessionModeHere), for a session no host runs any more. */
   leaderMode: (..._args: unknown[]): unknown => { throw new Error('this server\'s own mode change was not expected') },
 }))
@@ -51,14 +53,18 @@ vi.mock('../../../src/providers/host-handover.js', () => ({
   },
 }))
 vi.mock('../../../src/core/session-channel/leader-tasks.js', () => ({ hostSessionLinking: (sid: string) => m.linking.get(sid) ?? Promise.resolve() }))
+// Whether the host's own row of a session has come to this server: the store's word (answered-rows.ts).
+vi.mock('../../../src/core/session-channel/answered-rows.js', () => ({ storeState: (_host: string, sid: string) => (m.landed.has(sid) ? 'landed' : 'owed') }))
 // Only its reading of a request that never left this server, which is the real one's (leader-links.ts).
 vi.mock('../../../src/core/session-channel/leader-side.js', async () => ({
   requestNotSent: (await import('../../../src/core/session-channel/leader-links.js')).requestNotSent,
 }))
 
 import {
-  MODE_CHANGE_WAIT_MS, _resetHostJudgedModeForTesting, changeModeOnHost, modeChangedNothing, modeChangesSettled, savedModeBehindPick, tellSavedModeOnHost,
+  MODE_CHANGE_WAIT_MS, _resetHostJudgedModeForTesting, changeModeOnHost, modeChangedNothing, modeChangesSettled, modeNeverLeft, savedModeBehindPick,
+  savedModeVerdict, tellSavedModeOnHost, type SavedModeFacts,
 } from '../../../src/core/sessions/host-judged-mode.js'
+import { SESSION_MODE_IDS, type SessionMode } from '../../../src/core/types.js'
 import { HAND_OVER_WAIT_MS } from '../../../src/core/sessions/host-judged-controls.js'
 import { SessionControlError } from '../../../src/core/sessions/session-controls.js'
 import { HOST_SESSIONS_OFF, HostCallError, NOT_OWN_SESSION } from '../../../src/core/session-channel/host-api.js'
@@ -99,6 +105,7 @@ beforeEach(() => {
   m.pending.clear()
   m.waits = []
   m.linking.clear()
+  m.landed.clear()
   m.leaderMode = () => { throw new Error('this server\'s own mode change was not expected') }
   _resetHostJudgedModeForTesting()
   resetUntoldModesForTesting()
@@ -139,6 +146,8 @@ describe('a mode change whose host does not hold the session yet', () => {
       expect(err).toMatchObject({ statusCode: 409, extra: { code: 'host_not_ready' } })
       expect(err.message).toMatch(/nothing was changed/)
       expect(modeChangedNothing(err)).toBe(true)
+      // The host itself answered: this server reached it.
+      expect(modeNeverLeft(err)).toBe(false)
       // The call's own words stay out of the sentence.
       expect(err.message).not.toMatch(/changeSessionModeOf|devbox|not_own_session|host_runs_sessions_off/)
     }
@@ -146,11 +155,22 @@ describe('a mode change whose host does not hold the session yet', () => {
     expect(m.slots).toEqual([])
   })
 
-  it('any other failure there comes back as it is, and is not read as "nothing changed"', async () => {
-    const failure = new HostCallError('changeSessionModeOf', 'devbox', 'the session store is locked')
-    m.proxy!.call.mockRejectedValue(failure)
-    await expect(changeModeOnHost({ claudeSessionId: 's1', mode: 'bypass' } as never, 's1', 'plan', {})).rejects.toBe(failure)
-    expect(modeChangedNothing(failure)).toBe(false)
+  // 2026-12-25 (review 3): such a failure came back in the call's own words ("changeSessionModeOf on
+  // devbox: ...", "the host server did not answer within 2s"), and the page said them under "failed".
+  it('any other failure there is not read as "nothing changed": the host may have taken the change, and the person reads that in a sentence of its own', async () => {
+    m.rows.set('s1', { claudeSessionId: 's1', mode: 'bypass' })
+    for (const failure of [new HostCallError('changeSessionModeOf', 'devbox', 'the session store is locked'), new Error('the host server did not answer within 2s')]) {
+      m.proxy!.call.mockRejectedValue(failure)
+      const err = await changeModeOnHost({ claudeSessionId: 's1', mode: 'bypass' } as never, 's1', 'plan', {}).catch((e: unknown) => e) as SessionControlError
+      expect(err).toBeInstanceOf(SessionControlError)
+      expect(err).toMatchObject({ statusCode: 409, extra: { code: 'host_mode_unconfirmed' } })
+      expect(err.message).toBe('The host that runs this session did not confirm the change, so it may still take effect. Check the mode in a moment before picking again.')
+      // Neither "failed" nor "nothing was changed", and none of the call's own words.
+      expect(err.message).not.toMatch(/fail|nothing was changed|changeSessionModeOf|devbox|locked|within 2s/)
+      expect(modeChangedNothing(err)).toBe(false)
+      expect(modeNeverLeft(err)).toBe(false)
+    }
+    expect(m.updates).toEqual([])
     expect(m.slots).toEqual([])
   })
 
@@ -160,6 +180,8 @@ describe('a mode change whose host does not hold the session yet', () => {
     expect(err).toMatchObject({ statusCode: 409, extra: { code: 'host_not_ready' } })
     expect(err.message).toMatch(/cannot be reached right now, so nothing was changed/)
     expect(err.message).not.toMatch(/devbox|no link/)
+    // What the saved mode's tell reads it by: this server had no link to the host.
+    expect(modeNeverLeft(err)).toBe(true)
     expect(m.slots).toEqual([])
   })
 })
@@ -380,7 +402,8 @@ describe('each mode change has its own time, from the moment it was asked', () =
     vi.advanceTimersByTime(11_000)
     const lost = new Error('request timed out after 12000 ms')
     first.fail(lost)
-    expect(await a).toBe(lost)
+    // Sent and not answered: not confirmed, in the sentence a person reads.
+    expect(await a).toMatchObject({ statusCode: 409, extra: { code: 'host_mode_unconfirmed' } })
     const err = await b
     expect(err).toMatchObject({ statusCode: 409, extra: { code: 'host_not_ready' } })
     // Answered at 12 s, with a second of its own time left: it never began a wait of its own.
@@ -414,48 +437,70 @@ describe('a mode saved before the session was its host\'s, told to the host once
   const started = { claudeSessionId: 's1', mode: 'plan' } as never
   /** The same, started in Bypass. */
   const startedLoose = { claudeSessionId: 's1', mode: 'bypass' } as never
+  /**
+   * The tell as its caller makes it (providers/host-saved-mode.ts tellHostSavedMode): the saved
+   * mode, the mode the start named (undefined when it named none) and whether this server is sure
+   * that nobody picked since on another way.
+   */
+  const tell = (saved: SessionMode, launch: SessionMode | undefined, sure = true) => tellSavedModeOnHost('s1', saved, { launch, host: 'devbox', sure })
+  /** This server's row before the host's own row came: the seed's, which says the saved mode itself. */
+  const seedRow = (saved: SessionMode): void => { m.rows.set('s1', { claudeSessionId: 's1', mode: saved }); m.landed.delete('s1') }
+  /** The host's own row of the session came to this server, saying `mode`. */
+  const hostRow = (mode: SessionMode): void => { m.rows.set('s1', { claudeSessionId: 's1', mode, judge: 'host' }); m.landed.add('s1') }
 
   it('goes to the host while it is still the last pick, and the mark goes with it', async () => {
     markModeUntold('s1')
+    seedRow('bypass')
     m.proxy!.call.mockResolvedValue({ mode: 'bypass' })
-    expect(await tellSavedModeOnHost(started, 's1', 'bypass')).toBe('told')
+    expect(await tell('bypass', 'plan')).toBe('told')
     expect(asked()).toEqual(['bypass'])
-    // The task's slots move from the mode the session started in.
+    // The task's slots move from the mode the session started in, not from this server's copy of the row.
     expect(m.slots).toHaveLength(1)
     expect(m.slots[0]!.slice(1)).toEqual(['s1', 'plan', 'bypass'])
     expect(modeIsUntold('s1')).toBe(false)
   })
 
   it('is not told when no mode was saved', async () => {
-    expect(await tellSavedModeOnHost(started, 's1', 'bypass')).toBe('superseded')
+    seedRow('bypass')
+    expect(await tell('bypass', 'plan')).toBe('superseded')
     expect(m.proxy!.call).not.toHaveBeenCalled()
   })
 
   it('a tell the host did not take leaves the mark standing, for its caller to try again', async () => {
     markModeUntold('s1')
+    seedRow('bypass')
     m.proxy!.call.mockRejectedValueOnce(notReady()).mockResolvedValue({ mode: 'bypass' })
-    await expect(tellSavedModeOnHost(started, 's1', 'bypass')).rejects.toMatchObject({ statusCode: 409, extra: { code: 'host_not_ready' } })
+    await expect(tell('bypass', 'plan')).rejects.toMatchObject({ statusCode: 409, extra: { code: 'host_not_ready' } })
     expect(modeIsUntold('s1')).toBe(true)
-    expect(await tellSavedModeOnHost(started, 's1', 'bypass')).toBe('told')
+    expect(await tell('bypass', 'plan')).toBe('told')
     expect(modeIsUntold('s1')).toBe(false)
   })
 
   it('a session taken back from its host is not told: the mark stays for this server\'s own next start', async () => {
     markModeUntold('s1')
+    seedRow('bypass')
     m.proxy = null
-    expect(await tellSavedModeOnHost(started, 's1', 'bypass')).toBe('taken-back')
+    expect(await tell('bypass', 'plan')).toBe('taken-back')
     expect(modeIsUntold('s1')).toBe(true)
+  })
+
+  it('a session this server has no row of any more is not told, and the mark goes', async () => {
+    markModeUntold('s1')
+    expect(await tell('bypass', 'plan')).toBe('changed')
+    expect(m.proxy!.call).not.toHaveBeenCalled()
+    expect(modeIsUntold('s1')).toBe(false)
   })
 
   it('a mode changed later is the last pick from the moment it is asked: the mark goes before its host answers, and for good once the host took it', async () => {
     markModeUntold('s1')
+    seedRow('bypass')
     const answer = gate<unknown>()
     m.proxy!.call.mockImplementationOnce(() => answer.wait)
     const later = changeModeOnHost(started, 's1', 'default', {})
     expect(modeIsUntold('s1')).toBe(false)
     // Its claim waits on that pick: it would come back only if the pick changed nothing.
     expect(savedModeBehindPick('s1')).toBe(true)
-    expect(await tellSavedModeOnHost(started, 's1', 'bypass')).toBe('superseded')
+    expect(await tell('bypass', 'plan')).toBe('superseded')
     answer.open({ mode: 'default' })
     expect(await later).toMatchObject({ mode: 'default' })
     // Only the later pick reached the host: the person's last word stands.
@@ -468,11 +513,12 @@ describe('a mode saved before the session was its host\'s, told to the host once
   // answered "nothing was changed". The mark was gone for good, and the session ran on in Bypass.
   it('a later pick that surely changed nothing gives the mark back, and a saved mode stricter than the one the session started in is told after it', async () => {
     markModeUntold('s1')
+    seedRow('auto')
     m.proxy!.call.mockRejectedValueOnce(notReady()).mockResolvedValue({ mode: 'auto' })
     await expect(changeModeOnHost(startedLoose, 's1', 'plan', {})).rejects.toMatchObject({ statusCode: 409, extra: { code: 'host_not_ready' } })
     expect(modeIsUntold('s1')).toBe(true)
     expect(savedModeBehindPick('s1')).toBe(false)
-    expect(await tellSavedModeOnHost(startedLoose, 's1', 'auto')).toBe('told')
+    expect(await tell('auto', 'bypass')).toBe('told')
     expect(asked()).toEqual(['plan', 'auto'])
     expect(modeIsUntold('s1')).toBe(false)
   })
@@ -481,37 +527,97 @@ describe('a mode saved before the session was its host\'s, told to the host once
   // a session that started in Plan and whose person had last asked for a stricter one.
   it('but a saved mode looser than the one the session started in is dropped then: a mode picked before the person\'s last word never loosens the session', async () => {
     markModeUntold('s1')
+    seedRow('bypass')
     m.proxy!.call.mockRejectedValueOnce(notReady())
     await expect(changeModeOnHost(started, 's1', 'default', {})).rejects.toMatchObject({ statusCode: 409, extra: { code: 'host_not_ready' } })
     expect(modeIsUntold('s1')).toBe(true)
-    expect(await tellSavedModeOnHost(started, 's1', 'bypass')).toBe('superseded')
+    expect(await tell('bypass', 'plan')).toBe('superseded')
     expect(asked()).toEqual(['default'])
     expect(modeIsUntold('s1')).toBe(false)
   })
 
+  // 2026-12-25 (review 3). A start that named no mode: the caller once passed this server's own
+  // copy of the row in its place, and that copy says the saved mode itself until the host's row
+  // comes. Bypass saved, then Plan picked in the hand-over and answered "nothing was changed":
+  // Bypass was judged against Bypass, found no looser, and told. The mode not named stays unknown.
   it('a start whose mode this server does not know: only a saved Plan, which loosens nothing, is told after a later pick that changed nothing', async () => {
-    const unknown = { claudeSessionId: 's1' } as never
-    for (const [saved, told] of [['plan', 'told'], ['accept', 'superseded']] as const) {
+    for (const [saved, told] of [['plan', 'told'], ['accept', 'superseded'], ['bypass', 'superseded']] as const) {
       _resetHostJudgedModeForTesting()
       resetUntoldModesForTesting()
       m.proxy = { host: 'devbox', call: vi.fn() }
       markModeUntold('s1')
+      // As the real caller has it: this server's row says the saved mode, and the start named none.
+      seedRow(saved)
       m.proxy.call.mockRejectedValueOnce(notReady()).mockResolvedValue({ mode: saved })
-      await expect(changeModeOnHost(unknown, 's1', 'default', {})).rejects.toMatchObject({ statusCode: 409 })
-      expect(await tellSavedModeOnHost(unknown, 's1', saved)).toBe(told)
-      expect(asked()).toEqual(told === 'told' ? ['default', saved] : ['default'])
+      await expect(changeModeOnHost({ claudeSessionId: 's1', mode: saved } as never, 's1', 'default', {})).rejects.toMatchObject({ statusCode: 409 })
+      expect(modeIsUntold('s1')).toBe(true)
+      expect(await tell(saved, undefined), saved).toBe(told)
+      expect(asked(), saved).toEqual(told === 'told' ? ['default', saved] : ['default'])
       expect(modeIsUntold('s1')).toBe(false)
     }
   })
 
   it('is not told after a later pick whose answer was lost: the host may have carried that one out', async () => {
     markModeUntold('s1')
-    const lost = new Error('host call timed out after 12000ms')
-    m.proxy!.call.mockRejectedValueOnce(lost)
-    await expect(changeModeOnHost(startedLoose, 's1', 'plan', {})).rejects.toBe(lost)
+    seedRow('auto')
+    m.proxy!.call.mockRejectedValueOnce(new Error('host call timed out after 12000ms'))
+    await expect(changeModeOnHost(startedLoose, 's1', 'plan', {})).rejects.toMatchObject({ statusCode: 409, extra: { code: 'host_mode_unconfirmed' } })
     expect(modeIsUntold('s1')).toBe(false)
-    expect(await tellSavedModeOnHost(startedLoose, 's1', 'auto')).toBe('superseded')
+    expect(await tell('auto', 'bypass')).toBe('superseded')
     expect(asked()).toEqual(['plan'])
+  })
+
+  // 2026-12-25 (review 3). Started in Default with Bypass saved; the first tell did not get through
+  // and this server went away; Plan was picked on the phone, which reached the host directly; back
+  // again, this server told the host Bypass, since its own mark still stood. The mark knows only
+  // of picks made through this server: the host's row is read too, in the tell's own turn.
+  it('the host\'s row says a mode that is neither the one the session started in nor the saved one: someone picked since, and the saved mode is never told', async () => {
+    for (const sure of [true, false]) {
+      resetUntoldModesForTesting()
+      markModeUntold('s1')
+      hostRow('plan')
+      expect(await tell('bypass', 'default', sure)).toBe('changed')
+      expect(m.proxy!.call).not.toHaveBeenCalled()
+      // Its claim is over: no later try tells it either.
+      expect(modeIsUntold('s1')).toBe(false)
+      expect(await tell('bypass', 'default', sure)).toBe('superseded')
+    }
+  })
+
+  it('when this server cannot be sure that nobody picked since, a saved mode that would loosen the session is not told: it waits for the host\'s row, and is given up once that row says the mode the session started in', async () => {
+    markModeUntold('s1')
+    seedRow('bypass')
+    expect(await tell('bypass', 'plan', false)).toBe('wait')
+    hostRow('plan')
+    expect(await tell('bypass', 'plan', false)).toBe('unsure')
+    expect(m.proxy!.call).not.toHaveBeenCalled()
+    // The mark stands until its caller gives the saved mode up and says so.
+    expect(modeIsUntold('s1')).toBe(true)
+  })
+
+  it('but one that does not loosen it is told all the same, and so is the mode the host already runs', async () => {
+    markModeUntold('s1')
+    hostRow('bypass')
+    m.proxy!.call.mockResolvedValue({ mode: 'auto' })
+    expect(await tell('auto', 'bypass', false)).toBe('told')
+    expect(asked()).toEqual(['auto'])
+    // A try whose answer was lost and that the host had taken: its row says the saved mode.
+    markModeUntold('s1')
+    hostRow('bypass')
+    m.proxy!.call.mockResolvedValue({ mode: 'bypass' })
+    expect(await tell('bypass', 'plan', false)).toBe('told')
+    expect(asked()).toEqual(['auto', 'bypass'])
+    expect(modeIsUntold('s1')).toBe(false)
+  })
+
+  it('a start that named no mode is judged by the host\'s row once it came: sure, the saved mode is told; not sure, only one that does not loosen it', async () => {
+    markModeUntold('s1')
+    hostRow('default')
+    m.proxy!.call.mockResolvedValue({ mode: 'accept' })
+    expect(await tell('accept', undefined, false)).toBe('unsure')
+    expect(m.proxy!.call).not.toHaveBeenCalled()
+    expect(await tell('accept', undefined, true)).toBe('told')
+    expect(asked()).toEqual(['accept'])
   })
 
   it('of two later picks that both changed nothing, the last one gives the mark back', async () => {
@@ -560,5 +666,65 @@ describe('a mode saved before the session was its host\'s, told to the host once
     first.open({ mode: 'plan' })
     expect(await a).toMatchObject({ mode: 'plan' })
     expect(modeIsUntold('s1')).toBe(false)
+  })
+})
+
+/**
+ * The rule itself (savedModeVerdict), over every mode: what is told, what is dropped, and what is
+ * never guessed. A new way to tell a looser mode without being sure fails here.
+ */
+describe('the rule a saved mode is told by', () => {
+  const looser = (a: SessionMode, b: SessionMode | undefined): boolean => SESSION_MODE_IDS.indexOf(a) > Math.max(SESSION_MODE_IDS.indexOf(b as SessionMode), 0)
+  const every = (run: (f: SavedModeFacts) => void): void => {
+    for (const saved of SESSION_MODE_IDS) {
+      for (const launch of [undefined, ...SESSION_MODE_IDS]) {
+        for (const row of [undefined, ...SESSION_MODE_IDS]) {
+          for (const sure of [true, false]) for (const givenBack of [true, false]) run({ saved, launch, row, sure, givenBack })
+        }
+      }
+    }
+  }
+
+  it('never tells a mode looser than the one the session is known to be in, unless this server is sure nobody picked since and no later pick gave the mark back', () => {
+    let told = 0
+    every((f) => {
+      if (savedModeVerdict(f) !== 'tell') return
+      told++
+      const current = f.row ?? f.launch
+      if (looser(f.saved, current)) expect(f.sure && !f.givenBack, JSON.stringify(f)).toBe(true)
+    })
+    expect(told).toBeGreaterThan(0)
+  })
+
+  it('never tells over a mode on the host\'s row that nobody on this server asked for', () => {
+    every((f) => {
+      if (f.row === undefined || f.launch === undefined || f.row === f.launch || f.row === f.saved) return
+      expect(savedModeVerdict(f), JSON.stringify(f)).toBe('changed')
+    })
+  })
+
+  it('a mode the start did not name stays unknown: before the host\'s row comes, only Plan is told without being sure', () => {
+    for (const saved of SESSION_MODE_IDS) {
+      const f: SavedModeFacts = { saved, launch: undefined, row: undefined, sure: false, givenBack: false }
+      expect(savedModeVerdict(f), saved).toBe(saved === 'plan' ? 'tell' : 'wait')
+      expect(savedModeVerdict({ ...f, givenBack: true }), saved).toBe(saved === 'plan' ? 'tell' : 'dropped')
+    }
+  })
+
+  it('names each case', () => {
+    const f: SavedModeFacts = { saved: 'bypass', launch: 'default', row: undefined, sure: true, givenBack: false }
+    // Right after the host answered the start: the person's last word, told.
+    expect(savedModeVerdict(f)).toBe('tell')
+    // Not sure, and the host's row has not come: later.
+    expect(savedModeVerdict({ ...f, sure: false })).toBe('wait')
+    // Not sure, and the host's row says the mode the session started in: given up.
+    expect(savedModeVerdict({ ...f, sure: false, row: 'default' })).toBe('unsure')
+    // The host's row says Plan, which nobody on this server asked for.
+    expect(savedModeVerdict({ ...f, row: 'plan' })).toBe('changed')
+    // The host already runs it: told again changes nothing, and ends the mark.
+    expect(savedModeVerdict({ ...f, sure: false, row: 'bypass' })).toBe('tell')
+    // A later pick that changed nothing gave the mark back: a looser saved mode is dropped, a stricter one told.
+    expect(savedModeVerdict({ ...f, givenBack: true })).toBe('dropped')
+    expect(savedModeVerdict({ saved: 'auto', launch: 'bypass', row: undefined, sure: false, givenBack: true })).toBe('tell')
   })
 })

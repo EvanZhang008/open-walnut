@@ -7,11 +7,14 @@
  *   time      each has MODE_CHANGE_WAIT_MS from the moment it was asked, for its place in line, the
  *             wait for a hand-over that has not ended and its host's answer; one that runs out
  *             before it was sent is not sent
+ *   answer    a change that was sent and not answered says so (MODE_UNCONFIRMED): the host may have
+ *             taken it. Only one that surely changed nothing says "nothing was changed"
  *   back      a session taken back from its host while a change waited is this server's again: the
  *             change goes this server's own way, in the same order, by the row as it stands then
  *   saved     a mode saved before the session was its host's (untold-mode.ts) is told to the host
  *             once the host has the session (providers/host-saved-mode.ts), never over a mode
- *             picked since; a pick since that surely changed nothing gives it its claim back
+ *             picked since, and never as a guess (savedModeVerdict); a pick since that surely
+ *             changed nothing gives it its claim back
  */
 import { SESSION_MODE_IDS, type SessionMode, type SessionRecord } from '../types.js'
 import { HAND_OVER_WAIT_MS, hostNotReady, waitOutHandOver } from './host-judged-controls.js'
@@ -41,6 +44,13 @@ const MODE_ANSWER_MIN_MS = 2_000
 const MODE_NOT_IN_TIME = 'The host that runs this session was still busy with the change before this one, so this one was not sent and nothing was changed. Pick again in a moment.'
 /** A mode change that never left this server: there is no link to the session's host right now. */
 const MODE_HOST_AWAY = 'The host that runs this session cannot be reached right now, so nothing was changed. Pick again once it is back.'
+/**
+ * A mode change that was sent, with no answer that says what the host did with it (the answer did
+ * not come in time, or the host failed while it carried the change out): the host may have taken
+ * it. Never said as "failed" or "nothing was changed": a person told so picks again, or trusts a
+ * pill that went back, while the session runs in the mode they picked.
+ */
+const MODE_UNCONFIRMED = 'The host that runs this session did not confirm the change, so it may still take effect. Check the mode in a moment before picking again.'
 
 /** A mode change that surely changed nothing on the host, in words a person reads (409 host_not_ready). */
 async function modeNotChanged(words: string): Promise<Error> {
@@ -51,6 +61,14 @@ async function modeNotChanged(words: string): Promise<Error> {
 /** Did this failure of a mode change say that nothing was changed on the host (hostNotReady, modeNotChanged)? */
 export function modeChangedNothing(err: unknown): boolean {
   return (err as { extra?: { code?: unknown } } | null)?.extra?.code === 'host_not_ready'
+}
+
+/** The failures that said the change never left this server (MODE_HOST_AWAY): there was no link to the host. */
+const neverLeft = new WeakSet<object>()
+
+/** Did this failure of a mode change say that the host could not be reached at all (no link to it)? */
+export function modeNeverLeft(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && neverLeft.has(err)
 }
 
 /** The mode changes of host-run sessions, one at a time a session (inModeOrder): the last one in line, or under way. */
@@ -106,7 +124,7 @@ function notePick(sessionId: string): number {
  * (dropSavedMode). Held only while such a pick is on its way.
  */
 const savedBehindPicks = new Set<string>()
-/** Sessions whose saved mode got its mark back that way: it is told only where it does not loosen the session (tellSavedModeOnHost). */
+/** Sessions whose saved mode got its mark back that way: it is told only where it does not loosen the session (savedModeVerdict). */
 const savedGivenBack = new Set<string>()
 
 /** Was the mark of `sessionId`'s saved mode taken by a pick that has not ended? It stands again if that pick changes nothing. */
@@ -133,35 +151,108 @@ function looserThan(mode: SessionMode, than: string | null | undefined): boolean
   return SESSION_MODE_IDS.indexOf(mode) > Math.max(at, 0)
 }
 
-/** What telling a saved mode came to: the host took it, a mode picked since stands instead, or no host runs the session any more. */
-export type SavedModeTold = 'told' | 'superseded' | 'taken-back'
+/** What this server knows when a saved mode's turn to be told comes (savedModeVerdict). */
+export interface SavedModeFacts {
+  /** The saved mode. */
+  saved: SessionMode
+  /** The mode the start named. Undefined when it named none (its host's settings picked it): never a guess. */
+  launch: SessionMode | undefined
+  /** The mode the host's own row of the session says, once that row has come to this server; undefined until then. */
+  row: SessionMode | undefined
+  /**
+   * Nobody can have picked a mode for the session on another way than through this server since
+   * it started: the host answered the start to this server a moment ago, and every word to that
+   * host since then got its answer (providers/host-saved-mode.ts tellHostSavedMode).
+   */
+  sure: boolean
+  /** The mark was given back by a later pick that surely changed nothing (changeModeOnHost). */
+  givenBack: boolean
+}
+
+/**
+ * What to do with a saved mode when its turn to be told comes:
+ *
+ *   tell     ask the host for it
+ *   changed  the host's row says a mode that is neither the one the session started in nor the
+ *            saved one: someone picked since, on another way than through this server (the phone
+ *            through the cloud companion while this server was away, the host's own page). That
+ *            pick stands, and the saved mode's claim ends
+ *   dropped  its mark was given back by a later pick that changed nothing, and it would loosen the
+ *            session: the person's last word was that later pick, so the session stays as it is
+ *   wait     it would loosen the session, this server cannot be sure nobody picked since, and the
+ *            host's row has not come yet to say which mode the session is in: judged again later
+ *   unsure   the same with the host's row here: given up, and said (savedModeNotKept)
+ */
+export type SavedModeVerdict = 'tell' | 'changed' | 'dropped' | 'wait' | 'unsure'
+
+/**
+ * The rule a saved mode is told by. Its reason: a person who picked a mode that asks before each
+ * step, and whose session then runs in one that does not ask, is the worst outcome a mode change
+ * has. A saved mode is older than any pick made since, and this server does not hear of every pick
+ * (one made while it was away goes to the host directly). So it is never told as a guess: better
+ * not told, and said so, than told over a stricter mode picked since.
+ *
+ * The mode the session is in, as far as this server knows, is what the host's row says once that
+ * row came here, else the mode the start named, else not known (then every mode but Plan may
+ * loosen it; a mode not named is never replaced by this server's own copy of the row, which holds
+ * the saved mode itself until the host's row comes). A saved mode that does not loosen it is told.
+ * One that does is told only while this server is sure that nobody picked since (`sure`).
+ */
+export function savedModeVerdict(f: SavedModeFacts): SavedModeVerdict {
+  if (f.row !== undefined && f.launch !== undefined && f.row !== f.launch && f.row !== f.saved) return 'changed'
+  const loosens = looserThan(f.saved, f.row ?? f.launch)
+  if (f.givenBack && loosens) return 'dropped'
+  if (!loosens || f.sure) return 'tell'
+  return f.row === undefined ? 'wait' : 'unsure'
+}
+
+/**
+ * What telling a saved mode came to: the host took it; a mode picked since through this server
+ * stands instead; no host runs the session any more; a mode picked on another way stands instead
+ * (savedModeVerdict's `changed`); or it was not told this time (`wait`, `unsure`).
+ */
+export type SavedModeTold = 'told' | 'superseded' | 'taken-back' | 'changed' | 'wait' | 'unsure'
 
 /**
  * Tell the host a mode saved on this server's row of a session before the session was its host's
  * (untold-mode.ts marks it; providers/host-saved-mode.ts tells it once the host has the session).
- * `existing.mode`: the mode the session started in. Only while the mark stands, judged again when
- * its turn comes: a mode picked since took the mark the moment it was asked (changeModeOnHost), so
- * the saved mode is never told over a later one. Unlike a pick it leaves the mark standing until
- * the host took it: a tell that failed is tried again by its caller, and telling the host the
- * same mode twice changes nothing. A throw: the host did not take it this time.
+ * `launch`: the mode the start named, undefined when it named none. `host`: the host that runs the
+ * session. `sure`: SavedModeFacts.sure.
  *
- * A mark given back by a later pick that changed nothing is told only where the saved mode does not
- * loosen the session. The person asked for another mode after it: where the saved one is stricter
- * than the mode the session started in, it stands (a refused later pick must not leave the session
- * in the looser mode it started in); where it is looser, it is dropped, and the session stays as
- * it started (a mode picked before their last word never loosens it).
+ * Only while the mark stands, judged again when its turn comes: a mode picked since through this
+ * server took the mark the moment it was asked (changeModeOnHost), so the saved mode is never told
+ * over a later one. And only as savedModeVerdict allows, by what the store says in that same turn:
+ * the mark alone does not know of a pick made on another way.
+ *
+ * Unlike a pick it leaves the mark standing until the host took it: a tell that failed is tried
+ * again by its caller, and telling the host the same mode twice changes nothing. A throw: the host
+ * did not take it this time.
  */
-export async function tellSavedModeOnHost(existing: SessionRecord, sessionId: string, mode: SessionMode): Promise<SavedModeTold> {
+export async function tellSavedModeOnHost(sessionId: string, mode: SessionMode, o: { launch: SessionMode | undefined; host: string; sure: boolean }): Promise<SavedModeTold> {
   if (!modeIsUntold(sessionId)) return 'superseded'
   const until = Date.now() + MODE_CHANGE_WAIT_MS
   return inModeOrder(sessionId, until, async () => {
+    const { getSessionByClaudeId } = await import('../session-tracker.js')
+    const row = await getSessionByClaudeId(sessionId)
+    // The host's row counts only once it came: until then this server's row is the seed's own, and its mode is the saved one.
+    const landed = !!row && (await import('../session-channel/answered-rows.js')).storeState(o.host, sessionId) === 'landed'
+    // After the reads: a mode picked meanwhile took the mark.
     if (!modeIsUntold(sessionId)) return 'superseded'
-    if (savedGivenBack.has(sessionId) && looserThan(mode, existing.mode)) {
+    if (!row) {
       dropSavedMode(sessionId)
-      log.session.info('host-run session: a mode saved before the hand-over is not told after a later pick that changed nothing; it is looser than the mode the session started in', { sessionId, mode, startedIn: existing.mode })
-      return 'superseded'
+      return 'changed'
     }
-    if (!(await askHostForMode(existing, sessionId, mode, {}, until))) return 'taken-back'
+    const facts: SavedModeFacts = { saved: mode, launch: o.launch, row: landed ? row.mode as SessionMode | undefined : undefined, sure: o.sure, givenBack: savedGivenBack.has(sessionId) }
+    const verdict = savedModeVerdict(facts)
+    if (verdict !== 'tell') {
+      log.session.info('host-run session: a mode saved before the hand-over is not told to the host now', { sessionId, verdict, ...facts })
+      if (verdict === 'wait' || verdict === 'unsure') return verdict
+      dropSavedMode(sessionId)
+      return verdict === 'changed' ? 'changed' : 'superseded'
+    }
+    // The slots move from the mode the session was linked by (leader-tasks.ts noteHostSessionStarted):
+    // the one its start named, else this server's copy of the row.
+    if (!(await askHostForMode({ ...row, mode: o.launch ?? row.mode }, sessionId, mode, {}, until))) return 'taken-back'
     dropSavedMode(sessionId)
     // The host runs the saved mode now: a pick asked meanwhile that changes nothing leaves it so.
     notePick(sessionId)
@@ -182,7 +273,7 @@ export async function tellSavedModeOnHost(existing: SessionRecord, sessionId: st
  * would be the mode the session runs in. Only when this change surely changed nothing (the host
  * was not ready, the change never left this server or ran out of time in line) and no other was
  * picked since does the saved mode stand again (savedBehindPicks), to be told once the host has
- * the session, where it does not loosen the session (tellSavedModeOnHost): a later pick the host
+ * the session, where it does not loosen the session (savedModeVerdict): a later pick the host
  * refused does not take an earlier one down with it (2026-12-25: started in Bypass, Auto saved,
  * then Plan picked during the hand-over and answered "nothing was changed"; the session ran on in
  * Bypass).
@@ -241,6 +332,12 @@ async function changeModeHere(existing: SessionRecord, sessionId: string, mode: 
 /**
  * One mode change, asked of the session's host once its turn came, with what is left of its time
  * (`until`). Null: no host runs the session by then, so it is this server's to make (changeModeHere).
+ *
+ * How it can fail, in what its asker reads:
+ *   nothing was changed  the host said it holds no session of it yet (hostNotReady), the change
+ *                        never left this server (MODE_HOST_AWAY) or was not sent in time (MODE_NOT_IN_TIME)
+ *   not confirmed        it was sent, and no answer says what the host did with it (MODE_UNCONFIRMED).
+ *                        The call's own words (a member name, a timeout) go to the log, not to the person
  */
 async function askHostForMode(existing: SessionRecord, sessionId: string, mode: SessionMode, updates: Partial<SessionRecord>, until: number): Promise<SessionRecord | null> {
   // Its turn came with too little left for its host to answer in: not sent.
@@ -252,9 +349,19 @@ async function askHostForMode(existing: SessionRecord, sessionId: string, mode: 
   try {
     taken = await p.call('changeSessionModeOf', [mode], 'lifecycle', Math.max(MODE_ANSWER_MIN_MS, until - Date.now())) as Partial<SessionRecord> | null
   } catch (err) {
-    // The host held no session of it (hostNotReady), or the change never left this server: nothing was changed.
-    const notSent = (await import('../session-channel/leader-side.js')).requestNotSent(err)
-    throw (await hostNotReady(err)) ?? (notSent ? await modeNotChanged(MODE_HOST_AWAY) : err)
+    // The host held no session of it: nothing was changed.
+    const notReady = await hostNotReady(err)
+    if (notReady) throw notReady
+    // The change never left this server: nothing was changed.
+    if ((await import('../session-channel/leader-side.js')).requestNotSent(err)) {
+      const away = await modeNotChanged(MODE_HOST_AWAY)
+      neverLeft.add(away)
+      throw away
+    }
+    // Sent, and not answered as taken: the host may have kept it. Its row record says so when it did.
+    log.session.warn('mode change: the host that runs the session did not confirm it', { sessionId, mode, host: p.host, error: err instanceof Error ? err.message : String(err) })
+    const { SessionControlError } = await import('./session-controls.js')
+    throw new SessionControlError(MODE_UNCONFIRMED, 409, { code: 'host_mode_unconfirmed' })
   }
   const now = (taken?.mode as SessionMode | undefined) ?? mode
   // The slots move from the mode the host took last from this server when that is another one,

@@ -43,7 +43,7 @@ import { RemoteReadError, saysHostAway } from '../hosts/remote-read-error.js';
 import { isPersonSource } from './send-sent-by.js';
 import { markTemporary, tracksTemporaryModel, type ModelChoice } from './model-restore.js';
 import { judgeOf } from './judge-of.js';
-import { holdModelForSpawn } from './model-held-for-spawn.js';
+import { dropModelHeldForSpawn, holdModelForSpawn } from './model-held-for-spawn.js';
 import { execHostOf } from './session-row-owner.js';
 import { COPY_MOVED_ON, copySourceFor } from './copy-source.js';
 import { inheritedMode, namedModeFields } from './imported-mode.js';
@@ -444,9 +444,12 @@ export async function applySessionModelChange(
   }
   // A host from before it kept picks, and its running CLI did not say it took this one: never answered as done.
   if (olderHost && !applied && !rejectedByCli) throw await olderHostRefusal(sessionId, record, applyError ?? live.hostError);
-  // No CLI took it (still spawning, or not running): a spawn of this session that lands adopts it
-  // and tells its CLI (model-held-for-spawn.ts), as an effort picked in that moment (holdEffortForSpawn).
-  if (!applied && !rejectedByCli) holdModelForSpawn(sessionId, cliModel);
+  // No CLI answered for it (still spawning, not running, or a running one that did not answer in
+  // time): the session is marked, and a spawn of it that lands reads the record's model then and
+  // tells its CLI (model-held-for-spawn.ts), as an effort picked in that moment (holdEffortForSpawn).
+  // A pick a CLI answered for owes a later spawn nothing: the mark of an earlier pick goes with it.
+  if (!applied && !rejectedByCli) holdModelForSpawn(sessionId);
+  else dropModelHeldForSpawn(sessionId);
   // Same memory the draft's walnut pill reads back: the RAW picker value, so
   // the pill re-selects this exact row next time (no-op off Ask Walnut). Not
   // for a value the CLI just refused — that must not become every future Ask

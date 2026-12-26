@@ -844,7 +844,8 @@ describe('which refusal of a stop asks the person to confirm it', () => {
   });
 
   it('never a stop refused because the session was still being started on its machine, nor any other failure', () => {
-    expect(stopNeedsConfirm(refusal(409, { error: 'The machine that runs this session is still starting it, so it was not stopped. Stop it again in a moment.' }))).toBe(false);
+    // The server's own words for it (src/core/sessions/host-judged-controls.ts STOP_NOT_READY), as the web route answers them.
+    expect(stopNeedsConfirm(refusal(409, { error: 'The host that runs this session is not ready to stop it yet, so nothing was stopped. Try again in a moment.', code: 'host_not_ready' }))).toBe(false);
     expect(stopNeedsConfirm(refusal(409, { error: { code: 'host_not_ready', message: 'not ready' } }))).toBe(false);
     expect(stopNeedsConfirm(refusal(409, { error: { code: 'stop_refused', message: 'refused' } }))).toBe(false);
     expect(stopNeedsConfirm(refusal(409, undefined))).toBe(false);

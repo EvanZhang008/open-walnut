@@ -85,7 +85,10 @@ type LegacyStatusPatch = Partial<Omit<
  * reconcileSettingsFromRecord):
  *  - `mode` also rides the authoritative status snapshot, so its entry is a
  *    PENDING mark: the first accepted snapshot newer than the mark is the
- *    server's own answer and retires it, agreeing or not.
+ *    server's own answer and retires it, agreeing or not. While the change
+ *    behind it is still out (its request unanswered: markSessionModeOut), only
+ *    a snapshot that says the picked mode retires it: one that says another
+ *    mode is the session's word from before the change reached it.
  *  - model / effort / output_mode / acpModel exist ONLY on the record (no
  *    snapshot carries them), so their entry is the newest value this browser
  *    knows and retires when a fetched record confirms the same value.
@@ -121,6 +124,9 @@ interface SessionSettingsEntry {
    *  ACCEPTED snapshot past this revision is the server's own answer. `null` =
    *  no versioned status existed yet, so any versioned snapshot retires it. */
   modeBaseRevision: number | null;
+  /** The change behind the pending `mode` is still out: its request is not
+   *  answered yet (markModeOut). */
+  modeOut?: true;
 }
 
 const STATUS_FIELDS = [
@@ -588,9 +594,29 @@ export class SessionStatusStore {
     this.settings.set(canonical, {
       patch: next as SessionSettingsPatch,
       modeBaseRevision,
+      // A mode written anew is out only once its changer says so (markModeOut).
+      ...(!('mode' in incoming) && current?.modeOut ? { modeOut: true as const } : {}),
     });
     this.epoch++;
     this.emit();
+  }
+
+  /**
+   * The change behind `sessionId`'s pending mode is out (its request sent, not
+   * answered), or was answered. Out, a session event that still says the mode
+   * from before the change does not take the pill back to it: the event was on
+   * its way before the change reached the session (2026-12-25: a mode picked in
+   * a session's first moments showed, went back for a tenth of a second when
+   * the session's start landed, and showed again). A refusal takes the pick
+   * off by itself (clearSessionSettings). Answered, the next newer snapshot is
+   * the server's word again. Silent: nothing a reader shows changes here.
+   */
+  markModeOut(sessionId: string, out: boolean): void {
+    const canonical = this.resolveSessionId(sessionId);
+    const current = canonical ? this.settings.get(canonical) : undefined;
+    if (!canonical || !current || !('mode' in current.patch) || !!current.modeOut === out) return;
+    const { modeOut: _was, ...rest } = current;
+    this.settings.set(canonical, out ? { ...rest, modeOut: true as const } : rest);
   }
 
   /** The REST write failed: drop these keys so every surface falls back to the
@@ -676,7 +702,7 @@ export class SessionStatusStore {
 
     // Retire BEFORE the accept's emit, so no listener ever sees the new
     // snapshot next to a pending mode the server has already answered.
-    this.retireModeOverlay(canonicalId, normalized.statusRevision);
+    this.retireModeOverlay(canonicalId, normalized.statusRevision, normalized.mode);
     this.statuses.set(canonicalId, normalized);
     this.acceptTransition(current, normalized, source);
     return 'accepted';
@@ -749,8 +775,10 @@ export class SessionStatusStore {
       : isProcessStatus(record.process_status)
         ? this.applyLegacy(providerId, legacyPatchFromRecord(record), source)
         : null;
-    // Only the accepted path emits on its own.
-    if (settingsChanged && applied !== 'accepted') {
+    // After the status half: whether the record's mode shows is known only now.
+    const modeRetired = canonical ? this.retireModeTheStatusShows(canonical, record) : false;
+    // Only the accepted path emits on its own, and it did so before the mark above went.
+    if ((settingsChanged && applied !== 'accepted') || modeRetired) {
       this.epoch++;
       this.emit();
     }
@@ -904,6 +932,7 @@ export class SessionStatusStore {
       this.settings.set(canonical, {
         patch: next as SessionSettingsPatch,
         modeBaseRevision: 'mode' in next ? current.modeBaseRevision : null,
+        ...('mode' in next && current.modeOut ? { modeOut: true as const } : {}),
       });
     }
     return true;
@@ -912,29 +941,54 @@ export class SessionStatusStore {
   /** An accepted snapshot NEWER than the pending mark is the server's own
    *  answer about `mode` — right or wrong, it retires the pending value. Silent:
    *  the accept that triggered it emits. */
-  private retireModeOverlay(canonical: string, revision: number | null): void {
+  private retireModeOverlay(canonical: string, revision: number | null, mode: unknown): void {
     if (revision == null) return; // legacy re-seed is not an answer
     const current = this.settings.get(canonical);
     if (!current || !('mode' in current.patch)) return;
     if (current.modeBaseRevision != null && revision <= current.modeBaseRevision) return;
+    // Its change is still out: a snapshot that says another mode is not the answer (markModeOut).
+    if (current.modeOut && mode !== current.patch.mode) return;
     this.dropSettingsKeys(canonical, ['mode']);
   }
 
   /** A fetched record CONFIRMS a pinned value, so the overlay has nothing left
    *  to add. Without this an out-of-band change (another tab, the CLI's own
    *  /model) would stay invisible behind a pin that already came true. A STALE
-   *  record cannot clobber a pending write: only an equal value retires. */
+   *  record cannot clobber a pending write: only an equal value retires.
+   *  Never `mode`, which the status snapshot carries: retireModeTheStatusShows. */
   private reconcileSettingsFromRecord(canonical: string, record: UnknownRecord): boolean {
     const current = this.settings.get(canonical);
     if (!current) return false;
     const held = current.patch as UnknownRecord;
     const confirmed: SessionSettingsKey[] = [];
     for (const key of SESSION_SETTINGS_KEYS) {
+      if (key === 'mode') continue;
       if (!(key in held)) continue;
       if (!(key in record)) continue;
       if (record[key] === held[key]) confirmed.push(key);
     }
     return confirmed.length > 0 && this.dropSettingsKeys(canonical, confirmed);
+  }
+
+  /**
+   * A fetched record says the pending mode, and so does the status this store
+   * holds by now: the mark has nothing left to add, and goes. While the status
+   * still says another mode it stays, whatever the record says: every reader
+   * shows the status's mode once the mark is gone, so the pill went back to the
+   * mode before the pick. That is the answer to a mode change of a session
+   * another machine runs: the record says the mode that machine took, under the
+   * revision this store already holds, so its status half is refused (equal
+   * revision, other content) and the store still says the mode before
+   * (2026-12-25: the pill showed the old mode until that machine's own record
+   * came, and Shift+Tab stepped on from the wrong mode). The first accepted
+   * snapshot newer than the mark retires it then (retireModeOverlay). Silent:
+   * the caller notifies.
+   */
+  private retireModeTheStatusShows(canonical: string, record: UnknownRecord): boolean {
+    const pending = this.settings.get(canonical)?.patch;
+    if (!pending || !('mode' in pending) || record.mode !== pending.mode) return false;
+    if (this.statuses.get(canonical)?.mode !== pending.mode) return false;
+    return this.dropSettingsKeys(canonical, ['mode']);
   }
 
   private promoteAlias(previousSessionId: string, nextSessionId: string, source: SessionStatusSource): void {
@@ -1094,6 +1148,11 @@ export function seedTaskSessionStatuses(task: Task | unknown, source?: SessionSt
  *  Pair every call with clearSessionSettings on the REST failure path. */
 export function applySessionSettings(sessionId: string, patch: SessionSettingsPatch): void {
   sessionStatusStore.applySessionSettings(sessionId, patch);
+}
+
+/** The change behind a session's pending mode is still out, or was answered (markModeOut). */
+export function markSessionModeOut(sessionId: string, out: boolean): void {
+  sessionStatusStore.markModeOut(sessionId, out);
 }
 
 /** Revert an optimistic settings write — the surfaces fall back together. */

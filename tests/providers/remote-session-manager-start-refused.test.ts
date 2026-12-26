@@ -19,8 +19,9 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RemoteSessionManager, START_REFUSALS_MAY_RUN, START_REFUSALS_RUN_NOTHING } from '../../src/providers/remote-session-manager.js'
+import { sessionStops, SessionStopSupersededError } from '../../src/core/sessions/session-stop.js'
 import { ClaudeRuntimeMissingError, isDaemonCommandOutcomeUnknown } from '../../src/providers/delivery-failure.js'
 import { linkFailureKind, markLinkFailure } from '../../src/providers/link-failure.js'
 
@@ -67,6 +68,8 @@ const REFUSALS: Record<string, Reply> = {
 /** Refusals under which a CLI may still run for the id (this host's own daemon's, a start in progress, unknown). */
 const MAY_RUN = new Set(['session_live', 'unknown'])
 
+afterEach(() => { vi.restoreAllMocks() })
+
 describe('a transport whose start was refused', () => {
   for (const [kind, reply] of Object.entries(REFUSALS).filter(([k]) => !MAY_RUN.has(k))) {
     it(`${kind}: a later write says "not written" without reaching the daemon, and a stop has nothing to stop`, async () => {
@@ -88,6 +91,56 @@ describe('a transport whose start was refused', () => {
       expect(sent).toEqual(['start', 'send', 'stop'])
     })
   }
+
+  // This server's own stop fence refuses a start before it leaves (session-stop.ts dispatch).
+  // 2026-12-26: a Stop in a session's first moments, while its start was still in the steps before
+  // the spawn, left the transport bound to an id the daemon never heard of; the next message was
+  // written to it, could not be confirmed ("could not confirm the process identity"), and waited
+  // for good.
+  const FENCE_REFUSALS = [
+    ['a Stop still unconfirmed', 'Session stop is awaiting host confirmation'],
+    ['a Stop settled since its fence was read', 'Session delivery was superseded by a stop request'],
+  ] as const
+
+  for (const [why, words] of FENCE_REFUSALS) {
+    it(`a fresh start refused at this server's stop fence (${why}) left nothing: a later write says "not written", and a stop has nothing to stop`, async () => {
+      const { mgr, sent } = manager([])
+      const fence = vi.spyOn(sessionStops, 'dispatch').mockRejectedValueOnce(new SessionStopSupersededError(words))
+      await expect(mgr.start({ ...startOpts, stopFence: null })).rejects.toBeInstanceOf(SessionStopSupersededError)
+      expect(fence).toHaveBeenCalledTimes(1)
+      await expect(mgr.writeMessage('hello again')).resolves.toBe(false)
+      await expect(mgr.stop()).resolves.toBeUndefined()
+      expect(sent).toEqual([])
+    })
+  }
+
+  it('a resume refused at the stop fence stays bound: a CLI of an earlier start may run under its id, so its stop still reaches the daemon', async () => {
+    const { mgr, sent } = manager([{ ok: true, stopped: true }], ['owner-home-v1'])
+    vi.spyOn(sessionStops, 'dispatch').mockRejectedValueOnce(new SessionStopSupersededError(FENCE_REFUSALS[0][1]))
+    await expect(mgr.start({ ...startOpts, resume: true, stopFence: null })).rejects.toBeInstanceOf(SessionStopSupersededError)
+    await expect(mgr.stop()).resolves.toBeUndefined()
+    expect(sent).toEqual(['stop'])
+  })
+
+  it('a manager that ran a CLI before stays bound when a later start of it is refused at the stop fence', async () => {
+    const { mgr, sent } = manager([{ ok: true, pid: 4242, outputFile: '/nonexistent/x.jsonl', offset: 0 }, { ok: true, stopped: true }], ['owner-home-v1'])
+    await mgr.start(startOpts)
+    vi.spyOn(sessionStops, 'dispatch').mockRejectedValueOnce(new SessionStopSupersededError(FENCE_REFUSALS[1][1]))
+    await expect(mgr.start({ ...startOpts, stopFence: null })).rejects.toBeInstanceOf(SessionStopSupersededError)
+    await expect(mgr.stop()).resolves.toBeUndefined()
+    expect(sent).toEqual(['start', 'stop'])
+  })
+
+  it('guard: the start marks itself before it throws what the fence refused, by whether it left', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../../src/providers/remote-session-manager.ts'), 'utf8')
+    const body = src.slice(src.indexOf('  async start(opts: TransportStartOptions)'), src.indexOf('  private async retryStartAfterReconnect('))
+    const caught = body.slice(body.indexOf('result = await this.dispatch(this.tmpId, opts.stopFence'), body.indexOf('if (!result.ok) {'))
+    // Set inside the callback the dispatch runs once the fence passed, and read first thing in the catch.
+    expect(caught).toMatch(/\(\) => \{\s*left = true/)
+    const mark = caught.indexOf('if (!left && !opts.resume && !ranBefore) this._startRefused = true')
+    expect(mark).toBeGreaterThan(caught.indexOf('} catch (err) {'))
+    expect(mark).toBeLessThan(caught.indexOf('isDaemonConnError(err)'))
+  })
 
   it('Claude Code missing is typed, with the sentence every surface shows and what to do while the message waits', async () => {
     const { mgr } = manager([REFUSALS.claude_missing])

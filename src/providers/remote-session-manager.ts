@@ -76,7 +76,8 @@ export function remoteOutputSentinel(hostKey: string, sid: string): string {
  * Start refusals under which no CLI of this Walnut runs for the sid: the daemon
  * spawned nothing (a budget hold, a superseding stop, Claude Code missing) or the
  * transcript belongs to another Walnut. A transport refused this way writes
- * nothing and stops nothing (`_startRefused`). Any other refusal (`session_live`:
+ * nothing and stops nothing (`_startRefused`); so does one whose fresh start this
+ * server's own stop fence refused before it left (start()). Any other refusal (`session_live`:
  * this host's own daemon may run a CLI under the id, or a start is in progress;
  * a generic "start failed") may leave a process running, so its writes and stop
  * still go to the daemon. Every refusal start() reads is listed in one of the two
@@ -453,6 +454,8 @@ export class RemoteSessionManager implements SessionManager {
     // Subscribe to daemon events (rebind cleans up any prior listener).
     this._onOutput = opts.onOutput
     this._onExit = opts.onExit
+    // An earlier start or attach of this manager may have left a CLI running under its id.
+    const ranBefore = !!this._sid && !this._startRefused
     this._sid = this.tmpId
     if (opts.taskId) this._taskId = opts.taskId
     this._startRefused = false
@@ -498,11 +501,26 @@ export class RemoteSessionManager implements SessionManager {
     }
 
     let result: Record<string, unknown>
+    // Whether the start went out to the daemon. The dispatch refuses before it does when a Stop
+    // of the session is still unconfirmed, or settled since the fence was read (session-stop.ts).
+    let left = false
     try {
-      result = await this.dispatch(this.tmpId, opts.stopFence, () => startBootWait
-        ? this.conn!.send('start', startPayload, RemoteSessionManager.BOOT_WAIT_SEND_TIMEOUT_MS)
-        : this.conn!.send('start', startPayload))
+      result = await this.dispatch(this.tmpId, opts.stopFence, () => {
+        left = true
+        return startBootWait
+          ? this.conn!.send('start', startPayload, RemoteSessionManager.BOOT_WAIT_SEND_TIMEOUT_MS)
+          : this.conn!.send('start', startPayload)
+      })
     } catch (err) {
+      // A start that is no resume, refused here before it left: no CLI was ever asked for under
+      // its id, as after a refusal the daemon sends before it spawns (START_REFUSALS_RUN_NOTHING).
+      // Its writes say "not written", so the caller starts one, and its stop has nothing to stop.
+      // 2026-12-26: a Stop in a session's first moments, while its start was still in the steps
+      // before the spawn, left this transport bound to an id the daemon never heard of. The next
+      // message was written to it, could not be confirmed, and was held for good. Never a resume,
+      // nor a manager that ran one before: a CLI of an earlier start may still run under the id,
+      // and its stop goes to the daemon.
+      if (!left && !opts.resume && !ranBefore) this._startRefused = true
       // Stale/dead connection — reconnect and retry with idempotent probe
       if (isDaemonConnError(err)) {
         log.session.warn('RemoteSessionManager: start failed, reconnecting', {

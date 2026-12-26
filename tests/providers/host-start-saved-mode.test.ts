@@ -16,7 +16,8 @@
  * reads the mark (src/providers/host-saved-mode.ts): a stricter saved mode is the mode the start
  * names, so the first turn runs in it; a looser one is told to the host once it has the session,
  * again when the host did not take it, and given up with a line in Walnut Health; never after a
- * mode picked later that the host took or may have; a start that failed leaves the mark for the
+ * mode picked later that the host took or may have, on whatever way it was picked, and never as a
+ * guess (the last four groups here); a start that failed leaves the mark for the
  * next start. In the hand-over the pick waits on this server for the host's answer to the start
  * and goes to the host then (src/core/sessions/host-judged-mode.ts changeModeOnHost), in the
  * order the picks were made, and the task's slots move after the start's own link.
@@ -30,7 +31,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-host-start-s
 vi.mock('../../src/providers/daemon-connection.js', () => ({ disconnectAllDaemons: vi.fn(), probeDaemonSession: vi.fn(async () => ({ alive: false })) }))
 vi.mock('../../src/providers/cloud-session-link.js', () => ({ CloudSessionLink: vi.fn() }))
 
-import { HOST, TASK, WAIT, gate, host, hostStartSetup, hostStartTeardown, pick, pickInWindow, seed, start, startHeld, storeWorkDone, told } from '../helpers/host-start-harness.js'
+import { HOST, TASK, WAIT, gate, host, hostRowLands, hostStartSetup, hostStartTeardown, pick, pickInWindow, seed, start, startHeld, storeWorkDone, told } from '../helpers/host-start-harness.js'
 import { hostStartWorkIdle, noteHostStartBorn } from '../../src/providers/host-judged-runner.js'
 import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { changeSessionMode } from '../../src/core/sessions/session-lifecycle.js'
@@ -48,7 +49,11 @@ beforeEach(async () => {
 afterEach(async () => {
   await hostStartTeardown()
   delete process.env.WALNUT_HOST_SAVED_MODE_RETRY_MS
+  delete process.env.WALNUT_HOST_SAVED_MODE_SURE_MS
 })
+
+/** The Walnut Health line that says a saved mode was given up, or null. */
+const givenUp = (sid: string) => findNotification(`host-saved-mode-not-kept:${sid}`)
 
 describe('a mode saved on a seed before its start went to the host', () => {
   it('a stricter one is the mode the start names, and the host is told nothing after', async () => {
@@ -190,18 +195,41 @@ describe('a saved mode the host does not take after its answer', () => {
     expect(`${notice!.title} ${notice!.body}`).not.toMatch(/changeSessionModeOf|not_own_session/)
   })
 
-  it('a try whose answer did not come may have been taken: the row is left to the host\'s own word, and the line says "may"', async () => {
+  // 2026-12-25 (review 3): a try that was not answered says this server may have been cut off, so
+  // it is no longer sure that nobody picked since: a looser saved mode is not sent again as a guess.
+  it('a try whose answer did not come may have been taken: it is not sent again, the row is left to the host\'s own word, and the line says "may"', async () => {
     const sid = '50000000-0000-4000-8000-0000000000db'
     await seed(sid, 'plan')
     await pick(sid, 'bypass')
     host.answerCall = async () => { throw new Error('request timed out after 12000 ms') }
     await start(sid, 'plan')
-    expect(told(sid)).toHaveLength(4)
+    expect(told(sid)).toEqual(['bypass'])
     expect(modeIsUntold(sid)).toBe(false)
     // Not put back: the host may run Bypass, and its own row says which once it comes.
     expect((await getSessionByClaudeId(sid))?.mode).toBe('bypass')
-    const notice = await findNotification(`host-saved-mode-not-kept:${sid}`)
-    expect(notice!.body).toMatch(/did not confirm the change in 4 tries, so the session may still run in Plan, the mode it started in/)
+    const notice = await givenUp(sid)
+    expect(notice!.body).toMatch(/did not confirm the change, so the session may still run in Plan, the mode it started in\. Open the session to see its mode, and pick again if it is not the one you want\.$/)
+    // The call's own words stay out of the sentence.
+    expect(`${notice!.title} ${notice!.body}`).not.toMatch(/timed out|12000/)
+  })
+
+  it('and when the host had taken it, its row says so: the next try tells it the mode it runs, which ends the matter without a word', async () => {
+    const sid = '50000000-0000-4000-8000-0000000000dd'
+    await seed(sid, 'plan')
+    await pick(sid, 'bypass')
+    let tries = 0
+    host.answerCall = async (body) => {
+      if (body.member !== 'changeSessionModeOf') return null
+      if (++tries > 1) return { mode: body.args[0] }
+      // Taken by the host, whose row of the session says so here before the lost answer is known.
+      await hostRowLands(sid, 'bypass')
+      throw new Error('request timed out after 12000 ms')
+    }
+    await start(sid, 'plan')
+    expect(told(sid)).toEqual(['bypass', 'bypass'])
+    expect(modeIsUntold(sid)).toBe(false)
+    expect(await givenUp(sid)).toBeNull()
+    expect((await getTask(TASK)).exec_session_id).toBe(sid)
   })
 
   it('a host that cannot be reached is tried again too, and every try that never left this server changed nothing', async () => {
@@ -341,9 +369,11 @@ describe('a mode saved before the hand-over, and another picked while the start 
     expect(seen).toMatchObject({ statusCode: 409, extra: { code: 'host_not_ready' } })
   })
 
-  it('nor after a later pick whose answer was lost: the host may have carried that one out', async () => {
-    const lost = new Error('request timed out after 60000 ms')
-    expect(await laterPickFails('50000000-0000-4000-8000-0000000000e6', lost)).toBe(lost)
+  it('nor after a later pick whose answer was lost: the host may have carried that one out, and its asker reads that it was not confirmed', async () => {
+    const seen = await laterPickFails('50000000-0000-4000-8000-0000000000e6', new Error('request timed out after 60000 ms')) as Error
+    expect(seen).toMatchObject({ statusCode: 409, extra: { code: 'host_mode_unconfirmed' } })
+    expect(seen.message).toMatch(/did not confirm the change, so it may still take effect/)
+    expect(seen.message).not.toMatch(/timed out|60000/)
   })
 
   // 2026-12-25 (review 2): started in Bypass, Auto saved, then Plan picked in the hand-over and
@@ -385,29 +415,89 @@ describe('a mode saved before the hand-over, and another picked while the start 
   })
 })
 
+/**
+ * 2026-12-25 (review 3). The saved mode's mark knows only of picks made through this server. A mode
+ * picked while this server was away reaches the host directly (the phone through the cloud
+ * companion), so a tell made later is made by what the host's own row says, and never loosens the
+ * session as a guess: a person who picked a mode that asks before each step, whose session then
+ * runs in one that does not ask, is the worst outcome a mode change has.
+ */
 describe('a start whose answer was lost', () => {
   beforeEach(() => {
     host.answerStart = async () => { throw new Error('request timed out after 120000 ms') }
   })
 
-  // 2026-12-25 (review): only an answered start told a saved mode; one whose answer was lost and
+  // 2026-12-25 (review 1): only an answered start told a saved mode; one whose answer was lost and
   // whose session the host started all the same never did.
-  it('tells the host a saved mode the start did not carry once the host\'s row says the session started, once', async () => {
+  it('tells the host a saved mode that does not loosen the session once the host\'s row says it started, once', async () => {
     const sid = '50000000-0000-4000-8000-0000000000e7'
-    await seed(sid, 'plan')
-    await pick(sid, 'bypass')
-    await start(sid, 'plan')
+    await seed(sid, 'bypass')
+    await pick(sid, 'auto')
+    await start(sid, 'bypass')
     // Whether the host took the start is not known yet: nothing is told, and the mark stays for when it is.
     expect(told(sid)).toEqual([])
     expect(modeIsUntold(sid)).toBe(true)
+    await hostRowLands(sid, 'bypass')
     noteHostStartBorn(sid)
     await hostStartWorkIdle()
-    expect(told(sid)).toEqual(['bypass'])
+    expect(told(sid)).toEqual(['auto'])
     expect(modeIsUntold(sid)).toBe(false)
+    expect(await givenUp(sid)).toBeNull()
     // Another row of the session tells nothing more.
     noteHostStartBorn(sid)
     await hostStartWorkIdle()
-    expect(told(sid)).toEqual(['bypass'])
+    expect(told(sid)).toEqual(['auto'])
+  })
+
+  // The row can come any time later, and this server may have been away meanwhile.
+  it('never tells one that would loosen it: the row says the mode the session started in, and the person is told to pick again', async () => {
+    const sid = '50000000-0000-4000-8000-0000000000eb'
+    await seed(sid, 'plan')
+    await pick(sid, 'bypass')
+    await start(sid, 'plan')
+    expect(modeIsUntold(sid)).toBe(true)
+    await hostRowLands(sid, 'plan')
+    noteHostStartBorn(sid)
+    await hostStartWorkIdle()
+    expect(told(sid)).toEqual([])
+    expect(modeIsUntold(sid)).toBe(false)
+    expect((await getSessionByClaudeId(sid))?.mode).toBe('plan')
+    const notice = await givenUp(sid)
+    expect(notice).toMatchObject({ kind: 'operation-error', severity: 'warning', sessionId: sid, host: HOST })
+    expect(notice!.body).toMatch(/^Bypass was picked for this session while it was still starting/)
+    expect(notice!.body).toMatch(/Walnut did not switch the session to it, because it could not be sure that no other mode was picked for the session since\. Open the session to see its mode, and pick again if it is not the one you want\.$/)
+  })
+
+  // The first sequence of review 3: started in Default, Bypass saved, the start's answer lost; this
+  // server away; Plan picked on the phone, which the host took directly; this server back, and the
+  // host's row of the session comes. Bypass was told then, and the session ran in it.
+  it('a mode picked on another way while this server was away stands: the host\'s row says it, and the saved mode is dropped without a word', async () => {
+    const sid = '50000000-0000-4000-8000-0000000000ec'
+    await seed(sid, 'default')
+    await pick(sid, 'bypass')
+    await start(sid, 'default')
+    expect(modeIsUntold(sid)).toBe(true)
+    await hostRowLands(sid, 'plan')
+    noteHostStartBorn(sid)
+    await hostStartWorkIdle()
+    expect(told(sid)).toEqual([])
+    expect(modeIsUntold(sid)).toBe(false)
+    // The session is in the mode picked last, and nothing is said about the older pick.
+    expect((await getSessionByClaudeId(sid))?.mode).toBe('plan')
+    expect(await givenUp(sid)).toBeNull()
+  })
+
+  it('a row that never comes: nothing is told, and the person is told to pick again', async () => {
+    const sid = '50000000-0000-4000-8000-0000000000ed'
+    await seed(sid, 'plan')
+    await pick(sid, 'bypass')
+    await start(sid, 'plan')
+    // The born fact came, the row itself did not (a row refused, or lost on the way).
+    noteHostStartBorn(sid)
+    await hostStartWorkIdle()
+    expect(told(sid)).toEqual([])
+    expect(modeIsUntold(sid)).toBe(false)
+    expect((await givenUp(sid))!.body).toMatch(/could not be sure that no other mode was picked/)
   })
 
   it('a saved mode the lost start named already is not told again, and its mark goes with the host\'s row', async () => {
@@ -421,6 +511,104 @@ describe('a start whose answer was lost', () => {
     await hostStartWorkIdle()
     expect(told(sid)).toEqual([])
     expect(modeIsUntold(sid)).toBe(false)
+  })
+})
+
+describe('a saved mode whose first tell did not get through', () => {
+  // The first sequence of review 3, its other way in: the start was answered, the first tell was
+  // not; this server away; Plan picked on the phone; this server back, and the next try comes due.
+  it('is not tried again over a mode picked on another way meanwhile: the host\'s row says Plan, and Bypass is never sent again', async () => {
+    const sid = '50000000-0000-4000-8000-0000000000ee'
+    await seed(sid, 'default')
+    await pick(sid, 'bypass')
+    let tries = 0
+    host.answerCall = async (body) => {
+      if (body.member !== 'changeSessionModeOf') return null
+      tries++
+      // Refused by a host that was not ready; before the next try, its row says the mode picked on the phone.
+      await hostRowLands(sid, 'plan')
+      throw new HostCallError(body.member, HOST, NOT_OWN_SESSION)
+    }
+    await start(sid, 'default')
+    expect(tries).toBe(1)
+    expect(told(sid)).toEqual(['bypass'])
+    expect(modeIsUntold(sid)).toBe(false)
+    expect((await getSessionByClaudeId(sid))?.mode).toBe('plan')
+    expect(await givenUp(sid)).toBeNull()
+  })
+
+  it('nor once this server is no longer sure that nobody picked since, though the host\'s row still says the mode the session started in', async () => {
+    const sid = '50000000-0000-4000-8000-0000000000ef'
+    // The time this server stays sure after the start's answer is over at once.
+    process.env.WALNUT_HOST_SAVED_MODE_SURE_MS = '-1'
+    await seed(sid, 'default')
+    await pick(sid, 'bypass')
+    host.answerStart = async (body) => { await hostRowLands(sid, 'default'); return { ok: true, sessionId: body.preassignedSessionId, title: '' } }
+    await start(sid, 'default')
+    expect(told(sid)).toEqual([])
+    expect(modeIsUntold(sid)).toBe(false)
+    expect((await getSessionByClaudeId(sid))?.mode).toBe('default')
+    expect((await givenUp(sid))!.body).toMatch(/^Bypass was picked .* Walnut did not switch the session to it, because it could not be sure/)
+  })
+
+  it('a host that could not be reached leaves this server unsure too: a looser saved mode waits for the host\'s row, and is given up when that says the mode the session started in', async () => {
+    const sid = '50000000-0000-4000-8000-0000000000f0'
+    await seed(sid, 'plan')
+    await pick(sid, 'bypass')
+    const { HostRequestNotSent } = await import('../../src/core/session-channel/leader-side.js')
+    host.answerCall = async (body) => {
+      if (body.member !== 'changeSessionModeOf') return null
+      await hostRowLands(sid, 'plan')
+      throw new HostRequestNotSent(HOST, new Error('no link'))
+    }
+    await start(sid, 'plan')
+    expect(told(sid)).toEqual(['bypass'])
+    expect(modeIsUntold(sid)).toBe(false)
+    expect((await givenUp(sid))!.body).toMatch(/could not be sure that no other mode was picked/)
+  })
+})
+
+describe('a start that names no mode, with a mode saved before its hand-over', () => {
+  // The second sequence of review 3: Bypass saved, so this server's row says Bypass; Plan picked in
+  // the hand-over and answered "nothing was changed", which gave the mark back. The start named no
+  // mode, and this server's row stood in for it: Bypass against Bypass was no looser, and was told.
+  it('a later pick that changed nothing never lets the saved mode loosen a session whose mode this server does not know', async () => {
+    const sid = '50000000-0000-4000-8000-0000000000f1'
+    await seed(sid)
+    await pick(sid, 'bypass')
+    expect((await getSessionByClaudeId(sid))?.mode).toBe('bypass')
+    host.answerCall = async (body) => {
+      if (body.args[0] === 'plan') throw new HostCallError(body.member, HOST, NOT_OWN_SESSION)
+      return { mode: body.args[0] }
+    }
+    const held = await startHeld(sid, undefined)
+    const later = await pickInWindow(sid, 'plan')
+    held.answer()
+    expect(await later.failed).toMatchObject({ statusCode: 409, extra: { code: 'host_not_ready' } })
+    await held.going
+    await hostStartWorkIdle()
+    expect(host.starts[0]!.mode).toBeUndefined()
+    // Plan was refused, and Bypass never reached the host.
+    expect(told(sid)).toEqual(['plan'])
+    expect(modeIsUntold(sid)).toBe(false)
+  })
+
+  it('while a saved Plan, which loosens nothing, is named by the start itself', async () => {
+    const sid = '50000000-0000-4000-8000-0000000000f2'
+    await seed(sid)
+    await pick(sid, 'plan')
+    host.answerCall = async (body) => {
+      if (body.args[0] === 'accept') throw new HostCallError(body.member, HOST, NOT_OWN_SESSION)
+      return { mode: body.args[0] }
+    }
+    const held = await startHeld(sid, undefined)
+    const later = await pickInWindow(sid, 'accept')
+    held.answer()
+    expect(await later.failed).toMatchObject({ statusCode: 409, extra: { code: 'host_not_ready' } })
+    await held.going
+    await hostStartWorkIdle()
+    expect(host.starts[0]!.mode).toBe('plan')
+    expect(told(sid)).toEqual(['accept'])
   })
 })
 
