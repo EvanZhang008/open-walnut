@@ -8,7 +8,7 @@
  * Which boxes it holds is request-runs.ts; each is still a box of the card, its words drawn by the boxes' own renderer
  * (`words`). While he looks nothing joins a card or leaves it (drawn-open.ts firstDrawn).
  */
-import { Fragment, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { Fragment, useContext, useLayoutEffect, useReducer, useRef, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import { answeredByHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { hisOpener } from '@open-walnut/thread-view';
@@ -40,6 +40,7 @@ import { Bubble } from './thread-bubble';
 import { repliesIn } from './thread-box-draft';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import { filedAs, footIn, saidInPlace, unansweredYet, type SentInPlace } from './sent-in-place';
+import { useSentWhole } from './sent-whole';
 import { Pictures } from '@/components/common/PictureStrip';
 import { useBoxSeen } from './thread-box-seen';
 import { ackAnswersPatch } from './thread-card-ack';
@@ -67,7 +68,7 @@ const Name = ({ h, his }: { h: RequestHead; his?: boolean }) => <><span classNam
 const nameOf = (h: RequestHead, t: OrgThread, b: Box): string => { const m = t.messages.find((x) => x.id === h.id) ?? b.messages[0]; return h.title ?? opening(m ? hisWords(m, t) : b.text ?? ''); };
 
 /** His messages of one box, each with its time under it; over a decision the Request it is of is named (`shown`: the one the card's head names already). */
-export function RequestAsked({ bubbles, heads, shown, t, now, onShow, pictures, yet }: { bubbles: readonly OrgThreadMessage[]; heads: Heads; shown?: string; t: OrgThread; now: number; onShow: Show | null; /** The pictures of words he just sent, as they were in the field. */ pictures?: SentInPlace['images']; /** Nobody replied to it yet: said beside its time. */ yet?: boolean }) {
+export function RequestAsked({ bubbles, heads, shown, t, now, onShow, pictures, yet, rest }: { /** What opens the rest of words he just sent, beside their time (sent-whole.tsx). */ rest?: ReactNode; bubbles: readonly OrgThreadMessage[]; heads: Heads; shown?: string; t: OrgThread; now: number; onShow: Show | null; /** The pictures of words he just sent, as they were in the field. */ pictures?: SentInPlace['images']; /** Nobody replied to it yet: said beside its time. */ yet?: boolean }) {
   let at = shown;
   return <>{bubbles.map((m) => {
     const h = heads.get(m.id);
@@ -78,7 +79,7 @@ export function RequestAsked({ bubbles, heads, shown, t, now, onShow, pictures, 
         {starts && <h4 className="org-request-head"><Name h={h} his /></h4>}
         <div className="org-request-said" data-message={m.id}>
           <Bubble m={m} t={t} onShow={onShow}>{pictures && <Pictures images={pictures} />}</Bubble>
-          <span className="org-request-when" title={fullTime(m.at)}>{clock(m.at, now)}{yet && <> {'\u00b7'} <span className="org-request-says">{NO_REPLY}</span></>}</span>
+          <span className="org-request-when" title={fullTime(m.at)}>{clock(m.at, now)}{yet && <> {'\u00b7'} <span className="org-request-says">{NO_REPLY}</span></>}{rest}</span>
         </div>
       </div>
     );
@@ -183,7 +184,8 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // What he sent from here is a message of his here: where the message it is filed as stands once the card draws that one, last till then.
   const sentAs = (m: OrgThreadMessage) => reply.sent.find((s) => filedAs(s, m)) ?? fromFoot.find((s) => s.from === 'foot' && !!s.images && filedAs(s, m));
   const saidThere = (m: OrgThreadMessage) => !sentAs(m) && saidInPlace(to?.standing, m);
-  const said = { room: reply.room, heads, t, now };
+  const [, taller] = useReducer((n: number) => n + 1, 0);
+  const said = { room: reply.room, heads, t, now, taller };
   // Words he sent from here have only the room their field had, so they say themselves that nobody replied yet: a row for it there pressed them flat (2026-12-26).
   const sentIn = (b: Box) => b.messages.filter(sentAs).pop();
   const notYet = reply.sent.filter((s) => !run.some(({ b }) => b.messages.some((m) => filedAs(s, m))));
@@ -266,15 +268,16 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   );
 }
 
-/** Exactly as tall as the field he sent it from, before it is filed and after: words longer than the field showed scroll in it, as they did there (thread-requests.css). */
-const inRoom = (s: SentInPlace, room: SentInPlace | null): { style?: { height: number }; 'data-in-room'?: '' } => (s === room ? { style: { height: s.height }, 'data-in-room': '' } : {});
+/** Exactly as tall as the field he sent it from, before it is filed and after, till he opens the rest of longer words (sent-whole.tsx). */
+const inRoom = (s: SentInPlace, room: SentInPlace | null): { style?: { height: number }; 'data-in-room'?: '' } => (s === room ? { style: { height: s.height + (s.more ?? 0) }, 'data-in-room': '' } : {});
 
 /** What he sent from this Request (sent-in-place.ts), from his press on, with its pictures as they were in the field; `m`: the message it is filed as. */
-const SentHere = ({ s, m, room, yet, ...at }: { s: SentInPlace; m?: OrgThreadMessage; yet?: boolean; room: SentInPlace | null; heads: Heads; t: OrgThread; now: number }) => (
-  <div className="org-request-sent-words" data-testid="org-thread-box-reply-sent" {...inRoom(s, room)}>
-    <RequestAsked {...at} bubbles={[{ id: m?.id ?? `sent-${s.at}`, at: m?.at ?? s.at, via: 'follow-up', text: s.words }]} shown={m && at.heads.get(m.id)?.id} pictures={s.images} yet={yet} onShow={null} />
-  </div>
-);
+function SentHere({ s, m, room, yet, taller, ...at }: { s: SentInPlace; m?: OrgThreadMessage; yet?: boolean; room: SentInPlace | null; /** He opened the rest of it. */ taller: () => void; heads: Heads; t: OrgThread; now: number }) {
+  const whole = useSentWhole(s, '.org-thread-q', taller);
+  return <div ref={whole.ref} className="org-request-sent-words" data-testid="org-thread-box-reply-sent" {...whole.attrs} {...inRoom(s, room)}>
+    <RequestAsked {...at} rest={whole.key} bubbles={[{ id: m?.id ?? `sent-${s.at}`, at: m?.at ?? s.at, via: 'follow-up', text: s.words }]} shown={m && at.heads.get(m.id)?.id} pictures={s.images} yet={yet} onShow={null} />
+  </div>;
+}
 
 /** The place of the words that have not come. */
 const Awaited = ({ title, children }: { title: string | null; children?: ReactNode }) => (

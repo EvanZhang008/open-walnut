@@ -1,8 +1,9 @@
 /**
- * His own answer to a decision stands in that decision, at full size (2026-12-26, a check of the page he uses), also once he
- * writes on under it and after a reload. The room his field had stays as it is at his press, so nothing on the page moves; words
- * longer than it end in "Show all", which draws them whole in their place. In every view, at both widths of daily use. Real
- * server, real keys, invented garden words.
+ * All he wrote is there to read where he sent it from (2026-12-26, a check of the page he uses): nine lines sent from a
+ * Request's Reply stood six lines tall, the sixth cut in half, with nothing that opened the rest; and his own answer to a
+ * decision has to stand in that decision, at full size. The room his field had stays as it is at his press, so nothing on
+ * the page moves; words longer than it end in "Show all", which draws them whole in their place. In every view, at both widths of
+ * daily use, and after a reload. Real server, real keys, invented garden words.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -22,19 +23,19 @@ const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const SIZES = [[1568, 995], [390, 844]] as const
 const VIEWS = ['list', 'time', 'conversation'] as const
 type View = typeof VIEWS[number]
-/** `decide`: a decision he answers in words of his own, long; `short`: in one line. */
-const CARDS = ['decide', 'short'] as const
+/** `reply`: an answer he replies to. `decide`: a decision he answers in words of his own, long; `short`: in one line. */
+const CARDS = ['reply', 'decide', 'short'] as const
 type Card = typeof CARDS[number]
 const LINES = (of: string) => Array.from({ length: 9 }, (_, i) => `${of} row ${i + 1} needs a new cover`)
 const SHORT = 'neither, ask the driver for Thursday'
 const idOf = (s: number, v: number, c: number) => `th-0000d4${s}${v}${c}0`
-const threadOf = (id: string) => {
-  const words = 'The van is free on two days.'
+const threadOf = (id: string, card: Card) => {
+  const asks = card !== 'reply', words = asks ? 'The van is free on two days.' : 'All the plants are alive this evening.'
   const ask = 'Which day does the van come?', options = ['On Monday', 'On Friday']
-  const r = { name: 'A1', id: `rp-${id.slice(3)}1`, at: at(10), filedAt: at(10), placed: true, text: words, kind: 'ask', from: 'ask', ask, options, askId: `ask-${id}` }
-  return { id, title: `Plant order ${id.slice(-5)} ${STAMP}`, titled: true, createdAt: at(30), updatedAt: at(10), latest: 'The plant order', state: 'needs',
-    ask, askId: `ask-${id}`, needsAt: at(10), reply: words, replyAt: at(10), options: options.map((label, i) => ({ id: `o${i + 1}`, label })), user_kind: 'user_own', user_kind_why: 'Only the user knows which day suits',
-    messages: [{ id: `tm-${id.slice(3)}1`, at: at(20), text: 'what about the plant order', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [r] }] }
+  const r = { name: 'A1', id: `rp-${id.slice(3)}1`, at: at(10), filedAt: at(10), placed: true, text: words, ...(asks ? { kind: 'ask', from: 'ask', ask, options, askId: `ask-${id}` } : { kind: 'answer', from: 'answer' }) }
+  return { id, title: `Plant order ${id.slice(-5)} ${STAMP}`, titled: true, createdAt: at(30), updatedAt: at(10), latest: 'The plant order', state: asks ? 'needs' : 'answered',
+    ...(asks ? { ask, askId: `ask-${id}`, needsAt: at(10), reply: words, replyAt: at(10), options: options.map((label, i) => ({ id: `o${i + 1}`, label })), user_kind: 'user_own', user_kind_why: 'Only the user knows which day suits' } : { reply: words, replyAt: at(10) }),
+    messages: [{ id: `tm-${id.slice(3)}1`, at: at(20), text: 'what about the plant order', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [r], ...(asks ? {} : { answer: { text: words, at: at(10) } }) }] }
 }
 const leads = new Map<string, string>(), tasks = new Map<string, string>()
 const made: string[] = []
@@ -49,7 +50,7 @@ test.beforeAll(async ({ request }) => {
     made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Order the plants', project, source: 'local' })).task.id)
     const task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
     made.push(task)
-    writeLeadThreads(walnutHome, task, CARDS.map((_, i) => threadOf(idOf(s, v, i))))
+    writeLeadThreads(walnutHome, task, CARDS.map((c, i) => threadOf(idOf(s, v, i), c)))
     tasks.set(`${s}${v}`, task)
     leads.set(`${s}${v}`, await startNode(request, task))
     await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
@@ -121,6 +122,11 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await shot(page, `${w}-${view}-${as}-3-whole`)
     expect.soft(await readable(cards(c).first(), lines), `${as}: every line`).toBe(lines.length)
   }
+  await test.step('nine lines from a Reply', async () => {
+    await cards('reply').first().getByTestId('org-thread-box-reply').first().click()
+    await sends('reply', cards('reply').first().locator('.org-thread-box-reply textarea').first(), LINES('Reply').join('\n'))
+    await whole('reply', LINES('Reply'))
+  })
   await test.step('nine lines, his own answer to a decision', async () => {
     await sends('decide', cards('decide').first().locator('[data-decision-box] textarea').first(), LINES('Van').join('\n'))
     await whole('decide', LINES('Van'))
@@ -133,6 +139,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await cards('short').first().locator('[data-decision-box]').first().getByTestId('org-thread-box-reply').first().click()
     await sends('short', cards('short').first().locator('.org-thread-box-reply textarea').first(), LINES('More').join('\n'), 'more')
     expect.soft(await readable(cards('short').first().locator('[data-decision-box]').first(), [SHORT]), 'his answer stays in the decision as he writes on under it').toBe(1)
+    await whole('short', LINES('More'), 'more')
   })
   await test.step('after a reload', async () => {
     await page.reload()
@@ -140,7 +147,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await framesDrawn(page, 60)
     await shot(page, `${w}-${view}-4-reload`)
     if (view !== 'list') return
-    // He is through with both, so they stand folded: each opens where it is.
+    // He is through with all three, so they stand folded: each opens where it is.
     await pane.getByRole('button', { name: /^WIP/ }).first().click()
     for (const c of CARDS) {
       await pane.locator(`[data-thread-id="${id(c)}"]`).first().getByRole('button', { name: 'Show', exact: true }).click()
@@ -148,7 +155,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
       await cards(c).first().scrollIntoViewIfNeeded()
       await framesDrawn(page, 20)
       await shot(page, `${w}-${view}-${c}-4-reload`)
-      expect.soft(await readable(cards(c).first(), c === 'decide' ? LINES('Van') : [SHORT, ...LINES('More')]), `${c}: whole after a reload`).toBe(c === 'short' ? 10 : 9)
+      expect.soft(await readable(cards(c).first(), c === 'reply' ? LINES('Reply') : c === 'decide' ? LINES('Van') : [SHORT, ...LINES('More')]), `${c}: whole after a reload`).toBe(c === 'short' ? 10 : 9)
     }
   })
 })

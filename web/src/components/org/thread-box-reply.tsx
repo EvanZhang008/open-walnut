@@ -26,7 +26,7 @@
  * he has just answered in its own field, which greys with it, it stands the same way (`ready`): his next words are a reply there.
  * Guard: tests/web/thread-box-reply.test.ts (every status and every kind of box has the key).
  */
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import type { ImageAttachment } from '@/api/chat';
@@ -41,6 +41,7 @@ import { GONE_LINE, decisionOf, firstWords } from './card-field-target';
 import { askedNow } from './kept-question';
 import { isLocalWords } from './thread-drawn-now';
 import { FieldNote } from './thread-sending';
+import { useSentWhole } from './sent-whole';
 import { Pictures } from '@/components/common/PictureStrip';
 import { boxReplyDraftKey, askedDrafts, broughtTo, cardDraftKey, draftIn, endsIn, goneWords, isStanding, leftReplies, onLeftWords, repliesIn } from './thread-box-draft';
 import { useKeysBelow } from './keys-below';
@@ -117,6 +118,12 @@ export function useDecisionWordsBack(threadId: string, decision: { key: string }
   }, [threadId, open, stands]);
 }
 
+/** What he sent, in its field's place; `there`: that a message of the card says it. */
+function SentStands({ s, there, height, taller }: { s: SentInPlace; there: string | null; height: number | undefined; taller: () => void }) {
+  const whole = useSentWhole(there ? null : s, '.org-thread-box-sent-words', taller);
+  return <div ref={whole.ref} className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" data-said={there ? 'below' : undefined} {...whole.attrs} style={height === undefined ? undefined : { height }}><div className="org-thread-box-sent-words">{there ?? s.words}</div>{whole.key}{!there && s.images && <Pictures images={s.images} />}</div>;
+}
+
 /** One more field under a box: words he began elsewhere, while the box's own field has some. `gone`: for a question no longer asked, which is said under it, and keeps its room once they went. */
 function MoreReply({ t, b, to, run, draft, gone }: { t: OrgThread; b: Box; to: BoxReplyTo; run: readonly Box[]; draft: string; gone?: boolean }) {
   return <>{useBoxReply(t, b, to, run, undefined, draft).field}{gone && <FieldNote note={{ text: GONE_LINE, ...(draftHolds(draft) ? {} : { hidden: true }) }} failure={null} />}</>;
@@ -169,7 +176,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const at = !wrote ? b : boxRefOf(wrote.box, t.messages).re === wrote.m ? wrote.box : { ...wrote.box, ackId: wrote.m, ack: null };
   // Each press that opens it puts the focus in it, once it is drawn; a card drawn with words kept takes no focus.
   const [presses, setPresses] = useState(0);
-  const root = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null), [, taller] = useReducer((n: number) => n + 1, 0);
   const keyRef = useRef<HTMLButtonElement>(null);
   const slot = useContext(CardFieldSlotContext);
   // A send on its way owns what his words were begun over until it settles (the composer empties as it sends).
@@ -269,8 +276,8 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   // The field takes his next words unseen: under what he sent, or ready for them.
   const unseen = open ? !!sent : ready;
   // Over the field from his Send on, while the server is asked (it keeps the field, for his words if they do not go), then in its place.
-  const stand = (s: SentInPlace, height?: number) => { const there = saidBelow(s); return <div key={s.at} className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" data-said={there ? 'below' : undefined} style={height === undefined ? undefined : { height }}><div className="org-thread-box-sent-words">{there ? (b.key ? SENT_BELOW : SENT_ABOVE) : s.words}</div>{!there && s.images && <Pictures images={s.images} />}</div>; };
-  const said = sent && stand(sent, open ? undefined : sent.height);
+  const stand = (s: SentInPlace, height?: number) => <SentStands key={s.at} s={s} there={saidBelow(s) ? (b.key ? SENT_BELOW : SENT_ABOVE) : null} height={height} taller={taller} />;
+  const tall = sent ? sent.height + (sent.more ?? 0) : 0, said = sent && stand(sent, open ? undefined : tall);
   return {
     // His messages this box has now, whose words stand under it where he wrote them, or in another place of the card: drawn once.
     stands: b.messages.filter((m) => saidInPlace(to.standing, m) || (!!to.stays && (sent ? [...before, sent] : before).some((s) => filedAs(s, m)))),
@@ -282,7 +289,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     // Words of his stand in it, sent or not: it stays in sight though its key is gone.
     keeps: !!sent || before.length > 0 || waiting.length > 0,
     field: <>{!asMessage && before.filter((s) => s !== sent).map((s) => stand(s))}{open || unseen ? (
-      <div ref={root} className="org-thread-box-reply" data-testid="org-thread-box-reply-field" data-sent={sent ? '' : undefined} data-stays={(sent && stays) || !open ? '' : undefined} data-ready={open ? undefined : ''} hidden={asMessage && !!sent && !stays} style={sent && !asMessage ? { minHeight: sent.height } : undefined} {...STAY_LIVE}
+      <div ref={root} className="org-thread-box-reply" data-testid="org-thread-box-reply-field" data-sent={sent ? '' : undefined} data-stays={(sent && stays) || !open ? '' : undefined} data-ready={open ? undefined : ''} hidden={asMessage && !!sent && !stays} style={sent && !asMessage ? { minHeight: tall } : undefined} {...STAY_LIVE}
         onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && !holds()) { e.preventDefault(); e.stopPropagation(); close(); } }}
         onFocus={() => setStays(true)} onBlur={(e) => { if (document.activeElement !== e.target) { setStays(false); setReady(false); } }} onCompositionStart={again} onInput={again} onPaste={again}>
         <div className="org-thread-box-field" inert={!!sent && !stays}><FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={'Reply\u2026'} box={{ key: b.key, name: firstWords(b.messages[0]?.text ?? b.text ?? '') }} draft={draft} stayLive onSend={send}

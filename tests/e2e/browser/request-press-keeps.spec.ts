@@ -200,13 +200,14 @@ for (const width of WIDTHS) for (const view of VIEWS) {
     await nodeSays(request, look!.lead, id, { reply: next, state: 'answered' })
     await expect(message(card, next)).toHaveCount(1, { timeout: 30_000 })
     await framesDrawn(page, 20)
-    // More lines than the field shows (six): they scroll in the room it had, at his send and once filed, and lie on nothing under them.
+    // More lines than the field shows (six): they end in "Show all" in the room it had, at his send and once filed, and lie on nothing under them.
     const sent = box.getByTestId('org-thread-box-reply-sent'), room = await box.getByTestId('org-thread-box-reply-field').evaluate((el) => { const c = getComputedStyle(el); return el.getBoundingClientRect().height + parseFloat(c.marginTop) + parseFloat(c.marginBottom) })
     const held = async (when: string) => {
       const [row, its, scrolls] = await sent.evaluate((el) => { const r = el.closest('[data-in-room]')!, q = el.querySelector('.org-thread-q')!; return [r.getBoundingClientRect().height, el.getBoundingClientRect().bottom - r.getBoundingClientRect().bottom, q.scrollHeight > q.clientHeight + 1] as const })
       expect.soft(Math.abs(row - room), `${when}: as tall as the field was (${row} for ${room})`).toBeLessThan(1)
       expect.soft(its, `${when}: nothing of it spills`).toBeLessThan(1)
-      expect.soft(scrolls, `${when}: the rest of the words is a scroll away`).toBe(true)
+      expect.soft(scrolls, `${when}: the room hides some of the words`).toBe(true)
+      await expect.soft(box.getByRole('button', { name: 'Show all', exact: true }), `${when}: and says so`).toHaveCount(1)
     }
     const off = await moved(page, [box, await under(page, card.first(), view)], async () => {
       await page.keyboard.press('Enter')

@@ -130,8 +130,10 @@
 /* What he sent, where he wrote it: a bubble as tall as his words, in the room its field had, so nothing under it moves. (The
    stay takes every ground in a box he answered but a bubble's: thread-ack-stay.css.) */
 .is-by-time .org-thread-box-sent.org-thread-box-sent { box-sizing: border-box; padding: 0; overflow: visible; background: none; color: inherit; }
-/* The bubble itself scrolls when his words are taller than that room: its corners stay whole. */
-.is-by-time .org-thread-box-sent > .org-thread-box-sent-words { box-sizing: border-box; max-height: 100%; overflow-y: auto; }
+/* The bubble itself ends there when his words are taller than that room (components/org/sent-whole.tsx). */
+.is-by-time .org-thread-box-sent > .org-thread-box-sent-words { box-sizing: border-box; max-height: 100%; min-height: 0; overflow-y: hidden; }
+.is-by-time .org-thread-box-sent.org-thread-box-sent { display: flex; flex-direction: column; }
+.is-by-time .org-thread-box-sent > .org-sent-whole { flex: none; align-self: flex-end; }
 .is-by-time .org-thread-box-sent:not([data-said]) > .org-thread-box-sent-words { width: fit-content; max-width: 85%; margin-left: auto; padding: 8px 14px; border-radius: var(--radius-lg); background: var(--ack-stay-line) !important; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* His typed answer to a decision too, over its field's room (stay-said.tsx HeldField, which lays it as the field had it). */

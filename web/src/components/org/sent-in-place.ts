@@ -46,6 +46,8 @@ export interface SentInPlace {
   readonly pictures: boolean;
   /** The room the field had. */
   readonly height: number;
+  /** How much taller he made that room, to read all of it (sent-whole.tsx). */
+  more?: number;
   /** The Request it is a message of while he is on the card (drawn-open.ts firstDrawn). */
   run?: string;
   state: 'waiting' | 'taken' | 'failed';

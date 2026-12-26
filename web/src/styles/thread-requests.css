@@ -48,14 +48,16 @@
 .org-request-asked:has(+ :is(.org-thread-box-last, .org-request-sent)) { padding-bottom: 16px; }
 /* What he sent from here, in the room its field had. */
 .org-request-asked.org-request-sent { box-sizing: border-box; padding-block: 0 10px; }
-/* It is as tall as his field was, no more, before it is filed and after: a long text the field showed six lines of scrolls
-   here too, its time under it (2026-12-26: drawn whole, it pushed what is under it down 53 px as he sent). */
+/* It is as tall as his field was, no more, before it is filed and after (2026-12-26: drawn whole, it pushed what is under it
+   down 53 px as he sent): a longer text fades at its end, "Show all" beside its time (components/org/sent-whole.tsx). */
 [data-in-room], [data-in-room] :is(.org-request-sent-words, .org-request-top, .org-request-said) { display: flex; flex-direction: column; min-height: 0; }
 [data-in-room] :is(.org-request-sent-words, .org-request-top, .org-request-said) { flex: 0 1 auto; }
-[data-in-room] .org-thread-q { flex: 0 1 auto; min-height: 0; overflow-y: auto; border-radius: var(--radius-md); }
-/* His answer in a decision's field shows his last lines: it goes on over its start (components/org/sent-whole.tsx). */
+[data-in-room] .org-thread-q { flex: 0 1 auto; min-height: 0; overflow-y: hidden; border-radius: var(--radius-md); }
+/* The edge a cut text goes on over: its end, and its start in a decision's field, which shows his last lines. */
+.org-request-sent-words[data-cut] .org-thread-q, .org-thread-box-sent[data-cut] > .org-thread-box-sent-words { mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
 .thread-stay-said[data-cut] { mask-image: linear-gradient(transparent, #000 28px); }
 .org-sent-whole.org-sent-whole { font-size: var(--font-size-sm); }
+.org-request-when > .org-sent-whole { margin-inline-start: 10px; }
 [data-in-room] :is(.org-request-head, .org-request-when) { flex: none; }
 .org-request-top { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 /* His words: grey, as wide as the card, on every card that draws them as boxes (the one above a chat and a decision's too). */

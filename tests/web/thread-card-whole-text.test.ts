@@ -77,8 +77,8 @@ const lastCompound = (sel: string): string => {
 const FOLD_SCOPE = /\[data-text-fold\]|\.org-thread-fold\b|\.is-folded\b|\.is-whole\b|\.top-thread|\.session-top\b/
 /** The empty field he sent from, which keeps the focus out of sight while a Request draws his words elsewhere: it holds none, and shows at the first that comes. */
 const FIELD_UNSEEN = [':is(.is-request > .org-thread-box-reply, .org-thread-box-reply[data-ready], .chat-thread-card-reply-row)[data-stays]']
-/** The words he just sent, standing in the field he wrote them in, at its height: longer ones scroll there as they did while he wrote (so nothing under his Send moves), and the thread's own box shows them whole. */
-const SENT_IN_FIELD = ['.org-thread.is-keys-below .org-thread-box-sent', '.is-by-time .org-thread-box-sent > .org-thread-box-sent-words', '[data-in-room] .org-thread-q']
+/** The words he just sent, standing in the field he wrote them in, at its height, so nothing under his Send moves: longer ones end in "Show all", which draws them whole there (components/org/sent-whole.tsx). */
+const SENT_IN_FIELD = ['.org-thread.is-keys-below .org-thread-box-sent', '.org-thread.is-keys-below .org-thread-box-sent > .org-thread-box-sent-words', '.is-by-time .org-thread-box-sent > .org-thread-box-sent-words', '[data-in-room] .org-thread-q']
 /** On a narrow list the name of a card, which stays pinned while he scrolls: two lines, then an ellipsis (2026-12-26: a name of three lines took a phone's page). A name, never his or the node's words. */
 const NAME_ON_NARROW = ['.org-thread.is-keys-below :is(.org-thread-head, .ask-card-question) > .org-thread-title:not(.is-renamed-here)']
 
