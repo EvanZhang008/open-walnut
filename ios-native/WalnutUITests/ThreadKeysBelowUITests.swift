@@ -274,6 +274,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.status") == ["Needs you", "Needs you"] },
                       "the conversations say \(labels(app, Self.hose, "org.thread.box.status"))")
         XCTAssertEqual(labels(app, Self.hose, "org.thread.status"), ["Needs you"], "the card's own status")
+        XCTAssertEqual(labels(app, Self.hose, "org.thread.box.waits"), ["No reply yet"], "his question nobody answered says nothing of it")
         // The one at work is whole too: he looks for its answer there.
         XCTAssertEqual(labels(app, Self.hose, "org.thread.box.line"), [])
         XCTAssertEqual(labels(app, Self.hose, "org.thread.box.reply").count, 3)
@@ -297,6 +298,8 @@ final class ThreadKeysBelowUITests: XCTestCase {
                       "the two are not greyed in place: \(labels(app, Self.hose, "org.thread.acked"))")
         XCTAssertEqual(card.frame.height, height, accuracy: 2, "his press pulled up what is under the card")
         shot(app, "3-both-acknowledged")
+        XCTAssertEqual(labels(app, Self.hose, "org.thread.ackAll.off"), [], "All acknowledged, with a question of his unanswered")
+        XCTAssertEqual(labels(app, Self.hose, "org.thread.box.waits"), ["No reply yet"])
         XCTAssertEqual(labels(app, Self.hose, "org.thread.box.line"), [], "his press folded one")
         XCTAssertEqual(labels(app, Self.hose, "org.thread.boxes.earlier"), [], "his press put one away")
     }

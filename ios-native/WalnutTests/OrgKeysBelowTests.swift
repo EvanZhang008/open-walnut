@@ -13,7 +13,7 @@ final class OrgKeysBelowTests: XCTestCase {
     private func seen(_ id: String) -> OrgThreadAckSeen { OrgThreadAckSeen(id: id, at: "2026-12-04T09:01:00.000Z") }
 
     private func box(_ key: String, _ kind: OrgThreadBoxes.Kind = .answer, ack: Bool = true, waits: Bool = true) -> Box {
-        var b = Box(key: key, kind: kind, messages: [], text: "Words", at: "2026-12-04T09:01:00.000Z")
+        var b = Box(key: key, kind: kind, messages: [], text: kind == .waiting ? nil : "Words", at: "2026-12-04T09:01:00.000Z")
         if ack { b.ack = seen(key) }
         if kind == .waiting { b = asked(b) }
         b.waits = waits
@@ -256,6 +256,29 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(OrgKeysBelow.headStatus(served: "wait", boxes: boxes([box("tm-aaaa01")]), closed: false, snoozed: false, cardKey: false, whole: true), .wait)
     }
 
+    /// The web's owedIn: the last thing he asked has no answer, and nothing was said after it.
+    func testAQuestionNobodyAnsweredSaysNoReplyYet() {
+        func his(_ id: String, _ at: String, _ extra: String = "") -> OrgThreadMessage {
+            try! JSONDecoder().decode(OrgThreadMessage.self, from: Data(#"{"id":"\#(id)","at":"2026-12-04T\#(at):00.000Z","text":"Words"\#(extra)}"#.utf8))
+        }
+        func ask(_ at: String, _ extra: String = "", waits: Bool = true) -> Box {
+            var b = Box(key: "q\(at)", kind: .waiting, messages: [his("q\(at)", at, extra)], text: nil, at: "2026-12-04T\(at):00.000Z")
+            b.waits = waits
+            return b
+        }
+        func said(_ at: String) -> Box { Box(key: "a\(at)", kind: .answer, messages: [his("h\(at)", "09:00")], text: "Words", at: "2026-12-04T\(at):00.000Z") }
+        XCTAssertTrue(OrgKeysBelow.owed(in: [ask("09:10")]))
+        XCTAssertTrue(OrgKeysBelow.owed(in: [said("09:05"), ask("09:10")]), "an answer to the one before is none to this")
+        XCTAssertFalse(OrgKeysBelow.owed(in: [ask("09:10"), said("09:12")]), "answered past it")
+        XCTAssertTrue(OrgKeysBelow.owed(in: [ask("09:10"), said("09:12"), ask("09:14")]))
+        XCTAssertFalse(OrgKeysBelow.owed(in: [said("09:05")]))
+        XCTAssertFalse(OrgKeysBelow.owed(in: [ask("09:10", waits: false)]), "a short word on an answer waits for nothing")
+        var handed = ask("09:10")
+        handed.handedTo = ["mx1"]
+        XCTAssertFalse(OrgKeysBelow.owed(in: [handed]), "its line says who has it")
+        XCTAssertFalse(OrgKeysBelow.owed(in: []))
+    }
+
     func testAcknowledgeNRepliesReadsWhatAsksHimToRead() {
         let three = boxes([box("tm-aaaa01"), box("tm-aaaa02"), box("tm-aaaa03"), box("tm-aaaa04", .waiting, ack: false)])
         func all(_ b: OrgThreadBoxes.Boxes?, greyed: Set<String> = [], served: [String: String]? = nil, closed: Bool = false) -> OrgKeysBelow.AckAll? {
@@ -265,7 +288,9 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(all(three, greyed: ["tm-aaaa01"]), .reads([seen("tm-aaaa02"), seen("tm-aaaa03")]))
         XCTAssertEqual(all(three, served: ["tm-aaaa02": "wait"]), .reads([seen("tm-aaaa01"), seen("tm-aaaa03")]), "put aside: a line with no key")
         XCTAssertEqual(OrgKeysBelow.ackAll(three, closed: false, greyed: [], writing: "tm-aaaa03"), .reads([seen("tm-aaaa01"), seen("tm-aaaa02")]), "its words are covered by the ones being written")
-        XCTAssertEqual(all(three, greyed: ["tm-aaaa01", "tm-aaaa02", "tm-aaaa03"]), .done, "the key stays in its place, off")
+        XCTAssertNil(all(three, greyed: ["tm-aaaa01", "tm-aaaa02", "tm-aaaa03"]), "a question of his has no answer: never All acknowledged")
+        let answered = boxes(Array(three.open.dropLast()))
+        XCTAssertEqual(all(answered, greyed: ["tm-aaaa01", "tm-aaaa02", "tm-aaaa03"]), .done, "the key stays in its place, off")
         XCTAssertNil(all(boxes([box("tm-aaaa01")])), "one conversation has its own key")
         XCTAssertNil(all(three, closed: true))
         XCTAssertNil(all(nil))

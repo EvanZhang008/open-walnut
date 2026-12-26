@@ -83,6 +83,15 @@ enum OrgKeysBelow {
         return said.isSubset(of: ["wait", "acknowledged"]) ? .wait : .wip
     }
 
+    /// The last thing he asked in `run` has no answer yet: it says so where its status stands (the web's
+    /// request-more-answers.ts owedIn). His short word on an answer asks nothing. Pure.
+    static func owed(in run: [OrgThreadBoxes.Box]) -> Bool {
+        func says(_ b: OrgThreadBoxes.Box) -> Bool { !(b.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let asked = run.flatMap(\.messages).filter { $0.reactsTo == nil || $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.map(\.at).max() ?? ""
+        return !run.contains { says($0) && $0.at > asked } && run.contains { !says($0) && !$0.messages.isEmpty && ($0.handedTo ?? []).isEmpty && $0.waits }
+    }
+    static let noReplyWords = "No reply yet"
+
     /// The card's own status: the server's (`status5`), made to agree with its conversations: it asks
     /// him to read exactly when one of them does, or the card draws an Acknowledge of its own
     /// (`cardKey`). `decided`: he answered its decision just now, and the row still says as before his
@@ -124,7 +133,7 @@ enum OrgKeysBelow {
     enum AckAll: Equatable {
         /// Reads these, each as its conversation drew it.
         case reads([OrgThreadAckSeen])
-        /// He greyed every one: the key stays in its place, off.
+        /// He greyed every one, and no question of his waits: the key stays in its place, off.
         case done
     }
 
@@ -141,7 +150,9 @@ enum OrgKeysBelow {
         guard all.count >= ackAllMin else { return nil }
         let left = all.filter { !greyed.contains($0.id) }
         var named = 0
-        return left.isEmpty ? .done : .reads(Array(left.prefix(while: { named += $0.ids.count; return named <= ackAllMax })))
+        // He is through with none of it while something he asked there has no answer.
+        let owes = boxes.open.contains { owed(in: [$0]) && status($0, earlier: false, closed: false, served: served) == .wip }
+        return left.isEmpty ? (owes ? nil : .done) : .reads(Array(left.prefix(while: { named += $0.ids.count; return named <= ackAllMax })))
     }
 
     static func ackAllLabel(_ n: Int) -> String { "Acknowledge \(n) \(n == 1 ? "reply" : "replies")" }
