@@ -152,6 +152,13 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(await asking()).toHaveLength(2)
   })
 
+  it.each([['names no card', ''], ['cannot tell', '\nFOR_USER_ASK_SAME: not sure']])('its second answer needs him still, its question left out, and it %s: the question is kept and both show', async (_what, says) => {
+    await card()
+    expect(await turnEnds(answerOf(AGAIN), `FOR_USER_STATE: needs-you${says}`)).toHaveLength(1)
+    expect((await task()).status_report).toMatchObject({ state: 'needs', ask: AGAIN })
+    expect(await asking()).toHaveLength(2)
+  })
+
   it('the other order: a card put up while the report asks is refused once; word for word it takes the question', async () => {
     await report(AGAIN); await derive()
     const U = (await fileThreadMessage(id, { text: 'And the gate?', via: 'chat', at: new Date(Date.now() + 5).toISOString(), newThread: true } as Any)).thread.id

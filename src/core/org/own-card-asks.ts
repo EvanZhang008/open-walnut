@@ -101,8 +101,8 @@ export async function askAgainBesideOwnCard<R extends StatusReport>(o: {
     const { card, apart } = sameWordAlone(heard, read, cards.map((c) => c.id));
     if (card) return { report: { ...o.report, same_as: card } };
     if (apart === 'different' || (apart && unsaidAsk(read))) tell(o.taskId, cards, o.report.ask);
-    // Asked still, with a kind that cannot be read and no word on the cards: nobody read it as one of them, so the first one stands.
-    else if (read && !read.kindless_ask) { if (asksOwn(read)) tell(o.taskId, cards, read.ask); return { report: read, lines: heard }; }
+    // It needs him still, its question left out or its kind unreadable, with no word on the cards: nobody read it as one of them, so the first one stands.
+    else if (read && !unsaidAsk(read)) { if (asksOwn(read)) tell(o.taskId, cards, read.ask); return { report: read, lines: heard }; }
     return keep;
   } catch (err) {
     log.session.debug('own card asks: the turn-end check failed, the answer is kept', { taskId: o.taskId, error: err instanceof Error ? err.message : String(err) });
