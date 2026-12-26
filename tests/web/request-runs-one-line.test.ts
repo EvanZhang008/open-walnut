@@ -24,7 +24,7 @@ vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: ()
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { status5Of } = await import('../../src/core/org/thread-status5')
-const { requestsName } = await import('../../web/src/components/org/request-folds')
+const { requestsName, runName } = await import('../../web/src/components/org/request-folds')
 const { noteCleared, noteReleased } = await import('../../web/src/components/org/ack-stay-release')
 const { spanOf } = await import('../../web/src/components/org/RequestCard')
 const { boxReplyDraftKey } = await import('../../web/src/components/org/thread-box-draft')
@@ -410,4 +410,25 @@ it('a question asked later in one Request says No reply yet until it is answered
   const own = thread(say('4', 5, 'The tulips are fine too.', ACK(1))) as never as { messages: object[] }
   await draw({ ...own, status5: status5Of({ ...own, messages: [...own.messages, his(5, 4, 'the bell I mean', { sameAs: alarm, replies: [say('5', 3, 'Your neighbour hears it.')] })] } as never, NOW), messages: [...own.messages, his(5, 4, 'the bell I mean', { sameAs: alarm, replies: [say('5', 3, 'Your neighbour hears it.')] })] } as never)
   expect(alarmSays()).not.toContain('No reply yet')
+})
+
+it('what he chose is said by the line it folds to, among messages he only acknowledged and among other Requests', async () => {
+  const word = (w: string, chose = false) => ({ word: w, ...(chose ? { chose } : {}) })
+  expect(runName([word('Acknowledged'), word('Replied (Chose On Monday)', true)])).toBe('Replied (Chose On Monday), Acknowledged \u00b7 1')
+  expect(runName([word('Replied (Chose On Monday)', true)])).toBe('Replied (Chose On Monday) \u00b7 1')
+  expect(runName([word('Acknowledged'), word('Replied')])).toBe('Acknowledged \u00b7 2')
+  const picked = { how: 'choice', at: at(4), pick: { label: 'On Monday' } }
+  const ask = (acted: object) => ({ ...reply('7', 30, 'When should I dig?', acted), kind: 'ask', from: 'ask', ask: 'When should I dig?', askId: 'ask-7', options: ['On Monday', 'On Friday'] })
+  const made = (last: object[]) => {
+    const t = row(3, { last: ACK(3) }) as never as { messages: Array<{ replies: object[] }> } & Record<string, unknown>
+    t.messages[2]!.replies = last
+    Object.assign(t, { id: `th-0a1b2c3d4f7${last.length}`, state: 'answered' })
+    delete t.status5
+    t.status5 = status5Of(t as never, NOW)
+    return t
+  }
+  await draw(made([reply('6', 35, 'The spade is back.', ACK(3)), ask(picked)]))
+  expect(lines()).toEqual(['Requests 1 to 3Replied (Chose On Monday), Acknowledged'])
+  await draw(made([reply('6', 35, 'The spade is back.', ACK(3)), ask(picked), reply('8', 2, 'It is dug.')]))
+  expect(lines()).toEqual(['Requests 1 to 2Acknowledged', expect.stringMatching(/^Replied \(Chose On Monday\), Acknowledged \u00b7 1/)])
 })

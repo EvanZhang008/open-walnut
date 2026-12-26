@@ -22,7 +22,7 @@ import { ENTRY_ROWS } from './leave-motion-names';
 import { MESSAGE_KEYS } from './message-keys';
 import { EachResponse } from './EachResponse';
 import { eachOf, eachWord, type Each } from './request-each';
-import { RunFold, requestLine, runName, useLine } from './request-folds';
+import { RunFold, requestLine, runName, useLine, type Did } from './request-folds';
 import type { RequestHead } from './request-runs';
 import { clearedBox } from './ack-stay-release';
 import { besideOwn, ownWords } from './request-more-answers';
@@ -330,7 +330,7 @@ function Responses({ b, pieces, t, now, tasks, words: draw, title, leave, read, 
     while (end < pieces.length && folded(pieces[end]!)) end++;
     if (end === i) { out.push(one(pieces[i]!)); i++; continue; }
     const run = pieces.slice(i, end), from = clock(run[0]!.p.at, now), to = clock(run[run.length - 1]!.p.at, now);
-    out.push(<RunFold key={`read/${run[0]!.key}`} id={`request-read\n${t.id}\n${run[0]!.key}`} name={runName(run.map(({ each: x }) => eachWord(x.status ?? 'acknowledged', x.ended, x.replied)))} span={spanOf(from, to)}>{run.map(one)}</RunFold>);
+    out.push(<RunFold key={`read/${run[0]!.key}`} id={`request-read\n${t.id}\n${run[0]!.key}`} name={runName(run.map(({ each }) => didOf(each)))} span={spanOf(from, to)}>{run.map(one)}</RunFold>);
     i = end;
   }
   return <>{out}</>;
@@ -351,6 +351,10 @@ const NOT_READ = () => false;
 
 /** A Response of box `b` is still his to read, with those `greyed` by his presses read. */
 export const holdsUnread = (t: OrgThread, b: Box, greyed: (ack: { id: string; at: string }) => boolean): boolean => piecesOf(t, b).some((x) => !!x.each.acks[0] && !greyed(x.each.acks[0]));
+
+const didOf = (x: Each): Did => ({ word: eachWord(x.status ?? 'acknowledged', x.ended, x.replied), ...(x.ended?.pick ? { chose: true } : {}) });
+/** What he did with each Response of box `b`, for the line it folds to. */
+export const didIn = (t: OrgThread, b: Box): Did[] => piecesOf(t, b).filter((x) => !!x.p.text?.trim()).map((x) => didOf(x.each));
 
 /** The Responses of box `b`, in the order they were said. */
 function piecesOf(t: OrgThread, b: Box): Piece[] {

@@ -97,13 +97,12 @@ import { ackAnswersPatch } from './thread-card-ack';
 import { ThreadCompactBox } from './ThreadCompactBox';
 import { openWithFold } from './thread-compact-model';
 import { MoreResponses, MoreWords } from './request-updates';
-import { holdsUnread, MessagesOver, RequestAsked, type Heads } from './RequestCard';
+import { didIn, holdsUnread, MessagesOver, RequestAsked, type Heads } from './RequestCard';
 import { KeptRequestRow } from './request-row-kept';
 import { besideOwn, ownWords } from './request-more-answers';
 import { acksOf, requestBoxes } from './request-one-answer';
 import { isWord } from './request-reactions';
-import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
-import { RunLine, requestLine, requestsName, FoldLate, useFoldAway, useLines, usePinnedName, LinesProvider } from './request-folds';
+import { RunLine, requestLine, requestsName, requestsSay, FoldLate, useFoldAway, useLines, usePinnedName, LinesProvider } from './request-folds';
 import { headOfBox, inAskedOrder, looseHead, requestHeads, runOfBox, runsOf, runAt } from './request-runs';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useThreadCompact } from './useThreadCompact';
@@ -576,7 +575,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
         said.add(fold);
         const those = runs.filter((x) => lineOf(x) === fold), numbers = those.flatMap((x) => headOfBox(heads, x[0]!.b)?.n || []);
         const his = those.filter((x) => !headOfBox(heads, x[0]!.b)?.n && x[0]!.b.messages.length > 0).length;
-        out.push(<RunLine key={`fold/${fold}`} id={lineKey(fold)} name={requestsName(numbers, those.length - numbers.length - his, his)} says={those.every(rested) ? STATUS5_WORDS.acknowledged : undefined} from={fromThreads(those.flat().map((x) => x.b))} />);
+        out.push(<RunLine key={`fold/${fold}`} id={lineKey(fold)} name={requestsName(numbers, those.length - numbers.length - his, his)} says={those.every(rested) ? requestsSay(those.flat().flatMap((x) => didIn(t, x.b))) : undefined} from={fromThreads(those.flat().map((x) => x.b))} />);
       }
       if (fold !== undefined && !lines.value.isOpen(lineKey(fold))) continue;
       out.push(isRequest(run) ? request(run) : row(run[0]!.b, run[0]!.earlier));
