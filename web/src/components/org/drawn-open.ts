@@ -58,6 +58,22 @@ export function drawAnew(id: string): () => void {
   return () => { Object.assign(d, { first, folds, foldsOf }); };
 }
 
+/** How the cards his last Clear all let go were drawn, for its Undo. */
+const atClear = new Map<string, Pick<Drawn, 'open' | 'first' | 'folds' | 'foldsOf'>>();
+/** His Clear all takes cards `ids`, or greyed messages of them, off the list: how each is drawn is kept (`more`: beside what the same Clear all let go before). */
+export function keepAtClear(ids: Iterable<string>, more: boolean): void {
+  if (!more) atClear.clear();
+  for (const id of ids) {
+    const d = drawn.get(id);
+    if (d) atClear.set(id, { open: d.open, first: d.first, folds: d.folds, foldsOf: d.foldsOf });
+  }
+}
+/** Its Undo, for the cards it brings back: each is drawn as it was, what was whole whole and what was a line a line (2026-12-26: a Request he had acknowledged came back as its line). */
+export function drawnAtClear(ids: Iterable<string>): void {
+  for (const id of ids) { const was = atClear.get(id); if (was) Object.assign(of(id), was); }
+  atClear.clear();
+}
+
 /** Boxes `keys` of card `id`, done with by no press of his while he looks (the agent, his phone), are lines from now. Only where he does not see them; the Requests he does see (`seen`) stay as they are drawn. Returns the way back. */
 export function foldBoxes(id: string, keys: readonly string[], seen: ReadonlySet<string> = new Set()): () => void {
   const d = of(id), { first, folds, foldsOf } = d, added = keys.filter((k) => first && !first.lines.has(k));

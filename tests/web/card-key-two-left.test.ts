@@ -21,6 +21,7 @@ const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { status5Of } = await import('../../src/core/org/thread-status5')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
+const { drawAnew } = await import('../../web/src/components/org/drawn-open')
 const { useListClear } = await import('../../web/src/components/org/stay-clear-all')
 const { requestSwitches } = await import('../helpers/request-page')
 
@@ -72,9 +73,9 @@ let under: unknown = null
 /** What each press sent. */
 const sent: object[] = []
 let list: ReturnType<typeof useAckStay>
-function List({ t }: { t: object }) {
+function List({ t, gone }: { t: object; gone?: boolean }) {
   list = useAckStay({ threads: [t], error: null, update: async (_id: string, p: object, _c?: string, o?: { saved?: (t: object) => void }) => { sent.push(p); o?.saved?.(server); return true }, split: async () => true, heard: () => {} } as never, 'node-beds', { every: true } as never)
-  const all = list.state.threads!
+  const all = gone ? [] : list.state.threads!
   return list.provide(createElement('ul', { className: 'org-threads is-keys-below-list' }, under, ...all.map((x) => createElement(ThreadItem, { key: x.id, t: x, all, shared: new Set(), tasks: [], state: list.state, onFollowUp: async () => true, name: 'Garden', now: NOW, snoozed: false, owner: undefined, foldable: false, inList: true } as never)))) as never
 }
 const draw = (t: object) => act(async () => { root!.render(createElement(MemoryRouter, null, createElement(List, { t }))) })
@@ -155,7 +156,11 @@ it('names every message he has not read, the ones that share a box too', async (
 })
 
 // 2026-12-26: after the Undo of his Clear all the Request he had acknowledged came back as its line, with no grey and no Undo of its own.
-it('the Undo of his Clear all brings a Request he acknowledged back whole and greyed, as it stood', async () => {
+it.each([
+  ['whole and greyed, as it stood in front of him', false],
+  // The page folds one he is through with once its card is out of his sight (request-folds.tsx).
+  ['as the line it was by then, out of his sight since', true],
+])('the Undo of his Clear all brings a Request he acknowledged back %s', async (_as, away) => {
   Object.assign(flags, Object.fromEntries(ON.map((k) => [k, true])))
   /** Two messages with no title, as the server serves one stored with its answer beside it; the first one read or not. */
   const barrel = (read: boolean) => {
@@ -172,12 +177,42 @@ it('the Undo of his Clear all brings a Request he acknowledged back whole and gr
   await act(async () => { first().querySelector('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]')!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
   await draw(server)
   expect(first().hasAttribute('data-ack-stay-box'), first().outerHTML).toBe(true)
+  if (away) {
+    drawAnew('th-0a1b2c3d4f0c')
+    await draw(server)
+    expect(first().hasAttribute('data-folded'), first().outerHTML).toBe(true)
+  }
   await act(async () => { at_.get().run() })
   await draw(server)
   expect(first().hasAttribute('data-folded'), first().outerHTML).toBe(true)
   await act(async () => { at_.get().back!.run() })
   await draw(server)
-  expect([first().hasAttribute('data-folded'), first().hasAttribute('data-ack-stay-box')], first().outerHTML).toEqual([false, true])
-  expect(first().textContent).toContain('It is half full.')
+  expect([first().hasAttribute('data-folded'), first().hasAttribute('data-ack-stay-box'), first().textContent!.includes('It is half full.')], first().outerHTML).toEqual([away, !away, !away])
+  under = null
+})
+
+// The card gone whole: made anew by the Undo, it must not be drawn by what is read by then.
+it('the Undo of his Clear all brings a card he acknowledged whole back as it stood, its Request no line', async () => {
+  Object.assign(flags, Object.fromEntries(ON.map((k) => [k, true])))
+  const liner = (read: boolean) => {
+    const t = { id: 'th-0a1b2c3d4f0d', title: 'Pond liner', titled: true, state: read ? 'done' : 'answered', createdAt: at(60), updatedAt: at(5), messages: [{ id: 'tm-0a1b2c3d4f41', at: at(48), text: 'Is the liner sound?', via: 'chat', readsNothing: true, answer: { text: 'The liner has one small tear.', at: at(47), part: true }, ...(read ? { readAt: at(1) } : {}) }] }
+    return { ...t, status5: status5Of(t as never, NOW) } as never as { id: string }
+  }
+  const first = () => host.querySelector('[data-request="tm-0a1b2c3d4f41"]')
+  let clear: import('../../web/src/components/org/stay-clear-all').ListClear | null = null
+  under = createElement(() => { clear = useListClear(); return null })
+  await draw(liner(false))
+  server = liner(true)
+  await act(async () => { host.querySelector('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"], [data-testid="org-thread-ack"]')!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+  await draw(server)
+  expect([first()!.hasAttribute('data-folded'), host.textContent!.includes('one small tear')], host.innerHTML).toEqual([false, true])
+  await act(async () => { clear!.run() })
+  // The list this card left: nothing of it is on the page, so what is kept of its drawing goes.
+  await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(List, { t: server, gone: true } as never))) })
+  await act(async () => { await new Promise<void>((done) => { setImmediate(() => setTimeout(done, 0)) }) })
+  expect(first()).toBeNull()
+  await act(async () => { clear!.back!.run() })
+  await draw(server)
+  expect([first()!.hasAttribute('data-folded'), host.textContent!.includes('one small tear')], first()!.outerHTML).toEqual([false, true])
   under = null
 })

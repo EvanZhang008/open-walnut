@@ -643,9 +643,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const doneAlone = (b: Box, earlier: boolean): boolean => !unfolded && b.kind !== 'decision' && throughWith({ b, earlier }) && (earlierOpen || !repliesIn(t, [b]).length);
   // A Request hides whole or not at all.
   const done = (b: Box, earlier: boolean): boolean => doneAlone(b, earlier) && mates(b).every((x) => doneAlone(x.b, x.earlier));
-  // His Undo of a Clear all brings back what it folded, as it stood: whole and greyed, with that press's keys (2026-12-26: a Request came back as its line).
-  const lineNow = (b: Box, earlier: boolean): boolean => quiet(b, earlier) && !(stay?.back && pressed(b));
-  if (folds) first = firstDrawn(t.id, { open: drawn, earlier: before }, lineNow, () => { readRuns(); return doneLineOf(drawn, before, done).hidden.map((b) => b.key); }, (b) => runOfBox(heads, b));
+  if (folds) first = firstDrawn(t.id, { open: drawn, earlier: before }, quiet, () => { readRuns(); return doneLineOf(drawn, before, done).hidden.map((b) => b.key); }, (b) => runOfBox(heads, b));
   readRuns();
   // The threads merged into it, each where the merge was made; one made while he looks waits for the next drawing.
   if (first) first.merges ??= mergesWithLine(t);

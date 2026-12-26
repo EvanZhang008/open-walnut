@@ -34,6 +34,8 @@ test.afterAll(async ({ request }) => {
 
 const cardOf = (page: Page, id: string) => page.locator(`${RAIL} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
 const order = (page: Page) => page.locator(`${RAIL} [data-testid="org-thread"]:not([data-copy])`).evaluateAll((all) => all.map((el) => (el as HTMLElement).dataset.threadId))
+/** A card's words as they stand, its age aside. */
+const wordsOf = async (page: Page, id: string) => (await cardOf(page, id).innerText()).replace(/\d+\s?\w+ ago|just now/g, '').replace(/\s+/g, ' ').trim()
 const greyIn = (page: Page, id: string) => cardOf(page, id).locator('[data-ack-stay-box]')
 
 for (const w of WAYS) {
@@ -73,6 +75,8 @@ for (const w of WAYS) {
     await scroller(page).evaluate((el) => { el.scrollTop = 0 })
     await framesDrawn(page, 6)
     const before = await order(page)
+    // Out of his sight since his presses, a Request he is through with may be a line by now: the Undo brings back what stood here.
+    const stood = { pond: await wordsOf(page, T.pond), barrel: await wordsOf(page, T.barrel), grey: await greyIn(page, T.barrel).count() }
     await shot(page, page.locator('body'), `${w.name}-2-dealt-with`, 0)
 
     // The one press: the menu stays, with what it did.
@@ -93,10 +97,24 @@ for (const w of WAYS) {
     await menu.getByTestId('thread-organize-clear-undo').click()
     await expect(said).toHaveText('2 cards')
     await expect(cardOf(page, T.pond)).toHaveAttribute('data-ack-stay', '')
-    await expect(greyIn(page, T.barrel)).toHaveCount(1)
-    await expect(cardOf(page, T.barrel).getByText('It is half full.'), 'its words are back too, not a line').toBeVisible()
+    await expect(greyIn(page, T.barrel)).toHaveCount(stood.grey)
+    await expect.poll(() => wordsOf(page, T.pond), 'whole or a line, as it was').toBe(stood.pond)
+    await expect.poll(() => wordsOf(page, T.barrel), 'whole or a line, as it was').toBe(stood.barrel)
     expect(await order(page), 'each card where it was').toEqual(before)
     await shot(page, page.locator('body'), `${w.name}-5-undone`, 0)
+
+    // One still in front of him as he clears it stood whole, so the Undo brings it back whole.
+    await page.keyboard.press('Escape')
+    const near = T.beds[38]!
+    await ack(near)
+    await expect(cardOf(page, near)).toHaveAttribute('data-ack-stay', '')
+    const nearStood = await wordsOf(page, near)
+    expect(nearStood, 'the walk starts from a card whose answer is in view').toContain('Bed 39 is planted next week.')
+    await key.click()
+    await row.click()
+    await expect(cardOf(page, near)).toHaveCount(0)
+    await menu.getByTestId('thread-organize-clear-undo').click()
+    await expect.poll(() => wordsOf(page, near), 'whole, as it was').toBe(nearStood)
     expect(errors).toEqual([])
   })
 }

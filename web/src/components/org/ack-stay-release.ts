@@ -59,6 +59,10 @@ export function noteCleared(threads: Iterable<string>, ids: readonly string[], b
   for (const id of threads) cleared.set(id, now);
   noteReleased(ids, boxes, now);
 }
+/** His Undo of that Clear all, however soon, brought cards `ids` back: neither they nor their boxes are let go any more. */
+export function noteBack(ids: readonly string[]): void {
+  for (const of of [released, cleared]) for (const key of of.keys()) if (ids.includes(key.split('\n')[0]!)) of.delete(key);
+}
 /** His Clear all let this thread go just now: what he is done with on it folds. */
 export const justCleared = (threadId: string): boolean => performance.now() - (cleared.get(threadId) ?? -Infinity) <= RELEASE_MS;
 
