@@ -27,6 +27,7 @@
  */
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { busyCallId, markHostRefusalRepeat, noteHostAnswered } from '../middleware/handled-failure.js'
+import { callerGone } from '../caller-gone.js'
 import { isFollower } from '../../core/server-role.js'
 import { isPersonAtThisMachine } from './expose.js'
 import { ANSWER_MAX_HEADER } from '../../lib/answer-max.js'
@@ -91,10 +92,8 @@ async function answer(req: Request, res: Response, next: NextFunction, work: () 
  * place and runs later for nobody; `callId` is the id its gateway resends it under (busyCallId).
  */
 function lineCall(req: Request, res: Response): { signal: AbortSignal; callId?: string } {
-  const gone = new AbortController()
-  res.on('close', () => { if (!res.writableFinished) gone.abort() })
   const callId = busyCallId(req)
-  return { signal: gone.signal, ...(callId ? { callId } : {}) }
+  return { signal: callerGone(res), ...(callId ? { callId } : {}) }
 }
 
 /** A route param as one string (express 5 types allow an array). */
@@ -321,7 +320,7 @@ hostExecV1Router.get('/hosts/:host/mcp/:server/tools', (req: Request, res: Respo
   if (leaderOnly(res)) return
   void answer(req, res, next, async () => (await import('../../core/hosts/host-mcp.js')).hostMcpTools({
     host: param(req.params.host), server: param(req.params.server), ...(str(req.query.cwd) ? { cwd: str(req.query.cwd) } : {}),
-  }, callerSid(req)))
+  }, callerSid(req), callerGone(res)))
 })
 
 hostExecV1Router.post('/hosts/:host/mcp/:server/call', (req: Request, res: Response, next: NextFunction) => {
@@ -332,7 +331,7 @@ hostExecV1Router.post('/hosts/:host/mcp/:server/call', (req: Request, res: Respo
     ...(b.arguments !== undefined ? { arguments: b.arguments as Record<string, unknown> } : {}),
     ...(typeof b.cwd === 'string' ? { cwd: b.cwd } : {}),
     ...(num(b.timeout_ms) !== undefined ? { timeout_ms: num(b.timeout_ms) } : {}),
-  }, callerSid(req)))
+  }, callerSid(req), callerGone(res)))
 })
 
 hostExecV1Router.get('/hosts/:host/mcp-calls/:callId', (req: Request, res: Response, next: NextFunction) => {
@@ -352,7 +351,7 @@ hostExecV1Router.post('/hosts/:host/http', (req: Request, res: Response, next: N
     ...(typeof b.body === 'string' ? { body: b.body } : {}),
     ...(typeof b.body_base64 === 'string' ? { body_base64: b.body_base64 } : {}),
     ...(num(b.timeout_ms) !== undefined ? { timeout_ms: num(b.timeout_ms) } : {}),
-  }, callerSid(req)))
+  }, callerSid(req), callerGone(res)))
 })
 
 function answerMaxOf(req: Request): { answer_max?: number } {

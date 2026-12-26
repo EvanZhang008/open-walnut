@@ -10,7 +10,8 @@
  *   - listing the server NAMES needs no grant (the host's capability card shows
  *     them already); its tools and every call need the user's grant for this task
  *     on this host, the one host_exec uses: one letter, kept until revoked;
- *   - at most 4 calls at once per task;
+ *   - at most 4 calls at once per task: a call past that waits for a place (place-line.ts),
+ *     at most 20 s and half of the time it has, and is refused only then;
  *   - a call waits for its answer, from a session on another host at most about
  *     14 s (its gateway gives up at 20 s): a call still going comes back running
  *     with its call_id, and host_mcp_result reads it (never call it again);
@@ -21,6 +22,7 @@ import { randomUUID } from 'node:crypto'
 import { log } from '../../logging/index.js'
 import { HostExecError, heardMark, heardSince, hostLostError, assertStillGranted, budgetLeft, callerOf, dial, grantFor, redact, targetHost, type Caller } from './host-exec.js'
 import { ownerSaid, placeOwner } from './host-exec-slots.js'
+import { placeLine, waitedSaid } from './place-line.js'
 import { saveCallImages } from './host-mcp-images.js'
 import { accountDoorsGuarded, outwardDoorRefusal } from '../leader/switch/doors.js'
 
@@ -31,9 +33,17 @@ const WHAT = 'call its MCP servers'
 const REPLY_MARGIN_MS = 5_000
 const CALL_MAX_MS = 10 * 60_000
 const LIST_MS = 15_000
+/** The longest a call waits for one of its caller's places. */
+const PLACE_WAIT_MS = 20_000
 
 /** In flight, by call: which task, whose places (placeOwner), until when (a call nobody reads again ends by its deadline). */
 const inFlight = new Map<string, { taskId: string; owner: string; until: number }>()
+const places = placeLine()
+
+/** The call holds its place no more. */
+function release(callId: string): void {
+  if (inFlight.delete(callId)) places.freed()
+}
 
 function countFor(owner: string): number {
   const t = Date.now()
@@ -73,7 +83,7 @@ async function daemonError(reply: Record<string, unknown>, fallback: string): Pr
 /** A kept call as the agent reads it: still running, or its answer with credential-looking text hidden and its images saved. */
 async function answerOf(caller: Caller, host: string, reply: Record<string, unknown>, t0: number): Promise<Record<string, unknown>> {
   if (reply.running === true) return { host, callId: reply.callId, running: true, ms: reply.ms }
-  if (typeof reply.callId === 'string') inFlight.delete(reply.callId)
+  if (typeof reply.callId === 'string') release(reply.callId)
   if (reply.ok !== true) throw await daemonError(reply, 'the host could not call the server')
   const out: Record<string, unknown> = { host, callId: reply.callId, running: false, ms: reply.ms, server: reply.server }
   let redacted = 0
@@ -112,20 +122,37 @@ export async function listHostMcp(params: { host: string; cwd?: string }, caller
   return { host, servers: reply.servers ?? [] }
 }
 
-async function start(caller: Caller, host: string, cmd: 'mcp.tools' | 'mcp.call', params: Record<string, unknown>, preview: string, deadlineMs: number, t0: number): Promise<Record<string, unknown>> {
+async function start(caller: Caller, host: string, cmd: 'mcp.tools' | 'mcp.call', params: Record<string, unknown>, preview: string, deadlineMs: number, t0: number, gone?: AbortSignal): Promise<Record<string, unknown>> {
   const grantId = await grantFor(caller, host, preview)
-  if (countFor(placeOwner(caller)) >= MAX_CALLS_PER_TASK) {
-    throw new HostExecError(`${ownerSaid(caller)} already has ${MAX_CALLS_PER_TASK} MCP calls running on other hosts; read one with host_mcp_result first.`, 429, 'busy', { cap: 'mcp-task' })
-  }
   const callId = `mc-${randomUUID()}`
-  // The link first, then how long the host may hold the answer: a slow dial leaves less of the
-  // relayed caller's budget, and an answer that cannot get back in time must not start anything.
-  const conn = await dial(host, budgetLeft(caller, t0) - 4_000, CAP, WHAT)
-  // The dial took time: a revoke or the host's stop since the grant starts nothing there.
-  const used = await assertStillGranted(caller.taskId, host, grantId)
-  const wait = holdFor(caller, deadlineMs, t0)
-  if (wait < 1_000) throw new HostExecError(`${host} answered too slowly to start the call in time; nothing ran. Try again.`, 503, 'host_offline')
-  inFlight.set(callId, { taskId: caller.taskId, owner: placeOwner(caller), until: Date.now() + deadlineMs + REPLY_MARGIN_MS })
+  const owner = placeOwner(caller)
+  const hold = (): void => { inFlight.set(callId, { taskId: caller.taskId, owner, until: Date.now() + deadlineMs + REPLY_MARGIN_MS }) }
+  // Counted before the dial, so calls that arrive together cannot all pass the cap.
+  const got = await places.wait({
+    full: () => countFor(owner) >= MAX_CALLS_PER_TASK ? 'mcp-task' as const : null,
+    take: hold,
+    maxMs: Math.min(PLACE_WAIT_MS, (budgetLeft(caller, t0) - 5_000) / 2), ...(gone ? { gone } : {}),
+  })
+  if ('left' in got) throw new HostExecError('The call was gone before a place came free; nothing ran.', 499, 'caller_gone')
+  if ('full' in got) {
+    throw new HostExecError(`${ownerSaid(caller)} already has ${MAX_CALLS_PER_TASK} MCP calls running on other hosts, ${waitedSaid(got.waitedMs)}; nothing ran. Read one with host_mcp_result first.`, 429, 'busy', { cap: got.full })
+  }
+  let conn: Link
+  let used: string
+  let wait: number
+  try {
+    // The link first, then how long the host may hold the answer: a slow dial leaves less of the
+    // relayed caller's budget, and an answer that cannot get back in time must not start anything.
+    conn = await dial(host, budgetLeft(caller, t0) - 4_000, CAP, WHAT)
+    // The dial took time: a revoke or the host's stop since the grant starts nothing there.
+    used = await assertStillGranted(caller.taskId, host, grantId)
+    wait = holdFor(caller, deadlineMs, t0)
+    if (wait < 1_000) throw new HostExecError(`${host} answered too slowly to start the call in time; nothing ran. Try again.`, 503, 'host_offline')
+  } catch (err) {
+    release(callId) // Nothing was asked of the host.
+    throw err
+  }
+  hold()
   let reply: Record<string, unknown>
   try {
     reply = await ask(conn, host, cmd, { ...params, callId, taskId: caller.taskId, wait }, wait + Math.min(REPLY_MARGIN_MS, Math.max(1_000, budgetLeft(caller, t0) - wait)))
@@ -133,7 +160,7 @@ async function start(caller: Caller, host: string, cmd: 'mcp.tools' | 'mcp.call'
     if (err instanceof HostExecError) err.message += ` It may have started there as call ${callId}: read it with host_mcp_result before calling again.`
     throw err
   }
-  if (reply.ok === false) inFlight.delete(callId)
+  if (reply.ok === false) release(callId)
   else void import('./exec-grants.js').then((g) => g.noteRun(used, preview))
   const out = await answerOf(caller, host, reply, t0)
   log.session.info('host mcp', {
@@ -144,16 +171,16 @@ async function start(caller: Caller, host: string, cmd: 'mcp.tools' | 'mcp.call'
 }
 
 /** The tools one MCP server on that host offers (the server starts when it is not running). */
-export async function hostMcpTools(params: { host: string; server: string; cwd?: string }, callerSid: string | undefined): Promise<Record<string, unknown>> {
+export async function hostMcpTools(params: { host: string; server: string; cwd?: string }, callerSid: string | undefined, gone?: AbortSignal): Promise<Record<string, unknown>> {
   const t0 = Date.now()
   if (!params.server) throw new HostExecError('server is required (host_mcp_list names them)', 400, 'bad_request')
   const caller = await callerOf(callerSid)
   const host = await targetHost(String(params.host ?? ''), caller, SAME_HOST)
-  return start(caller, host, 'mcp.tools', { server: params.server, ...(params.cwd ? { cwd: params.cwd } : {}) }, `MCP ${params.server}: list its tools`, 2 * 60_000, t0)
+  return start(caller, host, 'mcp.tools', { server: params.server, ...(params.cwd ? { cwd: params.cwd } : {}) }, `MCP ${params.server}: list its tools`, 2 * 60_000, t0, gone)
 }
 
 /** Call one tool of an MCP server on that host. */
-export async function hostMcpCall(params: { host: string; server: string; tool: string; arguments?: Record<string, unknown>; cwd?: string; timeout_ms?: number }, callerSid: string | undefined): Promise<Record<string, unknown>> {
+export async function hostMcpCall(params: { host: string; server: string; tool: string; arguments?: Record<string, unknown>; cwd?: string; timeout_ms?: number }, callerSid: string | undefined, gone?: AbortSignal): Promise<Record<string, unknown>> {
   const t0 = Date.now()
   if (!params.server || !params.tool) throw new HostExecError('server and tool are required (host_mcp_tools names the tools)', 400, 'bad_request')
   if (params.arguments !== undefined && (typeof params.arguments !== 'object' || params.arguments === null || Array.isArray(params.arguments))) {
@@ -173,7 +200,7 @@ export async function hostMcpCall(params: { host: string; server: string; tool: 
   }
   return start(caller, host, 'mcp.call', {
     server: params.server, tool: params.tool, arguments: params.arguments ?? {}, timeoutMs, ...(params.cwd ? { cwd: params.cwd } : {}),
-  }, preview, timeoutMs, t0)
+  }, preview, timeoutMs, t0, gone)
 }
 
 /** A call's answer, waiting up to `wait_ms` for it; only the task that started it reads it. */
@@ -187,7 +214,7 @@ export async function hostMcpResult(params: { host: string; call_id: string; wai
   const reply = await ask(conn, host, 'mcp.result', { callId: params.call_id, taskId: caller.taskId, wait }, wait + Math.min(REPLY_MARGIN_MS, Math.max(1_000, budgetLeft(caller, t0) - wait)))
   // The host does not know the call (its daemon restarted, or the answer expired): it runs
   // nowhere, so its slot is free again, as the busy refusal promises after a read.
-  if (reply.code === 'unknown_call' && inFlight.get(params.call_id)?.taskId === caller.taskId) inFlight.delete(params.call_id)
+  if (reply.code === 'unknown_call' && inFlight.get(params.call_id)?.taskId === caller.taskId) release(params.call_id)
   return answerOf(caller, host, reply, t0)
 }
 

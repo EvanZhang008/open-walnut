@@ -474,6 +474,36 @@ describe('host_copy', () => {
     expect(await copyBetweenHosts({ from: '~/e.bin', to_host: 'macbox', to: '~/e.bin' }, SID)).toMatchObject({ running: false })
   })
 
+  it('a burst past the cap waits for its places: every copy lands, two at a time, none refused', async () => {
+    const names = ['a', 'b', 'c', 'd', 'e', 'f']
+    for (const n of names) put('devbox', `${n}.bin`, `body of ${n}`)
+    hosts.devbox!.knobs.readDelayMs = 20
+    const got = await Promise.all(names.map((n) => copyBetweenHosts({ from: `~/${n}.bin`, to_host: 'macbox', to: `~/${n}.bin` }, SID)))
+    expect(got.map((g) => g.running)).toEqual(names.map(() => false))
+    for (const n of names) expect(fs.readFileSync(path.join(hosts.macbox!.home, `${n}.bin`), 'utf8')).toBe(`body of ${n}`)
+  })
+
+  it('the same copy asked twice while it waits for a place runs once; one whose caller left never runs', async () => {
+    setHostCopyTuningForTest({ chunkBytes: 1024 })
+    for (const n of ['a', 'b']) put('devbox', `${n}.bin`, crypto.randomBytes(4 * 1024))
+    put('devbox', 'c.bin', 'the third')
+    put('devbox', 'd.bin', 'the fourth')
+    hosts.devbox!.knobs.readDelayMs = 40
+    const long = ['a', 'b'].map((n) => copyBetweenHosts({ from: `~/${n}.bin`, to_host: 'macbox', to: `~/${n}.bin` }, SID))
+    const gone = new AbortController()
+    const left = refusal(copyBetweenHosts({ from: '~/d.bin', to_host: 'macbox', to: '~/d.bin' }, SID, gone.signal))
+    const again = ['hc-0b1e5d2a-test-0003', 'hc-0b1e5d2a-test-0003', 'hc-0b1e5d2a-test-0004']
+      .map((copy_id) => copyBetweenHosts({ from: '~/c.bin', to_host: 'macbox', to: '~/c.bin', copy_id }, SID))
+    gone.abort()
+    expect(await left).toMatchObject({ status: 499, code: 'caller_gone' })
+    await Promise.all(long)
+    const answers = await Promise.all(again)
+    expect(new Set(answers.map((x) => x.copyId)).size).toBe(1)
+    expect(answers.filter((x) => x.sameCopy === true)).toHaveLength(2)
+    expect(writes('macbox').filter((s) => String(s.params.path).endsWith('c.bin'))).toHaveLength(1)
+    expect(fs.existsSync(path.join(hosts.macbox!.home, 'd.bin'))).toBe(false)
+  })
+
   it('a revoked grant stops the copy before its next part, and the revoked host is not touched again', async () => {
     setHostCopyTuningForTest({ chunkBytes: 1024 })
     put('devbox', 'r.bin', crypto.randomBytes(10 * 1024))

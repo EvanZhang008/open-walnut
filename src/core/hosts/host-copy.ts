@@ -21,7 +21,8 @@
  *     refused unless the caller passes allow_prompts: touching it puts a permission
  *     dialog on that Mac's screen, and the copy would wait in it (409 may_prompt);
  *   - one copy at a time onto one file of one host (409 target_busy);
- *   - the copy runs here as a job, at most 2 at once per task and 4 on this server,
+ *   - the copy runs here as a job, at most 2 at once per task and 4 on this server (a call past
+ *     that waits for a place in the time it has, place-line.ts, and is refused only then),
  *     stopped at its 1-hour deadline, or when a grant it uses is revoked or the user closes a
  *     host it uses, read right before every part it sends either way. The call waits
  *     up to a minute, or what the caller's own deadline leaves (src/lib/answer-by.ts: a
@@ -43,6 +44,7 @@ import { HostExecError, hostAwayError, hostLostError, budgetLeft, callerOf, gran
 import { checkPath, macPlace, macSide, planTarget, probe, refuseMacPlace, refuseProtected, sourceSize, trimSlashes, withHostPrefixes, type MacSide } from './host-copy-paths.js'
 import { noteFinalAnswer, noteRuleRefusal, RULE_WARNS_PER_HOUR } from './repeat-answers.js'
 import { durationSaid, ownerSaid, placeOwner } from './host-exec-slots.js'
+import { placeLine, waitedSaid } from './place-line.js'
 import { clause } from '../../utils/format.js'
 
 export const MAX_COPY_BYTES = 2 * 1024 ** 3
@@ -107,6 +109,8 @@ interface CopyJob {
 const jobs = new Map<string, CopyJob>()
 /** The file of a host each running copy writes, `${host}\0${path}`. */
 const targets = new Map<string, CopyJob>()
+/** The calls waiting for one of the places below. */
+const places = placeLine()
 
 function where(host: string, p: string): string {
   return `${host}:${p}`
@@ -428,6 +432,7 @@ async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grant
     clearTimeout(deadline)
     if (job.lockKey && targets.get(job.lockKey) === job) targets.delete(job.lockKey)
     job.endedAt = Date.now()
+    places.freed()
   }
 }
 
@@ -436,9 +441,9 @@ function sweep(): void {
   for (const [id, j] of jobs) if (j.endedAt && j.endedAt < t - KEEP_ENDED_MS) jobs.delete(id)
 }
 
-/** How long this call may wait: a minute, or what the caller's own deadline leaves. */
+/** How long this call may still wait: a minute from its start, or what the caller's own deadline leaves. */
 function holdFor(caller: Caller, since: number): number {
-  return Math.max(0, Math.min(HOLD_MAX_MS, budgetLeft(caller, since) - REPLY_MARGIN_MS))
+  return Math.max(0, Math.min(HOLD_MAX_MS - (Date.now() - since), budgetLeft(caller, since) - REPLY_MARGIN_MS))
 }
 
 /** The hold the last call gave its copy (ms): tests read which deadline it took, not how long it took. */
@@ -487,7 +492,7 @@ async function checkedPaths(params: CopyParams, callerSid: string | undefined): 
 }
 
 /** Copy one file between two hosts for the caller's task (see the file comment). */
-export async function copyBetweenHosts(input: CopyParams, callerSid: string | undefined): Promise<Record<string, unknown>> {
+export async function copyBetweenHosts(input: CopyParams, callerSid: string | undefined, gone?: AbortSignal): Promise<Record<string, unknown>> {
   const t0 = Date.now()
   const params = await withHostPrefixes(input, knownHost)
   const { from, to } = await checkedPaths(params, callerSid)
@@ -517,44 +522,52 @@ export async function copyBetweenHosts(input: CopyParams, callerSid: string | un
   const preview = `host_copy ${where(fromHost, from)} -> ${where(toHost, to)}`
   const grantIds = await grantsFor(caller, own, [fromHost, toHost], preview)
   sweep()
-  // The same copy again (an answer lost on the way back): that copy, never a second one.
-  const named = asked !== null ? jobs.get(asked) : undefined
-  if (named) {
-    if (named.taskId !== caller.taskId) throw new HostExecError(`Copy ${asked} is another copy's; leave copy_id out and Walnut picks a new one.`, 409, 'copy_id_taken')
-    await waitFor(named, holdFor(caller, t0))
-    return answerOf(named, true)
-  }
   const key = [caller.taskId, fromHost, from, toHost, to].join('\u0000')
-  const same = running().find((j) => j.key === key)
-  if (same) {
-    if (asked !== null) jobs.set(asked, same)
-    await waitFor(same, holdFor(caller, t0))
-    return answerOf(same, true)
+  /** The same copy again (an answer lost on the way back): that copy, never a second one. */
+  const twin = (): CopyJob | undefined => {
+    const named = asked !== null ? jobs.get(asked) : undefined
+    if (named && named.taskId !== caller.taskId) throw new HostExecError(`Copy ${asked} is another copy's; leave copy_id out and Walnut picks a new one.`, 409, 'copy_id_taken')
+    const same = named ?? running().find((j) => j.key === key)
+    if (same && asked !== null) jobs.set(asked, same)
+    return same
   }
-  const live = running()
   const owner = placeOwner(caller)
-  const mine = live.filter((j) => j.owner === owner)
-  if (mine.length >= MAX_COPIES_PER_TASK) {
-    throw new HostExecError(`${ownerSaid(caller)} already copies ${MAX_COPIES_PER_TASK} files between hosts (${copiesSaid(mine, caller.taskId)}); wait for one (host_copy_result).`, 429, 'busy', { cap: 'copies-task', copying: copiesOf(mine) })
+  const mine = (): CopyJob[] => running().filter((j) => j.owner === owner)
+  const begin = (): CopyJob => {
+    const job: CopyJob = {
+      id: asked ?? `hc-${randomUUID()}`, key, taskId: caller.taskId, owner, fromHost, toHost, from, to,
+      total: null, sent: 0, startedAt: Date.now(), done: Promise.resolve(), macs, allowPrompts,
+    }
+    if (allowPrompts) {
+      if (macs.from && macPlace(from, macs.from)) job.dialog = { host: fromHost, path: from }
+      else if (macs.to && macPlace(to, macs.to)) job.dialog = { host: toHost, path: to }
+    }
+    jobs.set(job.id, job)
+    // `mine` only words the hints (your own Bash or host_exec); the grants are grantIds, read again
+    // before anything is sent, so one revoked while this call waited for its place copies nothing.
+    job.done = runCopy(job, { from: fromHost === def, to: toHost === def }, grantIds)
+    void import('./exec-grants.js').then((g) => { for (const id of grantIds.values()) void g.noteRun(id, preview) }).catch(() => {})
+    return job
   }
-  if (live.length >= MAX_COPIES_RUNNING) {
-    const wait = mine.length ? 'wait for one of this task\'s (host_copy_result), or try again in a minute' : 'try again in a minute'
-    throw new HostExecError(`Walnut already copies ${MAX_COPIES_RUNNING} files between hosts (${copiesSaid(live, caller.taskId)}); ${wait}.`, 429, 'busy', { cap: 'copies-all', copying: copiesOf(live) })
+  const got = await places.wait({
+    full: () => twin() ? null : mine().length >= MAX_COPIES_PER_TASK ? 'copies-task' as const : running().length >= MAX_COPIES_RUNNING ? 'copies-all' as const : null,
+    take: () => { const same = twin(); return { job: same ?? begin(), same: same !== undefined } },
+    maxMs: holdFor(caller, t0), ...(gone ? { gone } : {}),
+  })
+  if ('left' in got) throw new HostExecError('The call was gone before a place came free; nothing was copied.', 499, 'caller_gone')
+  if ('full' in got) {
+    const held = mine()
+    const late = `${waitedSaid(got.waitedMs)}; nothing was copied`
+    if (got.full === 'copies-task') {
+      throw new HostExecError(`${ownerSaid(caller)} already copies ${MAX_COPIES_PER_TASK} files between hosts (${copiesSaid(held, caller.taskId)}), ${late}. Wait for one (host_copy_result), then copy again.`, 429, 'busy', { cap: got.full, copying: copiesOf(held) })
+    }
+    const live = running()
+    const wait = held.length ? 'Wait for one of this task\'s (host_copy_result), or try again in a minute' : 'Try again in a minute'
+    throw new HostExecError(`Walnut already copies ${MAX_COPIES_RUNNING} files between hosts (${copiesSaid(live, caller.taskId)}), ${late}. ${wait}.`, 429, 'busy', { cap: got.full, copying: copiesOf(live) })
   }
-  const job: CopyJob = {
-    id: asked ?? `hc-${randomUUID()}`, key, taskId: caller.taskId, owner, fromHost, toHost, from, to,
-    total: null, sent: 0, startedAt: Date.now(), done: Promise.resolve(), macs, allowPrompts,
-  }
-  if (allowPrompts) {
-    if (macs.from && macPlace(from, macs.from)) job.dialog = { host: fromHost, path: from }
-    else if (macs.to && macPlace(to, macs.to)) job.dialog = { host: toHost, path: to }
-  }
-  jobs.set(job.id, job)
-  // `mine` only words the hints (your own Bash or host_exec); the grants are grantIds.
-  job.done = runCopy(job, { from: fromHost === def, to: toHost === def }, grantIds)
-  void import('./exec-grants.js').then((g) => { for (const id of grantIds.values()) void g.noteRun(id, preview) }).catch(() => {})
+  const { job, same } = got.taken
   await waitFor(job, holdFor(caller, t0))
-  return answerOf(job)
+  return answerOf(job, same)
 }
 
 /** Wait up to `wait_ms` (default: as long as a call may) for a copy of the caller's task. */

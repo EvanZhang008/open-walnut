@@ -5,13 +5,15 @@
  * network. The request itself is the host's daemon's (src/providers/host-http-core.ts);
  * this file is the gate, the same as host_exec's (host-exec.ts): a task's session
  * only, never its own host (its own curl), under the user's grant for this task on
- * this host, at most 4 at once per task, and a body that looks like a credential
+ * this host, at most 4 at once per task (a request past that waits for a place,
+ * place-line.ts, at most 20 s and half of the time it has), and a body that looks like a credential
  * line by line is hidden before it leaves this server. From a session on another
  * host a request gets about 12 s (its gateway gives up at 20 s).
  */
 import { log } from '../../logging/index.js'
 import { HostExecError, heardMark, heardSince, hostLostError, assertStillGranted, budgetLeft, callerOf, dial, grantFor, redact, targetHost, type Caller } from './host-exec.js'
 import { ownerSaid, placeOwner } from './host-exec-slots.js'
+import { placeLine, waitedSaid } from './place-line.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { ORIGIN_HEADER, hostOrigin } from '../../lib/caller-origin.js'
 import { CALLER_HEADER } from '../../lib/caller-name.js'
@@ -21,7 +23,11 @@ export const MAX_REQUESTS_PER_TASK = 4
 const DEFAULT_MS = 30_000
 const MAX_MS = 5 * 60_000
 
+/** The longest a request waits for one of its caller's places. */
+const PLACE_WAIT_MS = 20_000
+
 const running = new Map<string, number>()
+const places = placeLine()
 
 export interface HttpParams {
   host: string
@@ -72,7 +78,7 @@ export function outgoingHeaders(
   return out
 }
 
-export async function httpOnHost(params: HttpParams, callerSid: string | undefined): Promise<Record<string, unknown>> {
+export async function httpOnHost(params: HttpParams, callerSid: string | undefined, gone?: AbortSignal): Promise<Record<string, unknown>> {
   const t0 = Date.now()
   if (typeof params.url !== 'string' || !/^https?:\/\//i.test(params.url)) throw new HostExecError('url must be an absolute http:// or https:// address', 400, 'bad_request')
   const caller = await callerOf(callerSid)
@@ -82,20 +88,25 @@ export async function httpOnHost(params: HttpParams, callerSid: string | undefin
   const grantId = await grantFor(caller, host, preview)
   // Counted per caller (placeOwner): a trigger's check has its own, apart from its task's sessions.
   const owner = placeOwner(caller)
-  if ((running.get(owner) ?? 0) >= MAX_REQUESTS_PER_TASK) {
-    throw new HostExecError(`${ownerSaid(caller)} already has ${MAX_REQUESTS_PER_TASK} requests running on other hosts; wait for one.`, 429, 'busy', { cap: 'http-task' })
-  }
-  const left = budgetLeft(caller, t0) - 3_000
-  const wanted = Math.min(typeof params.timeout_ms === 'number' && params.timeout_ms > 0 ? params.timeout_ms : DEFAULT_MS, MAX_MS)
-  const timeoutMs = Math.min(wanted, left - 2_000)
-  if (timeoutMs < 1_000) throw new HostExecError(`${host} answered too slowly to send the request in time; nothing was sent. Try again.`, 503, 'host_offline')
   // Counted before the dial, so requests that arrive together cannot all pass the cap.
-  running.set(owner, (running.get(owner) ?? 0) + 1)
+  const got = await places.wait({
+    full: () => (running.get(owner) ?? 0) >= MAX_REQUESTS_PER_TASK ? 'http-task' as const : null,
+    take: () => { running.set(owner, (running.get(owner) ?? 0) + 1) },
+    maxMs: Math.min(PLACE_WAIT_MS, (budgetLeft(caller, t0) - 6_000) / 2), ...(gone ? { gone } : {}),
+  })
+  if ('left' in got) throw new HostExecError('The call was gone before a place came free; nothing was sent.', 499, 'caller_gone')
+  if ('full' in got) {
+    throw new HostExecError(`${ownerSaid(caller)} already has ${MAX_REQUESTS_PER_TASK} requests running on other hosts, ${waitedSaid(got.waitedMs)}; nothing was sent. Send it again when one has ended.`, 429, 'busy', { cap: got.full })
+  }
   let reply: Record<string, unknown>
   let used = grantId
   // The link and what it had heard when the request went: a timeout on a link that still hears its host is a slow answer.
   let sent: { conn: unknown; heard: number | null } | null = null
   try {
+    const left = budgetLeft(caller, t0) - 3_000
+    const wanted = Math.min(typeof params.timeout_ms === 'number' && params.timeout_ms > 0 ? params.timeout_ms : DEFAULT_MS, MAX_MS)
+    const timeoutMs = Math.min(wanted, left - 2_000)
+    if (timeoutMs < 1_000) throw new HostExecError(`${host} answered too slowly to send the request in time; nothing was sent. Try again.`, 503, 'host_offline')
     const headers = outgoingHeaders(params, host, caller)
     const conn = await dial(host, left - timeoutMs, 'host-http-v1', 'make web requests')
     // The dial took time: a revoke or the host's stop since the grant sends nothing.
@@ -118,6 +129,7 @@ export async function httpOnHost(params: HttpParams, callerSid: string | undefin
     const n = (running.get(owner) ?? 1) - 1
     if (n > 0) running.set(owner, n)
     else running.delete(owner)
+    places.freed()
   }
   if (reply.ok !== true) {
     const code = typeof reply.code === 'string' ? reply.code : 'host_failed'

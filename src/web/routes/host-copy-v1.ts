@@ -11,6 +11,7 @@
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { markHostRefusalRepeat, noteHostAnswered } from '../middleware/handled-failure.js'
 import { isFollower } from '../../core/server-role.js'
+import { callerGone } from '../caller-gone.js'
 
 export const hostCopyV1Router = Router()
 
@@ -57,7 +58,7 @@ hostCopyV1Router.post('/host-copy', (req: Request, res: Response, next: NextFunc
   const b = (req.body ?? {}) as Record<string, unknown>
   void answer(req, res, next, async () => (await import('../../core/hosts/host-copy.js')).copyBetweenHosts({
     from: b.from, to: b.to, from_host: b.from_host, to_host: b.to_host, copy_id: b.copy_id, allow_prompts: b.allow_prompts,
-  }, callerSid(req)))
+  }, callerSid(req), callerGone(res)))
 })
 
 hostCopyV1Router.get('/host-copy/:copyId', (req: Request, res: Response, next: NextFunction) => {
