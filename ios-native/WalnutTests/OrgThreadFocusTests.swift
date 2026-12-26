@@ -317,6 +317,7 @@ final class OrgThreadFocusTests: XCTestCase {
     /// The page has no row of jump chips (2026-11-21, the user: no need for several tabs on top):
     /// Needs you and Done are open, each fold under them opens by its own head, and a thread
     /// asked for opens the fold that lists it, every fold listing what its head counts.
+    @MainActor
     func testThePageHasNoJumpBarAndEachFoldListsWhatARevealOpens() throws {
         let threads = [
             try thread("th-000031", state: "working"),
@@ -350,7 +351,7 @@ final class OrgThreadFocusTests: XCTestCase {
             for g in OrgThreadModel.openGroups { XCTAssertTrue(order.contains(g.rawValue), "\(g.rawValue), always open (folds \(on))") }
             for f in OrgThreadRevealModel.Fold.allCases { XCTAssertTrue(order.contains(f.rawValue), "\(f.rawValue), by its own head (folds \(on))") }
         }
-        XCTAssertTrue(code.contains("@State private var openFolds: Set<String> = []"), "every fold starts folded")
+        XCTAssertTrue(OrgListVisit().folds.isEmpty, "every fold starts folded")
         for gone in ["org.threads.jumps", "org.threads.jump.", "jumpBar", ".safeAreaInset(edge: .top"] {
             XCTAssertFalse(code.contains(gone), "no jump bar: \(gone)")
         }
