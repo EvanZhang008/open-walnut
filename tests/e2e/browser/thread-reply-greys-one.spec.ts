@@ -3,8 +3,10 @@
  * his Reply from the first answer's own key greys that answer's box, the other keeps its Acknowledge and stays his
  * to read, the card's head keeps its status word and dot ("Needs you") and the card stands where it was. The
  * card greys whole only once nothing on it is unread; its head still says its status then. Clear all puts away what
- * is greyed. The same from the card's bottom field: it files under the newest answer and greys that one, the other stays
- * his to read, and his words stand in the line under the field, so nothing on the card or under it moves. Walked in the List and in the Time view by thread, at a desk's width and a phone's, on made-up garden
+ * is greyed. The same from the card's bottom field: it files under the newest answer, which then says he replied, the other
+ * stays his to read, and his words stand in the newest Request over the field (since 2026-12-26, 99de39ec54). The words over
+ * them go up, so the field and all under it stay, unless that would take an answer he has not read off the screen
+ * (web/src/components/org/foot-sent.ts). Walked in the List and in the Time view by thread, at a desk's width and a phone's, on made-up garden
  * threads (thread-look-helpers.ts), every write to the real test server. Never production.
  */
 import fs from 'node:fs'
@@ -64,11 +66,12 @@ test.beforeAll(async ({ request }) => {
     // are read as one card that another's write keeps moving, greyed anew at every read.
     const id = `th-0f7${i.toString(16)}`.padEnd(15, '0')
     doneWalks.set(width, id)
-    // His request the node carried out and called done (as thread-done-group.spec.ts seeds one): the thread is Done and open,
-    // in its own folded group. One whose answer he read in the chat would close by itself (thread-settle.ts) and have no field.
+    // His request the node carried out and called done, stored as the node's done line stores it (thread-requests-replies.ts): the
+    // thread is Done and, its summary not seen yet, open in its own folded group. With nothing left to see it would close by itself (thread-settle.ts) and have no field.
     const said = `Shears ${i + 1} are sharpened and hung by the door.`
-    const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
-    return { ...thread(id, `Shears ${i + 1}`, [q(60 - i, `Are shears ${i + 1} sharpened?`, said)], 40 + i), reply: said, replyAt: at(59 - i), doneAt: at(58 - i) }
+    const when = new Date(Date.now() - (59 - i) * 60_000).toISOString()
+    const done = { name: 'A1', at: when, filedAt: when, kind: 'answer', text: said, from: 'answer', acted: { at: when, how: 'done' } }
+    return { ...thread(id, `Shears ${i + 1}`, [{ ...(q(60 - i, `Are shears ${i + 1} sharpened?`, said) as object), req: 1, round: 'A', replies: [done] }], 40 + i), tno: 1, reply: said, replyAt: when, doneAt: when }
   })))
   release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, Object.fromEntries(FLAGS.map((f) => [f, true])))
   fs.mkdirSync(OUT, { recursive: true })
@@ -100,7 +103,7 @@ async function seen(card: Locator) {
       words: Array.from(c.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]')).map((b) => ({
         id: b.dataset.ackId ?? b.dataset.entry ?? '',
         said: Array.from(b.querySelectorAll<HTMLElement>('.org-request-says, .thread-ack-stay-said')).filter((e) => shown(e) && e.getBoundingClientRect().width > 2).map((e) => (e.innerText ?? '').replace(/\s+/g, ' ').trim()),
-        each: Array.from(b.querySelectorAll<HTMLElement>('[data-testid="org-request-response"]')).map((e) => e.dataset.each ?? ''),
+        each: Array.from(b.querySelectorAll<HTMLElement>('[data-testid="org-request-response"]')).flatMap((e) => (e.dataset.each ? [e.dataset.each] : [])),
         stay: b.hasAttribute('data-ack-stay-box'), grey: b.hasAttribute('data-grey'),
       })),
       // The names of its Requests something can be read through: each stays in sight over its words, so it has a ground of its own, and nothing of its Request is drawn over it but its last row, whose keys he presses.
@@ -202,7 +205,9 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: his Reply to 
   console.log(`[${name}] 2b his words from elsewhere: ${JSON.stringify(elsewhere)}\n[${name}] 2b server: ${JSON.stringify(reads(await stored(request, w.id)))}`)
   await shot('2b-more-words')
   expect.soft(elsewhere.greyed, 'still never the card whole').toBe(false)
-  expect.soft(elsewhere.boxStays, 'the answer he replied to is still the one greyed part').toEqual([w.first])
+  // Those words are in the Request he replied in and wait for an answer, so it is not greyed (c8af49a037); the answer he replied to still says so.
+  expect.soft(elsewhere.boxStays, 'a Request that waits for an answer is never greyed').toEqual([])
+  expect.soft(wordOf(elsewhere, w.first), 'the answer he replied to still says so, and asks him nothing').toMatchObject({ said: ['Replied'], each: ['acknowledged'] })
   expect.soft(elsewhere.acks, 'the other answer still has its Acknowledge').toEqual([w.second])
   expect.soft(elsewhere.state, 'the head still says what is left for him').toMatch(/Needs you/)
   expect.soft(Math.abs(elsewhere.top - replied.top), 'the card stands where it stood').toBeLessThanOrEqual(1)
@@ -234,7 +239,9 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: his Reply to 
   // to read again, and the card stands where it stood. How the answers he acted on are drawn then (greyed, or put
   // away) is the rule of each box's own status (conversation-status.ts quietBox), not asserted here.
   const tops = () => card.evaluate((el, ids) => ids.map((id) => el.querySelector(`[data-testid="org-thread-entry"][data-ack-id="${id}"]`)?.getBoundingClientRect().top ?? NaN), [w.first, w.second])
-  const quiet = { card: await seen(card), boxes: await tops() }
+  // What he has in front of him: the message he just acknowledged. His other words leave a Request over it for the box of their answer.
+  const looksAt = () => card.getByText('And is row', { exact: false }).last().evaluate((el) => el.getBoundingClientRect().top)
+  const quiet = { looksAt: await looksAt(), boxes: await tops() }
   GATES.open(gate)
   await expect.poll(async () => (await stored(request, w.id)).messages.find((m) => m.answer?.text.includes(MULCHED))?.id ?? '', { timeout: 90_000 }).not.toBe('')
   await expect(card.getByText(MULCHED).first()).toBeVisible({ timeout: 30_000 })
@@ -249,7 +256,7 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: his Reply to 
   expect.soft([w.first, w.second], 'and it is neither of the two he acted on').not.toContain(third)
   await expect.soft(boxOf(card, third), 'it is the box that says the answer').toContainText(MULCHED)
   expect.soft(news.state, 'the head asks him to read again').toMatch(/Needs you/)
-  expect.soft(Math.abs(news.top - quiet.card.top), 'the card stands where it stood when the answer came').toBeLessThanOrEqual(1)
+  expect.soft(Math.abs(await looksAt() - quiet.looksAt), 'what he looks at stands where it stood when the answer came').toBeLessThanOrEqual(1)
   // He reads it: nothing is unread now.
   await boxOf(card, third).getByTestId('org-thread-entry-ack').scrollIntoViewIfNeeded()
   await boxOf(card, third).getByTestId('org-thread-entry-ack').click()
@@ -291,7 +298,19 @@ async function place(page: Page, id: string) {
     if (!card) return null
     const shown = (e: HTMLElement | null) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && Number(getComputedStyle(e).opacity) > 0
     const state = card.querySelector<HTMLElement>('[data-testid="org-thread-state"]')
+    const list = document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!
+    // Where words begin for him: under the card's pinned name, and the Request's under that, each pinned below the list's bar.
+    const pinned = (x: Element | null | undefined) => (x && getComputedStyle(x).position === 'sticky' ? (parseFloat(getComputedStyle(x).top) || 0) + (x as HTMLElement).offsetHeight : 0)
+    const edge = (x: Element) => list.getBoundingClientRect().top + Math.max(parseFloat(getComputedStyle(list).scrollPaddingTop) || 0, pinned(card.querySelector(':scope > .org-thread-head')), pinned(x.closest('[data-request]')?.querySelector('.org-request-title')))
+    const inSight = (x: Element) => { const r = x.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + 6); return !!hit && x.contains(hit) }
+    // The first answer he has not read: how far under that edge it begins, null while it is out of his sight.
+    const unread = card.querySelector('[data-testid="org-thread-entry-ack"]')?.closest('.org-request-response')
     return {
+      room: unread && inSight(unread) ? Math.round((unread.getBoundingClientRect().top - edge(unread)) * 10) / 10 : null,
+      // Its lower edge: his long words leave it, and it is one line again.
+      field: Math.round((card.querySelector('[data-testid="org-thread-follow-input"]')?.getBoundingClientRect().bottom ?? NaN) * 10) / 10,
+      cardBottom: Math.round(card.getBoundingClientRect().bottom * 10) / 10,
+      shownTo: Math.round(list.getBoundingClientRect().bottom * 10) / 10,
       top: Math.round(card.getBoundingClientRect().top * 10) / 10,
       height: Math.round(card.getBoundingClientRect().height * 10) / 10,
       below: cards.slice(i + 1, i + 4).map((c) => Math.round(c.getBoundingClientRect().top * 10) / 10),
@@ -342,11 +361,7 @@ async function holdSends(page: Page, words: readonly string[]): Promise<{ sends:
   return { sends, letGo: () => { const go = waiting; waiting = []; for (const send of go) send() } }
 }
 
-for (const width of WIDTHS) test(`a Done card at ${width} px: his words from its foot field put WIP in its head at his send, drawn once, nothing moves`, async ({ page, request }) => {
-  // NOT RUNNING YET: the seed below is served "Needs you" (its done reply is stored unread), so the walk has no Done card
-  // to start from. It needs a reply stored as the node's done line stores it (src/core/org/thread-done-marks.ts: acted.how "done"),
-  // or a thread_update with state done before the page opens. The fix it is for has its unit test: tests/web/thread-pressed.test.ts (his words on a Done card).
-  test.fixme(true, "the seed is not a Done card yet: its done reply is served unread")
+for (const width of WIDTHS) test(`a Done card at ${width} px: his words from its foot field put WIP in its head at his send, drawn once in its Request, his field and all under it stay`, async ({ page, request }) => {
   const id = doneWalks.get(width)!
   const name = `done-${width}`
   // His send is held on its way: what the page says before the server answered is what it says at his send.
@@ -380,13 +395,14 @@ for (const width of WIDTHS) test(`a Done card at ${width} px: his words from its
   await field.press('Enter')
   await expect.poll(() => sends.length, { message: 'his send is on its way', timeout: 15_000 }).toBe(1)
   const atSend = await settled(page, id)
-  const once = () => card.evaluate((el, words) => (el as HTMLElement).innerText.split(words).length - 1, MORE)
+  // In its Request, whatever the line under the field says of a message out of his sight.
+  const once = () => card.evaluate((el, words) => Array.from(el.querySelectorAll<HTMLElement>('.org-request-said')).map((e) => e.innerText).join('\n').split(words).length - 1, MORE)
   const wordsAtSend = await once()
   console.log(`[${name}] 2 at his send, the write still out: ${JSON.stringify(atSend)}, his words drawn ${wordsAtSend} time(s)`)
   await page.screenshot({ path: `${OUT}/${name}-2-at-send.png` })
   expect.soft(atSend.state, 'the head says WIP at his send').toMatch(/WIP/)
   expect.soft(wordsAtSend, 'his words are drawn at once, once').toBe(1)
-  expect.soft(Math.abs(atSend.top - before.top) + Math.abs(atSend.scroll - before.scroll), 'the card stands where it stood').toBeLessThanOrEqual(1)
+  expect.soft(Math.max(Math.abs(atSend.field - before.field), Math.abs(atSend.cardBottom - before.cardBottom)), 'his field and the card\'s end stand where they stood').toBeLessThanOrEqual(1)
   expect.soft(Math.max(0, ...atSend.below.map((y, i) => Math.abs(y - before.below[i]!))), 'the cards below stand where they stood').toBeLessThanOrEqual(1)
   letGo()
   await expect.poll(async () => (await stored(request, id)).messages.some((m) => m.text.includes(MORE)), { timeout: 30_000 }).toBe(true)
@@ -397,11 +413,14 @@ for (const width of WIDTHS) test(`a Done card at ${width} px: his words from its
   await page.screenshot({ path: `${OUT}/${name}-3-filed.png` })
   expect.soft(filed.state, 'the head still says WIP once the server holds his words').toMatch(/WIP/)
   expect.soft(await once(), 'his words are drawn once').toBe(1)
-  expect.soft(Math.abs(filed.top - before.top) + Math.abs(filed.scroll - before.scroll), 'the card stands where it stood').toBeLessThanOrEqual(1)
+  expect.soft(Math.max(Math.abs(filed.field - before.field), Math.abs(filed.cardBottom - before.cardBottom)), 'his field and the card\'s end stand where they stood').toBeLessThanOrEqual(1)
   expect.soft(Math.max(0, ...filed.below.map((y, i) => Math.abs(y - before.below[i]!))), 'the cards below stand where they stood').toBeLessThanOrEqual(1)
+  // His words are answered before the next walk writes to the same lead: a turn still on would hold its answer back.
+  GATES.open(gate)
+  await expect.poll(async () => (await stored(request, id)).status5?.thread, { message: 'the answer to his words is in', timeout: 60_000 }).not.toBe('wip')
 })
 
-for (const { view, width } of WALKS) test(`${view} at ${width} px: a line from the bottom field of a card with two unread answers moves nothing, at his send, on its way and filed, and so does his next one`, async ({ page, request }) => {
+for (const { view, width } of WALKS) test(`${view} at ${width} px: a line from the bottom field of a card with two unread answers stands in its Request and leaves the field where it is, at his send, on its way and filed, and so does his next one`, async ({ page, request }) => {
   const w = footWalks.get(`${view}@${width}`)!
   const name = `foot-${view}-${width}`
   // Each send is held on its way till the walk has looked.
@@ -421,11 +440,13 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: a line from t
   await expect(field, 'the card has its bottom field').toBeVisible()
   await expect(card.getByTestId('org-thread-entry-ack'), 'two answers unread, each with its Acknowledge').toHaveCount(2)
   const gate = await GATES.make(name)
-  const once = (words: string) => card.evaluate((el, x) => (el as HTMLElement).innerText.split(x).length - 1, words)
+  // In the Request, whatever the line under the field says of a message out of his sight.
+  const once = (words: string) => card.evaluate((el, x) => Array.from(el.querySelectorAll<HTMLElement>('.org-request-said')).map((e) => e.innerText).join('\n').split(x).length - 1, words)
   const still = (a: Place, b: Place, when: string) => {
-    expect.soft(Math.abs(a.top - b.top) + Math.abs(a.scroll - b.scroll), `${when}: the card stands where it stood`).toBeLessThanOrEqual(1)
-    expect.soft(Math.abs(a.height - b.height), `${when}: the card keeps its height`).toBeLessThanOrEqual(1)
-    expect.soft(Math.max(0, ...a.below.map((y, i) => Math.abs(y - b.below[i]!))), `${when}: the cards below stand where they stood`).toBeLessThanOrEqual(1)
+    const moved = Math.max(Math.abs(a.field - b.field), Math.abs(a.cardBottom - b.cardBottom), ...a.below.map((y, i) => Math.abs(y - b.below[i]!)))
+    // The answer he has not read is at the edge: it is not pushed off, so the field came down by the rest.
+    expect.soft(moved <= 1 || (a.room !== null && Math.abs(a.room) <= 1), `${when}: the field, the card's end and the cards below moved ${moved} px, with the unread answer ${a.room} px under the edge`).toBe(true)
+    if (b.room !== null) expect.soft(a.room, `${when}: the answer he has not read stays in sight`).not.toBeNull()
   }
   for (const [i, line] of FOOT.entries()) {
     await field.click()
@@ -442,7 +463,7 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: a line from t
     expect((await stored(request, w.id)).messages.some((m) => m.text.includes(line)), 'the server has not his words yet: the walk looked while they were on their way').toBe(false)
     letGo()
     await expect.poll(async () => (await stored(request, w.id)).messages.some((m) => m.text.includes(line)), { timeout: 30_000 }).toBe(true)
-    const filed = await settled(page, w.id, (p) => p.boxStays > 0)
+    const filed = await settled(page, w.id, (p) => p.labels.includes('Replied'))
     console.log(`[${name}] line ${i + 1}: filed ${JSON.stringify(filed)}`)
     await page.screenshot({ path: `${OUT}/${name}-${i + 1}-filed.png` })
     expect.soft(await once(line), 'his words are drawn once').toBe(1)
@@ -452,8 +473,8 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: a line from t
   console.log(`[${name}] both filed: ${JSON.stringify(after)}, his sends ${JSON.stringify(sends.map(({ threadId, threadRe }) => ({ threadId, threadRe })))}`)
   expect.soft(sends[0], 'his line went to the newest answer of this card').toMatchObject({ threadId: w.id, threadRe: w.second })
   expect.soft(after.greyed, 'never the card whole').toBe(false)
-  // That answer alone greys, and says what he did.
-  expect.soft(after.boxStays, 'the answer his line followed greys, alone').toEqual([w.second])
+  // That answer alone says what he did; its Request holds his words, which wait, so it is not greyed (c8af49a037).
+  expect.soft(after.boxStays, 'a Request that waits for an answer is never greyed').toEqual([])
   expect.soft(after.labels, 'and says he replied').toEqual(['Replied'])
   expect.soft(wordOf(after, w.second), 'on the message itself, which asks him nothing any more').toMatchObject({ said: ['Replied'], each: ['acknowledged'] })
   expect.soft(after.acks, 'the other answer keeps its Acknowledge').toEqual([w.first])

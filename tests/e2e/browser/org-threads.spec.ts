@@ -507,6 +507,7 @@ test('a long thread\'s card is its summary and the answer he has not seen; the c
   await expect(body).toHaveCSS('overflow-y', 'visible')
   await expect(entry.getByRole('button', { name: /^Show (more|all)/ })).toHaveCount(0)
   await expect(body).toContainText('Background job 10')
+  await expect(c.getByTestId('org-thread-ack'), 'it is his to read').toHaveText('Acknowledge')
   await shot(page, 'conversation')
   // The rest of the conversation, from its line on the card: his first three messages, their two answers.
   await expect(c.getByTestId('org-thread-count')).toHaveText('3 messages')

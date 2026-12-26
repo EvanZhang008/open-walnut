@@ -158,6 +158,7 @@ const middleCard = (scroller: Locator) => scroller.evaluate((el) => {
   if (whole) return { x: whole.left + whole.width / 2, y: whole.top + Math.min(24, whole.height / 2) }
   const shown = (r: DOMRect) => Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top)
   const r = all.reduce((a, b) => (shown(b) > shown(a) ? b : a))
+  if (!(shown(r) > 0)) throw new Error('no card of the list is in view')
   return { x: r.left + r.width / 2, y: (Math.max(r.top, box.top) + Math.min(r.bottom, box.bottom)) / 2 }
 })
 
