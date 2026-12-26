@@ -8,7 +8,8 @@
  *   "Acknowledge n replies", at the bottom.
  * - useKeysFoot: the card's own last rows as tall as they are now (a line under the field, a second line
  *   typed), which a message's pinned row stands on: --keys-foot; its keys alone, which the field stands on
- *   where they are under it: --keys-row; and their width, which it leaves them beside it: --keys-width;
+ *   where they are under it: --keys-row; and their width, which it leaves them beside it: --keys-width; what they
+ *   had as his press greyed the card, which the greyed label fits in: --keys-held (thread-keys-below.css);
  *   and what of the card is over them before they are pinned: --pin-room.
  */
 import { createContext, useContext, useEffect, type RefObject } from 'react';
@@ -36,6 +37,10 @@ const HEAD = ':scope > .org-thread-head, :scope > .ask-card > .ask-card-question
 const WORDS_OVER = 140;
 /** A press of his holds the card where it stands: it is greyed, or live again past a decision he answered on it (thread-decided.ts). */
 const HELD = '[data-ack-stay], :has(.org-thread-box[data-kind="decided"])';
+/** Greyed by his own press: what stands in the place of its keys has their width, whatever it says. What another's write did may take more (its words are a sentence). */
+const GREYED = '[data-ack-stay]:not([data-ack-gone])';
+/** The width each card's keys had, by thread: drawn anew greyed (the Undo of Clear all), it has no keys to read it from. */
+const keysHeld = new Map<string, number>();
 const footOf = (card: HTMLElement): HTMLElement[] => Array.from(card.querySelectorAll<HTMLElement>(FOOT));
 
 /** How far down from the top of its list `el` reaches while it is pinned there: under the list's own bar, which it is pinned below. One that does not stay: 0. */
@@ -71,16 +76,39 @@ const keepRoom = frameLater(() => {
     // Narrow, the field stands on the keys (its own `bottom`); else they are side by side.
     const on = parts.find((el) => el.classList.contains('is-card-field'));
     const stacked = !!on && Number.parseFloat(getComputedStyle(on).bottom) > 0;
-    const wide = Math.max(0, ...parts.filter((el) => el !== on).map((el) => el.offsetWidth));
+    const beside = besideField(on, parts);
     // What of the card stays over its pinned row: its head and a few lines of its words, or all of them.
     const over = card.querySelector<HTMLElement>(GROUND)?.offsetHeight ?? 0;
     const head = card.querySelector<HTMLElement>(HEAD)?.offsetHeight ?? 0;
-    // While a press of his holds the card the field keeps its width too: a key that goes gives its room to nothing under his eyes.
-    const kept = card.matches(HELD) ? Number.parseFloat(card.style.getPropertyValue('--keys-width')) || 0 : 0;
-    return { card, drawn: card.offsetWidth > 0, room: { '--pin-room': Math.min(over, head + WORDS_OVER), '--keys-foot': stacked ? field + keys : Math.max(field, keys), '--keys-row': keys, '--keys-width': Math.max(wide, kept) } };
+    const said = (name: string) => Number.parseFloat(card.style.getPropertyValue(name)) || 0;
+    // Greyed, the field keeps its width whatever stands in the place of the keys: the label took the rest from it (2026-12-26: 187 px,
+    // and with the hidden words of a closed thread beside it, all). Else a key that goes while his press holds the card gives its room to nothing under his eyes.
+    const id = card.dataset.threadId ?? '', greyed = card.matches(GREYED);
+    const held = greyed ? said('--keys-held') || keysHeld.get(id) || 0 : beside;
+    const wide = greyed && held ? held : Math.max(beside, card.matches(HELD) ? said('--keys-width') : 0);
+    if (id && beside && !greyed) keysHeld.set(id, beside);
+    return { card, drawn: card.offsetWidth > 0, held, room: { '--pin-room': Math.min(over, head + WORDS_OVER), '--keys-foot': stacked ? field + keys : Math.max(field, keys), '--keys-row': keys, '--keys-width': wide } };
   });
+  for (const { card, held } of read) {
+    if (!held) { if (card.offsetWidth) card.style.removeProperty('--keys-held'); } else if (card.style.getPropertyValue('--keys-held') !== `${held}px`) card.style.setProperty('--keys-held', `${held}px`);
+  }
   for (const { card, drawn, room } of read) for (const [name, px] of Object.entries(room)) if ((px || (drawn && name === '--keys-width')) && card.style.getPropertyValue(name) !== `${px}px`) card.style.setProperty(name, `${px}px`);
 });
+
+const FIELD = ':scope > .org-thread-follow .org-answer-words, :scope > .org-answer-words';
+/**
+ * How wide the card's keys are beside its field; 0 with none beside it. A row with no field yet, or under it on a narrow card, is
+ * as wide as the card: read as the keys' width and kept by his press, it left the field nothing. The card of a task below has its
+ * field in that row, so there it is what the field leaves of it.
+ */
+function besideField(on: HTMLElement | undefined, parts: readonly HTMLElement[]): number {
+  if (on) return on.offsetWidth ? Math.max(0, ...parts.filter((el) => el !== on && el.offsetTop < on.offsetTop + on.offsetHeight).map((el) => el.offsetWidth)) : 0;
+  const row = parts.find((el) => el.matches('.ask-card-answer')), field = row?.querySelector<HTMLElement>(FIELD);
+  const left = row && field?.offsetWidth ? row.clientWidth - field.offsetWidth - KEYS_GAP : 0;
+  return left > KEYS_GAP ? left : 0;
+}
+/** Between the field and its keys (thread-keys-below.css). */
+const KEYS_GAP = 8;
 
 function onSizes(hits: ResizeObserverEntry[]): void {
   for (const h of hits) { const card = watched.get(h.target); if (card && h.target.isConnected) changed.add(card); else sizes?.unobserve(h.target); }
@@ -94,6 +122,6 @@ export function useKeysFoot(at: RefObject<Element | null>, on: boolean): void {
     const card = on && typeof ResizeObserver !== 'undefined' ? at.current?.closest<HTMLElement>(`.${KEYS_BELOW_CARD}`) : null;
     if (!card) return;
     sizes ??= new ResizeObserver(onSizes);
-    for (const el of [...footOf(card), ...card.querySelectorAll<HTMLElement>(GROUND)]) if (!watched.has(el)) { watched.set(el, card); sizes.observe(el); }
+    for (const el of [...footOf(card), ...card.querySelectorAll<HTMLElement>(`${GROUND}, :scope.is-popped > .ask-card > .ask-card-answer .org-answer-words`)]) if (!watched.has(el)) { watched.set(el, card); sizes.observe(el); }
   });
 }

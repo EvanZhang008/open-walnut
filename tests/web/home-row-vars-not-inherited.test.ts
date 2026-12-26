@@ -185,7 +185,7 @@ const WRITTEN_INHERITED: Record<string, string> = {
   '--total-scale-factor': 'inside: the text of a PDF page', '--cols': 'inside: the columns of a picker',
   '--tp-cols': 'inside: the rows of the tasks table',
   '--plugin-box-*': "inside: a plugin's dialogs and their ::backdrop read where its box is",
-  '--keys-foot': LEAF, '--keys-row': LEAF, '--keys-width': LEAF, '--pin-room': LEAF, '--list-bar': 'inside: the cards of a Threads list read how tall its bar is (it changes when the bar gains or loses a line)',
+  '--keys-foot': LEAF, '--keys-row': LEAF, '--keys-width': LEAF, '--keys-held': LEAF, '--pin-room': LEAF, '--list-bar': 'inside: the cards of a Threads list read how tall its bar is (it changes when the bar gains or loses a line)',
   '--thread-head': 'inside one card: how tall its pinned name is, read by the names of its Requests; written anew only when that name gains or loses a line',
   '--bar-pad': BAR, '--bar-gap': BAR, '--bar-head': BAR, '--bar-keys': BAR,
   '--org-list-w': 'inside: the Org list and side strip (a drag only)', '--org-side-w': 'inside: the Org list and side strip (a drag only)',

@@ -176,7 +176,20 @@
 /* The card's own row the same: the label in the place of the keys it stands for, and the field leaves it its width. */
 .org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start { position: static; transform: none; order: 2; margin-block: 1px; margin-inline-start: auto; }
 .org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start .btn { margin-block: 0; }
-.org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start ~ :is(.btn, .ask-card-tools) { display: none; }
+/* All that can stand there, whatever it is: hidden, it still had its width, which the field lost, or a second line under the label
+   (2026-12-26: the Acknowledge of a card drawn anew by the Undo of Clear all, 32 px on a phone). */
+.org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start ~ :is(.btn, .ask-card-tools, .org-thread-closed, .org-thread-foot-ack) { display: none; }
+/* In the width those keys had (--keys-held), never the field's: what does not fit goes, the least needed first: the word a check mark
+   says, what Clear all clears, then Clear all itself (Organize has it). The Undo always stands. */
+.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start { width: var(--keys-held, 300px); justify-content: flex-end; container: keys-held / inline-size; }
+.org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-slot.is-start > .thread-ack-stay-label { flex: 0 1 auto; min-width: 0; }
+.org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start :is(.thread-ack-stay-said, .thread-ack-stay-final) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start .thread-ack-stay-key { flex: none; }
+@container keys-held (max-width: 296px) {
+  .thread-ack-stay-label[data-stay-ack] .thread-ack-stay-said { position: absolute; width: 1px; height: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
+}
+@container keys-held (max-width: 212px) { .thread-ack-stay-label .thread-ack-stay-more { display: none; } }
+@container keys-held (max-width: 168px) { .thread-ack-stay-label .thread-ack-stay-key.is-clear { display: none; } }
 /* The whole card greyed: its head keeps its status word and dot, greyed with it; what he did is said at its keys. */
 /* What the keyboard or his Reply reaches in a message (its field too) scrolls clear of the pinned name and of the pinned last rows. */
 .org-thread.is-keys-below .org-thread-box .btn,
@@ -243,7 +256,8 @@
    wrote and back as he sent, and the list was scrolled by it (2026-12-26: 81 px at his second send). */
 .org-thread.is-keys-below > .org-thread-follow.is-card-field .reply-composer[style*='min-height'] .chat-input-textarea,
 .org-thread.is-keys-below > .ask-card > .ask-card-answer .reply-composer[style*='min-height'] .chat-input-textarea { align-self: flex-start; }
-.org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 1; grid-row: 60; justify-self: end; align-content: flex-start; padding: 8px 0 12px; min-height: 58px; }
+/* However much it holds, it wraps before the field has less than a third of the card. */
+.org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 1; grid-row: 60; justify-self: end; align-content: flex-start; padding: 8px 0 12px; min-height: 58px; max-width: 62%; }
 /* It is pinned once some of the card's own words are in sight over it (--pin-room, keys-below.ts), so a card just coming
    in shows what it says before where to answer; and what goes on under it fades, so a choice cut there reads as cut. */
 .org-thread.is-keys-below > .org-thread-boxes-ground, .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-detail { margin-bottom: calc(var(--land-room, 0px) - var(--pin-room, 0px)); }
@@ -373,7 +387,9 @@
   /* The floated card's field stands on the keys under it. */
   .top-row-float .org-thread.is-keys-below { --keys-foot: 98px; }
   .top-row-float .org-thread.is-keys-below > .org-thread-follow.is-card-field { bottom: calc(var(--keys-row, 52px) - var(--list-foot, 0px)); margin-bottom: calc(0px - var(--pin-room, 0px)); }
-  .org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 1; grid-row: 61; justify-self: stretch; min-height: 44px; padding: 0 0 8px; }
+  .org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 1; grid-row: 61; justify-self: stretch; min-height: 44px; padding: 0 0 8px; max-width: none; }
+  /* The keys have a line of their own here, so the label has all of it. */
+  .org-thread.is-keys-below.is-keys-below[data-ack-stay]:not([data-ack-gone]) :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start { width: auto; container-type: normal; }
   .org-thread.is-keys-below[data-ack-gone] > .org-thread-follow.is-card-field ~ .org-thread-actions { width: auto; }
   .org-thread.is-keys-below.is-keys-below.is-keys-below.is-keys-below > .org-thread-actions { padding: 0 0 8px; }
   /* The line under its field is where what he sent stands (thread-card-answer.tsx FieldLine): one line, always there, so his send brings none. */
