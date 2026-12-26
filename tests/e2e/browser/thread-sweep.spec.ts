@@ -293,6 +293,14 @@ test('the key opens the group he folded; Enter acknowledges the focused card and
   await expect.poll(() => swept(page), { timeout: 30_000 }).toBe(T.decide)
 })
 
+/** A number answers once he saw the card's end, with the options in view: down to the end, and back to them. */
+async function seenWithOptions(p: Page, id: string): Promise<void> {
+  await readToEnd(p, id)
+  const last = card(p, id).locator('[data-testid="org-answer-option"]').last()
+  await last.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await expect(last).toBeInViewport()
+}
+
 test('on the decision card Enter only acknowledges, the decision stays open, and 2 picks the second option', async ({ request }) => {
   const c = card(page, T.decide)
   const options = c.locator('[data-testid="org-answer-option"]')
@@ -318,10 +326,7 @@ test('on the decision card Enter only acknowledges, the decision stays open, and
   const drawnSecond = await options.nth(1).getAttribute('data-value')
   const second = OPTIONS.find((o) => o.id === drawnSecond)!.label
   expect(second).toBe(OPTIONS[1]!.label)
-  // A number answers once he saw the card's end, with the options in view: down to the end, and back to them.
-  await readToEnd(page, T.decide)
-  await options.nth(1).evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  await expect(options.nth(1)).toBeInViewport()
+  await seenWithOptions(page, T.decide)
   await settle(page)
   await page.keyboard.press('2')
   // The server has his choice on the thread, in the option's own words, and the decision is no longer open.
@@ -536,6 +541,7 @@ test('two quick numbers answer only the first decision; after a moment the secon
   await expect(card(p, first).locator('[data-testid="org-answer-option"]')).toHaveCount(2, { timeout: 90_000 })
   await expect(card(p, second).locator('[data-testid="org-answer-option"]')).toHaveCount(2, { timeout: 90_000 })
   expect(await numbered(card(p, first))).toEqual([true, true])
+  await seenWithOptions(p, first)
   await settle(p)
   // "1" "1" with nothing between them: the second press lands while the sweep moves to, or has just reached, the next decision.
   await twice(p, '1', 'Digit1')
@@ -552,6 +558,8 @@ test('two quick numbers answer only the first decision; after a moment the secon
   expect((await threadsOf(request, lead2.task)).find((t) => t.id === second)).toMatchObject({ state: 'needs' })
   for (const o of await card(p, second).locator('[data-testid="org-answer-option"]').all()) await expect(o).toBeEnabled()
   // Now that he has had the time to look, the same key works.
+  await seenWithOptions(p, second)
+  await settle(p)
   await p.keyboard.press('1')
   await expect.poll(() => choseOn(request, second), { timeout: 30_000 }).toBe(true)
 })
@@ -692,7 +700,7 @@ test('a decision answered by its number whose send fails after the sweep moved o
   const title = `Fruit cage edging ${STAMP}`
   const options = card(p, G.d3).locator('[data-testid="org-answer-option"]')
   await expect(options).toHaveCount(2, { timeout: 90_000 })
-  await readToEnd(p, G.d3)
+  await seenWithOptions(p, G.d3)
   await settle(p)
   const before = await countOf(p)
   sends.fail(true)
@@ -722,6 +730,8 @@ test('a decision answered by its number whose send fails after the sweep moved o
   await expect(line).toHaveCount(0)
   await expect(card(p, G.d3).getByTestId('org-thread-ask-failed')).toBeVisible()
   for (const o of await options.all()) await expect(o).toBeEnabled()
+  // Back on the card, he looks at it anew: its end first, as on the first visit.
+  await seenWithOptions(p, G.d3)
   await settle(p)
   await p.keyboard.press('1')
   await expect.poll(() => choseOn(request, G.d3), { timeout: 30_000 }).toBe(true)
