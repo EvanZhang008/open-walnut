@@ -14,8 +14,8 @@
  *     stays where it is and the sentence comes in over it.
  *  5. A decision waits for him: he presses Reply and sends three sentences, typing on after each. Every one stands once, in
  *     order, at its Enter, as he types on, answered and after a reload, in List and in Time (2026-12-26: the first
- *     went as he typed the second, and only the last was left). The field he types on in stays where it is, with nothing
- *     drawn over it, and after the reload they are in the Request the decision stood in, none of its own.
+ *     went as he typed the second, and only the last was left). The field he types on in stays where it is, or comes
+ *     down only as far as the answer he has not read would leave the screen, with nothing drawn over it, and after the reload they are in the Request the decision stood in, none of its own.
  *
  * Stills: test-results/request-reply/<step>-<width>.png.
  */
@@ -408,13 +408,21 @@ for (const s of IN_A_ROW) {
     await expect(box.getByTestId('org-thread-box-reply-field')).toBeVisible()
     // The field with his caret: its top, and whether a tap on it meets it.
     const typing = () => page.locator('textarea:focus').evaluate((el) => { const r = el.getBoundingClientRect(), at = document.elementFromPoint(r.left + 12, r.top + 12); return { top: r.top, bare: !!at && (el === at || !!el.parentElement?.contains(at)) } })
+    // The answer over the decision he has not read: its top, and whether a tap on its first line meets it.
+    const unread = () => drawn.locator('.org-request-response').filter({ hasText: 'Two metres' }).first().evaluate((el) => { const r = el.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + 6); return { top: r.top, bare: !!at && el.contains(at) } })
     for (const [i, words] of SAID.entries()) {
       await page.keyboard.type(words)
-      const was = await typing()
+      const was = await typing(), over = await unread()
       await page.keyboard.press('Enter')
       expect(await inSight(), `${i + 1} sent`).toEqual(SAID.slice(0, i + 1))
       await still(page, `10-${s.view}-sent-${i + 1}`, s)
-      if (i < SAID.length - 1) { await page.keyboard.type('.'); const now = await typing(); expect(Math.abs(now.top - was.top), `the field he types on in, after ${i + 1}`).toBeLessThan(1); expect(now.bare, `nothing over it, after ${i + 1}`).toBe(true); expect(await inSight(), `he types on after ${i + 1}`).toEqual(SAID.slice(0, i + 1)); await page.waitForTimeout(i ? 1_500 : 200); expect(await inSight(), `and a moment later (${i + 1})`).toEqual(SAID.slice(0, i + 1)); await page.keyboard.press('Backspace') }
+      if (i < SAID.length - 1) { await page.keyboard.type('.'); const now = await typing(), left = await unread(), down = now.top - was.top
+        // On the phone that answer is near the list's top: it stays, and the field comes down by what is missing.
+        if (s.w > 640 || !over.bare) expect(Math.abs(down), `the field he types on in, after ${i + 1}`).toBeLessThan(1)
+        else expect(Math.abs(down) < 1 || left.bare, `the field came down ${down} px, the unread answer from ${over.top} to ${left.top}`).toBe(true)
+        expect(now.bare, `nothing over it, after ${i + 1}`).toBe(true)
+        console.log(`[place] ${s.view} ${s.w} after ${i + 1}: field ${was.top} to ${now.top}, unread ${over.top} to ${left.top}`)
+        expect(await inSight(), `he types on after ${i + 1}`).toEqual(SAID.slice(0, i + 1)); await page.waitForTimeout(i ? 1_500 : 200); expect(await inSight(), `and a moment later (${i + 1})`).toEqual(SAID.slice(0, i + 1)); await page.keyboard.press('Backspace') }
     }
     const stored = async () => ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; state: string; messages: Array<{ text: string }> }> }).threads.find((t) => t.id === threadId(s))!
     await expect.poll(async () => (await stored()).messages.filter((m) => SAID.includes(m.text)).map((m) => m.text), { timeout: 30_000 }).toEqual(SAID)

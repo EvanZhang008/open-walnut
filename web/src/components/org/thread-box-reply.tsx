@@ -214,7 +214,8 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     if (field) jumpTo(field, { block: 'nearest' });
   }, [stays]);
   const makeRoom = (s = sent) => {
-    if (s && s === sentNowRef.current && root.current) setStays(replyStays(root.current.closest('[data-testid="org-thread-entry"]')));
+    // The field may have closed since (the server took the words): his sentence has its room then, and it comes back there.
+    if (s && s === sentNowRef.current) setStays(replyStays(keyRef.current?.closest('[data-testid="org-thread-entry"]')));
     leaves(s);
     if (s) setBefore((all) => (all.includes(s) ? all : [...all, s]).filter((x) => asMessage || !saidBelow(x)));
   };

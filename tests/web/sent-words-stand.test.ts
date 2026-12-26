@@ -269,11 +269,10 @@ describe.each(CARDS.flatMap((card) => [[card, 'List', false], [card, 'Time', tru
 })
 
 // 2026-12-26: the field came back 71 px lower as he typed his next sentence, behind the card's pinned last row (49 px in a decision's).
-describe.each(CARDS)('the field he types on in after a send from a Reply, on %s', (card) => {
+describe.each(CARDS.flatMap((card) => [[card, 'while the server is asked', false], [card, 'once the server has it, the field closed', true]] as const))('the field he types on in after a send from a Reply, on %s, %s', (card, _when, taken) => {
   const LINE = 30, FIELD = 40, proto = () => (globalThis as unknown as { window: { HTMLElement: typeof HTMLElement } }).window.HTMLElement.prototype
   let rects: PropertyDescriptor | undefined, style: typeof getComputedStyle
-  // He types on while the server is asked.
-  beforeEach(() => { which = card; answer = () => new Promise(() => {}); style = globalThis.getComputedStyle; rects = Object.getOwnPropertyDescriptor(proto(), 'getBoundingClientRect') })
+  beforeEach(() => { which = card; if (!taken) answer = () => new Promise(() => {}); style = globalThis.getComputedStyle; rects = Object.getOwnPropertyDescriptor(proto(), 'getBoundingClientRect') })
   afterEach(() => { (globalThis as unknown as Record<string, unknown>).getComputedStyle = style; if (rects) Object.defineProperty(proto(), 'getBoundingClientRect', rects); else delete (proto() as Partial<HTMLElement>).getBoundingClientRect })
   it.each([['a Request', () => READ, () => request(1)], ['a decision', () => row({ ...ASKS, messages: MESSAGES } as never), () => host.querySelector('[data-decision-box]')!]] as const)('in %s: it stands where it stood, and the list goes up by his sentence', async (_what, thread, where) => {
     await draw(thread())
@@ -297,6 +296,7 @@ describe.each(CARDS)('the field he types on in after a send from a Reply, on %s'
     const at = field()
     for (const [n, words] of ['Net it now', 'From the gate on'].entries()) {
       await fieldIn(where())(words)
+      if (taken) await vi.waitFor(async () => { await act(async () => { await new Promise((done) => { setTimeout(done, 5) }) }); expect(open(), 'closed once the server has it').toBe(0); expect(where().querySelector('[data-testid="org-thread-box-reply-field"]')).toBeNull() })
       await click(where().querySelector('[data-testid="org-thread-box-reply"]')!)
       expect(lines(), 'his sentences stand over the field').toBe(LINE * (n + 1))
       expect([field(), host.scrollTop], `after ${n + 1}`).toEqual([at, LINE * (n + 1)])
