@@ -131,6 +131,13 @@ describe('the leader takes back the held lines a host kept for a session it took
     expect(sources).toEqual(['test-run'])
   })
 
+  it('a notice of Walnut\'s own comes back naming its send: the leader releases it as that, never as a task\'s', async () => {
+    hostQueue.set(SID, [{ id: 'qm-held-note', message: 'Two answers wait on this page.', sentBy: 'agent', sentAs: { source: 'walnut-notify' }, held: { reason: AFTER_TURN_REASON } }])
+    await askHeldLinesBack(HOST)
+    expect(await releaseAfterTurn(SID, { viaEvent: true })).toBe('released')
+    expect(sources).toEqual(['walnut-notify'])
+  })
+
   it('the person\'s line and a task\'s come back as before, naming no stand-in', async () => {
     hostQueue.set(SID, [line('qm-held-his'), { id: 'qm-held-task', message: 'Next step, please', sentBy: 'agent', held: { reason: AFTER_TURN_REASON } }])
     await askHeldLinesBack(HOST)

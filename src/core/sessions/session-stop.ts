@@ -51,6 +51,11 @@ export interface SessionStopDeps {
   probe?(host: string): Promise<HostReach>
   /** Its host could not be reached: the session is stopped here, its stop kept pending for the host. */
   lost?(sid: string, request: StopRequest, hostLost: NonNullable<SessionRecord['hostLost']>, extra?: Partial<SessionRecord>): Promise<SessionRecord | null>
+  /**
+   * The session is stopped, its CLI ended or given up on: what only that process held is kept. Runs
+   * before the asker lets go of the session, on every way a stop settles (a retry, a reconnect).
+   */
+  ended?(sid: string): Promise<void>
   changed(record: SessionRecord): void
   /** Run `fn` after `ms` (tests drive their own clock); returns a cancel. */
   schedule?(fn: () => void, ms: number): () => void
@@ -118,6 +123,11 @@ export class SessionStopCoordinator {
       throw new SessionStopSupersededError(record.hostLost && !record.hostLost.endedAt ? hostLostFenceText(record) : 'Session stop is awaiting host confirmation')
     }
     return record?.stopRequest?.id ?? null
+  }
+
+  /** The newest stop's id, one still waiting for its host included: the fence of a row that stop itself sets aside. */
+  async lastStopId(sid: string): Promise<string | null> {
+    return (await this.deps.get(sid))?.stopRequest?.id ?? null
   }
 
   async dispatch<T>(sid: string, fence: string | null, send: () => Promise<T>): Promise<T> {
@@ -378,7 +388,7 @@ export class SessionStopCoordinator {
             const { log } = await import('../../logging/index.js')
             log.session.info('host lost: its host came back and ended the session', { sessionId: sid, host: updated?.hostLost?.host, noop: reply.noop === true, reason: reply.reason })
           }
-          if (updated) this.deps.changed(updated)
+          if (updated) { await this.deps.ended?.(sid); this.deps.changed(updated) }
           return updated?.stopRequest ?? (await this.deps.get(sid))?.stopRequest ?? request
         }
         const refusal = stopRefusalOf(reply)
@@ -426,7 +436,7 @@ export class SessionStopCoordinator {
     const extra: Partial<SessionRecord> = loss && (loss.state === 'pending' || loss.state === 'queued')
       ? { restartLoss: { ...loss, state: 'skipped', reason: 'stopped while its host could not be reached' } } : {}
     const updated = await this.deps.lost!(sid, pending, hostLost, extra)
-    if (updated) this.deps.changed(updated)
+    if (updated) { await this.deps.ended?.(sid); this.deps.changed(updated) }
     const { log } = await import('../../logging/index.js')
     log.session.warn('host lost: the session is stopped here; its host ends it when it reconnects', { sessionId: sid, taskId: record.taskId, host, why, by })
     return updated?.stopRequest ?? (await this.deps.get(sid))?.stopRequest ?? pending
@@ -519,6 +529,12 @@ export const sessionStops = new SessionStopCoordinator({
     bus.emit(EventNames.SESSION_SEND, { sessionId: sid, message: '', ...(record?.taskId ? { taskId: record.taskId } : {}) }, ['session-runner'], { source: 'stop-refused' })
   },
   connection: stopConnectionOf,
+  // A first message its CLI never read is in no queue row for `park` to set aside.
+  ended: async (sid) => {
+    // Taken from the session here; its store is not waited for, so a disk that refuses holds no stop.
+    const { sessionRunner } = await import('../../providers/claude-code-session.js')
+    void sessionRunner.findSessionByClaudeId(sid)?.keepUnreadStartLine('stopped')
+  },
   changed: (record) => {
     void import('../session-tracker.js').then(({ emitSessionStatusChanged }) => {
       emitSessionStatusChanged(record, {}, ['*'], { source: 'session-stop' })

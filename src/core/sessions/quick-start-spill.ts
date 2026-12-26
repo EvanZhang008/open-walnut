@@ -17,6 +17,29 @@ import { withRepairedFolder } from '../kept-sent-files.js';
  */
 const REMOTE_SPILL_DIR = '/tmp';
 
+/** What the session is given instead of a long message: where its file is, and its first words. */
+function pointerPrompt(filePath: string, message: string): string {
+  const previewLength = 500;
+  const preview = message.length > previewLength ? message.slice(0, previewLength) + '\u2026' : message;
+  return [
+    `User's full context has been saved to: ${filePath}`,
+    `(${message.length.toLocaleString()} chars). Read it with the Read tool first, then proceed with the user's request.`,
+    '',
+    '\u2500\u2500\u2500 HEAD PREVIEW \u2500\u2500\u2500',
+    preview,
+  ].join('\n');
+}
+
+/**
+ * A launch's message whose session never read it, for a later send: its spilled text whole again in
+ * place of the pointer. The file is where the first start wanted it, which a later send does not copy
+ * to the session's host. Text that no longer holds the pointer as written stays as it is.
+ */
+export async function unspill(message: string, filePath: string): Promise<string> {
+  const full = await fsp.readFile(filePath, 'utf-8');
+  return message.split(pointerPrompt(filePath, full)).join(full);
+}
+
 export interface SpillOptions {
   /** The session runs on this machine: keep the file in PASTES_DIR. */
   local?: boolean;
@@ -53,19 +76,8 @@ export async function spillLargePromptToFile(message: string, opts: SpillOptions
   };
   await (opts.local ? withRepairedFolder('pastes', write) : write());
 
-  // Build a pointer prompt with a head preview so Claude has immediate context
-  const previewLength = 500;
-  const preview = message.length > previewLength
-    ? message.slice(0, previewLength) + '\u2026'
-    : message;
-
-  const promptWithPointer = [
-    `User's full context has been saved to: ${filePath}`,
-    `(${message.length.toLocaleString()} chars). Read it with the Read tool first, then proceed with the user's request.`,
-    '',
-    '\u2500\u2500\u2500 HEAD PREVIEW \u2500\u2500\u2500',
-    preview,
-  ].join('\n');
+  // A head preview, so Claude has immediate context
+  const promptWithPointer = pointerPrompt(filePath, message);
 
   return { filePath, promptWithPointer, originalLength: message.length };
 }

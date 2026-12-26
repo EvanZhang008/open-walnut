@@ -233,6 +233,7 @@ export async function releaseAfterTurn(sessionId: string, opts?: { viaEvent?: bo
     // Whoever sent the words sent them: the delivery keeps that provenance, a stand-in's too
     // (send-sent-by.ts releasedRowSource).
     source: releasedRowSource(next),
+    ...(next.sentAs?.endsWait ? { endsWait: true } : {}),
     unpark: true,
   });
   releasedAt.set(sessionId, Date.now());

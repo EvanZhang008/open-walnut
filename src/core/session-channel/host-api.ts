@@ -145,6 +145,8 @@ export interface QueuedLine {
    * released as a task's, as before.
    */
   standIn?: string
+  /** What the row was sent as (QueuedMessage.sentAs), for the same release. */
+  sentAs?: { source: string; endsWait?: true }
   /** The row's place in its line (QueuedMessage.lineAt): a resend on the host keeps the line's order. */
   lineAt?: number
   /**

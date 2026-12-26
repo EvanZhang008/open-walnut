@@ -15,7 +15,8 @@
  * session runs here is written on the row as that control writes it (session-controls.ts,
  * session-stop.ts), never through a stop's own retries, which outlive a test.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-host-start-seed'))
@@ -25,6 +26,9 @@ vi.mock('../../src/providers/cloud-session-link.js', () => ({ CloudSessionLink: 
 import { HOST, TASK, WAIT, gate, host, hostStartSetup, hostStartTeardown, seed, start, startHeld, startOf, storeWorkDone, told } from '../helpers/host-start-harness.js'
 import { hostStartWorkIdle, routeHostJudgedEvent } from '../../src/providers/host-judged-runner.js'
 import { _handOverWaitersForTesting, handOverAnswered, handOverEnded, handOverPending, handStartToHost, takeStartBack } from '../../src/providers/host-handover.js'
+import { spillLargePromptToFile } from '../../src/core/sessions/quick-start-spill.js'
+import { STOP_PARKED_REASON } from '../../src/core/relay-fates.js'
+import { getQueue } from '../../src/core/session-message-queue.js'
 import { getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { changeSessionMode } from '../../src/core/sessions/session-lifecycle.js'
 import { judgeOf } from '../../src/core/sessions/judge-of.js'
@@ -124,6 +128,24 @@ describe('a stop asked while a start on a host is being made ready', () => {
     expect(row.judge).toBeUndefined()
     expect(handOverPending(sid)).toBe(false)
     expect(judgeOf(sid)).not.toBe('host')
+    // Nothing else held the words the start carried: they wait in the chat, with Retry.
+    expect(await getQueue(sid)).toEqual([expect.objectContaining({ message: expect.stringContaining('go'), status: 'parked', parkedReason: STOP_PARKED_REASON })])
+  })
+
+  it('a long first message is kept whole, not as the name of a file a later send would not bring to the host', async () => {
+    const sid = '51000000-0000-4000-8000-0000000000b5'
+    const long = 'all of the long words '.repeat(2_000)
+    const spill = (await spillLargePromptToFile(long))!
+    onTestFinished(() => fs.rm(spill.filePath, { force: true }))
+    await seed(sid, 'default')
+    const h = await startHeldBeforeHandOver(sid, 'default', { message: spill.promptWithPointer, largePromptFile: { localPath: spill.filePath, originalLength: spill.originalLength } })
+    await updateSessionRecord(sid, { stopRequest: stopOf('stop-long', 'confirmed'), ...STOPPED })
+    h.go()
+    await h.going
+    const [row] = await getQueue(sid)
+    expect(row!.status).toBe('parked')
+    expect(row!.message).toContain(long.trim())
+    expect(row!.message).not.toContain(spill.filePath)
   })
 
   it('a stop still waiting for its host when the start begins: nothing is made ready and nothing is sent', async () => {
@@ -135,6 +157,7 @@ describe('a stop asked while a start on a host is being made ready', () => {
     await hostStartWorkIdle()
     expect(prepared).not.toHaveBeenCalled()
     expect(host.starts).toEqual([])
+    expect(await getQueue(sid)).toEqual([expect.objectContaining({ message: expect.stringContaining('go'), status: 'parked' })])
     expect((await getSessionByClaudeId(sid))!.process_status).toBe('stopped')
   })
 

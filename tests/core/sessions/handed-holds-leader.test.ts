@@ -116,7 +116,7 @@ describe('a hold of a host-judged session goes to its host', () => {
     expect(lines[0]).toMatchObject({ sentBy: 'person', held: { reason: AFTER_TURN_REASON } })
     expect(lines[0]).not.toHaveProperty('standIn')
     expect(lines[1]).toMatchObject({ sentBy: 'agent', standIn: 'test-run', held: { reason: AFTER_TURN_REASON } })
-    expect(lines[2]).toMatchObject({ sentBy: 'agent', held: { reason: AFTER_TURN_REASON } })
+    expect(lines[2]).toMatchObject({ sentBy: 'agent', sentAs: { source: 'api-agent' }, held: { reason: AFTER_TURN_REASON } })
     expect(lines[2]).not.toHaveProperty('standIn')
   })
 

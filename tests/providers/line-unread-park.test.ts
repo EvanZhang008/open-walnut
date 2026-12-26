@@ -27,13 +27,14 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-line-unread-park'))
 
 import { WALNUT_HOME } from '../../src/constants.js'
-import { createSessionRecord, _resetSessionTrackerForTesting } from '../../src/core/session-tracker.js'
+import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../src/core/session-tracker.js'
 import { closeDb } from '../../src/core/session-db.js'
 import { closeDb as closeTaskDb } from '../../src/core/task-db.js'
 import { addTasksBulk, _resetForTesting as resetTaskStore } from '../../src/core/task-manager.js'
 import { ClaudeCodeSession, SessionRunner } from '../../src/providers/claude-code-session.js'
 import { enqueueMessage, getQueue, resetCache, unparkMessage } from '../../src/core/session-message-queue.js'
 import { resetLineConsumption } from '../../src/providers/line-consumption.js'
+import { STOP_PARKED_REASON } from '../../src/core/relay-fates.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { endKeptWork } from '../helpers/end-kept-work.js'
 
@@ -143,6 +144,48 @@ afterEach(async () => {
   resetTaskStore()
   _resetSessionTrackerForTesting()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 })
+})
+
+describe('the first message a start carried, in no queue row', () => {
+  const carried = (h: ReturnType<typeof harness>, extra: Record<string, unknown> = {}) =>
+    Object.assign(h.session, { _startLine: { text: 'first words' }, _initSeenThisProcess: false, _processStatus: 'running', ...extra })
+
+  it('is kept with a Retry when the CLI cancels it before its first turn: a Stop while it boots', async () => {
+    const h = harness()
+    carried(h, { _stopByPerson: true })
+    h.lifecycle('10000000-0000-4000-8000-0000000000f1', 'cancelled')
+    await vi.waitFor(async () => expect(await rows()).toEqual([expect.objectContaining({ status: 'parked', parkedReason: STOP_PARKED_REASON })]))
+    // Said once, whatever else ends that process.
+    h.session.reclaimUntakenLines('exit')
+    await sleep(100)
+    expect(await rows()).toHaveLength(1)
+  })
+
+  it('is kept when Walnut ends the session on purpose, saying who did', async () => {
+    const h = harness()
+    carried(h)
+    h.session.markExpectedTeardown('orphan_cleanup')
+    h.session.reclaimUntakenLines('exit')
+    await vi.waitFor(async () => expect((await rows())[0]?.parkedReason).toContain('before Claude Code read this message'))
+  })
+
+  it('waits for the person when their stop is still on its way to the host, whatever ended the start', async () => {
+    const h = harness()
+    carried(h)
+    await updateSessionRecord(SID, { stopRequest: { id: 'stop-1', requestedAt: new Date().toISOString(), state: 'pending' } })
+    h.session.markExpectedTeardown('orphan_cleanup')
+    h.session.reclaimUntakenLines('exit')
+    await vi.waitFor(async () => expect((await rows())[0]?.parkedReason).toBe(STOP_PARKED_REASON))
+  })
+
+  it('is not kept once the CLI has said init: it is in the conversation', async () => {
+    const h = harness()
+    carried(h, { _initSeenThisProcess: true, _stopByPerson: true })
+    h.lifecycle('10000000-0000-4000-8000-0000000000f2', 'cancelled')
+    h.session.reclaimUntakenLines('exit')
+    await sleep(100)
+    expect(await rows()).toEqual([])
+  })
 })
 
 describe('a line in a process that reads nothing and prints nothing', () => {

@@ -93,7 +93,7 @@ export async function queueLinesOnHost(sid: string, lines: readonly QueuedLine[]
         ...(l.id ? { id: l.id, onceById: true } : {}), ...(l.userUuid ? { userUuid: l.userUuid } : {}), ...(l.lineUuid ? { lineUuid: l.lineUuid } : {}),
         ...(l.lineUuid && typeof l.lineAt === 'number' ? { lineAt: l.lineAt } : {}),
         ...(l.closesPrompt ? { closesPrompt: true } : {}), ...(l.sentBy ? { sentBy: l.sentBy } : {}),
-        ...(l.standIn ? { standIn: l.standIn } : {}),
+        ...(l.standIn ? { standIn: l.standIn } : {}), ...(l.sentAs ? { sentAs: l.sentAs } : {}),
         ...held,
       })
       if (l.id && !had.has(l.id)) added.push(l.id)

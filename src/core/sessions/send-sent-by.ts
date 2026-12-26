@@ -150,16 +150,18 @@ export function resendSource(person: boolean, session = false): string {
  * The source a row held for later goes out with when Walnut itself releases it (a message lined up
  * for after the running turn, queue-after-turn.ts), read from the row because its request ended long
  * ago: a stand-in's row (QueuedMessage.standIn) as that stand-in's own source, the person's own row
- * as the phone's send, any other row as a task's. A stand-in's row is never `api-agent`: that one is
+ * as the phone's send, any other row as the source it was sent with (QueuedMessage.sentAs), so a
+ * hold changes nothing about it: a notice of Walnut's own reopens no finished task held or not. A row
+ * of an older version names none and goes as a task's. A stand-in's row is never `api-agent`: that one is
  * a task's send, which reopens a finished task (phase.ts REOPENING_SEND_SOURCES), and a check's
  * script or window must not (2026-12-25: its held row was released as `api-agent`). A row that names
  * a stand-in is never the person's, whatever else it says.
  */
-export function releasedRowSource(row: { sentBy?: 'person' | 'agent'; standIn?: string }): string {
+export function releasedRowSource(row: { sentBy?: 'person' | 'agent'; standIn?: string; sentAs?: { source: string } }): string {
   const standIn = standInSourceOf(row.standIn);
   if (standIn) return standIn;
   if (row.sentBy === 'person') return 'mobile';
-  return 'api-agent';
+  return row.sentAs?.source ?? 'api-agent';
 }
 
 /** The name a request that is not the person's goes by: its stand-in's, else what the CLI says of itself. */

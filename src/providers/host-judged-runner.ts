@@ -248,9 +248,11 @@ export async function startOnJudgingHost<T extends StartData>(
   const seeded = (data as { preassignedSessionId?: unknown }).preassignedSessionId
   const seededId = typeof seeded === 'string' && seeded ? seeded : null
   const seed = seededId ? await seedAsStartBegins(seededId) : null
+  // What a stop before the hand-over sets aside: nothing else holds the start's words.
+  const firstLine = data.message ? { text: data.message, ...(data.largePromptFile ? { spill: data.largePromptFile.localPath } : {}) } : undefined
   // A start of a new conversation, which continues no other session's transcript.
   const fresh = !(data as { forkedFromSessionId?: unknown }).forkedFromSessionId && !(data as { resumeFile?: unknown }).resumeFile
-  if (seed === 'stopped') return seedStoppedBeforeHandOver(seededId!, host, data.taskId, fresh)
+  if (seed === 'stopped') return seedStoppedBeforeHandOver(seededId!, host, data.taskId, fresh, firstLine)
   // Its folder made ready here first, as a spawn here would (a released workspace made again): the
   // host's service cannot. Still gone: the start fails as the spawn's folder check fails it.
   const folder = await prepareFolderForHost(null, { taskId: data.taskId, cwd: data.cwd, host: asked })
@@ -269,8 +271,6 @@ export async function startOnJudgingHost<T extends StartData>(
   if (largePromptFile) {
     payload.largePrompt = await forHost(await fsp.readFile(largePromptFile.localPath, 'utf8'))
     payload.largePromptPath = largePromptFile.localPath
-    // This server's copy is read: nothing here reads it again.
-    await fsp.rm(largePromptFile.localPath, { force: true }).catch(() => {})
   }
   if (data.message) payload.message = await forHost(data.message)
   payload.startBundle = await startBundle(data, read)
@@ -286,7 +286,10 @@ export async function startOnJudgingHost<T extends StartData>(
   const handed = seededId && seed
     ? await handSeedUnlessStopped(seededId, seed, () => handStartToHost(seededId, host, 'start', { taskId: data.taskId }))
     : false
-  if (handed === 'stopped') return seedStoppedBeforeHandOver(seededId!, host, data.taskId, fresh)
+  if (handed === 'stopped') return seedStoppedBeforeHandOver(seededId!, host, data.taskId, fresh, firstLine)
+  // This server's copy of a spilled message is read and its text goes with the start: nothing here
+  // reads it again. (A start stopped above has it copied with the message it sets aside.)
+  if (largePromptFile) await fsp.rm(largePromptFile.localPath, { force: true }).catch(() => {})
   const handId = seededId ? hands.handIdOf(host, seededId) : await hands.handStart(host, null, { taskId: data.taskId }).catch((err: unknown) => {
     log.session.warn('host start: the hand of this start was not kept; its born row is refused until its answer names it', { host, error: err instanceof Error ? err.message : String(err) })
     return ''

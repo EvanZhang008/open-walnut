@@ -40,7 +40,7 @@ async function endTurn(sid: string): Promise<void> {
   running.delete(sid);
   if (await getSessionByClaudeId(sid)) await updateSessionRecord(sid, { process_status: 'idle' });
 }
-let sends: Array<{ sessionId: string; interrupt?: boolean; source: string }> = [];
+let sends: Array<{ sessionId: string; interrupt?: boolean; endsWait?: boolean; source: string }> = [];
 
 beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
@@ -51,8 +51,8 @@ beforeEach(async () => {
   vi.spyOn(sessionRunner, 'isTurnRunning').mockImplementation((sid: string) => running.has(sid));
   bus.subscribe('test-after-turn-sends', (e) => {
     if (e.name !== EventNames.SESSION_SEND) return;
-    const d = e.data as { sessionId: string; interrupt?: boolean };
-    sends.push({ sessionId: d.sessionId, interrupt: d.interrupt, source: e.source });
+    const d = e.data as { sessionId: string; interrupt?: boolean; endsWait?: boolean };
+    sends.push({ sessionId: d.sessionId, interrupt: d.interrupt, ...(d.endsWait ? { endsWait: true } : {}), source: e.source });
   }, { global: true, interest: [EventNames.SESSION_SEND] });
 });
 
@@ -295,11 +295,44 @@ describe('a released row goes out as whoever sent it', () => {
     expect(sendSourceReopensTerminal('api-agent')).toBe(true);
   });
 
+  // 2026-12-26: every held row that was not the person's was released as `api-agent`, so a notice of
+  // Walnut's own that waited for the turn's end put a finished task back to work, and one sent at
+  // once did not. A hold changes nothing about a send: each source reads the same held or not.
+  it.each(['walnut-notify', 'thread-recheck', 'card-check', 'organize-stale', 'thread-snooze-wake', 'routine-trigger', 'hook:turn-end', 'peer', 'api-agent'])(
+    'a row sent as %s is released as that, and reopens a finished task only where its send would', async (source) => {
+      const sid = `w-own-${source}`;
+      running.add(sid);
+      const row = await hold(sid, 'Two answers wait on this page.', { source });
+      expect(row).toMatchObject({ status: 'parked', parkedReason: AFTER_TURN_REASON, sentBy: 'agent' });
+      running.delete(sid);
+      expect(await releaseAfterTurn(sid, { viaEvent: true })).toBe('released');
+      expect(sends).toEqual([{ sessionId: sid, source }]);
+      expect(sendSourceReopensTerminal(sends[0]!.source)).toBe(source === 'peer' || source === 'api-agent');
+    });
+
+  it('a held reply still ends the wait of the task that asked: its release says so, as its send did', async () => {
+    running.add('w-reply-wait');
+    await hold('w-reply-wait', 'The answer you asked for.', { source: 'walnut-notify', endsWait: true });
+    running.delete('w-reply-wait');
+    expect(await releaseAfterTurn('w-reply-wait', { viaEvent: true })).toBe('released');
+    expect(sends).toEqual([{ sessionId: 'w-reply-wait', source: 'walnut-notify', endsWait: true }]);
+  });
+
+  it('a notice someone rewrote carries their words: it is released as a task\'s row', async () => {
+    running.add('w-reworded');
+    const row = await hold('w-reworded', 'Two answers wait.', { source: 'walnut-notify' });
+    expect(await editMessage('w-reworded', row.id, 'Please redo the second page')).toBe(true);
+    running.delete('w-reworded');
+    expect(await releaseAfterTurn('w-reworded', { viaEvent: true })).toBe('released');
+    expect(sends.map((s) => s.source)).toEqual(['api-agent']);
+  });
+
   it('the person\'s own row still goes as the phone\'s send, and names no stand-in', async () => {
     running.add('w-his');
     const row = await hold('w-his', 'then ship it');
     expect(row).toMatchObject({ sentBy: 'person' });
     expect(row).not.toHaveProperty('standIn');
+    expect(row).not.toHaveProperty('sentAs');
     // Byte for byte the row an older version wrote: no new key on disk.
     expect(JSON.parse(await fsp.readFile(SESSION_QUEUE_FILE, 'utf8')).queues['w-his'][0]).not.toHaveProperty('standIn');
     running.delete('w-his');
@@ -312,13 +345,13 @@ describe('a released row goes out as whoever sent it', () => {
     // rides in `standIn`, since no request's scope is open any more. A name that is no stand-in's is not kept.
     const cases: Array<[string, string | undefined, string]> = [
       ['w-reply-run', 'test-run', 'test-run'], ['w-reply-window', 'browser-automation', 'browser-automation'],
-      ['w-reply-task', undefined, 'api-agent'], ['w-reply-other', 'mobile', 'api-agent'],
+      ['w-reply-task', undefined, 'agent'], ['w-reply-other', 'mobile', 'agent'],
     ];
     for (const [sid, standIn, source] of cases) {
       running.add(sid);
       const row = await hold(sid, 'A reply written on a thread', { source: 'agent', ...(standIn ? { standIn } : {}) });
       expect(row, sid).toMatchObject({ status: 'parked', parkedReason: AFTER_TURN_REASON });
-      expect((row as { standIn?: string }).standIn, sid).toBe(source === 'api-agent' ? undefined : source);
+      expect((row as { standIn?: string }).standIn, sid).toBe(source === 'agent' ? undefined : source);
       running.delete(sid);
       expect(await releaseAfterTurn(sid, { viaEvent: true }), sid).toBe('released');
     }
@@ -362,7 +395,7 @@ describe('a released row goes out as whoever sent it', () => {
     expect(await editMessage('w-cold-plain', plain.id, 'A note, reworded')).toBe(true);
     expect((await getQueue('w-cold-plain'))[0].coldSend).toEqual({ source: 'peer' });
 
-    expect(sends).toEqual([{ sessionId: 'w-cold', source: 'test-run' }, { sessionId: 'w-cold-again', source: 'api-agent' }]);
+    expect(sends).toEqual([{ sessionId: 'w-cold', source: 'test-run', endsWait: true }, { sessionId: 'w-cold-again', source: 'api-agent', endsWait: true }]);
     expect([sendSourceReopensTerminal('peer'), sendSourceReopensTerminal('test-run')]).toEqual([true, false]);
   });
 

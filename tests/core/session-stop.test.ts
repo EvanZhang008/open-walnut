@@ -137,6 +137,8 @@ function makeHarness(records: SessionRecord[]) {
     return conns.get(host) ?? null
   })
 
+  const ended = vi.fn(async (_sid: string) => {})
+
   const changed = vi.fn((record: SessionRecord) => {
     log.push(`changed:${record.claudeSessionId}:${record.stopRequest?.state}:${record.process_status}`)
   })
@@ -149,10 +151,10 @@ function makeHarness(records: SessionRecord[]) {
     return () => { entry.cancelled = true }
   }
 
-  const deps: SessionStopDeps = { get, save, confirm, pending, park, connection, changed, schedule }
+  const deps: SessionStopDeps = { get, save, confirm, pending, park, connection, ended, changed, schedule }
   return {
     deps, log, store, scheduled,
-    get, save, confirm, pending, park, connection, changed,
+    get, save, confirm, pending, park, connection, ended, changed,
     build: () => new SessionStopCoordinator(deps),
     read: (sid: string): SessionRecord => clone(store.get(sid)!),
     setConnection: (host: string, conn: SessionStopConnection | null) => { conns.set(host, conn) },
@@ -747,6 +749,22 @@ describe('SessionStopCoordinator retries a stop the host did not confirm', () =>
     expect(h.scheduled[0]!.ms).toBe(60_000)
     h.scheduled[0]!.fn()
     await vi.waitFor(() => expect(h.read('s1').stopRequest?.state).toBe('failed'))
+  })
+
+  it('what only the ended CLI held is kept once the stop is settled, whichever try settled it, and never before', async () => {
+    const h = makeHarness([makeRecord('s1'), makeRecord('s2')])
+    const conn = replying([{ ok: false, error: 'stop: process liveness is unknown; refusing to signal' }, { ok: true, stopped: true }])
+    h.setConnection('devbox', conn)
+    await h.build().request('s1')
+    expect(h.ended).not.toHaveBeenCalled()
+    h.scheduled[0]!.fn()
+    await vi.waitFor(() => expect(h.read('s1').stopRequest?.state).toBe('confirmed'))
+    await vi.waitFor(() => expect(h.ended.mock.calls).toEqual([['s1']]))
+    // A host given up on settles it here too.
+    h.setConnection('devbox', null)
+    const c = new SessionStopCoordinator({ ...h.deps, probe: async () => ({ reachable: false, error: 'no route' }) as never, lost: async (sid, request) => h.deps.save(sid, { stopRequest: request }) })
+    await c.request('s2')
+    expect(h.ended.mock.calls).toEqual([['s1'], ['s2']])
   })
 
   it('a stop confirmed another way ends its retries without another send', async () => {

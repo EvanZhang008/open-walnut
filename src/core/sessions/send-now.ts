@@ -76,6 +76,8 @@ export async function sendQueuedNow(input: {
   messageId: string; sessionId?: string; taskId?: string; message?: string; source: string; unpark?: boolean;
   /** Stop the running turn first, so the row goes out in a fresh one (a person's "Send now" while the session works). */
   interrupt?: boolean;
+  /** The send ends its task's wait (a hold's release of a reply: QueuedMessage.sentAs). */
+  endsWait?: boolean;
 }): Promise<SendNowResult> {
   const row = await findQueuedMessage(input.messageId);
   if (!row && input.sessionId) {
@@ -108,7 +110,7 @@ export async function sendQueuedNow(input: {
   // pending. No SESSION_MESSAGE_QUEUED: the row already exists under this id.
   bus.emit(EventNames.SESSION_SEND, {
     sessionId: row.sessionId, taskId: input.taskId, message: input.message || row.message,
-    ...(input.interrupt ? { interrupt: true } : {}),
+    ...(input.interrupt ? { interrupt: true } : {}), ...(input.endsWait ? { endsWait: true } : {}),
   }, ['session-runner'], { source: input.source });
   return { sent: true, sessionId: row.sessionId };
 }

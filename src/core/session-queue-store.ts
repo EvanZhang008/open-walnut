@@ -136,6 +136,14 @@ export interface QueuedMessage {
    */
   standIn?: StandInSource;
   /**
+   * The send's own source and whether it ends its task's wait, on a row that is neither the person's nor a
+   * stand-in's: a hold's release sends it as exactly that (send-sent-by.ts releasedRowSource,
+   * queue-after-turn.ts). A notice of Walnut's own reopens no finished task, so neither may its
+   * release (2026-12-26: `api-agent`, a task's, stood for every such row). Crosses between a leader and
+   * a host with the row. Absent on every other row and on rows of older versions.
+   */
+  sentAs?: { source: string; endsWait?: true };
+  /**
    * A person's send: the recordings dictated into it and the composer's own text (stt/dictation-ids.ts),
    * kept with the row so every later event of it names them (Voice Accuracy pairs them exactly).
    * Absent on every other row and on rows of older versions.

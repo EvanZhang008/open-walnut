@@ -26,6 +26,7 @@
 import { log } from '../logging/index.js'
 import { sessionPort } from '../core/sessions/session-port.js'
 import { endedByPerson } from '../core/sessions/ended-since.js'
+import { STOP_PARKED_REASON } from '../core/relay-fates.js'
 import { dropModelHeldForSpawn } from '../core/sessions/model-held-for-spawn.js'
 import { START_NOT_SENT, type SessionEffort, type SessionRecord } from '../core/types.js'
 
@@ -100,8 +101,11 @@ export async function pickedSinceStartBegan(sid: string, seed: SeedAtStart): Pro
  * so no conversation exists: the row is marked as a start this server stopped before its CLI ran
  * is (SessionRecord.startRefused, claude-code-session.ts), and the session's next message starts
  * it under the same id, never a resume of a transcript nobody wrote.
+ *
+ * `line`: the start's first message (and the file a long one names). Nothing else holds it, so it waits in the chat with Retry
+ * (stopped-start-line.ts), before the caller hears the start is over.
  */
-export async function seedStoppedBeforeHandOver(sid: string, host: string, taskId: string | undefined, fresh: boolean): Promise<{ claudeSessionId: string; title: string }> {
+export async function seedStoppedBeforeHandOver(sid: string, host: string, taskId: string | undefined, fresh: boolean, line?: { text: string; spill?: string }): Promise<{ claudeSessionId: string; title: string }> {
   log.session.info('host start: stopped before it was handed to its host; the start was not sent', { sessionId: sid, host, taskId, fresh })
   try {
     const tracker = await sessionPort().records.loadTracker()
@@ -120,6 +124,10 @@ export async function seedStoppedBeforeHandOver(sid: string, host: string, taskI
     log.session.warn('host start: the row of a start stopped before its hand-over was not written; the stop\'s own confirmation writes it', {
       sessionId: sid, host, error: err instanceof Error ? err.message : String(err),
     })
+  }
+  if (line) {
+    const { keepStoppedStartLine } = await import('../core/sessions/stopped-start-line.js')
+    await keepStoppedStartLine(sid, line, STOP_PARKED_REASON)
   }
   return { claudeSessionId: sid, title: '' }
 }

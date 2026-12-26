@@ -938,7 +938,7 @@ function reportDelivered(sessionId: string, rowIds: string[], turnGen: number | 
  * delivered again. `parked`: the rows were parked (Retry / Discard), `waitsFor` the agent's
  * readiness kind they wait on (sent by themselves once it can run): the panel offers the fix in place.
  */
-function reportBatchFailed(sessionId: string, rowIds: string[], error: string, parked?: { waitsFor?: string }): void {
+export function reportBatchFailed(sessionId: string, rowIds: string[], error: string, parked?: { waitsFor?: string }): void {
   markUnconfirmed(sessionId, rowIds)
   bus.emit(EventNames.SESSION_BATCH_FAILED, {
     sessionId, messageIds: rowIds, error,
@@ -1038,6 +1038,9 @@ export function lineTornDownReason(reason: string | undefined): string {
   return `Not answered: Walnut ended this session (${reason || 'teardown'}) after Claude Code read this message and before it answered. `
     + 'Retry sends it again.'
 }
+/** The same for a start's message Claude Code had not read yet. */
+const lineUnreadTornDownReason = (reason: string | undefined): string =>
+  `Not delivered: Walnut ended this session (${reason || 'teardown'}) before Claude Code read this message. Retry sends it again.`
 const LIVENESS_INTERVAL_MS = 3000
 /**
  * How long a resume's spawn waits for the restored cost state before it starts
@@ -4078,6 +4081,7 @@ export class ClaudeCodeSession {
     this._spawnFirstLine = message && !onSpawnSettled && !forkSession && !spillFile && !opts?.markers?.length
       ? { text: message, ...(opts?.uuid ? { uuid: opts.uuid } : {}) }
       : null
+    this._startLine = message && !onSpawnSettled ? { text: message, ...(spillFile ? { spill: spillFile.localPath } : {}) } : null
     this._spawnedAtMs = Date.now()
     this._switchedFrom = undefined
     this._modeEchoed = undefined
@@ -4611,7 +4615,8 @@ export class ClaudeCodeSession {
       // A copy that may not be made (assertCopySource: an untouched fork forked again): a rule's
       // answer before anything was spawned, never a fault and nothing a recovery could send again.
       const copyRefused = err instanceof CopyRefusedError
-      const startRecovering = this.offerFailedStart(err, !onSpawnSettled && !folderGone && !runtimeMissing && !copyRefused)
+      const quietRefusal = folderGone || runtimeMissing || copyRefused
+      const startRecovering = this.offerFailedStart(err, !onSpawnSettled && !quietRefusal)
       // A fresh start that never reached its host ran no CLI, so no conversation exists under its
       // id: the mark makes its next delivery start it under the same id, wherever that delivery
       // runs (here, or on the host a resume is handed to, which reads this row and may not be able
@@ -4638,7 +4643,10 @@ export class ClaudeCodeSession {
       }
       // A missing Claude Code is a setup step, not a Walnut fault: the session's own row and
       // the setup banner say it (no "Couldn't start a session" card on top).
-      const quiet = (folderGone && !!onSpawnSettled) || startRecovering || runtimeMissing || copyRefused
+      // Stopped before it was spawned: the person's own doing, and its message waits in the chat.
+      const stoppedFirst = isSessionStopSuperseded(err) || (!!this._startLine && this._stopByPerson && neverSent && !quietRefusal)
+      if (stoppedFirst) void this.keepUnreadStartLine('stopped')
+      const quiet = (folderGone && !!onSpawnSettled) || startRecovering || runtimeMissing || copyRefused || stoppedFirst
       log.session[quiet ? 'warn' : 'error']('transport start failed', {
         taskId: this.taskId, host: host ?? 'local', cwd, isRemote: !!sshTarget,
         error: err instanceof Error ? err.message : String(err),
@@ -4725,7 +4733,9 @@ export class ClaudeCodeSession {
                 ['main-ai', 'session-runner'], { source: 'session-runner' })
             })
           } else {
-            bus.emit(EventNames.SESSION_ERROR, startError, ['main-ai', 'session-runner'], { source: 'session-runner' })
+            // A stopped start failed at nothing: no turn's error, only a message that waits.
+            bus.emit(EventNames.SESSION_ERROR, { ...startError, ...(stoppedFirst ? { errorKind: 'delivery_failed' as const, parked: true, saidOnMessage: true } : {}) },
+              ['main-ai', 'session-runner'], { source: 'session-runner' })
           }
         } else if ((err instanceof SessionHeldElsewhereError || folderGone || copyRefused) && this._transport === transport) {
           // The host refused the spawn: another process runs this session there, or
@@ -6262,8 +6272,11 @@ export class ClaudeCodeSession {
   get stopEpoch(): number { return this._stopEpoch }
   private _stopEpoch = 0
 
+  /** `afterSpawn`: a person's Stop, which waits for a start on its way; else it makes room for another message. */
   interrupt(afterSpawn = false): Promise<void> {
+    if (afterSpawn) this._stopByPerson = true
     if (this._interruptPromise) return this._interruptPromise
+    this._stopByPerson = afterSpawn
     this._stopEpoch++
     const pending = (async () => {
       if (afterSpawn) await this.awaitSpawn()
@@ -6819,6 +6832,11 @@ export class ClaudeCodeSession {
 
   /** The first line a fresh start carried inside its `start` (no queue row holds it), and its uuid. */
   private _spawnFirstLine: { text: string; uuid?: string } | null = null
+  /** The same words for a stop, of a fork and a spilled prompt too (a person's Retry may repeat those):
+   *  until this process says init, nothing else holds them (keepUnreadStartLine). */
+  private _startLine: { text: string; spill?: string } | null = null
+  /** The interrupt under way is a person's Stop, not one that makes room for another message. */
+  private _stopByPerson = false
   /** When this process was spawned (ms): the window a dead snapshot may still wait for its offer. */
   private _modeWasNamed = false
   private _spawnedAtMs = 0
@@ -6976,6 +6994,8 @@ export class ClaudeCodeSession {
     if (!sid) return false
     if (this._startDeathOffered) return true
     if (this._startDeathAsked || this._initSeenThisProcess || this._expectedTeardown) return false
+    // A person's Stop is on it: they start it again, never recovery (its message: keepUnreadStartLine).
+    if (this._startLine && this._stopByPerson) return false
     const rows = this._resumeLineHold
     if (rows && this.resumeLineStarted(rows)) return false
     if (!rows?.length && !this._spawnFirstLine) return false
@@ -7007,6 +7027,34 @@ export class ClaudeCodeSession {
       })
     }
     return true
+  }
+
+  /**
+   * This start is over before its CLI said init: the message it carried is set aside in the chat with
+   * Retry (core/sessions/stopped-start-line.ts). `how`: a stop settled, the CLI dropped the line, or
+   * its process ended. Once per start; one restart recovery took on is a queue row already.
+   */
+  async keepUnreadStartLine(how: 'stopped' | 'cancelled' | 'ended'): Promise<void> {
+    const line = this._startLine
+    const sid = this.claudeSessionId
+    if (!line || !sid || this._initSeenThisProcess || this._startDeathOffered) return
+    const byPerson = how === 'stopped' || this._stopByPerson || (this._expectedTeardown && USER_TEARDOWNS.has(this._teardownReason ?? ''))
+    if (how === 'ended' && !byPerson && !this._expectedTeardown) return
+    const reason = byPerson ? STOP_PARKED_REASON : how === 'cancelled' ? CANCELLED_UNRUN_REASON : lineUnreadTornDownReason(this._teardownReason)
+    this._startLine = null
+    this._spawnFirstLine = null
+    const cwd = this._cwd
+    const host = spawnReadHost(this._host)
+    await keepStoreWork((async () => {
+      const { keepStoppedStartLine } = await import('../core/sessions/stopped-start-line.js')
+      const kept = await keepStoppedStartLine(sid, line, reason, cwd
+        ? async () => {
+          const found = await new DaemonFileReader(host).probeSessionPath(sid, cwd, 10_000)
+          return found === undefined ? undefined : found !== null
+        } : undefined)
+      // Not stored: still this start's, for the next of its endings to keep.
+      if (!kept) this._startLine ??= line
+    })())
   }
 
   /** Hold `rows` until this process reads them. False when it already did (remove them now). */
@@ -7127,6 +7175,7 @@ export class ClaudeCodeSession {
     this._processEnded = true
     this._provisionalLines.clear()
     this._personLineWait.dispose()
+    void this.keepUnreadStartLine('ended')
     this.parkUnreadResumeLine(RESUME_LINE_SETTLE_MS)
     const sid = this.claudeSessionId
     if (!sid) return
@@ -7816,6 +7865,7 @@ export class ClaudeCodeSession {
     for (const [uuid, scope] of tentative.scopes) {
       if (!this._pendingCancellations.has(uuid)) this._pendingCancellations.set(uuid, scope)
     }
+    void this.keepUnreadStartLine('cancelled')
     this._active = false
     this._processStatus = 'stopped'
     this._activity = undefined
@@ -11421,7 +11471,12 @@ export class ClaudeCodeSession {
           break
         }
         this._lostLines.delete(lc.command_uuid)
-        if (lc.state === 'cancelled') { this.returnCancelledLines([lc.command_uuid]); break }
+        if (lc.state === 'cancelled') {
+          // Before its init, so before any turn: the start's own line is one of those it dropped.
+          if (!this._isHistoryLine()) void this.keepUnreadStartLine('cancelled')
+          this.returnCancelledLines([lc.command_uuid])
+          break
+        }
         if (lc.state === 'started' && this.claudeSessionId && !this._isHistoryLine()) {
           // Where the model got the line: the chat places the message here. A replayed
           // frame is history: its marker would land at the tail of today's stream.

@@ -92,6 +92,7 @@ const ALLOWED_AWAITS: Record<string, string> = {
   'enqueueMessage': 'this file: the local queue store write',
   'validateInboxMessageBoundary': 'item-execution.ts: local inbox store (inbox item sends only)',
   'sessionStops.fence': 'session-stop.ts: the stop request on the local session record',
+  'sessionStops.lastStopId': 'session-stop.ts: the same local record, for a row a stop sets aside',
   'settledLineUuid': 'session-queue-lines.ts: local queue store',
   'mutateStore': 'session-queue-store.ts: the local queue file under its lock',
   'storeRow': 'this file: the enqueue\'s write of the local queue file, its retries, and the local spool',

@@ -94,6 +94,11 @@ describe('a host hands back the held lines of sessions its leader took back', ()
     ])
   })
 
+  it('and a notice of Walnut\'s own is handed back with the send it was', async () => {
+    await enqueueMessage(TAKEN, 'Two answers wait.', { id: 'qm-note-1', onceById: true, heldReason: AFTER_TURN_REASON, sentBy: 'agent', sentAs: { source: 'walnut-notify' } })
+    expect((await heldLinesForLeader())[0]!.lines).toEqual([expect.objectContaining({ id: 'qm-note-1', sentAs: { source: 'walnut-notify' } })])
+  })
+
   it('a line held for a cold session\'s next wake is handed back the same way, with its send', async () => {
     await enqueueMessage(TAKEN, 'when it wakes', { id: 'qm-cold-1', onceById: true, heldReason: COLD_HOLD_REASON, coldSend: { source: 'api-agent' }, sentBy: 'agent' })
     expect(await heldLinesForLeader()).toEqual([

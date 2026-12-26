@@ -148,6 +148,8 @@ export async function enqueueMessage(
     lineAt?: number; closesPrompt?: boolean; sentBy?: 'person' | 'agent'; recentText?: string; heldReason?: string;
     /** The stand-in a row had where it was queued first (QueuedMessage.standIn), for a row that crosses between a leader and a host: such a row comes with no source. */
     standIn?: string;
+    /** What a hold's release sends it as (QueuedMessage.sentAs). */
+    sentAs?: QueuedMessage['sentAs'];
     /** A person's send: its dictations (QueuedMessage.dictation). */
     dictation?: SentDictation;
     /** With heldReason: the readiness kind the row waits on (QueuedMessage.waitsFor). */
@@ -172,7 +174,8 @@ export async function enqueueMessage(
     await validateInboxMessageBoundary(sessionId, opts.id);
   }
   const { sessionStops, SessionStopSupersededError } = await import('./sessions/session-stop.js');
-  const stopFence = await sessionStops.fence(sessionId);
+  // A row a stop sets aside is never sent by itself, so that stop need not be confirmed first (stopped-start-line.ts).
+  const stopFence = opts?.heldReason === STOP_PARKED_REASON ? await sessionStops.lastStopId(sessionId) : await sessionStops.fence(sessionId);
   if (opts?.stopFence !== undefined && opts.stopFence !== stopFence) {
     throw new SessionStopSupersededError('Message predates the latest stop; send a new message to continue');
   }
@@ -198,6 +201,7 @@ export async function enqueueMessage(
     ...(opts?.closesPrompt ? { closesPrompt: true as const } : {}),
     ...(opts?.sentBy ? { sentBy: opts.sentBy } : {}),
     ...(standIn ? { standIn } : {}),
+    ...(opts?.sentAs && opts.sentBy === 'agent' && !standIn ? { sentAs: opts.sentAs } : {}),
     ...(opts?.dictation?.ids.length ? { dictation: opts.dictation } : {}),
   };
   // Every row is on disk (synced) before its sender hears "queued" (2026-11-23, the user: a
@@ -636,6 +640,7 @@ export async function sendMessageToSession(
         ...(opts?.lineUuid ? { lineUuid: opts.lineUuid } : {}),
         ...(opts?.closesPrompt || isPersonSendSource(opts?.source) ? { closesPrompt: true } : {}),
         ...(queueSentBy(opts?.source) ? { sentBy: queueSentBy(opts?.source) } : {}),
+        ...(opts?.source ? { sentAs: { source: opts.source, ...(opts.endsWait ? { endsWait: true as const } : {}) } } : {}),
         ...(opts?.dictation && hisWords ? { dictation: opts.dictation } : {}),
         ...(heldForMove || heldForTurn ? { heldReason: heldForMove ?? heldForTurn } : {}),
         ...(heldCold ? { heldReason: heldCold, coldSend: { source: opts?.source ?? 'unknown', ...(opts?.endsWait ? { endsWait: true as const } : {}) } } : {}),
@@ -1106,9 +1111,12 @@ export async function editMessage(
     // cold-hold.ts coldSend.source). A stand-in's edit makes the row its own; anyone else's edit of
     // a stand-in's row takes that mark off, so their words never go out as a test run's.
     if (automated) {
-      msg.sentBy = 'agent'; msg.standIn = automated.source; delete msg.closesPrompt;
+      msg.sentBy = 'agent'; msg.standIn = automated.source; delete msg.closesPrompt; delete msg.sentAs;
       if (msg.coldSend) msg.coldSend = { ...msg.coldSend, source: automated.source };
-    } else if (msg.standIn) {
+    } else {
+      delete msg.sentAs;
+    }
+    if (!automated && msg.standIn) {
       delete msg.standIn;
       if (msg.coldSend && standInSourceOf(msg.coldSend.source)) msg.coldSend = { ...msg.coldSend, source: releasedRowSource(msg) };
     }
