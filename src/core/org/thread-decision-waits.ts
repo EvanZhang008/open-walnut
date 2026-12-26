@@ -6,12 +6,12 @@
  * question of the task's report on the card, the answer beside it could be read by nothing the agent said.
  *
  * What is a decision is said by the status rule alone (thread-status5.ts statusItemsOf). The thread is stored as it was
- * before the task's own question is read onto it (thread-report-ask.ts heldOn), so it is read here as his page reads it. Pure.
+ * before the task's own question is read onto it (held-ask-view.ts heldOn), so it is read here as his page reads it. Pure.
  */
 import { decisionsSaid, inDecision, type DecisionSaid } from './choice-reads.js';
 import { repliedSinceAsk } from './ask-threads.js';
 import { heldAskSeen } from './held-marks.js';
-import { heldOn } from './thread-report-ask.js';
+import { heldOn } from './held-ask-view.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 import type { ThreadReply } from './thread-requests.js';
 import { statusItemsOf, type Status5Thread } from './thread-status5.js';
