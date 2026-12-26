@@ -126,6 +126,12 @@ describe('his Reply on a card whose answer is in no box of its thread any more',
     expect(r.after).toEqual(r.before)
   })
 
+  it('an answer that only ends in those words inside its own last sentences is another answer', async () => {
+    const r = await reply(() => [], (k) => [{ id: `rp-mine${k}`, name: 'A1', text: 'The log is long.\n\nNot yet. Done, all green.', min: 45 }, { id: `rp-new${k}`, name: 'A2', text: NEWER, min: 30 }], 'Done, all green.', 45)
+    expect(r.his.replyTo).toBeUndefined()
+    expect(r.after).toEqual(r.before)
+  })
+
   it('an answer the store cut short is that answer', async () => {
     const whole = `The run is over. ${'Bed after bed is dug and level. '.repeat(400)}`.trim()
     const r = await reply(() => [], (k) => [{ id: `rp-mine${k}`, name: 'A1', text: clipTo(whole, THREAD_REPLY_MAX), min: 45 }, { id: `rp-new${k}`, name: 'A2', text: NEWER, min: 30 }], whole, 45)

@@ -3,6 +3,7 @@
  * that answer on its thread (2026-12-26: the card said "Replied", and the server held the answer unread and counted his sentence
  * as one about nothing, before and after a reload):
  *  - the newest of three answers;
+ *  - the last of two parts one turn said (its Stop hook sent it on), which the thread keeps as one answer: that whole answer;
  *  - one whose thread closed since: his words open it again.
  * After a reload his words stand under that card, which is still greyed. Every shape of a thread: tests/web/chat-reply-stays-read.test.ts.
  * A real mock session writes every reply. Invented garden data.
@@ -34,8 +35,8 @@ test.afterAll(async ({ request }) => {
   if (release) await release(request)
 })
 
-/** A session whose turns wrote `news`, one answer each, on one thread, its chat drawn as cards. */
-async function chatOf(page: Page, title: string, news: readonly string[]) {
+/** A session whose turns (`oneTurn`: whose one turn) wrote `news`, one answer each, on one thread, its chat drawn as cards. */
+async function chatOf(page: Page, title: string, news: readonly string[], oneTurn = false) {
   await page.setViewportSize({ width: 1440, height: 900 })
   const { panel, pane, taskId } = await helperWithThreads(page, made, `${title} ${STAMP}`)
   if (await pane.isVisible()) await panel.getByTestId('session-threads-chip').click()
@@ -50,7 +51,8 @@ async function chatOf(page: Page, title: string, news: readonly string[]) {
     for (const w of words) await expect.poll(async () => !!(await holding(w)), { timeout: 90_000, message: `stored: ${w}` }).toBe(true)
   }
   const gate = async (n: number) => { const f = await gates.make(`${title.replace(/\W/g, '')}${n}`); fs.writeFileSync(f, 'open'); return f }
-  for (const [i, words] of news.entries()) await say(sayDirective(part(i ? (await holding(news[0]!))!.id : '{thread}', i), await gate(i)), [words])
+  if (oneTurn) await say(sayDirective(news.flatMap((_, i) => [...(i ? ['[[next]]'] : []), ...part('{thread}', i)]), await gate(0)).replace('stream-partial-say:', 'stream-partial-saymulti:'), news)
+  else for (const [i, words] of news.entries()) await say(sayDirective(part(i ? (await holding(news[0]!))!.id : '{thread}', i), await gate(i)), [words])
   const id = (await holding(news[0]!))!.id
   const thread = async () => (await threads()).find((t) => t.id === id)!
   /** The words the server says he has not read. */
@@ -60,19 +62,21 @@ async function chatOf(page: Page, title: string, news: readonly string[]) {
   return { card, thread, unread, close }
 }
 
-const CASES: Array<{ name: string; news: readonly string[]; on: number; closed?: true }> = [
+const CASES: Array<{ name: string; news: readonly string[]; on: number; oneTurn?: true; closed?: true }> = [
   { name: 'newest', news: NEWS, on: 2 },
+  { name: 'two parts', news: NEWS.slice(0, 2), on: 1, oneTurn: true },
   { name: 'closed', news: NEWS.slice(0, 1), on: 0, closed: true },
 ]
 
 for (const [width, height] of [[2504, 1363], [390, 844]] as const) for (const k of CASES) test(`${width}, ${k.name}: his Reply reads that answer and no other`, async ({ page }, info) => {
   test.setTimeout(300_000)
   page.setDefaultTimeout(20_000)
-  const c = await chatOf(page, `Gate ${width} ${k.name}`, k.news)
+  const c = await chatOf(page, `Gate ${width} ${k.name}`, k.news, k.oneTurn)
   const words = k.news[k.on]!, card = c.card(words)
   if (k.closed) { await c.close(); await expect.poll(async () => !!(await c.thread())?.closed).toBe(true) }
   await page.setViewportSize({ width, height })
   const before = await c.unread()
+  if (!k.closed) expect(before.filter((x) => x.includes(words)), 'his to read before he replies').toHaveLength(1)
   const key = card.getByTestId('chat-thread-card-reply')
   await key.scrollIntoViewIfNeeded()
   await key.click()

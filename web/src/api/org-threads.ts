@@ -16,6 +16,8 @@ export type OrgThreadState = 'new' | 'working' | 'needs' | 'answered' | 'pending
 
 export interface OrgThreadMessage {
   id: string;
+  /** The names of the replies his words are about, as his send gave them (src/core/org/box-ref.ts `replies`). */
+  reReplies?: string[];
   at: string;
   text: string;
   images?: string[];

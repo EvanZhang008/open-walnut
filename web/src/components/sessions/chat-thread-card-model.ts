@@ -97,19 +97,29 @@ function saysPart(words: string): (text: string) => boolean {
     : text.length < whole.length && text.endsWith(CUT_MARK) && (cuts ??= cutFormsOf(words, HEAD_CHARS)).has(text);
 }
 
+/** Whether `text` is several parts of one turn, a paragraph or more each, the last of them `words`, whole. Pure. */
+function endsWithPart(text: string, words: string): boolean {
+  const parts = text.split(/\n[^\S\n]*\n/u), whole = flat(words);
+  return parts.some((_, i) => i > 0 && drawn(parts.slice(i).join('\n\n')) === whole);
+}
+
 /**
  * The reply of `t` that is the part `words` written at one of `times`, whether or not a box of its card still draws it: any
  * reply the thread keeps, under his messages or its first post, by its words AND its time, never one alone (2026-12-26
- * review: the same words said 40 minutes before, or other words of that moment, are another reply). Several: the nearest. Pure.
+ * review: the same words said 40 minutes before, or other words of that moment, are another reply). Several: the nearest.
+ *
+ * A turn that says two things on one thread draws two cards, and the store keeps both as one reply (core/org/turn-words.ts
+ * joined, the newest part whole at its end). The last card is that reply: he has read down to its end. An earlier one is
+ * none, as there is more of the reply below it (2026-12-26: neither was, and the reply asked him for ever). Pure.
  */
 function replyOfPart(t: OrgThread, words: string, times: readonly (string | undefined)[]): ReplyRef | undefined {
   type Holds = { req?: number; replies?: ThreadReply[] };
   if (!flat(words)) return undefined;
   const says = saysPart(words), at = times.filter((x): x is string => !!x);
   const off = (r: ThreadReply) => Math.min(...at.map((x) => Math.abs(Date.parse(x) - Date.parse(r.at))));
-  const all = [t.opener as Holds | undefined, ...(t.messages as readonly Holds[])].flatMap((m) => (m?.req === undefined ? [] : m.replies ?? []))
-    .filter((r) => r.id && r.kind !== 'ask' && !isOpenerCopy(r) && at.some((x) => sameEnd(x, r.at)) && says(drawn(ownPart(r.text))));
-  const r = all.sort((x, y) => off(x) - off(y))[0];
+  const then = [t.opener as Holds | undefined, ...(t.messages as readonly Holds[])].flatMap((m) => (m?.req === undefined ? [] : m.replies ?? []))
+    .filter((r) => r.id && r.kind !== 'ask' && !isOpenerCopy(r) && at.some((x) => sameEnd(x, r.at))).sort((x, y) => off(x) - off(y));
+  const r = then.find((x) => says(drawn(ownPart(x.text)))) ?? then.find((x) => endsWithPart(ownPart(x.text), words));
   return r && { id: r.id!, at: r.at };
 }
 

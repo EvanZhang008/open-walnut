@@ -32,6 +32,7 @@ import { isLocalWords } from '@/components/org/thread-drawn-now';
 import type { ReplyRef } from '@/components/org/drawn-keys';
 import { boxReplyRef, boxUnread, replyRefBox } from '@/components/org/box-reply-ref';
 import type { ThreadBox } from '@/components/org/thread-follow-up-send';
+import { NO_REPLY } from '../../../../src/core/org/box-ref';
 import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { toldWaits } from '../../../../src/core/org/still-waits';
 
@@ -255,7 +256,9 @@ export function sentRepliesOf(t: OrgThread, row: ReplyRow, cardKey: string, send
     const at = ms(m.at);
     // Naming the reply it answers, it is that card's, never the newest one's by its time.
     const to = row.replies && m.replyTo?.id;
-    const inSpan = typedOnCard(m) && (to ? row.replies!.some((r) => r.id === to) : !!span && at > span.from && at < span.to);
+    // Said on words the thread does not hold as they stand: under no card that is an answer of it.
+    const elsewhere = !to && !!row.replies?.length && !!m.reReplies?.includes(NO_REPLY);
+    const inSpan = typedOnCard(m) && !elsewhere && (to ? row.replies!.some((r) => r.id === to) : !!span && at > span.from && at < span.to);
     // Sent from a card on this page: under that card, whichever span it falls in.
     if (from !== undefined ? from === cardKey : inSpan) out.push({ m, t: on, waits: toldWaits(on, m), undelivered: m.delivery?.state === 'dropped' });
   };
