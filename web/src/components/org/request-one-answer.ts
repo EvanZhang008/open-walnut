@@ -14,7 +14,8 @@ import type { ThreadConversations } from './conversation-status';
 import { withUnreadInView } from './request-unread-in-view';
 import { lastAsked, withHisWords } from './request-reactions';
 import { moreBox, withMoreAnswers } from './request-more-answers';
-import { ownPart, storedAlone, storedOwn, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
+import { ownPart, requestHeads, storedAlone, storedOwn, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
+import { asStored } from './request-stored-words';
 import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -95,16 +96,17 @@ export function oneAnswerOnce<B extends CardBoxes<OrgThreadMessage>>(boxes: B): 
 }
 
 /**
- * A card's boxes as its Requests draw them: each of his messages with the answer of its own, each update in the question it answers, each read question with the
+ * A card's boxes as its Requests draw them: each reply where the thread keeps it (request-stored-words.ts), each of his messages with the answer of its own, each update in the question it answers, each read question with the
  * answer the thread keeps under it, what else it keeps under them, then each answer whole in one place, and what the card asks him to read in view. A read question the node only said "on it" to shows that. His short word on an answer goes last, into the box it is about. In this order: an answer put in after
  * the look for twins stood there a second time, beside the update that said it (2026-12-24, QA on his threads).
  */
-export function requestBoxes(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, conv: ThreadConversations | null = null): CardBoxes<OrgThreadMessage> {
+export function requestBoxes(drawn: CardBoxes<OrgThreadMessage>, t: OrgThread, conv: ThreadConversations | null = null): CardBoxes<OrgThreadMessage> {
+  const { boxes, kept } = asStored(drawn, t);
   const stored = storedOwn(!!boxes.decision);
   const alone = storedAlone(!!boxes.decision, true);
   const said = new Set(boxes.open.map((b) => flat(b.text ?? '')));
   const filled: typeof stored = (m) => { const r = stored(m) ?? alone(m); return r?.atWork && said.has(flat(r.text)) ? undefined : r; };
-  return waitingAsServed(withHisWords(withUnreadInView(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, t, stored), t, { stored, requests: true, news: true }), t, filled), t, stored)), t), t), t), t, conv)), t);
+  return waitingAsServed(withHisWords(withUnreadInView(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, kept, stored, requestHeads(t)), kept, { stored, requests: true, news: true }), kept, filled), kept, stored)), t), t), t), t, conv)), t);
 }
 
 /**

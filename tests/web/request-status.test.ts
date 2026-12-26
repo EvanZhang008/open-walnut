@@ -160,14 +160,14 @@ describe('unread words under a Request', () => {
     } finally { setEachMessageRead(() => true) }
   })
 
-  it('in Time his words with news to read under them are unread, where the answer they had stands at another message of his', () => {
+  it('in Time his words with news to read under them are unread, under the answer they had, though another message of his has a copy of it', () => {
     const last = said('answer', 10, MAY, ['reply', 12])
     const t = thread([
       his('beans', 1, 4, [said('update', 6, 'The bed is dug.', ['legacy', 7]), said('update', 8, WARM), last], { answer: { text: MAY, at: last.at, part: true, readAt: at(11) } }),
       his('peas', 2, 12, [], { answer: { text: MAY, at: last.at, part: true } }),
       his('leeks', 3, 17, [said('update', 19, 'The leeks are in.', ['ack', 20])]),
     ], { state: 'pending' })
-    expect(inTime(t).filter((c) => c.b!.ack).map((c) => [c.b!.kind, c.read, c.his, c.said])).toEqual([['waiting', false, false, at(8)]])
+    expect(inTime(t).filter((c) => c.b!.ack).map((c) => [c.b!.kind, c.read, c.his, c.said])).toEqual([['answer', false, false, at(10)]])
   })
 
   it('news on a thread handed on is Needs you in the List and the Tree, and an item with a key in the Time view', () => {

@@ -20,7 +20,8 @@ import { withUnreadInView } from './request-unread-in-view';
 import { oneAnswerOnce } from './request-one-answer';
 import { withHisWords } from './request-reactions';
 import { everyBoxAck } from './thread-card-ack';
-import { ownPart, storedAlone, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
+import { asStored } from './request-stored-words';
+import { ownPart, requestHeads, storedAlone, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
 import { boxesOfCard, flat, readsWithOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { isLocalWords } from './thread-drawn-now';
 import { filedAs, type SentInPlace } from './sent-in-place';
@@ -83,12 +84,13 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
   const { stored, decides } = facts.decision(t);
   const made = boxesOfCard(stored, cardView(stored, shared, { reply: true }), shared, decides, now);
   const card = facts.everyAck ? everyBoxAck(made) : made;
-  const each = withStoredReplies(withUpdatesUnder(facts.once ? withOwnAnswers(card, t) : card, t, { requests: facts.once, news: facts.once }), t, storedAlone(!!card.decision, facts.once));
+  const { boxes: own, kept } = facts.once ? asStored(card, t) : { boxes: card, kept: t };
+  const each = withStoredReplies(withUpdatesUnder(facts.once ? withOwnAnswers(own, kept, undefined, requestHeads(t)) : own, kept, { requests: facts.once, news: facts.once }), kept, storedAlone(!!card.decision, facts.once));
   // What asks him goes by his acts on each reply, as on the card (request-unread-in-view.ts).
   // His short word on an answer stands in the item of what it is about, as in the List (request-reactions.ts), never as an item of its own.
   // The decision's item says its own words alone: what was said on the way to it is an item of its own while he has it to read.
   const alone = <B extends CardBoxes<OrgThreadMessage>>(b: B): B => (b.decision?.more ? { ...b, decision: { ...b.decision, more: undefined } } : b);
-  const boxes = facts.once ? withHisWords(withUnreadInView(alone(withQuestionAtHome(withDecidedQuestions(decisionApart(oneAnswerOnce(withMoreAnswers(each, t))), t), t)), t, conversationsOf(t))) : each;
+  const boxes = facts.once ? withHisWords(withUnreadInView(alone(withQuestionAtHome(withDecidedQuestions(decisionApart(oneAnswerOnce(withMoreAnswers(each, kept))), t), t)), t, conversationsOf(t))) : each;
   const conv = facts.status ? conversationsOf(t) : null;
   const of = (b: CardBox<OrgThreadMessage>, earlier: boolean): Conversation => {
     // The earlier note its newest words carry is read with them (one Acknowledge for both): the card's update, before it is drawn in a question's item.
