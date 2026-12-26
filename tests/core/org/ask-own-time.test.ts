@@ -94,10 +94,14 @@ describe('words he has not read, under a question that is put otherwise', () => 
     const first = write(write(start(), says(Q, 5), 5), asks(6, ['Washer', 'New hose']), 6)
     const again = write(first, asks(30, ['Washer', 'Tape it'], then), 30)
     expect(open(again).map((r) => [r.kind, r.at, r.options])).toEqual([['ask', at(30), ['Washer', 'Tape it']]])
-    for (const over of [write(again, goesOn, 40), write(again, other(40), 40)]) expect(open(over).map((r) => r.kind)).toEqual(['answer'])
+    // A plain write of the agent leaves the question to him, its words with it (undecided.ts); another question in its place ends it.
+    expect(open(write(again, goesOn, 40)).map((r) => [r.kind, r.undecided])).toEqual([['ask', true]])
+    expect(open(write(again, other(40), 40)).map((r) => r.kind)).toEqual(['answer'])
+    expect(open(write(write(again, goesOn, 40), other(45), 45)).map((r) => r.kind)).toEqual(['answer'])
     // Put a third time, too.
     const third = write(again, asks(35, ['Tape it'], then), 35)
-    expect(open(write(third, goesOn, 40)).map((r) => [r.kind, r.at])).toEqual([['answer', at(35)]])
+    expect(open(write(third, goesOn, 40)).map((r) => [r.kind, r.at])).toEqual([['ask', at(35)]])
+    expect(open(write(third, other(40), 40)).map((r) => [r.kind, r.at])).toEqual([['answer', at(35)]])
   })
 
   it('said to his message first and asked again in the same turn: never hidden, now or after', () => {
@@ -105,7 +109,7 @@ describe('words he has not read, under a question that is put otherwise', () => 
     const answered = write(first, (t) => ({ ...t, messages: t.messages.map((m: Any) => ({ ...m, answer: { text: MORE, at: at(30), sid: 's-1', ...row } })) }), 30, row)
     const again = write(answered, asks(30, ['Washer', 'Tape it'], { reply: MORE, replyAt: at(30), reply_msgId: 'row-30' }), 30, row)
     const newest = (f: Any) => open(f).filter((r) => r.text === MORE).map((r) => [r.kind, r.from])
-    expect([newest(again), newest(write(again, goesOn, 40))]).toEqual([[['ask', 'answer']], [['answer', 'answer']]])
+    expect([newest(again), newest(write(again, goesOn, 40)), newest(write(again, other(40), 40))]).toEqual([[['ask', 'answer']], [['ask', 'answer']], [['answer', 'answer']]])
   })
 
   it('a changed detail under a choice is a new message, the older one keeps what it said; the recommended mark alone is not', () => {

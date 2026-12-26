@@ -53,7 +53,7 @@ describe('the Threads rules stay short', () => {
       for (const words of [
         AGENT_OPENS_TAG_RULE, SAY_ONCE, LINE_FACTS,
         // 2026-12-24: one matter, one card: the other card's void ask is taken back without words, handed work is its task's.
-        'on one card: thread_update adds no words, only ends asks his words void elsewhere; a handed task writes it.',
+        'on one card: thread_update adds no words, only ends asks his words void elsewhere (outdated=why, close_why, new ask; never done); a handed task writes it.',
         `Open each thread's words with ${CARD_OPEN_FORM}, end them with its line (hidden; they draw its card); every line carries latest`,
         '<walnut-card thread="th-..." state="done" latest="..."/>', 'Use only a thread id Walnut gave you.', 'proof\'s path or URL',
         'Never tell him what you did to a thread', 'Write each line bare.', 'state="done" words="<his words, exactly>"',

@@ -43,10 +43,12 @@ Two more rules the user set and every part below serves:
   in three ways: he picks or writes an answer (or closes the card); the agent says it is void and why
   (`close` with `close_why`, or `outdated` on a card that stays open); the agent asks another in its place
   (on the card, or by `supersedes`). What the write stores says so (`undecided` beside `keptOpen` on the
-  question's reply), so a question that left him before stays gone. A merge leaves both cards' questions
+  question's reply), so a question that left him before stays gone. A card closed on its question opens
+  again in one of two ways: as a new hand-over that names its kind (`reopen` with any state and no new result),
+  or with a result in the question's place; it never comes back, nor goes, in silence. A merge leaves both cards' questions
   open; words that name neither end neither. A letter, a Board choice and a report's question end by their
   own item. `src/core/org/undecided.ts`, `src/core/org/undecided-write.ts`;
-  `tests/core/org/decision-stays.test.ts`.
+  `tests/core/org/decision-stays.test.ts`, `tests/e2e/browser/decision-stays.spec.ts`.
 - **A card reads alone**: its title and summary say the result or the question itself, for someone
   who never saw the chat (2026-11-23: "the thread should be readable self contained"), and never
   say his own message back to him ("my words are sometimes messy; summarize it, or just say the matter").
@@ -3238,3 +3240,7 @@ The sentence once ended its reason with "and which card needs him". With those w
 to decide in 22 of 70 runs, against 2 of 60 before: a reason that names him needing something reads as a push to ask.
 The reason is now only that saying a thing twice hides what is new. Another wording that spelled the void ask out
 ("it only ends an ask elsewhere that his words void") wrote the same news on both cards in 7 of 10 runs: not used.
+
+2026-12-26: a done line no longer ends an ask he has not decided, so the sentence names what does, `outdated`,
+`close_why` or a new ask, right after those words, which stand as the trial had them. It is 383 bytes, 384 before:
+that a reply hides the last one is said once now, at its end, for both rules. No trial has run on this wording.

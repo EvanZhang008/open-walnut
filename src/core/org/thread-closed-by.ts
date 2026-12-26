@@ -33,6 +33,8 @@
 // The value from the facts file, the model as types only: the page reads this rule by relative path,
 // and a value import of threads-model.ts would carry the whole server model into its bundle.
 import { HIDDEN_STATES, TELLS } from './threads-model-facts.js';
+import { eachMessageRead } from './reads-nothing.js';
+import { heldOnClose, type AskingThread } from './undecided.js';
 import type { OrgThread } from './thread-types.js';
 import type { ThreadPatch } from './thread-patch-types.js';
 
@@ -119,11 +121,17 @@ const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
  * leave it closed, their words its latest line only, the answer he read kept. The patch to write, or null: not this rule's
  * (another closer, a close, or nothing written on the card). Pure.
  */
-export function closedUpdate(t: Closable & Pick<OrgThread, 'reply' | 'state'>, patch: ThreadPatch): ThreadPatch | null {
+export function closedUpdate(t: Closable & AskingThread & Pick<OrgThread, 'reply' | 'state'>, patch: ThreadPatch): ThreadPatch | null {
   if (!opensForNews(t) || patch.close) return null;
   const reply = typeof patch.reply === 'string' ? patch.reply : undefined;
   const words = reply !== undefined && flat(reply) !== '' && flat(reply) !== flat(t.reply ?? '');
   if (!(patch.reopen || patch.state !== undefined || words || typeof patch.latest === 'string' || patch.ask !== undefined || patch.options !== undefined)) return null;
+  // Closed on a question, a reopen that brings him no answer to read asks it again, whatever state it names: a new hand-over
+  // that names its kind, never a question gone in silence (undecided.ts).
+  if (patch.reopen && eachMessageRead() && (t.state === 'needs' || heldOnClose(t).length > 0) && !(words && (patch.state ?? t.state) === 'answered')) {
+    const { done: _d, ...asks } = patch;
+    return { ...asks, state: 'needs' };
+  }
   // One opened with nothing new for him waits: left `answered`, every answer known, it settles again at that turn's end (thread-settle.ts).
   // Never one closed on its question: opened, it asks him again, a new hand-over that names its kind (threads-model.ts patchHandsToUser).
   if (patch.reopen && !words && patch.state === undefined && t.state !== 'needs') return { ...patch, state: 'pending' };

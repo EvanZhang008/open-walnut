@@ -11,7 +11,8 @@
  * Any other write that would end it, whatever state it gives the card, marks its reply `undecided` and keeps it open
  * (`keptOpen`); such a reply stands whatever is answered after it (thread-requests.ts askStands, standingAsk). The mark is the
  * write's: a question that had left him before this rule stays gone. A letter, a Board choice and the question of a task's
- * report end by their own item, never by this. Pure but for the switch, browser-safe.
+ * report end by their own item, never by this. A close that ended one holds after a reopen too: the agent asks it again as a new
+ * hand-over (thread-closed-by.ts closedUpdate), or it is history; his Undo of his own close alone brings it back. Pure but for the switch, browser-safe.
  */
 import { eachMessageRead } from './reads-nothing.js';
 import { askStands, isPointerThread, standingAsk, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
@@ -33,6 +34,9 @@ export function keptDecisions(t: AskingThread): ThreadReply[] {
   if (t.closed || isPointerThread(t as never)) return [];
   return headsOf(t).flatMap((h) => validReplies(h.replies).filter((r) => standsAlone(r, t) && !(r.acted && !r.options?.length && !r.choices?.length)));
 }
+
+/** The decisions left open on `t` when it was closed, which its close ended: opened again, none of them waits by itself (undecided-write.ts). Pure. */
+export const heldOnClose = (t: AskingThread): ThreadReply[] => (t.closed ? keptDecisions({ ...t, closed: undefined }) : []);
 
 /** `t` asks him a decision of its own now: it is in needs, or one was left open on it. */
 export const asksDecision = (t: AskingThread): boolean => !t.closed && (t.state === 'needs' || keptDecisions(t).length > 0);

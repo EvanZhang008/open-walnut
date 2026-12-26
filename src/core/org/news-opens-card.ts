@@ -19,6 +19,7 @@ import { filedForHim, repliesById } from './news-ends-snooze.js';
 import { opensForNews, reopened } from './thread-closed-by.js';
 import { messageStatus, needsHim5, statusItemsOf, type Status5Thread } from './thread-status5.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
+import { withoutHeld } from './undecided-write.js';
 
 /** Opened here for a message alone, the question the card was closed on is not asked again: only a write that names its kind hands him one (threads-model.ts patchHandsToUser). Pure. */
 const withoutOldAsk = (t: OrgThread): OrgThread => (t.state === 'needs' ? { ...t, state: 'answered' } : t);
@@ -31,7 +32,7 @@ export function withNewsOpening(before: ThreadsFile, after: ThreadsFile, at: str
   if (!shut.length) return after;
   const had = repliesById(before.threads);
   const opened = new Map(shut.flatMap((t) => {
-    const old = was.get(t.id)!, open: OrgThread = t.closed ? withoutOldAsk(reopened(t, at)) : t, filed = new Set(filedForHim(open, old, had, old.closed!.at).filter((r) => r.at > (old.ackedAt ?? '')));
+    const old = was.get(t.id)!, open: OrgThread = t.closed ? withoutOldAsk(reopened(withoutHeld(t, at), at)) : t, filed = new Set(filedForHim(open, old, had, old.closed!.at).filter((r) => r.at > (old.ackedAt ?? '')));
     const his = filed.size > 0 && statusItemsOf(open as unknown as Status5Thread, { boxes: false }).some((x) => !!x.reply && filed.has(x.reply.r) && needsHim5(messageStatus(x.item, now)));
     if (!his) return [];
     const { unread: _u, told: _t, quoted: _q, ...close } = old.closed!;

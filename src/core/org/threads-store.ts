@@ -90,7 +90,7 @@ import type { AskReadMark } from './ask-read-mark.js';
 import { askFaceFor, askFaceIn, faceFlagsNow } from './card-face.js';
 import { mergeFullTold } from './card-full-told.js';
 import { lineWordsCurrentNow } from './thread-words-over.js';
-import { opensForNews } from './thread-closed-by.js';
+import { closedUpdate, opensForNews } from './thread-closed-by.js';
 import { noteTurnMarked, onlyMarksMoved, turnMarkedBy, turnWritingNow, withTurnWrites } from './turn-wrote.js';
 import { THREADS_MARKED } from '../../lib/threads-change.js';
 import { identityChange, type IdentityChange } from './thread-identity-change.js';
@@ -1085,7 +1085,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   let judged: JudgedCard | undefined;
   if (by !== 'human' && !owner) {
     const cur = (await readThreads(taskId)).threads.find((t) => t.id === id);
-    const hands = !!cur && patchHandsToUser(cur, rest);
+    // A reopen of a card closed on its question hands it to him again, whatever state it names (thread-closed-by.ts).
+    const hands = !!cur && patchHandsToUser(cur, closedUpdate(cur, rest) ?? rest);
     if (cur && hands) {
       // Its own refusals first (a missing kind, no buttons, a return with no
       // word on his message): a dry run, before any model is asked.

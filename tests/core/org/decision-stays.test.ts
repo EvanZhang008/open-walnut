@@ -175,6 +175,60 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect((await waits()).decide).toBe(0)
   })
 
+  describe.each([['asked last', false], ['left open by a plain reply', true]] as const)('closed as void with its question %s', (_how, left) => {
+    const WHY = { user_kind: 'user_own', user_kind_why: 'It is his garden.' }, NEWS = 'The lab says a bucket of lime per square metre.'
+    beforeEach(async () => {
+      await ask(); if (left) await node({ state: 'answered', done: true, reply: 'The soil came today.' })
+      await node({ close: 'dropped', close_why: 'The bed was sold.' })
+    })
+
+    it.each<[string, Raw]>([
+      ['as it is', {}], ['snoozed', { state: 'pending' }], ['as work', { state: 'working' }], ['as answered', { state: 'answered' }], ['as done', { state: 'answered', done: true }],
+      ['snoozed, with words that only tell', { state: 'pending', reply: 'I am digging the bed now.' }],
+    ])('opened again %s, it asks him again, so it names its kind: never dropped in silence, nor back by itself', async (_as, patch) => {
+      await expect(node({ reopen: true, ...patch })).rejects.toMatchObject({ code: 'user_kind' })
+      expect((await thread()).closed).toMatchObject({ how: 'dropped' })
+      await node({ reopen: true, ...patch, ask: Q, options: PICKS, ...WHY })
+      expect((await thread()).closed).toBeUndefined()
+      expect(await waits()).toEqual(WAITS)
+      await node({ state: 'answered', done: true, reply: 'The path is swept.' })
+      expect(await waits()).toEqual(WAITS)
+    })
+
+    it('opened by a result of the agent, the old question is over: the result is his to read', async () => {
+      for (const patch of [{ state: 'answered', reply: NEWS }, { reopen: true, state: 'answered', reply: NEWS }]) {
+        await node(patch)
+        expect((await thread()).closed).toBeUndefined()
+        expect(await waits()).toMatchObject({ head: 'read', decide: 0, requests: 0 })
+        await node({ state: 'answered', done: true, reply: 'The path is swept.' })
+        expect((await waits()).decide).toBe(0)
+        await node({ close: 'dropped', close_why: 'The bed was sold.' }).catch(() => {})
+      }
+    })
+
+    it('a follow-up of his opens it and asks nothing of him by itself', async () => {
+      await write('What did the bed sell for?')
+      expect((await thread()).closed).toBeUndefined()
+      expect((await waits()).decide).toBe(0)
+    })
+  })
+
+  it('beside a question of his: the agent\'s decision answers it, a plain reply answers the next one, and each waits only for its own answer', async () => {
+    const owed = async () => (status5Of(await thread() as never, Date.now()).unanswered ?? []).length
+    await write('When do the pots come?')
+    expect(await owed()).toBe(1)
+    await ask()
+    expect([await owed(), (await waits()).decide]).toEqual([0, 1])
+    await node({ state: 'answered', done: true, reply: 'The soil came today.' })
+    expect([await owed(), (await waits()).decide]).toEqual([0, 1])
+    // His next question in another message's box leaves the decision open, and has no answer yet: neither lets the card close.
+    await write('And the soil bags?', { re: tm(1), reReplies: ['A1'] })
+    expect([await owed(), (await waits()).decide]).toEqual([1, 1])
+    await expect(node({ close: 'dropped', close_why: 'The bed was sold.' })).rejects.toThrow('Not closed')
+    await node({ state: 'answered', done: true, reply: 'The bags are stacked by the shed.' })
+    expect([await owed(), (await waits()).decide]).toEqual([0, 1])
+  })
+
   it('chat words of his that the agent files on the card are his answer too', async () => {
     await ask(); await node({ state: 'answered', done: true, reply: 'The soil came today.' })
     await fileThreadMessage(N, { text: 'What does larch cost?', at: new Date().toISOString(), via: 'chat', threadId: ID, sid: SID } as never)

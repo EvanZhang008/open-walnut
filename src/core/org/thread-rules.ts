@@ -122,10 +122,13 @@ const EACH_WORDS = `Open each thread's words with ${CARD_OPEN_FORM}, end them wi
  * was written anew), and "each write is an update" said the opposite. So it names what is worth words, and what is not.
  * Its reason names only what saying a thing twice hides: "and which card needs him" after it made a long watch
  * session ask him to decide in 22 of 70 trial runs, against 2 of 60 (docs/reference/threads.md, "Said once").
+ *
+ * 2026-12-26: a done line no longer ends an ask he has not decided (undecided.ts), so the sentence names what does. It paid
+ * with a second telling of its reason: that a reply hides the last one is said once, at its end, for both.
  */
-export const SAY_ONCE = 'Say a thing once, in your reply, on one card: thread_update adds no words, only ends asks his words void elsewhere; '
-  + 'a handed task writes it. Twice hides what\'s new. '
-  + 'Answers, decisions read alone (what each thing named is, the proof\'s path or URL); words only for a result, answer or decision new to him, by anyone; a step, new time or version: tldr only, as each reply hides the last and is one more to read. ';
+export const SAY_ONCE = 'Say a thing once, in your reply, on one card: thread_update adds no words, only ends asks his words void elsewhere (outdated=why, close_why, new ask; never done); '
+  + 'a handed task writes it. '
+  + 'Answers, decisions read alone (what each thing named is, the proof\'s path or URL); words only for a result, answer or decision new to him, by anyone; a step, new time or version: tldr only, as each reply hides the last. ';
 /**
  * The reply itself is its thread's card, whole (reply-part.ts writes it), so it is written to be read
  * alone; said one way (review round 1, S5): each thread's words between its opening line and its line,
