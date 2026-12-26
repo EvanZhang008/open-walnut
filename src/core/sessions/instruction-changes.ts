@@ -74,4 +74,7 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   // thread-rules.ts REQUEST_RULE: request= with title= and about= took the place of asks=.
   { on: '2026-12-26', meaning: '85ce5b52c2f9', why: 'with no title a Request has no name on his page, and he cannot tell it from the others' },
   { on: '2026-12-26', meaning: '69ea6df77877', why: 'he reads the title alone, long after he wrote' },
+  // thread-rules.ts REQUEST_RULE: the opening of a thing he asked to have done, with its Chinese words.
+  { on: '2026-12-26', meaning: '1e847e035f5e', why: '"You want:" put into Chinese read as his own to do, on a job that was done' },
+  { on: '2026-12-26', wording: ['69ea6df77877', 'df3a2861b69b'] },
 ];

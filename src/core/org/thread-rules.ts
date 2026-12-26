@@ -160,14 +160,15 @@ export const SAID_RULE = SAID_MARK + ' continues="#57"; '
  * sessions run on, invented garden talks: a question asked again named the first one 27 of 27 times, one that
  * builds on an answer 11 of 11, a thanks wrote no question 5 of 5 (2026-12-23). The line opens "You asked:" (2026-12-24,
  * the user, of a line without it: "I want you to be specific, like you asked: xxx, so that I am clear").
+ * The Chinese openings are given: "You want:" was put into Chinese as "what you have to do:", and he read a finished job as his own to do (2026-12-26).
  * request= names the Request its title= is for, so a late result never renames his newest one, and a title= alone stays the
  * thread's. It opens one, and says it better later (2026-12-25, the user: "I want AI when create out a title
  * for the request"; "if the request change a bit u can change the title"); a Request with none is drawn as his words alone.
  * It replaced asks=, which an older prompt still writes (request-words-write.ts).
  */
-export const REQUEST_RULE = 'Head each question of his with one plain line repeating it, opening "You asked:" (a thing to do: "You want:") so he sees it is his, its answers under it; and title his newest there: '
-  + 'request="new" title="<what is wanted, in few words>" about="<what and why, one line>"; one that no longer fits: request="#57" title="...". All in his reply language: long after, he reads the title alone and his own words no longer tell him what he asked, so never copy them, nor write "he". '
-  + 'same="#57" too if it asks #57 again, follows="#57" if it builds on your answer to #57 (same="" or follows="" undoes). ';
+export const REQUEST_RULE = 'Head each question of his with a plain line repeating it, opening "You asked:" or "You asked me to:" (Chinese "\u4f60\u95ee\uff1a", "\u4f60\u8ba9\u6211\u505a\u7684\uff1a"), else it reads as his to do; its answers under it; and title his newest there: '
+  + 'request="new" title="<what is wanted, in few words>" about="<what and why, one line>"; one that no longer fits: request="#57" title="...". In his reply language, never his own words nor "he": long after, he reads the title alone, and they no longer say what he asked. '
+  + 'same="#57" too if it asks #57 again, follows="#57" if it builds on your answer to #57 ("" undoes). ';
 /**
  * The sentence of the card rules SAID_RULE goes before: right after the states, once in every form of
  * the rules (tests/core/org/thread-one-tag-size.test.ts).
