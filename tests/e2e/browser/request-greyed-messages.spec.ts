@@ -198,8 +198,12 @@ for (const s of SIZES) {
       const heads = await cardN(card, 1).locator('.org-request-title').evaluate((el) => el.getBoundingClientRect().bottom - (el.closest('.org-thread')!.closest('[data-testid="threads-only-view"]')!.getBoundingClientRect().top))
       expect(heads, 'the list\'s row, the thread\'s name and the Request\'s').toBeLessThan(250)
     }
-    // Back later: its line opened.
+    // Back later: the two he handled are one line, and each is a line of its own in it.
     card = await openCard(page, s, 2)
+    const both = card.getByTestId('org-request-fold').filter({ hasText: 'Requests 1 to 2' })
+    await expect(both).toHaveCount(1)
+    await expect(cardN(card, 1)).toHaveCount(0)
+    await both.getByTestId('org-request-read').click()
     await cardN(card, 1).getByTestId('org-thread-box-line').click()
     expect(await grounds(card), 'opened from its line').toEqual([1])
     await still(page, '3-line-open', s)

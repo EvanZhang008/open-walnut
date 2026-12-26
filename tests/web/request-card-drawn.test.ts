@@ -168,7 +168,7 @@ describe.each([['every unread box has its own Acknowledge', true], ['only some d
       { id: 'tm-0a1b2c3d4f02', at: at(30), text: 'How many ferns are there?', via: 'chat', req: 2, round: 'A', readsNothing: true, replies: [{ ...reply(1, 20, 'answer', 'Six of them.'), id: 'rp-0a1b2c3d4e07' }] },
       { id: 'tm-0a1b2c3d4f03', at: at(6), text: 'ok, thanks', via: 'follow-up', reactsTo: { req: 1 }, ...where }]
     await draw({ ...raw, id, messages }, every)
-    const holds = (n: number) => host.querySelector(`[data-request][data-n="${n}"]`)?.textContent ?? ''
+    const holds = (n: number) => host.querySelector(`[data-request="tm-0a1b2c3d4f0${n}"]`)?.textContent ?? ''
     expect(host.querySelectorAll('[data-testid="org-thread-entry"]').length, host.textContent!).toBe(2)
     expect(holds(2)).not.toContain('ok, thanks')
     expect(host.textContent).not.toContain('No reply')

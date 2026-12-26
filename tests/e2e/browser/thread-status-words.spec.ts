@@ -7,6 +7,7 @@
 import fs from 'node:fs'
 import { expect, test, type Locator } from '@playwright/test'
 import { STATUS5_WORDS } from '../../../src/core/org/status-words'
+import { THREAD_GROUP_LABELS } from '../../../src/core/org/thread-groups'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -127,7 +128,8 @@ test('the four words, on the cards and on the heads of their groups; one red dot
   for (const which of Object.keys(ID) as Card[]) {
     await expect(cardOf(which).getByTestId('org-thread-state').first(), which).toHaveText(STATUS5_WORDS[which])
     const group = view.locator('[data-testid="org-thread-group"]').filter({ has: page.locator(`[data-thread-id="${ID[which]}"]`) })
-    await expect(group.locator('.org-thread-group-label'), `${which}: its group`).toHaveText(STATUS5_WORDS[which])
+    // A thread with nothing left on it for him is closed by Walnut itself (thread-settle.ts): its card says Done, under the head Closed.
+    await expect(group.locator('.org-thread-group-label'), `${which}: its group`).toHaveText(which === 'done' ? THREAD_GROUP_LABELS.done : STATUS5_WORDS[which])
   }
   // Words he has not acted on put their card in Needs you, and are in view with a key.
   for (const [which, words] of [['news', 'The first bed is dug'], ['later', 'The keeper says February']] as const) {
@@ -191,8 +193,17 @@ test('in Time by conversation, news has its key till he presses it and is a line
   await expect(dot(news)).toHaveCount(0)
   await view.screenshot({ path: `${STILLS}/time-news-1440.png`, animations: 'disabled' })
 
-  // Read again from the server: the news he pressed is a line, the news beside his choice is still his.
-  await expect.poll(async () => { await page.reload(); await time(); await expect(view.getByTestId('thread-time-item').first()).toBeVisible(); return itemOf('news', 'Dig the new beds').first().getAttribute('class') }, { timeout: 60_000 }).toContain('is-line')
+  // Read again from the server: the news he pressed is one line behind "WIP and Done", with all else that asks nothing of him;
+  // the news beside his choice is still his.
+  await page.reload()
+  await time()
+  await stillHis()
+  await expect(news, 'folded with the rest').toHaveCount(0)
+  await expect(itemOf('news', 'Dig the new beds')).toHaveCount(0)
+  const rest = view.getByTestId('thread-time-rest')
+  await expect(rest).toHaveText(/WIP and Done/)
+  await rest.click()
+  await expect(itemOf('news', 'Dig the new beds').first()).toHaveClass(/is-line/)
   await stillHis()
 })
 
