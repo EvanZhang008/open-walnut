@@ -11,7 +11,8 @@ import { holdsHeld, markOf, type HeldKind } from './held-marks.js';
 import { personsReply } from './thread-answer-facts.js';
 import { optionOf, pickOf, type RepickThread } from './thread-repick.js';
 import { answeredByHim, askStands, type ThreadReply } from './thread-requests.js';
-import type { OrgThread, ThreadMessage } from './threads-model.js';
+import type { ThreadMessage } from './thread-message-types.js';
+import type { OrgThread } from './thread-types.js';
 
 /**
  * The asking message `r`, settled at `at`: by the choice `pick`, or (none) by an answer in words, whichever door it came
