@@ -93,6 +93,18 @@ describe.each(Object.keys(VIEWS))('older words at the end of a reply, on %s', (v
     expect(times(texts, OLD)).toBe(1)
   })
 
+  it('are not said again where they are several replies that stand on the card, and a press names only its own', () => {
+    const straw = 'The straw lies in the shed, dry and in two bales, enough for both beds.', fresh = 'The rake was lent to the corner house and comes back on Friday.'
+    const make = (...notes: string[]) => thread([his('m1', 1, 90, [reply('A1', 80, OLD), reply('A2', 70, straw), reply('A3', 60, over('Both beds are dug.', notes.join('\n\n')), { kind: 'update', from: 'summary' }), reply('A4', 20, 'The gate is painted.')])])
+    const { t, boxes } = draw(make(OLD, straw))
+    expect([OLD, straw].map((w) => times(textsOf(boxes), w))).toEqual([1, 1])
+    const keys = boxes.flatMap((b) => drawnIn(b).filter((x) => x.text.includes('Both beds are dug.')).map((x) => eachOf(t as never, b as never, x as never).acks.length))
+    expect(keys).toEqual([1])
+    // One paragraph that stands nowhere else is kept, alone.
+    const some = textsOf(draw(make(OLD, fresh)).boxes)
+    expect([OLD, fresh].map((w) => times(some, w))).toEqual([1, 1])
+  })
+
   it('short ones inside other words are not said by them', () => {
     const texts = textsOf(draw(thread([his('m1', 1, 60, [reply('A1', 50, 'The hose is mended. All dry.')]), his('m2', 2, 40, [reply('A1', 30, over('Both beds are dug.', 'All dry.'))])])).boxes)
     expect(texts).toContain(over('Both beds are dug.', 'All dry.'))

@@ -48,9 +48,11 @@ export function withOlderWords<B extends CardBoxes<OrgThreadMessage>>(boxes: B, 
   const all = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier];
   const now = new Map<Box, Box>(), nowOf = (b: Box): Box => now.get(b) ?? b;
   const partsOf = (text: string): string[] => [text, ownPart(text), ...notesIn(text)];
-  const said = all.flatMap((b) => drawnIn(b).flatMap((d) => partsOf(d.text)));
+  const said = all.flatMap((b) => drawnIn(b).flatMap((d) => partsOf(d.text))).map(flat);
+  const stands = (words: string): boolean => said.some((s) => saysNote(s, words));
   for (const c of carried) {
-    const left = c.notes.filter((n) => !said.some((s) => saysNote(s, n)));
+    // Paragraph by paragraph: an end made of several replies, each standing on the card with its own key, is said again by none (its press would read them all).
+    const left = c.notes.map((n) => (stands(n) ? '' : n.split(/\n[^\S\n]*\n/).filter((p) => p.trim() && !stands(p)).join('\n\n'))).filter(Boolean);
     if (!left.length) continue;
     const words = flat(c.own), post = c.under === POST ? openerBoxOf(boxes) : undefined;
     const its = (b: Box): boolean => b === post || b.messages.some((m) => m.id === c.under);
@@ -63,7 +65,7 @@ export function withOlderWords<B extends CardBoxes<OrgThreadMessage>>(boxes: B, 
     now.set(home.b, home.i < 0
       ? { ...b, text, ...(b.exchange?.answer ? { exchange: { ...b.exchange, answer: { ...b.exchange.answer, text } } } : {}) }
       : { ...b, more: b.more!.map((r, i) => (i === home.i ? { ...r, text } : r)) });
-    said.push(...left);
+    said.push(...left.map(flat));
   }
   return !now.size ? boxes : { ...boxes, decision: boxes.decision && nowOf(boxes.decision), open: boxes.open.map(nowOf), earlier: boxes.earlier.map(nowOf) };
 }
