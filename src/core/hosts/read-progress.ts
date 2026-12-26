@@ -113,7 +113,7 @@ export function outsideCallerReads<T>(fn: () => T): T {
 /** Whether the work running now is inside a caller's read (its ask or its progress). */
 export function inCallerRead(): boolean {
   return askStore.getStore() !== undefined || store.getStore() !== undefined || tallyStore.getStore() !== undefined
-    || pageProbeStore.getStore() !== undefined
+    || pageProbeStore.getStore() !== undefined || heldStore.getStore() !== undefined
 }
 
 /**
@@ -194,10 +194,11 @@ export function countForPage(add: (tally: PageTally) => void): void {
 }
 
 /**
- * Whether the reads running now are an open's, which a page fetched before the click may answer, or
- * the fetch of such a page, which notes each host read it makes by key (sessions/history-held-proof.ts).
+ * Whether the reads running now are an open's, which a page fetched before the click may answer; the
+ * fetch of such a page, which notes each host read it makes by key (`reads`); or the page's question of
+ * what is new after one, which its host itself answers (`ask`) (sessions/history-held-proof.ts).
  */
-export interface HeldScope { sid: string; startedAt: number; reads?: Map<string, { member: string; version: string }> }
+export interface HeldScope { sid: string; startedAt: number; reads?: Map<string, { member: string; version: string }>; ask?: true }
 const heldStore = new AsyncLocalStorage<HeldScope>()
 export function runWithHeldScope<T>(scope: HeldScope, fn: () => T): T {
   return heldStore.run(scope, fn)

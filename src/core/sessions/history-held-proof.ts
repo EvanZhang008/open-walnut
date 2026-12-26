@@ -43,7 +43,7 @@ export interface HeldProof {
 }
 
 /** Why an open was not answered from what is held (the history route's line), or that it was. */
-export type HeldOutcome = 'used' | 'none' | 'running' | 'changed' | 'unchecked' | 'asides' | 'no-copy'
+export type HeldOutcome = 'used' | 'none' | 'running' | 'changed' | 'unchecked' | 'asides' | 'no-copy' | 'slow-disk'
 
 const proofs = new Map<string, HeldProof>()
 
@@ -58,13 +58,13 @@ export function confirmHeldProof(sid: string, seq: number, at: number): void {
 }
 
 /** The version the read `key` of `sid` may be answered with now, or why it may not. */
-export function judgeHeld(sid: string, host: string, key: string, asides: boolean, now = Date.now()): { version: string } | { why: Exclude<HeldOutcome, 'used' | 'no-copy'> } {
+export function judgeHeld(sid: string, host: string, key: string, asides: boolean, now = Date.now()): { version: string } | { why: Exclude<HeldOutcome, 'used' | 'no-copy' | 'slow-disk'> } {
   const p = proofs.get(sid)
   const read = p?.host === host ? p.reads.get(key) : undefined
   if (!p || !read) return { why: 'none' }
   const idle = knownIdle(sid)
   if (idle === false) return { why: 'running' }
-  if (p.checkedAt === 0 || now - p.checkedAt > HELD_STANDS_MS || idle === undefined) return { why: 'unchecked' }
+  if (p.checkedAt === 0 || now < p.checkedAt || now - p.checkedAt > HELD_STANDS_MS || idle === undefined) return { why: 'unchecked' }
   if (p.seq < historyChangeSeq(sid, host)) return { why: 'changed' }
   if (p.asides !== asides) return { why: 'asides' }
   return { version: read.version }
@@ -76,8 +76,17 @@ export function runAsHeldOpen<T>(sid: string, read: () => Promise<T>): Promise<T
 }
 export const isHeldOpenOf = (sid: string): boolean => {
   const scope = currentHeldScope(sid)
-  return scope !== undefined && !scope.reads
+  return scope !== undefined && !scope.reads && !scope.ask
 }
+
+/**
+ * Runs the page's question of what is new, after it was shown what is held: the host answers it, by a
+ * read of its own. No answer of moments ago stands for it, whoever's, and it joins none on its way.
+ */
+export function runAsHostAsk<T>(sid: string, read: () => Promise<T>): Promise<T> {
+  return runWithHeldScope({ sid, startedAt: Date.now(), ask: true }, read)
+}
+export const asksItsHost = (sid: string): boolean => currentHeldScope(sid)?.ask === true
 
 /** Says on the open's line whether it was answered from what is held: by the first read that was judged. */
 export function noteHeldOutcome(outcome: HeldOutcome): void {

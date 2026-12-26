@@ -18,6 +18,7 @@ import { lastWordRow, spanEndsInAnswer } from '../lib/turn-end-marker.js';
 import { EDGE_ROWS } from './sessions/turn-end-transcript.js';
 import { sameStreamEpoch } from '../providers/stream-epoch-core.js';
 import { olderNotHeld } from './history-same-send.js';
+import { heldGatheringOf } from './sessions/history-held-proof.js';
 
 export const WINDOW_BYTES = 4 * 1024 * 1024;
 /** Most windows one page reads, so a tap costs at most this many bounded reads. */
@@ -190,7 +191,10 @@ export async function readSessionHistoryBefore(
   // The size probe the host answered moments ago (another page, the open's backfill) plans this page
   // with no ask of its own (sessions/host-history-final-range.ts). Only for a caller that knows where
   // its rows are: a page that does not find them below that size asks the probe again.
-  const recent = (held || want.beforeId) && host ? await (await import('./sessions/host-history-final-range.js')).recentPageProbe(sessionId) : undefined;
+  // A page fetched before a click (history-held-proof.ts) makes every read its open would make a minute later: a probe
+  // or a window answered moments ago is asked again, so that its proof names it.
+  const gathering = heldGatheringOf(sessionId) !== undefined;
+  const recent = (held || want.beforeId) && host && !gathering ? await (await import('./sessions/host-history-final-range.js')).recentPageProbe(sessionId) : undefined;
   if (recent) {
     const got = await underProbe(sessionId, recent, () => pageBefore(sessionId, cwd, host, before, want, held, budgetMs, startedAt, recent, { fromRecent: true, confirmed: true }));
     // Unreadable as planned (a window of another file since): the page asks the probe again too.
@@ -241,6 +245,7 @@ async function pageBefore(
   { fromRecent, confirmed }: { fromRecent: boolean; confirmed: boolean },
 ): Promise<OlderPage | null | typeof STALE_PROBE> {
   const key = `${sessionId}@${host ?? '__local__'}`;
+  const gathering = heldGatheringOf(sessionId) !== undefined;
   const idx = indexFor(key, probe.epoch);
   const finalRanges = host ? await import('./sessions/host-history-final-range.js') : undefined;
   let last: { n: number; messages: SessionHistoryMessage[] } | null = null;
@@ -261,7 +266,7 @@ async function pageBefore(
     // page asks for its rows before that row only): as the host answered it moments ago, or longer
     // ago with every row up to the held one frozen (host-history-final-range.ts heldRowWindow).
     // "Moments ago" as of the page's start: a window reached after a search keeps the age it had then.
-    const copy = want.beforeId !== undefined && host && finalRanges
+    const copy = want.beforeId !== undefined && host && finalRanges && !gathering
       ? await finalRanges.heldRowWindow({
         host, sid: sessionId, start: n * WINDOW_BYTES, end, epoch: idx.epoch, recentMs: finalRanges.RANGE_PROBE_FRESH_MS + (Date.now() - startedAt),
         probe, confirmed, beforeId: want.beforeId, before,

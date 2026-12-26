@@ -49,6 +49,8 @@ import { confirmHeldProof, dropHeldProof, gatherHeld, heldProofOf, setHeldProof,
 import { providerHistoryOptions } from './history-copy-first.js'
 import { openReadBounds, readOpenHistory } from './open-history-read.js'
 
+/** The setting, in config.yaml by hand. Its type is here, not with Config: types.ts is built into every host's daemon. */
+interface HeldChatsSetting { history?: { held_chats?: unknown } }
 /** The chats whose pages are held, when the config says nothing (`history.held_chats`; 0: none, every open asks its host). */
 export const HELD_CHATS_DEFAULT = 20
 /** A chat no page opened for this long is let go. */
@@ -61,8 +63,11 @@ export const HELD_RESIDENT_MAX_CHARS = 24 * 1024 * 1024
 export const HELD_RESIDENT_ONE_MAX_CHARS = 6 * 1024 * 1024
 /** How often the held chats' files are looked at: twice within the time a look stands (HELD_STANDS_MS). */
 export const HELD_CHECK_EVERY_MS = 45_000
-/** From a chat's last change to its fetch: a turn's last lines are written after its end is heard. */
-export const HELD_AFTER_CHANGE_MS = 3_000
+/**
+ * From a chat's last change to its fetch: a turn's last lines are written after its end is heard, and the
+ * first-screen refresher (history-ready-refresh.ts) asks the same host for that chat's newest rows a second before.
+ */
+export const HELD_AFTER_CHANGE_MS = 4_000
 /** No fetch before the server has run this long, but for a chat opened since: its start has work of its own. */
 export const HELD_FETCH_AFTER_START_MS = 60_000
 /** Between two fetches. */
@@ -95,7 +100,9 @@ const defaultDeps = (): HeldDeps => ({
   // The read the web's open makes: a page's window of rows and turns.
   read: (sid, record) => readOpenHistory(sid, record, { tailed: true, turns: INITIAL_HISTORY_TURNS, background: true }),
   chats: async () => {
-    const n = (await (await import('../config-manager.js')).getConfig()).history?.held_chats
+    const n = (await (await import('../config-manager.js')).getConfig() as HeldChatsSetting).history?.held_chats
+    // Written by hand to turn it off, in any of these words.
+    if (n === false || n === '0') return 0
     return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? Math.min(n, KEYS_BATCH) : HELD_CHATS_DEFAULT
   },
   shedding: memoryPressureShedding,
@@ -133,15 +140,21 @@ export class HeldBeforeClick {
       const sid = (e.data as { sessionId?: unknown } | null)?.sessionId
       if (typeof sid === 'string') this.changed(sid)
     }, { global: true, interest: HISTORY_CHANGE_EVENTS })
-    this.stops.push(() => bus.unsubscribe(id), onHostAnswersReads((host) => { void this.look(host) }), onMemoryPressureChange(() => this.settleResident()))
+    this.stops.push(() => bus.unsubscribe(id), onHostAnswersReads((host) => {
+      // A fetch its link dropped under is tried again.
+      for (const c of this.chats.values()) if (c.host === host) this.missed.delete(c.sid)
+      void this.look(host)
+    }), onMemoryPressureChange(() => this.settleResident()))
     const tick = setInterval(() => { if (!homeWritesStopped()) void this.lookAll() }, this.d.times.checkEvery)
     tick.unref?.()
     const quiet = setTimeout(() => { void this.pump() }, this.d.times.afterStart)
     quiet.unref?.()
     this.stops.push(() => { clearInterval(tick); clearTimeout(quiet) })
-    this.max = await this.d.chats()
+    this.max = await this.d.chats().catch(() => HELD_CHATS_DEFAULT)
     if (this.max > 0) await this.load()
-    await this.lookAll()
+    else await fsp.rm(this.d.file, { force: true }).catch(() => {})
+    // No start waits for a host: each says in its own time which files are the same.
+    void this.lookAll()
   }
 
   /** Writes the list as it is; the rows are written by their own store at the server's stop. */
@@ -159,12 +172,16 @@ export class HeldBeforeClick {
     setHeldResident(new Set())
   }
 
-  /** A page opened this chat of `host` (the history route's whole read). */
-  opened(record: Pick<SessionRecord, 'claudeSessionId'> & { host: string }): void {
+  /** A page opened this chat (the history route's whole read ended): its rows are in memory now, and counted. */
+  async opened(record: SessionRecord & { host: string }): Promise<void> {
     if (this.stopped || this.max === 0) return
     const sid = record.claudeSessionId
+    const openedAt = this.d.now()
+    // A chat that could not be held takes no other's place: a fork, another engine's, one on a host that answers no reads.
+    if (!this.chats.has(sid) && (!hostsAnsweringReads().includes(record.host) || !await this.eligible(record))) return
+    if (this.stopped) return
     this.chats.delete(sid)
-    this.chats.set(sid, { sid, host: record.host, openedAt: this.d.now() })
+    this.chats.set(sid, { sid, host: record.host, openedAt })
     this.trim()
     this.settleResident()
     this.saveSoon()
@@ -217,6 +234,7 @@ export class HeldBeforeClick {
     if (max === 0 && this.max > 0) for (const sid of [...this.chats.keys()]) this.forget(sid)
     this.max = max
     this.trim()
+    this.settleResident()
     await Promise.all(hostsAnsweringReads().map((host) => this.look(host)))
   }
 
@@ -228,9 +246,12 @@ export class HeldBeforeClick {
   private async look(host: string): Promise<void> {
     if (this.stopped || homeWritesStopped()) return
     const mine: SessionRecord[] = []
-    for (const c of this.chats.values()) {
-      if (c.host !== host || this.due.has(c.sid)) continue
-      const record = await this.d.getRecord(c.sid).catch(() => null)
+    // Of the list as it is now: an open meanwhile puts its chat at the end, to be met a second time.
+    for (const c of [...this.chats.values()]) {
+      if (c.host !== host || !this.chats.has(c.sid) || this.due.has(c.sid)) continue
+      let record: SessionRecord | undefined | null
+      // A row that could not be read now says nothing of the chat.
+      try { record = await this.d.getRecord(c.sid) } catch { continue }
       if (!record || !await this.eligible(record)) { this.forget(c.sid); continue }
       await knowTurnState(c.sid)
       if (knownIdle(c.sid) && !this.due.has(c.sid)) mine.push(record)
@@ -322,13 +343,16 @@ export class HeldBeforeClick {
     this.saveSoon()
   }
 
-  /** Which kept answers are not dropped for room: the pages of the chats opened last, within their bounds. */
+  /**
+   * Which kept answers are not dropped for room: the pages of the chats opened last, within their bounds.
+   * Only rows in memory, whose size is known: a page still on disk alone is named once its open loaded it.
+   */
   private settleResident(): void {
     const keys = new Set<string>()
     if (!this.stopped && !this.d.shedding()) {
       let room = HELD_RESIDENT_MAX_CHARS
       for (const c of [...this.chats.values()].reverse().slice(0, HELD_RESIDENT_CHATS)) {
-        const reads = [...heldProofOf(c.sid)?.reads.keys() ?? []]
+        const reads = [...heldProofOf(c.sid)?.reads.keys() ?? []].filter((k) => kept.has(k))
         const chars = reads.reduce((n, k) => n + (kept.peek(k)?.chars ?? 0), 0)
         if (chars > HELD_RESIDENT_ONE_MAX_CHARS || chars > room) continue
         room -= chars
@@ -363,7 +387,7 @@ export class HeldBeforeClick {
       const got = JSON.parse(await fsp.readFile(this.d.file, 'utf8')) as { v?: unknown; chats?: unknown }
       list = got.v === FORMAT ? got.chats : undefined
     } catch { return }
-    if (!Array.isArray(list)) return
+    if (this.stopped || !Array.isArray(list)) return
     const opened = [...this.chats.values()]
     this.chats.clear()
     for (const c of list as Array<Partial<HeldChat> & { proof?: { fileKey?: unknown; asides?: unknown; reads?: unknown } }>) {
@@ -406,7 +430,7 @@ export async function startHeldBeforeClick(deps: Partial<HeldDeps> = {}): Promis
   return held
 }
 
-/** The history route: a page asks for this chat's whole history. */
+/** The history route: a page was given this chat's whole history. */
 export function noteHeldOpened(record: SessionRecord): void {
-  if (record.host) running?.opened({ claudeSessionId: record.claudeSessionId, host: record.host })
+  if (record.host) void running?.opened({ ...record, host: record.host }).catch(() => {})
 }

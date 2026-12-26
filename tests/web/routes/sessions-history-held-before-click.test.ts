@@ -28,6 +28,12 @@ vi.mock('../../../src/core/session-tracker.js', async (orig) => {
     },
   }
 })
+/** A slow disk: the kept copies' load takes this long. */
+const disk = vi.hoisted(() => ({ ms: 0 }))
+vi.mock('../../../src/core/sessions/host-history-kept-disk.js', async (orig) => {
+  const real = await orig<typeof import('../../../src/core/sessions/host-history-kept-disk.js')>()
+  return { ...real, loadKeptAnswer: async (host: string, key: string) => { if (disk.ms) await new Promise((r) => setTimeout(r, disk.ms)); return real.loadKeptAnswer(host, key) } }
+})
 vi.mock('../../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 vi.mock('../../../src/providers/daemon-connection.js', () => ({
   daemonConnectWouldWait: () => 'connected',
@@ -41,25 +47,28 @@ vi.mock('../../../src/providers/daemon-connection.js', () => ({
 import express from 'express'
 import request from 'supertest'
 import { sessionsRouter } from '../../../src/web/routes/sessions.js'
+import { configRouter } from '../../../src/web/routes/config.js'
 import { errorHandler } from '../../../src/web/middleware/error-handler.js'
 import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js'
-import { CLAUDE_HOME, HOST_ANSWERS_CACHE_DIR, WALNUT_HOME } from '../../../src/constants.js'
+import { CLAUDE_HOME, CONFIG_FILE, HISTORY_CACHE_DIR, HOST_ANSWERS_CACHE_DIR, WALNUT_HOME } from '../../../src/constants.js'
 import { encodeProjectPath, _resetHistoryCacheForTesting } from '../../../src/core/session-history.js'
 import { _resetHistoryPagesForTests } from '../../../src/core/session-history-pages.js'
 import { _resetHostHistoryReadsForTesting, noteHostReadsHistory, setHostHistoryCaller, viaJudgingHost } from '../../../src/core/sessions/host-history-reads.js'
 import { flushKeptAnswers } from '../../../src/core/sessions/host-history-kept-disk.js'
-import { kept } from '../../../src/core/sessions/host-history-kept.js'
+import { DISK_LOAD_MS, kept } from '../../../src/core/sessions/host-history-kept.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js'
-import { _resetHistoryViewsForTesting } from '../../../src/core/history-view-snapshot.js'
+import { _resetHistoryViewsForTesting, readHistoryViewMeta } from '../../../src/core/history-view-snapshot.js'
 import { _resetProbeKeepsForTesting } from '../../../src/core/sessions/host-history-probe-keep.js'
 import { _setFreshAnswerMsForTesting, FRESH_ANSWER_MS, noteSessionHistoryRewound } from '../../../src/core/sessions/host-history-inflight.js'
-import { HELD_STANDS_MS, _resetHeldProofsForTesting, confirmHeldProof, gatherHeld, heldProofOf, isHeldResident, judgeHeld } from '../../../src/core/sessions/history-held-proof.js'
+import { HELD_STANDS_MS, _resetHeldProofsForTesting, confirmHeldProof, gatherHeld, heldProofOf, isHeldResident, judgeHeld, setHeldProof } from '../../../src/core/sessions/history-held-proof.js'
 import { HELD_CHECK_EVERY_MS, HELD_RESIDENT_CHATS, HELD_RESIDENT_MAX_CHARS, startHeldBeforeClick, type HeldBeforeClick, type HeldDeps } from '../../../src/core/sessions/history-held-before-click.js'
 import { createHistoryReady, inThreadReadyExecutor, readyRequestFromWire } from '../../../src/providers/history-ready-core.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 import { log } from '../../../src/logging/index.js'
+import { hostOpenBusy, OPEN_QUIET_MS, waitForHostOpens, _resetHostOpenHoldsForTesting } from '../../../src/core/host-open-hold.js'
+import { resumeLeaderClocks, stopLeaderClocks } from '../../../src/lib/leader-clocks.js'
 import { hostHistoryLink } from '../../helpers/host-history-link.js'
 
 const HOST = 'devbox'
@@ -128,6 +137,8 @@ async function get(sid: string, query: Record<string, string> = OPEN): Promise<{
   } finally { spy.mockRestore() }
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** What a page asks once it drew a held answer. */
+const news = (sid: string, shown: Body) => get(sid, { tail: '400', since: String(shown.cursor), anchorMsgId: shown.messages.at(-1)!.msgId!, anchorTail: '0', loadingOk: '1', staleOk: '1', fromHost: '1' })
 async function until(ok: () => boolean | Promise<boolean>, what: string): Promise<void> {
   const end = Date.now() + 8_000
   while (!await ok()) { if (Date.now() > end) throw new Error(`never: ${what}`); await sleep(10) }
@@ -175,6 +186,7 @@ beforeEach(async () => {
   await _resetHostHistoryReadsForTesting()
   _resetHeldProofsForTesting()
   resetSharedHostReadsForTest()
+  _resetHostOpenHoldsForTesting()
   // A read a moment after another asks its host here, as one seconds after it does.
   _setFreshAnswerMsForTesting(0)
   link.reset()
@@ -206,10 +218,72 @@ describe('the open of a chat whose page is held', () => {
     expect(got.line).not.toHaveProperty('asks')
     expect(got.texts).toEqual(await ofHost(sid))
     link.reset()
-    const last = got.body.messages.at(-1)!
-    const news = await get(sid, { tail: '400', since: String(got.body.cursor), anchorMsgId: last.msgId!, anchorTail: '0', loadingOk: '1', staleOk: '1' })
-    expect(news.body).toMatchObject({ delta: true, messages: [] })
+    expect((await news(sid, got.body)).body).toMatchObject({ delta: true, messages: [] })
     expect(link.asks()).toHaveLength(1)
+  })
+
+  describe('the page\'s question after it is answered by the host, as served (an answer stands two seconds for the next read)', () => {
+    beforeEach(() => { _setFreshAnswerMsForTesting(FRESH_ANSWER_MS) })
+
+    it('a line written just after the fetch, with no event', async () => {
+      const sid = await opened(await chat())
+      await write(sid, 5)
+      const got = await get(sid)
+      expect(got.body.held).toBe(true)
+      expect(link.asks()).toEqual([])
+      expect((await news(sid, got.body)).texts).toEqual([`question 5 of ${sid}`, `answer 5 of ${sid}`])
+      expect(link.asks()).toHaveLength(1)
+    })
+
+    it('a line written just after another window\'s read', async () => {
+      const sid = await opened(await chat())
+      const got = await get(sid)
+      const { heldOk: _none, ...older } = OPEN
+      await get(sid, older)
+      await write(sid, 5)
+      link.reset()
+      expect((await news(sid, got.body)).texts).toEqual([`question 5 of ${sid}`, `answer 5 of ${sid}`])
+      expect(link.asks()).toHaveLength(1)
+    })
+
+    it('it joins no read already on its way', async () => {
+      _setFreshAnswerMsForTesting(0)
+      const sid = await opened(await chat())
+      const got = await get(sid)
+      const release = link.holdAnswers()
+      const { heldOk: _none, ...older } = OPEN
+      const other = get(sid, older)
+      await link.untilAsked(1)
+      const asked = news(sid, got.body)
+      await link.untilAsked(2)
+      release()
+      expect((await asked).body).toMatchObject({ delta: true, messages: [] })
+      await other
+    })
+
+    it('a fetch that left no proof stands for no open either: the click after it asks the host', async () => {
+      // The fetch comes once the open's own answer stands for no read any more.
+      await start({ times: { ...times, afterChange: FRESH_ANSWER_MS + 100 } })
+      const sid = await chat()
+      let looks = 0
+      daemon.before = async () => { if (++looks === 2) await write(sid, 5) }
+      await get(sid)
+      await until(() => looks === 2, 'the fetch looked twice')
+      daemon.before = undefined
+      await quiet()
+      expect(heldProofOf(sid)).toBeUndefined()
+      link.reset()
+      expect((await get(sid)).texts).toContain(`answer 5 of ${sid}`)
+      expect(link.asks()).toHaveLength(1)
+    })
+  })
+
+  it('is not kept as the chat\'s first screen: one read since stays', async () => {
+    const sid = await opened(await chat())
+    const kept = (await readHistoryViewMeta(sid))!
+    expect(kept.contentAt).toBeGreaterThan(0)
+    expect((await get(sid)).body.held).toBe(true)
+    expect((await readHistoryViewMeta(sid))!.contentAt).toBe(kept.contentAt)
   })
 
   it('is for a page that says it asks for what is new after it: another reader gets its host\'s answer', async () => {
@@ -221,16 +295,44 @@ describe('the open of a chat whose page is held', () => {
   })
 
   it('a long chat whose page needs one more window of older turns asks nothing either', async () => {
-    // One question far back, then a run of tool work longer than the last window: too few turns in it.
+    // Turns so large that the last window holds three of them: the page's next older one comes from the window before.
     const sid = `74000000-0000-4000-8000-${String(seq + 1).padStart(12, '0')}`
-    const long = Array.from({ length: 30 }, (_, i) => turn(sid, i, { answer: i > 26 ? 'x'.repeat(WINDOW / 2.5) : `answer ${i}` })).join('')
+    const long = Array.from({ length: 16 }, (_, i) => turn(sid, i, { answer: 'x'.repeat(WINDOW / 4) })).join('')
     expect(await chat({ body: long })).toBe(sid)
+    // Past what a host reads whole, so its page stays a window of it.
+    vi.stubEnv('WALNUT_MAX_FILE_READ_BYTES', String(2 * WINDOW))
+    const uses = async (what: string) => {
+      const got = await get(sid)
+      expect(got.body.held, what).toBe(true)
+      expect(got.line, what).toMatchObject({ held: 'used' })
+      // What it waited on (the file's size is asked again behind an older page, for the next one).
+      for (const f of ['asks', 'joins']) expect(got.line, what).not.toHaveProperty(f)
+      expect(got.texts.filter((t) => t?.startsWith('question')).length, what).toBeGreaterThan(3)
+    }
     await opened(sid)
-    const got = await get(sid)
-    expect(got.body.held).toBe(true)
-    expect(got.line).toMatchObject({ held: 'used' })
-    expect(got.line).not.toHaveProperty('asks')
-    expect(got.texts.filter((t) => t?.startsWith('question')).length).toBeGreaterThanOrEqual(10)
+    expect([...heldProofOf(sid)!.reads.values()].map((r) => r.member)).toEqual(['readSessionHistory', 'readSessionHistoryRange', 'readSessionHistoryRange'])
+    await uses('at once')
+    // Longer after than the file's size is taken from the last read of it.
+    const real = Date.now.bind(Date)
+    vi.spyOn(Date, 'now').mockImplementation(() => real() + 75_000)
+    await uses('over a minute later')
+    vi.mocked(Date.now).mockRestore()
+    await restart()
+    await start()
+    connect()
+    await until(() => (heldProofOf(sid)?.checkedAt ?? 0) > 0, 'the file is looked at')
+    await quiet()
+    link.reset()
+    await uses('after a restart')
+    // A page whose older rows are not named by the proof asks for those, and its line says so.
+    const { reads } = heldProofOf(sid)!
+    for (const key of [...reads.keys()]) if (key.includes('Range')) { reads.delete(key); kept.delete(key) }
+    vi.spyOn(Date, 'now').mockImplementation(() => real() + 75_000)
+    const part = await get(sid)
+    vi.mocked(Date.now).mockRestore()
+    expect({ line: part.line, asks: link.asks().map((s) => [s.member, s.args, s.kind]) }).toMatchObject({ line: { held: 'part' } })
+    expect(part.body.held).toBe(true)
+    vi.unstubAllEnvs()
   }, 60_000)
 })
 
@@ -263,9 +365,7 @@ describe('a held page stands only while both proofs do', () => {
     await write(sid, 5)
     const old = await get(sid)
     expect(old.body.held).toBe(true)
-    const last = old.body.messages.at(-1)!
-    const news = await get(sid, { tail: '400', since: String(old.body.cursor), anchorMsgId: last.msgId!, anchorTail: '0', loadingOk: '1', staleOk: '1' })
-    expect(news.texts).toEqual([`question 5 of ${sid}`, `answer 5 of ${sid}`])
+    expect((await news(sid, old.body)).texts).toEqual([`question 5 of ${sid}`, `answer 5 of ${sid}`])
     const release = holdFetches()
     await held.lookAll()
     expect(heldProofOf(sid)).toBeUndefined()
@@ -285,6 +385,12 @@ describe('a held page stands only while both proofs do', () => {
     expect(judgeHeld(sid, HOST, key!, false, proof.checkedAt + HELD_STANDS_MS + 1)).toEqual({ why: 'unchecked' })
     confirmHeldProof(sid, proof.seq, 0)
     expect(await get(sid)).toMatchObject({ line: { held: 'unchecked' } })
+    // Nor one looked at later than now: this machine's clock was set back.
+    expect(judgeHeld(sid, HOST, key!, false, proof.checkedAt - 1)).toEqual({ why: 'unchecked' })
+    // Another host's file, or a chat whose turns this run heard nothing of, is no proof.
+    expect(judgeHeld(sid, 'elsewhere', key!, false, proof.checkedAt)).toEqual({ why: 'none' })
+    setHeldProof('never-heard-of', { ...proof })
+    expect(judgeHeld('never-heard-of', HOST, key!, false, proof.checkedAt)).toEqual({ why: 'unchecked' })
     // One look may be missed (a busy link) and the page still stands.
     expect(HELD_CHECK_EVERY_MS * 2).toBeLessThanOrEqual(HELD_STANDS_MS)
   })
@@ -321,6 +427,56 @@ describe('a held page stands only while both proofs do', () => {
     await quiet()
     expect(heldProofOf(sid)).toBeUndefined()
     expect((await get(sid)).texts).toContain(`answer 5 of ${sid}`)
+  })
+
+  it('a fetch joins no read already on its way, and takes no answer of moments ago', async () => {
+    _setFreshAnswerMsForTesting(FRESH_ANSWER_MS)
+    const sid = await chat()
+    const read = () => viaJudgingHost(sid, HOST, 'readSessionHistoryTail', [64 * 1024, {}], async () => null)
+    const release = link.holdAnswers()
+    const other = read()
+    await link.untilAsked(1)
+    const fetched = gatherHeld(sid, read)
+    await link.untilAsked(2)
+    release()
+    await Promise.all([other, fetched])
+    await read()
+    expect(link.asks()).toHaveLength(2)
+    await gatherHeld(sid, read)
+    expect(link.asks()).toHaveLength(3)
+  })
+
+  it('a change while a held page loads from this disk: judged again after it, the host is asked', async () => {
+    const sid = await opened(await chat())
+    await restart()
+    await start(FETCH_LATER)
+    connect()
+    await until(() => (heldProofOf(sid)?.checkedAt ?? 0) > 0, 'the file is looked at')
+    disk.ms = 300
+    try {
+      const open = get(sid)
+      await sleep(150)
+      await write(sid, 5)
+      result(sid)
+      const got = await open
+      expect(got.line).toMatchObject({ held: 'changed' })
+      expect(got.texts).toContain(`answer 5 of ${sid}`)
+    } finally { disk.ms = 0 }
+  })
+
+  it('kept rows of another version than the proof\'s, the file the same: the host is asked once, and the page is held again', async () => {
+    const sid = await opened(await chat())
+    const [key] = heldProofOf(sid)!.reads.keys()
+    kept.peek(key!)!.version = 'another'
+    expect(await get(sid)).toMatchObject({ line: { held: 'no-copy' } })
+    await until(() => heldProofOf(sid) !== undefined, 'the page is held again')
+    await quiet()
+    link.reset()
+    expect(await get(sid)).toMatchObject({ line: { held: 'used' } })
+    expect(link.asks()).toEqual([])
+    // Rows from before a rewind in place are never what is held.
+    kept.peek(key!)!.rewound = true
+    expect(await get(sid)).toMatchObject({ line: { held: 'no-copy' } })
   })
 
   it('of a page\'s reads, one answered by an older copy in a failed read\'s place is not named by it', async () => {
@@ -419,6 +575,8 @@ describe('the link, and restarts', () => {
     const before = await get(sids[0]!)
     await restart()
     await start()
+    // The host's link comes after the start's own look.
+    await sleep(30)
     connect()
     await until(() => sids.every((s) => (heldProofOf(s)?.checkedAt ?? 0) > 0), 'the files are looked at')
     await quiet()
@@ -429,6 +587,41 @@ describe('the link, and restarts', () => {
     expect(link.asks()).toEqual([])
     expect(got.line).toMatchObject({ held: 'used' })
     expect(got.texts).toEqual(before.texts)
+  })
+
+  it('a start waits for no host, however long one takes to name its files', async () => {
+    const sid = await opened(await chat())
+    await restart()
+    connect()
+    let answer!: () => void
+    daemon.before = () => new Promise<void>((r) => { answer = r })
+    const at = Date.now()
+    await start()
+    expect(Date.now() - at).toBeLessThan(1_000)
+    await until(() => daemon.asks === 1, 'the host is asked')
+    expect(await get(sid)).toMatchObject({ line: { held: 'unchecked' } })
+    daemon.before = undefined
+    answer()
+    await until(() => (heldProofOf(sid)?.checkedAt ?? 0) > 0, 'its answer is taken')
+  })
+
+  it('a disk that is too slow: its host is asked no later than for an open with nothing held', async () => {
+    const sid = await opened(await chat())
+    const before = await get(sid)
+    await restart()
+    await start()
+    connect()
+    await until(() => (heldProofOf(sid)?.checkedAt ?? 0) > 0, 'the file is looked at')
+    await quiet()
+    disk.ms = 2 * DISK_LOAD_MS
+    try {
+      const at = Date.now()
+      const got = await get(sid)
+      expect(got.line).toMatchObject({ held: 'slow-disk' })
+      expect(got.texts).toEqual(before.texts)
+      // One wait for the disk, not one for the held page and one more for the ask.
+      expect(link.asks()[0]!.at - at).toBeLessThan(1.5 * DISK_LOAD_MS)
+    } finally { disk.ms = 0 }
   })
 
   it('until the file was looked at after a restart, the open asks its host', async () => {
@@ -454,12 +647,13 @@ describe('the link, and restarts', () => {
   })
 
   it('just after this machine woke, what changed waits its quiet, and a chat opened then does not', async () => {
-    let shift = 0
+    // This test's clock runs behind this machine's: no look of it is later than now.
+    let shift = -60_000
     let woke: number | undefined
     const now = () => Date.now() + shift
     await held.stop()
-    await start({ now, wokeAt: () => woke, times: { ...times, afterStart: 60_000 } })
-    shift = 120_000
+    await start({ now, wokeAt: () => woke, times: { ...times, afterStart: 20_000 } })
+    shift = -30_000
     const [closed, open] = [await opened(await chat()), await opened(await chat())]
     woke = now()
     for (const sid of [closed, open]) { await write(sid, 5); result(sid) }
@@ -477,7 +671,7 @@ describe('the link, and restarts', () => {
       expect(link.asks()).toEqual([])
     }
     expect((await get(closed)).body.held).toBeUndefined()
-    shift += 61_000
+    shift = 0
     await held.lookAll()
     await quiet()
     link.reset()
@@ -525,7 +719,7 @@ describe('the link, and restarts', () => {
 })
 
 describe('what a held page may hold', () => {
-  it('chats opened and fetched at once, their answers out of order: each open has its own rows alone', async () => {
+  it('chats opened and fetched at once: each open has its own rows alone', async () => {
     const sids = await Promise.all(Array.from({ length: 5 }, () => chat()))
     const release = link.holdAnswers()
     const first = Promise.all(sids.map((s) => get(s)))
@@ -555,6 +749,11 @@ describe('what a held page may hold', () => {
       expect(got.line).toMatchObject({ held: 'no-copy' })
       expect(got.texts.some((t) => t?.includes(sid === a ? b : a))).toBe(false)
     }
+    // Under this chat's version too (no two chats' rows have one): the chat named with the rows is what counts.
+    await until(() => heldProofOf(a) !== undefined, 'the page is held again')
+    await quiet()
+    kept.set(keyOf(a), { ...eb, version: heldProofOf(a)!.reads.get(keyOf(a))!.version }, 1)
+    expect((await get(a)).line).toMatchObject({ held: 'no-copy' })
   })
 
   it('the body of a message for the AI alone is in no answer, in no kept rows and in no file here', async () => {
@@ -591,6 +790,52 @@ describe('how much is held', () => {
     expect(await get(sids[4]!)).toMatchObject({ line: { held: 'none' } })
   })
 
+  it.each([['false', 0], ['"0"', 0], ['0', 0], ['3', 3], ['-1', 20], ['many', 20]])('held_chats: %s in config.yaml holds %i', async (written, count) => {
+    await fsp.writeFile(CONFIG_FILE, `version: 1\nuser: {}\nhistory:\n  held_chats: ${written}\n`)
+    await start()
+    expect((held as unknown as { max: number }).max).toBe(count)
+  })
+
+  it('a chat that cannot be held takes no other\'s place, nor one on a host that answers no reads', async () => {
+    await start({ chats: async () => 2 })
+    const two = [await opened(await chat()), await opened(await chat())]
+    for (const says of [{ forkedFromSessionId: two[0] }, { engine: 'codex' }]) await request(app).get(`/api/sessions/${await chat({ says })}/history`).query(OPEN)
+    const away = await chat()
+    setHostHistoryCaller(null)
+    await get(away)
+    await quiet()
+    expect(held._state().chats).toEqual(two)
+  })
+
+  it('a chat whose row could not be read at a look stays', async () => {
+    let broken = false
+    await start({ getRecord: async (sid) => { if (broken) throw new Error('the store is busy'); return (await import('../../../src/core/session-tracker.js')).getSessionByClaudeId(sid) } })
+    const sid = await opened(await chat())
+    broken = true
+    await held.lookAll()
+    expect(held._state().chats).toEqual([sid])
+  })
+
+  it('0 written by hand in config.yaml turns it off, and a save of another setting keeps it', async () => {
+    await fsp.writeFile(CONFIG_FILE, 'version: 1\nuser: {}\nhistory:\n  held_chats: 0\n')
+    await start()
+    const off = await chat()
+    expect(await get(off)).toMatchObject({ line: { held: 'none' } })
+    await quiet()
+    expect(held._state().chats).toEqual([])
+    const settings = express().use(express.json()).use('/api/config', configRouter)
+    expect((await request(settings).put('/api/config').send({ ui: { theme: 'dark' } })).status).toBe(200)
+    const text = await fsp.readFile(CONFIG_FILE, 'utf8')
+    expect(text).toMatch(/theme: dark/)
+    expect(text).toMatch(/history:\n\s+held_chats: 0/)
+    await held.lookAll()
+    expect(held._state().chats).toEqual([])
+    await fsp.writeFile(CONFIG_FILE, text.replace('held_chats: 0', 'held_chats: 1'))
+    await held.lookAll()
+    await opened(off)
+    expect(held._state().chats).toEqual([off])
+  })
+
   it('a chat no page opened for days is let go', async () => {
     let now = Date.now()
     await start({ now: () => now })
@@ -623,8 +868,94 @@ describe('how much is held', () => {
     shedding = true
     await held.lookAll()
     expect(sids.filter(resident)).toEqual([])
+    // Nor is anything fetched meanwhile.
+    link.reset()
+    result(sids[7]!)
+    await quiet()
+    expect(link.asks()).toEqual([])
     kept.fit(1, 0, 'budget')
     expect(sids.filter(inMemory)).toEqual([])
+  })
+})
+
+describe('what is on its way', () => {
+  it('a page loaded back from disk counts in what may stay from then on, never unmeasured', async () => {
+    const [a, b] = [await opened(await chat()), await opened(await chat())]
+    await restart()
+    await start()
+    connect()
+    await until(() => [a, b].every((s) => (heldProofOf(s)?.checkedAt ?? 0) > 0), 'the files are looked at')
+    const key = (sid: string) => [...heldProofOf(sid)!.reads.keys()][0]!
+    expect([a, b].map((s) => isHeldResident(key(s)))).toEqual([false, false])
+    await get(a)
+    await until(() => isHeldResident(key(a)), 'it is counted')
+    expect(isHeldResident(key(b))).toBe(false)
+    kept.peek(key(a))!.chars = 7 * 1024 * 1024
+    await get(b)
+    await until(() => isHeldResident(key(b)), 'it is counted')
+    expect(isHeldResident(key(a))).toBe(false)
+  })
+
+  it('one fetch at a time', async () => {
+    const sids = [await opened(await chat()), await opened(await chat()), await opened(await chat())]
+    const release = link.holdAnswers()
+    for (const s of sids) { await write(s, 5); result(s) }
+    await link.untilAsked(1)
+    await sleep(150)
+    expect(link.asks()).toHaveLength(1)
+    release()
+    await quiet()
+    expect(new Set(link.asks().map((s) => s.sid))).toEqual(new Set(sids))
+  })
+
+  it('none begins while a page opens a chat on that host, nor just after', async () => {
+    const [a, b] = [await opened(await chat()), await opened(await chat())]
+    await start({ waitForOpens: waitForHostOpens })
+    status(a, 'running')
+    const release = link.holdAnswers()
+    const open = get(a)
+    await link.untilAsked(1)
+    expect(hostOpenBusy(HOST)).toBe(true)
+    await write(b, 5)
+    result(b)
+    await sleep(150)
+    expect(link.asks().map((s) => s.sid)).toEqual([a])
+    release()
+    await open
+    await sleep(OPEN_QUIET_MS / 2)
+    expect(link.asks().map((s) => s.sid)).toEqual([a])
+    await until(() => link.asks().some((s) => s.sid === b), 'the other chat is fetched after it')
+  })
+
+  it('a leader whose lead moved away looks at nothing, fetches nothing and writes no list', async () => {
+    const sid = await opened(await chat())
+    const list = path.join(HISTORY_CACHE_DIR, 'held', 'chats.json')
+    await until(() => fsp.access(list).then(() => true, () => false), 'the list is written')
+    stopLeaderClocks()
+    try {
+      await fsp.rm(list)
+      daemon.asks = 0
+      await write(sid, 5)
+      result(sid)
+      await quiet()
+      await held.lookAll()
+      await held.stop()
+      expect(daemon.asks).toBe(0)
+      expect(link.asks()).toEqual([])
+      expect(await fsp.access(list).then(() => true, () => false)).toBe(false)
+    } finally { resumeLeaderClocks() }
+  })
+
+  it('a fetch its host\'s link dropped under is made again once the host is back, the file the same', async () => {
+    const sid = await opened(await chat())
+    await write(sid, 5)
+    link.failNext(1)
+    await held.lookAll()
+    await quiet()
+    expect(heldProofOf(sid)).toBeUndefined()
+    setHostHistoryCaller(null)
+    connect()
+    await until(() => (heldProofOf(sid)?.checkedAt ?? 0) > 0, 'the page is held again')
   })
 })
 

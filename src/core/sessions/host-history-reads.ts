@@ -53,14 +53,14 @@ import { inTranscriptReadOf } from '../../providers/line-parse-count.js'
 import type { HostHistoryRead } from '../session-channel/host-calls.js'
 import type { HistoryReadFailedError } from '../session-history.js'
 import {
-  STALE_ANSWER_MARGIN_MS, _resetKeptHostAnswersForTesting, heldFromDisk, hostReadKey, kept, servesWhileAway, type KeptAnswer,
+  STALE_ANSWER_MARGIN_MS, _resetKeptHostAnswersForTesting, heldFromDisk, hostReadKey, kept, loadingFromDisk, servesWhileAway, type KeptAnswer,
 } from './host-history-kept.js'
 import { thisHostKey } from './session-row-owner.js'
 import { markLinkFailure, type LinkFailureKind } from '../../providers/link-failure.js'
 import { currentReadAsk, outsideCallerReads } from '../hosts/read-progress.js'
 import { _forgetHostReadsInFlightForTesting, freshHostAnswer, hasFreshAnswer, knowTurnState, noteHostLinkBack, sharedHostRead } from './host-history-inflight.js'
 import { _resetFinalRangesForTesting, finalRangeAnswer, hostConfirmedSince } from './host-history-final-range.js'
-import { heldGatheringOf, isHeldOpenOf, judgeHeld, noteHeldOutcome } from './history-held-proof.js'
+import { asksItsHost, dropHeldProof, heldGatheringOf, isHeldOpenOf, judgeHeld, noteHeldOutcome } from './history-held-proof.js'
 import { READ_HERE_MARK, drawsHiddenParts, readOnHost, type AskIo, type Caller } from './host-history-ask.js'
 import { logHostWait } from './host-history-delta.js'
 
@@ -271,13 +271,17 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
   const held = await heldAnswer(sid, host, member, key)
   if (held) return held.value as T
   const gathering = heldGatheringOf(sid)
-  const read = () => sharedHostRead(gathering ? `${key}\u0000held` : key, host, (spent) => readOnHost(sid, host, member, extra, key, askIo(), spent),
+  const alone = asksItsHost(sid)
+  // A fetch before the click joins no read begun before it looked at the file, and what it brought stands for no
+  // read after it: an open moments later still asks its host. The page's question joins none at all.
+  const flight = gathering ? `${key}\u0000held` : alone ? `${key}\u0000ask ${++asksAlone}` : key
+  const read = () => sharedHostRead(flight, host, (spent) => readOnHost(sid, host, member, extra, key, askIo(!gathering), spent),
     async (got) => (got === READ_HERE_MARK ? await inTranscriptReadOf(sid, here) : got) as T, sid)
   // A whole answer of moments ago, to a read begun after the session last changed, with no turn in
   // flight: it is the host's answer now too (host-history-inflight.ts freshHostAnswer).
   // Only the main transcript's readers: a turn's events say when its rows move (a subagent's or a
   // workflow's file may move with none). Not one asked while this server drew hidden parts otherwise.
-  if (!gathering && FRESH_READERS.has(member) && hasFreshAnswer(key)) {
+  if (!gathering && !alone && FRESH_READERS.has(member) && hasFreshAnswer(key)) {
     const asides = await drawsHiddenParts()
     await knowTurnState(sid)
     // Judged after the waits, and answered in the same turn: a change meanwhile is seen.
@@ -304,8 +308,7 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
   }
 }
 
-/** How long an open waits for its held page to load from this side's disk before it asks the host as before. */
-const HELD_DISK_WAIT_MS = 400
+let asksAlone = 0
 
 /** The kept answer of `key` when a page's open may have it with no ask of the host (history-held-proof.ts). */
 async function heldAnswer(sid: string, host: string, member: HostHistoryRead, key: string): Promise<KeptAnswer | undefined> {
@@ -314,12 +317,20 @@ async function heldAnswer(sid: string, host: string, member: HostHistoryRead, ke
   await knowTurnState(sid)
   const before = judgeHeld(sid, host, key, asides)
   if ('why' in before) { noteHeldOutcome(before.why); return undefined }
-  if (!kept.has(key)) await Promise.race([heldFromDisk(host, sid, member, key), new Promise((r) => { setTimeout(r, HELD_DISK_WAIT_MS).unref?.() })])
+  // The wait for the disk is the one the ask of the host makes first (DISK_LOAD_MS from the load's start): with
+  // no page by then the host is asked no later than for an open with nothing held.
+  if (!kept.has(key)) await heldFromDisk(host, sid, member, key)
   // Judged after the waits, and answered in the same turn: a change meanwhile is seen.
   const now = judgeHeld(sid, host, key, asides)
   if ('why' in now) { noteHeldOutcome(now.why); return undefined }
   const e = kept.peek(key)
-  if (!e || e.sid !== sid || e.member !== member || e.version !== now.version || e.rewound) { noteHeldOutcome('no-copy'); return undefined }
+  if (!e && loadingFromDisk(key)) { noteHeldOutcome('slow-disk'); return undefined }
+  if (!e || e.sid !== sid || e.member !== member || e.version !== now.version || e.rewound) {
+    // Nothing would name another version for the same file: the page is fetched again (HeldBeforeClick.opened).
+    dropHeldProof(sid)
+    noteHeldOutcome('no-copy')
+    return undefined
+  }
   noteHeldOutcome('used')
   kept.get(key)
   return e
@@ -327,7 +338,7 @@ async function heldAnswer(sid: string, host: string, member: HostHistoryRead, ke
 
 
 /** What a host ask reads from this module now (host-history-ask.ts). */
-const askIo = (): AskIo => ({ caller: () => caller, deadlineMs, recovered: (host) => { void recovered(host) }, unavailable })
+const askIo = (standsForNext: boolean): AskIo => ({ caller: () => caller, deadlineMs, standsForNext, recovered: (host) => { void recovered(host) }, unavailable })
 
 /** The readers whose answer of moments ago stands for the next read (host-history-inflight.ts freshHostAnswer). */
 const FRESH_READERS: ReadonlySet<HostHistoryRead> = new Set(['readSessionHistory', 'readSessionHistoryTail', 'readSessionHistoryTailWindow'])

@@ -46,12 +46,13 @@ const keptIdleMs = (e: KeptAnswer): number => (ONE_OFF_READS.has(e.member) ? KEP
 /** The answers kept here: key (sid, reader, arguments) -> the host's version and the decoded value. Least recently read first. */
 export const kept = new BudgetLru<KeptAnswer>({ stays: (key) => isHeldResident(key), onDrop: (key) => { staleLoad(key); keptAnswerDropped(key) } })
 /** Disk loads in flight, by key: an answer kept or dropped meanwhile makes the load's copy out of date. */
-const diskLoads = new Map<string, { stale: boolean; done: Promise<void> }>()
+const diskLoads = new Map<string, { stale: boolean; done: Promise<void>; at: number }>()
+export const loadingFromDisk = (key: string): boolean => diskLoads.has(key)
 export const staleLoad = (key: string): void => { const l = diskLoads.get(key); if (l) l.stale = true }
 
 /**
  * How long a read waits for its copy on disk before it goes on without one (a few ms to 0.1 s for
- * MBs, measured), and never past what its request has left (ReadAsk) less the margin its answer needs.
+ * MBs, measured), counted from the load's start (a read that joins it waits what is left), and never past what its request has left (ReadAsk) less the margin its answer needs.
  * A request with no room left is answered by its own ceiling whatever the read does (remote-read-bound.ts
  * cuts it), and the read goes on for the next ask: it takes all of DISK_LOAD_MS, as its copy makes the
  * host's answer `same` or a delta, not the whole answer. 2026-12-11 on the Mac: a shared read cut at its
@@ -158,10 +159,11 @@ export async function heldForAsk(host: string, sid: string, member: HostHistoryR
 
 async function loadHeld(host: string, sid: string, member: HostHistoryRead, key: string, quiet: boolean): Promise<{ held: KeptAnswer | undefined; withinMs: number; landed: boolean }> {
   if (!keptOnDisk(member)) return { held: undefined, withinMs: 0, landed: true }
-  const withinMs = diskWaitMs()
-  let loaded = diskLoads.get(key)?.done
+  const under = diskLoads.get(key)
+  const withinMs = Math.min(diskWaitMs(), under ? Math.max(0, under.at + DISK_LOAD_MS - Date.now()) : DISK_LOAD_MS)
+  let loaded = under?.done
   if (!loaded) {
-    const load = { stale: false, done: Promise.resolve() }
+    const load = { stale: false, done: Promise.resolve(), at: Date.now() }
     // Asked beside the load, not after it: one row read (servesWhileAway says what it is for).
     const rewound = rewoundInPlace(sid)
     load.done = loadKeptAnswer(host, key)

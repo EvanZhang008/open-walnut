@@ -1699,11 +1699,6 @@ export interface Config {
   experimental_on?: Record<string, string>;
   version: 1;
   user: { name?: string };
-  /**
-   * `held_chats`: how many chats on other machines have their page fetched here before they are
-   * opened (core/sessions/history-held-before-click.ts; default 20, 0: none, each open asks its host).
-   */
-  history?: { held_chats?: number };
   /** The org's own names, set on the Org page (src/core/org/org-settings.ts): the org's name
    *  (default "Org") and the user's role at the top of the org chart (default "Founder"). */
   /** The org above the work (src/core/org/org-settings.ts): its name, the user's role on the chart,

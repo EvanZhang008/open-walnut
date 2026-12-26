@@ -51,7 +51,8 @@ describe('an older page is served settled', () => {
   it('every reader of an older page is listed with the way its rows are settled', () => {
     const READERS: Record<string, string> = {
       'src/core/session-history-pages.ts': 'builds the page: its one answer is settledRows(collected)',
-      'src/web/routes/sessions.ts': 'serves it: the page as built, the tail backfill and the phone route take the builder\'s settled rows; the fork join is settled again',
+      'src/web/routes/sessions.ts': 'serves it: the page as built, the read-ahead and the phone route take the builder\'s settled rows; the fork join is settled again',
+      'src/core/sessions/open-history-read.ts': 'takes the builder\'s settled rows for the older turns put before an open\'s tail; the tail\'s own rows keep the marks they were read with',
       'src/core/session-projection.ts': 'takes the builder\'s settled rows',
       'src/core/sessions/fork-prefix.ts': 'takes the builder\'s settled rows for the part of a fork\'s source read at the fork point; they stand above the fork\'s own rows, and the join marks only the newest turn\'s reply of the whole (joinParsedRows)',
     }

@@ -28,6 +28,8 @@ export type Caller = (host: string, body: CallBody, timeoutMs: number) => Promis
 export interface AskIo {
   caller(): Caller | null
   deadlineMs: number
+  /** Whether the answer stands for the next read of it for a moment (host-history-inflight.ts freshHostAnswer). */
+  standsForNext: boolean
   /** The host answered (`same` or whole): its degraded episode ends. */
   recovered(host: string): void
   /** The host cannot answer now: the last answer kept here, else the reader's failed read. */
@@ -155,7 +157,7 @@ export async function readOnHost(sid: string, host: string, member: HostHistoryR
     // The host's word that the copy is still its answer: a copy from disk is as good as one held here now.
     if (e.diskUsedAt !== undefined) delete e.diskUsedAt
     touchKeptAnswer(host, key)
-    noteHostAnswer(key, e.version, seq, 'asides' in asides)
+    if (io.standsForNext) noteHostAnswer(key, e.version, seq, 'asides' in asides)
     return e.value
   }
   if (answer.k !== 'full') return unavailable(sid, host, key, member, `the host ${host} answered ${answer.k}`)
@@ -166,7 +168,7 @@ export async function readOnHost(sid: string, host: string, member: HostHistoryR
   if (!keepsNewest(key, seq)) return value
   keep(key, { sid, member, version: answer.version, value }, answer.chars)
   noteHostConfirmed(key)
-  noteHostAnswer(key, answer.version, seq, 'asides' in asides)
+  if (io.standsForNext) noteHostAnswer(key, answer.version, seq, 'asides' in asides)
   if (keptOnDisk(member)) saveKeptAnswer(host, key, { version: answer.version, chars: answer.chars, wire: answer.wire })
   // The last whole conversation the host answered: what a later failed read shows after a restart (history-disk-cache.ts).
   if (member === 'readSessionHistory' && answer.wire.k === 'rows' && !answer.wire.meta?.windowed && Array.isArray(value) && value.length > 0) {

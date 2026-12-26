@@ -32,6 +32,7 @@ const LEADER_DATA_ONLY: Record<string, string> = {
   'src/core/time-tracking/agent-time.ts': 'agent time: counted on the leader',
   'src/core/time-tracking/detail-store.ts': 'time detail: kept on the leader',
   'src/core/search.ts': 'search: the leader indexes the forwarded turns',
+  'src/core/sessions/history-held-before-click.ts': 'the page held for a click no longer stands and is read again from its host; it judges nothing',
   'src/core/sessions/host-history-inflight.ts': "history reads: a turn's end tells the leader its host reads of the session from before are not the answer now; it judges nothing",
   'src/core/search/wiring.ts': 'search: the leader indexes the forwarded turns',
   'src/core/subagents/on-host.ts': 'the subagents registry: kept on the leader, its runs answer through forwarded facts',
@@ -89,6 +90,8 @@ function factSubscribers(): Array<{ file: string; gated: boolean; facts: string[
     const named = new Set<string>()
     for (const f of facts) if (text.includes(`'${f}'`)) named.add(f)
     for (const [c, v] of consts) if (text.includes(`EventNames.${c}`)) named.add(v)
+    // The list of what changes a chat's history, subscribed whole (host-history-inflight.ts).
+    if (/\bHISTORY_CHANGE_EVENTS\b/.test(text)) named.add('session:result')
     if (named.size === 0) continue
     out.push({ file, gated: GATE.test(text), facts: [...named].sort() })
   }
@@ -163,6 +166,8 @@ const LATE_RULES: Record<string, LateRule> = {
   'src/core/search.ts': 'merges',
   // A late turn's end still says the reads from before it are not the answer now: no read joins them.
   'src/core/sessions/host-history-inflight.ts': 'merges',
+  // A page is read again after a late change as after a fresh one.
+  'src/core/sessions/history-held-before-click.ts': 'merges',
   'src/core/search/wiring.ts': 'merges',
   'src/core/subagents/on-host.ts': 'merges',
   // Settles a run once (settledTasks, and a COMPLETE run is never settled again): never starts one.

@@ -931,7 +931,7 @@ import { SessionControlError } from '../../core/sessions/session-controls.js'
 import { historyNotWrittenYet, transcriptNotWrittenYet } from '../../core/sessions/history-not-written.js'
 import { historyChangeSeq } from '../../core/sessions/host-history-inflight.js'
 import { HOST_RECONNECTING, HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, hostAwayAnswer, hostReadFailureLevel, isRemoteHost } from '../../core/hosts/remote-read-bound.js'
-import { runAsHeldOpen } from '../../core/sessions/history-held-proof.js'
+import { runAsHeldOpen, runAsHostAsk } from '../../core/sessions/history-held-proof.js'
 import { noteHeldOpened } from '../../core/sessions/history-held-before-click.js'
 import { openReadBounds, readOpenHistory } from '../../core/sessions/open-history-read.js'
 import { copyHeldWait, requestReadWait } from '../../core/hosts/polled-read-wait.js'
@@ -1702,6 +1702,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     if (source === 'streams') {
       // Only clients opting into a small first paint may shrink their requested turn window.
       const screenOnly = req.query.screen === '1'
+      // Its whole read comes a moment later: no background read of that host starts in between (host-open-hold.ts).
+      if (screenOnly && isRemoteHost(record?.host)) holdHostForOpen(record!.host!)()
       const screen = (rows: SessionHistoryMessage[]) => screenOnly
         ? historyOpenScreen(rows, row => isReadableView([row])) : rows
       if (record && engineCaps(record.engine).historySource === 'acp-journal') {
@@ -2066,12 +2068,16 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // A page's open of a host's chat (`heldOk`): it may be answered from what this side fetched before
       // the click (history-held-before-click.ts), and the page asks for what is new once it drew it.
       const heldOk = !!steps && !!record && isRemoteHost(record.host) && req.query.heldOk === '1'
-      if (steps && record && isRemoteHost(record.host)) noteHeldOpened(record)
       const readHistory = () => countedRead(
         // The older turns of a windowed answer come with a whole read only (`turns` 0 for a delta).
         () => {
           const read = () => readOpenHistory(sessionId, record, { tailed: !!coldRead, turns: req.query.since === undefined ? turnCount : 0 })
-          return heldOk ? runAsHeldOpen(sessionId, read) : read()
+          // The page's question after a held answer (`fromHost`): its host says it, whatever this side heard moments ago.
+          if (req.query.since !== undefined && req.query.fromHost === '1') return runAsHostAsk(sessionId, read)
+          if (!steps || !record?.host || !isRemoteHost(record.host)) return read()
+          // Background reads of this host wait while its open runs, and a moment after (host-open-hold.ts).
+          const release = holdHostForOpen(record.host)
+          return (heldOk ? runAsHeldOpen(sessionId, read) : read()).finally(() => { release(); noteHeldOpened(record) })
         },
         (c) => { ownRead = c })
       // A full read is shared: one still arriving when this request had to
@@ -2575,7 +2581,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     const initialUserText = forkedFromSessionId ? firstText ?? '' : firstText
     // The session's next open paints this at once (the source=streams branch above). Only
     // a view at least as long as an open asks for: a small-tail caller must not shrink it.
-    if (record && !forkLoadFailed && viewRead !== undefined && (!tail || tail >= HISTORY_VIEW_MIN_TAIL)) {
+    // Not what this side held from before the click: the view may have been read since.
+    if (record && !forkLoadFailed && viewRead !== undefined && !steps?.fromHeld() && (!tail || tail >= HISTORY_VIEW_MIN_TAIL)) {
       const { saveHistoryView } = await import('../../core/history-view-snapshot.js')
       saveHistoryView(sessionId, {
         messages: markUnsettled(sliced), total, windowed: historyWindowed, forkedFromSessionId,
