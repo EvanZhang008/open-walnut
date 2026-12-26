@@ -3,7 +3,7 @@
  * conversation-status.ts holds the rule and the one table): the product's status look (NoticeStatus, a
  * dot and a word), never a style of its own.
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { NoticeStatus } from '@/components/common/NoticeCard';
@@ -32,13 +32,19 @@ import type { OrgThreadsState } from './useOrgThreads';
  * 47 px on five stay walks). The stay ends: drawn from the row again, as every other part of the card.
  * `grey`: held only while the card is drawn as at his press, not once news made it live again with
  * just its place held (ack-stay-place.ts placeOnly), or what he read before it greyed (placeWithReads): a status word is about what the card draws now.
- * After his Undo it is held as before (`undone`): the card stands as it was, and nothing on it moves.
+ * After his Undo it is held as before (`undone`): the card stands as it was, and nothing on it moves. So is one the Undo of his
+ * Clear all greyed again (`back`): held by what the row says by then, what he had acknowledged was no message to grey (2026-12-26).
  */
 export function useStayHeld<T>(id: string, value: T, { grey = false }: { grey?: boolean } = {}): T {
   const held = useAckStaysOf((m) => { const s = id ? m.stays.get(id) : undefined; return !!s && !(grey && (placeOnly(s) || (!!s.news && !s.whole)) && !s.undone); });
   // Derived from the last render (React's "information from previous renders"), as CardHeadName's line.
   const [was, setWas] = useState(value);
-  const drawn = held ? was : value;
+  const back = useAckStaysOf((m) => !!id && !!m.stays.get(id)?.back);
+  // As the last stay here held it, and whether one does now.
+  const last = useRef<{ value: T; held: boolean } | null>(null);
+  const drawn = !held ? value : back && last.current && !last.current.held ? last.current.value : was;
+  if (held) last.current = { value: drawn, held };
+  else if (last.current?.held) last.current = { ...last.current, held };
   if (was !== drawn) setWas(() => drawn);
   return drawn;
 }

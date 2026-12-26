@@ -94,6 +94,7 @@ for (const w of WAYS) {
     await expect(said).toHaveText('2 cards')
     await expect(cardOf(page, T.pond)).toHaveAttribute('data-ack-stay', '')
     await expect(greyIn(page, T.barrel)).toHaveCount(1)
+    await expect(cardOf(page, T.barrel).getByText('It is half full.'), 'its words are back too, not a line').toBeVisible()
     expect(await order(page), 'each card where it was').toEqual(before)
     await shot(page, page.locator('body'), `${w.name}-5-undone`, 0)
     expect(errors).toEqual([])

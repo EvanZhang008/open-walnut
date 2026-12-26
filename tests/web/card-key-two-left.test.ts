@@ -21,6 +21,7 @@ const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { status5Of } = await import('../../src/core/org/thread-status5')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
+const { useListClear } = await import('../../web/src/components/org/stay-clear-all')
 const { requestSwitches } = await import('../helpers/request-page')
 
 const NOW = Date.parse('2026-12-10T12:00:00.000Z')
@@ -35,6 +36,7 @@ beforeAll(() => {
   g.window = dom.window
   g.document = dom.document
   g.Element = dom.window.Element
+  g.HTMLElement = dom.window.HTMLElement
   g.IS_REACT_ACT_ENVIRONMENT = true
   g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
   g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
@@ -65,13 +67,15 @@ const row = (read: readonly number[]) => {
 }
 
 let server = row([])
+/** A reader of the list's own context, drawn in it. */
+let under: unknown = null
 /** What each press sent. */
 const sent: object[] = []
 let list: ReturnType<typeof useAckStay>
 function List({ t }: { t: object }) {
   list = useAckStay({ threads: [t], error: null, update: async (_id: string, p: object, _c?: string, o?: { saved?: (t: object) => void }) => { sent.push(p); o?.saved?.(server); return true }, split: async () => true, heard: () => {} } as never, 'node-beds', { every: true } as never)
   const all = list.state.threads!
-  return list.provide(createElement('ul', { className: 'org-threads is-keys-below-list' }, all.map((x) => createElement(ThreadItem, { key: x.id, t: x, all, shared: new Set(), tasks: [], state: list.state, onFollowUp: async () => true, name: 'Garden', now: NOW, snoozed: false, owner: undefined, foldable: false, inList: true } as never)))) as never
+  return list.provide(createElement('ul', { className: 'org-threads is-keys-below-list' }, under, ...all.map((x) => createElement(ThreadItem, { key: x.id, t: x, all, shared: new Set(), tasks: [], state: list.state, onFollowUp: async () => true, name: 'Garden', now: NOW, snoozed: false, owner: undefined, foldable: false, inList: true } as never)))) as never
 }
 const draw = (t: object) => act(async () => { root!.render(createElement(MemoryRouter, null, createElement(List, { t }))) })
 const press = async (n: number, read: readonly number[]) => {
@@ -148,4 +152,32 @@ it('names every message he has not read, the ones that share a box too', async (
   await act(async () => { host.querySelector('[data-testid="org-thread-ack-all"]')!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
   const named = JSON.stringify(sent)
   for (const at_ of [at(18), at(19), at(17)]) expect(named, host.textContent!).toContain(at_)
+})
+
+// 2026-12-26: after the Undo of his Clear all the Request he had acknowledged came back as its line, with no grey and no Undo of its own.
+it('the Undo of his Clear all brings a Request he acknowledged back whole and greyed, as it stood', async () => {
+  Object.assign(flags, Object.fromEntries(ON.map((k) => [k, true])))
+  /** Two messages with no title, as the server serves one stored with its answer beside it; the first one read or not. */
+  const barrel = (read: boolean) => {
+    const q = (n: number, ago: number, text: string, said: string, seen: boolean) => ({ id: `tm-0a1b2c3d4f3${n}`, at: at(ago), text, via: 'chat', readsNothing: true, answer: { text: said, at: at(ago - 1), part: true }, ...(seen ? { readAt: at(1) } : {}) })
+    const t = { id: 'th-0a1b2c3d4f0c', title: 'Rain barrel', titled: true, state: 'answered', createdAt: at(60), updatedAt: at(5), messages: [q(1, 48, 'Is the rain barrel full?', 'It is half full.', read), q(2, 46, 'After the storm?', 'Full, and the overflow runs to the pond.', false)] }
+    return { ...t, status5: status5Of(t as never, NOW) } as never as { id: string }
+  }
+  const first = () => host.querySelector('[data-request="tm-0a1b2c3d4f31"]')!
+  const clear = () => { let c: import('../../web/src/components/org/stay-clear-all').ListClear | null = null; const Read = () => { c = useListClear(); return null }; return { Read, get: () => c! } }
+  const at_ = clear()
+  under = createElement(at_.Read)
+  await draw(barrel(false))
+  server = barrel(true)
+  await act(async () => { first().querySelector('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]')!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+  await draw(server)
+  expect(first().hasAttribute('data-ack-stay-box'), first().outerHTML).toBe(true)
+  await act(async () => { at_.get().run() })
+  await draw(server)
+  expect(first().hasAttribute('data-folded'), first().outerHTML).toBe(true)
+  await act(async () => { at_.get().back!.run() })
+  await draw(server)
+  expect([first().hasAttribute('data-folded'), first().hasAttribute('data-ack-stay-box')], first().outerHTML).toEqual([false, true])
+  expect(first().textContent).toContain('It is half full.')
+  under = null
 })
