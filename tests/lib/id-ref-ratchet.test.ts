@@ -37,6 +37,7 @@ const ALLOWED: Allowed[] = [
   { file: 'src/integrations/mail/identity-revision.ts', match: 'accountId.startsWith(prefix)', reason: 'account ids are `<provider>:<account>`, the prefix is `<provider>:`' },
   { file: 'src/integrations/mail/body-revision.ts', match: 'accountId.startsWith(prefix)', reason: 'account ids are `<provider>:<account>`, the prefix is `<provider>:`' },
   { file: 'src/lib/hybrid-search/index.ts', match: 'row.ref.startsWith(p)', reason: 'a search scope over doc refs: each prefix is a whole owner id with its closing slash (thread-docs.ts threadScopePrefixes), never a cut id' },
+  { file: 'src/core/org/reply-part-answers.ts', match: 'whole.startsWith(said)', reason: 'the words of a decision, whether the card\'s whole text begins with what the turn said: no id' },
   { file: 'web/src/components/tasks/TodoPanel.tsx', match: 'id.startsWith(ownPrefix)', reason: 'tier label row ids built from a fixed prefix' },
   { file: 'web/src/components/tasks/TaskDetailEdits.tsx', match: 't.id.startsWith(needle)', reason: 'dependency picker search, lists every hit' },
   { file: 'web/src/stores/entity-label-store.ts', match: 'x.startsWith(ref)', reason: 'cache invalidation: any id a cached ref could name; wider is safe' },
