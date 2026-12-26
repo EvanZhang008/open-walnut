@@ -13,6 +13,7 @@
  * whatever else is due on the node is left due, and no state, time, mark or number moves with it; the page that shows
  * the card is told, so it draws the head line at once.
  */
+import { writtenTitleWithoutCredentials } from '../credential-text.js';
 import { requestGroups, titledIn, type RequestGroup } from './request-groups.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { isPointerThread, requestKey, type RequestThread } from './thread-requests.js';
@@ -35,9 +36,10 @@ export interface RequestTitle { title?: string; about?: string; /** Only a Reque
 /** Request `g` takes `w`; answers whether it has a title now. What `w` leaves out stays as it is; a description with no title anywhere describes nothing, and is left. */
 export function titleRequest(e: Edit, g: RequestGroup, w: RequestTitle): boolean {
   const now = titledNow(e, g);
-  const asks = w.title ?? now?.asks;
+  // A code or a password in his words is never in the head he reads, as in a thread's title (credential-text.ts).
+  const asks = w.title === undefined ? now?.asks : writtenTitleWithoutCredentials(w.title);
   if (!asks || (w.once && now)) return !!now;
-  const asksAbout = w.about ?? now?.asksAbout;
+  const asksAbout = w.about === undefined ? now?.asksAbout : writtenTitleWithoutCredentials(w.about);
   const i = e.msgs.findIndex((m) => m.id === g.head), m = e.msgs[i]!;
   if (m.asks !== asks || m.asksAbout !== asksAbout) e.setMessage(i, { asks, asksAbout });
   return true;

@@ -60,6 +60,8 @@ const CHOKE_POINTS: Array<[file: string, fn: string]> = [
   ['src/core/quick-task-parse.ts', 'unparsedTask'],
   // A request's readable title and summary, written by the small model from his words (threads_request_readable).
   ['src/core/org/thread-readable-write.ts', 'reasonNone'],
+  // The title and the line of a Request, whichever door writes them (a card line, thread_update, an older thread's fill).
+  ['src/core/org/request-titles.ts', 'titleRequest'],
   ['src/core/sessions/launch-naming.ts', 'launchNamingPlainText'],
   ['src/core/sessions/session-record-recovery.ts', 'deriveTitle'],
   ['src/core/sessions/adopt-search-session.ts', 'searchAskTitle'],
@@ -118,6 +120,7 @@ const CHOKE_LINES: Array<[file: string, line: RegExp]> = [
  */
 const NOT_A_MESSAGE_COPY: Record<string, string> = {
   'src/core/human-inbox/walnut-letters/sign-in-words.ts': 'a sign-in letter\'s title is made of machine names and a time; a message is read only for a login command in backticks',
+  'src/lib/card-tag.ts': "reads the titles an agent wrote on its card line; they are cleaned where they are stored (request-titles.ts titleRequest, threads-model.ts credentialFreeTitle)",
   'src/lib/tool-header-text.ts': 'a tool call header; tool previews pass logging/redact.ts (core/tool-summary.ts)',
   'src/providers/ssh-last-words.ts': 'an SSH command error excerpt for diagnostics',
   'src/providers/turn-snapshot-core.ts': 'a daemon turn snapshot of tool errors, read by the server only',

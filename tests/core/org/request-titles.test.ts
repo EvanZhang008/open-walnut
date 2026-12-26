@@ -50,6 +50,12 @@ describe('a card line titles the Request of his newest message', () => {
     expect(line(again, { request: 'new', requestTitle: 'Tulip and crocus depth in sand' }), 'the same again').toBe(again)
     expect(line(two, { request: 'new', requestAbout: 'A description of no title' }), 'a description alone opens nothing').toBe(two)
   })
+  it('a password an agent copied into the title or the line is masked, as in a thread\'s title', () => {
+    const made = ['tulip', 'Bed', '2931'].join('-')
+    const said = titles(line(two, { request: 'new', requestTitle: `Gate box, password: ${made}`, requestAbout: `The gate, password: ${made}` }))[1]!
+    expect(said).toContain('Gate box')
+    expect(said).not.toContain(made)
+  })
   it('put with an earlier one it is that Request, titled on the message it stands on; taken apart, its own title is back', () => {
     const apart = thread([{ id: 'm1', req: 1, asks: 'Tulip depth' }, { id: 'm2', req: 2, asks: 'Depth again', asksAbout: 'The wall bed' }, { id: 'm3', req: 3 }])
     const one = line(line(apart, { same: [1, 2] }), { request: 'new', requestTitle: 'Depth of the bulbs' })
