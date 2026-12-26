@@ -237,6 +237,7 @@ describe('2. every call of a raw tasks-line reader is given text with the card l
     ['src/core/sessions/reply-as-read.ts', 'const tag = readAboutTag(reply.text)', 'reply is splitInternalLines\' answer (the line above): the tail of a stream file'],
     ['src/lib/card-merge-line.ts', 'const hasWords = (part: string | undefined): boolean => !!part && !!stripAboutTag(part).trim();', 'a part readCardTags cut, no tag in it: only whether words are left'],
     ['src/providers/acp-journal-projector.ts', 'const tag = readAboutTag(reply.text)', 'reply is splitInternalLines\' answer (the line above): an ACP engine\'s rows'],
+    ['src/core/org/thread-chat-answers.ts', 'return { message, at: then[0]!.timestamp, text: stripAboutTag(then[0]!.text).trim(), ...(await transcriptSource(m!.sid)) };', 'a chat row the transcript read has the card lines out of already'],
     ['src/lib/card-lines-out.ts', 'return withoutHeldLines(hiddenLinesOf(stripAboutTag(raw, true), shown), raw);', 'the developer\'s fold of hidden lines, where the card lines belong (hidden-card-lines.tsx draws them): only the tasks line leaves it'],
   ]
   const calls = [...walk('src', /\.ts$/), ...walk('web/src', /\.tsx?$/)]
