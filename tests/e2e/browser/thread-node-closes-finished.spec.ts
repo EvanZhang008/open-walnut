@@ -5,8 +5,8 @@
  * The lead keeps three cards: one answered (a result in Needs you), one waiting on his
  * decision (Needs you), and one whose newest question of his has no answer yet.
  *  1. The lead closes the answered one with its reason, through its own session: with no click of
- *     his, the card leaves Needs you and shows in Done, its closed line saying why, with
- *     no Acknowledge.
+ *     his, the card leaves Needs you and shows in Done, its closed line saying who closed it and why, with
+ *     no Acknowledge. The answer he had not read is still there to read, stored handled by the lead, not read by him.
  *  2. The lead's close of the decision card and of the card with his open question are refused, and
  *     both stay where they were.
  *  3. With threads_ack_stays on (production's switches), five closes 2 s apart: each card stays greyed
@@ -46,6 +46,8 @@ test.use({ viewport: { width: 1280, height: 800 } })
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
 const th = (n: number) => `th-f${String(n).padStart(9, '0')}`
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+/** The lead's answer to his question, never read by him. */
+const STAKES = 'Bamboo canes, tied every 30 cm; six bundles ordered.'
 const REASON = 'The canes arrived and all six beds are staked.'
 /** Answered cards closed in tests 3 (the first) and 4 (the other five, at once). */
 const BEDS: ReadonlyArray<readonly [number, string]> = [[4, 'mint bed'], [5, 'sage bed'], [6, 'basil bed'], [7, 'chive bed'], [8, 'dill bed'], [9, 'parsley bed'],
@@ -59,8 +61,8 @@ function writeThreads(home: string): void {
     id: `tm-f000000${n}${k}`, at: ago(min), text, via: 'chat', ...(answer ? { answer: { at: ago(min - 1), text: answer } } : {}),
   })
   fs.writeFileSync(`${dir}/${ids.lead}.json`, JSON.stringify({ version: 1, taskId: ids.lead, threads: [
-    { id: th(1), title: 'Stakes for the tall tomatoes', titled: true, state: 'answered', createdAt: ago(40), updatedAt: ago(39), reply: 'Bamboo canes, tied every 30 cm; six bundles ordered.', replyAt: ago(39),
-      messages: [asked(1, 1, 40, 'Which stakes hold the tall tomatoes?', 'Bamboo canes, tied every 30 cm; six bundles ordered.')] },
+    { id: th(1), title: 'Stakes for the tall tomatoes', titled: true, state: 'answered', createdAt: ago(40), updatedAt: ago(39), reply: STAKES, replyAt: ago(39),
+      messages: [asked(1, 1, 40, 'Which stakes hold the tall tomatoes?', STAKES)] },
     { id: th(2), title: 'Rosemary: bed or pot', titled: true, state: 'needs', needsAt: ago(29), createdAt: ago(30), updatedAt: ago(29), ask: 'A pot or the bed for the rosemary?',
       reply: 'Pick where the rosemary goes. I recommend a pot: the bed stays wet all winter.', replyAt: ago(29),
       options: [{ id: 'pot', label: 'A pot', recommended: true }, { id: 'bed', label: 'The bed' }],
@@ -146,13 +148,22 @@ test('the lead closes its finished card: it leaves Needs you for Done with its r
   if ((await done.getAttribute('data-open')) !== 'true') await done.getByTestId('org-thread-group-head').click()
   const card = done.locator(`[data-testid="org-thread"][data-thread-id="${th(1)}"]`)
   await expect(card).toHaveCount(1)
+  // The card says who closed it and why.
+  await expect(card.getByTestId('org-thread-closed')).toContainText('Closed by ')
   await expect(card.getByTestId('org-thread-closed')).toContainText(REASON)
   await expect(card.getByTestId('org-thread-ack')).toHaveCount(0)
-  // Nothing of his marked read: the stored answer has no read time.
-  const stored = await ok<{ threads: Array<{ id: string; known?: unknown; messages: Array<{ readAt?: string }> }> }>(await request.get(`/api/v1/tasks/${ids.lead}/threads`), 'threads')
+  // The answer he had not read is still there to read.
+  const show = card.getByTestId('org-thread-show')
+  if (await show.count()) await show.first().click()
+  await expect(card.getByText(STAKES).filter({ visible: true }).first()).toBeVisible()
+  // It is stored handled by the lead's close, at the close's time and named by it, never as his own read
+  // (2026-12-25, src/core/org/thread-close-handled.ts).
+  const stored = await ok<{ threads: Array<{ id: string; known?: unknown; reactedAt?: string; closed?: { at: string; by: string; unread?: string[] }; messages: Array<{ replies?: Array<{ text: string; acted?: { at: string; how: string } }> }> }> }>(await request.get(`/api/v1/tasks/${ids.lead}/threads`), 'threads')
   const t1 = stored.threads.find((t) => t.id === th(1))!
-  expect(t1.known).toBeUndefined()
-  expect(t1.messages.every((m) => m.readAt === undefined)).toBe(true)
+  expect({ known: t1.known, reactedAt: t1.reactedAt }, 'nothing of it is his own act').toEqual({ known: undefined, reactedAt: undefined })
+  expect(t1.closed?.by, 'closed by the lead').toBe(`task:${ids.lead}`)
+  expect(t1.messages.flatMap((m) => m.replies ?? []).map((r) => [r.text, r.acted]), 'the answer handled by the close').toEqual([[STAKES, { at: t1.closed!.at, how: 'done' }]])
+  expect(t1.closed?.unread, 'the close names the answer he had not read').toHaveLength(1)
   await shot(page, '2-in-done', done)
 })
 
