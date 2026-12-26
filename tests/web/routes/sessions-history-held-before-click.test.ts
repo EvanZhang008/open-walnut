@@ -18,14 +18,15 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-history-h
 const onHost = vi.hoisted(() => new (require('node:async_hooks') as typeof import('node:async_hooks')).AsyncLocalStorage<true>())
 /** What a chat's row says besides what a test's record keeps (a rewind in place, the chat it was forked from). */
 const rowSays = vi.hoisted(() => new Map<string, Record<string, unknown>>())
-/** While `hold` stands, a read of a session's row waits for it; `waiting` counts those that came. */
-const rowGate = vi.hoisted(() => ({ hold: undefined as Promise<void> | undefined, waiting: 0 }))
+/** In a request run under a gate, a read of a session's row waits for `hold`; `waiting` counts those that came. Other work passes. */
+const rowGate = vi.hoisted(() => new (require('node:async_hooks') as typeof import('node:async_hooks')).AsyncLocalStorage<{ hold: Promise<void>; waiting: number }>())
 vi.mock('../../../src/core/session-tracker.js', async (orig) => {
   const real = await orig<typeof import('../../../src/core/session-tracker.js')>()
   return {
     ...real,
     getSessionByClaudeId: async (sid: string) => {
-      if (rowGate.hold) { rowGate.waiting++; await rowGate.hold }
+      const gate = rowGate.getStore()
+      if (gate) { gate.waiting++; await gate.hold }
       const row = await real.getSessionByClaudeId(sid)
       return row && { ...row, ...rowSays.get(sid), ...(onHost.getStore() ? { host: undefined } : {}) }
     },
@@ -33,9 +34,17 @@ vi.mock('../../../src/core/session-tracker.js', async (orig) => {
 })
 /** The host's question a held open asks ahead goes over a link of its own (`ahead`): `link` has what the open, or the page's own question, asked. */
 const askingAhead = vi.hoisted(() => new (require('node:async_hooks') as typeof import('node:async_hooks')).AsyncLocalStorage<true>())
+/** Each ask ahead as the route makes it, by chat, and this test's that have not ended: one is on the link only later, by steps of its own. */
+const madeAhead = vi.hoisted(() => ({ sids: [] as string[], running: new Set<object>() }))
 vi.mock('../../../src/core/sessions/history-held-question.js', async (orig) => {
   const real = await orig<typeof import('../../../src/core/sessions/history-held-question.js')>()
-  return { ...real, askAhead: ((sid, host, by, read) => askingAhead.run(true, () => real.askAhead(sid, host, by, read))) as typeof real.askAhead }
+  const askAhead: typeof real.askAhead = (sid, host, by, read) => {
+    madeAhead.sids.push(sid)
+    const { running } = madeAhead, one = {}
+    running.add(one)
+    return askingAhead.run(true, () => real.askAhead(sid, host, by, () => read().finally(() => { running.delete(one) })))
+  }
+  return { ...real, askAhead }
 })
 /** A slow disk: the kept copies' load takes this long (`begun`: loads so far). */
 const disk = vi.hoisted(() => ({ ms: 0, begun: 0 }))
@@ -182,8 +191,7 @@ function connect(): void {
 async function restart(meanwhile?: () => Promise<void>): Promise<void> {
   await held.stop()
   // What it had asked its host goes with it: here, in one process, it ends first.
-  await until(() => ahead.asks().every((s) => s.answeredAt !== undefined), 'what was asked ahead is answered')
-  await sleep(20)
+  await until(() => madeAhead.running.size === 0, 'what was asked ahead has ended')
   await flushKeptAnswers()
   setHostHistoryCaller(null)
   await _resetHostHistoryReadsForTesting({ restartOnly: true })
@@ -211,6 +219,7 @@ beforeEach(async () => {
   _setFreshAnswerMsForTesting(0)
   link.reset()
   ahead.reset()
+  Object.assign(madeAhead, { sids: [], running: new Set() })
   daemon.up = true
   daemon.before = undefined
   connect()
@@ -349,8 +358,7 @@ describe('the open of a chat whose page is held', () => {
     // A page whose older rows are not named by the proof asks for those, and its line says so.
     // Not while the size asked again behind the page above is on its way: it would stand for this one's.
     _resetProbeKeepsForTesting()
-    await sleep(50)
-    await until(() => link.asks().every((q) => q.answeredAt !== undefined), 'what the last page asked behind it is answered')
+    await until(() => link.asks().length > 0 && link.asks().every((q) => q.answeredAt !== undefined), 'what the last page asked behind it is answered')
     const { reads } = heldProofOf(sid)!
     for (const key of [...reads.keys()]) if (key.includes('Range')) { reads.delete(key); kept.delete(key) }
     vi.spyOn(Date, 'now').mockImplementation(() => real() + 75_000)
@@ -609,37 +617,35 @@ describe('the page\'s question asked ahead, as the held page is handed over', ()
 
   it('nothing is asked for a page that left before its held answer', async () => {
     const sid = await opened(await chat())
-    const held = async () => { const got = (await click(sid)).body.held; dropAsksAhead(); return got }
-    expect(await held()).toBe(true)
-    await until(() => ahead.asks().every((s) => s.answeredAt !== undefined), 'its ask is answered')
-    ahead.reset()
+    const isHeld = async () => { const got = (await click(sid)).body.held; dropAsksAhead(); return got }
+    expect(await isHeld()).toBe(true)
+    expect(madeAhead.sids.splice(0), 'a page that stays').toEqual([sid])
     let gone = false, answered = false
+    let letGo!: () => void
+    const gate = { hold: new Promise<void>((r) => { letGo = r }), waiting: 0 }
     const server = express().use((_req, res, next) => {
       const json = res.json.bind(res)
       res.json = (body: unknown) => { answered = true; return json(body) }
       res.once('close', () => { gone = true })
-      next()
+      rowGate.run(gate, next)
     }).use(app).listen(0, '127.0.0.1')
-    let letGo!: () => void
     try {
       await until(() => server.listening, 'the server listens')
       const got = await lines(sid, async () => {
-        Object.assign(rowGate, { hold: new Promise<void>((r) => { letGo = r }), waiting: 0 })
         const left = new AbortController()
         const asked = fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/sessions/${sid}/history?${new URLSearchParams(OPEN)}`, { signal: left.signal }).catch(() => 'left')
-        await until(() => rowGate.waiting > 0, 'the open is at work')
+        await until(() => gate.waiting > 0, 'the open is at work')
         left.abort()
         expect(await asked).toBe('left')
         await until(() => gone, 'the server hears that the page left')
-        rowGate.hold = undefined
         letGo()
         await until(() => answered, 'the open runs to its answer all the same')
       })
       expect(got).toEqual([expect.objectContaining({ aborted: true })])
-      expect(ahead.asks()).toEqual([])
-      expect(_asksAheadForTesting()).toBe(0)
-    } finally { rowGate.hold = undefined; letGo?.(); server.close() }
-    expect(await held(), 'its page was held all along').toBe(true)
+      // The route asks before it answers, or not at all.
+      expect(madeAhead.sids).toEqual([])
+    } finally { letGo(); server.close() }
+    expect(await isHeld(), 'its page was held all along').toBe(true)
   })
 
   it('a question still waiting when the server stops: the open\'s line is written all the same', async () => {
