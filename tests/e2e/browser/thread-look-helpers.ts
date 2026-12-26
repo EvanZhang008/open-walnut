@@ -96,11 +96,11 @@ export async function openLook(page: Page, look: Look, v: View, phone = false): 
 /** The list's own scroller. */
 export const scroller = (page: Page) => page.locator(`${RAIL} .org-rail-body`)
 /** The list scrolled to `top` (or its end) with the wheel, as he scrolls it: the list's keepers take a wheel as his. */
-export const setScroll = async (page: Page, top: number): Promise<void> => {
-  const box = (await scroller(page).boundingBox())!
+export const setScroll = async (page: Page, top: number, list = scroller(page)): Promise<void> => {
+  const box = (await list.boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height - 24)
   for (let i = 0; i < 6; i++) {
-    const at = await scroller(page).evaluate((el) => ({ top: el.scrollTop, max: el.scrollHeight - el.clientHeight }))
+    const at = await list.evaluate((el) => ({ top: el.scrollTop, max: el.scrollHeight - el.clientHeight }))
     const to = Math.min(top, at.max)
     if (Math.abs(at.top - to) < 1) break
     await page.mouse.wheel(0, to - at.top)

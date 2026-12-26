@@ -154,7 +154,10 @@ for (const s of SIZES) {
     const items = page.locator(`[data-testid="threads-only-view"] [data-thread-id="${threadId(s)}"]`)
     // He is through with it, so it stands under the list's last line, not above it (time-for-him.ts).
     await expect(items.filter({ hasText: 'Pump and heater trip the switch' })).toHaveCount(0)
-    await openRest(page)
+    const only = '[data-testid="threads-only-view"]'
+    await openRest(page, { root: only, list: page.locator(only) })
+    // There it is a line of its own, by his words; opened, its Request is named as on its card.
+    await items.getByTestId('thread-time-line').filter({ hasText: 'so um why does it uh stop at night the pump' }).click()
     await expect(items.locator('.org-request-head', { hasText: 'Request 1 Pump and heater trip the switch' })).toBeVisible({ timeout: 15_000 })
     await still(page, '4-time', s)
   })
