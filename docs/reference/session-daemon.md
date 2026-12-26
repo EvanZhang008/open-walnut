@@ -708,9 +708,28 @@ its asker reads one, whether it runs, is started, or came up meanwhile; a person
 being started waits for that one start. Every reason a stopped session is held after all is listed
 with why in `tests/replica/away-sends-companion-class.test.ts` (`STOPPED_HERE_HELD`, `NOT_STARTED_WHEN`).
 
+**An answer to a request the Mac opened reaches its asker here even when no copy names the request yet**
+(2026-12-26: the Mac left 1 to 2 seconds after it opened two, and both answers waited 17 minutes). The
+process manager reads the request's id, target and words from the answer it relays to its own session
+(`src/providers/opened-requests-core.ts`, in memory, per Walnut) and looks there last: its own row, then
+the slice, then this. The host's own Walnut server gets the same list as `opened` in `follower.pending`
+and reads it only while the Mac is away, after its copy, and only when the copy was made before the
+request was opened. An older process manager sends none and an older server ignores it, so there is no
+capability. It is a copy: an answer writes a `settle`, never a `row`. The leader's next list ends it, and
+so do an answer relayed to the leader, one that came from it, a close of the asker's task through this
+host, a day, and 200 newer ones. An op whose answer can name a request joins `REQUEST_OPENING_OPS`
+(guard: `tests/providers/opened-requests-ops.test.ts`). Away, a request the Mac settled WITHOUT an answer
+(`notified`: the target's turn ended with none; `expired`) still takes one here, as it does on the Mac;
+`replied` and `withdrawn` stay the Mac's.
+
+**Why this host's own server did not deliver a message is a code too** (`src/replica/not-delivered-why.ts`),
+on its "a message was not delivered here" line, whether the call was then held for the Mac or, while the
+companion leads, passed on to it (`refused`).
+
 **Why the companion took nothing of a call is a code** (`src/core/leader/not-taken-why.ts`), in its
 answer's `detail.why`, on its own "answered a host" line, and as `takenNot` on the host's "held for the
-Mac" and "refusal stands" lines (`not_said`: an older companion). Codes and argument names only.
+Mac" and "refusal stands" lines (`not_said`: an older companion). Codes and argument names only, and for
+`target_host_unreachable` the host's name (`targetHost`, `takenNotHost`).
 
 **A close made while the Mac is away calls off its kept start and carries its report** (2026-12-16:
 four tasks made and closed through the companion were started when the Mac came back, and their
