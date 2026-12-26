@@ -721,9 +721,7 @@ struct OrgThreadBoxRow: View {
                     .accessibilityIdentifier("org.thread.box.reply")
                     // Beside his own answer's row it would be the same key twice; its room is kept, so nothing
                     // moves when he chooses.
-                    .opacity(asksOwnAnswer(k) ? 0 : 1)
-                    .allowsHitTesting(!asksOwnAnswer(k))
-                    .accessibilityHidden(asksOwnAnswer(k))
+                    .orgDrawnHidden(asksOwnAnswer(k))
             }
             // Pressed, it keeps its room for the visit (its Undo stands there once filed), so Reply never
             // slides to where he just pressed.
@@ -734,9 +732,7 @@ struct OrgThreadBoxRow: View {
                     .accessibilityLabel(box.messages.isEmpty ? "Acknowledge this update" : "Acknowledge this answer")
                     .accessibilityIdentifier("org.thread.box.ack")
                     .modifier(OrgAckFocus(focus: focus, key: box.key))
-                    .opacity(readable == nil ? 0 : 1)
-                    .allowsHitTesting(readable != nil)
-                    .accessibilityHidden(readable == nil)
+                    .orgDrawnHidden(readable == nil)
                     .overlay(alignment: .trailing) {
                         if boxStayed, !boxFollowed, let id = box.ack?.id, let undo, undoBoxes.contains(id) {
                             OrgAckUndoKey { undo(id) }.fixedSize()

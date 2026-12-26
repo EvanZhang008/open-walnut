@@ -516,7 +516,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         // The options stay where they were, the one he took marked, and nothing asks him to decide any more.
         XCTAssertTrue(poll { self.labels(app, Self.fence, "org.thread.acked") == ["Chose Slate grey"] },
                       "the card says \(labels(app, Self.fence, "org.thread.acked"))")
-        XCTAssertEqual(labels(app, Self.fence, "org.thread.option.left").count, 1, "the other option left its place")
+        XCTAssertEqual(labels(app, Self.fence, "org.thread.option.left").count, 2, "the other option, or the row for his own answer, left its place")
         // The reply beside it is still his to read, so the card's own status goes on (`OrgKeysBelow.headStatus`: read, no more decide).
         XCTAssertEqual(labels(app, Self.fence, "org.thread.box.status"), ["Chose", "Needs you"], "answered, and it still asks him to decide")
         XCTAssertEqual(labels(app, Self.fence, "org.thread.status"), ["Needs you"])

@@ -254,11 +254,14 @@ struct OrgAckKeySlot<Content: View>: View {
 struct OrgAckStayHidden: ViewModifier {
     @Environment(\.orgAckStayed) private var stayed
     func body(content: Content) -> some View {
-        if stayed {
-            content.hidden().accessibilityHidden(true)
-        } else {
-            content
-        }
+        content.orgDrawnHidden(stayed)
+    }
+}
+
+extension View {
+    /// Hidden with its room kept, as `OrgAckStayHidden`: in neither the accessibility tree nor the hit test.
+    @ViewBuilder func orgDrawnHidden(_ on: Bool) -> some View {
+        if on { hidden().accessibilityHidden(true) } else { self }
     }
 }
 
