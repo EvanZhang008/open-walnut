@@ -53,6 +53,9 @@
 [data-in-room], [data-in-room] :is(.org-request-sent-words, .org-request-top, .org-request-said) { display: flex; flex-direction: column; min-height: 0; }
 [data-in-room] :is(.org-request-sent-words, .org-request-top, .org-request-said) { flex: 0 1 auto; }
 [data-in-room] .org-thread-q { flex: 0 1 auto; min-height: 0; overflow-y: auto; border-radius: var(--radius-md); }
+/* His answer in a decision's field shows his last lines: it goes on over its start (components/org/sent-whole.tsx). */
+.thread-stay-said[data-cut] { mask-image: linear-gradient(transparent, #000 28px); }
+.org-sent-whole.org-sent-whole { font-size: var(--font-size-sm); }
 [data-in-room] :is(.org-request-head, .org-request-when) { flex: none; }
 .org-request-top { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 /* His words: grey, as wide as the card, on every card that draws them as boxes (the one above a chat and a decision's too). */

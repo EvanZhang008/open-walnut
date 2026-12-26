@@ -53,6 +53,7 @@
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .thread-stay-said-pictures { display: block; font-size: var(--font-size-sm); }
+.thread-stay-foot:has(> .org-sent-whole) { flex-direction: column; align-items: flex-end; gap: 0; }
 .thread-stay-foot { display: flex; flex: none; align-items: center; gap: 8px; margin-bottom: var(--input-key-inset); }
 /* Laid in the textarea's own place (stay-said.tsx textPlace): the foot goes to the box's end, where the keys were. */
 .thread-stay-said[data-placed] { box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; }

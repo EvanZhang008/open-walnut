@@ -8,7 +8,7 @@
  * 2026-12-11 picture review: "Replied" lay over his last line and the result was said twice). After a
  * click on an option the box holds the stay's word ("Chose ..."). The field stays mounted under that box, unseen, holding the height
  * it had at his send (ReplyComposer holdHeight); the box is laid over it (thread-stay-field.css), so the
- * card keeps the height it had at his press to the pixel and nothing in it moves (2026-12-11, his rule:
+ * card keeps the height it had at his press to the pixel and nothing in it moves; words longer than it end in "Show all" (sent-whole.tsx) (2026-12-11, his rule:
  * "no change, just grey out"; before, his words in a taller bubble grew the card 42 px, and earlier
  * still the decision turned grey "Replied" over a blank with his words nowhere). After a click on an
  * option the box is empty but for the word. The options above it stay drawn, greyed and inert, the one
@@ -31,6 +31,7 @@ import { DecisionStayLabel, UndoneWord, undoneLive } from './stay-label';
 import { ownWords, typedOf, type StaySent } from './stay-sent';
 import { SENT_WORD, SENDING_WORD, picturesWord } from './stay-words-sent';
 import { LostChoice, LostChoiceContext } from './undelivered-answers';
+import { useSentWhole, type Room } from './sent-whole';
 import '@/styles/thread-stay-field.css';
 
 /**
@@ -112,7 +113,10 @@ export function HeldField({ t, field, kept }: { /** The thread as the decision i
     return () => slot.sent(s, false);
   }, [slot, told, had, asked]); // eslint-disable-line react-hooks/exhaustive-deps -- `t`: the messages the thread had as he sent them
   const box = useRef<HTMLDivElement>(null);
-  const said = useRef<HTMLDivElement>(null);
+  // How much taller he made the held box, to read all he wrote; the field is his again: its own height.
+  const room = useRef<Room>({}), whole = useSentWhole(held && words ? room.current : null), said = whole.ref;
+  if (!held) room.current.more = 0;
+  const more = room.current.more ?? 0;
   // His textarea as it stood at his press: read at the press itself (the send empties it before the stay is drawn).
   const atPress = useRef<FieldAtPress | null>(null);
   const read = useLeanCallback((): void => { if (!held) atPress.current = fieldAtPress(box.current) ?? atPress.current; }, [held]);
@@ -127,15 +131,16 @@ export function HeldField({ t, field, kept }: { /** The thread as the decision i
   // Live again after his Undo of the whole card: this field's place is where its label stood (held, below), so it says "Undone" (undoneLive).
   if (!held) return <div ref={box} className="thread-stay-live" onKeyDownCapture={read} onPointerDownCapture={read} onInputCapture={read}><div className="thread-stay-live">{field}</div>{!kept && undoneLive(m, threadId) && <UndoneWord />}</div>;
   return (
-    <div ref={box} className="thread-stay-field" data-testid="thread-stay-field" data-held="" data-empty={!words && inRow ? '' : undefined}>
+    <div ref={box} className="thread-stay-field" data-testid="thread-stay-field" data-held="" data-empty={!words && inRow ? '' : undefined} {...(more ? { style: { paddingBottom: more } } : {})}>
       <div className="thread-stay-under" aria-hidden="true" inert>{field}</div>
       <div className={`thread-stay-over ${alone && words && ownWords(words) ? 'is-bubble' : 'wn-input is-line'}`} data-testid="thread-stay-box">
-        <div ref={said} className="thread-stay-said" data-testid={words ? 'thread-stay-said' : undefined} {...(place ? { style: place.said, 'data-placed': place.scrolled !== undefined ? 'press' : '' } : {})}>
+        <div ref={said} className="thread-stay-said" data-testid={words ? 'thread-stay-said' : undefined} {...whole.attrs} {...(place ? { style: more && typeof place.said.height === 'number' ? { ...place.said, height: place.said.height + more } : place.said, 'data-placed': place.scrolled !== undefined ? 'press' : '' } : {})}>
           {words && ownWords(words) && <span data-testid="thread-stay-said-words">{ownWords(words)}</span>}
           {words && words.pictures > 0 && <span className="thread-stay-said-pictures" data-testid="thread-stay-said-pictures">{picturesWord(words.pictures)}</span>}
         </div>
         {/* One word for the result where the send key was; after a click, the stay's word in the empty box. */}
         <div className="thread-stay-foot" {...(words && place?.foot ? { style: place.foot } : {})}>
+          {whole.key}
           {words && !lost ? <span className="thread-stay-sent" data-testid="thread-stay-sent">{words.accepted ? SENT_WORD : SENDING_WORD}</span> : !inRow && (lost ? <LostChoice lost={lost} /> : <DecisionStayLabel threadId={threadId} />)}
         </div>
       </div>

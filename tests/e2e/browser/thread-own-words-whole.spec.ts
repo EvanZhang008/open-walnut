@@ -1,0 +1,154 @@
+/**
+ * His own answer to a decision stands in that decision, at full size (2026-12-26, a check of the page he uses), also once he
+ * writes on under it and after a reload. The room his field had stays as it is at his press, so nothing on the page moves; words
+ * longer than it end in "Show all", which draws them whole in their place. In every view, at both widths of daily use. Real
+ * server, real keys, invented garden words.
+ */
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
+import { PROD } from './thread-leave-stay-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
+
+const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_time_view', 'threads_choice_reads_box', 'threads_request_response', 'threads_answer_before_ask', 'threads_ack_clear', 'threads_organize', 'threads_ack_every_card', 'threads_sweep']
+const SERVER_ON = Object.fromEntries(['threads_kept_by_walnut', 'threads_card_stream', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_box_input', 'threads_card_boxes', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_ack_stays', 'threads_reply_said', 'threads_request_response', 'threads_choice_reads_box', 'threads_answer_before_ask'].map((k) => [k, true]))
+const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+const SIZES = [[1568, 995], [390, 844]] as const
+const VIEWS = ['list', 'time', 'conversation'] as const
+type View = typeof VIEWS[number]
+/** `decide`: a decision he answers in words of his own, long; `short`: in one line. */
+const CARDS = ['decide', 'short'] as const
+type Card = typeof CARDS[number]
+const LINES = (of: string) => Array.from({ length: 9 }, (_, i) => `${of} row ${i + 1} needs a new cover`)
+const SHORT = 'neither, ask the driver for Thursday'
+const idOf = (s: number, v: number, c: number) => `th-0000d4${s}${v}${c}0`
+const threadOf = (id: string) => {
+  const words = 'The van is free on two days.'
+  const ask = 'Which day does the van come?', options = ['On Monday', 'On Friday']
+  const r = { name: 'A1', id: `rp-${id.slice(3)}1`, at: at(10), filedAt: at(10), placed: true, text: words, kind: 'ask', from: 'ask', ask, options, askId: `ask-${id}` }
+  return { id, title: `Plant order ${id.slice(-5)} ${STAMP}`, titled: true, createdAt: at(30), updatedAt: at(10), latest: 'The plant order', state: 'needs',
+    ask, askId: `ask-${id}`, needsAt: at(10), reply: words, replyAt: at(10), options: options.map((label, i) => ({ id: `o${i + 1}`, label })), user_kind: 'user_own', user_kind_why: 'Only the user knows which day suits',
+    messages: [{ id: `tm-${id.slice(3)}1`, at: at(20), text: 'what about the plant order', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [r] }] }
+}
+const leads = new Map<string, string>(), tasks = new Map<string, string>()
+const made: string[] = []
+let release: RestoreServerFlags | undefined
+test.describe.configure({ mode: 'parallel' })
+test.beforeAll(async ({ request }) => {
+  if (PORT === 3456) throw new Error('never production')
+  const { walnutHome } = await discoverBrowserFixture(PORT)
+  release = await holdServerFlags(request, walnutHome, SERVER_ON)
+  for (const [s] of SIZES.entries()) for (const [v] of VIEWS.entries()) {
+    const project = `Plants ${s}${v} ${STAMP}`
+    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Order the plants', project, source: 'local' })).task.id)
+    const task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
+    made.push(task)
+    writeLeadThreads(walnutHome, task, CARDS.map((_, i) => threadOf(idOf(s, v, i))))
+    tasks.set(`${s}${v}`, task)
+    leads.set(`${s}${v}`, await startNode(request, task))
+    await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
+  }
+})
+test.afterAll(async ({ request }) => { await release?.(request); for (const id of [...made].reverse()) await removeTask(request, id) })
+
+const shot = async (page: Page, name: string) => { if (process.env.MY_OUT) await page.screenshot({ path: `${process.env.MY_OUT}/${name}.png` }) }
+/** The top of each card, and of each Request and decision in it, against the first. */
+const places = (pane: Locator) => pane.evaluate((root) => {
+  const shown = [...root.querySelectorAll('[data-testid="org-thread"], [data-testid="thread-time-item"], [data-testid="org-thread-entry"]')].filter((e) => e.getClientRects().length)
+  const top = shown[0]!.getBoundingClientRect().top
+  return shown.map((e) => `${e.getAttribute('data-thread-id') ?? e.getAttribute('data-kind')} at ${Math.round(e.getBoundingClientRect().top - top)}, ${Math.round(e.getBoundingClientRect().height)} tall`)
+})
+/** What of `words` he can read in `el` as it stands: every line of them inside each box that cuts them. */
+const readable = (el: Locator, lines: string[]) => el.evaluate((root, all) => {
+  const seen = (line: string): boolean => {
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const i = n.textContent!.indexOf(line)
+      if (i < 0 || (n.parentElement as HTMLElement).closest('textarea')) continue
+      const r = document.createRange()
+      r.setStart(n, i); r.setEnd(n, i + line.length)
+      const at = r.getBoundingClientRect()
+      let cut = !at.height || getComputedStyle(n.parentElement!).visibility === 'hidden'
+      for (let p = n.parentElement; p && p !== root; p = p.parentElement) if (getComputedStyle(p).overflowY !== 'visible') { const b = p.getBoundingClientRect(); cut ||= at.top < b.top - 1 || at.bottom > b.bottom + 1 }
+      if (!cut) return true
+    }
+    return false
+  }
+  return all.filter(seen).length
+}, lines)
+
+for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries()) test(`all he wrote is there to read: ${view}, ${w}`, async ({ page }) => {
+  test.setTimeout(300_000)
+  const sid = leads.get(`${s}${v}`)!, id = (c: Card) => idOf(s, v, CARDS.indexOf(c))
+  await page.setViewportSize({ width: w, height: h })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, PAGE_ON, [])
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
+  const go = async (to: View) => {
+    await pane.getByTestId(to === 'list' ? 'org-threads-view-list' : 'org-threads-view-time').click()
+    if (to !== 'list') await pane.getByTestId(`org-threads-time-${to === 'time' ? 'thread' : 'conversation'}`).click()
+  }
+  const cards = (c: Card) => (view === 'conversation' ? pane.locator(`[data-testid="thread-time-item"][data-thread-id="${id(c)}"]`) : pane.locator(`[data-testid="org-thread"][data-thread-id="${id(c)}"]:not([data-copy])`))
+  await expect(pane.getByTestId('org-thread').or(pane.getByTestId('thread-time-item')).first()).toBeVisible({ timeout: 60_000 })
+  await go(view)
+  /** He sends `text` from `field`; nothing else moves. */
+  const sends = async (c: Card, field: Locator, text: string, as: string = c) => {
+    await field.scrollIntoViewIfNeeded()
+    await field.click()
+    await page.keyboard.insertText(text)
+    await expect(field).toHaveValue(text)
+    await framesDrawn(page, 10)
+    await shot(page, `${w}-${view}-${as}-1-typed`)
+    const was = await places(pane)
+    await page.keyboard.press('Enter')
+    await framesDrawn(page, 60)
+    await shot(page, `${w}-${view}-${as}-2-sent`)
+    expect.soft(await places(pane), `${as}: nothing moves as he sends`).toEqual(was)
+  }
+  const whole = async (c: Card, lines: string[], as: string = c) => {
+    const all = cards(c).first().getByRole('button', { name: 'Show all', exact: true })
+    await expect.soft(all, `${as}: the way to the rest`).toHaveCount(1, { timeout: 5000 })
+    if (await all.count()) await all.click()
+    await framesDrawn(page, 20)
+    await shot(page, `${w}-${view}-${as}-3-whole`)
+    expect.soft(await readable(cards(c).first(), lines), `${as}: every line`).toBe(lines.length)
+  }
+  await test.step('nine lines, his own answer to a decision', async () => {
+    await sends('decide', cards('decide').first().locator('[data-decision-box] textarea').first(), LINES('Van').join('\n'))
+    await whole('decide', LINES('Van'))
+  })
+  await test.step('one line, his own answer to a decision', async () => {
+    await sends('short', cards('short').first().locator('[data-decision-box] textarea').first(), SHORT)
+    expect.soft(await readable(cards('short').first().locator('[data-decision-box]').first(), [SHORT]), 'in the decision itself').toBe(1)
+  })
+  await test.step('nine more lines, from the Reply of the decision he answered', async () => {
+    await cards('short').first().locator('[data-decision-box]').first().getByTestId('org-thread-box-reply').first().click()
+    await sends('short', cards('short').first().locator('.org-thread-box-reply textarea').first(), LINES('More').join('\n'), 'more')
+    expect.soft(await readable(cards('short').first().locator('[data-decision-box]').first(), [SHORT]), 'his answer stays in the decision as he writes on under it').toBe(1)
+  })
+  await test.step('after a reload', async () => {
+    await page.reload()
+    await expect(pane.getByTestId('org-threads-view-list')).toBeVisible({ timeout: 60_000 })
+    await framesDrawn(page, 60)
+    await shot(page, `${w}-${view}-4-reload`)
+    if (view !== 'list') return
+    // He is through with both, so they stand folded: each opens where it is.
+    await pane.getByRole('button', { name: /^WIP/ }).first().click()
+    for (const c of CARDS) {
+      await pane.locator(`[data-thread-id="${id(c)}"]`).first().getByRole('button', { name: 'Show', exact: true }).click()
+      await cards(c).first().getByRole('button', { name: 'Expand all', exact: true }).click()
+      await cards(c).first().scrollIntoViewIfNeeded()
+      await framesDrawn(page, 20)
+      await shot(page, `${w}-${view}-${c}-4-reload`)
+      expect.soft(await readable(cards(c).first(), c === 'decide' ? LINES('Van') : [SHORT, ...LINES('More')]), `${c}: whole after a reload`).toBe(c === 'short' ? 10 : 9)
+    }
+  })
+})
