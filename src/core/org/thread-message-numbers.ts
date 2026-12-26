@@ -34,7 +34,7 @@ import { NO_REPLY } from './box-ref.js';
 import { newReplyId, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { FIRST_ROUND, actedOn, decisionSettled, askStands, postAsk, postReplies, saysAsKept, standingAsk, type ThreadReply } from './thread-requests.js';
 import { fileCarried, fileMergedWords, wasAsked } from './thread-requests-replies.js';
-import { postInAsk } from './thread-first-post-filed.js';
+import { postInAsk, postInReply } from './thread-first-post-filed.js';
 import { postQuestion } from './undecided-write.js';
 import { oneMessage } from './thread-one-body.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
@@ -225,6 +225,7 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
     const under = postReplies(was as never, (first.replies ?? []) as ThreadReply[]);
     const its = postAsk(first.round ?? FIRST_ROUND, under, first.from);
     const inAsk = its ? postInAsk(first as Parameters<typeof postInAsk>[0]) : undefined;
+    const said = postInReply(first as Parameters<typeof postInReply>[0], was!.messages);
     const copy = (first.replies ?? []).find((r) => isOpenerCopy(r) || oneMessage(first, r));
     const read = copy && actedOn(copy), waits = kept.t.reportAsk && kept.t.state !== 'needs' ? { ...kept.t, state: 'needs' as const, askId: kept.t.reportAsk.id } : kept.t, stands = standingAsk(head.replies(), waits);
     // The first post's question as it reads here: still asked, or over.
@@ -237,7 +238,7 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
     // still, over with it, never an update of their own; or words that ask nothing.
     const how: Pick<ThreadReply, 'kind' | 'acted'> = its && !its.id ? asIts(its)
       : { kind: 'update', ...(read ? { acted: read } : its ? { acted: { at: o.at, how: 'legacy' } } : {}) };
-    if (!inAsk) fileCarried(head, kept.round(key, FIRST_ROUND), {
+    if (!inAsk && !said) fileCarried(head, kept.round(key, FIRST_ROUND), {
       at: first.at, filedAt: o.at, from: 'summary', text: first.text.slice(0, THREAD_ANSWER_MAX), id,
       ...(validN(first.n) ? { was: { thread: gone, n: first.n } } : {}),
       ...(validWriter(first.by) ? { by: first.by } : {}),
@@ -246,7 +247,7 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
       ...(its ? { ...(its.ask ? { ask: its.ask } : {}), ...(its.askId ? { askId: its.askId } : {}), ...(its.options?.length ? { options: its.options } : {}) } : {}),
       ...how,
     });
-    if (typeof first.id === 'string') repoint.set(first.id, { thread: kept.t.id, id: inAsk?.id ?? id });
+    if (typeof first.id === 'string') repoint.set(first.id, { thread: kept.t.id, id: inAsk?.id ?? said?.id ?? id });
     // The replies under it are messages of their own: each as it is, read or not, under the name it gets there. A question
     // this thread does not ask is over, as one a newer question took over: its words stay his to read (wasAsked). Beside a
     // decision that waits here each is news: a result filed after it would read as what settled it (standingAsk).

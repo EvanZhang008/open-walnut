@@ -14,6 +14,8 @@
  *   the old place says what no reply says       drawn as before: an answer not filed as a reply yet is an answer to him, and
  *                                               stands nowhere else (2026-12-26, a review: four such went off the page)
  *   the same, with the whole decision in it     one message with that decision, so the decision's box says it whole
+ *   one reply filed under the first post too    stands under the message of his it answers, one press reads both. The post draws
+ *   (one write, two records)                    what else is stored under it, or nothing
  *   the card's summary, held whole by the       a turn's reply that says its update again and more is stored as one: no box of
  *   reply that came with it                     its own beside it. One he read before the summary came holds nothing back
  *
@@ -24,8 +26,9 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { SAME_END_MS, sameEnd, twoTurns, type FromWrite } from '../../../../src/core/org/one-reply';
 import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
 import { splitEarlier } from '../../../../src/core/org/thread-reply-view';
-import { isTold, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { actedOn, isTold, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { Status5 } from '../../../../src/core/org/thread-status5';
+import { asksNow } from './decision-ended';
 import { within } from './request-more-answers';
 import { ownPart, requestHeads, storedAlone } from './request-runs';
 import { withoutUnnamed } from './request-unnamed';
@@ -34,11 +37,16 @@ import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxe
 type Msg = OrgThreadMessage & { req?: number; reqNode?: string; reactsTo?: unknown; replies?: ThreadReply[] };
 type Box = CardBox<OrgThreadMessage>;
 type Said = { m: Msg; r: ThreadReply };
+type Post = NonNullable<OrgThread['opener']> & { replies?: ThreadReply[] };
+/** What a reply says to him: its words, or its question where it has none. */
+const bodyOf = (r: ThreadReply): string => ownPart(r.text).trim() || r.ask?.trim() || '';
 const wordsOf = (text: string | undefined): string => flat(ownPart(text ?? ''));
 
 interface Kept {
-  /** The thread with each reply under one message of his alone. */
+  /** The thread with each reply under one message of his alone, and none of those under the first post too. */
   kept: OrgThread;
+  /** The first post is a reply to him by the same write, which stands under what he asked. */
+  postIsReply: boolean;
   /** The message that has the reply, for each it was taken from. */
   homes: ReadonlyMap<string, string>;
   /** The message with a reply that answers this Request too (`for`), by requestOf. */
@@ -93,8 +101,14 @@ function repliesOnce(t: OrgThread): Kept {
     }
   }
   const as = (r: ThreadReply): ThreadReply => { const x = answers.get(r); if (!x) return r; const { told: _told, acted: _acted, ...own } = r; return { ...own, kind: x.kind, ...(x.acted ? { acted: x.acted } : {}) }; };
-  const kept = !gone.size ? t : { ...t, messages: msgs.map((m) => (m.replies?.some((r) => gone.has(r) || answers.has(r)) ? { ...m, replies: m.replies.filter((r) => !gone.has(r)).map(as) } : m)) } as OrgThread;
-  return { kept, homes, also, by, all: every, near, quiet };
+  // One write filed under a message of his and under the first post: he asked, so it stands under what he asked (2026-12-26: an
+  // answer he had not read was drawn in the first post alone, for that card had more stored under its post).
+  const post = t.opener as Post | null | undefined, copy = post?.replies?.find(isOpenerCopy);
+  const answersHim = (text: string, from: FromWrite): boolean => !!by.get(wordsOf(text))?.some(({ r }) => r.kind !== 'ask' && !isTold(r) && !r.noAnswer && sameEnd(r.at, from.at) && !twoTurns(r, from));
+  const left = post?.replies?.filter((r) => isOpenerCopy(r) || r.kind === 'ask' || !answersHim(r.text, r)), postIsReply = !!post && answersHim(post.text, { ...copy, at: post.at });
+  const opened = left && left.length < post!.replies!.length ? { opener: { ...post, replies: left } } : null;
+  const kept = !gone.size && !opened ? t : { ...t, ...opened, messages: !gone.size ? t.messages : msgs.map((m) => (m.replies?.some((r) => gone.has(r) || answers.has(r)) ? { ...m, replies: m.replies.filter((r) => !gone.has(r)).map(as) } : m)) } as OrgThread;
+  return { kept, postIsReply, homes, also, by, all: every, near, quiet };
 }
 
 /** The message of his whose Request shows what `b` was answered with: the same reply filed under both, or one said as an answer to both (`for`). */
@@ -113,7 +127,7 @@ export function ofTwoTurns(t: OrgThread, a: Pick<Box, 'messages' | 'text'>, b: P
 export function asStored(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): { boxes: CardBoxes<OrgThreadMessage>; kept: OrgThread; whole: OrgThread } {
   const served = (t as { status5?: Status5 }).status5;
   if (!served) return { boxes, kept: withoutUnnamed(t), whole: t };
-  const { kept: whole, by, all, near, quiet } = keptOf(t), kept = withoutUnnamed(whole);
+  const { kept: whole, postIsReply, by, all, near, quiet } = keptOf(t), kept = withoutUnnamed(whole);
   const byId = new Map((kept.messages as readonly Msg[]).map((m) => [m.id, m]));
   const owed = new Set(served.unanswered);
   const last = storedAlone(!!boxes.decision, true);
@@ -189,15 +203,13 @@ export function asStored(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): { bo
     const words = wordsOf(b.text), holder = (r: ThreadReply): boolean => !isOpenerCopy(r) && cameWith(r, b) && within(r.text, b.text!.trim());
     return !!words && !by.has(words) && !post.some((r) => wordsOf(r.text) === words) && (post.some(holder) || [...byId.values()].some((m) => m.replies?.some(holder)));
   };
-  // The first post that is a reply to him by the same write: he asked, and that reply opened the card too. It is one message, under what he asked, with its key
-  // (2026-12-26: one he had not read was drawn as the post alone). A post with more stored under it keeps its box.
-  const postIsReply = (b: Box): boolean => {
-    const o = t.opener as (NonNullable<OrgThread['opener']> & FromWrite) | undefined;
-    if (b.kind !== 'opener' || b.messages.length || b.live || !o || post.some((r) => !isOpenerCopy(r))) return false;
-    return !!by.get(wordsOf(b.text))?.some(({ r }) => r.kind !== 'ask' && !isTold(r) && !r.noAnswer && sameEnd(r.at, o.at) && !twoTurns(r, o));
-  };
-  const stays = (b: Box): boolean => !inReply(b) && !postIsReply(b);
-  const [open, earlier] = [boxes.open.filter(stays).flatMap(one), boxes.earlier.filter(stays).flatMap(one)];
+  // The first post that is a reply to him by the same write draws nothing of its own. What else is stored under it, and no other box says, keeps its box: from the first of it on, open while he has any of it to read.
+  const itsBox = (b: Box): boolean => postIsReply && b.kind === 'opener' && !b.messages.length && !b.live, was = [...boxes.open, ...boxes.earlier].find(itsBox);
+  const saidBeside = (r: ThreadReply): boolean => [...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier].some((b) => !itsBox(b) && !!b.text && sameEnd(b.at, r.at) && within(b.text, bodyOf(r)));
+  const others = !was ? [] : ((whole.opener as Post).replies ?? []).filter((r) => !isOpenerCopy(r) && !(r.kind === 'ask' && asksNow(r, post, t)) && !saidBeside(r)).sort((x, y) => x.at.localeCompare(y.at));
+  const rest: Box[] = was && others[0] ? [{ key: was.key, ackId: was.ackId, kind: was.kind, messages: [], text: bodyOf(others[0]), at: others[0].at, ack: null }] : [], unread = others.some((r) => !actedOn(r));
+  const drawnOf = (list: readonly Box[], its: readonly Box[]): Box[] => [...its, ...list.filter((b) => !inReply(b) && !itsBox(b))].flatMap(one);
+  const [open, earlier] = [drawnOf(boxes.open, unread ? rest : []), drawnOf(boxes.earlier, unread ? [] : rest)];
   const same = decision === boxes.decision && open.length === boxes.open.length && earlier.length === boxes.earlier.length && open.every((b, i) => b === boxes.open[i]) && earlier.every((b, i) => b === boxes.earlier[i]);
   return { boxes: same ? boxes : { ...boxes, decision, open, earlier }, kept, whole };
 }

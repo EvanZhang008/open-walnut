@@ -1,8 +1,9 @@
 /**
  * The merged thread's first post and the replies under it as a merge files them on the kept thread, told from any other
  * reply (thread-unmerge.ts takes them off at a split back; organize/guards.ts lets only those go). Its
- * own module with one import of a cap, so the guards read it without the store's model.
+ * own module with no import but a cap and a clock rule, so the guards read it without the store's model.
  */
+import { sameEnd } from './one-reply.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 
 /** A reply as it hangs under a message or a first post. */
@@ -21,7 +22,17 @@ export function postInAsk<R extends FiledReply>(post: Omit<FirstPost, 'replies'>
   return r?.id && r.from !== 'opener' && (r.kind === 'ask' || r.ask || r.askId) && flat(r.text).includes(flat(post.text)) ? r : undefined;
 }
 
-/** What a merge files of a first post, in order (the post itself not when postInAsk says its words; a merge before 2026-12-25 filed it then too): itself, as a reply from the summary, then each reply under it but its own copy (thread-message-numbers.ts carryFirstPosts). */
+/**
+ * The reply under a message of his that is this first post: the write that opened the card answered him with it, so the store
+ * keeps it there and no copy with the post (thread-requests-replies.ts storedOnce). A merge files it with that message, and no second. Pure.
+ */
+export function postInReply(post: Pick<FirstPost, 'at' | 'text' | 'replies'> & { req?: number }, messages: readonly unknown[]): FiledReply | undefined {
+  const flat = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
+  if (post.req === undefined || post.replies?.some((r) => r.from === 'opener')) return undefined;
+  return (messages as ReadonlyArray<{ replies?: readonly FiledReply[] }>).flatMap((m) => m.replies ?? []).find((r) => r.kind !== 'ask' && !!r.at && flat(r.text) === flat(post.text) && sameEnd(r.at, post.at));
+}
+
+/** What a merge files of a first post, in order (the post itself not when postInAsk or postInReply says its words; a merge before 2026-12-25 filed it then too): itself, as a reply from the summary, then each reply under it but its own copy (thread-message-numbers.ts carryFirstPosts). */
 export const filedOf = (post: FirstPost): FiledReply[] => [
   { ...(post.id ? { id: post.id } : {}), at: post.at, text: post.text.slice(0, THREAD_ANSWER_MAX), from: 'summary' },
   ...(post.replies ?? []).filter((r) => r.from !== 'opener'),

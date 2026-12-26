@@ -277,7 +277,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
         // It names no message of his: a thread_update never does, nor a line whose turn answered none (unnamed-answer.ts).
         const stands = put && was && kind !== 'ask' && !isTold(told) && !his.acted && (!said || said.op || said.answeredNone) ? unnamedAnswer(was) : null;
         if (stands?.which.length) none = true;
-        const once = kind === 'ask' ? undefined : filedBefore(e, ev), its = kind === 'ask' ? undefined : answeredIn(events, ev) ?? (stands && once?.r.noAnswer ? undefined : once?.key);
+        const once = kind === 'ask' ? undefined : filedBefore(e, ev), its = kind === 'ask' ? undefined : answeredIn(events, ev) ?? (stands && once && (once.r.noAnswer || (isOpenerCopy(once.r) && stands.to.length)) ? undefined : once?.key);
         if (kind === 'ask') push(...askedAt(ev));
         else if (its || !stands) push(its ?? grownIn(e, latest, ev) ?? latest, ev);
         else push(...unnamedPlace(e, ev, stands.to, once ? undefined : grownIn(e, latest, ev), once?.key ?? latest));
@@ -389,6 +389,7 @@ const hisYet = (r: ThreadReply): boolean => (!actedOn(r) || r.acted?.how === 'do
  * The reply of the thread, no decision and no first post, that this very write filed before with these words: one answer.
  * So is the part or the whole of them of one chat message (sameDoor), but for short words, which begin many answers. And so
  * are words that answered none of his, or went under one while another waited, which the agent says again with the ones they answer, as it was told to.
+ * Else the first post, when this write opened the card with these very words (postCopy).
  */
 function filedBefore(e: Edit, whole: Filing): { key: string; r: ThreadReply } | undefined {
   const { ev } = withoutNote(whole);
@@ -397,7 +398,20 @@ function filedBefore(e: Edit, whole: Filing): { key: string; r: ThreadReply } | 
     const r = e.head(key)!.replies().filter((x) => x.kind !== 'ask' && x.from !== 'opener' && (sameWrite(x, ev) || ((saidOfNone(x) || (!!ev.named && unnamed(x))) && sameSession(x, ev))) && (same(x.text, ev.text) || (long(x) && sameDoor(x, ev) && partOf(x.text, ev.text)))).pop();
     if (r) return { key, r };
   }
-  return undefined;
+  return postCopy(e, ev);
+}
+
+/**
+ * The first post's copy among the replies, when `ev` is that very message: the same words of the same write, or of the same
+ * session a moment later, where he had asked what it answers by then (a card opened by a tool call, its answer filed at the turn's end:
+ * two ids). What he asked after the post is another turn's to answer, in the same words or not.
+ */
+function postCopy(e: Edit, ev: Filing): { key: string; r: ThreadReply } | undefined {
+  const o = e.opener, r = o?.req === undefined ? undefined : validReplies(o.replies).find(isOpenerCopy);
+  if (!o || !r || norm(r.text) !== norm(ev.text)) return undefined;
+  const asked = ev.to === undefined ? e.msgs : e.msgs.slice(ev.to, ev.to + 1);
+  const its = sameWrite(r, ev) || (sameSession(r, ev) && sameEnd(r.at, ev.at) && asked.every((m) => m.at <= r.at));
+  return its ? { key: requestKey(o.req!, o.reqNode), r } : undefined;
 }
 
 /**
@@ -410,13 +424,16 @@ function filedBefore(e: Edit, whole: Filing): { key: string; r: ThreadReply } | 
  * place a card's reply took for want of a better one is put right before, by its turn's end (placeCardReply). A request
  * another node numbered has no name in `for`. A message that answers none of his (`noAnswer`) says nothing of the one it is on,
  * nor does one whose line names now what it answers, as the agent was told to (`othersWaited`): the one it was under waits again.
+ * The first post's copy (postCopy) is no answer to the request the post is: it goes under what he asked, with his act on it, and
+ * the post counts as read with it (2026-12-26: one write stood under both, read in one place and his to read in the other).
  */
 function storedOnce(e: Edit, ev: Filing, keys: readonly string[]): [string, Filing] {
   const last = keys[keys.length - 1]!, order = e.keys();
   const keysOf = (r: { for?: number[] }, key: string): string[] => [...(r.for ?? []).map((n) => requestKey(n, splitRequestKey(key).node || undefined)), key];
   const was = filedBefore(e, ev);
   const anew = !!was && !!ev.named && unnamed(was.r), since = !!was && !!ev.named && (anew || was.r.noAnswer) && ev.at > was.r.at ? { at: ev.at } : {};
-  const all = new Set([...keys, ...keysOf(ev, last), ...(was && !was.r.noAnswer && !anew ? keysOf(was.r, was.key) : [])]);
+  const post = !!was && isOpenerCopy(was.r);
+  const all = new Set([...keys, ...keysOf(ev, last), ...(was && !was.r.noAnswer && !anew && !post ? keysOf(was.r, was.key) : [])]);
   const newest = order.filter((k) => all.has(k)).pop() ?? last;
   const key = ev.replaces ? last : was?.r.replaces ? was.key : was ? newest : last;
   const node = splitRequestKey(key).node;
@@ -425,7 +442,9 @@ function storedOnce(e: Edit, ev: Filing, keys: readonly string[]): [string, Fili
   // The message it is on goes with it; under another request than its own slots', the last of his there.
   const now: Filing = { ...words, ...(to !== undefined && key === last ? { to } : {}), ...(others.length ? { for: others } : {}) };
   // Within its own request fileOne moves it, to a later message only.
-  if (was) moveReply(e, was, key, { ...was.r, ...since, for: others }, was.key === key ? undefined : now.to ?? e.head(key)!.last());
+  const off = post && key !== was!.key;
+  if (was) moveReply(e, was, key, { ...was.r, ...since, ...(off ? { from: ev.from, placed: true as const } : {}), for: others }, was.key === key ? undefined : now.to ?? e.head(key)!.last());
+  if (off && e.opener) e.setThread({ entriesRead: { ...e.t.entriesRead, opener: e.opener.at } });
   if (anew) for (const k of keysOf(was.r, was.key)) if (!all.has(k)) takeOff(e, k, was.r.text);
   return [key, now];
 }

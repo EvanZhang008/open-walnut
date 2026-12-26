@@ -156,6 +156,16 @@ describe('a thread of Requests', () => {
     expect(words(request(1))).toBe('Request 1 Can the old alarm go off?No reply yet')
   })
 
+  it('one write stored under the first post and under what he asked is drawn once, in the Request it answers, with its key there', async () => {
+    const T = 'Six trays fit on the south shelf.', W = { write: 'row-1', sid: 's1' }
+    await draw({ ...CARD, id: 'th-0b1c2d3e5d19', opener: { id: 'rp-0b1c2d3e5c01', text: T, at: at(100), from: 'node', by: 'agent', req: 1, round: 'A', replies: [reply(100, T, { from: 'opener', ...W, ...read }), reply(50, 'The pots are out in the yard.', { name: 'A2', from: 'summary', kind: 'update', ...read })] },
+      messages: [asked(2, 120, 'how many trays fit', { asks: 'How many trays fit?', replies: [reply(99.9, T, { ...W, placed: true }), reply(60, 'The north shelf takes four.', { name: 'A2', placed: true })] })] })
+    expect(words(host).split(T)).toHaveLength(2)
+    const its = [...host.querySelectorAll('[data-request]')].find((el) => words(el).includes('How many trays fit?'))!
+    expect(words(its)).toContain(T)
+    expect([...its.querySelectorAll('button')].filter((b) => words(b) === 'Acknowledge').length).toBeGreaterThan(0)
+  })
+
   it('a sentence of his that nothing answered and that waits for nothing has nothing under it: no row, no "Acknowledged"', async () => {
     const his = (n: number, min: number, text: string, more: Row = {}) => asked(n, min, text, { readAt: at(3), ...more })
     const answer = 'Both open and close.', done = { answer: { text: answer, at: at(100), part: true }, replies: [reply(100, answer, read)] }

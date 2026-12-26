@@ -41,7 +41,7 @@ import { fieldsKept, keptSteps, repliesAsBefore, replyFieldsOf, replyIdsOf, same
 import { mergedAway, type MergeKept } from './thread-merged-record.js';
 import { branchesAfterUnmerge } from './thread-layers.js';
 import { answeredEmpty } from './thread-answered-readable.js';
-import { filedOf, isFiled, postInAsk, type FiledReply as Reply, type FirstPost } from './thread-first-post-filed.js';
+import { filedOf, isFiled, postInAsk, postInReply, type FiledReply as Reply, type FirstPost } from './thread-first-post-filed.js';
 import { saysSummary, type Status5Thread } from './thread-status5.js';
 import { fallbackTitle, moveStands, ThreadError, threadIdNow, withoutMessages, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { actedOn, FIRST_ROUND, hisOwnAct, type ThreadReply } from './thread-requests.js';
@@ -287,8 +287,8 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
   // One whose message was taken to another thread since comes off there; one on no thread of this node, when it is back.
   const elsewhere = filed.filter((f) => f.id && !took.has(f));
   if (elsewhere.length) cur = { ...cur, threads: cur.threads.map((t) => (t.id === intoId || t.closed ? t : threadWithoutFiled(t, elsewhere.filter((f) => f.id && !took.has(f)), took, true))) };
-  // The first post itself is not gone when the merge filed only the question that says its words.
-  const said = post && postInAsk(post) ? filed[0] : undefined;
+  // The first post itself is not gone when the merge filed only the question, or the answer to him, that says its words.
+  const said = post && (postInAsk(post) || postInReply(post, held.messages)) ? filed[0] : undefined;
   const lost = elsewhere.flatMap((f) => (took.has(f) || !f.id || f === said ? [] : [f.id]));
   const back = held.messages.filter((m) => m.mergedFrom === fromId).map((m): ThreadMessage => {
     const { mergedFrom: _from, mergedAt: _at, arrivedAt, ...rest } = m;

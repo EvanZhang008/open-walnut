@@ -210,6 +210,35 @@ describe.each(Object.keys(VIEWS))('words stored as a reply, in %s', (view) => {
     expect(of(post(`The shelves are up.\n\n${TRAYS}`, at(200)))).toEqual([['', `The shelves are up.\n\n${TRAYS}`, false, true], ['123', TRAYS, true, true]])
   })
 
+  // 2026-12-26: the words stood in the first post alone, with the key of #123, whose Request showed only its next answer.
+  it('one write filed under what he asked and under the first post stands once, under what he asked, whatever else is stored under either; one press reads both', () => {
+    const NEXT = 'The hose is coiled and the tap is shut.', LAST = 'The gate is oiled and it closes by itself.', FIRST = 'I am measuring the shelves.'
+    const read = { acted: { how: 'ack', at: at(90) } }, W = { write: 'row-1', sid: 's1' }
+    const beside: Record<string, Row[]> = {
+      nothing: [], 'one he read': [reply('Z3', at(120), NEXT, { from: 'summary', kind: 'update', ...read })], 'one to read': [reply('Z3', at(120), NEXT, { from: 'summary', kind: 'update' })],
+      'one that answers none of his': [reply('Z3', at(120), NEXT, { from: 'summary', kind: 'update', noAnswer: true })], 'the same words once more': [reply('Z3', at(200), TRAYS, { from: 'summary', ...W })],
+      'a question he decided': [reply('Z3', at(120), NEXT, { kind: 'ask', from: 'ask', ask: ASK.ask, askId: 'ask-000000000009', options: ['South', 'North'], acted: { how: 'choice', at: at(90) } })],
+    }
+    for (const [name, more] of Object.entries(beside)) for (const post of [read, {}]) for (const own of ['a later answer', 'its old place too', 'told before', 'nothing']) for (const reply_ of [undefined, TRAYS]) {
+      const its = reply(own === 'told before' ? 'B2' : 'B1', at(200, 1), TRAYS, W)
+      const replies = own === 'told before' ? [told('B1', at(290), FIRST), its] : own === 'nothing' ? [its] : [its, reply('B2', at(150), LAST, read)]
+      const raw = thread({ ...(reply_ ? { reply: reply_, replyAt: at(200) } : {}), opener: { id: id('rp'), text: TRAYS, at: at(200), from: 'node', by: 'agent', req: 9, round: 'A', replies: [reply('Z1', at(200), TRAYS, { from: 'opener', ...W, ...post }), ...more] },
+        messages: [his(123, 300, { ...(own === 'its old place too' ? { answer: old(LAST, at(150)) } : {}), replies })] })
+      const what = `${name}, ${own}`, { pieces } = VIEWS[view]!(raw), of = (text: string) => pieces.filter((p) => p.text.includes(text)).map((p) => [p.req.join(), p.status, p.open])
+      expect(of(TRAYS), what).toEqual([['123', 'read', true]])
+      expect(pieces.filter((p) => p.text === NEXT).map((p) => p.req.join()), what).toEqual(['nothing', 'the same words once more'].includes(name) ? [] : [''])
+      expect(of(LAST).length, what).toBe(own === 'a later answer' || own === 'its old place too' ? 1 : 0)
+      // The press names both, so nothing of these words is his to read after it.
+      const pressed = pressedReplies(raw as never, pieces.find((p) => p.text === TRAYS)!.acks).replies.map((r) => r.name).sort()
+      expect(pressed, what).toEqual([its.name, ...(post === read ? [] : ['Z1']), ...(name === 'the same words once more' ? ['Z3'] : [])].sort())
+    }
+  })
+
+  it('the same words under the first post from another turn are another message', () => {
+    const raw = thread({ opener: { id: id('rp'), text: 'The shelves are up.', at: at(400), from: 'node', by: 'agent', req: 9, round: 'A', replies: [reply('Z1', at(400), 'The shelves are up.', { from: 'opener' }), reply('Z2', at(200), 'Done.', { write: 'row-1' })] }, messages: [his(123, 300, { replies: [reply('B1', at(200, 1), 'Done.', { write: 'row-2' })] })] })
+    expect(VIEWS[view]!(raw).pieces.filter((p) => p.text === 'Done.').map((p) => p.req.join()).sort()).toEqual(['', '123'])
+  })
+
   it('an unread reply is drawn though what he was told on the way to it says its words with more', () => {
     const TOLD = 'The path is dug.\n\nDone.'
     const raw = thread({ reply: TOLD, replyAt: at(90), messages: [his(1, 500, { replies: [told('A1', at(480), TOLD), reply('A2', at(400), 'Done.')] })] })
