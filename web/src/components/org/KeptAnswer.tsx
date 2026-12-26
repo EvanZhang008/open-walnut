@@ -37,8 +37,7 @@ export function KeptAnswer({ t, to }: { t: OrgThread; to: BoxReplyTo }) {
         {options.length > 0 && <DecidedPick.Provider value={gave}><AskOptions testId="org-thread-options" disabled={!!gave} {...(recommended ? { recommended } : {})}
           options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))}
           onPick={(id, words, images) => { const { label } = options.find((o) => o.id === id)!; return send(optionWithWords(label, words), images, label).catch(() => false); }} /></DecidedPick.Provider>}
-        {/* In its place till the answered question is drawn: gone at his press, all under it went up and came back (2026-12-26). */}
-        <div className="org-thread-box-field" inert={!!gave}><FollowUp held={!!gave} threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={DECISION_FIELD} draft={decisionDraftKey(t.id, decisionOf(t))} answers={ALWAYS} onSend={typed} /></div>
+        <div className="org-thread-box-field" hidden={!!gave}><FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={DECISION_FIELD} draft={decisionDraftKey(t.id, decisionOf(t))} answers={ALWAYS} onSend={typed} /></div>
       </div>
     </AnswerFieldsContext.Provider>
   );
