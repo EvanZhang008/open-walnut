@@ -12,6 +12,8 @@ final class WalkData: @unchecked Sendable {
     static let boat = "th-7e0000a5", bike = "th-7e0000af"
     /// Merged into the long card.
     static let felt = "th-7e0000c1"
+    /// When they were merged: once for the run, as a server keeps it (a new time each read is another merge).
+    static let mergedAt = (iso(340 - 30 * 6.5), iso(20))
     static let resultWords = "The oak top is ordered"
     static let lateWords = "The shop also has brass hinges"
 
@@ -216,7 +218,7 @@ final class WalkData: @unchecked Sendable {
         }
         // Two threads were merged into the long card: his eighth and ninth requests came with one, nothing with the other.
         if c.id == Self.long {
-            let felt = Self.iso(340 - 30 * 6.5), hinges = Self.iso(20)
+            let (felt, hinges) = Self.mergedAt
             t["wasBy"] = [Self.felt: ["by": "task:\(Self.taskID)", "at": felt, "title": "Which roof felt and which door for the shed"],
                           "th-7e0000c2": ["by": "task:\(Self.taskID)", "at": hinges, "title": "Hinges"]]
             t["undoable"] = [["kind": "merge", "at": felt, "by": "task:\(Self.taskID)", "thread": Self.felt, "title": "Which roof felt and which door for the shed"]]
