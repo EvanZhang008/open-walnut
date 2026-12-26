@@ -20,6 +20,7 @@ import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
+import { openRest } from './thread-time-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -100,9 +101,9 @@ const top = (el: Locator) => el.evaluate((x) => x.getBoundingClientRect().top)
 
 for (const s of SIZES) {
   test(`words with no title are no Request, and a title that comes changes the head line alone (${s.w})`, async ({ page }) => {
-    type Row = { id: string; updatedAt: string; status5?: unknown; messages: Array<Record<string, unknown>> }
+    type Row = { id: string; updatedAt: string; status5?: unknown; requests?: unknown; messages: Array<Record<string, unknown>> }
     const row = async (): Promise<Row> => ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Row[] }).threads.find((t) => t.id === threadId(s))!
-    const bare = async () => { const t = await row(); return { ...t, messages: t.messages.map(({ asks: _a, asksAbout: _b, ...m }) => m) } }
+    const bare = async () => { const { requests: _r, ...t } = await row(); return { ...t, messages: t.messages.map(({ asks: _a, asksAbout: _b, ...m }) => m) } }
     const title = async (request: unknown) => expect((await page.request.patch(`/api/v1/tasks/${lead.task}/threads/${threadId(s)}`, { data: { request } })).status()).toBe(200)
     const card = await openCard(page, s)
     const names = () => card.locator('.org-request-name').allTextContents()
@@ -137,6 +138,10 @@ for (const s of SIZES) {
     await expect(belt.locator('.org-request-head')).toHaveText('Request 3 Price of a new belt')
     await expect(belt.getByTestId('org-request-about'), 'it only says the title again').toHaveCount(0)
     expect(await bare(), 'a title is no message').toEqual(before.row)
+    // What a title does change on the row: the list of its Requests, each one that has a title and no other (ef150bd236).
+    expect(((await row()).requests as Array<{ title: string; ids: string[] }>).map((r) => [r.title, r.ids]), 'the Requests the row serves').toEqual([
+      ['Pump and heater trip the switch', [`tm-0000003e${s.tag}01`]], ['The fish after the cold night', [`tm-0000003e${s.tag}02`]], ['Price of a new belt', [`tm-0000003e${s.tag}03`]],
+    ])
     await still(page, '3-titled-again', s)
 
     await pump.getByRole('button', { name: 'Acknowledge', exact: true }).click()
@@ -147,6 +152,9 @@ for (const s of SIZES) {
     await page.getByTestId('org-threads-view-time').first().click()
     await page.getByTestId('org-threads-time-conversation').first().click()
     const items = page.locator(`[data-testid="threads-only-view"] [data-thread-id="${threadId(s)}"]`)
+    // He is through with it, so it stands under the list's last line, not above it (time-for-him.ts).
+    await expect(items.filter({ hasText: 'Pump and heater trip the switch' })).toHaveCount(0)
+    await openRest(page)
     await expect(items.locator('.org-request-head', { hasText: 'Request 1 Pump and heater trip the switch' })).toBeVisible({ timeout: 15_000 })
     await still(page, '4-time', s)
   })
