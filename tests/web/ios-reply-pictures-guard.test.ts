@@ -122,7 +122,8 @@ describe('every iOS box that writes to an AI takes pictures', () => {
     expect(followUp).toMatch(/ReplyBox\([\s\S]{0,300}draftKey: key/)
     expect(followUp).toMatch(/return await onFollowUp\(text, images[,)]/)
     const box = read('Views/Shared/ReplyBox.swift')
-    expect(box).toMatch(/Binding\(get: \{ drafts\.images\(draftKey\) \}/)
+    // Read from the draft store, less the ones already on their way.
+    expect(box).toMatch(/Binding\(get: \{ drafts\.images\(draftKey\)[ .]/)
     expect(box).toMatch(/ReplyPictureButton\(\s*images: pictures,/)
     // Its words go with their picked references as tags (`suggest.outgoing`), the pictures beside them, also when an
     // option he pressed sends them (AnswerFields).

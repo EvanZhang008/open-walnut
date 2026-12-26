@@ -75,9 +75,10 @@ struct ReplyBox: View {
     @State private var fieldRow = OrgThreadFeedHold.fieldKey(UUID().uuidString)
     @State private var focused = false
     @State private var sending = false
-    /// Drawing only: his words were read and are on their way, so the field stands empty and takes none till
-    /// the answer. They stay in the draft (2026-12-25: a second after Send they stood on the card and here).
-    @State private var onItsWay = false
+    /// What was read and is on its way: it stays in the draft till the answer, and the field shows only what
+    /// he writes after it (2026-12-25: a second after Send the same words stood on the card and here).
+    @State private var onItsWay: OnItsWay?
+    private struct OnItsWay { let words: String; let pictures: [UUID] }
     @State private var failed = false
     /// The words that went out while he kept writing: the box kept only what came after them.
     @State private var sentNote: String?
@@ -89,11 +90,26 @@ struct ReplyBox: View {
     }
 
     private var draft: Binding<String> {
-        Binding(get: { drafts.draft(draftKey) }, set: { drafts.setDraft($0, key: draftKey); trim() })
+        Binding(get: { Self.shown(drafts.draft(draftKey), onItsWay: onItsWay?.words) },
+                set: { drafts.setDraft(Self.stored($0, onItsWay: onItsWay?.words, draft: drafts.draft(draftKey)), key: draftKey); trim() })
+    }
+
+    /// What the field shows of `draft` while `onItsWay` stands at its head: only what he wrote after it. A
+    /// draft that no longer starts with those words is newer ones, shown whole. Pure.
+    nonisolated static func shown(_ draft: String, onItsWay: String?) -> String {
+        guard let sent = onItsWay, draft.hasPrefix(sent) else { return draft }
+        return String(draft.dropFirst(sent.count))
+    }
+    /// The draft with `typed` in the field, the words on their way kept before it. Pure.
+    nonisolated static func stored(_ typed: String, onItsWay: String?, draft: String) -> String {
+        guard let sent = onItsWay, draft.hasPrefix(sent) else { return typed }
+        return sent + typed
     }
 
     private var pictures: Binding<[SelectedImage]> {
-        Binding(get: { drafts.images(draftKey) }, set: { drafts.setImages($0, key: draftKey); trim() })
+        let gone = onItsWay?.pictures ?? []
+        return Binding(get: { drafts.images(draftKey).filter { !gone.contains($0.id) } },
+                       set: { new in drafts.setImages(drafts.images(draftKey).filter { gone.contains($0.id) } + new, key: draftKey); trim() })
     }
 
     private var blocked: Bool { sending || busy }
@@ -130,7 +146,7 @@ struct ReplyBox: View {
         let _ = OrgThreadsPerf.count(.replyBox)
         VStack(alignment: .leading, spacing: 6) {
             if acceptsPictures {
-                ReplyPictureStrip(images: onItsWay ? .constant([]) : pictures, notice: $pictureNotice, idPrefix: idPrefix, size: 44)
+                ReplyPictureStrip(images: pictures, notice: $pictureNotice, idPrefix: idPrefix, size: 44)
             }
             HStack(alignment: .bottom, spacing: 2) {
                 // Slim at rest, the pictures key takes no room (the field runs the box's width), yet
@@ -237,13 +253,13 @@ struct ReplyBox: View {
     }
 
     private var replyField: some View {
-        let text = onItsWay ? .constant(sent ?? "") : sent.flatMap { draft.wrappedValue.isEmpty ? .constant($0) : nil } ?? draft
+        let text = sent.flatMap { draft.wrappedValue.isEmpty ? .constant($0) : nil } ?? draft
         return LetterReplyField(
             text: text, isFocused: $focused, controller: field, maxLines: 4,
             identifier: "\(idPrefix).input", accessibilityLabel: fieldLabel ?? placeholder,
             onPasteImages: acceptsPictures ? { (images: [UIImage]) in paste(images) } : nil,
             onCaretChange: { text, caret in suggest.update(text: text, caret: caret) },
-            roomBelow: roomBelow, takesWords: !onItsWay
+            roomBelow: roomBelow
         )
         .frame(maxWidth: .infinity)
         .overlay(alignment: .topLeading) {
@@ -260,7 +276,7 @@ struct ReplyBox: View {
     }
 
     private func pick(_ suggestion: ComposerSuggestion) {
-        let current = drafts.draft(draftKey)
+        let current = draft.wrappedValue
         guard let result = suggest.pick(suggestion, currentText: current, caret: field.caret(in: current)) else { return }
         field.replace(with: result.text, caret: result.caret)
         if !focused { focused = true }
@@ -287,18 +303,17 @@ struct ReplyBox: View {
         failed = false
         sentNote = nil
         Task { @MainActor in
-            defer { sending = false; onItsWay = false }
+            defer { sending = false }
             let shown = waited ? drafts.draft(draftKey) : await field.commitAndRead(fallback: drafts.draft(draftKey))
             let words = shown.trimmingCharacters(in: .whitespacesAndNewlines)
             let images = acceptsPictures ? drafts.images(draftKey) : []
             guard option != nil || sendable(words: words, pictures: images) else { return }
-            suggest.attach(draftKey: draftKey)
-            leaves(words)
+            leaves(shown, images)
             let taken = await (option ?? onSend)(suggest.outgoing(words), images)
+            returns(taken: taken)
             AppLog.info("composer", "reply box sent", ["box": idPrefix, "taken": String(taken), "images": String(images.count)])
             guard taken else {
                 failed = true
-                field.returns()
                 return
             }
             drafts.setReturnNote(nil, key: draftKey)
@@ -313,7 +328,6 @@ struct ReplyBox: View {
             }
             if after.words != drafts.draft(draftKey) {
                 field.replace(with: after.words, caret: (after.words as NSString).length)
-                drafts.setDraft(after.words, key: draftKey)
             }
             // The references only the sent words held go; the ones still in the box stay.
             suggest.forgetRefs(notIn: after.words)
@@ -322,10 +336,22 @@ struct ReplyBox: View {
         }
     }
 
-    /// The words just read go out of sight till the answer (`onItsWay`).
-    private func leaves(_ words: String) {
-        onItsWay = true
-        field.empties(sent: words)
+    /// What was just read goes out of sight till the answer (`onItsWay`). A composition's input session ends
+    /// with it, as in the letter's field, or it writes the words back.
+    private func leaves(_ words: String, _ images: [SelectedImage]) {
+        suggest.attach(draftKey: draftKey)
+        onItsWay = OnItsWay(words: words, pictures: images.map(\.id))
+        field.clear(sent: words)
+        if field.committedComposition { field.endEditing() }
+    }
+    /// The answer came: the draft holds what went and what he wrote since, and the field shows it again. Not
+    /// taken, that is what he sees; taken, what went leaves it next (`afterReceipt`).
+    private func returns(taken: Bool) {
+        guard !taken else { onItsWay = nil; return }
+        field.expectsNoEcho()
+        onItsWay = nil
+        let kept = drafts.draft(draftKey)
+        field.replace(with: kept, caret: (kept as NSString).length)
     }
 
     /// What the draft keeps once the owner took `sent`: what he wrote after it, never the part

@@ -150,6 +150,19 @@ final class ThreadPushOpenRulesTests: XCTestCase {
         XCTAssertEqual(newer.pictures, [added], "a picture added since stays")
     }
 
+    /// 2026-12-25: his words leave the field at Send and stay in its draft till the answer, and he writes on.
+    func testWordsOnTheirWayLeaveTheFieldAndStayInTheDraft() {
+        XCTAssertEqual(ReplyBox.shown("Approve", onItsWay: "Approve"), "", "the field is his at once")
+        let draft = ReplyBox.stored(" and ship it", onItsWay: "Approve", draft: "Approve")
+        XCTAssertEqual(draft, "Approve and ship it", "not taken: both are there")
+        XCTAssertEqual(ReplyBox.shown(draft, onItsWay: "Approve"), " and ship it")
+        XCTAssertEqual(ReplyBox.afterReceipt(sent: "Approve", sentPictures: [], draft: draft, draftPictures: []).words, "and ship it", "taken: only what came after")
+        XCTAssertEqual(ReplyBox.shown("A new take", onItsWay: "Approve"), "A new take", "replaced meanwhile: shown as it is")
+        XCTAssertEqual(ReplyBox.stored("A new take, more", onItsWay: "Approve", draft: "A new take"), "A new take, more")
+        XCTAssertEqual(ReplyBox.shown("Approve", onItsWay: nil), "Approve")
+        XCTAssertEqual(ReplyBox.stored("Approve", onItsWay: nil, draft: "x"), "Approve")
+    }
+
     /// The green line stands in for his words, so it goes once they are on the card.
     func testFollowUpSentIsSaidOnlyWhileItsWordsAreNotOnTheCard() {
         let at = Date()

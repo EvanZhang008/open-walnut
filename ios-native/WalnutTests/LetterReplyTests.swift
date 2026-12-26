@@ -980,18 +980,26 @@ final class LetterReplyFieldSessionTests: XCTestCase {
         XCTAssertEqual(box.text, "ready to go")
     }
 
-    /// A reply box's words on their way: the field stands empty and takes none, and nothing the view does
-    /// meanwhile, a composition written back among it, reaches the words the owner keeps.
-    func testWordsOnTheirWayLeaveTheFieldAndStayWithTheOwner() {
+    /// A reply box's words on their way stay in its draft: the field cleared, an echo written back and words
+    /// he types next never reach them, and a refusal shows them all.
+    func testWordsOnTheirWayStayInTheDraftWhateverTheFieldDoes() {
         let (view, controller, box) = makeField()
         sessionWrote("Three then", into: view)
         XCTAssertEqual(controller.readNow(fallback: ""), "Three then")
-        controller.empties(sent: "Three then")
+        var draft = box.text
+        let sent = draft
+        let onItsWay = LetterReplyField(
+            text: Binding(get: { ReplyBox.shown(draft, onItsWay: sent) }, set: { draft = ReplyBox.stored($0, onItsWay: sent, draft: draft) }),
+            isFocused: .constant(false), controller: controller)
+        (view.delegate as? LetterReplyField.Coordinator)?.parent = onItsWay
+        controller.clear(sent: sent)
         XCTAssertEqual(view.text, "")
-        XCTAssertEqual(view.delegate?.textView?(view, shouldChangeTextIn: NSRange(location: 0, length: 0), replacementText: "x"), false)
         sessionWrote("Three then", into: view)
         XCTAssertEqual(view.text, "", "the echo stays in the field")
-        XCTAssertEqual(box.text, "Three then", "the words the owner keeps are gone before they were taken")
+        XCTAssertEqual(draft, "Three then", "the draft lost what was not taken yet")
+        controller.expectsNoEcho()
+        sessionWrote(" and screws", into: view)
+        XCTAssertEqual(draft, "Three then and screws")
     }
 
     func testAnEchoOfTheSentWordsIsDroppedAndNewWordsAreKept() async {
