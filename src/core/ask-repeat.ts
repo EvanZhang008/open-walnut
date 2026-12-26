@@ -75,7 +75,8 @@
  *
  * Privacy, on the lookup's inputs before any text is built (privacyAllows): a task the private mark
  * covers (private-tasks/visibility.ts keptFromProviders: any sync_hold, or a local task in a project
- * that syncs) is never an asker that is told and never a place whose words are told; words never
+ * that syncs) is never an asker that is told and never a place whose words are told (here, at the write
+ * alone: a note about a card also tells the tasks of its own project, sessions/card-end.ts mayBeToldIn); words never
  * cross from a task in a project that syncs nowhere into a task in a project that syncs to an outside
  * service; and never across areas (router/same-area.ts). The marks cannot tell a task created
  * `local: true` in a local project from any other task there (private-tasks/birth.ts leaves no mark),

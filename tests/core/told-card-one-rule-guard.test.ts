@@ -8,8 +8,12 @@
  * one helper: a note that asks privacyAllows itself lacks it, and fails here until it calls the helper
  * or is listed with why it is no note about a card.
  *
- * 2026-12-26: several more texts had asked nothing at all. So every file that writes one is in WRITERS with how it
- * asks: a new one fails until it is listed.
+ * 2026-12-26: several more texts had asked nothing at all. So every file that writes one through a known
+ * writer (WRITES: a call by name, or thread_get written out with a task) is in WRITERS with how it asks, and a
+ * new one fails until it is listed. That is all this sees: a file that puts another task's title or words into
+ * a note by itself, with buildWalnutMessage or sendMessageToSession and none of those names, passes here.
+ * About forty files under src/core/sessions and src/core/org build a note, most about the reader's own task,
+ * and nobody has listed them yet.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -32,17 +36,16 @@ const FILES = [...srcFiles('src/core/sessions'), 'src/core/decision-owner.ts', '
 const CALLS: Record<string, { calls: number; why: string }> = {
   'src/core/sessions/card-end.ts': { calls: 1, why: 'the one rule itself (mayBeToldIn)' },
   'src/core/sessions/letter-pointer.ts': { calls: 1, why: 'a letter, which no task holds: whether a task may leave its decision to it' },
-  'src/core/sessions/owner-reask.ts': { calls: 2, why: 'which asks the pass may read against each other, before a model reads them (readableOf, readMoved): no words go to a task' },
 }
 
 /**
- * What a text about another task's card or ask is written with: a send into the session of a task that waits
+ * The known writers of a text about another task's card or ask: a send into the session of a task that waits
  * there, the card's name, the call that reads it, or the sentence of a refusal or note about one.
  */
 const WRITES = /(?<!function )\b(sendPointerNote|noteToLiveSession|cardName|cardFor|readCard|sameAskMessage|repeatLine|endedMarkLine|withdrawnNoteBody|matterNewsBody)\(|thread_get \{"id":"\$\{[^}]*\}","task":"\$\{/
 const writes = (text: string) => WRITES.test(text)
 
-/** Every file that writes such a text. `asks`: the rule; asked before, and the answer kept; a stricter one; none, since nothing of another team is in it; or nothing yet, which no new file may be. */
+/** Every file that calls one. `asks`: the rule; asked before, and the answer kept; a stricter one; none, since nothing of another team is in it; or nothing yet, which no new file may be. */
 const WRITERS: Record<string, { asks: 'the rule' | 'asked before' | 'a stricter one' | 'none needed' | 'nothing yet'; why: string }> = {
   'src/core/sessions/card-end.ts': { asks: 'the rule', why: 'the rule itself; where a card went (placeFor) and why an own ask is back (pointerEndLine) ask it there' },
   'src/core/sessions/card-answered.ts': { asks: 'the rule', why: 'once a note, as it is written (newsFor)' },
@@ -55,8 +58,8 @@ const WRITERS: Record<string, { asks: 'the rule' | 'asked before' | 'a stricter 
   'src/core/sessions/letter-answered.ts': { asks: 'a stricter one', why: 'a letter, which no task holds (letter-pointer.ts mayPointAt)' },
   'src/core/ask-repeat.ts': { asks: 'a stricter one', why: 'an answer or an open ask elsewhere is looked up only where privacyAllows (answersFor)' },
   'src/core/sessions/owed-note-lines.ts': { asks: 'none needed', why: 'a lead is told of the note of a task under it' },
-  'src/core/same-ask-tree.ts': { asks: 'nothing yet', why: 'the refusal quotes the open ask of the writer\'s own tree, or of another team on the same matter' },
-  'src/core/sessions/ask-withdraw.ts': { asks: 'nothing yet', why: 'an answer taken back is told to a task folded under that ask, with its words' },
+  'src/core/same-ask-tree.ts': { asks: 'nothing yet', why: 'the refusal quotes the open ask of the writer\'s own tree, or of another team on the same matter; and the question at a turn\'s end (sameAskQuestionFor) lists the open asks around the task and of other teams on its matter, with their titles and words' },
+  'src/core/sessions/ask-withdraw.ts': { asks: 'the rule', why: 'of the ask whose answer was taken back, for a task folded under it (owner-reask.ts foldMayBeTold), as the note is written (noteOf)' },
   'src/core/sessions/matter-news.ts': { asks: 'nothing yet', why: 'what another team\'s task said on the same matter is quoted' },
 }
 
@@ -71,7 +74,7 @@ describe('whether a note may tell a task a card is asked in one place', () => {
     expect(FILES.filter((f) => /\bprivacyAllows\s*(as\b|:)/.test(code(f)))).toEqual([])
   })
 
-  it('every file that names another task\'s card or ask to a task is listed with how it asks', () => {
+  it('every file that calls a known writer of such a text is listed with how it asks', () => {
     const found = srcFiles('src').filter((f) => writes(code(f))).sort()
     expect(found, 'a text for a task about another task\'s card or ask: ask card-end.ts mayBeTold and list it in WRITERS').toEqual(Object.keys(WRITERS).sort())
   })
@@ -81,8 +84,8 @@ describe('whether a note may tell a task a card is asked in one place', () => {
     expect(silent).toEqual([])
   })
 
-  it('no further writer goes unasked', () => {
-    expect(Object.entries(WRITERS).filter(([, w]) => w.asks === 'nothing yet').map(([f]) => f)).toEqual(['src/core/same-ask-tree.ts', 'src/core/sessions/ask-withdraw.ts', 'src/core/sessions/matter-news.ts'])
+  it('no further one of them goes unasked', () => {
+    expect(Object.entries(WRITERS).filter(([, w]) => w.asks === 'nothing yet').map(([f]) => f)).toEqual(['src/core/same-ask-tree.ts', 'src/core/sessions/matter-news.ts'])
   })
 
   it('the standing pass pairs two asks by the rule, both ways, and the title of the place a task gave way to is judged by it', () => {
@@ -90,8 +93,8 @@ describe('whether a note may tell a task a card is asked in one place', () => {
     expect(code('src/core/sessions/standing-pointer.ts')).toMatch(/\bmayBeTold\(/)
   })
 
-  it('a new writer is seen by the send, by the name it takes, or by the call it writes out', () => {
+  it('a new caller is seen by the send, by the name it takes, or by the call it writes out; a text written by hand is not', () => {
     for (const text of ["await sendPointerNote(task, sid, note, {})", 'say(`The ${cardName(card, node, all)} was closed`)', 'say(`Read it (thread_get {"id":"${id}","task":"${owner.id}"})`)']) expect(writes(bare(text)), text).toBe(true)
-    for (const text of ['/** sendPointerNote(task) */', 'say(`thread_get {"id":"${id}"} reads your own`)', 'export function cardName(card) {}']) expect(writes(bare(text)), text).toBe(false)
+    for (const text of ['/** sendPointerNote(task) */', 'say(`thread_get {"id":"${id}"} reads your own`)', 'export function cardName(card) {}', 'await sendMessageToSession(sid, buildWalnutMessage({ body: `"${other.title}" asks him` }))']) expect(writes(bare(text)), text).toBe(false)
   })
 })

@@ -17,7 +17,9 @@
  * and thread-supersede.ts hold those; two of its cards that ask one decision in other words are found
  * apart, sameTaskKeepers, for the log alone), never where either of the two may not be told the other's
  * words (card-end.ts mayBeToldIn: those of the place that keeps the ask are told to the one that
- * gives way, which is told to send that place what its own ask says), and never a status question of
+ * gives way, which is told to send that place what its own ask says; so a private task of no project
+ * is left out because a pair whose note may not name the other is of no use to either, not to keep
+ * its words from the model), and never a status question of
  * the giver's own tree (same-ask-tree.ts folds those on every read). Which of them are one decision
  * is read as at the write: by the words first, then by the fast model. The one that gives way is
  * told once per pair of places, with where the decision is asked already; nothing is hidden or
