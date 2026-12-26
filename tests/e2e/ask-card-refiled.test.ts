@@ -23,6 +23,7 @@ import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+import { readUpTo } from '../helpers/numbered-threads.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-ask-card-refiled-e2e'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -561,10 +562,13 @@ describe('a lead files its card again, and nothing links the new one to the old'
   it('settled days ago by a status line with no words, closed today by Organize, and another matter filed: the question stays his and nobody is told', async () => {
     const { th, follower } = await pair('Settled by its line, then organized')
     const days = 3 * 24 * 60
-    const { reply: _r, replyAt: _a, reply_by: _b, ...bare } = (await rowOf(lead, th))!
-    // Organize closes only a card he has seen all of: here its opening words, the only ones on it.
-    const opened = { ...bare.opener!, at: at(-days - 60) }
-    await putCard(lead, { ...bare, opener: opened, entriesRead: { opener: opened.at }, needsAt: at(-days - 60), createdAt: at(-days - 60), updatedAt: at(-days - 60) } as OrgThread)
+    const { reply: _r, replyAt: _a, reply_by: _b, description: _d, ...bare } = (await rowOf(lead, th))!
+    // Organize closes only a card he has read all of, by each message's own status: here its opening words, filed anew as of
+    // then and read by his reaction. The stored first post would not do: whether its reply was kept beside it or as one with it
+    // (thread-one-body.ts) hangs on the millisecond `card` was written in, a minute to the dot after its `updatedAt`.
+    const old = at(-days - 60)
+    await putCard(lead, { ...bare, opener: { text: 'The permits have run out.', at: old, from: 'node', by: `task:${lead}` }, needsAt: old, createdAt: old, updatedAt: old } as OrgThread)
+    await writeThreadsFor(lead, (cur) => ({ file: readUpTo(cur, { [th]: at(-days - 30) }), out: null, changed: { kind: 'updated', threadId: th } }))
     await update(th, { state: 'answered' }, -days, { line: true })
     await settle()
     await onHim(follower)
