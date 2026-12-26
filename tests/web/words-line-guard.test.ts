@@ -15,6 +15,9 @@
  * `::after` that takes the free room with `flex: 1` and is 1 px tall or carries a top border) must
  * be on the list.
  *
+ * On a phone (the navigation shell at 768 px or less) the words of every listed line take one
+ * step up, 12 px: 2026-12-26 only the earlier-session line's did.
+ *
  * What it cannot see: a line built another way (a border on the row, an `<hr>`), and what a later
  * rule of more weight sets on a listed line.
  */
@@ -63,6 +66,13 @@ describe('a line that crosses a conversation with words in its middle is one loo
       expect(rule.height, `${line.rule} thickness`).toBe('1px')
       expect(rule.background, `${line.rule} colour`).toBe('var(--border)')
     }
+  })
+
+  it.each(LINES)('$name: on a phone its words take the phone step, 12 px', (line) => {
+    const stepped = decls.some((d) => d.prop === 'font-size' && d.value === 'var(--font-size-sm)'
+      && d.atRules.some((a) => /max-width:\s*768px/.test(a))
+      && d.selectors.some((s) => s.startsWith('.app-shell-navigation') && s.includes(line.words)))
+    expect(stepped, `${line.words} is 12 px under .app-shell-navigation in the phone layout (phone-session.css)`).toBe(true)
   })
 
   it('every rule that draws such a line is on the list', () => {

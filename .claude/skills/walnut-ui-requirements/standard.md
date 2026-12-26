@@ -577,7 +577,8 @@ view draws a toast of its own (the Sort view's inverted pill was removed). Ratch
   left out, an earlier session, an engine switch, a compaction, a topic's time and Walnut's line
   there): `--font-size-xs` weight 500 `--fg-muted` words between two 1 px rules of `--border`,
   10 px apart; a stretch left out is dashed. Words to press on such a line (Show earlier messages)
-  are a rank above: `--font-size-sm`, `--fg-secondary`. 2026-12-26, measured: the compaction line
+  are a rank above: `--font-size-sm`, `--fg-secondary`. On a phone the words of every such line
+  are `--font-size-sm`. 2026-12-26, measured: the compaction line
   drew 12 px weight 400 between `--border-strong` rules, 12 px apart, and the two topic lines
   12 px (`tests/web/words-line-guard.test.ts`).
 - **One condition is one notice.** When the panel shows a notice with its action (the folder-gone
