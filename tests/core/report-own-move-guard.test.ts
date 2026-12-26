@@ -11,12 +11,12 @@
  */
 import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { callsOf } from '../helpers/source-calls.js'
+import { callsNamed } from '../helpers/source-calls.js'
 import { loadSources, type SourceSet } from '../helpers/source-files.js'
 
 const ROOT = path.resolve(__dirname, '../..')
-/** The task writers, by every name a file calls them. */
-const WRITERS = ['updateTask', 'updateTaskRaw', 'updateTasksRaw', 'tm.updateTask', 'tm.updateTaskRaw', 'tm.updateTasksRaw']
+/** The task writers, by their own name: called on the module, or on an inline import of it, they count too. */
+const WRITERS = ['updateTask', 'updateTaskRaw', 'updateTasksRaw']
 const REPORT_SOURCE = /["'](?:status-report|report-set)["']/
 const FROM_REPORT = /\bphaseForReport\(/
 
@@ -27,25 +27,40 @@ const SITES: Record<string, { moves: number; why: string }> = {
   'src/core/phase.ts': { moves: 0, why: 'standingRoutineWaits only asks what the last report would park; the park is Walnut\'s, at the reap of an idle session, long after that turn' },
 }
 
-/** The calls in `file` that write a phase, printed without comments. */
-function phaseWrites(src: SourceSet, file: string): string[] {
-  return WRITERS.flatMap((w) => callsOf(src.text(file), w, file)).filter((call) => /\bphase\s*[:,}]/.test(call))
+/** The calls in `text` that write a phase, printed without comments. */
+function phaseWrites(text: string, file: string): string[] {
+  return callsNamed(text, WRITERS, file).filter((call) => /\bphase\s*[:,}]/.test(call))
 }
 
 describe('a phase write made for a report', () => {
   let src: SourceSet
   beforeAll(async () => { src = await loadSources(ROOT, ['src']) }, 60_000)
 
+  it.each([
+    ['by its own name', "await updateTaskRaw(id, { phase }, { source: 'status-report' })"],
+    ['on the module', "await tm.updateTask(id, { phase: next }, { source: 'report-set' })"],
+    ['on the module, imported inline', "await (await import('./task-manager.js')).updateTaskRaw(id, { phase }, { source: 'status-report' })"],
+    ['in a then of the import', "void import('./task-manager.js').then((m) => m.updateTasksRaw([{ id, patch: { phase } }], { source: 'status-report' }))"],
+  ])('is found however the writer is called: %s', (_how, code) => {
+    const found = phaseWrites(code, 'made-up.ts')
+    expect(found).toHaveLength(1)
+    expect(found[0]).toMatch(REPORT_SOURCE)
+  })
+
+  it('is no other call, and no write without a phase', () => {
+    expect(phaseWrites("await tm.readTask(id, { phase }); await updateTaskRaw(id, { title }); updateTaskRawLater(id, { phase })", 'made-up.ts')).toEqual([])
+  })
+
   it('is made only in the files listed here', () => {
     const found = src.files.filter((f) => {
       const code = src.code(f)
-      return FROM_REPORT.test(code) || (REPORT_SOURCE.test(code) && phaseWrites(src, f).some((c) => REPORT_SOURCE.test(c)))
+      return FROM_REPORT.test(code) || (REPORT_SOURCE.test(code) && phaseWrites(src.text(f), f).some((c) => REPORT_SOURCE.test(c)))
     })
     expect(found.sort(), 'a new file moves a phase for a report: pass byReport to the write and list the file').toEqual(Object.keys(SITES).sort())
   })
 
   it.each(Object.entries(SITES))('%s marks each move it makes for a report', (file, { moves, why }) => {
-    const writes = phaseWrites(src, file)
+    const writes = phaseWrites(src.text(file), file)
     const marked = writes.filter((c) => /\bbyReport\s*[:,}]/.test(c))
     expect(marked.length, `${file} (${why}): moves with byReport`).toBe(moves)
     // Of the files that make one, every phase write is a report's own.

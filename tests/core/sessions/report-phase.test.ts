@@ -16,10 +16,27 @@ vi.mock('../../../src/core/task-wait-until.js', async (importOriginal) => ({
   triggersWatching: async () => triggers.list,
 }))
 
+// What happens to the task right after a report's writer read its session (the gap before the phase write).
+const gap = vi.hoisted(() => ({ run: null as (() => Promise<unknown>) | null }))
+vi.mock('../../../src/core/session-tracker.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/core/session-tracker.js')>()
+  return {
+    ...real,
+    getSessionByClaudeId: async (id: string) => {
+      const rec = await real.getSessionByClaudeId(id)
+      const run = gap.run
+      gap.run = null
+      await run?.()
+      return rec
+    },
+  }
+})
+
 import { TASKS_DIR, WALNUT_HOME } from '../../../src/constants.js'
 import { closeDb } from '../../../src/core/task-db.js'
 import { _resetForTesting, addTask, getTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { applyReportPhase, applyStoredReports } from '../../../src/core/sessions/report-phase.js'
+import { setTaskReport } from '../../../src/core/sessions/report-set.js'
 import { createSessionRequest } from '../../../src/core/session-requests.js'
 import { DEFAULT_WAIT_MS } from '../../../src/core/types.js'
 import { reportIsCurrent, type StatusReport } from '../../../src/core/user-status.js'
@@ -45,6 +62,7 @@ beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(TASKS_DIR, { recursive: true })
   triggers.list = []
+  gap.run = null
 })
 
 afterEach(() => {
@@ -246,5 +264,35 @@ describe('a report and the phase move it caused', () => {
     const id = await taskAt('WAITING', 3 * MIN, { status_report: own })
     expect(await applyReportPhase(id, SID, own, Date.now() - 3 * MIN)).toBeNull()
     expect((await getTask(id)).status_report).toEqual(own)
+  })
+  // report-set.ts: the report a call or a person sets moves the phase only from the phase it read.
+  describe('set by a call (setTaskReport)', () => {
+    const WAIT = { state: 'waiting', waiting_kind: 'outside', waiting_on: 'the seed order' }
+
+    it('moves the phase it read, marks the move and says where the task is', async () => {
+      const id = await taskAt('NEED_ACTION', 3 * MIN, { session_id: SID })
+      const out = await setTaskReport(id, WAIT, { taskId: id, sessionId: SID })
+      const t = await getTask(id)
+      expect([out.phase, t.phase]).toEqual(['WAITING', 'WAITING'])
+      expect(t.status_report?.own_move).toEqual({ moved: t.phase_changed_at, report: t.status_report!.at })
+    })
+
+    it.each([
+      ['a new turn starts', 'IN_PROGRESS'],
+      ['the task is closed', 'COMPLETE'],
+    ] as const)('moves and marks nothing when %s before the write', async (_name, phase) => {
+      const id = await taskAt('NEED_ACTION', 3 * MIN, { session_id: SID })
+      let movedAt: string | undefined
+      gap.run = async () => {
+        await updateTaskRaw(id, { phase } as never)
+        movedAt = (await getTask(id)).phase_changed_at
+      }
+      const out = await setTaskReport(id, WAIT, { taskId: id, sessionId: SID })
+      const t = await getTask(id)
+      expect(movedAt).toBeDefined()
+      expect({ said: out.phase, phase: t.phase, at: t.phase_changed_at }).toEqual({ said: phase, phase, at: movedAt })
+      expect(t.status_report).toMatchObject({ waiting_on: 'the seed order' })
+      expect(t.status_report?.own_move).toBeUndefined()
+    })
   })
 })

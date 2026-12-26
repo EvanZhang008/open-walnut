@@ -378,8 +378,9 @@ async function saveTaskReport(
     const { asksUserFresh } = await import('../user-ask-park.js');
     if (next === 'WAITING' && setter && await asksUserFresh(task, { report })) next = task.org_role ? null : 'NEED_ACTION';
     if (next && next !== task.phase) {
-      await updateTask(task.id, { phase: next }, { source: 'api', byReport: report, ...(setter ? {} : { byPerson: true }) });
-      phase = next;
+      // Only from the phase read above: a turn that started since, or a close, is the newer word, and
+      // the answer says where the task really is.
+      phase = (await updateTask(task.id, { phase: next }, { source: 'api', ifPhase: task.phase, byReport: report, ...(setter ? {} : { byPerson: true }) })).task.phase;
     }
   }
   const { log } = await import('../../logging/index.js');

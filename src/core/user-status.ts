@@ -1392,8 +1392,10 @@ function choiceOverruled(input: UserStatusInput, report: StatusReport | null): b
 function stampChecked(out: UserStatus, input: UserStatusInput, nowMs: number): void {
   // Its last word on it: the newest of its report and its last phase move (a turn's end). An ask that
   // stands from before that move (askStands) was last said in its report: a wake that ran no turn
-  // checked nothing.
-  const at = Math.max(...[input.report?.at, reportIsCurrent(input) ? input.phaseChangedAt : null].map((v) => Date.parse(v ?? '')).filter(Number.isFinite));
+  // checked nothing. Nor is the move the report itself caused (own_move) a word of its own: a restart
+  // may apply it hours after the session said it.
+  const turnMove = reportIsCurrent(input) && input.report?.own_move?.moved !== input.phaseChangedAt ? input.phaseChangedAt : null;
+  const at = Math.max(...[input.report?.at, turnMove].map((v) => Date.parse(v ?? '')).filter(Number.isFinite));
   if (!Number.isFinite(at)) return;
   // A trigger the session armed to watch this very ask (watches:"ask") checks it each run
   // (2026-11-04, Main's reflection: such asks read NOT VERIFIED for up to five days while their

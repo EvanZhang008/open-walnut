@@ -19,6 +19,25 @@ export function callsOf(source: string, callee: string, file = 'source.ts'): str
   return out
 }
 
+/**
+ * Each call of a function whose last name is one of `names`, however it is reached (`write()`, `tm.write()`,
+ * `(await import('./tm.js')).write()`), whole, without its comments. An alias under another name is not seen.
+ */
+export function callsNamed(source: string, names: readonly string[], file = 'source.ts'): string[] {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
+  const out: string[] = []
+  const walk = (n: ts.Node): void => {
+    if (ts.isCallExpression(n)) {
+      const callee = n.expression
+      const last = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : ''
+      if (names.includes(last)) out.push(printer.printNode(ts.EmitHint.Unspecified, n, sf))
+    }
+    ts.forEachChild(n, walk)
+  }
+  walk(sf)
+  return out
+}
+
 /** What each `if` whose condition is a call of `callee` does then, whole, without its comments. */
 export function ifsOn(source: string, callee: string, file = 'source.ts'): string[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)

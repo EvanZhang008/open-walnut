@@ -37,6 +37,16 @@ describe('the stamp', () => {
     expect(old).toMatchObject({ state: 'needs', ask: 'Sign in on the Mac', checkedAt: ago(9 * H) })
   })
 
+  it('the move a report itself caused is no check: applied at a restart hours later, the ask is as old as its report', () => {
+    const [said, moved, now] = ['2026-10-28T08:00:00.000Z', '2026-10-28T16:00:00.000Z', Date.parse('2026-10-28T16:01:00Z')]
+    const input = { phase: 'NEED_ACTION' as const, hasSession: true, processStatus: 'idle' as const, phaseChangedAt: moved }
+    const own = deriveUserStatus({ ...input, report: { ...asks(said), own_move: { moved, report: said } } }, now)
+    expect(own).toMatchObject({ state: 'needs', checkedAt: said, checkedBy: 'session', unverified: true })
+    // As it reads without the mark.
+    const { checkedAt, checkedBy, unverified } = deriveUserStatus({ ...input, report: asks(said) }, now)
+    expect({ checkedAt, checkedBy, unverified }).toEqual({ checkedAt: own.checkedAt, checkedBy: own.checkedBy, unverified: own.unverified })
+  })
+
   it("a trigger's run is shown beside the ask, never counted as its check (it watches the task, maybe not this ask)", () => {
     const s = deriveUserStatus({ phase: 'NEED_ACTION', hasSession: true, processStatus: 'idle', report: asks(ago(20 * H)), phaseChangedAt: ago(20 * H), checkRanAt: ago(10 * 60_000) }, NOW)
     expect(s).toMatchObject({ checkedAt: ago(20 * H), checkedBy: 'session', watchedAt: ago(10 * 60_000), unverified: true })
