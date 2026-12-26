@@ -12,7 +12,9 @@
  * nothing that time, and whether to compact is the user's call.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useHeldState } from '@/hooks/held-state';
 import { useResetOnChange } from '@/hooks/useResetOnChange';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { useEvent } from '@/hooks/useWebSocket';
 import { useWalnutCompactingSession, type WalnutCompaction } from '@/stores/idle-compacting-store';
 import type { SessionRecord } from '@/types/session';
@@ -32,6 +34,7 @@ export const COMPACT_ICON = (
 function sameFacts(a: PromptCacheFacts | undefined, b: PromptCacheFacts | undefined): boolean {
   return a?.requestAt === b?.requestAt && a?.tokens === b?.tokens && a?.ttlMs === b?.ttlMs && a?.compactedAt === b?.compactedAt;
 }
+const keepFacts = (held: PromptCacheFacts | undefined, next: PromptCacheFacts | undefined) => (sameFacts(held, next) ? held : next);
 
 /**
  * The live prompt cache facts of the session (session:usage-update). State changes only when the
@@ -39,13 +42,13 @@ function sameFacts(a: PromptCacheFacts | undefined, b: PromptCacheFacts | undefi
  * that holds this hook re-renders on its state.
  */
 function useLivePromptCache(sessionId: string | null): PromptCacheFacts | undefined {
-  const [facts, setFacts] = useState<PromptCacheFacts | undefined>(undefined);
+  const [facts, , setFacts] = useHeldState<PromptCacheFacts | undefined>(undefined, keepFacts);
   useResetOnChange(sessionId, () => { setFacts(undefined); });
   const handler = useCallback((data: unknown) => {
     const d = data as { sessionId?: string; promptCache?: PromptCacheFacts };
     if (!sessionId || d.sessionId !== sessionId || !d.promptCache) return;
-    setFacts((prev) => (sameFacts(prev, d.promptCache) ? prev : d.promptCache));
-  }, [sessionId]);
+    setFacts(d.promptCache);
+  }, [sessionId, setFacts]);
   useEvent('session:usage-update', handler);
   return facts;
 }
@@ -97,7 +100,7 @@ export function useCompactContext({ sessionId, session, acp, running, idleCompac
   const latest = useRef(send);
   latest.current = send;
   // Clicked, and its turn has not shown yet: the row is off from the click, not from the server's word.
-  const [requested, setRequested] = useState(false);
+  const [requested, setRequested] = useSetOnChange<boolean>(false);
   const sawRun = useRef(false);
   useResetOnChange(sessionId, () => { setRequested(false); sawRun.current = false; });
   useEffect(() => {

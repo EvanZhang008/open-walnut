@@ -18,11 +18,13 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { KeptBox } from '@/components/common/KeptBox';
+import { SliverRoomContext } from '@/contexts/SliverRoomContext';
 import { useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { THREAD_OVERLAY_ATTR } from '@/components/sessions/ThreadConfirm';
 import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
 import type { ThreadToastApi } from '@/components/sessions/thread-ui-contract';
 import type { ThreadMarkTipStore } from '@/hooks/useThreadMarks';
+import { beforePaint } from '@/utils/before-paint';
 import { isStillClick, sliverBarWidth, type SliverBar } from '@/utils/thread-stack-state';
 import '@/styles/thread-stack.css';
 
@@ -205,17 +207,25 @@ export function ThreadStackFrame({ keep, active, depth, bars, containerRef, head
     ? bars.length * sliverBarWidth(geom.width) + Math.max(0, bars.length - 1) + 8 + (geom.rail ? 12 : 0)
     : 0;
 
+  // The scroll box reads the room; its other readers take it from the context. Before the measure
+  // below and before the timeline's landing, which both read the box with its room in place.
+  useLayoutEffect(() => {
+    const style = containerRef.current?.style;
+    const px = room ? `${room}px` : '';
+    if (style && style.getPropertyValue('--thread-sliver-room') !== px) style.setProperty('--thread-sliver-room', px);
+  });
+
   // Measured after every change that moves the content column: depth, the room
   // itself (it pads the scroll box), and any resize of the frame or the box.
   useLayoutEffect(() => {
     if (!showSliver) return;
-    measure();
+    const cancel = beforePaint(measure);
     const frame = frameRef.current;
-    if (!frame || typeof ResizeObserver === 'undefined') return;
+    if (!frame || typeof ResizeObserver === 'undefined') return cancel;
     const ro = new ResizeObserver(() => measure());
     ro.observe(frame);
     if (containerRef.current) ro.observe(containerRef.current);
-    return () => ro.disconnect();
+    return () => { cancel(); ro.disconnect(); };
   }, [showSliver, measure, depth, containerRef, room]);
 
   const head = active && header ? header(geom.width) : null;
@@ -230,10 +240,9 @@ export function ThreadStackFrame({ keep, active, depth, bars, containerRef, head
       {...(active ? { 'data-thread-depth': depth } : {})}
       {...(active && !head ? { 'data-thread-bare': '' } : {})}
       {...(room ? { 'data-sliver': '' } : {})}
-      style={room ? { ['--thread-sliver-room' as string]: `${room}px` } : undefined}
     >
       {head}
-      {children}
+      <SliverRoomContext.Provider value={room}>{children}</SliverRoomContext.Provider>
       {showSliver ? (
         <ThreadSliver bars={bars} panelWidth={geom.width} left={geom.left} top={geom.top} onPopTo={onPopTo} />
       ) : null}

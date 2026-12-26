@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useSliverRoomStyle } from '@/contexts/SliverRoomContext';
 import { lineStart, pointInTime } from '@/utils/time';
 import { ICON_CHEVRON_LEFT, ICON_CROSS, ICON_QUOTE } from '@/components/common/Icons';
 import { useRowPresence, type RowPresence } from '@/hooks/useRowPresence';
@@ -87,8 +88,10 @@ function TocBox({ open, onShow, onHide, barRows, barRowDrawn, barRowComing, chil
   children: ReactNode;
 }) {
   const barRowInPage = useRowPresence(barRows, barRowComing);
+  const sliverRoom = useSliverRoomStyle();
   return (
     <div
+      style={sliverRoom}
       className={`session-toc${barRowDrawn || barRowInPage ? ' is-over-bars' : ''}${open ? ' is-open' : ''}`}
       onMouseEnter={onShow}
       onMouseLeave={onHide}

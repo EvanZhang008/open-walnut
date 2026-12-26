@@ -21,6 +21,7 @@ import type { ThreadPendingPage, ThreadToastApi } from '@/components/sessions/th
 import { fileOfParent, type ThreadTree } from '@/utils/thread-tree';
 import { isPendingKey, landingCorrection, landingTarget, needsFallbackJump, type PageLanding } from '@/utils/thread-stack-state';
 import { flashRange } from '@/utils/pin-highlights';
+import { isTypingPlace } from '@/utils/focus-unless-typing';
 import { log } from '@/utils/log';
 import { READER_HOLD_INPUTS } from '@/utils/reader-hold-input';
 import { passageRectBack } from '@/components/sessions/release-offscreen-layers';
@@ -138,6 +139,12 @@ function rangeTop(el: HTMLElement, range: Range | null): number | undefined {
   return rect.top - el.getBoundingClientRect().top;
 }
 
+/** What a page takes with it when it leaves the box. */
+const LEAVING_ROWS = '[data-message-id], .thread-asked-from';
+
+/** The events React commits a state change of before it lets the browser paint. */
+const PRESS_EVENTS: ReadonlySet<string> = new Set(['click', 'keydown', 'pointerup', 'mouseup']);
+
 export function useThreadLanding(args: UseThreadLandingArgs): void {
   const { enabled, containerRef, stack } = args;
   const argsRef = useRef(args);
@@ -145,6 +152,8 @@ export function useThreadLanding(args: UseThreadLandingArgs): void {
   /** The passage each page was left for (the pending page's lives only here). */
   /** When this box last left each page with the passage it opened on screen (the stack's capture). */
   const leftAt = useRef(new Map<string, number>());
+  /** The page the capture took this box to the top for, until its rows are in. */
+  const toppedFor = useRef<string | null>(null);
   const passages = useRef(new Map<string, Passage>());
 
   const passageOf = useCallback((childKey: string, pending?: ThreadPendingPage): Passage | undefined => {
@@ -164,7 +173,7 @@ export function useThreadLanding(args: UseThreadLandingArgs): void {
   // without questions (or an Ask from Conversation Mode) leaves root while the
   // stack is still off, and the way back needs root's place.
   useEffect(() => {
-    stack.setCapture((from, to, pending) => {
+    stack.setCapture((from, to, pending, opens) => {
       const el = containerRef.current;
       if (!el) return;
       argsRef.current.keepPlace?.(from);
@@ -182,6 +191,23 @@ export function useThreadLanding(args: UseThreadLandingArgs): void {
       if (seen) { const at = Date.now(); leftAt.current.set(from, at); rec.seenAt = at; }
       else leftAt.current.delete(from);
       argsRef.current.stack.landings.set(from, rec);
+      // A page never seen opens at its top. Set here, where the box is laid out: after the rows
+      // changed the same write lays the whole new page out inside the commit. Only for a press or
+      // a key, whose render React commits before anything is painted (it reads the same event).
+      toppedFor.current = null;
+      if (opens && PRESS_EVENTS.has(window.event?.type ?? '') && !argsRef.current.targetOnly
+        && !argsRef.current.stack.landings.has(to) && argsRef.current.placeAt?.(to) === undefined) {
+        el.scrollTop = 0;
+        toppedFor.current = to;
+      }
+      // The control that asked for the page (a question's row in the answer) holds the focus and
+      // leaves with these rows. Chromium answers the removal of the focused element with a style
+      // and layout pass of its own, inside React's commit, on a page half swapped (C38): the
+      // focus is let go here, where nothing is dirty yet, to the body it would fall to anyway. The
+      // question map and the outline sit in this box too and stay: theirs is kept.
+      const focused = document.activeElement;
+      if (!argsRef.current.targetOnly && focused instanceof HTMLElement && el.contains(focused)
+        && focused.closest(LEAVING_ROWS) && !isTypingPlace(focused)) focused.blur();
     });
     return () => stack.setCapture(null);
   }, [stack, containerRef, passageOf]);
@@ -270,6 +296,15 @@ export function useThreadLanding(args: UseThreadLandingArgs): void {
       el.scrollTop = rec.scrollTop;
       return holdScroll(el, rec.scrollTop);
     }
+    if (toppedFor.current === nav.to && nav.direction === 'push' && nav.firstEntry) {
+      // The capture took the box to its top already, before the rows changed: no gutter moves that,
+      // so there is nothing to measure here, and the frame lays the page out once (C38).
+      toppedFor.current = null;
+      argsRef.current.isAtBottom.current = false;
+      slide(el, 'push');
+      return;
+    }
+    toppedFor.current = null;
     settle();
     const keptAt = placeAt?.(nav.to);
     // This box's own leaving, else another box's (the stack's landing record):

@@ -31,6 +31,7 @@ import { ThreadStatusWord } from '@/components/sessions/ThreadStatusWord';
 import { ThreadListIcon, ThreadPinIcon } from '@/components/sessions/ThreadIcons';
 import { ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT } from '@/components/common/Icons';
 import { DisclosureChevron } from '@/components/controls';
+import { useSliverRoomStyle } from '@/contexts/SliverRoomContext';
 import { answeredAgo } from '@/components/sessions/ThreadTreeRows';
 import { MapArchiveButton, useMapArchive, type MapArchiveApi } from '@/components/sessions/ThreadMapArchive';
 import { mapOverlayWidth, mapStep, onPathIds, railMarks, type ThreadMapShape } from '@/utils/thread-map';
@@ -483,11 +484,14 @@ export const ThreadMap = memo(function ThreadMap(p: ThreadMapProps) {
   const { shape, rows } = p;
   const maxHeight = useVisibleHeight(p.scrollerRef);
   const overlay = mapOverlayWidth(p.boxWidth);
+  const sliverRoom = useSliverRoomStyle();
   const style = {
-    ['--thread-map-maxh' as string]: `${maxHeight}px`,
+    ...sliverRoom,
     ['--thread-map-overlay-min' as string]: `${overlay.min}px`,
     ['--thread-map-overlay-max' as string]: `${overlay.max}px`,
   } as CSSProperties;
+  // On the boxes that read it, not on the map: it changes with every push and pop (C38).
+  const tall = { ['--thread-map-maxh' as string]: `${maxHeight}px` } as CSSProperties;
   const [open, setOpen] = useState(false);
   // Read by the close-out timer, which is older than the confirm state it guards.
   const confirming = useRef(false);
@@ -553,7 +557,7 @@ export const ThreadMap = memo(function ThreadMap(p: ThreadMapProps) {
   if (shape === 'panel') {
     return (
       <nav ref={navRef} className="thread-map" data-shape="panel" aria-label="Questions map" style={style}>
-        <div className="thread-map-body"><MapList {...p} maxHeight={maxHeight} overlay={false} onToggleShape={toggleShape} onArchiveRow={archiveRow} /></div>
+        <div className="thread-map-body" style={tall}><MapList {...p} maxHeight={maxHeight} overlay={false} onToggleShape={toggleShape} onArchiveRow={archiveRow} /></div>
         {arch.confirm}
       </nav>
     );
@@ -592,7 +596,7 @@ export const ThreadMap = memo(function ThreadMap(p: ThreadMapProps) {
         doneFromOverlay(true);
       }}
     >
-      <div className="thread-map-body">
+      <div className="thread-map-body" style={tall}>
         <button
           ref={railRef}
           type="button"
@@ -628,7 +632,7 @@ export const ThreadMap = memo(function ThreadMap(p: ThreadMapProps) {
         </button>
       </div>
       {open && (
-        <div className="thread-map-overlay">
+        <div className="thread-map-overlay" style={tall}>
           <MapList {...p} maxHeight={maxHeight} overlay onDone={doneFromOverlay} onToggleShape={toggleShape} onArchiveRow={archiveRow} />
         </div>
       )}

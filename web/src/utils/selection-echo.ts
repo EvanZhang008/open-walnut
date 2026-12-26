@@ -138,12 +138,17 @@ function install(): void {
     check(true);
   });
   // Focus moving into or out of an editor changes whose selection the user sees,
-  // and fires no selectionchange.
-  document.addEventListener('focusin', recheck);
-  document.addEventListener('focusout', recheck);
+  // and fires no selectionchange. Read in the next frame, before it paints: Chromium
+  // lays the page out to answer `isCollapsed`, and a focused row that leaves the page
+  // fires its focusout from inside React's commit, so the read there laid out a half
+  // changed page for nothing (C38).
+  let queued = 0;
+  const recheckBeforePaint = () => { queued ||= requestAnimationFrame(() => { queued = 0; recheck(); }); };
+  document.addEventListener('focusin', recheckBeforePaint);
+  document.addEventListener('focusout', recheckBeforePaint);
   // A click into a frame moves focus into another document: only the window hears it.
-  window.addEventListener('blur', recheck);
-  window.addEventListener('focus', recheck);
+  window.addEventListener('blur', recheckBeforePaint);
+  window.addEventListener('focus', recheckBeforePaint);
 }
 
 /** Run `fn` on every change that can show or hide the echo (it repaints or clears). */

@@ -87,6 +87,8 @@ export interface TreeSplit {
   openSplit: () => void;
   /** What a stack navigation does instead while pages sit side by side (useThreadStack's `retarget`). */
   retarget: (toPath: readonly string[], via: string) => NavRetarget | null;
+  /** The stack moves to `path` (useThreadStack's `onPath`): the trail follows it. */
+  followPath: (path: readonly string[]) => void;
   /** Each page's sibling box (tree-sibling.ts), left to right as paneKeys. */
   siblings: PaneSibling[];
   /** One share of the column's height for every box. */
@@ -116,10 +118,15 @@ export function useTreeSplit(a: UseTreeSplitArgs): TreeSplit {
   // The reader went off the kept trail (another question, a new Ask, a sent
   // Ask): the path is the trail now. Only once the tree knows the questions, so
   // a reload never writes the trail away before it could be read back.
-  useEffect(() => {
-    if (!treeReady || isPrefix(stack.path, kept)) return;
-    const heads = trailHeadsOf(tree, stack.path);
+  // The stack says it as it moves (`followPath`), so the panel draws once for both; the effect is
+  // for a path that comes another way (a reload's, a sent Ask's).
+  const followPath = useLeanCallback((path: readonly string[]) => {
+    if (!treeReady || isPrefix(path, kept)) return;
+    const heads = trailHeadsOf(tree, path);
     setRecord((prev) => (prev.trail.length === heads.length && prev.trail.every((h, i) => h === heads[i]) ? prev : { ...prev, trail: heads }));
+  }, []);
+  useEffect(() => {
+    followPath(stack.path);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read through the signatures
   }, [pathSig, keptSig, treeReady]);
 
@@ -357,7 +364,7 @@ export function useTreeSplit(a: UseTreeSplitArgs): TreeSplit {
 
   return {
     barShown: bar, splitShown: split, paneKeys, wide, narrowBar, trail, shownIndex, roles, leftKey,
-    rightKey: stack.currentKey, labels, moveBy, goToSegment, pickAtLevel, closePane, openSplit, retarget,
+    rightKey: stack.currentKey, labels, moveBy, goToSegment, pickAtLevel, closePane, openSplit, retarget, followPath,
     siblings, siblingShare, swapSibling, closeSibling, showSibling, setSiblingShare, bounds, setBound,
   };
 }

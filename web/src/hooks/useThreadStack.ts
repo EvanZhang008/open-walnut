@@ -71,6 +71,8 @@ export interface UseThreadStackArgs {
    *  of the trail does instead while pages sit side by side (focus a page on
    *  screen, or slide the pages), or null to go as asked. */
   retarget?: (toPath: readonly string[], via: ThreadNavVia) => NavRetarget | null;
+  /** The path a navigation moves to, said in the same event as its state change. */
+  onPath?: (path: readonly string[]) => void;
   toast: ThreadToastApi;
   /** Focus the composer without moving the timeline. */
   focusComposer: () => void;
@@ -177,7 +179,7 @@ export function useThreadStack(args: UseThreadStackArgs): ThreadStackHandle {
   const argsRef = useRef(args);
   argsRef.current = args;
   const landings = useRef(new Map<string, PageLanding>()).current;
-  const capture = useRef<((from: string, to: string, pending?: ThreadPendingPage) => void) | null>(null);
+  const capture = useRef<Parameters<ThreadStackApi['setCapture']>[0]>(null);
   const seq = useRef(0);
   const [drafts, setDrafts] = useState<Map<string, ThreadPendingPage>>(() => new Map());
   const draftsRef = useRef(drafts);
@@ -323,7 +325,7 @@ export function useThreadStack(args: UseThreadStackArgs): ThreadStackHandle {
         return next;
       });
     }
-    capture.current?.(plan.from, plan.pushed[0] ?? plan.to, toPending ?? s.pending);
+    capture.current?.(plan.from, plan.pushed[0] ?? plan.to, toPending ?? s.pending, plan.direction === 'push');
     // The page being left takes its rows with it. The click that asked for this
     // push left a caret (a collapsed selection) in one of them, and removing the
     // node a selection sits in made Chromium update style and layout inside
@@ -346,6 +348,7 @@ export function useThreadStack(args: UseThreadStackArgs): ThreadStackHandle {
     };
     stateRef.current = next;
     setState(next);
+    a.onPath?.(toPath);
     log.info('threads', plan.direction, {
       sessionId: a.sessionId, headId: headOf(plan.to), from: headOf(plan.from), to: headOf(plan.to), via,
     });
@@ -643,7 +646,7 @@ export function useThreadStack(args: UseThreadStackArgs): ThreadStackHandle {
 
   const draftPages = useMemo(() => [...drafts.values()].filter((d) => d.pageKey !== leafKey), [drafts, leafKey]);
 
-  const setCapture = useCallback((fn: ((from: string, to: string, pending?: ThreadPendingPage) => void) | null) => { capture.current = fn; }, []);
+  const setCapture = useCallback<ThreadStackApi['setCapture']>((fn) => { capture.current = fn; }, []);
 
   const api = useMemo<ThreadStackApi>(() => ({
     path: state.path,

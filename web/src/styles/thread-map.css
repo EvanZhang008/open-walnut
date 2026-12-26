@@ -7,7 +7,7 @@
  * Geometry, left to right inside the scroll box:
  *   panel: [base padding][map --thread-map-w][gap][sliver room][text]
  *   rail:  [4px][marks 20px][rest of the base padding + step][sliver room][text]
- * `--thread-sliver-room` is set by ThreadStackFrame at depth >= 1 (0 otherwise),
+ * `--thread-sliver-room` is worked out by ThreadStackFrame at depth >= 1 (0 otherwise),
  * `--thread-map-w` by SessionChatHistory from the box's measured width.
  *
  * Conversation Mode draws each question's 2px rule 11px left of the text, and a
@@ -16,6 +16,11 @@
  * rail, whose list opened over the text and took the click. That view steps the
  * text further in, so the bar and its strip stand clear of the map.
  */
+/* These change on every push and pop of a Question stack. Inherited, each restyled everything under
+   the box it was on, the map's own rows most of all (C38): each box that reads one gets it itself. */
+@property --thread-sliver-room { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --history-left { syntax: '*'; inherits: false; }
+@property --thread-map-maxh { syntax: '*'; inherits: false; }
 .session-history[data-thread-map] { --thread-map-gap: 12px; --thread-map-rail-step: 10px; }
 .session-history[data-thread-map][data-view-mode="linear"] { --thread-map-gap: 22px; --thread-map-rail-step: 20px; }
 .thread-map {

@@ -109,7 +109,7 @@ const WRITERS: Record<string, { role: Role; why: string; n?: number }> = {
   'web/src/hooks/useThreadLanding.ts: el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - visibleTopOf(el);': { role: 'moves', why: 'a thread page\'s landing in the chat\'s stack: the page opens at its own place' },
   'web/src/hooks/useThreadLanding.ts: if (Math.abs(delta) > 0.5) el.scrollTop += delta;': { role: 'moves', why: 'a thread page\'s landing in the chat\'s stack: the page opens at its own place' },
   'web/src/hooks/useThreadLanding.ts: el.scrollTop = rec.scrollTop;': { role: 'moves', n: 2, why: 'a thread page\'s landing in the chat\'s stack: the page opens at its own place' },
-  'web/src/hooks/useThreadLanding.ts: el.scrollTop = 0;': { role: 'moves', why: 'a thread page\'s landing in the chat\'s stack: the page opens at its own place' },
+  'web/src/hooks/useThreadLanding.ts: el.scrollTop = 0;': { role: 'moves', n: 2, why: 'a thread page\'s landing in the chat\'s stack: the page opens at its own place (a new page is taken to its top before its rows are in)' },
   'web/src/hooks/useThreadMapLayout.ts: el.scrollTop = el.scrollHeight;': { role: 'moves', why: 'the chat\'s end: the box follows it or is taken there (the arrow), and the hold reads nothing there (`reading`)' },
   'web/src/hooks/useThreadMapLayout.ts: if (Math.abs(after - before.top) >= 1) el.scrollTop += after - before.top;': { role: 'cause', why: 'the thread map\'s gutter changed width and every row was laid out again: the top row is kept' },
   'web/src/utils/cm-search.ts: view.dispatch({ effects: EditorView.scrollIntoView(v.ranges[v.active]!.from, { y: \'center\' }) });': { role: 'own box', why: 'a code editor\'s own find (CodeMirror)' },

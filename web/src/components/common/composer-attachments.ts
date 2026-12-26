@@ -13,6 +13,7 @@
  * - A box that takes pictures only (an answer box) ignores other files as before.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useHeldState } from '@/hooks/held-state';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { ImageAttachment } from '@/api/chat';
 import { uploadImageWithProgress } from '@/api/image-upload';
@@ -109,15 +110,17 @@ export function isPictureFile(file: File): boolean {
   return IMAGE_TYPES.has(file.type);
 }
 
+/** No files after no files is nothing new: a page switch empties a box that mostly holds none. */
+const keepNone = (held: ComposerAttachment[], next: ComposerAttachment[]) => (held.length === 0 && next.length === 0 ? held : next);
+
 /**
  * The attachments of one composer. `target` is where files go (null: the box
  * takes pictures only). A target that changes (another session) drops the
  * files uploaded for the previous one, which live on that session's host.
  */
 export function useComposerAttachments(target: UploadTarget | null): ComposerAttachments {
-  const [items, setItems] = useState<ComposerAttachment[]>([]);
-  const itemsRef = useRef(items);
-  itemsRef.current = items;
+  const [items, itemsRef, holdItems] = useHeldState<ComposerAttachment[]>([], keepNone);
+  const setItems = useLeanCallback((next: (curr: ComposerAttachment[]) => ComposerAttachment[]) => holdItems(next(itemsRef.current)), []);
   const held = useRef(new Map<string, Held>());
   const targetRef = useRef(target);
   targetRef.current = target;
@@ -363,7 +366,7 @@ export function useComposerAttachments(target: UploadTarget | null): ComposerAtt
     held.current.clear();
     waiting.current = [];
     for (const h of all) h.abort?.abort();
-    setItems([]);
+    setItems(() => []);
   }, []);
 
   const restore = useCallback((back: ComposerAttachment[]) => {

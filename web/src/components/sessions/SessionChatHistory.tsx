@@ -2,6 +2,7 @@ import { chatDrawDone, chatDrawStart, newChatDrawMarks } from '@/utils/chat-draw
 import { ChatDrawFirst, ChatDrawLast } from './ChatDrawMarks';
 import { countRender, countRenderOf } from '@/utils/render-count';
 import { useResetOnChange } from '@/hooks/useResetOnChange';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { useCoalescedRefresh } from '@/hooks/useCoalescedRefresh';
 import { sessionReplaced } from '@/stores/session-status-store';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
@@ -1006,7 +1007,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const quotePanelKey = useMemo(() => `${sessionId}:${nextQuotePanelSeq++}`, [sessionId]);
   /** scrollTop the last outline jump left from — armed for one "Back". */
   const jumpReturnTop = useRef<number | null>(null);
-  const [canGoBack, setCanGoBack] = useState(false);
+  const [canGoBack, setCanGoBack] = useSetOnChange<boolean>(false);
   /** A jump whose target row is outside the loaded tail: parked here while the
    *  full history loads, finished by the effect next to jumpToPlace. */
   const pendingJump = useRef<{ msgId: string; quote?: SessionPinnedQuote; via: string; armBack?: boolean; quiet?: boolean; onMissing?: () => void; stillWanted?: () => boolean; heldAtRequest: number } | null>(null);

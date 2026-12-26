@@ -1374,6 +1374,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   /** A navigation while pages sit side by side: filled by useTreeSplit below. */
   const retargetRef = useRef<((toPath: readonly string[], via: string) => NavRetarget | null) | null>(null);
   const retargetNav = useCallback((toPath: readonly string[], via: string) => retargetRef.current?.(toPath, via) ?? null, []);
+  const followPathRef = useRef<((path: readonly string[]) => void) | null>(null);
+  const followPath = useLeanCallback((path: readonly string[]) => followPathRef.current?.(path), []);
   // Focus-only composer request (Ask about a passage / Ask here). Separate from
   // prefillNonce on purpose: the quote must NOT be written into the draft — it
   // rides the chip and is composed at send time — so the user's typed text stays.
@@ -1431,6 +1433,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     escapeProbe,
     onPairMove,
     retarget: retargetNav,
+    onPath: followPath,
     focusComposer: focusComposerKeep,
   });
   const threadsApi = threads.api;
@@ -1457,6 +1460,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   });
   pairMoveRef.current = treeSplit.moveBy;
   retargetRef.current = treeSplit.retarget;
+  followPathRef.current = treeSplit.followPath;
   // The panel's timeline publishes, the pages left of it read (timeline-share.ts).
   const timelineShare = useMemo(() => createTimelineShare(), [sessionId]);
   const treeLeftShown = treeSplit.splitShown;

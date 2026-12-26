@@ -51,8 +51,8 @@ export interface ThreadStackApi {
   /** Where each page was left (page key), shared with the timeline's landing. */
   landings: PageLandings;
   /** The timeline records the page it is leaving (scrollTop + passage top)
-   *  right before a navigation changes the rows. */
-  setCapture: (fn: ((from: string, to: string, pending?: ThreadPendingPage) => void) | null) => void;
+   *  right before a navigation changes the rows. `opens`: it is a push. */
+  setCapture: (fn: ((from: string, to: string, pending?: ThreadPendingPage, opens?: boolean) => void) | null) => void;
   /** Page key showing `You already asked about this passage.` */
   samePassageKey: string | null;
   /** Pending pages left with text (`New question (draft)`). */

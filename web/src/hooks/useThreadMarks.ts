@@ -37,6 +37,7 @@ import {
 } from '@/utils/thread-mark-hit';
 import { liveLineBars, overflowClipOf, paintLiveBars, textRectsOf, type BoxLike, type PaintedBar } from '@/utils/thread-live-lines';
 import { MARK_STATE_TIP, markStateRank, type ThreadMarkState } from '@/utils/thread-mark-state';
+import { beforePaint } from '@/utils/before-paint';
 import { log } from '@/utils/log';
 import { releasePageSelection } from '@/utils/selection-release';
 
@@ -401,16 +402,18 @@ export function useThreadMarks(args: UseThreadMarksArgs): ThreadMarkTipStore {
     // that commit's own re-render changed them again (2026-11-16, task 9bceb9f2: 330 ms of a
     // 1.0 s task on a 4x slower CPU). After the frame's own style pass the check reads them as is.
     // Only the first: nothing is painted yet to go missing for a frame, while a later run (its
-    // cleanup just cleared the marks) derives at once, so they never blink.
+    // cleanup just cleared the marks) derives before the next paint, so they never blink.
     let raf = 0;
     let first: ReturnType<typeof setTimeout> | undefined;
-    if (derivedOnce.current) derive();
+    let takeBack: (() => void) | undefined;
+    if (derivedOnce.current) takeBack = beforePaint(derive);
     else raf = requestAnimationFrame(() => { raf = 0; first = setTimeout(derive, 0); });
     w.changed = () => {
       if (!raf) raf = requestAnimationFrame(() => { raf = 0; derive(); });
     };
     return () => {
       w.changed = null;
+      takeBack?.();
       clearTimeout(first);
       if (raf) cancelAnimationFrame(raf);
       setPanelMarks(panelKey, []);

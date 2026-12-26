@@ -38,7 +38,7 @@ describe('boot draws in slices', () => {
 
   it("a chat's first thread marks wait for the frame after its commit before they read the page's styles", () => {
     const src = read('web/src/hooks/useThreadMarks.ts');
-    expect(src).toMatch(/if \(derivedOnce\.current\) derive\(\);\s*else raf = requestAnimationFrame\(\(\) => \{ raf = 0; first = setTimeout\(derive, 0\); \}\);/);
+    expect(src).toMatch(/if \(derivedOnce\.current\) takeBack = beforePaint\(derive\);\s*else raf = requestAnimationFrame\(\(\) => \{ raf = 0; first = setTimeout\(derive, 0\); \}\);/);
   });
 
   it('a Back or Forward during the sliced mount is caught up after the commit', () => {

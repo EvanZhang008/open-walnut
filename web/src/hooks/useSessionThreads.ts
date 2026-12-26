@@ -322,6 +322,8 @@ export interface UsePanelThreadsArgs {
   onPairMove?: (dir: -1 | 1) => boolean;
   /** Tree Mode's split: what a navigation onto a level of the trail does instead (useThreadStack). */
   retarget?: (toPath: readonly string[], via: string) => NavRetarget | null;
+  /** Tree Mode's trail follows the stack (useTreeSplit.followPath). */
+  onPath?: (path: readonly string[]) => void;
   focusComposer: () => void;
 }
 
@@ -454,6 +456,7 @@ export function usePanelThreads(args: UsePanelThreadsArgs): PanelThreads {
     ...(args.escapeProbe ? { escapeProbe: args.escapeProbe } : {}),
     ...(args.onPairMove ? { onPairMove: args.onPairMove } : {}),
     ...(args.retarget ? { retarget: args.retarget } : {}),
+    ...(args.onPath ? { onPath: args.onPath } : {}),
   });
   const actions = useThreadActions({
     sessionId, tree, meta, toast, nav: stack.bridge,

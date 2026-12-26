@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { beforePaint } from '@/utils/before-paint';
 
 /**
  * Left indent that puts a second header line under the title block, whatever
@@ -32,7 +33,7 @@ export function useSubtitleIndent(
       const next = Math.max(0, Math.round(title.getBoundingClientRect().left - box.getBoundingClientRect().left - inset));
       setPad((prev) => (prev === next ? prev : next));
     };
-    measure();
+    beforePaint(measure);
     if (!title || typeof ResizeObserver === 'undefined') return;
     // The title can MOVE without resizing (the crumbs before it fold or grow as
     // the path changes), so its row siblings and the header are watched too.

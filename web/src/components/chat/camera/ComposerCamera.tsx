@@ -6,6 +6,7 @@
  * what the camera does.
  */
 import { useEffect, useRef, useState } from 'react';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { ComposerAttachments } from '@/components/common/composer-attachments';
 import { CameraDock } from './CameraDock';
@@ -41,7 +42,7 @@ export interface ComposerCameraState extends Deps {
 
 export function useComposerCamera(deps: Deps): ComposerCameraState {
   const enabled = !deps.light;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useSetOnChange<boolean>(false);
   const [micHeld, setMicHeld] = useState(false);
   const captureRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => { setOpen(false); }, [deps.resetKey]);

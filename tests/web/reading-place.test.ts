@@ -160,7 +160,7 @@ describe('one owner of the reading place', () => {
     expect(landing).toContain('if (reenabled && (placeAt?.(stack.currentKey) !== undefined || argsRef.current.placeHeld?.())) return;')
     expect(landing).toContain('if (keptAt !== undefined && !ownPop) {')
     // The page a box leaves is kept as the box shows it, before its rows swap.
-    expect(landing).toMatch(/setCapture\(\(from, to, pending\) => \{[\s\S]{0,120}keepPlace\?\.\(from\)/)
+    expect(landing).toMatch(/setCapture\(\(from, to, pending, opens\) => \{[\s\S]{0,120}keepPlace\?\.\(from\)/)
   })
 })
 

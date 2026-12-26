@@ -97,7 +97,6 @@ export const FileQuestionRail = memo(function FileQuestionRail({ rows, top, room
   const overlay = mapOverlayWidth(boxWidth);
   const style = {
     top,
-    ['--thread-map-maxh' as string]: `${Math.max(120, room - 8)}px`,
     ['--thread-map-overlay-min' as string]: `${overlay.min}px`,
     ['--thread-map-overlay-max' as string]: `${overlay.max}px`,
   } as CSSProperties;
@@ -149,7 +148,7 @@ export const FileQuestionRail = memo(function FileQuestionRail({ rows, top, room
         {more > 0 && <span className="thread-map-mark thread-map-mark--more">+{more}</span>}
       </button>
       {open && (
-        <div className="thread-map-overlay" onKeyDown={onListKeyDown}>
+        <div className="thread-map-overlay" style={{ ['--thread-map-maxh' as string]: `${Math.max(120, room - 8)}px` }} onKeyDown={onListKeyDown}>
           <div className="thread-map-head">
             <span className="thread-map-title">In this file</span>
             <span className="thread-map-count">{rows.length}</span>

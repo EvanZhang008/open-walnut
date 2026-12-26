@@ -57,7 +57,6 @@
   "web/src/components/routines/RoutineForm.tsx": 4,
   "web/src/components/routines/RoutinesView.tsx": 1,
   "web/src/components/sessions/BackgroundTaskStopButton.tsx": 2,
-  "web/src/components/sessions/CompactContext.tsx": 1,
   "web/src/components/sessions/DraftWhereMenu.tsx": 1,
   "web/src/components/sessions/SessionBrowserCard.tsx": 3,
   "web/src/components/sessions/SessionBrowserReplay.tsx": 1,

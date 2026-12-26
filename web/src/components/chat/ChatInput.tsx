@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect, useMemo, type KeyboardEvent, type DragEvent, type ClipboardEvent, type RefObject, type CSSProperties, useLayoutEffect } from 'react';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { countRender } from '@/utils/render-count';
 import { RegionErrorBoundary } from '@/components/common/RegionErrorBoundary';
 import { NoticeClose } from '@/components/common/NoticeClose';
@@ -511,7 +512,9 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   countRender('ChatInput');
   // ONE read of the persisted draft, split once for both pieces of state below.
   const [initialDraft] = useState(() => readDraftSplit(draftKey));
-  const [value, setValue] = useState(initialDraft.body);
+  // A page switch in a session hands all these the values they mostly hold already: a set that
+  // changes nothing must not draw the composer again (useSetOnChange).
+  const [value, setValue] = useSetOnChange(initialDraft.body);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   /**
    * What each `@[label]` token in the box stands for (composer-refs.ts).
@@ -620,7 +623,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   const uploadsBlockSend = attachments.pending > 0 || attachments.failed > 0;
   // Sent while uploads still ran: the message goes by itself once they are all up
   // (a failed one stops it, and the strip says so).
-  const [sendWhenReady, setSendWhenReady] = useState<false | 'send' | 'interrupt'>(false);
+  const [sendWhenReady, setSendWhenReady] = useSetOnChange<false | 'send' | 'interrupt'>(false);
   const sendWhenReadyRef = useRef(sendWhenReady);
   sendWhenReadyRef.current = sendWhenReady;
   // When the person last typed: an auto-send waits for a pause, so a sentence
@@ -650,7 +653,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   // "+" attach menu + send split-button dropdown (Claude-style). Both close on
   // outside click; refs anchor the click-outside test to each group.
   const [plusOpen, setPlusOpen] = useState(false);
-  const [drawingOpen, setDrawingOpen] = useState(false);
+  const [drawingOpen, setDrawingOpen] = useSetOnChange<boolean>(false);
   useEffect(() => { setDrawingOpen(false); }, [draftKey, sessionMentionSelfId]);
   const [sendMenuOpen, setSendMenuOpen] = useState(false);
   const plusBtnRef = useRef<HTMLButtonElement>(null);
