@@ -31,6 +31,12 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 import { messagesOn } from '../helpers/numbered-threads.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-organize'))
+// Walnut also closes the cards with nothing left for him by itself: 10 s after the server starts and at each end of an
+// agent's turn, here the turns the stale requests start. Those passes are other tests' subject (thread-settle*.test.ts);
+// on a slow host one landed inside a case here and closed its cards first, so here what is written is Organize's alone.
+vi.mock('../../src/core/org/thread-settle-run.js', async (real) => ({
+  ...await real<typeof import('../../src/core/org/thread-settle-run.js')>(), settleAllNodes: async () => 0, settleAtTurnEnd: async () => {},
+}))
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
@@ -94,10 +100,6 @@ async function api<T = Json>(method: string, p: string, body?: unknown, headers:
   const res = await fetch(`${base}${p}`, { method, headers: { 'content-type': 'application/json', ...headers }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) })
   return { status: res.status, json: await res.json().catch(() => ({})) as T }
 }
-/** When a node's agent last ended a turn. Each such end closes the cards with nothing left for him, so a case that presses Close waits it out first. */
-const TURN_ENDS = 'organize-turn-ends'
-let turnEndedAt = 0
-const agentsIdle = () => vi.waitFor(() => { expect(Date.now() - turnEndedAt).toBeGreaterThan(1_500) }, { timeout: 20_000, interval: 100 })
 const run = (action: string, more: Json = {}, headers: Record<string, string> = {}) => api('POST', '/api/v1/org/organize/run', { node: lead, action, ...more }, headers)
 const stored = async (tid: string, node = lead): Promise<OrgThread> => (await store.readThreads(node)).threads.find((t) => t.id === tid)!
 const served = async (tid: string): Promise<OrgThread> => (await api<{ thread: OrgThread }>('GET', `/api/v1/tasks/${lead}/threads/${tid}`)).json.thread
@@ -138,7 +140,6 @@ beforeAll(async () => {
     const d = event.data as { sessionId?: string; message?: string; source?: string } | undefined
     if (d?.source === ORGANIZE_STALE_SOURCE && d.sessionId && typeof d.message === 'string') staleSent.push({ sid: d.sessionId, message: d.message })
   }, { global: true, interest: [EventNames.SESSION_MESSAGE_QUEUED] })
-  bus.subscribe(TURN_ENDS, () => { turnEndedAt = Date.now() }, { global: true, interest: [EventNames.SESSION_ENDED] })
   await createSessionRecord(LEAD_SID, lead, 'Allotment', undefined, { initialProcessStatus: 'idle' })
   await createSessionRecord(BELOW_SID, below, 'Allotment', undefined, { initialProcessStatus: 'idle' })
   await switches(true, false)
@@ -146,7 +147,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   bus.unsubscribe(STALE_ROWS)
-  bus.unsubscribe(TURN_ENDS)
   for (const read of ['compact', 'organize-close', 'organize-merge', 'propose'] as const) setAuditReadOverride(read, null)
   resetCompactRunForTests()
   resetStaleSentForTests()
@@ -592,7 +592,6 @@ describe('with the switch on', () => {
   })
 
   it('a session caller runs an action like a person, and the write records it', async () => {
-    await agentsIdle()
     await store.writeThreadsFor(lead, (cur) => ({ file: { ...cur, threads: [...cur.threads, thread(id('0d00'), 'Mulch for the beds', [q(140, 'Is the mulch down?', 'The mulch is down.', true)])] }, out: undefined }))
     const r = await run('close', {}, { 'x-walnut-caller-sid': LEAD_SID })
     expect(r.status).toBe(200)
@@ -604,7 +603,6 @@ describe('with the switch on', () => {
   })
 
   it('reopen: a close is taken back only while it is still that Organize close, checked by the server', async () => {
-    await agentsIdle()
     const R = [id('0d01'), id('0d02'), id('0d03'), id('0d04'), id('0d05')]
     const TITLES = ['Bean poles', 'Bird nets', 'Raspberry canes', 'Onion sets', 'Leek bed']
     await store.writeThreadsFor(lead, (cur) => ({
