@@ -2,10 +2,11 @@
  * What two raters saw in the Threads views (2026-12-26), at a desk's and a phone's width: a lead's Threads, real server, his real
  * presses, invented garden threads.
  *
- *  1. By conversation, the number over the list is what he finds in it: one for each red dot. In List and By thread it is the threads'.
- *  2. The line under a card's title stops asking once he has decided, in List and in Time, and after a reload.
+ *  1. By conversation, the number over the list is what he finds in it: one for each red dot, and its key goes to each, down the page.
+ *     In List and By thread it is the threads'.
+ *  2. The line under a card's title stops asking once he has decided, in List and in Time, and nothing under it moves at his pick.
  *  3. Scrolling a card, a Request's title is one line under the card's name, and leaves with the last line of its words; a table
- *     wider than its message scrolls to its last column, and its edge says so.
+ *     wider than its message scrolls to its last column, and its edge says so. The phone turned, the title wraps anew.
  *  4. Clear all folds what he read in a Request that still has something for him.
  *
  * Stills: LOOK_SHOTS=<directory>.
@@ -25,7 +26,7 @@ const WIDTHS = [1568, 390] as const
 type Width = (typeof WIDTHS)[number]
 const ids = (n: number): Record<Width, string> => ({ 1568: `th-0f8a${n}0000000`, 390: `th-0f8b${n}0000000` })
 const VAN = ids(1), HEATER = ids(2)
-const QUESTION = 'Which day does the van come?', LINE = 'Pick a day for the van', ABOUT = 'Order the plants in as few trips as we can.'
+const QUESTION = 'Which day does the van come?', LINE = 'Pick a day for the van to come with all fourteen plants', ABOUT = 'Order the plants in as few trips as we can.'
 const FROST = 'Did the flowers on the benches and the ones in the corner freeze in the night before the heater was repaired?'
 const TABLE = ['Every plant, as of this morning:', '', '| Place | Plants | Brown tips | What to do next |', '| --- | --- | --- | --- |', ...['Bench 1', 'Bench 2', 'Bench 3', 'Corner', 'Floor'].map((x, i) => `| ${x} | ${24 - i} | ${i} | Keep the straw on until Friday |`)].join('\n')
 const LONG = Array.from({ length: 14 }, (_, i) => `Bench ${i + 1}: every plant on it is alive, and the straw over it stays on until the nights are warm again.`).join('\n\n')
@@ -91,6 +92,21 @@ for (const width of WIDTHS) {
     const talks = await number(page)
     for (const c of await at(page, 'org-threads-origin-chip').all()) await expect(c.locator('.wn-chip-count'), 'the filter under it says no other number').toHaveCount(0)
     await still(page, 'number-1-by-conversation', width)
+    const key = at(page, 'thread-sweep-key')
+    await expect(key).toHaveAccessibleName(`${talks} conversations need you: go to the next one`)
+    await expect(key).toHaveAttribute('title', /conversations need you/)
+    // Its key: each conversation with something for him in turn, down the page, two of one thread as two.
+    const asks = await at(page, 'thread-time-list').evaluate((ul) => [...ul.children].flatMap((el) => (el.matches('[data-testid="org-thread"]') ? [(el as HTMLElement).dataset.threadId!] : el.querySelector('[data-testid="thread-time-unread"]') ? [(el as HTMLElement).dataset.group!] : [])).slice(0, 6))
+    const went: string[] = []
+    for (const _ of asks) {
+      await key.click()
+      await expect.poll(async () => { const now = await page.evaluate(() => { const f = document.activeElement as HTMLElement | null; return f?.dataset.group?.includes('/') ? f.dataset.group : f?.dataset.threadId ?? '' }); return now && now !== went.at(-1) }).toBe(true)
+      went.push(await page.evaluate(() => { const f = document.activeElement as HTMLElement; return f.dataset.group?.includes('/') ? f.dataset.group! : f.dataset.threadId! }))
+      if (went.length === 2) await still(page, 'number-2-second-stop', width)
+    }
+    expect(went).toEqual(asks)
+    const thread = (id: string) => id.split('/').find((x) => x.startsWith('th-'))
+    expect(new Set(asks.map(thread)).size, 'two of one thread among them').toBeLessThan(asks.length)
     await toEnd(page)
     expect(await dots(page), 'one for each red dot').toBe(talks)
     expect(talks, 'more than the threads they are on').toBeGreaterThan(threads)
@@ -156,18 +172,43 @@ for (const width of WIDTHS) {
     await still(page, 'clear-2-folded', width)
   })
 
+  test(`${width}: turned while a Request's title is pinned, the title is as tall as its words are now`, async ({ page }) => {
+    await open(page, width)
+    await view(page, 'list')
+    const it = card(page, HEATER[width]), box = it.getByTestId('org-thread-entry').filter({ hasText: 'Bench 9:' }), title = box.locator('.org-request-title')
+    const tall = async () => Math.round((await title.boundingBox())!.height)
+    await it.scrollIntoViewIfNeeded()
+    await under(page, box.getByText('Bench 9:'), 200)
+    await expect(title).toHaveAttribute('data-one-line', '')
+    const was = await tall()
+    await page.setViewportSize(width === 390 ? { width: 844, height: 600 } : { width: 1000, height: 900 })
+    await under(page, box.getByText('Bench 9:'), 200)
+    await expect(title).toHaveAttribute('data-one-line', '')
+    const pinned = await tall()
+    await still(page, 'turned-1-pinned', width)
+    await under(page, box, 90)
+    await expect(title).not.toHaveAttribute('data-one-line', '')
+    expect(pinned, 'as tall as at its own place').toBe(await tall())
+    if (width === 390) expect(pinned, 'fewer lines than upright').toBeLessThan(was)
+  })
+
   test(`${width}: the line under a title no longer asks what he has decided`, async ({ page }) => {
     await open(page, width)
     const it = card(page, VAN[width]), line = it.locator('.org-thread-head .org-thread-tldr').first()
     await it.scrollIntoViewIfNeeded()
     await expect(line).toHaveText(LINE)
     const option = it.getByText('On Monday', { exact: true }).filter({ visible: true }).first()
-    await option.scrollIntoViewIfNeeded()
+    await under(page, it, 4)
+    await framesDrawn(page, 6)
+    const place = async () => ({ option: Math.round((await option.boundingBox())!.y), head: Math.round((await it.locator('.org-thread-head').first().boundingBox())!.height), field: Math.round((await it.boundingBox())!.y) })
+    const before = await place()
+    await still(page, 'decided-0-before', width)
     await option.click()
     await expect(it.getByText('Chose On Monday').first()).toBeVisible()
     await expect(line).toHaveText('Chose On Monday')
-    await it.scrollIntoViewIfNeeded()
+    await framesDrawn(page, 6)
     await still(page, 'decided-1-list', width)
+    expect(await place(), 'what he pressed stands where he pressed it, and the head is as tall as it was').toEqual(before)
     await view(page, 'thread')
     // The agent works on it now, so in Time it is under the line at the end.
     const rest = at(page, 'org-threads').getByRole('button', { name: /WIP and Done$/ }).first()

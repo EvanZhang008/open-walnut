@@ -926,13 +926,13 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // The record the last jump was for: a thread moved to a task below keeps a pointer here under the same id as its record from below.
   const jumped = useRef<{ id: string; owner: string | undefined } | null>(null);
   // A jump to a card makes it show: a thread line's ask (every view of the node takes it), the sweep's own (this list alone).
-  const showCard = (t: OrgThread, jump?: object) => {
+  const showCard = (t: OrgThread, jump?: object, stop?: string) => {
     // The record a jump is for (`jump`: where it asked, thread-focus.ts; the sweep shows a card of its own and names none): its
     // card alone is marked (a thread moved to a task below is drawn twice under one id, `card` below).
     if (jump) jumped.current = { id: t.id, owner: t.owner?.task_id };
     // Time shows it where it is (put aside or merged away, the List does).
     const timed = !!byTime?.some((x) => x.id === t.id);
-    if (timed && time === 'conversation' && timeList.current?.show(t.id)) return;
+    if (timed && time === 'conversation' && timeList.current?.show(t.id, stop)) return;
     // On the Tree: the cards come back, so the asked one can show.
     if (!timed || time !== 'thread') cardsTree.toList();
     else if (timeRest.some((x) => x.id === t.id)) openRest(true);
@@ -977,7 +977,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // A card greyed whole is filed on the server already: no news; one drawn live in its stay is (ack-stay.ts newsShows).
   // The sweep (threads_sweep, useThreadSweep.ts): the count of the cards he has not seen, the jump to the next and the keys on it; its count is the left of the list's bar row (ThreadListBar.tsx).
   const [timeNeeds, setTimeNeeds] = useState<TimeNeeds | null>(null);
-  const sweep = useThreadSweep({ time: timeNeeds, node: owner?.id, root: rootRef, rows: given.threads, groups: time ? inGroups : hold.groups, stays: greyed.stays, listed: listedIds, triage: triageIds, shared, now: clock, reveal: showCard, failureOf: given.failureOf, subscribeFailures: given.subscribeLeft });
+  const sweep = useThreadSweep({ time: timeNeeds, node: owner?.id, root: rootRef, rows: given.threads, groups: time ? inGroups : hold.groups, stays: greyed.stays, listed: listedIds, triage: triageIds, shared, now: clock, reveal: (t, stop) => showCard(t, undefined, stop), failureOf: given.failureOf, subscribeFailures: given.subscribeLeft });
   const newsOf = (g: FoldName, list: readonly OrgThread[]) => groupHasNews(g, list, clock, (t) => newsShows(greyed, t.id) && serverShows(t, listedIds.has(t.id)));
   // Watching: his watched threads, each also drawn in its own group below (a thread of a task
   // below is watched in that task's own Threads, never from here).

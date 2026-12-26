@@ -155,7 +155,7 @@ export const headRoomOf = (root: Element): number => HEAD_GAP + barRoomOf(root);
  * acknowledges what he read on the way down, so he starts above it), not at the decision (scrollToTop).
  */
 export function scrollCardToTop(root: HTMLElement, id: string, ownTop = false): () => void {
-  return scrollToTop(root, cardOfThread(id), ownTop);
+  return scrollToTop(root, cardOfStop(id), ownTop);
 }
 
 /** How much of a card's end shows below the bar at least, where the view's own bottom room would leave it under the bar. */
@@ -192,7 +192,7 @@ export function shownUnderBar(root: Element, el: Element): { top: boolean; any: 
  * card still under the bar (`floor`, its bottom): then its end comes to just below the bar.
  */
 export function scrollCardEndIntoView(root: HTMLElement, id: string, floor?: number): void {
-  const card = root.querySelector<HTMLElement>(cardOfThread(id));
+  const card = root.querySelector<HTMLElement>(cardOfStop(id));
   if (!card) return;
   jumpTo(card, { block: 'end', behavior: 'auto' });
   if (floor === undefined) return;
@@ -207,6 +207,8 @@ export function scrollCardEndIntoView(root: HTMLElement, id: string, floor?: num
 
 /** A thread's own group's card, never its one-line copy in Watching (drawn first). */
 const cardOfThread = (id: string, owner?: string) => `[data-thread-id="${CSS.escape(id)}"]${owner ? `[data-owner="${CSS.escape(owner)}"]` : ''}:not([data-copy], .thread-time-item:not([${THREAD_ITEM}]))`;
+/** The same, or an item of Time by conversation by its own id (thread-sweep-frame.tsx stopIdOf). */
+const cardOfStop = (id: string) => `${cardOfThread(id)}, .thread-time-item[data-group="${CSS.escape(id)}"]`;
 /** The task below a record of the list is from (a thread popped up here), if any. */
 const ownerOf = (x: { id: string }): string | undefined => (x as { owner?: { task_id?: string } }).owner?.task_id;
 

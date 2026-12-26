@@ -118,7 +118,7 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
     <div ref={barRef} className="thread-sweep" data-testid="thread-sweep">
       <div className="thread-sweep-top">
         {words.key
-          ? <button type="button" className="btn btn-sm" data-testid="thread-sweep-key" {...{ [SWEEP_RUN_KEY]: '' }} aria-label={countKeyName(words.key)} title={countKeyName(words.key)} onClick={sweep.next}>{words.key}<span className="thread-sweep-go">{ICON_ARROW_DOWN}</span></button>
+          ? <button type="button" className="btn btn-sm" data-testid="thread-sweep-key" {...{ [SWEEP_RUN_KEY]: '' }} aria-label={countKeyName(words.key, sweep.talks)} title={countKeyName(words.key, sweep.talks)} onClick={sweep.next}>{words.key}<span className="thread-sweep-go">{ICON_ARROW_DOWN}</span></button>
           : <span className="thread-sweep-said" data-testid="thread-sweep-said">{ICON_CHECK}{words.said}</span>}
         <span className="thread-sweep-note" role="status" data-testid="thread-sweep-note">{sweep.note && <>{sweep.note}{sweep.note !== NOTHING_TO_ACK && <>{' · '}<kbd className="wn-key">Space</kbd> scrolls</>}</>}</span>
       </div>

@@ -13,7 +13,7 @@
  * either acts; and the one line of a card folded away, whose own Show the jump presses.
  */
 import { viewOf } from '@/utils/clip-ancestors';
-import { CARD_HEAD, THREAD_ITEM } from './thread-focus';
+import { CARD_HEAD } from './thread-focus';
 import { listRowOf } from './thread-list-bar-model';
 import { inTreeFrame } from './thread-tree-row';
 import { footKeys, lineLeftFocus, pickKeys, type SweepKeysState } from './thread-sweep-page-model';
@@ -93,9 +93,12 @@ export function ThreadSweepFoot({ on }: { on: boolean }) {
  */
 const SWEEP_ROOM = 'data-sweep-room';
 
+/** What the sweep knows a card on the page by: its thread; an item of Time by conversation by its own id, for a thread has several. */
+const stopIdOf = (el: HTMLElement): string | undefined => (el.matches('.thread-time-item') ? el.dataset.group : el.dataset.threadId);
+
 /** The sweep jumps to the card `to`: the cards it stood on before give back the room of their key hint. */
 export function dropSweepRooms(root: Element, to: string): void {
-  for (const el of root.querySelectorAll<HTMLElement>(`[${SWEEP_ROOM}]`)) if (el.dataset.threadId !== to) el.removeAttribute(SWEEP_ROOM);
+  for (const el of root.querySelectorAll<HTMLElement>(`[${SWEEP_ROOM}]`)) if (stopIdOf(el) !== to) el.removeAttribute(SWEEP_ROOM);
 }
 
 /**
@@ -122,9 +125,9 @@ export const saySweepKeys = (frame: HTMLElement, state: SweepKeysState): void =>
 /** The sweep's focus left `frame`: its marks go, the room of its key hint stays (SWEEP_ROOM). */
 export const unmarkSweepFrame = (frame: HTMLElement): void => { frame.removeAttribute(SWEEP_AT); frame.removeAttribute(SWEEP_KEYS); };
 
-/** The card's own frame for `id` in `root`: never its copy in Watching, its folded line or its stand-in; in Time by conversation the one item a jump to the thread goes to (THREAD_ITEM). */
+/** The card's own frame for `id` in `root`: never its copy in Watching, its folded line or its stand-in. */
 export function sweepFrameOf(root: Element, id: string): HTMLElement | null {
-  return [...root.querySelectorAll<HTMLElement>(`[${SWEEP_FRAME}]:not([data-copy], .thread-time-item:not([${THREAD_ITEM}]))`)].find((el) => el.dataset.threadId === id) ?? null;
+  return [...root.querySelectorAll<HTMLElement>(`[${SWEEP_FRAME}]:not([data-copy])`)].find((el) => stopIdOf(el) === id) ?? null;
 }
 
 /** The mark of a frame's end (ThreadSweepFoot): the card's bottom edge. */

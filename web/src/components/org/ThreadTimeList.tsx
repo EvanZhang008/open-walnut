@@ -149,7 +149,7 @@ const Item = memo(function Item(p: ItemProps & { whole: (t: OrgThread) => ReactN
     const acks = pressed.split('\n'), boxes = boxesIn(p.c);
     return (p.c.b && withBoxes(p.c, (b) => { const [id, at] = acks[boxes.indexOf(b)]?.split(' ') ?? []; return id && at ? { ...b, ack: { id, at } } : b; })) || p.c;
   }, [p.c, pressed]);
-  // Each can hold the sweep's focus, or a newer one of its thread would take it from the one he is on; the sweep goes to the first (sweepFrameOf).
+  // Each is a stop of the sweep (time-needs.ts).
   const sweeps = useExperimental('threads_sweep');
   // What its menu says of a call is kept by this item (useThreadCompact.ts), as by a card.
   const cardId = useId();
@@ -176,15 +176,15 @@ const keptOf = (whole: Set<string>, c: Conversation): boolean => {
   return whole.has(c.id);
 };
 
-/** The conversation of each thread that a jump to it goes to: its decision, else its newest unread one, else its newest. One he is done with (`done`: greyed at his press, drawn as it stood) waits for nothing; the one he is on (`on`) stays the one while it waits. */
-function firstsOf(list: readonly Conversation[], done: ReadonlySet<string>, on: string | undefined): ReadonlyMap<string, Conversation> {
-  const rank = (c: Conversation) => (c.read || done.has(c.id) ? 0 : c.id === on ? 3 : c.b?.kind === 'decision' ? 2 : c.his ? 0 : 1);
+/** The conversation of each thread that a jump to it goes to: its decision, else its newest unread one, else its newest. One he is done with (`done`: greyed at his press, drawn as it stood) waits for nothing. */
+function firstsOf(list: readonly Conversation[], done: ReadonlySet<string>): ReadonlyMap<string, Conversation> {
+  const rank = (c: Conversation) => (c.read || done.has(c.id) ? 0 : c.b?.kind === 'decision' ? 2 : c.his ? 0 : 1);
   const out = new Map<string, Conversation>();
   for (const c of list) { const had = out.get(c.t.id); if (!had || rank(c) > rank(had)) out.set(c.t.id, c); }
   return out;
 }
 
-export interface TimeListHandle { /** Brings a thread's newest conversation for him into view; false: it has none here. */ show: (threadId: string) => boolean }
+export interface TimeListHandle { /** Brings a thread's conversation `stop`, else its newest for him, into view; false: it has none here. */ show: (threadId: string, stop?: string) => boolean }
 
 /** What the model asks of a card here. */
 const factsOf = (a: Parameters<typeof decisionOf>[1], everyAck: boolean, once: boolean, status: boolean): CardFacts => ({ everyAck, once, status, decision: (t) => { const d = decisionOf(t, a); return { stored: d.stored, decides: decidesAs(d.kind) }; } });
@@ -234,19 +234,20 @@ export function ConversationList({ threads, root, handle, from, name, waiting, o
   // One his press greyed is under it from the next visit on, though the list still holds the press.
   const greys = useAckStaysOf((m) => (m.stays.size ? list.filter((c) => (c.b ? greyedIn(m, c) : cardGreyed(m, c.t.id))).map((c) => c.id).join('\n') : ''));
   const greyed = useMemo(() => new Set(greys.split('\n')), [greys]);
-  useSayNeeds(useMemo(() => timeNeeds(list, greyed), [list, greyed]), onNeeds);
   const sentHere = sent.current.order === order ? sent.current.from : NONE;
   const { top, rest, open: restOpen, setOpen: openRest } = useForHim(name, turn, list, itemId, (c) => needsHimIn(c, greyed.has(c.id)) || sentHere.some((x) => x.thread === c.t.id && boxesIn(c).some((b) => b.messages.some((m) => filedAs(x.s, m)))));
   const place = placed(was.current, top);
+  const byId = useMemo(() => new Map(list.map((c) => [c.id, c])), [list]);
   const restWas = useRef<Placed | null>(null);
   const restPlace = restOpen ? placed(restWas.current, rest) : null;
+  // Told as the page draws them: the number's key goes down the page.
+  useSayNeeds(timeNeeds([...place.order.map((id) => byId.get(id)!), ...rest], greyed), onNeeds);
   const [count, countNow, setCount] = useHeldState(() => STEP + Math.max(0, from ? place.order.indexOf(from) : 0));
-  const byId = useMemo(() => new Map(list.map((c) => [c.id, c])), [list]);
   const drawn = place.order.slice(0, count + place.added).map((id) => byId.get(id)!);
   const more = place.order.length > drawn.length;
   const under = more ? [] : (restPlace?.order ?? []).slice(0, count + place.added + (restPlace?.added ?? 0) - drawn.length).map((id) => byId.get(id)!);
   const total = place.order.length + (restPlace?.order.length ?? 0);
-  const firsts = useMemo(() => firstsOf(list, greyed, document.activeElement?.closest<HTMLElement>(ITEM)?.dataset.group), [list, greyed]);
+  const firsts = useMemo(() => firstsOf(list, greyed), [list, greyed]);
   const whole = useRef(new Set<string>());
   const itemOf = (id: string) => root.current?.querySelector<HTMLElement>(`${ITEM}[data-group="${CSS.escape(id)}"]`) ?? null;
   // What is new to him since the order was made, until he has had it in view (thread-news.tsx).
@@ -304,8 +305,8 @@ export function ConversationList({ threads, root, handle, from, name, waiting, o
   // A jump to a thread from outside (the count's next, a chat's thread line): its newest conversation for him, marked a moment.
   const [goal, setGoal] = useState<string | null>(null);
   useImperativeHandle(handle, () => ({
-    show: (threadId) => {
-      const c = firsts.get(threadId);
+    show: (threadId, stop) => {
+      const c = (stop && byId.get(stop)) || firsts.get(threadId);
       if (!c) return false;
       const at = place.order.indexOf(c.id), i = at < 0 ? rest.indexOf(c) : 0;
       if (at < 0) openRest(true);

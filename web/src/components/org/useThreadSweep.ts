@@ -41,7 +41,7 @@ import { isImeKey } from '@/utils/ime-key';
 import { inputPressedAt } from '@/utils/input-time';
 import { log } from '@/utils/log';
 import { typingGoesOn } from '@/utils/typing-goes-on';
-import { countDrawn, type TimeNeeds } from './time-needs';
+import { countDrawn, goesOnFrom, type TimeNeeds } from './time-needs';
 import { SWEEP_ID, sweepWords, type SweepWords } from '../../../../src/core/org/thread-sweep';
 import type { AckStays } from './ack-stay';
 import { listBarOf, scrollCardEndIntoView, scrollCardToTop } from './thread-focus';
@@ -70,8 +70,8 @@ export interface ThreadSweepList {
   now: number;
   /** By conversation: what of its list needs him (time-needs.ts), so the number and its key go by what is drawn. */
   time?: TimeNeeds | null;
-  /** The list's own way to make a card show: its group or its list opens, a card waiting behind a dot lands. */
-  reveal: (t: OrgThread) => void;
+  /** The list's own way to make a card show: its group or its list opens, a card waiting behind a dot lands. `stop`: which of its conversations, By conversation. */
+  reveal: (t: OrgThread, stop: string) => void;
   /** His last write on a card that did not go, and a call when one comes or goes (the node's thread store). */
   failureOf?: ((id: string) => WriteFailure | null) | undefined;
   subscribeFailures?: ((fn: () => void) => () => void) | undefined;
@@ -90,7 +90,9 @@ export interface ThreadSweep {
   /** What the bar says about the focused card ("Read to the end first"), or null. */
   note: string | null;
   /** The card the sweep pressed on and left, whose write then did not go (`press`: its Acknowledge, or an option of its decision), or null. */
-  refused: { id: string; title: string; press: SweepPress } | null;
+  refused: { id: string; thread: string; title: string; press: SweepPress } | null;
+  /** By conversation: how many conversations the number counts. */
+  talks?: number;
   /** Back to that card. */
   back: () => void;
   /** He closed the bar's line about it (the card's own line stays). */
@@ -157,7 +159,7 @@ const barFloorOf = (root: HTMLElement | null): number | undefined => (root ? lis
  * was in view once, whether it is out of the view now (`away`: he scrolled it away after its keys came on;
  * they are off until it is back), and what watches it.
  */
-interface Held { id: string; frame: HTMLElement; shown: number; endSeen: boolean; away: boolean; returned: boolean; back: () => void; stop: () => void }
+interface Held { id: string; thread: string; frame: HTMLElement; shown: number; endSeen: boolean; away: boolean; returned: boolean; back: () => void; stop: () => void }
 
 export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
   const { node, root, rows, groups, stays, listed, triage, shared, now, time, reveal, failureOf, subscribeFailures } = list;
@@ -169,19 +171,19 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     if (!on || !rows || !groups) return NO_SWEEP;
     return pageSweep({ groups, rows, held: heldBy(stays), shown: (t) => serverShows(t, listed.has(t.id)), shared, triage }, since, now);
   }, [on, rows, groups, stays, listed, triage, shared, since, now]);
-  const sweep = useMemo(() => (on ? countDrawn(cards, time) : cards), [on, cards, time]);
+  const sweep = useMemo((): ReturnType<typeof countDrawn> => (on ? countDrawn(cards, time) : cards), [on, cards, time]);
   const words = on && rows ? sweepWords(sweep.count.needs.length) : NO_WORDS;
 
   const [note, setNote] = useState<string | null>(null);
   const [refused, setRefused] = useState<ThreadSweep['refused']>(null);
   const held = useRef<Held | null>(null);
   // The card the sweep was on last, kept after the focus left it (a click on the count key takes the focus first).
-  const last = useRef<string | null>(null);
+  const last = useRef<{ id: string; thread: string } | null>(null);
   const jump = useRef(0);
   // The hold of the card the last jump brought to the top (scrollCardToTop's stop).
   const scroll = useRef<(() => void) | null>(null);
   // The cards the sweep pressed on, what it pressed and when: watched a while for the write that did not go.
-  const pressed = useRef(new Map<string, { press: SweepPress; at: number }>());
+  const pressed = useRef(new Map<string, { press: SweepPress; at: number; thread: string }>());
   const latest = useRef({ sweep, rows });
   latest.current = { sweep, rows };
 
@@ -202,7 +204,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     frame.focus({ preventScroll: true });
     if (frame.ownerDocument.activeElement !== frame) { unmarkSweepFrame(frame); return; }
     const shownWas = was && Number.isFinite(was.shown) ? was.shown : null;
-    const at: Held = { id, frame, shown: shownWas ?? Number.POSITIVE_INFINITY, endSeen: was?.endSeen ?? false, away: false, returned: false, back: () => {}, stop: () => {} };
+    const at: Held = { id, thread: frame.dataset.threadId ?? id, frame, shown: shownWas ?? Number.POSITIVE_INFINITY, endSeen: was?.endSeen ?? false, away: false, returned: false, back: () => {}, stop: () => {} };
     // Its keys wait until the card is on screen with the sweep on it, then the settle time: a press
     // made before that was made for the card before, however late the page gets to it. On screen is
     // read at a frame, from the second after the landing on (sweepShownIn): the jump that brought him
@@ -337,7 +339,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     frame.addEventListener('blur', onBlur);
     at.stop = () => { if (afterPress > 0) window.clearTimeout(afterPress); afterPress = 0; doc.removeEventListener('pointerdown', down, { capture: true }); for (const kind of ENDS) doc.removeEventListener(kind, up, { capture: true }); win.removeEventListener('blur', up); if (frames) cancelAnimationFrame(frames); if (looking) cancelAnimationFrame(looking); doc.removeEventListener('scroll', moved, { capture: true }); for (const kind of HIS_MOVES) doc.removeEventListener(kind, mine, { capture: true }); win.removeEventListener('resize', moved); grew?.disconnect(); window.clearTimeout(arm); window.clearTimeout(holdOver); io?.disconnect(); mo?.disconnect(); frame.removeEventListener('blur', onBlur); unmarkSweepFrame(frame); };
     held.current = at;
-    last.current = id;
+    last.current = { id, thread: at.thread };
     // He is on the card whose refusal the bar said: its own line says it from here.
     setRefused((r) => (r?.id === id ? null : r));
   }, [release, root]);
@@ -361,12 +363,12 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
   }, [root, align]);
 
   const go = useLeanCallback((id: string) => {
-    const t = latest.current.rows?.find((x) => x.id === id);
+    const thread = latest.current.sweep.of?.[id] ?? id, t = latest.current.rows?.find((x) => x.id === thread);
     if (!node || !t) return;
     const turn = ++jump.current;
-    last.current = id;
+    last.current = { id, thread };
     if (root.current) dropSweepRooms(root.current, id);
-    reveal(t);
+    reveal(t, id);
     align(id);
     let frames = 0;
     let shown = false;
@@ -385,12 +387,12 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
 
   // A press of the bar's key: to the next card that needs him after the one the sweep was on last, going round.
   const next = useLeanCallback(() => {
-    const id = nextSweepCard(latest.current.sweep, last.current);
+    const { sweep: s } = latest.current, id = nextSweepCard(s, goesOnFrom(s, last.current));
     if (id) go(id);
   }, [go]);
 
   // Back to the card a press did not go on.
-  const back = useLeanCallback(() => { if (refused) go(refused.id); }, [go, refused]);
+  const back = useLeanCallback(() => { const id = goesOnFrom(latest.current.sweep, refused); if (id) go(id); }, [go, refused]);
   const dismissRefused = useLeanCallback(() => setRefused(null), []);
 
   // A press the sweep made on a card it then left that did not go: the Acknowledge the server refused,
@@ -401,13 +403,13 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
       const at = Date.now();
       for (const [id, made] of pressed.current) {
         if (at - made.at > REFUSED_WATCH_MS) { pressed.current.delete(id); continue; }
-        if (!failedPress(made.press, failureOf(id)?.how)) continue;
+        if (!failedPress(made.press, failureOf(made.thread)?.how)) continue;
         pressed.current.delete(id);
         if (held.current?.id === id) continue;
-        setRefused({ id, title: latest.current.rows?.find((t) => t.id === id)?.title ?? '', press: made.press });
+        setRefused({ id, thread: made.thread, title: latest.current.rows?.find((t) => t.id === made.thread)?.title ?? '', press: made.press });
       }
       // His next act on that card took its failure away: the bar's line goes with it.
-      setRefused((r) => (r && !failureOf(r.id) ? null : r));
+      setRefused((r) => (r && !failureOf(r.thread) ? null : r));
     });
   }, [on, failureOf, subscribeFailures]);
 
@@ -420,11 +422,12 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     const to = nextSweepCard(latest.current.sweep, at.id, at.id);
     if (to) { go(to); return; }
     if (at.frame.isConnected && at.frame.ownerDocument.activeElement !== at.frame) hold(at.id, at.frame);
-    // In Time by conversation another of this thread may wait still: the list says which once it has drawn his press.
+    // By conversation a choice can leave the thread's next question as one of its own: the list says so once it has drawn his press.
+    if (!latest.current.sweep.of) return;
     const turn = jump.current;
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      const other = turn === jump.current && held.current?.frame === at.frame && root.current ? sweepFrameOf(root.current, at.id) : null;
-      if (other && other !== at.frame && (sweepAckOf(other) || sweepOptionsOf(other).some(pressable))) go(at.id);
+      const other = turn === jump.current && held.current?.frame === at.frame ? nextSweepCard(latest.current.sweep, at.id, at.id) : null;
+      if (other) go(other);
     }));
   }, [go, hold, root]);
 
@@ -479,10 +482,10 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     // Watched from here: the sweep moves on with the press, before the server says whether it went.
     const when = Date.now();
     for (const [id, made] of pressed.current) if (when - made.at > REFUSED_WATCH_MS) pressed.current.delete(id);
-    pressed.current.set(at.id, { press: target ? 'ack' : 'option', at: when });
+    pressed.current.set(at.id, { press: target ? 'ack' : 'option', at: when, thread: at.thread });
     press(at, pressedKeys);
   }, [press, root, align, bringBack]);
 
   if (!on) return OFF;
-  return { on: rows !== null, node, words, older: sweep.count.older.length, day: sweepDay(since, now), note, refused, back, dismissRefused, next, rootProps: { [SWEEP_LIST]: '', onKeyDown } };
+  return { on: rows !== null, node, words, ...(sweep.of ? { talks: sweep.count.needs.length } : {}), older: sweep.count.older.length, day: sweepDay(since, now), note, refused, back, dismissRefused, next, rootProps: { [SWEEP_LIST]: '', onKeyDown } };
 }

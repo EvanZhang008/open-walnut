@@ -169,8 +169,9 @@ export const NOTHING_TO_ACK = 'Nothing here to acknowledge';
 /**
  * The count key's name for a screen reader and its hover words: the count it shows, then what a
  * press does (the key goes to the next card of the count; the arrow after its words says so to the eye).
+ * `talks`: By conversation, how many conversations it counts: it says so here, beside a List that counts threads.
  */
-export const countKeyName = (words: string): string => `${words}: go to the next card`;
+export const countKeyName = (words: string, talks?: number): string => (talks ? `${plural(talks, 'conversation needs', 'conversations need')} you: go to the next one` : `${words}: go to the next card`);
 
 /** What the bar says when a number is pressed while the option it would press is out of the view. */
 export const OPTIONS_FIRST = 'Bring the options into view first';

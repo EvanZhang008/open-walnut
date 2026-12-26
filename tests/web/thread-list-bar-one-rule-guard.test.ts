@@ -135,7 +135,7 @@ describe('the bar row of a Threads list: its height depends on its width and its
     expect(read('components/org/ThreadOrganizeKey.tsx')).toMatch(/className="org-organize-icon">\{ICON_SPARKLE\}/)
     expect(sheet).toMatch(/\.org-organize-icon \{[^}]*display: none/)
     expect(blocks[1]!.rules[0]![1]).not.toMatch(/display:\s*none|visibility/)
-    expect(read('components/org/ThreadSweepBar.tsx')).toMatch(/aria-label=\{countKeyName\(words\.key\)\}/)
+    expect(read('components/org/ThreadSweepBar.tsx')).toMatch(/aria-label=\{countKeyName\(words\.key, sweep\.talks\)\}/)
   })
 
   it('the sweep\'s box draws nothing, at every width: one rule, no state', () => {
