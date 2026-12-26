@@ -165,7 +165,6 @@ export type { ThreadPatch } from './thread-patch-types.js';
 
 export const THREAD_ASK_MAX = 400;
 export { THREAD_REPLY_MAX };
-export const THREAD_MESSAGE_MAX = 8000;
 export const THREAD_TASKS_MAX = 12;
 /** How many ids of threads merged into one it keeps (OrgThread.was). */
 export const THREAD_WAS_MAX = 20;
@@ -462,6 +461,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   if (next.chose !== undefined && next.chose !== true) delete next.chose;
   if (next.picked !== undefined && next.picked !== true) delete next.picked;
   if (next.act !== undefined && next.act !== true) delete next.act;
+  if (next.clipped !== undefined && next.clipped !== true) delete next.clipped;
   if (next.asksNothing !== undefined && next.asksNothing !== true) delete next.asksNothing;
   if (next.ownAnswer !== undefined && next.ownAnswer !== true) delete next.ownAnswer;
   if (next.passedAt !== undefined && !(isStr(next.passedAt) && Number.isFinite(Date.parse(next.passedAt)))) delete next.passedAt;
@@ -1003,9 +1003,15 @@ export function deliverySid(m: Pick<ThreadMessage, 'sid'>, next: ThreadDelivery,
   return m.sid;
 }
 
+/** His words as a card keeps them: up to the bound of an answer, one for both sides, and `clipped` when even that cut them (his chat holds them whole). Pure. */
+export const hisWordsKept = (said: string): Pick<ThreadMessage, 'text' | 'clipped'> => {
+  const text = clip(said, THREAD_ANSWER_MAX);
+  return { text, ...(said.trim().length > THREAD_ANSWER_MAX ? { clipped: true as const } : {}) };
+};
+
 /** File one message of the user's. Never throws on a missing thread: the message is never lost. */
 export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMessageResult {
-  const text = clip(input.text, THREAD_MESSAGE_MAX);
+  const words = hisWordsKept(input.text), { text } = words;
   const images = (input.images ?? []).filter((p) => typeof p === 'string' && p).slice(0, THREAD_IMAGES_MAX);
   // The same send again (a retry with its id): filed once. Words alone never decide it: "yes" to
   // two questions a minute apart is two answers.
@@ -1022,13 +1028,14 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   }
   const message: ThreadMessage = {
     id: input.messageId && THREAD_MESSAGE_ID_RE.test(input.messageId) ? input.messageId : newThreadMessageId(),
-    at: input.at, text, via: input.via,
+    at: input.at, ...words, via: input.via,
     ...(images.length ? { images } : {}),
     ...(input.about ? { about: clip(input.about, THREAD_TITLE_MAX) } : {}),
     ...(input.letter ? { letter: input.letter.slice(0, 80) } : {}),
     ...(input.key ? { key: input.key.slice(0, 80) } : {}),
     ...(input.sid ? { sid: input.sid.slice(0, 80) } : {}),
-    ...(input.delivery ? { delivery: input.delivery } : {}),
+    // Not sent yet, this is the only copy: the session is sent all of them (thread-reply.ts wordsOf).
+    ...(input.delivery ? { delivery: words.clipped && deliveryOpen(input) ? { ...input.delivery, whole: input.text.trim() } : input.delivery } : {}),
     ...(input.answers ? { answers: input.answers } : {}),
     ...(eachMessageRead() ? { ownAnswer: true as const } : {}),
   };
@@ -1505,7 +1512,7 @@ export const quotesHim = (text: string, words: string | undefined): boolean => {
 export function withHisWordsFrom(file: ThreadsFile, id: string, words: string | undefined, his: Pick<ThreadMessage, 'at' | 'text' | 'via'>): ThreadsFile {
   const t = file.threads.find((x) => x.id === id);
   if (!t || t.closed || t.movedTo || !quotesHim(his.text, words) || t.messages.some((m) => quotesHim(m.text, words))) return file;
-  const copy: ThreadMessage = { id: newThreadMessageId(), at: his.at, text: clip(his.text, THREAD_MESSAGE_MAX), via: his.via };
+  const copy: ThreadMessage = { id: newThreadMessageId(), at: his.at, ...hisWordsKept(his.text), via: his.via };
   const messages = [...t.messages, copy].sort((a, b) => a.at.localeCompare(b.at));
   return { ...file, threads: file.threads.map((x) => (x.id === id ? { ...x, messages } : x)) };
 }
@@ -1798,7 +1805,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // His reply from a card above has not reached the task yet: it is not done with it (thread-reply.ts).
   const unread = threadsPopUpNow() && by !== 'human' && !cur.closed && (patch.close || patch.state === 'answered') ? cur.messages.find(replyUnread) : undefined;
   if (unread) {
-    throw new ThreadError('reply_pending', 409, `Thread ${id} holds his reply that has not reached you yet: read it whole first with thread_get {"id":"${id}","message":"${unread.id}"} (it also comes to you as his message).`);
+    throw new ThreadError('reply_pending', 409, `Thread ${id} holds his reply that has not reached you yet: ${unread.delivery?.whole ? 'it is longer than a thread keeps, so read it as it comes to you, as his message, then write this' : `read it whole first with thread_get {"id":"${id}","message":"${unread.id}"} (it also comes to you as his message)`}.`);
   }
   if (onlyWatch(patch)) return watchOnly(file, cur, patch, by, at);
   // An Outdated flag alone (organize/outdated.ts): only the flag is written, so the card neither moves nor reads newer.

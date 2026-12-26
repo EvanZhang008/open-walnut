@@ -275,7 +275,7 @@ async function deliverPending(owner: string): Promise<void> {
 }
 
 function wordsOf(m: ThreadMessage, header: (paths: readonly string[]) => string): string {
-  return `${header(m.images ?? [])}${m.text}`;
+  return `${header(m.images ?? [])}${m.delivery?.whole ?? m.text}`;
 }
 
 /**
@@ -414,7 +414,8 @@ async function takeBackSpent(owner: string, settled: ReadonlyArray<{ message: Th
 export async function repliesSeenByOwner(owner: string, threadId: string, messageIds: readonly string[]): Promise<number> {
   const store = await import('./threads-store.js');
   const ids = new Set(messageIds);
-  const unseen = (t: OrgThread, m: ThreadMessage) => t.id === threadId && ids.has(m.id) && deliveryOpen(m) && !m.delivery?.seen;
+  // One whose rest is still on its way (`whole`) was shown cut, so it is not read yet.
+  const unseen = (t: OrgThread, m: ThreadMessage) => t.id === threadId && ids.has(m.id) && deliveryOpen(m) && !m.delivery?.seen && !m.delivery?.whole;
   if (!(await store.readThreads(owner)).threads.some((t) => t.messages.some((m) => unseen(t, m)))) return 0;
   const at = new Date().toISOString();
   const seen = await store.updateReplyDeliveries(owner, (t, m) => (unseen(t, m) ? { ...m.delivery!, seen: at } : undefined));

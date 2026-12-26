@@ -11,7 +11,7 @@
  */
 import type { OrgThread, ThreadMessage } from '../core/org/threads-model.js'
 import { unansweredCount, type OwedThread } from '../core/org/thread-owed.js'
-import { heldOpen } from '../core/org/thread-answer-facts.js'
+import { deliveryOpen, heldOpen } from '../core/org/thread-answer-facts.js'
 import { briefSectionsBlock } from '../core/sessions/brief-structure.js'
 import type { ThreadReply } from '../core/org/thread-requests.js'
 import { isOpenerCopy } from '../core/org/thread-message-fields.js'
@@ -191,6 +191,11 @@ export function threadRow(t: ThreadLike, opts: { bodies?: boolean; bodyMax?: num
   }
 }
 
+/** Beside words the thread itself holds cut: no read of it gives the rest. */
+const STORED_CUT = 'cut when stored: the chat holds it whole (task_history)'
+/** The same of a reply not delivered yet: no chat holds it. */
+const COMING_WHOLE = 'cut when stored: the whole one is on its way to you as his message'
+
 /**
  * One message for a read: his words and the node's answer, each cut to `max`. An answer that is
  * the same text as an earlier message's (one reply under several of his messages) names that
@@ -205,11 +210,11 @@ function messageView(m: ThreadMessage, all: readonly ThreadMessage[], i: number,
   const text = typeof m.text === 'string' ? m.text : ''
   const answer = m.answer
     ? earlier ? { same_as: earlier.id, at: m.answer.at }
-      : { text: cut(m.answer.text, max), at: m.answer.at, ...(m.answer.text.length > max ? { chars: m.answer.text.length } : {}), ...(heldOpen(t, m) ? { interim: true, ...(m.answer.handedTo?.length ? { handed_to: m.answer.handedTo } : {}) } : {}) }
+      : { text: cut(m.answer.text, max), at: m.answer.at, ...(m.answer.text.length > max ? { chars: m.answer.text.length } : {}), ...(m.answer.clipped ? { clipped: STORED_CUT } : {}), ...(heldOpen(t, m) ? { interim: true, ...(m.answer.handedTo?.length ? { handed_to: m.answer.handedTo } : {}) } : {}) }
     : undefined
   return {
     ...itemNo(m), id: m.id, at: m.at, ...(m.via && m.via !== 'chat' ? { via: m.via } : {}),
-    text: cut(text, max), ...(text.length > max ? { chars: text.length } : {}),
+    text: cut(text, max), ...(text.length > max ? { chars: text.length } : {}), ...(m.clipped ? { clipped: deliveryOpen(m) ? COMING_WHOLE : STORED_CUT } : {}),
     ...(m.images?.length ? { images: m.images.length } : {}),
     ...(answer ? { answer } : {}),
     ...(m.readAt ? { read: true } : {}),
@@ -242,7 +247,7 @@ const replyRow = (r: ThreadReply, head: { req?: number; reqNode?: string }, s5?:
 })
 
 /** Thread_get's answer: the thread's head and its newest messages, or one message whole. */
-/** Thread_get's most: one whole message (his words up to THREAD_MESSAGE_MAX, 8,000) with its whole answer (THREAD_ANSWER_MAX, 16,000). */
+/** Thread_get's most: one whole message (his words, or its answer: each up to THREAD_ANSWER_MAX, 16,000), both where they fit. */
 export const THREAD_GET_MAX = ANSWER_CEILING_CHARS
 
 /** Which of one message thread_get shows whole: both, his words only, or the answer only. */

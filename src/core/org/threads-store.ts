@@ -1763,7 +1763,8 @@ export async function updateReplyDeliveries(taskId: string, step: (t: OrgThread,
         const next = m.delivery ? step(t, m) : undefined;
         if (!next) return m;
         touched = true;
-        const out: ThreadMessage = { ...m, delivery: next };
+        const { whole, ...settled } = next;
+        const out: ThreadMessage = { ...m, delivery: whole && deliveryOpen({ delivery: next }) ? next : settled };
         const sid = deliverySid(m, next, opts.sid);
         if (sid) out.sid = sid;
         else delete out.sid;

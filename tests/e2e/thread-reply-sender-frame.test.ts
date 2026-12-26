@@ -254,6 +254,19 @@ describe('a reply on a thread below, as its owner\'s session gets it', () => {
     expect([undefined, words]).toContain(got.personText)
   }, 90_000)
 
+  it('his reply longer than a card keeps reaches the session whole; the card keeps its head and says it is cut', async () => {
+    const card = await ask(basil.taskId, 'What goes in the new herb bed?', 'Only basil', 'A mix')
+    const words = `Here is all I want in the bed. ${'Basil in the front row, thyme behind it. '.repeat(500)}And the sage goes last.`
+    const r = await api<{ message: { id: string } }>('POST', `/tasks/${plan.taskId}/threads`, { text: words, thread: card.id })
+    expect(r.status).toBe(200)
+    const got = await arrived('Here is all I want in the bed.', r.json.message.id)
+    expect(got.line).toContain(words)
+    const kept = (await readThreads(basil.taskId)).threads.flatMap((t) => t.messages).find((m) => m.id === r.json.message.id)!
+    expect(kept).toMatchObject({ clipped: true, delivery: { state: 'delivered' } })
+    expect(kept.delivery).not.toHaveProperty('whole')
+    expect(words.startsWith(kept.text.slice(0, 15_000))).toBe(true)
+  }, 90_000)
+
   it('the owner\'s session run by another host: the lines handed there keep their frames, and the host\'s queueing keeps them', async () => {
     const handed: SendBody[] = []
     const was = activeLeaderSide()

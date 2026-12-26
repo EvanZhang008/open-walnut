@@ -23,8 +23,10 @@ export type MatterHome = 'quote' | 'recent';
 export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
   id: string;
   at: string;
-  /** The user's words as he sent them (attachment headers taken off), capped. */
+  /** The user's words as he sent them (attachment headers taken off), up to THREAD_ANSWER_MAX. */
   text: string;
+  /** They were longer and are cut here (threads-model.ts hisWordsKept), as an answer's `clipped`: his chat holds them whole. Additive: an older release keeps it unread. */
+  clipped?: true;
   /** Paths of the pictures he attached. */
   images?: string[];
   via: ThreadVia;
@@ -217,6 +219,8 @@ export interface ThreadDelivery {
    * send, never as a task's, which would reopen a finished task. Additive: older builds drop it.
    */
   standIn?: string;
+  /** The words whole while they wait to be read, where the stored message holds them cut (`clipped`): what the session is sent. Gone once it read them, as its chat holds them then. Additive: an older build sends the cut ones. */
+  whole?: string;
   /** Dropped because he took it back from the queue before the task read it (thread-reply.ts markWithdrawn). */
   withdrawn?: true;
   /** Delivered because the task read it in its own Threads before its queue row went: written by builds before 2026-12-01 only (a read no longer takes his row, thread-reply.ts repliesSeenByOwner). */

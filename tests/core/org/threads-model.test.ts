@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest'
 import {
   CLOSED_KEEP_MS, CLOSED_KEPT, emptyThreads, fallbackTitle, fileMessage, mergeThreads, normalizeThreads, openThread,
   setAnswers, sortedThreads, splitThreadMessage, sweepClosed, THREAD_WAS_MAX, ThreadError, threadIdNow, updateThread, type ThreadAnswer, type ThreadsFile,
+  THREAD_ANSWER_MAX,
 } from '../../../src/core/org/threads-model.js'
 import { hasThreadNews } from '../../../src/core/org/thread-view.js'
 
@@ -106,7 +107,8 @@ describe('filing the user\'s messages', () => {
 
   it('a message past the cap is clipped, never refused', () => {
     const r = fileMessage(emptyThreads('n'), { text: 'y'.repeat(20_000), via: 'chat', at: at(0) })
-    expect(r.message.text.length).toBeLessThanOrEqual(8000)
+    expect(r.message.text).toHaveLength(THREAD_ANSWER_MAX)
+    expect(r.message.clipped).toBe(true)
   })
 })
 

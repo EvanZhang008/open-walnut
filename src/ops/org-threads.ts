@@ -16,6 +16,7 @@ import { THREADS_OPTIONS_RULE, THREADS_MOVE_RULE } from '../core/org/thread-rule
 import { ASK_OPTIONS_MAX } from '../core/user-status.js'
 import { LINE_STATES, NEEDS_WORDS, olderState } from '../lib/card-line-words.js'
 import { THREAD_DESCRIPTION_MAX, THREAD_STATES, THREAD_TITLE_MAX } from '../core/org/threads-model-facts.js'
+import { THREAD_ANSWER_MAX } from '../core/org/thread-answer-max.js'
 import { LATEST_MAX } from '../lib/thread-latest.js'
 import { ACK_PLACES, PLACE_WHY_MAX } from '../core/org/thread-view.js'
 import { ACK_REPLIES_MAX } from '../core/org/thread-requests.js'
@@ -218,8 +219,8 @@ function threadGetAnswer(result: unknown, args: Record<string, unknown>, cap: nu
 }
 
 /**
- * Thread_get with `message`: that message whole, up to THREAD_GET_MAX. His words (at most 8,000)
- * and the answer (at most 16,000) may not fit together; then his words come whole and the answer
+ * Thread_get with `message`: that message whole, up to THREAD_GET_MAX. His words
+ * and the answer (each at most THREAD_ANSWER_MAX, 16,000) may not fit together; then his words come whole and the answer
  * is left out, with its length and the call that reads it whole (`part: "answer"`), never cut.
  */
 function threadMessageAnswer(r: Record<string, unknown>, t: ThreadLike, args: Record<string, unknown>, cap: number): unknown {
@@ -620,7 +621,7 @@ defineOp({
     + 'as a new thread or under thread. Quote his words; never your own. A new thread lists your other open threads (merge it if one matter), '
     + 'then gets a short title with thread_update.',
   input: {
-    text: z.string().min(1).max(8000).describe('The user\'s words, quoted'),
+    text: z.string().min(1).max(THREAD_ANSWER_MAX).describe('The user\'s words, quoted'),
     thread: THREAD_ID.optional().describe('Put it under this thread'),
     separate_reason: z.string().max(400).optional().describe('Optional: why his words are none of your open threads'),
     at: z.string().optional().describe('When he said it (ISO); default now'),

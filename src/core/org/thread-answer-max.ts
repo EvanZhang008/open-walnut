@@ -46,8 +46,8 @@ export const STORE_CUT_CAPS: readonly number[] = [
   300, // a choice's answer quoted
   EARLIER_MAX, // 400: THREAD_ASK_MAX, a letter's ask, the earlier note
   THREAD_REPLY_MAX, // 2000: the summary, a held or letter thread's reply
-  8000, // THREAD_MESSAGE_MAX
-  THREAD_ANSWER_MAX, // 16_000: a whole summary, an opener, a letter's text
+  8000, // THREAD_DESCRIPTION_MAX, and his messages stored before 2026-12-26
+  THREAD_ANSWER_MAX, // 16_000: a whole summary, his message, an opener, a letter's text
 ];
 
 const flat = (s: string) => s.replace(/\s+/gu, ' ').trim();

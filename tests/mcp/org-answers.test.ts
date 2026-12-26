@@ -487,15 +487,26 @@ describe('a whole read stays whole, and a cut text says so', () => {
     const big = await run('thread_get', { id: t.id, message: t.messages[3].id }, routes)
     expect((big.answer.thread as any).messages_shown[0].answer.text).toBe('z'.repeat(16_000))
     expect(big.answer._cut).toBeUndefined()
-    t.messages[2] = { ...t.messages[2], text: 'w'.repeat(8_000), answer: { text: 'v'.repeat(16_000), at: at(9) } }
+    t.messages[2] = { ...t.messages[2], text: 'w'.repeat(16_000), answer: { text: 'v'.repeat(16_000), at: at(9) } }
     const both = await run('thread_get', { id: t.id, message: t.messages[2].id }, routes)
     const shown = (both.answer.thread as any).messages_shown[0]
-    expect(shown.text).toBe('w'.repeat(8_000))
+    expect(shown.text).toBe('w'.repeat(16_000))
+    expect(shown.clipped).toBeUndefined()
+    expect(both.answer._cut).toBeUndefined()
     expect(shown.answer).toBeUndefined()
     expect(shown.answer_chars).toBe(16_000)
     expect(String(both.answer.next)).toContain(`"part":"answer"`)
     const answerOnly = await run('thread_get', { id: t.id, message: t.messages[2].id, part: 'answer' }, routes)
     expect((answerOnly.answer.thread as any).messages_shown[0].answer.text).toBe('v'.repeat(16_000))
+    // Cut when stored: no read of the thread gives the rest, and it says where it is.
+    t.messages[2] = { ...t.messages[2], clipped: true, answer: { ...t.messages[2].answer!, clipped: true } }
+    const cut = [await run('thread_get', { id: t.id, message: t.messages[2].id, part: 'text' }, routes), await run('thread_get', { id: t.id, message: t.messages[2].id, part: 'answer' }, routes)].map((x) => (x.answer.thread as any).messages_shown[0])
+    expect(cut[0].clipped).toContain('task_history')
+    expect(cut[1].answer.clipped).toContain('task_history')
+    // Still on its way, no chat holds it: it says the whole one is coming.
+    t.messages[2] = { ...t.messages[2], delivery: { state: 'claimed', at: at(9) } }
+    const coming = await run('thread_get', { id: t.id, message: t.messages[2].id, part: 'text' }, routes)
+    expect((coming.answer.thread as any).messages_shown[0].clipped).toContain('on its way to you')
   })
 
   it('a text a shape shortens ends with the cut mark', async () => {
