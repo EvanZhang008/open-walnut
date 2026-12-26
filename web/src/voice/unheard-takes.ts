@@ -82,7 +82,7 @@ export class UnheardTakes {
   }
 
   /** `work` hears this take but keeps no recording: it is not saved meanwhile, for its words may come with it. */
-  async hold<T>(take: Unheard, work: Promise<T>): Promise<T> {
+  async keepBack<T>(take: Unheard, work: Promise<T>): Promise<T> {
     this.busy.add(take);
     try { return await work; } finally { this.busy.delete(take); }
   }

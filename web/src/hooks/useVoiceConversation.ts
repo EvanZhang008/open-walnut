@@ -415,7 +415,7 @@ export function useVoiceConversation(
             if (!clip || !kept) { dispatch({ type: 'transcribed', take, text: '' }); return; }
             const mine = kept;
             const hearWhole = () => unheardTakes.hear(mine);
-            const early = claimed ? await unheardTakes.hold(mine, claimed) : null;
+            const early = claimed ? await unheardTakes.keepBack(mine, claimed) : null;
             if (genRef.current !== gen) {
               // Its hearing had begun: kept with its words.
               if (claimed) void hearWhole().catch(() => {});

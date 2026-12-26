@@ -139,7 +139,7 @@ describe('a take that was not heard', () => {
     for (let i = 0; i < 6; i++) { await unheard.hear(unheard.add(clip('fine'))); await vi.advanceTimersByTimeAsync(15_000) }
     const lost = unheard.add(clip('lost'))
     let ahead!: (v: null) => void
-    const holding = unheard.hold(lost, new Promise<null>((resolve) => { ahead = resolve }))
+    const holding = unheard.keepBack(lost, new Promise<null>((resolve) => { ahead = resolve }))
     await vi.advanceTimersByTimeAsync(15_000)
     expect(deps.save).not.toHaveBeenCalled()
     ahead(null)
