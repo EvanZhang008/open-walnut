@@ -365,7 +365,7 @@ describe('a decision with an answer before it and news after it, each a message 
     await updateConfig({ experimental: { threads_ack_stays: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_choice_reads_box: true, threads_requests: true, threads_request_response: true } })
     setThreadsRequests(true); setRequestResponse(true)
   })
-  afterEach(() => { setThreadsRequests(false); forgetRequestResponse() })
+  afterEach(() => { setThreadsRequests(false); forgetRequestResponse(); setAnswerBeforeAsk(undefined) })
 
   for (const [how, words] of [['only asks', ASK], ['has words of its own', 'Canes are cheaper; spirals last longer.']] as const) for (const news of [false, true]) {
     it(`the ask ${how}${news ? ', news after it' : ''}: his pick answers it and reads nothing else, then and after a reload`, async () => {
@@ -398,6 +398,27 @@ describe('a decision with an answer before it and news after it, each a message 
       const m = back.messages.find((x) => x.id === M1)! as unknown as { readAt?: string; replies: ThreadReply[] }
       expect(m.readAt).toBeUndefined()
       expect(m.replies.filter((x) => x.acted && x.kind !== 'ask').map((x) => x.name)).toEqual([])
+    })
+  }
+
+  // A question can come inside an answer ("Two shops have it. My pick is the near one."): answered, by a click or in words of his own (threads_answer_before_ask), it asks him to read nothing of it again.
+  for (const [how, words] of [['his pick', 'Bamboo canes'], ['words of his own', 'Canes, and tie them loosely']] as const) {
+    it(`a question that came with the answer's words, answered by ${how}: those words are read, then, after a reload, and once the node asks the next one`, async () => {
+      setAnswerBeforeAsk(true)
+      const t = card('Canes are cheaper; spirals last longer.', true)
+      const its = t.messages[0]!.replies[1]! as { from: string; text: string }
+      its.from = 'answer'
+      await seed([t, other])
+      const says = (x: OrgThread) => status5Of(x as never, Date.now()).messages
+      expect(says(await read())['rp-0000000c4020']).toBe('decide')
+      const r = await choose(words)
+      expect([says(r.thread)['rp-0000000c4020'], says(r.thread)['rp-0000000c4030']], 'the news beside it is his to read still').toEqual(['acknowledged', 'read'])
+      closeThreadsDb()
+      expect(says(await read())['rp-0000000c4020']).toBe('acknowledged')
+      // The next question takes nothing of it back: with the switch off it stayed open, and its words came back unread here.
+      await store.patchThread(NODE, ID, { state: 'answered', reply: 'The canes are cut to length.' }, NODE_BY)
+      await store.patchThread(NODE, ID, { state: 'needs', reply: 'They stand by the shed. Once you say yes, they go in.', ask: 'Do they go in today?', options: [{ id: 'o-y', label: 'Today' }, { id: 'o-n', label: 'Later' }], user_kind: 'user_own', user_kind_why: 'It is his garden.' } as never, NODE_BY)
+      expect(says(await read())['rp-0000000c4020']).toBe('acknowledged')
     })
   }
 

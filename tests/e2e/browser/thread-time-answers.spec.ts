@@ -48,7 +48,8 @@ test.beforeAll(async ({ request }) => {
       replies: [{ ...said(`rp-0fe30000${i}1`, 'A1', 60, SHOPS), kind: 'ask', ask: 'Which shop for the soil?', askId: `ask-0fe30000${i}1`, options: ['The near shop', 'The big shop'] }] }], 60),
       reply: SHOPS, replyAt: ago(60), state: 'needs', needsAt: ago(60), askId: `ask-0fe30000${i}1`, ask: 'Which shop for the soil?', options: [{ id: 'o1', label: 'The near shop', recommended: true }, { id: 'o2', label: 'The big shop' }] },
   ]))
-  release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { ...TIME_SERVER_ON, threads_request_response: true })
+  // His words on a decision answer it, as in daily use: without that switch it stays open, and the next question gives its words back as his to read.
+  release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { ...TIME_SERVER_ON, threads_request_response: true, threads_answer_before_ask: true })
   await startNode(request, look.lead)
 })
 test.afterAll(async ({ request }) => { await release?.(request); await cleanLook(request, look) })
