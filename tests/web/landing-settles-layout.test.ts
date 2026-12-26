@@ -108,11 +108,14 @@ describe('a stack landing measures against the final layout', () => {
     // navigation branch before its first write. A path that returns leaves a gutter
     // change to the map's own hold.
     const restore = body.indexOf('if (!rec) return;\n      settle();');
-    // Between them: the page the capture took to the top before its rows changed, which measures
-    // and scrolls nothing here, so no gutter can move it.
+    // Between them: the page the capture took to the top before its rows changed. It settles too,
+    // before its one write, in the frame that shows it (a push that splits the chat narrows this box).
     const topped = body.indexOf('if (toppedFor.current === nav.to');
     const navigate = body.indexOf('toppedFor.current = null;\n    settle();');
-    expect(body.slice(topped, navigate), 'the page opened at the top is only slid').not.toMatch(/scrollTop|landPop\(|holdScroll\(/);
+    const opened = body.slice(topped, navigate);
+    expect(opened, 'the page opened at the top settles in its first frame, before it writes')
+      .toMatch(/beforePaint\(\(\) => \{[^}]*?\n\s*settle\(\);[\s\S]*?el\.scrollTop = 0;/);
+    expect(opened.match(/scrollTop = |landPop\(|holdScroll\(/g), 'and writes once').toHaveLength(1);
     expect(restore, 'the restore branch settles right after it finds its record').toBeGreaterThan(0);
     expect(navigate, 'the navigation branch settles before it writes').toBeGreaterThan(restore);
     const navStart = navigate + 'toppedFor.current = null;\n    settle();'.length;

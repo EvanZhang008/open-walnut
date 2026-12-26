@@ -14,6 +14,7 @@
  * Also: the push / pop slide on the SAME scroll box (no DOM copy), first entry
  * at the top, and the page's scroll remembered 300ms after scrolling stops.
  */
+import { beforePaint } from '@/utils/before-paint';
 import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject, type RefObject } from 'react';
 import type { SessionPinnedQuote } from '@/types/session';
 import type { ThreadStackApi } from '@/contexts/SessionThreadsContext';
@@ -297,11 +298,19 @@ export function useThreadLanding(args: UseThreadLandingArgs): void {
       return holdScroll(el, rec.scrollTop);
     }
     if (toppedFor.current === nav.to && nav.direction === 'push' && nav.firstEntry) {
-      // The capture took the box to its top already, before the rows changed: no gutter moves that,
-      // so there is nothing to measure here, and the frame lays the page out once (C38).
+      // The capture took the box to its top already, before the rows changed. What is left to
+      // measure is read in the frame that shows the page, which lays it out once (C38): the gutter
+      // of a box this push made narrower (Tree Mode's split), and the top again, where rows that
+      // came in the same commit took the box to its end.
       toppedFor.current = null;
       argsRef.current.isAtBottom.current = false;
       slide(el, 'push');
+      beforePaint(() => {
+        if (!el.isConnected || argsRef.current.stack.nav?.seq !== nav.seq) return;
+        settle();
+        if (el.scrollTop === 0) return;
+        el.scrollTop = 0;
+      });
       return;
     }
     toppedFor.current = null;

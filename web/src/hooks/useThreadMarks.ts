@@ -326,6 +326,9 @@ export function useThreadMarks(args: UseThreadMarksArgs): ThreadMarkTipStore {
   const watch = useRef<{ el: Element; mo: MutationObserver; touched: Node[]; changed: (() => void) | null; locate?: unknown; pieces?: unknown } | null>(null);
   useEffect(() => () => { watch.current?.mo.disconnect(); watch.current = null; }, []);
 
+  // Painted until this panel is another one or gone: the run of a change draws over them.
+  useEffect(() => () => setPanelMarks(panelKey, []), [panelKey]);
+
   // Derive + paint, and re-derive whenever the text under the ranges changes.
   const derivedOnce = useRef(false);
   useEffect(() => {
@@ -401,8 +404,8 @@ export function useThreadMarks(args: UseThreadMarksArgs): ThreadMarkTipStore {
     // (highlight-visibility.ts) computed them all inside the commit's task, a second time when
     // that commit's own re-render changed them again (2026-11-16, task 9bceb9f2: 330 ms of a
     // 1.0 s task on a 4x slower CPU). After the frame's own style pass the check reads them as is.
-    // Only the first: nothing is painted yet to go missing for a frame, while a later run (its
-    // cleanup just cleared the marks) derives before the next paint, so they never blink.
+    // Only the first: a later run derives before the next paint. What the run before it painted
+    // stands till then, so no mark blinks, also when a commit inside a frame leaves it one late.
     let raf = 0;
     let first: ReturnType<typeof setTimeout> | undefined;
     let takeBack: (() => void) | undefined;
@@ -416,8 +419,7 @@ export function useThreadMarks(args: UseThreadMarksArgs): ThreadMarkTipStore {
       takeBack?.();
       clearTimeout(first);
       if (raf) cancelAnimationFrame(raf);
-      setPanelMarks(panelKey, []);
-      // The bars stay: the next run's derive draws over them in place, and a layer left for good
+      // The marks and the bars stay: the next run's derive draws over them in place, and a layer left for good
       // is emptied by leaveLayer (the next paint, the switch-off branch above, or the unmount).
     };
   }, [enabled, containerRef, specs, renderNonce, panelKey, liveKeys, paintLive]);
