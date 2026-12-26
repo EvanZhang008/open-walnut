@@ -34,8 +34,6 @@
  */
 import { useMemo } from 'react';
 import { itsRequestOnly, partMessageIds, partWords, REPLY_PART_MAX } from '../../../../src/core/org/reply-part';
-import { replyEarlierOf } from '../../../../src/core/org/reply-earlier-of';
-import { replyKeyOf } from '../../../../src/core/org/thread-reply-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { LiveFor } from './card-stream';
 
@@ -124,10 +122,8 @@ export function liveRowsThread(t: OrgThread, live: Pick<LiveFor, 'at' | 'ends'>,
   if (on.size) return { t: { ...t, messages: t.messages.map((m) => (on.has(m.id) ? { ...m, answer } : m)) } };
   const next: OrgThread = { ...t, reply: FILL, replyIs: 'reply', replyAt: at };
   delete next.replyWhole; delete next.replyEarlier; delete next.replyKey;
-  // A stored description he has not read stays readable beside the words, as the store keeps it at the
-  // turn's end (reply-earlier-of.ts replyEarlierOf, the store's own rule, called), tied to this `reply`.
-  const earlier = replyEarlierOf(t as unknown as Parameters<typeof replyEarlierOf>[0], '');
-  if (earlier) { next.replyEarlier = earlier; next.replyKey = replyKeyOf(FILL); }
+  // The answer it had is a message of its own on the thread, its key with it (request-more-answers.ts), as the store files it:
+  // never a second copy as an earlier note under the new words (2026-12-26).
   return { t: next };
 }
 
