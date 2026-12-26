@@ -21,7 +21,7 @@ const PATH_THREAD = 'th-0ff500000000'
 const GATE_THREAD = 'th-0ffa00000000'
 /** A third, chosen with its number key. */
 const FENCE_THREAD = 'th-0ffb00000000'
-/** Two of it wait: the sweep goes from the one to the other. */
+/** Two of it wait: each is a stop of the sweep. */
 const LID_THREAD = 'th-0ffc00000000'
 /** Taller than the view, the oldest of all, one per walk: words to read by thread, a decision by conversation. */
 const LONG_WALKS = [['the side pane', 1440, 'thread', 'th-0ffd00000000'], ['a phone', 390, 'thread', 'th-0ffe00000000'], ['the side pane', 1440, 'conversation', 'th-0fff00000000']] as const
@@ -893,7 +893,7 @@ for (const [name, width, n] of [['the side pane', 1440, 22], ['a phone', 390, 10
   expect(Math.abs((await next.boundingBox())!.y - last), 'under words with no answer yet too').toBeLessThan(2)
 })
 
-test('a newer one of the thread he is on takes no focus; Enter does his, and the sweep then goes to the newer', async ({ page, request }) => {
+test('a newer one of the thread he is on takes no focus; Enter does his, and a jump to the thread then goes to the newer', async ({ page, request }) => {
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
   await openLead(page, look!.project, NEAR_TOP)
   await at(page, 'org-threads-view-time').click()
