@@ -199,7 +199,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     Fragment: card('a short word of his over a decision with the answers said after it (MessagesOver): one for each stored word of his, by time, never by an acknowledge'),
     LiveWhen: card('when a message was said, or that it is being written: by the message and the stream'),
     EachResponse: card('one message to him: by the stored reply'),
-    'org-request-response': card('the place of a reply nobody wrote yet'),
+    Awaited: card('the place of a reply nobody wrote yet, or "No reply of its own": by the server\'s word on what waits, never by an acknowledge'),
     'div.org-request-response': card('that the answer stands with another Request, under what he was told on the way: by where the reply is stored, never by an acknowledge'),
     'org-request-asks': card('the Request\'s title, in the agent\'s words: by the message\'s stored words'),
     'org-request-about': card('the Request\'s description under its title: by the message\'s stored words'),

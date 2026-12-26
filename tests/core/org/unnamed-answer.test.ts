@@ -1,0 +1,224 @@
+/**
+ * An answer that names none of his Requests (src/core/org/unnamed-answer.ts): while one Request of his waits it is its answer,
+ * however old that question is; while several wait it is the answer of none, and the write says which wait and how to name one.
+ * Through the store's own doors, on both backends; the running session: tests/e2e/unanswered-live.test.ts. Invented garden
+ * data in a temp home.
+ */
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-unnamed-answer'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
+import { byMessage, partAnswers } from '../../../src/core/org/reply-part-answers.js'
+import { fileThreadMessage, patchThread, readThreads, setThreadAnswers } from '../../../src/core/org/threads-store.js'
+import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
+import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+
+type Raw = Record<string, any>
+const N = 'bed-a', BY = `task:${N}` as const, ID = 'th-00000000000a', SID = '5e55104a-0000-4000-8000-0000000b0a01'
+const T0 = Date.parse('2026-12-01T08:00:00.000Z'), at = (min: number) => new Date(T0 + min * 60_000).toISOString()
+const dir = path.join(WALNUT_HOME, 'org', 'threads')
+const tm = (n: number) => `tm-${String(n).padStart(12, '0')}`, rp = (n: number) => `rp-${String(n).padStart(12, '0')}`
+const ALARM = tm(1), ROSES = tm(2)
+const WORDS = 'The neighbour hears the bell first, then the house at the corner.'
+
+afterAll(async () => { closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
+
+describe.each([['files', false], ['the database', true]] as const)('on %s', (_name, onDb) => {
+  const first = (n: number, min: number, asks: string): Raw => ({ id: tm(n), at: at(min), text: asks, asks, via: 'chat', req: n, round: String.fromCharCode(64 + n), answer: { text: `Answer ${n}.`, at: at(min + 1) },
+    replies: [{ name: `${String.fromCharCode(64 + n)}1`, id: rp(n), at: at(min + 1), filedAt: at(min + 1), kind: 'answer', text: `Answer ${n}.`, from: 'answer', placed: true, acted: { at: at(min + 2), how: 'ack' } }] })
+  beforeEach(async () => {
+    closeThreadsDb(); _resetThreadsBackendForTesting(false)
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(dir, { recursive: true })
+    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs()
+    await fsp.writeFile(path.join(dir, `${N}.json`), JSON.stringify({ version: 1, taskId: N, threads: [{ id: ID, title: 'Two beds', titled: true, state: 'answered', by: BY, tno: 1, createdAt: at(0), updatedAt: at(20), messages: [first(1, 1, 'Can the old alarm go off?'), first(2, 3, 'Did the roses freeze?')] }] }))
+    if (onDb) { _resetThreadsBackendForTesting(true); await readThreads(N) }
+  })
+  const thread = async (): Promise<Raw> => (await readThreads(N)).threads[0]!
+  const waits = async () => status5Of(await thread() as never, Date.now()).unanswered ?? []
+  /** Where each reply with these words stands: the message of his, and whether it answers none. */
+  const stands = async (words = WORDS) => (await thread()).messages.flatMap((m: Raw) => (m.replies ?? []).filter((r: Raw) => r.text === words).map((r: Raw) => [m.id, !!r.noAnswer]))
+  const ask = async (text: string, on: number) => (await fileThreadMessage(N, { text, at: new Date().toISOString(), via: 'follow-up', threadId: ID, re: tm(on), reReply: rp(on), sid: SID } as never)).message as Raw
+  const update = async (patch: Raw) => { const told: string[] = []; await patchThread(N, ID, patch as never, BY, { sid: SID, host: '__local__' }, { author: true, gapOut: told }); return told }
+  const line = async (reqs: number[], text = WORDS) => { const saidOut: Raw[] = []; await patchThread(N, ID, { state: 'answered', reply: text, reply_is: 'reply' } as never, BY, { sid: SID, host: '__local__' }, { author: true, line: true, said: [{ thread: ID, kind: 'answer', ...(reqs.length ? { reqs } : { answeredNone: true }) }], saidOut: saidOut as never }); return saidOut.map((x) => x.text) }
+
+  it.each([['done', { state: 'answered', done: true }], ['with no state', {}], ['done in a word', { state: 'answered', done: true, reply: 'Yes.' }]])('one waits, asked before the newest answer: a thread_update %s is its answer', async (_how, patch) => {
+    const bell = await ask('and who hears the bell', 1), tulips = await ask('and the tulips', 2)
+    await setThreadAnswers(N, new Map([[tulips.id, { text: 'The tulips are fine too.', at: new Date().toISOString(), sid: SID }]]) as never)
+    await patchThread(N, ID, { state: 'answered' } as never, BY)
+    expect(await waits()).toEqual([bell.id])
+    const words = (patch as Raw).reply ?? WORDS
+    expect(await update({ reply: words, ...patch })).toEqual([])
+    expect(await waits()).toEqual([])
+    expect(await stands(words)).toEqual([[bell.id, false]])
+  })
+
+  it('several wait: a thread_update answers none, stands once on the card, and the write says which wait and how to name one', async () => {
+    const bell = await ask('and who hears the bell', 1), tulips = await ask('and the tulips', 2)
+    const told = await update({ reply: WORDS, state: 'answered', done: true })
+    expect(await waits()).toEqual([bell.id, tulips.id])
+    expect(await stands()).toEqual([[tulips.id, true]])
+    const [b, t] = (await thread()).messages.slice(-2).map((m: Raw) => m.req)
+    expect(told).toEqual([`${ID}: #${b}, #${t} wait for an answer; these words name none, so they answer none. If they answer any, say them on a card line that names each: continues="#N #M".`])
+    expect(Buffer.byteLength(told[0]!)).toBeLessThanOrEqual(180)
+    // The same again changes nothing.
+    await update({ reply: WORDS, state: 'answered', done: true })
+    expect([await waits(), await stands()]).toEqual([[bell.id, tulips.id], [[tulips.id, true]]])
+    // Named on its line, those very words are that one's answer, and still one message; the last one waits alone then.
+    expect(await line([b])).toEqual([])
+    expect([await waits(), await stands()]).toEqual([[tulips.id], [[bell.id, false]]])
+    expect(await update({ reply: 'The tulips are up.', state: 'answered', done: true })).toEqual([])
+    expect(await waits()).toEqual([])
+  })
+
+  it('two questions in one Request are one that waits: one answer is both\'s', async () => {
+    const bell = await ask('and who hears the bell', 1), night = await ask('also at night', 1)
+    expect(await waits()).toEqual([bell.id, night.id])
+    await update({ reply: WORDS, state: 'answered', done: true })
+    expect(await waits()).toEqual([])
+    expect(await stands()).toEqual([[night.id, false]])
+  })
+
+  it('a line whose turn answered none of his and names none goes by the same rule', async () => {
+    const bell = await ask('and who hears the bell', 1), tulips = await ask('and the tulips', 2)
+    expect(await line([])).toEqual([expect.stringContaining('they answer none')])
+    expect(await waits()).toEqual([bell.id, tulips.id])
+  })
+
+  /** The next write is of a later time than what stands. */
+  const later = async () => { const t = Date.now(); await vi.waitFor(() => { if (Date.now() <= t) throw new Error('the same time still') }, { interval: 1 }) }
+  /** A turn's end as reply-card.ts writes it: the line, then its words as the answers of his messages `after`. */
+  const turnEnd = async (after: string, reqs: number[] = [], text = WORDS) => {
+    const began = new Date().toISOString(), src = { sid: SID, host: '__local__' }, saidOut: Raw[] = [], said = [{ thread: ID, kind: 'answer', ...(reqs.length ? { reqs } : {}) }] as never
+    await patchThread(N, ID, { state: 'answered', reply: text, reply_is: 'reply' } as never, BY, src, { author: true, line: true, said, saidOut: saidOut as never })
+    const parts = partAnswers(await readThreads(N), [{ thread: ID, part: text, state: 'answered', ...(reqs.length ? { continues: reqs } : {}) } as never], () => true, { after, upTo: began }, began)
+    if (parts.length) await setThreadAnswers(N, byMessage(parts, src as never), { said, saidOut: saidOut as never, asked: { sid: SID, began, since: began, replies: new Map() } })
+    return saidOut.map((x) => x.text)
+  }
+  /** Two Requests wait: the bell first, then the tulips. `t`: a time between them. */
+  const two = async () => {
+    const start = at(30), bell = await ask('and who hears the bell', 1), t = new Date().toISOString()
+    await later()
+    const tulips = await ask('and the tulips', 2), [b, u] = (await thread()).messages.slice(-2).map((m: Raw) => m.req) as [number, number]
+    return { bell: bell.id, tulips: tulips.id, b, u, t, start }
+  }
+  const slots = async () => (await thread()).messages.slice(-2).map((m: Raw) => m.answer?.text)
+
+  it('a line in the newer question\'s turn that names the older one answers that one alone, and is told the newer waits', async () => {
+    const q = await two()
+    expect(await turnEnd(q.t, [q.b])).toEqual([expect.stringContaining(`these words went to #${q.b}; #${q.u} waits`)])
+    expect([await waits(), await stands(), await slots()]).toEqual([[q.tulips], [[q.bell, false]], [WORDS, undefined]])
+  })
+
+  it('a plain line answers the newest of the turn, and is told once that the other waits', async () => {
+    const q = await two()
+    const told = await turnEnd(q.start)
+    expect(told).toEqual([`${ID}: these words went to #${q.u}; #${q.b} waits for an answer. If they answer it too, or instead, say them on a card line that names each: continues="#N #M".`])
+    expect(Buffer.byteLength(told[0]!)).toBeLessThanOrEqual(190)
+    expect([await waits(), await stands()]).toEqual([[q.bell], [[q.tulips, false]]])
+    // Another answer on it later says it no second time.
+    expect(await turnEnd(new Date().toISOString(), [q.u], 'The red tulips opened first, the white ones a day after them.')).toEqual([])
+    expect(await waits()).toEqual([q.bell])
+  })
+
+  it.each([['both', true], ['the other one instead', false]])('told so, the agent says those words again for %s', async (_how, both) => {
+    const q = await two()
+    await turnEnd(q.start)
+    await later()
+    const told = await turnEnd(new Date().toISOString(), both ? [q.b, q.u] : [q.b])
+    expect([await waits(), (await stands()).length]).toEqual([both ? [] : [q.tulips], 1])
+    expect((await stands())[0]).toEqual([both ? q.tulips : q.bell, false])
+    if (!both) expect(await slots()).toEqual([WORDS, undefined])
+    // What it was told of, it named: nothing more is said of the one it left.
+    if (both) expect(told).toEqual([])
+  })
+
+  it('told by its thread_update, the agent names one at the turn\'s end, and hears nothing more of the other', async () => {
+    const q = await two()
+    expect(await update({ reply: WORDS, state: 'answered' })).toHaveLength(1)
+    await later()
+    expect(await turnEnd(q.t, [q.b])).toEqual([])
+    expect([await waits(), await stands()]).toEqual([[q.tulips], [[q.bell, false]]])
+  })
+
+  it('a question out with a task is left out while another waits: a thread_update answers that other one', async () => {
+    const bell = await ask('and who hears the bell', 1)
+    await setThreadAnswers(N, new Map([[bell.id, { text: 'Handed to the bell task.', at: new Date().toISOString(), part: true, interim: true, handedTo: ['bell-1'], handedAsks: ['rq-1'], sid: SID }]]) as never, { said: [{ thread: ID, kind: 'update', told: true }] })
+    const tulips = await ask('and the tulips', 2)
+    expect(await waits()).toEqual([bell.id, tulips.id])
+    expect(await update({ reply: WORDS, state: 'answered' })).toEqual([])
+    expect([await waits(), await stands()]).toEqual([[bell.id], [[tulips.id, false]]])
+  })
+
+  const ASKS = { state: 'needs', reply: 'The bell can be brass or steel, and both are loud.', ask: 'Brass or steel?', options: ['Brass', 'Steel'], recommend: 'Brass', user_kind: 'user_own', user_kind_why: 'He asked to choose the bell himself.' }
+  /** The decision put to him: the message of his it stands under, whether it answers none, and the other Requests it names. */
+  const asked = async () => (await thread()).messages.flatMap((m: Raw) => (m.replies ?? []).filter((r: Raw) => r.kind === 'ask' && !r.acted).map((r: Raw) => [m.id, !!r.noAnswer, r.for ?? []]))
+  /** The same as a card line of a later turn, which answered no message of his. */
+  const askLine = async (reqs: number[] = []) => { const saidOut: Raw[] = []; await patchThread(N, ID, { ...ASKS, reply_is: 'reply' } as never, BY, { sid: SID, host: '__local__' }, { author: true, line: true, said: [{ thread: ID, kind: 'ask', answeredNone: true, ...(reqs.length ? { reqs } : {}) }], saidOut: saidOut as never }); return saidOut.map((x) => x.text) }
+  const word = async () => status5Of(await thread() as never, Date.now()).thread
+
+  it.each([['a thread_update', () => update(ASKS)], ['a line of a later turn', () => askLine()]])('one waits, asked before the newest answer: a decision asked by %s is its reply', async (_how, put) => {
+    const bell = await ask('and who hears the bell', 1), tulips = await ask('and the tulips', 2)
+    await setThreadAnswers(N, new Map([[tulips.id, { text: 'The tulips are fine too.', at: new Date().toISOString(), sid: SID }]]) as never)
+    await patchThread(N, ID, { state: 'answered' } as never, BY)
+    expect(await waits()).toEqual([bell.id])
+    expect(await put()).toEqual([])
+    expect([await waits(), await asked(), await word()]).toEqual([[], [[bell.id, false, []]], 'decide'])
+  })
+
+  it.each([['a thread_update', () => update(ASKS)], ['a line of a later turn', () => askLine()]])('several wait: a decision asked by %s that names none answers none, is told so as any words are, and goes to those a line names', async (_how, put) => {
+    const q = await two()
+    expect(await put()).toEqual([`${ID}: #${q.b}, #${q.u} wait for an answer; these words name none, so they answer none. If they answer any, say them on a card line that names each: continues="#N #M".`])
+    expect([await waits(), await asked(), await word()]).toEqual([[q.bell, q.tulips], [[q.tulips, true, []]], 'decide'])
+    expect(await askLine([q.b])).toEqual([])
+    expect([await waits(), await asked(), await word()]).toEqual([[q.tulips], [[q.bell, false, []]], 'decide'])
+    expect(await askLine([q.b, q.u])).toEqual([])
+    expect([await waits(), await asked()]).toEqual([[], [[q.tulips, false, [q.b]]]])
+  })
+
+  it('the very same decision sent again after he asked another question is not filed twice, and the write says which waits', async () => {
+    await ask('and the tulips', 2)
+    await update(ASKS)
+    const bell = await ask('and who hears the bell', 1), b = (await thread()).messages.at(-1).req
+    expect(await update(ASKS)).toEqual([expect.stringContaining(`were there already and are not filed again; #${b} waits`)])
+    expect([await waits(), (await asked()).length]).toEqual([[bell.id], 1])
+  })
+
+  it('a line that asks a decision and names the older question at once is that one\'s reply', async () => {
+    const q = await two()
+    expect(await askLine([q.b])).toEqual([expect.stringContaining(`these words went to #${q.b}; #${q.u} waits`)])
+    expect([await waits(), await asked()]).toEqual([[q.tulips], [[q.bell, false, []]]])
+  })
+
+  it('the very words of an answer sent again while another question waits: told so with no name, filed for the one a line names', async () => {
+    const tulips = await ask('and the tulips', 2)
+    await update({ reply: WORDS, state: 'answered' })
+    const bell = await ask('and who hears the bell', 1), b = (await thread()).messages.at(-1).req
+    expect(await update({ reply: WORDS, state: 'answered' })).toEqual([`${ID}: these words were there already and are not filed again; #${b} waits for an answer. If they answer it, say them on a card line that names each: continues="#N #M".`])
+    expect([await waits(), await stands()]).toEqual([[bell.id], [[tulips.id, false]]])
+    expect(await line([b])).toEqual([])
+    expect([await waits(), await stands()]).toEqual([[], [[tulips.id, false], [bell.id, false]]])
+  })
+
+  it('a line of his in no box, then his Reply in an older Request, answered: the line waits on', async () => {
+    const bulbs = (await fileThreadMessage(N, { text: 'where do the bulbs go this year', at: new Date().toISOString(), via: 'chat', threadId: ID, sid: SID } as never)).message as Raw
+    const bell = await ask('and who hears the bell', 1)
+    await setThreadAnswers(N, new Map([[bell.id, { text: WORDS, at: new Date().toISOString(), sid: SID }]]) as never)
+    await patchThread(N, ID, { state: 'answered' } as never, BY)
+    expect(await waits()).toEqual([bulbs.id])
+  })
+
+  it('a card that cannot close for one of several says how to answer that one', async () => {
+    const bell = await ask('and who hears the bell', 1); await ask('and the tulips', 2)
+    await patchThread(N, ID, { state: 'answered' } as never, BY)
+    const no = (await thread()).messages.find((m: Raw) => m.id === bell.id).req
+    await expect(patchThread(N, ID, { close: 'acked', close_why: 'It is over.' } as never, BY, { sid: SID, host: '__local__' }, { author: true })).rejects.toThrow(`Answer it: on your card line, continues="#${no}"`)
+  })
+})

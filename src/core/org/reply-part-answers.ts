@@ -55,7 +55,7 @@ import { actMarked, threadIdNow, type OrgThread, type ThreadAnswer, type ThreadM
 import { waitsForAnswer } from './thread-answer-facts.js';
 import { continuedMessageIds } from './thread-requests-said.js';
 import { beforeOwnReply, earlierTurnAnswer, type TurnOwn } from './thread-answer-write.js';
-import { endsMatter, heldFills, owedBefore, partMessageIds, REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
+import { endsMatter, heldFills, itsRequestOnly, owedBefore, partMessageIds, REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
 import { asksOwnAnswer, fullAnswer, lastFullAt, owedPlain } from './thread-answer-earlier.js';
 import { closesNow } from './reply-card-decision.js';
 import { joined, turnPieces, type TurnLine, type TurnPiece } from './turn-words.js';
@@ -259,7 +259,9 @@ export function partAnswers(
       const kept = words.slice(0, cutEnd(words, REPLY_PART_MAX));
       // Never under a message an earlier turn answered (its own end, or the chat's read between
       // turns): that answer stays, and these words are the card's own (thread-answer-write.ts earlierTurnAnswer).
-      const ids = all.filter((id) => !earlierTurnAnswer(t.messages.find((m) => m.id === id)?.answer, own, again));
+      // And only those of the Request these words answer (reply-part.ts itsRequestOnly), with what an earlier read of this turn filed.
+      const its = itsRequestOnly(t, all, { own: (id) => his.some((m) => m.id === id), named: (id) => named.has(id), also: (id) => !!also?.(t.messages.find((m) => m.id === id)!) });
+      const ids = its.filter((id) => !earlierTurnAnswer(t.messages.find((m) => m.id === id)?.answer, own, again));
       if (!ids.length) { skips?.push({ thread: t.id, messages: all, why: 'earlier_turn_answer' }); continue; }
       filed.set(s, ids);
       // Message by message (review handed-merge r1, F1): only a message the line's words are a hand-off's row for gets

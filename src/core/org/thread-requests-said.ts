@@ -19,7 +19,7 @@
  * is the newest of its chain), else the node's newest answer or news there. Never a decision (changed
  * with decision="same|new"), the first post that opened the request (a trigger's or a mail's), or a
  * request with nothing to replace. A request another node numbered is corrected as any other (2026-12-21).
- * A needs line takes no continues: its decision stays under his newest request.
+ * A needs line's continues is taken as any other: its decision is the reply to the requests it names (2026-12-26).
  * A thread closed before the write, or moved away, takes no place at all.
  * Pure.
  */
@@ -29,14 +29,15 @@ import { Edit } from './thread-requests-edit.js';
 import type { SaidLine } from './reply-said.js';
 
 /** Why a line's place was not applied. */
-export type SaidRefusalCode = 'closed' | 'moved' | 'unknown' | 'elsewhere' | 'branched' | 'noreply' | 'decision' | 'opener' | 'nothing' | 'needs' | 'own' | 'apart';
+export type SaidRefusalCode = 'closed' | 'moved' | 'unknown' | 'elsewhere' | 'branched' | 'noreply' | 'decision' | 'opener' | 'nothing' | 'own' | 'apart' | 'which';
 
 /**
  * One attribute of a line that was not applied, and the words the session is told at the turn's end
  * (`text`): the attribute as the line wrote it, and the corrected place (the thread's numbers, or where
- * the request is now). `same`, `follows`, `request`: request-words-write.ts.
+ * the request is now). `same`, `follows`, `request`: request-words-write.ts. `answers`: the words named none of his
+ * Requests while several waited (unnamed-answer.ts), on a line and on a thread_update alike.
  */
-export interface SaidRefusal { thread: string; what: 'continues' | 'replaces' | 'same' | 'follows' | 'request'; code: SaidRefusalCode; text: string }
+export interface SaidRefusal { thread: string; what: 'continues' | 'replaces' | 'same' | 'follows' | 'request' | 'answers'; code: SaidRefusalCode; text: string }
 
 /** Where the words a line's write put on its thread are filed: under `key`, naming `for`, correcting `replaces`. */
 export interface SaidPlace { key: string; for?: number[]; replaces?: string }
@@ -63,7 +64,7 @@ function label(key: string): string {
 }
 
 /** The attributes that place a reply. */
-type Place = Exclude<SaidRefusal['what'], 'same' | 'follows' | 'request'>;
+type Place = Exclude<SaidRefusal['what'], 'same' | 'follows' | 'request' | 'answers'>;
 
 /** The line's attribute as it was written. */
 function written(s: SaidLine, what: Place): string {
@@ -176,11 +177,7 @@ export function validateSaid(e: Edit, said: SaidLine, before: OrgThread | undefi
   const refused: Array<{ what: Place; code: SaidRefusalCode; why: string }> = [];
   // continues: every number on this thread, or the whole attribute is dropped.
   let cont: string[] | null = null;
-  // A decision stays under his newest request (thread-requests-replies.ts): a needs line's continues
-  // would be dropped unseen, so it is refused and told, as any other place (review 3b L3, 3d M3).
-  if (said.reqs?.length && said.kind === 'ask') {
-    refused.push({ what: 'continues', code: 'needs', why: 'a decision stays under his newest request, so a needs line names no earlier one' });
-  } else if (said.reqs?.length) {
+  if (said.reqs?.length) {
     const keys = said.reqs.map((n) => ({ n, key: keyOf(e, n) }));
     const miss = keys.find((x) => !x.key);
     if (miss) refused.push({ what: 'continues', ...notHere(e, miss.n, homes) }); else cont = keys.map((x) => x.key!);

@@ -162,6 +162,11 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    * all. `act` is not it: that one also lets the thread close by itself. Additive: an older release keeps it unread.
    */
   asksNothing?: true;
+  /**
+   * Only an answer in its own Request stands for it (request-groups.ts answerStands): written on every message of his filed
+   * while threads_request_response is on, so one stored before that rule reads as it did. An older release keeps it unread.
+   */
+  ownAnswer?: true;
 }
 
 /**

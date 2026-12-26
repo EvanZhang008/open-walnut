@@ -418,3 +418,22 @@ describe('every message of a card has a status (2026-12-25, the user: "should ev
     expect(eachOf(served(t), box, { text: NEW, at: at(-10) } as never).status).toBeUndefined()
   })
 })
+
+describe('a question nobody answered, By conversation', () => {
+  it('waits for its reply when the agent answered what he asked later in another Request', () => {
+    const min = (n: number) => new Date(NOW - n * 60_000).toISOString()
+    const answered = (n: number, ago: number, asks: string) => ({ id: `tm-0000000bed0${n}`, at: min(ago), text: asks, asks, via: 'chat', readsNothing: true, req: n, round: 'A', readAt: min(ago - 2), answer: { text: `Answer ${n}.`, at: min(ago - 1), part: true },
+      replies: [{ id: `rp-0000000bed0${n}`, name: `A${n}`, at: min(ago - 1), filedAt: min(ago - 1), kind: 'answer', text: `Answer ${n}.`, from: 'answer', placed: true, acted: { how: 'ack', at: min(ago - 2) } }] })
+    const words = 'It is two feet deep, with clay below.'
+    const items = inTime({
+      id: 'th-0000000bed01', title: 'Two beds', titled: true, state: 'answered', createdAt: min(90), updatedAt: min(5), reply: words, replyAt: min(5), messages: [
+        answered(1, 80, 'Does the far bed get sun?'), answered(2, 60, 'Does the near bed drain?'),
+        { id: 'tm-far', at: min(20), ownAnswer: true, text: 'how wide is it', via: 'follow-up', re: 'tm-0000000bed01', sameAs: 'tm-0000000bed01', readsNothing: true, req: 3, round: 'C', result_since: true }, // as the server marks one the agent wrote past (still-waits.ts)
+        { id: 'tm-near', at: min(15), ownAnswer: true, text: 'how deep is it', via: 'follow-up', re: 'tm-0000000bed02', sameAs: 'tm-0000000bed02', readsNothing: true, req: 4, round: 'D', answer: { text: words, at: min(5), part: true },
+          replies: [{ id: 'rp-0000000bed04', name: 'D1', at: min(5), filedAt: min(5), kind: 'answer', text: words, from: 'answer', placed: true }] },
+      ],
+    } as never)
+    const far = items.find((c) => c.b?.messages.some((m) => m.id === 'tm-far'))!
+    expect([far.b!.text, far.b!.waits, far.read]).toEqual([undefined, undefined, false])
+  })
+})

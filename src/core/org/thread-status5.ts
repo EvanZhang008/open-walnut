@@ -31,6 +31,7 @@ import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import { statusReads } from './reads-nothing.js';
 import { fillsRoom } from './thread-answer-max.js';
+import { answerStands } from './request-groups.js';
 import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { standsIn } from './thread-text-stands.js';
 import { hisOpener, keptReading, setHisByActs, snoozedNow, summaryUnread } from './thread-view.js';
@@ -171,10 +172,10 @@ type RequestView = ReturnType<typeof requestsOf>[number];
 /** What the node's messages answer of his besides the request each is stored under (`also`: his messages by the reply), those he is through with (`heard`), and those with a task that has not answered yet (`others`). */
 interface Covered { also: ReadonlyMap<ThreadReply, readonly string[]>; heard: ReadonlySet<string>; others: ReadonlySet<string> }
 /** Every reply under a message of his that may answer one of his, with when that message was sent. A request read from a thread before numbers has its replies on no message. Pure. */
-export function repliesUnderHis(t: Status5Thread, requests: readonly RequestView[]): Array<{ r: ThreadReply; asked: string }> {
+export function repliesUnderHis(t: Status5Thread, requests: readonly RequestView[]): Array<{ r: ThreadReply; asked: string; under: string }> {
   const under = [
-    ...t.messages.flatMap((m) => validReplies((m as { replies?: unknown }).replies).map((r) => ({ r, asked: m.at }))),
-    ...requests.filter((v) => v.derived && v.messageIds.length).flatMap((v) => { const last = v.messageIds[v.messageIds.length - 1], asked = t.messages.find((m) => m.id === last)?.at ?? v.at; return v.replies.map((r) => ({ r, asked })); }),
+    ...t.messages.flatMap((m) => validReplies((m as { replies?: unknown }).replies).map((r) => ({ r, asked: m.at, under: m.id }))),
+    ...requests.filter((v) => v.derived && v.messageIds.length).flatMap((v) => { const last = v.messageIds[v.messageIds.length - 1]!, asked = t.messages.find((m) => m.id === last)?.at ?? v.at; return v.replies.map((r) => ({ r, asked, under: last })); }),
   ];
   return under.filter(({ r }) => !r.noAnswer);
 }
@@ -186,9 +187,12 @@ export function repliesUnderHis(t: Status5Thread, requests: readonly RequestView
  * - the node handed the thread back (answered, or pending since) and its first full answer after those words, to a
  *   message he sent no earlier, stands for this one too. A question it asks him hands it back too (2026-12-25: six
  *   messages it had gone on from read as open for days beside its question); the question that waits on him is itself no
- *   such answer: it stands for no older message. While it is still at work one "on it" answers nothing.
+ *   such answer: it stands for no older message. While it is still at work one "on it" answers nothing. Where the card
+ *   draws his questions as Requests (threads_request_response), only an answer in the same Request stands for it
+ *   (request-groups.ts answerStands; 2026-12-26: a question lost its "No reply yet" by an answer in another Request, and nobody had answered it).
  * - the words that held it were replaced by the result of the hand-off they came from (holdReplaced), or the thread's summary
- *   answers it and no reply records that summary (an older writer's: summaryAnswers).
+ *   answers it and no reply records that summary (an older writer's: summaryAnswers); never a question that needs an answer
+ *   of its own Request: every summary written since is a reply, and says so where it answers none (unnamed-answer.ts).
  * None of it holds for one handed to a task whose result has not come: it waits, whatever he pressed or was answered
  * after it, until that task is done or an answer comes to it (2026-12-26: the node answered his next message and closed
  * the card, and the result came to a card he no longer sees).
@@ -206,6 +210,7 @@ function coveredIn(t: Status5Thread, requests: readonly RequestView[], onItsWay:
   }
   const back = t.state === 'answered' || t.state === 'pending' || t.state === 'needs';
   const fullAnswers = (back ? repliesUnderHis(t, requests) : []).filter(({ r }) => r.kind === 'answer' || (carriesWords(r) && (t.state !== 'needs' || !!r.acted))).sort((a, b) => a.r.at.localeCompare(b.r.at));
+  const stands = answerStands(t);
   const under = (r: ThreadReply, id: string) => also.set(r, [...(also.get(r) ?? []), id]);
   let unrecorded: boolean | undefined;
   const alone = () => (unrecorded ??= summaryUnsaid(t, requests, true));
@@ -224,9 +229,9 @@ function coveredIn(t: Status5Thread, requests: readonly RequestView[], onItsWay:
       const last = said.reduce((a, r) => (r.at > a ? r.at : a), '');
       if (said.some((r) => hisOwnAct(r.acted?.how) && r.acted!.at >= last)) { heard.add(id); return; }
       const since = [last || reachedAt(m as { at: string; arrivedAt?: string }), hand?.settledAt ?? ''].sort().pop()!;
-      const answer = fullAnswers.find((x) => x.asked >= m.at && x.r.at > since);
+      const answer = fullAnswers.find((x) => x.asked >= m.at && x.r.at > since && stands(x.under, id));
       if (answer) under(answer.r, id);
-      else if (holdReplaced(t as never, m as never) || (alone() && summaryAnswers(t as never, m as never))) heard.add(id);
+      else if (holdReplaced(t as never, m as never) || (!stands.own(id) && alone() && summaryAnswers(t as never, m as never))) heard.add(id);
     });
   }
   return { also, heard, others };
@@ -419,7 +424,7 @@ const OWN_ITEMS = { of: (t: Status5Thread): readonly StatusItem[] => statusItems
 const boxesOf = (is: (x: Served5) => boolean | undefined) => ({ of: (t: Status5Thread): readonly string[] => [...new Set(statusItemsOf(t).flatMap((x) => (is(x) ? x.boxes ?? [] : [])))], kept: new WeakMap<object, { switches: string; out: readonly string[] }>() });
 const OWED = boxesOf((x) => x.owed), WITH_OTHERS = boxesOf((x) => x.withOthers);
 /** Of unansweredOf, those handed to a task whose result has not come. Pure. */
-const withOthers = (t: Status5Thread): readonly string[] => keptReading(t, WITH_OTHERS);
+export const withOthers = (t: Status5Thread): readonly string[] => keptReading(t, WITH_OTHERS);
 /**
  * THE judge of what he still waits for an answer to: his messages on `t` that nobody answered (coveredIn), by id, oldest first.
  * What the card says (Status5.unanswered), what an agent's read counts and what a close is refused for are this one list
@@ -450,25 +455,26 @@ export function status5Of(t: Status5Thread, now: number, children: readonly Thre
   const messages: Record<string, MessageStatus5> = {};
   const pointer = isPointer(t);
   let s: ThreadStatus5 = pointer ? 'done' : nodeStands(t, work);
-  const drawnAs: Record<string, Drawn5> = {}, waits = new Set<string>();
+  const drawnAs: Record<string, Drawn5> = {}, waits = new Set<string>(), told = new Set<string>();
   const over: Record<string, AskEnd> = {};
   const items = pointer ? [] : statusItemsOf(t).map((x) => ({ ...x, m: messageStatus(x.item, now) }));
   // Where a box he waits on stands: with the node, or with whom it handed the thread to; on a closed thread nothing is waited on.
   const waitsOn: Drawn5 = s === 'wip' ? 'works' : s === 'wait' ? s : 'acknowledged';
-  for (const { key, post, boxes: drawn, elsewhere, owed, onItsWay, withOthers, m, ended } of items) {
+  for (const { key, post, boxes: drawn, elsewhere, owed, onItsWay, withOthers, m, ended, reply } of items) {
     for (const k of [key, post]) if (k) messages[k] = m;
     if (ended && m === 'acknowledged') { for (const k of [key, post]) if (k) over[k] = ended; if (drawn?.includes(OPENER_KEY)) over[OPENER_KEY] ??= ended; }
     // A message still on its way is work to come, whatever the node said before it.
     const says: Drawn5 = owed ? (t.closed ? waitsOn : onItsWay ? 'works' : withOthers ? 'wait' : waitsOn) : m;
-    for (const b of drawn ?? []) { drawnAs[b] = boxWith(drawnAs[b], elsewhere?.includes(b) ? 'acknowledged' : says); if (owed && !t.closed) waits.add(b); }
+    for (const b of drawn ?? []) { drawnAs[b] = boxWith(drawnAs[b], elsewhere?.includes(b) ? 'acknowledged' : says); if (owed && !t.closed) waits.add(b); if ((m === 'read' || m === 'decide') && !reply?.r.noAnswer) told.add(b); }
   }
   s = withAll(t, s, items.map((x) => x.m), now, children);
   // A message of his that opened no request (an ok, a choice) asks for nothing.
   if (!pointer) for (const m of t.messages) drawnAs[m.id] ??= 'acknowledged';
   const boxes = Object.fromEntries(Object.entries(drawnAs).filter(([, x]) => x !== 'works')) as Record<string, BoxStatus5>;
   if (over[OPENER_KEY] && boxes[OPENER_KEY] !== 'acknowledged') delete over[OPENER_KEY];
-  // One whose box says a word of the node's has that word for its answer.
-  const unanswered = [...waits].filter((b) => boxes[b] !== 'read' && boxes[b] !== 'decide');
+  // One whose box says a word of the node's has that word for its answer; words that say they answer none are none, for a question that needs its own.
+  const { own } = answerStands(t);
+  const unanswered = [...waits].filter((b) => (boxes[b] !== 'read' && boxes[b] !== 'decide') || (own(b) && !told.has(b)));
   return { thread: s, messages, boxes, ...(Object.keys(over).length ? { ended: over } : {}), ...(unanswered.length ? { unanswered } : {}) };
 }
 

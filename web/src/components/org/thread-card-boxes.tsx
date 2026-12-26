@@ -107,7 +107,7 @@ import { headOfBox, inAskedOrder, looseHead, requestHeads, runOfBox, runsOf, run
 import { useExperimental } from '@/hooks/useExperimental';
 import { useThreadCompact } from './useThreadCompact';
 import { ConversationWord, ConversationWordKept, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
-import { STATUS_LOOK, boxSnoozeOf, boxSnoozeSoon, cardBoxStatus, doneBox, greyBox, onMessage, quietBox, restsBox } from './conversation-status';
+import { STATUS_LOOK, boxSnoozeOf, boxSnoozeSoon, cardBoxStatus, doneBox, greyBox, needsHimBy, onMessage, quietBox, restsBox } from './conversation-status';
 import { besideDecided } from './beside-decided';
 import { asksOf, isPast, besidePictures, placeDecided, type Decided, type LastDrawn, type Placed } from './thread-decided';
 import { STAY_GREYED } from '@/utils/stay-live';
@@ -516,9 +516,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // One his press greyed in this visit is drawn as at the press, key and all: he is done with it all the same, once no other
   // answer in it is his to read (2026-12-25: "Acknowledged" stood at the name of a Request with two unread).
   const pressed = (b: Box): boolean => inPlace && !!b.ack && !!stayGreys && acksOf(b).every(stayGreys) && !holdsUnread(t, b, stayGreys);
-  // By its own messages alone: a decision asked in the Request has a box of its own, which says it needs him, and the Request he is
-  // through with folds beside it as any other (2026-12-26: it said "Needs you" over nothing but handled messages, all of them open).
-  // One with no box of its own is a message of the Request, which then needs him by its own words (request-decided.ts withQuestionAtHome).
+  // By the one status of its messages: one whose decision waits, in a box of its own or not, needs him and is in no fold (conversation-status.ts servedBoxStatus).
   const quiet = (b: Box, earlier: boolean): boolean => (conv ? quietBox(conv, boxes, b, earlier) || pressed(b) || (inPlace && restsBox(conv, boxes, b, earlier)) : earlier);
   const drawnQuiet = (b: Box): boolean => !!first?.lines.has(b.key);
   const throughWith = ({ b, earlier }: Line): boolean => (conv ? doneBox(conv, boxes, b, earlier) : earlier);
@@ -545,7 +543,9 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const readRuns = () => { runs = new Map(heads ? runsOf([...drawn.map((b) => ({ b, earlier: false })), ...before.map((b) => ({ b, earlier: true }))], runKey).map((run) => [runKey(run[0]!.b), run]) : []); };
   const mates = (b: Box): Line[] => runs.get(runKey(b)) ?? [];
   const request = (run: Line[]) => {
-    const { b, earlier } = [...run].reverse().find((x) => !x.earlier && !!x.b.ack) ?? run[run.length - 1]!;
+    const back = [...run].reverse();
+    // The one that asks something of him says the Request's word, the newest with a key first.
+    const { b, earlier } = back.find((x) => !x.earlier && !!x.b.ack) ?? back.find((x) => { const s = conv && cardBoxStatus(conv, boxes, x.b, { earlier: x.earlier, below }); return !!s && needsHimBy(s.status); }) ?? back[0]!;
     const status = wordOf(b, earlier);
     const done = inPlace && run.every((x) => quiet(x.b, x.earlier)), rests = done && run.every((x) => drawnQuiet(x.b));
     // One card, so grey only when he has done his part on every message in it (greyBox).

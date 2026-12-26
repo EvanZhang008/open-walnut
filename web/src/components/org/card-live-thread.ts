@@ -33,7 +33,7 @@
  * holds (afterAll), so its row is the newest, as the stored one will be. Pure but for the memo hook.
  */
 import { useMemo } from 'react';
-import { partMessageIds, partWords, REPLY_PART_MAX } from '../../../../src/core/org/reply-part';
+import { itsRequestOnly, partMessageIds, partWords, REPLY_PART_MAX } from '../../../../src/core/org/reply-part';
 import { replyEarlierOf } from '../../../../src/core/org/reply-earlier-of';
 import { replyKeyOf } from '../../../../src/core/org/thread-reply-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
@@ -91,7 +91,8 @@ export function liveAnswers(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' 
   // and moves once, when the answered line comes (review r1, M3; counted in card-stream-onscreen.spec.ts). A line's
   // continues is not read here: a message it names outside this set takes the words at the swap to the stored card
   // (reply-part-answers.ts continuedOf), the one place live and stored differ.
-  const ids = new Set(partMessageIds(t as unknown as Parameters<typeof partMessageIds>[0], { upTo: '\uffff', ...(read ? { after: read } : {}) }, (m) => !waiting.has(m.id), undefined, full));
+  const stored = t as unknown as Parameters<typeof partMessageIds>[0];
+  const ids = new Set(itsRequestOnly(stored, partMessageIds(stored, { upTo: '\uffff', ...(read ? { after: read } : {}) }, (m) => !waiting.has(m.id), undefined, full), { own: (id) => t.messages.some((m) => m.id === id && m.at > read) }));
   return t.messages.filter((m) => ids.has(m.id));
 }
 

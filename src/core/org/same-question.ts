@@ -57,12 +57,12 @@ export function headsOf(messages: readonly AskedMessage[]): ReadonlyMap<string, 
 }
 
 /** Where he typed a message: the box and the replies of it he named. */
-interface TypedIn { re?: string; reReplies?: readonly string[] }
+interface TypedIn { re?: string; reReplies?: readonly string[]; replyTo?: { id: string } }
 /** What a message keeps of the question he wrote it on (ThreadMessage.onQuestion; `answers`: the id his send named), and the questions put to him under it. */
 interface WithAsks extends AskedMessage, TypedIn {
   at?: string;
   onQuestion?: OnQuestion; answers?: { ask_id?: string }; took?: { askId?: string; state?: string };
-  replies?: ReadonlyArray<{ kind?: string; at?: string; askId?: string; acted?: unknown }>;
+  replies?: ReadonlyArray<{ id?: string; kind?: string; at?: string; askId?: string; acted?: unknown }>;
 }
 /** His message the newest of the questions `is` keeps was put under, of those asked by `by` where it is given. */
 function lastUnder(messages: readonly WithAsks[], is: (r: NonNullable<WithAsks['replies']>[number]) => boolean, by?: string): string | undefined {
@@ -93,13 +93,20 @@ export function placeOf(messages: readonly WithAsks[], m: WithAsks): string | un
 }
 /** His words `m` were filed on a question put to him, held by a message of his or by none (placeOf). Pure. */
 export const wroteOnAsk = (m: Pick<WithAsks, 'onQuestion'>): boolean => !!(m.onQuestion?.askId ?? m.onQuestion?.under);
+/** His message that holds the reply the words `m` are a Reply to. Pure. */
+const repliedUnder = (messages: readonly WithAsks[], m: WithAsks): string | undefined => {
+  const to = m.replyTo?.id;
+  return to ? messages.find((x) => x.id !== m.id && !x.reactsTo && x.replies?.some((r) => r.id === to))?.id : undefined;
+};
 /**
- * `m` as typed in the box it names, else in the Request of the question he wrote it on (placeOf; 2026-12-26: his answer in his
+ * `m` as typed in the box it names; where that is no message of his (a box of the agent's own words, one gone since), under the message
+ * whose answer he replied to (2026-12-26: such a Reply left the question before it read as answered with it); else in the Request of the question he wrote it on (placeOf; 2026-12-26: his answer in his
  * own words, and what he typed on under it, were each a "Message" of no Request after a reload). The number it gets, the
  * question it is read under and the page's guess of both ask here. Pure.
  */
 export function typedAt<M extends WithAsks>(messages: readonly WithAsks[], m: M): M {
-  const re = m.re ?? placeOf(messages, m);
+  const his = !!m.re && messages.some((x) => x.id === m.re);
+  const re = (his ? undefined : repliedUnder(messages, m)) ?? m.re ?? placeOf(messages, m);
   return re && re !== m.re ? { ...m, re } : m;
 }
 /** The replies his words name: a Reply that reads none (NO_REPLY) names none. */

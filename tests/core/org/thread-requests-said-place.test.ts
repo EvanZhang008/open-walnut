@@ -93,14 +93,14 @@ describe('continues (C3, C8, C12)', () => {
     expect(shape(f).map((r) => r.replies)).toEqual([['A1 told', 'A2 answer'], ['B1 told']])
   })
 
-  it('the place goes with the words this write put there: a decision stays under his newest request, and a needs line\'s continues is refused and told', () => {
+  it('the place goes with the words this write put there: a decision too is under the request its line continues', () => {
     const ask = (x: ThreadsFile) => put(x, { ...get(x, T), state: 'needs', ask: 'Compost now or after planting?', askId: 'ak-0000000011', options: [{ label: 'Now' }, { label: 'After' }], reply: 'Compost now or after?', needsAt: at(8) } as OrgThread)
     const f = run(garden(), ask, 8, [said('ask', { reqs: [1] })])
-    const why = 'a decision stays under his newest request, so a needs line names no earlier one'
-    expect(f.refused).toEqual([{ thread: T, what: 'continues', code: 'needs', text: `${T}: its line's continues="#1" was not applied (${why}), so its reply was filed where Walnut places it by itself.` }])
-    expect(f.file).toEqual(write(garden(), ask, 8, [said('ask')]))
-    // Its newest request named alone is refused all the same: a needs line takes no continues at all.
-    expect(run(garden(), ask, 8, [said('ask', { reqs: [3] })]).refused.map((r) => r.code)).toEqual(['needs'])
+    expect(f.refused).toEqual([])
+    expect(shape(f.file).map((r) => r.replies)).toEqual([['A1 told', 'A2 ask'], []])
+    // Naming none, or his newest one, it is under his newest.
+    expect(shape(write(garden(), ask, 8, [said('ask')])).map((r) => r.replies)).toEqual([['A1 told'], ['B1 ask']])
+    expect(run(garden(), ask, 8, [said('ask', { reqs: [3] })]).file).toEqual(write(garden(), ask, 8, [said('ask')]))
   })
 })
 

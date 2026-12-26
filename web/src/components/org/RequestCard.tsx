@@ -10,7 +10,7 @@
  */
 import { Fragment, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
-import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import { answeredByHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { EmptyState } from '@/components/common/EmptyState';
 import { DisclosureButton } from '@/components/controls/Disclosure';
@@ -22,13 +22,14 @@ import { LiveRoom, LiveWhen } from './card-live-words';
 import { ENTRY_ROWS } from './leave-motion-names';
 import { MESSAGE_KEYS } from './message-keys';
 import { EachResponse } from './EachResponse';
+import { asksAnswer } from '../../../../src/core/org/thread-answer-facts';
 import { asksNow } from './decision-ended';
 import { eachOf, eachWord, type Each } from './request-each';
 import { RunFold, requestLine, runName, useLine, usePinnedTitle, useTitledItem, type Did } from './request-folds';
 import type { RequestHead } from './request-runs';
 import { answeredWith } from './request-stored-words';
 import { justCleared } from './ack-stay-release';
-import { besideOwn, ownWords } from './request-more-answers';
+import { answersAt, besideOwn, ownWords } from './request-more-answers';
 import { isWord, lastAsked } from './request-reactions';
 import { acksOf } from './request-one-answer';
 import { AtPressRoot, BoxAloneContext, useBoxStay } from './stay-label';
@@ -201,7 +202,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const needs = left.length > 0 || all.some((x) => x.each.status === 'decide') || (!!key && !served && !done);
   // All he can read is read and a question of his has no answer: "No reply yet" says it, never "Acknowledged" at its head. One he put aside says until when.
   // What he sent from here waits too, from his press on: till the card draws it as filed, no row is there to say it.
-  const asks = notYet.some((s) => unansweredYet(s, t.messages));
+  const asks = notYet.some((s) => asksAnswer({ text: s.words }) && unansweredYet(s, t.messages));
   const says = (open || asks) && !needs && !all.some((x) => x.each.status === 'wait') ? (open ? null : NO_REPLY) : status;
   // `lead`, the newest of them, is what the press is named by; one he greyed before is read already. Every Response drawn unread is
   // named too: a box's own mark knows one of its answers, and five drawn were two read (2026-12-24, QA).
@@ -239,8 +240,9 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
               : <Responses key={x.pieces[0]!.key} b={g.b} withN={g.b.waits !== false || (g.b.text && g.b.kind !== 'holding' && g.b.filed !== 'work') ? 0 : heads.get(answeredWith(t, g.b) ?? '')?.n} pieces={x.pieces} t={t} now={now} tasks={tasks} words={words} title={h.title} leave={leave} read={readAs} folded={folded} only={(y) => (inRow(y) ? ackKey : null)} apart={left.length > 0} />))}
           </Asked>
         ))}
-        {/* What he sent from here, a message of his like the others, in exactly the room its field had: nothing under this Request moves. */}
-        {notYet.map((s) => <div key={s.at} className="org-request-asked org-request-sent" {...inRoom(s, reply.room)}><SentHere s={s} {...said} room={null} /></div>)}
+        {/* What he sent from here, a message of his like the others, in exactly the room its field had: nothing under this Request moves. It says at
+            once that nobody replied yet where the head does not: beside a message he has not read it never does (2026-12-26). */}
+        {notYet.map((s, i) => <div key={s.at} className="org-request-asked org-request-sent" {...inRoom(s, reply.room)}><SentHere s={s} {...said} room={null} />{asks && !open && says !== NO_REPLY && i === notYet.length - 1 && <Awaited title={NO_REPLY} />}</div>)}
         <BoxLast />
         <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
           {/* Always drawn: narrow, it keeps the status's line as his press takes the status away (thread-keys-below.css). */}
@@ -265,6 +267,16 @@ const inRoom = (s: SentInPlace, room: SentInPlace | null): { style?: { height: n
 const SentHere = ({ s, m, room, ...at }: { s: SentInPlace; m?: OrgThreadMessage; room: SentInPlace | null; heads: Heads; t: OrgThread; now: number }) => (
   <div className="org-request-sent-words" data-testid="org-thread-box-reply-sent" {...inRoom(s, room)}>
     <RequestAsked {...at} bubbles={[{ id: m?.id ?? `sent-${s.at}`, at: m?.at ?? s.at, via: 'follow-up', text: s.words }]} shown={m && at.heads.get(m.id)?.id} pictures={s.images} onShow={null} />
+  </div>
+);
+
+/** The place of the words that have not come. */
+const Awaited = ({ title, children }: { title: string | null; children?: ReactNode }) => (
+  <div className="org-request-response" data-testid="org-request-response">
+    <div className="org-request-words">
+      {title && <EmptyState size="row" className="org-request-yet" role="presentation" title={title} />}
+      {children}
+    </div>
   </div>
 );
 
@@ -298,7 +310,7 @@ function inTime(run: ReadonlyArray<{ b: Box; earlier: boolean }>, parts: Readonl
   const says = parts.some((ps) => ps.some(said));
   // "No reply yet" is true only while nothing was said after the last thing he asked (his short word on an answer asks nothing).
   const asked = run.flatMap(({ b }) => b.messages.filter((m) => !isWord(m)).map((m) => m.at)).sort().pop() ?? '';
-  const answered = parts.some((ps) => ps.some((x) => said(x) && (!!x.p.live || x.p.at > asked)));
+  const answered = parts.some((ps) => ps.some((x) => answersAt(x.p, asked)));
   const all = run.flatMap(({ b, earlier }, i) => [
     ...b.messages.map((m) => ({ at: m.at, b, earlier, m })),
     ...parts[i]!.filter((x) => said(x) || !!b.handedTo || !x.asked && (b.waits !== false ? !answered : !says)).map((piece) => ({ at: piece.p.live || !piece.p.text?.trim() ? '9999' : piece.p.at, b, earlier, piece })),
@@ -328,12 +340,7 @@ function Responses({ b, withN, pieces, t, now, tasks, words: draw, title, leave,
   const words = (x: Box): ReactNode => draw(x.text ? { ...x, text: bodyWithoutTitle(x.text, title) || x.text } : x);
   const handed = b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>;
   const one = ({ key, p, own, each }: Piece): ReactNode => (own && !b.text && !b.live ? (
-    <div key={key} className="org-request-response" data-testid="org-request-response">
-      <div className="org-request-words">
-        {!b.handedTo && <EmptyState size="row" className="org-request-yet" role="presentation" title={b.waits !== false ? NO_REPLY : withN ? answeredIn(withN) : 'No reply of its own'} />}
-        {handed}
-      </div>
-    </div>
+    <Awaited key={key} title={b.handedTo ? null : b.waits !== false ? NO_REPLY : withN ? answeredIn(withN) : 'No reply of its own'}>{handed}</Awaited>
   ) : (
     <EachResponse key={key} t={t} each={each} leave={leave} read={read({ key, b, p, own, each })} only={only({ key, b, p, own, each })} apart={apart}
       when={<><span title={p.at ? fullTime(p.at) : undefined}>{own ? <LiveWhen t={t} live={!!b.live}>{p.at ? clock(p.at, now) : ''}</LiveWhen> : clock(p.at, now)}</span></>}>
@@ -369,8 +376,8 @@ const NOT_READ = () => false;
 /** A Response of box `b` is still his to read, with those `greyed` by his presses read. */
 export const holdsUnread = (t: OrgThread, b: Box, greyed: (ack: { id: string; at: string }) => boolean): boolean => piecesOf(t, b).some((x) => !!x.each.acks[0] && !greyed(x.each.acks[0]));
 
-/** What he asked last in `b` was met by the question that waits for him now. */
-const askedOn = (t: OrgThread, b: Box): boolean => { const kept = (lastAsked(b) as { replies?: ThreadReply[] } | undefined)?.replies ?? []; return kept.some((r) => asksNow(r, kept, t)); };
+/** What he asked last in `b` was met by a question asked for it, which waits for him now or which he has answered: its own box draws that one, and nothing here is still to come. */
+const askedOn = (t: OrgThread, b: Box): boolean => { const kept = (lastAsked(b) as { replies?: ThreadReply[] } | undefined)?.replies ?? []; return kept.some((r) => !r.noAnswer && (asksNow(r, kept, t) || (r.kind === 'ask' && answeredByHim(r)))); };
 
 const didOf = (x: Each): Did => ({ word: eachWord(x.status ?? 'acknowledged', x.ended, x.replied), ...(x.ended?.pick ? { chose: true } : {}) });
 /** What he did with each Response of box `b`, for the line it folds to. */
@@ -395,7 +402,7 @@ function useReadAsDrawn(threadId: string, pieces: readonly Piece[], holds: boole
   for (const x of pieces) {
     if (greyed(x)) was.current.set(by(x), false);
     else if (x.each.status === 'acknowledged' && justCleared(threadId)) was.current.set(by(x), true);
-    else if (!was.current.has(by(x))) was.current.set(by(x), holds && x.each.status === 'acknowledged');
+    else if (!was.current.has(by(x))) was.current.set(by(x), holds && x.each.status === 'acknowledged' && !x.each.untouched);
   }
   return (x) => !!was.current.get(by(x)) && x.each.status === 'acknowledged';
 }

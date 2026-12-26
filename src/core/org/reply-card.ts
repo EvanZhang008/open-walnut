@@ -407,6 +407,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
       if (cards.some((c) => c.same || c.follows || c.asks || c.request !== undefined || c.requestAbout)) saidOut.push(...await (await import('./request-words-write.js')).writeRequestWords(task.id, cards, (t, m) => sawMessage(t, m, x.saw), closing)); // threads_request_response: what a line says of his newest message there
       if (cards.some((c) => c.state === 'waiting' || c.aside)) refuse(...await (await import('./reply-card-until.js')).writeUntil(task.id, cards, new Set(lines.spoke.map((s) => s.id)), nowFile, x.saw.endedAt)); // a snoozed line has a time: its until, the one that runs, or the default
     }); for (const write of elsewhere) await write(); // words on another node's thread: after, never inside (thread-filings.ts)
+    if (saidOut.some((x) => x.what === 'answers')) await (await import('./unnamed-answer.js')).dropAnswered(saidOut, async () => (await store.readThreads(task.id)).threads as never); // what the line said last can join two questions as one
     refuse(...saidOut.map(refusal.said)); // a place the store refused, the reply filed by the rule
     done = true;
   } finally {

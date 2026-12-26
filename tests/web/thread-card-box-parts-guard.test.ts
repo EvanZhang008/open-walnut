@@ -85,6 +85,8 @@ const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack'
   'also',
   // Its other stored answers, each a Response with its own time on a Request (request-more-answers.ts).
   'more',
+  // Its words answer no question of his: "No reply yet" stands beside them (request-one-answer.ts waitingAsServed, RequestCard.tsx).
+  'none',
   // The question of a decision he made, over its words (request-decided.ts, card-live-words.tsx RowWords).
   'decided',
   // A decision's: the message of his it was asked under. Drawn by nothing: his words from its Reply name it (wordsRefOf).

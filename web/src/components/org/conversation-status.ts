@@ -126,8 +126,8 @@ export function conversationsOf(t: OrgThread & ServedStatus5): ThreadConversatio
   return status ? { requests, status } : null;
 }
 
-/** What names a box of a card: its key (its first message's id, `opener`, `decision`), its kind, his messages, its words, whether they ask him to read them, whether the card draws the open decision in a box of its own, whether it draws a key to read it with (`readKey`, threads_keys_below: a box asks to be read exactly when it has one; not given, by its `ack`), and the other messages of his its one answer is filed under (`also`, request-one-answer.ts). */
-export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string }>; text?: string; ack?: unknown; unread?: true; waits?: boolean; live?: true; decisionApart?: true; readKey?: boolean; also?: ReadonlyArray<{ id: string; at: string }>; filed?: string; fromUpdate?: true; more?: ReadonlyArray<{ text: string; asks?: true }>; asks?: true }
+/** What names a box of a card: its key (its first message's id, `opener`, `decision`), its kind, his messages, its words, whether they ask him to read them, whether the open decision has a box or an item of its own (`question`: a box of this very card of Requests, and whether he answered it in this visit), whether it draws a key to read it with (`readKey`, threads_keys_below: a box asks to be read exactly when it has one; not given, by its `ack`), and the other messages of his its one answer is filed under (`also`, request-one-answer.ts). */
+export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string }>; text?: string; ack?: unknown; unread?: true; waits?: boolean; live?: true; decisionApart?: true; question?: 'waits' | 'made'; readKey?: boolean; also?: ReadonlyArray<{ id: string; at: string }>; filed?: string; fromUpdate?: true; more?: ReadonlyArray<{ text: string; asks?: true }>; asks?: true }
 
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 /** The requests a box draws: his messages', or the first post's for the opener box. */
@@ -167,7 +167,7 @@ export const onMessage = <S extends { status: BoxStatus }>(s: S | null | undefin
  * the box says what the server says of it now, as the card's head reads it (cardHeadStatus); the decision he answered
  * (`greyed` asked by DECISION_KEY) says what a decision that stands no more says. Pure.
  */
-export function cardBoxStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], at: BoxStatusAt): ReturnType<typeof boxStatusOf> {
+export function cardBoxStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open' | 'asRequests'>, b: CardBoxes['open'][number], at: BoxStatusAt): ReturnType<typeof boxStatusOf> {
   // One draw of a card asks each box this up to eight times (its word, its fold, its grey, its keys): worked out once for the same card.
   const kept = keptStatus.get(b);
   if (kept && kept.c === c && kept.boxes === boxes) {
@@ -183,17 +183,17 @@ export function cardBoxStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'de
 interface BoxStatusAt { earlier: boolean; below: boolean; greyed?: (ack: { id: string; at: string }) => boolean }
 const keptStatus = new WeakMap<object, { c: ThreadConversations; boxes: object; said: Array<{ at: BoxStatusAt; out: ReturnType<typeof boxStatusOf> }> }>();
 
-function cardBoxStatusNow(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], at: { earlier: boolean; below: boolean; greyed?: (ack: { id: string; at: string }) => boolean }): ReturnType<typeof boxStatusOf> {
+function cardBoxStatusNow(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open' | 'asRequests'>, b: CardBoxes['open'][number], at: { earlier: boolean; below: boolean; greyed?: (ack: { id: string; at: string }) => boolean }): ReturnType<typeof boxStatusOf> {
   // His answer greyed the decision's box, drawn as at his press: it stands no more, and says what the one list says of a decision he answered.
   if (b.kind === 'decision' && at.greyed?.({ id: DECISION_KEY, at: '' })) return { status: messageStatus({ author: 'node', kind: 'ask', acted: true }, 0), ended: { how: 'replied' } };
   return boxStatusOf(c, refOf(c, boxes, b, at));
 }
 
-const refOf = (c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], { earlier, below, greyed }: { earlier: boolean; below: boolean; greyed?: (ack: { id: string; at: string }) => boolean }): BoxRef => {
+const refOf = (c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open' | 'asRequests'>, b: CardBoxes['open'][number], { earlier, below, greyed }: { earlier: boolean; below: boolean; greyed?: (ack: { id: string; at: string }) => boolean }): BoxRef => {
   const key = (!earlier && b.ack) || readsWithOf(boxes, b);
   const readKey = below && b.kind !== 'decision' ? !!key && !greyed?.(key) : undefined;
-  // A decision that stands is asked by its own box, or its own item of the Time view, never by the words it was asked under.
-  return { ...b, ...((boxes.decision || c.of?.status5.boxes?.[DECISION_KEY] === 'decide') && b.kind !== 'decision' && !asksInBox(b) ? { decisionApart: true } : {}), ...(readKey !== undefined ? { readKey } : {}) };
+  // A decision that stands is asked by its own box, or its own item of the Time view, never with the words it was asked under.
+  return { ...b, ...((boxes.decision || c.of?.status5.boxes?.[DECISION_KEY] === 'decide') && b.kind !== 'decision' && !asksInBox(b) ? { decisionApart: true, ...(boxes.decision && boxes.asRequests ? { question: greyed?.({ id: DECISION_KEY, at: '' }) ? 'made' as const : 'waits' as const } : {}) } : {}), ...(readKey !== undefined ? { readKey } : {}) };
 };
 
 /** A stored message of the node a box says its status by, and its words. */
@@ -408,9 +408,15 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   const beside = b.more?.length ? from.filter((x) => (x.status === 'read' || x.status === 'wait') && b.more!.some((m) => flat(m.text) === flat(splitEarlier(x.r.text).head || x.r.text))) : [];
   // The question he is asked, where it has no box of its own: it is this one's (request-decided.ts withQuestionAtHome).
   const asking = asksInBox(b) ? from.filter((x) => x.stands) : [];
+  // Where this card draws it in one, the Request it is the reply in waits for him all the same: nothing in it but words he has not read goes before that,
+  // so it is never "Acknowledged", in no fold and not grey while the question waits (2026-12-26, the user). One that answers none of his (ThreadReply.noAnswer) is no reply of it.
+  // Where each message is an item of its own (the Time view by conversation), the question is one too, and this one asks nothing.
+  const waiting = b.question && his && !b.live ? standingFor(t, c, mine) : undefined;
+  const met = waiting && (b.question === 'made' ? { status: 'acknowledged' as const, ended: { how: 'replied' as const } } : said(read(waiting.r, waiting.all)));
   const best = b.live && !asking.length ? undefined : urgent([...(b.live ? [] : answers), ...(b.readKey && !b.live ? beside : []), ...asking]);
   // The first post can be the question itself (a thread the node opened to ask him, a letter, a Board choice): its box says how it ended.
   const post = b.kind === 'opener' ? endedOf(t, opener?.id) ?? endedOf(t, OPENER_KEY) : undefined;
+  if (met && !(best?.status === 'read' && b.readKey !== false) && !(b.readKey ?? (b.ack || b.unread))) return met;
   if (best && !(b.readKey === false && best.status === 'read')) {
     // One answer filed under several of his messages is one message to him.
     const filed = b.also?.length ? c.requests.filter((r) => r.messageIds.some((id) => b.also!.some((a) => a.id === id))).flatMap((r) => r.replies.map((x) => read(x, r.replies))).filter((x) => (x.r.at === best.r.at || b.also!.some((a) => a.at === x.r.at)) && says(x.r.text)) : [];
@@ -435,6 +441,15 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   // One that says "No answer yet" is WIP too: what he just sent is never Acknowledged (2026-12-23, the user).
   if (b.live || (his && (works || (b.kind === 'waiting' && b.waits !== false && !t.closed)))) return { status: 'wip' };
   return { status: 'acknowledged', ...(post ? { ended: post } : {}) };
+}
+
+/** The question he is asked now, where it is the reply to one of the requests `mine` (stored under it, or under another naming it in `for`), with every reply beside it. Pure. */
+function standingFor(t: OrgThread, c: ThreadConversations, mine: readonly ThreadRequestView[]): { r: ThreadReply; all: readonly ThreadReply[] } | undefined {
+  for (const v of c.requests) {
+    const r = standingAsk(v.replies, t);
+    if (r && !r.noAnswer && mine.some((m) => m === v || (m.no !== undefined && m.node === v.node && !!r.for?.includes(m.no)))) return { r, all: v.replies };
+  }
+  return undefined;
 }
 
 /**

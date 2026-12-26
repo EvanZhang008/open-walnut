@@ -19,6 +19,7 @@
  */
 import { holdsHeld, liveHeld } from './held-marks.js';
 import { unansweredOf, type Status5, type Status5Thread } from './thread-status5.js';
+import { nameIt, unnamedAnswer } from './unnamed-answer.js';
 import type { OrgThread } from './threads-model.js';
 
 /** A thread as the rule reads it (threads-model.ts OrgThread, or a read of one). */
@@ -92,7 +93,10 @@ export function questionRefusal(t: OwedThread & { id: string }, what: string, on
   const q = owedQuestions(t).find((x) => !only || x.why === only);
   if (!q) return null;
   const why = q.why === 'holding' ? 'only your holding words' : 'none under it, nothing of yours since';
-  const say = (n: number) => `Not ${what}: his message ${q.id} ${JSON.stringify(clip(q.text, n))} has no answer yet (${why}). Answer it: ${answerCall(t.id)}; or close on his words: user_words, no close_why.`;
+  // While several of his Requests wait, a thread_update answers none of them: the line that names it does (unnamed-answer.ts).
+  const req = (unnamedAnswer(t as never)?.which.length ?? 0) > 1 ? (t.messages.find((m) => m.id === q.id) as { req?: number }).req : undefined;
+  const call = req === undefined ? answerCall(t.id) : `on your card line, ${nameIt({ req })}`;
+  const say = (n: number) => `Not ${what}: his message ${q.id} ${JSON.stringify(clip(q.text, n))} has no answer yet (${why}). Answer it: ${call}; or close on his words: user_words, no close_why.`;
   let n = QUOTE_MAX;
   while (n > QUOTE_MIN && bytes(say(n)) > OWED_REFUSAL_MAX_BYTES) n -= 2;
   return { code: 'no_answer', status: 409, message: say(n) };

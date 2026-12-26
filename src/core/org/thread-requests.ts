@@ -77,8 +77,11 @@ export interface ThreadReply extends ReplyItemFields {
    * The card's summary made a message after the fact (thread-requests-replies.ts fileSummary): it stands under what he had
    * asked by then and answers none of it. No other field tells it: an update from a summary is often his answer (2026-12-26,
    * counted: read by `kind` and `from`, 67 messages of his would wait again). Said as an answer later, it is one, and this goes.
+   * So are words that named none of his Requests while several waited (unnamed-answer.ts): his newest is where they are kept.
    */
   noAnswer?: true;
+  /** When the agent was told that another Request of his still waited beside these words (unnamed-answer.ts): each is told of once, and these words said again on a line stand for what that line names, no more. */
+  othersWaited?: string;
   /** Marked unread again by name or id (thread-ack-undo.ts unreadAgain), when and by whom: from then on nothing counts it as `told`; only an act on it reads it. */
   unread?: { at: string; by: ThreadWriter; was?: UnreadWas };
   /** The node's words, whole (capped like an answer). */
@@ -365,6 +368,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.replaces !== undefined && (!isStr(x.replaces) || x.replaces === x.name)) { const { replaces: _bad, ...rest } = out; out = rest; }
   if (x.replacedBy !== undefined && !isStr(x.replacedBy)) { const { replacedBy: _bad, ...rest } = out; out = rest; }
   if (x.noAnswer !== undefined && x.noAnswer !== true) { const { noAnswer: _bad, ...rest } = out; out = rest; }
+  if (x.othersWaited !== undefined && !isTime(x.othersWaited)) { const { othersWaited: _bad, ...rest } = out; out = rest; }
   if (x.placed !== undefined && x.placed !== true) { const { placed: _bad, ...rest } = out; out = rest; }
   if (x.carried !== undefined && !isStr(x.carried)) { const { carried: _bad, ...rest } = out; out = rest; }
   if (x.write !== undefined && !isStr(x.write)) { const { write: _bad, ...rest } = out; out = rest; }

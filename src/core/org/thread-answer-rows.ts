@@ -14,6 +14,7 @@ import { cardReadNow } from './card-read-now.js';
 import { isEngineRow } from '../sessions/engine-error-row.js';
 import { readAboutTag, stripAboutTag } from './message-about.js';
 import { answerMayAttach } from './thread-answer-off.js';
+import { asksOwnAnswer } from './thread-answer-earlier.js';
 import { verifiedSource, type ThreadAnswer, type ThreadMessage, type ThreadTextSource } from './threads-model.js';
 import { rowMatches, type AnswerRow } from './thread-row-words.js';
 
@@ -236,16 +237,29 @@ export function answersFromRows(
     source?: ThreadTextSource;
     /** Each message's thread, by message id: a reply whose lines name that thread alone still answers it (answerOfRow). */
     threadOf?: ReadonlyMap<string, string>;
+    /** The answer of his newer message is none for the older one, in another Request of the thread (request-groups.ts answerStands): one reply is the newer's alone (reply-part.ts itsRequestOnly). */
+    apart?: (newer: string, older: string) => boolean;
   },
 ): Map<string, ThreadAnswer> {
   const source = verifiedSource(opts.source);
   const out = new Map<string, ThreadAnswer>();
-  for (const [m, i] of rowsOfMessages(messages, rows)) {
+  // What each question of his was answered with, the newest first: an older one in another Request is not answered by it too.
+  const said: Array<{ id: string; reply: ThreadAnswer }> = [];
+  const read = (m: ThreadMessage, i: number): ThreadAnswer | null => answerAfter(rows, i, opts.wholeUntil, { text: m.text, images: m.images, via: m.via, thread: opts.threadOf?.get(m.id) });
+  const matched = rowsOfMessages(messages, rows);
+  const others = new Set<string>();
+  if (opts.apart && matched.length > 1) for (const [m, i] of [...matched].reverse()) {
+    const reply = asksOwnAnswer(m) ? read(m, i) : null;
+    if (!reply) continue;
+    if (said.some((x) => x.reply.at === reply.at && x.reply.text === reply.text && opts.apart!(x.id, m.id))) others.add(m.id);
+    else said.push({ id: m.id, reply });
+  }
+  for (const [m, i] of matched) {
     // A letter answer is answered in the letter's own thread (letterAnswerOf), never by the chat:
     // the node's next chat words may be about anything else (2026-11-03: both of his letter notes
     // in one thread wore a reply about a task menu).
-    if (m.answer || m.via === 'letter') continue;
-    const answer = answerAfter(rows, i, opts.wholeUntil, { text: m.text, images: m.images, via: m.via, thread: opts.threadOf?.get(m.id) });
+    if (m.answer || m.via === 'letter' || others.has(m.id)) continue;
+    const answer = read(m, i);
     // The reply the node took off this message stays off (thread-answer-off.ts).
     if (answer && answerMayAttach(m, answer)) out.set(m.id, source ? { ...answer, sid: source.sid, ...(source.host ? { host: source.host } : {}) } : answer);
   }

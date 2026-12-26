@@ -104,6 +104,8 @@ export function choiceReadsRead(): boolean {
 }
 
 let requestsInForce: () => boolean = () => false;
+// What stands for a question of his (request-groups.ts answerStands) is in a kept reading (thread-status5.ts unansweredOf).
+keptReadsSwitch(() => requestsInForce());
 /** Where threads_request_response is read: the server's (request-response-switch.ts) and the web's (reads-nothing-switch.ts) each hand theirs in. */
 export function setEachMessageRead(fn: () => boolean): void {
   requestsInForce = fn;

@@ -109,13 +109,14 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
   const alone = <B extends CardBoxes<OrgThreadMessage>>(b: B): B => (b.decision?.more ? { ...b, decision: { ...b.decision, more: undefined } } : b);
   const boxes = facts.once ? waitingAsServed(withHisWords(withUnreadInView(withUnnamed(alone(withQuestionAtHome(withDecidedQuestions(decisionApart(oneAnswerOnce(withMoreAnswers(each, kept), t)), t), t)), whole), t, conversationsOf(t))), t) : each;
   const conv = facts.status ? conversationsOf(t) : null, owed = unansweredIn(t);
+  const waits = new Set((t as { status5?: { unanswered?: string[] } }).status5?.unanswered), besideNone = (b: CardBox<OrgThreadMessage>): boolean => !!b.more?.some((r) => r.none) && b.messages.some((m) => waits.has(m.id));
   const of = (b: CardBox<OrgThreadMessage>, earlier: boolean): Conversation => {
     // The earlier note its newest words carry is read with them (one Acknowledge for both): the card's update, before it is drawn in a question's item.
     const ack = b.ack ?? (b.readBy ? null : readsWithOf(card, b)) ?? null;
     const box = ack === b.ack ? b : { ...b, ack };
     const by = b.kind === 'decision' ? null : asksByStatus(conv, box);
-    // A sentence of his nobody answered is never one he is done with: folded as read, it said nothing of that (2026-12-26).
-    const read = by === 'asks' || (facts.once && owed(b)) ? false : by === 'through' || (earlier ? !b.unread : facts.everyAck && NODE_WORDS.has(b.kind) && !ack && !b.live && !b.seen);
+    // A sentence of his nobody answered is never one he is done with: folded as read, it said nothing of that (2026-12-26). Nor with words he read beside it that answer none.
+    const read = by === 'asks' || (facts.once && (owed(b) || besideNone(b))) ? false : by === 'through' || (earlier ? !b.unread : facts.everyAck && NODE_WORDS.has(b.kind) && !ack && !b.live && !b.seen);
     // The answers that came after the first are its words too: a new one is as new here as one of its own.
     const news = latest(b.at, ...(b.more ?? []).map((r) => r.at));
     return {

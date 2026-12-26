@@ -16,7 +16,7 @@ const flags: Record<string, boolean> = {}
 vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
 vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
 vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
-vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => flags, useExperimental: (k: string) => !!flags[k], experimentalOn: (k: string) => !!flags[k] }))
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => flags, useExperimental: (k: string) => !!flags[k], experimentalOn: (k: string) => !!flags[k], experimentOnAt: (k: string) => (flags[k] ? '2026-12-01T00:00:00.000Z' : undefined) }))
 const plain = (text: string) => `<p>${String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`
 vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
@@ -219,7 +219,7 @@ it('one he reads stays open as another beside it, done with elsewhere, leaves hi
   end()
 })
 
-it('a Request with nothing left for him but its open decision folds as any other, and the decision\'s own box says it needs him', async () => {
+it('a Request with nothing left for him but its open decision says Needs you, never Acknowledged, and is in no line while that waits', async () => {
   const ASK = 'Which bed gets the beans?'
   for (const before of [[], [reply('4', 30, 'Both beds are dug.', ACK(25))]]) {
     const t = row(3) as never as { messages: Array<{ replies: object[] }> } & Record<string, unknown>
@@ -228,9 +228,12 @@ it('a Request with nothing left for him but its open decision folds as any other
     delete t.status5
     t.status5 = status5Of(t as never, NOW)
     await draw(t)
-    // Answered with the question alone, it says nothing of itself: he pressed nothing on it, and it has its reply.
-    expect(lines(), String(before.length)).toEqual([`Requests 1 to ${before.length ? 3 : 2}Acknowledged`])
-    if (!before.length) { expect(card(3).hasAttribute('data-folded')).toBe(true); expect(card(3).textContent).not.toMatch(/Acknowledged|No reply|Needs you/) }
+    // Whether he acknowledged what came before the question or nothing did.
+    expect(lines(), String(before.length)).toEqual(['Requests 1 to 2Acknowledged'])
+    expect([card(3).hasAttribute('data-folded'), card(3).hasAttribute('data-grey')]).toEqual([false, false])
+    const name = card(3).querySelector('.org-request-title')!.textContent!
+    expect(name).toContain('Needs you')
+    expect(name).not.toMatch(/Acknowledged|No reply/)
     const decision = host.querySelector('.is-decision')!
     expect(decision.textContent).toContain(ASK)
     expect(host.querySelector('.org-thread-head')!.textContent! + decision.textContent, 'said once at least, where he decides').toContain('Needs you')
@@ -436,7 +439,7 @@ it('what he chose is said by the line it folds to, among messages he only acknow
 // whose head said "Needs you"; his short word on an answer was read as the question that had none.
 describe('a question he is asked, and his questions nobody answered, are on the card however it came to be drawn', () => {
   const serve = (t: object) => ({ ...t, status5: status5Of(t as never, NOW) }) as never as { id: string }
-  const his = (n: number, minAgo: number, text: string, more: object = {}) => ({ id: `tm-0a1b2c3d4f${String(n).padStart(2, '0')}`, at: at(minAgo), text, via: 'chat', by: 'human', req: n, round: 'A', ...more })
+  const his = (n: number, minAgo: number, text: string, more: object = {}) => ({ id: `tm-0a1b2c3d4f${String(n).padStart(2, '0')}`, at: at(minAgo), text, via: 'chat', by: 'human', ownAnswer: true, req: n, round: 'A', ...more })
   const ans = (n: string, minAgo: number, text: string, acted?: object) => ({ ...reply(n, minAgo, text, acted), kind: 'answer', from: 'answer' })
   const base = (id: string, messages: object[], more: object = {}) => ({ id: `th-0a1b2c3d5${id}`, title: 'Beds', titled: true, state: 'answered', createdAt: at(110), updatedAt: at(2), messages, ...more })
   const ASK = { ask: 'Which shade do we put up?', askId: 'ak-0a1b2c3d01' }, WORDS = 'Both stand in pots at the nursery.'
@@ -481,4 +484,80 @@ describe('a question he is asked, and his questions nobody answered, are on the 
     expect((t as unknown as { status5: { unanswered?: string[] } }).status5.unanswered).toEqual(['tm-0a1b2c3d4f03'])
     expect(byConversation([t as never], new Set(), NOW, FACTS).filter((c) => c.b?.messages.some((m) => m.id === 'tm-0a1b2c3d4f03')).map((c) => c.read)).toEqual([false])
   })
+})
+
+it('a question asked later in one Request says No reply yet until it is answered, whatever is answered in another Request', async () => {
+  const say = (n: string, minAgo: number, text: string, acted?: object) => ({ ...reply(n, minAgo, text, acted), kind: 'answer', from: 'answer' })
+  const his = (n: number, minAgo: number, text: string, more: object) => ({ id: `tm-0a1b2c3d4f${String(n).padStart(2, '0')}`, at: at(minAgo), text, via: 'chat', by: 'human', ownAnswer: true, req: n, round: 'A', ...more })
+  const [alarm, roses] = ['tm-0a1b2c3d4f01', 'tm-0a1b2c3d4f02']
+  const thread = (last: object | undefined, over: object = {}) => {
+    const t = { id: 'th-0a1b2c3d4f66', title: 'The old alarm', titled: true, state: last ? 'answered' : 'working', createdAt: at(110), updatedAt: at(2), messages: [
+      his(1, 100, 'Can the old alarm go off?', { asks: 'Can the old alarm go off?', replies: [say('1', 90, 'Not yet, wait for one more night.', ACK(60))] }),
+      his(2, 80, 'Did the roses freeze?', { asks: 'Did the roses freeze?', replies: [say('2', 70, 'No, they are fine.', ACK(60))] }),
+      his(3, 40, 'and who hears the bell', { sameAs: alarm }),
+      his(4, 30, 'and the tulips', { sameAs: roses, ...(last ? { replies: [last] } : {}) }),
+    ], ...over }
+    return { ...t, status5: status5Of(t as never, NOW) } as never as { id: string }
+  }
+  const alarmSays = () => host.querySelector(`[data-request="${alarm}"]`)!.textContent!
+  await draw(thread(undefined))
+  expect(alarmSays()).toContain('No reply yet')
+  for (const acted of [undefined, ACK(1)]) {
+    const t = thread(say('4', 5, 'The tulips are fine too.', acted))
+    expect((t as never as { status5: { unanswered?: string[] } }).status5.unanswered).toEqual(['tm-0a1b2c3d4f03'])
+    await draw(t)
+    expect(alarmSays(), acted ? 'the other answer read' : 'the other answer to read').toContain('No reply yet')
+  }
+  // Answered in its own Request, by the words under the message after it: it waits no more.
+  const own = thread(say('4', 5, 'The tulips are fine too.', ACK(1))) as never as { messages: object[] }
+  await draw({ ...own, status5: status5Of({ ...own, messages: [...own.messages, his(5, 4, 'the bell I mean', { sameAs: alarm, replies: [say('5', 3, 'Your neighbour hears it.')] })] } as never, NOW), messages: [...own.messages, his(5, 4, 'the bell I mean', { sameAs: alarm, replies: [say('5', 3, 'Your neighbour hears it.')] })] } as never)
+  expect(alarmSays()).not.toContain('No reply yet')
+})
+
+it('words that only tell how the work goes are no answer: beside them, live or loaded anew, the question says No reply yet', async () => {
+  const words = 'Still at it: the tape is out again.'
+  const t = { id: 'th-0a1b2c3d4f09', title: 'Beds', titled: true, state: 'working', createdAt: at(110), updatedAt: at(5), messages: [
+    { id: 'tm-0a1b2c3d4f01', at: at(100), text: 'Does the bed drain?', via: 'chat', req: 1, round: 'A', ownAnswer: true, asks: 'Drain', replies: [{ ...reply('1', 99, 'It drains.'), kind: 'answer', from: 'answer', acted: ACK(98) }] },
+    { id: 'tm-0a1b2c3d4f02', at: at(20), text: 'and how deep is it', via: 'chat', req: 2, round: 'A', ownAnswer: true, sameAs: 'tm-0a1b2c3d4f01', replies: [{ ...reply('2', 5, words), kind: 'update', from: 'summary', told: true, acted: { at: at(5), how: 'told' } }] },
+  ] }
+  const drawn = { ...t, status5: status5Of(t as never, NOW) }
+  expect(drawn.status5.unanswered).toEqual(['tm-0a1b2c3d4f02'])
+  await draw(drawn)
+  expect(entries().map((x) => x.textContent!.match(/No reply yet/g)?.length)).toEqual([1])
+  // Beside words he has to read, which answer none of his and are an item of their own: the question still says so, once, and nothing says he acknowledged it.
+  const news = { ...t, messages: [t.messages[0]!, { ...t.messages[1]!, replies: [{ ...reply('3', 8, 'The spade is back.'), kind: 'answer', from: 'summary', noAnswer: true }, ...t.messages[1]!.replies] }] }
+  await draw({ ...news, status5: status5Of(news as never, NOW) })
+  const said = entries().map((x) => x.textContent!)
+  expect(said, said.join('\n')).toHaveLength(2)
+  expect(said.find((x) => x.includes('The spade is back.'))).toContain('Needs you')
+  const asked = said.find((x) => !x.includes('The spade is back.'))!
+  expect(asked.match(/No reply yet/g)).toHaveLength(1)
+  expect(asked).not.toContain('Acknowledged')
+  // Folded to that line, its words are a press away.
+  await click(entries().find((x) => !x.textContent!.includes('The spade is back.'))!.querySelector('[data-testid="org-thread-box-line"]')!)
+  expect(entries().map((x) => x.textContent!).join('\n')).toContain(words)
+})
+
+it.each([['to read', undefined], ['read', ACK(3)]] as Array<[string, object | undefined]>)('words of the agent that answer none of his, %s, are never the answer of the question they stand under', async (_how, acted) => {
+  const words = 'The corner house hears it first.'
+  const say = (n: string, min: number, text: string, more: object = {}) => ({ ...reply(n, min, text), kind: 'answer', from: 'answer', ...more })
+  const his = (n: number, min: number, text: string, more: object) => ({ id: `tm-0a1b2c3d4f0${n}`, at: at(min), text, via: 'chat', req: n, round: 'A', ownAnswer: true, ...more })
+  const t = { id: 'th-0a1b2c3d4f08', title: 'Beds', titled: true, state: 'answered', createdAt: at(110), updatedAt: at(5), reply: words, replyAt: at(5), reply_by: 'task:x', messages: [
+    his(1, 100, 'Can the alarm go off?', { asks: 'Alarm', replies: [say('1', 99, 'Answer one.', { acted: ACK(98) })] }),
+    his(2, 90, 'Did the roses freeze?', { asks: 'Roses', replies: [say('2', 89, 'Answer two.', { acted: ACK(88) })] }),
+    his(3, 20, 'who hears the bell', { sameAs: 'tm-0a1b2c3d4f01' }),
+    his(4, 15, 'and the tulips', { sameAs: 'tm-0a1b2c3d4f02', replies: [say('4', 5, words, { from: 'summary', noAnswer: true, ...(acted ? { acted } : {}) })] }),
+  ] }
+  const drawn = { ...t, status5: status5Of(t as never, NOW) }
+  await draw(drawn)
+  const says = entries().map((x) => x.textContent!)
+  // The two questions, and the words, which answer neither: an item of their own.
+  expect(says, says.join('\n')).toHaveLength(3)
+  expect(says.filter((x) => x.includes('No reply yet'))).toHaveLength(2)
+  const own = says.find((x) => !x.includes('No reply yet'))!
+  expect(own.includes('Needs you')).toBe(!acted)
+  expect(own).toContain(words)
+  // By conversation too, neither question is done with.
+  const waits = byConversation([drawn as never], new Set(), NOW, FACTS).filter((c) => c.b?.messages.some((m) => m.id === 'tm-0a1b2c3d4f03' || m.id === 'tm-0a1b2c3d4f04'))
+  expect(waits.map((c) => c.read)).toEqual([false, false])
 })

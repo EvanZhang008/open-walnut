@@ -51,6 +51,7 @@ import { fileCarried, fileReplies, fileSummary, wasAsked, type AskedBy } from '.
 import { wroteSinceNeeds } from './thread-return.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { saidFor, type SaidLine } from './reply-said.js';
+import { whichText } from './unnamed-answer.js';
 import { newestOfChain, requestHomes, validateSaid, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
 import { numberItems } from './thread-message-numbers.js';
 
@@ -107,8 +108,8 @@ export interface WithRequestsOpts {
   turn?: TurnWrite | null;
 }
 
-/** `next` with its numbers, replies and acts (see the header), the marks it leaves, and the places of the lines' words it refused. Pure. */
-export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequestsOpts): { file: ThreadsFile; marks: NumberMarks; refused: SaidRefusal[] } {
+/** `next` with its numbers, replies and acts (see the header), the marks it leaves, the places of the lines' words it refused, and the threads it put an answer of the agent's on (`answered`: what `refused` says of those that wait there takes the place of what was told before). Pure. */
+export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequestsOpts): { file: ThreadsFile; marks: NumberMarks; refused: SaidRefusal[]; answered: string[] } {
   const curThreads = new Map(cur.threads.map((t) => [t.id, t]));
   // Where each message was before the write, and where it is after, among the live threads (a closed
   // moved-away copy may share ids with a live thread: R3-5): a message that changed threads was moved
@@ -197,7 +198,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   let sharedNow: ReadonlySet<string> | undefined;
   const shared = () => (sharedNow ??= sharedAnswers(next.threads));
   placeReactions(reactions, curMsgs, acting, shared, (e, askId, since) => askedAgain(curThreads.get(e.t.id), askId, since));
-  const refused: SaidRefusal[] = [];
+  const refused: SaidRefusal[] = [], answered: string[] = [];
   if (!o.move) {
     // Where the node's own numbers are now, read once, only when a line names one that is not on its thread.
     let homes: RequestHomes | null = null;
@@ -209,7 +210,9 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       const line = saidFor(o.said, e.t.id);
       const checked = line ? validateSaid(e, line, before, homesNow) : null;
       if (checked) refused.push(...checked.refused);
-      fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null, o.turn ?? null, curThreads, o.asked ?? null, !!o.spoke?.has(e.t.id));
+      const waits = fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null, o.turn ?? null, curThreads, o.asked ?? null, !!o.spoke?.has(e.t.id));
+      if (waits !== undefined) answered.push(e.t.id);
+      if (waits) refused.push({ thread: e.t.id, what: 'answers', code: 'which', text: whichText(e.t.id, waits) });
     }
     for (const e of live) if (acting(e)) boxReplies(e, curMsgs, shared);
     if (o.acts) {
@@ -228,8 +231,8 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   // Each message's number in its thread and each reply's id, on everything the write left (a move too; a merge's closed record says where its first post went).
   numberItems(edits, cur, { node: o.node, at: o.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o.items ?? null, filed: () => summariesSaid(live, curThreads, o.move?.back), ...(o.move?.outOf ? { outOf: o.move.outOf } : {}), ...(o.move?.back ? { back: true as const } : {}) });
 
-  if (!edits.some((e) => e.changed)) return { file: next, marks, refused };
-  return { file: { ...next, threads: edits.map((e) => e.t) }, marks, refused };
+  if (!edits.some((e) => e.changed)) return { file: next, marks, refused, answered };
+  return { file: { ...next, threads: edits.map((e) => e.t) }, marks, refused, answered };
 }
 
 /**

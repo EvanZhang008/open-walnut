@@ -97,7 +97,9 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   /** The same answer as other messages of his hold it, which show it no second time (web request-one-answer.ts): read by this box's one Acknowledge. */
   also?: Array<{ id: string; at: string; words?: string }>;
   /** What else the thread keeps as answers to its messages and no box of the card draws, each with its time (web request-more-answers.ts); `whole`: it holds this box's own words, and is drawn in their place; `note`: news on the way to an answer that he acknowledged; a long run of them takes one row (web request-updates.tsx). */
-  more?: Array<{ at: string; text: string; sid?: string; host?: string; whole?: true; note?: true; decided?: string; chose?: Chose; asks?: true }>;
+  more?: Array<{ at: string; text: string; sid?: string; host?: string; whole?: true; note?: true; none?: true; decided?: string; chose?: Chose; asks?: true }>;
+  /** Its words answer no question of his (ThreadReply.noAnswer), one of `more` drawn as its own box: his question over them waits on. */
+  none?: true;
   /** The question of a decision he made, over the words that asked it (web request-decided.ts). */
   decided?: string;
   /** A decision's: his message it was asked under (same-question.ts askingUnder), whose Request what he types under it is in. */
@@ -154,6 +156,8 @@ export interface CardBoxes<M extends ViewMessage = ViewMessage> {
   decision: CardBox<M> | null;
   open: CardBox<M>[];
   earlier: CardBox<M>[];
+  /** Drawn as his Requests (web request-one-answer.ts requestBoxes): the one the decision is the reply in waits for him with it. */
+  asRequests?: true;
 }
 
 /** Words with their runs of white space as one space. */

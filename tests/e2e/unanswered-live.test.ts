@@ -1,0 +1,151 @@
+/**
+ * He asks in two Requests of one thread, from the Reply of each, and the agent answers only the second: the first question
+ * still says "No reply yet" (Status5.unanswered), on the path of a running session: his words go through the send route, are
+ * filed by the capture there, a turn of the session runs and ends on them, and the answer is a PATCH from that session
+ * (2026-12-26: the same messages put straight into the store kept it; the live ones lost it). Invented garden data.
+ *
+ * What's real: server, bus, task store, threads store, queue, session runner. Mocked: constants, the daemon, the CLI.
+ */
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import type { AddressInfo } from 'node:net'
+import { createMockConstants } from '../helpers/mock-constants.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-unanswered-live'))
+
+import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
+import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
+import { untilSessionSettled } from '../helpers/session-settled.js'
+import { WALNUT_HOME } from '../../src/constants.js'
+import { startServer, stopServer } from '../../src/web/server.js'
+import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { ensureProjectLead } from '../../src/core/org/org-store.js'
+import { ridingKeys, ridingLine } from '../../src/core/sessions/status-riding.js'
+import { requestResponseNow } from '../../src/core/org/request-response-switch.js'
+
+const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
+interface Reply { id?: string; at: string; text: string }
+interface Shown { state: string; status5: { unanswered?: string[] }; messages: Array<{ id: string; text: string; at: string; req?: number; sameAs?: string; replies?: Reply[] }> }
+let daemon: MockDaemon, base = '', leadId = '', sid = ''
+
+async function api<T>(method: string, p: string, body?: unknown, caller?: string): Promise<T> {
+  const res = await fetch(`${base}${p}`, { method, headers: { 'content-type': 'application/json', ...(caller ? { 'x-walnut-caller-sid': caller } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+  const text = await res.text()
+  expect(res.ok, `${method} ${p}: ${res.status} ${text}`).toBe(true)
+  return JSON.parse(text) as T
+}
+const read = async (id: string) => (await api<{ thread: Shown }>('GET', `/api/v1/tasks/${leadId}/threads/${id}`)).thread
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+
+/** Two Requests, each with its answer: the first read, the second still his to read. */
+async function twoBeds(key: string): Promise<{ id: string; far: string; near: string; farSaid: Reply; nearSaid: Reply }> {
+  const id = `th-${key}`, far = `tm-${key.slice(0, 11)}1`, near = `tm-${key.slice(0, 11)}2`
+  const said = (n: string, min: number, text: string) => ({ id: `rp-${key.slice(0, 11)}${n}`, name: `A${n}`, at: ago(min), filedAt: ago(min), kind: 'answer', text, from: 'answer', placed: true })
+  const farSaid = said('1', 70, 'The far bed gets sun till three.'), nearSaid = said('2', 50, 'The near bed drains well.')
+  const asked = (mid: string, req: number, min: number, asks: string, r: Reply, more: object) => ({ id: mid, at: ago(min), text: asks.toLowerCase(), asks, via: 'chat', readsNothing: true, req, round: 'A', answer: { text: r.text, at: r.at }, replies: [r], ...more })
+  const thread = { id, title: 'Two beds', titled: true, state: 'answered', createdAt: ago(200), updatedAt: ago(50), messages: [
+    asked(far, 1, 75, 'Does the far bed get sun?', { ...farSaid, acted: { how: 'ack', at: ago(65) } } as Reply, { readAt: ago(65) }),
+    asked(near, 2, 60, 'Does the near bed drain?', nearSaid, {}),
+  ] }
+  const dir = path.join(WALNUT_HOME, 'org', 'threads')
+  await fs.mkdir(dir, { recursive: true })
+  await fs.writeFile(path.join(dir, `${leadId}.json`), JSON.stringify({ version: 1, taskId: leadId, threads: [thread] }))
+  return { id, far, near, farSaid, nearSaid }
+}
+
+/** He presses Reply under `on` and sends. */
+async function replies(thread: string, re: string, on: Reply, text: string): Promise<string> {
+  await api('POST', `/api/v1/sessions/${sid}/messages`, { text, threadId: thread, threadRe: re, threadReAt: on.at, threadReply: on.id })
+  let id = ''
+  await vi.waitFor(async () => { id = (await read(thread)).messages.find((m) => m.text === text)?.id ?? ''; expect(id).not.toBe('') }, { timeout: 10_000, interval: 50 })
+  return id
+}
+
+beforeAll(async () => {
+  await fs.mkdir(WALNUT_HOME, { recursive: true })
+  daemon = await createMockDaemon()
+  sessionRunner.setTestDaemonUrl(`ws://127.0.0.1:${daemon.port}`)
+  daemon.setCliCommand(MOCK_CLI)
+  const server = await startServer({ port: 0, dev: true })
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  await api('PUT', '/api/config', { experimental: { ...LIVE_THREADS_FLAGS } })
+  await vi.waitFor(() => expect(requestResponseNow()).toBe(true), { timeout: 5000 })
+  leadId = (await ensureProjectLead('Allotment')).id
+  sid = (await sessionRunner.startSession({ taskId: leadId, cwd: WALNUT_HOME, message: 'Ready', project: 'Allotment', preassignedSessionId: randomUUID() })).claudeSessionId
+  await untilSessionSettled(sid)
+}, 150_000)
+afterAll(async () => {
+  sessionRunner.setTestDaemonUrl(undefined)
+  await stopServer()
+  await daemon?.stop()
+}, 60_000)
+
+/** He asks in the first Request, then in the second, each a turn of its own. */
+async function asksInBoth(key: string): Promise<{ id: string; wide: string; deep: string }> {
+  const { id, far, near, farSaid, nearSaid } = await twoBeds(key)
+  const wide = await replies(id, far, farSaid, 'how wide is the far bed')
+  await untilSessionSettled(sid)
+  const deep = await replies(id, near, nearSaid, 'and the near bed, how deep is it')
+  await untilSessionSettled(sid)
+  expect((await read(id)).status5.unanswered).toEqual([wide, deep])
+  return { id, wide, deep }
+}
+const says = (id: string, reply: string) => api<{ to_fix?: string }>('PATCH', `/api/v1/tasks/${leadId}/threads/${id}`, { reply, state: 'answered' }, sid)
+const under = (t: Shown, id: string) => t.messages.find((m) => m.id === id)?.replies?.map((r) => r.text)
+
+it('the question of the first Request waits on, when the turn on what he asked in the second answers that one', async () => {
+  const { id, far, near, farSaid, nearSaid } = await twoBeds('0000be000001')
+  const wide = await replies(id, far, farSaid, 'how wide is the far bed')
+  await untilSessionSettled(sid)
+  // The mock CLI says what his words carry: the answer, and the thread's line under it.
+  const reply = `The near bed is two feet deep.\n\n<walnut-card thread="${id}" state="done"/>`
+  const deep = await replies(id, near, nearSaid, `stream-partial-say:${Buffer.from(reply).toString('base64url')}`)
+  await untilSessionSettled(sid)
+  await vi.waitFor(async () => expect((await read(id)).status5.unanswered).toEqual([wide]), { timeout: 10_000, interval: 100 })
+  const t = await read(id)
+  expect(under(t, deep)).toEqual(['The near bed is two feet deep.'])
+  expect(under(t, wide) ?? []).toEqual([])
+  // The agent hears on its next message that the first one waits on, and how to say its words answer that one too.
+  const no = (x: string) => t.messages.find((m) => m.id === x)!.req!
+  await vi.waitFor(() => expect(ridingKeys(sid).map((k) => ridingLine(sid, k) ?? '').join('\n')).toContain(`these words went to #${no(deep)}; #${no(wide)} waits for an answer`), { timeout: 10_000, interval: 100 })
+  // The one that waits alone is answered by a thread_update, which names none.
+  expect((await says(id, 'The far bed is three feet wide.')).to_fix).toBeUndefined()
+  const now = await read(id)
+  expect([now.status5.unanswered, under(now, wide)]).toEqual([undefined, ['The far bed is three feet wide.']])
+}, 90_000)
+
+it('a thread_update that names none answers neither of the two that wait, and its answer says which wait and how to name one', async () => {
+  const { id, wide, deep } = await asksInBoth('0000be000021')
+  const { to_fix: told } = await says(id, 'Both beds were measured this morning, with the long tape.')
+  const t = await read(id), no = (x: string) => t.messages.find((m) => m.id === x)!.req!
+  expect(t.status5.unanswered).toEqual([wide, deep])
+  expect(told).toBe(`${id}: #${no(wide)}, #${no(deep)} wait for an answer; these words name none, so they answer none. If they answer any, say them on a card line that names each: continues="#N #M".`)
+}, 90_000)
+
+it('two lines of his in one Request are answered by the one answer', async () => {
+  const { id, near, nearSaid } = await twoBeds('0000be000011')
+  await replies(id, near, nearSaid, 'how deep is it')
+  await untilSessionSettled(sid)
+  await replies(id, near, nearSaid, 'and is it stony')
+  await untilSessionSettled(sid)
+  await says(id, 'It is two feet deep, with no stones.')
+  expect((await read(id)).status5.unanswered).toBeUndefined()
+}, 90_000)
+
+it('a decision a turn asks is the reply to what he asked in it, and the one question left takes the next', async () => {
+  const { id, far, near, farSaid, nearSaid } = await twoBeds('0000be000031')
+  const wide = await replies(id, far, farSaid, 'how wide is the far bed')
+  await untilSessionSettled(sid)
+  const line = (ask: string, options: string) => `The board can go two ways here.\n\n<walnut-card thread="${id}" state="needs" ask="${ask}" options="${options}" kind="user_own" why="He asked to choose the boards himself."/>`
+  const deep = await replies(id, near, nearSaid, `stream-partial-say:${Buffer.from(line('Boards or stones for the near bed?', 'Boards; Stones')).toString('base64url')}`)
+  await untilSessionSettled(sid)
+  const asks = (t: Shown, on: string) => (t.messages.find((m) => m.id === on)?.replies as Array<Reply & { kind: string; noAnswer?: true; acted?: unknown }> | undefined ?? []).filter((r) => r.kind === 'ask' && !r.acted && !r.noAnswer).length
+  await vi.waitFor(async () => { const t = await read(id); expect([t.state, t.status5.unanswered, asks(t, deep), asks(t, wide)]).toEqual(['needs', [wide], 1, 0]) }, { timeout: 10_000, interval: 100 })
+  const now = await read(id), no = (x: string) => now.messages.find((m) => m.id === x)!.req!
+  await vi.waitFor(() => expect(ridingKeys(sid).map((k) => ridingLine(sid, k) ?? '').join('\n')).toContain(`these words went to #${no(deep)}; #${no(wide)} waits for an answer`), { timeout: 10_000, interval: 100 })
+  await api('PATCH', `/api/v1/tasks/${leadId}/threads/${id}`, { reply: 'The far bed can be three or four feet wide.', state: 'needs', ask: 'Three feet or four?', options: ['Three', 'Four'], user_kind: 'user_own', user_kind_why: 'He asked to choose the boards himself.' }, sid)
+  const t = await read(id)
+  expect([t.status5.unanswered, asks(t, wide)]).toEqual([undefined, 1])
+}, 90_000)

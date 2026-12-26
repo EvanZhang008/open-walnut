@@ -23,6 +23,8 @@ import { log } from '../../logging/index.js';
 import { readFailureLevel } from '../hosts/remote-read-error.js';
 import { letterAnswerMissing, verifiedSource, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadTextSource } from './threads-model.js';
 import { isQuietTurn } from '../sessions/quiet-turn.js';
+import { answerStands } from './request-groups.js';
+import type { RequestThread } from './thread-requests.js';
 import { intermediateResult, type ResultOutliving } from '../sessions/outliving-work.js';
 import { keepsThreads, threadsOnNow } from './keeps-threads.js';
 import { setAwakeTimeout } from '../../lib/awake-deadline.js';
@@ -359,12 +361,14 @@ async function resolveOnce(taskId: string, endedAt: string | null): Promise<numb
   const reads: PassReads = new Map();
   // Each message's thread: a reply whose lines name it alone is still its answer (answerOfRow).
   const threadOf = new Map(file.threads.flatMap((t) => t.messages.map((m) => [m.id, t.id] as const)));
+  const stands = new Map(file.threads.map((t) => [t.id, answerStands(t as unknown as RequestThread)] as const));
+  const apart = (newer: string, older: string): boolean => { const at = threadOf.get(newer); return at !== undefined && at === threadOf.get(older) && !stands.get(at)!(newer, older); };
   for (const [sid, messages] of pending) {
-    for (const [id, a] of await answersIn(sid, messages, endedAt, reads, threadOf)) found.set(id, a);
+    for (const [id, a] of await answersIn(sid, messages, endedAt, reads, threadOf, apart)) found.set(id, a);
     // A session renamed on a resume, or a message sent before a switch: look in the node's own chat too.
     const left = messages.filter((m) => !m.answer && !found.has(m.id));
     if (left.length && nodeSid && nodeSid !== sid) {
-      for (const [id, a] of await answersIn(nodeSid, messages.filter((m) => m.answer || left.includes(m)), endedAt, reads, threadOf)) found.set(id, a);
+      for (const [id, a] of await answersIn(nodeSid, messages.filter((m) => m.answer || left.includes(m)), endedAt, reads, threadOf, apart)) found.set(id, a);
     }
     for (const [id, a] of await letterAnswers(taskId, messages, kind)) found.set(id, a);
     // One a read could not reach was not looked for: it gives up only on reads that held its row.
@@ -482,7 +486,7 @@ async function sessionRuns(sid: string): Promise<boolean> {
  * that reached back to `since` or further serves again, as it was read (its rows, its start, whether
  * the chat was at rest when it began), and pages nothing.
  */
-async function answersIn(sid: string, messages: readonly ThreadMessage[], endedAt: string | null, reads?: PassReads, threadOf?: ReadonlyMap<string, string>): Promise<Map<string, ThreadAnswer>> {
+async function answersIn(sid: string, messages: readonly ThreadMessage[], endedAt: string | null, reads?: PassReads, threadOf?: ReadonlyMap<string, string>, apart?: (a: string, b: string) => boolean): Promise<Map<string, ThreadAnswer>> {
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   // Finished up to its turn's end, or up to now when it runs no turn before and after the read.
   let startedAt = new Date().toISOString();
@@ -513,7 +517,7 @@ async function answersIn(sid: string, messages: readonly ThreadMessage[], endedA
     for (const id of turns.over) (entry.over ??= new Set()).add(id);
     for (const id of turns.resend) (entry.resend ??= new Set()).add(id);
   }
-  return answersFromRows(readFrom, rows, { wholeUntil, source, threadOf });
+  return answersFromRows(readFrom, rows, { wholeUntil, source, threadOf, apart });
 }
 
 /** How long after the start the settled sweep runs: off the boot's busiest seconds. */

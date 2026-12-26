@@ -42,6 +42,7 @@ const { writeDraft } = await import('../../web/src/utils/drafts')
 const { cardDraftKey } = await import('../../web/src/components/org/thread-box-draft')
 const { GONE_LINE } = await import('../../web/src/components/org/card-field-target')
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
+const { status5Of } = await import('../../src/core/org/thread-status5')
 const { InTimeContext, newVisit } = await import('../../web/src/components/org/thread-by-time')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
@@ -206,6 +207,39 @@ describe.each([['List', false], ['Time', true]] as const)('his short words on an
     await draw({ ...READ, messages: [...MESSAGES, words(1, PRUNED, 1), words(2, WATERED, 2), words(3, PRUNED, 1)] } as never)
     stand('a third in the first', 2, 1)
     expect(host.textContent).not.toContain('No reply yet')
+  })
+})
+
+// 2026-12-26: beside a message he had not read, his sentence said nothing of its answer until a reload.
+describe.each([['List', false], ['Time', true]] as const)('a sentence he sends in a Request with a message still to read, in %s', (_view, time) => {
+  beforeEach(() => { which = CARDS[0]; inTime = time })
+  it('says "No reply yet" once from his press on, and no more once it is answered', async () => {
+    const more = { id: 'rp-0c0000000007', name: 'A2', at: iso(-25), filedAt: iso(-25), kind: 'answer', text: 'The far end is tied up too.', from: 'answer', placed: true }
+    const all = [{ ...MESSAGES[0]!, replies: [...MESSAGES[0]!.replies, more] }, MESSAGES[1]!]
+    const t = row({ state: 'answered', messages: all })
+    const served = (x: Thread) => ({ ...x, status5: status5Of({ ...x, id: threadNow() } as never, now) }) as Thread
+    await draw(served(t))
+    expect(times('No reply yet', request(1))).toBe(0)
+    let take = () => {}
+    const was = answer
+    answer = (w) => new Promise((r) => { take = () => r(was(w)) })
+    await (await openReply(() => request(1)))(WORDS)
+    const says = (when: string) => { expect([times(WORDS, request(1)), times('No reply yet', request(1))], `${when}: ${request(1).textContent}`).toEqual([1, 1]); expect(request(1).textContent!.indexOf('No reply yet'), when).toBeGreaterThan(request(1).textContent!.indexOf(WORDS)) }
+    says('at his press')
+    await act(async () => { take() })
+    says('taken')
+    const m = filed({ id: 'tm-0c00000000a1', images: undefined })
+    await draw(served(row({ state: 'working', updatedAt: iso(0), messages: [...all, m] })))
+    says('filed')
+    const answered = { ...m, answer: { text: 'That one is pruned too.', at: iso(1) }, replies: [{ id: 'rp-0c0000000009', name: 'A1', at: iso(1), filedAt: iso(1), kind: 'answer', text: 'That one is pruned too.', from: 'answer', placed: true }] }
+    await draw(served(row({ state: 'answered', updatedAt: iso(1), messages: [...all, answered] })))
+    expect(times('No reply yet', request(1)), 'answered').toBe(0)
+  })
+  it('says it once where his Reply read the last of it: the head says it then', async () => {
+    const t = row({ state: 'answered', messages: MESSAGES })
+    await draw({ ...t, status5: status5Of({ ...t, id: threadNow() } as never, now) } as Thread)
+    await (await openReply(() => request(1)))(WORDS)
+    expect([times(WORDS, request(1)), times('No reply yet', request(1))], request(1).textContent!).toEqual([1, 1])
   })
 })
 

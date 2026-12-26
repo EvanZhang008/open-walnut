@@ -51,7 +51,7 @@ export function EachResponse({ t, each, leave, read, only, apart, when, children
     <div className="org-request-response" data-testid="org-request-response" data-each={status} data-needs-him={needs ? '' : undefined} data-reply={own?.id} {...(status === 'acknowledged' ? { 'data-read': '' } : {})}>
       {children}
       <div className="org-request-foot">
-        <span className="org-request-when">{when}{status && !label && !(only && done) && <> {'\u00b7'} <span className="org-request-says" data-needs={needs ? '' : undefined}>{eachWord(status, each.ended, stay.followed || each.replied)}</span></>}</span>
+        <span className="org-request-when">{when}{status && !each.untouched && !label && !(only && done) && <> {'\u00b7'} <span className="org-request-says" data-needs={needs ? '' : undefined}>{eachWord(status, each.ended, stay.followed || each.replied)}</span></>}</span>
         {own && !only && <CardWriteFailure failure={leave.failure} box={own.id} />}
         <span className="org-request-foot-end">{end}</span>
       </div>

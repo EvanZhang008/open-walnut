@@ -46,6 +46,8 @@ export interface SaidLine extends ReplySays {
   answeredNone?: true;
   /** Finished with nothing new for him (state done): its reply is stored acknowledged (thread-requests.ts REPLY_ACTS `done`). */
   done?: true;
+  /** The words of a thread_update, which names no message of his (unnamed-answer.ts). */
+  op?: true;
   /** What a merge leaves open (thread-merge-left.ts), Walnut's own write: news for him whatever the switch, never words that only tell. */
   left?: true;
 }
@@ -81,7 +83,7 @@ export { TELLS };
  * wip or snoozed line does. Any other state says nothing here, and the kind is the rule's. Pure.
  */
 export function saidOfPatch(thread: string, p: { state?: string; done?: true }): SaidLine[] | undefined {
-  if (p.done) return [{ thread, kind: 'answer', done: true }];
+  if (p.done) return [{ thread, kind: 'answer', done: true, op: true }];
   return p.state !== undefined && TELLS.has(p.state) ? [{ thread, ...TOLD }] : undefined;
 }
 

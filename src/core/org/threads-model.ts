@@ -75,7 +75,7 @@ import { CREDENTIAL_MASK, nothingLeft, withoutCredentials, writtenTitleWithoutCr
 import { cutEnd } from '../text-cut.js';
 import { joinedCardAt } from './choice-card-at.js';
 import { ACK_PLACES, cardView, exchangesOf, hasThreadNews, hasUnseenAnswer, newsSince, shownOnlyAnswered, summaryReachedAt, readAfter, readsWhatCameBefore, seenFrom, sharedAnswers, shownToHim, threadReactionAt, type AckPlaced } from './thread-view.js';
-import { readsNothingOnItsThread } from './reads-nothing.js';
+import { eachMessageRead, readsNothingOnItsThread } from './reads-nothing.js';
 import { decisionBoxSeen } from './choice-reads.js';
 import { decisionReadOn, decisionReads, repeatsSeen } from './choice-reads-seen.js';
 import { heldAskSeen } from './held-marks.js';
@@ -106,11 +106,12 @@ import { asksQuestion, inReplyTurn, isPlainReaction, mergedState, wordsKey, type
 import { mergedAway, mergeKeptOf, normalizeMergedRecord, threadsAfterMerge, validMerged } from './thread-merged-record.js';
 import { carryAnswer, normalizedAnswerOff, takeAnswerOff } from './thread-answer-off.js';
 import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
-import { normalizeRequestFields, numberedHolds, stillHis, validTno } from './thread-requests.js';
+import { normalizeRequestFields, numberedHolds, stillHis, validTno, type RequestThread } from './thread-requests.js';
+import { unnamedAnswer } from './unnamed-answer.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
 import { actMarked, deliveryOpen, heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
 import { fullAnswer } from './thread-answer-earlier.js';
-import { owedBefore } from './reply-part.js';
+import { itsRequestOnly, owedBefore } from './reply-part.js';
 import { lastReactionAt, reactedSince } from './thread-reacted.js';
 export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifiedSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 // A reply he wrote himself, and one still on its way: one rule each, kept with the answer facts (thread-answer-facts.ts personsReply, deliveryOpen).
@@ -462,6 +463,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   if (next.picked !== undefined && next.picked !== true) delete next.picked;
   if (next.act !== undefined && next.act !== true) delete next.act;
   if (next.asksNothing !== undefined && next.asksNothing !== true) delete next.asksNothing;
+  if (next.ownAnswer !== undefined && next.ownAnswer !== true) delete next.ownAnswer;
   if (next.took !== undefined) { const took = validTook(next.took); if (took) next.took = took; else delete next.took; }
   if (next.onQuestion !== undefined) { const on = validOnQuestion(next.onQuestion); if (on) next.onQuestion = on; else delete next.onQuestion; }
   if (next.repick !== undefined) { const repick = validRepick(next.repick); if (repick) next.repick = repick; else delete next.repick; }
@@ -1026,6 +1028,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     ...(input.sid ? { sid: input.sid.slice(0, 80) } : {}),
     ...(input.delivery ? { delivery: input.delivery } : {}),
     ...(input.answers ? { answers: input.answers } : {}),
+    ...(eachMessageRead() ? { ownAnswer: true as const } : {}),
   };
   // The thread his words name as it is now: an id a merge put under another names that one (threadIdNow).
   const namedId = input.threadId ? threadIdNow(file, input.threadId) : undefined;
@@ -1858,6 +1861,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // (moveThreadIn keeps the subtask's sid) or on messages with no sid fills them too (review r2, m-a).
   const owedTo = !part && by !== 'human' && !opts.line && opts.readTo && source?.sid && next.state === 'answered' && !!next.reply && next.reply !== cur.reply && fullAnswer({ text: next.reply }) ? opts.readTo : undefined;
   const owedIds = new Set(owedTo ? owedBefore(cur, { after: owedTo, upTo: owedTo }, () => true).map((m) => m.id) : []);
+  // It names no message of his: the one Request that waits is answered by it, however old the question (unnamed-answer.ts).
+  if (owedTo) for (const id of unnamedAnswer(cur as unknown as RequestThread)?.to ?? []) if (!cur.messages.find((m) => m.id === id)?.answer) owedIds.add(id);
   const owed = (m: ThreadMessage) => owedIds.has(m.id);
   // threads_answer_before_ask: a decision's summary is never the answer to his words (thread-return.ts).
   if (!part && by !== 'human' && next.reply && next.reply !== cur.reply && (next.state === 'answered' || (next.state === 'needs' && !answerBeforeAskNow())) && next.messages.some((m) => heldOpen(cur, m) || owed(m))) {
@@ -1868,10 +1873,12 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // line) leaves the row and its handedTo as they are, whatever its state (2026-12-03: a status
     // answer's line writes the state and the latest line only, never an answer under his message).
     const lineMayFill = (m: ThreadMessage) => !(opts.line && m.answer?.handedTo);
+    // The one Request that waits (threads_request_response), or none of several: a summary names none.
+    const its = new Set(itsRequestOnly(cur, next.messages.filter((m) => heldOpen(cur, m) || owed(m)).map((m) => m.id)));
     // Held open before this write: the summary it writes is what may answer them.
-    next.messages = next.messages.map((m) => (heldOpen(cur, m) ? fileAnswer(m, said, { replace: true, fillsHeld: (mayFillHeld(t0, m) || resultOfHandOff(m.answer, said)) && lineMayFill(m) }) : m));
+    next.messages = next.messages.map((m) => (heldOpen(cur, m) ? fileAnswer(m, said, { replace: true, fillsHeld: ((its.has(m.id) && mayFillHeld(t0, m)) || resultOfHandOff(m.answer, said)) && lineMayFill(m) }) : m));
     // Then the ones owed (no answer at all): after the held ones, so filling them never lets older holding words go (M1).
-    next.messages = next.messages.map((m) => (owed(m) ? fileAnswer(m, said) : m));
+    next.messages = next.messages.map((m) => (owed(m) && its.has(m.id) ? fileAnswer(m, said) : m));
   }
   // The node's done (thread-done-kind.ts): a status line or its thread_update says it; any other move of its state or words ends it.
   if ((opts.line && patch.line_done === true) || (patch.done && by !== 'human' && next.state === 'answered' && (!!cur.doneAt || !stillHis(cur)))) next.doneAt = at;

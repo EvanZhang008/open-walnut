@@ -8,7 +8,7 @@
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { sameEnd, twoTurns } from '../../../../src/core/org/one-reply';
-import { replyBox, requestsOf, type RequestThread, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { hisOwnAct, replyBox, requestsOf, type RequestThread, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
 import { saysSummary, STATUS5_WORDS, type MessageStatus5, type Status5, type Status5Thread } from '../../../../src/core/org/thread-status5';
 import { replyStatusOf } from './conversation-status';
@@ -35,6 +35,8 @@ export interface Each {
   reply?: { id: string; at: string };
   /** What he did with it was write back, a short "ok, thanks" too: it says so, not "Acknowledged". */
   replied?: true;
+  /** It only tells how the work goes, beside a question of his nobody answered, and he pressed nothing on it: it stands whole and never says "Acknowledged". */
+  untouched?: true;
 }
 
 export const eachWord = (s: MessageStatus5, ended?: Ended, replied = false): string =>
@@ -61,7 +63,7 @@ function heldBy(t: OrgThread): Held {
 }
 
 /** The piece `p` of box `b` (its own words, or one beside them) as the thread's replies have it. */
-export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'at' | 'live' | 'asks'>): Each {
+export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'at' | 'live' | 'asks' | 'none'>): Each {
   const served = (t as { status5?: Status5 }).status5?.messages;
   if (!served || p.live || !p.text?.trim()) return { acks: [] };
   const words = ownPart(p.text);
@@ -108,5 +110,5 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const ends = status === 'acknowledged' ? base.flatMap(({ r }) => (r.kind === 'ask' ? endedOf(t, r.id ?? (isOpenerCopy(r) ? (t.opener as { id?: string } | undefined)?.id : undefined), r) ?? [] : [])) : [];
   const ended = ends.find((e) => e.how === 'replied') ?? ends[0];
   const replied = status === 'acknowledged' && base.length > 0 && base.every(({ r }) => r.acted?.how === 'reply' || r.acted?.how === 'reaction');
-  return { ...(status ? { status } : {}), ...(ended ? { ended } : {}), acks, ...(own ? { own: name(own) } : {}), ...(own?.r.id && own.r.kind !== 'ask' ? { reply: { id: own.r.id, at: own.r.at } } : {}), ...(replied ? { replied } : {}) };
+  return { ...(status ? { status } : {}), ...(ended ? { ended } : {}), acks, ...(own ? { own: name(own) } : {}), ...(own?.r.id && own.r.kind !== 'ask' ? { reply: { id: own.r.id, at: own.r.at } } : {}), ...(replied ? { replied } : {}), ...(p.none && status === 'acknowledged' && own && !hisOwnAct(own.r.acted?.how) ? { untouched: true as const } : {}) };
 }

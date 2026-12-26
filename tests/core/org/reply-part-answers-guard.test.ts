@@ -225,7 +225,7 @@ describe('every answer filed under a message goes through the rule that keeps a 
     // A part goes over a whole reply only of its own turn (earlierTurnAnswer; review M2 round 1, part 2).
     expect(code('src/core/org/thread-answer-write.ts')).toMatch(/const over = sameTurn \|\| \(was\.interim \? !!opts\.fillsHeld && \(!!a\.part \|\| !!opts\.replace\) : was\.part \? false : !!opts\.replace \|\| \(!!a\.part && !earlierTurnAnswer\(was, opts\.own, opts\.again\)\)\);/)
     // A summary that answers the thread goes under the holding answers still open only, through the rule.
-    expect(code('src/core/org/threads-model.ts')).toMatch(/next\.messages = next\.messages\.map\(\(m\) => \(heldOpen\(cur, m\) \? fileAnswer\(m, said, \{ replace: true, fillsHeld: \(mayFillHeld\(t0, m\) \|\| resultOfHandOff\(m\.answer, said\)\) && lineMayFill\(m\) \}\) : m\)\);/)
+    expect(code('src/core/org/threads-model.ts')).toMatch(/next\.messages = next\.messages\.map\(\(m\) => \(heldOpen\(cur, m\) \? fileAnswer\(m, said, \{ replace: true, fillsHeld: \(\(its\.has\(m\.id\) && mayFillHeld\(t0, m\)\) \|\| resultOfHandOff\(m\.answer, said\)\) && lineMayFill\(m\) \}\) : m\)\);/)
     // The turn's end files a part under the messages a holding part answered too, unless the words are another thread's answer
     // (`held` false: reply-part.ts heldFills).
     expect(code('src/core/org/reply-part.ts')).toMatch(/const fills = \(m: ThreadMessage\): boolean => held && m\.via !== 'letter' && isInterim\(m\) && mayFillHeld\(t, m\) && !\(gaveNews\(m\) && m\.at < answered\);[\s\S]{0,80}now\.has\(m\.id\) \|\| !!also\?\.\(m\) \|\| fills\(m\)/)

@@ -91,8 +91,7 @@ describe('a line\'s place for its reply, at the turn\'s end', () => {
     expect((await bed(mix)).state).toBe('needs')
     // A decision waiting on him is no row of the status question: told as one item riding the next message.
     expect(ridingKeys(SID).filter((k) => k.startsWith(`card-line:${mix}:`))).toEqual([`card-line:${mix}:said:continues`])
-    // A needs line takes no continues at all (review 3d M3): refused for that, before its number is read.
-    expect(pendingRiding(SID)!.text).toContain(`${mix}: its line's continues="#9" was not applied (a decision stays under his newest request, so a needs line names no earlier one)`)
+    expect(pendingRiding(SID)!.text).toContain(`${mix}: its line's continues="#9" was not applied (#9 is no request of ${mix};`)
   }, 90_000)
 
   it('C4 with the hook: it holds nothing; the turn\'s end files it by the rule and tells it once', async () => {

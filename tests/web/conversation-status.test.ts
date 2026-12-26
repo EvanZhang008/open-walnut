@@ -14,7 +14,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { REQUEST_STATUSES, type RequestStatus, type ThreadReply } from '../../src/core/org/thread-requests';
-import { boxStatusOf, cardBoxStatus, cardHeadStatus, conversationsOf, greyBox, headBadgeOf, heldHeadStatus, mostUrgentOf, quietBox, STATUS_LOOK, threadStatusOf, treeBadgeOf, URGENCY } from '../../web/src/components/org/conversation-status';
+import { asksByStatus, boxStatusOf, cardBoxStatus, cardHeadStatus, conversationsOf, greyBox, headBadgeOf, heldHeadStatus, mostUrgentOf, quietBox, STATUS_LOOK, threadStatusOf, treeBadgeOf, URGENCY } from '../../web/src/components/org/conversation-status';
 import { endedOf, endedWord } from '../../web/src/components/org/decision-ended';
 import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model';
 import { MESSAGE_STATUSES5, STATUS5_WORDS, status5Of, THREAD_STATUSES5, type MessageStatus5, type ThreadStatus5 } from '../../src/core/org/thread-status5';
@@ -204,11 +204,17 @@ describe('a box reads its message\'s served status', () => {
   });
 
   // 2026-12-24: answered and asked again in one reply, his question read "WIP" right over its answer.
-  it('his ask with the next decision filed under it is WIP until the server marks it answered past', () => {
-    const c = one([reply('A1', 50, 'ask', 'About five feet, so netting. Green or white?', { ask: 'Green netting or white?', options: ['Green', 'White'] } as Partial<ThreadReply>)], { state: 'needs', ask: 'Green netting or white?', needsAt: at(50) });
-    const his = { ...box, kind: 'waiting', decisionApart: true };
-    expect(boxStatusOf(c, his)).toEqual({ status: 'wip' });
-    expect(boxStatusOf(c, { ...his, waits: false })).toEqual({ status: 'acknowledged' });
+  // 2026-12-26, the user: a decision asked for it is its reply, and while that waits the Request needs him, whatever else he read in it.
+  it('his ask met by a decision that waits needs him, also over words he has acknowledged; one that answers none leaves it as it was', () => {
+    const more = { state: 'needs', ask: 'Green netting or white?', needsAt: at(50) }, asks = (over: object = {}) => reply('A2', 50, 'ask', 'About five feet, so netting. Green or white?', { ask: 'Green netting or white?', options: ['Green', 'White'], ...over } as Partial<ThreadReply>);
+    const his = { ...box, kind: 'waiting', decisionApart: true, question: 'waits' } as const;
+    for (const c of [one([asks()], more), one([reply('A1', 55, 'answer', 'Netted.', read), asks()], more)]) for (const b of [his, { ...his, waits: false }, { ...his, text: 'Netted.' }]) {
+      expect(boxStatusOf(c, b as never), JSON.stringify(b)).toEqual({ status: 'decide' });
+      expect(boxStatusOf(c, { ...b, question: 'made' } as never), 'he has just made it').toEqual({ status: 'acknowledged', ended: { how: 'replied' } });
+    }
+    expect(boxStatusOf(one([asks({ noAnswer: true })], more), his)?.status).toBe('wip');
+    // By conversation the question is an item of its own, which asks him: this one does not ask it a second time.
+    expect(asksByStatus(one([asks()], more), { ...box, kind: 'waiting' } as never)).not.toBe('asks');
     // He picked on it and the work goes on: what was answered stays answered.
     const picked = one([reply('A1', 50, 'ask', 'About five feet, so netting. Green or white?', { acted: { at: at(40), how: 'chose' } } as Partial<ThreadReply>)], { state: 'working' });
     expect(boxStatusOf(picked, { ...his, waits: false })).toEqual({ status: 'acknowledged' });

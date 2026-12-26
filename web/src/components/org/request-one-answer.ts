@@ -9,6 +9,7 @@
 import type { OrgThreadMessage } from '@/api/org-threads';
 import type { OrgThread } from '@/api/org-threads';
 import { sameEnd } from '../../../../src/core/org/one-reply';
+import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { withDecidedQuestions, withoutPicks, withQuestionAtHome } from './request-decided';
 import type { ThreadConversations } from './conversation-status';
 import { withUnreadInView } from './request-unread-in-view';
@@ -108,7 +109,8 @@ export function requestBoxes(drawn: CardBoxes<OrgThreadMessage>, t: OrgThread, c
   const alone = storedAlone(!!boxes.decision, true);
   const said = new Set(boxes.open.map((b) => flat(b.text ?? '')));
   const filled: typeof stored = (m) => { const r = stored(m) ?? alone(m); return r?.atWork && said.has(flat(r.text)) ? undefined : r; };
-  return waitingAsServed(withHisWords(withUnreadInView(withUnnamed(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, kept, stored, requestHeads(t)), kept, { stored, requests: true, news: true }), kept, filled), kept, stored), t), t), t), t), whole), t, conv)), t);
+  const out = waitingAsServed(withHisWords(withUnreadInView(withUnnamed(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, kept, stored, requestHeads(t)), kept, { stored, requests: true, news: true }), kept, filled), kept, stored), t), t), t), t), whole), t, conv)), t);
+  return out.decision ? { ...out, asRequests: true } : out;
 }
 
 /** Whether the last of his words in a box, with nothing under them, is on the server's one list of what nobody answered (thread-status5.ts Status5.unanswered). Pure. */
@@ -120,12 +122,28 @@ export function unansweredIn(t: OrgThread): (b: Box) => boolean {
 /**
  * His words with nothing under them wait or not by that list, in every view, never by the box
  * the card had them in: one box over two questions of his, cut where the next is another Request, told the first it waits for
- * nothing the moment the second was answered (2026-12-26: its "No reply yet" went, and nobody had answered it). Pure.
+ * nothing the moment the second was answered (2026-12-26: its "No reply yet" went, and nobody had answered it). Words that say
+ * they answer none of his (ThreadReply.noAnswer), and any said after a question that list says waits ("Still at it" took its "No reply yet" away), stand beside such a question, with their own key, and never for its answer. By conversation asks it too (thread-time-model.ts itemsOfThread). Pure.
  */
 export function waitingAsServed(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
   const owed = unansweredIn(t), off = (b: Box): boolean => b.waits === false && owed(b);
   const now = (b: Box): Box => { if (!off(b)) return b; const { waits: _waits, ...rest } = b; return rest; };
-  return [...boxes.open, ...boxes.earlier].some(off) ? { ...boxes, open: boxes.open.map(now), earlier: boxes.earlier.map(now) } : boxes;
+  const waits = new Set((t as { status5?: { unanswered?: string[] } }).status5?.unanswered);
+  const of = (b: Box): Box => now(waits.has(lastAsked(b)?.id ?? '') ? besideNone(b, t) : b);
+  return [...boxes.open, ...boxes.earlier].some((b) => of(b) !== b) ? { ...boxes, open: boxes.open.map(of), earlier: boxes.earlier.map(of) } : boxes;
+}
+
+/** Box `b`, whose question waits, with the words that are no answer to him beside it: its own words too, so its place for an answer is empty. Pure. */
+function besideNone(b: Box, t: OrgThread): Box {
+  const mine = new Set(b.messages.map((m) => m.id)), asked = lastAsked(b)?.at ?? '';
+  const none = new Set((t.messages as ReadonlyArray<OrgThreadMessage & { replies?: ThreadReply[] }>).flatMap((m) => (mine.has(m.id) ? m.replies ?? [] : [])).filter((r) => r.noAnswer || r.at > asked).map((r) => flat(ownPart(r.text) || r.ask?.trim() || '')));
+  const is = (text: string | undefined): boolean => !!text?.trim() && none.has(flat(ownPart(text)));
+  if (!none.size || b.kind === 'decision' || b.live) return b;
+  const more = b.more?.map((r) => (is(r.text) ? { ...r, none: true as const } : r));
+  if (!is(b.text)) return more?.some((r) => r.none) ? { ...b, more } : b;
+  const { text, at, filed: _filed, fromUpdate: _update, waits: _waits, more: _more, ...rest } = b, from = b.exchange?.answer as { sid?: string; host?: string } | undefined;
+  const own = { at, text: text!, none: true as const, ...(from?.sid ? { sid: from.sid } : {}), ...(from?.host ? { host: from.host } : {}) };
+  return { ...rest, kind: 'waiting', at: b.asked ?? at, more: [...(more ?? []), own].sort((x, y) => x.at.localeCompare(y.at)) };
 }
 
 /** What a box's Acknowledge reads: its answer in every place it is filed. */

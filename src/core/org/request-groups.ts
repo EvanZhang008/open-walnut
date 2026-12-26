@@ -3,6 +3,9 @@
  * card that draws them (web request-runs.ts requestHeads) and by every write that titles or joins them (request-titles.ts,
  * request-words-write.ts), so a title never lands on another set of messages than the one he sees.
  *
+ * What is answered goes by it too: what one answer is filed under (reply-part.ts itsRequestOnly) and what it stands for
+ * (thread-status5.ts coveredIn) both ask answerStands below.
+ *
  *   - messages that share a number are one, and so are those an agent said ask one question (same-question.ts headsOf);
  *   - he often says one thing in a few lines before anything comes back: a line with no reply of its own, which no agent
  *     made a Request of, is in the one after it (2026-12-24, the user, of two heads on one card: "why 2 request"). His words on
@@ -14,8 +17,9 @@
  * `head` is the message the group stands on: its title is stored there, so no line that only leans on it leaves the group
  * because a title came. Pure, browser-safe.
  */
-import { headsOf, placeOf, wroteOnAsk } from './same-question.js';
+import { headsOf, placeOf, typedAt, wroteOnAsk } from './same-question.js';
 import { tldrSaid } from './title-said.js';
+import { eachMessageRead } from './reads-nothing.js';
 import { requestsOf, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
 
 type Msg = { id: string; answer?: { text?: string }; re?: string } & Omit<Parameters<typeof placeOf>[1], 'replies'> & RequestFields & { replies?: ThreadReply[] };
@@ -45,7 +49,7 @@ export function requestGroups(t: RequestThread, filed: RequestThread = t): Reque
   const its = (m: Msg, after: readonly string[]): boolean => !!m.answer?.text?.trim() && !after.some((id) => byId.get(id)?.answer?.text === m.answer!.text);
   const loose = (ids: readonly string[], after: readonly string[]): boolean => !heads.has(ids[0]!) && ids.every((id) => { const m = byId.get(id)!; return !m.asks && !wroteOnAsk(m) && !m.sameAs && !m.followsTo && !m.apartFrom && !its(m, after) && !(m.replies ?? []).some((r) => r.text.trim() || r.ask?.trim()); });
   // Never into words he typed in another box, a question's or the first post's or the summary's, or on a question put to him: they are that one's.
-  const elsewhere = (ids: readonly string[], after: readonly string[]): boolean => after.some((id) => { const m = byId.get(id)!; return wroteOnAsk(m) || (!!m.re && !ids.includes(m.re)); });
+  const elsewhere = (ids: readonly string[], after: readonly string[]): boolean => after.some((id) => { const m = byId.get(id)!, re = m.re || m.replyTo ? typedAt(msgs, m).re : undefined; return wroteOnAsk(m) || (!!re && !ids.includes(re)); });
   const into = new Map<string, string>();
   for (let i = all.length - 2; i >= 0; i--) if (!elsewhere(all[i]!, all[i + 1]!) && loose(all[i]!, all[i + 1]!)) { const next = all[i + 1]![0]!; into.set(all[i]![0]!, into.get(next) ?? heads.get(next) ?? next); }
   const groups = new Map<string, RequestGroup>();
@@ -60,6 +64,22 @@ export function requestGroups(t: RequestThread, filed: RequestThread = t): Reque
     if (place) [...groups.values()].find((g) => g.ids.includes(place))?.ids.push(m.id);
   }
   return [...groups.values()].map((g) => ({ ...g, ids: g.ids.sort((a, b) => place.get(a)! - place.get(b)!) })).sort((a, b) => place.get(a.ids[0]!)! - place.get(b.ids[0]!)!);
+}
+
+/**
+ * Whether an answer filed for his message `under` stands for his question `id` too: only in one Request, for a question that
+ * says so (ThreadMessage.ownAnswer). One stored before that rule, or with threads_request_response off, takes any, as it did,
+ * so no thread he has finished waits for him again. `own`: question `id` is one that says so. The grouping is read when first asked: most threads never ask. Pure but
+ * for the switch.
+ */
+export function answerStands(t: RequestThread): ((under: string, id: string) => boolean) & { own: (id: string) => boolean } {
+  let marked: Set<string> | undefined, of: Map<string, number> | undefined;
+  const own = (id: string): boolean => eachMessageRead() && (marked ??= new Set(t.messages.filter((m) => (m as { ownAnswer?: true }).ownAnswer).map((m) => m.id))).has(id);
+  return Object.assign((under: string, id: string) => {
+    if (under === id || !own(id)) return true;
+    of ??= new Map(requestGroups(t).flatMap((g, i) => g.ids.map((x) => [x, i] as const)));
+    return of.get(under) === of.get(id);
+  }, { own });
 }
 
 /** The message whose title names the group: its head's, else the first of it that has one. A later one's own title is kept beside it, and is its title again when it is taken apart. Pure. */

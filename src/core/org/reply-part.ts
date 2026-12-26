@@ -35,7 +35,9 @@ import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import { answeredUpTo, asksAnswer, bareHold, isInterim, mayFillHeld, waitsForAnswer } from './thread-answer-facts.js';
 import { asksOwnAnswer, lastFullAt, owedPlain } from './thread-answer-earlier.js';
 import type { StatusThreadLine } from '../sessions/status-thread-types.js';
-import { isTold } from './thread-requests.js';
+import { answerStands } from './request-groups.js';
+import { unnamedAnswer } from './unnamed-answer.js';
+import { isTold, type RequestThread } from './thread-requests.js';
 
 /** The most of a reply one description holds: the cap an answer under his message has. */
 export const REPLY_PART_MAX = THREAD_ANSWER_MAX;
@@ -172,6 +174,27 @@ export function owedBefore(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' |
   const newest = [...t.messages].reverse().find(asksAnswer);
   const last = newest && !newest.answer && asksOwnAnswer(newest) ? newest : undefined;
   return t.messages.filter((m) => m.at <= readTo && m.at <= turn.upTo && saw(m) && (m === last || owedPlain(t, m, full)));
+}
+
+/**
+ * Of `ids` (messages of `t` one answer would go under, in the thread's order), those it is the answer of. Where the card
+ * draws his questions as Requests (threads_request_response), an answer stands for one Request: what the line's continues
+ * named (`named`: the agent's own word), else the one of the turn's newest question of his (`own`), else, naming none, the one Request that
+ * waits, or none of several (unnamed-answer.ts). A question in another Request keeps its "No reply yet" until an answer is filed under it or names it (2026-12-26:
+ * he asked in two Requests, the agent answered the second, and its words were filed under the first too). What asks for
+ * nothing (a thanks, a choice) stays as it was, and what an earlier read of the turn filed (`also`) keeps it. Asked by every door that files one answer under several of his messages
+ * (threads-model.ts updateThread, reply-part-answers.ts partAnswers, web card-live-thread.ts liveAnswers). Pure.
+ */
+export function itsRequestOnly(t: Pick<OrgThread, 'messages'>, ids: readonly string[], opts: { own?: (id: string) => boolean; named?: (id: string) => boolean; also?: (id: string) => boolean } = {}): string[] {
+  const asks = new Set(t.messages.filter(asksOwnAnswer).map((m) => m.id));
+  const questions = ids.filter((id) => asks.has(id));
+  if (!questions.length) return [...ids];
+  const named = opts.named ?? (() => false), own = opts.own ?? (() => false), also = opts.also ?? (() => false), newest = [...questions].reverse();
+  const its = newest.find((id) => named(id)) ?? newest.find((id) => own(id)) ?? newest.find((id) => also(id)), none = its ? null : unnamedAnswer(t as unknown as RequestThread);
+  // Several wait and it names none: it is the answer of no question that needs one of its own ('' is in no Request).
+  const at = its ?? (none?.which.length ? '' : none?.to.at(-1)) ?? newest[0]!;
+  const stands = answerStands(t as unknown as RequestThread);
+  return ids.filter((id) => !asks.has(id) || named(id) || also(id) || stands(at, id));
 }
 
 /** The lines as the Done check reads them (done-read.ts tellDoneLate): a line under words of the reply reads those words, its card. Pure. */

@@ -141,13 +141,14 @@ for (const s of SIZES) test(`a decision asked through the server stays whole and
   await pane.getByTestId('org-threads-view-list').first().click()
   const card = cardOf(pane, id), pine = card.getByTestId('org-answer-option').filter({ hasText: 'Pine' }).first()
   await expect(pine).toBeVisible()
-  // The question stands in a box of its own, which says it needs him. The Request it was asked in holds only his handled words, so
-  // it is one line beside it that says so (2026-12-26: it said Needs you over nothing he could answer).
+  // The question stands in a box of its own, and the Request it is the reply in waits for him with it: both say so, and that Request
+  // is no line (2026-12-26, the user: a question he has not decided is never "Acknowledged").
   const box = '[data-kind="decision"]'
   await expect(card.locator(box)).toContainText('Needs you')
-  await expect(card.locator(box), 'a decision that waits never says Acknowledged').not.toContainText('Acknowledged')
+  await expect(card.locator('[data-request][data-n="1"] .org-request-title')).toContainText('Needs you')
+  await expect(card, 'a decision that waits never says Acknowledged').not.toContainText('Acknowledged')
   const before = await linesOf(card), was = await rest(card, box)
-  expect(before.folds, 'the question in no line').toEqual([])
+  expect([before.folds.length, before.entries.filter((e) => e.line).length], 'in no line').toEqual([0, 0])
   await pine.click()
   await pickStored(request, lead.task, id, 'Pine')
   const after = await rest(card, box)

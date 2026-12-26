@@ -41,7 +41,7 @@ export function onePairs(kept: Raw, items: ReadonlyArray<Omit<PairItem, 'thread'
 const numbers = (x: unknown): number[] => (Array.isArray(x) ? x.filter((n): n is number => typeof n === 'number') : []);
 const keyOf = (h: Raw): string => requestKey(h.req as number, h.reqNode as string | undefined);
 /** What each of these is judged by itself, not as a field the other must hold too. */
-const JUDGED: ReadonlySet<string> = new Set(['for', 'noAnswer', 'carried', 'snoozed', 'unread', 'replaces', 'corrects']);
+const JUDGED: ReadonlySet<string> = new Set(['for', 'noAnswer', 'othersWaited', 'carried', 'snoozed', 'unread', 'replaces', 'corrects']);
 /** What the one that stays takes when it has none. */
 const TAKEN = ['by', 'tldr'] as const;
 /** How far he is with it: pressed by him, his to read now, to read later, handled by another, only telling how the work goes. */
