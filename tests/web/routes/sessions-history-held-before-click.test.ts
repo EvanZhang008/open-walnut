@@ -325,6 +325,10 @@ describe('the open of a chat whose page is held', () => {
     link.reset()
     await uses('after a restart')
     // A page whose older rows are not named by the proof asks for those, and its line says so.
+    // Not while the size asked again behind the page above is on its way: it would stand for this one's.
+    _resetProbeKeepsForTesting()
+    await sleep(50)
+    await until(() => link.asks().every((q) => q.answeredAt !== undefined), 'what the last page asked behind it is answered')
     const { reads } = heldProofOf(sid)!
     for (const key of [...reads.keys()]) if (key.includes('Range')) { reads.delete(key); kept.delete(key) }
     vi.spyOn(Date, 'now').mockImplementation(() => real() + 75_000)
