@@ -20,6 +20,9 @@ const UNDELIVERED = '[data-testid="top-undelivered"]';
 const EDGE = 6;
 /** The least of its words a decision keeps, over choices that then run on below (px, about four lines). */
 const WORDS_LEAST = 84;
+/** They give up to two lines more where that brings all he can answer with into sight: his own answer is the last of the choices, and at
+ * 1280 x 700 the card's last row lay over half of its field (2026-12-26). */
+const WORDS_FITTED = 42;
 
 /** The decision's words take what its question and choices leave of `room` px, and scroll there; whole where all of it fits. */
 function fitWords(decision: Element, room: number): void {
@@ -31,7 +34,8 @@ function fitWords(decision: Element, room: number): void {
   for (const a of ['tabindex', 'role', 'aria-label']) words.removeAttribute(a);
   const over = endOf(decision) - decision.getBoundingClientRect().top - room;
   if (over <= 0) return;
-  words.style.maxHeight = `${Math.max(WORDS_LEAST, words.offsetHeight - over)}px`;
+  const left = words.offsetHeight - over;
+  words.style.maxHeight = `${left >= WORDS_FITTED ? left : WORDS_LEAST}px`;
   words.style.overflowY = 'auto';
   // The keys scroll it too (WebKit takes no focus into a plain scroller), and it fades while more is below.
   words.tabIndex = 0;

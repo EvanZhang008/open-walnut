@@ -128,7 +128,7 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     if (width === 1440) { expect(composer.y - end).toBeLessThanOrEqual(12); expect(composer.y - end).toBeGreaterThanOrEqual(0) }
     // On a phone, and in a window too low for both, it goes over the composer to the end.
     if (width !== 1440) expect(end).toBeGreaterThan(height - 16)
-    // Over the composer on a phone, so the card's own field is in sight without a scroll.
+    // His own answer, the last of the choices, is in sight without a scroll, under none of the card's last row.
     await onTop(float.locator('textarea').last())
     // There is old talk over it: without the landing this says nothing.
     expect(await float.evaluate((el) => el.scrollTop)).toBeGreaterThan(200)
@@ -155,9 +155,10 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     }
     await top.getByTestId('top-thread-next').click()
     await asked(ASK2)
-    // A short card is as tall as its place too, its field at the bottom: the chat never shows cut under it.
+    // A short card is as tall as its place too, its keys at the bottom: the chat never shows cut under it.
     await expect.poll(() => float.evaluate((el) => el.getBoundingClientRect().bottom)).toBeCloseTo(end, 0)
-    await expect.poll(() => float.evaluate((el) => el.scrollTop > 0)).toBe(false)
+    // In the low window it does not fit whole with his answer field in its decision: it starts at that, the field in sight.
+    if (height === 700) { await startsAtHead(); await onTop(float.locator('textarea').last()) } else await expect.poll(() => float.evaluate((el) => el.scrollTop > 0)).toBe(false)
     expect(await float.evaluate((el) => el.getBoundingClientRect().bottom - el.querySelector('.org-thread')!.getBoundingClientRect().bottom)).toBeLessThan(12)
     await shot(page, `${width}-short`)
     await top.getByTestId('top-thread-prev').click()
