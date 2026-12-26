@@ -15,7 +15,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask } from '../../src/core/task-manager.js'
 import { BEFORE_DIR } from '../../src/core/org/thread-one-shape-run.js'
-import { fileThreadMessage, setThreadAnswers } from '../../src/core/org/threads-store.js'
+import { fileThreadMessage, patchThread, setThreadAnswers } from '../../src/core/org/threads-store.js'
 
 let server: Server
 let root = ''
@@ -87,6 +87,19 @@ it('counts, writes only what was counted, and takes it back', async () => {
   }
   const unworded = await call('POST', SHAPE, { dry_run: true, step: 'reword', reword: Array.from({ length: 50 }, () => word) })
   expect([unworded.status, unworded.body.reword.changed, unworded.body.reword.refused.length, unworded.body.reword.refused[0]]).toEqual([200, [], 50, { thread: 'th-1', reply: 'rp-1', why: 'no_thread' }])
+  // One of them really put otherwise: on the message and in the summary the card is served with, and back.
+  const said = 'The net.\n\n**What you have to do: hang the net**\n\nIt hangs.', put = said.replace('What you have to do:', 'You asked me to:')
+  await patchThread(task, id, { state: 'answered', reply: said }, `task:${task}`)
+  const served = async () => { const t = await thread(id), r = [t.opener, ...t.messages].filter(Boolean).flatMap((m: any) => m.replies ?? []).filter((x: any) => [said, put].includes(x.text)); return { summary: t.reply, words: r.map((x: any) => x.text), id: r[0]?.id } }
+  const net = await served()
+  expect(net).toMatchObject({ summary: said, words: [said] })
+  const plans = await call('POST', SHAPE, { dry_run: true, step: 'reword', reword: [{ thread: id, reply: net.id, from: 'What you have to do:', to: 'You asked me to:' }] })
+  expect([plans.status, plans.body.reword]).toEqual([200, { changed: [{ node: task, thread: id, reply: net.id, places: expect.arrayContaining(['message', 'summary']), still: [] }], refused: [] }])
+  expect((await call('POST', SHAPE, { dry_run_at: plans.body.at, step: 'reword' })).body.nodes.written).toBe(1)
+  expect(await served()).toEqual({ summary: put, words: [put], id: net.id })
+  const undo = await call('POST', SHAPE, { restore: 'all', dry_run: true, step: 'reword' })
+  expect((await call('POST', SHAPE, { restore: 'all', dry_run_at: undo.body.at, step: 'reword' })).status).toBe(200)
+  expect(await served()).toEqual(net)
   for (const history of ['/', 'aside', path.dirname(WALNUT_HOME)]) expect((await call('POST', SHAPE, { dry_run: true, step: 'merged_replies', history })).body.error.code).toBe('bad_input')
   expect((await call('POST', SHAPE, { dry_run: true, history: WALNUT_HOME })).body.error.code).toBe('bad_input')
   expect((await call('POST', SHAPE, { dry_run: true, step: 'questions', history: '/' })).body.error.code).toBe('bad_input')

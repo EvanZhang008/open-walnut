@@ -104,6 +104,18 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(await unread()).toEqual(waits)
   })
 
+  // The words the step was made for: a bold line's opening, in a script with no spaces, on a card whose summary is that message.
+  it('a bold opening after other lines changes on the message and in the summary a client is served', async () => {
+    const [from, to] = ['\u4f60\u8981\u505a\u7684\uff1a', '\u4f60\u8ba9\u6211\u505a\u7684\uff1a']
+    const said = (words: string) => `The gate.\n\n**${words}oil the hinge**\n\nDone, it closes.`
+    await put(gate(said(from), { latest: 'The hinge is oiled.' }))
+    const { wrote } = await step({ from, to }), t = (await readThreads(N)).threads[0] as Raw
+    expect(wrote.reword).toMatchObject({ changed: [{ places: ['message', 'answer', 'summary'], still: [] }], refused: [] })
+    expect([t.reply, t.messages[1].replies[0].text, t.messages[1].answer.text]).toEqual([said(to), said(to), said(to)])
+    await undo()
+    expect((await stored())[0]!.reply).toBe(said(from))
+  })
+
   it('a summary cut for the card is cut anew, and its whole text changes too', async () => {
     await put(gate(LONG))
     const { wrote } = await step({}), [t] = await stored()
