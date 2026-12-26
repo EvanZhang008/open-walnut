@@ -12,7 +12,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js'
 import { createWalnutMcpHandler } from '../../src/providers/walnut-mcp-stdio.js'
-import { LOST_FOLLOW_GRACE_MS, LOST_FOLLOW_MS, followWithinWaitMs, keptWords } from '../../src/providers/lost-call-follow.js'
+import { LOST_FOLLOW_GRACE_MS, LOST_FOLLOW_MS, RESEND_SKEW_MS, followWithinWaitMs, gatewayRelayOnLinkOf, keptWords, stoppedUnderCall } from '../../src/providers/lost-call-follow.js'
 import { NO_REPLY, brokeAfterSend } from '../../src/providers/host-exec-run-id.js'
 import type { GatewayResponse } from '../../src/providers/gateway-core.js'
 import { armAwakeForTest, recoverLostCall } from './lost-call-test-kit.js'
@@ -88,13 +88,13 @@ describe('what a lost write\'s caller is told, by what op_result says', () => {
 describe('a client that does not know whether the op only reads (the CLI, whose socket broke)', () => {
   /** op_result on the server that came up after the call left: nothing kept, and nothing says a copy is safe. */
   const AFTER = answer({ state: 'unknown', held_since: new Date(T0 + 5_000).toISOString(), resend_ids: true })
-  const ask = async (says: GatewayResponse, isRead: boolean, spentMs = 0) => {
+  const ask = async (says: GatewayResponse, isRead: boolean, spentMs = 0, relayOnLink: boolean | undefined = gatewayRelayOnLinkOf(stoppedUnderCall('gone'))) => {
     const c = armAwakeForTest(T0)
     const startedAt = c.mark()
     c.awake(spentMs)
     const order: string[] = []
     const end = await recoverLostCall({
-      callId: 'oc-1', startedAt, rerun: false, readOnly: false, waitMs: 60_000,
+      callId: 'oc-1', startedAt, rerun: false, readOnly: false, waitMs: 60_000, relayOnLink,
       isRead: async () => { order.push('row'); return isRead },
       read: async () => { order.push('op_result'); return says },
       sleep: async (ms) => { c.awake(ms) },
@@ -106,6 +106,25 @@ describe('a client that does not know whether the op only reads (the CLI, whose 
   it('asks once the next server answered, and only then sends a read again', async () => {
     expect(await ask(AFTER, true)).toEqual({ order: ['op_result', 'row', 'again'], end: 'resent' })
     expect(await ask(AFTER, false)).toEqual({ order: ['op_result', 'row'], end: null })
+  })
+
+  /**
+   * Where the next server's `held_since` may fall beside the moment the call left: a deploy's next server
+   * runs a second or so before the old one stops, so a call sent in between left after it. 2026-12-25
+   * 17:55:58Z and 12-26 05:01:38Z: two reads there were followed for their whole wait and never sent again.
+   */
+  it.each([
+    ['long before', -60_000, true],
+    ['just outside the clock margin', -RESEND_SKEW_MS - 1, true],
+    ['inside the clock margin', -RESEND_SKEW_MS, false],
+    ['a second before (a hand-over)', -1_000, false],
+    ['70 ms before (a hand-over)', -70, false],
+    ['the same millisecond', 0, false],
+    ['after', 5_000, false],
+  ])('held since %s: one look, then a read goes again and a write only where nothing of it ran', async (_when, offsetMs, safe) => {
+    const says = answer({ state: 'unknown', held_since: new Date(T0 + offsetMs).toISOString(), resend_ids: true })
+    expect(await ask(says, true)).toEqual({ order: safe ? ['op_result', 'again'] : ['op_result', 'row', 'again'], end: 'resent' })
+    expect(await ask(says, false)).toEqual({ order: safe ? ['op_result', 'again'] : ['op_result', 'row'], end: safe ? 'resent' : null })
   })
 
   it('never asks where the record already says, where no server answers, or with no wait left', async () => {

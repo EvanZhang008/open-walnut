@@ -33,7 +33,7 @@ import { awayLines, brokeAfterSend, callerRunId, dropRunId, idempotentByRunId, l
 import { CALL_ID_ARG, callIdFor, lostCallLines, newCallId } from '../lib/op-call-id.js'
 import { withToolUseId } from '../lib/tool-use-id.js'
 import { NoAnswerLog, hubAnswered, spoolNoAnswer, tellSpooledNoAnswers } from '../lib/no-answer-report.js'
-import { LOST_FOLLOW_MS, callStarted, followWithinWaitMs, gatewayRelayOnLinkOf, keptWords, recoverLostCall } from './lost-call-follow.js'
+import { LOST_FOLLOW_MS, callStarted, followWithinWaitMs, gatewayRelayOnLinkOf, keptWords, recoverLostCall, stoppedUnderCall } from './lost-call-follow.js'
 import { argsWithWaitLeft, clientDefaultWaitMs } from '../ops/wait-args.js'
 import { HEX16_NAME } from '../lib/tool-list-name.js'
 
@@ -571,7 +571,7 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     const orBroken = (sent: Promise<GatewayResponse>) => sent.catch((err: unknown): GatewayResponse => {
       if (!brokeAfterSend(err)) throw err
       broke = err
-      return { ok: false, error: { code: 'hub_timeout', message: 'the Walnut server on this host went away before it answered' } }
+      return stoppedUnderCall('the Walnut server on this host went away before it answered')
     })
     try {
       // `client` lets the hub measure the answer as this server prints it (lib/tool-answer-size.ts).

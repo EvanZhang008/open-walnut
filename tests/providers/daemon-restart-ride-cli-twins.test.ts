@@ -43,9 +43,12 @@ const BROWSER = ['browser', 'click', 'e12', '--tab', '1']
 const callIdOf = (q: Record<string, unknown>) => String((q.args as { callId?: unknown }).callId)
 const closeGateway = () => new Promise<void>((resolve) => servers.pop()!.close(() => resolve()))
 
+/** An answer made when it is asked for, from when the first request came. */
+type Says = Record<string, unknown> | ((firstAt: number) => Record<string, unknown>)
 /** A gateway that answers the n-th request with answers[n] (the last one from then on), keeping every request. `dies`: it is gone with the call it breaks. */
-async function gateway(answers: Array<Record<string, unknown>>, delayMs = 0, dies = false): Promise<Array<Record<string, unknown>>> {
+async function gateway(answers: Says[], delayMs = 0, dies = false): Promise<Array<Record<string, unknown>>> {
   const seen: Array<Record<string, unknown>> = []
+  let firstAt = 0
   const server = net.createServer((sock) => {
     let buf = ''
     sock.on('data', (c) => {
@@ -53,7 +56,9 @@ async function gateway(answers: Array<Record<string, unknown>>, delayMs = 0, die
       const nl = buf.indexOf('\n')
       if (nl === -1) return
       seen.push(JSON.parse(buf.slice(0, nl)) as Record<string, unknown>)
-      const said = answers[Math.min(seen.length - 1, answers.length - 1)]
+      firstAt ||= Date.now()
+      const next = answers[Math.min(seen.length - 1, answers.length - 1)]
+      const said = typeof next === 'function' ? next(firstAt) : next
       if (said === HOLDS) return
       if (said === BREAKS) { if (dies) server.close(); sock.destroy(); return }
       const answer = JSON.stringify(said) + '\n'
@@ -182,6 +187,22 @@ describe.skipIf(!BUN)('a walnut CLI and a daemon restarting, standalone daemon (
     expect(JSON.parse(r.out)).toEqual({ running: false })
     expect(read.map((q) => q.op)).toEqual(['tools.call', 'tools.call', 'tools.list', 'tools.call'])
     expect(callIdOf(read[3])).toBe(callIdOf(read[0]))
+    await closeGateway()
+
+    // A deploy hands over: the next server counts `held_since` from before the old one stopped, so from
+    // before this call left. 2026-12-25: such a read was followed for its whole wait and failed.
+    const overlap = (firstAt: number) => ({ ok: true, result: { ...nothingKept.result, held_since: new Date(firstAt - 1_000).toISOString() } })
+    const handed = await gateway([BREAKS, overlap, row({ resendsLost: true }), { ok: true, result: { running: false } }])
+    const h = await cli(['tools', 'call', 'host_exec_read', '{"host":"h","job_id":"hx-abcd"}'])
+    expect(h.code, h.err).toBe(0)
+    expect(handed.map((q) => q.op)).toEqual(['tools.call', 'tools.call', 'tools.list', 'tools.call'])
+    await closeGateway()
+    // A write there is told at once, read once, and never sent again.
+    const lost = await gateway([BREAKS, overlap, row({}), { ok: true, result: { ran: 'twice' } }])
+    const l = await cli(CALL)
+    expect(l.code).not.toBe(0)
+    expect(l.err).toContain(callIdOf(lost[0]))
+    expect(lost.map((q) => q.op)).toEqual(['tools.call', 'tools.call', 'tools.list'])
     await closeGateway()
 
     const write = await gateway([BREAKS, CUT_ACT])

@@ -256,8 +256,8 @@ const PRODUCERS: Record<string, { decisions: Decision[]; why: string }> = {
   'src/replica/away-replies.ts': { decisions: ['op_result'], why: 'a list of askers whose answers this host\'s server relayed and none came back for sure: no server spoke on whether they were written' },
   'src/replica/host-call-entry.ts': { decisions: ['op_result', 'op_result'], why: 'the host call entry lost its daemon\'s answer: no server spoke' },
   'src/ops/restart-ride.ts': { decisions: ['op_result'], why: 'the Mac\'s own CLI reads op_result through an op; a read that got no answer is the no-answer word recoverLostCall follows' },
-  'src/providers/wn-cli.ts': { decisions: ['wait_spent', 'op_result', 'op_result', 'wait_spent', 'op_result'], why: 'the CLI\'s own socket wait ran out; the socket of a tools call broke after the send, and what op_result says its writes did is told; the call ended lost; a shared loop\'s socket broke after the send' },
-  'src/providers/walnut-mcp-stdio.ts': { decisions: ['op_result'], why: 'the socket broke after the send: this host\'s server went away under it' },
+  'src/providers/wn-cli.ts': { decisions: ['wait_spent', 'op_result', 'wait_spent'], why: 'the CLI\'s own socket wait ran out; what op_result says the writes of a cut call did is told; the call ended lost' },
+  'src/providers/lost-call-follow.ts': { decisions: ['op_result'], why: 'stoppedUnderCall, the one answer every client makes of a socket that broke after the send: this host\'s server went away under it, and its relay with it' },
   'src/providers/plugin-job-harness.ts': { decisions: ['not_a_session_client'], why: 'a plugin job reads the error' },
   'src/providers/tool-call-output.ts': { decisions: ['not_a_session_client'], why: 'a label real use counts' },
 }

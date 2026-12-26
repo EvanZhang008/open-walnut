@@ -50,7 +50,7 @@ import { NO_REPLY, awayLines, brokeAfterSend, callerRunId, catalogAwayLines, dro
 import { NO_ANSWER_CODES, hubAnswered, noAnswerSpoolFile, spoolNoAnswer, tellSpooledNoAnswers } from '../lib/no-answer-report.js'
 import { CALL_ID_ARG, callIdFor, callIdInJsonText, isCallId, lostCallDetail, lostCallLines, newCallId } from '../lib/op-call-id.js'
 import { AFTER_WAKE_CALLER_GRACE_MS, awakeStopwatch, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
-import { callStarted, followWithinWaitMs, gatewayRelayOnLinkOf, keptWords, recoverLostCall } from './lost-call-follow.js'
+import { callStarted, followWithinWaitMs, gatewayRelayOnLinkOf, keptWords, recoverLostCall, stoppedUnderCall } from './lost-call-follow.js'
 import { argsWithWaitLeft, clientDefaultWaitMs } from '../ops/wait-args.js'
 import { PROGRAM_CLIENT, cliAnswerText } from '../lib/tool-answer-size.js'
 import { answerForShell } from '../lib/tool-answer-fit.js'
@@ -1196,7 +1196,7 @@ export async function runWalnutCli(argv: string[], daemonCommands?: () => Promis
   const send = (l: GatewayLine): Promise<GatewayResponse> => requestRidingRestart(socketPath, l).catch((err: unknown): GatewayResponse => {
     if (parsed.kind !== 'tools.call' || inCheck || !brokeAfterSend(err)) throw err
     broke = err
-    return { ok: false, error: { code: 'hub_timeout', message: "this host's Walnut server went away before it answered" } }
+    return stoppedUnderCall("this host's Walnut server went away before it answered")
   })
   try {
     resp = await send(line)
@@ -1704,7 +1704,7 @@ export function gatewayOpCall(socketPath: string, sid: string, o: { tellLost?: b
       const message = err instanceof Error ? err.message : String(err)
       if (!brokeAfterSend(err)) return { ok: false, message: neverSent(err) ? message : lostWords(message) }
       broke = true
-      resp = { ok: false, error: { code: 'hub_timeout', message: `this host's Walnut server went away before it answered (${message})` } }
+      resp = stoppedUnderCall(`this host's Walnut server went away before it answered (${message})`)
     }
     if (!resp.ok && resp.error.code === 'hub_timeout' && !insideCheck()) {
       const end = await recoverLostCall({

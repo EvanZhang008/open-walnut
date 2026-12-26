@@ -445,7 +445,10 @@ fresh link of the same run (`gateway-identity-core.ts` pick, by the tiers `pickT
 client that reads `unknown` from `op_result` after `hub_timeout` reads on within its follow while
 the call may still reach that server run (`held_since` before the call left, and the host's
 `hub_timeout` did not say the relay's link was gone, `relayOnLink`), with its last read at the
-follow's end, unless it can send the call again under its id now (`lost-call-follow.ts`). E2E:
+follow's end, unless it can send the call again under its id now (`lost-call-follow.ts`). A call whose
+own socket broke (this host's Walnut stopped under it) has no relay left (`stoppedUnderCall`), so an
+`unknown` ends the follow at once: a deploy's next server counts `held_since` from before the old one
+stopped, and 3 reads sent in that second were waited for 90 s and lost (2026-12-25). E2E:
 `tests/providers/leader-back-relay-twins-e2e.test.ts` (every write op of the registry, a plugin's
 included) and `tests/providers/leader-back-journal-twins-e2e.test.ts`.
 

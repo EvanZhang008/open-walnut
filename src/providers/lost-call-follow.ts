@@ -264,6 +264,18 @@ export function gatewayRelayOnLinkOf(resp: GatewayResponse): boolean | undefined
   return typeof v === 'boolean' ? v : undefined
 }
 
+/**
+ * What a call gets when this host's Walnut stopped under it with no word (brokeAfterSend): a lost
+ * answer whose relay went with that process, so nothing of it can arrive any more and an `unknown`
+ * is final. Said here because a deploy hands over: the next server runs, and counts its `held_since`,
+ * a second or so before the old one stops, so a call sent in between left after `held_since` and
+ * still never reaches it. 2026-12-25 17:55:58Z and 12-26 05:01:38Z: two reads sent there were taken
+ * for calls still on their way, followed for their whole 90 s and failed, never sent again.
+ */
+export function stoppedUnderCall(message: string): GatewayResponse {
+  return { ok: false, error: { code: 'hub_timeout', message, detail: { relayOnLink: false } } }
+}
+
 const RESEND_REASON: Record<ResendWhy, string> = {
   read: 'it only reads',
   nothing_applied: 'op_result says nothing of it applied',
