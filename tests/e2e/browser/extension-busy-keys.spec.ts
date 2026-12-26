@@ -390,6 +390,8 @@ for (const mode of ['pass', 'fail'] as const) {
     await pop.locator('#key-pw').fill(VAULT_MASTER)
     const go = pop.getByTestId('key-pop-unlock-row').getByRole('button', { name: /^Unlock$|^Unlocking…$|^Checking…$/ })
     await exercise({ name: 'keypop-unlock', page: panel, owner: panel, key: go, rest: /^Unlock$/, busy: /^(Unlocking|Checking)…$/, mode, only: ['unlock'], click: () => go.click(), leaves: true })
+    // The unlock goes on in the service worker once its answer is let go: over before the panel closes, or it unlocks again what the next test locked.
+    if (mode === 'pass') await expect(pop).toHaveAttribute('data-shows', 'unlocked', { timeout: 60_000 })
     await panel.close()
     if (mode === 'fail') await unlockInPopup()
   })
