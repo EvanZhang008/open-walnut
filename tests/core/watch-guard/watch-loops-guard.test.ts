@@ -25,7 +25,7 @@ const NOT_A_WATCH: Record<string, readonly string[]> = {
     'src/core/cloud-chat-outbox.ts', 'src/core/companion-journal.ts', 'src/core/control-queue.ts', 'src/core/devices/revoke-queue.ts', 'src/core/host-replica-sync.ts', 'src/core/human-inbox/replica-state.ts',
     'src/core/notifications/companion-cards.ts', 'src/core/projection-cache.ts', 'src/core/replication/device-replica.ts', 'src/core/replication/kinds/copy-kind.ts', 'src/core/replication/search-replica-store.ts',
     'src/core/replication/search-replica.ts', 'src/core/replication/task-replica.ts', 'src/core/search/wiring.ts', 'src/core/send-queue-drain.ts', 'src/core/session-changes-prewarm.ts', 'src/core/stt/voice-archive-replication.ts',
-    'src/core/task-queue.ts', 'src/core/push/work-card.ts', 'src/core/user-status-sync.ts', 'src/integrations/calendar/service.ts',
+    'src/core/task-queue.ts', 'src/core/push/work-card.ts', 'src/core/user-status-sync.ts', 'src/core/sessions/history-held-before-click.ts', 'src/integrations/calendar/service.ts',
   ],
   'keeps a link, a lock or a lease alive, or sees it drop; the other end notices when it stops': [
     'src/core/components/lock.ts', 'src/core/host-server/manager.ts', 'src/core/hosts/cloud-box-probe.ts', 'src/core/hosts/host-session-use.ts', 'src/core/hosts/host-warmup.ts', 'src/core/instance-lock.ts',

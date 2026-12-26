@@ -49,6 +49,7 @@ import { confirmHeldProof, dropHeldProof, gatherHeld, heldProofOf, setHeldProof,
 import { providerHistoryOptions } from './history-copy-first.js'
 import { dropAsksAhead } from './history-held-question.js'
 import { openReadBounds, readOpenHistory } from './open-history-read.js'
+import { readHostOf } from './session-row-owner.js'
 
 /** The setting, in config.yaml by hand. Its type is here, not with Config: types.ts is built into every host's daemon. */
 interface HeldChatsSetting { history?: { held_chats?: unknown } }
@@ -288,9 +289,11 @@ export class HeldBeforeClick {
 
   private async eligible(record: SessionRecord): Promise<boolean> {
     const deps = await this.d.keysDeps()
-    if (!record.host || !readyViewEligible(record, deps.isAcpJournal(record)) || record.inPlaceRewinds?.length) return false
+    // The name its files are read by (readHostOf): none for a chat of this machine, which is never held.
+    const host = readHostOf(record)
+    if (!host || !readyViewEligible(record, deps.isAcpJournal(record)) || record.inPlaceRewinds?.length) return false
     // Only a chat its host reads: one read here would be parsed here, each time.
-    return readGoesToHost(record.claudeSessionId, record.host, [providerHistoryOptions(true, openReadBounds(true))])
+    return readGoesToHost(record.claudeSessionId, host, [providerHistoryOptions(true, openReadBounds(true))])
   }
 
   /** The host's name for each file now; null when it did not say (away, or without the capability). */
@@ -311,7 +314,7 @@ export class HeldBeforeClick {
         const i = this.queue.findIndex((sid) => (this.chats.get(sid)?.openedAt ?? 0) >= since)
         if (this.stopped || this.queue.length === 0 || (i < 0 && this.d.now() - since < this.d.times.afterStart)) break
         const [next] = this.queue.splice(Math.max(0, i), 1)
-        try { await this.fetch(next!) } catch (err) {
+        try { await this.fetchOne(next!) } catch (err) {
           log.session.debug('a page to hold was not read', { sessionId: next!, error: err instanceof Error ? err.message : String(err) })
         }
         if (this.queue.length > 0) await new Promise<void>((r) => { setTimeout(r, this.d.times.pace).unref?.() })
@@ -321,7 +324,7 @@ export class HeldBeforeClick {
   }
 
   /** Reads a chat's page as its open would, between two looks at its file: held only when both name the same file. */
-  private async fetch(sid: string): Promise<void> {
+  private async fetchOne(sid: string): Promise<void> {
     const chat = this.chats.get(sid)
     if (!chat || this.d.shedding() || homeWritesStopped()) return
     await this.d.waitForOpens(chat.host)

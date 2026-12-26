@@ -2082,7 +2082,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
             // A joined ask read the chat when it was made: a view read since by another window stays the newer one.
             return answerQuestion(req.query.ahead, sessionId, record?.host, read, (at) => { if (viewRead) viewRead = { ...viewRead, at } })
           }
-          if (!steps || !record?.host || !isRemoteHost(record.host)) return read()
+          if (!steps || !record || !isRemoteHost(record.host)) return read()
           // Background reads of this host wait while its open runs, and a moment after (host-open-hold.ts).
           const release = holdHostForOpen(record.host)
           return (heldOk ? runAsHeldOpen(sessionId, read) : read()).finally(() => { release(); noteHeldOpened(record) })
