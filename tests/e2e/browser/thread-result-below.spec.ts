@@ -81,9 +81,11 @@ test('the task\'s result is on the lead\'s Threads where he asked, and his Ackno
   await expect(result.getByTestId('org-thread-owner')).toContainText(`Panel flash fix ${STAMP}`)
   await expect(result).toContainText('The panel keeps its place while it opens')
   await expect(forHim).toHaveCount(1)
-  // The lead's own card was set aside while the task works: since 2026-12-24 a wait a session sets is a snooze with a time
-  // (thread-wait-time.ts), so it stands with the snoozed ones, and says the task has the result.
-  await rail.getByTestId('org-threads-snoozed').click()
+  // The lead's own card was set aside while the task works, and says the task has the result. Where it stands is the list's: in
+  // its Waiting group, or behind the one line under his cards ("n snoozed" with a time on it, else "n in progress").
+  const aside = rail.locator('[data-testid="org-threads-snoozed"], [data-testid="org-threads-hidden"], [data-testid="org-thread-group"][data-group="waiting"] [data-testid="org-thread-group-head"]').first()
+  await expect(aside).toBeVisible()
+  if ((await aside.getAttribute('aria-expanded')) !== 'true') await aside.click()
   const own = card(page, ids.his)
   await expect(own).toBeVisible()
   await expect(own).toHaveAttribute('data-asked-in', ids.owner)
