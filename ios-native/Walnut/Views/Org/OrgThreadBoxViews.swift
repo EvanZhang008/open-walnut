@@ -81,7 +81,8 @@ struct OrgThreadBoxStack: View {
     private func rows(_ slot: OrgCardStream.Slot?, _ inPlace: OrgDrawnOpen.Boxes?) -> [OrgBoxRow] {
         var out = placed(inPlace)
         if case .own(let key, let messages)? = slot {
-            out.append(.one(OrgThreadBoxes.Box(key: key, kind: .answer, messages: messages, text: nil, at: ""), read: false))
+            let picks = OrgThreadItems.picks(thread)
+            out.append(.one(OrgThreadBoxes.Box(key: key, kind: .answer, messages: messages.filter { !picks.contains($0.id) }, text: nil, at: ""), read: false))
         }
         return out
     }

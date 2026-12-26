@@ -122,6 +122,29 @@ final class OrgThreadItemsTests: XCTestCase {
                                                 on: ["#1 A1"], now: Self.stamp).messages[0].replies?.list[0].acted?.how, "reply", "said at once, never Acknowledged first")
     }
 
+    /// An option he picked is said on the decision ("Chose Slate grey"), so its words are drawn no second time
+    /// (2026-12-25); one letter more and they are his own.
+    func testAPickedOptionIsNotDrawnAgainAsHisWords() throws {
+        func picked(_ words: String) throws -> OrgThread {
+            let ask = #"{"id":"rp-000000000071","name":"A1","at":"2026-12-23T09:05:00.000Z","text":"Which colour?","kind":"ask","from":"ask","options":["Slate grey","Sage green"],"acted":{"at":"2026-12-23T09:06:00.000Z","how":"choice"}}"#
+            return try thread("answered", "read", served: ["rp-000000000071": "acknowledged", "rp-000000000072": "read"],
+                              his("eeee01", "09:00", "Paint the fence.", req: 1, ask, reply("72", "A2", "09:10", "The paint is ordered.", kind: "answer", from: "answer")),
+                              his("eeee02", "09:06", words, req: 2))
+        }
+        let t = try picked("Slate grey"), b = boxes(t)
+        XCTAssertEqual(OrgThreadItems.picks(t), ["tm-eeee02"])
+        let all = b.earlier + b.open
+        XCTAssertFalse(all.contains { $0.messages.contains { $0.id == "tm-eeee02" } })
+        XCTAssertEqual(all.first { $0.text == "Which colour?" }?.did, .chose("Slate grey"))
+        let result = try XCTUnwrap(b.open.first { $0.text == "The paint is ordered." })
+        XCTAssertEqual(result.ack?.id, "#1 A2", "the answer keeps its own Acknowledge")
+        for own in ["Slate grey please", "Slate grey\\n\\nbut only the front", "slate grey"] {
+            let t = try picked(own)
+            XCTAssertTrue(OrgThreadItems.picks(t).isEmpty, own)
+            XCTAssertTrue((boxes(t).earlier + boxes(t).open).contains { $0.messages.contains { $0.id == "tm-eeee02" } }, own)
+        }
+    }
+
     func testNewsBeforeADecisionStaysInSightWithItsOwnKey() throws {
         let t = try thread("needs", "decide", served: ["rp-000000000021": "read", "rp-000000000022": "decide"],
                            his("cccc01", "09:00", "Pick a colour with me.", req: 1,

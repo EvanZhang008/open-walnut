@@ -209,7 +209,7 @@ enum OrgCardStream {
     /// The open box whose own words the live ones cover: his message's, waiting or holding words only. Pure.
     static func liveBox(open: [OrgThreadBoxes.Box], his: OrgThreadMessage?) -> OrgThreadBoxes.Box? {
         guard let his else { return nil }
-        return open.first { ($0.kind == .waiting || $0.kind == .holding) && $0.messages.contains { $0.id == his.id } }
+        return open.first { ($0.kind == .waiting || $0.kind == .holding) && $0.answers(his.id) }
     }
 
     /// In the open box of his message they answer (one waiting, or holding words only), else a box
@@ -217,7 +217,7 @@ enum OrgCardStream {
     /// never drawn twice. Pure.
     static func liveSlot(open: [OrgThreadBoxes.Box], shown: [OrgThreadBoxes.Box], his: OrgThreadMessage?) -> Slot {
         if let box = liveBox(open: open, his: his) { return .box(box) }
-        if let his, !shown.contains(where: { $0.messages.contains { $0.id == his.id } }) {
+        if let his, !shown.contains(where: { $0.answers(his.id) }) {
             return .own(key: his.id, messages: [his])
         }
         return .own(key: "live", messages: [])

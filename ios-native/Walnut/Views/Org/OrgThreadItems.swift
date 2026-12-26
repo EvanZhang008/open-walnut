@@ -156,6 +156,7 @@ enum OrgThreadItems {
     /// held by reference.
     static func boxes(_ t: OrgThread, decides: Bool, bodyless: Bool = false, question: String? = nil) -> OrgThreadBoxes.Boxes? {
         guard let items = of(t) else { return nil }
+        let picks = Self.picks(t)
         let closed = t.closed != nil
         let node = items.filter { $0.message == nil }
         let newest = node.last?.id, newestWords = node.last { $0.reply?.onlyTells != true }?.id
@@ -165,9 +166,12 @@ enum OrgThreadItems {
             if let m = x.message { his.append(m); continue }
             let working = x.reply?.onlyTells == true
             // Progress says nothing for him, and his question still waits for what comes after it.
-            let lines = working && x.id != newest ? [] : said(&his, before: x)
+            let asked = working && x.id != newest ? [] : said(&his, before: x)
+            // The decision's box says what he picked: the answer to it stands as a message of its own, under
+            // the key its words had while they were being written.
+            let lines = asked.filter { !picks.contains($0.id) }
             let unread = !closed && (x.status == "read" || x.status == "wait")
-            var b = OrgThreadBoxes.Box(key: lines.first?.id ?? x.id, kind: kind(x.reply), messages: lines,
+            var b = OrgThreadBoxes.Box(key: asked.first?.id ?? x.id, kind: kind(x.reply), messages: lines,
                                        text: x.reply?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? question, at: x.at, asked: lines.first?.at)
             b.status = closed ? "acknowledged" : x.status
             if b.status == "acknowledged" { b.did = did(x.reply, in: t) }
@@ -188,6 +192,7 @@ enum OrgThreadItems {
             // folds that behind Earlier, where the phone draws no key).
             if b.ack != nil || x.id == newest || x.id == newestWords { out.open.append(b) } else { out.earlier.append(b) }
         }
+        his.removeAll { picks.contains($0.id) }
         if let first = his.first, let last = his.last {
             var b = OrgThreadBoxes.Box(key: first.id, kind: .waiting, messages: his, text: nil, at: last.at, asked: first.at)
             b.named = .init(re: last.id, reply: nil)
@@ -221,6 +226,16 @@ enum OrgThreadItems {
         guard let said = t.messages.first(where: { $0.at == acted.at })?.text else { return .chose(nil) }
         // An option takes the words he typed with it: they stand under it in his message.
         return r.options?.first { said == $0 || said.hasPrefix("\($0)\n") }.map { .chose($0) } ?? .replied
+    }
+
+    /// His messages that are an option he picked on this card, to the letter: `did` says them on the decision
+    /// ("Chose Oak"). One with a word or a picture of his own is no such message.
+    static func picks(_ t: OrgThread) -> Set<String> {
+        let asks = ([t.opener?.replies] + t.messages.map(\.replies)).flatMap { $0?.list ?? [] }.filter { $0.acted?.how == "choice" }
+        guard !asks.isEmpty else { return [] }
+        return Set(t.messages.filter { m in
+            m.images?.isEmpty != false && asks.contains { $0.acted?.at == m.at && $0.options?.contains(m.text) == true }
+        }.map(\.id))
     }
 
     private static func kind(_ r: OrgThreadReply?) -> OrgThreadBoxes.Kind {
@@ -363,6 +378,9 @@ extension OrgThreadBoxes.Box {
         /// The same reply where it is filed too: his words read it there as well.
         var copies: [OrgThreadAckSeen] = []
     }
+
+    /// It is the box of his message `id`, whether it draws its words or not (an option he picked).
+    func answers(_ id: String) -> Bool { key == id || messages.contains { $0.id == id } }
 
     /// A decision drawn as its words, its choices elsewhere.
     fileprivate var asUpdate: Self { var b = self; b.kind = .update; return b }
