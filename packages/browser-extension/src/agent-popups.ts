@@ -40,7 +40,7 @@ import { within } from './within'
 export const AGENTS_TAB = Number.MAX_SAFE_INTEGER
 
 /** How long the page gets: a page held by a dialog or a busy script never holds the step. */
-const PATCH_MS = 1500
+export const PATCH_MS = 1500
 
 /** The tab's pages (every frame) ask the extension for their new windows from now until they load again. True when the top page took it. */
 export async function popupsAsTabs(tabId: number, until: number): Promise<boolean> {

@@ -32,7 +32,7 @@ import { downloadsAction, watchDownloads } from './agent-downloads'
 import { DEBUGGER_OPS, TRUSTED_OPS, defaultTrustedAct, trustedAct, trustedByDefault, trustedReady } from './agent-trusted'
 import { fileAccessOn } from './agent-upload'
 import { QUIET_WHYS, wakeForStep } from './agent-awake'
-import { AGENTS_TAB, popupsAsTabs } from './agent-popups'
+import { AGENTS_TAB, PATCH_MS, popupsAsTabs } from './agent-popups'
 import { watchPasskeys } from './agent-passkey'
 import { fillFrames } from './bg-fill'
 import { inHandedReach } from './agent-tab-kind'
@@ -406,15 +406,20 @@ const NO_PATCH_ACTS = new Set(['close', 'dialog'])
  * window asks the extension for its windows, opened as background tabs there (agent-popups.ts).
  * Never in a tab of the person's window. A passkey request waits for the person in either.
  */
-async function beforeStep(action: string, tabId: number, allow: WireCommand['allow'], clk?: StepClock): Promise<void> {
+export async function beforeStep(action: string, tabId: number, allow: WireCommand['allow'], clk?: StepClock): Promise<void> {
   opening.set(tabId, Date.now() + STEP_MS + ACTING_MS)
   stepAllow.set(tabId, allow)
   if (NO_PATCH_ACTS.has(action)) return
-  // Side by side, each page injection bounded (within.ts): the set-up never takes the step's time.
+  // Side by side, each part bounded as a whole (within.ts): the set-up never takes the step's time.
   // A passkey the page asks for from now on waits for the person (agent-passkey.ts): in any tab an agent holds.
   const passkeys = timePart(clk, 'passkeys', watchPasskeys(tabId).catch(() => false))
   // The patch notes when the page asks for a window, so nothing is counted before the step (openedSince reads it after).
-  const popups = timePart(clk, 'popups', (async () => { if (await agentsOwnHere(tabId)) await popupsAsTabs(tabId, AGENTS_TAB) })().catch(() => undefined))
+  // Whose tab it is counts in the part's time too: it asks the browser several things (the store, the
+  // tab, its window, the agent window), and a busy browser took up to 21 s to answer them
+  // (2026-12-23 to 12-26: 12 steps out of time whose passkey watch, started beside it, was done in
+  // under half a second). Out of time, the step acts without the patch, as when the page does not answer.
+  // An answer that comes after the person took the tab, or it was let go, patches nothing (their mark is gone).
+  const popups = timePart(clk, 'popups', within((async () => { if (await agentsOwnHere(tabId) && opening.has(tabId)) await popupsAsTabs(tabId, AGENTS_TAB) })(), PATCH_MS, undefined))
   await Promise.all([passkeys, popups])
 }
 

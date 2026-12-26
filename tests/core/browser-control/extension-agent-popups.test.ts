@@ -311,7 +311,8 @@ describe('every step goes through beforeStep before it reaches the page', () => 
     expect(step).toMatch(/opening\.set\(tabId, Date\.now\(\) \+ STEP_MS \+ ACTING_MS\)/)
     expect(step).toMatch(/stepAllow\.set\(tabId, allow\)/)
     expect(step).not.toMatch(/\bacting\b/)
-    expect(step).toMatch(/if \(await agentsOwnHere\(tabId\)\) await popupsAsTabs\(tabId, AGENTS_TAB\)/)
+    // ... and only while the step's mark stands: a take-over or a release in between removed it (agent-takeover.ts, agent-shared.ts).
+    expect(step).toMatch(/if \(await agentsOwnHere\(tabId\) && opening\.has\(tabId\)\) await popupsAsTabs\(tabId, AGENTS_TAB\)/)
     // The same test of an agent's own tab of the agent window gates the page's asks (agent-opened.ts pageOpen).
     expect(src('agent-opened.ts')).toMatch(/const here = await agentsOwnHere\(k\.opener\)[\s\S]{0,400}if \(!here \|\| here\.rec\.driving !== undefined \|\| !allow \|\| \(opening\.get\(k\.opener\) \?\? 0\) < Date\.now\(\)\)/)
     // A take-over and a release (agent-letgo.ts, the test above) each give the page its own open back.

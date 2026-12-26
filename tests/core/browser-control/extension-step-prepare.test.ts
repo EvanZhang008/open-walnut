@@ -5,7 +5,11 @@
  * 504 after 30 s, and the extension's own answers said 5 to 20 s of each went to "prepare", the
  * page injections Walnut makes for itself before the step acts. One of them (the count of the
  * page's window.open calls, taken before every step) had no deadline at all.
+ * 2026-12-23 to 12-26: 12 more steps out of time spent 2 to 21 s in the "popups" part while the
+ * passkey watch beside it was done in under half a second: before its injection, that part asked
+ * the browser whose tab it was (the store, the tab, its window, the agent window) with no deadline.
  * Guards:
+ *   - every part of the set-up before a step is bounded as a whole, what it asks the browser too;
  *   - every injection around a step answers within its share (PATCH_MS) when the page never does;
  *   - nothing is read from the page before the step to tell whether it opened a window: the patch
  *     notes when the page last asked for one, read after the step (lastOpenCall);
@@ -20,15 +24,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const ev = () => ({ addListener() {}, removeListener() {} })
 /** What the page does with an injection: answer (with these results) or never. */
 const page = { hang: false, results: [] as Array<{ frameId: number; result?: unknown }>, calls: 0 }
+/** The browser's own answers to the extension (the store, a tab, a window): given, or never. */
+const browser = { hang: false, asked: 0 }
+const answer = <T>(v: T): Promise<T> => { browser.asked++; return browser.hang ? new Promise<T>(() => {}) : Promise.resolve(v) }
 ;(globalThis as any).chrome = {
   runtime: { id: 'test', getURL: (p: string) => p, onMessage: ev(), sendMessage: async () => undefined },
   storage: {
-    session: { get: async () => ({}), set: async () => {} },
+    session: { get: () => answer({}), set: async () => {} },
     local: { get: async () => ({}), set: async () => {} },
     onChanged: ev(),
   },
-  tabs: { onRemoved: ev(), onUpdated: ev(), onCreated: ev(), get: async (id: number) => ({ id, windowId: 3, active: true, url: 'https://shop.example.test/' }), query: async () => [], sendMessage: async () => undefined },
-  windows: { get: async () => ({ state: 'normal' }), onRemoved: ev() },
+  tabs: { onRemoved: ev(), onUpdated: ev(), onCreated: ev(), get: (id: number) => answer({ id, windowId: 3, active: true, url: 'https://shop.example.test/' }), query: () => answer([]), sendMessage: async () => undefined },
+  windows: { get: () => answer({ state: 'normal' }), onRemoved: ev() },
   permissions: { contains: async () => true },
   scripting: {
     executeScript: async () => { page.calls++; return page.hang ? new Promise(() => {}) : page.results },
@@ -42,7 +49,7 @@ const { within } = await import('../../../packages/browser-extension/src/within'
 
 const SRC = path.resolve(__dirname, '../../../packages/browser-extension/src')
 
-afterEach(() => { page.hang = false; page.results = []; page.calls = 0; vi.useRealTimers() })
+afterEach(() => { page.hang = false; page.results = []; page.calls = 0; browser.hang = false; browser.asked = 0; vi.useRealTimers() })
 
 /** How long `p` took to settle on fake timers, stepping 100 ms at a time up to `max`. */
 async function settleTime<T>(p: Promise<T>, max = 10_000): Promise<{ value: T; ms: number }> {
@@ -94,6 +101,35 @@ describe('the set-up of a step answers within its share when the page never does
       expect(ms).toBeLessThanOrEqual(1600) // wall-clock-ok: fake timers, ms counts the fake time advanced
     }
     for (const p of [popups.popupsLive(9, 0), passkey.passkeysOff(9)]) expect((await settleTime(p)).ms).toBeLessThanOrEqual(1600) // wall-clock-ok: fake timers, ms counts the fake time advanced
+  })
+
+  it('the whole set-up before a step gives up in 1.5 s when the browser answers nothing it is asked', async () => {
+    const agent = await import('../../../packages/browser-extension/src/agent')
+    vi.useFakeTimers()
+    // Neither the page nor the browser answers: the store, the tab, its window.
+    page.hang = true
+    browser.hang = true
+    const clk = st.startClock()
+    const { ms } = await settleTime(agent.beforeStep('click', 9, undefined, clk))
+    expect(browser.asked).toBeGreaterThan(0)
+    expect(ms).toBeLessThanOrEqual(1600) // wall-clock-ok: fake timers, ms counts the fake time advanced
+    // Each part's time is in the step's answer, none past its share.
+    for (const part of ['passkeys', 'popups']) expect(clk.parts?.[part], part).toBeLessThanOrEqual(1600) // wall-clock-ok: fake timers
+  })
+
+  it('every part of the set-up before a step is bounded as a whole: a new part fails here until it is', () => {
+    const agent = fs.readFileSync(path.join(SRC, 'agent.ts'), 'utf8')
+    const body = agent.slice(agent.indexOf('async function beforeStep('), agent.indexOf('async function run(c: WireCommand)'))
+    const parts = [...body.matchAll(/timePart\(clk, '([a-z_]+)', ([A-Za-z]+)\(/g)].map((m) => [m[1], m[2]])
+    expect(parts.map((x) => x[0]).sort()).toEqual(['passkeys', 'popups'])
+    // What a part starts with: the time limit itself, or a call bounded as a whole inside (tested above).
+    const bounded = new Set(['within', 'watchPasskeys'])
+    for (const [part, starts] of parts) expect(bounded.has(starts), `the "${part}" part starts with ${starts}(, which has no time limit of its own`).toBe(true)
+    expect(body.match(/timePart\(/g)?.length).toBe(parts.length)
+    // The limit is the set-up's own share, and the step waits on nothing else here: one await, of the parts together.
+    expect(body).toMatch(/\}\)\(\), PATCH_MS, undefined\)\)/)
+    const waits = body.replace(/within\(\(async \(\) => \{[^\n]*\}\)\(\), PATCH_MS, undefined\)/g, '').match(/\bawait\b[^\n]*/g) ?? []
+    expect(waits).toEqual(['await Promise.all([passkeys, popups])'])
   })
 
   it('beforeStep reads nothing from the page to count, runs its parts side by side, and openedSince reads the time after', () => {
