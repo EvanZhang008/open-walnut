@@ -36,7 +36,7 @@ const LISTED: Record<string, string> = {
   'src/core/org/threads-model.ts: ...patch': 'the store\'s own patch before it is written (a returned decision, the kept earlier result): it reaches setReply',
   'src/core/org/thread-one-body.ts: next.reply =': 'the write that opens a thread, with no summary given: the first post\'s words as the summary too, one message, its writer and session the post\'s own (oneBody); no earlier words stand there',
   'src/core/org/thread-reply-view.ts: ...t': 'drawnSummary: the copy a client\'s read is sent (the summary without its carried note), never stored',
-  'src/core/org/thread-report-ask.ts: ...t': 'a view of a task\'s ask as its thread, read only, never stored',
+  'src/core/org/held-ask-view.ts: ...t': 'a view of a task\'s ask as its thread, read only, never stored',
   'src/core/org/turn-end-late.ts: ...input': 'a turn\'s input (its reply text), not a thread (turnEndWords)',
   'src/providers/daemon-connection.ts: kept.reply =': 'a kept call\'s reply promise, not a thread',
   'src/replica/local-calls.ts: kept.reply =': 'a kept call\'s reply promise, not a thread',

@@ -107,7 +107,7 @@ describe('every door that hands him a card reads it', () => {
     const NEEDS_WRITERS: Record<string, string> = {
       'core/org/reply-card-decision.ts': 'a decision line: the store\'s doors with author: true',
       'core/org/ask-on-reply.ts': 'the question a turn\'s report asks, on the card of that turn\'s reply: read at task_report_set (report-set.ts), and the store\'s door with author: true',
-      'core/org/thread-report-ask.ts': 'a task\'s own ask on its thread: read at task_report_set (report-set.ts)',
+      'core/org/held-ask-view.ts': 'draws a task\'s own ask on its thread, stores nothing: read at task_report_set (report-set.ts)',
       'core/org/ask-thread-open.ts': 'a Threads-off task\'s thread_create stored as its report ask (ask_threads): read at task_report_set (report-set.ts setTaskReport)',
       'core/human-inbox/sign-in-card.ts': 'Walnut\'s own card for the sign-ins he owes: fixed words of Walnut\'s, no card text of a session',
       'core/org/held-thread-model.ts': 'a decision letter or a Board choice held by a thread: read at its own door',
@@ -143,10 +143,10 @@ describe('every door that hands him a card reads it', () => {
   it('no writer makes a card\'s summary out of its question', () => {
     // `reply: <something>.ask` or `reply: x ?? ask`: the write that showed him the question twice.
     const hits = all.flatMap(({ f, s }) => s.split('\n').filter((l) => /\breply:\s*[^,}]*\bask\b/.test(l) && !/^\s*(?:\/\/|\*)/.test(l)).map((l) => `${f}: ${l.trim().slice(0, 80)}`))
-    // The one reader: a thread holding its task's ask leads with that question (thread-report-ask.ts withHeldAsk), with the ask's detail under it.
+    // The one reader: a thread holding its task's ask leads with that question (held-ask-view.ts heldOn), with the ask's detail under it.
     expect(hits).toHaveLength(1)
-    expect(hits[0]).toMatch(/^core\/org\/thread-report-ask\.ts: return \{ \.\.\.t, state: 'needs' as const, askId: ask\.id/)
-    const held = all.find((a) => a.f === 'core/org/thread-report-ask.ts')!.s
+    expect(hits[0]).toMatch(/^core\/org\/held-ask-view\.ts: return \{ \.\.\.t, state: 'needs' as const, askId: ask\.id/)
+    const held = all.find((a) => a.f === 'core/org/held-ask-view.ts')!.s
     expect(held).toMatch(/reply: \[ask\.ask, more, reply\]\.filter\(Boolean\)/)
     // A decision line writes a summary only when it brings one.
     // With threads_reply_is_card on and no summary, the reply's own words above the line (its part), never the ask.
