@@ -158,8 +158,8 @@ function keptWordsStay(file: ThreadsFile, intoId: string, fromId: string, kept: 
   }));
   // Its summary may be filed on no request of its own yet: then the thread's field is the one.
   const field: Reply = { from: 'summary', at: kept?.from.replyAt, text: kept?.from.reply };
-  // Filed in the very millisecond of the merge, its own last words were there already (two requests sent together): what a merge files of a summary is `carried`.
-  const itsLast = (r: Reply & { filedAt?: string; carried?: unknown }): boolean => r.filedAt === mergedAt && !r.carried && sameThreadWord(r, field);
+  // Filed in the very millisecond of the merge, its own last words were there already (two requests sent together): what a merge files of a summary is `carried`, and one that says more holds the kept thread's words too.
+  const itsLast = (r: Reply & { filedAt?: string; carried?: unknown }): boolean => r.filedAt === mergedAt && !r.carried && sameThreadWord(r, field) && field.text!.startsWith(r.text!);
   // Its summary is part of the kept thread's by the merge, and a write since may have filed that part there: its words, under the kept thread's time.
   const said = new Set(paragraphs(kept?.from.reply));
   const filedSince = (r: Reply & { filedAt?: string }): boolean => !!r.text && r.from === 'summary' && !!mergedAt && (r.filedAt ?? '') >= mergedAt && !others.has(r.id ?? '') && !itsLast(r) && paragraphs(r.text).every((p) => said.has(p));
