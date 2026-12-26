@@ -19,7 +19,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { insideAwayHome } from '@/utils/home-away';
 import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
 import { drawAnew, foldBoxes } from './drawn-open';
-import { letLineGo, linesUnder, lineRow } from './pinned-line';
+import { holdTall, letLineGo, linesUnder, lineRow, sawTall, tallOf, wrapAnew } from './pinned-line';
 
 interface Line { open: boolean; /** Drawn as a line, and opened. */ opened: boolean; set: (open: boolean) => void }
 /** Each line of a card, by its key: whether it is open, and how to turn it. */
@@ -275,17 +275,26 @@ export function FoldLate({ id, ground, late, fold }: { id: string; ground: RefOb
 }
 
 /** What each watched name stands on; `own`: the card's own name, which the names of its Requests pin under. */
-const onOf = new WeakMap<Element, { box: HTMLElement; own: boolean }>();
+const onOf = new WeakMap<Element, { box: HTMLElement; own: boolean; wide?: number }>();
 const ITEM = '.thread-time-item';
+/** A card's own head, or a card's of a task below. */
+const HEAD = ':scope > .org-thread-head, :scope > .ask-card > .ask-card-question';
 let names: ResizeObserver | null = null;
 /** One watch for every pinned name, every name read before any write: card by card, each write made the next read lay the page out again (2026-12-25, as box-last.tsx). */
 const nameSizes = (): ResizeObserver => (names ??= new ResizeObserver((entries) => {
+  for (const { target, contentRect: { width } } of entries) {
+    const on = onOf.get(target);
+    if (!on) continue;
+    if (on.wide !== undefined && Math.abs(on.wide - width) >= 1) wrapAnew(target as HTMLElement);
+    on.wide = width;
+  }
   const read = entries.map((e) => {
     const head = e.target as HTMLElement, on = onOf.get(head), item = !!on?.box.matches(ITEM);
-    return { head, on, px: Math.floor(head.getBoundingClientRect().height), row: on?.own ? lineRow(head) : linesUnder(head), from: item ? parseFloat(getComputedStyle(on!.box).paddingTop) || 0 : 0 };
+    return { head, on, px: Math.floor(head.getBoundingClientRect().height), row: on?.own ? lineRow(head) : linesUnder(head), tall: on?.own ? tallOf(head) : null, from: item ? parseFloat(getComputedStyle(on!.box).paddingTop) || 0 : 0 };
   });
   // On a narrow list the row under a card's name goes as he scrolls: a Request's name pins under the name alone. Under a Request's own first line, its lines go.
-  for (const { head, on, px, row, from } of read) if (on) {
+  for (const { head, on, px, row, tall, from } of read) if (on) {
+    if (tall) sawTall(head, tall);
     if (on.own) on.box.style.setProperty('--thread-head', `${px - row}px`);
     letLineGo(head, on.box, row, from);
   }
@@ -300,14 +309,19 @@ function watchName(head: HTMLElement, box: HTMLElement, own: boolean): () => voi
 /**
  * Tells the card's CSS how tall its pinned name is (`--thread-head`), so a Request's title pins right under it. Told by the watch's
  * first answer, before the card's first paint. An item of By conversation pins its Request's title (usePinnedTitle), else its thread's name.
+ * `held`: his press holds the card as it stood, so its head keeps its height too, whatever its line says now (pinned-line.ts holdTall).
  */
-export function usePinnedName(ground: RefObject<HTMLElement | null>, on: boolean): void {
+export function usePinnedName(ground: RefObject<HTMLElement | null>, on: boolean, held: boolean): void {
   useLayoutEffect(() => {
     if (!on || typeof ResizeObserver === 'undefined') return undefined;
     const card = ground.current?.closest<HTMLElement>(`.org-thread, ${ITEM}`), item = !!card?.matches(ITEM);
-    const head = card?.querySelector<HTMLElement>(item ? ':scope:not(:has(.org-request-asks)) > .thread-time-head' : ':scope > .org-thread-head, :scope > .ask-card > .ask-card-question');
+    const head = card?.querySelector<HTMLElement>(item ? ':scope:not(:has(.org-request-asks)) > .thread-time-head' : HEAD);
     return card && head ? watchName(head, card, !item) : undefined;
   }, [ground, on]);
+  useLayoutEffect(() => {
+    const head = on && held ? ground.current?.closest<HTMLElement>('.org-thread')?.querySelector<HTMLElement>(HEAD) : null;
+    return head ? holdTall(head) : undefined;
+  }, [ground, on, held]);
 }
 /** A Request's title, pinned in every view the same way: its first line stays while its words are read, the lines under it go. */
 export function usePinnedTitle(title: RefObject<HTMLElement | null>): void {

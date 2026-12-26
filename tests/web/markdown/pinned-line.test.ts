@@ -3,7 +3,7 @@
  * (web/src/components/org/pinned-line.ts). The browser walk sees it drawn; here is what the head is told.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { letLineGo, linesUnder, lineRow } from '../../../web/src/components/org/pinned-line'
+import { holdTall, letLineGo, linesUnder, lineRow, sawTall, tallOf, wrapAnew } from '../../../web/src/components/org/pinned-line'
 
 // The suite's DOM lends only some of its globals.
 vi.stubGlobal('getComputedStyle', () => ({ paddingBottom: '10px', paddingTop: '0px', lineHeight: '22px', getPropertyValue: (name: string) => (name === '--line-goes' && narrowList ? '1' : '') }))
@@ -70,5 +70,36 @@ describe('the row under a pinned name', () => {
     expect(gone(head)).toBe('')
     await scrolled(li, -50)
     expect(gone(head)).toBe('')
+  })
+})
+
+describe('a head his press holds', () => {
+  const kept = (head: HTMLElement) => [head.hasAttribute('data-kept-tall'), head.style.getPropertyValue('--head-kept') || '', head.style.getPropertyValue('--line-kept') || '']
+  it('keeps the height and the lines it had before the press, until it is let go', () => {
+    const { head } = card(true), line = head.querySelector('.org-thread-tldr')!
+    rect(line, 160, 44)
+    sawTall(head, tallOf(head))
+    const done = holdTall(head)!
+    expect(kept(head)).toEqual([true, '90px', '2'])
+    // Its line is shorter now: what the next press keeps is still the height before this one.
+    rect(line, 160, 22)
+    sawTall(head, tallOf(head))
+    expect(kept(head)).toEqual([true, '90px', '2'])
+    done()
+    expect(kept(head)).toEqual([false, '', ''])
+  })
+  it('is let go at another width: the phone turned, and its words wrap anew', () => {
+    const { head } = card(true)
+    sawTall(head, tallOf(head))
+    holdTall(head)
+    sawTall(head, { ...tallOf(head), wide: 800 })
+    expect(kept(head)).toEqual([false, '', ''])
+  })
+  it('one never drawn before the press is left as it is', () => expect(holdTall(card(true).head)).toBeUndefined())
+  it('a pinned title is whole again at another width, before it is read', () => {
+    const { head } = card(true)
+    head.setAttribute('data-one-line', ''); head.style.setProperty('--name-full', '62px')
+    wrapAnew(head)
+    expect([head.hasAttribute('data-one-line'), head.style.getPropertyValue('--name-full') || '']).toEqual([false, ''])
   })
 })

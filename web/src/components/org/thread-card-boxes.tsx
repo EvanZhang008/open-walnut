@@ -510,7 +510,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const inPlace = folds && !!heads;
   const lines = useLines();
   const foldThese = useFoldAway(t.id, groundRef, inPlace), late: string[] = [];
-  usePinnedName(groundRef, !!heads);
+  usePinnedName(groundRef, !!heads, !!stay);
   useTableEdges(groundRef);
   const quietOf = (b: Box, earlier: boolean): boolean => folds && quietBox(conv, boxes, b, earlier) && !!first?.lines.has(b.key);
   // One his press greyed in this visit is drawn as at the press, key and all: he is done with it all the same, once no other

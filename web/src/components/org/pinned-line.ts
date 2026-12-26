@@ -43,6 +43,12 @@ export function linesUnder(head: HTMLElement): number {
   return line ? Math.max(0, Math.floor(box.bottom - name.getBoundingClientRect().top - (parseFloat(css.paddingTop) || 0) - line - 2)) : 0;
 }
 
+/** `head` is at another width (the phone turned): its name wraps anew, so it is whole again before it is read. It pins again at the next frame. */
+export function wrapAnew(head: HTMLElement): void {
+  head.removeAttribute('data-one-line');
+  head.style.removeProperty('--name-full');
+}
+
 /** `head` of `card` lets its row of `row` px go; 0, and as the card leaves: no longer. `from`: Pinned.from. */
 export function letLineGo(head: HTMLElement, card: HTMLElement, row: number, from = 0): void {
   if (!row) {
@@ -53,4 +59,33 @@ export function letLineGo(head: HTMLElement, card: HTMLElement, row: number, fro
   if (!heads.size) document.addEventListener('scroll', soon, { capture: true, passive: true });
   heads.set(head, { card, row, from });
   soon();
+}
+
+/** A card's head as drawn: its height, how many lines the row under its name has, its width. */
+interface Tall { px: number; lines: number; wide: number }
+const talls = new WeakMap<HTMLElement, Tall>();
+export function tallOf(head: HTMLElement): Tall {
+  const box = head.getBoundingClientRect(), line = head.querySelector<HTMLElement>(':scope > .org-thread-tldr');
+  const each = line ? parseFloat(getComputedStyle(line).lineHeight) : 0;
+  return { px: box.height, wide: box.width, lines: each ? Math.max(1, Math.round(line!.getBoundingClientRect().height / each)) : 1 };
+}
+const KEPT = 'data-kept-tall';
+const letTallGo = (head: HTMLElement): void => { head.removeAttribute(KEPT); head.style.removeProperty('--head-kept'); head.style.removeProperty('--line-kept'); };
+/** The head's size changed: what a press after this keeps. One kept already stays so, but at another width (the phone turned) its words wrap anew. */
+export function sawTall(head: HTMLElement, now: Tall): void {
+  if (head.hasAttribute(KEPT)) { if (Math.abs(now.wide - (talls.get(head)?.wide ?? now.wide)) < 1) return; letTallGo(head); }
+  talls.set(head, now);
+}
+/**
+ * The head keeps the height it had before his press, and its line no more lines than it had (2026-12-26: at his pick the line went from two
+ * lines to one, and all under it, the choice he had just pressed too, moved up by 19.5 px). Till he comes back or his Clear all: the
+ * answer lets it go.
+ */
+export function holdTall(head: HTMLElement): (() => void) | undefined {
+  const was = talls.get(head);
+  if (!was) return undefined;
+  head.style.setProperty('--head-kept', `${was.px}px`);
+  head.style.setProperty('--line-kept', String(was.lines));
+  head.setAttribute(KEPT, '');
+  return () => letTallGo(head);
 }

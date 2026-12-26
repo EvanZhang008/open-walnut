@@ -44,6 +44,10 @@
 .org-thread.is-keys-below > .org-thread-head > .org-thread-meta:has(> :is(.org-thread-writer, .org-thread-back)) { max-width: 400px; }
 .org-thread.is-keys-below > .org-thread-head > .org-thread-state { grid-column: 3; grid-row: 1; font-size: var(--font-size-sm); font-weight: 600; }
 .org-thread.is-keys-below > .org-thread-head > .org-thread-tldr { grid-row: 2; color: var(--fg-secondary); }
+/* His press holds the card: its head stays as tall as it was, whatever its line says then (pinned-line.ts holdTall). */
+.org-thread.is-keys-below :is(.org-thread-head, .ask-card-question)[data-kept-tall] { box-sizing: border-box; min-height: var(--head-kept); }
+.org-thread.is-keys-below > .org-thread-head[data-kept-tall] { grid-template-rows: auto 1fr; }
+.org-thread.is-keys-below [data-kept-tall] > .org-thread-tldr { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--line-kept); overflow: hidden; }
 .org-thread.is-keys-below > .org-thread-close { grid-column: 1; grid-row: 1; justify-self: end; align-self: start; position: sticky; top: calc(var(--head-top, 0px) + 9px); right: auto; margin: 8px -4px 0 0; z-index: var(--over-name); }
 
 /* A thread of a task below is drawn in the ask card: its title row (status, where from) and its name are two parts. */
