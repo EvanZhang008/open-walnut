@@ -246,6 +246,9 @@ test('Follow up files under the thread; once answered Acknowledge closes it, Reo
 
   // Still being worked on: Follow up only, no Acknowledge (2026-12-01, the user: "it is already wip").
   await expect(c1.getByTestId('org-thread-ack')).toHaveCount(0)
+  // Its turns are over first: what it writes in one answers the message that turn is on, and a card that still owes his
+  // Follow up an answer stays at his Acknowledge (src/core/org/thread-answer-ack.ts owesHim).
+  await expect(page.getByTestId('org-detail').locator('[data-testid="org-chat"]').getByText(`processed your message: ${follow}`).first(), 'the lead is through with his Follow up').toBeVisible({ timeout: 60_000 })
   // The lead answers: its result is in, and Acknowledge closes it.
   await leadUpdates(request, t1.id, { state: 'answered', reply: 'Threads view built: one card per request' })
   await c1.getByTestId('org-thread-ack').click({ timeout: 20_000 })
@@ -278,7 +281,10 @@ test('Follow up files under the thread; once answered Acknowledge closes it, Reo
   await expect(detail.getByTestId('org-top')).toHaveAttribute('data-view', 'threads', { timeout: 30_000 })
   await page.reload()
   await expect(detail.getByTestId('org-top')).toHaveAttribute('data-view', 'threads', { timeout: 30_000 })
-  await expect(card(page, t1.id).getByTestId('org-thread-count')).toHaveText(/^3 messages/)
+  // All three are there: the two its result answers on the card, the first behind Earlier.
+  await expect(card(page, t1.id)).toContainText(follow)
+  await expect(card(page, t1.id)).toContainText(`and group my asks about one subject ${STAMP}`)
+  await expect(card(page, t1.id).getByTestId('org-thread-count')).toHaveText('1 message')
 })
 
 test('a reaction survives split and an answered flip; only new words bring the card back', async ({ page, request }) => {
