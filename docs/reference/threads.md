@@ -2553,6 +2553,12 @@ are gone with it.
   their room. The kept height of a card goes to one empty row over its field, never shared out between its
   parts. The list holds what he reads on the card he answered, never his empty field
   (`scroll-anchor-rows.ts` `lookedPart`). Read in every painted frame by `tests/e2e/browser/thread-decision-answered-still.spec.ts`.
+  That box is the one copy of the question while it stands, whatever box the thread files it in by then
+  (`lessPicture`, 2026-12-26: the question came a second time in its Request, and the card grew 151 px):
+  the question, the agent's words that stood in the box, and his answer are left out of every other box;
+  what stood outside it at his press and what was said since are drawn. Nothing is read by it, and the
+  card drawn anew has the whole Request. Guards: `tests/web/decided-said-once.test.ts`,
+  `tests/e2e/browser/decision-said-once.spec.ts`.
 - **The row's two states** (`barRow`). With something in it (the sweep's count, a key), it is the
   list's bar: kept at the top of the list's scroller, on the pane's ground, marked
   `data-thread-list-bar` (`thread-focus.ts` `listBarOf`, the one lookup of what covers the list's

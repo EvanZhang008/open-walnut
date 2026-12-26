@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest'
+import { cardView } from '@open-walnut/thread-view'
+import type { OrgThread } from '../../web/src/api/org-threads'
+import { NO_STAYS, type Stay } from '../../web/src/components/org/ack-stay'
+import type { AckStaysStore } from '../../web/src/components/org/ack-stay-store'
+import { boxesAsking } from '../../web/src/components/org/kept-question'
+import { requestBoxes } from '../../web/src/components/org/request-one-answer'
+import { boxesInTimeOrder } from '../../web/src/components/org/thread-card-boxes-model'
+import { besidePictures, placeDecided, type LastDrawn } from '../../web/src/components/org/thread-decided'
+
+/**
+ * What he answered is on his card once while he looks: the greyed box he pressed in (thread-decided.ts), whatever box the
+ * thread files the question in by then. The rows are as the server hands them back at each step; the boxes are the card's own.
+ */
+const NEWS = 'The beds were measured this morning: both take forty bulbs in four rows.', WHY = 'Two beds are free. The south bed warms first; the north bed keeps the frost longer.', Q = 'Which bed takes the bulbs?', REPLY = 'The bulbs are in the ground, four rows of ten.', TYPED = 'The north one, it is closer'
+const at = (m: number) => new Date(Date.parse('2026-01-01T12:00:00Z') + m * 60_000).toISOString()
+const OPTIONS = [{ id: 'a', label: 'South bed' }, { id: 'b', label: 'North bed' }]
+/** `longer`: the card's summary is the agent's news and the question's explanation in one text; `apart`: the explanation alone; `own`: the first post asked itself. */
+type Shape = 'longer' | 'apart' | 'own'
+type Step = 'asked' | 'answered' | 'replied'
+function row(shape: Shape, step: Step, { typed = false, read = true } = {}): OrgThread {
+  const over = step !== 'asked', own = shape === 'own', newsStatus = read ? 'acknowledged' : 'read'
+  const news = { id: 'rp-1', name: 'A1', at: at(0), filedAt: at(0), kind: 'update', text: NEWS, from: 'opener', n: 1, ...(read ? { acted: { how: 'ack', at: at(1) } } : {}) }
+  const ask = { id: 'rp-2', name: 'A2', at: at(20), filedAt: at(20), kind: 'ask', text: WHY, from: 'ask', ask: Q, askId: 'ask-1', options: OPTIONS.map((o) => o.label), choices: OPTIONS, n: 2, ...(over ? { acted: typed ? { how: 'reply', at: at(30) } : { how: 'choice', at: at(30), pick: OPTIONS[0] } } : {}) }
+  const reply = { id: 'rp-3', name: 'A3', at: at(40), filedAt: at(40), kind: 'answer', text: REPLY, from: 'summary', n: 4 }
+  const his = { id: 'tm-1', at: at(30), text: typed ? TYPED : 'South bed', via: 'follow-up', ownAnswer: true, readsNothing: true, ...(typed ? {} : { chose: true, picked: true }), took: { ask: Q, options: OPTIONS, askId: 'ask-1', needsAt: at(20) }, onQuestion: { askId: 'ask-1' }, reactsTo: { req: 1 }, n: 3, by: 'human' }
+  return {
+    id: 'th-1', title: 'Bulbs', titled: true, createdAt: at(0), updatedAt: at(40), latest: 'Waiting for the bed', description: 'Choose the bed.', ask: Q, askId: 'ask-1', needsAt: at(20),
+    state: step === 'asked' ? 'needs' : step === 'answered' ? 'working' : 'answered', ...(over ? { entriesRead: { description: at(20) } } : { options: OPTIONS }),
+    reply: step === 'replied' ? REPLY : shape === 'longer' ? `${NEWS}\n\n${WHY}` : WHY, replyAt: at(step === 'replied' ? 40 : 20),
+    opener: { text: own ? WHY : NEWS, at: at(own ? 20 : 0), from: 'node', by: 'task:x', req: 1, round: 'A', n: 1, ...(read ? { readAt: at(1) } : {}), replies: [...(own ? [] : [news]), ask, ...(step === 'replied' ? [reply] : [])] },
+    messages: over ? [his] : [],
+    status5: { thread: 'read', messages: { 'rp-1': newsStatus, 'rp-2': over ? 'acknowledged' : 'decide', ...(step === 'replied' ? { 'rp-3': 'read' } : {}), ...(over ? { 'tm-1': 'acknowledged' } : {}) }, ...(over ? { ended: { 'rp-2': 'replied' } } : {}) },
+  } as unknown as OrgThread
+}
+const boxesOf = (t: OrgThread) => requestBoxes(boxesAsking(t, cardView(t as never, new Set(), { reply: true }) as never, new Set(), t.state === 'needs', Date.parse(at(50))), t)
+const store = (): AckStaysStore => ({ get: () => NO_STAYS, subscribe: () => () => {} })
+const NAMES = [[NEWS, 'news'], [WHY, 'why'], [REPLY, 'reply']] as const
+const say = (text: string | undefined): string[] => NAMES.flatMap(([w, n]) => (text?.includes(w) ? [n] : []))
+/** Each box of the card, in its place, by what it says; his own words beside them. */
+function drawn(shape: Shape, opts: NonNullable<Parameters<typeof row>[2]> = {}): Record<Step, string[]> {
+  const s = store(), asked = row(shape, 'asked', opts), parts = { question: Q, description: asked.reply! }
+  let before: LastDrawn | null = null
+  const out = {} as Record<Step, string[]>
+  for (const step of ['asked', 'answered', 'replied'] as const) {
+    const t = step === 'asked' ? asked : row(shape, step, opts), boxes = boxesOf(t)
+    const stay = step === 'asked' ? undefined : { row: asked, base: '', filed: true, done: false, whole: true, boxes: new Set(), said: step === 'answered' || undefined, ...(opts.typed ? { word: 'Replied', sent: { text: TYPED, pictures: 0 } } : { word: 'Chose South bed', sent: { text: 'South bed', pictures: 0, pick: true } }) } as unknown as Stay
+    const placed = placeDecided(s, 'card-1', t, stay, boxesInTimeOrder(boxes), parts, before), earlier = besidePictures(placed, boxes.earlier)
+    before = { placed, earlier, parts }
+    const words = (b: (typeof earlier)[number]) => [...say(b.text), ...(b.more ?? []).flatMap((r) => say(r.text)), ...b.messages.map((m) => `his: ${m.text}`)].join(', ') || 'nothing'
+    out[step] = [...placed.map((x) => (x.b.kind === 'decision' ? `[${words(x.b)}]` : `${words(x.b)}${x.b.ack ? ' (to read)' : ''}`)), ...earlier.map((b) => `behind: ${words(b)}`)]
+  }
+  return out
+}
+/** What the card keeps drawn beside the box he pressed in, before his press and after it. */
+const BESIDE: Record<Shape, string[]> = { longer: [], apart: ['news'], own: [] }
+const DECISION: Record<Shape, string> = { longer: '[news, why]', apart: '[why]', own: '[why]' }
+/** In any place: a box he is done with goes behind the others, where it is one line. */
+const words = (said: string[]) => said.map((x) => x.replace(/^behind: | \(to read\)$/g, '')).sort()
+
+describe('the question he answered is on the card once while he looks', () => {
+  for (const shape of ['longer', 'apart', 'own'] as const) for (const typed of [false, true]) for (const read of [true, false]) {
+    it(`${shape}, ${typed ? 'answered in his own words' : 'one picked'}, the news ${read ? 'read' : 'not read'}`, () => {
+      const card = drawn(shape, { typed, read }), was = [...BESIDE[shape], DECISION[shape]].sort()
+      expect(words(card.asked), 'as he sees it before he answers').toEqual(was)
+      expect(words(card.answered), 'his answer filed: the same').toEqual(was)
+      expect(words(card.replied), 'the reply is added, and nothing else').toEqual([...was, 'reply'].sort())
+      expect(card.replied.find((x) => x.includes('reply')), 'and is his to read').toBe('reply (to read)')
+    })
+  }
+  it('the card drawn anew has each once too, in its Request', () => {
+    for (const shape of ['longer', 'apart', 'own'] as const) {
+      const { decision, open, earlier } = boxesOf(row(shape, 'replied')), said = [...open, ...earlier].flatMap((b) => [...say(b.text), ...(b.more ?? []).flatMap((r) => say(r.text))])
+      expect(decision, shape).toBeNull()
+      expect([...open, ...earlier].flatMap((b) => [b.decided, ...(b.more ?? []).map((r) => r.decided)]).filter(Boolean), `${shape}: the question over its explanation`).toEqual([Q])
+      expect(said.sort(), shape).toEqual(shape === 'own' ? ['reply', 'why'] : ['news', 'reply', 'why'])
+    }
+  })
+  it('what came on his own answer stands by itself under the box, never in the Request over it', () => {
+    const asked = row('apart', 'asked'), parts = { question: Q, description: asked.reply! }, before: LastDrawn = { placed: boxesInTimeOrder(boxesOf(asked)).map((b) => ({ place: b.key, b })), parts }
+    const stay = { row: asked, base: '', filed: true, done: false, whole: true, boxes: new Set(), said: true, word: 'Replied', sent: { text: TYPED, pictures: 0 } } as unknown as Stay
+    const his = row('apart', 'replied', { typed: true }).messages[0]!, box = { key: 'tm-1', ackId: 'tm-1', kind: 'answer', messages: [his], text: REPLY, at: at(40), ack: null, card: 'opener' } as const
+    const [, came] = placeDecided(store(), 'card-1', row('apart', 'replied', { typed: true }), stay, [{ ...box, messages: [his] }], parts, before)
+    expect(came!.b).toMatchObject({ text: REPLY, inDecision: ['tm-1'] })
+    expect(came!.b.card).toBeUndefined()
+  })
+  it('the same words said again after his press are news', () => {
+    const s = store(), asked = row('longer', 'asked'), parts = { question: Q, description: asked.reply! }, before: LastDrawn = { placed: boxesInTimeOrder(boxesOf(asked)).map((b) => ({ place: b.key, b })), parts }
+    const stay = { row: asked, base: '', filed: true, done: false, whole: true, boxes: new Set(), said: true, word: 'Chose South bed', sent: { text: 'South bed', pictures: 0, pick: true } } as unknown as Stay
+    const again = (m: number) => placeDecided(s, 'card-1', row('longer', 'replied'), stay, [{ key: 'new', ackId: 'new', kind: 'update', messages: [], text: NEWS, at: at(m), ack: null }], parts, before).map((x) => x.b.key)
+    expect(again(60)).toEqual(['decision', 'new'])
+    expect(again(10)).toEqual(['decision'])
+  })
+})

@@ -633,7 +633,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const placed = below && !compact ? placeDecided(list, card, asHeld, stay, held, parts ?? {}, lastPlaced.current) : null;
   // Read words behind the drawn boxes that a decision he answered here says already (thread-decided.ts) come up with the page drawn anew, never beside it.
   const pictures = placed?.flatMap((x) => x.decided ?? []) ?? [];
-  before = (placed ? besidePictures(placed, boxes.earlier) : boxes.earlier).flatMap((b) => (pictures.length ? besideDecided(b, pictures, asHeld) : b));
+  before = (placed ? besidePictures(placed, boxes.earlier, asHeld) : boxes.earlier).flatMap((b) => (pictures.length ? besideDecided(b, pictures, asHeld) : b));
   lastPlaced.current = placed && { placed, earlier: before, parts: parts ?? {} };
   const drawn = placed ? placed.map((x) => x.b) : held;
   // The card's one field files a reply under the box he sees (review r2 finding 5): the boxes as drawn, in a list, never compact.

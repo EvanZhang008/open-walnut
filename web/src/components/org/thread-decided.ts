@@ -17,13 +17,18 @@
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { draftHash } from '@/utils/drafts';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import { answeredAsk } from '../../../../src/core/org/same-question';
 import { bare, standsIn } from '../../../../src/core/org/thread-text-stands';
 import { DECISION_BOX, answersDecision, type Stay } from './ack-stay';
 import type { AckStaysStore } from './ack-stay-store';
 import { besideDecided } from './beside-decided';
+import { besidePick } from './decision-answer';
 import { asAsked, asksHim } from './kept-question';
-import { typedIn, type StaySent } from './stay-sent';
-import type { CardBox } from './thread-card-boxes-model';
+import { eachOf } from './request-each';
+import { without } from './request-one-answer';
+import { ownPart } from './request-runs';
+import { ownWords, typedIn, type StaySent } from './stay-sent';
+import { flat, type CardBox } from './thread-card-boxes-model';
 import type { DecisionParts } from './thread-decision-box';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -33,8 +38,10 @@ export interface Decided {
   row: OrgThread; box: Box; parts: DecisionParts;
   /** The place it is drawn in, one element from before his press on: 'decision', then one a question asked after it. */
   place: string;
-  /** The places of what was drawn above it, and of all that was drawn beside it. */
-  above: ReadonlySet<string>; beside: ReadonlySet<string>;
+  /** The places of what was drawn above it. */
+  above: ReadonlySet<string>;
+  /** The agent's words drawn on the card outside it then, and the moment of the newest the thread had. */
+  said: ReadonlySet<string>; until: string;
   /** His messages drawn beside it with no words of the node under them, by key. */
   bare: ReadonlyMap<string, Box>;
   /** What the stay says he did, and the option he picked (none: his own words). */
@@ -65,20 +72,14 @@ export const asksAnew = (s: Stay | undefined, t: OrgThread): boolean => answersD
 /** A decision he answered stands on the drawn card `card` of the list `store`: words he left in its Reply are still in sight there. */
 export const decidedStands = (store: AckStaysStore, card: string | undefined): boolean => !!card && !!KEPT.get(store)?.get(card)?.length;
 
-/**
- * Box `b` only says what the picture of `d` says: the words a letter or a Board choice came with are one box with its
- * choices while it waits, and a box of their own once he answered in words of his own (2026-12-25: the letter stood there
- * a second time under his answer). One with news for him, or that stood beside it at his press, is drawn. Pure.
- */
-function inPicture(d: Decided, b: Box): boolean {
-  if (b.kind === 'decision' || d.beside.has(b.key) || b.messages.length || b.ack || b.unread || b.live || b.more?.length || !b.text?.trim()) return false;
-  return saysIt(d, b.text);
-}
 
 /** The question of the picture `d`, as the thread kept it at his press. */
 const askedThen = (d: Decided): ThreadReply[] => [d.row.opener, ...(d.row.messages ?? [])].flatMap((m) => ((m as { replies?: ThreadReply[] } | undefined)?.replies ?? []).filter((r) => r.kind === 'ask' && !r.acted));
 /** The ids the server says its status by. */
 export const asksOf = (d: Decided): string[] => askedThen(d).flatMap((r) => r.id ?? []);
+
+/** The moment of the newest words on the thread `t`: what is said after it is news. */
+const newestIn = (t: OrgThread): string => [t.updatedAt, t.replyAt, t.needsAt].filter((x): x is string => !!x).sort().pop() ?? '\uffff';
 
 /** `text` says what the picture `d` of the decision says: its question and what stands with it, or the words the thread keeps it in. */
 function saysIt(d: Decided, text: string): boolean {
@@ -88,21 +89,47 @@ function saysIt(d: Decided, text: string): boolean {
   return [...words, ...kept.map(bare)].some((w) => standsIn(said, w)) || standsIn(said, words.join('\n'));
 }
 
-/** His message the decision was asked under, while its picture stands: as he saw it at his press, for the question under it is the picture's (2026-12-25: said a second time there, it pushed the picture 38 px down). */
-function bareBeside(d: Decided, b: Box): Box {
-  // Where its answer stands was said there at his press (request-answered-at.ts): that line stays too, though the card asks nothing now.
-  const at = d.bare.get(b.key)?.answeredAt;
-  if (at && !b.answeredAt && b.messages.length && !b.text?.trim()) return { ...b, answeredAt: at };
-  const was = b.messages.length && b.text?.trim() && !b.ack && !b.more?.length && !b.live ? d.bare.get(b.key) : undefined;
-  if (!was || !saysIt(d, b.text!)) return b;
-  const { decided: _d, chose: _c, ...rest } = b;
-  return { ...rest, text: was.text, kind: was.kind, ...(was.waits !== undefined ? { waits: was.waits } : {}), ...(at ? { answeredAt: at } : {}) };
+/** The words box `b` of the card draws, its own and those beside them. */
+const wordsOf = (b: Box): string[] => [b.text, ...(b.more ?? []).map((r) => r.text)].map((w) => flat(ownPart(w ?? ''))).filter(Boolean);
+
+/** His message `m` is the answer the picture `d` says he gave: the option he picked, marked there, and what he typed, whole. One with pictures says more. */
+function answerIn(d: Decided, m: OrgThreadMessage): boolean {
+  const id = answeredAsk(m), then = asAsked(d.row);
+  if (!id || ![then.askId, d.row.ask_id, d.row.heldAsk?.id].includes(id) || m.images?.length || !(d.pick || d.typed)) return false;
+  return flat(besidePick(m.text, d.pick)) === flat(d.typed ? ownWords(d.typed) : '');
 }
 
-/** `earlier`, the read boxes behind those `placed`, without what the pictures there say. */
-export const besidePictures = (placed: readonly Placed[], earlier: Box[]): Box[] => {
+/**
+ * Box `b` of thread `t` beside the picture `d`, without what that says: the ONE rule for whatever box the thread files the question he
+ * answered in. While the picture stands it is the one copy of the question, of the agent's words that stood in it, and of his answer
+ * (2026-12-26: his pick was filed, and the first post's Request said the question again under the greyed box, 151 px; the agent's
+ * reply did the same over it). Words that stood on the card outside it at his press stay where they were, and what was said since is
+ * drawn. Nothing is read by it: the next drawing of the card has the whole Request. Null: `b` says nothing else.
+ */
+function lessPicture(d: Decided, b: Box, t: OrgThread): Box | null {
+  if (b.kind === 'decision') return b;
+  const again = (w: { text?: string; at?: string }): boolean => !!w.text?.trim() && !(w.at && w.at > d.until) && !d.said.has(flat(ownPart(w.text))) && saysIt(d, w.text);
+  const more = b.more?.filter((r) => !again(r)), his = b.messages.filter((m) => answerIn(d, m)).map((m) => m.id);
+  const was = d.bare.get(b.key), own = !b.live && again(b), at = was?.answeredAt && !b.answeredAt && (own || !b.text?.trim()) ? { answeredAt: was.answeredAt } : {};
+  if (!own && more?.length === b.more?.length && !his.length && !at.answeredAt) return b;
+  // The card of his answer is the question's (decision-answer.ts), which is the picture now: what came on it stands under that, never in the Request over it.
+  const inDecision = his.length ? { inDecision: [...new Set([...(b.inDecision ?? []), ...his])], card: undefined } : {};
+  const left = { ...b, more: more?.length ? more : undefined, ...inDecision, ...at };
+  if (own) {
+    // The last thing said besides, with the key that reads it; else his words alone, as they stood at his press.
+    const next = [...(more ?? [])].reverse().find((r) => !r.note), [ack, ...also] = next ? eachOf(t, b, next).acks : [];
+    Object.assign(left, { decided: undefined, chose: undefined, answered: undefined, over: undefined, entry: undefined, ack: null, also: undefined, unread: undefined }, without(left),
+      next ? { ...(ack ? { ack } : {}), ...(also.length ? { also } : {}) } : { text: undefined, ...(was ? { kind: was.kind, waits: was.waits } : {}) });
+  }
+  return left.text?.trim() || left.live || left.more || left.handedTo?.length || left.messages.some((m) => !left.inDecision?.includes(m.id)) ? left : null;
+}
+/** The same beside every picture `ds` of the card. */
+const lessPictures = (ds: readonly Decided[], b: Box, t: OrgThread): Box | null => ds.reduce<Box | null>((x, d) => x && lessPicture(d, x, t), b);
+
+/** `earlier`, the read boxes behind those `placed` on thread `t`, without what the pictures there say. */
+export const besidePictures = (placed: readonly Placed[], earlier: Box[], t: OrgThread): Box[] => {
   const pictures = placed.flatMap((x) => x.decided ?? []);
-  return pictures.length ? earlier.filter((b) => !pictures.some((d) => inPicture(d, b))).map((b) => pictures.reduce((x, d) => bareBeside(d, x), b)) : earlier;
+  return pictures.length ? earlier.flatMap((b) => lessPictures(pictures, b, t) ?? []) : earlier;
 };
 
 /**
@@ -121,7 +148,8 @@ export function placeDecided(store: AckStaysStore, card: string, t: OrgThread, s
     const i = was.placed.findIndex((x) => x.b.kind === 'decision' && !x.decided);
     if (i >= 0) {
       kept = kept.filter((d) => questionOf(d.row) !== questionOf(stay.row));
-      kept.push({ row: stay.row, box: was.placed[i]!.b, parts: was.parts, place: place(kept.length), above: new Set(was.placed.slice(0, i).map((x) => x.place)), beside: new Set([...was.placed.map((x) => x.place), ...(was.earlier ?? []).map((b) => b.key)]), bare: new Map([...was.placed.map((x) => x.b), ...(was.earlier ?? [])].flatMap((b) => (b.kind !== 'decision' && b.messages.length && !b.text?.trim() ? [[b.key, b] as const] : []))) });
+      const others = [...was.placed.filter((_, n) => n !== i).map((x) => x.b), ...(was.earlier ?? [])];
+      kept.push({ row: stay.row, box: was.placed[i]!.b, parts: was.parts, place: place(kept.length), above: new Set(was.placed.slice(0, i).map((x) => x.place)), said: new Set(others.flatMap(wordsOf)), until: newestIn(stay.row), bare: new Map(others.flatMap((b) => (b.kind !== 'decision' && b.messages.length && !b.text?.trim() ? [[b.key, b] as const] : []))) });
       if (!cards) KEPT.set(store, (cards = new Map()));
       cards.set(card, kept);
     }
@@ -139,7 +167,7 @@ export function placeDecided(store: AckStaysStore, card: string, t: OrgThread, s
   const open = drawn.find((b) => b.kind === 'decision' && !now);
   let out: Placed[] = drawn.flatMap((b) => besideDecided(b, shown, t)).flatMap((b) => (b.kind !== 'decision' ? [{ place: b.key, b }] : now ? [] : [{ place: place(shown.length), b }]));
   for (const d of shown) {
-    out = out.filter((x) => !!x.decided || !inPicture(d, x.b)).map((x) => { const b = x.decided ? x.b : bareBeside(d, x.b); return b === x.b ? x : { ...x, b }; });
+    out = out.flatMap((x) => { const b = x.decided ? x.b : lessPicture(d, x.b, t); return b === x.b ? x : b ? { ...x, b } : []; });
     const live = d === now;
     // Its key names the words he left in its Reply: the question asked now has that name once there is one.
     const b = live || (!open && d === shown.at(-1)) ? d.box : { ...d.box, key: `${d.place}:decided` };

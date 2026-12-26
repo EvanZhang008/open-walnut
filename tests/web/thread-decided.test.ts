@@ -98,12 +98,14 @@ describe('the words of the decision he answered are said once, in its picture', 
   it('no second box comes beside it, drawn or behind it', () => {
     const now = after([box('a'), words('opener')])
     expect(keys(now)).toEqual(['a', 'decision past'])
-    expect(besidePictures(now, [words('opener')])).toEqual([])
+    expect(besidePictures(now, [words('opener')], row())).toEqual([])
   })
-  it('one that stood there at his press, one he has not read and one that says more stand', () => {
+  it('one that stood there at his press, one that says more and one said since stand', () => {
     const beside: LastDrawn = { ...asked, earlier: [words('opener')] }
-    expect(besidePictures(after([box('a')], beside), [words('opener')]), 'it moves nothing he sees').toHaveLength(1)
-    expect(keys(after([box('a'), words('opener', { ack: { id: 'opener', at: 'x' } })]))).toEqual(['a', 'decision past', 'opener'])
+    expect(besidePictures(after([box('a')], beside), [words('opener')], row()), 'it moves nothing he sees').toHaveLength(1)
+    expect(keys(after([box('a'), words('opener', { at: '2026-01-02T00:00:00Z' })]))).toEqual(['a', 'decision past', 'opener'])
+    // Not read, and in the box he pressed in all the same: the next drawing of the card has it with its Acknowledge.
+    expect(keys(after([box('a'), words('opener', { ack: { id: 'opener', at: 'x' } })]))).toEqual(['a', 'decision past'])
     expect(keys(after([box('a'), words('opener', { text: `${WORDS} It rained since.` })]))).toEqual(['a', 'decision past', 'opener'])
   })
   it('his message it was asked under keeps its bare look: the question said there too would push the picture down', () => {
@@ -120,7 +122,7 @@ describe('the words of the decision he answered are said once, in its picture', 
     const s = store(), behind: LastDrawn = { placed: [was.placed[1]!], earlier: [his()], parts: {} }
     placeDecided(s, CARD, row(asks), stay({ row: row(asks) }), [box('decision', 'decision')], {}, behind)
     const past = placeDecided(s, CARD, row({ state: 'working', askId: undefined, needsAt: undefined, ask: undefined }), stay({ row: row(asks), said: undefined } as Partial<Stay>), [], {}, behind)
-    expect(besidePictures(past, [his(TEXT)]).map((b) => b.text ?? null)).toEqual([null])
+    expect(besidePictures(past, [his(TEXT)], row()).map((b) => b.text ?? null)).toEqual([null])
     expect(now('It rained, so nobody dug.')[0]!.b.text, 'other words of the node show').toBe('It rained, so nobody dug.')
   })
   it('a message that said where its answer stands goes on saying it once he answered', () => {
@@ -131,6 +133,6 @@ describe('the words of the decision he answered are said once, in its picture', 
     expect(past.map((x) => [x.place, x.b.answeredAt])).toEqual([['tm-1', at], ['decision', undefined]])
   })
   it('with no decision he answered on the card every box stands', () => {
-    expect(besidePictures([{ place: 'a', b: box('a') }], [words('opener')])).toHaveLength(1)
+    expect(besidePictures([{ place: 'a', b: box('a') }], [words('opener')], row())).toHaveLength(1)
   })
 })

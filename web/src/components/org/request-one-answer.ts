@@ -75,7 +75,7 @@ function shownIn(all: readonly Box[], open: readonly Box[], t?: OrgThread): Map<
 }
 
 /** `b` without the words another box has: the last thing it was answered besides, else his words alone, waiting for nothing. */
-function without(b: Box): Box {
+export function without(b: Box): Box {
   const own = [...(b.more ?? [])].reverse().find((r) => !r.note);
   const more = b.more?.filter((r) => r !== own);
   const kept = { key: b.key, ackId: b.ackId, messages: b.messages, ...(b.asked ? { asked: b.asked } : {}), ...(b.handedTo ? { handedTo: b.handedTo } : {}), waits: false as const, ...(more?.length ? { more } : {}) };
