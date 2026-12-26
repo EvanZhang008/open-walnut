@@ -199,8 +199,8 @@
 .org-decided-options .org-answer-options .btn:is(:disabled, [aria-disabled='true'])[data-detail]::before { color: var(--btn-off-text); opacity: 1; }
 /* On a card or box greyed by his stay (styles/thread-ack-stay.css) the rows are keys that are off as a
    whole: the family's one off look (buttons.css: the off grey fill, the off words), not the row's own
-   white or blue. */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .ask-card-answer .org-answer-options .btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
+   white or blue. So are those of an older question he answered beside one that waits (org/KeptAnswer.tsx). */
+:is(:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .ask-card-answer, .ask-card-answer[data-answered]) .org-answer-options .btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
   background: var(--btn-off-fill); box-shadow: none; color: var(--btn-off-text);
 }
 /* The rows of a decision he made, on a card drawn anew: the same rows, as tall, in that same grey. The one he

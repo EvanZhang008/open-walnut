@@ -65,7 +65,7 @@ function KeptAnswer({ t, to, onGave }: { t: OrgThread; to: BoxReplyTo; onGave: (
   const typed = withOption(fields, (text, images) => send(text, images));
   return (
     <AnswerFieldsContext.Provider value={fields}>
-      <div ref={root} className="ask-card-answer org-thread-box-choices" data-testid="org-thread-kept-answer">
+      <div ref={root} className="ask-card-answer org-thread-box-choices" data-testid="org-thread-kept-answer" data-answered={gave ? '' : undefined}>
         {options.length > 0 && <DecidedPick.Provider value={gave}><AskOptions testId="org-thread-options" disabled={!!gave} {...(recommended ? { recommended } : {})}
           options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))}
           onPick={(id, words, images) => { const { label } = options.find((o) => o.id === id)!; return send(optionWithWords(label, words), images, label, words).catch(() => false); }} /></DecidedPick.Provider>}

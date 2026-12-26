@@ -71,7 +71,7 @@
 /* As tall as the send key it stands for, so it is level with his last line, and off the box's end as the words are off its start. */
 .thread-stay-sent { padding-right: 8px; font-size: var(--font-size-sm); line-height: var(--input-key, 28px); white-space: nowrap; }
 /* The option he clicked: marked in the stay's own words colour, its outline drawn. */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-answer-options [data-chosen] {
+:is(.org-thread[data-ack-stay], [data-ack-stay-box], .ask-card-answer[data-answered]) .org-answer-options [data-chosen] {
   border-color: var(--ack-stay-words) !important;
   box-shadow: inset 0 0 0 1px var(--ack-stay-words) !important;
 }
