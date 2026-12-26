@@ -225,6 +225,8 @@ describe('the turn-end ask is read as a newcomer reads it, and asked again at mo
     ['it waits and does not say on what', ['FOR_USER_STATE: waiting', WATER, KIND]],
     ['it waits on him, with no question', ['FOR_USER_STATE: waiting', 'FOR_USER_WAITING_ON: you: say when']],
     ['it waits on something of no known kind', ['FOR_USER_STATE: waiting', 'FOR_USER_WAITING_ON: the ferns']],
+    ['it waits on a time', ['FOR_USER_STATE: waiting', 'FOR_USER_WAITING_ON: time: tomorrow at nine']],
+    ['it waits on something other', ['FOR_USER_STATE: waiting', 'FOR_USER_WAITING_ON: other: the ferns']],
     ['it holds no state', [WATER, KIND]],
   ])('the first question stays when the second answer cannot be read: %s', async (_shape, lines) => {
     const { first, got, kept } = await secondAnswer(lines)

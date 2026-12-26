@@ -14,7 +14,9 @@
  * 2026-12-26: a rewrite that parsed was kept whatever it held, so one that left out its kind became a wait
  * on the lead, one that left out its question a result to read, and what he was about to be asked was gone.
  * So the second answer takes the question off him only when it says plainly that it is not his: its work goes
- * on, it is done, or it waits on something else that it names (stillHisUnread).
+ * on, it is done, or it waits on what the status question lists for a wait: `outside`, `task`, `lead`, `machine` or
+ * `own` (OUTSIDE_WAIT_KINDS). A wait on `time:`, `other:` or on words of no kind keeps the first question: Walnut parks no
+ * task for one, but puts it back on his list (waitIsUsers), so it does not say that the question is not his (stillHisUnread).
  */
 import { randomBytes } from 'node:crypto';
 import { log } from '../../logging/index.js';
@@ -97,7 +99,7 @@ export function unclearAskRetry(prompt: string, reason: string, firstLines = '')
 
 /**
  * The second answer leaves it with him, or does not say whose it is, and holds no question he can be asked: left out,
- * its kind unreadable (ask-repeat.ts unsaidAsk), or a wait on him or on nothing it names (waitIsUsers). Pure.
+ * its kind unreadable (ask-repeat.ts unsaidAsk), or a wait on him, on `time:`, `other:` or no kind (waitIsUsers). Pure.
  */
 const stillHisUnread = (r: StatusReport, unsaidAsk: (r: StatusReport) => boolean): boolean => unsaidAsk(r) || waitIsUsers(r);
 
