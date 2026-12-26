@@ -153,7 +153,7 @@ async function pick(w: Node, id: string, label: string): Promise<OrgThread> {
 async function goesOn(w: Node): Promise<void> {
   const r = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'working', next: 'Do as he chose' }, w.sid)
   expect(r.status, r.text).toBe(200)
-  await vi.waitFor(async () => expect((await getTask(w.id)).user_status?.state).not.toBe('needs'), { timeout: 15_000, interval: 100 })
+  await vi.waitFor(async () => expect((await getTask(w.id)).user_status?.state).toMatch(/^(?:working|waiting)$/), { timeout: 15_000, interval: 100 })
 }
 
 /** The write was refused as a decision he answered already, and the card does not wait on him. */
