@@ -408,6 +408,8 @@ export const DAEMON_SOURCE_FILES = [
   // The reader's types, its merge lines and its said places, moved out of card-tag.ts (card-tag.ts imports them).
   'src/lib/card-tag-types.ts',
   'src/lib/card-merge-line.ts',
+  // The words of the question over a card's choices (card-merge-line.ts and card-chat-pieces.ts import it).
+  'src/lib/card-question.ts',
   'src/lib/card-said-places.ts',
   // A card's opening and end lines read as pairs (card-tag.ts imports it).
   'src/lib/card-pairs.ts',

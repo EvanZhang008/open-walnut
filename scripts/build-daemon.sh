@@ -295,6 +295,7 @@ SOURCES=(
   src/lib/card-only-reply.ts
   src/lib/card-tag-types.ts
   src/lib/card-merge-line.ts
+  src/lib/card-question.ts
   src/lib/card-said-places.ts
   src/lib/card-pairs.ts
   src/lib/card-turn-join.ts
