@@ -10,7 +10,7 @@
  * there in the same commit, and keeps this.
  */
 import { useEffect } from 'react';
-import { releasedAt, releasedBoxAt } from './ack-stay-release';
+import { justCleared, releasedAt, releasedBoxAt } from './ack-stay-release';
 import { mergesWithLine, type MergedIn } from './thread-merged-in-model';
 import { sendOf } from './sent-in-place';
 
@@ -111,7 +111,7 @@ export function firstDrawn<B extends { key: string; ackId?: string; messages?: R
   const d = of(id);
   const boxes = [...open, ...earlier];
   const quiet = new Set([...open.filter((b) => isQuiet(b, false)), ...earlier.filter((b) => isQuiet(b, true))].map((b) => b.key));
-  if (!d.first || releasedAt([id]) !== null || boxes.some((b) => !!b.ackId && releasedBoxAt(id, b.ackId) !== null)) {
+  if (!d.first || justCleared(id) || releasedAt([id]) !== null || boxes.some((b) => !!b.ackId && releasedBoxAt(id, b.ackId) !== null)) {
     d.first = { lines: quiet, past: new Set(), runs: new Map(boxes.map((b) => [b.key, runOf(b)])) };
     d.first.past = new Set(past());
   } else {

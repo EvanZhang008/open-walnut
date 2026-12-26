@@ -27,7 +27,7 @@ import { eachOf, eachWord, type Each } from './request-each';
 import { RunFold, requestLine, runName, useLine, type Did } from './request-folds';
 import type { RequestHead } from './request-runs';
 import { answeredWith } from './request-stored-words';
-import { clearedBox } from './ack-stay-release';
+import { justCleared } from './ack-stay-release';
 import { besideOwn, ownWords } from './request-more-answers';
 import { isWord, lastAsked } from './request-reactions';
 import { acksOf } from './request-one-answer';
@@ -185,7 +185,8 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const unread = all.filter((x) => x.each.acks.length > 0);
   // Each by its own mark: his press on the newest greys its box, and an older answer in that box is still his to read.
   const left = unread.filter((x) => !pressed.includes(x.key));
-  const folded = useReadAsDrawn(t.id, all, unread.length > 0, (x) => pressed.includes(x.key));
+  // It stands whole for what he has not read, or for a question of his nobody answered: not one he opened from its line, to read it.
+  const folded = useReadAsDrawn(t.id, all, unread.length > 0 || (open && !fold), (x) => pressed.includes(x.key));
   // The Request's one status, beside its name: what asks him to read it says so there, whatever the thread's own head says.
   // A message whose status nobody served is asked for by its box alone (an older server).
   const served = all.every((x) => !!x.each.status || !x.p.text?.trim() || !!x.p.live);
@@ -378,17 +379,17 @@ function piecesOf(t: OrgThread, b: Box): Piece[] {
 }
 
 /**
- * Those he had read when the card first drew them, in a Request that still held one he had not: a press of his folds none
+ * Those he had read when the card first drew them, in a Request that stands whole for something else (`holds`): a press of his folds none
  * under his eyes. Known by the message itself: the next answer moves its place in the card, and it is no new one for that
- * (2026-12-25: what he had just acknowledged folded, its Undo gone, the moment another answer came). His Clear all folds the
- * ones his presses greyed (`greyed`), here too (2026-12-25: only whole Requests went), and its Undo brings them back.
+ * (2026-12-25: what he had just acknowledged folded, its Undo gone, the moment another answer came). His Clear all folds
+ * every one he is done with, here too (2026-12-25: only whole Requests went), and its Undo brings back those his presses greyed (`greyed`).
  */
 function useReadAsDrawn(threadId: string, pieces: readonly Piece[], holds: boolean, greyed: (x: Piece) => boolean): (x: Piece) => boolean {
   const was = useRef(new Map<string, boolean>());
   const by = (x: Piece) => x.each.own?.id ?? x.key;
   for (const x of pieces) {
     if (greyed(x)) was.current.set(by(x), false);
-    else if (x.each.own && clearedBox(threadId, x.each.own.id)) was.current.set(by(x), true);
+    else if (x.each.status === 'acknowledged' && justCleared(threadId)) was.current.set(by(x), true);
     else if (!was.current.has(by(x))) was.current.set(by(x), holds && x.each.status === 'acknowledged');
   }
   return (x) => !!was.current.get(by(x)) && x.each.status === 'acknowledged';

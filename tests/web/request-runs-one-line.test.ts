@@ -396,7 +396,8 @@ it('in a Request that still has one for him, his presses fold nothing, and his C
   noteReleased([], [['th-0a1b2c3d4f77', '#1 A1'], ['th-0a1b2c3d4f77', '#1 A2']])
   await draw(some(2))
   expect(folds()).toEqual([])
-  noteCleared([], [['th-0a1b2c3d4f77', '#1 A1'], ['th-0a1b2c3d4f77', '#1 A2']])
+  // Whatever name his presses were made by: here the card's own words (2026-12-26: by the message's name alone, one of them stayed open).
+  noteCleared(['th-0a1b2c3d4f77'], [], [['th-0a1b2c3d4f77', 'description']])
   await draw(some(2))
   expect(folds()).toEqual([expect.stringMatching(/^Acknowledged \u00b7 2/)])
   expect(host.textContent).not.toContain('Row one is in.')

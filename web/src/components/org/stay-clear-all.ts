@@ -72,7 +72,7 @@ export function useClearAll({ on, listKey, m, drawn, setModel }: { on: boolean; 
     const { c, went } = goes(seen, staying);
     if (!went.stays.size) return;
     focusPastClear(from, new Set(c.ids));
-    noteCleared(c.ids, c.boxes);
+    noteCleared(went.stays.keys(), c.ids, c.boxes);
     holdPastClear(from, new Set(c.ids));
     setCleared((was) => ({ key: listKey, m: more && was?.key === listKey ? { ...went, stays: new Map([...was.m.stays, ...went.stays]), presses: new Map([...was.m.presses, ...went.presses]) } : went }));
     setModel((now) => clearPast(now, new Set([...now.stays].filter(([id, s]) => seen.stays.get(id) !== s || c.next.stays.has(id)).map(([id]) => id))).next);

@@ -39,7 +39,7 @@ import { asksAnew } from './thread-decided';
 import { useKeysBelow } from './keys-below';
 import { useAckStaysNow, useAckStaysOf } from './ack-stay-store';
 import { BoxAloneContext } from './stay-label';
-import { releasedAt, releasedBoxAt } from './ack-stay-release';
+import { justCleared } from './ack-stay-release';
 import { AckStayDrawnContext } from './useAckStay';
 import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
 import { decisionOf as askedOf, firstWords } from './card-field-target';
@@ -67,7 +67,7 @@ const NONE: readonly Stood[] = [];
 const itemId = (c: Conversation): string => c.id;
 
 interface ItemProps {
-  /** `kept`: it was drawn whole before he was done with it, so it stays whole, greyed (useKept). */
+  /** `kept`: it was drawn whole before he was done with it, so it stays whole, greyed (keptOf). */
   c: Conversation; open: boolean; kept: boolean; onOpen: (id: string, open: boolean) => void;
   owner: Task | undefined; shared: ReadonlySet<string>; state: OrgThreadsState; onFollowUp: OnFollowUp | undefined;
   tasks: readonly Task[]; now: number; toCard: (t: OrgThread, from?: { id: string; key: Element | null }) => void;
@@ -170,21 +170,10 @@ const Item = memo(function Item(p: ItemProps & { whole: (t: OrgThread) => ReactN
  * card's own rule: drawn-open.ts): folded under his eyes it moved what he reads. It is a line at his
  * Clear all, or the next time he comes. Says whether `c` is one such.
  */
-function useKept(whole: RefObject<Map<string, string | undefined>>): (c: Conversation) => boolean {
-  // Where the grey has an end of its own (no Clear all: ack-stay.ts), a release at that end is the clock's, never his.
-  const ends = useAckStaysOf((m) => m.deadline);
-  const until = useRef<number | null>(null);
-  if (ends !== null) until.current = ends;
-  return (c) => {
-    if (c.read && whole.current.has(c.id)) {
-      // Its Acknowledge as it was drawn: a read one has none any more.
-      const ack = whole.current.get(c.id);
-      const letGo = releasedAt([c.t.id]) !== null || (!!ack && releasedBoxAt(c.t.id, ack) !== null);
-      if (letGo && (until.current === null || Date.now() < until.current - 1_000)) whole.current.delete(c.id);
-    }
-    return whole.current.has(c.id);
-  };
-}
+const keptOf = (whole: Set<string>, c: Conversation): boolean => {
+  if (c.read && justCleared(c.t.id)) whole.delete(c.id);
+  return whole.has(c.id);
+};
 
 /** The conversation of each thread that a jump to it goes to: its decision, else its newest unread one, else its newest. One he is done with (`done`: greyed at his press, drawn as it stood) waits for nothing; the one he is on (`on`) stays the one while it waits. */
 function firstsOf(list: readonly Conversation[], done: ReadonlySet<string>, on: string | undefined): ReadonlyMap<string, Conversation> {
@@ -256,8 +245,7 @@ export function ConversationList({ threads, root, handle, from, name, waiting, .
   const under = more ? [] : (restPlace?.order ?? []).slice(0, count + place.added + (restPlace?.added ?? 0) - drawn.length).map((id) => byId.get(id)!);
   const total = place.order.length + (restPlace?.order.length ?? 0);
   const firsts = useMemo(() => firstsOf(list, greyed, document.activeElement?.closest<HTMLElement>(ITEM)?.dataset.group), [list, greyed]);
-  const whole = useRef(new Map<string, string | undefined>());
-  const kept = useKept(whole);
+  const whole = useRef(new Set<string>());
   const itemOf = (id: string) => root.current?.querySelector<HTMLElement>(`${ITEM}[data-group="${CSS.escape(id)}"]`) ?? null;
   // What is new to him since the order was made, until he has had it in view (thread-news.tsx).
   const news = useMemo(() => list.map((c) => ({ id: c.id, said: c.said, quiet: c.read || c.his })), [list]);
@@ -266,7 +254,7 @@ export function ConversationList({ threads, root, handle, from, name, waiting, .
   useLayoutEffect(() => {
     was.current = place;
     restWas.current = restPlace;
-    for (const c of [...drawn, ...under]) if (!c.read && !greyedIn(staysNow(), c)) whole.current.set(c.id, c.b?.kind === 'decision' ? DECISION_BOX : c.b?.ack?.id);
+    for (const c of [...drawn, ...under]) if (!c.read && !greyedIn(staysNow(), c)) whole.current.add(c.id);
   });
   // Each time he comes back to the page (Home stays mounted behind the others) the read ones are lines again.
   const shown = useContext(RouteShownSignalContext);
@@ -334,7 +322,7 @@ export function ConversationList({ threads, root, handle, from, name, waiting, .
     return () => { window.clearTimeout(id); el.classList.remove('is-focused'); };
   }, [goal, root]);
 
-  const draw = (c: Conversation) => <Item key={c.id} c={c} open={opened.has(c.id)} kept={!opened.has(c.id) && kept(c)} first={firsts.get(c.t.id) === c} onOpen={onOpen} onStood={onStood} {...item} />;
+  const draw = (c: Conversation) => <Item key={c.id} c={c} open={opened.has(c.id)} kept={!opened.has(c.id) && keptOf(whole.current, c)} first={firsts.get(c.t.id) === c} onOpen={onOpen} onStood={onStood} {...item} />;
   if (!list.length) return <EmptyState size="section" title="No conversations yet" />;
   return (<>
     <NewsDot list={news} unseen={unseen} root={root} onGo={toTop} />
