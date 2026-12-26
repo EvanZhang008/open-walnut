@@ -2,7 +2,6 @@ import { chatDrawDone, chatDrawStart, newChatDrawMarks } from '@/utils/chat-draw
 import { ChatDrawFirst, ChatDrawLast } from './ChatDrawMarks';
 import { countRender, countRenderOf } from '@/utils/render-count';
 import { useResetOnChange } from '@/hooks/useResetOnChange';
-import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { useCoalescedRefresh } from '@/hooks/useCoalescedRefresh';
 import { sessionReplaced } from '@/stores/session-status-store';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
@@ -72,7 +71,6 @@ import { computeRenderWindow, type RenderWindowAnchor } from './render-window';
 import { takeGrowthTurn } from './growth-turns';
 import { useWindowEnd, useWindowEndCommit } from './useWindowEnd';
 import { useExperimental } from '@/hooks/useExperimental';
-import { placeRowId, placeShift, readerPlaceIn, type ReaderPlace as ReadingLines } from './reader-place';
 import { cutClampOf, placeAfterScroll, placeIn, placeToPut, putPlaceBack, stepFromTopOfAll, takePlace, type ReaderPlace } from './reader-row';
 import { useLateDrawHold } from './late-draw-hold';
 import { LIVE_ROW_CLASS, useReaderAnchor } from './reader-anchor';
@@ -115,6 +113,7 @@ import { ThreadStackHeader } from './ThreadStackHeader';
 import { isSidePage, useTreeHalf } from './tree-half-context';
 import { placeKeyOf, readerPlaceKey } from './reading-place';
 import { useReadingPlace } from './useReadingPlace';
+import { useJumpBack } from './useJumpBack';
 import { toldAsHeld, useLineAnchor } from './useLineAnchor';
 import { useRowLinesAsk, useTurnWroteRefresh } from './useTurnWroteRefresh';
 import { ThreadTurnLabel } from './ThreadTurnLabel';
@@ -1008,10 +1007,6 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // home page shows up to three sessions side by side, and they must be able to
   // paint their own pins without deleting each other's (see pin-highlights.ts).
   const quotePanelKey = useMemo(() => `${sessionId}:${nextQuotePanelSeq++}`, [sessionId]);
-  /** What he was reading when the last jump left it, for one "Back": the lines and where they stood, never an
-   *  offset, which means another place once the jump drew rows above. */
-  const jumpReturn = useRef<ReadingLines | null>(null);
-  const [canGoBack, setCanGoBack] = useSetOnChange<boolean>(false);
   /** A jump whose target row is not held yet: parked here while the history loads, finished by `goOnPending`.
    *  `olderAsked`: what was held when it last asked for older rows. */
   const pendingJump = useRef<{
@@ -2057,13 +2052,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const landingOwnedRef = useRef(() => onQuestionPageRef.current || readingPlace.held.current);
   const currentKeyRef = useRef(currentKey);
   currentKeyRef.current = currentKey;
-  // A remembered place belongs to the page it was taken on: another page's
-  // "Back to where I was" would scroll to a place that page never had. Before
-  // paint, so the new page never shows the old page's Back for a frame.
-  useLayoutEffect(() => {
-    jumpReturn.current = null;
-    setCanGoBack(false);
-  }, [currentKey]);
+  // "Back to where I was", armed by a jump for one press.
+  const { canGoBack, arm: armJumpBack, jumpBack } = useJumpBack({
+    containerRef, isAtBottom, messages, pageKey: currentKey, showRows,
+    rowsBelow: windowEnd.below, toLiveEnd: () => goLiveEnd.current(),
+    // The reader leaves the jump's target: where Back lands is their place (reader-anchor.ts).
+    onBack: () => readerAnchor.at(null),
+  });
 
   /** Anchor per user-row id — the one thing that knows a row's thread before the
    *  transcript does (the id IS the uuid we pre-assigned for that line). */
@@ -2499,10 +2494,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       landed();
       return;
     }
-    if (armBack && !opts?.quiet) {
-      jumpReturn.current = readerPlaceIn(el);
-      setCanGoBack(jumpReturn.current !== null);
-    }
+    if (armBack && !opts?.quiet) armJumpBack();
     // A jump is the user leaving the live tail on purpose; without this the
     // follow-bottom paths would drag them straight back down on the next delta.
     const jump = opts?.quiet ? null : opts?.jump ?? beginJump(el);
@@ -2597,7 +2589,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       }, landed);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the anchor is one object for the component's life
-  }, [messages, sessionId, quotePaint, revealFolded, showRows, adoptPlace]);
+  }, [messages, sessionId, quotePaint, revealFolded, showRows, adoptPlace, armJumpBack]);
 
   // A row asked for by its place in the history (utils/chat-row-jump.ts: "my messages", a thread card's Show in chat)
   // is the same jump as every other. Drawn already, it was scrolled to with nothing told: a chat following its end
@@ -2706,27 +2698,6 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (!pin?.msgId) return;
     jumpToPlace(pin.msgId, pin.quote, pinKey, opts);
   }, [pinsApi.pins, jumpToPlace]);
-
-  const jumpBack = useLeanCallback(() => {
-    const el = containerRef.current;
-    const place = jumpReturn.current;
-    if (!el || !place) return;
-    jumpReturn.current = null;
-    setCanGoBack(false);
-    const jump = beginJump(el);
-    // The reader leaves the jump's target: where Back lands is their place (reader-anchor.ts).
-    readerAnchor.at(null);
-    takeBoxForJump(el);
-    // The jump may have taken what he was reading out of the drawn rows; what is no row of the history is at its live end.
-    const id = placeRowId(place);
-    const at = messages.findIndex((m) => (m.msgId ?? m.walnutMessageId) === id);
-    const index = at < 0 ? messages.length - 1 : at;
-    if (index >= 0) showRows(index, index);
-    onceRowsDrawn(() => jump.when(() => placeShift(el, place), () => {
-      takeBoxForJump(el);
-      jump.go(() => placeShift(el, place)?.by ?? null, 'smooth');
-    }));
-  }, []);
 
   /**
    * The outline click. A pin on this page is a plain jump (and arms the rail's

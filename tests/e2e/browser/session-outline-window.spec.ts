@@ -114,4 +114,48 @@ test.describe('Outline over a lazy tail', () => {
     }, replyUuid(EARLY)), { timeout: 15_000 }).toBeLessThan(0.5)
     await shot(page, '17-outline-unloaded-pin-jump-landed')
   })
+
+  test('Back after a jump that loaded older rows: the rows he was on, at their height', async ({ page, request }) => {
+    const res = await request.patch(`/api/sessions/${SESSION_ID}`, {
+      data: { pinned_messages: [{
+        msgId: replyUuid(EARLY), role: 'assistant', label: `outline filler reply ${EARLY}`,
+        timestamp: new Date(Date.now() - 2 * 24 * 60 * 60 * 1_000).toISOString(), pinnedAt: new Date().toISOString(),
+      }] },
+    })
+    expect(res.ok(), await res.text()).toBe(true)
+    await page.goto('/')
+    const panel = await openSession(page)
+    const history = panel.locator('.session-history')
+    const toc = panel.locator('.session-toc')
+    await expect(panel.locator(`[data-message-id="${replyUuid(EARLY)}"]`)).toHaveCount(0)
+
+    // He reads some way up from the end: a wheel, so the chat stops following it.
+    await history.hover()
+    await page.mouse.wheel(0, -1_500)
+    /** The first message on screen and its height in the box, once two reads a frame apart agree. */
+    const place = () => history.evaluate(async (el) => {
+      const read = () => {
+        const top = el.getBoundingClientRect().top
+        const row = [...el.querySelectorAll('[data-message-id]')].find((r) => r.getBoundingClientRect().bottom > top)
+        return row ? { id: row.getAttribute('data-message-id'), top: Math.round(row.getBoundingClientRect().top - top) } : null
+      }
+      const a = JSON.stringify(read())
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      const b = read()
+      return JSON.stringify(b) === a ? b : null
+    })
+    await openOutline(toc)
+    let was: Awaited<ReturnType<typeof place>> = null
+    await expect.poll(async () => { was = await place(); return was !== null }).toBe(true)
+
+    await toc.locator('.session-toc-row').first().click()
+    await expect(panel.locator(`[data-message-id="${replyUuid(EARLY)}"]`)).toBeInViewport({ timeout: 30_000 })
+    await openOutline(toc)
+    await toc.locator('.session-toc-back').click()
+    // Measured by that row, not by the first one on screen: rows above it are drawn by now.
+    await expect.poll(() => history.evaluate((el, { id, top }) => {
+      const row = el.querySelector(`[data-message-id="${id}"]`)
+      return row ? Math.abs(row.getBoundingClientRect().top - el.getBoundingClientRect().top - top) : null
+    }, was!), { timeout: 20_000 }).toBeLessThanOrEqual(2)
+  })
 })

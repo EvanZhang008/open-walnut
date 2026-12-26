@@ -48,6 +48,7 @@ const FILES: Record<string, { role: Role; why: string }> = {
   'web/src/hooks/useThreadMapLayout.ts': { role: 'follows', why: 'the thread map\'s gutter changed while following the end' },
   'web/src/components/sessions/useWindowEnd.ts': { role: 'his ask', why: 'toLiveEnd itself: the pass to the chat\'s end its callers ask for' },
   'web/src/components/sessions/SessionPanel.tsx': { role: 'his ask', why: 'scrollToBottomNonce: a quote put in the composer (Ask about this), never a send; with the experiment on only the reader split\'s open feeds it' },
+  'web/src/components/sessions/useJumpBack.ts': { role: 'his ask', why: 'Back to where I was, from a jump he made at the end' },
   'web/src/components/sessions/reading-place.ts': { role: 'his ask', why: 'a pane he left at its end comes back there' },
   'web/src/components/sessions/ChatEarlierBlock.tsx': { role: 'his ask', why: 'Load earlier turns: keeps his distance from the end, no move to it' },
   'web/src/components/sessions/PhoneTimelinePills.tsx': { role: 'his ask', why: 'a tap on the phone\'s pill: to the card that waits for him' },
