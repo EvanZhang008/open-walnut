@@ -141,6 +141,7 @@ test('the lead closes its finished card: it leaves Needs you for Done with its r
 
   const closed = await nodeClose(request, 1, { close: 'acked', close_why: REASON })
   expect(closed.status(), await closed.text()).toBe(200)
+  const stored = await ok<{ threads: Array<{ id: string; known?: unknown; reactedAt?: string; closed?: { at: string; by: string; unread?: string[] }; messages: Array<{ replies?: Array<{ text: string; acted?: { at: string; how: string } }> }> }> }>(await request.get(`/api/v1/tasks/${ids.lead}/threads`), 'threads')
   // No click of his: the page hears the change and the card moves.
   await expect(read.locator(`[data-thread-id="${th(1)}"]`)).toHaveCount(0, { timeout: 20_000 })
   const done = group(page, 'finished')
@@ -158,7 +159,6 @@ test('the lead closes its finished card: it leaves Needs you for Done with its r
   await expect(card.getByText(STAKES).filter({ visible: true }).first()).toBeVisible()
   // It is stored handled by the lead's close, at the close's time and named by it, never as his own read
   // (2026-12-25, src/core/org/thread-close-handled.ts).
-  const stored = await ok<{ threads: Array<{ id: string; known?: unknown; reactedAt?: string; closed?: { at: string; by: string; unread?: string[] }; messages: Array<{ replies?: Array<{ text: string; acted?: { at: string; how: string } }> }> }> }>(await request.get(`/api/v1/tasks/${ids.lead}/threads`), 'threads')
   const t1 = stored.threads.find((t) => t.id === th(1))!
   expect({ known: t1.known, reactedAt: t1.reactedAt }, 'nothing of it is his own act').toEqual({ known: undefined, reactedAt: undefined })
   expect(t1.closed?.by, 'closed by the lead').toBe(`task:${ids.lead}`)
