@@ -63,7 +63,7 @@ async function openView(page: Page, width: number, view: string): Promise<void> 
 test.afterEach(async ({ request }) => { await release?.(request); release = undefined; await cleanLook(request, look); look = undefined })
 
 for (const width of WIDTHS) for (const view of VIEWS) test(`${width}, ${view}: cards kept from before say what they are, and one Request is one card`, async ({ page, request }) => {
-  test.setTimeout(300_000)
+  test.setTimeout(180_000)
   look = await seedLook(request, 'Real cards', `${STAMP}${width}${view}`, (() => threads(Date.now())) as never)
   release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { ...TIME_SERVER_ON, threads_request_response: true, threads_ack_clear: true })
   await openView(page, width, view)
@@ -99,8 +99,12 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width}, ${view}: c
   await expect(message(chose, 'It is dug.')).toContainText('Needs you')
 
   // 4: nobody answered his second question.
-  // By conversation a question that waits for the agent, with nothing for him to do, is in the line of the rest.
-  if (view === 'time') await at(page, 'thread-time-rest').click()
+  // By conversation a question that waits for the agent, with nothing for him to do, is in the line of the rest, under all that is his.
+  if (view === 'time') {
+    const rest = at(page, 'thread-time-rest'), end = at(page, 'thread-time-end')
+    await expect.poll(async () => { if (await end.isVisible()) await end.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => undefined); return rest.isVisible() }, { timeout: 30_000 }).toBe(true)
+    await rest.click()
+  }
   const two = await show(TWO, '4-no-reply')
   const alarm = view === 'list' ? two.locator('[data-request="tm-0f7000000003"]') : two.filter({ hasText: 'who hears the bell' })
   await expect(alarm).toContainText('No reply yet')
@@ -122,8 +126,10 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width}, ${view}: c
     expect(await numbers(), 'one card for one Request').toEqual(['1', '2'])
     await expect(roses).toContainText('The tulips are fine too.')
     await expect(alarm).toContainText('No reply yet')
+    await page.setViewportSize({ width: 1440, height: 1100 })
     await page.reload()
-    await openLead(page, look!.project, T.beds[38]!).catch(() => undefined)
+    await openLead(page, look!.project, T.beds[38]!)
+    if (width < 500) await page.setViewportSize({ width, height: 844 })
     await expect.poll(numbers, { timeout: 30_000 }).toEqual(['1', '2'])
     await expect(alarm).toContainText('No reply yet')
     await show(TWO, '5-after-reload')
