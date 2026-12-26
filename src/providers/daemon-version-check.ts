@@ -563,6 +563,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/core/sessions/stream-kept-replies.ts',
   // The host copy as what changed (host-slice-delta-v1), made by the server and checked here: same rule.
   'src/providers/host-slice-delta-core.ts',
+  // The requests this host's sessions opened at a leader, known from the relayed answer (opened-requests-core.ts).
+  'src/providers/opened-requests-core.ts',
   // Which calls close which task, read as the op executor reads them (offline-host-core.ts holdOwnClose).
   'src/ops/close-call.ts',
   'src/ops/arg-hints.ts',

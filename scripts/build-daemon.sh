@@ -408,6 +408,7 @@ SOURCES=(
   src/core/sessions/notice-of-said.ts
   src/core/sessions/stream-kept-replies.ts
   src/providers/host-slice-delta-core.ts
+  src/providers/opened-requests-core.ts
   src/ops/close-call.ts
   src/ops/arg-hints.ts
   src/ops/arg-renames.ts

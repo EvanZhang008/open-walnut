@@ -80,6 +80,7 @@ import { isMacGuarded } from '../core/hosts/mac-places.js'
 import { memoryLiveLimit } from '../lib/memory-live-limit.js'
 import { ASK_AGAIN_CAPABILITY, createFollowerGateway, holdOptionsOf, takenNotOf, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
 import { requestIdOfMessage } from '../lib/op-call-id.js'
+import { createOpenedRequests } from './opened-requests-core.js'
 import { awayCardRecordAnswer, hostActsOf, hostActsWords, isCardRecordCall } from './away-host-answers-core.js'
 import { WAIT_HANDED_LINE, claimTakesWaits, movesWithTheLead } from './wait-hand-core.js'
 import { trimServiceLogs } from './service-log-trim.js'
@@ -2659,6 +2660,8 @@ const gatewayRelayPending = new Map<number, {
   bridge?: ServerWebSocket<WsData>
   /** A relay to the primary (relayToPrimary); absent for the bridge's. */
   call?: GatewayRelayCall
+  /** The call a bridge's relay carries (forwardToBackup), for what its answer opened (offlineHost.noteLeaderAnswer). */
+  asked?: { home: string; capability: string; callerSid: string; payload: Record<string, unknown> }
 }>()
 
 /** A gateway caller's answer function, and whether its socket closed (startGatewayListener). */
@@ -2931,6 +2934,7 @@ const hostJournal = createHostJournal({
     // A command or a copy on a host, answered here at once (the factory reads nothing at module scope).
     hostActs: { of: hostActsOf, words: hostActsWords },
     requestIdOf: requestIdOfMessage,
+    openedRequests: createOpenedRequests,
     openItems: createOpenItemsText(),
     // A snippet never shows a code or a password (core/credential-text.ts).
     search: createOfflineSearch({ clean: withoutCredentials }),
@@ -3109,7 +3113,7 @@ function forwardToBackup(
     respond(gatewayError('hub_timeout', 'the cloud companion, which leads while the Walnut server is away, did not answer in time; the call may have run, read before trying again'))
   }
   const timer = setTimeout(onTimeout, waitMs)
-  gatewayRelayPending.set(relayId, { respond, timer, via: 'bridge', bridge: adapter })
+  gatewayRelayPending.set(relayId, { respond, timer, via: 'bridge', bridge: adapter, asked: { home, capability, callerSid, payload } })
   logMsg('info', 'gateway: relaying to the backup leader', { relayId, capability, callerSid, epoch: lead.epoch })
   sendEvent(adapter, 'gateway-request', {
     relayId, capability, callerSid, payload,
@@ -5364,6 +5368,7 @@ function relayToPrimary(
   payload = heldCatalogs.ask(home, capability, payload)
   const call: GatewayRelayCall = { home, capability, callerSid, payload, readable, deadline, idempotent: relayIsIdempotent(capability, payload), sentOn: null, attempts: 0, pinned: walnutPinned(home), armedAt: armAwake(), ...(caller ? { caller } : {}) }
   gatewayRelayPending.set(relayId, { respond, timer: undefined, call })
+  if (home) offlineHost.noteAnswerRelayed(home, capability, payload)
   sendRelayAttempt(relayId, target)
 }
 
@@ -5620,7 +5625,11 @@ function cmdGatewayResult(ws: ServerWebSocket<WsData>, id: number, cmd: Record<s
     const held = pending.call ? heldCatalogs.settle(pending.call.home, pending.call.capability, pending.call.payload, result) : { result }
     if ('again' in held) heldCatalogAskAgain(relayId as number, pending.call as GatewayRelayCall, held.again, pending.respond)
     else if ('error' in held) pending.respond(gatewayError('internal', held.error))
-    else pending.respond({ ok: true, result: held.result })
+    else {
+      const asked = pending.call ?? pending.asked
+      if (asked?.home) offlineHost.noteLeaderAnswer(asked.home, asked.callerSid, asked.capability, asked.payload, held.result)
+      pending.respond({ ok: true, result: held.result })
+    }
   } else {
     if (pending.call) heldCatalogs.failed(pending.call.home, pending.call.capability, pending.call.payload)
     const errObj: GatewayResponse & { ok: false } = {
