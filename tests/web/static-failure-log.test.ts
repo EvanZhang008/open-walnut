@@ -12,10 +12,13 @@ import express from 'express'
 import request from 'supertest'
 import { Readable } from 'node:stream'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { LINES_PER_MINUTE, staticFailureLog, type StaticFailure } from '../../src/web/static-failure-log.js'
+import { LINES_PER_MINUTE, noteStaticError, staticFailureLog, type StaticFailure } from '../../src/web/static-failure-log.js'
+import { log } from '../../src/logging/index.js'
 import { isStaticAssetPath } from '../../src/web/static-asset-path.js'
 import { staticRoot } from '../../src/web/static-root.js'
 import { stripComments } from './strip-comments'
+
+const BROWSER = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)'
 
 let root: string
 beforeAll(() => {
@@ -171,7 +174,7 @@ describe('the static failure line', () => {
     /** One static request ended: answered whole with `status`, or the connection gone while a 200 was being sent. */
     const ended = (file: string, status: number, whole: boolean): void => {
       const res = Object.assign(new EventEmitter(), { statusCode: status, writableFinished: whole })
-      line({ method: 'GET', path: `/assets/${file}` } as express.Request, res as unknown as express.Response, () => {})
+      line({ method: 'GET', path: `/assets/${file}`, headers: { 'user-agent': BROWSER } } as unknown as express.Request, res as unknown as express.Response, () => {})
       res.emit(whole ? 'finish' : 'close')
     }
     // A reload in the middle of a start cuts every transfer in flight, more than a minute's lines of them.
@@ -189,6 +192,61 @@ describe('the static failure line', () => {
     expect(lines.at(-1)).toMatchObject({ file: 'chunk-later.js', aborted: true, suppressed: 15 })
     ended('gone-later.js', 404, true)
     expect(lines.at(-1)).toMatchObject({ file: 'gone-later.js', aborted: false, suppressed: 3 })
+  })
+
+  // 2026-12-26: a check fetched every `X.js` it found in the bundle's text, and 40 warnings raised
+  // the log-spike alarm though no window missed a file.
+  it('a missing file is a warning when a page asked and an info line when a script did, each saying who', async () => {
+    const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => {})
+    const info = vi.spyOn(log.web, 'info').mockImplementation(() => {})
+    try {
+      const app = express()
+      app.use(staticFailureLog())
+      app.use(staticRoot(root))
+      app.get('/assets/broken.js', (_req, res) => { res.status(500).end() })
+      app.get('/assets/vanished.js', (_req, res) => { noteStaticError(res, { code: 'ENOENT' }); res.status(404).end() })
+      const get = async (file: string, headers: Record<string, string>): Promise<void> => {
+        warn.mockClear()
+        info.mockClear()
+        await request(app).get(`/assets/${file}`).set(headers)
+      }
+      const scripts: Record<string, string>[] = [{ 'user-agent': 'curl/8.7.1' }, { 'user-agent': 'Bun/1.4.4' }, {}]
+      for (const headers of scripts) {
+        await get('Kn.js', headers)
+        expect(warn, JSON.stringify(headers)).not.toHaveBeenCalled()
+        expect(info).toHaveBeenCalledExactlyOnceWith('a script asked for a static file that does not exist',
+          expect.objectContaining({ file: 'Kn.js', status: 404, page: false, caller: 'unnamed', ua: headers['user-agent'] ?? '(none)' }))
+      }
+      const pages: Record<string, string>[] = [
+        { 'user-agent': BROWSER },
+        { 'user-agent': 'replaced', 'sec-fetch-site': 'same-origin' },
+        { 'user-agent': 'replaced', referer: 'http://192.168.1.5:3456/' },
+      ]
+      for (const headers of pages) {
+        await get('SessionPanel-1.js', headers)
+        expect(info, JSON.stringify(headers)).not.toHaveBeenCalled()
+        expect(warn).toHaveBeenCalledExactlyOnceWith('a static file was not served',
+          expect.objectContaining({ file: 'SessionPanel-1.js', status: 404, page: true, caller: expect.any(String) }))
+      }
+      // The server's own failure is one whoever asked.
+      await get('broken.js', { 'user-agent': 'curl/8.7.1' })
+      expect(warn).toHaveBeenCalledExactlyOnceWith('a static file was not served', expect.objectContaining({ status: 500, page: false }))
+      // And so is a file that went between being found and being opened.
+      await get('vanished.js', { 'user-agent': 'curl/8.7.1' })
+      expect(warn).toHaveBeenCalledExactlyOnceWith('a static file was not served', expect.objectContaining({ status: 404, code: 'ENOENT', page: false }))
+    } finally {
+      warn.mockRestore()
+      info.mockRestore()
+    }
+  })
+
+  it('names a script tried do not use up the lines of the files a page missed', async () => {
+    const { app, lines } = server({ clock: () => 5_000_000 })
+    for (let i = 0; i < LINES_PER_MINUTE + 5; i++) await request(app).get(`/assets/N${i}.js`).set('user-agent', 'curl/8.7.1')
+    await request(app).get('/assets/gone-1.js').set('user-agent', BROWSER)
+    expect(lines).toHaveLength(LINES_PER_MINUTE + 1)
+    expect(lines.at(-1)).toMatchObject({ file: 'gone-1.js', page: true })
+    expect(lines.at(-1)!.suppressed).toBeUndefined()
   })
 
   it('server.ts mounts it before the static roots, and every root is a static-root.ts root', () => {
