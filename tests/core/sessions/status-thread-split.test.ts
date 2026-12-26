@@ -270,6 +270,8 @@ describe('writing the answer', () => {
       reply: 'A draft reply to the landlord is ready.', replyAt: at(0), opener: { text: 'The landlord asks about the lease.', at: at(0), from: 'node', by: `task:${TASK}` } }
     let f: ThreadsFile = { ...base, threads: [src] }
     f = fileMessage(f, { text: 'send the draft as is', via: 'follow-up', threadId: src.id, at: at(1) }).file
+    // The chat answered it: what is left has no question of his open, or no line could close it (thread-status5.ts unansweredOf).
+    f = { ...f, threads: f.threads.map((t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, answer: { text: 'Sent to the landlord as it was.', at: at(1) } })) })) }
     const r = joinedByTiming(f, src.id, 'also book the piano tuner for friday', at(2))
     expect(r.file.threads.find((t) => t.id === src.id)!.messages.at(-1)!.joined).toBe('recent')
     await seed(r.file)
