@@ -85,3 +85,13 @@ export function withAnswersInPlace<B extends CardBoxes<OrgThreadMessage>>(boxes:
 
 /** His messages of `b` that stand in it: those drawn with the decision they answered stand there. Pure. */
 export const standingIn = (b: Pick<Box, 'messages' | 'inDecision'>): readonly OrgThreadMessage[] => (b.inDecision ? b.messages.filter((m) => !b.inDecision!.includes(m.id)) : b.messages);
+
+/**
+ * Whether something came on his answer `m` that he has not read: said after it and before he wrote again (`wrote`, all of his in the Request),
+ * or being written now (`live`) with nothing of his after it. News on a later message keeps no older answer open (2026-12-26: one unread reply
+ * opened every decision he had ever answered in its Request, on 38 of 399 cards). Pure.
+ */
+export function newsOnAnswer(m: Pick<OrgThreadMessage, 'at'>, wrote: ReadonlyArray<Pick<OrgThreadMessage, 'at'>>, unread: readonly string[], live: boolean): boolean {
+  const next = wrote.reduce<string | undefined>((a, x) => (x.at > m.at && (!a || x.at < a) ? x.at : a), undefined);
+  return (live && !next) || unread.some((at) => at >= m.at && (!next || at < next));
+}

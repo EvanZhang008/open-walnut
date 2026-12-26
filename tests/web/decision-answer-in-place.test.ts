@@ -189,6 +189,49 @@ describe.each([['the agent opened the thread with', true], ['asked under words o
   })
 })
 
+const LINES = '[data-testid="org-thread-box-line"], [data-testid="org-request-read"]'
+/** Every line of the card opened, each pressed once. */
+async function openLines(): Promise<void> {
+  const pressed = new Set<Element>()
+  for (let k = 0; k < 20; k++) {
+    const line = Array.from(host.querySelectorAll(LINES)).find((el) => !pressed.has(el) && el.getAttribute('aria-expanded') !== 'true')
+    if (!line) return
+    pressed.add(line)
+    await act(async () => { line.dispatchEvent(new (window as Loose).Event('click', { bubbles: true })) })
+  }
+}
+
+// 2026-12-26: one unread reply opened every decision he had ever answered in its Request, on 38 of 399 cards.
+describe('of several he answered, only the one he waits on or has news on stands whole', () => {
+  const LAST = 'the third is for the shop'
+  const three = () => {
+    const x = new Thread(false).answers('mine to the first', 48).replies('Noted the first.', 46).ask(44, 'Who opens the gate?', 'The gate is locked.')
+      .answers('mine to the second', 42).replies('Noted the second.', 40).read(39)
+    return x.ask(38, 'Who waters it?', 'It is dry.').answers(LAST, 36)
+  }
+  const old = () => ['mine to the first', 'mine to the second'].map((w) => count(w))
+  it('the agent has not replied to the newest', async () => {
+    await draw(three())
+    expect(count(LAST), host.textContent!).toBe(1)
+    expect(count('No reply yet'), host.textContent!).toBe(1)
+    expect(old(), host.textContent!).toEqual([0, 0])
+  })
+  it('its reply is unread, and once that is read too all are lines', async () => {
+    await draw(three().replies(NEWS, 30))
+    expect([count(LAST), count(NEWS)], host.textContent!).toEqual([1, 1])
+    expect(old(), host.textContent!).toEqual([0, 0])
+    await openLines()
+    expect(old(), host.textContent!).toEqual([1, 1])
+  })
+  it('an unread reply to an older one keeps that one whole, and no other', async () => {
+    const x = new Thread(false).answers('mine to the first', 48).replies('Noted the first.', 46).read(45).ask(44, 'Who opens the gate?', 'The gate is locked.')
+      .answers('mine to the second', 42).replies('Noted the second.', 40).ask(38, 'Who waters it?', 'It is dry.')
+    await draw(x)
+    expect(old(), host.textContent!).toEqual([0, 1])
+    expect(count('Noted the second.'), host.textContent!).toBe(1)
+  })
+})
+
 it('a few made at random: each of his answers is on the card once, in one box with its question', async () => {
   for (let seed = 1; seed <= 40; seed++) {
     const r = seeded(seed), x = new Thread(r() < 0.5)
@@ -204,7 +247,7 @@ it('a few made at random: each of his answers is on the card once, in one box wi
     expect([...answersIn(x.t).values()].flat().length, `${seed}`).toBe(said.length)
     await draw(x)
     // What he is done with stands on lines: each opens where it is.
-    for (let k = 0; k < 6; k++) { const line = host.querySelector('[data-testid="org-thread-box-line"], .org-request-run-line button, [data-testid="org-request-fold"]') as HTMLElement | null; if (!line) break; await act(async () => { line.dispatchEvent(new (window as Loose).Event('click', { bubbles: true })) }) }
+    await openLines()
     for (const [q, own] of said) {
       expect(count(own), `${seed}: ${own}: ${host.textContent}`).toBe(1)
       expect(entries(own).some((el) => count(q, el) > 0), `${seed}: ${own} with ${q}: ${host.textContent}`).toBe(true)

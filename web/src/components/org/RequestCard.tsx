@@ -26,7 +26,7 @@ import { EachResponse } from './EachResponse';
 import { asksAnswer } from '../../../../src/core/org/thread-answer-facts';
 import { AskedHere, useAnsweredHere, type AnsweredHere } from './KeptAnswer';
 import { StandReadyContext } from './card-field-slot';
-import { besidePick, standingIn } from './decision-answer';
+import { besidePick, newsOnAnswer, standingIn } from './decision-answer';
 import { asksNow } from './decision-ended';
 import { askedIn, eachOf, eachWord, type Each } from './request-each';
 import { RunFold, requestLine, runName, useLine, usePinnedTitle, useTitledItem, type Did } from './request-folds';
@@ -201,11 +201,12 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const left = unread.filter((x) => !pressed.includes(x.key));
   // In a card it stands whole for something he has to see (words to read, a decision in a box of its own, a question nobody answered), so what he is
   // through with is in a line: not one he opened from its own line, to read it, which is what an item of the Time view with nothing for him is.
-  // A decision he answered stands whole with his answer till he has read what came on it.
-  const waits = (x: Piece): boolean => { const m = x.p.answered?.[0]; return !!m && (open || unread.some((y) => y.p.at >= m.at)); };
-  const folded = useReadAsDrawn(t.id, all, !fold && (!alone || unread.length > 0 || open), (x) => pressed.includes(x.key), waits);
   // What nobody replied to yet and is his answer to a decision says so there, beside its time, once.
   const owed = new Set(segs.flatMap((g) => (g.items.some((x) => 'pieces' in x && x.pieces.some(noReplyYet)) ? g.b.messages.at(-1)?.id ?? [] : [])));
+  // A decision he answered stands whole with his answer till he has read what came on that answer; the ones before it are lines again.
+  const wrote = [...run.flatMap(({ b }) => b.messages), ...all.flatMap((x) => x.p.answered ?? [])];
+  const waits = (x: Piece): boolean => { const m = x.p.answered?.[0]; return !!m && (owed.has(m.id) || newsOnAnswer(m, wrote, unread.map((y) => y.p.at), last !== lead && !!last.live)); };
+  const folded = useReadAsDrawn(t.id, all, !fold && (!alone || unread.length > 0 || open), (x) => pressed.includes(x.key), waits);
   const answer = (x: Piece): ReactNode => { const m = x.p.answered?.[0]; return m && !saidThere(m) ? <AnswerGiven m={m} pick={x.p.chose?.pick} yet={owed.has(m.id)} t={t} now={now} heads={heads} onShow={beside ? (y) => onShow(y, x.b) : null} /> : null; };
   const saidIn = new Set(all.flatMap((x) => { const m = x.p.answered?.[0]; return m && (m.images?.length || besidePick(hisWords(m, t), x.p.chose?.pick).trim()) ? [m.id] : []; }));
   const saysThere = (b: Box): boolean => { const m = b.messages.at(-1); return !!m && !!b.inDecision?.includes(m.id) && !saidThere(m) && saidIn.has(m.id); };
