@@ -494,10 +494,20 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
 }
 
 /** The question a completed task asked him is moot: off its cards, the one opened for it closed with that as its reason. Never throws. */
-export async function endAskOnCompletion(task: Pick<Task, 'id' | 'org_role' | 'threads_on' | 'status_report'>): Promise<boolean> {
-  const id = task.status_report?.ask_id, scope = askScopeOf(task, task.status_report);
+export async function endAskOnCompletion(task: Pick<Task, 'id' | 'org_role' | 'threads_on' | 'status_report'>, id = task.status_report?.ask_id): Promise<boolean> {
+  const scope = askScopeOf(task, task.status_report);
   if (!scope || !id) return false;
   return (await import('./threads-store.js')).placeTaskAsk(task.id, null, { ...scope, over: { id, why: COMPLETE_CLOSE_WHY, at: new Date().toISOString() } });
+}
+
+/**
+ * After a write that placed the task's question `id` (threads-store.ts, both writers): a task completed since that writer
+ * read it had its question ended already (endAskOnCompletion), and no later pass looks at a completed task, so the place
+ * would stand for good. Ended again here.
+ */
+export async function endAskPlacedLate(taskId: string, id: string): Promise<void> {
+  const task = await (await import('../task-manager.js')).getTask(taskId).catch(() => null);
+  if (task?.phase === 'COMPLETE') await endAskOnCompletion(task, id);
 }
 
 /**

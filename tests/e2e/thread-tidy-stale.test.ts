@@ -47,12 +47,15 @@ async function node(title: string, sid: string): Promise<string> {
   return id
 }
 
-/** An answered card: his question and its answer `quiet` ms ago, nothing since. */
+/**
+ * A result the node put on a card of its own `quiet` ms ago, unread, nothing since. Never an answer to a question of his:
+ * no agent may close that before he read it (thread-owed.ts unreadRefusal, 2026-12-26), so it is in no pile.
+ */
 function card(n: number, quiet: number): OrgThread {
   const key = String(n).padStart(8, '0')
   return {
-    id: `th-5a1e${key}`, title: `Bed ${n} mulch`, titled: true, state: 'answered', createdAt: ago(quiet + 60_000), updatedAt: ago(quiet), by: 'agent', reply: `Bed ${n} gets straw.`, replyAt: ago(quiet),
-    messages: [{ id: `tm-5a1e${key}`, at: ago(quiet + 60_000), text: `Should bed ${n} get mulch?`, via: 'chat', answer: { text: `Bed ${n} gets straw.`, at: ago(quiet) } }],
+    id: `th-5a1e${key}`, title: `Bed ${n} mulch`, titled: true, state: 'answered', createdAt: ago(quiet), updatedAt: ago(quiet), by: 'agent',
+    opener: { text: `Bed ${n} got its straw.`, at: ago(quiet), from: 'task' }, messages: [],
   } as OrgThread
 }
 

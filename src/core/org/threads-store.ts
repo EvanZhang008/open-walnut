@@ -71,7 +71,7 @@ import { askOwnerKept, askOwnerOf, askOwnerTask } from './thread-task-ask.js';
 import { forgetPointerThreads, pointersOf } from './node-view-compute.js';
 import { eachMessageRead } from './reads-nothing.js';
 import { ambientStandIn } from '../sessions/stand-in-client.js';
-import { askPlaceOf, placeOnThreads, type TaskAsk } from './thread-report-ask.js';
+import { askPlaceOf, endAskPlacedLate, placeOnThreads, type TaskAsk } from './thread-report-ask.js';
 import { waitingDecisions } from './thread-decision-waits.js';
 import { fileAfterHisMessage, standingAskOf } from './one-decision-answered.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
@@ -1994,6 +1994,7 @@ export async function writeOwnThreads(
     return { file: done.length ? file : cur, out: done };
   }
   if (changed.length) emit({ taskId, kind: 'updated', ...(changed.length === 1 ? { threadId: changed[0] } : {}), ...(opened ? { opened } : {}) });
+  if (changed.length && ask?.ask) await endAskPlacedLate(taskId, ask.ask.id);
   return changed;
 }
 
@@ -2008,6 +2009,7 @@ export async function placeTaskAsk(taskId: string, ask: TaskAsk | null, scope?: 
     return { file: placed, out: placed === cur ? [] : threadsMoved(cur, placed) };
   }, { over: scope?.over });
   if (moved.length) emit({ taskId, kind: opened ? 'opened' : 'updated', ...(moved.length === 1 ? { threadId: moved[0] } : {}), ...(opened ? { opened } : {}) });
+  if (moved.length && ask) await endAskPlacedLate(taskId, ask.id);
   return moved.length > 0;
 }
 

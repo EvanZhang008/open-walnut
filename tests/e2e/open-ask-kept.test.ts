@@ -24,8 +24,10 @@ import { askStatus, settleStatusQuestion } from '../../src/core/sessions/status-
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
 import { ENGINE_SWITCHED_PREFIX } from '../../src/core/sessions/engine-switch-marker.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
+import { keepAskOnThread } from '../../src/core/org/thread-report-ask.js'
 import { waitsOnLead } from '../../src/core/org/team-note.js'
-import { fileThreadMessage, patchThread, readThreads } from '../../src/core/org/threads-store.js'
+import { askScopeOf } from '../../src/core/org/ask-threads.js'
+import { fileThreadMessage, patchThread, placeTaskAsk, readThreads, writeOwnThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
 
@@ -229,11 +231,25 @@ it('a new question replaces it; a completed task has nothing to ask; each says s
   expect(all.find((t) => t.id === first.id)!.closed).toMatchObject({ by: 'agent', why: 'The task asks you something else now.' })
   const second = all.find((t) => t.id !== first.id)!
   expect([second.closed, !!second.reportAsk]).toEqual([undefined, true])
+  const before = await getTask(id)
   await updateTask(id, { phase: 'COMPLETE' }, { source: 'api' })
-  await vi.waitFor(async () => {
+  const ended = async () => {
     all = (await readThreads(id)).threads
     expect(all.find((t) => t.id === second.id)!.closed).toMatchObject({ by: 'agent', why: 'Its task was completed.' })
-  }, { timeout: 40_000 })
+  }
+  await vi.waitFor(ended, { timeout: 40_000 })
+  // A writer that read the task before it was completed places the question late: it stays ended, whichever writer it is.
+  const placed = second.reportAsk!, scope = askScopeOf(before, before.status_report), ask = { id: placed.id, ask: placed.ask! }
+  for (const late of [
+    () => keepAskOnThread(before),
+    () => placeTaskAsk(id, ask, scope),
+    () => writeOwnThreads(id, () => ({ writes: [], opens: [] }), `task:${id}`, { ask, scope }),
+    // Its report asks nothing any more by then.
+    async () => { await updateTaskRaw(id, { status_report: { ...before.status_report!, ask: undefined, ask_id: undefined } } as never, { source: 'test' }); await placeTaskAsk(id, ask, scope) },
+  ]) {
+    await late()
+    await ended()
+  }
 }, 60_000)
 
 it('on a card of the task\'s own that only showed the question, the card stays and says why it is asked no more', async () => {
