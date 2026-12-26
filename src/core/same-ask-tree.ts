@@ -98,7 +98,7 @@ export function treeAsksOf(
     if (!relation) continue;
     const task = around.find((a) => a.task.id === l.taskId)!.task;
     if (!open(task)) continue;
-    out.push({ taskId: task.id, title: task.title, ask: l.subject, where: 'letter', letterId: l.id, relation, ...(l.at ? { at: l.at } : {}), ...(l.refs ? { lists: l.refs } : {}) });
+    out.push({ taskId: task.id, title: task.title, ask: l.subject, where: 'letter', letterId: l.id, relation, ...(l.at ? { at: l.at, since: l.at } : {}), ...(l.refs ? { lists: l.refs } : {}) });
   }
   // The deepest first: a task below, then its team, then above.
   const rank: Record<TreeAsk['relation'], number> = { descendant: 0, team: 1, ancestor: 2, elsewhere: 3 };
@@ -124,11 +124,32 @@ export async function signInAsksOf(self: Task, everything: readonly Task[]): Pro
     if (holder?.id === self.id) return [];
     return [{
       taskId: holder?.id ?? letter.id, title: holder?.title ?? 'Walnut', ask: words, where: 'letter', letterId: letter.id, signIn: true,
-      relation: (holder && relationOf.get(holder.id)) ?? 'elsewhere', at: card?.updatedAt ?? new Date(letter.createdAt).toISOString(),
+      relation: (holder && relationOf.get(holder.id)) ?? 'elsewhere', at: card?.updatedAt ?? new Date(letter.createdAt).toISOString(), since: new Date(letter.createdAt).toISOString(),
       // The machine by the name he sees.
       ...(card && card.title !== words ? { detail: card.title } : {}),
     }];
   });
+}
+
+/**
+ * Where the user already answers what an ask of `taskId` may ask again: the open letters of its tree and its machine's
+ * sign-in, and, for an ask on its status line, the cards waiting on him on the Threads of the tasks above it. Never
+ * the status line of another task: two tasks each told that the other one asks would both take their ask back, and he
+ * would be asked by none. Only what the task may be told the words of (toldIn). The cards are read while the
+ * experiment asks_same_by_meaning is on (treeThreadAsksOf).
+ */
+export async function askedElsewhere(taskId: string, onStatus: boolean): Promise<TreeAsk[]> {
+  const { taskStoreSnapshot } = await import('./task-manager.js');
+  const everything = await taskStoreSnapshot();
+  const self = everything.find((t) => t.id === taskId);
+  if (!self) return [];
+  const open = await readOpenLetters();
+  // Its own letter is its own ask: Walnut files a sign-in letter of it under the main agent.
+  const own = new Set(open.flatMap((l) => (l.taskId === taskId ? [l.id] : [])));
+  const signIns = (await signInAsksOf(self, everything)).filter((a) => !own.has(a.letterId!));
+  const letters = treeAsksOf(taskId, everything, open, false).filter((a) => a.where === 'letter' && !own.has(a.letterId!) && !signIns.some((s) => s.letterId === a.letterId));
+  const cards = onStatus ? (await (await import('./same-ask-meaning.js')).treeThreadAsksOf(taskId, everything)).filter((a) => a.relation === 'ancestor') : [];
+  return [...signIns, ...letters, ...cards].filter(await toldIn(self, everything));
 }
 
 async function readOpenLetters(): Promise<OpenLetter[]> {

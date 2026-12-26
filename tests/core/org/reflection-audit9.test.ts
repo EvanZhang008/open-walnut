@@ -55,13 +55,16 @@ describe('his agent settings are a step of their own', () => {
   })
 })
 
+/** Sentences gone in full. */
+const whole = (texts: string[]) => texts.map((text) => ({ text }))
+
 describe('what a guidance lost', () => {
   it('names only what is gone in meaning: a line said shorter is not named; a failed call names all', async () => {
     const left = ['Ask each decision once, in one place.', 'Report slow operations step by step.']
     const model = async () => JSON.stringify({ limits: [], lost: [2] })
-    expect(await lostInMeaning(left, ['One card per matter.'], model, vp.id)).toEqual(['Report slow operations step by step.'])
-    expect(await lostInMeaning(left, ['x'], async () => 'not json', vp.id)).toEqual(left)
-    expect(await lostInMeaning(left, ['x'], async () => { throw new Error('down') }, vp.id)).toEqual(left)
+    expect(await lostInMeaning(left, ['One card per matter.'], model, vp.id)).toEqual(whole(['Report slow operations step by step.']))
+    expect(await lostInMeaning(left, ['x'], async () => 'not json', vp.id)).toEqual(whole(left))
+    expect(await lostInMeaning(left, ['x'], async () => { throw new Error('down') }, vp.id)).toEqual(whole(left))
 
     await writeGuidance(['Every decision for him is asked once, on one card, in one place.', 'When you report a slow operation, say step by step where the time goes.'])
     await markGuidanceSeen(vp.id, NOW)
@@ -143,7 +146,7 @@ describe('the meaning check of what a guidance lost', () => {
     expect(await tellLostGuidance(vp, { send, callModel: withLimits(async () => JSON.stringify({ lost: [] })) }, NOW + 60_000)).toBe(true)
     expect(sent[0]).toContain(his)
     expect(sent[0]).not.toContain('Report slow operations')
-    expect(await lostInMeaning(['a b c d', 'e f g h'], ['x'], async () => JSON.stringify({ limits: [], lost: ['one'] }), vp.id)).toEqual(['a b c d', 'e f g h'])
-    expect(await lostInMeaning(['a b c d', 'e f g h'], ['x'], async () => JSON.stringify({ limits: [], lost: ['2'] }), vp.id)).toEqual(['e f g h'])
+    expect(await lostInMeaning(['a b c d', 'e f g h'], ['x'], async () => JSON.stringify({ limits: [], lost: ['one'] }), vp.id)).toEqual(whole(['a b c d', 'e f g h']))
+    expect(await lostInMeaning(['a b c d', 'e f g h'], ['x'], async () => JSON.stringify({ limits: [], lost: ['2'] }), vp.id)).toEqual(whole(['e f g h']))
   })
 })

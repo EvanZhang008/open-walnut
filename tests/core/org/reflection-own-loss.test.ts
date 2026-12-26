@@ -17,7 +17,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
 import { EDIT_CHECK_SYSTEM } from '../../../src/core/org/reflection/guidance-check.js'
 import { COMPACT_SYSTEM, compactGuidance } from '../../../src/core/org/reflection/guidance-compact.js'
-import { LIMITS_UNREAD_MAX, LOST_SYSTEM, markGuidanceSeen, tellLostGuidance } from '../../../src/core/org/reflection/guidance-lost.js'
+import { LIMITS_UNREAD_MAX, LOST_SYSTEM, lostInMeaning, markGuidanceSeen, tellLostGuidance } from '../../../src/core/org/reflection/guidance-lost.js'
 import { backfillDropped, droppedLessons, MERGE_SYSTEM, mergeGuidance } from '../../../src/core/org/reflection/guidance-merge.js'
 import { weighOwnLosses } from '../../../src/core/org/reflection/guidance-own-loss.js'
 import { settleCovered } from '../../../src/core/org/reflection/guidance-tidy.js'
@@ -87,6 +87,68 @@ describe.each(NODES)('a rule the reflection\'s own rewrite drops from the guidan
     expect(sent[0]).toContain(`no line says this rule any more. It is kept word for word in ${waitingFileOf(node.id)}:\n- ${GONE}`)
     await nightlyNote(node, node.title, NIGHT + DAY, send)
     expect(sent.slice(1).join('\n')).not.toContain(GONE)
+  })
+
+  it('a rule half of which the short line still says: kept whole beside it, the half that is gone named', async () => {
+    const HALF = 'when he asks why it is slow'
+    await start(node)
+    await compact(model())
+    const answers = (part: string) => async (system: string, user: string) => (system === LOST_SYSTEM
+      ? JSON.stringify({ lost: user.split('NEW FILE')[0]!.split('\n').flatMap((l) => (l.includes(GONE) ? [{ n: Number(/^\d+/.exec(l)![0]), part }] : [])) }) : '{}')
+    expect(await weighOwnLosses(node, node.title, { callModel: answers(HALF), checkStep: passes }, NOW)).toEqual([GONE])
+    await writeWaitingFile(node, node.title, { checkStep: passes }, NOW)
+    expect(await more(node)).toContain(`- ${GONE}`)
+    const sent: string[] = []
+    await nightlyNote(node, node.title, NIGHT, async (_t, text) => { sent.push(text); return true })
+    expect(sent.join('\n')).toContain(`- ${GONE} (gone of it: "${HALF}")`)
+  })
+
+  it('a part whose words another line holds for another thing is not thrown away as said', async () => {
+    const old = 'Walk the gate after a change, and walk it on a phone.'
+    await write(node, [old])
+    await updateReflectionState(node.id, (s) => { s.ownRewrote = [{ at: new Date(NOW).toISOString(), text: old }] }, NOW)
+    await write(node, ['Walk the gate after a change.', 'Keep buttons large on a phone.'])
+    await weighOwnLosses(node, node.title, { callModel: async () => JSON.stringify({ lost: [{ n: 1, part: 'on a phone' }] }), checkStep: passes }, NOW)
+    await writeWaitingFile(node, node.title, { checkStep: passes }, NOW)
+    expect(await more(node)).toContain('- Walk the gate after a change, and walk it on a phone')
+  })
+
+  it.each([
+    ['a part it did not copy: all of it', [{ n: 1, part: 'measure it' }], undefined],
+    ['two parts: the words from the first to the last', [{ n: 1, part: 'the pump' }, { n: 1, part: 'the tank' }], 'the pump and drain the tank'],
+    ['a bare number: all of it', [1], undefined],
+  ])('reads %s', async (_n, lost, part) => {
+    const text = 'Ask him before you restart the pump and drain the tank'
+    expect(await lostInMeaning([text], ['x'], async () => JSON.stringify({ lost }), node.id)).toEqual([part ? { text, part } : { text }])
+  })
+
+  it('half of a rule left out by the node itself is told to it, that half named', async () => {
+    await start(node)
+    await write(node, [LONG.replace(`; ${GONE}`, '; list the measured time of every step'), ...TOPICS.map((t) => `Check the ${t} with the ${t} keeper before the ${t} review, and again after it when the ${t} moved.`)])
+    const sent: string[] = []
+    const half = async (system: string, user: string) => (system === LOST_SYSTEM ? JSON.stringify({ lost: user.split('NEW FILE')[0]!.split('\n').flatMap((l) => (l.includes(GONE) ? [{ n: Number(/^\d+/.exec(l)![0]), part: 'when he asks why it is slow' }] : [])) }) : JSON.stringify({ lines: [{ line: 1, limits: [] }] }))
+    await tellLostGuidance(node, { send: async (_t, text) => { sent.push(text); return true }, callModel: half, checkStep: passes, currentSession: async () => 's' }, NOW + 60_000)
+    expect(sent.join('\n')).toContain(`- ${GONE} (gone of it: "when he asks why it is slow")`)
+  })
+
+  it('half of a rule whose other half is a limit another line keeps is weighed too', async () => {
+    const LIMIT = 'never take a missing result from the last one'
+    const REST = 'with none before it use the general rule'
+    const line = `Test a card before he sees it; ${LIMIT}, ${REST}; put the recommended button first.`
+    const now = `Test a card before he sees it; ${LIMIT}; put the recommended button first.`
+    await write(node, [line])
+    await markGuidanceSeen(node.id, NOW)
+    await write(node, [now])
+    const asked: string[] = []
+    const callModel = async (system: string, user: string) => {
+      if (system !== LOST_SYSTEM) return JSON.stringify({ lines: [{ line: 1, limits: [{ limit: LIMIT, keptBy: 1, words: LIMIT }] }] })
+      asked.push(user.split('NEW FILE')[0]!)
+      return JSON.stringify({ lost: [{ n: Number(/^(\d+)\. .*general rule/m.exec(user)![1]), part: REST }] })
+    }
+    const sent: string[] = []
+    await tellLostGuidance(node, { send: async (_t, text) => { sent.push(text); return true }, callModel, checkStep: passes, currentSession: async () => 's' }, NOW + 60_000)
+    expect(asked.join('\n')).toContain(REST)
+    expect(sent.join('\n')).toContain(`- ${LIMIT}, ${REST} (gone of it: "${REST}")`)
   })
 
   it('a failed night note names it again the next night', async () => {

@@ -80,6 +80,8 @@ export interface ReflectDeps extends CandidateDeps {
   /** A task's ask now and a letter's text, for the check that a card has what a correction says it lacks. */
   askNow?: AskNow;
   letterText?: LetterText;
+  /** Where he already answers what this task's ask may ask again (same-ask-tree.ts askedElsewhere). */
+  askedElsewhere?: (taskId: string, onStatus: boolean) => Promise<NonNullable<JudgeInput['askedElsewhere']>>;
 }
 
 export interface ReflectResult {
@@ -129,6 +131,9 @@ const cardWordsKey = (c: Candidate): string => crypto.createHash('sha256').updat
 /** Messages from other agents and Walnut since the moment that the judge's LATER holds, apart from the session's own turns. */
 const LATER_MAIL = 3;
 
+/** Letters and cards of other tasks the judge of an ask is told of, the sign-in ones first. */
+const ASKED_ELSEWHERE_MAX = 12;
+
 /** Rules dropped on purpose the judge is told, the newest. */
 const DROPPED_FOR_JUDGE = 20;
 
@@ -140,7 +145,7 @@ export function withBeside(turns: readonly TurnText[], beside: readonly TurnText
 const BESIDE_TEXT_MAX = 2000;
 
 /** What the judge reads for one candidate: its turns (a thread's own, or the session's), the ask and his recent messages. */
-export async function judgeInputOf(node: Task, c: Candidate, deps: Pick<ReflectDeps, 'readTranscript' | 'rulesText' | 'replyLanguage'>, guidance: readonly string[], onUnread?: (how: 'failed' | 'empty') => void, nowMs = Date.now()): Promise<JudgeInput> {
+export async function judgeInputOf(node: Task, c: Candidate, deps: Pick<ReflectDeps, 'readTranscript' | 'rulesText' | 'replyLanguage' | 'askedElsewhere'>, guidance: readonly string[], onUnread?: (how: 'failed' | 'empty') => void, nowMs = Date.now()): Promise<JudgeInput> {
   // A session that cannot be read, or answers nothing at all, is not one with nothing to judge: he wrote in it.
   let how: 'failed' | 'empty' = 'empty';
   const around = c.context || !c.sessionId ? [] : await turnsAround(c.sessionId, c.from, c.to, deps.readTranscript, { turnsBefore: TURNS_BEFORE[c.signal] }).catch(() => { how = 'failed'; return [] as TurnText[]; });
@@ -159,6 +164,7 @@ export async function judgeInputOf(node: Task, c: Candidate, deps: Pick<ReflectD
   const later = c.context
     ? [...(c.later ?? []).filter((t) => t.at > seenTo), ...(c.sessionId ? await turnsSince(c.sessionId, since, deps.readTranscript, 0, LATER_MAIL).catch(() => []) : [])].sort((a, b) => a.at.localeCompare(b.at))
     : c.sessionId ? await turnsSince(c.sessionId, since, deps.readTranscript, undefined, LATER_MAIL).catch(() => []) : [];
+  const elsewhere = c.signal === 'needs_ask' ? await deps.askedElsewhere?.(c.task.id, !c.thread).catch(() => []) ?? [] : [];
   return {
     signal: c.signal, ...(c.also?.length ? { also: c.also } : {}), taskTitle: c.task.title, ...(c.thread ? { threadTitle: c.thread.title } : {}),
     turnsText: renderTurns(turns), ...(later.length ? { laterText: renderTurns(later) } : {}), momentAt: c.to,
@@ -174,6 +180,8 @@ export async function judgeInputOf(node: Task, c: Candidate, deps: Pick<ReflectD
     ].join('\n\n'),
     saidSources: [...turns.filter((t) => t.role === 'user' && t.at <= c.to), ...c.messages, ...(c.evidence ?? [])].map((m) => ({ at: m.at, text: m.text })),
     ...(c.ask?.text ? { askText: c.ask.text } : {}),
+    // One written after this ask did not stand when the session asked.
+    ...(elsewhere.length ? { askedElsewhere: elsewhere.filter((a) => !a.at || a.at <= c.to).slice(0, ASKED_ELSEWHERE_MAX) } : {}),
     ...(c.evidence ? { evidenceText: c.evidence.map((m: SpokenMessage) => `[${m.at}] ${m.text}`).join('\n\n') } : {}),
     rulesText: await deps.rulesText(node), guidance, dropped: ((await readReflectionState(node.id)).droppedOnPurpose ?? []).slice(-DROPPED_FOR_JUDGE), replyLanguage: await deps.replyLanguage(),
     // His complaints already filed, newest first: the judge names the one this is, or a new one.
@@ -860,6 +868,11 @@ export function defaultDeps(): ReflectDeps {
       const actions = (l.actions ?? []).map((a) => `[${a.label}${a.recommended ? ' (recommended)' : ''}]`).join(' ');
       return [`Subject: ${l.subject}`, l.body ?? l.textPreview, actions ? `Buttons: ${actions}` : ''].filter(Boolean).join('\n');
     },
+    askedElsewhere: async (id, onStatus) => (await (await import('../../same-ask-tree.js')).askedElsewhere(id, onStatus)).map((a) => ({
+      ...(a.since ? { at: a.since } : {}),
+      place: a.where === 'letter' ? `letter ${a.letterId}${a.signIn ? ' (the sign-in on this task\'s machine)' : ` of "${a.title.slice(0, 80)}"`}` : `card ${a.threadId} "${(a.threadTitle ?? '').slice(0, 80)}" on the Threads of "${a.title.slice(0, 80)}"`,
+      ask: a.ask.replace(/\s+/g, ' ').slice(0, 300),
+    })),
     taskOutcome: async (id) => {
       const { getTask } = await import('../../task-manager.js');
       const t = await getTask(id).catch(() => null);

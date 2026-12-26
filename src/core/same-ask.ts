@@ -753,6 +753,8 @@ export interface TreeAsk {
   threadTitle?: string;
   /** When it was asked or last written (ISO), where known: the meaning check lists the newest first. */
   at?: string;
+  /** where 'letter' or 'thread': when it began to wait on him (ISO), whatever was written to it since. */
+  since?: string;
   /** The meaning check found it (same-ask-meaning.ts), not the words: the refusal says so. */
   byMeaning?: boolean;
   /** What he reads under the question (a report's ask_more, a card's reply): the meaning check reads it to know what the question is about. */

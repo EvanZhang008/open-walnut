@@ -163,7 +163,7 @@ export interface ReflectionState {
   /** Lines put back whose note to the node did not go (guidance-lost.ts): said on the next pass. */
   limitsToTell?: string[];
   /** Lines and sentences a rewrite by the node took out of its guidance, word for word (guidance-waiting.ts), until a line says them again. */
-  setAside?: Array<{ at: string; text: string; /** One of the user's own lines or words: never dropped by a mark. */ his?: boolean; /** Dropped by the reflection's own rewrite and not named to the node yet (guidance-own-loss.ts). */ untold?: true }>;
+  setAside?: Array<{ at: string; text: string; /** What of it is gone, when the guidance says the rest (guidance-lost.ts). */ part?: string; /** One of the user's own lines or words: never dropped by a mark. */ his?: boolean; /** Dropped by the reflection's own rewrite and not named to the node yet (guidance-own-loss.ts). */ untold?: true }>;
   /** Old lines the reflection's own merges and compactions replaced, until what they lost is weighed (guidance-own-loss.ts). */
   ownRewrote?: Array<{ at: string; text: string; /** The line that says it now, normalized. */ into?: string }>;
   /** Passes in a row whose question on them had no readable answer. */

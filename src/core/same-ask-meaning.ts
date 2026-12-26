@@ -272,7 +272,7 @@ export async function treeThreadAsksOf(taskId: string, everything: readonly Task
         const ask = threadAskText(t) ?? t.title;
         if (!ask?.trim()) continue;
         if (!may({ taskId: task.id, lists: t.tasks })) { untold.push(t.id); continue; }
-        out.push({ taskId: task.id, title: task.title, ask, where: 'thread', threadId: t.id, threadTitle: t.title, relation, ...(t.updatedAt ? { at: t.updatedAt } : {}), ...(t.tasks?.length ? { lists: t.tasks } : {}) });
+        out.push({ taskId: task.id, title: task.title, ask, where: 'thread', threadId: t.id, threadTitle: t.title, relation, ...(t.updatedAt ? { at: t.updatedAt } : {}), ...(t.needsAt ? { since: t.needsAt } : {}), ...(t.tasks?.length ? { lists: t.tasks } : {}) });
       }
     }
     if (untold.length) log.task.info('same-ask: cards above are not read, their words may not be told to this task', { taskId, count: untold.length, cards: untold.slice(0, MEANING_LIST_MAX) });

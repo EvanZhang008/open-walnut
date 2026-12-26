@@ -11,7 +11,7 @@
 import { log } from '../../../logging/index.js';
 import type { Task } from '../../types.js';
 import { readOrgRules } from '../org-rules-store.js';
-import { clausesLeft, LIMITS_UNREAD_MAX, lostInMeaningOrNull } from './guidance-lost.js';
+import { clausesLeft, LIMITS_UNREAD_MAX, lostInMeaningOrNull, lostWords } from './guidance-lost.js';
 import type { TidyDeps } from './guidance-tidy.js';
 import { normalizeForQuote, type CallModel } from './judge.js';
 import { reflectionModelDown } from './model-health.js';
@@ -49,16 +49,17 @@ export async function weighOwnLosses(node: Task, nodeName: string, deps: Pick<Ti
     }
   }
   const clauses = out.map((x) => x.text);
-  let gone = clauses.length ? await lostInMeaningOrNull(clauses, file, deps.callModel, node.id) : [];
-  if (!gone) {
+  let lost = clauses.length ? await lostInMeaningOrNull(clauses, file, deps.callModel, node.id) : [];
+  if (!lost) {
     // Asked again on later passes, a few times at most; then all of it is kept: nothing is lost to an answer no one can
     // read. A model that is down for everyone counts no try.
     const tries = await updateReflectionState(node.id, (s) => (s.ownLossUnread = (s.ownLossUnread ?? 0) + (reflectionModelDown() ? 0 : 1)), nowMs);
     log.task.warn('reflection: what its own rewrite dropped could not be read', { nodeId: node.id, rules: clauses.length, tries, next: tries < LIMITS_UNREAD_MAX ? 'asked again on a later pass' : 'every rule is kept' });
     if (tries < LIMITS_UNREAD_MAX) return [];
-    gone = clauses;
+    lost = clauses.map((text) => ({ text }));
   }
-  const named = gone.filter((t) => !out.find((x) => x.text === t)?.held);
+  const gone = lost.map((l) => l.text);
+  const named = lost.filter((l) => !out.find((x) => x.text === l.text)?.held).map((l) => l.text);
   const at = new Date(nowMs).toISOString();
   const weighed = new Set(was.map((x) => `${x.at}\n${x.text}`));
   await updateReflectionState(node.id, (s) => {
@@ -66,12 +67,12 @@ export async function weighOwnLosses(node: Task, nodeName: string, deps: Pick<Ti
     if (!s.ownRewrote.length) delete s.ownRewrote;
     delete s.ownLossUnread;
     if (!gone.length) return;
-    s.setAside = [...(s.setAside ?? []), ...gone.map((text) => ({ at, text, ...(named.includes(text) ? { untold: true as const } : {}) }))].slice(-SET_ASIDE_MAX);
+    s.setAside = [...(s.setAside ?? []), ...lost.map(({ text, part }) => ({ at, text, ...(part ? { part } : {}), ...(named.includes(text) ? { untold: true as const } : {}) }))].slice(-SET_ASIDE_MAX);
     s.ownDropped = [...(s.ownDropped ?? []).filter((x) => Date.parse(x.at) > nowMs - OWN_DROPPED_KEPT_MS && !named.includes(x.text)), ...named.map((text) => ({ at, text }))].slice(-100);
   }, nowMs);
   if (gone.length) {
     log.task.info('reflection: rules its own rewrite dropped are kept beside the guidance', { nodeId: node.id, rules: gone.length });
-    await appendDayNote(node.id, nodeName, localDate(nowMs), `Dropped by the reflection's own rewrite: ${gone.length} rule${gone.length === 1 ? '' : 's'} no line of the guidance says any more ${gone.length === 1 ? 'stands' : 'stand'} word for word in guidance-more.md: ${gone.map((t) => `"${t.slice(0, 120)}"`).join('; ')}.`, nowMs).catch(() => {});
+    await appendDayNote(node.id, nodeName, localDate(nowMs), `Dropped by the reflection's own rewrite: ${gone.length} rule${gone.length === 1 ? '' : 's'} no line of the guidance says any more ${gone.length === 1 ? 'stands' : 'stand'} word for word in guidance-more.md: ${lost.map((l) => `"${l.text.slice(0, 120)}"${l.part ? ` (gone of it: "${l.part}")` : ''}`).join('; ')}.`, nowMs).catch(() => {});
   }
   return gone;
 }
@@ -83,7 +84,7 @@ export function ownLossText(aside: ReflectionState['setAside'], guidanceFile: st
   const one = own.length === 1;
   return [
     `To make room or take a lesson in, the reflection said lines of your team guidance shorter, and no line says ${one ? 'this rule' : `these ${own.length} rules`} any more. ${one ? 'It is' : 'They are'} kept word for word in ${moreFile}:`,
-    ...own.map((x) => `- ${x.text}`),
+    ...own.map((x) => `- ${lostWords(x)}`),
     `Say again in ${guidanceFile}, shorter or in another line, the ones that still hold: one you put back is not dropped again. One you do not need: leave it, or end its line in ${moreFile} with ${form}.`,
   ].join('\n');
 }
