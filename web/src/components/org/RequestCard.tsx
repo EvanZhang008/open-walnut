@@ -24,7 +24,7 @@ import { MESSAGE_KEYS } from './message-keys';
 import { EachResponse } from './EachResponse';
 import { asksNow } from './decision-ended';
 import { eachOf, eachWord, type Each } from './request-each';
-import { RunFold, requestLine, runName, useLine, usePinnedTitle, type Did } from './request-folds';
+import { RunFold, requestLine, runName, useLine, usePinnedTitle, useTitledItem, type Did } from './request-folds';
 import type { RequestHead } from './request-runs';
 import { answeredWith } from './request-stored-words';
 import { justCleared } from './ack-stay-release';
@@ -132,14 +132,16 @@ export function RequestRow({ rests, done, ...card }: RequestRowProps) {
   useLayoutEffect(() => { if (took && !took.opened) { took.opened = true; setOpen(true); } });
   // Words he began in it: folded, it would hide them.
   const wrote = repliesIn(t, run.map(({ b }) => b)).length > 0 || opens;
-  if (!done || open || wrote) return <RequestCard {...card} fold={done ? setOpen : null} opened={done && rests} />;
+  const titleRef = useRef<HTMLDivElement>(null), whole = !done || open || wrote;
+  useTitledItem(titleRef, !whole && !!h.title);
+  if (whole) return <RequestCard {...card} fold={done ? setOpen : null} opened={done && rests} />;
   const last = run[run.length - 1]!.b;
   // Folded, it says what it says whole: a question nobody answered, never "Acknowledged" over it. One he put aside says until when.
   const parts = run.map(({ b }) => piecesOf(t, b));
   const says = waitsIn(inTime(run, parts)) && !parts.some((ps) => ps.some((x) => x.each.status === 'wait')) ? NO_REPLY : status ?? (last.kind === 'waiting' && last.waits !== false && !parts.at(-1)!.some((x) => x.asked) ? NO_REPLY : null);
   return (
     <li className="org-thread-box is-request is-line" data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={last.key} data-ack-id={last.ackId} data-merged-from={fromThreads(run.map((x) => x.b))} data-folded="">
-      <div className="org-request-title">
+      <div ref={titleRef} className="org-request-title" data-titled={h.title ? '' : undefined}>
         <FoldName open={false} turn={setOpen} h={h} his={run[0]!.b.messages.length > 0} says={says} more={h.title ? null : ` ${nameOf(h, t, run[0]!.b)}`} />
       </div>
     </li>
@@ -150,6 +152,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const beside = useChatBeside();
   const titleRef = useRef<HTMLDivElement>(null);
   usePinnedTitle(titleRef);
+  useTitledItem(titleRef, !!h.title);
   const last = run[run.length - 1]!.b;
   // What its one Acknowledge reads: every Response he has not read, as each is drawn.
   const reads = run.flatMap(({ b, earlier }) => (!earlier && b.ack ? [b] : []));
@@ -222,7 +225,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   return (
     <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} data-late={late} data-opened={opened ? '' : undefined} data-merged-from={fromThreads(run.map((x) => x.b))} {...(grey ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open || left.length ? {} : { ...stay.attrs })}>
       <AtPressRoot scope={ENTRY_ROWS}>
-        <div ref={titleRef} className="org-request-title" data-open={fold ? '' : undefined}>
+        <div ref={titleRef} className="org-request-title" data-titled={h.title ? '' : undefined} data-open={fold ? '' : undefined}>
           {fold
             ? <FoldName open turn={fold} h={h} his={hisOwn} says={says} />
             : <><h4 className="org-request-head"><Name h={h} his={hisOwn} /></h4><span className="org-request-state" data-needs={needs ? '' : undefined} data-testid="org-request-state">{needs ? eachWord('read') : says}</span></>}

@@ -35,13 +35,13 @@
    96 px of the answer are in view (as a card's last row: thread-keys-below.css). */
 .thread-time-item { --item-ground: var(--bg); --thread-head: 0px; --head-top: var(--list-bar, 0px); }
 .thread-time-item.is-greyed { --item-ground: var(--ack-stay-ground); }
-.thread-time-item .org-request-title:has(.org-request-asks), .thread-time-item:not(.is-line, :has(.org-request-asks)) > .thread-time-head {
+.thread-time-item .org-request-title[data-titled], .thread-time-item:not(.is-line, [data-titled]) > .thread-time-head {
   position: sticky; top: var(--head-top); z-index: var(--over-words, 2); background: var(--item-ground); box-shadow: 0 -6px 0 var(--item-ground); clip-path: inset(-6px -16px var(--line-gone, 0px));
 }
 .thread-time-item [data-one-line] > .thread-time-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.thread-time-item .org-request-title:not(:has(.org-request-asks)) { position: static; }
-.thread-time-item .org-request-response:is([data-needs-him], :has(> .org-request-foot .thread-ack-stay-label)) > .org-request-words { margin-bottom: -96px; }
-.thread-time-item .org-request-response:is([data-needs-him], :has(> .org-request-foot .thread-ack-stay-label)) > .org-request-foot {
+.thread-time-item .org-request-title:not([data-titled]) { position: static; }
+.thread-time-item .org-request-response:is([data-needs-him], :has(> .org-request-foot > .org-request-foot-end > .thread-ack-stay-label)) > .org-request-words { margin-bottom: -96px; }
+.thread-time-item .org-request-response:is([data-needs-him], :has(> .org-request-foot > .org-request-foot-end > .thread-ack-stay-label)) > .org-request-foot {
   position: sticky; bottom: calc(0px - var(--list-foot, 0px)); z-index: 1; margin-top: 96px; background: var(--item-ground);
 }
 .thread-time-item.is-line { padding: 0; border-color: transparent; background: none; }

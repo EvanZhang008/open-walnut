@@ -315,13 +315,21 @@ export function usePinnedName(ground: RefObject<HTMLElement | null>, on: boolean
   useLayoutEffect(() => {
     if (!on || typeof ResizeObserver === 'undefined') return undefined;
     const card = ground.current?.closest<HTMLElement>(`.org-thread, ${ITEM}`), item = !!card?.matches(ITEM);
-    const head = card?.querySelector<HTMLElement>(item ? ':scope:not(:has(.org-request-asks)) > .thread-time-head' : HEAD);
+    const head = card?.querySelector<HTMLElement>(item ? ':scope:not([data-titled]) > .thread-time-head' : HEAD);
     return card && head ? watchName(head, card, !item) : undefined;
   }, [ground, on]);
   useLayoutEffect(() => {
     const head = on && held ? ground.current?.closest<HTMLElement>('.org-thread')?.querySelector<HTMLElement>(HEAD) : null;
     return head ? holdTall(head) : undefined;
   }, [ground, on, held]);
+}
+/** The item of By conversation a titled Request stands in is told so (`data-titled`): that title is pinned there, not the thread's name (thread-time.css). Told before usePinnedName asks, and with no `:has()` over all of the item. */
+export function useTitledItem(title: RefObject<HTMLElement | null>, titled: boolean): void {
+  useLayoutEffect(() => {
+    const item = titled ? title.current?.closest(ITEM) : null;
+    item?.setAttribute('data-titled', '');
+    return () => item?.removeAttribute('data-titled');
+  }, [title, titled]);
 }
 /** A Request's title, pinned in every view the same way: its first line stays while its words are read, the lines under it go. */
 export function usePinnedTitle(title: RefObject<HTMLElement | null>): void {

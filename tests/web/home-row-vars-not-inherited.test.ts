@@ -156,6 +156,8 @@ const LEAF = 'a small box (a chip, a dot, a row, a popover, one card)'
 const ONCE = 'set once (at boot or mount) or only on a window resize'
 const BAR = 'inside: the few lines of the bar over a Threads list stand by it (thread-list-bar.css); it changes when the bar gains or loses a line'
 const WRITTEN_INHERITED: Record<string, string> = {
+  '--line-kept': 'the head of a thread\'s card: its line, one child of it, reads how many lines it keeps',
+  '--line-gone': 'the head of a thread\'s card or the title of a Request: a name, its line and a time; the line in it reads it too (thread-keys-below.css)',
   '--ask-card-floor': LEAF, '--drawing-scale': LEAF, '--corner-stack-rail': LEAF, '--corner-stack-lift': LEAF,
   '--nfc-scrim-left': LEAF, '--layer-release-h': 'one turn row of a chat', '--md-code-why-h': LEAF, '--wrap-shift': LEAF,
   '--scan-delay': 'a live line and its ::after (a pseudo-element needs it inherited)', '--live-hue': LEAF,
