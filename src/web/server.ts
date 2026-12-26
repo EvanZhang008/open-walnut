@@ -2099,8 +2099,12 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // push that succeeds for that plugin is its recovery edge.
     const { setPushRecoveryPublisher } = await import('../core/task-manager.js')
     setPushRecoveryPublisher((keys) => { void publishRecovery(keys) })
-    const { setBusRecoveryPublisher } = await import('../core/event-bus.js')
+    const { setBusRecoveryPublisher, restoreFailedBusPairs } = await import('../core/event-bus.js')
     setBusRecoveryPublisher((keys) => { void publishRecovery(keys) })
+    // The previous server's open bus cards: this one's next clean dispatch retires them.
+    void import('../core/notifications/store.js').then(({ listNotifications }) => listNotifications())
+      .then(({ feed }) => restoreFailedBusPairs(feed.filter((r) => !r.resolved).map((r) => r.recoveryKey)))
+      .catch((err) => log.web.warn('open bus error cards not read at boot', { error: err instanceof Error ? err.message : String(err) }))
 
     // ── The server being up IS the recovery for a lifecycle card ──
     //

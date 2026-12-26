@@ -448,6 +448,8 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
   if (options.hubPorts?.length) context.own(toDisposable(declareHubPorts(pluginId, options.hubPorts)))
   const contextSnippets: string[] = contributions.agentContext ? [contributions.agentContext] : []
   let unsafeWarned = false
+  /** This generation's config.onChange handlers, in order: the same one has the same number after a restart. */
+  let configHandlers = 0
 
   const own = <T extends Disposable>(registration: T): T => context.own(registration)
   /** This generation's claimant key for sessionImports.include, made on first use: a reloaded
@@ -465,6 +467,20 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
    *  leader switch's stop began (lib/leader-clocks.ts); the next leader runs the plugin again. */
   const assertMayWrite = (call: string): void => {
     if (homeWritesStopped()) throw new Error(`${call}: this server is stopping for a leader switch; the next leader takes this write`)
+  }
+
+  /**
+   * Did this plugin's handler fail after its generation was stopped? A handler still running when a
+   * deploy, a reload or a leader switch stops the plugin finds its storage closed and its writes
+   * refused. That is the stop, not a broken plugin: a warning in the log, never an error card
+   * (2026-12-26, a config.onChange handler during a deploy: "Plugin storage is closed").
+   * Every place here that runs a plugin's handler asks this first (tests/core/plugin-handler-stopped.test.ts).
+   * Not a letter's answer (plugin-letters.ts): it is said once, so one cut off may be lost and stays an error.
+   */
+  const stoppedUnder = (what: string, error: unknown): boolean => {
+    if (!context.signal.aborted && !homeWritesStopped()) return false
+    context.logger.warn(`${what} ended with an error after the plugin was stopped`, { error: error instanceof Error ? error.message : String(error) })
+    return true
   }
 
   // Declared as consts, not methods on the bag: a plugin may destructure
@@ -643,6 +659,7 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
         const deliver = (alias: string) => {
           if (disposed || context.signal.aborted) return
           void Promise.resolve().then(() => handler({ alias })).catch((error) => {
+            if (stoppedUnder('Host connect handler', error)) return
             context.logger.error('Plugin host connect handler failed', { host: alias, error: error instanceof Error ? error.message : String(error) })
           })
         }
@@ -675,6 +692,7 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
           if (event.source !== EXTERNAL_IMPORT_EVENT_SOURCE || (event.data as { task?: unknown } | undefined)?.task) return
           try { await handler() }
           catch (error) {
+            if (stoppedUnder('Import-run handler', error)) return
             context.logger.error('Plugin import-run handler failed', { error: error instanceof Error ? error.message : String(error) })
             await notifyError('Import-run handler failed', error)
           }
@@ -736,8 +754,12 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
         bus.subscribe(subscriber, async (event) => {
           if (event.name !== EventNames.CONFIG_CHANGED) return
           // config.yaml's, or on a host replica running a placed backend the leader's settings of it.
-          await handler(structuredClone(((await pluginConfigsOf(integrationRegistry))[pluginId] ?? {}) as Record<string, unknown>))
-        }, { global: true, interest: [EventNames.CONFIG_CHANGED] })
+          try { await handler(structuredClone(((await pluginConfigsOf(integrationRegistry))[pluginId] ?? {}) as Record<string, unknown>)) }
+          catch (error) {
+            // A live plugin's failure goes on to the bus: its next clean run retires the card (busRecoveryKey).
+            if (!stoppedUnder('Config change handler', error)) throw error
+          }
+        }, { global: true, interest: [EventNames.CONFIG_CHANGED], recoverAs: `plugin:${pluginId}:config:${++configHandlers}` })
         return own(toDisposable(() => bus.unsubscribe(subscriber)))
       },
     },
@@ -871,6 +893,7 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
           // both emit synchronously from inside a lifecycle step.
           try { await handler(event.data as ServiceChange) }
           catch (error) {
+            if (stoppedUnder('Service change handler', error)) return
             context.logger.error('Plugin service change handler failed', {
               error: error instanceof Error ? error.message : String(error),
             })
@@ -903,6 +926,7 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
             ? { ...event, data: { ...(event.data as object), task: pluginTaskCopy(evTask) } } : event
           try { await handler(delivered as BusEvent) }
           catch (error) {
+            if (stoppedUnder(`Event handler for ${event.name}`, error)) return
             context.logger.error('Plugin event handler failed', {
               event: event.name,
               error: error instanceof Error ? error.message : String(error),
@@ -968,7 +992,7 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
         assertLive('timers.timeout')
         const timer = setTimeout(() => {
           if (homeWritesStopped()) return
-          void Promise.resolve(handler()).catch((error) => notifyError('Timer callback failed', error))
+          void Promise.resolve(handler()).catch((error) => stoppedUnder('Timer callback', error) ? undefined : notifyError('Timer callback failed', error))
         }, Math.max(0, delayMs))
         timer.unref?.()
         return own(toDisposable(() => clearTimeout(timer)))
@@ -981,7 +1005,7 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
           // A leader switch's stop: the plugin's clock writes nothing more (lib/leader-clocks.ts).
           if (homeWritesStopped()) return
           try { await handler() }
-          catch (error) { await notifyError('Interval callback failed', error) }
+          catch (error) { if (!stoppedUnder('Interval callback', error)) await notifyError('Interval callback failed', error) }
           if (!stopped) {
             timer = setTimeout(() => { void tick() }, Math.max(1, intervalMs))
             timer.unref?.()

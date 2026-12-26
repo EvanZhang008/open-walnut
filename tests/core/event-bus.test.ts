@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   EventBus, bus, EventNames, type BusEvent,
-  busRecoveryKey, setBusRecoveryPublisher, _resetBusRecoveryForTest, _failedBusPairsForTest,
+  busRecoveryKey, setBusRecoveryPublisher, _resetBusRecoveryForTest, _failedBusPairsForTest, restoreFailedBusPairs,
 } from '../../src/core/event-bus.js';
 
 // ── Helper ──
@@ -401,6 +401,14 @@ describe('bus subscriber-failure recovery', () => {
     expect(_failedBusPairsForTest()).toEqual(['bus:main-ai:session:result']);
 
     boom = false;
+    eventBus.emit(EventNames.SESSION_RESULT, {}, ['main-ai']);
+    expect(signals).toEqual([['bus:main-ai:session:result']]);
+  });
+
+  it('a pair the previous server left failing is retired by this one\'s next clean dispatch', () => {
+    restoreFailedBusPairs([busRecoveryKey('main-ai', 'session:result'), 'plugin:acme', undefined]);
+    expect(_failedBusPairsForTest()).toEqual(['bus:main-ai:session:result']);
+    eventBus.subscribe('main-ai', () => {});
     eventBus.emit(EventNames.SESSION_RESULT, {}, ['main-ai']);
     expect(signals).toEqual([['bus:main-ai:session:result']]);
   });

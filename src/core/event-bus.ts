@@ -314,6 +314,8 @@ export type SubscriberFilter = (event: BusEvent) => boolean;
 
 interface Subscriber {
   name: string;
+  /** See SubscribeOptions.recoverAs. */
+  recoverAs?: string;
   handler: SubscriberHandler;
   filter?: SubscriberFilter;
   /** When true, this subscriber receives ALL events regardless of destinations. */
@@ -350,6 +352,12 @@ export interface SubscribeOptions {
    * until its HTTP server has closed (dropWriteKeepers; guard: tests/web/stop-write-keepers.test.ts).
    */
   keepsWrites?: boolean;
+  /**
+   * The name its failures are filed under (busRecoveryKey), for a subscriber whose `name` changes from
+   * one run to the next (a plugin's handlers are numbered across the process): the next run's clean
+   * dispatch then still retires the card the last one left.
+   */
+  recoverAs?: string;
 }
 
 // ── Event history ring buffer (for live debugging) ──
@@ -410,6 +418,15 @@ export function busRecoveryKey(subscriber: string, eventName: string): string {
 export function setBusRecoveryPublisher(publish: BusRecoveryPublisher | null): void {
   publishBusRecovery = publish;
   failedBusPairs.clear();
+}
+
+/**
+ * Take over the pairs the previous server left failing (the recovery keys of its open cards), so
+ * this one's next clean dispatch of the pair retires the card. Without it a restart forgets them,
+ * and one failure just before a deploy stays open and reads as an error that keeps happening.
+ */
+export function restoreFailedBusPairs(recoveryKeys: Iterable<string | undefined>): void {
+  for (const key of recoveryKeys) if (key?.startsWith('bus:')) failedBusPairs.add(key);
 }
 
 /** Tests: clear the failed-pair memory without a server. */
@@ -479,8 +496,8 @@ export class EventBus {
   subscribe(name: string, handler: SubscriberHandler, filter?: SubscriberFilter | SubscribeOptions): void {
     const had = this.subscribers.has(name);
     let bootReplay = false;
-    if (filter && typeof filter === 'object' && ('global' in filter || 'interest' in filter || 'filter' in filter || 'bootReplay' in filter || 'keepsWrites' in filter)) {
-      this.subscribers.set(name, { name, handler, filter: filter.filter, global: filter.global, interest: filter.interest, keepsWrites: filter.keepsWrites });
+    if (filter && typeof filter === 'object' && ('global' in filter || 'interest' in filter || 'filter' in filter || 'bootReplay' in filter || 'keepsWrites' in filter || 'recoverAs' in filter)) {
+      this.subscribers.set(name, { name, handler, filter: filter.filter, global: filter.global, interest: filter.interest, keepsWrites: filter.keepsWrites, recoverAs: filter.recoverAs });
       bootReplay = filter.bootReplay === true;
     } else {
       this.subscribers.set(name, { name, handler, filter: filter as SubscriberFilter | undefined });
@@ -595,6 +612,7 @@ export class EventBus {
   /** Run one subscriber's handler on one event, its failures logged and counted. */
   private invoke(subscriber: Subscriber, event: BusEvent, outside: (<T>(run: () => T) => T) | null): void {
     const name = event.name;
+    const condition = subscriber.recoverAs ?? subscriber.name;
     let mark: HandlerMark | null = null;
     try {
       log.bus.debug('event delivered', { name, subscriber: subscriber.name, traceId: event.traceId });
@@ -606,19 +624,19 @@ export class EventBus {
       // If handler returns a promise, catch async errors too
       if (result && typeof result.then === 'function') {
         const run: Promise<void> = result.then(
-          () => { this.runs.delete(run); endHandlerMark(mark); noteBusSubscriberSuccess(subscriber.name, name); },
+          () => { this.runs.delete(run); endHandlerMark(mark); noteBusSubscriberSuccess(condition, name); },
           (err: unknown) => {
             this.runs.delete(run);
             endHandlerMark(mark);
-            noteBusSubscriberFailure(subscriber.name, name);
-            log.bus.error(`subscriber "${subscriber.name}" threw on event "${name}" (async)`, {
+            noteBusSubscriberFailure(condition, name);
+            log.bus.error(`subscriber "${condition}" threw on event "${name}" (async)`, {
               eventName: name,
               traceId: event.traceId,
               error: err instanceof Error ? err.message : String(err),
               stack: err instanceof Error ? err.stack : undefined,
               // The condition, so the next clean dispatch of this exact pair
               // retires the card instead of it staying red forever.
-              recoveryKey: busRecoveryKey(subscriber.name, name),
+              recoveryKey: busRecoveryKey(condition, name),
             });
           },
         );
@@ -628,18 +646,18 @@ export class EventBus {
         // Sync handler that returned: the dispatch is already complete here.
         // (An async one is NOT — its success is the .then above; calling this
         // now would retire the card while the promise is still in flight.)
-        noteBusSubscriberSuccess(subscriber.name, name);
+        noteBusSubscriberSuccess(condition, name);
       }
     } catch (err) {
       // A sync throw ends its measurement too (endHandlerMark ends a mark once).
       endHandlerMark(mark);
-      noteBusSubscriberFailure(subscriber.name, name);
-      log.bus.error(`subscriber "${subscriber.name}" threw on event "${name}"`, {
+      noteBusSubscriberFailure(condition, name);
+      log.bus.error(`subscriber "${condition}" threw on event "${name}"`, {
         eventName: name,
         traceId: event.traceId,
         error: err instanceof Error ? err.message : String(err),
         stack: err instanceof Error ? err.stack : undefined,
-        recoveryKey: busRecoveryKey(subscriber.name, name),
+        recoveryKey: busRecoveryKey(condition, name),
       });
     }
   }
