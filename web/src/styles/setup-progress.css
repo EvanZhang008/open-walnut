@@ -14,17 +14,11 @@
   flex: 1 1 160px;
   width: 160px;
   min-width: 24px;
-  height: 6px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: var(--bg-tertiary);
 }
 
+/* The bar is the family's (.wn-meter, .wn-meter-fill, styles/meter.css). */
 .setup-progress-fill {
   display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
   transition: width 120ms linear;
 }
 
@@ -54,9 +48,4 @@
 @media (prefers-reduced-motion: reduce) {
   .setup-progress-fill { transition: none; }
   .setup-progress[data-progress='unknown'] .setup-progress-fill { animation: none; transform: translateX(90%); }
-}
-
-@media (forced-colors: active) {
-  .setup-progress-track { outline: 1px solid CanvasText; }
-  .setup-progress-fill { background: Highlight; forced-color-adjust: none; }
 }

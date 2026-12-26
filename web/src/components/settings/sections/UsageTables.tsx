@@ -91,8 +91,8 @@ export function SettingsUsageBreakdown({ data, loading, activeName, onSelect }: 
               <td className="num">{tokens(row.cache_creation_tokens)}</td>
               <td className="num">{tokens(row.output_tokens)}</td>
               <td className="num settings-usage-share">
-                <span className="settings-usage-share-track" aria-hidden="true">
-                  <span className="settings-usage-share-fill" style={{ width: `${Math.min(100, row.percentage)}%` }} />
+                <span className="settings-usage-share-track wn-meter wn-meter-sm" aria-hidden="true">
+                  <span className="settings-usage-share-fill wn-meter-fill" style={{ width: `${Math.min(100, row.percentage)}%` }} />
                 </span>
                 {row.percentage.toFixed(1)}%
               </td>

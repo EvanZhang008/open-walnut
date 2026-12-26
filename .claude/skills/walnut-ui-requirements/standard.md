@@ -742,6 +742,14 @@ Never a `*-empty` / `*-loading` class with its own type, colour or padding, and 
   own; the diff toolbars, the notes palette and the session banners turned a refresh arrow).
   What else turns is the icon of a key while its press works, or a glyph of a set (the thread
   status word), each listed in the same guard with why.
+- The linear bar that shows how much is done or used (a download, a share of the whole, a round's
+  progress) is one bar, `wn-meter` (`styles/meter.css`): a 6 px track with round ends on
+  `--bg-tertiary`, 4 px with `wn-meter-sm` inside a line of text, a table cell or a card's head,
+  and one fill in the accent, `wn-meter-fill`. A bar's own class keeps only its width and where
+  it stands. A bar of several states (a workflow's done, failed and running parts, the board's
+  done share) colours its own parts. 2026-12-26: nine bars each drew their own track, three on
+  the hairline's colour, and the board's Sort mode filled its bar with a blue to green gradient;
+  `tests/web/meter-family-guard.test.ts`.
 
 ## Status labels
 

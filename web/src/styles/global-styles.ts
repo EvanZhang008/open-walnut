@@ -21,6 +21,8 @@ import './overlay-glass.css';
 import './motion.css';
 // The one turning ring (after motion.css, whose turn it takes).
 import './spinner.css';
+// The one linear bar (a download, a share of the whole, a round's progress).
+import './meter.css';
 import './overlay-family.css';
 import './fullscreen-tab.css';
 import './chat-reading.css';

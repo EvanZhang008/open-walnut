@@ -47,8 +47,8 @@ export function TaskCostBreakdown({ daily, days, taskKey }: { daily: CostTaskDay
               <td><span className="usage-task-bd-period" {...META_LINE}>{r.label}</span></td>
               <td className="num usage-line-cost">{money(r.costUsd)}</td>
               <td className="num muted">
-                <span className="settings-usage-share-track" aria-hidden="true">
-                  <span className="settings-usage-share-fill" style={{ width: `${Math.min(100, r.share)}%` }} />
+                <span className="settings-usage-share-track wn-meter wn-meter-sm" aria-hidden="true">
+                  <span className="settings-usage-share-fill wn-meter-fill" style={{ width: `${Math.min(100, r.share)}%` }} />
                 </span>
                 {pct(r.share)}
               </td>

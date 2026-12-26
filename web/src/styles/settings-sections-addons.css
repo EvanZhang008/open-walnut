@@ -276,19 +276,11 @@ span.plugin-store-why {
 .settings-usage-share-track {
   display: inline-block;
   width: 28px;
-  height: 4px;
   margin-right: 6px;
   vertical-align: middle;
-  border-radius: 2px;
-  background: var(--bg-tertiary);
-  overflow: hidden;
 }
 
-.settings-usage-share-fill {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-}
+.settings-usage-share-fill { display: block; }
 
 .settings-usage-via { color: var(--fg-muted); }
 

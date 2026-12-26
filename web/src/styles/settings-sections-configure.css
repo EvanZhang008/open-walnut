@@ -191,7 +191,8 @@
   padding: 0;
 }
 
-/* In-row progress bar (Voice setup, model downloads): never a new box. */
+/* In-row progress bar (Voice setup, model downloads): never a new box. The bar is the family's
+   (.wn-meter, .wn-meter-fill, styles/meter.css). */
 .settings-progress {
   display: inline-flex;
   align-items: center;
@@ -202,18 +203,11 @@
   position: relative;
   display: block;
   width: 160px;
-  height: 6px;
   margin: 0;
-  border-radius: 3px;
-  background: var(--bg-tertiary);
-  overflow: hidden;
 }
 
 .settings-progress-fill {
   display: block;
-  height: 100%;
-  border-radius: var(--radius-xs);
-  background: var(--accent);
   transition: width 120ms linear;
 }
 

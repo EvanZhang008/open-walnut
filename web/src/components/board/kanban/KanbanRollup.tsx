@@ -56,7 +56,7 @@ export function KanbanRollup({ board, filter, mode }: KanbanRollupProps) {
       </span>
       {!board.loading && rollup.open + rollup.done > 0 && (
         <span
-          className="kanban-progress"
+          className="kanban-progress wn-meter wn-meter-sm"
           data-testid="kanban-progress"
           role="progressbar"
           aria-label="Done"

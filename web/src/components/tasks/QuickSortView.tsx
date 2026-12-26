@@ -320,7 +320,7 @@ export function QuickSortView({ query, tiers, onOpen, active }: {
         options={[{ value: 'tasks', label: 'Tasks' }, { value: 'projects', label: 'Projects' }]}
       />
     </div>
-    <div className="quick-sort-progress" aria-hidden="true"><i style={{ width: `${total ? Math.round(decided / total * 100) : 0}%` }} /></div>
+    <div className="quick-sort-progress wn-meter" aria-hidden="true"><i className="wn-meter-fill" style={{ width: `${total ? Math.round(decided / total * 100) : 0}%` }} /></div>
     <div className="quick-sort-progress-text"><span>{decided} sorted this round</span><span data-testid="quick-sort-left">{left} left</span></div>
     {error && <div className="home-board-error quick-sort-error" role="alert"><span>{error}</span></div>}
     {shown.length === 0 ? <EmptyState

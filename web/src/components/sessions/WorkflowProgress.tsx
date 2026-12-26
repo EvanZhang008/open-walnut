@@ -82,7 +82,7 @@ export const WorkflowProgress = memo(function WorkflowProgress({ sessionId }: { 
     </span>
   );
   const meter = total > 0 && (
-    <span className="wf-card-meter" aria-hidden="true">
+    <span className="wf-card-meter wn-meter wn-meter-sm" aria-hidden="true">
       <span className="wf-card-meter-done" style={{ width: `${(done / total) * 100}%` }} />
       <span className="wf-card-meter-failed" style={{ width: `${(failed / total) * 100}%` }} />
     </span>

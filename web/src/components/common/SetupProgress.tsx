@@ -22,10 +22,10 @@ export function SetupProgress({ label, percent, valueText, ariaLabel, inline, co
       data-progress={unknown ? 'unknown' : 'known'}>
       {!compact && <span className="setup-progress-label">{label}</span>}
       <span className="setup-progress-meter">
-        <span className="setup-progress-track" role="progressbar" aria-label={ariaLabel ?? label}
+        <span className="setup-progress-track wn-meter" role="progressbar" aria-label={ariaLabel ?? label}
           aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}
           aria-valuetext={valueText ?? (unknown ? 'In progress' : undefined)}>
-          <span className="setup-progress-fill" style={unknown ? undefined : { width: `${value}%` }} />
+          <span className="setup-progress-fill wn-meter-fill" style={unknown ? undefined : { width: `${value}%` }} />
         </span>
         {!unknown && <span className="setup-progress-value">{valueText ?? `${Math.round(value)}%`}</span>}
       </span>

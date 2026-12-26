@@ -24,7 +24,7 @@ function StageIcon({ state }: { state: StagePhase['state'] }) {
 function StageMeter({ phase }: { phase: StagePhase }) {
   const pct = (n: number) => `${(n / phase.total) * 100}%`;
   return (
-    <span className="wf-stage-meter" aria-hidden="true">
+    <span className="wf-stage-meter wn-meter wn-meter-sm" aria-hidden="true">
       <span className="wf-stage-meter-done" style={{ width: pct(phase.done) }} />
       <span className="wf-stage-meter-failed" style={{ width: pct(phase.failed) }} />
       <span className="wf-stage-meter-running" style={{ width: pct(phase.running) }} />

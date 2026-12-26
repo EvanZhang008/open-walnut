@@ -50,8 +50,8 @@ export function SttQwenRow({ setup, ready, onStart }: Props) {
         help={setup?.message ?? 'Downloading in the background. Dictation turns on when it finishes.'}
         control={
           <span className="settings-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}>
-            <span className="settings-progress-track">
-              <span className="settings-progress-fill" style={{ width: `${pct ?? 0}%` }} />
+            <span className="settings-progress-track wn-meter">
+              <span className="settings-progress-fill wn-meter-fill" style={{ width: `${pct ?? 0}%` }} />
             </span>
             <span className="settings-progress-pct">{pct === undefined ? '' : `${pct}%`}</span>
           </span>

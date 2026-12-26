@@ -239,7 +239,7 @@ export function RestorePanel({ dest, restore, dataDir, blocked, blockedWhy, dest
         control={
           <span className="settings-inline-pair">
             <span className="settings-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}>
-              <span className="settings-progress-track"><span className="settings-progress-fill" style={{ width: `${pct ?? 0}%` }} /></span>
+              <span className="settings-progress-track wn-meter"><span className="settings-progress-fill wn-meter-fill" style={{ width: `${pct ?? 0}%` }} /></span>
               <span className="settings-progress-pct">{pct ?? 0}%</span>
             </span>
             <SettingsButton onClick={cancelRestore} busy={cancelling} busyLabel="Cancelling..." data-testid="backup-restore-cancel">Cancel</SettingsButton>

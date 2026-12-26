@@ -1,0 +1,21 @@
+/* The one linear bar: how much of something is done or used, a track with a fill in it
+   (2026-12-26, the UI audit: nine bars each drew their own track; three used the hairline's
+   colour for it, one a pill's corner, and the board's Sort mode filled its bar with a blue to
+   green gradient where every other fill is the accent).
+
+     wn-meter       the track: 6 px, round ends, --bg-tertiary. A bar's own class keeps only its
+                    width and where it stands.
+     wn-meter-sm    4 px, for a bar inside a line of text, a table cell or a card's head.
+     wn-meter-fill  the one fill of a bar: the accent, the track's round end. A bar of several
+                    states (a workflow's done, failed and running parts, the board's done share)
+                    colours its own parts and takes no fill class.
+
+   Guard: tests/web/meter-family-guard.test.ts. */
+.wn-meter { height: 6px; overflow: hidden; border-radius: var(--radius-full); background: var(--bg-tertiary); }
+.wn-meter-sm { height: 4px; }
+.wn-meter-fill { height: 100%; border-radius: inherit; background: var(--accent); }
+
+@media (forced-colors: active) {
+  .wn-meter { outline: 1px solid CanvasText; }
+  .wn-meter-fill { background: Highlight; forced-color-adjust: none; }
+}

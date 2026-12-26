@@ -748,7 +748,7 @@ export function BackupSection({ config, onSave }: Props) {
           control={status?.running && progressPct !== null ? (
             // A run under way shows its progress the way a restore does.
             <span className="settings-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPct} data-testid="backup-run-progress">
-              <span className="settings-progress-track"><span className="settings-progress-fill" style={{ width: `${progressPct}%` }} /></span>
+              <span className="settings-progress-track wn-meter"><span className="settings-progress-fill wn-meter-fill" style={{ width: `${progressPct}%` }} /></span>
               <span className="settings-progress-pct">{progressPct}%</span>
             </span>
           ) : (

@@ -15,8 +15,8 @@
 .quick-sort-reply-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 6px; }
 .quick-sort-scope { font-size: var(--font-size-md); font-weight: 600; }
 .quick-sort-view { margin-left: auto; }
-.quick-sort-progress { height: 6px; border-radius: var(--radius-full); background: var(--border); overflow: hidden; }
-.quick-sort-progress i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--success)); transition: width .25s ease; }
+/* The round's bar is the family's (.wn-meter, .wn-meter-fill, styles/meter.css). */
+.quick-sort-progress i { display: block; transition: width .25s ease; }
 .quick-sort-progress-text { display: flex; justify-content: space-between; margin-top: -4px; color: var(--fg-muted); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
 .quick-sort-error { width: auto; }
 .quick-sort-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; align-items: stretch; }
