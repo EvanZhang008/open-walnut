@@ -91,3 +91,7 @@ export function heldDecisionOf(t: OrgThread, question: string, shared: ReadonlyS
 
 /** The words the decision's own field shows while empty (its decision box's, thread-card-answer.tsx DecisionChoices). */
 export const DECISION_FIELD = 'Reply to this decision…';
+
+const unmarked = (s: string): string => s.replace(/[*_`]+/g, '').replace(/\s+/g, ' ').trim();
+/** The words `said` hold the question `ask`, whole: a card that draws them asks it already. Pure. */
+export const saysQuestion = (said: string | null | undefined, ask: string | null | undefined): boolean => !!said && !!ask && !!unmarked(ask) && unmarked(said).includes(unmarked(ask));

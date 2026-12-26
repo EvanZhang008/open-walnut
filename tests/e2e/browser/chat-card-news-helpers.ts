@@ -35,9 +35,11 @@ export function chatsOf(stamp: string, made: string[]) {
     const thread = async () => (await threads()).find((t) => t.id === id)!
     /** The words the server says he has not read. */
     const unread = async () => { const t = await thread(); return t.messages.flatMap((m) => m.replies ?? []).filter((r) => t.status5.messages[r.id] === 'read').map((r) => r.text).sort() }
+    /** One more reply of the session, `lines` with the thread's id for `{it}`, sent as one turn. */
+    const tell = async (lines: readonly string[], n: number) => say(sayDirective(lines.map((l) => l.replaceAll('{it}', id)), await gate(n)), [])
     const close = () => api('PATCH', `/api/v1/tasks/${taskId}/threads/${id}`, { close: 'dropped' })
     const card = (words: string) => panel.locator('.session-history').getByTestId('chat-thread-card').filter({ hasText: words }).last()
-    return { panel, card, thread, unread, close }
+    return { panel, card, thread, unread, tell, close }
   }
   return chatOf
 }

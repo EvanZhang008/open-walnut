@@ -5,6 +5,9 @@
  *    replied on asked for him again);
  *  - the chat's round arrow steps aside while it would lie over a key of a card (2026-12-26: at a phone's width it lay over Reply
  *    and Undo, and a tap there took the chat to its end), and is back over the words.
+ *  - the option he picks on a card that asks: the card says what he chose, asks no more and says its question once, at his press
+ *    and after a reload alike, and his press moves nothing (2026-12-26: the line that asked stayed at its head, its question stood
+ *    twice, and after a reload it said "WIP" and "Replied").
  * A real mock session writes every reply. Invented garden data.
  */
 import { expect, test, type Page } from '@playwright/test'
@@ -89,4 +92,54 @@ for (const [width, height] of [[1568, 900], [390, 844]] as const) test(`${width}
   expect(seen.filter((x) => x.startsWith('covers'))).toEqual([])
   expect(seen, 'shown where no key is').toContain('clear')
   if (width === 390) expect(seen, 'a key did pass under it').toContain('aside')
+})
+
+const QUESTION = 'Which day do we plant the bulbs?', LINE = 'Pick a planting day'
+const PICK = '15 November'
+
+for (const [width, height] of [[1568, 900], [390, 844]] as const) test(`${width}: the option he picks is said on the card, which asks no more, at his press and after a reload`, async ({ page }, info) => {
+  test.setTimeout(300_000)
+  page.setDefaultTimeout(20_000)
+  const c = await chatOf(page, `Bulbs ${width}`, ['The bulbs came this morning.'])
+  // Read before the question comes: an answer still his to read keeps the head on "Needs you", whatever he chose.
+  const news = c.card('The bulbs came')
+  await news.getByTestId('chat-thread-card-ack').click()
+  await expect(news).toContainText('Acknowledged')
+  await c.tell(['<walnut-card open="{it}"/>', `${QUESTION} The soil is ready on both. Once you pick, I plant them that morning.`,
+    `<walnut-card thread="{it}" state="needs" ask="${QUESTION}" options="1 November; ${PICK}" kind="user_own" why="only you know your free days" latest="${LINE}"/>`], 9)
+  const card = c.card('Once you pick'), options = card.getByTestId('org-answer-option').filter({ visible: true })
+  await expect(options).toHaveCount(2, { timeout: 90_000 })
+  await page.setViewportSize({ width, height })
+  // The words he can see of the card: what is kept for its room alone is not said.
+  const said = () => card.evaluate((e) => (e as HTMLElement).innerText)
+  const times = (text: string, of: string) => text.split(of).length - 1
+  const box = () => card.evaluate((e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), height: Math.round(r.height) } })
+  expect(times(await said(), QUESTION), 'asked once while it waits').toBe(1)
+  await options.nth(1).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath(`${width}-4-asks.png`) })
+  const before = await box()
+  await options.nth(1).click()
+  await expect(card.getByTestId('chat-thread-card-chose')).toContainText('Chose')
+  const settled = async (when: string) => {
+    await expect(card, when).toContainText(`Chose ${PICK}`)
+    await expect(options, `${when}: its choices stand`).toHaveCount(2)
+    const now = await said()
+    expect(times(now, QUESTION), `${when}: the question once`).toBe(1)
+    expect(now, `${when}: its head asks no more`).not.toContain(LINE)
+    expect(now, when).not.toMatch(/Needs you|WIP|Replied/)
+  }
+  await settled('at his press')
+  expect((await box()).height, 'his press changes no height').toBe(before.height)
+  await page.screenshot({ path: info.outputPath(`${width}-5-chose.png`) })
+
+  await page.reload()
+  await expect(card).toBeVisible({ timeout: 60_000 })
+  await settled('after a reload')
+  await card.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath(`${width}-6-reload.png`) })
+  // The thread's own page, by the card's title: the same choice there.
+  await card.getByTestId('chat-thread-card-title').click()
+  const there = page.locator('.org-thread').filter({ hasText: PICK }).filter({ visible: true }).first()
+  await expect(there).toContainText(`Chose ${PICK}`)
+  await page.screenshot({ path: info.outputPath(`${width}-7-thread.png`) })
 })

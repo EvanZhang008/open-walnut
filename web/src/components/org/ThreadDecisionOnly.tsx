@@ -3,7 +3,7 @@
  * shows the thread's name and words already (sessions/chat-thread-card.tsx, through ThreadRefCard.tsx
  * `decisionOnly`). It is the thread card's own decision box in every kind (CardDecisionBoxes), given no
  * other box, so his choice reads nothing he cannot see here. Words the chat card says already (`said`)
- * are not said again; any other words of the decision are, in place of the card's own where those asked it.
+ * are not said again, its question among them; any other words of the decision are, in place of the card's own where those asked it.
  */
 import { useContext, useLayoutEffect, useMemo } from 'react';
 import type { Task } from '@open-walnut/core';
@@ -93,6 +93,7 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   return (
     <div className="org-thread thread-decision-only" data-testid="thread-decision-only" {...(greyed ? STAY_GREYED : {})}>
       <CardDecisionBoxes kind={kind} t={t} owner={owner} boxes={boxes} {...(heldItem ? { heldItem } : {})} heldWords={heldWords} leave={leave} onFollowUp={onFollowUp} state={state}
+        saidAbove={says ? drawn : said}
         // In a list each item is a part of its thread, and the list says which draws these.
         field={reply || !onFollowUp ? null : <WordsAtEnd t={t} asks={!!kind} boxes={null} to={{ owner, ...sendsFrom(leave, t, (text, images, box) => onFollowUp(t.id, text, images, box)) }} />}
         box={{ t, now, state, leave, tasks, description: null, describedAbove: true, decides: true, ...(reply ? { reply } : {}), ...(owner ? { node: owner.id } : {}) }} />

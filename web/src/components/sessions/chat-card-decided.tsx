@@ -7,15 +7,14 @@
 import type { OrgThread } from '@/api/org-threads';
 import { DecidedOptions, DecidedQuestion } from '@/components/org/decided-parts';
 import type { Decided } from '@/components/org/request-decided';
+import { saysQuestion } from '@/components/org/thread-decision-words';
 import { sameWords } from '@/components/org/thread-tldr';
 import { Bubble } from '@/components/org/thread-bubble';
 import '@/styles/thread-requests.css';
 
-const flat = (s: string): string => s.replace(/[*_`]+/g, '').replace(/\s+/g, ' ').trim();
-
 /** `said`: what the card draws already (its words, its head's line), so the question is never asked twice on it. */
 export function DecidedOnCard({ t, decided, said }: { t: OrgThread; decided: Decided; said: ReadonlyArray<string | null | undefined> }) {
-  const asks = !said.some((s) => !!s && (sameWords(s, decided.ask) || flat(s).includes(flat(decided.ask))));
+  const asks = !said.some((s) => sameWords(s, decided.ask) || saysQuestion(s, decided.ask));
   return (
     <div className="chat-thread-card-decided" data-testid="chat-thread-card-decided">
       {asks && <DecidedQuestion text={decided.ask} />}

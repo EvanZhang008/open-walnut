@@ -1,0 +1,140 @@
+/**
+ * A chat card that asked him, once he answered, drawn anew (web/src/components/sessions/chat-thread-card.tsx; 2026-12-26: after a
+ * reload its head said "WIP" over the line that had asked, "Pick a planting day", and its foot only "Replied"): the head and the
+ * foot say what he chose, as they did at his press, the line that asked is gone, and the question stands once. A line written
+ * since stays. Rendered with real React on a DOM. Invented garden data.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.hoisted(() => {
+  class StorageShim {
+    #m = new Map<string, string>()
+    getItem(k: string) { return this.#m.has(k) ? this.#m.get(k)! : null }
+    setItem(k: string, v: string) { this.#m.set(k, String(v)) }
+    removeItem(k: string) { this.#m.delete(k) }
+    clear() { this.#m.clear() }
+    key(i: number) { return [...this.#m.keys()][i] ?? null }
+    get length() { return this.#m.size }
+  }
+  const g = globalThis as unknown as Record<string, unknown>
+  Object.defineProperty(g, 'Storage', { value: StorageShim, configurable: true, writable: true })
+  Object.defineProperty(g, 'localStorage', { value: new StorageShim(), configurable: true, writable: true })
+})
+const hold = vi.hoisted(() => ({ threads: [] as unknown[] }))
+import { parseHTML } from 'linkedom'
+import { createElement, act } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
+
+const flags: Record<string, boolean> = {}
+vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: (_o, k) => (k === 'sendRpc' ? () => new Promise(() => {}) : () => () => {}) }) }))
+vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
+vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
+vi.mock('../../web/src/hooks/useExperimental', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useExperimentalFlags: () => flags, useExperimental: (k: string) => !!flags[k], experimentalOn: (k: string) => !!flags[k],
+  experimentOnAt: (k: string) => (flags[k] ? '2026-12-01T00:00:00.000Z' : undefined),
+}))
+const plain = (text: string) => String(text ?? '').split(/\n\s*\n/).map((p) => `<p>${p.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`).join('')
+vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+vi.mock('../../web/src/components/approvals/approval-notify', () => ({ showApprovalNotice: () => {}, clearApprovalNotice: () => {}, keepApprovalNotices: () => {}, setApprovalOpener: () => {} }))
+vi.mock('../../web/src/api/test-run', async (orig) => ({ ...(await orig<Record<string, unknown>>()), testRunLabel: () => null }))
+vi.mock('../../web/src/components/org/useOrgThreads', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useOrgThreads: () => ({ threads: hold.threads, error: null, split: async () => true, heard: () => {}, update: async () => true }),
+}))
+vi.mock('../../web/src/hooks/useSessionSend', async (orig) => ({ ...(await orig<Record<string, unknown>>()), useSessionSend: () => ({ send: async () => true }) }))
+
+const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
+const { ChatThreadCard } = await import('../../web/src/components/sessions/chat-thread-card')
+const { ChatCardReplyRow } = await import('../../web/src/components/sessions/chat-card-reply-row')
+const { ReplyThreadContext } = await import('../../web/src/components/sessions/reply-thread-line')
+const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
+const { saysQuestion } = await import('../../web/src/components/org/thread-decision-words')
+
+const NOW = Date.parse('2026-12-25T12:00:00.000Z'), ROW = NOW - 60 * 60_000
+const iso = (min: number) => new Date(ROW + min * 60_000).toISOString()
+const ID = 'th-0d0000000000', ASK = 'Which day do we plant the bulbs?', WORDS = `${ASK} The soil is ready on both days.`
+const LINE = 'Pick a planting day', LABELS = ['1 November', '15 November']
+
+/** The thread whose question he answered with `said`, five minutes after it was put; `latest`: its line now. */
+const thread = (said: string, how: 'choice' | 'reply', latest: string) => ({
+  id: ID, title: 'Tulip bulbs', titled: true, state: 'working', by: 'agent', latest, latest_at: iso(latest === LINE ? 0 : 9), createdAt: iso(-9), updatedAt: iso(9),
+  status5: { thread: 'wip', messages: { 'rp-0d0000000001': 'replied' }, boxes: {}, ended: { 'rp-0d0000000001': 'replied' } },
+  messages: [
+    { id: 'tm-0d0000000001', at: iso(-5), text: 'When do we plant?', via: 'chat', req: 1, replies: [{ id: 'rp-0d0000000001', name: 'A1', at: iso(0), filedAt: iso(0), turnAt: iso(0), kind: 'ask', from: 'ask', text: WORDS, ask: ASK, askId: 'ask-1', options: LABELS, acted: { at: iso(5), how } }] },
+    { id: 'tm-0d0000000002', at: iso(5), text: said, via: 'follow-up', chose: true, took: { ask: ASK, askId: 'ask-1' }, req: 2 },
+  ],
+})
+
+let root: { render: (n: unknown) => void; unmount: () => void } | null = null
+let host: HTMLElement
+beforeAll(() => {
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window
+  g.document = dom.document
+  for (const k of ['Element', 'HTMLElement', 'Node', 'Event', 'KeyboardEvent', 'MouseEvent', 'FocusEvent']) if (!(k in g)) g[k] = (dom.window as unknown as Record<string, unknown>)[k]
+  g.IS_REACT_ACT_ENVIRONMENT = true
+  g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  g.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} }
+  g.requestAnimationFrame = (cb: (t: number) => void) => setTimeout(() => cb(0), 0)
+  g.cancelAnimationFrame = (id: ReturnType<typeof setTimeout>) => clearTimeout(id)
+  g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
+  g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+})
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+  for (const k of Object.keys(flags)) delete flags[k]
+  Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), {
+    threads_one_card: true, threads_chat_cards: true, threads_card_boxes: true, threads_box_input: true, threads_ack_stays: true, threads_reply_is_card: true, threads_conversation_status: true, threads_request_response: true,
+  })
+})
+afterEach(async () => {
+  if (root) { await act(async () => { root!.unmount() }); root = null }
+  document.body.innerHTML = ''
+  hold.threads = []
+  localStorage.clear()
+  vi.useRealTimers()
+})
+
+async function drawn(said: string, how: 'choice' | 'reply' = 'choice', latest = LINE) {
+  hold.threads = [thread(said, how, latest)]
+  const piece = { kind: 'card' as const, thread: ID, text: WORDS, closed: true, tag: { state: 'needs', ask: ASK, options: LABELS, latest: LINE } }
+  const card = createElement(ChatThreadCard, { piece, rowAt: iso(0), rowId: 'msg-bulbs-1', rowThreads: [{ id: ID, turnAt: iso(0) }], rowStreaming: false, scope: 'card-0', streaming: false, md: {} } as never)
+  const value = { chat: 'task-bulbs-1', showOwn: () => {}, replyField: ChatCardReplyRow }
+  await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(ReplyThreadContext.Provider, { value } as never, card))) })
+  const one = (id: string) => host.querySelector(`[data-testid="${id}"]`)?.textContent ?? null
+  const text = (host.textContent ?? '').replace(/\s+/g, ' ')
+  return { head: one('chat-thread-card-chose'), line: one('org-thread-tldr'), foot: one('thread-ack-stay-label'), text, asked: text.split(ASK).length - 1 }
+}
+
+describe('a chat card that asked him, drawn anew once he answered', () => {
+  it('an option he picked: head and foot say it, the line that asked is gone, the question stands once', async () => {
+    const c = await drawn('15 November')
+    expect(c.head).toMatch(/^Chose/)
+    expect(c.foot).toContain('Chose 15 November')
+    expect([c.line, c.asked]).toEqual([null, 1])
+    expect(c.text).not.toMatch(/WIP|Replied|Needs you/)
+  })
+
+  it('words he typed: it says Replied, and asks no more either', async () => {
+    const c = await drawn('Neither yet, after the frost', 'reply')
+    expect(c.head).toBe('Replied')
+    expect([c.line, c.asked]).toEqual([null, 1])
+  })
+
+  it('a line its thread wrote since stands there', async () => {
+    expect((await drawn('15 November', 'choice', 'The bulbs are ordered')).line).toBe('The bulbs are ordered')
+  })
+})
+
+describe('whether words ask a question already', () => {
+  it.each([
+    [WORDS, true], ['**Which day** do we\nplant the bulbs?', true], ['The soil is ready on both days.', false], ['', false], [null, false],
+  ])('%s', (said, is) => { expect(saysQuestion(said, ASK)).toBe(is) })
+  it('no question is asked by no words', () => { expect(saysQuestion(WORDS, ' ')).toBe(false) })
+})

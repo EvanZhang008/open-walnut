@@ -41,7 +41,7 @@ import { ThreadCardBoxes } from './thread-card-boxes';
 import { boxesWithDecision, repeatsTitle, type CardBoxes } from './thread-card-boxes-model';
 import type { DecisionParts } from './thread-decision-box';
 import { asAsked } from './kept-question';
-import { ownQuestionOf, type HeldDecision } from './thread-decision-words';
+import { ownQuestionOf, saysQuestion, type HeldDecision } from './thread-decision-words';
 import { questionSaysTitle } from './thread-tldr';
 import { ThreadLetterAnswer } from './ThreadLetterAnswer';
 import { ThreadChoiceAnswer } from './ThreadChoiceAnswer';
@@ -67,7 +67,7 @@ export function decisionKindOf(a: { t: Pick<OrgThread, 'closed' | 'askedIn' | 's
 /** The card's boxes as ThreadCardBoxes takes them, but the decision's parts (given here). */
 type BoxesProps = Omit<Parameters<typeof ThreadCardBoxes>[0], 'decision' | 'boxes'>;
 
-export function CardDecisionBoxes({ kind, t: given, owner, boxes, heldItem, heldWords, leave, onFollowUp, state, askSlot, box, head, threadTools, field, slot = null }: {
+export function CardDecisionBoxes({ kind, t: given, owner, boxes, heldItem, heldWords, leave, onFollowUp, state, askSlot, box, head, threadTools, field, slot = null, saidAbove }: {
   /** Its decision body kind; null: a boxed card that asks no decision, its boxes alone. */
   kind: DecisionKind | null; t: OrgThread; owner: Task | undefined; boxes: CardBoxes<OrgThreadMessage>;
   /** The held ask's item (kind `held`). */
@@ -80,6 +80,8 @@ export function CardDecisionBoxes({ kind, t: given, owner, boxes, heldItem, held
   box: BoxesProps;
   /** The card head names the thread, its title and its line (threads_conversation_status): a question its title says by whole words is not drawn again. */
   head?: boolean;
+  /** Words the card around it draws: a question they hold is not drawn again (a chat card's own reply). */
+  saidAbove?: string | null | undefined;
   /** The card's own tools beside a held ask's Snooze (the Watch eye, the menu: ThreadTools without its Snooze), so its foot is every card's (review P3). */
   threadTools?: ReactNode;
   /** The card's one reply field (thread-card-field.tsx CardField), drawn after the boxes, before the foot. */
@@ -113,7 +115,8 @@ export function CardDecisionBoxes({ kind, t: given, owner, boxes, heldItem, held
     ...(heldAbove ? { questionAbove: true } : {}), ...(askSlot?.tools ? { tools: askSlot.tools } : {}),
   } : null);
   // The one door to the boxes, for every kind: the decision's parts when it asks one, the foot after them.
-  const trimmed = ({ description, ...rest }: DecisionParts): DecisionParts => (description && !repeatsTitle(description, said) ? { ...rest, description } : rest);
+  const askedAbove = saysQuestion(saidAbove, said.question);
+  const trimmed = ({ description, question, ...rest }: DecisionParts): DecisionParts => ({ ...rest, ...(question && !askedAbove ? { question } : {}), ...(description && !repeatsTitle(description, said) ? { description } : {}) });
   const draw = (drawn?: DecisionParts, foot?: ReactNode) => {
     const parts = drawn && trimmed(drawn);
     return (
