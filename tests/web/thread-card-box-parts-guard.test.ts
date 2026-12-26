@@ -89,6 +89,7 @@ const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack'
   'decided',
   // Its options, the one he picked marked (request-decided.ts, card-live-words.tsx RowWords).
   'chose',
+  'asks',
   // News on the way to an answer that he acknowledged; a long run of them takes one row (request-more-answers.ts, request-updates.tsx).
   'note']
 
