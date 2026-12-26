@@ -163,12 +163,13 @@ test.beforeAll(async ({ request }) => {
         { ...m('tm-00000000e082', 77, 'Does the shop have one?'), readsNothing: true, answer: { text: HOLD, at: at(76), part: true, interim: true } },
       ],
     },
-    // q1 held, then q2 answered and the card answered: q1's holding words are an earlier exchange (M1).
+    // One question answered, then another held, and the card called answered: the held one was asked after that answer, so nothing
+    // answers it. One asked before the answer is answered by it, and his Acknowledge closes the card (a8cbb33421, thread-status5.ts coveredIn).
     {
-      id: T.heldDone, title: `Hinge pins ${STAMP}`, titled: true, state: 'answered', createdAt: at(70), updatedAt: at(64), reply: R2, replyAt: at(64), replyIs: 'reply',
+      id: T.heldDone, title: `Hinge pins ${STAMP}`, titled: true, state: 'answered', createdAt: at(70), updatedAt: at(64), reply: R2, replyAt: at(69), replyIs: 'reply',
       messages: [
-        { ...m('tm-00000000e091', 70, 'How long are the hinge pins?'), readsNothing: true, answer: { text: HOLD, at: at(69), part: true, interim: true } },
-        { ...m('tm-00000000e092', 66, 'Where do we get them?'), readsNothing: true, answer: { text: R2, at: at(64), part: true } },
+        { ...m('tm-00000000e092', 70, 'Where do we get them?'), readsNothing: true, answer: { text: R2, at: at(69), part: true } },
+        { ...m('tm-00000000e091', 66, 'How long are the hinge pins?'), readsNothing: true, answer: { text: HOLD, at: at(64), part: true, interim: true } },
       ],
     },
     // Five questions, each with its own unread answer (U2: the card above the chat shows the newest first).

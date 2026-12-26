@@ -459,7 +459,7 @@ test('a reply that ended "still working" with real words keeps its Acknowledge p
   await expect(cardIn(groupIn(rail, 'needs'), T.canes).locator(`[data-entry="${M.c1}"] [data-testid="org-thread-entry-ack"]`)).toHaveCount(0, { timeout: 15_000 })
 })
 
-test('his Acknowledge greys the box, then the card is in Working, not closed; the final answer brings it back with an Acknowledge', async ({ page, context, request }) => {
+test('his Acknowledge greys the box, then the card waits, not closed; the final answer brings it back with an Acknowledge', async ({ page, context, request }) => {
   const rail = await openOrg(page, LOOKS[0]!)
   const card = await whole(cardIn(groupIn(rail, 'needs'), T.shared))
   const box = boxesOf(card).first()
@@ -472,21 +472,23 @@ test('his Acknowledge greys the box, then the card is in Working, not closed; th
   await still(card, 'ack-greyed-1440-light')
   const s = await stored(request, T.shared)
   expect(s.closed).toBeFalsy()
-  expect(s.state).toBe('working')
+  // Holding words that say something answer him once he read them, so nothing here is owed and the card waits; words that only tell how
+  // it goes leave it working (a8cbb33421, 2026-12-26; tests/core/org/holding-ack.test.ts has both).
+  expect(s.state).toBe('pending')
   expect(s.messages.map((m) => !!m.readAt)).toEqual([true, true])
   await endStay(page)
   await expect(cardIn(groupIn(rail, 'needs'), T.shared)).toHaveCount(0, { timeout: 15_000 })
-  await openGroup(rail, 'working')
-  const working = await whole(cardIn(groupIn(rail, 'working'), T.shared))
-  await expect(working.getByTestId('org-thread-entry-ack')).toHaveCount(0)
-  // Since 2026-12-23 (30444edf34, thread-status5.ts) what he read says Acknowledged; that the work goes on, the card's head says.
-  await boxSays(boxesOf(working).first(), 'Acknowledged')
-  await expect(working.getByTestId('org-thread-state').first()).toHaveText('WIP')
+  await openGroup(rail, 'waiting')
+  const waits = await whole(cardIn(groupIn(rail, 'waiting'), T.shared))
+  await expect(waits.getByTestId('org-thread-entry-ack')).toHaveCount(0)
+  // Since 2026-12-23 (30444edf34, thread-status5.ts) what he read says Acknowledged; a thread that waits says Snoozed at its head (STATUS5_WORDS).
+  await boxSays(boxesOf(waits).first(), 'Acknowledged')
+  await expect(waits.getByTestId('org-thread-state').first()).toHaveText('Snoozed')
   for (const look of LOOKS) {
     const p = await context.newPage()
     const r = await openOrg(p, look)
-    await openGroup(r, 'working')
-    await still(await whole(cardIn(groupIn(r, 'working'), T.shared)), `after-ack-${look.width}-${look.theme}`)
+    await openGroup(r, 'waiting')
+    await still(await whole(cardIn(groupIn(r, 'waiting'), T.shared)), `after-ack-${look.width}-${look.theme}`)
     await p.close()
   }
   // The final answer, the node's own write: it fills the held answers.
