@@ -81,7 +81,7 @@ export const BRANCH_OUT = 'Z0';
  * card's he pressed Reply on, where he did it on one (ThreadMessage.fromCard).
  */
 export const NO_REPLY = 'A0';
-/** At most this many reply names one box send names (a fold holds a few; ACK_REPLIES_MAX bounds an Acknowledge). */
+/** At most this many reply names one box send names (a fold holds a few). */
 const BOX_REPLIES_MAX = 50;
 
 /**

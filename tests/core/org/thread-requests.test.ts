@@ -13,7 +13,7 @@ import { boxFollowUpOn } from '../../../src/core/org/thread-box-follow-up.js'
 import { slowerBy } from '../../helpers/wall-clock-cures.js'
 import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { threadStatus } from '../../../src/core/org/thread-status5.js'
-import { actedOn, parseAckReplies, requestsOf, requestStatus, roundLetter, type ThreadReply } from '../../../src/core/org/thread-requests.js'
+import { ACK_REPLIES_MAX, actedOn, parseAckReplies, requestsOf, requestStatus, roundLetter, type ThreadReply } from '../../../src/core/org/thread-requests.js'
 import { FIRST_MARKS, withRequests, type NumberMarks, type RequestActs } from '../../../src/core/org/thread-requests-write.js'
 
 const NODE = 'node-garden'
@@ -200,9 +200,9 @@ describe('acts: the one way a reply is read', () => {
     expect(requestsOf(get(r.file, 'th-ffffff000003'))[0]!.status).toBe('needs')
   })
 
-  it('ack_replies as sent is checked: numbers, names like A1, at most 50', () => {
+  it('ack_replies as sent is checked: numbers, names like A1, at most ACK_REPLIES_MAX', () => {
     expect(parseAckReplies([{ req: 57, name: 'A1' }, { req: 3, node: 'task-x', name: 'AB12' }])).toEqual([{ req: 57, name: 'A1' }, { req: 3, node: 'task-x', name: 'AB12' }])
-    for (const bad of [[], [{ req: 0, name: 'A1' }], [{ req: 1, name: 'first' }], [{ req: 1, name: 'A1', node: '' }], 'A1', Array.from({ length: 51 }, () => ({ req: 1, name: 'A1' }))]) expect(parseAckReplies(bad)).toBeNull()
+    for (const bad of [[], [{ req: 0, name: 'A1' }], [{ req: 1, name: 'first' }], [{ req: 1, name: 'A1', node: '' }], 'A1', Array.from({ length: ACK_REPLIES_MAX + 1 }, () => ({ req: 1, name: 'A1' }))]) expect(parseAckReplies(bad)).toBeNull()
   })
 
   it('a press the write refused (nothing a press changes was written) marks nothing', () => {

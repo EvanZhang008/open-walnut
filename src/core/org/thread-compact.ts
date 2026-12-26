@@ -62,7 +62,7 @@ export const COMPACT_ID = 'threads_compact';
 export const COMPACT_ASKED_MIN = 2;
 /** The record is drawn while this many of its parts are still unread replies. */
 export const COMPACT_HOLD_MIN = 2;
-/** The most parts one record names: what one Acknowledge can read (thread-answer-ack.ts ACK_ANSWERS_MAX). */
+/** The most parts one record names (one Acknowledge reads more: thread-answer-ack.ts ACK_ANSWERS_MAX). */
 export const COMPACT_PARTS_MAX = 50;
 
 /**

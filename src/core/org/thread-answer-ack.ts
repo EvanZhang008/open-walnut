@@ -34,8 +34,11 @@ export type AckRefusal = 'no_message' | 'no_answer' | 'already_read' | 'thread_c
  */
 export interface AckSeen { id: string; at?: string }
 
-/** At most this many answers in one ack_answers. */
-export const ACK_ANSWERS_MAX = 50;
+/**
+ * At most this many answers in one ack_answers: more than a card holds, so one press reads the whole card in one write, with
+ * one Undo. It was 50, and "Acknowledge all" of a card with 66 unread was refused (2026-12-26).
+ */
+export const ACK_ANSWERS_MAX = 1000;
 
 const NONE: ReadonlySet<string> = new Set();
 
