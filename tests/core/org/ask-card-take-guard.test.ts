@@ -179,10 +179,14 @@ const COMPARES: Record<string, Array<{ what: string; re: RegExp }>> = {
   'src/core/org/thread-report-ask.ts': [
     { what: 'placeAsk: no place beside a card that carries the task ask', re: /if \(ask && needsThreadOf\(file\.threads, taskAskWords\(ask\)\)\) ask = null;/ },
     { what: 'placeOnThreads: the same, on the threads the ask may hold', re: /needsThreadOf\(pool\.threads, taskAskWords\(ask\)\)/ },
+    { what: 'withHeldAsk: no card reads as holding what a card keeps open itself, by the task ask holding the report\'s words', re: /decisionOn\(threads, taskAskWords\(\{ \.\.\.ask, id: placedId, \.\.\.asked \}\)\)/ },
     { what: 'keepAskOnThread: the carried card, by the task ask holding the report\'s words', re: /needsThreadOf\(await read\(\), taskAskWords\(ask\)\)/ },
-    { what: 'askOnNeedsThread: the status answer on its way, by its own words', re: /const words = reportWords\(report, declared\.id\);\s*const held = card \?\? needsThreadOf\(threads, words\);/ },
-    { what: 'askNowOnThread: the take, by the stored report\'s words', re: /needsThreadOf\(only \? threads\.filter\(only\) : threads, reportWords\(task\.status_report, task\.status_report\.ask_id\)\)/ },
+    { what: 'askOnNeedsThread: the status answer on its way, by its own words', re: /const words = reportWords\(report, declared\.id\);\s*const on = card \? \{ card, as: card \} : decisionOn\(threads, words\)/ },
+    { what: 'askNowOnThread: the take, by the stored report\'s words', re: /decisionOn\(only \? threads\.filter\(only\) : threads, reportWords\(task\.status_report, task\.status_report\.ask_id\)\)/ },
     { what: 'ownCardAsks: whether the take is due, by the stored report\'s words', re: /needsThreadOf\(threads\.filter\(\(t\) => putUpByTask\(t, taskId\)\), reportWords\(report, report\.ask_id\)\)/ },
+  ],
+  'src/core/org/card-decision.ts': [
+    { what: 'needsThreadOf: the card alone, of the one rule', re: /needsThreadOf = \(threads[^\n]*=> decisionOn\(threads, ask\)/ },
   ],
   'src/core/org/ask-on-reply.ts': [
     { what: 'askOnTurnReply: a card that asks the report\'s question already keeps it, by the report\'s own words (reportAskOf holds them)', re: /needsThreadOf\(file\.threads, taskAskWords\(ask\)\)/ },
@@ -210,7 +214,7 @@ function unlisted(extra: Record<string, string> = {}): string[] {
   for (const [rel, text] of Object.entries({ ...files, ...extra })) {
     const c = code(text)
     // Its own definition is no comparison.
-    const n = [...c.matchAll(/(?<!function )\bneedsThreadOf\s*\(/g)].length
+    const n = [...c.matchAll(/(?<!function )\b(?:needsThreadOf|decisionOn)\s*\(/g)].length
     if (!n) continue
     found.add(rel)
     const listed = COMPARES[rel]

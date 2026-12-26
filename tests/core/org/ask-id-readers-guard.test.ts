@@ -33,6 +33,7 @@ const READ = /\.askId\b(?!\s*=(?!=))|\[\s*['"`]askId['"`]\s*\](?!\s*=(?!=))|\b(?
  * function already listed (a second compare with another place's id) changes its count and fails.
  */
 const READS: Readonly<Record<string, number>> = {
+  'src/core/org/ask-alike.ts#decisionsAsked': 2,
   'src/core/org/same-question.ts#placeOf': 2,
   'web/src/components/org/kept-question.ts#askedAs': 2,
   'src/core/approvals/led-mirrors.ts#readLedAskState': 3,

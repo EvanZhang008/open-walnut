@@ -37,7 +37,7 @@ import { openNotWaiting, snoozedNow, type ThreadHeldAsk } from './thread-view.js
 import { threadIdNow, type OrgThread, type ThreadReportAsk, type ThreadsFile } from './threads-model.js';
 import { ASK_OVER, isDecisionId, readDeclared, sameOwnDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
 import { declaresTaskDecision, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
-import { asksHim, asksOwn, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
+import { asksHim, asksOwn, decisionOn, inNeeds, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
 import { endedUnanswered } from './thread-return.js';
 import { ownItemOf } from '../action-needed.js';
 import { answerContextOf, answerFor, answersOf } from '../same-ask.js';
@@ -172,7 +172,7 @@ export async function markThreadDecision(taskId: string, threadId: string, id: s
     const { writeThreadsFor } = await import('./threads-store.js');
     return await writeThreadsFor(taskId, (cur) => {
       const t = cur.threads.find((x) => x.id === threadId);
-      if (!t || !asksHim(t) || (t.askId === id && (how === 'words' || !askIdByWords(t)))) return { file: cur, out: false };
+      if (!t || !inNeeds(t) || (t.askId === id && (how === 'words' || !askIdByWords(t)))) return { file: cur, out: false };
       return { file: { ...cur, threads: cur.threads.map((x) => (x.id === threadId ? withAskId(x, id, how) : x)) }, out: true, changed: { kind: 'updated', threadId } };
     });
   } catch {
@@ -421,7 +421,10 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
     });
   }
   // A standing ask is placed under its report's decision (standingAskId); its card keeps the item's id.
-  const placedId = placedAskId(task!, ask, reportAskOf(task?.status_report)) ?? ask.id;
+  const reported = reportAskOf(task?.status_report), placedId = placedAskId(task!, ask, reported) ?? ask.id, asked = reported?.asked ? { asked: reported.asked } : {};
+  // A card keeps that very decision open (a place from before the report's was taken off): it is asked there alone, by its own message.
+  const kept = threads.some((t) => t.reportAsk?.id === placedId) ? decisionOn(threads, taskAskWords({ ...ask, id: placedId, ...asked })) : null;
+  if (kept && kept.as !== kept.card) return [...threads];
   return threads.map((t) => {
     // Put aside by him (its Snoozed section), it reads as stored: the task's own ask still shows where it lives.
     if (!openNotWaiting(t) || t.reportAsk?.id !== placedId || snoozed(t)) return t;
@@ -551,7 +554,7 @@ export async function askOnNeedsThread(taskId: string, report: StatusReport): Pr
     if (!asksOwn(report)) return given;
     const declared = card ? { id: shownAskId(card) } : readDeclared(report.ask_id, undefined);
     const words = reportWords(report, declared.id);
-    const held = card ?? needsThreadOf(threads, words);
+    const on = card ? { card, as: card } : decisionOn(threads, words), held = on?.card;
     // Said in other words with no id: stored as said, and both show.
     if (!held) return report;
     log.session.info('status answer: its ask is the decision a thread already carries, kept there only', { taskId, threadId: held.id });
@@ -566,7 +569,7 @@ export async function askOnNeedsThread(taskId: string, report: StatusReport): Pr
     if (takenFull(prev, words)) { takeRefusedTold(taskId, held.id, report.ask); return report; }
     takeRefusedTold(taskId, null);
     // Kept under the id the card holds when the session named it, so the derive after finds that card (stampedAsCardHolds).
-    const asked = stampedAsCardHolds(stampSaidDecision(report, prev), held, declared.id);
+    const asked = stampedAsCardHolds(stampSaidDecision(report, prev), on!.as, declared.id);
     if (card && !declared.id && asked.ask_id) await markThreadDecision(taskId, card.id, asked.ask_id, 'certain');
     return takenOff(withoutOwnAsk(report), asked, held.id, new Date().toISOString());
   } catch {
@@ -593,8 +596,8 @@ export async function askNowOnThread(taskId: string, only?: (t: OrgThread) => bo
     if (!task || !placesAskOnThread(task) || !asksOwn(task.status_report) || askNotHisNow(task, task.status_report)) return false;
     // `only`: the threads that may take it (keepAskOnThread: a card the task's own session put up).
     const threads = (await store.readThreads(taskId)).threads;
-    const held = needsThreadOf(only ? threads.filter(only) : threads, reportWords(task.status_report, task.status_report.ask_id));
-    if (!held) return false;
+    const on = decisionOn(only ? threads.filter(only) : threads, reportWords(task.status_report, task.status_report.ask_id)), held = on?.card;
+    if (!on || !held) return false;
     const was = task.status_report;
     let full = false;
     const { changed } = await updateTaskRaw(taskId, (cur) => {
@@ -616,7 +619,8 @@ export async function askNowOnThread(taskId: string, only?: (t: OrgThread) => bo
     // by the older bare mark (an id given by likeness) is upgraded only when it asks the report's question
     // with its choices word for word: the report's ask_said says nothing about the card (review round 3, R1).
     const id = was.ask_id;
-    if (isDecisionId(id) && (!holdsDecisionId(held, id) || (!holdsDecisionIdCertainly(held, id) && sameDecisionExactly(threadWords(held), reportWords(was, id))))) await markThreadDecision(taskId, held.id, id, 'certain');
+    // One left open keeps the id it was asked with: the card's own field is of what the card asks in needs.
+    if (on.as === held && isDecisionId(id) && (!holdsDecisionId(held, id) || (!holdsDecisionIdCertainly(held, id) && sameDecisionExactly(threadWords(held), reportWords(was, id))))) await markThreadDecision(taskId, held.id, id, 'certain');
     await store.placeTaskAsk(taskId, null, askedElsewhere(askScopeOf(task, was), was.ask_id, was.at));
     return true;
   } catch {

@@ -15,8 +15,10 @@
  *    task asked, stays in the card's boxes, where it was before the task asked (thread-card-boxes-model.ts);
  *    the decision then keeps its own words: the thread's reply that set needs, else the ask's detail.
  *    What counts is when the task asked, never an answer that came since.
+ *    So does one another message says, or written since the task asked: it is no question's words (anothersWords).
  */
 import { exchangesOf } from '@open-walnut/thread-view';
+import { anothersWords } from '../../../../src/core/org/choice-reads';
 import { heldReplyHost } from '../../../../src/core/org/thread-reply-view';
 import type { OrgThread } from '@/api/org-threads';
 import { questionSaidByTitle } from '../../../../src/core/org/title-said';
@@ -80,7 +82,8 @@ export function heldDecisionOf(t: OrgThread, question: string, shared: ReadonlyS
   // The thread's own reply that asked him (it waited on him with it, written at or after its needs):
   // the decision's words, whatever it answers, unless it is a follow-up's answer written after the ask.
   const setNeeds = !!reply && held.was === 'needs' && !!t.needsAt && !!t.replyAt && t.replyAt >= t.needsAt && !(host && !!askedAt && t.replyAt > askedAt);
-  const inBox = !!reply && !setNeeds && (older || host);
+  // Another message's words, or ones written since it was asked, are never what he is asked (core/org/choice-reads.ts anothersWords).
+  const inBox = !!reply && !setNeeds && (older || host || anothersWords(t, reply, held.ask, askedAt));
   const summaryHere = !!reply && !inBox;
   const more = held.more?.trim() ? held.more : undefined;
   // A summary that stays in its box never takes the decision's words with it (2026-12-08, B2): the

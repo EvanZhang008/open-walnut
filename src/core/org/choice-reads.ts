@@ -98,6 +98,19 @@ export function decisionWordsOf<M extends ViewMessage>(t: ViewThread<M> & Descri
 }
 
 /**
+ * `says`, all a card has to draw its question `ask` with (put at `askedAt`) where no message on it is that question's, is
+ * another message's: one that is no question says those very words, or they were written after the question was put. Then the
+ * box draws the question and its choices alone, and the words stand where they were said (2026-12-26: a plain answer written
+ * after the question stood in its box as what he was asked). Words that hold the question are its own. A thread of before
+ * the numbered replies says nothing of who wrote what: never there. Pure.
+ */
+export function anothersWords(t: { messages?: readonly unknown[]; opener?: unknown; replyAt?: string }, says: string | undefined, ask: string | undefined, askedAt: string | undefined): boolean {
+  if (!says?.trim() || !ask?.trim() || standsIn(ask, says)) return false;
+  const said = ([...(t.opener ? [t.opener] : []), ...(t.messages ?? [])] as ReadonlyArray<{ replies?: readonly ThreadReply[] }>).flatMap((m) => m.replies ?? []);
+  return said.some((r) => r.kind !== 'ask' && flat(r.text) === flat(says)) || (said.length > 0 && !!askedAt && !!t.replyAt && t.replyAt > askedAt);
+}
+
+/**
  * The unread entry of a card waiting on his decision that its decision box is drawn from, oldest
  * first: an exchange whose answer is the description (or the decision's words), a first post that is
  * the description, or the node's own news; none when no entry is it. Pure.
@@ -130,9 +143,10 @@ export function decisionEntryOf<M extends ViewMessage>(entries: readonly CardEnt
  * `own`: where the card draws each message by itself (eachMessageRead), and what the box would stand on is another message
  * than the one that asks, the box is that message alone: its words, its time, no entry. So his choice leaves the other
  * one, which has its own Acknowledge, his to read (2026-12-25: an answer, and news written after the question, were read
- * by it unseen, and the answer was drawn twice). Pure but for the switch.
+ * by it unseen, and the answer was drawn twice). With no message of the question's own, another message's words are never
+ * its own either (anothersWords). Pure but for the switch.
  */
-export function decisionPick<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape, card: Pick<CardView<M>, 'summary' | 'entries'>): { entry: CardEntry<M> | null; words: string | undefined; own?: { at: string } } | null {
+export function decisionPick<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape & { ask?: string }, card: Pick<CardView<M>, 'summary' | 'entries'>): { entry: CardEntry<M> | null; words: string | undefined; own?: { at: string } } | null {
   const one = decisionMessage(t);
   const its = one && (card.entries ?? []).find((e) => e.kind === 'exchange' && !!e.exchange?.messages.length && inDecision(e.text, e.exchange.messages, one));
   if (its) return { entry: its, words: one.text.trim() };
@@ -141,6 +155,7 @@ export function decisionPick<M extends ViewMessage>(t: ViewThread<M> & Described
   const entry = decisionEntryOf(card.entries ?? [], words);
   const says = entry?.text ?? words ?? '';
   if (one && eachMessageRead() && !(says && (standsIn(one.text, says) || standsIn(says, one.text)))) return { entry: null, words: one.text.trim(), own: { at: one.reply.at } };
+  if (!one && eachMessageRead() && entry?.kind !== 'opener' && anothersWords(t, says, t.ask, t.needsAt)) return { entry: null, words: undefined, own: { at: t.needsAt ?? '' } };
   return { entry, words };
 }
 

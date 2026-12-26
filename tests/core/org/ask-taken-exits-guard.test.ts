@@ -210,10 +210,10 @@ describe('every way a card is out of needs has a case', () => {
   })
 
   it('every field the predicates that say a card still asks read', () => {
-    // asksHim lives in ask-alike.ts, asideNotByHim and needsThreadOf in card-decision.ts (split from thread-report-ask.ts).
+    // inNeeds and asksHim live in ask-alike.ts, asideNotByHim and needsThreadOf (decisionOn) in card-decision.ts.
     const src = code(read('src/core/org/ask-alike.ts')) + code(read('src/core/org/card-decision.ts'))
     const reads = new Set<string>()
-    for (const fn of [/export const asksHim = [^\n]*/, /export const asideNotByHim = [^\n]*/, /export function needsThreadOf\([\s\S]*?\n\}/]) {
+    for (const fn of [/export const inNeeds = [^\n]*/, /export const asksHim = [^\n]*/, /export const asideNotByHim = [^\n]*/, /export function decisionOn\([\s\S]*?\n\}/]) {
       for (const m of (fn.exec(src)?.[0] ?? '').matchAll(/\bt\.(\w+)/g)) reads.add(m[1])
     }
     expect([...reads].sort()).toEqual(Object.keys(PREDICATE_READS).sort())

@@ -30,7 +30,7 @@ import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, oneDecision, type AskMemory, type DecisionWords } from '../ask-decision.js';
-import { asksHim, asksItsOwnAgain, declaresTaskDecision, lineAlike, lineExactly, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
+import { asksHim, asksItsOwnAgain, decisionsAsked, declaresTaskDecision, inNeeds, lineAlike, lineExactly, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { askThreadsServed } from './ask-threads.js';
 import { replyTagNow } from './reply-card-switch.js';
@@ -41,7 +41,7 @@ import { endedUnanswered } from './thread-return.js';
 import type { ThreadDecision } from './thread-held-decision.js';
 import { askIdByWords, askIdHow, holdsDecisionId, shownAskId, type AskIdHow } from './ask-id-words.js';
 
-export { asksHim } from './ask-alike.js';
+export { asksHim, inNeeds } from './ask-alike.js';
 
 /** A report's ask as the threads compare it: its decision id, its words, its choices. */
 export const reportWords = (r: StatusReport, id: string | undefined): DecisionWords => ({ id, ask: r.ask, ...(r.ask_options?.length ? { options: r.ask_options.map((o) => o.label) } : {}) });
@@ -56,19 +56,24 @@ export const putUpByTask = (t: Pick<OrgThread, 'reply_by' | 'by'>, taskId: strin
 export const asideNotByHim = (t: OrgThread, now: number = Date.now()): boolean => !!t.snoozed && t.snoozed.by !== 'human' && snoozedNow(t, now);
 
 /**
- * The open thread that already carries this decision in needs, or null (threads_reply_tag on
- * only): the one holding its id for certain (holdsDecisionId), or asking the same question with the
+ * The open thread that already carries this decision waiting on him, in needs or left open by a plain
+ * reply (ask-alike.ts decisionsAsked), or null (threads_reply_tag on only): the one holding its id for certain (holdsDecisionId), or asking the same question with the
  * same choices word for word (ask-alike.ts sameDecisionExactly), never one whose words merely look
  * alike. Never one an agent put aside (asideNotByHim): a decision on a card out of his sight is
  * asked nowhere (2026-12-15 review). Pure.
  */
-export function needsThreadOf(threads: readonly OrgThread[], ask: DecisionWords | null | undefined): OrgThread | null {
+export const needsThreadOf = (threads: readonly OrgThread[], ask: DecisionWords | null | undefined): OrgThread | null => decisionOn(threads, ask)?.card ?? null;
+
+/** needsThreadOf, and the card as it asks that very decision (`as`; the card itself for its own in needs). Pure. */
+export function decisionOn(threads: readonly OrgThread[], ask: DecisionWords | null | undefined): { card: OrgThread; as: OrgThread } | null {
   if (!replyTagNow() || !ask?.ask?.trim()) return null;
-  const now = Date.now();
-  return threads.find((t) => asksHim(t) && !asideNotByHim(t, now) && holdsDecisionId(t, ask.id))
-    ?? threads.find((t) => asksHim(t) && !asideNotByHim(t, now) && sameDecisionExactly(threadWords(t), ask))
+  const now = Date.now(), asked = threads.filter((t) => asksHim(t) && !asideNotByHim(t, now)).flatMap((card) => decisionsAsked(card).map((as) => ({ card, as })));
+  const own = asked.find(({ as }) => holdsDecisionId(as, ask.id)) ?? asked.find(({ as }) => sameDecisionExactly(threadWords(as), ask));
+  if (own) return own;
+  const card = threads
     // His reply there ended this decision and has no answer yet: the task's own question never puts it back first (its choices left with it, so the question alone is compared).
-    ?? threads.find((t) => endedUnanswered(t, true) && (holdsDecisionId(t, ask.id) || oneDecision({ ask: threadAskText(t) }, { ask: ask.ask }))) ?? null;
+    .find((t) => endedUnanswered(t, true) && (holdsDecisionId(t, ask.id) || oneDecision({ ask: threadAskText(t) }, { ask: ask.ask })));
+  return card ? { card, as: card } : null;
 }
 
 /**
@@ -113,8 +118,8 @@ export function openTaskAsk(report: StatusReport | null | undefined): AskMemory 
 }
 
 /**
- * The decisions the task's threads carry (thread-held-decision.ts): each open needs thread of its
- * own, and each other one that stores a decision id (his answer there is read by it). Pure.
+ * The decisions the task's threads carry (thread-held-decision.ts): each one an open thread of its own
+ * waits on him for (decisionsAsked), and each other thread that stores a decision id (his answer there is read by it). Pure.
  */
 export function threadDecisionsOf(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined, threads: readonly OrgThread[]): ThreadDecision[] {
   if (!replyTagNow() || !placesAskOnThread(task)) return [];
@@ -125,17 +130,18 @@ export function threadDecisionsOf(task: Pick<Task, 'org_role' | 'threads_on'> | 
     const open = asksHim(t);
     // Only an id it holds on screen: one given by likeness of words names no decision (ask-id-words.ts
     // shownAskId; a mark of the older form still holds, as the folds of that time relied on it).
-    const own = shownAskId(t);
-    const id = isDecisionId(own) ? own : undefined;
-    const ask = threadAskText(t)?.trim() ?? '';
-    if (open ? !ask : !id) continue;
+    const said = (open ? decisionsAsked(t) : [t]).flatMap((as) => {
+      const own = shownAskId(as), id = isDecisionId(own) ? own : undefined, ask = threadAskText(as)?.trim() ?? '';
+      return (open ? ask : id) ? [{ ask, ...(id ? { id } : {}) }] : [];
+    });
+    if (!said.length) continue;
     let heAt: string | undefined;
     // His own words only: never an agent's reply on his behalf, nor one that never went.
     for (const m of t.messages) {
       if (!hisOwnMessage(m)) continue;
       if (!heAt || m.at > heAt) heAt = m.at;
     }
-    out.push({ thread: t.id, ask, ...(id ? { id } : {}), open, ...(heAt ? { heAt } : {}) });
+    for (const d of said) out.push({ thread: t.id, ...d, open, ...(heAt ? { heAt } : {}) });
   }
   return out;
 }
@@ -169,7 +175,7 @@ export function giveOwnCardsDecisions(before: ThreadsFile, after: ThreadsFile, m
   const up = new Set(before.threads.filter((t) => !t.closed && t.state === 'needs').map((t) => t.id));
   let changed = false;
   const threads = after.threads.map((t) => {
-    if (up.has(t.id) || !asksHim(t) || isDecisionId(t.askId) || !putUpByTask(t, after.taskId)) return t;
+    if (up.has(t.id) || !inNeeds(t) || isDecisionId(t.askId) || !putUpByTask(t, after.taskId)) return t;
     changed = true;
     return { ...t, askId: mint() };
   });

@@ -33,7 +33,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/ask-repeat.ts': [4, 'task'],
   'src/core/human-inbox/letter-to-thread.ts': [1, 'own'],
   'src/core/human-inbox/sign-in-card.ts': [3, 'own'],
-  'src/core/org/ask-alike.ts': [1, 'own'],
+  'src/core/org/ask-alike.ts': [2, 'own'],
   'src/core/org/ask-beside-reply.ts': [1, 'own'],
   'src/core/org/ask-taken-report.ts': [1, 'task'],
   'src/core/org/card-answer-thread.ts': [1, 'own'],

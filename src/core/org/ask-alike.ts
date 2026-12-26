@@ -9,6 +9,9 @@
 import type { OrgThread } from './threads-model.js';
 import { isDecisionId, sameOwnDecision, type AskMemory, type DecisionWords } from '../ask-decision.js';
 import { threadAskText } from './thread-task-ask.js';
+import { choicesOf } from './thread-ask-choices.js';
+import { withAskId } from './ask-id-words.js';
+import { asksDecision, keptDecisions } from './undecided.js';
 
 /** What of a decision line is compared. */
 export interface DecisionLine { thread?: string; ask?: string; options?: readonly string[]; decision?: string; decisionId?: string }
@@ -26,15 +29,33 @@ export function sameDecisionExactly(a: DecisionWords, b: DecisionWords): boolean
 const memWords = (mem: Pick<AskMemory, 'ask' | 'options'>): DecisionWords => ({ ask: mem.ask, ...(mem.options?.length ? { options: mem.options } : {}) });
 const lineWords = (c: DecisionLine): DecisionWords => ({ ask: c.ask, ...(c.options?.length ? { options: [...c.options] } : {}) });
 
-/** A thread of the task that waits on him for a decision of its own (never a pointer to another task's ask). */
-export const asksHim = (t: OrgThread): boolean => !t.closed && !t.movedTo && t.state === 'needs' && !t.askOwner;
+/** The thread stores a decision of its own as what it waits on him for (never a pointer to another task's ask): what a write to that decision's fields asks. */
+export const inNeeds = (t: OrgThread): boolean => t.state === 'needs' && asksHim(t);
+/** A thread of the task that waits on him for a decision of its own, one a plain reply of the agent left open too, whatever its state says (undecided.ts; never a pointer to another task's ask). */
+export const asksHim = (t: OrgThread): boolean => !t.closed && !t.movedTo && !t.askOwner && asksDecision(t);
+
+/**
+ * `t` once for each decision it waits on him for, as the card that asks that one: itself in needs, then each left open on it, with
+ * that one's words, choices and id (2026-12-26: a card that kept a decision was not known to hold it, so the task's report put the
+ * same one there again, and he answered one while the other went on asking). Pure.
+ */
+export function decisionsAsked(t: OrgThread): OrgThread[] {
+  if (!asksHim(t)) return [];
+  const { askId: own, askIdByWords: mark, ...card } = t;
+  const kept = keptDecisions(t).map((r): OrgThread => ({
+    ...card, state: 'needs', ask: r.ask?.trim() || r.text, options: choicesOf(r).map((c, i) => ({ ...c, id: c.id ?? String(i + 1) })), needsAt: r.at,
+    // An id given by likeness of words says so here too: as the card marks its own, or by the question's own mark.
+    ...(r.askId ? (r.askIdAlike ? withAskId(card as OrgThread, r.askId, 'words') : { askId: r.askId, ...(mark && r.askId === own ? { askIdByWords: mark } : {}) }) : {}),
+  }));
+  return t.state === 'needs' ? [t, ...kept] : kept;
+}
 
 /** The decision a thread waits on him for, as a line or the task's own ask is compared with it. */
 export const threadWords = (t: OrgThread): DecisionWords => ({ ask: threadAskText(t), ...(t.options?.length ? { options: t.options.map((o) => o.label) } : {}) });
 
 /** The line asks again the decision its card `t` waits on him for (card-decision.ts cardDecision keeps that card's id by it). Pure. */
 export function asksItsOwnAgain(t: OrgThread, c: DecisionLine): boolean {
-  return asksHim(t) && sameOwnDecision(lineWords(c), threadWords(t));
+  return inNeeds(t) && sameOwnDecision(lineWords(c), threadWords(t));
 }
 
 /** The line asks `mem` in words alike it, with the same choices when both have them (ask-decision.ts sameOwnDecision). */
