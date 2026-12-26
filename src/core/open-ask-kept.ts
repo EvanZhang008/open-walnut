@@ -45,7 +45,7 @@ export function withOpenQuestion(report: StatusReport, prev: StatusReport | null
   const end = (over: Omit<AskOver, 'at'>) => ({ report: said, over: { ...over, at } });
   if (facts.onCard) return end({ why: ASK_OVER.card });
   if (facts.forHim) return end({ why: `Answered for you by ${facts.forHim}.` });
-  if (typeof why === 'string') return end({ why, by });
+  if (why) return end({ why, by });
   if (facts.closed) return end({ why: ASK_OVER.closed });
   if (facts.inChat) return end({ why: ASK_OVER.chat });
   if (report.by === 'human') return end({ why: ASK_OVER.set });

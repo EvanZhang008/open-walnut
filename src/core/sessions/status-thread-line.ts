@@ -397,7 +397,7 @@ export interface ThreadWritesPlan { writes: OwnThreadWrite[]; opens: OwnThreadOp
  * Each line as the write it makes on its thread as it is now (run under the store's lock): first a
  * title it was asked for, then the known mark of an answer he reacted to (Walnut's own check of
  * the timing still holds: threads-model.ts knownThrough), then the line. A done line on his own
- * request he reacted to, still answered, closes it as acknowledged (checkClose still decides).
+ * request he reacted to, still answered, closes it as acknowledged (thread-owed.ts still decides).
  * Nothing is written to a thread that is closed, or has words of his newer than the question. `side`: the lines are the status question's (not his reply's card lines), so an answer
  * that says its list of cards again writes none of those words (`restated`, status-thread-card.ts).
  * Every line given comes back in `outcomes`, in order. `op`: the status answer's turn bound
@@ -451,7 +451,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
       continue;
     }
     const patch = plan.patch;
-    // A close its thread refuses (he pinned it, he wrote in it and has not reacted): answered, with
+    // A close its thread refuses (he pinned it, his decision or question waits): answered, with
     // its words (a fallback with none keeps the card's summary). One whose result he
     // acknowledged keeps what he has (lineMay).
     const onCard = line.part ? { patch: { reply: words, reply_is: 'reply' as const } } : lineSummary(t, words);

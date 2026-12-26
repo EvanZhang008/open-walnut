@@ -23,7 +23,7 @@ import { forgetNodeCloses, setNodeCloses } from '../../../src/core/org/thread-no
 import { staleCardsOf } from '../../../src/core/org/organize/stale.action.js'
 import { ackHoldsResult } from '../../../src/core/org/thread-known.js'
 import { ackKnown } from '../../../src/core/org/thread-ack.js'
-import { patchForLine } from '../../../src/core/sessions/status-threads.js'
+import { applyThreadLines, patchForLine } from '../../../src/core/sessions/status-threads.js'
 import { completeClosedThread } from '../../../src/core/org/thread-complete-close.js'
 import type { ThreadReply } from '../../../src/core/org/thread-requests.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
@@ -119,6 +119,18 @@ describe.each([['files', false], ['the database', true]] as const)('an agent clo
     for (const who of [by(), 'task:node-shed']) await expect(store.patchThread(NODE, id, { close: 'acked', ...more } as never, who as never)).rejects.toMatchObject({ code: 'no_answer', message: expect.stringContaining(one!.id) })
     await expect(store.patchThread(NODE, id, { close: 'acked', known: 'all' } as never, by())).rejects.toBeInstanceOf(ThreadError)
     expect([(await read(id)).closed, replies(await read(id)).map((r) => r.acted)]).toEqual([undefined, [undefined, undefined]])
+  })
+
+  /** A card's done line, as the turn's end writes it. */
+  const doneLine = (id: string) => applyThreadLines(NODE, { threads: [{ id, title: 'Greenhouse hose', state: 'done', progress: LAST }] } as never, undefined, 'reply card lines')
+
+  it.each([['its update, no reason given', (id: string) => store.patchThread(NODE, id, { close: 'acked' }, by())], ['its update, dropped', (id: string) => store.patchThread(NODE, id, { close: 'dropped' }, by())], ['a done line', doneLine]] as const)('an open decision and an unread answer to his question both hold the card open, through %s', async (_door, close) => {
+    const asked = await twoUnread(), { thread: { id: choice } } = await store.fileThreadMessage(NODE, { text: 'Which wood for the bench?', via: 'threads', at: new Date(Date.now() - 60_000).toISOString() })
+    await store.patchThread(NODE, choice, { state: 'needs', reply: 'Larch lasts longer; oak is cheaper here.', options: ['Larch', 'Oak'], user_kind: 'user_own', user_kind_why: 'It is his bench.' } as never, by())
+    expect((await read(choice)).state).toBe('needs')
+    for (const id of [asked, choice]) await close(id).catch((e: unknown) => { expect(e).toBeInstanceOf(ThreadError) })
+    expect([(await read(asked)).closed, (await read(choice)).closed]).toEqual([undefined, undefined])
+    expect(replies(await read(asked)).slice(0, 2).map((r) => r.acted)).toEqual([undefined, undefined])
   })
 
   it('a card kept open by such an answer is still in his pile of stale cards', async () => {

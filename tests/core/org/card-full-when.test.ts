@@ -151,7 +151,7 @@ describe('which threads a write\'s lines changed are read (linesToRead)', () => 
     const t = {
       id, title: 'Two reviewers on the seed team messaged for approval', titled: true, state: 'pending', reply: 'The change is merged; it goes out in Saturday\'s update window.', replyAt: DAY_AGO, reply_by: BY,
       opener: { text: 'Asking two reviewers for approval.', at: DAY_AGO, by: BY, from: 'task' },
-      messages: [{ id: 'tm-c1d0e1', at: DAY_AGO, text: 'who did you ask?', via: 'chat', answer: { text: 'Two reviewers of the seed team.', at: DAY_AGO } }],
+      messages: [{ id: 'tm-c1d0e1', at: DAY_AGO, text: 'who did you ask?', via: 'chat' }],
       createdAt: DAY_AGO, updatedAt: DAY_AGO, by: 'agent',
     } as unknown as OrgThread
     const dir = path.join(WALNUT_HOME, 'org', 'threads')

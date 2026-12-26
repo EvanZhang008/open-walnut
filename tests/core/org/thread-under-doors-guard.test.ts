@@ -69,7 +69,6 @@ const WORDS: Record<string, string> = {
   'src/core/sessions/status-threads.ts threadQuestionBlock': 'the status question\'s answer has no branch field: its merge is asked only "if it is that subject"; a branch is thread_update branch_of, named in the branch paragraph of the prompt',
   'src/core/hints/hint-registry.ts BUILT_IN': 'the description of the note on his message in the hint registry; the note itself offers under (threadHintText, cardLineWords)',
   'src/core/op-cards.ts threadWords': 'the receipt card of a merge op already made: no choice is offered there',
-  'src/core/org/threads-model.ts notReacted': 'the refusal of a close\'s quote of his words, naming where they are',
   'src/core/org/threads-model.ts splitMessageInto': 'the refusal of a split into the thread it is already in',
   'src/lib/card-merge-line.ts mergeLine': 'the reader\'s words for a merge line it cannot read (moved out of card-tag.ts parseCardLine): its form, and with mergeRides the decision it may carry, no choice',
   'src/ops/org-thread-parents.ts op:thread_parent.description': 'the parents op itself: it names a merge only for two asks of the same question',

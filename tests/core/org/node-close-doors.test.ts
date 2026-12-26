@@ -51,7 +51,7 @@ function count(re: RegExp, only?: RegExp): Record<string, number> {
 
 /** Each place a close is stored whole, and why it is not a node's close without his reaction (or that it applies the rule). */
 const DIRECT_DOORS: Record<string, { n: number; what: string }> = {
-  'src/core/org/threads-model.ts': { n: 7, what: 'normalizeThread (2, an older file read as written), his reaction close (preserveReaction), the finished close (the rule itself), the ordinary close after every reaction check, a move to another node, and the told mark' },
+  'src/core/org/threads-model.ts': { n: 6, what: 'normalizeThread (2, an older file read as written), his reaction close (preserveReaction), a close (an agent\'s by the rule itself), a move to another node, and the told mark' },
   'src/core/org/ask-threads.ts': { n: 1, what: 'Walnut closes the thread of a task question that ended, with how it ended, and by the task when the task ended it (open-ask-kept.ts)' },
   'src/core/human-inbox/sign-in-card.ts': { n: 2, what: 'the sign-in card: his own press on it, or nothing left to sign in to (Walnut\'s own card, no words of a node on it)' },
   'src/core/org/held-thread-model.ts': { n: 3, what: 'a held letter or choice: its mark taken off, his own answer, or the decision gone moot (Walnut\'s rule on what it held)' },
@@ -149,12 +149,9 @@ describe('every close door is named, and a node\'s own close takes the finished-
     for (const none of ['close?: ThreadCloseHow;', 'close: string;', 'close: () => sock.close(),', "close: z.enum(['acked']),", 'const { close: _c, ...r } = rest;', "'close: acked'", 'if (a.close === b) {}']) expect(hits(none), none).toBe(0);
   });
 
-  it('updateThread, where every node close and the thread_update route land, applies the rule before any reaction check', () => {
+  it('updateThread, where every node close and the thread_update route land, applies the rule', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src/core/org/threads-model.ts'), 'utf8');
-    const rule = src.indexOf('finishedCloseRefusal(cur, why)');
-    const reaction = src.indexOf('checkClose(file, cur, by, patch.user_words');
-    expect(rule).toBeGreaterThan(0);
-    expect(reaction).toBeGreaterThan(rule);
+    expect(src).toMatch(/finishedCloseRefusal\(cur, nodeWhy\)/);
     // The route passes the field on (the op's thread_update door).
     expect(fs.readFileSync(path.join(ROOT, 'src/web/routes/org-threads-v1.ts'), 'utf8')).toMatch(/'user_words', 'close_why'/);
     // The line path writes no reason.

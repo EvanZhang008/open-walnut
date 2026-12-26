@@ -119,8 +119,8 @@ describe('a close by a call goes through, with a TL;DR or none', () => {
   }
   it('closed with none, and its TL;DR written with one', () => {
     const { f, id } = open()
-    expect(updateThread(f, id, { close: 'dropped', close_why: 'He chose straw already.' }, BY, at(3), undefined, { nodeCloses: true }).thread.closed).toBeTruthy()
-    const t = updateThread(f, id, { close: 'dropped', close_why: 'He chose straw already.', latest: 'Strawberry mulch: straw, laid at fruit set.' }, BY, at(3), undefined, { nodeCloses: true }).thread
+    expect(updateThread(f, id, { close: 'dropped', close_why: 'He chose straw already.' }, BY, at(3)).thread.closed).toBeTruthy()
+    const t = updateThread(f, id, { close: 'dropped', close_why: 'He chose straw already.', latest: 'Strawberry mulch: straw, laid at fruit set.' }, BY, at(3)).thread
     expect(t.closed).toBeTruthy()
     expect(t.latest).toBe('Strawberry mulch: straw, laid at fruit set.')
   })

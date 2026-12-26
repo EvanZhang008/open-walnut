@@ -273,7 +273,7 @@ describe("Walnut's own settle of an acknowledged card (thread-ack.ts settleKnown
     const twoDays = Date.now() + 2 * 24 * 3600_000
     expect(threadOverdue(placed, twoDays)).toMatchObject({ why: 'reply', unanswered: true })
     expect(threadsDueRecheck([placed], twoDays).map((d) => d.thread.id)).toEqual([ID])
-    // A node close is still refused while his question has no answer (refuseOwedKnownClose).
+    // A node close is still refused while his question has no answer (thread-owed.ts).
     await expect(store.patchThread(NODE, ID, { close: 'acked' }, 'agent')).rejects.toMatchObject({ code: 'no_answer' })
     // The node answers his question: the card is his to read, the answer unread.
     const answered = { ...placed, state: 'answered', updatedAt: at(20), messages: [placed.messages[0]!, { ...placed.messages[1]!, answer: { text: 'Two metres apart.', at: at(20), part: true } }] }
@@ -329,12 +329,10 @@ describe("Walnut's own settle of an acknowledged card (thread-ack.ts settleKnown
     expect((await store.readThreads(NODE)).threads[0]!.closed).toBeUndefined()
   })
 
-  it("a node's close of it is refused while it owes him (threads-model.ts refuseOwedKnownClose); off, it closes as before", async () => {
+  it("a node's close of it is refused while it owes him (thread-owed.ts)", async () => {
     await seed([{ ...known(), ackPlaced: { to: 'working', by: 'walnut', at: at(7) }, ackDone: at(8) }])
     await expect(store.patchThread(NODE, ID, { close: 'acked' }, 'agent')).rejects.toMatchObject({ code: 'no_answer', status: 409 })
     expect((await store.readThreads(NODE)).threads[0]!.closed).toBeUndefined()
-    inForce(false)
-    expect((await store.patchThread(NODE, ID, { close: 'acked' }, 'agent')).closed?.how).toBe('acked')
   })
 
   it('off: closed as before', async () => {

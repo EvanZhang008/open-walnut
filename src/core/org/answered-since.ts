@@ -19,7 +19,7 @@
  * never only when someone opens the card.
  *
  * The one reading for every reader that reminds the node or refuses its close (thread-view.ts
- * overdueBy, thread-recheck.ts, threads-model.ts checkClose, the Stop hook's open asks:
+ * overdueBy, thread-recheck.ts, thread-owed.ts, the Stop hook's open asks:
  * sessions/user-asks-threads.ts threadWordsOf). What his card draws (a box that still
  * says it waits) keeps the record's reading. Pure.
  */
@@ -111,7 +111,7 @@ export function answeredSince(t: AnsweredSinceThread, held?: SinceMessage): bool
   if (!t.state || !ANSWERED_SINCE_STATES.has(t.state)) return false;
   const s = nodeSummaryAt(t);
   // A plain reaction ("ok, thanks") or a letter's message asks nothing (asksAnswer): his reaction to
-  // the answer leaves it answered, so the close that needs it can follow (threads-model.ts checkClose).
+  // the answer leaves it answered, so the close that needs it can follow (thread-owed.ts).
   if (!s || t.messages.some((m) => asksAnswer(m) && reachedAt(m) > s)) return false;
   return !held || pastHeld(t, held, s);
 }

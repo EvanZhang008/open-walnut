@@ -122,7 +122,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       await ask(); if (left) await node({ state: 'answered', done: true, reply: 'The soil came today.' }); await reads()
       await expect(node({ close: 'dropped' })).rejects.toThrow('Not closed')
       await expect(node({ close: 'dropped' }), 'both ways to say so are named').rejects.toThrow('void? outdated=why, or close with close_why')
-      await expect(node({ close: 'dropped', close_why: '  ' })).rejects.toThrow('close_why is empty')
+      await expect(node({ close: 'dropped', close_why: '  ' }), 'a blank reason is none').rejects.toThrow('Not closed')
       expect((await waits()).decide).toBe(1)
       await node({ close: 'dropped', close_why: 'The bed was sold.' })
       expect((await thread()).closed).toMatchObject({ how: 'dropped', by: BY, why: 'The bed was sold.' })
@@ -410,6 +410,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await writeOwnThreads(N, () => ({ writes: [{ id: own.id, patch: { close: 'dropped' }, fallback: { state: 'answered', reply: 'The lid is measured.' } }], opens: [] }), BY)
     expect([(await thread(own.id)).closed, (await waits(own.id)).requests]).toEqual([undefined, 1])
     await writeOwnThreads(N, () => ({ writes: [{ id: own.id, patch: { close: 'dropped' } }], opens: [] }), BY)
+    expect([(await thread(own.id)).closed, (await waits(own.id)).requests]).toEqual([undefined, 1])
+    for (const close of ['acked', 'dropped']) for (const why of [{}, { close_why: '  ' }]) await expect(node({ close, ...why }, own.id)).rejects.toThrow('Not closed')
     expect([(await thread(own.id)).closed, (await waits(own.id)).requests]).toEqual([undefined, 1])
   })
 

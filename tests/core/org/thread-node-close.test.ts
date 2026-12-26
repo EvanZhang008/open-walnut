@@ -1,15 +1,13 @@
 /**
  * A node closes its own finished thread with its reason and no reaction of his (experiment
  * threads_node_closes_finished, src/core/org/thread-node-close.ts), through its one door, thread_update's
- * close with close_why; a reply's card line state="done" is read as before the switch. Refused while it
+ * close; a reply's card line state="done" is read as before the switch. Refused while it
  * waits on his decision and while a question of his has no answer, for every node alike (any node closes any thread). It
- * claims no reaction of his; what he had not read is handled with it (thread-close-handled.test.ts). With the switch off every close is held to his reaction, as before.
+ * claims no reaction of his; what he had not read is handled with it (thread-close-handled.test.ts). The switch only says it in the prompt.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as model from '../../../src/core/org/threads-model.js';
-import { forgetNodeCloses, setNodeCloses, withNodeCloses, NODE_CLOSE_SWAPS, FINISHED_DOOR } from '../../../src/core/org/thread-node-close.js';
+import { forgetNodeCloses, setNodeCloses, withNodeCloses, NODE_CLOSE_SWAPS } from '../../../src/core/org/thread-node-close.js';
 import { closedAsFinished, drawnGroups, groupThreads, drawDoneGroup, threadGroupOf } from '../../../src/core/org/thread-groups.js';
 import { planThreadWrites } from '../../../src/core/sessions/status-thread-line.js';
 import { THREADS_RULE_FORMS } from '../../../src/core/sessions/session-context.js';
@@ -28,12 +26,6 @@ const answered = (extra: Partial<model.OrgThread> = {}): model.ThreadsFile => ({
 afterEach(() => { forgetNodeCloses(); drawDoneGroup(false); });
 
 describe('a node closes its finished thread (threads_node_closes_finished)', () => {
-  it('off: a close before his reaction is refused, close_why or not, as before', () => {
-    expect(() => model.updateThread(answered(), 'th-aaaaaa', { close: 'acked' }, by, at(70))).toThrow(/has not written/);
-    expect(() => model.updateThread(answered(), 'th-aaaaaa', { close: 'acked', close_why: 'The canes arrived and are in.' }, by, at(70))).toThrow(/has not written/);
-    try { model.updateThread(answered(), 'th-aaaaaa', { close: 'acked' }, by, at(70)); } catch (e) { expect(String((e as Error).message)).not.toContain('close_why'); }
-  });
-
   it('on: closes with its reason, no reaction of his claimed, and it is drawn in Done', () => {
     setNodeCloses(true);
     const before = answered();
@@ -60,10 +52,10 @@ describe('a node closes its finished thread (threads_node_closes_finished)', () 
     expect(groups.read).toEqual([]);
   });
 
-  it('on: a close with no reason is refused and names close_why; an empty reason too', () => {
-    setNodeCloses(true);
-    expect(() => model.updateThread(answered(), 'th-aaaaaa', { close: 'acked' }, by, at(70))).toThrow(FINISHED_DOOR);
-    expect(() => model.updateThread(answered(), 'th-aaaaaa', { close: 'acked', close_why: '   ' }, by, at(70))).toThrow(/close_why is empty/);
+  it('a close with no reason, or an empty one, goes through and claims no word of his', () => {
+    for (const patch of [{}, { close_why: '   ' }, { user_words: 'words he never wrote' }]) {
+      expect(model.updateThread(answered(), 'th-aaaaaa', { close: 'acked', ...patch }, by, at(70)).thread.closed).toEqual({ how: 'acked', at: at(70), by, unread: [] });
+    }
     expect(() => model.updateThread(answered(), 'th-aaaaaa', { close_why: 'over' }, by, at(70))).toThrow(/close_why goes with close/);
   });
 
@@ -153,17 +145,5 @@ describe('a node closes its finished thread (threads_node_closes_finished)', () 
       expect(ids(swept.file)).not.toContain(nodeClosed(2, true).id);
       expect(swept.dropped).toBe(1);
     });
-  });
-
-  it('one reading of the switch on one write: the store\'s reading wins over the cache, both ways', () => {
-    setNodeCloses(true);
-    expect(() => model.updateThread(answered(), 'th-aaaaaa', { close: 'acked', close_why: 'The canes are in.' }, by, at(70), undefined, { nodeCloses: false })).toThrow(/has not written/);
-    setNodeCloses(false);
-    expect(model.updateThread(answered(), 'th-aaaaaa', { close: 'acked', close_why: 'The canes are in.' }, by, at(70), undefined, { nodeCloses: true }).thread.closed?.why).toBe('The canes are in.');
-    // patchThread reads it once and hands that reading on.
-    const store = readFileSync(join(__dirname, '../../../src/core/org/threads-store.ts'), 'utf8');
-    expect(store.match(/nodeClosesOn\(\)/g)).toHaveLength(1);
-    expect(store).toMatch(/const closesOn = finishedClose \? await \(await import\('\.\/thread-node-close\.js'\)\)\.nodeClosesOn\(\) : undefined;/);
-    expect(store).toMatch(/nodeCloses: closesOn/);
   });
 });

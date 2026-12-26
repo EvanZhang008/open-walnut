@@ -215,9 +215,8 @@ describe('a reaction is durable news provenance, not a state', () => {
     expect(codeOf(() => model.updateThread(closed.file, closed.thread.id, { reply: 'Later answer.' }, by, at(4)))).toBe('thread_closed');
   });
 
-  it('silence never lets an agent hide answers with known or close', () => {
+  it('silence never lets an agent hide answers with known', () => {
     expect(() => model.updateThread(base(), 'th-aaaaaa', { known: 'all' }, by, at(3))).toThrow(model.ThreadError);
-    expect(() => model.updateThread(base(), 'th-aaaaaa', { close: 'acked' }, by, at(3))).toThrow(model.ThreadError);
   });
 
   it('every registered state and metadata patch leaves read words hidden unless it needs the user', () => {

@@ -85,8 +85,8 @@ export function ackLine(t: Pick<OrgThread, 'id' | 'title'>, r: AckReading): stri
 const PLACE_WITH = new Set(['title', 'known']);
 
 /**
- * The node's `place` and `place_why`, checked before any write: one of ACK_PLACES with a why
- * (trimmed to one line); never his (his Acknowledge is the ack), and alone but for a title or
+ * The node's `place` and `place_why`, checked before any write: one of ACK_PLACES, its why
+ * trimmed to one line ('' with none); never his (his Acknowledge is the ack), and alone but for a title or
  * known (a state, reply or close of its own would say something else). Pure; throws ThreadError.
  */
 export function checkPlace(by: ThreadWriter, place: unknown, why: unknown, rest: ThreadPatch): { to: AckPlace; why: string } {
@@ -95,7 +95,6 @@ export function checkPlace(by: ThreadWriter, place: unknown, why: unknown, rest:
   if (extra.length) throw new ThreadError('bad_input', 400, `place already says where it goes: send it with place_why alone (a title or known may ride along), not with ${extra.join(', ')}.`);
   if (typeof place !== 'string' || !(ACK_PLACES as readonly string[]).includes(place)) throw new ThreadError('bad_input', 400, `place must be one of ${ACK_PLACES.join(', ')}.`);
   const w = typeof why === 'string' ? why.replace(/\s+/g, ' ').trim() : '';
-  if (!w) throw new ThreadError('bad_input', 400, 'place needs place_why: one short line his card shows (what it waits on, what still runs, or why it is over).');
   return { to: place as AckPlace, why: w.length <= PLACE_WHY_MAX ? w : `${w.slice(0, PLACE_WHY_MAX - 1).trimEnd()}\u2026` };
 }
 
@@ -118,7 +117,7 @@ export function nodePlaced(before: OrgThread | undefined, next: OrgThread, placi
     throw new ThreadError('bad_input', 409, 'place is only for a thread he acknowledged and has not written in since (in Acknowledged, or placed from it); set its state instead.');
   }
   if (!known || (!placing && !(next.closed && !before!.closed))) return next;
-  if (next.closed) return { ...next, ackPlaced: { to: 'closed', by: 'node', at, ...(placing ? { why: placing.why } : {}) } };
+  if (next.closed) return { ...next, ackPlaced: { to: 'closed', by: 'node', at, ...(placing?.why ? { why: placing.why } : {}) } };
   return ackPlace(next, placing!.to, 'node', placing!.why, at);
 }
 
@@ -271,7 +270,7 @@ type Settle = { step: 'rewait' | 'tell' | 'show' | 'close' } | { step: 'place'; 
  * (ackDoneLine), and nothing on it is timed here; it places the card at work, state `working` too,
  * so it leaves Acknowledged and the ordinary reply clock reminds the node of his question (review of
  * 2026-12-06). Off, as before. The switch is read as the rest of the owes rule reads it
- * (replyIsCardNow: threads-store.ts, threads-model.ts refuseOwedKnownClose). Pure.
+ * (replyIsCardNow: threads-store.ts, thread-owed.ts). Pure.
  */
 function owedNow(t: OrgThread): boolean {
   return replyIsCardNow() && owesHim(t);

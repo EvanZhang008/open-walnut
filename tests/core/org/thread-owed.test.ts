@@ -196,13 +196,15 @@ describe('the refusal is short and can be followed', () => {
     expect(d).toBeLessThanOrEqual(OWED_REFUSAL_MAX_BYTES);
   });
 
-  it('his words close it only without close_why, as the refusal says: the same close with both is refused again', () => {
+  it('his words close it, as the refusal says, with close_why or without', () => {
     setNodeCloses(true);
     const t = thread([his('tm-0c0c0c00000f', 0, 'Can the old bean poles go? close this one please')], { reply: undefined, replyAt: undefined });
     const first = () => model.updateThread(file(t), t.id, { close: 'acked', close_why: 'Poles cleared.' }, by, at(500));
-    expect(first).toThrow(/user_words, no close_why/);
-    expect(() => model.updateThread(file(t), t.id, { close: 'acked', close_why: 'Poles cleared.', user_words: 'close this one please' }, by, at(500))).toThrow(/tm-0c0c0c00000f/);
-    const closed = model.updateThread(file(t), t.id, { close: 'acked', user_words: 'close this one please' }, by, at(500));
-    expect(closed.thread.closed).toMatchObject({ how: 'acked', onHisWord: true });
+    expect(first).toThrow(/close on his words \(user_words\)/);
+    for (const why of [{}, { close_why: 'Poles cleared.' }]) {
+      const closed = model.updateThread(file(t), t.id, { close: 'acked', user_words: 'close this one please', ...why }, by, at(500));
+      expect(closed.thread.closed).toMatchObject({ how: 'acked', onHisWord: true });
+    }
+    expect(() => model.updateThread(file(t), t.id, { close: 'acked', user_words: 'words he never wrote' }, by, at(500))).toThrow(/tm-0c0c0c00000f/);
   });
 });

@@ -11,7 +11,7 @@
  * already knows"; "make sure this is a Walnut feature, not just your memory"; then, after a node
  * closed a thread right after answering it: "I had not replied, had not said continue ... so
  * clearly I had not acknowledged it ... you cannot remove it". Walnut enforces the second half:
- * a node's known mark or close before he reacted is refused (threads-model.ts checkReacted).
+ * a node's known mark before he reacted is refused (threads-model.ts knownThrough), and its close over an answer he has not read (thread-owed.ts).
  */
 import { STATUS_QUESTION } from '../../lib/internal-lines.js';
 import { CARD_OPEN_FORM, CARD_TAG_FORM } from '../../lib/card-tag.js';

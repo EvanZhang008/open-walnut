@@ -1085,10 +1085,6 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const held: { reading?: import('./thread-ack-outcome.js').AckReading } = {};
   // A node's close that quotes him: the language a thread left behind is titled in (carryHisWords).
   const carryLang = rest.close && rest.user_words && by !== 'human' ? await letterLang() : null;
-  // A node's finished close claims no reaction of his (thread-node-close.ts).
-  // One reading of its switch for the whole write: updateThread takes it (nodeCloses), never a second read.
-  const finishedClose = by !== 'human' && !!rest.close && rest.close_why !== undefined && rest.known === undefined && rest.ack_answer === undefined && rest.ack_answers === undefined;
-  const closesOn = finishedClose ? await (await import('./thread-node-close.js')).nodeClosesOn() : undefined;
   const undone: ReturnType<typeof walnutPlacementsUndone> = [];
   const branched: string[] = [];
   // What the writing session's last ended turn read (reply-turn-read.ts): a full summary also answers his messages up to it.
@@ -1128,7 +1124,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (door.hisWords && rest.user_words) cur = withHisWordsFrom(cur, id, rest.user_words, door.hisWords);
     if (carryLang) cur = carryHisWords(cur, id, rest.user_words, by, at, carryLang, (t) => !!closeAskOf(t, rest.user_words));
     const r = held.reading ? ack!.ackKnown(cur, id, at)
-      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(closesOn !== undefined ? { nodeCloses: closesOn } : {}), ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}), ...(door.noteMade ? { noteMade: door.noteMade } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
+      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}), ...(door.noteMade ? { noteMade: door.noteMade } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
     // The card waiting on him as written under the lock, against the one read above: never a model call.
     let next = stillWhole(taskId, r.thread, judged, r.file.threads);
     if (ackMod) next = ackMod.nodePlaced(before, next, placing, at, by !== 'human' && rest.state === 'pending');

@@ -83,7 +83,7 @@ describe('the ack that keeps it open', () => {
     expect(r.thread.ackedAt).toBe(at(2))
   })
 
-  it('the node may close it after his ack without a new reaction of his; a word of its own after the ack needs one again', () => {
+  it('the node may close it after his ack without a new reaction of his', () => {
     const { f, id } = running()
     const acked = ackKnown(f, id, at(4)).file
     const closed = updateThread(acked, id, { close: 'acked' }, NODE, at(10)).thread
@@ -91,25 +91,15 @@ describe('the ack that keeps it open', () => {
     // A later answered with the outcome is news on his card once.
     const outcome = updateThread(acked, id, { state: 'answered', reply: 'Timer fixed and tested.' }, NODE, at(8))
     expect(shownToHim(outcome.thread, undefined, Date.parse(at(9)))).toBe(true)
-    // ... and then the node cannot close it before he reacts to that outcome.
-    expect(() => updateThread(outcome.file, id, { close: 'acked' }, NODE, at(10))).toThrow(ThreadError)
   })
 
-  it('once he wrote again after his ack, the node needs his reaction to its answer again', () => {
+  it('once he wrote again after his ack, the node cannot close over his question', () => {
     const { f, id } = running()
     const acked = ackKnown(f, id, at(4)).file
     const again = fileMessage(acked, { text: 'and can you fix the grill timer too?', via: 'follow-up', threadId: id, at: at(6) })
     expect(again.thread.id).toBe(id)
     const quiet = updateThread(again.file, id, { state: 'pending' }, NODE, at(7)).file
     expect(() => updateThread(quiet, id, { close: 'acked' }, NODE, at(8))).toThrow(/Not closed/)
-  })
-
-  it('without his ack the node still cannot close an answer he never reacted to', () => {
-    const { f, id } = running()
-    expect(() => updateThread(f, id, { close: 'acked' }, NODE, at(10))).toThrow(/Not closed/)
-    // pending alone, no ack: still refused.
-    const pending = updateThread(f, id, { state: 'pending' }, NODE, at(5)).file
-    expect(() => updateThread(pending, id, { close: 'acked' }, NODE, at(10))).toThrow(/Not closed/)
   })
 
   it('the ack fields survive a read from disk; a bad one is dropped', () => {
@@ -189,7 +179,7 @@ describe('what the node hears', () => {
     const t = ackKnown(f, id, at(4)).thread
     expect(() => checkPlace('human', 'closed', 'done', {})).toThrow(ThreadError)
     expect(() => checkPlace(NODE, 'later', 'x', {})).toThrow(/place must be one of/)
-    expect(() => checkPlace(NODE, 'waiting', '  ', {})).toThrow(/place needs place_why/)
+    expect(checkPlace(NODE, 'waiting', '  ', {})).toEqual({ to: 'waiting', why: '' })
     expect(() => checkPlace(NODE, 'waiting', 'x', { state: 'pending' })).toThrow(/not with state/)
     // A reply or options would say something else than where it goes.
     expect(() => checkPlace(NODE, 'waiting', 'x', { reply: 'Timer fixed.' })).toThrow(/not with reply/)

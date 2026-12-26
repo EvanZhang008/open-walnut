@@ -422,11 +422,9 @@ describe('a close he asked for is a line too', () => {
     let f = fileMessage(file, { text: 'the fence is done, close it', via: 'chat', at: at(9), threadId: fence }).file
     f = updateThread(f, fence, { close: 'acked', user_words: c.words, reply: c.summary, latest: 'Orchard fence: two metres, posts in.' }, 'task:lead-1', at(10)).file
     expect(f.threads.find((t) => t.id === fence)).toMatchObject({ closed: { how: 'acked' }, reply: 'Two metres; posts are in.' })
-    // Words he never wrote close nothing (a thread he has not reacted on): the store's refusal is what goes back.
+    // Words he never wrote pass nothing (his question has no answer): the store's refusal is what goes back.
     let g = fileMessage(emptyThreads('lead-1'), { text: 'which hinge for the latch?', via: 'chat', at: at(0) }).file
     const hinge = g.threads[0].id
-    g = setAnswers(g, new Map([[g.threads[0].messages[0].id, { text: 'A T-hinge.', at: at(1) }]])).file
-    g = updateThread(g, hinge, { title: 'Latch hinge', state: 'answered', reply: 'A T-hinge.' }, 'task:lead-1', at(1)).file
     expect(() => updateThread(g, hinge, { close: 'acked', user_words: 'please close the hinge thread' }, 'task:lead-1', at(10))).toThrow(ThreadError)
   })
 

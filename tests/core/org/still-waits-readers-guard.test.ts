@@ -124,7 +124,7 @@ describe('what he is told asks the one fact', () => {
   /** Files whose words say a message still waits by the record, each with why. */
   const SAYS_BY_RECORD: Record<string, string> = {
     'src/core/org/thread-recheck.ts': 'the node\'s reminder names the questions its status reads as unanswered (thread-reminded.ts waitsOnNode): work for the node, never a line he reads',
-    'src/core/org/thread-owed.ts': 'the close refusal (questionRefusal, for checkClose and the finished close): the question its status reads as unanswered (thread-status5.ts unansweredOf), named to the node with what stands under it',
+    'src/core/org/thread-owed.ts': 'the close refusal (questionRefusal): the question its status reads as unanswered (thread-status5.ts unansweredOf), named to the node with what stands under it',
     'src/core/org/thread-dup-words.ts': 'why a pair was kept apart (his_question, read on older audit rows only; thread-audit-merge.ts wrote it): the merge\'s own reading, the record',
   }
   it('a line that says a message still waits sits in a file that asks the fact', () => {

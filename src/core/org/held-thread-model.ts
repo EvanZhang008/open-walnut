@@ -102,7 +102,7 @@ export function settleHeldThread(file: ThreadsFile, threadId: string, kind: Held
   } else {
     const reply = clip(outcome.words, REPLY_MAX);
     // The closed card says how it ended, in the one field every close says it in (thread-node-close.ts).
-    const said = closeWhyOf(outcome.words), why = typeof said === 'string' ? said : 'It needs no answer any more.';
+    const why = closeWhyOf(outcome.words) || 'It needs no answer any more.';
     const by: ThreadWriter = outcome.kind === 'his' || (outcome.kind === 'moot' && outcome.byHim) ? 'human' : 'agent';
     // Walnut wrote this summary from the item: no session's words, and nothing kept beside the ones before it (threads-model.ts setReply, which this file cannot import: a cycle).
     // The line under the title said it waits on him: it goes with the question.

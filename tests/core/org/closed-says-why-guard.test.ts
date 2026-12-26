@@ -35,7 +35,7 @@ const NO_REASON: Record<string, [number, string]> = {
   'src/core/org/thread-merged-record.ts': [2, 'the question went into the card it was merged with, which `mergedInto` names'],
   'src/core/human-inbox/sign-in-card.ts': [2, 'Walnut\'s own sign-in card: his own press, or its last words say the sign-in is over'],
   'src/core/org/thread-layers.ts': [1, 'a parent made to group cards, closed as it is made: it never asked anything'],
-  'src/core/org/threads-model.ts': [3, 'his reaction\'s own card; a move (`movedTo` names where it went); and updateThread\'s own close, his or one its checks refuse while a decision waits'],
+  'src/core/org/threads-model.ts': [2, 'his reaction\'s own card; and a move (`movedTo` names where it went)'],
 }
 
 describe('a close says why', () => {

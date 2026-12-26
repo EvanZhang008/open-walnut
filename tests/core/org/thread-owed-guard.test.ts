@@ -71,13 +71,7 @@ describe('one rule for "his question has no answer" and "waits on his decision"'
   it('the close doors ask the rule, never the card or a task\'s pointer', () => {
     const finished = body('src/core/org/thread-node-close.ts', 'finishedCloseRefusal')
     expect(finished).toMatch(/\bowedRefusal\(/)
-    for (const f of ['src/core/org/threads-model.ts']) {
-      for (const fn of ['checkClose', 'refuseOwedKnownClose']) {
-        const b = body(f, fn)
-        expect(b, `${fn} asks the rule`).toMatch(/\bquestionRefusal\(/)
-        expect(b, `${fn} decides no answer by hand`).not.toMatch(/\b(?:owesHim|heldOwed|heldOpen|cardView)\(/)
-      }
-    }
+    expect(code(read('src/core/org/threads-model.ts'))).toMatch(/\bfinishedCloseRefusal\(cur, nodeWhy\)/)
     expect(finished).not.toMatch(/askOwner|\b(?:owesHim|heldOpen|cardView)\(/)
     // The rule's decision is the read's Needs you (state needs, its options; a held item only while it
     // holds him there: held-marks.ts holdsHeld), never the join's own waitsOnHisDecision.

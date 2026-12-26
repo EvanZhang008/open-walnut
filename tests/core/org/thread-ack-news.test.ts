@@ -61,7 +61,8 @@ describe('a node\'s words on a card he acknowledged', () => {
 
   it('a new decision for him (needs) and a close are never judged as a repeat', () => {
     const { file, id } = acknowledged()
-    expect(() => updateThread(file, id, { close: 'acked', reply: RESULT }, 'task:lead-1', at(30))).not.toThrow()
+    const answered = { ...file, threads: file.threads.map((t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, answer: { text: RESULT, at: at(5) } })) })) }
+    expect(() => updateThread(answered, id, { close: 'acked', reply: RESULT }, 'task:lead-1', at(30))).not.toThrow()
   })
 
   it('a line keeps its own brake (lineMay): only a close goes on', () => {

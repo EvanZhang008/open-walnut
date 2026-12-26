@@ -116,7 +116,7 @@ import { lastReactionAt, reactedSince } from './thread-reacted.js';
 export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifiedSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 // A reply he wrote himself, and one still on its way: one rule each, kept with the answer facts (thread-answer-facts.ts personsReply, deliveryOpen).
 export { deliveryOpen, personsReply } from './thread-answer-facts.js';
-import { cardAsksHim, closeSettles, namingOpenSubCards, reopenSettled, settledByWalnut } from './thread-settle.js';
+import { cardAsksHim, reopenSettled, settledByWalnut } from './thread-settle.js';
 import { endedInHisWords } from './held-thread-model.js';
 import { closedByHim, closedUpdate, closeGivesWay, reopened, reopenedState } from './thread-closed-by.js';
 import { withoutOpeningTagsIn } from './thread-open-tags.js';
@@ -128,8 +128,8 @@ import { asideStale, carriedNote, descriptionOf, flat, replyKeyOf, splitEarlier,
 import { answeredReadable, nothingToReadText } from './thread-answered-readable.js';
 import { replyWithEarlier } from './reply-earlier.js';
 import { THREAD_REPLY_MAX, clipTo as clip } from './thread-answer-max.js';
-import { closeWhyOf, finishedCloseRefusal, FINISHED_DOOR, nodeClosesNow } from './thread-node-close.js';
-import { decisionRefusal, mayVoid, questionRefusal, unreadRefusal } from './thread-owed.js';
+import { closeWhyOf, finishedCloseRefusal } from './thread-node-close.js';
+import { mayVoid } from './thread-owed.js';
 
 export { isPlainReaction };
 
@@ -1395,81 +1395,6 @@ function nodeWordAt(t: OrgThread, upTo: number): string {
   return nodeWordOf(t, upTo)?.at ?? '';
 }
 
-/** A plain acknowledgement ("ok, thanks", "got it", a short Chinese "ok"): no question in it, a few words. */
-export function isAcknowledgement(text: string): boolean {
-  const t = text.trim();
-  return !!t && t.length <= 40 && !/[?\uff1f]/.test(t);
-}
-
-/**
- * A node may close his thread only once he reacted after its last answer: an answer he did not
- * answer is not known, however clear it was (2026-11-01, the user: "I had not replied ... clearly
- * I had not acknowledged it ... you cannot remove it"). His last message may be that reaction
- * ("ok, thanks", the node replying to it is fine); a question of his the node is still answering,
- * or answered and he has not reacted to, is not, unless the node quotes his own words asking for
- * the close (`user_words`, closeAskOf). His own Acknowledge needs no check. `marked`: the thread with this write's own marks.
- */
-function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: string, marked: OrgThread = t): void {
-  if (by === 'human') return;
-  // His quoted words close it.
-  if (closeAskOf(t, words)) return;
-  // What he still waits for an answer to, by what his card says (thread-owed.ts): the refusal names the message and the
-  // call that answers it. One with nothing under it is refused after his reaction is read, which says more of the last one.
-  const owed = (only?: 'holding'): void => {
-    const q = questionRefusal(t, 'closed', only);
-    if (q) throw new ThreadError(q.code, q.status, q.message);
-  };
-  owed('holding');
-  checkReacted(file, t, words, marked);
-  owed();
-}
-
-/** The agent's own question he never decided is not closed over by a write that says nothing of it, a card he never answered included (undecided.ts). */
-function refuseUndecided(t: OrgThread, by: ThreadWriter, words?: string): void {
-  if (by === 'human' || !mayVoid(t) || closeAskOf(t, words)) return;
-  const waits = decisionRefusal(t, 'closed');
-  if (waits) throw new ThreadError(waits.code, waits.status, waits.message);
-}
-
-/** The rest of checkClose: he reacted to the last thing the node said on `t`, and left nothing of it unread. */
-function checkReacted(file: ThreadsFile, t: OrgThread, words: string | undefined, marked: OrgThread): void {
-  const lastIdx = t.messages.length - 1;
-  const last = t.messages[lastIdx];
-  // His Acknowledge kept it pending while its work ran (thread-ack.ts): his reaction to all said before it, until either wrote again.
-  if (t.ackedAt && t.state === 'pending' && (!last || last.at <= t.ackedAt) && nodeWordAt(t, lastIdx) <= t.ackedAt && (!t.replyAt || summaryReachedAt(t) <= t.ackedAt)) return;
-  if (!last) {
-    // Only the node's own post: closed once he wrote to it after it (anywhere, the node's judgment).
-    if (t.opener && reactedSince(file, t.opener)) return;
-    throw notReacted('closed', t.opener?.at ?? '', words);
-  }
-  // He went on from the last answer: that one he read. An earlier one he never did stays his to read, so the card stays open
-  // (2026-12-23, the user: "read is read, not read is not read").
-  const left = exchangesOf(marked).slice(0, -1).find(unreadReplyOf);
-  if (left) throw notReacted('closed', { unread: left.messages[left.messages.length - 1]! }, words);
-  if (last.answer && reactedSince(file, last.answer)) return;
-  // His last message is a plain reaction to what the node said before it, sent after he could read
-  // it (thread-view.ts readAfter: an "ok" a second after a long answer is not his reading of it).
-  const before = nodeWordOf(t, lastIdx - 1);
-  if (before && readAfter(before, last.at) && isAcknowledgement(last.text)) return;
-  throw notReacted('closed', last.answer?.at ?? nodeWordAt(t, lastIdx), words);
-}
-
-/**
- * The rule that refuses a node's close of a card he acknowledged (Known: thread-known.ts isKnown, or
- * one his Acknowledge still covers: ackHoldsResult, as one Walnut placed at work) that still owes him
- * an answer (thread-owed.ts, the read's rule), threads_reply_is_card in force. His Acknowledge read what
- * was on it, never a question of his still without its answer, so neither it (ackHoldsResult) nor
- * the Known checks of checkClose let the close through (review of 2026-12-06: a settle pass told the
- * node to close one). His own words asking for the close still close it.
- */
-function refuseOwedKnownClose(t: OrgThread, words?: string): void {
-  if (!replyIsCardNow() || (!isKnown(t) && !ackHoldsResult(t))) return;
-  if (closeAskOf(t, words)) return;
-  // The read's own rule (thread-owed.ts): his Acknowledge read what came before the question it names.
-  const owed = questionRefusal(t, 'closed');
-  if (owed) throw new ThreadError(owed.code, owed.status, owed.message);
-}
-
 /** The shortest quote that names a message of his, unless it is the whole message: a word or two is no quote. */
 const USER_WORDS_MIN = 6;
 const quotes = (text: string, quote: string): boolean => {
@@ -1599,23 +1524,17 @@ function knownThrough(file: ThreadsFile, t: OrgThread, upTo: number, by: ThreadW
   throw notReacted('marked known', decides ? { decides: true } : nodeWordAt(t, upTo));
 }
 
-/** `at`: when the node last spoke in it; `unread`: his earlier message whose answer is still his to read; `decides`: all he went on from is a decision that waits on him. */
-export function notReacted(what: string, at: string | { unread: Pick<ThreadMessage, 'id' | 'text'> } | { decides: true }, words?: string): ThreadError {
-  const quoted = !!words?.trim();
-  // He has not written since (the time rule), or went on from a later answer only.
-  const why = typeof at === 'object' && 'decides' in at
+/**
+ * Why an agent may not mark an answer read for him: a mark takes it off his card, and he would never learn what was said.
+ * `at`: when the node last spoke in it; `decides`: all he went on from is a decision that waits on him.
+ */
+export function notReacted(what: string, at: string | { decides: true }, words?: string): ThreadError {
+  const why = typeof at === 'object'
     ? 'the last thing you said there before his message is a question that waits on him, and only his answer settles that. Nothing else there was left for him to read.'
-    : (typeof at === 'string'
-    ? `${at ? `the user has not written to you since your last word in it (${at})` : 'there is no answer of yours in it he could have reacted to yet'}. `
-      + 'An answer he has not reacted to is not known: the thread stays open (answered, your answer in full) until he replies, says ok or '
-      + 'thanks, follows up, or acknowledges it. '
-    : `your answer to his earlier message ${at.unread.id} ("${at.unread.text.slice(0, cutEnd(at.unread.text, 80))}") is still his to read, and closing takes it from his sight: the thread stays open until he reads it. `
-      + `Only if his words plainly go on from that answer too, mark it (known: "${at.unread.id}") and close again. `)
-      + (quoted
-        ? 'The user_words you quoted are not in a message of his in this thread written after everything said in it: quote his words exactly, from his latest message (merge it into this thread first when it was filed elsewhere).'
-        : 'If he asked you in his own words to close it, or said it is done or no longer wanted, close it with user_words quoting them.');
-  // threads_node_closes_finished: a close names the door that needs no reaction of his (thread-node-close.ts), never past an answer he has not read.
-  return new ThreadError('not_reacted', 409, `Not ${what}: ${why}${what === 'closed' && typeof at === 'string' && nodeClosesNow() ? ` ${FINISHED_DOOR}` : ''}`);
+    : `${at ? `the user has not written to you since your last word in it (${at})` : 'there is no answer of yours in it he could have reacted to yet'}. `
+      + 'An answer he has not reacted to is not known: it stays on his card until he replies, says ok or thanks, follows up, or acknowledges it.'
+      + (words?.trim() ? ' The user_words you quoted are not in a message of his in this thread written after everything said in it: quote his words exactly, from his latest message.' : '');
+  return new ThreadError('not_reacted', 409, `Not ${what}: ${why}`);
 }
 
 /** He watches it: a node's write may not end his watch (an unwatch, or a close that takes it out of Watching). */
@@ -1654,7 +1573,7 @@ export function patchRewordsAsk(cur: Pick<OrgThread, 'state' | 'closed' | 'ask' 
 }
 
 /** updateThread's options. `answered`: the write comes with the answer to his words, a card line whose reply part is filed under them at the turn's end (reply-card-decision.ts). `noteMade`: words that do not fit in this summary, to be a message of their own (thread-merge-left.ts leftWrite); no other note is made. */
-export interface UpdateOpts { noteMade?: string; line?: boolean; nodeCloses?: boolean; author?: boolean; readTo?: string; answered?: boolean }
+export interface UpdateOpts { noteMade?: string; line?: boolean; author?: boolean; readTo?: string; answered?: boolean }
 
 /** New choices under new words and no `ask`: the question of the choices before goes with them, or he would answer it by the new buttons. Pure. */
 function withoutOldQuestion(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): ThreadPatch {
@@ -1710,24 +1629,16 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     if (Object.entries(patch).every(([k, v]) => v === undefined || k === 'reply' || k === 'covers' || (k === 'state' && v === cur.state))) return { file, thread: cur };
   }
   if (by !== 'human' && cur.descriptionBy === 'human' && isStr(patch.description) && patch.description.trim() !== cur.description?.trim()) throw new ThreadError('bad_input', 409, HIS_DESCRIPTION);
-  // A node's finished close (close with close_why, thread-node-close.ts) of a thread that is closed already.
-  // A closed thread still reads its last state (answered), so a node may well close it again (2026-12-17:
-  // such a close of a thread the node had dropped an hour before went down the reaction path, was refused
-  // not_reacted, and the hint offered the very call it had sent). A close nobody chose for it
-  // (thread-closed-by.ts closeGivesWay) is replaced by this one, with its reason, further
-  // down. Any other close stands: nothing is left to close, so the call is read as if it named no close
-  // at all, and what else it carries meets every rule of a write on a closed thread (he closed it, words for
-  // him open it, it moved or was merged away). Nothing else in it: nothing is written.
-  // The finished close is asked for: close with close_why by a node, while its switch is on. Off, close_why means nothing.
-  const finishedAsked = !!patch.close && patch.close_why !== undefined && by !== 'human' && (opts.nodeCloses ?? nodeClosesNow());
-  if (finishedAsked && cur.closed) {
-    const why = closeWhyOf(patch.close_why);
-    if (typeof why !== 'string') throw new ThreadError(why.code, why.status, why.message);
-    if (!closeGivesWay(cur)) {
-      const { close: _c, close_why: _w, user_words: _u, ...rest } = patch;
-      patch = rest;
-      if (!Object.values(patch).some((v) => v !== undefined)) return { file, thread: cur };
-    }
+  // An agent closes a thread that is closed already: the close it has stands (he may have made it), and the call is read
+  // as if it named none, so what else it carries meets every rule of a write on a closed thread. Only a close nobody
+  // chose for it (thread-closed-by.ts closeGivesWay) is replaced, further down. Nothing else in it: nothing is written.
+  const nodeCloses = !!patch.close && by !== 'human';
+  // '' with none: such a close goes through all the same, and nothing reads it as his words.
+  const nodeWhy = nodeCloses ? closeWhyOf(patch.close_why) : '';
+  if (nodeCloses && cur.closed && (nodeWhy || cur.closed.how !== patch.close) && !closeGivesWay(cur)) {
+    const { close: _c, close_why: _w, user_words: _u, ...rest } = patch;
+    patch = rest;
+    if (!Object.values(patch).some((v) => v !== undefined)) return { file, thread: cur };
   }
   // A closed thread's own TL;DR and description, written on it as its label (thread-latest-write.ts); judged after a
   // finished close that closes nothing is taken off, so {latest, close, close_why} on it writes its label too.
@@ -1753,7 +1664,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // door's (threads-store.ts ThreadDoor), which a session Walnut cannot place writes as 'agent' too.
   if (cur.closed && by !== 'human' && (by !== 'agent' || opts.author) && !opts.line) {
     const { close: _again, ...noClose } = patch;
-    const shut = closedUpdate(cur, patch.close === cur.closed.how && !finishedAsked && isStr(patch.reply) ? noClose : patch);
+    const shut = closedUpdate(cur, patch.close === cur.closed.how && !nodeWhy && isStr(patch.reply) ? noClose : patch);
     if (shut) {
       patch = shut;
       // Nothing left for the card (a state alone): it stays as he left it.
@@ -1922,7 +1833,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (patch.tasks !== undefined) { const l = taskList(patch.tasks); if (l.length) next.tasks = l; else delete next.tasks; }
   if (patch.add_tasks?.length) next.tasks = taskList([...(next.tasks ?? []), ...patch.add_tasks]);
   // One answer read (threads_reply_is_card, thread-answer-ack.ts): its exchange as of now, no other.
-  // A node's write of it rests on his word, as its close does (checkClose): his words asking for it,
+  // A node's write of it rests on his word, as `known` does: his words asking for it,
   // or his reaction since.
   const seen = ackSeenFor(next, patch, by);
   if (seen) {
@@ -1959,40 +1870,19 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     next.messages = next.messages.map((m, i) => reads(m, i) && m.answer && (by === 'human' ? seenFrom(m.answer) <= readAt : !heldForHisAct(m.answer) && readAfter(m.answer, readAt))
       ? { ...m, readAt: m.readAt && m.readAt > readAt ? m.readAt : readAt } : m);
   }
-  // The node closes its own finished thread with its reason, no reaction of his (thread-node-close.ts):
-  // none of the reaction checks below, only its own refusals (his decision, his question), whoever holds the thread.
-  // `nodeCloses`: the switch as the store read it for this write (threads-store.ts patchThread, which skipped the seen check on it).
-  // On a thread closed already this is the close it replaces (the top of this function): any other was read as no close.
-  const finished = !!patch.close && finishedAsked;
-  if (finished) {
-    const why = closeWhyOf(patch.close_why);
-    if (typeof why !== 'string') throw new ThreadError(why.code, why.status, why.message);
-    const refused = finishedCloseRefusal(cur, why);
-    if (refused) throw new ThreadError(refused.code, refused.status, refused.message);
-    next.closed = { how: patch.close!, at, by, why, unread: [] };
-    delete next.snoozed;
-  } else if (patch.close && (!(cur.closed && cur.closed.how === patch.close) || by === 'human' && cur.closed.reacted)) {
-    // A thread the node opened that he never answered may be dropped by it: he was never asked yet.
+  if (patch.close && (nodeWhy || !(cur.closed && cur.closed.how === patch.close) || by === 'human' && cur.closed.reacted)) {
+    // An agent's close needs no reaction of his, whoever holds the thread (thread-node-close.ts). Refused over a decision he
+    // has not made, unless the agent says why it is void (undecided.ts), over a question of his with no answer and over an
+    // answer he has not read: off his list, he believes nobody answered. His own words asking for the close pass it. A card
+    // the agent opened and he never wrote on may go over a letter, a Board choice or a report's question, which ends by its own item.
     const ownUnseen = patch.close === 'dropped' && !!cur.opener && !cur.messages.length && by === cur.opener.by;
-    // A close of what he acknowledged with its result, by a line or the node's own thread_update: his
-    // Acknowledge was his reaction (thread-known.ts ackHoldsResult; 2026-11-23, a node refused
-    // not_reacted three times on cards he had acknowledged).
-    if (by !== 'human' && !ownUnseen) refuseOwedKnownClose(cur, patch.user_words);
-    // Any later message of his passes for a reaction below, so an answer he has not read is asked of here too; only his words that ask for the close pass it.
-    const unread = by === 'human' || closeAskOf(cur, patch.user_words) ? null : unreadRefusal(cur, 'closed');
-    if (unread) throw new ThreadError(unread.code, unread.status, unread.message);
-    const ackCovers = ackHoldsResult(cur);
-    // Nothing left on it for him, by the settled rule (thread-settle.ts): no reaction of his is needed.
-    // threads_branch_keeps_parent: a refusal says which open sub-card kept it (thread-settle.ts namingOpenSubCards).
-    try {
-      refuseUndecided(cur, by, patch.user_words);
-      if (!ownUnseen && !ackCovers && !closeSettles(file, cur, at)) checkClose(file, cur, by, patch.user_words, next);
-    } catch (err) { throw namingOpenSubCards(file, cur, err); }
-    // A close that rests on his word: his words it quotes, or his Acknowledge of its result (thread-report-ask.ts closedOnHisWord).
-    const onHisWord = by !== 'human' && (ackCovers || (typeof patch.user_words === 'string' && !!patch.user_words.trim()));
+    const refused = by === 'human' || closeAskOf(cur, patch.user_words) || (ownUnseen && !mayVoid(cur)) ? null : finishedCloseRefusal(cur, nodeWhy);
+    if (refused) throw new ThreadError(refused.code, refused.status, refused.message);
     // The words of his the close quotes, for the Threads benchmark's count of who closed (ThreadClosed.quoted).
     const quoted = by !== 'human' ? closeQuoteOf(file, cur, patch.user_words) : null;
-    next.closed = { how: patch.close, at, by, ...(onHisWord ? { onHisWord: true } : {}), ...(quoted ? { quoted } : {}), ...(by !== 'human' ? { unread: [] } : {}) };
+    // A close that rests on his word: words of his it quotes, or his Acknowledge of its result (thread-report-ask.ts closedOnHisWord).
+    const onHisWord = by !== 'human' && (!!quoted || (!nodeWhy && ackHoldsResult(cur)));
+    next.closed = { how: patch.close, at, by, ...(nodeWhy ? { why: nodeWhy } : {}), ...(onHisWord ? { onHisWord: true } : {}), ...(quoted ? { quoted } : {}), ...(by !== 'human' ? { unread: [] } : {}) };
     delete next.snoozed;
   }
   // Reopening preserves read receipts: the view still requires news.

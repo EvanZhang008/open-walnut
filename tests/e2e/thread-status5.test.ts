@@ -185,7 +185,7 @@ describe('the snooze route', () => {
   }
 
   it('his Acknowledge reads the node\'s question in words: Acknowledged', async () => {
-    // Only a question for a fact he knows goes to him with no choices (needs_options).
+    // A question for a fact he knows has no choices.
     const { id, ask, now } = await asks('Can the hedge be cut this week?', 'How tall is the hedge at the gate now?', { user_kind: 'user_info', user_kind_why: 'Only he stands at the gate and can measure it.' })
     const acked = await patch(id, { ack_replies: [ask] })
     expect(acked.status, JSON.stringify(acked.json)).toBe(200)

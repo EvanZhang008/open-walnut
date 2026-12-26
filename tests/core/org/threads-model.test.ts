@@ -395,12 +395,10 @@ describe('the node\'s answers, and what he already knows', () => {
     expect(setAnswers(kept, new Map([[cid, fromLetter]])).changed).toEqual([])
   })
 
-  it('the user\'s case: the node answers, he says nothing, the node cannot close or fold it (silence is not knowing)', () => {
+  it('the user\'s case: the node answers, he says nothing, the node cannot mark it known (silence is not knowing)', () => {
     let f = file('what is the small model?')
     const t = f.threads[0]
     f = setAnswers(f, new Map([[t.messages[0].id, answer(3)]])).file
-    expect(() => updateThread(f, t.id, { close: 'acked' }, 'task:lead-1', at(4))).toThrow(/not written to you since/)
-    expect(() => updateThread(f, t.id, { close: 'dropped' }, 'task:lead-1', at(4))).toThrow(ThreadError)
     expect(() => updateThread(f, t.id, { known: 'all' }, 'task:lead-1', at(4))).toThrow(/not reacted|not written/)
     // It stays open, answered, for him.
     const ok = updateThread(f, t.id, { state: 'answered' }, 'task:lead-1', at(4)).thread
@@ -449,22 +447,6 @@ describe('the node\'s answers, and what he already knows', () => {
     expect(read('human')).toEqual([true, true])
   })
 
-  it('the node\'s close on what he goes on from waits while an earlier answer is his to read; his own words close it', () => {
-    let f = file('first')
-    const t = f.threads[0]
-    f = fileMessage(f, { text: 'second', via: 'follow-up', threadId: t.id, at: at(10) }).file
-    const [m1, m2] = f.threads[0].messages
-    f = setAnswers(f, new Map([[m1.id, { ...answer(5), part: true }], [m2.id, { ...answer(12), part: true }]])).file
-    f = fileMessage(f, { text: 'and the third?', via: 'chat', at: at(20) }).file
-    // `second` joined from the chat: it says nothing about the first answer, so that one waits for him.
-    const joined = { ...f, threads: f.threads.map((x) => (x.id === t.id ? { ...x, messages: x.messages.map((m) => (m.id === m2.id ? { ...m, joined: 'recent' as const } : m)) } : x)) }
-    const close = (g: ThreadsFile) => updateThread(g, t.id, { close: 'acked' }, 'task:lead-1', at(21)).thread.closed?.how
-    expect(() => close(joined)).toThrow(new RegExp(`${m1.id}.*still his to read`))
-    expect(close(f)).toBe('acked')
-    // His words go on from the first answer too: the node says so, and closes in the same call.
-    expect(updateThread(joined, t.id, { known: m1.id, close: 'acked' }, 'task:lead-1', at(21)).thread.closed?.how).toBe('acked')
-  })
-
   it('the node\'s mark of one answer never becomes a mark of an earlier one: taken out with its message, and refused where he had no time to read', () => {
     let f = file('first')
     const t = f.threads[0]
@@ -509,11 +491,11 @@ describe('a thread the node opens itself', () => {
     expect(normalizeThreads(JSON.parse(JSON.stringify(o.file)), 'lead-1').threads[0].opener?.text).toBe('The organizer wrote: confirm the slot by Friday?')
   })
 
-  it('his chat message about it merges into it, never the other way; the react rule holds for its first post too', () => {
+  it('his chat message about it merges into it, never the other way; a decision on its first post holds a close', () => {
     const post = 'Ship on Monday or wait? The release passed its tests; one partner asked for another week.'
     let f = openThread(emptyThreads('lead-1'), { title: 'A team needs your call', text: post, from: 'task', options: [{ label: 'Ship it on Monday', recommended: true }, { label: 'Wait another week' }], user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar' }, 'task:lead-1', at(0)).file
     const opened = f.threads[0]
-    expect(() => updateThread(f, opened.id, { close: 'acked' }, 'task:lead-1', at(1))).toThrow(/not written/)
+    expect(() => updateThread(f, opened.id, { close: 'acked' }, 'task:lead-1', at(1))).toThrow(/waits on his decision/)
     // Dropping its own post he never saw is the node's call.
     expect(updateThread(f, opened.id, { close: 'dropped' }, 'task:lead-1', at(1)).thread.closed?.how).toBe('dropped')
     f = fileMessage(f, { text: 'wait until Tuesday', via: 'chat', at: at(3) }).file

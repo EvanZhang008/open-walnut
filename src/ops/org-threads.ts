@@ -24,7 +24,7 @@ import { type StandingThread } from '../core/org/thread-reply-standing.js'
 import { unansweredCount, type OwedThread } from '../core/org/thread-owed.js'
 import { USER_KINDS } from '../core/org/user-kind.js'
 import { OwnRefusalError, badInput } from './own-refusal.js'
-import { CLOSE_WHY_FIELD, closeWhyOf, nodeClosesOn } from '../core/org/thread-node-close.js'
+import { CLOSE_WHY_FIELD, closeWhyOf } from '../core/org/thread-node-close.js'
 import { DESCRIPTION_FIELD } from '../core/org/thread-label-check.js'
 import { callArgs, withCorrectedCall } from './thread-corrected-call.js'
 
@@ -316,7 +316,7 @@ const UPDATE_INPUT = {
   // Kept small (thread-op-size.test.ts): the route checks each item (thread-requests.ts parseAckReplies).
   ack_replies: z.array(z.object({ req: z.number(), node: z.string().optional(), name: z.string() })).max(ACK_REPLIES_MAX).optional().describe('Replies he read: request number, name (A1)'),
   answer_off: z.string().max(40).optional().describe('His message (tm-...) with a wrong answer from Walnut: it comes off for good'),
-  close: z.enum(['acked', 'dropped']).optional().describe('acked (finished) or dropped (not wanted); progress he has not read counts as handled. Refused over an unread answer or a decision of his: off his list, he believes nobody answered. Before he reacted, only with user_words or close_why'),
+  close: z.enum(['acked', 'dropped']).optional().describe('acked (finished) or dropped (not wanted); progress he has not read counts as handled. Refused over an unread answer or a decision of his: off his list, he believes nobody answered.'),
   close_why: z.string().max(200).optional().describe('With close: why it is over, in one line'),
   user_words: z.string().max(500).optional().describe('His exact words. With close: asking for it, from his latest message here, after all else said in it (merge the thread holding them first). With merge_into: asking to combine them'),
   reopen: z.boolean().optional().describe('Reopen a closed thread'),
@@ -344,7 +344,7 @@ defineOp({
   description: 'Change one of your Threads. Common calls: '
     + 'words your chat reply does not say: {"id":"th-...","reply":"<words>","state":"done"}; '
     + 'ask him: {"id":"th-...","needs":"you","reply":"<summary>","user_kind":"<kind>","user_kind_why":"<why>","options":[{"label":"<pick>","recommended":true},{"label":"<other>"}]}; '
-    + 'after he reacted: known "<tm-id>" or "all", or close "acked" or "dropped" (user_words quoting him when he asked for it); '
+    + 'after he reacted: known "<tm-id>" or "all"; over: close "acked" or "dropped" with close_why (user_words quoting him when he asked for it); '
     + 'the same subject as another open thread: {"id":"th-...","merge_into":"th-...","left_open":"..."}. '
     + `A refusal names the call that goes through. Answers a receipt; thread_get reads the thread. ${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE}`,
   // 2026-11-23: names agents sent for these in real use (72 hours of sessions): read as the declared ones
@@ -396,10 +396,9 @@ defineOp({
     } catch (err) { withCorrectedCall('thread_update', args as Record<string, unknown>, keysOf(UPDATE_INPUT), err) }
     // A finished close of a thread that was closed already closed nothing (core/org/threads-model.ts
     // updateThread): the close it had stands and this reason was not kept, and the receipt says so.
-    // Told by the reason: with the finished close on, a close that went through stores this call's reason, so
-    // another reason on the card is the close it had. Off, close_why is not read and a close stores none: nothing is said.
-    const why = patch.close && typeof patch.close_why === 'string' && await nodeClosesOn().catch(() => false) ? closeWhyOf(patch.close_why) : null
-    const was = typeof why === 'string' && body.thread?.closed && body.thread.closed.why !== why ? body.thread.closed : null
+    // Told by the reason: a close that went through stores this call's reason, so another reason on the card is the close it had.
+    const why = patch.close ? closeWhyOf(patch.close_why) : ''
+    const was = why && body.thread?.closed && body.thread.closed.why !== why ? body.thread.closed : null
     if (was) body = { ...body, closed_already: true }
     const long = [...(body.request_done ?? []), skippedNote(body), body.card_note].filter(Boolean).join(' ') || null
     return withOutcome(

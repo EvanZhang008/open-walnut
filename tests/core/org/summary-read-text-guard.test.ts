@@ -78,7 +78,6 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-capture.ts > threadsTidyOf': [1, 'an answer or a first post waiting on him'],
   'src/core/org/thread-agent-files.ts > reactionHomeClear': [1, 'the node\'s newest word on a card (a first post, an answer, or the summary through summaryReadText), against his last reaction'],
   'src/core/org/threads-model.ts > recordReaction': [1, 'answers his reaction read'],
-  'src/core/org/threads-model.ts > checkReacted': [3, 'the node\'s word before his plain reaction (an answer or a first post), and the first post and last answer a close needs read'],
   'src/core/org/threads-model.ts > knownThrough': [2, 'each answer a known mark covers, and the words of a decision it passes over'],
   'src/core/org/threads-model.ts > updateThread': [2, 'answers a known mark reads, and the answers an acknowledge covers'],
   'src/core/org/threads-store.ts > barredFor': [1, 'one stored reply by its own words, which carry no earlier note (thread-requests-replies.ts withoutNote)'],

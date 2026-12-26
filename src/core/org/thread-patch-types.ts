@@ -32,7 +32,7 @@ export interface ThreadPatch {
   /** Add these tasks to the list. */
   add_tasks?: string[];
   close?: ThreadCloseHow;
-  /** With close from the node itself, threads_node_closes_finished on: one line why it is over; no reaction of his needed (thread-node-close.ts). Stored as `closed.why`. */
+  /** With close from a node: one line why it is over (thread-node-close.ts). Stored as `closed.why`. */
   close_why?: string;
   reopen?: boolean;
   /** He already knows every exchange through this message (tm-...), or "all": they fold to context. */

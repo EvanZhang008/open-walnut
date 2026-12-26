@@ -5,7 +5,7 @@
  * close written as a value (`closed: { how ...`), a known mark (`known: { through ...`) or a read
  * receipt (`readAt: ...`), and counts them per file: a new one fails until it goes through the rule
  * or is listed with its reason. A node's own close goes through threads-model.ts updateThread, whose
- * one check is his reaction or the settled rule (closeSettles).
+ * one check is what the thread still owes him (thread-owed.ts).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -17,7 +17,7 @@ const WRITES = /closed: \{ (?:\.\.\.[A-Za-z.]+, )?how|known: \{ through|readAt: 
 /** File -> [how many such writes, why each may stand without the settled rule]. */
 const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-settle.ts': [1, 'the settled rule itself, and a done thread a day on: closed by Walnut with its reason'],
-  'src/core/org/threads-model.ts': [7, 'his own reaction (recordReaction, preserveReaction, his known mark), a split-off source he reacted to (ackReaction), a node\'s close or known mark behind checkClose / knownThrough or the settled rule, and markSeen (the answers the settled rule found he read)'],
+  'src/core/org/threads-model.ts': [7, 'his own reaction (recordReaction, preserveReaction, his known mark), a split-off source he reacted to (ackReaction), a node\'s known mark behind knownThrough, and markSeen (the answers the settled rule found he read)'],
   'src/core/human-inbox/sign-in-card.ts': [2, 'the sign-in card: his own press on it, or its sign-in was done, with no message of his on it (isLive)'],
   'src/core/org/held-thread-model.ts': [3, 'a thread holding a letter or a Board choice: his own answer there, or the item it held is gone'],
   'src/core/org/thread-ended.ts': [1, 'pending threads only, out of his sight, whose work ended: no message on them still his (holdsForHim)'],
@@ -31,7 +31,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-supersede.ts': [1, 'an ask a newer ask replaced, nothing on its card still his (holdsForHim): the decision is asked there'],
   'web/src/components/org/thread-drawn-now.ts': [1, 'his own click, drawn before the server answers: an Acknowledge'],
   'web/src/components/org/thread-left.ts': [1, 'his own click, drawn before the server answers: "Acknowledge all" when it reads every entry left (answersReadOn, thread-answer-ack.ts ackClosesCard, the server\'s own rule)'],
-  'src/core/org/thread-answer-ack.ts': [1, 'his own Acknowledge of one answer (ack_answer), holding words as of their own time; a node\'s only on his word, checked in updateThread as checkClose'],
+  'src/core/org/thread-answer-ack.ts': [1, 'his own Acknowledge of one answer (ack_answer), holding words as of their own time; a node\'s only on his word, checked in updateThread as finishedCloseRefusal'],
   'src/core/org/organize/close.action.ts': [1, 'the Organize key, at his press: an answered thread whose every reply he has seen, with nothing waiting on him or owed to him (closeStay), closed with its reason, nothing marked read (threads_organize)'],
   'src/core/org/thread-complete-close.ts': [1, 'an answered thread of a task completed a day ago, quiet a day, nothing waiting on him: closed by Walnut into Done with its reason, nothing marked read (threads_complete_task_closes)'],
 }
@@ -58,9 +58,7 @@ describe('every way a thread closes or reads as known without his reaction', () 
     expect(found).toEqual(Object.fromEntries(Object.entries(LISTED).map(([k, [n]]) => [k, n])))
   })
 
-  it('a node\'s close is checked against his reaction or the settled rule, and only the rule writes its reason', () => {
-    const model = fs.readFileSync(path.join(ROOT, 'src/core/org/threads-model.ts'), 'utf8')
-    expect(model).toMatch(/!closeSettles\(file, cur, at\)\) checkClose\(/)
+  it('only the settled rule writes its reason', () => {
     for (const rel of [...sources('src'), ...sources('web/src')]) {
       if (rel === 'src/core/org/thread-settle.ts') continue
       expect(fs.readFileSync(path.join(ROOT, rel), 'utf8'), rel).not.toMatch(/settled: (?:why|'chat'|'day')\b/)

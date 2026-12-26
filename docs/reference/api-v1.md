@@ -2245,13 +2245,13 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   reads it as a pending thread.
   Additive, 2026-12-10 (experiment `threads_node_closes_finished`): a closed thread's `closed` may
   carry `why`, the node's one line saying why it is over, when the node closed its own thread as
-  finished or no longer valid with no reaction of the user (PATCH `close` with `close_why`, from that
-  node only; a card line `state="done"` is no such close). `closed.how` stays `acked` or `dropped`.
+  finished or no longer valid with no reaction of the user (PATCH `close` with `close_why`; since
+  2026-12-26 a close with none, or an empty one, goes through the same way and stores no `why`). `closed.how` stays `acked` or `dropped`.
   Since 2026-12-25 a node's close counts what he had not read as handled: `closed.unread` lists those
   messages by id, each reads `acknowledged` until the thread is reopened. Its group is `finished` (Done) on the page, which draws
   the Done group, and `done` (Closed) where it is not drawn, until it is archived. Refused
   with `409 not_reacted` while it waits on his decision, `409 no_answer`
-  while a question of his has no answer, `400 bad_input` for an empty `close_why`. An older client
+  while a question of his has no answer or one he has not read; `user_words` quoting his ask for the close passes both. An older client
   ignores `why` and reads an ordinary close by the node. Any node may close any node's thread this way:
   a call naming a thread this node does not hold writes it where it lives.
   Additive, 2026-12-02 (experiment `threads_reply_is_card`): a thread may carry `latest`, one line

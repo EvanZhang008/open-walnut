@@ -2,7 +2,7 @@
  * A node closes its own finished thread without his click (experiment threads_node_closes_finished;
  * 2026-12-10, the user, paraphrased: a card he did not reply to, whose matter clearly changed status
  * and is no longer valid, may be closed directly by the node). Before it, a node could close a
- * thread only after he reacted (threads-model.ts checkClose, the rule of 2026-11-01: an answer he had
+ * thread only after he reacted (the rule of 2026-11-01: an answer he had
  * not acknowledged was removed from his list), so finished work stayed as cards asking for his
  * Acknowledge. Both hold together this way: nothing he has not read may VANISH (the card goes to his
  * Done group for a day, then to the folded Archived group as every close does, readable with its
@@ -10,11 +10,12 @@
  * nothing finished asks for his click.
  *
  * The close is the existing one (close: acked, or dropped for a matter no longer wanted) plus its
- * reason (`close_why`), stored as `closed.why`. No new close kind: `closed.how` is a value an older
+ * reason when it gives one (`close_why`), stored as `closed.why`. No new close kind: `closed.how` is a value an older
  * phone decodes strictly, while an added optional field is one it ignores. Every door a node closes
  * through applies this one rule (tests/core/org/node-close-doors.test.ts): there is one, thread_update
- * close with close_why (threads-model.ts updateThread). A reply's card line state="done" is not such a
- * close: it is read as before the switch (sessions/status-thread-line.ts). Refused: a thread that waits on his
+ * close (threads-model.ts updateThread), a reply's card line state="done" beside it
+ * (sessions/status-thread-line.ts). The switch says it in the prompt; the store takes such a close either way, with or
+ * without its reason (2026-12-26: a refusal that only taught an agent how to close cost it a call and protected nothing). Refused: a thread that waits on his
  * decision (needs or its options, as the read's Needs you group reads it), one that holds a question of
  * his without its answer (holding words only, or none) or with one he has not read, all by the read's own rule (thread-owed.ts). Any
  * node may close any thread this way, whoever holds it (2026-12-19, the user: "every task can change the
@@ -23,14 +24,12 @@
  * (2026-12-26): the words alone that asked a node to leave such a card did not hold.
  */
 import { experimentCache } from '../experimental-cache.js';
-import { owedRefusal } from './thread-owed.js';
+import { owedRefusal, type OwedRefusal } from './thread-owed.js';
 import type { OrgThread } from './threads-model.js';
 
 const flag = experimentCache('threads_node_closes_finished');
 /** The switch as last read (the status sync and the prompt inputs set it). */
 export const nodeClosesNow = flag.now;
-/** The switch read from the config now (threads-store.ts patchThread, before its seen check). */
-export const nodeClosesOn = flag.on;
 export const setNodeCloses = flag.set;
 /** Tests only. */
 export const forgetNodeCloses = flag.forget;
@@ -38,22 +37,12 @@ export const forgetNodeCloses = flag.forget;
 /** The longest reason stored: one line his card shows. */
 export const NODE_CLOSE_WHY_MAX = 200;
 
-/** A refusal of a node's finished close, as threads-model.ts throws it (a ThreadError). */
-export interface NodeCloseRefusal { code: 'bad_input' | 'not_reacted' | 'no_answer'; status: number; message: string }
-
-/** The field a node adds to close a finished thread, named in every refusal that sends it there. */
+/** The field of a close's reason. */
 export const CLOSE_WHY_FIELD = 'close_why';
 
-/** Words of the refusals below that the op's corrected call reads (ops/thread-corrected-call.ts CORRECTIONS). */
-export { HIS_DECISION_WORDS } from './thread-owed.js';
-
-/** The words the not_reacted refusal adds while the switch is on (threads-model.ts notReacted). */
-export const FINISHED_DOOR = `Finished or no longer valid, with nothing for him to decide? close it with its reason: ${CLOSE_WHY_FIELD} "<one line: what finished it, or what changed>".`;
-
-/** The reason as stored (one line, cut to its cap), or the refusal of an empty one. Pure. */
-export function closeWhyOf(raw: unknown): string | NodeCloseRefusal {
+/** The reason as stored: one line, cut to its cap; '' when none was given. Pure. */
+export function closeWhyOf(raw: unknown): string {
   const w = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
-  if (!w) return { code: 'bad_input', status: 400, message: `${CLOSE_WHY_FIELD} is empty: add one line saying why it is over (what finished it, or what changed that makes it no longer valid).` };
   return w.length <= NODE_CLOSE_WHY_MAX ? w : `${w.slice(0, NODE_CLOSE_WHY_MAX - 1).trimEnd()}\u2026`;
 }
 
@@ -63,7 +52,7 @@ export function closeWhyOf(raw: unknown): string | NodeCloseRefusal {
  * (thread-owed.ts owedRefusal). Any node's close meets the same rule, whoever holds the thread. `why`: the reason the agent
  * gives, which also says that its own question there is void (undecided.ts); a close Walnut or a tidy considers gives none. Pure.
  */
-export function finishedCloseRefusal(t: OrgThread, why?: string): NodeCloseRefusal | null {
+export function finishedCloseRefusal(t: OrgThread, why?: string): OwedRefusal | null {
   return owedRefusal(t, 'closed', !!why);
 }
 

@@ -72,21 +72,13 @@ describe('reading time', () => {
     expect(exchangesOf(slow.thread)[0]!.known).toBe(true);
   });
 
-  it('a node may mark known or close only after a message of his that could follow reading the answer', () => {
+  it('a node may mark known only after a message of his that could follow reading the answer', () => {
     // His other message, 12 s after the answer, in another thread.
     const elsewhere = model.fileMessage(answered(10), { text: 'Another subject', via: 'chat', at: at(22), newThreadId: 'th-bbbbbb' });
     expect(() => model.updateThread(elsewhere.file, 'th-aaaaaa', { known: 'all' }, by, at(23))).toThrow(/not_reacted|has not written/);
-    expect(() => model.updateThread(elsewhere.file, 'th-aaaaaa', { close: 'acked' }, by, at(23))).toThrow(/has not written/);
     const later = model.fileMessage(elsewhere.file, { threadId: 'th-bbbbbb', text: 'And one more', via: 'follow-up', at: at(200), messageId: 'tm-dddddd' });
     const marked = model.updateThread(later.file, 'th-aaaaaa', { known: 'all' }, by, at(201));
     expect(marked.thread.messages[0]!.readAt).toBe(at(200));
-  });
-
-  it('an "ok" a second after a long answer lets no node close it; one he could have read it before does', () => {
-    const fast = model.fileMessage(answered(10), { threadId: 'th-aaaaaa', text: 'ok', via: 'follow-up', at: at(11), messageId: 'tm-bbbbbb' });
-    expect(() => model.updateThread(fast.file, 'th-aaaaaa', { close: 'acked' }, by, at(12))).toThrow(/has not written/);
-    const slow = model.fileMessage(answered(10), { threadId: 'th-aaaaaa', text: 'ok', via: 'follow-up', at: at(60), messageId: 'tm-bbbbbb' });
-    expect(model.updateThread(slow.file, 'th-aaaaaa', { close: 'acked' }, by, at(61)).thread.closed).toMatchObject({ how: 'acked' });
   });
 
   it('a summary he could not have read yet stays news on his card', () => {

@@ -10,7 +10,7 @@ import { emptyThreads, fileMessage, mergeThreads, updateThread, ThreadError, typ
 import { patchForLine } from '../../../src/core/sessions/status-threads.js'
 import { setBranchKeepsParent } from '../../../src/core/org/thread-layers-switch.js'
 import { drawDoneGroup } from '../../../src/core/org/thread-done-kind.js'
-import { beforeHisOpenWord, closeSettles, doneDayFile, reopenSettled, settleFile, settleVerdict, settledByWalnut, settledThread } from '../../../src/core/org/thread-settle.js'
+import { beforeHisOpenWord, doneDayFile, reopenSettled, settleFile, settleVerdict, settledByWalnut, settledThread } from '../../../src/core/org/thread-settle.js'
 import { newestAnswerAt, touchedSince } from '../../../src/core/org/thread-settle-run.js'
 import { exchangesOf, shownToHim } from '../../../src/core/org/thread-view.js'
 import { hisWordOpen } from '../../../src/core/org/thread-ended.js'
@@ -193,33 +193,6 @@ describe('a thread with nothing left for him closes', () => {
     expect(again.created).toBe(false)
     expect(again.thread.id).toBe(f.id)
     expect(again.joined).toBe('reopened')
-  })
-})
-
-describe('a node\'s own close of a settled thread', () => {
-  it('goes through where the settled rule holds', () => {
-    const f = asked()
-    expect(closeSettles(f.file, f.file.threads.find((t) => t.id === f.id)!, at(20))).toBe(true)
-    const r = updateThread(f.file, f.id, { close: 'acked' }, `task:${TASK}`, at(20))
-    expect(r.thread.closed).toMatchObject({ how: 'acked', by: `task:${TASK}` })
-  })
-
-  it('threads_branch_keeps_parent on: refused while an open sub-card hangs under it, the refusal naming that sub-card (review r27 M4)', () => {
-    // His other message came before the answer: he has not reacted to it, so the close is refused.
-    const f = asked({ next: { at: at(0.5) }, reacted: false })
-    for (const r of f.file.threads.flatMap((t) => t.messages).flatMap((m) => m.replies ?? [])) r.acted ??= { at: at(12), how: 'done' }
-    const file = { ...f.file, threads: f.file.threads.map((t) => (t.id === f.next ? { ...t, title: 'Fence paint', branchOf: { id: f.id, by: `task:${TASK}`, at: at(11), via: 'said' as const } } : t)) }
-    setBranchKeepsParent(true)
-    let err: unknown
-    try { updateThread(file, f.id, { close: 'acked' }, `task:${TASK}`, at(20)) } catch (e) { err = e }
-    expect(err).toBeInstanceOf(ThreadError)
-    expect((err as ThreadError).code).toBe('not_reacted')
-    expect((err as ThreadError).message).toContain(`${f.next} "Fence paint"`)
-  })
-
-  it('stays refused on a thread the rule keeps', () => {
-    const f = asked({ next: null })
-    expect(() => updateThread(f.file, f.id, { close: 'acked' }, `task:${TASK}`, at(20))).toThrow(ThreadError)
   })
 })
 

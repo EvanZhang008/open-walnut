@@ -10,7 +10,7 @@
  *     on it is unread (waitsOnHim, by thread-status5.ts holdsForHim), and owesHim.
  * A new reason, or a new function writing such a close (a declaration or an arrow, its reason a literal
  * or a variable), fails until it is listed and goes through its check; so does a new caller of
- * settleVerdict that lets a node's own close through (DOORS: closeSettles).
+ * settleVerdict.
  * (The wider ratchets: tests/core/org/thread-settle-ratchet.test.ts counts every close and known mark;
  * tests/core/org/node-close-doors.test.ts every door a close goes through.)
  */
@@ -51,14 +51,6 @@ const WRITERS: Record<string, 'seen' | 'done' | 'both'> = {
   'src/core/org/thread-settle.ts settleFile': 'seen',
   'src/core/org/thread-settle.ts doneDayFile': 'done',
   'src/core/org/thread-complete-close.ts completeCloseFile': 'done',
-}
-/**
- * Each function that lets a node's own close through without his reaction (it writes no `settled`
- * reason: the node's close carries its own), and what it rests on (review r1 m6). Found as every
- * caller of settleVerdict but the writers above.
- */
-const DOORS: Record<string, 'seen'> = {
-  'src/core/org/thread-settle.ts closeSettles': 'seen',
 }
 /** The functions that build such a close; only the writers above call them. */
 const BUILDER_NAMES = ['settledThread', 'completeClosedThread', 'organizeClosed']
@@ -124,7 +116,7 @@ describe('every close Walnut makes by itself goes through its check', () => {
     expect(closeWriters([[rel, `${code(read(rel))}\nexport const LATE = [settledThread(x, a, a)];\n`]])).toContain(`${rel} ?`)
   })
 
-  it('every door that lets a node\'s own close through on the settled rule is listed, and goes through it', () => {
+  it('nothing but the writers above asks the settled rule for a close', () => {
     const found: Record<string, true> = {}
     for (const rel of sources('src')) {
       const text = code(read(rel))
@@ -134,12 +126,7 @@ describe('every close Walnut makes by itself goes through its check', () => {
         if (/\bsettleVerdict\(/.test(f.body)) found[`${rel} ${f.name}`] = true
       }
     }
-    expect(Object.keys(found).sort()).toEqual(Object.keys(DOORS).sort())
-    // closeSettles: the settled switch, then the rule's verdict on the card itself (its rule 3 the seen check).
-    const door = functions(code(read('src/core/org/thread-settle.ts'))).find((f) => f.name === 'closeSettles')!.body
-    expect(door).toMatch(/return settleVerdict\(t, file, \{[^}]*\}\)\.closes;/)
-    // The node's own close asks it before its reaction check (threads-model.ts patch close).
-    expect(code(read('src/core/org/threads-model.ts'))).toMatch(/!closeSettles\(file, cur, at\)\) checkClose\(/)
+    expect(Object.keys(found)).toEqual([])
   })
 
   it('the settled rule\'s seen check is the one "he reacted to this card" reader', () => {

@@ -15,10 +15,9 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import * as model from '../../../src/core/org/threads-model.js'
 import { CLOSED_BY, closedBy, closeGivesWay, type ClosedBy } from '../../../src/core/org/thread-closed-by.js'
-import { forgetNodeCloses, setNodeCloses } from '../../../src/core/org/thread-node-close.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const at = (min: number) => new Date(Date.UTC(2026, 11, 10, 9, min, 0)).toISOString()
@@ -79,8 +78,6 @@ function outcome(file: model.ThreadsFile, patch: model.ThreadPatch): Outcome {
   }
 }
 
-afterEach(() => forgetNodeCloses())
-
 describe('class guard: a close of a thread that is closed already frees no write from the rules of a closed thread', () => {
   it('every closer has a closed thread here, and each is the closer it says', () => {
     expect([...new Set(CLOSED.map((c) => c.kind))].sort()).toEqual([...CLOSED_BY].sort())
@@ -103,7 +100,6 @@ describe('class guard: a close of a thread that is closed already frees no write
   const cases = hard.flatMap((c) => Object.keys(FIELDS).map((f) => [c.name, f, c] as const))
 
   it.each(hard.map((c) => [c.name, c] as const))('%s: a finished close alone writes nothing and refuses nothing', (_n, c) => {
-    setNodeCloses(true)
     for (const how of ['acked', 'dropped'] as const) {
       const file = base(c.thread)
       const r = outcome(file, { close: how, close_why: WHY })
@@ -114,7 +110,6 @@ describe('class guard: a close of a thread that is closed already frees no write
   })
 
   it.each(cases)('%s, %s: beside a finished close it meets what it meets with no close', (_n, field, c) => {
-    setNodeCloses(true)
     const alone = outcome(base(c.thread), FIELDS[field]!)
     for (const how of ['acked', 'dropped'] as const) {
       expect(outcome(base(c.thread), { ...FIELDS[field]!, close: how, close_why: WHY }), `${c.name}: ${field} with close ${how}`).toEqual(alone)
@@ -122,29 +117,20 @@ describe('class guard: a close of a thread that is closed already frees no write
   })
 
   it.each(cases)('%s, %s: beside a close that closes nothing (the same close again) a refused write stays refused', (_n, field, c) => {
-    for (const door of [true, false]) {
-      setNodeCloses(door)
-      const alone = outcome(base(c.thread), FIELDS[field]!)
-      if (!('refused' in alone) || alone.refused !== 'thread_closed') continue
-      const how = c.thread.closed!.how
-      expect(outcome(base(c.thread), { ...FIELDS[field]!, close: how }), `${c.name}: ${field} with close ${how}, door ${door}`).toEqual(alone)
-      // With close_why too: off, it means nothing; on, the call is read as one with no close.
-      expect(outcome(base(c.thread), { ...FIELDS[field]!, close: how, close_why: WHY }), `${c.name}: ${field} with close ${how} and close_why, door ${door}`).toEqual(alone)
-    }
+    const alone = outcome(base(c.thread), FIELDS[field]!)
+    if (!('refused' in alone) || alone.refused !== 'thread_closed') return
+    const how = c.thread.closed!.how
+    expect(outcome(base(c.thread), { ...FIELDS[field]!, close: how }), `${c.name}: ${field} with close ${how}`).toEqual(alone)
+    expect(outcome(base(c.thread), { ...FIELDS[field]!, close: how, close_why: WHY }), `${c.name}: ${field} with close ${how} and close_why`).toEqual(alone)
   })
 
-  it('what he closed takes no card field at all, with a close or without, the switch on or off', () => {
-    // Review round 2 (2026-12-17): with the switch off, close_why means nothing, yet a call that carried it was
-    // read as a real close and its words were written on a card he had closed.
-    for (const door of [true, false]) {
-      setNodeCloses(door)
-      for (const c of hard.filter((x) => x.kind === 'him')) {
-        const same = c.thread.closed!.how
-        for (const field of Object.keys(CARD_FIELDS).filter((k) => k !== 'latest')) {
-          const f = CARD_FIELDS[field]!
-          for (const patch of [f, { ...f, close: same }, { ...f, close: same, close_why: WHY }]) {
-            expect(outcome(base(c.thread), patch), `${c.name}, door ${door}: ${JSON.stringify(Object.keys(patch))}`).toEqual({ refused: 'thread_closed' })
-          }
+  it('what he closed takes no card field at all, with a close or without', () => {
+    for (const c of hard.filter((x) => x.kind === 'him')) {
+      const same = c.thread.closed!.how
+      for (const field of Object.keys(CARD_FIELDS).filter((k) => k !== 'latest')) {
+        const f = CARD_FIELDS[field]!
+        for (const patch of [f, { ...f, close: same }, { ...f, close: same, close_why: WHY }]) {
+          expect(outcome(base(c.thread), patch), `${c.name}: ${JSON.stringify(Object.keys(patch))}`).toEqual({ refused: 'thread_closed' })
         }
       }
     }
@@ -153,7 +139,6 @@ describe('class guard: a close of a thread that is closed already frees no write
   it('a TL;DR alone, or beside a finished close, is the closed card\'s own label: written, his close kept, nothing reopened or moved', () => {
     // The closed card's TL;DR goes on whoever closed it (thread-latest-write.ts closedLabelOnly); a finished close of
     // a thread closed already is read as no close at all, so the same TL;DR beside it is that label write too.
-    setNodeCloses(true)
     for (const c of hard.filter((x) => x.kind === 'him')) {
       for (const patch of [CARD_FIELDS.latest!, { ...CARD_FIELDS.latest!, close: c.thread.closed!.how, close_why: WHY }]) {
         const r = outcome(base(c.thread), patch)
@@ -164,49 +149,39 @@ describe('class guard: a close of a thread that is closed already frees no write
 
   it('a card he closed takes no card field beside a close of another kind either, his words quoted or not', () => {
     // A close of another kind is a real close: with his words quoted it would put the node's close in the place of his.
-    for (const door of [true, false]) {
-      setNodeCloses(door)
-      for (const c of hard.filter((x) => x.kind === 'him')) {
-        const other = c.thread.closed!.how === 'acked' ? 'dropped' as const : 'acked' as const
-        for (const field of Object.keys(CARD_FIELDS)) {
-          const f = CARD_FIELDS[field]!
-          for (const patch of [{ ...f, close: other }, { ...f, close: other, user_words: 'Where should the rosemary go?' }, { ...f, close: other, close_why: WHY }, { ...f, close: other, close_why: WHY, user_words: 'Where should the rosemary go?' }]) {
-            // A finished close (close_why, door on) of a thread closed already is read as no close: a TL;DR beside it is
-            // the closed card's own label, as alone (the case above), his close kept.
-            const label = door && field === 'latest' && 'close_why' in patch
-            const r = outcome(base(c.thread), patch)
-            if (label) expect(r, `${c.name}, door ${door}: ${JSON.stringify(Object.keys(patch))}`).toMatchObject({ wrote: true, thread: { latest: 'Potted and watered in.', closed: c.thread.closed } })
-            else expect(r, `${c.name}, door ${door}: ${JSON.stringify(Object.keys(patch))}`).toEqual({ refused: 'thread_closed' })
-          }
+    for (const c of hard.filter((x) => x.kind === 'him')) {
+      const other = c.thread.closed!.how === 'acked' ? 'dropped' as const : 'acked' as const
+      for (const field of Object.keys(CARD_FIELDS)) {
+        const f = CARD_FIELDS[field]!
+        for (const patch of [{ ...f, close: other }, { ...f, close: other, user_words: 'Where should the rosemary go?' }, { ...f, close: other, close_why: WHY }, { ...f, close: other, close_why: WHY, user_words: 'Where should the rosemary go?' }]) {
+          // Read as no close: a TL;DR beside it is the closed card's own label, as alone (the case above), his close kept.
+          const label = field === 'latest'
+          const r = outcome(base(c.thread), patch)
+          if (label) expect(r, `${c.name}: ${JSON.stringify(Object.keys(patch))}`).toMatchObject({ wrote: true, thread: { latest: 'Potted and watered in.', closed: c.thread.closed } })
+          else expect(r, `${c.name}: ${JSON.stringify(Object.keys(patch))}`).toEqual({ refused: 'thread_closed' })
         }
       }
     }
   })
 
   it.each(CLOSED.filter((c) => c.soft).map((c) => [c.name, c] as const))('%s: the finished close replaces a close nobody chose for it', (_n, c) => {
-    setNodeCloses(true)
     const r = outcome(base(c.thread), { close: 'acked', close_why: WHY })
     expect('thread' in r && r.thread.closed).toEqual({ how: 'acked', at: NOW, by, why: WHY, unread: [] })
     // Now it is the node's own close: the same call again changes nothing.
     const file = { ...base(c.thread), threads: [(r as { thread: model.OrgThread }).thread, base({}).threads[1]!] }
     expect(outcome(file, { close: 'acked', close_why: WHY })).toEqual({ thread: file.threads[0], wrote: false })
-    // With the switch off it is the close it was: held to his reaction as before.
-    setNodeCloses(false)
-    const off = outcome(base(c.thread), { close: 'dropped', close_why: WHY })
-    expect('refused' in off ? off.refused : 'thread' in off && off.thread.closed?.why).not.toBe(WHY)
   })
 
   it('a close with a reopen or a watch is refused as it is on any thread, so a close carries neither past his close', () => {
-    setNodeCloses(true)
     for (const c of CLOSED) {
       expect(outcome(base(c.thread), { reopen: true, close: 'acked', close_why: WHY }), c.name).toEqual({ refused: 'bad_input' })
       expect(outcome(base(c.thread), { watch: true, close: 'acked', close_why: WHY }), c.name).toEqual({ refused: 'bad_input' })
     }
   })
 
-  it('an empty close_why is refused on a closed thread as on an open one', () => {
-    setNodeCloses(true)
-    expect(outcome(base({}), { close: 'acked', close_why: '  ' })).toEqual({ refused: 'bad_input' })
-    for (const c of CLOSED) expect(outcome(base(c.thread), { close: 'acked', close_why: '  ' }), c.name).toEqual({ refused: 'bad_input' })
+  it('an empty close_why is no reason: his close stands, and an open thread closes with none', () => {
+    const open = outcome(base({}), { close: 'acked', close_why: '  ' })
+    expect('thread' in open && open.thread.closed).toEqual({ how: 'acked', at: NOW, by, unread: [] })
+    for (const c of hard) expect(outcome(base(c.thread), { close: 'dropped', close_why: '  ' }), c.name).toMatchObject({ thread: { closed: c.thread.closed } })
   })
 })

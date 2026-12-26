@@ -251,7 +251,6 @@ const NOT_GATE: Record<string, string> = {
   'src/core/org/thread-ack.ts > withAwaits': 'what holds a card he acknowledged, written on it for its line',
   'src/core/org/thread-ack.ts > dueAt': 'when the 10-minute rule places a card he acknowledged',
   'src/core/org/threads-store.ts > patchThread': 'the writer of his and the node\'s moves',
-  'src/core/org/threads-model.ts > refuseOwedKnownClose': 'refuses a node\'s close of a card he acknowledged that still owes him an answer: a write check, never what he sees',
   'src/core/org/thread-known.ts > resultOver': 'the fact that a result he acknowledged is over: its readers ask the rule over it (threadGroupWhy, threadStatus: read comes before done)',
   'src/core/org/thread-status5.ts > nodeStands': 'where the work stands when nothing waits on him: threadStatus asks what he has not read first',
   'web/src/components/org/OrgThreads.tsx > knownHere': 'the gate\'s shape; its one caller (ThreadCard) qualifies it by hasUnreadReply',

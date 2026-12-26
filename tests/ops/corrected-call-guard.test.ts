@@ -16,7 +16,6 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { CORRECTIONS, withCorrectedCall, type Correction } from '../../src/ops/thread-corrected-call.js'
-import { FINISHED_DOOR, HIS_DECISION_WORDS } from '../../src/core/org/thread-node-close.js'
 import { USER_KINDS } from '../../src/core/org/user-kind.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
@@ -32,9 +31,7 @@ interface Refusal { op: string; code: string; status: number; message: string; a
 const REFUSALS: Record<string, Refusal> = {
   user_kind: { op: 'thread_update', code: 'user_kind', status: 409, message: 'Not handed to the user: name which kind it is with user_kind (one of: spending (it costs money)) and user_kind_why.', args: { id: ID, state: 'needs', reply: 'Canes or netting for the peas?' } },
   readable: { op: 'thread_update', code: 'nothing_to_read', status: 409, message: `Thread ${ID} would stand answered with nothing for him to read.`, args: { id: ID, state: 'answered' } },
-  finished_door: { op: 'thread_update', code: 'not_reacted', status: 409, message: `Not closed: the user has not written to you since your last word in it (2026-12-10T09:00:05.000Z). ${FINISHED_DOOR}`, args: { id: ID, close: 'acked' } },
-  his_decision: { op: 'thread_update', code: 'not_reacted', status: 409, message: `Not closed: thread ${ID} ${HIS_DECISION_WORDS} (state needs). His answer, or his words asking to close it (user_words), settles it.`, args: { id: ID, close: 'dropped', close_why: 'The peas are sown.' } },
-  his_words: { op: 'thread_update', code: 'not_reacted', status: 409, message: 'Not closed: the user has not written to you since your last word in it (2026-12-10T09:00:05.000Z).', args: { id: ID, close: 'acked' } },
+  his_words: { op: 'thread_update', code: 'not_reacted', status: 409, message: `Not closed: thread ${ID} waits on his decision (state needs).`, args: { id: ID, close: 'acked' } },
   same_ask: { op: 'thread_update', code: 'same_ask', status: 409, message: 'Not handed to the user: the task "Pea rows" already asks him this.', args: { id: ID, state: 'needs', reply: 'Canes or netting for the peas?' } },
   last_message: { op: 'thread_split', code: 'last_message', status: 409, message: 'A thread keeps at least one message; this one is already its own thread.', args: { id: ID, message: 'tm-0c0c0c', merge_into: 'th-0d0d0d' } },
   watched: { op: 'thread_update', code: 'watched_by_user', status: 409, message: `Thread ${ID} is watched by the user: only he unwatches or closes it.`, args: { id: ID, close: 'acked', watch: false } },
@@ -46,7 +43,6 @@ const REAL: Record<string, unknown> = {
   user_kind_why: 'Buying forty canes costs money he has to approve.',
   options: [{ label: 'Canes', recommended: true }, { label: 'Netting' }],
   reply: 'The peas are sown in two rows; the netting is up.',
-  close_why: 'The canes are tied in.',
   user_words: 'close the pea thread now',
   same_ask_reason: 'This one is about the netting, not the canes.',
 }
@@ -185,17 +181,15 @@ describe('the call a thread refusal offers is never the refused call', () => {
     expect(said).toContain('Leave the ask to that task and keep this thread working.')
   })
 
-  it('the reported call: close and close_why refused through the reaction path is not sent back as it was', () => {
-    const r = REFUSALS.finished_door!
+  it('the reported call: close and close_why refused is not sent back as it was', () => {
+    const r = REFUSALS.his_words!
     const sent = { id: ID, close: 'acked', close_why: 'The canes are tied in.' }
     const said = saidFor(r, sent)
     for (const o of offeredIn(said)) expect(sameCall(r.op, sent, o), said).toBe(false)
-    // What is still offered adds his words; the door it already took is not named again.
     expect(offeredIn(said).map((o) => Object.keys(o.args).sort())).toEqual([['close', 'close_why', 'id', 'user_words']])
     const both = saidFor(r, { ...sent, user_words: 'close the pea thread now' })
     expect(both).not.toContain(GOES)
-    expect(both).not.toContain(FINISHED_DOOR)
-    expect(both).toContain('close_why, user_words')
+    expect(both).toContain('user_words')
   })
 
   it('the words are written in one place only', () => {

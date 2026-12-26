@@ -288,27 +288,6 @@ export function settleFile(file: ThreadsFile, opts: SettleOpts & { except?: Read
   return closed.length ? { file: { ...file, threads }, closed } : { file, closed };
 }
 
-/**
- * A node's own close (`close: acked`, a done line) of `t` is let through without his reaction when
- * the thread settles by this rule. Pure.
- */
-export function closeSettles(file: ThreadsFile, t: OrgThread, at: string): boolean {
-  return settleVerdict(t, file, { now: Date.parse(at) }).closes;
-}
-
-/**
- * A node's close of `t` that its check refused (not_reacted) while an open sub-card hangs under it,
- * with threads_branch_keeps_parent on: the refusal names that sub-card, the reason the settled rule
- * did not let the close through (review r27 M4). Any other error as it is. Pure.
- */
-export function namingOpenSubCards(file: Pick<ThreadsFile, 'threads'>, t: Pick<OrgThread, 'id'>, err: unknown): unknown {
-  if (!(err instanceof ThreadError) || err.code !== 'not_reacted' || !branchKeepsParentNow()) return err;
-  const open = openSubCards(file.threads, t.id);
-  if (!open.length) return err;
-  const named = open.map((id) => `${id} ${JSON.stringify(file.threads.find((x) => x.id === id)?.title ?? '')}`).join(', ');
-  return new ThreadError(err.code, err.status, `${err.message} Also, ${t.id} has an open sub-card under it (${named}): a card with open work under it never closes without his reaction while that work runs. Finish or close the sub-card first.`);
-}
-
 /** Closed by Walnut as settled (this rule, or the day clock of a done thread): his words may open it again. The one rule of who closed a thread: thread-closed-by.ts. */
 export { settledByWalnut } from './thread-closed-by.js';
 

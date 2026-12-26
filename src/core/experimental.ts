@@ -1039,7 +1039,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_node_closes_finished',
     name: 'Finished threads close without your click',
-    description: 'A node (Main, a lead, a task) may close a thread of its own that is finished or no longer valid without waiting for your Acknowledge, saying in one line why it is over. It goes to your Done group with that line, still readable with its result; what you had not read on it counts as handled, and is yours to read again if the thread is reopened. It is refused while the thread waits on your decision or holds a question of yours without its answer, and a node never closes another node\'s thread this way. An answer you asked for and should read stays in Needs you. Off: a node closes a thread only after you reacted to it, as before.',
+    description: 'A node (Main, a lead, a task) may close a thread of its own that is finished or no longer valid without waiting for your Acknowledge, saying in one line why it is over. It goes to your Done group with that line, still readable with its result; what you had not read on it counts as handled, and is yours to read again if the thread is reopened. It is refused while the thread waits on your decision or holds a question of yours without its answer, and a node never closes another node\'s thread this way. An answer you asked for and should read stays in Needs you. Off: nodes are not told to close them.',
     summary: 'A node closes its own finished thread with a one-line reason; it goes to Done without your click.',
     default: false,
     inThreadsSet: true,

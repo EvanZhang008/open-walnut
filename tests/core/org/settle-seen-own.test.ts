@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { numbered, readUpTo } from '../../helpers/numbered-threads.js'
 import { emptyThreads, fileMessage, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { drawDoneGroup } from '../../../src/core/org/thread-done-kind.js'
-import { closeSettles, doneDayFile, settleFile, settleVerdict } from '../../../src/core/org/thread-settle.js'
+import { doneDayFile, settleFile, settleVerdict } from '../../../src/core/org/thread-settle.js'
 
 const TASK = 'orchard-lead'
 const T0 = Date.parse('2026-12-13T08:00:00.000Z')
@@ -90,11 +90,4 @@ describe('only his words on or about this card read its answer', () => {
     expect(doneDayFile(readUpTo(f.file, { [f.id]: at(2) }), { now: T0 + 30 * 3600_000 }).closed).toEqual([f.id])
   })
 
-  it('a node\'s own close is let through only when the card settles by the same rule', () => {
-    const other = asked('other_card')
-    const t = other.file.threads.find((x) => x.id === other.id)!
-    expect(closeSettles(other.file, t, new Date(NOW).toISOString())).toBe(false)
-    const ok = asked('ok_on_card')
-    expect(closeSettles(ok.file, ok.file.threads[0], new Date(NOW).toISOString())).toBe(true)
-  })
 })

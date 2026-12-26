@@ -7,7 +7,7 @@
  *    says (Status5.unanswered); this file only names the message and the call that answers it
  *    (2026-12-26: a rule of its own over the old answer fields refused the close of a card whose status
  *    said nobody waits).
- *  - His decision waits: open, and in needs or with its choices (options), as the read's group reads
+ *  - His decision waits (off his list, a decision only he can make is never made): open, and in needs or with its choices (options), as the read's group reads
  *    it (thread-groups.ts: Needs you is state needs). A decision letter or Board choice waits on him
  *    only so (held-marks.ts holdsHeld: live and in needs); one that left needs, or ended, is its own
  *    conversation (held-thread-model.ts settleHeldThread), so a mark alone refuses nothing. A task
@@ -47,9 +47,6 @@ export const unansweredCount = (t: OwedThread & { status5?: Pick<Status5, 'unans
 /** A refusal the rule makes, as threads-model.ts throws it (a ThreadError). */
 export interface OwedRefusal { code: 'no_answer' | 'not_reacted'; status: 409; message: string }
 
-/** The words of the decision refusal the op's corrected call reads (ops/thread-corrected-call.ts CORRECTIONS). */
-export const HIS_DECISION_WORDS = 'waits on his decision';
-
 /** Every refusal the rule makes is at most this many bytes: the node reads each one. */
 export const OWED_REFUSAL_MAX_BYTES = 300;
 /** His words quoted in a refusal: at most this many characters, fewer when the bytes run out. */
@@ -88,25 +85,22 @@ export function decisionRefusal(t: DecisionThread, what: string): OwedRefusal | 
   const item = liveHeld(t, 'letter') || liveHeld(t, 'choice');
   // Where a plain reply leaves the decision (undecided.ts), only the reason it is void takes it off.
   const off = item ? '' : eachMessageRead() ? '; void? outdated=why, or close with close_why' : `; a decision no longer wanted: ${answerCall(t.id, '<what changed>')} first`;
-  return { code: 'not_reacted', status: 409, message: `Not ${what}: thread ${t.id} ${HIS_DECISION_WORDS} (${held}). His answer, or his words asking to close it (user_words), settles it${off}.` };
+  return { code: 'not_reacted', status: 409, message: `Not ${what}: thread ${t.id} waits on his decision (${held}). His answer, or his words asking to close it (user_words), settles it${off}.` };
 }
 
 /**
  * Why `what` ("closed") of thread `t` is refused for a question of his, or null: the first owed one
  * names its message, why it counts as unanswered and the call that answers it, in at most
- * OWED_REFUSAL_MAX_BYTES (his words quoted shorter when they take more bytes, CJK text). `only`: the
- * one kind a caller refuses. His words close it only without close_why (threads-model.ts updateThread:
- * a close with close_why never reads them), so the refusal says so: a node that retried with both
- * would be refused the same way again. Pure.
+ * OWED_REFUSAL_MAX_BYTES (his words quoted shorter when they take more bytes, CJK text). His words asking for the close close it. Pure.
  */
-export function questionRefusal(t: OwedThread & { id: string }, what: string, only?: OwedWhy): OwedRefusal | null {
-  const q = owedQuestions(t).find((x) => !only || x.why === only);
+export function questionRefusal(t: OwedThread & { id: string }, what: string): OwedRefusal | null {
+  const q = owedQuestions(t)[0];
   if (!q) return null;
   const why = q.why === 'holding' ? 'only your holding words' : 'none under it, nothing of yours since';
   // While several of his Requests wait, a thread_update answers none of them: the line that names it does (unnamed-answer.ts).
   const req = (unnamedAnswer(t as never)?.which.length ?? 0) > 1 ? requestOn(t.messages.find((m) => m.id === q.id) as Parameters<typeof requestOn>[0])?.req : undefined;
   const call = req === undefined ? answerCall(t.id) : `on your card line, ${nameIt({ req })}`;
-  const say = (n: number) => `Not ${what}: his message ${q.id} ${JSON.stringify(clip(q.text, n))} has no answer yet (${why}). Answer it: ${call}; or close on his words: user_words, no close_why.`;
+  const say = (n: number) => `Not ${what}: his message ${q.id} ${JSON.stringify(clip(q.text, n))} has no answer yet (${why}). Answer it: ${call}; or close on his words (user_words).`;
   let n = QUOTE_MAX;
   while (n > QUOTE_MIN && bytes(say(n)) > OWED_REFUSAL_MAX_BYTES) n -= 2;
   return { code: 'no_answer', status: 409, message: say(n) };
@@ -129,7 +123,7 @@ export function unreadRefusal(t: OwedThread & { id: string }, what: string, fres
   if (!ids.length) return null;
   if (fresh) return { code: 'no_answer', status: 409, message: `Not ${what}: the reply of this call answers what he asked, and closed he never sees it. Write it without the close and leave the card done until he acknowledges it.` };
   const more = ids.length > NAMED_MAX ? ` and ${ids.length - NAMED_MAX} more` : '';
-  return { code: 'no_answer', status: 409, message: `Not ${what}: he has not read your answer to what he asked (${ids.slice(0, NAMED_MAX).join(', ')}${more}). Off his list, he believes nobody answered. Leave the card done until he acknowledges it, or close on his words: user_words, no close_why.` };
+  return { code: 'no_answer', status: 409, message: `Not ${what}: he has not read your answer to what he asked (${ids.slice(0, NAMED_MAX).join(', ')}${more}). Off his list, he believes nobody answered. Leave the card done until he acknowledges it, or close on his words (user_words).` };
 }
 
 /** His decision, his questions, then the answers he has not read: what a close that needs no reaction of his is refused for (thread-node-close.ts). */

@@ -21,6 +21,7 @@ import { holderToldWords } from '../../../src/core/org/thread-holder-told.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { cardsWithWords, turnLines } from '../../../src/core/org/turn-words.js'
 import { closedWhy } from '../../../src/core/org/reply-card-decision.js'
@@ -45,7 +46,7 @@ const childThread = (more: Record<string, unknown> = {}) => threadOn(CHILD, more
 const threadOf = async (node: string, id: string) => (await readThreads(node)).threads.find((x) => x.id === id)!
 
 describe('a line for a thread another node holds', () => {
-  afterEach(() => { _forgetThreadHoldersForTesting() })
+  afterEach(() => { _forgetThreadHoldersForTesting(); setThreadsRequests(false) })
 
   it('the patch a state line makes: its state, words and TL;DR; none for a decision, merge or close', () => {
     expect(belowPatch({ thread: 'th-0a1d00000001', state: 'answered', summary: 'Pump runs; filter cleaned.', latest: 'Pond pump runs since the filter clean' } as CardTag))
@@ -170,6 +171,7 @@ describe('a line for a thread another node holds', () => {
   })
 
   it('a close the holder\'s store would refuse (no words of his anywhere) is refused, never written', async () => {
+    setThreadsRequests(true)
     const id = await childThread({ state: 'answered', reply: 'The pump runs again.' })
     const told: Array<{ kind: string }> = []
     await linesForBelow({ id: LEAD }, 'sid-lead', [{ thread: id, state: 'done', words: 'shut the pump card please' } as CardTag], (...rs) => told.push(...(rs as Array<{ kind: string }>)), { at: at(8) })

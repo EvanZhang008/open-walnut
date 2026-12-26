@@ -14,7 +14,6 @@
  * tests/ops/corrected-call-guard.test.ts walks every row with a call that already carries what the
  * row adds; a new row is refused there until it is walked too.
  */
-import { CLOSE_WHY_FIELD, FINISHED_DOOR, HIS_DECISION_WORDS } from '../core/org/thread-node-close.js'
 import { USER_KINDS } from '../core/org/user-kind.js'
 import { reworded } from './own-refusal.js'
 
@@ -60,17 +59,6 @@ export function callArgs(args: Record<string, unknown>, add: Record<string, unkn
 const KIND_FIX = { user_kind: `<one of ${USER_KINDS.join(', ')}>`, user_kind_why: '<one line: what in this question makes it that kind>' }
 const HIS_CLOSE_WORDS = '<his words asking to close it, quoted from his latest message>'
 
-/**
- * The reaction refusal ends with the finished close's door (thread-node-close.ts FINISHED_DOOR): a call
- * that already gave close_why is not sent there again. Such a close was held to his reaction all the
- * same: the finished close was not on for this write (the model reads a close with close_why as that
- * close whenever it is, threads-model.ts updateThread), so the words say that in the door's place.
- */
-function finishedDoorSaid(r: RefusedCall): string {
-  if (!carries(r.given, CLOSE_WHY_FIELD)) return r.msg
-  return `${r.msg.split(FINISHED_DOOR).join('').trim()} Your ${CLOSE_WHY_FIELD} was not read as a finished close on this write (thread_get {"id":"${String(r.given.id ?? '<id>')}"} shows where the thread stands).`
-}
-
 /** His watch refuses a place in Closed as it refuses a close (threads-store.ts patchThread): said, as the call names no close. */
 function watchedSaid(r: RefusedCall): string {
   return r.given.place === 'closed' && !r.given.close ? `${r.msg} A place in Closed is a close: it stays where it is until he stops watching it.` : r.msg
@@ -87,24 +75,6 @@ export const CORRECTIONS: readonly Correction[] = [
     name: 'readable',
     when: (r) => r.code === 'nothing_to_read',
     offers: [{ add: { reply: '<what he reads on the card: the result, readable on its own>' } }],
-  },
-  // A claim his words were read against offers no retry with user_words: the refusal says what closes it.
-  // threads_node_closes_finished: a finished thread's close needs no reaction of his, only its reason
-  // (core/org/thread-node-close.ts).
-  {
-    name: 'finished_door',
-    when: (r) => r.code === 'not_reacted' && !!r.given.close && r.msg.includes(FINISHED_DOOR),
-    offers: [
-      { add: { [CLOSE_WHY_FIELD]: '<one line: what finished it, or what changed>' }, then: ' if it is over' },
-      { add: { user_words: '<his words asking to close it>' } },
-    ],
-    said: finishedDoorSaid,
-  },
-  // A finished close refused while it waits on his decision offers his words without close_why, which would take the same refused path again.
-  {
-    name: 'his_decision',
-    when: (r) => r.code === 'not_reacted' && !!r.given.close && r.given[CLOSE_WHY_FIELD] !== undefined && r.msg.includes(HIS_DECISION_WORDS),
-    offers: [{ drop: [CLOSE_WHY_FIELD], add: { user_words: HIS_CLOSE_WORDS } }],
   },
   { name: 'his_words', when: (r) => r.code === 'not_reacted' && !!r.given.close, offers: [{ add: { user_words: HIS_CLOSE_WORDS } }] },
   {

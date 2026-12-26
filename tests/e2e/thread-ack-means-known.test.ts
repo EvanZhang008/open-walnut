@@ -266,9 +266,8 @@ describe('his Acknowledge means he knows', () => {
     expect((await nodePatch(id, { place: 'closed', place_why: 'done' })).status).toBe(409)
     await ack(id)
     pendingRiding(sid)?.markTold()
-    // His own place, a place without a why, or with a state: refused.
+    // His own place, or one with a state or a reply: refused.
     expect((await api('PATCH', `/tasks/${lead}/threads/${id}`, { place: 'closed', place_why: 'done' })).status).toBe(400)
-    expect((await nodePatch(id, { place: 'waiting' })).status).toBe(400)
     expect((await nodePatch(id, { place: 'waiting', place_why: 'x', state: 'pending' })).status).toBe(400)
     expect((await nodePatch(id, { place: 'waiting', place_why: 'x', reply: 'All good.' })).status).toBe(400)
     const r = await nodePatch(id, { close: 'acked' })

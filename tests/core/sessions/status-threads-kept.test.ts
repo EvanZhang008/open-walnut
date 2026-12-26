@@ -15,6 +15,8 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-threads-kept'))
 
+import { withRequests } from '../../../src/core/org/thread-requests-write.js'
+import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { asksThreads, listForQuestion, placesAskOnThread, planThreadWrites, readThreadLines, seenRefs, threadQuestionBlock, wroteSinceAnswer } from '../../../src/core/sessions/status-threads.js'
 import { readStatusReport } from '../../../src/core/session-hooks/builtins.js'
@@ -26,7 +28,7 @@ import { orgStartMessage } from '../../../src/core/org/org-autostart.js'
 import { STATUS_QUESTION } from '../../../src/lib/internal-lines.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 10, 22, 20, min)).toISOString()
-afterEach(() => { setThreadsKept(false); setBriefOff(false) })
+afterEach(() => { setThreadsKept(false); setBriefOff(false); setThreadsRequests(false) })
 
 /** Run the planned writes the way threads-store.ts writeOwnThreads does: each in turn, a refused one left out. */
 function apply(file: ThreadsFile, plan: ReturnType<typeof planThreadWrites>, when: string): ThreadsFile {
@@ -205,6 +207,9 @@ describe('the writes, under the model\'s own checks', () => {
     const id = f.threads[0].id
     f = setAnswers(f, new Map([[f.threads[0].messages[0].id, { text: 'Two metres keeps the deer out.', at: at(1) }]])).file
     f = updateThread(f, id, { state: 'answered', reply: 'Two metres keeps the deer out.' }, 'task:lead-1', at(1)).file
+    // As the store keeps it: his question numbered, its answer a reply of its own.
+    setThreadsRequests(true)
+    f = withRequests(emptyThreads('lead-1'), f, { node: 'lead-1', at: at(1), marks: { thread: 0, req: 0 }, by: 'task:lead-1' }).file
     const out = apply(f, planThreadWrites(f, [{ id, title: 'x', state: 'done', progress: 'Two metres.' }], [], { seen: [{ id }] }), at(2))
     const t = out.threads.find((x) => x.id === id)!
     expect(t.closed).toBeUndefined()

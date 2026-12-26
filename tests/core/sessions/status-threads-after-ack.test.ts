@@ -270,11 +270,6 @@ describe('the node closes what he acknowledged (2026-11-23, refused not_reacted 
     }
   })
 
-  it('news since his Acknowledge still needs his reaction before the node closes it', () => {
-    const [, legacy] = acknowledged()
-    const told = updateThread(legacy.f, legacy.id, { reply: 'The rollout failed in one oven; the oven task rolled it back.' }, NODE, at(30)).file
-    expect(() => updateThread(told, legacy.id, { close: 'acked' }, NODE, at(40))).toThrow(/Not closed/)
-  })
 })
 
 describe('the node places what a line brought back (2026-11-23, place refused on such cards)', () => {

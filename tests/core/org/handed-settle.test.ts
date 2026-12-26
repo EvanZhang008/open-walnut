@@ -254,12 +254,12 @@ describe('one rule for every reader, on a card with no hand-off row (review roun
   const code = (f: () => unknown) => { try { f(); return null } catch (e) { return (e as { code?: string }).code ?? 'error' } }
   const BY = `task:${NODE}` as const
 
-  it('the close check: the node may close the card whose holding words were replaced; one still owed is refused', () => {
+  it('the close check: the node may close the card whose holding words were replaced', () => {
     expect(heldOpen(one(replaced()), one(replaced()).messages[0]!)).toBe(false)
     expect(code(() => updateThread(replaced(), 'th-0f0001', { close: 'dropped' }, BY, '2026-12-05T13:00:00.000Z'))).not.toBe('no_answer')
     expect(code(() => updateThread(replaced(), 'th-0f0001', { close: 'dropped' }, BY, '2026-12-05T13:00:00.000Z'))).not.toBe('bad_input')
-    // Its later answer stands for both questions on the card, so it is refused only for what he has not reacted to.
-    expect(code(() => updateThread(owed(), 'th-0f0001', { close: 'dropped' }, BY, '2026-12-05T13:00:00.000Z'))).toBe('not_reacted')
+    // Its later answer stands for both questions on the card.
+    expect(code(() => updateThread(owed(), 'th-0f0001', { close: 'dropped' }, BY, '2026-12-05T13:00:00.000Z'))).toBeNull()
   })
 
   it('the summary fill: new words of the node no longer fill replaced holding words; still-owed ones they fill', () => {

@@ -89,7 +89,8 @@ export function reportOfChange(raw: unknown, by: StatusLineBy, byName: string | 
   // The one field for "over, and why" (org/thread-node-close.ts), on a report that asks nothing: a question asked now ends the one before it.
   if (c.close_why !== undefined && c.state === 'needs') throw new ReportChangeError('report.close_why ends the question the report before asked: it goes with working or waiting. A new question replaces the old one by itself.');
   const closeWhy = c.close_why === undefined ? undefined : closeWhyOf(c.close_why);
-  if (typeof closeWhy === 'object') throw new ReportChangeError(closeWhy.message);
+  // It ends a question he has not answered: with no reason he would only see it gone.
+  if (closeWhy === '') throw new ReportChangeError('report.close_why is empty: say in one line why the question is over.');
   // Needs you always carries a concrete ask (2026-10-31, the user: "u need to show what are actually waiting").
   if (c.state === 'needs' && (!ask || ask.length < 3)) throw new ReportChangeError('report.state needs takes the concrete ask: what the user must decide or do');
   if (c.state === 'waiting' && !waitingOn) throw new ReportChangeError('report.state waiting takes waiting_on: on whom or what it waits');
