@@ -226,6 +226,9 @@ export function noteRecipientName(n: Pick<UsageNote, 'recipient' | 'recipientTit
 }
 
 export function noteStatus(n: Pick<UsageNote, 'state' | 'dueAt' | 'tries' | 'detail'>, now: number): { tone: NoticeTone; text: string } {
+  // Its task never read it: whoever hears that alarm now has it in a note of their own, or a task holds it.
+  if (n.state === 'sent' && / handed to /.test(n.detail ?? '')) return { tone: 'ok', text: 'Passed on' };
+  if (n.state === 'sent' && / filed as /.test(n.detail ?? '')) return { tone: 'ok', text: 'Filed as a task' };
   if (n.state === 'sent') return { tone: 'ok', text: 'Sent' };
   if (n.state === 'pending') return { tone: 'live', text: `Next ${pointInTime(n.dueAt, { now })}` };
   const tries = `${n.tries} ${n.tries === 1 ? 'try' : 'tries'}`;

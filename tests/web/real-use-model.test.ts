@@ -214,6 +214,9 @@ describe('notes', () => {
   it('says sent, when the next goes, or why it was not delivered', () => {
     const due = new Date(2026, 10, 21, 17, 0).getTime()
     expect(noteStatus({ state: 'sent', dueAt: due, tries: 1 }, NOW)).toEqual({ tone: 'ok', text: 'Sent' })
+    expect(noteStatus({ state: 'sent', dueAt: due, tries: 1, detail: 'told "Walnut VP"' }, NOW).text).toBe('Sent')
+    expect(noteStatus({ state: 'sent', dueAt: due, tries: 1, detail: '"X" is complete: handed to t2' }, NOW).text).toBe('Passed on')
+    expect(noteStatus({ state: 'sent', dueAt: due, tries: 6, detail: '"X" has no session to tell: filed as t3' }, NOW).text).toBe('Filed as a task')
     expect(noteStatus({ state: 'pending', dueAt: due, tries: 0 }, NOW)).toEqual({ tone: 'live', text: `Next ${pointInTime(due, { now: NOW })}` })
     expect(noteStatus({ state: 'failed', dueAt: due, tries: 6, detail: '"Fix it" has no session to tell' }, NOW))
       .toEqual({ tone: 'error', text: 'Not delivered after 6 tries: "Fix it" has no session to tell' })

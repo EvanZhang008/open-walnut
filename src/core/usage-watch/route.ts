@@ -9,9 +9,10 @@
  * Delivery: one note row per recipient and day sequence, written before it is sent. The first
  * of a day goes at once; later alarms that day join the next row, sent 4 hours after the one
  * before. A row is marked sent only after the session took it; a failed send is tried again
- * every 10 minutes, 6 times; rows survive a restart, and a resend uses the row's id, so a row
- * is never delivered twice. A row waits up to 4 hours, so its recipient is read again as it is sent:
- * one that completed or was deleted meanwhile hands its items to who hears them now (handOn).
+ * every 10 minutes, 6 times, then its note is filed as a task; rows survive a restart, and a resend
+ * uses the row's id, so a row is never delivered twice. A row waits up to 4 hours, so its recipient is
+ * read again as it is sent: one that completed or was deleted meanwhile hands its items to who hears
+ * them now (handOn).
  */
 import { randomUUID } from 'node:crypto'
 import { log } from '../../logging/index.js'
@@ -188,6 +189,14 @@ async function sendRow(listed: SendRow, deps: RouteDeps, now: number): Promise<b
       r = { ok: false, detail: err instanceof Error ? err.message : String(err) }
     }
     const tries = row.tries + 1
+    // An open recipient nobody can reach (it has no session) hears nothing for an hour: the note is kept as a task.
+    if (!r.ok && tries >= MAX_TRIES) {
+      try {
+        r = { ok: true, detail: `${r.detail}: filed as ${await fileNote(row.items, deps)}` }
+      } catch (err) {
+        r = { ok: false, detail: `${r.detail}; not filed: ${err instanceof Error ? err.message : String(err)}` }
+      }
+    }
     const state: SendRow['state'] = r.ok ? 'sent' : tries >= MAX_TRIES ? 'failed' : 'pending'
     const dueAt = r.ok || state === 'failed' ? row.dueAt : now + RETRY_MS
     Object.assign(listed, { tries, state, dueAt, detail: r.detail.slice(0, 300), ...(r.ok ? { sentAt: now } : {}) })
@@ -204,8 +213,7 @@ async function sendRow(listed: SendRow, deps: RouteDeps, now: number): Promise<b
 
 /**
  * A row whose recipient completed, or was deleted, while it waited: each item joins the next note of
- * whoever hears that alarm now (hearerOf). What nobody hears is filed as a task, since its alarm was
- * taken when it rang and Walnut Health sends it no second time.
+ * whoever hears that alarm now (hearerOf). What nobody hears is filed as a task (fileNote).
  */
 async function handOn(row: SendRow, was: { title: string } | null, deps: RouteDeps, now: number): Promise<{ ok: boolean; detail: string }> {
   const why = was ? `"${was.title}" is complete` : 'its task is gone'
@@ -219,9 +227,18 @@ async function handOn(row: SendRow, was: { title: string } | null, deps: RouteDe
     if (!readRow(enqueue(next.recipient, next.item, now).id)?.items.some((i) => i.key === next.item.key)) return { ok: false, detail: `${why}, and the note for ${next.recipient} could not be kept` }
     to.add(next.recipient)
   }
-  const [first] = unheard
-  if (first) to.add(await deps.fileTask({ alarmId: first.key.slice(0, first.key.lastIndexOf('@')), title: `Real use: ${first.title}: ${first.name}`, brief: noteText(unheard) }))
-  return { ok: true, detail: `${why}: handed to ${[...to].join(', ')}` }
+  const went = to.size ? [`handed to ${[...to].join(', ')}`] : []
+  if (unheard.length) went.push(`filed as ${await fileNote(unheard, deps)}`)
+  return { ok: true, detail: `${why}: ${went.join(', ')}` }
+}
+
+/**
+ * Files a note nobody can be told as a task that runs nothing; its id. Its alarms were taken when they
+ * rang and Walnut Health sends an episode no second time.
+ */
+function fileNote(items: readonly NoteItem[], deps: RouteDeps): Promise<string> {
+  const first = items[0]!
+  return deps.fileTask({ alarmId: first.key.slice(0, first.key.lastIndexOf('@')), title: `Real use: ${first.title}: ${first.name}`, brief: filedText(items) })
 }
 
 /** Sends every row that is due (each minute). */
@@ -238,13 +255,28 @@ export function recentNotes(limit = 50): Array<Omit<SendRow, 'items'> & { items:
     .map((r) => ({ ...r, items: r.items.length, titles: r.items.map((i) => `${i.title}: ${i.name}`) }))
 }
 
+/** What rang, one line each, under a line that counts them. */
+function rangLines(items: readonly NoteItem[]): string[] {
+  return [
+    items.length === 1 ? 'Real use: an alarm rang.' : `Real use: ${items.length} alarms rang.`,
+    ...items.map((i) => `- ${i.title}: ${i.name}. ${i.line} (${i.at ? new Date(i.at).toISOString().slice(11, 16) : ''} UTC)`),
+  ]
+}
+
+/** A filed note's text (fileNote): its reader is whoever opens the task, not the one it was meant for. */
+export function filedText(items: readonly NoteItem[]): string {
+  const out = rangLines(items)
+  for (const i of items) out.push(i.ownerTask ? `"${i.ownerTitle ?? i.ownerTask}" (${i.ownerTask}) shipped ${i.target} and watches it.` : `No armed watch names ${i.target}.`)
+  out.push('It is filed here because nobody could be told. Next: fix it here, or hand it to the task that owns that code. Numbers: Settings › Diagnostics › Real Use.')
+  return [...new Set(out)].join('\n')
+}
+
 /** The note's text: what rang with its numbers, why this reader hears it, and what to do. */
 export function noteText(items: readonly NoteItem[]): string {
   const owned = items.filter((i) => i.ownerTask && !i.ownerComplete)
   const handed = items.filter((i) => i.ownerTask && i.ownerComplete)
   const loose = items.filter((i) => !i.ownerTask)
-  const out: string[] = [items.length === 1 ? 'Real use: an alarm rang.' : `Real use: ${items.length} alarms rang.`]
-  for (const i of items) out.push(`- ${i.title}: ${i.name}. ${i.line} (${i.at ? new Date(i.at).toISOString().slice(11, 16) : ''} UTC)`)
+  const out = rangLines(items)
   if (owned.length) {
     out.push(`You hear it because your watch names ${[...new Set(owned.map((i) => i.target))].join(', ')} (usage_watch ${[...new Set(owned.map((i) => i.watch))].join(', ')}).`)
     out.push('Next: fix it (make the answer fit, the call succeed or the page work), then reply with what you changed. Numbers: Settings › Diagnostics › Real Use, or usage_watch {"action":"report","target":"<target>"}.')

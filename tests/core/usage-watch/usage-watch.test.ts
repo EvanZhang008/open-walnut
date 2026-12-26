@@ -546,6 +546,10 @@ describe('where an alarm goes', () => {
       expect(after).toEqual([])
       expect(filed).toHaveLength(1)
       expect(filed[0]).toMatchObject({ alarmId: 'usage.errors{op=y}', title: 'Real use: A tool keeps failing: y', brief: expect.stringContaining('A tool keeps failing: y') })
+      // Whoever opens it is no lead and hears no later note.
+      expect(_sendsForTesting().at(-1)).toMatchObject({ state: 'sent', detail: expect.stringMatching(/: filed as filed-1$/) })
+      expect(filed[0]!.brief).toContain('nobody could be told')
+      expect(filed[0]!.brief).not.toMatch(/comes to you|You hear it|at most one note/)
     })
 
     it('the task a watch names completed, the one that shipped still open: that one hears it', async () => {
@@ -624,14 +628,25 @@ describe('where an alarm goes', () => {
     expect(new Set(sent.map((s) => s.rowId)).size).toBe(2)
   })
 
-  it('a failed send is tried again every 10 minutes, at most 6 times', async () => {
-    const fail = { n: 10 }
-    const { deps, clock } = fakeDeps({ tasks: { vp: { title: 'Walnut VP' } }, fail })
-    const r = await routeUsageAlarm(cutAlarm(), deps)
-    expect(r).toMatchObject({ handled: true, delivered: false })
+  it('a failed send is tried again every 10 minutes, 6 times; then its note is filed as a task, once', async () => {
+    putWatch(newWatch({ taskId: 'own', targets: ['op:thread_update'], checks: {}, who: 'this task', shipAt: T0 - H, checkAt: T0 + 20 * H, createdAt: T0 - H }))
+    const { deps, sent, clock, filed } = fakeDeps({ tasks: { own: { title: 'Threads: card summary' } }, fail: { n: 99 } })
+    expect(await routeUsageAlarm(cutAlarm(), deps)).toMatchObject({ handled: true, delivered: false })
+    for (let i = 0; i < 8; i++) {
+      expect(filed).toHaveLength(i < 5 ? 0 : 1)
+      clock.now += 10 * 60_000
+      await sendDueNotes(deps)
+    }
+    expect(sent).toEqual([])
+    expect(filed[0]!.brief).toContain('"Threads: card summary" (own) shipped op:thread_update and watches it')
+    expect(_sendsForTesting()).toMatchObject([{ state: 'sent', tries: 6, detail: 'no session: filed as filed-1' }])
+  })
+
+  it('a note that could not be filed either reads as failed', async () => {
+    const { deps, clock } = fakeDeps({ tasks: { vp: { title: 'Walnut VP' } }, fail: { n: 99 }, fileTask: async () => { throw new Error('disk full') } })
+    await routeUsageAlarm(cutAlarm(), deps)
     for (let i = 0; i < 8; i++) { clock.now += 10 * 60_000; await sendDueNotes(deps) }
-    const [row] = _sendsForTesting()
-    expect(row).toMatchObject({ state: 'failed', tries: 6 })
+    expect(_sendsForTesting()).toMatchObject([{ state: 'failed', tries: 6, detail: 'no session; not filed: disk full' }])
   })
 
   it('a send in flight is not sent twice, and an alarm meanwhile goes in a later note, never lost', async () => {
