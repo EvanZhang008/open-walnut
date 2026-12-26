@@ -36,26 +36,37 @@ const LONG = Array.from({ length: 14 }, (_, i) => `\n\nPot ${i + 1} stands on sh
 const FIRST = 'Keep the two blue ones', NEXT = 'and the red one too, it is still whole'
 const SIZES = [[1568, 995], [390, 844]] as const, PAUSES = [0, 3500] as const
 type View = 'list' | 'time' | 'conversation'
+/** What a card holds: a question that waits, an answer he has read, or two questions it keeps open while its agent is at work. */
+type Kind = 'ask' | 'read' | 'two'
 /** Each box he can write in on a thread, by the card it is on and how he comes to it. */
-const BOXES: Array<{ name: string; card: 'ask' | 'read'; view: View; open: (it: Locator) => Promise<Locator> }> = [
+const BOXES: Array<{ name: string; card: Kind; view: View; open: (it: Locator) => Promise<Locator>; /** What may move from his Enter to his next word, by its words. A sentence from a Request's Reply is its message, so the key of its last row goes under it; one from a card's end comes in over the field, as in a chat, and an unread answer stays in sight (request-reply-in-place.spec.ts measures that one). */ moves?: RegExp }> = [
   ...(['list', 'time', 'conversation'] as const).flatMap((view) => [
     { name: `a decision's own answer, ${view}`, card: 'ask' as const, view, open: endOf },
-    { name: `a Request's Reply, ${view}`, card: 'read' as const, view, open: replyIn },
+    { name: `a Request's Reply, ${view}`, card: 'read' as const, view, open: replyIn, moves: / Reply: \d/ },
   ]),
   ...(['list', 'time'] as const).flatMap((view) => [
-    { name: `the end of a card, ${view}`, card: 'read' as const, view, open: endOf },
+    { name: `the end of a card, ${view}`, card: 'read' as const, view, open: endOf, moves: /./ },
+    { name: `his answer to the older of two open questions, ${view}`, card: 'two' as const, view, open: olderIn },
   ]),
 ]
 async function replyIn(it: Locator, key = it.getByTestId('org-thread-box-reply').first()): Promise<Locator> { await key.click(); const f = it.getByTestId('org-thread-box-reply-field').locator('textarea').first(); await expect(f).toBeFocused(); return f }
 /** The last field of a card: the end of one that asks nothing, a question's own answer under its options. */
 async function endOf(it: Locator): Promise<Locator> { const f = it.locator('textarea').last(); await f.click(); return f }
+async function olderIn(it: Locator): Promise<Locator> { const f = it.getByTestId('org-thread-kept-answer').locator('textarea'); await f.click(); return f }
 const idOf = (box: number, size: number, pause: number, way: Way) => `th-0000a1${size}${pause ? 1 : 0}${box.toString(16).padStart(2, '0')}${WAYS.indexOf(way)}`
-const threadOf = (id: string, card: 'ask' | 'read', more = '') => {
+const threadOf = (id: string, card: Kind, more = '') => {
+  if (card === 'two') return twoOf(id)
   const words = card === 'ask' ? `Five are cracked, two are blue and whole.${more}` : 'The old pots are in the shed.', ask = 'May I throw away the old pots?'
   const r = { name: 'A1', id: `rp-${id.slice(3)}1`, at: at(10), filedAt: at(10), placed: true, text: words, ...(card === 'ask' ? { kind: 'ask', from: 'ask', ask, options: ['Yes', 'No'], askId: `ask-${id}` } : { kind: 'answer', from: 'answer' }) }
   return { id, title: `Old pots ${id.slice(-5)} ${STAMP}`, titled: true, createdAt: at(30), updatedAt: at(10), latest: 'The old pots', state: card === 'ask' ? 'needs' : 'answered',
     ...(card === 'ask' ? { ask, askId: `ask-${id}`, needsAt: at(10), reply: words, replyAt: at(10), options: ['Yes', 'No'].map((label, i) => ({ id: `o${i + 1}`, label })), user_kind: 'user_own', user_kind_why: 'Only the user knows which pots stay' } : {}),
     messages: [{ id: `tm-${id.slice(3)}1`, at: at(20), text: 'what about the old pots', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [r] }] }
+}
+/** Two questions of his, each met by one of the agent's, both open still; the older has its choices and its field in its Request. */
+const twoOf = (id: string) => {
+  const asked = (n: number, text: string, ask: string, options: string[]) => ({ id: `tm-${id.slice(3)}${n}`, at: at(30 - n), text, via: 'chat', req: n, round: 'A', readsNothing: true,
+    replies: [{ name: `A${n}`, id: `rp-${id.slice(3)}${n}`, at: at(20 - n), filedAt: at(20 - n), placed: true, kind: 'ask', from: 'ask', text: `About it: ${ask}`, ask, options, askId: `ask-${id}${n}`, keptOpen: at(8) }] })
+  return { id, title: `Old pots ${id.slice(-5)} ${STAMP}`, titled: true, createdAt: at(40), updatedAt: at(8), latest: 'The old pots', state: 'working', messages: [asked(1, 'which shelf is for the blue ones', 'The top shelf or the low one?', ['Top', 'Low']), asked(2, 'and the cracked ones', 'May I throw away the cracked ones?', ['Yes', 'No'])] }
 }
 /** Each walk has a list of its own: a long one draws its first items only. */
 const leads = new Map<string, string>()
@@ -114,8 +125,10 @@ for (const [s, [w, h]] of SIZES.entries()) for (const pause of PAUSES) for (cons
     await it.scrollIntoViewIfNeeded()
     const field = await box.open(it)
     await field.pressSequentially(FIRST)
+    await readsPlaces(page, `.main-page-session-column [data-thread-id="${id}"]`)
     await page.keyboard.press('Enter')
-    try { await typesOn(page, pause, box.name, way, `[data-thread-id="${id}"]`) } catch (e) { expect.soft(String((e as Error).message).slice(0, 500), box.name).toBe('') }
+    const stands = async () => expect.soft((await moved(page)).filter((m) => !box.moves?.test(m)), `${box.name}: moved before his next word`).toEqual([])
+    try { await typesOn(page, pause, box.name, way, `[data-thread-id="${id}"]`, stands) } catch (e) { expect.soft(String((e as Error).message).slice(0, 500), box.name).toBe('') }
     if (process.env.MY_OUT) await page.screenshot({ path: `${process.env.MY_OUT}/${w}-${pause}-${way.replace(' ', '-')}-${i}.png` })
     await page.keyboard.press('ControlOrMeta+a')
     await page.keyboard.press('Backspace')

@@ -377,9 +377,10 @@ for (const width of WIDTHS) for (const k of CARDS) {
 
 /** The switches of his page the walks above leave out. */
 const HIS = ['threads_request_response', 'threads_ack_every_card', 'threads_fold_by_state', 'threads_time_view']
-type Filed = { state?: string; messages: Array<{ id: string; text: string; readAt?: string; answer?: { readAt?: string }; replies?: Array<{ acted?: unknown }> }> }
+type Filed = { state?: string; messages: Array<{ id: string; text: string; readAt?: string; answer?: { readAt?: string }; replies?: Array<{ kind?: string; acted?: unknown }> }> }
 const filed = async (request: APIRequestContext, node: string, id: string) => (await stored(request, node, id)) as unknown as Filed
-const isRead = (t: Filed, id: string) => { const m = t.messages.find((x) => x.id === id)!; return !!m.readAt || !!m.answer?.readAt || !!m.replies?.some((r) => r.acted) }
+/** His pick on a question filed under a message reads that question, never the answer beside it. */
+const isRead = (t: Filed, id: string) => { const m = t.messages.find((x) => x.id === id)!; return !!m.readAt || !!m.answer?.readAt || !!m.replies?.some((r) => r.acted && r.kind !== 'ask') }
 const boxAck = (c: Locator, id: string) => c.locator(`[data-testid="org-thread-entry"][data-ack-id="${id}"]`).getByTestId('org-thread-entry-ack')
 const head = (c: Locator) => c.locator('[data-testid="org-thread-state"]').first()
 
