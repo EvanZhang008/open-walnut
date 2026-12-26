@@ -9,7 +9,6 @@
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { sameEnd } from '../../../../src/core/org/one-reply';
 import { replyBox, requestsOf, type RequestThread, type ThreadReply } from '../../../../src/core/org/thread-requests';
-import { keptSwitchesKey } from '../../../../src/core/org/thread-kept';
 import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
 import { saysSummary, STATUS5_WORDS, type MessageStatus5, type Status5, type Status5Thread } from '../../../../src/core/org/thread-status5';
 import { replyStatusOf } from './conversation-status';
@@ -41,29 +40,24 @@ export interface Each {
 export const eachWord = (s: MessageStatus5, ended?: Ended, replied = false): string =>
   (s !== 'acknowledged' ? STATUS5_WORDS[s] : ended ? endedWord(ended) : replied ? REPLIED_WORD : STATUS5_WORDS[s]);
 
+interface Held { holders: readonly Holds[]; readAs: ReadonlyMap<ThreadReply, ThreadReply> }
+const AS_STORED: Held['readAs'] = new Map();
 /**
  * What keeps the thread's replies: each message of his and the first post, with those its stored words read as where it has
- * no number yet. `readAs`: each as the server judges it (thread-requests.ts requestsOf), where that is not as it is stored.
+ * no number yet. `readAs`: each as the server judges it (thread-requests.ts requestsOf), where that is not as it is stored;
+ * read only on a thread with a reply from before ids or numbers, for any other goes by its id.
  */
-function heldNow(t: OrgThread): Held {
+function heldBy(t: OrgThread): Held {
+  const kept: Holds[] = [...(t.messages as readonly Holds[]), ...(t.opener ? [{ ...(t.opener as object), id: POST } as Holds] : [])];
+  if (kept.every((m) => m.req !== undefined && !m.replies?.some((r) => !r.id))) return { holders: kept, readAs: AS_STORED };
   const views = requestsOf(t as unknown as RequestThread), readAs = new Map<ThreadReply, ThreadReply>();
-  const holders = [...(t.messages as readonly Holds[]), ...(t.opener ? [{ ...(t.opener as object), id: POST } as Holds] : [])].map((m): Holds => {
+  const holders = kept.map((m): Holds => {
     const v = views.find((x) => (m.id === POST ? !x.messageIds.length : x.messageIds.includes(m.id)));
     if (m.req === undefined && !m.replies?.length && v?.derived && (m.id === POST || v.messageIds[v.messageIds.length - 1] === m.id)) return { ...m, replies: v.replies };
     for (const r of m.replies ?? []) { const as = v?.replies.find((x) => x.name === r.name && x.at === r.at); if (as && as !== r) readAs.set(r, as); }
     return m;
   });
   return { holders, readAs };
-}
-interface Held { holders: readonly Holds[]; readAs: ReadonlyMap<ThreadReply, ThreadReply> }
-/** Kept per thread as drawn, under the same switches: each Response of a card asks it. */
-const HELD = new WeakMap<object, { switches: string; held: Held }>();
-function heldBy(t: OrgThread): Held {
-  const switches = keptSwitchesKey(), was = HELD.get(t);
-  if (was?.switches === switches) return was.held;
-  const held = heldNow(t);
-  HELD.set(t, { switches, held });
-  return held;
 }
 
 /** The piece `p` of box `b` (its own words, or one beside them) as the thread's replies have it. */

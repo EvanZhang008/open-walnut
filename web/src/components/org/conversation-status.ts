@@ -388,11 +388,11 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   if (b.readKey ?? (b.ack || b.unread)) return { status: 'read' };
   if (!b.key) return null;
   // Whether he is through with his message is the server's one word (thread-status5.ts coveredIn): he acted on what was said
-  // under it, or on the answer elsewhere that covers it. One covered by an answer he has not read is not over; one met by a
-  // question is: that question's own box asks him. One he just sent has no word yet; on a finished thread the word is the
+  // under it, or on the answer elsewhere that covers it. One covered by an answer he has not read is not over, and one whose
+  // decision stands is asked by that decision's box. One he just sent has no word yet; on a finished thread the word is the
   // thread's, so one nobody has said anything to still waits there.
   const unsaid = t.status5.thread === 'done' && b.kind === 'waiting' && b.waits !== false;
-  const over = his && !b.live && !unsaid && !!b.messages?.length && b.messages.every((m) => t.status5.boxes?.[m.id] === 'acknowledged');
+  const over = his && !b.live && !unsaid && !!b.messages?.length && !from.some((x) => x.stands) && b.messages.every((m) => t.status5.boxes?.[m.id] === 'acknowledged');
   if (over) return { status: 'acknowledged' };
   // The server says nobody answered it (Status5.unanswered; a box's own word goes first: a snoozed one has both).
   const nobody = his && !t.closed && !!b.messages?.some((m) => !t.status5.boxes?.[m.id] && t.status5.unanswered?.includes(m.id));

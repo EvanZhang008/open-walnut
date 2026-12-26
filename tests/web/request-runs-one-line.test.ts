@@ -204,7 +204,9 @@ it('a Request with nothing left for him but its open decision folds as any other
     delete t.status5
     t.status5 = status5Of(t as never, NOW)
     await draw(t)
-    expect(lines(), String(before.length)).toEqual(['Requests 1 to 3Acknowledged'])
+    // Answered with the question alone, it says nothing of itself: he pressed nothing on it, and it has its reply.
+    expect(lines(), String(before.length)).toEqual([`Requests 1 to ${before.length ? 3 : 2}Acknowledged`])
+    if (!before.length) { expect(card(3).hasAttribute('data-folded')).toBe(true); expect(card(3).textContent).not.toMatch(/Acknowledged|No reply|Needs you/) }
     const decision = host.querySelector('.is-decision')!
     expect(decision.textContent).toContain(ASK)
     expect(host.querySelector('.org-thread-head')!.textContent! + decision.textContent, 'said once at least, where he decides').toContain('Needs you')

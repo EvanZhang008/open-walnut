@@ -10,6 +10,7 @@
  */
 import { Fragment, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
+import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { EmptyState } from '@/components/common/EmptyState';
 import { DisclosureButton } from '@/components/controls/Disclosure';
@@ -21,6 +22,7 @@ import { LiveRoom, LiveWhen } from './card-live-words';
 import { ENTRY_ROWS } from './leave-motion-names';
 import { MESSAGE_KEYS } from './message-keys';
 import { EachResponse } from './EachResponse';
+import { asksNow } from './decision-ended';
 import { eachOf, eachWord, type Each } from './request-each';
 import { RunFold, requestLine, runName, useLine, type Did } from './request-folds';
 import type { RequestHead } from './request-runs';
@@ -129,7 +131,7 @@ export function RequestRow({ rests, done, ...card }: RequestRowProps) {
   const last = run[run.length - 1]!.b;
   // Folded, it says what it says whole: a question nobody answered, never "Acknowledged" over it. One he put aside says until when.
   const parts = run.map(({ b }) => piecesOf(t, b));
-  const says = waitsIn(inTime(run, parts)) && !parts.some((ps) => ps.some((x) => x.each.status === 'wait')) ? NO_REPLY : status ?? (last.kind === 'waiting' && last.waits !== false ? NO_REPLY : null);
+  const says = waitsIn(inTime(run, parts)) && !parts.some((ps) => ps.some((x) => x.each.status === 'wait')) ? NO_REPLY : status ?? (last.kind === 'waiting' && last.waits !== false && !parts.at(-1)!.some((x) => x.asked) ? NO_REPLY : null);
   return (
     <li className="org-thread-box is-request is-line" data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={last.key} data-ack-id={last.ackId} data-merged-from={fromThreads(run.map((x) => x.b))} data-folded="">
       <div className="org-request-title">
@@ -262,10 +264,10 @@ function Asked({ b, earlier, last, t, state, read, children }: { b: Box; earlier
 }
 
 /** One Response as the card draws it: a box's own words (`own`), or an answer beside them. */
-interface Piece { key: string; b: Box; p: Box; own: boolean; each: Each }
+interface Piece { key: string; b: Box; p: Box; own: boolean; each: Each; /** No words of its own: what it was answered with is the question he is asked now, in a box of its own. */ asked?: true }
 
 /** The place of an answer that has not come: "No reply yet" stands there. Pure. */
-const noReplyYet = ({ b, own }: Piece): boolean => own && !b.text && !b.live && !b.handedTo && b.waits !== false;
+const noReplyYet = ({ b, own, asked }: Piece): boolean => own && !asked && !b.text && !b.live && !b.handedTo && b.waits !== false;
 
 type Item = { m: OrgThreadMessage } | { pieces: Piece[] };
 interface Seg { key: string; b: Box; earlier: boolean; last: boolean; items: Item[] }
@@ -285,7 +287,7 @@ function inTime(run: ReadonlyArray<{ b: Box; earlier: boolean }>, parts: Readonl
   const answered = parts.some((ps) => ps.some((x) => said(x) && (!!x.p.live || x.p.at > asked)));
   const all = run.flatMap(({ b, earlier }, i) => [
     ...b.messages.map((m) => ({ at: m.at, b, earlier, m })),
-    ...parts[i]!.filter((x) => said(x) || !!b.handedTo || (b.waits !== false ? !answered : !says)).map((piece) => ({ at: piece.p.live || !piece.p.text?.trim() ? '9999' : piece.p.at, b, earlier, piece })),
+    ...parts[i]!.filter((x) => said(x) || !!b.handedTo || !x.asked && (b.waits !== false ? !answered : !says)).map((piece) => ({ at: piece.p.live || !piece.p.text?.trim() ? '9999' : piece.p.at, b, earlier, piece })),
   ]).map((x, i) => ({ ...x, i })).sort((x, y) => x.at.localeCompare(y.at) || x.i - y.i);
   const first = all.findIndex((x) => 'm' in x);
   if (first > 0) all.unshift(...all.splice(first, 1));
@@ -352,6 +354,9 @@ const NOT_READ = () => false;
 /** A Response of box `b` is still his to read, with those `greyed` by his presses read. */
 export const holdsUnread = (t: OrgThread, b: Box, greyed: (ack: { id: string; at: string }) => boolean): boolean => piecesOf(t, b).some((x) => !!x.each.acks[0] && !greyed(x.each.acks[0]));
 
+/** The last of his messages in `b` was met by the question that waits for him now. */
+const askedOn = (t: OrgThread, b: Box): boolean => { const kept = (b.messages.at(-1) as { replies?: ThreadReply[] } | undefined)?.replies ?? []; return kept.some((r) => asksNow(r, kept, t)); };
+
 const didOf = (x: Each): Did => ({ word: eachWord(x.status ?? 'acknowledged', x.ended, x.replied), ...(x.ended?.pick ? { chose: true } : {}) });
 /** What he did with each Response of box `b`, for the line it folds to. */
 export const didIn = (t: OrgThread, b: Box): Did[] => piecesOf(t, b).filter((x) => !!x.p.text?.trim()).map((x) => didOf(x.each));
@@ -359,7 +364,7 @@ export const didIn = (t: OrgThread, b: Box): Did[] => piecesOf(t, b).filter((x) 
 /** The Responses of box `b`, in the order they were said. */
 function piecesOf(t: OrgThread, b: Box): Piece[] {
   const { before, after } = besideOwn(b), own = ownWords(b);
-  const piece = (p: Box, mine: boolean): Piece => ({ key: `${b.key}/${mine ? 'own' : `${p.at}/${p.text!.length}`}`, b, p, own: mine, each: mine && !b.text && !b.live ? { acks: [] } : eachOf(t, b, p) });
+  const piece = (p: Box, mine: boolean): Piece => ({ key: `${b.key}/${mine ? 'own' : `${p.at}/${p.text!.length}`}`, b, p, own: mine, each: mine && !b.text && !b.live ? { acks: [] } : eachOf(t, b, p), ...(mine && !b.text && !b.live && askedOn(t, b) ? { asked: true } : {}) });
   return [...before.map((p) => piece(p, false)), piece(own, true), ...after.map((p) => piece(p, false))];
 }
 
