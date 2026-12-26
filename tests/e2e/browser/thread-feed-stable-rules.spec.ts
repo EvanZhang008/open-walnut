@@ -528,6 +528,19 @@ const inView = (page: Page, box: string) => page.locator(`${box} [data-testid="o
   return els.filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > v.top && r.top < Math.min(v.bottom, window.innerHeight) }).map((e) => (e as HTMLElement).dataset.threadId!)
 }, box)
 
+/**
+ * To the very top by his own wheel, the pointer then off the list. After a dot's click the page keeps that card at the top of the
+ * view while the pane settles, until his input (thread-focus.ts scrollToTop): a scroll set by script is none, and on a slow host
+ * the card was put back under the bar after it, 36 px down (2026-12-26).
+ */
+async function wheelToTop(page: Page, box: string): Promise<void> {
+  const r = (await page.locator(box).boundingBox())!
+  await page.mouse.move(r.x + r.width / 2, r.y + Math.min(r.height, 600) / 2)
+  await page.mouse.wheel(0, -20_000)
+  await expect.poll(() => page.locator(box).evaluate((el) => el.scrollTop), { timeout: 5_000 }).toBeLessThanOrEqual(1)
+  await page.mouse.move(5, 5)
+}
+
 /** `id` is out of his view: not drawn at all, or drawn wholly above the top of card `first` (the first card he saw). */
 const outOfView = (page: Page, box: string, id: string, first: string) => page.evaluate(({ box, id, first }) => {
   const card = (x: string) => document.querySelector(`${box} [data-testid="org-thread"][data-thread-id="${x}"]:not([data-copy])`)?.getBoundingClientRect()
@@ -576,8 +589,7 @@ test('R3, at the very top, typing in no field: a new card above what he sees mov
   // The Needs you group now stands at the top with that card: the next one's place is under the
   // group's head, among the rows he sees (R1's place). At the very top, typing in no field, it waits
   // behind ONE dot at that place and nothing he sees moves; his click lands it first of its group.
-  await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
-  await page.mouse.move(5, 5)
+  await wheelToTop(page, box)
   await settled(page, box)
   expect(await page.locator(box).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
   await expect(page.locator(`${box} [data-testid="org-thread-group"][data-group="needs"]`)).toHaveCount(1)
@@ -867,6 +879,8 @@ for (const where of ['mid-list', 'at the very top'] as const) {
   for (const away of ['the page hidden then shown', 'the window unfocused then focused'] as const) {
     test(`while he is away (${away}) the node answers a card he sees that waited on his decision, ${where}: the card keeps its place, and at his return and seven minutes on no card he sees moves`, async ({ page, request }) => {
       for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
+      // Tall enough for a card under the two decisions: two such cards fill a list of 900 px (2026-12-26).
+      await page.setViewportSize({ width: page.viewportSize()!.width, height: 1200 })
       // Two cards that wait on his decision (the newer one is drawn first): the lower one is answered
       // while he is away, a card above it and cards below it in view.
       // Cards below them, so the list is longer than its view whichever cases ran before.
@@ -963,6 +977,8 @@ for (const where of ['mid-list', 'at the very top'] as const) {
 test('R3, at the very top with the pointer on the second card: the first card growing as it is written moves nothing; a new card then moves nothing either and waits behind a dot at its place', async ({ page, request }) => {
   await repliesToRead(request)
   for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
+  // The first card ends with 31 lines under the words it was opened with (the words a node writes over stay, 2026-12-26), and the second is in view under it.
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 1200 })
   const box = await openOnly(page, request)
   await expect(needsGroup(page, box)).toHaveCount(1)
   await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
