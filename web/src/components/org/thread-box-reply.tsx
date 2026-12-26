@@ -243,7 +243,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const answersIt = () => { const was = begun(); return !was || sameLock(was, lockOf(decisionOf(t))); };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
     // Its exact height: a rounded one moved what is under it by a pixel (390 px wide).
-    const mine = (below || to.stays) && root.current ? sentNow(t, text, { from: 'reply', height: asMessage ? roomOf(root.current) : root.current.getBoundingClientRect().height, images, re: boxReplyRef(t, asBegun(draft, at, !!wrote))?.re, ...(request === undefined ? {} : { run: request }) }) : null;
+    const mine = (below || to.stays) && root.current ? sentNow(t, text, { from: 'reply', height: asMessage ? roomOf(root.current) : root.current.getBoundingClientRect().height, images, re: boxReplyRef(t, asBegun(draft, at, !!wrote))?.re, run: request ?? `reply ${b.key} ${b.at}` }) : null;
     if (mine) { makeRoom(); setSent(mine); }
     // What he types on at once is a new Reply to this box: its field again, opened if it has closed since.
     parkAfterSend(keyRef.current, () => {

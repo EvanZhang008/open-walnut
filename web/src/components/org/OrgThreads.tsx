@@ -245,7 +245,7 @@ interface CompactCard { onShowAll: () => void; keysBelow?: boolean }
 const META_DOT = <span className="org-thread-meta-dot">{' \u00b7 '}</span>;
 
 /** What takes his Reply from any box of the card `t`. Built here, so it holds these parts and no render of the card. */
-const boxReplyOf = ({ owner, said, standing, leave, t, onFollowUp }: { owner: BoxReplyTo['owner']; said: BoxReplyTo['said']; /** In the Time view: what stands sent on the card. */ standing: BoxReplyTo['standing'] | null; leave: CardLeave; t: OrgThread; onFollowUp: NonNullable<Props['onFollowUp']> }): BoxReplyTo =>
+const boxReplyOf = ({ owner, said, standing, leave, t, onFollowUp }: { owner: BoxReplyTo['owner']; said: BoxReplyTo['said']; /** In the Time view and on a card drawn as Requests: what stands sent on the card. */ standing: BoxReplyTo['standing'] | null; leave: CardLeave; t: OrgThread; onFollowUp: NonNullable<Props['onFollowUp']> }): BoxReplyTo =>
   ({ owner, said, ...(standing ? { stays: true as const, standing } : {}), send: (b, text, images) => replyFromBox(leave, t, b, text, (ref) => onFollowUp(t.id, text, images, ref)) });
 
 function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused, listed, onReadWhole, copy, foldable, askSlot, compact, foldPlace, inList }: {
@@ -436,7 +436,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const beside = useMemo(() => boxesBesideSent(boxes, fieldSlot.sent), [boxes, fieldSlot.sent]);
   const inTimeView = !!useContext(InTimeContext);
   // His Reply from any of its boxes, a closed card's too (thread-box-reply.tsx).
-  const standing = inTimeView ? fieldSlot.sent : null;
+  const standing = inTimeView || once ? fieldSlot.sent : null;
   const boxReply = useMemo(() => (boxInputOn ? boxReplyOf({ owner, said: beside.said, standing, leave, t, onFollowUp: onFollowUp! }) : null), [boxInputOn, owner, beside.said, standing, leave, t, onFollowUp]);
   const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id))]), [entries, holding]);
   // The boxes' own props, the decision's aside (thread-card-decision.tsx gives those).

@@ -20,7 +20,7 @@ import { coveredTop } from '@/utils/open-at-newest';
 import { drawnRun } from './drawn-open';
 import { filedAs, pairSends, sentNow, settle, unansweredYet, type SentInPlace } from './sent-in-place';
 import { askedOn, heardOn } from './thread-drawn-now';
-import { boxRefOf, type CardBox } from './thread-card-boxes-model';
+import { wordsRefOf, type CardBox } from './thread-card-boxes-model';
 import { pinEnd, pinnedOf } from './keys-below';
 import type { useCardFieldSlot } from './card-field-slot';
 import { useCardStaying } from './useAckStay';
@@ -147,7 +147,7 @@ export function useFootSends(t: OrgThread, { slot, sent }: Pick<ReturnType<typeo
     /** He sends `words`, a reply to box `to` (none: to the card). Null: not drawn as a message. */
     send: (words: string, images: readonly ImageAttachment[] | undefined, to: CardBox<OrgThreadMessage> | null): SentInPlace | null => {
       if (!on || t.closed) return null;
-      const re = to ? boxRefOf(to, t.messages).re : undefined;
+      const re = to ? wordsRefOf(t, to).re : undefined;
       const s = sentNow(t, words, { from: 'foot', images, re });
       const asked = !!re && !!askedOn(t.messages, re).sameAs;
       s.run = (asked && drawnRun(t.id, to!.key)) || s.key;

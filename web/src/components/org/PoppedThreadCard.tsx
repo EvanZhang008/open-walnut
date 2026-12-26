@@ -290,7 +290,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const boxReply: BoxReplyTo | null = useExperimental('threads_box_input') && boxed ? {
     owner: undefined,
     said: beside.said,
-    ...(inTime ? { stays: true as const, standing: inPlace } : {}),
+    ...(inTime || asRequests ? { stays: true as const, standing: inPlace } : {}),
     send: (b, text, images) => replyFromBox(leave, t, b, text, async (box) => {
       await post(text, images, box ? { box } : {});
       return true;

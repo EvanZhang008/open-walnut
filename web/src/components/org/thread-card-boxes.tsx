@@ -52,6 +52,7 @@
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import { cardView, hisOpener, type CardView } from '@open-walnut/thread-view';
+import { askedUnder } from '../../../../src/core/org/same-question';
 import { choicesAsked } from '../../../../src/core/org/thread-ask-choices';
 import { REPLY_SNOOZE, type OrgThread, type OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
@@ -206,7 +207,8 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const { stayInField, ...open } = parts;
   const gone = useAckStaysOf((all) => !!all.stays.get(t.id)?.gone);
   // Words under one the thread is past are a reply here, never the answer to a question asked since.
-  const taken = useBoxReply(live, decided ? { ...b, kind: 'answer' } : b, reply);
+  const under = useMemo(() => askedUnder(live.messages, t.askId), [live.messages, t.askId]);
+  const taken = useBoxReply(live, { ...b, ...(under ? { under } : {}), ...(decided ? { kind: 'answer' as const } : {}) }, reply);
   const below = useKeysBelow(), place = below ? 'end' : 'start';
   // His answer leaves nothing to put aside: the menu's key stays in its place, off, so his Reply beside it stands.
   const hadMenu = useStayHeld(t.id, menuPlaceOf(snooze));

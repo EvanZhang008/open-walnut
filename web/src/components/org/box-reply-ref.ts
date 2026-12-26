@@ -10,7 +10,7 @@ import { NO_REPLY } from '../../../../src/core/org/box-ref';
 import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { eachOf } from './request-each';
 import { besideOwn, ownWords } from './request-more-answers';
-import { boxRefOf, type CardBox } from './thread-card-boxes-model';
+import { wordsRefOf, type CardBox } from './thread-card-boxes-model';
 import type { ReplyRef } from './drawn-keys';
 import type { ThreadBox } from './thread-follow-up-send';
 import type { AsBegun } from './words-begun';
@@ -35,7 +35,7 @@ const taken = (t: OrgThread, ref: ThreadBox): ThreadBox | undefined =>
  * come in). Pure.
  */
 export function boxReplyRef(t: OrgThread, b: Box & AsBegun): ThreadBox | undefined {
-  const ref: ThreadBox = boxRefOf(b, t.messages);
+  const ref: ThreadBox = wordsRefOf(t, b);
   if (!namesBoxOf(t, ref.re)) return taken(t, { re: 'description' });
   const { before, after } = besideOwn(b), drawn = [...before, ownWords(b), ...after];
   const over = b.upTo === undefined ? drawn.at(-1) : drawn.filter((x) => b.upTo !== null && x.at <= b.upTo!).at(-1);

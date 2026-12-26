@@ -235,6 +235,37 @@ describe.each(CARDS.flatMap((card) => [[card, 'List', false], [card, 'Time', tru
     await draw({ ...t, state: 'answered', updatedAt: iso(1), messages: [...t.messages, ...mine.map((m, i) => (i === 2 ? { ...m, ...answered } : m))] } as Thread)
     stand(3, 'answered')
   })
+  // 2026-12-26: they were filed in no Request, and once answered the decision said "Sent, see below" twice over a box named "Message", empty in Time.
+  it('they are the Request\'s the decision stands in: the lines after his answer name it, and the reply comes on one card with its name', async () => {
+    const question = { id: 'rp-0c00000000c1', name: 'A2', at: iso(0), filedAt: iso(0), kind: 'ask', text: ASKS.reply, from: 'ask', ask: ASKS.ask, askId: ASKS.askId, options: ASKS.options.map((o) => o.label), placed: true }
+    const messages = MESSAGES.map((m) => (m.id === WATERED ? { ...m, replies: [...m.replies, question] } : m))
+    const t = row({ ...ASKS, messages } as never), decision = () => host.querySelector('[data-decision-box]')!
+    await draw(t)
+    const now = (more: object) => ({ ...t, state: 'working', ask: undefined, askId: undefined, options: undefined, needsAt: undefined, updatedAt: iso(1), ...more }) as unknown as Thread
+    const past = messages.map((m) => (m.id === WATERED ? { ...m, replies: m.replies.map((r) => (r === question ? { ...r, acted: { how: 'reply', at: iso(1) } } : r)) } : m))
+    const mine = SAID.slice(0, 2).map((text, i) => ({ id: `tm-0c00000000a${i + 1}`, at: iso(1 + i / 10), text, via: 'follow-up', sameAs: WATERED, req: 3 + i, round: 'C', readsNothing: true, ...(i ? { re: WATERED, inBox: true } : { chose: true, took: { ask: ASKS.ask, askId: ASKS.askId } }) }))
+    await (await openReply(decision))(SAID[0]!)
+    await draw(now({ messages: [...past, mine[0]] }))
+    await (await openReply(decision))(SAID[1]!)
+    expect(went.map((w) => w.box?.re), 'his answer names no box, the line after it the Request').toEqual([undefined, WATERED])
+    await draw(now({ messages: [...past, ...mine] }))
+    const said = 'The net is up at the gate.', reply = { answer: { text: said, at: iso(2) }, replies: [{ id: 'rp-0c00000000b3', name: 'C1', at: iso(2), filedAt: iso(2), kind: 'answer', text: said, from: 'answer', placed: true }] }
+    await draw(now({ state: 'answered', reply: said, replyAt: iso(2), updatedAt: iso(2), messages: [...past, mine[0], { ...mine[1], ...reply }] }))
+    expect(SAID.slice(0, 2).map((x) => [times(x), times(x, decision())]), 'each once, where he wrote it').toEqual([[1, 1], [1, 1]])
+    expect(times('Sent, see below')).toBe(0)
+    const names = [...host.querySelectorAll('.org-request-name')].map((x) => x.textContent)
+    expect(names, 'nothing of it is a message of no Request').not.toContain('Message')
+    const on = [...host.querySelectorAll('[data-request]')].filter((x) => times(said, x))
+    expect(on.map((x) => x.querySelector('.org-request-title')!.textContent)).toEqual([expect.stringContaining('Request 2')])
+    expect(host.querySelectorAll('[data-request]').length, 'the two Requests, and the one card of the reply').toBe(3)
+    // Drawn anew: in Request 2, all of it.
+    await act(async () => { root!.unmount() })
+    root = createRoot(host)
+    await new Promise((done) => { setTimeout(done, 5) })
+    await draw(now({ state: 'answered', reply: said, replyAt: iso(2), updatedAt: iso(2), messages: [...past, mine[0], { ...mine[1], ...reply }] }))
+    expect(host.querySelectorAll('[data-request]').length).toBe(2)
+    expect([...SAID.slice(0, 2), said].map((x) => times(x, request(2)))).toEqual([1, 1, 1])
+  })
 })
 
 describe.each([['a decision', () => row({ ...ASKS, messages: MESSAGES } as never), () => host.querySelector('[data-decision-box]')!], ['a Request', () => READ, () => request(1)]] as const)('the server takes them late, sent from the Reply of %s', (_what, thread, where) => {

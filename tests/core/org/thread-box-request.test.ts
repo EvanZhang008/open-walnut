@@ -28,6 +28,7 @@ import { withRequestWords } from '../../../src/core/org/request-words-write.js'
 import { requestHomes } from '../../../src/core/org/thread-requests-said.js'
 import { withinThread } from '../../../src/core/org/request-apart.js'
 import { requestHeads } from '../../../web/src/components/org/request-runs'
+import { askedUnder } from '../../../src/core/org/same-question.js'
 import { heardOn } from '../../../web/src/components/org/thread-drawn-now'
 
 let NODE = 'garden', n = 0
@@ -175,5 +176,30 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(now[2]).toMatchObject({ under: ONE })
     expect([second!.req, mine!.req]).not.toContain(now[2]!.req)
     expect((await states(id))[second!.req!]).toBe(before[second!.req!])
+  })
+
+  // 2026-12-26: his answer to a decision in his own words, and what he typed on under it, were each a "Message" of no Request after a reload.
+  describe('what he sends from the Reply of a decision', () => {
+    const ask = (id: string, askId: string) => store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, state: 'needs', ask: 'Net the pears this week?', askId, needsAt: ago(20), reply: 'The net is in the shed.', replyAt: ago(20), options: [{ id: 'o1', label: 'Net them' }, { id: 'o2', label: 'Leave them' }] } as unknown as typeof t : t)) } }))
+    it.each([['the last thing asked', false], ['asked before Request 2, which waits', true]] as const)('is in the Request the decision stands in, %s: the answer, and the lines after it', async (_what, later) => {
+      const first = await store.fileThreadMessage(NODE, { text: ONE, via: 'chat', at: ago(60) }), id = first.thread.id, one = first.message.id
+      await store.setThreadAnswers(NODE, new Map([[one, { text: 'The pears are pruned.', at: ago(50) }]]))
+      await ask(id, 'ask-pears-1')
+      if (later) await store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, messages: [...t.messages, { id: 'tm-00000000b1', at: ago(10), text: TWO, via: 'chat' }] } as unknown as typeof t : t)) } }))
+      const asked = later ? 2 : 1
+      expect((await read(id)).state).toBe('needs')
+      expect(askedUnder((await read(id)).messages as never, 'ask-pears-1')).toBe(one)
+      await write(id, 'Start at the low branches, and mind the nest')
+      expect((await read(id)).state, 'his words answered it').not.toBe('needs')
+      await write(id, 'Use the green net', one)
+      const now = await drawn(id), [answer, more] = now.slice(asked)
+      expect([answer, more]).toMatchObject([{ text: 'Start at the low branches, and mind the nest', under: ONE }, { text: 'Use the green net', under: ONE }])
+      expect(more!.req, 'lines in a row from one place are one').toBe(answer!.req)
+      if (later) { expect(now[1]).toMatchObject({ under: TWO }); expect(answer!.req).not.toBe(now[1]!.req) }
+      // Taken out by his menu it is one of its own, and put back it is there again.
+      const t = await read(id), mine = t.messages[asked]!.id, apart = withinThread(t, mine, 'apart')
+      expect(requestHeads(apart as never).get(mine)!.id).toBe(mine)
+      expect(requestHeads(withinThread(apart, mine, 'back') as never).get(mine)!.id).toBe(one)
+    })
   })
 })

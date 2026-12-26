@@ -55,6 +55,26 @@ export function headsOf(messages: readonly AskedMessage[]): ReadonlyMap<string, 
 
 /** Where he typed a message: the box and the replies of it he named. */
 interface TypedIn { re?: string; reReplies?: readonly string[] }
+/** What a message says of the decision its words answered (ThreadMessage.took), and the questions put to him under it. */
+interface WithAsks extends AskedMessage, TypedIn { took?: { askId?: string }; replies?: ReadonlyArray<{ kind?: string; at?: string; askId?: string }> }
+/**
+ * His message the decision `askId` was asked under, the newest asking of it (no id kept: the newest question with none):
+ * the Request the decision stands in. None for one no message of his holds. Pure.
+ */
+export function askedUnder(messages: readonly WithAsks[], askId: string | undefined): string | undefined {
+  let found: { id: string; at: string } | undefined;
+  for (const m of messages) if (!m.reactsTo) for (const r of m.replies ?? []) if (r.kind === 'ask' && r.askId === askId && (r.at ?? '') >= (found?.at ?? '')) found = { id: m.id, at: r.at ?? '' };
+  return found?.id;
+}
+/**
+ * Where his message `m` was typed: the box it names, else the decision its words answered, in the Request that asked it
+ * (2026-12-26: his answer in his own words, and what he typed on under it, were each a "Message" of no Request after a
+ * reload). The number it gets, the question it is read under and the page's guess of both ask here. Pure.
+ */
+export function typedAt<M extends WithAsks>(messages: readonly WithAsks[], m: M): M {
+  const re = m.re || !m.took ? undefined : askedUnder(messages, m.took.askId);
+  return re && re !== m.id ? { ...m, re } : m;
+}
 /**
  * His message `m` may join the request of `prev` right before it: a line typed in no box, which goes by time, or one
  * typed in `prev`'s own box, or in the same box as `prev` (same `re` and the same reply names). Words typed in another
@@ -68,7 +88,7 @@ export function joinsAfter(prev: TypedIn & { id: string }, m: TypedIn): boolean 
 }
 
 /** What the page knows of the messages on a thread when he sends another. */
-type OnThread = AskedMessage & TypedIn & { answer?: unknown; replies?: readonly unknown[] };
+type OnThread = WithAsks & { answer?: unknown };
 /**
  * The request his words `m`, typed in a box, will be in once filed (thread-requests-write.ts numberRequests), for the page
  * that draws them before the server has them: the one before them, while nothing answered it, else one of their own, whose
@@ -78,6 +98,6 @@ type OnThread = AskedMessage & TypedIn & { answer?: unknown; replies?: readonly 
 export function requestToBe(messages: readonly OnThread[], m: TypedIn): { req: number; reqNode?: string; joins?: true } {
   const prev = messages[messages.length - 1];
   const waits = (r: OnThread) => !messages.some((x) => x.req === r.req && x.reqNode === r.reqNode && (!!x.answer || !!x.replies?.length));
-  if (prev?.req !== undefined && !prev.reactsTo && joinsAfter(prev, m) && waits(prev)) return { joins: true, req: prev.req, ...(prev.reqNode ? { reqNode: prev.reqNode } : {}) };
+  if (prev?.req !== undefined && !prev.reactsTo && joinsAfter(typedAt(messages, prev), m) && waits(prev)) return { joins: true, req: prev.req, ...(prev.reqNode ? { reqNode: prev.reqNode } : {}) };
   return { req: Math.max(0, ...messages.map((x) => x.req ?? 0)) + 1 };
 }

@@ -36,6 +36,7 @@ import { hasNodeWords, holdingAckRead } from '@open-walnut/thread-view';
 import { askedAfterSummary } from '../../../../src/core/org/choice-reads';
 import { NO_ANSWER_YET, STILL_WAITING, STILL_WORKING } from '../../../../src/core/org/thread-card-words';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
+import { askedUnder } from '../../../../src/core/org/same-question';
 import { isLocalWords } from './thread-drawn-now';
 import { flat, type BoxKind, type CardBox, type CardBoxes } from '../../../../src/core/org/thread-card-boxes';
 
@@ -213,6 +214,16 @@ export function boxRefOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'ackId' | 'a
     return re ? { re, ...(asks ? {} : { replies: [named.name] }) } : { re: 'description' };
   }
   return { re: b.ackId, ...(b.ack ? { at: b.ack.at } : {}) };
+}
+
+/**
+ * What his words from box `b` of `t` name: a decision's box, the message of his it was asked under, so they are in the
+ * Request the decision stands in (2026-12-26: named by the summary they were a "Message" of no Request after a reload);
+ * any other box as boxRefOf says. Never the asking itself: only his answer to it ends it. Pure.
+ */
+export function wordsRefOf(t: { messages: ReadonlyArray<{ id: string }>; askId?: string }, b: Pick<CardBox, 'ackId' | 'ack' | 'kind' | 'under'> & { messages: ViewMessage[] }): { re: string; at?: string; replies?: string[] } {
+  const under = b.under ?? (b.kind === 'decision' ? askedUnder(t.messages, t.askId) : undefined);
+  return under ? { re: under } : boxRefOf(b, t.messages);
 }
 
 /** Some box of the card carries its own Acknowledge (the card then draws no card-wide one). Pure. */

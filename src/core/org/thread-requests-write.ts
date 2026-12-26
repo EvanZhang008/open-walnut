@@ -23,7 +23,7 @@
  *    reply its id (thread-message-numbers.ts), and what a door named by id (`items`) is set.
  * Pure: the caller hands the marks it holds and keeps the ones returned.
  */
-import { joinsAfter } from './same-question.js';
+import { joinsAfter, typedAt } from './same-question.js';
 import { askInWords, summaryUnsaid } from './thread-status5.js';
 import { actMarked, movedAway, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { cardView, exchangesOf, heldForHisAct, sharedAnswers, summaryUnread } from './thread-view.js';
@@ -506,9 +506,10 @@ function boxAsk(e: Edit, m: Msg): { key: string; name: string } | null {
   return key && r ? { key, name: r.name } : null;
 }
 
-/** The question his words `m` were typed in the box of: his message there they are read under (`sameAs`, same-question.ts headsOf); none for a box of the node's own words, or once the agent said what they are. Pure. */
+/** The question his words `m` were typed in the box of, or whose decision they answered (same-question.ts typedAt): his message there they are read under (`sameAs`, headsOf); none for a box of the node's own words, or once the agent said what they are. Pure. */
 function askedIn(e: Edit, m: Msg): Pick<Msg, 'sameAs'> {
-  const box = m.re && !m.sameAs && !m.followsTo && !m.apartFrom ? e.msgs.find((x) => x.id === m.re && x.id !== m.id && !x.reactsTo) : undefined;
+  const { re } = typedAt(e.msgs, m);
+  const box = re && !m.sameAs && !m.followsTo && !m.apartFrom ? e.msgs.find((x) => x.id === re && x.id !== m.id && !x.reactsTo) : undefined;
   return box ? { sameAs: box.id } : {};
 }
 
@@ -542,17 +543,17 @@ function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMa
       if (named) { reactions.push({ e, id: m.id, how: 'choice', ask: named.reply ? { ...named.reply, ...(named.askId ? { askId: named.askId } : {}) } : { ...(named.askId ? { askId: named.askId } : {}) } }); pending = null; return; }
       const how = reactionOf(m, earlierSpoke);
       if (how) { reactions.push({ e, id: m.id, how }); pending = null; return; }
-      const prev = e.msgs[i - 1];
+      const prev = e.msgs[i - 1], at = typedAt(e.msgs, m);
       // His words from one card of the retired request view (a Reply, a Follow up, a Branch out: `reReplies`)
       // are a request of their own, never the tail of another request before them (it may be one he has
       // no answer to yet): they say which request they follow up. His lines in a row on the same card
       // (the same box and replies) are one request, as his lines in a row always are.
-      if (prev && prev.req !== undefined && joinsAfter(prev, m) && sameAnswer(prev.answer, m.answer) && (prev.answer || !replied.has(requestKey(prev.req, prev.reqNode)))) {
+      if (prev && prev.req !== undefined && joinsAfter(typedAt(e.msgs, prev), at) && sameAnswer(prev.answer, m.answer) && (prev.answer || !replied.has(requestKey(prev.req, prev.reqNode)))) {
         e.setMessage(i, { req: prev.req, ...(prev.reqNode ? { reqNode: prev.reqNode } : {}) });
         return;
       }
       const last = pending ? e.msgs[pending.msgs[pending.msgs.length - 1]!]! : null;
-      if (pending && last && joinsAfter(last, m) && sameAnswer(last.answer, m.answer)) { pending.msgs.push(i); return; }
+      if (pending && last && joinsAfter(typedAt(e.msgs, last), at) && sameAnswer(last.answer, m.answer)) { pending.msgs.push(i); return; }
       pending = { e, at: m.at, msgs: [i], opener: false };
       groups.push(pending);
     });
