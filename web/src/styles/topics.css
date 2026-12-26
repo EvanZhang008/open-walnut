@@ -53,8 +53,8 @@
 }
 /* A time between messages far apart: a hairline with the time on it. */
 .topic-time {
-  display: flex; align-items: center; gap: 12px; margin: 16px 20px 8px;
-  color: var(--fg-muted); font-size: var(--font-size-sm); font-weight: 500; font-variant-numeric: tabular-nums;
+  display: flex; align-items: center; gap: 10px; margin: 16px 20px 8px;
+  color: var(--fg-muted); font-size: var(--font-size-xs); font-weight: 500; font-variant-numeric: tabular-nums;
 }
 .topic-time::before, .topic-time::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 /* A message: a chat bubble. A member's on the left (avatar column 32, name above the first bubble
@@ -130,7 +130,7 @@
 .topic-mention-card-open { align-self: flex-start; }
 /* Walnut's own line: small, centred, between two hairlines. */
 .topic-msg.is-walnut {
-  align-items: center; gap: 12px; margin: 12px 20px; padding: 0; color: var(--fg-muted); font-size: var(--font-size-sm); text-align: center;
+  align-items: center; gap: 10px; margin: 12px 20px; padding: 0; color: var(--fg-muted); font-size: var(--font-size-xs); font-weight: 500; text-align: center;
 }
 .topic-msg.is-walnut:hover { background: none; }
 .topic-msg.is-walnut::before, .topic-msg.is-walnut::after { content: ""; flex: 1; min-width: 24px; height: 1px; background: var(--border); }

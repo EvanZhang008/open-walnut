@@ -573,6 +573,13 @@ view draws a toast of its own (the Sort view's inverted pill was removed). Ratch
   words are cut shows its chevron at rest (`components/sessions/cut-cue.ts`), a row that shows all of them only on hover. The
   turn's "Worked for" line is `--font-size-md` secondary grey with a 16 px chevron in `--fg` and a hover fill,
   no box and no rule.
+- **A line that crosses a conversation with words in its middle is one look** (a fork, a stretch
+  left out, an earlier session, an engine switch, a compaction, a topic's time and Walnut's line
+  there): `--font-size-xs` weight 500 `--fg-muted` words between two 1 px rules of `--border`,
+  10 px apart; a stretch left out is dashed. Words to press on such a line (Show earlier messages)
+  are a rank above: `--font-size-sm`, `--fg-secondary`. 2026-12-26, measured: the compaction line
+  drew 12 px weight 400 between `--border-strong` rules, 12 px apart, and the two topic lines
+  12 px (`tests/web/words-line-guard.test.ts`).
 - **One condition is one notice.** When the panel shows a notice with its action (the folder-gone
   notice), a row that failed for the same reason says so in a line and does not repeat the action.
 - **Nothing starts under a header.** The history's scroll stops clear the glass header; where its

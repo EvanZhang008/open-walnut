@@ -1078,27 +1078,6 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   background: var(--bg-tertiary);
 }
 
-/* Divider between "works now" and the main-agent-setup upsell. */
-.setup-divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 10px 0 8px;
-  color: var(--fg-muted);
-  font-size: var(--font-size-xs);
-  text-transform: uppercase;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-}
-
-.setup-divider::before,
-.setup-divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--border);
-}
-
 /* Install button */
 .install-btn-wrap { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
@@ -4400,20 +4379,25 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   padding: 12px 0;
 }
 
+/* The compaction line is one of the lines that cross a conversation with words in their middle
+   (a fork, a gap, an earlier session, a topic's time): one look for all, 11 px weight 500 muted
+   words between two hairlines of --border, 10 px apart. 2026-12-26, measured: this one drew 12 px
+   weight 400 between two lines of --border-strong, 12 px apart (tests/web/words-line-guard.test.ts). */
 .chat-compaction-divider-header {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .chat-compaction-divider-line {
   flex: 1;
   height: 1px;
-  background: var(--border-strong);
+  background: var(--border);
 }
 
 .chat-compaction-divider-text {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
   color: var(--fg-muted);
   white-space: nowrap;
 }
