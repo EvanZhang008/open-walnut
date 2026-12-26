@@ -17,6 +17,10 @@ Every visible model reply goes through `web/src/utils/markdown.ts`. Rich (HTML) 
 4. **Only ADD, never reinterpret.** marked's emphasis flanking rules are a compiled regex built from its own Unicode punctuation classes. Rebuilding that regex locally is Walnut reinterpreting someone else's grammar. Prefer an extension that hands the decision back the moment marked would have made it (see `cjkStrongExtension`: the first genuinely right-flanking `**` returns `undefined`, so working emphasis can never be lengthened or reshaped).
 5. **Blank-line collapsing is RENDER-TIME only.** The rich chunker must see the model's bytes exactly as they arrive, or its prefix invariant shifts and already-frozen blocks visibly jump. `collapseHtmlBlankLines` runs at the single render call site in `RichBlocks.tsx`, never inside the chunker.
 
+## A table drops no word (`web/src/utils/markdown-table-words.ts`)
+
+GFM leaves out what a row holds beyond the header's columns, so words typed on at the end of a quoted table's last line were stored and drawn nowhere (2026-12-26). `tableWordsExtension`, on both instances, writes such a table again as one GFM reads whole and hands that to marked's own tokenizer: words outside the bars draw under the table, cells past the last column stay in the last cell, and a separator line with words outside its bars still makes a table. A table with nothing left over goes to marked untouched. `tests/web/markdown/table-words.test.ts` puts words at every place of random tables and reads each one back, also while the text streams.
+
 ## The CJK retunes (three, and why they keep happening)
 
 marked's defaults assume words are separated by spaces. Chinese and Japanese prose has no such spaces, so three separate GFM/CommonMark rules misfire. All three live at the top of `markdown.ts` and are registered on both instances.

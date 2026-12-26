@@ -38,6 +38,7 @@ import { idAnchor, idHref, linkAgentIds, type IdLinkKinds } from './id-links';
 import { ensureReadableText, withReadableInk } from './html-contrast';
 import { asModelMarkup, holdMarkupInBox } from './model-markup-box';
 import { PARAGRAPH_CLASS, plainRender } from './plain-render';
+import { tableWordsExtension } from './markdown-table-words';
 import { taskPath } from './task-path';
 import { beginCodeBlockRender, highlightCodeBlocks, renderCodeBlockFrame } from './code-block';
 import { projectDisplayName } from './project-display';
@@ -220,6 +221,7 @@ const cjkStrongExtension: NonNullable<MarkedExtension['extensions']>[number] = {
 marked.use({ tokenizer: doubleTildeDelTokenizer });
 marked.use({ tokenizer: cjkAwareUrlTokenizer });
 marked.use({ extensions: [cjkStrongExtension] });
+marked.use(tableWordsExtension);
 
 // ── Global inline extensions: legacy [id|label] task pills + inline image paths ──
 // These mutate the GLOBAL marked singleton, so they apply to EVERY renderer that
@@ -2408,6 +2410,7 @@ function isLoneHtmlComment(text: string): boolean {
 }
 
 const noteMarked = new Marked({ breaks: true, gfm: true });
+noteMarked.use(tableWordsExtension);
 noteMarked.use({
   // Same double-tilde + CJK-autolink + CJK-strong contracts as the global
   // singleton (single source above) — this is a separate Marked instance, so it
