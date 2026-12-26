@@ -184,6 +184,9 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await together('post', [POST], '4-reload', true)
     if (view !== 'list') return
     for (const [c, lines] of [['short', [SHORT, ...LINES('More')]], ['reply', LINES('Reply')]] as const) {
+      // A Request with nothing for him in it is a line in a card drawn anew, "No reply yet" at its end: his words open with it.
+      const all = cards(c).first().getByRole('button', { name: 'Expand all', exact: true })
+      if (await all.count()) await all.click()
       await cards(c).first().scrollIntoViewIfNeeded()
       await framesDrawn(page, 20)
       await shot(page, `${w}-${view}-${c}-4-reload`)
