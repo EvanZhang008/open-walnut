@@ -8,7 +8,7 @@ import UIKit
 /// not, a column narrower than an even share keeps its own width and the wide ones
 /// share what is left in proportion to their content, so their cells WRAP; no column
 /// shrinks below its longest word, nor below `minColumnWidth` where there is room for
-/// that. Only a table whose columns cannot all keep a floor is wider than the screen:
+/// that. Only a table whose words do not fit side by side is wider than the screen:
 /// that one scrolls sideways, and the edge with more behind it fades (`tableEdgeFades`).
 ///
 /// 2026-10-27: every cell was laid out on one unwrapped line, so a two-column table of
@@ -26,8 +26,8 @@ enum MarkdownTableLayout {
 
     /// Column widths for cells whose single-line widths are `natural`, inside
     /// `available` points with `spacing` between columns. `words` is each column's longest
-    /// word: while every column can hold its own, the cells wrap and the table fits.
-    /// The sum (plus spacing) is over `available` only when neither that nor the floor fits.
+    /// word: while every column can hold its own, the cells wrap and the table fits. Else
+    /// the sum (plus spacing) is over `available`, one column or many, and no word is cut in two.
     static func columnWidths(natural: [CGFloat], words: [CGFloat] = [], available: CGFloat,
                              spacing: CGFloat, minColumnWidth: CGFloat) -> [CGFloat] {
         guard !natural.isEmpty else { return [] }
@@ -36,10 +36,8 @@ enum MarkdownTableLayout {
         let whole = zip(natural, words).map { min($0, $1) }
         // Readable columns that also hold their words, then just their words.
         let both = zip(whole, readable).map { max($0, $1) }
-        var floors = readable
-        if whole.count == natural.count {
-            if both.reduce(0, +) <= room { floors = both } else if whole.reduce(0, +) <= room { floors = whole }
-        }
+        let floors = whole.count < natural.count ? readable
+            : both.reduce(0, +) > room && whole.reduce(0, +) <= room ? whole : both
         let widths = shared(natural: natural, floors: floors, room: room)
         let floor = floors.reduce(0, +)
         guard widths.reduce(0, +) > room, floor <= room else { return widths }
@@ -48,13 +46,6 @@ enum MarkdownTableLayout {
         let lacking = zip(natural, floors).map { $0 - $1 }
         let total = max(1, lacking.reduce(0, +))
         return zip(floors, lacking).map { ($0 + (room - floor) * $1 / total).rounded(.down) }
-    }
-
-    /// The narrowest these columns can be and still be read: the least width a table fits in.
-    static func narrowest(natural: [CGFloat], words: [CGFloat], minColumnWidth: CGFloat) -> [CGFloat] {
-        let readable = natural.map { min($0, minColumnWidth) }
-        let whole = zip(natural, words).map { min($0, $1) }
-        return whole.count == natural.count && whole.reduce(0, +) < readable.reduce(0, +) ? whole : readable
     }
 
     private static func shared(natural: [CGFloat], floors: [CGFloat], room: CGFloat) -> [CGFloat] {
@@ -256,32 +247,42 @@ extension View {
     /// behind it. Drawn from the scroll's own position, so nothing is stored or laid out again.
     @ViewBuilder func tableEdgeFades(_ ground: Color, on: Bool = true) -> some View {
         if on {
-            overlay(alignment: .leading) { TableEdgeFade(ground: ground, trailing: false) }
-                .overlay(alignment: .trailing) { TableEdgeFade(ground: ground, trailing: true) }
+            overlay {
+                // By the screen's left and right, whichever way the words run: a scroll counts that way too.
+                HStack(spacing: 0) {
+                    TableEdgeFade(ground: ground, right: false)
+                    Spacer(minLength: 0)
+                    TableEdgeFade(ground: ground, right: true)
+                }
+                .environment(\.layoutDirection, .leftToRight)
+            }
         } else {
             self
         }
     }
 }
 
-private struct TableEdgeFade: View {
+struct TableEdgeFade: View {
     let ground: Color
-    let trailing: Bool
+    let right: Bool
 
     var body: some View {
         LinearGradient(colors: [ground, ground.opacity(0)],
-                       startPoint: trailing ? .trailing : .leading,
-                       endPoint: trailing ? .leading : .trailing)
+                       startPoint: right ? .trailing : .leading, endPoint: right ? .leading : .trailing)
             .frame(width: 32)
-            .visualEffect { [trailing] content, proxy in
-                let seen = proxy.bounds(of: .scrollView(axis: .horizontal)) ?? CGRect(origin: .zero, size: proxy.size)
-                // How far this edge of the content is outside what is seen.
-                let hidden = trailing ? proxy.size.width - seen.maxX : seen.minX
-                return content
-                    .opacity(min(1, max(0, hidden / 12)))
-                    .offset(x: trailing ? -max(0, hidden) : max(0, hidden))
+            .visualEffect { [right] content, proxy in
+                let at = Self.place(right: right, width: proxy.size.width, seen: proxy.bounds(of: .scrollView(axis: .horizontal)))
+                return content.opacity(at.opacity).offset(x: at.x)
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+
+    /// Where the fade of `width` at one edge of the content is drawn, for what is `seen` of the content in the
+    /// fade's own space: moved to that edge of what he sees, and gone when nothing is hidden there. Pure.
+    nonisolated static func place(right: Bool, width: CGFloat, seen: CGRect?) -> (x: CGFloat, opacity: CGFloat) {
+        guard let seen else { return (0, 0) }
+        let hidden = max(0, right ? width - seen.maxX : seen.minX)
+        return (right ? -hidden : hidden, min(1, hidden / 12))
     }
 }

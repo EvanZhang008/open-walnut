@@ -78,12 +78,29 @@ final class MarkdownTableLayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(MarkdownTableLayout.contentWidth(widths, spacing: 16), 332)
     }
 
-    func testWordsTooLongForThePageScrollAtTheFloor() {
+    func testWordsTooLongForThePageAreNeverCutInTwo() {
         XCTAssertEqual(MarkdownTableLayout.columnWidths(
             natural: [200, 200, 300, 300, 300], words: [120, 40, 120, 120, 120],
-            available: 329, spacing: 16, minColumnWidth: 96), [96, 96, 96, 96, 96])
-        XCTAssertEqual(MarkdownTableLayout.narrowest(
-            natural: [200, 30], words: [60, 30], minColumnWidth: 96), [60, 30])
+            available: 329, spacing: 16, minColumnWidth: 96), [120, 96, 120, 120, 120])
+        XCTAssertEqual(MarkdownTableLayout.columnWidths(
+            natural: [900], words: [420], available: 300, spacing: 16, minColumnWidth: 96), [420], "one column scrolls as many do")
+        XCTAssertEqual(MarkdownTableLayout.columnWidths(
+            natural: [900, 60], words: [420, 60], available: 300, spacing: 16, minColumnWidth: 96), [420, 60])
+    }
+
+    /// By the screen's left and right, in a table read from the right too.
+    func testTheFadeStandsAtTheEdgeWithMoreBehindIt() {
+        // The right edge's own space: the content goes on 200 points past what is seen.
+        let right = TableEdgeFade.place(right: true, width: 32, seen: CGRect(x: -468, y: 0, width: 300, height: 90))
+        XCTAssertEqual(right.x, -200)
+        XCTAssertEqual(right.opacity, 1)
+        let end = TableEdgeFade.place(right: true, width: 32, seen: CGRect(x: -268, y: 0, width: 300, height: 90))
+        XCTAssertEqual(end.x, 0)
+        XCTAssertEqual(end.opacity, 0, "nothing more is there")
+        let left = TableEdgeFade.place(right: false, width: 32, seen: CGRect(x: 200, y: 0, width: 300, height: 90))
+        XCTAssertEqual(left.x, 200)
+        XCTAssertEqual(left.opacity, 1)
+        XCTAssertEqual(TableEdgeFade.place(right: false, width: 32, seen: nil).opacity, 0)
     }
 
     func testTheLongestWordsOfAColumn() {
