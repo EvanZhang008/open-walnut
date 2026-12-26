@@ -52,7 +52,6 @@
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import { cardView, hisOpener, type CardView } from '@open-walnut/thread-view';
-import { askingUnder } from '../../../../src/core/org/same-question';
 import { choicesAsked } from '../../../../src/core/org/thread-ask-choices';
 import { REPLY_SNOOZE, type OrgThread, type OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
@@ -87,7 +86,7 @@ import { withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { repliesIn } from './thread-box-draft';
 import { CardFieldSlotContext } from './card-field-slot';
-import { boxFootOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, doneLineOf, readsWithOf, earlierName, earlierNew, earlierNewTitle, loadEarlierName, readByCard, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { boxFootOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, decisionUnder, doneLineOf, readsWithOf, earlierName, earlierNew, earlierNewTitle, loadEarlierName, readByCard, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { useKeysBelow, useKeysFoot } from './keys-below';
@@ -207,7 +206,7 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const { stayInField, ...open } = parts;
   const gone = useAckStaysOf((all) => !!all.stays.get(t.id)?.gone);
   // Words under one the thread is past are a reply here, never the answer to a question asked since.
-  const under = useMemo(() => askingUnder(t.askId ? { messages: live.messages, askId: t.askId } : t), [live.messages, t]);
+  const under = useMemo(() => decisionUnder(live, t), [live, t]);
   const taken = useBoxReply(live, { ...b, ...(under ? { under } : {}), ...(decided ? { kind: 'answer' as const } : {}) }, reply);
   const below = useKeysBelow(), place = below ? 'end' : 'start';
   // His answer leaves nothing to put aside: the menu's key stays in its place, off, so his Reply beside it stands.

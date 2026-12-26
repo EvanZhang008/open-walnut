@@ -228,6 +228,9 @@ export function wordsRefOf(t: Parameters<typeof askingUnder>[0], b: Pick<CardBox
   return under ? { re: under, replies: [NO_REPLY] } : boxRefOf(b, t.messages);
 }
 
+/** The message of his the decision his card draws (`t`, the thread as he answered it) stands under on the thread now. Pure. */
+export const decisionUnder = (live: Parameters<typeof askingUnder>[0], t: Parameters<typeof askingUnder>[0]): string | undefined => askingUnder(t.askId ? { messages: live.messages, askId: t.askId } : t);
+
 /** Some box of the card carries its own Acknowledge (the card then draws no card-wide one). Pure. */
 export function hasBoxAck(b: Pick<CardBoxes, 'decision' | 'open'>): boolean {
   return !!b.decision?.ack || b.open.some((x) => !!x.ack);

@@ -160,7 +160,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/same-question.ts#answeredAsk': { how: 'own', why: 'the question of the same card his message was filed on' },
   'src/core/org/same-question.ts#placeOf': { how: 'own', why: 'the message of the same card that question was asked under' },
   'src/core/org/thread-decision-waits.ts#questionOn': { how: 'own', why: 'the question the card asks him as he writes on it, kept on his message' },
-  'web/src/components/org/thread-card-boxes.tsx#DecisionRow': { how: 'own', why: 'the message the card\'s own decision, as its box draws it, was asked under' },
+  'web/src/components/org/thread-card-boxes-model.ts#decisionUnder': { how: 'own', why: 'the message the card\'s own decision, as its box draws it, was asked under' },
   'src/core/org/thread-requests-write.ts#openAsks': { how: 'own', why: 'the open asks of one card, by its own id' },
   'src/core/org/thread-requests-write.ts#numberRequests': { how: 'other', why: 'a reaction names the ask it answers' },
   'src/core/org/thread-requests-write.ts#newestAsk': { how: 'own', why: 'the newest asking on the same card of the question his pick, or its place, names' },
