@@ -85,6 +85,24 @@ async function patch(id: string, body: unknown, sid?: string): Promise<Response>
   })
 }
 
+/** His message is chat until a thread takes it: the lead's thread_create from his chat, naming this one message by its number. */
+async function takeFromChat(text: string, title: string): Promise<{ thread: OrgThread; words: string; open_threads?: string[] }> {
+  const req = (await threads()).flatMap((t) => t.messages).find((m) => m.text === text)?.req
+  expect(req, `his message "${text}" holds a number`).toBeTruthy()
+  const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/open`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': LEAD_SID },
+    body: JSON.stringify({ from: 'chat', title, messages: [`#${req}`], separate_reason: `${title} is a matter of its own` }),
+  })
+  expect(res.status, await res.clone().text()).toBe(201)
+  return res.json() as Promise<{ thread: OrgThread; words: string; open_threads?: string[] }>
+}
+
+/** The lead answers him on a thread: only then is there something of its to acknowledge. */
+async function leadAnswers(id: string, reply: string): Promise<void> {
+  const res = await patch(id, { state: 'answered', reply }, LEAD_SID)
+  expect(res.status, await res.clone().text()).toBe(200)
+}
+
 /**
  * Writes the lead's chat (Claude's JSONL) as its CLI would: every row stamped when it is written,
  * so before the turn's result that follows. A row stamped ahead of the turn's end reads as a turn
@@ -136,29 +154,36 @@ describe('Org Threads', () => {
   let first: OrgThread
   let second: OrgThread
 
-  it('a message typed into the lead\'s chat is filed as a thread, and the same message tells the lead which one', async () => {
+  it('a message typed into the lead\'s chat is chat until a thread takes it, and the same message says so; the lead\'s thread takes it', async () => {
     const sent = await typeIntoChat(LEAD_SID, '[Images attached — use the Read tool to view them]\n- /tmp/open-walnut/images/1-a.png\n\nThe Org page is a mess: add a Threads view, one per request')
     const list = await threads()
     expect(list).toHaveLength(1)
-    first = list[0]
-    expect(first.title).toBe('The Org page is a mess: add a Threads view, one per request')
-    expect(first.state).toBe('new')
-    expect(first.messages[0]).toMatchObject({ via: 'chat', images: ['/tmp/open-walnut/images/1-a.png'] })
+    // Held on its own while the turn runs, on no card of his.
+    const held = list[0] as OrgThread & { shown?: boolean }
+    expect(held.shown).toBe(false)
+    expect(held.title).toBe('The Org page is a mess: add a Threads view, one per request')
+    expect(held.state).toBe('new')
+    expect(held.messages[0]).toMatchObject({ via: 'chat', images: ['/tmp/open-walnut/images/1-a.png'] })
     // Told in the message itself: no turn of its own, no other queue row.
-    expect(hintOf(sent)).toContain(`new thread ${first.id}`)
+    expect(hintOf(sent)).toContain('his message (#1) is chat until a thread takes it.')
+    expect(hintOf(sent), 'no thread id offered').not.toMatch(/th-[0-9a-f]{6,}/)
     expect((await getQueue(LEAD_SID))).toHaveLength(1)
+    first = (await takeFromChat(held.messages[0].text, 'Threads view')).thread
+    expect(first.messages.map((m) => m.text)).toEqual([held.messages[0].text])
+    expect(await threads()).toHaveLength(1)
     // On disk where the store says.
     const disk = JSON.parse(await fs.readFile(path.join(WALNUT_HOME, 'org', 'threads', `${leadId}.json`), 'utf8')) as { threads: OrgThread[] }
     expect(disk.threads.map((t) => t.id)).toEqual([first.id])
   })
 
-  it('a second ask about the same subject: named open with how to merge; the lead merges it, and a wrong merge splits back out', async () => {
-    const sent = await typeIntoChat(LEAD_SID, 'and asks about the same thing go under one thread')
-    const hint = hintOf(sent)
-    expect(hint).toContain(`${first.id} "${first.title}"`)
-    expect(hint).toContain('merge_into')
-    second = (await threads()).find((t) => t.id !== first.id)!
-    expect(hint).toContain(`new thread ${second.id}`)
+  it('a second ask about the same subject: the thread that takes it is told the open one and how to merge; the lead merges it, and a wrong merge splits back out', async () => {
+    await typeIntoChat(LEAD_SID, 'and asks about the same thing go under one thread')
+    const took = await takeFromChat('and asks about the same thing go under one thread', 'One thread per subject')
+    second = took.thread
+    expect(second.id).not.toBe(first.id)
+    expect(took.open_threads?.join('\n')).toContain(first.id)
+    expect(took.open_threads?.join('\n')).toContain(`"${first.title}"`)
+    expect(took.words).toContain(`thread_update {"id":"${second.id}","merge_into":"<its id>"}`)
     // The lead's session puts it under the first thread and titles it.
     const merged = await patch(second.id, { merge_into: first.id }, LEAD_SID)
     expect(merged.status).toBe(200)
@@ -195,7 +220,11 @@ describe('Org Threads', () => {
     expect(list[0].messages.map((m) => m.via)).toEqual(['chat', 'chat', 'follow-up'])
   })
 
-  it('Acknowledge closes it; the lead hears once; asking again through it opens that thread again', async () => {
+  it('Acknowledge closes it once he is answered; the lead hears once; asking again through it opens that thread again', async () => {
+    // His follow-up has no answer yet: nothing to acknowledge, and it stays open.
+    const early = await patch(first.id, { close: 'acked' })
+    expect([early.status, ((await early.json()) as { error?: { code?: string } }).error?.code]).toEqual([409, 'no_answer'])
+    await leadAnswers(first.id, 'The Threads view is there, one row per request, with its pictures.')
     expect((await patch(first.id, { close: 'acked' })).status).toBe(200)
     expect((await threads())[0].closed).toMatchObject({ how: 'acked', by: 'human' })
     const next = await typeIntoChat(LEAD_SID, 'Rich output should not be built in')
@@ -244,12 +273,12 @@ describe('Org Threads', () => {
   it('the lead\'s chat reply lands under his message when its turn ends; it cannot close it until he reacts', async () => {
     const ask = 'what is the small model?'
     await typeIntoChat(LEAD_SID, ask)
-    const t = (await threads()).find((x) => x.messages[0]?.text === ask)!
+    const t = (await takeFromChat(ask, 'Small model')).thread
     expect(t.messages[0].sid).toBe(LEAD_SID)
     // The lead's chat on disk: his message, then its reply; then its turn ends.
     await writeLeadChat([
       { type: 'user', uuid: 'u-1', text: ask },
-      { type: 'assistant', uuid: 'a-1', text: 'The fast model in the local config, for titles and summaries.' },
+      { type: 'assistant', uuid: 'a-1', text: `The fast model in the local config, for titles and summaries.\n\n<walnut-card thread="${t.id}" state="done" latest="Small model: the fast model in the local config."/>` },
     ])
     bus.emit(EventNames.SESSION_RESULT, { sessionId: LEAD_SID, taskId: leadId, result: 'done' }, ['web-ui'], { source: 'test' })
     await expect.poll(async () => {
@@ -320,6 +349,7 @@ describe('Org Threads', () => {
     // Bad input is refused.
     const bad = await fetch(`${base}/api/v1/tasks/${leadId}/threads/open`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'x', text: 'y', from: 'fax' }) })
     expect(bad.status).toBe(400)
+    await leadAnswers(opened.id, 'Confirmed the slot with the meetup.')
     expect((await patch(opened.id, { close: 'acked' })).status).toBe(200)
     // This case supplies its own closed thread, independent of earlier cases.
     const open = await fetch(`${base}/api/v1/tasks/${leadId}/threads?open=1`)
@@ -521,7 +551,8 @@ describe('a phone Follow up sent through the companion: the relay frame carries 
 describe('his message goes to the thread he is on (2026-11-10: "I send but u don\'t know which thread")', () => {
   it('a Follow up after his acknowledge opens that thread again', async () => {
     await typeIntoChat(LEAD_SID, 'remove the dictation button on the Mac')
-    const subject = (await threads()).find((t) => t.messages.some((m) => m.text === 'remove the dictation button on the Mac'))!
+    const subject = (await takeFromChat('remove the dictation button on the Mac', 'Dictation button')).thread
+    await leadAnswers(subject.id, 'Removed the dictation button on the Mac.')
     const before = (await threads()).length
     expect((await patch(subject.id, { close: 'acked' })).status).toBe(200)
     const fu = await typeIntoChat(LEAD_SID, 'that was fast, why not before?', subject.id)
