@@ -251,6 +251,22 @@ it('a question with an old answer no reply records never says No reply yet over 
   expect(host.textContent).not.toContain('No reply yet')
 })
 
+// An answer stored under his first message, said after his second one: the page asks the server's one list, never the place of the words.
+it.each([
+  ['stored before a reply had a place: it is for every message of its number', { placed: undefined }, []],
+  ['written to his first message alone: his second one still waits', {}, ['tm-0a1b2c3d4f02']],
+] as Array<[string, Row, string[]]>)('an answer under an earlier message of the Request, %s', async (_how, how, waiting) => {
+  const t = thread(20, [
+    his(1, 90, 'Does the bed drain?', { asks: 'Drain', replies: [reply(1, 40, 'It drains by noon, and it is a foot deep.', how)] }),
+    his(2, 50, 'and how deep is it', { req: 1 }),
+  ])
+  expect((t.status5 as { unanswered?: string[] }).unanswered ?? []).toEqual(waiting)
+  await draw(t)
+  expect(whole()).toEqual(['It drains by noon, and it is a foot deep.'])
+  expect([...host.querySelectorAll('[data-message]')].filter((el) => text(el).includes('No reply yet')).map((el) => el.getAttribute('data-message'))).toEqual(waiting)
+  expect((text(host).match(/No reply yet/g) ?? []).length).toBe(waiting.length)
+})
+
 it('a line counts what he did nothing on by itself', () => {
   const none = { word: 'Acknowledged', none: true as const }
   expect(runName([none])).toBe('1 update')
