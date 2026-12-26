@@ -50,7 +50,7 @@ test.beforeAll(async ({ request }) => {
   const m = (id: string, minAgo: number, text: string, a: A, read = false) => ({
     id, at: at(minAgo), text, via: 'chat', answer: { text: a.text, at: at(a.minAgo) }, ...(read ? { readAt: at(a.minAgo - 1) } : { readsNothing: true }),
   })
-  const card = (id: string, title: string, minAgo: number, messages: unknown[]) => ({ id, title: `${title} ${STAMP}`, titled: true, state: 'answered', createdAt: at(minAgo + 30), updatedAt: at(minAgo), messages })
+  const card = (id: string, title: string, minAgo: number, messages: unknown[], tasks?: string[]) => ({ id, title: `${title} ${STAMP}`, titled: true, state: 'answered', createdAt: at(minAgo + 30), updatedAt: at(minAgo), messages, ...(tasks ? { tasks } : {}) })
   const threads = [
     // 1: one read answer behind Earlier, two open boxes after it (both asked before either answer: a
     // message of his after an answer reads it).
@@ -67,9 +67,10 @@ test.beforeAll(async ({ request }) => {
     // Below them in the same group: an open box each.
     card(T.fill1, 'Watering cans', 30, [m('tm-00000000e341', 40, 'Are the cans filled?', { text: 'Both full, by the bench.', minAgo: 30 })]),
     card(T.fill2, 'Shears', 35, [m('tm-00000000e351', 45, 'Are the shears sharp?', { text: 'Sharpened on Sunday.', minAgo: 35 })]),
-    // 2 (K): every answer read, no box with an Acknowledge, the card's own in the answer row.
-    card(T.k, 'Bench paint', 60, [m('tm-00000000e321', 80, 'Which paint for the bench?', { text: 'The clear varnish on the top shelf.', minAgo: 70 }, true)]),
-    card(T.fillK, 'Shed door', 90, [m('tm-00000000e361', 120, 'Does the shed door lock?', { text: 'Yes, with the brass key.', minAgo: 100 }, true)]),
+    // 2 (K): every answer read, no box with an Acknowledge, the card's own in the answer row. Its task still runs:
+    // a read card with nothing running closes by itself (thread-settle.ts waitsOnHim), before he could press it.
+    card(T.k, 'Bench paint', 60, [m('tm-00000000e321', 80, 'Which paint for the bench?', { text: 'The clear varnish on the top shelf.', minAgo: 70 }, true)], [made[0]!]),
+    card(T.fillK, 'Shed door', 90, [m('tm-00000000e361', 120, 'Does the shed door lock?', { text: 'Yes, with the brass key.', minAgo: 100 }, true)], [made[0]!]),
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads }))
