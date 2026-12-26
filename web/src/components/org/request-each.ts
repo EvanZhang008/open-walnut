@@ -29,6 +29,8 @@ export interface Each {
   status?: MessageStatus5;
   /** A question that waits on him no more: how it ended. */
   ended?: Ended;
+  /** The question it put to him, as the thread keeps it beside its words. */
+  ask?: string;
   /** What its Acknowledge names: the replies of it he has not read. */
   acks: Array<{ id: string; at: string; words?: string }>;
   /** Its own name for a press, read or not: his Undo finds the press by it. */
@@ -130,5 +132,5 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const ends = status === 'acknowledged' ? base.flatMap(({ r }) => (r.kind === 'ask' ? endedOf(t, r.id ?? (isOpenerCopy(r) ? (t.opener as { id?: string } | undefined)?.id : undefined), r) ?? [] : [])) : [];
   const ended = ends.find((e) => e.how === 'replied') ?? ends[0];
   const replied = status === 'acknowledged' && base.length > 0 && base.every(({ r }) => r.acted?.how === 'reply' || r.acted?.how === 'reaction');
-  return { ...(status ? { status } : {}), ...(ended ? { ended } : {}), acks, ...(own ? { own: name(own) } : {}), ...(own?.r.id && own.r.kind !== 'ask' ? { reply: { id: own.r.id, at: own.r.at } } : {}), ...(replied ? { replied } : {}), ...(p.none && status === 'acknowledged' && own && !hisOwnAct(own.r.acted?.how) ? { untouched: true as const } : {}), ...(status === 'acknowledged' && !ended && (base.length > 0 ? base.every(({ r }) => r.acted?.how === 'told' || r.acted?.how === 'done') : old.length > 0 && !old.some((m) => m.readAt)) ? { passed: true as const } : {}), ...(unrecorded && !status ? { unkept: true as const } : {}) };
+  return { ...(status ? { status } : {}), ...(ended ? { ended } : {}), ...(own?.r.kind === 'ask' && own.r.ask ? { ask: own.r.ask } : {}), acks, ...(own ? { own: name(own) } : {}), ...(own?.r.id && own.r.kind !== 'ask' ? { reply: { id: own.r.id, at: own.r.at } } : {}), ...(replied ? { replied } : {}), ...(p.none && status === 'acknowledged' && own && !hisOwnAct(own.r.acted?.how) ? { untouched: true as const } : {}), ...(status === 'acknowledged' && !ended && (base.length > 0 ? base.every(({ r }) => r.acted?.how === 'told' || r.acted?.how === 'done') : old.length > 0 && !old.some((m) => m.readAt)) ? { passed: true as const } : {}), ...(unrecorded && !status ? { unkept: true as const } : {}) };
 }

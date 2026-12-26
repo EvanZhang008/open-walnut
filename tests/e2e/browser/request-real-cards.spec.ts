@@ -93,9 +93,9 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width}, ${view}: c
     await expect(pick.locator('.org-thread-head')).toContainText('Needs you')
   }
 
-  // 3: his choice, on the line.
+  // 3: his choice, at the end of its question's own line, over the reply he has not read.
   const chose = await show(CHOSE, '3-choice')
-  await expect(chose.getByTestId('org-request-read').filter({ hasText: 'Chose On Monday' })).toBeVisible()
+  await expect(chose.locator('[data-testid="org-request-read"].is-answered')).toContainText('Chose On Monday')
   // The times at the line's end are read across, never a column of words beside a long name.
   expect((await chose.getByTestId('org-request-read').first().locator('.org-request-when').boundingBox())!.height, 'the times on two lines at most').toBeLessThan(40)
   await expect(message(chose, 'It is dug.')).toContainText('Needs you')

@@ -103,7 +103,7 @@ import { didIn, holdsUnread, MessagesOver, RequestAsked, type Heads } from './Re
 import { KeptRequestRow } from './request-row-kept';
 import { standingIn } from './decision-answer';
 import { besideOwn, ownWords } from './request-more-answers';
-import { waitsIn } from './waits-on';
+import { answersOver, waitsIn } from './waits-on';
 import { acksOf, requestBoxes } from './request-one-answer';
 import { withOlderOf } from './request-older-words';
 import { isWord } from './request-reactions';
@@ -654,6 +654,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   readRuns();
   // The threads merged into it, each where the merge was made; one made while he looks waits for the next drawing.
   if (first) first.merges ??= mergesWithLine(t);
+  if (first) first.answers ??= answersOver(t, drawn.some((b) => b.live));
   const merges = first?.merges ?? NO_MERGES;
   const stays = (b: Box): boolean => !!first && !first.past.has(b.key);
   const whole = byStatus ? doneLineOf(drawn, before, done, (b) => stays(b) || mates(b).some((x) => stays(x.b))) : null;

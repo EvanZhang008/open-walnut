@@ -24,13 +24,14 @@ import { MESSAGE_KEYS } from './message-keys';
 import { EachResponse } from './EachResponse';
 import { AskedHere, useAnsweredHere, type AnsweredHere } from './KeptAnswer';
 import { StandReadyContext } from './card-field-slot';
-import { besidePick, newsOnAnswer, saidWith, standingIn } from './decision-answer';
+import { answeredLine, askedLine, isAnswered } from './answered-line';
+import { besidePick, isLastSaid, saidWith, standingIn } from './decision-answer';
 import { askedIn, eachOf, eachWord, type Each } from './request-each';
 import { RunFold, requestLine, runName, useLine, usePinnedTitle, useTitledItem, type Did } from './request-folds';
 import type { RequestHead } from './request-runs';
 import { answeredAtWords } from './request-answered-words';
 import { justCleared } from './ack-stay-release';
-import { keepsRead, wasInLine } from './drawn-open';
+import { answeredInFront, keepsRead, wasInLine } from './drawn-open';
 import { besideOwn, ownWords } from './request-more-answers';
 import { waitsIn, waitsOn } from './waits-on';
 import { acksOf } from './request-one-answer';
@@ -197,10 +198,9 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const left = unread.filter((x) => !pressed.includes(x.key));
   // In a card it stands whole for something he has to see (words to read, a decision in a box of its own, a question nobody answered), so what he is
   // through with is in a line: not one he opened from its own line, to read it, which is what an item of the Time view with nothing for him is.
-  // A decision he answered stands whole with his answer till he has read what came on that answer; the ones before it are lines again.
+  // A decision he answered stands whole while his answer waits or the reply to it is being written; its reply here, read or not, it is one line over it.
   const wrote = [...run.flatMap(({ b }) => b.messages), ...all.flatMap((x) => x.p.answered ?? [])];
-  const news = unread.map((y) => ({ at: y.p.at, id: y.each.reply?.id }));
-  const stands = (x: Piece): boolean => { const said = x.p.answered ?? []; return said.some(waits) || newsOnAnswer(said, wrote, news, last !== lead && !!last.live); };
+  const stands = (x: Piece): boolean => { const said = x.p.answered ?? []; return said.some(waits) || (!!last.live && isLastSaid(said, wrote)); };
   const folded = useReadAsDrawn(t.id, all, !fold && (!alone || unread.length > 0 || open), (x) => pressed.includes(x.key), stands);
   const answer = (x: Piece): ReactNode => { const m = x.p.answered?.[0]; return m && !saidThere(m) ? <AnswerGiven m={m} pick={x.p.chose?.pick} t={t} now={now} heads={heads} onShow={beside ? (y) => onShow(y, x.b) : null} /> : null; };
   // His sentence, drawn where he sent it from, in its place by time, or as his answer under a decision here; else in the decision's own field, and a part with nothing else takes no room here.
@@ -362,11 +362,17 @@ function Responses({ answer, b, at, pieces, t, now, tasks, words: draw, title, l
   ));
   const out: ReactNode[] = [];
   for (let i = 0; i < pieces.length;) {
+    const x = pieces[i]!, key = `read/${x.key}`, id = `request-read\n${t.id}\n${x.key}`;
+    if (!folded(x)) { out.push(one(x)); i++; continue; }
+    if (isAnswered(x)) {
+      // Open, its line is its question whole, so it is said once: not again over the words that asked it.
+      const name = askedLine(x), { decided, ...p } = x.p;
+      out.push(<RunFold key={key} id={id} name={name} answer={answeredLine(t, x)}>{one(decided === name ? { ...x, p } : x)}</RunFold>); i++; continue;
+    }
     let end = i;
-    while (end < pieces.length && folded(pieces[end]!)) end++;
-    if (end === i) { out.push(one(pieces[i]!)); i++; continue; }
+    while (end < pieces.length && folded(pieces[end]!) && !isAnswered(pieces[end]!)) end++;
     const run = pieces.slice(i, end), from = clock(run[0]!.p.at, now), to = clock(run[run.length - 1]!.p.at, now);
-    out.push(<RunFold key={`read/${run[0]!.key}`} id={`request-read\n${t.id}\n${run[0]!.key}`} name={runName(run.map(({ each }) => didOf(each)))} span={spanOf(from, to)}>{run.map(one)}</RunFold>);
+    out.push(<RunFold key={key} id={id} name={runName(run.map(({ each }) => didOf(each)))} span={spanOf(from, to)}>{run.map(one)}</RunFold>);
     i = end;
   }
   if (at && b.text && pieces.some((x) => x.own)) out.push(<div key="with" className="org-request-response"><div className="org-request-words"><EmptyState size="row" className="org-request-yet" role="presentation" title={at} /></div></div>);
@@ -377,7 +383,7 @@ function Responses({ answer, b, at, pieces, t, now, tasks, words: draw, title, l
 export function MessagesOver({ b, t, now, tasks, words, leave, his, bubble, heads, onShow }: { heads: Heads; onShow: ((m: OrgThreadMessage) => void) | null; b: Box; t: OrgThread; now: number; tasks: readonly Task[]; words: (b: Box) => ReactNode; leave: CardLeave; /** His short words on them (request-reactions.ts), each in its place by time, drawn by `bubble`. */ his: readonly OrgThreadMessage[]; bubble: (m: OrgThreadMessage) => ReactNode }) {
   const pieces = piecesOf(t, b).filter((x) => !x.own);
   const pressed = useAckStaysOf((m) => pieces.filter((x) => x.each.own && boxGreyed(m, t.id, x.each.own.id)).map((x) => x.key).join('\n')).split('\n');
-  const folded = useReadAsDrawn(t.id, pieces, true, (x) => pressed.includes(x.key));
+  const folded = useReadAsDrawn(t.id, pieces, true, (x) => pressed.includes(x.key), (x) => !!x.p.answered?.some(waitsOn(t)));
   const answer = (x: Piece): ReactNode => { const m = x.p.answered?.[0]; return m ? <AnswerGiven m={m} pick={x.p.chose?.pick} t={t} now={now} heads={heads} onShow={onShow} /> : null; };
   const from = (m: OrgThreadMessage | undefined): number => { const i = m ? pieces.findIndex((x) => x.p.at > m.at) : -1; return i < 0 ? pieces.length : i; };
   // Those said before his first word, then each word of his with those said after it.
@@ -421,18 +427,18 @@ const isThrough = (x: Piece): boolean => x.each.status === 'acknowledged' || !!x
 /**
  * Those he was through with when the card first drew them, in a Request that stands whole for something else (`holds`): a press of his folds
  * none under his eyes. Known by the message itself: the next answer moves its place in the card, and it is no new one for that
- * (2026-12-25: what he had just acknowledged folded, its Undo gone, the moment another answer came). One he did nothing on that
- * comes while he looks stands whole till the card is drawn anew: it is news to him. His Clear all folds
+ * (2026-12-25: what he had just acknowledged folded, its Undo gone, the moment another answer came). One he did nothing on, or a
+ * decision he answered, that comes while he looks stands whole till the card is drawn anew: it is news to him, or his own answer in front of him. His Clear all folds
  * every one he is done with, here too (2026-12-25: only whole Requests went), and its Undo brings back those his presses greyed (`greyed`)
  * and, made anew by it, every line that stood (wasInLine; 2026-12-26: "Acknowledged, 3" came back open).
  */
-function useReadAsDrawn(threadId: string, pieces: readonly Piece[], holds: boolean, greyed: (x: Piece) => boolean, waits: (x: Piece) => boolean = NOT_READ): (x: Piece) => boolean {
+function useReadAsDrawn(threadId: string, pieces: readonly Piece[], holds: boolean, greyed: (x: Piece) => boolean, waits: (x: Piece) => boolean): (x: Piece) => boolean {
   const was = useRef(new Map<string, boolean>()), drawn = useRef(false);
   const by = (x: Piece) => x.each.own?.id ?? x.key;
   for (const x of pieces) {
     if (greyed(x)) was.current.set(by(x), false);
     else if (isThrough(x) && !waits(x) && justCleared(threadId)) was.current.set(by(x), true);
-    else if (!was.current.has(by(x))) was.current.set(by(x), wasInLine(threadId, by(x)) ?? (holds && isThrough(x) && !x.gave && !(drawn.current && didOf(x.each).none) && !waits(x)));
+    else if (!was.current.has(by(x))) was.current.set(by(x), wasInLine(threadId, by(x)) ?? (holds && isThrough(x) && !x.gave && !(drawn.current && (didOf(x.each).none || isAnswered(x))) && !x.p.answered?.some((m) => answeredInFront(threadId, m.id)) && !waits(x)));
   }
   drawn.current = true;
   useLayoutEffect(() => keepsRead(threadId, was.current));

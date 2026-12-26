@@ -417,10 +417,7 @@ it('the times of a line of messages say a day they share once', () => {
 })
 
 it('what he chose is said by the line it folds to, among messages he only acknowledged and among other Requests', async () => {
-  const word = (w: string, chose = false) => ({ word: w, ...(chose ? { chose } : {}) })
-  expect(runName([word('Acknowledged'), word('Replied (Chose On Monday)', true)])).toBe('Replied (Chose On Monday), Acknowledged \u00b7 1')
-  expect(runName([word('Replied (Chose On Monday)', true)])).toBe('Replied (Chose On Monday) \u00b7 1')
-  expect(runName([word('Acknowledged'), word('Replied')])).toBe('Acknowledged \u00b7 2')
+  expect(runName([{ word: 'Acknowledged' }, { word: 'Replied' }])).toBe('Acknowledged \u00b7 2')
   const picked = { how: 'choice', at: at(4), pick: { label: 'On Monday' } }
   const ask = (acted: object) => ({ ...reply('7', 30, 'When should I dig?', acted), kind: 'ask', from: 'ask', ask: 'When should I dig?', askId: 'ask-7', options: ['On Monday', 'On Friday'] })
   const made = (last: object[]) => {
@@ -434,7 +431,7 @@ it('what he chose is said by the line it folds to, among messages he only acknow
   await draw(made([reply('6', 35, 'The spade is back.', ACK(3)), ask(picked)]))
   expect(lines()).toEqual(['Requests 1 to 3Replied (Chose On Monday), Acknowledged'])
   await draw(made([reply('6', 35, 'The spade is back.', ACK(3)), ask(picked), reply('8', 2, 'It is dug.')]))
-  expect(lines()).toEqual(['Requests 1 to 2Acknowledged', expect.stringMatching(/^Replied \(Chose On Monday\), Acknowledged \u00b7 1/)])
+  expect(lines()).toEqual(['Requests 1 to 2Acknowledged', expect.stringMatching(/^Acknowledged \u00b7 1/), 'When should I dig?Chose On Monday'])
 })
 
 // 2026-12-26: he wrote on while a question was open, the agent was at work on that, and the question was nowhere on the card

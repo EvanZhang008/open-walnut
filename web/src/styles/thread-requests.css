@@ -126,6 +126,12 @@
 .org-request-fold-key > .wn-disclosure-label { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 28px); overflow: visible; }
 .org-request-fold-key > .org-request-when { flex: 1 1 104px; min-width: 0; text-align: end; }
 .org-request-fold-key > .org-request-state { max-width: 100%; margin-inline-start: auto; }
+/* A decision he answered: its question, cut where the line ends, and what he answered after it, half the line at most (components/org/answered-line.ts). */
+.org-request-fold-key.is-answered { flex-wrap: nowrap; }
+.org-request-fold-key.is-answered > .wn-disclosure-label { flex: 1; max-width: none; overflow: hidden; }
+.org-request-fold-key.is-answered > .org-request-state { min-width: 0; max-width: 50%; margin-inline-start: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 20px; }
+/* Open, it is the question whole over what asked it. */
+.org-request-fold[data-open] > .is-answered > .wn-disclosure-label { white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
 /* An item of the Time view has its edge on itself; with none named here the row's width was void, and its time stood against its name. */
 .thread-time-item .org-request-fold { --request-edge: 0px; }
 .org-request-fold > .org-thread-boxes { margin-top: 8px; }
@@ -147,6 +153,7 @@
   .org-request-title[data-open] .org-request-state { min-width: 96px; line-height: 20px; }
   .org-request-state { min-width: 96px; line-height: 20px; }
   .org-request-line-key, .org-request-fold-key { min-height: 44px; }
+  .org-request-fold-key.is-answered > .org-request-state { max-width: 40%; margin-inline-start: 8px; }
   /* What his press leaves (Undo, Clear all) is as wide as the row here: the time gives way to it. */
   .org-request-foot:has(> .org-request-foot-end > .thread-ack-stay-label) > .org-request-when { display: none; }
 }

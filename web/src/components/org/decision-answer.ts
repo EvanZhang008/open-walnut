@@ -101,15 +101,5 @@ export const saidWith = (b: Pick<Box, 'messages' | 'inDecision' | 'answered' | '
 /** His messages of `b` that stand in it: those drawn with the decision they answered stand there. Pure. */
 export const standingIn = (b: Pick<Box, 'messages' | 'inDecision'>): readonly OrgThreadMessage[] => (b.inDecision ? b.messages.filter((m) => !b.inDecision!.includes(m.id)) : b.messages);
 
-/**
- * Whether something he has not read came on his answer `said` (each of his messages to that question): a reply the store keeps on one of them (as its answer, or by `id`),
- * or said after it and before he wrote again (`wrote`, all of his in the Request; "ok" to what he read is no writing again), or being written now
- * (`live`) with nothing of his after it. News on a later message keeps no older answer open (2026-12-26: one unread reply opened every decision
- * he had ever answered in its Request, on 38 of 399 cards). Pure.
- */
-export function newsOnAnswer(said: readonly OrgThreadMessage[], wrote: readonly OrgThreadMessage[], unread: ReadonlyArray<{ at: string; id: string | undefined }>, live: boolean): boolean {
-  return said.some((m) => {
-    const next = wrote.reduce<string | undefined>((a, x) => (x.at > m.at && !isWord(x) && (!a || x.at < a) ? x.at : a), undefined);
-    return (live && !next) || unread.some((y) => m.answer?.at === y.at || (!!y.id && !!(m as Holder).replies?.some((r) => r.id === y.id)) || (y.at >= m.at && (!next || y.at < next)));
-  });
-}
+/** Whether what is being written now is the reply to his answer `said` (each of his messages to that question): he wrote nothing after it, of all he `wrote` in the Request ("ok" to what he read is no writing again). Pure. */
+export const isLastSaid = (said: readonly OrgThreadMessage[], wrote: readonly OrgThreadMessage[]): boolean => said.some((m) => !wrote.some((x) => x.at > m.at && !isWord(x)));

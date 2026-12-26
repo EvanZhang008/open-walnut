@@ -15,7 +15,7 @@ import { mergesWithLine, type MergedIn } from './thread-merged-in-model';
 import { sendOf } from './sent-in-place';
 
 /** A card's messages as first drawn: the ones that started as a line, those behind Load earlier, and the Request each stands in (request-runs.ts). */
-export interface FirstDrawn { lines: Set<string>; past: Set<string>; runs: Map<string, string>; /** The merges the card says on a line (thread-merged-in.tsx): one made later has its line the next time. */ merges?: readonly MergedIn[] }
+export interface FirstDrawn { lines: Set<string>; past: Set<string>; runs: Map<string, string>; /** The merges the card says on a line (thread-merged-in.tsx): one made later has its line the next time. */ merges?: readonly MergedIn[]; /** His answers to decisions of the card that nothing was awaited on (answeredInFront). */ answers?: ReadonlySet<string> }
 /** `folds`: the line each Request he is done with stands behind, by its key; `foldsOf`: the drawing they were made for (null: made anew with the next). */
 interface Drawn { /** Which messages of its open Requests stand in a line now, by message (keepsRead). */ read?: Map<string, boolean>; cards: number; open: boolean; first: FirstDrawn | null; folds: Map<string, string>; foldsOf: FirstDrawn | null; /** Requests in his view as those were asked to be made anew: each stays by itself. */ apart?: ReadonlySet<string> | undefined }
 
@@ -127,6 +127,9 @@ export function foldsOf(id: string, runs: readonly { key: string; rests: boolean
   d.foldsOf = d.first;
   return next;
 }
+
+/** His answer `m` to a decision of card `id` came since the card was drawn, or its reply did: that decision stays whole in front of him, wherever on the page the card is drawn now (a reply takes it to another group). */
+export const answeredInFront = (id: string, m: string): boolean => { const was = drawn.get(id)?.first?.answers; return !!was && !was.has(m); };
 
 /** The Request box `key` of card `id` stands in as it is drawn; none before the card was drawn. */
 export const drawnRun = (id: string, key: string): string | undefined => drawn.get(id)?.first?.runs.get(key);

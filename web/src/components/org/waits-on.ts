@@ -60,3 +60,9 @@ export function waitsOn(t: OrgThread): (m: OrgThreadMessage) => boolean {
  * (2026-12-26: the older decision's line said "Replied", and the newer one's name "No reply yet" for it).
  */
 export const waitsIn = (t: OrgThread) => (b: Parameters<typeof saidWith>[0]): boolean => saidWith(b).some(waitsOn(t));
+
+/** His answers to the decisions of `t` that wait for nothing: none that nobody replied to, nor the last of them while a reply is being written (`live`). Pure. */
+export function answersOver(t: OrgThread, live: boolean): ReadonlySet<string> {
+  const all = [...answersIn(t).values()].flat().sort((a, b) => a.at.localeCompare(b.at)), waits = waitsOn(t);
+  return new Set((live ? all.slice(0, -1) : all).filter((m) => !waits(m)).map((m) => m.id));
+}

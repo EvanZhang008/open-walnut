@@ -271,5 +271,22 @@ it('a line counts what he did nothing on by itself', () => {
   const none = { word: 'Acknowledged', none: true as const }
   expect(runName([none])).toBe('1 update')
   expect(runName([none, { word: 'Replied' }, none])).toBe('Replied \u00b7 1, 2 updates')
-  expect(runName([{ word: 'Replied (Chose East)', chose: true }, { word: 'Acknowledged' }, none])).toBe('Replied (Chose East), Acknowledged \u00b7 1, 1 update')
+  expect(runName([{ word: 'Replied' }, { word: 'Acknowledged' }, none])).toBe('Acknowledged \u00b7 2, 1 update')
+})
+
+it.each(['list', 'conversation'] as View[])('a decision he answered is its question and his answer in one line over the reply he has not read, what else he handled a line as ever: %s', async (view) => {
+  await draw(thread(view === 'list' ? 21 : 22, [
+    his(1, 90, 'Dig both beds.', { asks: 'Both beds', replies: [
+      reply(1, 80, 'The first bed is dug.', { acted: ACK }), reply(2, 70, 'The second bed is dug.', { acted: ACK }),
+      reply(3, 60, 'Both beds are ready.', { kind: 'ask', from: 'ask', ask: ASK, askId: 'ask-1', options: ['East', 'West'], acted: { how: 'choice', at: at(50), pick: { label: 'East' } } }),
+      reply(4, 40, 'They are sown.'),
+    ] }),
+    his(2, 50, 'East\n\nand a net over them', { req: undefined, answers: { ask_id: 'ask-1' }, onQuestion: { askId: 'ask-1' }, reactsTo: { req: 1 } }),
+  ]), view)
+  const lines = () => [...host.querySelectorAll('[data-testid="org-request-read"].is-answered')].map((el) => [text(el.querySelector('.wn-disclosure-label')!), text(el.querySelector('.org-request-state')!)])
+  expect([lines(), folds(), whole()], text(host)).toEqual([[[ASK, 'Chose East: and a net over them']], ['Acknowledged \u00b7 2'], ['They are sown.']])
+  await click(host.querySelector('.is-answered')!)
+  expect(whole()).toContain('They are sown.')
+  expect(text(host)).toContain('Both beds are ready.')
+  expect(host.querySelectorAll('[data-testid="org-thread-decided-options"]')).toHaveLength(1)
 })

@@ -3,7 +3,7 @@
  * 2026-12-24, the user: "this is acknowledged already, why does it not collapse?", "three dots, expand all", and "I
  * switch to another app and back, I want this to be the same"). A Request he is done with, or one still at work with
  * nothing for him, is its title and its status (RequestCard.tsx); messages he handled inside an open one, or updates
- * between Requests, are "Acknowledged · 2". Nothing changes place, and what he has not read is never in a line.
+ * between Requests, are "Acknowledged · 2"; a decision he answered is its question and his answer (answered-line.ts). Nothing changes place, and what he has not read is never in a line.
  *
  * It folds as the card is drawn, and again (useFoldAway) once the whole card was out of his sight or he comes back from
  * elsewhere in Walnut. Another app is neither. Never while he types, speaks or has words he did not send, and never
@@ -100,12 +100,11 @@ export interface Did { word: string; chose?: boolean; none?: true }
 /** Each choice he made among `did`, said in full: folded or not, what he chose stays readable (2026-12-26: "Acknowledged \u00b7 2" stood over "Replied (Chose On Monday)"). */
 const choicesIn = (did: readonly Did[]): string[] => did.filter((x) => x.chose).map((x) => x.word);
 
-/** What a line of handled messages says: what he did with them where it is one thing for all, else each choice he made and that he is through with the others. Those he did nothing on are counted by themselves, as updates: never "Acknowledged" (2026-12-26). Pure. */
+/** What a line of handled messages says: what he did with them where it is one thing for all, else that he is through with them. Those he did nothing on are counted by themselves, as updates: never "Acknowledged" (2026-12-26). None is a decision he answered, which has a line of its own (answered-line.ts). Pure. */
 export function runName(all: readonly Did[]): string {
   const did = all.filter((x) => !x.none), updates = all.length - did.length;
-  const same = new Set(did.map((x) => x.word)).size === 1, chose = same ? [] : choicesIn(did), rest = did.filter((x) => same || !x.chose);
-  const word = new Set(rest.map((x) => x.word)).size === 1 ? rest[0]!.word : STATUS5_WORDS.acknowledged;
-  return [...chose, ...(rest.length ? [`${word} \u00b7 ${rest.length}`] : []), ...(updates ? [requestsName([], updates)] : [])].join(', ');
+  const word = new Set(did.map((x) => x.word)).size === 1 ? did[0]!.word : STATUS5_WORDS.acknowledged;
+  return [...(did.length ? [`${word} \u00b7 ${did.length}`] : []), ...(updates ? [requestsName([], updates)] : [])].join(', ');
 }
 
 /** What the one line of handled Requests says at its end: the choices he made in them, then that he is through. Pure. */
@@ -135,14 +134,14 @@ export function RunLine({ id, name, says, from }: { id: string; name: string; /*
   );
 }
 
-/** Messages he handled, side by side: one line, open in place. */
-export function RunFold({ id, name, span, children }: { id: string; name: string; /** When they were said. */ span?: string; children: ReactNode }) {
+/** Messages he handled, side by side: one line, open in place. `answer`: it is one decision, `name` its question, and this what he answered, at the line's end till it is open. */
+export function RunFold({ id, name, span, answer, children }: { answer?: string; id: string; name: string; /** When they were said. */ span?: string; children: ReactNode }) {
   const [open, setOpen] = useLine(id, true);
   const body = useId();
   return (
     <div className="org-request-fold" data-testid="org-request-fold" data-open={open ? '' : undefined}>
-      <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" aria-controls={body} {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={span && <span className="org-request-when">{span}</span>}>
-        <span className="org-request-fold-name">{ICON_MORE}{name}</span>
+      <DisclosureButton expanded={open} block className={`org-request-fold-key${answer ? ' is-answered' : ''}`} data-testid="org-request-read" aria-controls={body} {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={answer ? !open && <span className="org-request-state">{answer}</span> : span && <span className="org-request-when">{span}</span>}>
+        {answer ? name : <span className="org-request-fold-name">{ICON_MORE}{name}</span>}
       </DisclosureButton>
       {open && <div id={body} className="org-request-fold-body">{children}</div>}
     </div>

@@ -3,7 +3,8 @@
  * last one is for me to write; sometimes there is no option, then I just answer". So a decision has his own answer as the
  * last of its options, in its own box, in every view, and the card has no second field for it. He picks, he writes, he
  * comes back to words he had begun, and nothing under his press moves. The page drawn anew has his answer in that decision still,
- * under its question and its greyed options (2026-12-26: it was a "Message" of its own). Real server, real keys, invented garden words.
+ * under its question and its greyed options (2026-12-26: it was a "Message" of its own). Once the agent replied nothing he looks at
+ * folds; the page drawn anew, each decision he answered is one line, its question and what he answered, over the unread reply. Real server, real keys, invented garden words.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -23,12 +24,31 @@ const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const SIZES = [[1568, 995], [390, 844]] as const
 const VIEWS = ['list', 'time', 'conversation'] as const
 type View = typeof VIEWS[number]
-/** What he does on a card of its own in each view. `old`: words he had begun in the card's field at its end, before it was gone. `kept`: he wrote of something else while it waited, so the agent is at work again and the question is kept open. */
-const CARDS = ['pick', 'write', 'none', 'old', 'read', 'kept'] as const
+/** What he does on a card of its own in each view. `old`: words he had begun in the card's field at its end, before it was gone. `kept`: he wrote of something else while it waited, so the agent is at work again and the question is kept open. `three`: he answered three in one Request, and the last reply is unread. */
+const CARDS = ['pick', 'write', 'none', 'old', 'read', 'kept', 'three'] as const
 type Card = typeof CARDS[number]
 const ANSWER = 'Keep the two blue ones', NEXT = 'and the red one too', OLD = 'Words begun at the end of the card'
+const POTS = 'May I throw away the old pots?', NEWS = 'It is done, and the shed is swept.'
+/** `three`: each question, what he answered as he sent it, and what its line says at its end. */
+const THREE = [
+  ['Which day does the van come?', 'On Monday', 'Chose On Monday'],
+  ['Who opens the gate in the morning, and who has the second key while the porter is away?', 'On Friday\n\nthe porter is back by then, so ask him for both keys', 'Chose On Friday: the porter is back by then, so ask him for both keys'],
+  ['Who waters the pots?', 'Nobody yet, ask the neighbour', 'Replied: Nobody yet, ask the neighbour'],
+] as const
+const threeOf = (id: string) => {
+  const days = ['On Monday', 'On Friday'].map((label, i) => ({ id: `o${i + 1}`, label })), tm = (n: number) => `tm-${id.slice(3)}${n}`
+  const asks = THREE.map(([ask, said], i) => {
+    const t = 20 - i * 4, label = said.split('\n')[0]!, pick = days.find((d) => d.label === label), askId = `ask-${id}${i}`
+    return { t, said, ask, askId, reply: { name: `A${i * 2 + 1}`, id: `rp-${id.slice(3)}${i}1`, at: at(t), filedAt: at(t), placed: true, kind: 'ask', from: 'ask', text: `What is known so far about number ${i + 1}.`, ask, askId, options: days.map((d) => d.label), choices: days, acted: { at: at(t - 1), how: pick ? 'choice' : 'reply', ...(pick ? { pick } : {}) } } }
+  })
+  const answer = (i: number) => ({ name: `A${i * 2 + 2}`, id: `rp-${id.slice(3)}${i}2`, at: at(18 - i * 4), filedAt: at(18 - i * 4), placed: true, kind: 'answer', from: 'answer', text: i === 2 ? NEWS : `Noted, number ${i + 1}.`, ...(i === 2 ? {} : { acted: { at: at(17 - i * 4), how: 'ack' } }) })
+  return { id, title: `Old pots ${id.slice(-5)} ${STAMP}`, titled: true, createdAt: at(30), updatedAt: at(10), latest: 'The old pots', state: 'answered',
+    messages: [{ id: tm(1), at: at(25), text: 'what about the pots by the gate', via: 'chat', req: 1, round: 'A', ownAnswer: true, replies: asks.flatMap((a, i) => [a.reply, answer(i)]) },
+      ...asks.map((a, i) => ({ id: tm(i + 2), at: a.reply.acted.at, text: a.said, via: 'follow-up', answers: { ask_id: a.askId }, onQuestion: { askId: a.askId }, reactsTo: { req: 1 }, ownAnswer: true, answer: { text: answer(i).text, at: answer(i).at } }))] }
+}
 const idOf = (s: number, v: number, c: number) => `th-0000b2${s}${v}${c}0`
 const threadOf = (id: string, card: Card) => {
+  if (card === 'three') return threeOf(id)
   const asks = card !== 'read', words = asks ? 'Five are cracked, two are blue and whole.' : 'The old pots are in the shed.'
   const ask = card === 'none' ? 'What colour should the new pots be?' : 'May I throw away the old pots?', options = card === 'none' ? [] : ['Yes', 'No']
   const r = { name: 'A1', id: `rp-${id.slice(3)}1`, at: at(10), filedAt: at(10), placed: true, text: words, ...(asks ? { kind: 'ask', from: 'ask', ask, options, askId: `ask-${id}` } : { kind: 'answer', from: 'answer' }) }
@@ -173,13 +193,13 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await still(() => yes.click({ timeout: 15_000 }), 'picked-with-words')
   })
 
+  const all = (c: Card) => (view === 'conversation' ? pane.locator(`[data-testid="thread-time-item"][data-thread-id="${id(c)}"]`) : pane.locator(`[data-testid="org-thread"][data-thread-id="${id(c)}"]:not([data-copy])`))
   await test.step('the page drawn anew: each answer stands in its decision, whole, with no press', async () => {
     const stored = async () => ((await (await request.get(`/api/v1/tasks/${tasks.get(`${s}${v}`)}/threads`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string }> }> }).threads.flatMap((t) => (t.id === id('write') || t.id === id('old') ? t.messages.map((m) => m.text) : []))
     await expect.poll(async () => { const all = await stored(); return [ANSWER, OLD].every((words) => all.some((x) => x.includes(words))) }, { timeout: 30_000 }).toBe(true)
     await page.reload()
     await expect(pane.getByTestId('org-threads-view-list')).toBeVisible({ timeout: 60_000 })
     await openWaiting(pane, [id('write'), id('old')])
-    const all = (c: Card) => (view === 'conversation' ? pane.locator(`[data-testid="thread-time-item"][data-thread-id="${id(c)}"]`) : pane.locator(`[data-testid="org-thread"][data-thread-id="${id(c)}"]:not([data-copy])`))
     for (const [c, words] of [['write', ANSWER], ['old', OLD]] as const) {
       const whole = all(c).getByTestId('org-thread-entry').filter({ hasText: 'May I throw away the old pots?' })
       await expect(whole, c).toHaveCount(1)
@@ -191,6 +211,54 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
       await expect(all(c).getByText(words, { exact: true }), `${c}: once`).toHaveCount(1)
       await expect(all(c).getByText('No reply yet'), `${c}: once`).toHaveCount(1)
       if (c === 'old') await expect(whole, 'the option he picked').toContainText('Chose Yes')
+    }
+  })
+
+  const line = (c: Card) => all(c).locator('[data-testid="org-request-read"].is-answered')
+  await test.step('the agent replies while he looks: his decision stands whole, the reply under it', async () => {
+    for (const c of ['write', 'old'] as const) {
+      await all(c).getByText(c === 'write' ? ANSWER : OLD, { exact: true }).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      const res = await request.patch(`/api/v1/tasks/${tasks.get(`${s}${v}`)}/threads/${id(c)}`, { data: { reply: NEWS, state: 'answered', latest: 'The shed is swept' }, headers: { 'x-walnut-caller-sid': sid } })
+      expect(res.status()).toBe(200)
+      await expect(all(c).getByText(NEWS).filter({ visible: true }).first(), c).toBeVisible({ timeout: 30_000 })
+      await expect(all(c).getByText(c === 'write' ? ANSWER : OLD, { exact: true }).filter({ visible: true }), `${c}: his answer in front of him still`).toHaveCount(1)
+      await expect(line(c), `${c}: nothing folds while he looks`).toHaveCount(0)
+      await shot(page, `${w}-${view}-replied-${c}`)
+    }
+  })
+
+  await test.step('the page drawn anew: each decision he answered is one line, the unread reply under it whole', async () => {
+    await page.reload()
+    await expect(pane.getByTestId('org-threads-view-list')).toBeVisible({ timeout: 60_000 })
+    // In the list each has something to read, so it stands open among what needs him.
+    if (view === 'list') for (const c of ['write', 'old', 'three'] as const) await expect(line(c).first(), c).toBeVisible({ timeout: 60_000 })
+    else await openWaiting(pane, [id('write'), id('old'), id('three')])
+    for (const [c, says] of [['write', [[POTS, `Replied: ${ANSWER}`]]], ['old', [[POTS, `Chose Yes: ${OLD}`]]], ['three', THREE.map(([ask, , end]) => [ask, end])]] as const) {
+      await expect(line(c), c).toHaveCount(says.length)
+      await line(c).last().evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await shot(page, `${w}-${view}-lines-${c}`)
+      const seen = await line(c).evaluateAll((els) => els.map((el) => { const [q, a] = [el.querySelector('.wn-disclosure-label')!, el.querySelector('.org-request-state')!], r = el.getBoundingClientRect(), e = a.getBoundingClientRect(); return { says: [q.textContent, a.textContent], tall: r.height, level: Math.abs((q.getBoundingClientRect().top + q.getBoundingClientRect().bottom) - (e.top + e.bottom)) <= 2, inside: e.right <= r.right + 0.5, question: q.getBoundingClientRect().width / r.width } }))
+      expect(seen.map((x) => x.says), c).toEqual(says.map((x) => [...x]))
+      for (const x of seen) { expect(x.tall, 'one line').toBeLessThanOrEqual(44); expect([x.level, x.inside]).toEqual([true, true]); expect(x.question, 'the question keeps its room').toBeGreaterThan(0.45) }
+      await expect(all(c).getByText(NEWS).filter({ visible: true }).first(), `${c}: the reply is whole`).toBeVisible()
+      await expect(all(c).getByTestId('org-thread-decided-options'), c).toHaveCount(0)
+    }
+    // A press opens that one alone, whole, its line where it was; another press folds it.
+    const one = line('three').nth(1), top = () => one.evaluate((el) => el.getBoundingClientRect().top)
+    const was = await top()
+    await one.click()
+    await expect(all('three').getByTestId('org-thread-decided-options')).toHaveCount(1)
+    await expect(all('three').getByTestId('org-request-answered')).toContainText('the porter is back by then')
+    await expect(all('three').getByText('What is known so far about number 2.')).toBeVisible()
+    await expect(all('three').getByText(THREE[1][0]).filter({ visible: true }), 'the question whole, said once').toHaveCount(1)
+    expect(await one.locator('.wn-disclosure-label').evaluate((el) => el.scrollWidth - el.clientWidth), 'nothing of it cut').toBeLessThanOrEqual(1)
+    expect(Math.abs(await top() - was), 'the line he pressed stays under his pointer').toBeLessThanOrEqual(1)
+    await shot(page, `${w}-${view}-lines-opened`)
+    await one.click()
+    await expect(all('three').getByTestId('org-thread-decided-options')).toHaveCount(0)
+    if (view !== 'conversation') {
+      await all('three').getByTestId('org-request-all').click()
+      await expect(all('three').getByTestId('org-thread-decided-options'), 'Expand all opens them too').toHaveCount(3)
     }
   })
 })
