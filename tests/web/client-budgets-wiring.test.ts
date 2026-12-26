@@ -64,8 +64,14 @@ describe('the speed budgets are wired', () => {
 
   it('an open is current at the commit of its full read: each read is bound when sent, and every answer waits for its commit', () => {
     const hook = read('hooks/useSessionHistory.ts');
-    const answers = [...hook.matchAll(/\bcurrent\((?:rowsChange|\{)[^;]*;/g)].map((m) => m[0]);
+    const answers = [...hook.matchAll(/\bcurrent(?:\.held)?\((?:rowsChange|change\b|\{)[^;]*;/g)].map((m) => m[0]);
+    // Four that kept the rows they had, and the two of landed(): a read from the host, and one from
+    // a page held before the click. Both of the hook's whole reads end in landed().
     expect(answers.length).toBe(6);
+    expect(hook.match(/\blanded\(current, result, before, folded\.messages\);/g)?.length).toBe(2);
+    expect(hook).toMatch(/const change = rowsChange\(before, after, 'current'\);/);
+    // A held page's repair is drawn when its commit is, like any answer.
+    expect(hook).toMatch(/heldPageRef\.current\?\.read\(changed, afterRowsCommit\)/);
     for (const call of answers) expect(call, call).toMatch(/, afterRowsCommit\);$/);
     expect(hook).not.toMatch(/const current = sessionOpenCurrentRecorder\(sessionId\)/);
     expect(hook.match(/const current = sentFor\(\);/g)?.length).toBe(2);

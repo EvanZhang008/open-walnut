@@ -44,8 +44,16 @@ interface OpenWait {
   /** The frame its chat's rows stopped changing (noteSessionRowsSettled), when they were still changing at its draw. */
   settledMs?: number;
   growth?: OpenGrowth;
+  held?: HeldPage;
   timer?: ReturnType<typeof setTimeout>;
 }
+/**
+ * Its full read was answered from a page the server held before the click, and the host is asked after
+ * it what is new: the row waits for that. `asking`, `failed` (the host did not say): not known yet.
+ * `same`: nothing was new, current when it was drawn. `unasked`: ended before the host said, by him or
+ * by a newer turn. `short`: it lacked something; `filled`: that is in, current once drawn.
+ */
+interface HeldPage { state: 'asking' | 'failed' | 'same' | 'unasked' | 'short' | 'filled'; landedMs: number; /** When it was drawn and still, while its host had not said. */ readyMs?: number; short?: boolean }
 /** The steps an open's chat drew its older rows in (noteGrowthStep, noteGrowthDrawn), on performance.now(). */
 interface OpenGrowth { owed: number; steps: number; first: number; drawn?: number; waited: number }
 const waits = new Map<string, OpenWait>();
@@ -79,7 +87,7 @@ const MAX_OPEN_WAIT_MS = 30_000;
  *  and is written when the chat's rows stop changing, with drawnMs, settledMs and where the read's
  *  time went (sentMs, fetchStartMs, responseEndMs); `left` and `not current` rows are new; every
  *  open ends in exactly one of them. The growth fields (2026-12-24, growthTimes) came with no field
- *  before them changed, so it is still 3. */
+ *  before them changed, so it is still 3; so did the held fields (2026-12-25, HeldPage). */
 const MEASUREMENT_VERSION = 3;
 /** What a person does to open a chat: the handler runs inside one of these. */
 const OPENING_EVENTS: ReadonlySet<string> = new Set(['click', 'auxclick', 'keydown', 'keyup', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchend']);
@@ -187,6 +195,7 @@ function endWait(wait: OpenWait, kind: 'current' | 'left' | 'not current', ms: n
     ...(wait.firstMs !== undefined ? { firstMs: wait.firstMs, firstOutcome: wait.firstOutcome } : {}),
     ...(wait.landedMs !== undefined ? { landedMs: wait.landedMs } : {}),
     ...(wait.drawnMs !== undefined ? { drawnMs: wait.drawnMs } : {}),
+    ...heldFields(wait),
     ...(wait.failed ? { failedReads: wait.failed.reads, failedOutcome: wait.failed.outcome } : {}),
     ...fields, counted: budgets.map(([name]) => name), ...(excluded ? { excluded } : {}),
     client: detectInputClient(), measurementVersion: MEASUREMENT_VERSION,
@@ -207,6 +216,12 @@ function tryCurrent(wait: OpenWait): void {
     if (!messagesKeptOff(wait)) return;
     wait.messagesOff = true;
   }
+  // A held page: when it was drawn is kept, and the row is written once its host said nothing is new.
+  if (wait.held?.state === 'asking' || wait.held?.state === 'failed') { wait.held.readyMs ??= currentAt(wait); return; }
+  endDrawn(wait);
+}
+
+function endDrawn(wait: OpenWait): void {
   endCurrent(wait);
   if (!wait.messagesOff) return;
   const { attempt } = wait;
@@ -237,9 +252,11 @@ function viewsSettled(wait: OpenWait): boolean {
   return true;
 }
 
+const currentAt = (wait: OpenWait): number => Math.max(wait.firstMs ?? 0, wait.drawnMs ?? 0, wait.settledMs ?? 0);
+
 /** Its history is current: the full read drawn after the first content and the rows still, or none needed. */
 function endCurrent(wait: OpenWait): void {
-  const ms = Math.max(wait.firstMs ?? 0, wait.drawnMs ?? 0, wait.settledMs ?? 0);
+  const ms = wait.held?.readyMs ?? currentAt(wait);
   endWait(wait, 'current', wait.landedMs ?? ms, { currentMs: Math.round(ms), ...(wait.settledMs !== undefined ? { settledMs: wait.settledMs } : {}), ...readTimes(wait), ...growthTimes(wait), ...(wait.change ?? {}), ...(wait.noRead ? { noRead: true } : {}), ...(wait.messagesOff ? { messagesOff: true } : {}) },
     [[isPersonsOpen(wait.entry) ? 'chatCurrent' : 'chatCurrentMount', ms]], notCounted(wait));
 }
@@ -371,6 +388,7 @@ function readTimes(wait: OpenWait): Record<string, number> {
  * background (`hidden`), or the page is going (`pagehide`: a reload, a closed tab).
  */
 function endLeft(wait: OpenWait, phase: 'before-content' | 'before-current' | 'away' | 'hidden' | 'pagehide'): void {
+  if (endUnasked(wait)) return;
   const waited = performance.now() - wait.at;
   const person = isPersonsOpen(wait.entry);
   const counted: Array<[WaitBudget, number]> = person ? [['chatLeft', waited]] : [];
@@ -410,13 +428,20 @@ function cameBack(sessionId: string, panel: HTMLElement): void {
 }
 
 /** A full read for the wait landed (`change`); it is current once that is drawn and the first content is in. */
-function landWait(wait: OpenWait, change: OpenCurrentChange, afterCommit?: (then: () => void) => void): void {
-  if (wait.done || wait.landedMs !== undefined) return;
+function landWait(wait: OpenWait, change: OpenCurrentChange, afterCommit?: (then: () => void) => void, held = false): HeldPageAsk | null {
+  if (wait.done || wait.landedMs !== undefined) return null;
   // A failure, or the last good copy (the host not reachable): not current. It waits for a read
   // that works, for him to leave, or for the cap.
-  if (change.outcome !== 'current') { wait.failed = { outcome: change.outcome, reads: (wait.failed?.reads ?? 0) + 1 }; return; }
+  if (change.outcome !== 'current') { wait.failed = { outcome: change.outcome, reads: (wait.failed?.reads ?? 0) + 1 }; return null; }
   wait.landedMs = Math.round(performance.now() - wait.at);
   wait.change = change;
+  const ask = held ? heldPageOf(wait) : null;
+  drawnNext(wait, afterCommit);
+  return ask;
+}
+
+/** The rows just handed over are drawn at the frame after their commit. */
+function drawnNext(wait: OpenWait, afterCommit?: (then: () => void) => void): void {
   const drawn = () => clientBudgets().afterPaint((at) => {
     if (wait.done) return;
     wait.drawnMs = Math.round(at - wait.at);
@@ -424,6 +449,53 @@ function landWait(wait: OpenWait, change: OpenCurrentChange, afterCommit?: (then
     tryCurrent(wait);
   });
   if (afterCommit) afterCommit(drawn); else drawn();
+}
+
+/** What the host said after a held page was shown. Every call after the open's end does nothing. */
+export interface HeldPageAsk {
+  /** The host's answer to the ask: nothing new, something it lacked (`filled` follows), or none. */
+  asked(answer: 'same' | 'short' | 'failed'): void;
+  /** A read that reached the host after `short` or `failed`; `changed`: it changed the rows shown. */
+  read(changed: boolean, afterCommit?: (then: () => void) => void): void;
+  /** The ask will not be answered: a newer read of the chat took its place, or nothing shows the chat. */
+  drop(): void;
+}
+function heldPageOf(wait: OpenWait): HeldPageAsk {
+  const held: HeldPage = wait.held = { state: 'asking', landedMs: wait.landedMs! };
+  const same = (state: 'same' | 'unasked') => {
+    held.state = state;
+    if (held.readyMs !== undefined) endDrawn(wait); else tryCurrent(wait);
+  };
+  const short = () => { held.state = 'short'; held.short = true; held.readyMs = wait.drawnMs = wait.settledMs = undefined; };
+  return {
+    asked(answer) {
+      if (wait.done || held.state !== 'asking') return;
+      if (answer === 'same') same('same');
+      else if (answer === 'short') short();
+      else { held.state = 'failed'; wait.failed = { outcome: 'stale', reads: (wait.failed?.reads ?? 0) + 1 }; }
+    },
+    read(changed, afterCommit) {
+      if (wait.done || (held.state !== 'short' && held.state !== 'failed')) return;
+      if (!changed && held.state === 'failed') { same('same'); return; }
+      short();
+      held.state = 'filled';
+      wait.landedMs = Math.round(performance.now() - wait.at);
+      drawnNext(wait, afterCommit);
+    },
+    drop() { if (!wait.done && held.state === 'asking') same('unasked'); },
+  };
+}
+/** An open that ends while its held page's ask is out, drawn and still by then: current at that draw, said to be unasked. */
+function endUnasked(wait: OpenWait): boolean {
+  if (wait.done || wait.held?.state !== 'asking' || wait.held.readyMs === undefined) return false;
+  wait.held.state = 'unasked';
+  endDrawn(wait);
+  return true;
+}
+function heldFields(wait: OpenWait): Record<string, unknown> {
+  const { held } = wait;
+  if (!held) return {};
+  return { held: true, ...(held.short ? { heldShort: true, heldLandedMs: held.landedMs } : {}), ...(held.state === 'unasked' || held.state === 'asking' ? { heldUnasked: true } : {}) };
 }
 
 /** What the open's full read changed on screen: rows shown before and after, and how many of
@@ -440,6 +512,8 @@ export interface OpenCurrentRecorder {
   /** `afterCommit` runs its callback in the commit that put the answer's rows on screen (now when
    *  nothing changed): the open is current at the frame after it, drawn. */
   (change: OpenCurrentChange, afterCommit?: (then: () => void) => void): void;
+  /** The same for an answer the server held from before the click: its host is asked next what is new. */
+  held(change: OpenCurrentChange, afterCommit?: (then: () => void) => void): HeldPageAsk | null;
   drop(): void;
 }
 
@@ -468,8 +542,8 @@ export function sessionOpenCurrentRecorder(sessionId: string): OpenCurrentRecord
     if (left > 0) readsInFlight.set(sessionId, left); else readsInFlight.delete(sessionId);
     return true;
   };
-  const record = (change: OpenCurrentChange, afterCommit?: (then: () => void) => void) => {
-    if (!settle()) return;
+  const record = (change: OpenCurrentChange, afterCommit?: (then: () => void) => void, held = false): HeldPageAsk | null => {
+    if (!settle()) return null;
     if (attempt && attempts.get(sessionId) === attempt) {
       if (change.outcome === 'current' && attempt.stages.historyCurrent === undefined) attempt.stages.historyCurrent = Math.round(performance.now() - attempt.at);
       // The open's full read failed before anything showed: a timeout then had nothing to show.
@@ -477,9 +551,10 @@ export function sessionOpenCurrentRecorder(sessionId: string): OpenCurrentRecord
     }
     const now = waits.get(sessionId);
     const target = wait && now === wait ? wait : now && !now.done && now.takesNextLanding ? now : undefined;
-    if (target) landWait(target, change, afterCommit);
+    return target ? landWait(target, change, afterCommit, held) : null;
   };
-  return Object.assign(record, { drop: () => { settle(); } });
+  return Object.assign((change: OpenCurrentChange, afterCommit?: (then: () => void) => void) => { record(change, afterCommit); },
+    { held: (change: OpenCurrentChange, afterCommit?: (then: () => void) => void) => record(change, afterCommit, true), drop: () => { settle(); } });
 }
 
 /**
@@ -558,6 +633,7 @@ function watchFrames(sessionId: string, attempt: OpenAttempt): void {
  * sample, its row saying so (`read-failed`, with failedOutcome and failedReads).
  */
 function endUnreached(wait: OpenWait): void {
+  if (endUnasked(wait)) return;
   const readFailed = wait.failed !== undefined && wait.landedMs === undefined && !readsOnTheirWay(wait.sessionId);
   const excluded = notCounted(wait) ?? (readFailed ? 'read-failed' : !wait.bound && !wait.takesNextLanding ? 'no-read' : undefined);
   endWait(wait, 'not current', CURRENT_WAIT_MS, { outcome: readFailed ? 'read-failed' : 'timeout' },
@@ -591,7 +667,7 @@ function startAttempt(sessionId: string, entry: string, source?: OpenHistorySour
   if (before && !before.done && (isPersonsOpen(before.entry) || !isPersonsOpen(entry))) { before.attempt = attempt; attempt.wait = before; } else {
     // The page's own wait his click ends: past its budget by then, that time is still its sample (a
     // slow mount is the one a click most often cuts short); within it, no one's.
-    if (before && !before.done) {
+    if (before && !endUnasked(before) && !before.done) {
       const waited = performance.now() - before.at;
       const over = waited > CLIENT_BUDGETS.chatCurrentMount;
       endWait(before, 'not current', waited, { outcome: 'opened' }, over ? [['chatCurrentMount', waited]] : [], over ? notCounted(before) : 'opened');

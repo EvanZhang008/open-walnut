@@ -1,9 +1,10 @@
+import { ROW_LINE_FIELDS } from '../../../src/core/org/row-lines';
 import { storedHistoryFailure } from '../../../src/core/history-remote/stored-history-words';
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { useShownSignal, whileShown, type ShownSource } from '@/contexts/RouteShownContext';
 import { fetchSessionHistory, fetchSessionHistoryBefore, HISTORY_LOADING_JOIN_BUDGET_MS, HISTORY_LOADING_JOIN_GAP_MS, HISTORY_TAIL_LIMIT } from '@/api/sessions';
 import { perf } from '@/utils/perf-logger';
-import { hasReadableOpenRows, rowsChange, noteSessionOpenSource, noteSessionReadHeld, sessionOpenCurrentRecorder, sessionOpenStageRecorder, type OpenCurrentRecorder } from '@/utils/session-open-latency';
+import { hasReadableOpenRows, rowsChange, noteSessionOpenSource, noteSessionReadHeld, sessionOpenCurrentRecorder, sessionOpenStageRecorder, type HeldPageAsk, type OpenCurrentRecorder } from '@/utils/session-open-latency';
 import { takeSessionOpenHistory } from '@/api/session-open-prime';
 import { log } from '@/utils/log';
 import { keepEqual } from '@/utils/keep-equal';
@@ -65,7 +66,13 @@ const HELD_ASK_AFTER_MS = 250;
 
 /** Whether a row the host answered again says something else than the one held. */
 function revisedDiffer(held: readonly SessionHistoryMessage[], revised: readonly SessionHistoryMessage[] | undefined): boolean {
-  return !!revised?.some((r) => JSON.stringify(r) !== JSON.stringify(held.find((m) => m.msgId === r.msgId)));
+  // Not by its thread lines, which such an answer carries apart from the row (row-lines.ts).
+  const said = (m: SessionHistoryMessage | undefined) => JSON.stringify(m, (k, v: unknown) => ((ROW_LINE_FIELDS as readonly string[]).includes(k) ? undefined : v));
+  return !!revised?.some((r) => said(r) !== said(held.find((m) => m.msgId === r.msgId)));
+}
+/** Whether a full read brought other rows than the ones shown. */
+function rowsDiffer(shown: readonly SessionHistoryMessage[], now: readonly SessionHistoryMessage[]): boolean {
+  return shown.length !== now.length || now.some((r, i) => r !== shown[i] && JSON.stringify(r) !== JSON.stringify(shown[i]));
 }
 
 export interface UseSessionHistoryReturn {
@@ -306,8 +313,14 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   /** The read the load held back while not shown; run once it is (the effect after the load). */
   const heldReadRef = useRef<(() => void) | null>(null);
   /** A held delta is the load run again: once shown (its first screen is already in), or when a page the
-   *  server held before the click lacked what its host has (askWhatIsNew). */
-  const [heldDeltaRun, setHeldDeltaRun] = useState(0);
+   *  server held before the click lacked what its host has (`landed`). */
+  const [heldDeltaRuns, setHeldDeltaRuns] = useState<{ sid: string | null; n: number }>({ sid: null, n: 0 });
+  // Of this chat alone: one that moves on to another chat begins it as any first load.
+  const heldDeltaRun = heldDeltaRuns.sid === sessionId ? heldDeltaRuns.n : 0;
+  const runHeldDelta = () => setHeldDeltaRuns((r) => ({ sid: sessionId, n: r.sid === sessionId ? r.n + 1 : 1 }));
+  /** The open's line while it waits for what its host says after a held page: told by the read that reaches the host. */
+  const heldPageRef = useRef<HeldPageAsk | null>(null);
+  const heldPageRead = (changed: boolean) => { heldPageRef.current?.read(changed, afterRowsCommit); heldPageRef.current = null; };
   // Lazy tail load: how many messages exist BEFORE messages[0] at the source
   // (`?tail=` slice). cursor space includes them; planDeltaMerge gets this as
   // baseOffset so its length guard still adds up.
@@ -522,11 +535,11 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     // A cursor a read answered is the mark, 0 included (an empty session reads its
     // turn end as a delta; turn-end-read.ts): Phase 1's rows carry none, so a bump
     // between Phase 1 and Phase 2 (a turn end, an error) is still the first load too.
-    // An answer from a held page that turned out short is read on from as a turn's end is (askWhatIsNew).
+    // An answer from a held page that turned out short is read on from as a turn's end is (`landed`).
     if (bumpReadOf(version + heldDeltaRun, { at: cursorRef.current, known: cursorKnownRef.current }) === 'delta') {
       if (!shown()) {
         setFirstCheckPending(false);
-        holdUntilShown(() => setHeldDeltaRun((n) => n + 1), false);
+        holdUntilShown(runHeldDelta, false);
         return () => { cancelled = true; if (heldReadRef.current === held) heldReadRef.current = null; controller.abort(); };
       }
       setLoading(true);
@@ -560,10 +573,12 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             if (full.stale) { setStale(full.staleReason ?? 'live read failed'); return; }
             setStale(null);
             const heldLen = messagesRef.current.length;
+            const before = messagesRef.current;
             // The rows held here came from this chat's own reads: none are dropped (heldFor is for an open).
-            const folded = foldFullPayload(messagesRef.current, full, foldOpts());
+            const folded = foldFullPayload(before, full, foldOpts());
             noteOlderSource(full, folded);
             setMessages(folded.messages);
+            if (heldPageRef.current) heldPageRead(rowsDiffer(before, folded.messages));
             setForkBoundaryIndex(foldedBoundary(full, folded));
             setEarlierInSource(foldedEarlier(full, folded));
             adoptInitialUserText(full);
@@ -654,13 +669,16 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             }
             // Advance cursor even on an empty delta (nothing new yet — archive lagging).
             adoptCursor(plan.cursor);
+            heldPageRead(plan.kind === 'merged');
           } else {
             // Server rebuilt (since out of range) → full replace (tail-sliced).
             diagnoseOrdering('refetch-full', sid, result.messages);
             const heldLen = messagesRef.current.length;
-            const folded = foldFullPayload(messagesRef.current, result, foldOpts());
+            const before = messagesRef.current;
+            const folded = foldFullPayload(before, result, foldOpts());
             noteOlderSource(result, folded);
             setMessages(folded.messages);
+            if (heldPageRef.current) heldPageRead(rowsDiffer(before, folded.messages));
             setForkBoundaryIndex(foldedBoundary(result, folded));
             setEarlierInSource(foldedEarlier(result, folded));
             adoptInitialUserText(result);
@@ -714,6 +732,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     // Each full read speaks for the open waiting when it is SENT (a read held until Home shows goes
     // later, for the open of that moment): never a later reopen or another surface's open.
     const recorders: OpenCurrentRecorder[] = [];
+    heldPageRef.current = null;
     // The person waits on both of its full reads (`interactive`) once he has pressed something: his
     // open is current only when they are drawn. What a page load brings back goes in the load's own
     // order (press-served.ts personHasPressed).
@@ -722,25 +741,30 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
      * A whole answer the server held from before the click (`held`) was proven to be the host's still, by
      * what the server heard and a look at the file moments before. What came since is asked of the host
      * once that answer is drawn. Nothing new: nothing on the page moves. Else the chat reads on as at a
-     * turn's end, and the open's line of this says the page was short.
+     * turn's end. The open's line is written once the host said it, and says a page that was short.
      */
-    const askWhatIsNew = (result: SessionHistoryResult) => {
-      if (!result.held) return;
+    const landed = (current: OpenCurrentRecorder, result: SessionHistoryResult, before: readonly SessionHistoryMessage[], after: readonly SessionHistoryMessage[]) => {
+      const change = rowsChange(before, after, 'current');
+      if (!result.held) { current(change, afterRowsCommit); return; }
+      const ask = heldPageRef.current = current.held(change, afterRowsCommit);
       setTimeout(() => {
         if (cancelled) return;
         const rows = messagesRef.current;
         const anchor = computeHistoryAnchor(rows);
         fetchSessionHistory(sessionId, {
           since: cursorRef.current, anchorMsgId: anchor.anchorMsgId, anchorTail: anchor.anchorTail,
-          reviseIds: collectUnsettledIds(rows), tail: refreshTail(rows.length), signal: controller.signal,
+          reviseIds: collectUnsettledIds(rows), tail: refreshTail(rows.length), signal: controller.signal, fromHost: true,
         }).then((now) => {
-          if (cancelled || (now.delta && !now.stale && now.messages.length === 0 && !revisedDiffer(rows, now.revisedMessages))) return;
-          log.info('session-open', 'held page was short', { sessionId, rows: now.messages.length, revised: now.revisedMessages?.length ?? 0, delta: !!now.delta, stale: !!now.stale });
-          setHeldDeltaRun((n) => n + 1);
-        }).catch(() => { if (!cancelled) setHeldDeltaRun((n) => n + 1); });
+          if (cancelled) return;
+          const same = now.delta && !now.stale && now.messages.length === 0 && !revisedDiffer(rows, now.revisedMessages);
+          ask?.asked(same ? 'same' : now.stale ? 'failed' : 'short');
+          if (same) return;
+          if (!now.stale) log.info('session-open', 'held page was short', { sessionId, rows: now.messages.length, revised: now.revisedMessages?.length ?? 0, delta: !!now.delta });
+          runHeldDelta();
+        }).catch(() => { if (!cancelled) { ask?.asked('failed'); runHeldDelta(); } });
       }, HELD_ASK_AFTER_MS);
     };
-    const dropRecorders = () => { for (const r of recorders) r.drop(); };
+    const dropRecorders = () => { for (const r of recorders) r.drop(); heldPageRef.current?.drop(); };
     stage('historyEffect');
     const noteReady = (rows: SessionHistoryMessage[], source?: Parameters<typeof noteSessionOpenSource>[1]) => {
       const readable = hasReadableOpenRows(rows);
@@ -830,8 +854,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           adoptOffset(folded.messages.length, folded.cursor, result.windowed, folded.kept);
           const before = messagesRef.current;
           setMessages(folded.messages);
-          current(rowsChange(before, folded.messages, 'current'), afterRowsCommit);
-          askWhatIsNew(result);
+          landed(current, result, before, folded.messages);
           setForkBoundaryIndex(foldedBoundary(result, folded));
           setEarlierInSource(foldedEarlier(result, folded));
           if (readable) stage('historyAdopted');
@@ -997,8 +1020,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
                 noteOlderSource(result, folded);
                 const readable = noteReady(folded.messages, 'network');
                 setMessages(folded.messages);
-                current(rowsChange(before, folded.messages, 'current'), afterRowsCommit);
-                askWhatIsNew(result);
+                landed(current, result, before, folded.messages);
                 if (readable) stage('historyAdopted');
                 setForkBoundaryIndex(foldedBoundary(result, folded));
                 setEarlierInSource(foldedEarlier(result, folded));
@@ -1216,9 +1238,11 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             // Live read recovered → adopt the fresh parse and drop the banner.
             setStale(null);
             const heldLen = messagesRef.current.length;
+            const before = messagesRef.current;
             const folded = foldFullPayload(heldFor(result), result, foldOpts());
             noteOlderSource(result, folded);
             setMessages(folded.messages);
+            if (heldPageRef.current) heldPageRead(rowsDiffer(before, folded.messages));
             setForkBoundaryIndex(foldedBoundary(result, folded));
             setEarlierInSource(foldedEarlier(result, folded));
             adoptInitialUserText(result);

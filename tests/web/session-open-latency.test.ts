@@ -560,6 +560,91 @@ describe('the chat-current budgets', () => {
     expect(samples('chatCurrentMount')).toEqual([]);
   });
 
+  describe('an answer the server held from before the click, its host asked after it', () => {
+    /** A click, its first content at 116, the held page landed at 300 and drawn at 340, `read` as the page's reads. */
+    const heldOpen = (sid: string) => {
+      const h = harness();
+      paints.queue = [];
+      beginSessionOpen(sid, 'home-column');
+      const stop = observeSessionOpen(h.panel, sid, () => 'claude');
+      stops.push(stop);
+      const read = sessionOpenCurrentRecorder(sid);
+      h.show(); h.paint(100); h.paint(116); h.paint(300);
+      const ask = read.held(change, (then) => then())!;
+      const drawn = (at: number) => { h.paint(at); paints.queue!.splice(0).forEach(run => run()); };
+      drawn(340);
+      return { h, ask, drawn, stop };
+    };
+
+    it('nothing new: one row, current when it was drawn, the ask not in it', () => {
+      const { h, ask } = heldOpen('held-same');
+      expect(rows('current'), 'not before its host said').toEqual([]);
+      h.paint(800); ask.asked('same');
+      expect(rows('current')).toEqual([expect.objectContaining({ ms: 300, landedMs: 300, drawnMs: 340, currentMs: 340, held: true, measurementVersion: 3 })]);
+      expect(rows('current')[0]).not.toHaveProperty('heldShort');
+      expect(rows('current')[0]).not.toHaveProperty('heldUnasked');
+      expect(samples('chatCurrent')).toEqual([340]);
+    });
+
+    it('something was missing: current when that is drawn, and the row says so', () => {
+      const { h, ask, drawn } = heldOpen('held-short');
+      h.paint(800); ask.asked('short');
+      drawn(820);
+      expect(rows('current')).toEqual([]);
+      h.paint(1_200); ask.read(true, (then) => then());
+      expect(rows('current')).toEqual([]);
+      drawn(1_240);
+      expect(rows('current')).toEqual([expect.objectContaining({ ms: 1_200, landedMs: 1_200, drawnMs: 1_240, currentMs: 1_240, held: true, heldShort: true, heldLandedMs: 300 })]);
+      expect(samples('chatCurrent')).toEqual([1_240]);
+    });
+
+    it('its host did not say: nothing is claimed until a read reaches it', () => {
+      const back = heldOpen('held-back');
+      back.h.paint(800); back.ask.asked('failed');
+      back.h.paint(9_000); expect(rows('current')).toEqual([]);
+      back.ask.read(false);
+      expect(rows('current')).toEqual([expect.objectContaining({ currentMs: 340, held: true, failedReads: 1 })]);
+    });
+
+    it('its host did not say, and what a later read brings is new: current then', () => {
+      const { h, ask, drawn } = heldOpen('held-later');
+      h.paint(800); ask.asked('failed');
+      h.paint(9_000); ask.read(true, (then) => then());
+      drawn(9_040);
+      expect(rows('current')).toEqual([expect.objectContaining({ currentMs: 9_040, held: true, heldShort: true, failedReads: 1 })]);
+    });
+
+    it('left while the ask is out: current at its draw, said to be unasked; left once the ask failed or it was short: a left row', async () => {
+      const out = heldOpen('held-left');
+      out.h.paint(400); out.stop(); await Promise.resolve();
+      expect(rows('current')).toEqual([expect.objectContaining({ currentMs: 340, held: true, heldUnasked: true })]);
+      out.ask.asked('short'); out.ask.read(true);
+      expect(rows('current')).toHaveLength(1);
+      for (const [sid, answer] of [['held-left-failed', 'failed'], ['held-left-short', 'short']] as const) {
+        vi.mocked(log.info).mockClear();
+        const one = heldOpen(sid);
+        one.h.paint(500); one.ask.asked(answer); one.h.paint(600); one.stop(); await Promise.resolve();
+        expect(rows('current')).toEqual([]);
+        expect(rows('left')).toEqual([expect.objectContaining({ phase: 'before-current', waitedMs: 600, held: true, ...(answer === 'short' ? { heldShort: true } : { failedReads: 1 }) })]);
+      }
+    });
+
+    it('a newer read of the chat takes the place of the ask: current at its draw, said to be unasked', () => {
+      const { h, ask } = heldOpen('held-turn');
+      h.paint(500); ask.drop();
+      expect(rows('current')).toEqual([expect.objectContaining({ currentMs: 340, held: true, heldUnasked: true })]);
+    });
+
+    it('any other open says nothing of it', () => {
+      const h = harness();
+      beginSessionOpen('held-not', 'home-column');
+      stops.push(observeSessionOpen(h.panel, 'held-not', () => 'claude'));
+      h.show(); h.paint(100); h.paint(116); h.paint(300);
+      sessionOpenCurrentRecorder('held-not')(change);
+      expect(Object.keys(rows('current')[0]!).filter((k) => k.startsWith('held'))).toEqual([]);
+    });
+  });
+
   it('a full read drawn before the first content: current at the first content', () => {
     const h = harness();
     beginSessionOpen('cur-early', 'org-node');

@@ -364,6 +364,8 @@ export async function fetchSessionHistory(
     /** A chat's open: a server holding the chat's page, proven to be its host's still, answers it with
      *  no ask of the host and says so (`held`); the caller asks for what is new once it drew it. */
     heldOk?: boolean;
+    /** That question (`since`): the host itself answers it, not what the server heard of it moments ago. */
+    fromHost?: boolean;
   },
 ): Promise<SessionHistoryResult> {
   // A full read still arriving answers `loading` within a few seconds (the server's request
@@ -429,6 +431,7 @@ async function fetchSessionHistoryOnce(
   if (!opts?.source) params.olderFromOk = '1';
   if (opts?.copyOk && !opts.source && opts.since === undefined) params.copyOk = '1';
   if (opts?.heldOk && !opts.source && opts.since === undefined) params.heldOk = '1';
+  if (opts?.fromHost && opts.since !== undefined) params.fromHost = '1';
 
   const epoch = `${historyEpochAll}.${historyEpochs.get(sessionId) ?? 0}`;
   const key = `${sessionId}#${epoch}?${new URLSearchParams(params).toString()}`;
