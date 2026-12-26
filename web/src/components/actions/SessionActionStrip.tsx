@@ -219,7 +219,7 @@ function decisionWordsRoom(top: HTMLElement, cap: number | null): void {
   if (over > 0) w.style.maxHeight = `${Math.max(DECISION_WORDS_MIN, w.offsetHeight - over)}px`;
 }
 
-function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
+function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Going) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -356,7 +356,7 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
     if (column) changed.observe(column, { attributes: true, attributeFilter: ['class'] });
     return () => { letGo(); resized.disconnect(); moved.disconnect(); changed.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(moving); };
   }, [shown]);
-  useTopFloat(ref, shown && float, leaves);
+  useTopFloat(ref, shown && float, leaves, going);
   return ref;
 }
 
@@ -375,7 +375,7 @@ function isCard(node: Node): boolean {
  * flow as before and the variable is gone. Only with the chat_glass_edges experiment on (`on`):
  * `data-float` is what session-scroll-glass.css and the glass header's offset rules key on.
  */
-function useTopFloat(ref: RefObject<HTMLDivElement | null>, on: boolean, leaves: boolean) {
+function useTopFloat(ref: RefObject<HTMLDivElement | null>, on: boolean, leaves: boolean, going: Going) {
   useLayoutEffect(() => {
     const el = ref.current;
     const body = el?.parentElement;
@@ -383,7 +383,10 @@ function useTopFloat(ref: RefObject<HTMLDivElement | null>, on: boolean, leaves:
     const drop = () => {
       if (floats.get(body) !== el) return;
       floats.delete(body);
-      rowsStay(body, () => body.style.removeProperty('--sp-top-h'));
+      const write = () => body.style.removeProperty('--sp-top-h');
+      // The render that drops this top read the rows already, and puts them back after this commit: read here too, in the middle of
+      // it, the page was laid out once more for nothing (2026-12-26: 30 of the 170 ms a click on the Threads chip took).
+      if (going.current) write(); else rowsStay(body, write);
     };
     const apply = () => {
       if (body.firstElementChild !== el || el.getClientRects().length === 0) {
@@ -410,8 +413,11 @@ function useTopFloat(ref: RefObject<HTMLDivElement | null>, on: boolean, leaves:
       delete el.dataset.float;
       drop();
     };
-  }, [ref, on, leaves]);
+  }, [ref, on, leaves, going]);
 }
+
+/** Puts the chat's rows back where the render that drops its top, or brings it, read them (useRowsStayAsItGoes): set from that render to the end of its commit. */
+type Going = RefObject<(() => void) | null>;
 
 /**
  * Changes the room the timeline keeps under the top (`write`) with its rows where they stood on the
@@ -486,8 +492,7 @@ function keepRoom(body: HTMLElement, box: HTMLElement, px: number): void {
  * One that comes back pushes them down as it is put in, so they are read in the render that brings it, while it is not
  * there yet (2026-12-24: read once it stood there, they had moved already, 44 px). It takes the room an earlier one left.
  */
-function useRowsStayAsItGoes(ref: RefObject<HTMLDivElement | null>, shown: boolean): void {
-  const back = useRef<(() => void) | null>(null);
+function useRowsStayAsItGoes(ref: RefObject<HTMLDivElement | null>, shown: boolean, back: Going): void {
   const home = useRef<HTMLElement | null>(null);
   const body = !shown && ref.current?.isConnected ? ref.current.parentElement : shown && !ref.current && home.current?.isConnected ? home.current : null;
   if (body) back.current = rowPlace(body);
@@ -531,8 +536,9 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
   const topShown = list.length > 0 && !threadsOpen;
   const shown = items.length > 0 || topShown;
   const [hidden, setHidden] = useTopHidden();
-  const room = useTopRoom(shown, float, useExperimental('threads_close_motion'));
-  useRowsStayAsItGoes(room, shown);
+  const going = useRef<(() => void) | null>(null);
+  const room = useTopRoom(shown, float, useExperimental('threads_close_motion'), going);
+  useRowsStayAsItGoes(room, shown, going);
   useLayoutEffect(() => { topRef.current = room.current; shownAt.current = paged.i; });
   // Paging changes the card and nothing under it: the top keeps the height it had (top-held-height.ts).
   const moves: TopCursor = { ...paged, step: (to) => { if (room.current) holdHeight(room.current); paged.step(to); } };
