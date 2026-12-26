@@ -20,7 +20,7 @@ final class OrgThreadHeadingsTests: XCTestCase {
     }
     private func heads(_ drawn: [Box]) -> [String?] {
         let places = OrgThreadHeadings.places(drawn, in: [shelf, paint])
-        return drawn.map { b in places[b.key].flatMap { $0.heads ? $0.request.title : nil } }
+        return drawn.map { places[$0.key]?.first?.title }
     }
 
     // MARK: Which box has it
@@ -47,9 +47,35 @@ final class OrgThreadHeadingsTests: XCTestCase {
 
     func testARequestCalledWhatTheCardIsCalledDrawsNoSecondTitle() {
         let places = OrgThreadHeadings.places(card: "Shelf for the hall.", [box("tm-1"), box("tm-2")], in: [shelf, paint])
-        XCTAssertEqual(places["tm-1"]?.heads, false)
-        XCTAssertEqual(places["tm-2"]?.heads, true)
+        XCTAssertEqual(places["tm-1"]?.first, .init(title: nil, about: "One that takes the boots"), "the card has its title alone")
+        XCTAssertEqual(places["tm-2"]?.first?.title, "Paint")
         XCTAssertNil(OrgThreadRequestTitle.of(box("tm-1", asks: "Shelf for the hall"), place: places["tm-1"]).title)
+    }
+
+    func testTheGreyLineIsLeftOutOnlyWhereTheCardHasIt() {
+        let both = OrgThreadHeadings.places(card: "Shelf for the hall", line: "One that takes the boots.", [box("tm-1")], in: [shelf])
+        XCTAssertNil(both["tm-1"]?.first)
+        let line = OrgThreadHeadings.places(card: "Hall", line: "One that takes the boots", [box("tm-1")], in: [shelf])
+        XCTAssertEqual(line["tm-1"]?.first, .init(title: "Shelf for the hall", about: nil))
+    }
+
+    // MARK: One box that answers several
+
+    func testABoxThatAnswersTwoRequestsHasTheHeadingOfEachOverItsOwnMessage() {
+        let b = box("tm-1", "tm-2")
+        let p = OrgThreadHeadings.places([b, box("tm-9"), box("tm-2", key: "next")], in: [shelf, paint])[b.key]
+        XCTAssertEqual(p?.first, .init(title: "Shelf for the hall", about: "One that takes the boots"))
+        XCTAssertEqual(p?.later, ["tm-2": .init(title: "Paint", about: nil)])
+        XCTAssertEqual(heads([b, box("tm-2", key: "next")]), ["Shelf for the hall", nil], "the box after goes by the last message")
+        XCTAssertEqual(OrgThreadRequestTitle.of(b, place: p).text, "The oak one.", "its one answer, once")
+    }
+
+    func testATitleNeverStandsOverAMessageThatHasNone() {
+        let b = box("tm-9", "tm-2")
+        let p = OrgThreadHeadings.places([b], in: [shelf, paint])[b.key]
+        XCTAssertNil(p?.first)
+        XCTAssertEqual(p?.later, ["tm-2": .init(title: "Paint", about: nil)])
+        XCTAssertNil(OrgThreadRequestTitle.of(b, place: p).title)
     }
 
     /// Boxes in a folded line are not drawn: the first one that is has the heading, and gives it up once they are.
@@ -61,7 +87,8 @@ final class OrgThreadHeadingsTests: XCTestCase {
     // MARK: What the box says
 
     private func drawn(_ b: Box, _ r: OrgThreadRequest, heads: Bool = true, whole: Bool = false) -> OrgThreadRequestTitle.Drawn {
-        OrgThreadRequestTitle.of(b, whole: whole, place: .init(request: r, heads: heads))
+        let before = heads ? [] : [box(r.ids[0], key: "before")]
+        return OrgThreadRequestTitle.of(b, whole: whole, place: OrgThreadHeadings.places(before + [b], in: [r])[b.key])
     }
 
     func testTheHeadingIsTheServedTitleAndTheLineAboutIt() {
@@ -85,7 +112,23 @@ final class OrgThreadHeadingsTests: XCTestCase {
         XCTAssertEqual(drawn(box("tm-1", text: same), shelf, whole: true).text, same, "written before his eyes")
     }
 
-    func testHisWordsAreTheTitleWhateverTheirCaseAndEnd() {
+    func testTheLineAnAnswerOpensWithStaysWhereTheGreyLineIsNotDrawn() {
+        let says = "You asked: One that takes the boots\n\nThe oak one."
+        XCTAssertEqual(drawn(box("tm-1", text: says), shelf).text, "The oak one.", "the grey line is over it")
+        let next = drawn(box("tm-3", text: says), shelf, heads: false)
+        XCTAssertEqual(next, .init(title: "One that takes the boots", text: "The oak one."), "never gone in both places")
+        let card = OrgThreadHeadings.places(card: "Shelf for the hall", [box("tm-1")], in: [shelf])["tm-1"]
+        XCTAssertEqual(OrgThreadRequestTitle.of(box("tm-1", text: says), place: card), .init(title: nil, about: "One that takes the boots", text: "The oak one."))
+    }
+
+    func testHisWordsGiveWayOnlyToATitleThatIsThemToTheLetter() {
+        func his(_ s: String) -> OrgThreadMessage { OrgThreadMessage(id: "tm-1", at: "2026-12-25T09:00:00.000Z", text: s) }
+        XCTAssertTrue(OrgThreadRequestTitle.isTitle(his("Ship  it\n"), "Ship it"))
+        for other in ["Ship it?", "ship it", "Ship it."] { XCTAssertFalse(OrgThreadRequestTitle.isTitle(his(other), "Ship it"), other) }
+        XCTAssertFalse(OrgThreadRequestTitle.isTitle(his("Ship it"), nil))
+    }
+
+    func testARepeatedLineIsTheSameWhateverItsCaseAndEnd() {
         XCTAssertTrue(OrgThreadRequestTitle.same("Shelf  for the hall?", "shelf for the hall"))
         XCTAssertFalse(OrgThreadRequestTitle.same("Shelf for the hall", "Shelf for the kitchen"))
         XCTAssertFalse(OrgThreadRequestTitle.same("", "?"))

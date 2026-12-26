@@ -15,6 +15,8 @@ final class WalkData: @unchecked Sendable {
     /// Merged into the long card.
     static let felt = "th-7e0000c1"
     /// One question of his in two messages, and one with a title alone.
+    static let boatAbout = "Which day the small boat is free, and how many people and dogs it takes"
+    static let boatWords = ["Is the small boat free in June?", "How many can sail on it?"], bikeWords = "Why does the blue bike skip gears?"
     static let boatTitle = "Plan the boat trip in June", bikeTitle = "Blue bike skips gears"
     /// When they were merged: once for the run, as a server keeps it (a new time each read is another merge).
     static let mergedAt = (iso(340 - 30 * 6.5), iso(20))
@@ -152,14 +154,14 @@ final class WalkData: @unchecked Sendable {
         let chinese = Card(id: Self.chinese, title: title, latest: roof, state: "answered", asked: [ask(1, 22, roof, say("A1", 18, patch))])
 
         var boat = Card(id: Self.boat, title: "Boat trip in June", latest: "The small boat is free on the 14th", state: "answered", asked: [
-            ask(1, 34, "Is the small boat free in June?", say("A1", 30, "It is free on the 14th and the 21st. The 14th has the better tide.")),
-            ask(2, 32, "How many can sail on it?", say("A1", 26, "Six people and one dog. Life jackets come with the boat.")),
+            ask(1, 34, Self.boatWords[0], say("A1", 30, "It is free on the 14th and the 21st. The 14th has the better tide.")),
+            ask(2, 32, Self.boatWords[1], say("A1", 26, "Six people and one dog. Life jackets come with the boat.")),
         ])
-        boat.requests = [(asked: [0, 1], title: Self.boatTitle, about: "Which day the small boat is free, and how many people and dogs it takes")]
+        boat.requests = [(asked: [0, 1], title: Self.boatTitle, about: Self.boatAbout)]
         let names = Card(id: Self.openQuestion, title: "Name for the boat", latest: "The painter needs a name", state: "needs",
                          asked: [ask(1, 38, "Get the boat painted.", say("A1", 36, "What name should the painter put on it?", kind: "ask"))])
         var bike = Card(id: Self.bike, title: "Bike repair", latest: "The chain is worn", state: "answered",
-                        asked: [ask(1, 170, "Why does the blue bike skip gears?", say("A1", 160, "The chain is worn. A new one costs 25 and takes the shop an hour."))])
+                        asked: [ask(1, 170, Self.bikeWords, say("A1", 160, "The chain is worn. A new one costs 25 and takes the shop an hour."))])
 
         bike.requests = [(asked: [0], title: Self.bikeTitle, about: nil)]
 

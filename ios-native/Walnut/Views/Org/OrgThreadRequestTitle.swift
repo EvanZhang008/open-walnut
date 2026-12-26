@@ -30,18 +30,20 @@ enum OrgThreadRequestTitle {
         return Drawn(title: asks, text: box.text)
     }
 
-    /// The heading in the first box of its Request; in the next ones it stands above. The line an answer opens
-    /// with goes only where it says again what is over it; other words of it stay.
+    /// The heading over the box's first message. The line an answer opens with goes only where the same words
+    /// are drawn over it; else it stays, as the title of a box that has no heading.
     private static func of(_ box: OrgThreadBoxes.Box, whole: Bool, in place: OrgThreadHeadings.Place) -> Drawn {
-        let r = place.request
-        var d = place.heads ? Drawn(title: r.title, about: r.about, text: box.text) : Drawn(title: nil, text: box.text)
+        let d = Drawn(title: place.first?.title, about: place.first?.about, text: box.text)
         guard !whole, let text = box.text, let opening = opening(text) else { return d }
-        if ([r.title, r.about ?? ""] + box.messages.map(\.text)).contains(where: { same($0, opening.line) }) {
-            d.text = opening.rest
-        } else if !place.heads, !box.messages.isEmpty {
-            d = Drawn(title: opening.line, text: opening.rest)
+        if (place.above + box.messages.map(\.text)).contains(where: { same($0, opening.line) }) {
+            return Drawn(title: d.title, about: d.about, text: opening.rest)
         }
-        return d
+        return place.isEmpty && !box.messages.isEmpty ? Drawn(title: opening.line, text: opening.rest) : d
+    }
+
+    /// His words `m` are the title right over them, to the letter: once is enough.
+    static func isTitle(_ m: OrgThreadMessage, _ title: String?) -> Bool {
+        title.map { OrgThreadEntries.flat($0) == OrgThreadEntries.flat(m.text) } == true
     }
 
     /// The same words, whatever the white space, the case and the mark at the end.

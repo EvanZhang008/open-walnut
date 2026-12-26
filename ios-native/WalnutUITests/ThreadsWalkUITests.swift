@@ -75,10 +75,13 @@ final class ThreadsWalkUITests: XCTestCase {
             shot(what)
         }
         // What the agent calls his question stands over his words, once for the two messages that ask it.
-        for (id, title) in [(D.bike, D.bikeTitle), (D.boat, D.boatTitle)] where toCard(id) {
-            let heading = card(id).staticTexts.matching(identifier: "org.thread.box.asks")
-            XCTAssertTrue(heading.firstMatch.waitForExistence(timeout: 5), "\(title): no title over his question")
-            XCTAssertEqual(heading.allElementsBoundByIndex.map(\.label), [title])
+        for (id, title, about, words) in [(D.bike, D.bikeTitle, [], [D.bikeWords]), (D.boat, D.boatTitle, [D.boatAbout], D.boatWords)] as [(String, String, [String], [String])] {
+            guard toCard(id) else { XCTFail("\(title): its card is not on the page"); continue }
+            func says(_ part: String) -> [String] { card(id).staticTexts.matching(identifier: "org.thread.box.\(part)").allElementsBoundByIndex.map(\.label) }
+            XCTAssertTrue(card(id).staticTexts["org.thread.box.asks"].firstMatch.waitForExistence(timeout: 5), "\(title): no title over his question")
+            XCTAssertEqual(says("asks"), [title])
+            XCTAssertEqual(says("about"), about)
+            XCTAssertEqual(says("bubble"), words)
             shot("request-title-\(id)")
         }
         guard toCard(D.long) else { return }

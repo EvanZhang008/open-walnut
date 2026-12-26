@@ -1,29 +1,49 @@
 import Foundation
 
-/// Where each box of a card stands among his Requests (`OrgThread.requests`), for the heading over it: the
-/// title and the grey line stand once, in the first box drawn of a Request, and again only where the box
-/// before is of another one. Which messages are one Request is the server's word alone.
+/// What stands over his words on a card for each of his Requests (`OrgThread.requests`): its title and the
+/// grey line, once, before the first message of his drawn of it, and again only where the one before is of
+/// another. Which messages are one Request is the server's word alone.
 enum OrgThreadHeadings {
+    /// Nil in either: it is on the card already.
+    struct Heading: Equatable { var title: String?; var about: String? }
+
     struct Place: Equatable {
-        let request: OrgThreadRequest
-        /// The heading is drawn in this box. False: it stands above, in a box or as the card's own title.
-        let heads: Bool
+        /// Over the box's first message (or its answer, with none of his words in it).
+        var first: Heading?
+        /// Over a later message of a box that answers several, by its id.
+        var later: [String: Heading] = [:]
+        /// What is drawn over the box's answer: the titles of its Requests, and the grey lines drawn in it.
+        var above: [String] = []
+        var isEmpty: Bool { first == nil && later.isEmpty }
     }
 
     /// The place of each box of `drawn` (what is on the card now, in order: never one inside a folded line),
-    /// by its key; none for a box of no Request, which is drawn as it was. One called what the card
-    /// itself is called (`card`) draws no heading: a title stands once. Pure.
-    static func places(card: String? = nil, _ drawn: [OrgThreadBoxes.Box], in requests: [OrgThreadRequest]) -> [String: Place] {
+    /// by its key; none for a box of no Request, which is drawn as it was. `card`, `line`: the card's own title
+    /// and the grey line under it, which no heading says again. Pure.
+    static func places(card: String? = nil, line: String? = nil, _ drawn: [OrgThreadBoxes.Box], in requests: [OrgThreadRequest]) -> [String: Place] {
         guard !requests.isEmpty else { return [:] }
         var at: [String: Int] = [:]
         for (i, r) in requests.enumerated() { for id in r.ids where at[id] == nil { at[id] = i } }
         var out: [String: Place] = [:]
         var before: Int?
         for b in drawn {
+            var place = Place(), named = false
             // One of the agent's with none of his words over it is of the message it is stored under.
-            let i = b.messages.lazy.compactMap { at[$0.id] }.first ?? (b.messages.isEmpty ? b.named.flatMap { at[$0.re] } : nil)
-            if let i { out[b.key] = Place(request: requests[i], heads: i != before && !OrgThreadRequestTitle.same(requests[i].title, card ?? "")) }
-            before = i
+            for (n, id) in (b.messages.isEmpty ? [b.named?.re ?? ""] : b.messages.map(\.id)).enumerated() {
+                let i = at[id]
+                defer { before = i }
+                guard let i else { continue }
+                named = true
+                let r = requests[i]
+                place.above.append(r.title)
+                guard i != before else { continue }
+                let h = Heading(title: OrgThreadRequestTitle.same(r.title, card ?? "") ? nil : r.title,
+                                about: r.about.flatMap { OrgThreadRequestTitle.same($0, line ?? "") ? nil : $0 })
+                guard h != Heading() else { continue }
+                if let about = h.about { place.above.append(about) }
+                if n == 0 { place.first = h } else { place.later[id] = h }
+            }
+            if named { out[b.key] = place }
         }
         return out
     }

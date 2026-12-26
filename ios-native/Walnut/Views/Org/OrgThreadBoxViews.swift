@@ -110,7 +110,7 @@ struct OrgThreadBoxStack: View {
     /// Where each box drawn in `rows` stands among his Requests, for its heading (`OrgThreadHeadings`).
     private func places(_ rows: [OrgBoxRow]) -> [String: OrgThreadHeadings.Place] {
         guard below != nil, let requests = thread.requests?.list, !requests.isEmpty else { return [:] }
-        return OrgThreadHeadings.places(card: thread.title, rows.flatMap { r -> [OrgThreadBoxes.Box] in
+        return OrgThreadHeadings.places(card: thread.title, line: OrgThreadEntries.latestLine(thread), rows.flatMap { r -> [OrgThreadBoxes.Box] in
             switch r {
             case .one(let b, _): return [b]
             case .run(let run): return openRuns.contains(run[0].key) ? run : []
@@ -424,7 +424,7 @@ struct OrgThreadBoxRow: View {
     var carried: OrgThreadAckSeen? = nil
     /// With nothing for him it is one line till he opens it. False: it was drawn whole, and stays so (`OrgDrawnOpen`).
     var asLine = true
-    /// The Request it is of, and whether the heading is drawn in it. Nil: of none the server named.
+    /// The headings of his Requests in it. Nil: it is of none the server named.
     var place: OrgThreadHeadings.Place? = nil
 
     /// The field under it is open; its focus requests; a send of it was taken (it closes once its words are gone).
@@ -618,18 +618,23 @@ struct OrgThreadBoxRow: View {
     }
 
     /// What his question is called, and one line about it.
-    private func heading(_ title: String, about: String?) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(MarkdownParser.inline(title)).font(.callout.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-                .handlingFilePathLinks()
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("org.thread.box.asks")
-            if let about {
-                Text(MarkdownParser.inline(about)).font(.footnote).foregroundStyle(Theme.secondaryOnCard)
-                    .lineLimit(1).truncationMode(.tail)
-                    .handlingFilePathLinks()
-                    .accessibilityIdentifier("org.thread.box.about")
+    @ViewBuilder
+    private func heading(_ title: String?, about: String?) -> some View {
+        if title != nil || about != nil {
+            VStack(alignment: .leading, spacing: 2) {
+                if let title {
+                    Text(MarkdownParser.inline(title)).font(.callout.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .handlingFilePathLinks()
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("org.thread.box.asks")
+                }
+                if let about {
+                    Text(MarkdownParser.inline(about)).font(.footnote).foregroundStyle(Theme.secondaryOnCard)
+                        .lineLimit(1).truncationMode(.tail)
+                        .handlingFilePathLinks()
+                        .accessibilityIdentifier("org.thread.box.about")
+                }
             }
         }
     }
@@ -645,7 +650,8 @@ struct OrgThreadBoxRow: View {
             .accessibilityIdentifier("org.thread.box.less")
         }
         VStack(alignment: .leading, spacing: 8) {
-            if let title = titled.title { heading(title, about: titled.about) }
+            let top = titled
+            heading(top.title, about: top.about)
             if !box.messages.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
@@ -656,13 +662,15 @@ struct OrgThreadBoxRow: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("org.thread.box.time")
                     ForEach(box.messages) { m in
+                        let later = place?.later[m.id]
+                        if let later { heading(later.title, about: later.about).padding(.top, 6) }
                         if let to = OrgKeysBelow.repliesTo(m, in: thread) {
                             Text(MarkdownParser.inline("Reply to: \(to)")).font(.caption).foregroundStyle(Theme.secondaryOnCard).lineLimit(1)
                                 .handlingFilePathLinks().accessibilityIdentifier("org.thread.box.replyTo")
                         }
-                        // His words are the title: once is enough.
-                        if place?.heads != true || !OrgThreadRequestTitle.same(m.text, titled.title ?? "") {
-                            OrgHisWords(message: m, titled: titled.title != nil)
+                        if !OrgThreadRequestTitle.isTitle(m, later?.title ?? (m.id == box.messages.first?.id ? place?.first?.title : nil)) {
+                            let named = later?.title != nil || box.messages.prefix { $0.id != m.id }.contains { place?.later[$0.id]?.title != nil }
+                            OrgHisWords(message: m, titled: top.title != nil || named)
                         }
                     }
                 }
