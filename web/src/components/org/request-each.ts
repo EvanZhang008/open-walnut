@@ -31,7 +31,7 @@ export interface Each {
   own?: { id: string; at: string; words: string };
   /** The one reply it is, as a send from it names it (core/org/box-ref.ts `reply`): none for a question he is asked. */
   reply?: { id: string; at: string };
-  /** What he did with it was write back: it says so, not "Acknowledged". */
+  /** What he did with it was write back, a short "ok, thanks" too: it says so, not "Acknowledged". */
   replied?: true;
 }
 
@@ -73,6 +73,6 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const acks = [...unread.filter((x) => x === own), ...unread.filter((x) => x !== own)].map(name);
   const ends = status === 'acknowledged' ? base.flatMap(({ r }) => (r.kind === 'ask' ? endedOf(t, idOf(r), r) ?? [] : [])) : [];
   const ended = ends.find((e) => e.how === 'replied') ?? ends[0];
-  const replied = status === 'acknowledged' && base.length > 0 && base.every(({ r }) => r.acted?.how === 'reply');
+  const replied = status === 'acknowledged' && base.length > 0 && base.every(({ r }) => r.acted?.how === 'reply' || r.acted?.how === 'reaction');
   return { ...(status ? { status } : {}), ...(ended ? { ended } : {}), acks, ...(own ? { own: name(own) } : {}), ...(own?.r.id && own.r.kind !== 'ask' ? { reply: { id: own.r.id, at: own.r.at } } : {}), ...(replied ? { replied } : {}) };
 }

@@ -164,6 +164,7 @@ describe('each Response of a Request', () => {
     expect(words(key)).toBe('Acknowledge')
   })
 
+  // A short "ok, thanks" is kept as `reaction`: it said Replied till the page was opened anew, then Acknowledged (2026-12-26).
   it('one he wrote back on says "Replied", one he acknowledged "Acknowledged"', () => {
     const how = (act: string) => {
       const row = { ...ELEVEN, messages: [{ ...his, replies: replies.map((r) => (r.name === 'E10' ? { ...r, acted: { how: act, at: at(20) } } : r)) }, yes] }
@@ -171,6 +172,6 @@ describe('each Response of a Request', () => {
       const e = eachOf(t, { messages: [his] as never }, { text: SAID[9]![2], at: at(60) } as never)
       return eachWord(e.status!, e.ended, e.replied)
     }
-    expect([how('reply'), how('ack')]).toEqual(['Replied', 'Acknowledged'])
+    expect([how('reply'), how('reaction'), how('ack')]).toEqual(['Replied', 'Replied', 'Acknowledged'])
   })
 })
