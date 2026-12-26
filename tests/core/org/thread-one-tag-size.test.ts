@@ -36,8 +36,8 @@ const keepers = () => keeperPrompts().filter((k) => k.keeps)
 const CAPS: Record<string, number> = { task: 2_970, 'task, Threads only': 3_300, org: 2_875, 'org, Brief off': 2_858 }
 /** The two gated sentences: what a reply is to an earlier request, and what his newest message asks. */
 const SAID_MAX = 221
-// 2026-12-25: + 125 for title= and about= in place of asks= (the user wants each Request titled by the agent, and titled again as it changes).
-const REQUEST_MAX = 555
+// 2026-12-25: + 161 for request=, title= and about= in place of asks= (the user wants each Request titled by the agent, and titled again as it changes).
+const REQUEST_MAX = 591
 
 afterEach(() => { setOneMatter(false); setReplyIsCard(false); setReplyTag(false); setThreadsKept(false); setThreadsRequests(false); setRequestResponse(false); setCardFull(false) })
 

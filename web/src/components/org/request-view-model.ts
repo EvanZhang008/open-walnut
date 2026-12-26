@@ -48,7 +48,7 @@ export const threadNo = (t: OrgThread): string | null => {
  * (2026-12-09: his choice "180 litres" drew a request for a moment and moved what is below it); the
  * card he pressed says what he did meanwhile, and the server's answer brings the filed request.
  */
-function asFiled(t: OrgThread): OrgThread {
+export function asFiled(t: OrgThread): OrgThread {
   const r = t as unknown as RequestThread;
   const numbered = r.opener?.req !== undefined || r.messages.some((m) => m.req !== undefined);
   return numbered && t.messages.some(isLocalWords) ? { ...t, messages: t.messages.filter((m) => !isLocalWords(m)) } : t;

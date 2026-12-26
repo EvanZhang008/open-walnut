@@ -60,8 +60,9 @@
  *   same     the message(s) of his his newest one there asks again, by number: "#57"; "" takes that
  *            grouping off (core/org/same-question.ts). Read only with CardReadOptions `request` (threads_request_response)
  *   follows  the message of his his newest one there goes on from, a new question: "#57"; "" takes it off. Read only with `request`
- *   title, about  with `request`: what is wanted in a few words, and one line of what and why: they open the Request his
- *            newest message there is in, or title it again (core/org/request-titles.ts)
+ *   request  the Request its title= and about= (one line of what and why) are for: "new", the one of his newest message
+ *            there; "#57", the one that message of his is in (core/org/request-titles.ts). Without it title= is the thread's.
+ *            Read only with `request`
  *   asks     an older prompt's title for it: counts while that Request has none. Its `title` is the thread's. Read only with `request`
  * With threads_reply_is_card on (CardReadOptions `reply`) the reply itself is the card: a line is read
  * wherever it stands (no tail rule), and each line carries its part of the reply (CardTag `part`): the
@@ -124,12 +125,12 @@ const ATTRIBUTE = /\s+([a-z_]+)="([^"]*)"/uy;
 const THREAD_ID = /^th-[0-9a-f]{6,32}$/u;
 /** A wait's end as a line writes it, the forms the store reads (threads-model.ts parseSnoozeUntil): "4h", a date, an ISO time. */
 const UNTIL = /^(?:\d+(?:\.\d+)?\s*[mhd]|\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}\S*)?)$/i;
-const ATTRIBUTES = ['thread', 'state', 'needs', 'until', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart', 'under', 'latest', 'continues', 'replaces', 'same', 'follows', 'asks', 'about'] as const;
+const ATTRIBUTES = ['thread', 'state', 'needs', 'until', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart', 'under', 'latest', 'continues', 'replaces', 'same', 'follows', 'asks', 'request', 'about'] as const;
 type Attribute = (typeof ATTRIBUTES)[number];
 /** Every attribute a card line may carry (guards that need a case per kind read them: tests/e2e/thread-closed-lines.test.ts, reply-answer-once-guard.test.ts). */
 export const CARD_ATTRIBUTES: readonly Attribute[] = ATTRIBUTES;
 /** The attributes a switch must be on for (CardReadOptions): without it each is no attribute, refused as before the switch existed. */
-const SWITCHED: Readonly<Partial<Record<Attribute, keyof CardReadOptions>>> = { under: 'under', latest: 'reply', continues: 'said', replaces: 'said', same: 'request', follows: 'request', asks: 'request', about: 'request' };
+const SWITCHED: Readonly<Partial<Record<Attribute, keyof CardReadOptions>>> = { under: 'under', latest: 'reply', continues: 'said', replaces: 'said', same: 'request', follows: 'request', asks: 'request', request: 'request', about: 'request' };
 /**
  * How a page reads lines only to hide or show them (no write follows: the web's hidden lines): every
  * attribute a switch may allow, so a line the server reads is never shown as raw text.
@@ -261,11 +262,11 @@ function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: Ca
   const places = saidPlaces(thread, said, got.get('continues'), got.get('replaces'));
   if ('error' in places) return places;
   const request = requestPlaces(got.get('same'), got.get('follows'), got.get('asks'));
-  const titled = opts.request ? requestTitled({ title: got.get('title'), about: got.get('about'), asks: got.get('asks'), apart: got.get('apart') }) : {};
+  const titled = opts.request ? requestTitled({ request: got.get('request'), title: got.get('title'), about: got.get('about') }) : {};
   const card: CardTag = { thread, state: state as CardState, ...(update ? { update: true as const } : {}), ...places.card, ...request, ...titled };
   for (const name of ['title', 'summary', 'ask', 'kind', 'why', 'since', 'words', 'apart', 'under', 'latest', 'until'] as const) {
-    // A Request's title is not the thread's: an untitled thread takes it where it is written (threadTitleOf).
-    if (name === 'title' && titled.requestTitle) continue;
+    // A Request's title is not the thread's, but for a thread the line opens (apart): an untitled one takes it where it is written (threadTitleOf).
+    if (name === 'title' && titled.request !== undefined && !got.has('apart')) continue;
     const v = name === 'ask' ? asked : got.get(name);
     if (v) card[name] = v;
   }

@@ -7,7 +7,7 @@
  *   (a2) he takes the third out by the thread's split route (within), and puts it back;
  *   (b) same="#9" is no message of his there: told once, the rest of the line (its follows and asks) written;
  *   (c) he says they were two questions, the agent answers with same="": the pointers gone, the answers untouched;
- *   (c2) title= and about= open the Request of his message, a later line and thread_update `request` say it better, one or a
+ *   (c2) request= with title= and about= opens the Request of his message, a later line and thread_update `request` say it better, one or a
  *       list, and nothing else of the thread moves; a wrong number or no title writes nothing;
  *   (d) the switch off: the line may not say it, and nothing new is stored.
  * Invented garden data. Mocked: constants, the daemon file reader, the CLI, the side question's answer.
@@ -124,7 +124,7 @@ describe('one question asked three times', () => {
     const bare = async () => { const f = await readThreads(flow.taskId); return { ...f, threads: f.threads.map((t) => ({ ...t, messages: t.messages.map((m) => { const { asks: _a, asksAbout: _b, ...rest } = m as typeof m & Titled; return rest }) })) } }
     const patch = async (request: unknown, more: object = {}) => { const res = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ request, ...more }) }); return { status: res.status, body: JSON.stringify(await res.json()) } }
     const name = (await stored(id)).title
-    await answers(id, 'And in the clay bed, uh, how deep then?', 'In clay, 10 cm.', ' title="Depth in the clay bed" about="How deep the tulips go in clay, for the lower bed"')
+    await answers(id, 'And in the clay bed, uh, how deep then?', 'In clay, 10 cm.', ' request="new" title="Depth in the clay bed" about="How deep the tulips go in clay, for the lower bed"')
     await vi.waitFor(async () => { expect((await titles()).at(-1)).toBe('Depth in the clay bed') }, { timeout: 10_000, interval: 200 })
     expect((await stored(id)).messages.at(-1)).toMatchObject({ asksAbout: 'How deep the tulips go in clay, for the lower bed' })
     expect((await stored(id)).title, 'a named thread keeps its name').toBe(name)

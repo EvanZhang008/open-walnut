@@ -55,12 +55,12 @@ let releaseServer: RestoreServerFlags | undefined
 /** The height of the card and of each block in it, by name, so a press that moves one says which. */
 const blocksOf = (card: Locator) => card.evaluate((el) => [el, ...el.querySelectorAll(':scope > *, .org-thread-boxes > *, [data-request] > *, .org-request-asked > *, .org-request-foot')].map((x) => `${x.classList[0] ?? x.tagName} ${Math.round(x.getBoundingClientRect().height)}`))
 
-/** One message of his and the answer to it, stored as the store writes it; `only`: the answer kept as a reply alone. */
+/** One message of his and the answer to it, stored as the store writes it, its Request titled (`asks`); `only`: the answer kept as a reply alone. */
 function asked(id: string, req: number, minAgo: number, text: string, answer: string | null, more: Record<string, unknown> = {}, { read = false, only = false } = {}) {
   const when = at(minAgo - 4)
   const acted = read ? { acted: { how: 'ack', at: at(minAgo - 5) } } : {}
   return {
-    id, at: at(minAgo), text, via: 'chat', req, round: 'A', readsNothing: true, ...(read ? { readAt: at(minAgo - 5) } : {}),
+    id, at: at(minAgo), text, via: 'chat', req, round: 'A', readsNothing: true, ...(more.sameAs ? {} : { asks: `Matter ${req}` }), ...(read ? { readAt: at(minAgo - 5) } : {}),
     ...(answer ? { ...(only ? {} : { answer: { text: answer, at: when, part: true } }), replies: [{ name: 'A1', id: id.replace('tm-', 'rp-'), at: when, filedAt: when, kind: 'answer', text: answer, from: only ? 'summary' : 'answer', placed: true, ...acted }] } : {}), ...more,
   }
 }
@@ -80,7 +80,7 @@ const OLD = 2
 const seedlings = (w: Width) => ({
   id: threadId(w, OLD), title: `Moving the seedlings ${STAMP}`, titled: true, state: 'answered', createdAt: at(6000), updatedAt: at(20), latest: 'They go out on Saturday',
   messages: [
-    asked(msg(w, 2, 1), 1, 6000, `Moving the seedlings ${STAMP}`, 'On Saturday morning, after the last cold night.', {}, { read: true, only: true }),
+    asked(msg(w, 2, 1), 1, 6000, `Moving the seedlings ${STAMP}`, 'On Saturday morning, after the last cold night.', { asks: `Moving the seedlings ${STAMP} this week` }, { read: true, only: true }),
     // Answered again an hour later: the thread keeps that one beside the first, under the same message.
     ((m) => ({ ...m, replies: [...m.replies!, { ...m.replies![0]!, name: 'A2', id: `${m.replies![0]!.id}b`, at: at(90), filedAt: at(90), text: 'Warm enough already: they go out with the rest.', from: 'summary' }] }))(asked(msg(w, 2, 2), 2, 150, 'and the peppers', 'A week later, they want warmer soil.', {}, { read: true })),
     asked(msg(w, 2, 3), 3, 40, 'who carries the trays', 'Two of us, twelve trays each.', {}),

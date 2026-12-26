@@ -23,19 +23,20 @@ import { mergeLineRefused, mergeLineRefusal } from './thread-agent-files-switch.
 import { lineSlot, mergeDoneAlready } from './reply-card-decision.js';
 import { cardsWithWords, joined, linesInOrder, mergeWordsLand, turnLines, unridden, withGivenWords, type TurnLine } from './turn-words.js';
 import { plainStateLine } from '../../lib/card-merge-line.js';
+import { namedLinesNow, namedRequestWhy, titlesRequest } from './reply-card-named.js';
 
 /** The line has words of its own: the reply's part, or its summary (the card a separate summary). Pure. */
 export const worded = (c: CardTag): boolean => !!replyPartText(c.part) || !!c.summary?.trim();
 
 /**
  * The line as written on `target`. What it says of its own thread stays behind (CardTag): its subject
- * (`title`: the target keeps its own), where it hangs (`under`), why it stood apart (`apart`), his
+ * (`title`: the target keeps its own; a Request's title too, told by afterMerges), where it hangs (`under`), why it stood apart (`apart`), his
  * reaction to its own earlier answer (`seen`) and his quoted words (`words`: a close's or merge's ask).
  * What it says of the work moves: state, update, summary, latest, part, turnTotal and the said place
  * (continues, replaces: request numbers are the node's own, the same after a merge). Pure.
  */
 export function onTarget(c: CardTag, target: string): CardTag {
-  const { title: _title, under: _under, apart: _apart, seen: _seen, words: _words, latest: _latest, ...work } = c;
+  const { title: _title, request: _request, requestTitle: _requestTitle, requestAbout: _requestAbout, under: _under, apart: _apart, seen: _seen, words: _words, latest: _latest, ...work } = c;
   // The target's TL;DR is its own, as through a merged id (reply-card-named.ts namedLatestWhy).
   return { ...work, thread: target };
 }
@@ -45,8 +46,8 @@ export function onTarget(c: CardTag, target: string): CardTag {
  * kept line's own word first. Its summary only when the kept line has no words. The reply words come from the one join. Pure.
  */
 function withSaidOf(into: CardTag, from: CardTag): CardTag {
-  const { summary, continues, replaces, same, follows, asks, requestTitle, requestAbout } = from;
-  const said = { ...(continues ? { continues } : {}), ...(replaces ? { replaces } : {}), ...(same ? { same } : {}), ...(follows ? { follows } : {}), ...(asks ? { asks } : {}), ...(requestTitle && !into.requestTitle ? { requestTitle, ...(requestAbout ? { requestAbout } : {}) } : {}) };
+  const { summary, continues, replaces, same, follows, asks } = from;
+  const said = { ...(continues ? { continues } : {}), ...(replaces ? { replaces } : {}), ...(same ? { same } : {}), ...(follows ? { follows } : {}), ...(asks ? { asks } : {}) };
   return { ...said, ...(summary !== undefined && !worded(into) ? { summary } : {}), ...into };
 }
 
@@ -58,10 +59,10 @@ function withSaidOf(into: CardTag, from: CardTag): CardTag {
  * Every other line is kept as given, in the order given. Then each kept line holds every piece of the turn's
  * words that lands on its thread (turn-words.ts cardsWithWords), a merge line's and a left-behind close or
  * decision line's too. `lines`: the turn's lines by message (turnLines, read before the merges); without
- * them, `cards` in the order given. `dropped`: what no line takes (words meeting a close on his words, a
+ * them, `cards` in the order given. `untitled`: the moved lines that titled a Request, which is written on none. `dropped`: what no line takes (words meeting a close on his words, a
  * summary with no words of the reply), told once by the caller. Pure.
  */
-export function linesAfterMerges(after: ThreadsFile, cards: readonly CardTag[], merged: ReadonlySet<string>, lines: readonly TurnLine[] = linesInOrder(cards)): { cards: CardTag[]; dropped: Array<{ thread: string; under: string }> } {
+export function linesAfterMerges(after: ThreadsFile, cards: readonly CardTag[], merged: ReadonlySet<string>, lines: readonly TurnLine[] = linesInOrder(cards)): { cards: CardTag[]; dropped: Array<{ thread: string; under: string }>; untitled?: CardTag[] } {
   const target = (c: CardTag): string | undefined => {
     if (!plainStateLine(c) || !merged.has(c.thread)) return undefined;
     const to = threadIdNow(after, c.thread);
@@ -72,10 +73,12 @@ export function linesAfterMerges(after: ThreadsFile, cards: readonly CardTag[], 
   const kept = new Map<string, number>();
   out.forEach((c, i) => { if (c && !c.merge && !kept.has(c.thread)) kept.set(c.thread, i); });
   const dropped: Array<{ thread: string; under: string }> = [];
+  const untitled: CardTag[] = [];
   cards.forEach((c, i) => {
     const to = target(c);
     if (!to) return;
     const moved = onTarget(c, to);
+    if (titlesRequest(c)) untitled.push({ ...c, named: c.thread, thread: to });
     const k = kept.get(to);
     if (k === undefined) { out[i] = moved; kept.set(to, i); return; }
     const into = out[k]!;
@@ -84,7 +87,7 @@ export function linesAfterMerges(after: ThreadsFile, cards: readonly CardTag[], 
     else if (!replyPartText(moved.part)) dropped.push({ thread: c.thread, under: to });
   });
   const said = cardsWithWords(after, out.filter((c): c is CardTag => !!c), lines, merged);
-  return { cards: said.cards, dropped: [...dropped, ...said.dropped] };
+  return { cards: said.cards, dropped: [...dropped, ...said.dropped], ...(untitled.length ? { untitled } : {}) };
 }
 
 /**
@@ -137,7 +140,7 @@ export async function afterMerges(taskId: string, given: readonly CardTag[], eve
   // A decision a merge line carried whose merge did not go through here (writeMerges `unridden`) is not written.
   const [rode, all] = [given, every].map((cs) => cs.filter((c) => !c.rides || !unridden.has(c.rides)));
   // A line through a merged id writes no title, and one kept apart nothing; its words still file from `all` (reply-card-named.ts).
-  const cards = (await import('./reply-card-named.js')).namedLinesNow(rode!, refuse);
+  const cards = namedLinesNow(rode!, refuse);
   const told = (now: { cards: CardTag[]; all: CardTag[] }) => {
     refuse(...now.all.filter((c) => c.turnTotal && !c.merge && (!c.state || c.state === 'needs')).map((c) => refusal.cut(c.thread, c.turnTotal!, REPLY_PART_MAX, c.thread, 'turn')));
     return now;
@@ -145,7 +148,7 @@ export async function afterMerges(taskId: string, given: readonly CardTag[], eve
   if (!merged.size && !cards.some((c) => c.merge)) return told({ cards: [...cards], all: [...all!] });
   const after = await (await import('./threads-store.js')).readThreads(taskId);
   const now = linesAfterMerges(after, cards, merged, lines);
-  refuse(...now.dropped.filter((d) => merged.has(d.thread)).map(droppedOnMerge));
+  refuse(...now.dropped.filter((d) => merged.has(d.thread)).map(droppedOnMerge), ...(now.untitled ?? []).map((c) => refusal.unread(namedRequestWhy(c), c.thread)));
   return told({ cards: now.cards, all: linesAfterMerges(after, all!, merged, lines).cards });
 }
 

@@ -6,7 +6,7 @@
  * that holds the call that works.
  */
 import { aboutText, asksLine } from '../../lib/card-said-places.js';
-import { askedKey, requestRoots, titledHome, titleRequest, writeTitles } from './request-titles.js';
+import { askedKey, groupOf, titledHome, titleRequest, writeTitles } from './request-titles.js';
 import { Edit } from './thread-requests-edit.js';
 import { splitRequestKey } from './thread-requests.js';
 import { keyOf, requestHomes } from './thread-requests-said.js';
@@ -41,10 +41,10 @@ export function withRequestCalls(t: OrgThread, calls: readonly RequestCall[], th
   for (const { in: n, title, about } of calls) {
     const key = keyOf(e, n), m = key ? e.msgs.find((x) => askedKey(x) === key) : undefined;
     if (!m) return refuse(...missing(e, n, threads));
-    const root = requestRoots(e)(m), before = titled.get(root);
+    const g = groupOf(e, m), before = titled.get(g.head);
     if (before !== undefined) return refuse(`#${before} and #${n} are ${before === n ? 'the same message' : 'one Request'}, which has one title`, `one of them: {"in":"#${n}","title":"..."}`);
-    titled.set(root, n);
-    titleRequest(e, m, { title, about });
+    titled.set(g.head, n);
+    titleRequest(e, g, { title, about });
   }
   return e.t;
 }
@@ -64,15 +64,18 @@ const step = (calls: readonly RequestCall[]) => (home: OrgThread, read: ThreadsF
   return new Map(to === home ? [] : [[home, to]]);
 };
 
+/** What a closed thread's refusal goes on with: a title goes on an open one, so the call opens it too. */
+const whenClosed = (id: string, calls: readonly RequestCall[]): string => `, so nothing was written: send thread_update {"id":"${id}","reopen":true,"request":{"in":"#${calls[0]?.in ?? 18}","title":"..."}}`;
+
 /** Refuses what the write would, before anything of the call is written. */
 export async function checkRequestCalls(taskId: string, threadId: string, calls: readonly RequestCall[], closedToo = false): Promise<void> {
   const file = await (await import('./threads-store.js')).readThreads(taskId);
-  step(calls)(titledHome(file, taskId, threadId, closedToo), file);
+  step(calls)(titledHome(file, taskId, threadId, closedToo, whenClosed(threadId, calls)), file);
 }
 
 /** The Requests of `calls` titled on thread `threadId` of `taskId`; answers the thread as stored. */
 export async function writeRequestCalls(taskId: string, threadId: string, calls: readonly RequestCall[], closedToo = false): Promise<OrgThread> {
-  const id = await writeTitles(taskId, threadId, step(calls), { closedToo });
+  const id = await writeTitles(taskId, threadId, step(calls), { closedToo, whenClosed: whenClosed(threadId, calls) });
   return titledHome(await (await import('./threads-store.js')).readThreads(taskId), taskId, id, true);
 }
 

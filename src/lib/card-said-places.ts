@@ -46,13 +46,15 @@ export function aboutText(v: string): string {
 }
 
 /**
- * The Request a line titles (CardReadOptions `request`): `title`, what is wanted in a few words, and `about`, its
- * description, for the one his newest message there is in. A line that says asks= is an older prompt's: its title is
- * the thread's own, as is one beside apart=, which names the thread it opens. Pure.
+ * The Request a line titles (CardReadOptions `request`): `request`, "new" or a number of his, then `title`, what is wanted
+ * in a few words, and `about`, its description. A title with no request= is the thread's own, as it always was. A form this
+ * cannot read is 0, so its title is written nowhere and the note says so. Pure.
  */
-export function requestTitled(v: { title?: string; about?: string; asks?: string; apart?: string }): Pick<CardTag, 'requestTitle' | 'requestAbout'> {
-  if (v.asks?.trim() || v.apart !== undefined) return {};
-  return { ...(v.title?.trim() ? { requestTitle: asksLine(v.title) } : {}), ...(v.about?.trim() ? { requestAbout: aboutText(v.about) } : {}) };
+export function requestTitled(v: { request?: string; title?: string; about?: string }): Pick<CardTag, 'request' | 'requestTitle' | 'requestAbout'> {
+  const about = v.about?.trim() ? { requestAbout: aboutText(v.about) } : {};
+  if (v.request === undefined) return about;
+  const named = v.request.trim();
+  return { request: named === 'new' ? named : Number(REQUEST_NO.exec(named)?.[1] ?? 0), ...(v.title?.trim() ? { requestTitle: asksLine(v.title) } : {}), ...about };
 }
 
 /**

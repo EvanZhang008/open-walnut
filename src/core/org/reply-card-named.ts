@@ -6,7 +6,7 @@
  * afterMerges; the Stop check: reply-card-stop.ts):
  *  - such a line never writes the target's title: the subject it was first given stays; with
  *    threads_explicit_open, nor its latest= (the target's TL;DR is its own: 2026-12-18 QA cw7 r2, a merged
- *    thread's latest= became the parent's);
+ *    thread's latest= became the parent's), nor a Request's title there;
  *  - without `apart` it is the target's line otherwise (the matter is one now): its state and words
  *    are written as a line naming the target would write them;
  *  - with `apart` (another matter than the open ones: thread-for-now.ts apartOf) it contradicts the
@@ -31,6 +31,13 @@ export const namedTitleWhy = (c: Pick<CardTag, 'thread' | 'named'>): string =>
 export const namedLatestWhy = (c: Pick<CardTag, 'thread' | 'named'>): string =>
   `${c.named} was merged into ${c.thread}: a line naming ${c.named} does not change ${c.thread}'s TL;DR (its latest=); write ${c.named}'s own with thread_update {"id":"${c.named}","tldr":"..."}, and ${c.thread}'s on a line naming it.`;
 
+/** Whether a line titles a Request (lib/card-said-places.ts requestTitled). */
+export const titlesRequest = (c: Pick<CardTag, 'request' | 'requestAbout'>): boolean => c.request !== undefined || !!c.requestAbout;
+
+/** What the session is told of a Request's title on a line through a merged id: it names the Requests of a thread that is gone, so it is written on none. */
+export const namedRequestWhy = (c: Pick<CardTag, 'thread' | 'named' | 'request'>): string =>
+  `${c.named} was merged into ${c.thread}: a line naming ${c.named} titles no Request there; send thread_update {"id":"${c.thread}","request":{"in":"${typeof c.request === 'number' && c.request ? `#${c.request}` : '#<his message>'}","title":"..."}}.`;
+
 /**
  * The lines a door writes: each through a merged id without its title, none kept apart through one.
  * `refuse`: each is told (the turn's end); none at the Stop check, so it is told once. Pure but for `refuse`.
@@ -43,9 +50,10 @@ export function namedLinesNow(cards: readonly CardTag[], refuse?: (...rs: LineRe
     if (apartOf(c)) { refuse?.(refusal.unread(namedApartWhy(c), c.thread)); continue; }
     // The target's TL;DR is its own too; the merged thread's is written on it (thread_update tldr).
     const latest = !!c.latest;
-    if (!c.title && !latest) { out.push(c); continue; }
+    if (!c.title && !latest && !titlesRequest(c)) { out.push(c); continue; }
     const next = { ...c };
     if (c.title) { delete next.title; refuse?.(refusal.unread(namedTitleWhy(c), c.thread)); }
+    if (titlesRequest(c)) { delete next.request; delete next.requestTitle; delete next.requestAbout; refuse?.(refusal.unread(namedRequestWhy(c), c.thread)); }
     if (latest) { delete next.latest; refuse?.(refusal.unread(namedLatestWhy(c), c.thread)); }
     out.push(next);
   }

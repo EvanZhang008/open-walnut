@@ -125,7 +125,7 @@ const NOT_A_READER: Record<string, string> = {
   'card-said-places.ts requestPlaces': 'reads one tag\'s same, follows and asks',
   'card-said-places.ts asksLine': 'makes one tag\'s title or asks one line',
   'card-said-places.ts aboutText': 'makes one tag\'s about one line',
-  'card-said-places.ts requestTitled': 'reads one tag\'s title and about',
+  'card-said-places.ts requestTitled': 'reads one tag\'s request, title and about',
   'card-said-places.ts requestNumbers': 'reads his request numbers ("#22") of one attribute or call field: numbers, no text for a screen',
   'card-tag.ts partRanges': 'says which line numbers each tag\'s own words hold (the rule partsOf reads): no text for a screen',
   'card-stream.ts cardStreamParts': 'gives each thread\'s words for the live card, through readCardTurn (part 7): no tag in them',

@@ -17,7 +17,7 @@ enum CardLineCheck {
     /// The server's `ATTRIBUTES`, every switched one read as the live card reads them.
     private static let known: Set<String> = ["thread", "state", "needs", "until", "title", "summary", "merge", "seen", "ask", "options",
                                              "kind", "why", "since", "decision", "words", "apart", "under", "latest",
-                                             "continues", "replaces", "same", "follows", "asks", "about"]
+                                             "continues", "replaces", "same", "follows", "asks", "request", "about"]
     private static let aliases = ["since_you_wrote": "since", "user_kind": "kind", "user_kind_why": "why", "user_words": "words"]
     private static let needsOnly = ["ask", "options", "kind", "why", "since", "decision"]
     /// The server's `CARD_STATES` and its `SAID_STATE` ("update", read as working).

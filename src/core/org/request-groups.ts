@@ -1,0 +1,59 @@
+/**
+ * Which messages of his on a thread are one Request (experiment threads_request_response): the ONE grouping, asked by the
+ * card that draws them (web request-runs.ts requestHeads) and by every write that titles or joins them (request-titles.ts,
+ * request-words-write.ts), so a title never lands on another set of messages than the one he sees.
+ *
+ *   - messages that share a number are one, and so are those an agent said ask one question (same-question.ts headsOf);
+ *   - he often says one thing in a few lines before anything comes back: a line with no reply of its own, which no agent
+ *     made a Request of, is in the one after it (2026-12-24, the user, of two heads on one card: "why 2 request").
+ *
+ * `head` is the message the group stands on: its title is stored there, so no line that only leans on it leaves the group
+ * because a title came. Pure, browser-safe.
+ */
+import { headsOf } from './same-question.js';
+import { requestsOf, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
+
+type Msg = { id: string; answer?: { text?: string }; re?: string } & RequestFields & { replies?: ThreadReply[] };
+
+export interface RequestGroup {
+  /** Its messages in the thread's order. */
+  ids: string[];
+  /** How many times he asked it. */
+  times: number;
+  /** The message its title is stored on. */
+  head: string;
+}
+
+/** The Requests of `t`, by when each was first asked. `filed`: the thread its stored requests are read from, where some words of his on `t` are only drawn (request-view-model.ts entriesOf). Pure. */
+export function requestGroups(t: RequestThread, filed: RequestThread = t): RequestGroup[] {
+  const msgs = t.messages as unknown as readonly Msg[];
+  const heads = headsOf(msgs);
+  // A message is in one request: one with no number yet is read beside its neighbours, which may have theirs.
+  const stored = new Set<string>();
+  const asked = requestsOf(filed).map((r) => r.messageIds.filter((id) => !stored.has(id) && !!stored.add(id))).filter((ids) => ids.length > 0);
+  // Words of his on their way are in no stored request yet: each is one of its own.
+  const all = [...asked, ...msgs.filter((m) => !stored.has(m.id) && !m.reactsTo).map((m) => [m.id])];
+  const byId = new Map(msgs.map((m) => [m.id, m]));
+  const place = new Map(msgs.map((m, i) => [m.id, i]));
+  all.sort((a, b) => place.get(a[0]!)! - place.get(b[0]!)!);
+  // An answer an older server filed on it is its own, unless the one after it holds the same.
+  const its = (m: Msg, after: readonly string[]): boolean => !!m.answer?.text?.trim() && !after.some((id) => byId.get(id)?.answer?.text === m.answer!.text);
+  const loose = (ids: readonly string[], after: readonly string[]): boolean => !heads.has(ids[0]!) && ids.every((id) => { const m = byId.get(id)!; return !m.asks && !m.sameAs && !m.followsTo && !m.apartFrom && !its(m, after) && !(m.replies ?? []).some((r) => r.text.trim() || r.ask?.trim()); });
+  // Never into words he typed in another box, a question's or the first post's or the summary's: they are that one's.
+  const elsewhere = (ids: readonly string[], after: readonly string[]): boolean => after.some((id) => { const { re } = byId.get(id)!; return !!re && !ids.includes(re); });
+  const into = new Map<string, string>();
+  for (let i = all.length - 2; i >= 0; i--) if (!elsewhere(all[i]!, all[i + 1]!) && loose(all[i]!, all[i + 1]!)) { const next = all[i + 1]![0]!; into.set(all[i]![0]!, into.get(next) ?? heads.get(next) ?? next); }
+  const groups = new Map<string, RequestGroup>();
+  for (const ids of all) {
+    const own = into.get(ids[0]!), head = own ?? heads.get(ids[0]!) ?? ids[0]!;
+    const g = groups.get(head) ?? groups.set(head, { ids: [], times: 0, head }).get(head)!;
+    g.ids.push(...ids);
+    if (!own) g.times++;
+  }
+  return [...groups.values()].map((g) => ({ ...g, ids: g.ids.sort((a, b) => place.get(a)! - place.get(b)!) })).sort((a, b) => place.get(a.ids[0]!)! - place.get(b.ids[0]!)!);
+}
+
+/** The message whose title names the group: its head's, else the first of it that has one. A later one's own title is kept beside it, and is its title again when it is taken apart. Pure. */
+export function titledIn<M extends { id: string; asks?: string }>(g: RequestGroup, byId: ReadonlyMap<string, M>): M | undefined {
+  return [g.head, ...g.ids].map((id) => byId.get(id)).find((m) => !!m?.asks?.trim());
+}

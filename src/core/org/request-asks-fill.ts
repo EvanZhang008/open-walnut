@@ -11,7 +11,7 @@
  * moves; the page that shows the card is told, so it draws the line at once.
  */
 import { aboutText, asksLine } from '../../lib/card-said-places.js';
-import { askedKey, requestRoots, writeTitles } from './request-titles.js';
+import { askedKey, groupOf, titledNow, titleRequest, writeTitles } from './request-titles.js';
 import { Edit } from './thread-requests-edit.js';
 import { isPointerThread } from './thread-requests.js';
 import type { OrgThread } from './threads-model.js';
@@ -25,20 +25,17 @@ export interface LinesDone { written: string[]; left: LineLeft[] }
 /** `t` with each of `lines` on its question (or, `undo`, off it), and what was written and left. Itself when nothing was. Pure. */
 export function withQuestionLines(t: OrgThread, lines: readonly QuestionLine[], undo = false): { t: OrgThread } & LinesDone {
   const e = new Edit(t);
-  // Every message of one Request: those of its number, and those of each question grouped with it.
-  const rootOf = requestRoots(e);
-  const lined = new Set(e.msgs.filter((m) => askedKey(m) && m.asks?.trim()).map(rootOf));
   const written: string[] = [];
   const left: LineLeft[] = [];
   for (const { message, asks, about } of lines) {
-    const i = e.msgs.findIndex((m) => m.id === message);
-    const m = e.msgs[i];
-    const line = asksLine(asks);
-    const why = !askedKey(m) ? 'no_question' : !line ? 'empty' : line !== asks.replace(/\s+/gu, ' ').trim() ? 'too_long' : undo ? (m!.asks === line ? null : 'not_this_line') : lined.has(rootOf(m!)) ? 'has_line' : null;
+    const m = e.msgs.find((x) => x.id === message);
+    const g = m && askedKey(m) ? groupOf(e, m) : undefined;
+    const line = asksLine(asks), now = g && titledNow(e, g), stands = [m, now].find((x) => x?.asks === line);
+    const why = !g ? 'no_question' : !line ? 'empty' : line !== asks.replace(/\s+/gu, ' ').trim() ? 'too_long' : undo ? (stands ? null : 'not_this_line') : now ? 'has_line' : null;
     if (why) { left.push({ message, why }); continue; }
-    if (!undo) lined.add(rootOf(m!));
-    const its = undo ? undefined : about?.trim() ? aboutText(about) : m!.asksAbout;
-    e.setMessage(i, { asks: undo ? undefined : line, ...(its !== m!.asksAbout ? { asksAbout: its } : {}) });
+    // One write for every title (request-titles.ts titleRequest): it stands on the message the Request does, not always on the one named.
+    if (undo) e.setMessage(e.msgs.indexOf(stands!), { asks: undefined, asksAbout: undefined });
+    else titleRequest(e, g!, { title: line, ...(about?.trim() ? { about: aboutText(about) } : {}), once: true });
     written.push(message);
   }
   return { t: e.t, written, left };

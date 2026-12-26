@@ -48,7 +48,7 @@ describe('which questions take a line', () => {
   })
 
   it('a line added later never stops the agent\'s own on his next question, and is not reworded by one', () => {
-    const t = withQuestionLines(thread([{ id: 'm1', req: 1 }, { id: 'm2', req: 2 }]), [{ message: 'm1', asks: 'When do the tulips go in?' }]).t
+    const t = withQuestionLines(thread([{ id: 'm1', req: 1, answer: { text: 'In October.', at: '2026-01-05T09:00:00.000Z' } }, { id: 'm2', req: 2 }]), [{ message: 'm1', asks: 'When do the tulips go in?' }]).t
     const say = (x: OrgThread, line: string) => withRequestWords(x, { asks: line }, () => true, () => requestHomes([x])).t
     expect(asks(say(t, 'How deep?'))).toEqual(['When do the tulips go in?', 'How deep?'])
     expect(asks(say(say(t, 'How deep?'), 'How deep are they?'))).toEqual(['When do the tulips go in?', 'How deep?'])

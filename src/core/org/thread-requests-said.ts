@@ -34,9 +34,9 @@ export type SaidRefusalCode = 'closed' | 'moved' | 'unknown' | 'elsewhere' | 'br
 /**
  * One attribute of a line that was not applied, and the words the session is told at the turn's end
  * (`text`): the attribute as the line wrote it, and the corrected place (the thread's numbers, or where
- * the request is now). `same`, `follows`: request-words-write.ts.
+ * the request is now). `same`, `follows`, `request`: request-words-write.ts.
  */
-export interface SaidRefusal { thread: string; what: 'continues' | 'replaces' | 'same' | 'follows'; code: SaidRefusalCode; text: string }
+export interface SaidRefusal { thread: string; what: 'continues' | 'replaces' | 'same' | 'follows' | 'request'; code: SaidRefusalCode; text: string }
 
 /** Where the words a line's write put on its thread are filed: under `key`, naming `for`, correcting `replaces`. */
 export interface SaidPlace { key: string; for?: number[]; replaces?: string }
@@ -63,7 +63,7 @@ function label(key: string): string {
 }
 
 /** The attributes that place a reply. */
-type Place = Exclude<SaidRefusal['what'], 'same' | 'follows'>;
+type Place = Exclude<SaidRefusal['what'], 'same' | 'follows' | 'request'>;
 
 /** The line's attribute as it was written. */
 function written(s: SaidLine, what: Place): string {

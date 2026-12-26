@@ -5,17 +5,16 @@
  * message of it, it is none (2026-12-25, the user: "why request has no title etc?"): words of his, drawn in the same
  * format with no number. A title that comes later changes the head line alone: the group, its key and its place are the same.
  *
- * Everything here is read, for the drawing alone: the stored requests (thread-requests.ts requestsOf), the
- * agent's word that two of them are one question (core/org/same-question.ts headsOf) or that one builds on
- * another (`followsTo`). A status, a count of what he has read and his Acknowledge go by the boxes, as before.
+ * Everything here is read, for the drawing alone: which messages are one Request (core/org/request-groups.ts, which
+ * every write of a title asks too), or that one builds on another (`followsTo`). A status, a count of what he has read and his Acknowledge go by the boxes, as before.
  * A message that is no question (his "ok, thanks", a choice he made) heads no Request and keeps its own box.
  * Pure.
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
-import { headsOf } from '../../../../src/core/org/same-question';
+import { requestGroups, titledIn } from '../../../../src/core/org/request-groups';
 import { asksAnswer } from '../../../../src/core/org/thread-answer-facts';
-import { isTold, sayingNow, type ThreadReply } from '../../../../src/core/org/thread-requests';
-import { entriesOf } from './request-view-model';
+import { isTold, sayingNow, type RequestThread, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { asFiled } from './request-view-model';
 import { splitEarlier } from '../../../../src/core/org/thread-reply-view';
 import { tldrSaid } from './thread-tldr';
 import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
@@ -42,42 +41,15 @@ export interface RequestHead {
 /** The Request of each message of his that asks, by message id (`n` 0: its words have no title, so they are none yet). Pure. */
 export function requestHeads(t: OrgThread): ReadonlyMap<string, RequestHead> {
   const msgs = t.messages as readonly Msg[];
-  const heads = headsOf(msgs as unknown as Parameters<typeof headsOf>[0]);
-  // A message is in one request: one with no number yet is read beside its neighbours, which may have theirs.
-  const stored = new Set<string>();
-  const asked = entriesOf(t).map((e) => e.r.messageIds.filter((id) => !stored.has(id) && !!stored.add(id))).filter((ids) => ids.length > 0);
-  // Words of his on their way are in no stored request yet: each is one of its own.
-  const all = [...asked, ...msgs.filter((m) => !stored.has(m.id) && !m.reactsTo).map((m) => [m.id])];
   const byId = new Map(msgs.map((m) => [m.id, m]));
-  const place = new Map(msgs.map((m, i) => [m.id, i]));
-  const groups = new Map<string, { ids: string[]; times: number }>();
-  // He often says one thing in a few lines before anything comes back. Lines with no reply of their own, which no agent made
-  // a Request of, are in the one after them: two of them on one card had two heads (2026-12-24, the user: "why 2 request").
-  all.sort((a, b) => place.get(a[0]!)! - place.get(b[0]!)!);
-  // An answer an older server filed on it is its own, unless the one after it holds the same.
-  const its = (m: Msg, after: readonly string[]): boolean => !!m.answer?.text?.trim() && !after.some((id) => byId.get(id)?.answer?.text === m.answer!.text);
-  const loose = (ids: readonly string[], after: readonly string[]): boolean => !heads.has(ids[0]!) && ids.every((id) => { const m = byId.get(id)!; return !m.asks && !m.sameAs && !m.followsTo && !m.apartFrom && !its(m, after) && !(m.replies ?? []).some((r) => r.text.trim() || r.ask?.trim()); });
-  // Never into words he typed in another box, a question's or the first post's or the summary's: they are that one's.
-  const elsewhere = (ids: readonly string[], after: readonly string[]): boolean => after.some((id) => { const { re } = byId.get(id) as Msg & { re?: string }; return !!re && !ids.includes(re); });
-  const into = new Map<string, string>();
-  for (let i = all.length - 2; i >= 0; i--) if (!elsewhere(all[i]!, all[i + 1]!) && loose(all[i]!, all[i + 1]!)) { const next = all[i + 1]![0]!; into.set(all[i]![0]!, into.get(next) ?? heads.get(next) ?? next); }
-  for (const ids of all) {
-    const own = into.get(ids[0]!);
-    if (own) { (groups.get(own) ?? groups.set(own, { ids: [], times: 0 }).get(own)!).ids.push(...ids); continue; }
-    const head = heads.get(ids[0]!) ?? ids[0]!;
-    const g = groups.get(head) ?? groups.set(head, { ids: [], times: 0 }).get(head)!;
-    g.ids.push(...ids);
-    g.times++;
-  }
   const out = new Map<string, RequestHead>();
-  const inOrder = [...groups.values()].map((g) => ({ ...g, ids: g.ids.sort((a, b) => place.get(a)! - place.get(b)!) })).sort((a, b) => place.get(a.ids[0]!)! - place.get(b.ids[0]!)!);
   let n = 0;
-  inOrder.forEach(({ ids, times }) => {
-    const named = ids.map((id) => byId.get(id)!).find((m) => m.asks?.trim());
+  for (const g of requestGroups(t as unknown as RequestThread, asFiled(t) as unknown as RequestThread)) {
+    const { ids, times } = g, named = titledIn(g, byId);
     const title = named?.asks!.trim(), about = named?.asksAbout?.trim();
     const h: RequestHead = { id: ids[0]!, n: title ? ++n : 0, times, ...(title ? { title } : {}), ...(title && about && !tldrSaid(about, title) ? { about } : {}) };
     for (const id of ids) out.set(id, h);
-  });
+  }
   for (const h of new Set(out.values())) {
     const on = msgs.filter((m) => m.followsTo && out.get(m.id) === h).map((m) => out.get(m.followsTo!)).find((x) => !!x && x !== h);
     if (on?.n && h.n) h.follows = { id: on.id, n: on.n };

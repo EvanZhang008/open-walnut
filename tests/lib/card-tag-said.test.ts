@@ -117,14 +117,18 @@ describe('with the switch on', () => {
     for (const attr of ['follows="#3"', 'asks="How deep?"']) expect(on(`state="answered" ${attr}`).errors[0], attr).toMatch(/is no attribute of a card line/)
   })
 
-  it('title and about are the Request\'s; the thread\'s beside an older prompt\'s asks, beside apart, and with the switch off', () => {
+  it('request= names the Request its title and about are for; a title with none is the thread\'s, as with the switch off', () => {
     const read = (attrs: string) => readCardTags(line(attrs), { said: true, request: true }).cards[0]
-    expect(read('state="answered" title=" Tulip  depth " about="How deep, for the wall bed"')).toEqual({ thread: BED, state: 'answered', requestTitle: 'Tulip depth', requestAbout: 'How deep, for the wall bed' })
-    expect(read('state="needs" ask="Plant now?" title="Tulip depth"')).toMatchObject({ state: 'needs', requestTitle: 'Tulip depth' })
+    expect(read('state="answered" request="new" title=" Tulip  depth " about="How deep, for the wall bed"')).toEqual({ thread: BED, state: 'answered', request: 'new', requestTitle: 'Tulip depth', requestAbout: 'How deep, for the wall bed' })
+    expect(read('state="answered" continues="#7" request="#7" title="Tulip depth"')).toEqual({ thread: BED, state: 'answered', continues: [7], request: 7, requestTitle: 'Tulip depth' })
+    expect(read('state="needs" ask="Plant now?" request="new" title="Tulip depth"')).toMatchObject({ state: 'needs', request: 'new', requestTitle: 'Tulip depth' })
+    expect(read('state="answered" request="seven" title="Tulip depth"'), 'no form of it: its title is no thread\'s either').toEqual({ thread: BED, state: 'answered', request: 0, requestTitle: 'Tulip depth' })
+    expect(read('state="answered" continues="#7" title="Bulbs"')).toEqual({ thread: BED, state: 'answered', continues: [7], title: 'Bulbs' })
     expect(read('state="answered" title="Bulbs" asks="How deep?"')).toEqual({ thread: BED, state: 'answered', title: 'Bulbs', asks: 'How deep?' })
-    expect(read('state="answered" title="The hose" apart="another matter"')).toEqual({ thread: BED, state: 'answered', title: 'The hose', apart: 'another matter' })
-    expect([...read(`state="answered" title="x" about="${'how deep they go '.repeat(30)}"`)!.requestAbout!].length).toBeLessThanOrEqual(REQUEST_ABOUT_MAX)
+    expect(read('state="answered" request="new" title="The hose" apart="another matter"'), 'it names the thread it opens too').toEqual({ thread: BED, state: 'answered', request: 'new', requestTitle: 'The hose', title: 'The hose', apart: 'another matter' })
+    expect([...read(`state="answered" request="new" title="x" about="${'how deep they go '.repeat(30)}"`)!.requestAbout!].length).toBeLessThanOrEqual(REQUEST_ABOUT_MAX)
     expect(on('state="answered" title="Bulbs"').cards[0]).toEqual({ thread: BED, state: 'answered', title: 'Bulbs' })
+    expect(on('state="answered" request="new"').errors[0]).toMatch(/^"request" is no attribute of a card line/)
     expect(on('state="answered" about="How deep"').errors[0]).toMatch(/^"about" is no attribute of a card line/)
   })
 

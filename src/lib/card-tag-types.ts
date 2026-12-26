@@ -78,7 +78,9 @@ export interface CardTag {
   follows?: number[];
   /** With `request`: what his newest message there asks, in one plain line of the agent's (ASKS_MAX). */
   asks?: string;
-  /** The title and description of the Request his newest message there is in (card-said-places.ts requestTitled). An untitled thread takes the title too. */
+  /** With `request`: the Request this line's title and description are for: "new", the one of his newest message there, or the one a message of his is in, by number (0: written in no form this reads). */
+  request?: 'new' | number;
+  /** That Request's title and description (card-said-places.ts requestTitled). An untitled thread takes the title too. */
   requestTitle?: string;
   requestAbout?: string;
   /**
