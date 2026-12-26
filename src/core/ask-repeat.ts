@@ -1,27 +1,28 @@
 /**
- * A decision he answered in the last 7 days, asked of him again by another task (experiment
- * asks_once_across_org; 2026-12-16: he chose an option on one card in the evening, and overnight four
- * other places, in other teams and in two nodes' chats, asked him the same thing again).
+ * A decision he answered in the last 7 days is not asked of him again, by any task, the one he answered
+ * included, on any card (experiment asks_once_across_org; 2026-12-16: he chose an option on one card in
+ * the evening, and overnight four other places, in other teams and in two nodes' chats, asked him the
+ * same thing again).
  *
  * His answer is read from the thread records the readers already share (threads-store.ts readThreads:
- * one parse per node per version), never copied into a store of its own: his press on a card is filed
- * there as his message with the decision it answered (ThreadMessage.answers.ask_id, thread-reply.ts),
- * and the card keeps the question it asked (OrgThread.ask, or the task's own question it held,
- * reportAsk.ask) while it holds that decision's id. answersOn reads those; the choices themselves are
- * dropped from the card at his press (threads-model.ts fileMessage), so "the same question and choices
- * word for word" is read as the same question word for word, and, when the new ask has choices, his
- * choice among them word for word.
- * What counts as his answer: his own message naming the decision, on a card that no longer waits on
- * him and has not asked again since (a reworded ask keeps its id, so a card in needs after his words
- * holds a question he never saw); never words typed in one box of the card, and never words that end
- * as a question (he asked back). Not read, because the record does not hold it: an answer he typed
- * in the task's own chat or on its own Threads (no `answers` mark is written there), and the time a
- * card's question was last reworded while it did not wait on him (a node that edits the question of
- * an answered card without asking again shows its new words beside his old answer).
+ * one parse per node per version), never copied into a store of its own, and by one reader
+ * (org/his-answers.ts): the message that asked keeps the question, its choices, the decision's id, what
+ * he picked and when. So it counts wherever he answered (his press from a lead's view, a click on the
+ * task's own Threads), and through the agent's answer, the task's next report and another question on
+ * that card. What is no answer of his (asked again since, he asked back, taken back) is said there.
+ * Not read, because no record holds it: an answer he typed in the task's own chat.
+ *
+ * The task's own answered decision (HisAnswer.own; 2026-12-26: a card asked again right after his pick,
+ * and a second card of the same task asked the same after it) counts at the two certain levels alone: the
+ * id the task itself names again, or the question and its choices word for word. Never `alike` or
+ * `meaning`, nor an id Walnut kept for it by likeness of words: a later question of a task that only
+ * resembles one he answered it is its own business. A routine that asks the same each day pays one
+ * refused call for each of his answers.
  *
  * How sure (RepeatLevel), the surest first:
  *  - `id`: the new ask carries the decision id his card held for certain (ask-id-words.ts
- *    holdsDecisionIdCertainly); `words`: the same question word for word (above);
+ *    holdsDecisionIdCertainly); `words`: the same question word for word, with the same choices, or
+ *    with his choice among the new ones, or with none given;
  *  - `alike`: the same content words in the same order as his answered question (same-ask.ts
  *    sameAskText, the word test between tasks; the looser likeness one task's own ask is read by over
  *    time, sameDecisionWords, matched two unrelated questions that shared "wait" in a trial run);
@@ -36,7 +37,8 @@
  * At every level the op doors (refuseSameAsk: a report, a letter, a Board choice) refuse the
  * first write (409 `same_ask`) naming where he answered, the question that card asked and what he
  * chose (a likeness also says to read the card first), and the same write again goes through, for
- * good for that writer and that answer: a wrong match costs the writer one more call, a miss asks him
+ * good for that writer and that answer, as one with `same_ask_reason` does at once (a decision whose
+ * conditions changed): a wrong match costs the writer one more call, a miss asks him
  * a thing he answered. The decision id reaches this check only from a report (the other doors pass
  * none), so a card, a letter and a Board choice are read by their words and their meaning.
  * A decision waiting on him now in another place (ask-open.ts: a card in needs, a task's own question
@@ -55,8 +57,6 @@
  * was left out for listing the subtask). The op doors read those cards one step earlier
  * (same-ask-tree.ts sameDecisionByMeaning). The writer may point its ask at such a card
  * (FOR_USER_ASK_SAME, org/card-pointer.ts), so it is asked to, and is told his answer there.
- * Never an answer on the writer's own Threads: its own record and the task's own rules cover those
- * (a task that asks the same question each day is not held back each day).
  * The turn-end door (sessions/status-question.ts, a task's status answer and an org node's question in
  * its chat alike: a node's question is its status answer) cannot refuse, the session's words at its
  * turn end are its report. So a NEW ask there that repeats one is not stored at once: the session is
@@ -78,7 +78,7 @@
  * that syncs) is never an asker that is told and never a place whose words are told (here, at the write
  * alone: a note about a card also tells the tasks of its own project, sessions/card-end.ts mayBeToldIn); words never
  * cross from a task in a project that syncs nowhere into a task in a project that syncs to an outside
- * service; and never across areas (router/same-area.ts). The marks cannot tell a task created
+ * service; and never across areas (router/same-area.ts). The writer's own Threads need none of it. The marks cannot tell a task created
  * `local: true` in a local project from any other task there (private-tasks/birth.ts leaves no mark),
  * so such a task's words may still be told to another local project's task. The cards above the writer
  * come told by the rule of its team instead (treeThreadAsksOf). Two more things the
@@ -97,9 +97,10 @@ import { log } from '../logging/index.js';
 import { markerRe, wordOnAll } from './sessions/status-marker.js';
 import type { ProjectRecord, Task } from './types.js';
 import { THREAD_ID_RE, threadIdNow, type OrgThread } from './org/threads-model.js';
-import { decisionNamedIn, decisionReply } from './org/thread-answer-facts.js';
-import { holdsDecisionId, holdsDecisionIdCertainly, wordsOnlyAskId } from './org/ask-id-words.js';
-import { ASK_ANSWER_HOLD_MS, SAME_ASK_REASON_MIN, SameAskError, askKey, askWords, outletVerb, sameAskText, type AskOutlet, type TreeAsk } from './same-ask.js';
+import { sameDecisionExactly } from './org/ask-alike.js';
+import { choiceShapes } from './org/ask-card.js';
+import { answeredAsksOn, asksBack } from './org/his-answers.js';
+import { ASK_ANSWER_HOLD_MS, SAME_ASK_REASON_MIN, SameAskError, askKey, askWords, outletVerb, sameAskText, type AnswerDecision, type AskOutlet, type TreeAsk } from './same-ask.js';
 import type { StatusReport } from './user-status.js';
 import { sameTaskArea } from './router/same-area.js';
 import { keptFromProviders } from './private-tasks/visibility.js';
@@ -107,7 +108,6 @@ import { isInboxProject } from './inbox-project.js';
 import { experimentCache } from './experimental-cache.js';
 import { OPEN_ASK_MAX_MS, askedFirst, openKey, openOn, openStatusAsks, openWordsCount } from './ask-open.js';
 import { treeAround } from './task-tree-index.js';
-import { asksDecision } from './org/undecided.js';
 
 const flag = experimentCache('asks_once_across_org');
 /** The experiment, read from the config now. */
@@ -124,9 +124,15 @@ export interface HisAnswer {
   title: string;
   /** The question the card asked when he answered. */
   ask: string;
-  /** The id of the decision his press answered (never read off a card here: ask-id-words.ts), and whether the card holds it for certain. */
+  /** The id of the decision he answered, '' for one with none (never read off a card here: ask-id-words.ts), and whether the card held it for certain. */
   decision: string;
   certain: boolean;
+  /** The choices it was asked with, [] for none; absent: a record too old to say, or an open ask. */
+  options?: readonly string[];
+  /** The choice he picked; absent when he answered in words of his own. */
+  pick?: string;
+  /** On the Threads of the very task that asks now (answersFor): only the same decision for certain counts (repeatLevel). */
+  own?: true;
   /** His words as filed (the pressed label, or what he typed). */
   chose: string;
   at: string;
@@ -155,13 +161,18 @@ export interface AskWords {
   text: string; options?: readonly string[]; decisionId?: string | null;
   /** Only the same id or the same words count (a card's summary beside its question: its words share the question's). */
   exact?: boolean;
+  /** `decisionId` is the asker's own word, not an id Walnut kept for it by likeness of words (StatusReport.ask_said). */
+  said?: boolean;
+  /** He answers it with Yes or No (no `options` then). */
+  yesNo?: boolean;
+  /** A wording beside the question itself (a card's title or summary): never read against the writer's own answers. */
+  beside?: boolean;
 }
 
 const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 const clip = (s: string, n: number) => s.replace(/\s+/g, ' ').trim().slice(0, n);
 
-/** His words end as a question (either width of the mark): he asked back, he did not choose. */
-const QUESTION_BACK = /[?？]\s*$/;
+const YES_NO = choiceShapes([], 'yes_no').map((o) => o.label);
 /** How much of the answered card's question the line carries. */
 const LINE_ASK_MAX = 160;
 /** How many nodes' Threads are read at once. */
@@ -171,47 +182,27 @@ const READ_BATCH = 16;
 const onList = new WeakMap<readonly OrgThread[], HisAnswer[]>();
 
 /**
- * The decisions he answered on the cards of `node`'s Threads: per card, his newest own message that
- * answered a decision the card still holds (its needs, or the task's question it holds), with the
- * card's question. Not a letter's or a Board choice's card (they answer through their own door), a
- * pointer to another task's ask, or a card moved or merged away (its copy is read where it went).
+ * The decisions he answered on the cards of `node`'s Threads, each as org/his-answers.ts reads it, with the card it was on.
  * Every age: the caller reads the window. Pure; kept per list.
  */
 export function answersOn(node: string, threads: readonly OrgThread[]): HisAnswer[] {
   const kept = onList.get(threads);
   if (kept) return kept;
-  const out: HisAnswer[] = [];
-  for (const t of threads) {
-    if (t.letter || t.choice || t.askOwner || t.movedTo || t.mergedInto) continue;
-    // A card waiting on him now holds a decision he has not answered yet, or one asked anew.
-    if (asksDecision(t)) continue;
-    for (let i = t.messages.length - 1; i >= 0; i--) {
-      const m = t.messages[i]!;
-      const id = decisionNamedIn(m);
-      if (!id || m.answers?.stale || !decisionReply(m)) continue;
-      // A question back settles nothing; and a card that asked again after his words holds a question
-      // he never saw (the id stays with a reworded ask), so its words are not what he answered.
-      if (QUESTION_BACK.test(m.text) || (t.needsAt && Date.parse(t.needsAt) > Date.parse(m.at))) break;
-      const onCard = holdsDecisionId(t, id) || wordsOnlyAskId(t) === id;
-      const ask = onCard ? t.ask : t.reportAsk?.id === id ? t.reportAsk.ask : undefined;
-      // An older answer is to words the card no longer holds: nothing certain to read.
-      if (!ask?.trim()) break;
-      out.push({
-        node, threadId: t.id, title: t.title, ask, decision: id, certain: onCard ? holdsDecisionIdCertainly(t, id) : true,
-        chose: m.text, at: m.at, tasks: [...new Set([node, ...(t.tasks ?? [])])],
-      });
-      break;
-    }
-  }
+  const out = threads.flatMap((t) => answeredAsksOn(t).map((a): HisAnswer => ({ node, threadId: t.id, title: t.title, tasks: [...new Set([node, ...(t.tasks ?? [])])], ...a })));
   onList.set(threads, out);
   return out;
 }
 
 /** How sure, by its id or its words, `ask` repeats the answer `a`, or null. Pure. */
 export function repeatLevel(ask: AskWords, a: HisAnswer): Exclude<RepeatLevel, 'meaning'> | null {
-  if (ask.decisionId && a.certain && (ask.decisionId === a.decision || (/^ask-/i.test(a.decision) && ask.decisionId.toLowerCase() === a.decision.toLowerCase()))) return 'id';
+  const sameId = !!ask.decisionId && a.certain && (ask.decisionId === a.decision || (/^ask-/i.test(a.decision) && ask.decisionId.toLowerCase() === a.decision.toLowerCase()));
+  // The writer's own: an id Walnut kept for it by likeness of words (ask-decision.ts) is not its word that it asks the same.
+  if (sameId && (!a.own || ask.said)) return 'id';
+  // Its choices too, word for word; a yes or no ask's card shows him those two.
+  const exactly = !a.open && !!a.options && sameDecisionExactly({ ask: ask.text, options: ask.options?.length ? ask.options : ask.yesNo ? YES_NO : [] }, { ask: a.ask, options: a.options });
+  if (a.own) return exactly && !ask.beside ? 'words' : null;
   // New choices that leave his out are another decision by the words, however alike the question: the model's to judge.
-  if (a.open ? !openWordsCount(ask.text, a) : !!ask.options?.length && !ask.options.some((o) => norm(o) === norm(a.chose))) return null;
+  if (a.open ? !openWordsCount(ask.text, a) : !exactly && !!ask.options?.length && !ask.options.some((o) => norm(o) === norm(a.pick ?? a.chose))) return null;
   if (norm(ask.text) && norm(ask.text) === norm(a.ask)) return 'words';
   return !ask.exact && sameAskText(ask.text, a.ask) ? 'alike' : null;
 }
@@ -264,11 +255,11 @@ export function privacyAllows(writer: Task, a: Pick<HisAnswer, 'tasks'>, byId: R
 }
 
 /**
- * The answers `writer` may be told of: never one on its own Threads, and only where the privacy rule
- * allows (privacyAllows). Pure.
+ * The answers `writer` may be told of: each on its own Threads, marked `own` (never an open ask there: that is its own to
+ * keep), and another's only where the privacy rule allows (privacyAllows). Pure.
  */
 export function answersFor(writer: Task, answers: readonly HisAnswer[], byId: ReadonlyMap<string, Task>, projects: Projects): HisAnswer[] {
-  return answers.filter((a) => a.node !== writer.id && privacyAllows(writer, a, byId, projects));
+  return answers.flatMap((a): HisAnswer[] => (a.node === writer.id ? (a.open ? [] : [{ ...a, own: true }]) : privacyAllows(writer, a, byId, projects) ? [a] : []));
 }
 
 /** The line that says where he answered, what he chose, and what to do. `inTree`: a card its status may point at. Pure. */
@@ -291,8 +282,8 @@ export function repeatLine(r: Repeat & { inTree?: true }, nodeTitle: string): st
     + 'If yours is another step, a later occurrence of it, or one needing his own yes (outward, in his name, spending, credentials, permissions, deleting data, no undo), ask it and say how it differs.';
 }
 
-/** The once-only key of a writer and an answer. */
-const spentKey = (writer: string, a: HisAnswer) => `${writer}:${a.threadId || a.node}:${a.open ? openKey(a) : a.decision}`;
+/** The once-only key of a writer and an answer: one he gave later to the same question is told anew. */
+const spentKey = (writer: string, a: HisAnswer) => `${writer}:${a.threadId || a.node}:${a.open ? openKey(a) : `${a.decision}:${a.at}`}`;
 /** Writer and answer pairs already refused (in memory: see the file's comment). */
 const spent = new Map<string, number>();
 const SPENT_MAX = 2000;
@@ -393,7 +384,7 @@ async function lookup(writerId: string, opts: { everything?: readonly Task[]; tr
   const projects = await getStoreProjects();
   // Told by the one rule of a card's words already (sessions/card-end.ts mayBeToldIn): a team reads its own cards, whatever private mark they or it carry.
   const cards = opts.tree ? await (await import('./same-ask-meaning.js')).treeThreadAsksOf(writerId, everything) : [];
-  if (keptFromProviders(writer, projects) && !cards.length) return null;
+  // A writer under the private mark reads its own answers and those cards alone: answersFor lets nothing else through.
   const found = await readPlaces(everything);
   const own: HisAnswer[] = [];
   for (const a of found) if (a.open && a.node === writerId) own.push(a);
@@ -406,8 +397,8 @@ async function lookup(writerId: string, opts: { everything?: readonly Task[]; tr
   const atWork = atWorkIn(byId);
   const counts = (a: HisAnswer) => !a.open || (atWork(a.node) && (!a.tasks.includes(writerId) || tree.has(treeKey(a.node, a.threadId))) && (!!a.threadId || !near.has(a.node)));
   const inTree = (a: HisAnswer) => !!a.open && tree.has(treeKey(a.node, a.threadId)) && counts(a);
-  const told = new Set(answersFor(writer, found.filter(counts), byId, projects));
-  return { writer, answers: found.filter((a) => told.has(a) || inTree(a)), own, byId, tree };
+  const told = answersFor(writer, found.filter(counts), byId, projects), has = new Set(told);
+  return { writer, answers: [...told, ...found.filter((a) => inTree(a) && !has.has(a))], own, byId, tree };
 }
 
 /** The decisions waiting on him now, everywhere, with what the pass over them reads (ask-standing.ts). */
@@ -448,7 +439,9 @@ export function meaningCandidates(asks: readonly AskWords[], answers: readonly H
  * The decision the fast model says `asks` asks again in other words (same-ask-meaning.ts), or null:
  * one he answered first (its list and rule), then one waiting on him now (the rule for open requests).
  */
-async function repeatByMeaning(read: Lookup, asks: readonly AskWords[], nowMs?: number): Promise<Repeat | null> {
+async function repeatByMeaning(all: Lookup, asks: readonly AskWords[], nowMs?: number): Promise<Repeat | null> {
+  // Never one of the writer's own: a later question of a task that only resembles one he answered it is its own business.
+  const read = { ...all, answers: all.answers.filter((a) => !a.own) };
   const { meaningCheckOn, sameAskByMeaning, MEANING_LIST_MAX } = await import('./same-ask-meaning.js');
   if (!read.answers.length || !(await meaningCheckOn())) return null;
   const choices = asks.find((a) => a.options?.length)?.options;
@@ -458,10 +451,10 @@ async function repeatByMeaning(read: Lookup, asks: readonly AskWords[], nowMs?: 
     // The cards above it first, of any age and with no word in common (as the op doors list them); then the rest by words.
     const rank = (a: HisAnswer) => (open ? read.tree.get(treeKey(a.node, a.threadId)) : undefined);
     const above = read.answers.filter((a) => !!a.open === open && rank(a) !== undefined).sort((x, y) => rank(x)! - rank(y)!).slice(0, MEANING_LIST_MAX);
-    const all = [...above, ...meaningCandidates(asks, read.answers.filter((a) => !!a.open === open && !above.includes(a)), MEANING_LIST_MAX, nowMs)];
+    const cands = [...above, ...meaningCandidates(asks, read.answers.filter((a) => !!a.open === open && !above.includes(a)), MEANING_LIST_MAX, nowMs)];
     // Neither takes the other's place: past what one call lists, the rest is read in a second one.
-    for (let i = 0; i < all.length; i += MEANING_LIST_MAX) {
-      const listed = all.slice(i, i + MEANING_LIST_MAX);
+    for (let i = 0; i < cands.length; i += MEANING_LIST_MAX) {
+      const listed = cands.slice(i, i + MEANING_LIST_MAX);
       const list: TreeAsk[] = listed.map((a) => ({
         taskId: a.node, title: read.byId.get(a.node)?.title ?? a.node, ask: a.ask, ...(a.threadId ? { where: 'thread' as const, threadId: a.threadId, threadTitle: a.title } : { where: 'status' as const }), at: a.at, relation: 'elsewhere',
         ...(open ? {} : { answered: a.chose }),
@@ -483,17 +476,20 @@ async function repeatByMeaning(read: Lookup, asks: readonly AskWords[], nowMs?: 
  * Throws only the SameAskError.
  */
 export async function refuseRepeat(
-  taskId: string, text: string, what: AskOutlet, decision: { id?: string; options?: readonly unknown[] } | null | undefined, everything: readonly Task[],
+  taskId: string, text: string, what: AskOutlet, decision: AnswerDecision | null | undefined, everything: readonly Task[],
   /** The other wordings of the write (a letter's items, a card's title, question and summary), one per line. */
   more: readonly string[] = [],
   standing = false,
 ): Promise<void> {
-  const options = (decision?.options ?? []).map((o) => (typeof o === 'string' ? o : (o as { label?: unknown })?.label)).filter((o): o is string => typeof o === 'string');
-  const texts = [...new Set([text, ...more.flatMap((m) => m.split('\n'))].map((x) => x.trim()).filter(Boolean))].slice(0, 6);
+  const options = (decision?.card?.options ?? decision?.options ?? []).map((o) => (typeof o === 'string' ? o : (o as { label?: unknown })?.label)).filter((o): o is string => typeof o === 'string');
+  // The question itself: `text`, or the one of the card `text` is the title of.
+  const question = decision?.card?.ask?.trim() || text.trim();
+  const texts = [...new Set([text, question, ...more.flatMap((m) => m.split('\n'))].map((x) => x.trim()).filter(Boolean))].slice(0, 6);
   // The write's own ask, and each other wording that is a question, by any level; any other wording
   // (a summary, a reply) by the same words only: a summary shares most words of the question it explains.
   const found = await repeatOf(taskId, texts.map((t, i) => ({
-    text: t, ...(options.length ? { options } : {}), decisionId: i === 0 ? decision?.id ?? null : null, ...(i > 0 && !QUESTION_BACK.test(t) ? { exact: true } : {}),
+    text: t, ...(options.length ? { options } : {}), ...(decision?.kind === 'yes_no' ? { yesNo: true } : {}), ...(t === question ? {} : { beside: true }),
+    decisionId: i === 0 ? decision?.id ?? null : null, ...(decision?.said ? { said: true } : {}), ...(i > 0 && !asksBack(t) ? { exact: true } : {}),
   })), { everything, standing });
   if (!found) return refuseAfterEnd(taskId, texts, what, everything);
   const key = spentKey(taskId, found.answer);
@@ -545,6 +541,8 @@ async function refuseAfterEnd(taskId: string, texts: readonly string[], what: As
 
 /** The writer was told what he chose on that card (`holds`), and hears another pick of his there (sessions/pick-follow.ts); or its ask went through all the same: its decision is another one. Never throws. */
 async function followHisPick(taskId: string, a: HisAnswer, holds: boolean): Promise<void> {
+  // On its own card another pick of his reaches it as his message.
+  if (a.own) return;
   const m = await import('./sessions/pick-follow.js');
   await (holds ? m.followPick(taskId, { node: a.node, threadId: a.threadId, at: a.at, decision: a.decision, ask: askKey(a.ask) }) : m.endPick(taskId, a.node, a.threadId));
 }
@@ -646,8 +644,9 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
       && (!THREAD_ID_RE.test(r.same_as ?? '') || !!await isOwnCard(opts.taskId, r.same_as!.toLowerCase()));
     const options = (r.ask_options ?? []).map((o) => o.label).filter((o): o is string => typeof o === 'string' && !!o.trim());
     const found = await repeatOf(opts.taskId, [
-      { text: r.ask, ...(options.length ? { options } : {}), decisionId: r.ask_id ?? null },
-      ...(r.ask_more?.trim() ? [{ text: r.ask_more, exact: true as const }] : []),
+      // Read off the session's lines, not stamped yet: an id here is the session's own word (ask-decision.ts).
+      { text: r.ask, ...(options.length ? { options } : {}), ...(r.ask_kind === 'yes_no' ? { yesNo: true } : {}), decisionId: r.ask_id ?? null, said: true },
+      ...(r.ask_more?.trim() ? [{ text: r.ask_more, exact: true as const, beside: true }] : []),
     ], { standing, tree: !r.same_as });
     // It names that very place already, which asks him still: nothing to ask it about. One he answered there meanwhile is told like any other.
     if (!found || (found.answer.open && r.same_as && [found.answer.threadId, found.answer.node].includes(r.same_as))) return keep;

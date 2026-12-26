@@ -90,6 +90,31 @@ describe('how sure the new ask repeats it', () => {
     expect(repeatLevel({ text: 'Should we water the tomato beds tonight, or wait for the forecast rain to do it for us?', options: ['Water tonight', 'Wait for the rain'] }, answer())).toBe('alike')
   })
 
+  it('the same question and choices are the same decision, whatever words he answered in; a pick with words beside it is that pick', () => {
+    const options = ['Water tonight', 'Wait for the rain']
+    expect(repeatLevel({ text: ASK, options }, answer({ chose: 'Neither, the beds are fine', options }))).toBe('words')
+    expect(repeatLevel({ text: ASK, options: ['Wait for the rain', 'Water at dawn'] }, answer({ chose: 'Wait for the rain\nbut look on Friday', pick: 'Wait for the rain', options }))).toBe('words')
+    expect(repeatLevel({ text: ASK, options: ['Water tonight', 'Water at dawn'] }, answer({ pick: 'Wait for the rain', options }))).toBeNull()
+  })
+
+  it('the writer\'s own answer: by the id it names itself, or the question and choices word for word; never by likeness', () => {
+    const options = ['Water tonight', 'Wait for the rain']
+    const own = answer({ own: true, options, pick: 'Wait for the rain' })
+    const alike = 'Should we water the tomato beds tonight, or wait for the forecast rain to do it for us?'
+    expect(repeatLevel({ text: ASK, options }, own)).toBe('words')
+    // Other choices, though his is among them; no choices; a wording that is not the question; words that only resemble it.
+    expect(repeatLevel({ text: ASK, options: [...options, 'Water at dawn'] }, own)).toBeNull()
+    expect(repeatLevel({ text: ASK }, own)).toBeNull()
+    expect(repeatLevel({ text: ASK, options, beside: true }, own)).toBeNull()
+    expect(repeatLevel({ text: alike, options }, own)).toBeNull()
+    // An old record that does not hold its choices is not certain.
+    expect(repeatLevel({ text: ASK }, answer({ own: true }))).toBeNull()
+    // Its id counts as its own word only, never as one Walnut kept for a later question that shares its words.
+    expect(repeatLevel({ text: alike, decisionId: 'ak-11aa22' }, own)).toBeNull()
+    expect(repeatLevel({ text: alike, decisionId: 'ak-11aa22', said: true }, own)).toBe('id')
+    expect(repeatLevel({ text: ASK, yesNo: true }, answer({ own: true, options: ['Yes', 'No'], pick: 'No', chose: 'No' }))).toBe('words')
+  })
+
   it('a wording read exactly (a card\'s summary): never alike', () => {
     expect(repeatLevel({ text: 'Should we water the tomato beds tonight, or wait for the forecast rain to do it for us?', exact: true }, answer())).toBeNull()
     expect(repeatLevel({ text: ASK, exact: true }, answer())).toBe('words')
@@ -257,11 +282,12 @@ describe('the privacy rule, on the lookup\'s inputs', () => {
     expect(privacyAllows(task('w'), { tasks: ['node-a'] }, byId(task('w'), outNode), PROJECTS)).toBe(true)
   })
 
-  it('an answer on the writer\'s own Threads is never read; another node\'s is', () => {
-    const all = [answer({ node: 'w', threadId: 'th-00000a', tasks: ['w'] }), answer({ node: 'node-a', threadId: 'th-00000b' })]
-    expect(answersFor(task('w'), all, byId(task('w'), task('node-a')), PROJECTS).map((a) => a.threadId)).toEqual(['th-00000b'])
-    // The privacy rule still runs on what is left.
-    expect(answersFor(task('w'), all, byId(task('w'), task('node-a', { router_area_id: 'home' } as never)), PROJECTS)).toEqual([])
+  it('an answer on the writer\'s own Threads needs no such rule, and says it is its own; an open ask there is not held against it', () => {
+    const all = [answer({ node: 'w', threadId: 'th-00000a', tasks: ['w'] }), answer({ node: 'node-a', threadId: 'th-00000b' }), answer({ node: 'w', threadId: 'th-00000c', open: true })]
+    expect(answersFor(task('w'), all, byId(task('w'), task('node-a')), PROJECTS).map((a) => [a.threadId, a.own])).toEqual([['th-00000a', true], ['th-00000b', undefined]])
+    // The privacy rule still runs on another's; the shared list is never marked.
+    expect(answersFor(task('w'), all, byId(task('w'), task('node-a', { router_area_id: 'home' } as never)), PROJECTS).map((a) => a.threadId)).toEqual(['th-00000a'])
+    expect(all.some((a) => a.own)).toBe(false)
   })
 
   it('another area, or a card task gone from the store: nothing', () => {

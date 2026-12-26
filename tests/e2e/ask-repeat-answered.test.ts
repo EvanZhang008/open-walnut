@@ -237,13 +237,13 @@ describe('another team asks the decision he answered', () => {
     }
   })
 
-  it('the node that holds his answered card asks the same again: its own Threads are never read, nothing is refused here', async () => {
+  it('the node that holds his answered card asks the same again: refused once with his choice, the same report again goes through', async () => {
     const wellsLead = await teamOf('Wells')
     const own = await taskWithSession('Orchard well', 'Wells', wellsLead)
     const ask = 'Drill the orchard well deeper this spring, or wait a season?'
     const wellPicks = ['Wait a season', 'Drill it this spring']
     const card = needsCard(own.id, 'th-feed0004', 'ak-pump0004', ask)
-    await writeThreadsFor(own.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, { ...card, title: 'Orchard well depth' }] }, out: null }))
+    await writeThreadsFor(own.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, { ...card, title: 'Orchard well depth', options: wellPicks.map((label) => ({ label })) }] }, out: null }))
     // He presses his choice from the lead's Threads, as in the first case: the press is filed on the task's card.
     const askId = await shownId(own.id, card.id)
     expect((await call('POST', `/api/v1/tasks/${wellsLead}/threads`, { text: 'Wait a season', thread: card.id, ask_id: askId })).status).toBeLessThan(300)
@@ -253,10 +253,15 @@ describe('another team asks the decision he answered', () => {
     const refused = await report(other, ask, wellPicks)
     expect(refused.status, refused.text).toBe(409)
     expect(refused.text).toContain('Orchard well depth')
-    // The node itself is told nothing of its own card by this check.
+    // The node itself, its question and choices word for word: once. Its own question that only resembles it is its own business.
+    const alike = await report(own, 'Should we drill the orchard well deeper this spring, or wait a season for now?', wellPicks)
+    expect(alike.status, alike.text).toBe(200)
     const r = await report(own, ask, wellPicks)
-    expect(r.text).not.toContain('Orchard well depth')
-    expect(r.text).not.toContain('he chose')
+    expect(r.status, r.text).toBe(409)
+    expect(r.text).toContain('The user already answered this on the card \\"Orchard well depth\\"')
+    expect(r.text).toContain('he chose \\"Wait a season\\"')
+    const again = await report(own, ask, wellPicks)
+    expect(again.status, again.text).toBe(200)
   })
 
   it('a private writer: nothing refused', async () => {
@@ -340,10 +345,11 @@ describe('another team asks the decision he answered', () => {
     await writeThreadsFor(own.id, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === card.id ? { ...t, state: 'needs', ask: reworded, needsAt: new Date().toISOString(), askId: 'ak-pump0006', options: card.options } as OrgThread : t)) }, out: null }))
     const stored = (await readThreads(own.id)).threads.find((t) => t.id === card.id)!
     expect(stored).toMatchObject({ state: 'needs', ask: reworded })
-    // The words he answered are no longer on the card: nothing. The new words wait on him there: said as asked, never as answered.
+    // The question he answered is another decision than the one the card asks now, and its own message keeps his answer to it
+    // (org/his-answers.ts). The new words wait on him there: said as asked, never as answered.
     const old = await report(await taskWithSession('Lily pads', 'Lilies', await teamOf('Lilies')), first, ['Patch it this week', 'Drain the pond first'])
-    expect(old.status, old.text).toBe(200)
-    expect(old.text).not.toContain('he chose')
+    expect(old.status, old.text).toBe(409)
+    expect(old.text).toContain(`asked \\"${first}\\", he chose \\"Patch it this week\\"`)
     const now = await report(await taskWithSession('Water lilies', 'Lotus', await teamOf('Lotus')), reworded, ['Keep patching the old one', 'Buy a new liner now'])
     expect(now.status, now.text).toBe(409)
     expect(now.text).toContain('The user is already asked this on the card \\"Pond liner\\"')

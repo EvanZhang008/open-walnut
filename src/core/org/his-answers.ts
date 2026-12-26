@@ -1,0 +1,109 @@
+/**
+ * THE one reader of the decisions he answered on a thread (2026-12-26: "he answered this" was told by a mark that only a
+ * pick made from a lead's view leaves, so one made on the task's own Threads was no answer, and he was asked again right
+ * after it). His answer stands on the message that asked (ThreadReply `acted`, judged by answeredByHim): the question, its
+ * id, its choices, what he picked and when, through every later answer, report and question of the card. A pick he took
+ * back clears it (thread-take-back.ts).
+ *
+ * What is no answer of his to a decision:
+ *  - one the card asked again after it, in the same words or under the same id (a reworded question keeps its id): he never
+ *    saw that one, and a stale answer must not stand for it;
+ *  - words of his that end as a question: he asked back;
+ *  - what another task answered for him, a session filed as his words, or he took back or never sent (hisOwnMessage).
+ *
+ * An answer from before 2026-12-25 may have no such record: it is read from his message, which names the decision
+ * (`answers`) or keeps what it took off the card (`took`), as it was read until then. Pure.
+ */
+import { sameDecisionExactly } from './ask-alike.js';
+import { certainAskId, holdsDecisionId, holdsDecisionIdCertainly, marksAskId, replyAsksDecision, wordsOnlyAskId } from './ask-id-words.js';
+import { decisionNamedIn, decisionReply, hisOwnMessage } from './thread-answer-facts.js';
+import { choicesOf } from './thread-ask-choices.js';
+import { optionOf, pickOf } from './thread-repick.js';
+import { answeredByHim, decisionSettled, validReplies, type ThreadReply } from './thread-requests.js';
+import type { OrgThread, ThreadMessage } from './threads-model.js';
+import { asksDecision } from './undecided.js';
+
+/** A decision he answered. */
+export interface AnsweredAsk {
+  /** The question as it stood when he answered it. */
+  ask: string;
+  /** Its choices, [] for none; absent when the record is too old to say. */
+  options?: string[];
+  /** Its id, '' for none, and whether the card held that id for certain (ask-id-words.ts). */
+  decision: string;
+  certain: boolean;
+  /** The choice he picked; absent when he answered in words of his own. */
+  pick?: string;
+  /** His words as filed: the choice, or what he typed. */
+  chose: string;
+  at: string;
+}
+
+const QUESTION_BACK = /[?\uff1f]\s*$/;
+/** Words of his that end as a question (either width of the mark), more than the choice he pressed: he asked back. Pure. */
+export const asksBack = (text: string, pick?: string): boolean => text.trim() !== pick?.trim() && QUESTION_BACK.test(text);
+
+const asksOf = (t: OrgThread): ThreadReply[] => [t.opener, ...t.messages].flatMap((h) => (h?.replies?.length ? validReplies(h.replies) : [])).filter((r) => r.kind === 'ask');
+/** A message of `t` may keep, or name, an answer of his: most cards of a node hold none, and nothing more of them is read. */
+const mayHold = (t: OrgThread): boolean => t.messages.some((m) => !!m.answers || !!m.took || !!m.repick)
+  || [t.opener, ...t.messages].some((h) => Array.isArray(h?.replies) && h.replies.some((r) => !!r?.acted && answeredByHim(r)));
+const later = (a: string | undefined, b: string): boolean => !!a && Date.parse(a) > Date.parse(b);
+const idOf = (r: ThreadReply): string => certainAskId(r) ?? '';
+const words = (r: ThreadReply) => ({ ask: r.ask, options: choicesOf(r).map((c) => c.label) });
+
+/** The answer the asking message `r` of `t` keeps, or null. */
+function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): AnsweredAsk | null {
+  if (!r.acted || !answeredByHim(r)) return null;
+  const { at } = r.acted, said = t.messages.find((m) => m.at === at);
+  if (said && !hisOwnMessage(said)) return null;
+  const pick = r.acted.pick?.label ?? pickOf(r, t.messages)?.label;
+  // His words stand on the card he wrote them on: another card his answer ended too has none to tell.
+  const chose = said?.text?.trim() || pick;
+  if (!chose || !(pick || r.acted.ended) || asksBack(chose, pick)) return null;
+  const its = words(r), id = idOf(r), ask = its.ask?.trim() || said?.took?.ask?.trim();
+  if (!ask) return null;
+  // Asked again since, answered or not: that asking is the one to read.
+  if (asks.some((x) => x !== r && later(x.at, at) && ((!!id && idOf(x).toLowerCase() === id.toLowerCase()) || sameDecisionExactly(words(x), its)))) return null;
+  if (later(t.needsAt, at) && ((!!id && (holdsDecisionId(t, id) || wordsOnlyAskId(t) === id)) || sameDecisionExactly({ ask: t.ask, options: t.options?.map((o) => o.label) }, its))) return null;
+  const certain = !!id && !r.askIdAlike && !marksAskId(t.askIdByWords, id) && !marksAskId(said?.took?.askIdByWords, id);
+  return { ask, options: its.options, decision: id, certain, ...(pick ? { pick } : {}), chose, at };
+}
+
+/** The newest answer of `t` that its asking message does not keep (from before 2026-12-25), read from his message `m`; undefined: not this one. */
+function marked(t: OrgThread, m: ThreadMessage, asks: readonly ThreadReply[]): AnsweredAsk | null | undefined {
+  const named = decisionNamedIn(m), took = m.took, options = took?.options?.map((o) => o.label), id = named ?? (took && certainAskId(took));
+  if (!id || m.answers?.stale || !decisionReply(m)) return undefined;
+  const pick = options && optionOf(m.text, options);
+  // No mark of the decision: only one of its choices says he answered it.
+  if (!named && !pick) return undefined;
+  // The card's own record of that question says he has not answered it.
+  if (asks.some((r) => replyAsksDecision(r, id) && !decisionSettled(r))) return null;
+  // A card that asked again after his words holds a question he never saw (the id stays with a reworded ask).
+  if (asksBack(m.text, pick) || later(t.needsAt, m.at)) return null;
+  const its = !!took?.ask && (certainAskId(took) ?? id) === id, onCard = holdsDecisionId(t, id) || wordsOnlyAskId(t) === id;
+  const ask = its ? took.ask : onCard ? t.ask : t.reportAsk?.id === id ? t.reportAsk.ask : undefined;
+  // An older answer is to words the card no longer holds: nothing certain to read.
+  if (!ask?.trim()) return null;
+  return { ask, ...(its && options ? { options } : {}), decision: id, certain: its ? !marksAskId(took.askIdByWords, id) : onCard ? holdsDecisionIdCertainly(t, id) : true, ...(pick ? { pick } : {}), chose: m.text, at: m.at };
+}
+
+/**
+ * Every decision he answered on `t`, of any age. None for a letter's or a Board choice's card (they answer through their own
+ * door), a pointer to another task's ask, or a card moved or merged away (its copy is read where it went).
+ */
+export function answeredAsksOn(t: OrgThread): AnsweredAsk[] {
+  if (t.letter || t.choice || t.askOwner || t.movedTo || t.mergedInto || !mayHold(t)) return [];
+  const asks = asksOf(t), out = asks.flatMap((r) => kept(t, r, asks) ?? []);
+  // One waiting on him now holds a decision he has not answered, or one asked anew.
+  if (asksDecision(t)) return out;
+  for (let i = t.messages.length - 1; i >= 0; i--) {
+    const m = t.messages[i]!;
+    // The asking message keeps this one, or says why it is no answer.
+    if (asks.some((r) => r.acted?.at === m.at && (r.acted.pick || r.acted.ended))) break;
+    const a = marked(t, m, asks);
+    if (a === undefined) continue;
+    if (a && !out.some((x) => x.at === a.at)) out.push(a);
+    break;
+  }
+  return out;
+}

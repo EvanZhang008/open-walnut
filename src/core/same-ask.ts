@@ -595,6 +595,8 @@ export const ASKS_ANSWERED_MAX = 8;
 export interface AnswerDecision {
   id?: string; key?: string; said?: boolean; personAt?: string;
   more?: string; kind?: string; options?: readonly unknown[];
+  /** The question and the choices of the card that asks, as it will read; only the lookup of what he answered reads them (ask-repeat.ts). */
+  card?: { ask?: string | null; options?: readonly string[] };
 }
 
 /** The one local-only boundary for answers and folds, including the ask's hidden details. */

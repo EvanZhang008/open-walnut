@@ -11,18 +11,18 @@
  * | 2b | a card of Shed | another card of Shed | be refused |
  * | 3  | a card of Shed | Brush, in its report | be refused |
  * | 4  | the card of Brush's report | a card of Shed | be refused |
- * | 5  | the card of Brush's report | a card of Shed that names Brush (ask_owner) | stay pending (works today, until Brush reports again) |
+ * | 5  | the card of Brush's report | a card of Shed that names Brush (ask_owner) | stay pending, after Brush's next report too |
  * | 6  | in Brush's chat, typed | a card of Shed | be refused |
- * | C  | a card of Brush, from Shed's view | a card of Shed | be refused (works today) |
+ * | C  | a card of Brush, from Shed's view | a card of Shed | be refused |
  *
  * His pick is what the page sends for a click on an option (web thread-card-answer.tsx useThreadChoice,
  * thread-follow-up-send.ts threadFollowUp): the socket's `session:send` into the task's own session, the
  * label as its words, with the card's `threadId` and nothing of the decision. The control row C picks
- * from a leader's view instead (POST /api/v1/tasks/<leader>/threads with `ask_id`), which is refused today.
+ * from a leader's view instead (POST /api/v1/tasks/<leader>/threads with `ask_id`). What must stay askable is walked last.
  *
  * Each row is two tests: the walk, which must pass (the first ask waits on him, his pick is on the
- * record), and the rule. A rule that does not hold yet is `it.fails`: only its own assertion may fail,
- * never the walk. The fix turns each into a plain `it`.
+ * record), and the rule. A rule that does not hold yet (2a, 6) is `it.fails`: only its own assertion may
+ * fail, never the walk. The fix turns each into a plain `it`.
  *
  * What's real: server, task store, threads store, routes, the socket, the switches. Mocked: constants
  * and the Claude CLI (no turn runs). Invented garden data.
@@ -192,7 +192,7 @@ describe('row 1: the card he answered asks the same again', () => {
     again = await cardAsks(shed, id, D)
     after = await cardOf(shed, id)
   })
-  it.fails('it does not wait on him again', () => {
+  it('it does not wait on him again', () => {
     expect(after, 'the walk before this one').toBeDefined()
     expect(asksHim(after!)).toBe(false)
   })
@@ -231,7 +231,7 @@ describe('row 2b: another card of the same task asks it after he answered', () =
     second = await cardAsks(shed, await plainCard(shed, 'Rope to buy'), D)
   })
   // Whichever rule of a task's own Threads refuses it (thread-supersede.ts answers `other_open_asks`), the code is its own.
-  it.fails('it is refused', () => {
+  it('it is refused', () => {
     expect(second, 'the walk before this one').toBeDefined()
     expect(second!.status, second!.text.slice(0, 200)).toBe(409)
   })
@@ -248,7 +248,7 @@ describe('row 3: he answers the parent, then the subtask asks in its report', ()
     await pick(shed, id, D.picks[0])
     below = await reportAsks(brush, D)
   })
-  it.fails('it is refused, naming his choice', () => refused(below, D.picks[0]))
+  it('it is refused, naming his choice', () => refused(below, D.picks[0]))
 })
 
 describe('row 4: the subtask asks, he answers its card, then a card of the parent asks', () => {
@@ -263,7 +263,7 @@ describe('row 4: the subtask asks, he answers its card, then a card of the paren
     await goesOn(lock)
     above = await cardAsks(shed, await plainCard(shed, 'The garden gate'), D)
   })
-  it.fails('it is refused, naming his choice', () => refused(above, D.picks[0]))
+  it('it is refused, naming his choice', () => refused(above, D.picks[0]))
 })
 
 describe('row 5, the control: as row 4, with the subtask named on the parent\'s card', () => {
@@ -273,13 +273,18 @@ describe('row 5, the control: as row 4, with the subtask named on the parent\'s 
     const bench = await node('Bench', shed.id)
     expect((await reportAsks(bench, D)).status).toBe(200)
     await pick(bench, (await reportCard(bench, D)).id, D.picks[0])
-    // Only until the subtask reports again: named after that, the write is refused ("asks the user nothing now").
     const id = await plainCard(shed, 'The garden bench')
     const r = await cardAsks(shed, id, D, { ask_owner: bench.id })
     expect(r.status, r.text).toBe(200)
     const card = await cardOf(shed, id)
     expect(asksHim(card)).toBe(false)
     expect(card).toMatchObject({ state: 'pending', askedIn: { task: bench.id, ask: D.ask } })
+    // The subtask reports again and asks nothing: he is not asked on the card, and one that asks it now is refused, naming the subtask or not.
+    await goesOn(bench)
+    expect(asksHim(await cardOf(shed, id))).toBe(false)
+    const later = await plainCard(shed, 'Wood for the bench')
+    expect((await cardAsks(shed, later, D, { ask_owner: bench.id })).status).toBe(409)
+    refused(await cardAsks(shed, later, D), D.picks[0])
   })
 })
 
@@ -318,5 +323,85 @@ describe('row C, the control: he answers the subtask\'s card from the parent\'s 
     const pressed = await call('POST', `/api/v1/tasks/${shed.id}/threads`, { text: D.picks[0], thread: id, ask_id: askId })
     expect(pressed.status, pressed.text).toBeLessThan(300)
     refused(await cardAsks(shed, await plainCard(shed, 'What we borrowed'), D), D.picks[0])
+  })
+})
+
+/** What must stay askable. Each walk picks on the task's own card first, as in row 1. */
+describe('a decision he answered can still be asked', () => {
+  /** A card of a new task that asked `d` and has his answer: a click on `label`, or his own `words` on the card. */
+  async function answered(title: string, d: Decision, words?: string): Promise<{ w: Node; id: string }> {
+    const w = await node(title), id = await plainCard(w, title)
+    expect((await cardAsks(w, id, d)).status).toBe(200)
+    if (words === undefined) await pick(w, id, d.picks[0])
+    else {
+      await send(w, words, { threadId: id, ...boxWire(keptQuestionOf(asAsked(await cardOf(w, id) as never))?.box) })
+      await vi.waitFor(async () => expect((await stored(w, id)).messages.at(-1)?.text).toBe(words), { timeout: 15_000, interval: 100 })
+    }
+    return { w, id }
+  }
+  const went = (r: Answer) => expect(r.status, r.text.slice(0, 300)).toBe(200)
+
+  it('sent again as it is, it goes through; his next answer to it is told once more', async () => {
+    const D: Decision = { ask: 'Who waters the seedlings this week?', picks: ['Ann waters them', 'The timer does'] }
+    const { w, id } = await answered('Seedlings', D)
+    refused(await cardAsks(w, id, D), D.picks[0])
+    went(await cardAsks(w, id, D))
+    expect(asksHim(await cardOf(w, id))).toBe(true)
+    await pick(w, id, D.picks[1])
+    refused(await cardAsks(w, id, D), D.picks[1])
+    went(await cardAsks(w, id, D))
+  })
+
+  it('same_ask_reason lets it through at once', async () => {
+    const D: Decision = { ask: 'Which hose goes to the lower beds?', picks: ['The long green one', 'The short one'] }
+    const { w } = await answered('Hoses', D)
+    went(await cardAsks(w, await plainCard(w, 'Hose burst'), D, { same_ask_reason: 'The long hose he chose burst this morning, so the choice is open again.' }))
+  })
+
+  it('new choices that leave his out go through, on its own card and another task\'s', async () => {
+    const mow: Decision = { ask: 'Which day do we mow the long meadow behind the barn?', picks: ['On Tuesday', 'On Sunday'] }
+    const { w } = await answered('Mowing', mow)
+    went(await cardAsks(w, await plainCard(w, 'Rain on Tuesday'), { ask: mow.ask, picks: ['On Thursday', 'Next week'] }))
+    const bale: Decision = { ask: 'Where do the straw bales go before the winter?', picks: ['Under the lean-to', 'Into the loft'] }
+    await answered('Straw', bale)
+    const barn = await node('Barn')
+    went(await cardAsks(barn, await plainCard(barn, 'Bales'), { ask: bale.ask, picks: ['Sell them', 'Under a sheet'] }))
+  })
+
+  it('a question of the same task that only resembles it, and another question on that card, go through; what he answered stays answered', async () => {
+    const D: Decision = { ask: 'Which day do we empty the old rain tank by the gate?', picks: ['This Monday', 'Next Monday'] }
+    const { w, id } = await answered('Rain tank', D)
+    went(await cardAsks(w, await plainCard(w, 'Tank again'), { ask: 'Should we empty the old rain tank by the gate: which day?', picks: D.picks }))
+    went(await cardAsks(w, id, { ask: 'Who sharpens the scythe?', picks: ['The smith', 'Ann does'] }))
+    const gate = await node('Gate')
+    refused(await cardAsks(gate, await plainCard(gate, 'By the gate'), D), D.picks[0])
+  })
+
+  it('his words that end as a question answer nothing', async () => {
+    const D: Decision = { ask: 'Which shed gets the new roof felt?', picks: ['The tool shed', 'The wood shed'] }
+    await answered('Roof felt', D, 'Which one leaks more?')
+    // Its own cards wait for the answer to his question first (thread-return.ts), so another task asks.
+    const other = await node('Roof')
+    went(await cardAsks(other, await plainCard(other, 'Wood shed'), D))
+  })
+
+  it('a pick he took back is no answer', async () => {
+    const D: Decision = { ask: 'What goes on the south wall trellis?', picks: ['The climbing rose', 'Runner beans'] }
+    const { w, id } = await answered('Trellis', D)
+    const key = (await stored(w, id)).messages.at(-1)!.key!
+    const gone = await call('DELETE', `/api/v1/sessions/${w.sid}/queue/${key}`)
+    expect(gone.status, gone.text).toBe(200)
+    await vi.waitFor(async () => expect((await stored(w, id)).messages.at(-1)?.delivery?.withdrawn).toBe(true), { timeout: 15_000, interval: 100 })
+    const other = await node('Wall')
+    const r = await cardAsks(other, await plainCard(other, 'South wall'), D)
+    expect(r.text).not.toContain('he chose')
+    went(await cardAsks(w, id, D))
+  })
+
+  it('a pick with words of his beside it is his answer', async () => {
+    const D: Decision = { ask: 'Which gravel goes on the path?', picks: ['The grey gravel', 'The white gravel'] }
+    await answered('Gravel', D, `${D.picks[0]}\nonly on the front half`)
+    const other = await node('Path')
+    refused(await cardAsks(other, await plainCard(other, 'Path edge'), { ask: D.ask, picks: [D.picks[0], 'Bark chips'] }), D.picks[0])
   })
 })

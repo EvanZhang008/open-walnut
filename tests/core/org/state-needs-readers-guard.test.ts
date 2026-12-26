@@ -172,7 +172,7 @@ it('every test of a card\'s state against needs is counted, with what it asks', 
 })
 
 it('the readers that ask it read the judge', () => {
-  for (const rel of ['src/core/push/thread-push.ts', 'src/core/sessions/standing-asks.ts', 'src/core/sessions/owed-waits.ts', 'src/core/sessions/status-thread-line.ts', 'src/core/ask-repeat.ts',
+  for (const rel of ['src/core/push/thread-push.ts', 'src/core/sessions/standing-asks.ts', 'src/core/sessions/owed-waits.ts', 'src/core/sessions/status-thread-line.ts', 'src/core/org/his-answers.ts',
     'src/core/org/thread-settle.ts', 'src/core/org/thread-owed.ts', 'src/core/org/thread-one-matter.ts', 'src/core/org/thread-audit-merge.ts', 'src/core/org/thread-capture.ts', 'src/core/org/thread-groups.ts',
     'web/src/components/org/thread-ask-model.ts']) {
     expect(readFileSync(path.join(ROOT, rel), 'utf8'), rel).toMatch(/import \{[^}]*\b(?:asksDecision|keptDecisions)\b[^}]*\} from '[^']*undecided(?:\.js)?'/)

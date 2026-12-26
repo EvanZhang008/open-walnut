@@ -36,7 +36,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { askStatus, settleStatusQuestion } from '../../src/core/sessions/status-question.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
-import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { fileThreadMessage, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
@@ -338,6 +338,26 @@ describe('a turn ends asking a decision he answered in another team', () => {
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
     expect(side).toHaveBeenCalledTimes(1)
     expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask: OTHER })
+  })
+
+  it('he picked on a card of the task itself: its turn end asking that again is asked once more with his choice; words that only resemble it are not', async () => {
+    const w = await asker('Compost turning', 'Compost', { threads_on: true })
+    const picks = 'Turn it on Friday (recommended) | Leave it to the worms'
+    const turn = 'Turn the compost heap on Friday, or leave it to the worms until the thaw?'
+    const own = { id: 'th-feed0909', title: 'Compost heap', titled: true, ask: turn, state: 'needs', options: [{ label: 'Turn it on Friday', recommended: true }, { label: 'Leave it to the worms' }], needsAt: ago(30), createdAt: ago(31), updatedAt: ago(30), by: `task:${w.id}`,
+      reply: MORE, replyAt: ago(30), reply_by: `task:${w.id}`, opener: { text: 'The heap is cold.', at: ago(31), from: 'node', by: `task:${w.id}` }, messages: [] } as OrgThread
+    await writeThreadsFor(w.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, own] }, out: null }))
+    // His click as the task's own page files it: his message, with nothing of the decision.
+    await fileThreadMessage(w.id, { text: 'Leave it to the worms', threadId: own.id, key: 'k-compost', at: ago(5), via: 'follow-up' })
+    expect((await readThreads(w.id)).threads.find((t) => t.id === own.id)?.messages.at(-1)).not.toHaveProperty('answers')
+    const alike = w.answer([asking('Should we turn the compost heap on Friday, or leave it to the worms until the thaw for now?', picks), WORKING])
+    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
+    expect(alike).toHaveBeenCalledTimes(1)
+    const side = w.answer([asking(turn, picks), WORKING])
+    expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
+    expect(side).toHaveBeenCalledTimes(2)
+    expect(side.mock.calls[1][0] as string).toContain(`asked "${turn}", he chose "Leave it to the worms"`)
+    expect((await getTask(w.id)).status_report?.state).not.toBe('needs')
   })
 
   it('the switch off: today\'s behaviour, asked once', async () => {
