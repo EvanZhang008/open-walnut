@@ -921,7 +921,7 @@ describe('the card was merged into another card of the lead', () => {
       // And that id is a pointer for it all the same.
       expect((await report(stranger, into)).status).toBe(200)
       expect(await pointerOf(stranger)).toMatchObject({ taskId: lead, thread: into })
-    } finally { await updateTaskRaw(lead, { sync_hold: was } as never, { source: 'test' }) }
+    } finally { await updateTaskRaw(lead, { sync_hold: was ?? null } as never, { source: 'test' }) }
   })
 
   it('merged twice, settled in between: the first id is no pointer to what the last card asks', async () => {

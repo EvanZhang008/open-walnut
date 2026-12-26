@@ -404,7 +404,7 @@ describe('the title of the place it gave way to is judged each time its line is 
     const hidden = await line()
     expect(JSON.stringify(hidden)).not.toContain('Well rope keeper')
     expect(hidden?.waitingOn).toContain(`the task ${keeper.id}`)
-    await updateTaskRaw(keeper.id, { sync_hold: undefined } as never, { source: 'test' })
+    await updateTaskRaw(keeper.id, { sync_hold: null } as never, { source: 'test' })
     expect((await line())?.waitingOn).toContain('Well rope keeper')
   })
 
