@@ -33,6 +33,7 @@ const SPREAD = /\{\s*\.\.\.([A-Za-z_$][\w$.]*)\s*,(?:[^{}]|\{[^{}]*\})*?\breply\
 const LISTED: Record<string, string> = {
   'src/core/org/threads-model.ts: next.reply =': 'setReply itself, the one writer',
   'src/core/org/thread-open-tags.ts: t.reply =': 'a read of a stored thread takes a raw opening tag off its words (before the readers took inline openings); nothing is written back: the kept whole stays beside it (its digest moves with it)',
+  'src/core/org/thread-reworded-list.ts: made.reply =': 'the step `reword`, asked for by hand from a list: a few named words of the summary put otherwise where its message is given the same; its time, writer and whole stay, the digests move with it',
   'src/core/org/threads-model.ts: ...patch': 'the store\'s own patch before it is written (a returned decision, the kept earlier result): it reaches setReply',
   'src/core/org/thread-one-body.ts: next.reply =': 'the write that opens a thread, with no summary given: the first post\'s words as the summary too, one message, its writer and session the post\'s own (oneBody); no earlier words stand there',
   'src/core/org/thread-reply-view.ts: ...t': 'drawnSummary: the copy a client\'s read is sent (the summary without its carried note), never stored',

@@ -75,6 +75,7 @@ const MESSAGE_ANSWERS: Record<string, string> = {
   'src/core/org/thread-handed-on.ts heldAfterHandOff': 'a reply filed under his quoted message before a quoted hand-off settled, held as its words: handOffHold\'s rule and fields, never a judged answer',
   'src/core/org/threads-model.ts normalizeMessage': 'reads the stored answer back with its source checked',
   'src/core/org/thread-open-tags.ts cleanMessage': 'a read of a stored thread takes a raw opening tag off its words (before the readers took inline openings); nothing is written back',
+  'src/core/org/thread-reworded-list.ts reworded': 'the step `reword`, asked for by hand from a list: a few named words of an answer already there, where its message is given the same (its time and mark of being filed go with it)',
   'src/core/org/reflection/candidates.ts languageStep': 'a reflection signal quotes the answer; it is never stored on a message',
   'src/web/routes/org-threads-v1.ts clipAnswers': 'a read cut for the phone, never stored; it keeps the part mark',
 }
@@ -161,6 +162,7 @@ describe('every answer filed under a message goes through the rule that keeps a 
     'src/core/org/thread-handed-settle.ts withSettles': 'adds the requests found and their settle time to a stored hand-off row, its words kept',
     'src/core/org/threads-model.ts normalizeMessage': 'reads the stored answer back, its source checked',
     'src/core/org/thread-open-tags.ts cleanMessage': 'takes a raw opening tag off the stored words as it reads them, never new words and nothing written back',
+    'src/core/org/thread-reworded-list.ts reworded': 'puts a few named words of the stored answer otherwise, asked for by hand from a list, as in the message it is a copy of: never another answer',
     'src/core/org/reflection/candidates.ts languageStep': 'quotes the answer in a signal, never stored',
     'src/web/routes/org-threads-v1.ts clipAnswers': 'a read cut for the phone, never stored',
   }

@@ -35,6 +35,7 @@ const NAMED: Record<string, string> = {
   'src/core/org/threads-model.ts': 'its one writer (updateThread, a reply\'s part, with its digest), setReply, which drops the old one and keeps a summary longer than `reply` holds whole, the drop of one written beside another reply, and a merge\'s carry keeping whole the words it puts on top (applyCarry, thread-merge-carry.ts)',
   'src/core/org/thread-kept-fields.ts': 'a field name in the list of a summary\'s fields (SUMMARY_FIELDS): an Undo gives the kept thread\'s summary back whole, every field as the merge found it, or none; no reader',
   'src/core/org/thread-open-tags.ts': 'takes a raw opening tag off the stored whole on read, its words otherwise as written (read through descriptionOf as before)',
+  'src/core/org/thread-reworded-list.ts': 'the step `reword`, on the stored thread: puts a few named words of the whole otherwise, as in its message, and cuts the reply beside it from the new whole; never handed on',
   'src/core/org/done-turn-end.ts': 'a late Done check undo puts back the fields one line wrote (UNDO_FIELDS), only while the card still holds them: no reader',
   'src/web/routes/org-threads-v1.ts': 'a read that cuts answers (the phone\'s) leaves it out of every row it lists (withoutWhole): the phone draws the head',
   'web/src/api/org-threads.ts': 'the web\'s copy of the thread type, read only through the shared view (cardView, descriptionOf)',
