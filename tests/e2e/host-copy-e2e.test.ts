@@ -206,6 +206,19 @@ describe('host_copy', () => {
     expect(fs.readFileSync(path.join(hosts.macbox.home, 'Downloads', 'notes.pdf'), 'utf8')).toBe('pdf bytes')
   })
 
+  it('six files sent at once all land: past the two a task copies at a time, a call waits for its place', async () => {
+    hosts.strangerbox.knobs.readDelayMs = 150 // a small file takes about as long as a real one between two machines
+    try {
+      const names = Array.from({ length: 6 }, (_, i) => `shot-${i}.png`)
+      for (const n of names) put('strangerbox', `work/${n}`, `picture ${n}`)
+      const got = await Promise.all(names.map((n) => asOp('host_copy', { from: `~/work/${n}`, to_host: 'macbox', to: `~/in/${n}` })))
+      expect(got.map((g) => [g.ok, g.result?.running])).toEqual(names.map(() => [true, false]))
+      for (const n of names) expect(fs.readFileSync(path.join(hosts.macbox.home, 'in', n), 'utf8')).toBe(`picture ${n}`)
+    } finally {
+      hosts.strangerbox.knobs.readDelayMs = 0
+    }
+  }, 60_000)
+
   it('a slow copy answers running by the caller\'s own deadline, and host_copy_result waits as long as it is asked', async () => {
     setHostCopyTuningForTest({ chunkBytes: 64 * 1024 })
     hosts.strangerbox.knobs.readDelayMs = 100 // 40 parts: about 4 s
