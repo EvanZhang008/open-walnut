@@ -84,7 +84,7 @@ describe('no close Walnut makes by itself goes over an unread message', () => {
       }
     }
     // The one that closes a question a new card asks from here on is written in the asker's name, and asks the same rule.
-    expect(fs.readFileSync(path.join(ROOT, 'src/core/org/thread-supersede.ts'), 'utf8')).toMatch(/if \(stays \|\| holdsForHim\([^\n]*\) return open;[\s\S]{0,120}closed: \{/)
+    expect(fs.readFileSync(path.join(ROOT, 'src/core/org/thread-supersede.ts'), 'utf8')).toMatch(/if \(stays \|\| holdsForHim\([^\n]*\) return open;[^}]*\} = open;[^}]*closed: \{/)
     expect([...found].sort(), 'a new close by Walnut: ask waitsOnHim or holdsForHim first, and give it its case here').toEqual(Object.keys(DOORS).sort())
   })
 
