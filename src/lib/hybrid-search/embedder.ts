@@ -46,8 +46,6 @@ export interface EmbedderRuntimeConfig {
   /** How long a cached reply may still serve its RECALL list (default 20s).
    *  Test seam / tuning knob; the cached VECTOR has no expiry. */
   recallFreshMs?: number;
-  /** Launcher that execs node in front of the passage worker (index.ts EmbedderConfig). */
-  passageLauncher?: WorkerLauncher;
   /** Where the worker imports the model library from (index.ts EmbedderConfig). */
   moduleUrl?: () => string | null | undefined;
   /** Another machine that embeds for this one (index.ts EmbedderConfig). */
@@ -460,8 +458,7 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
         const file = scriptPath instanceof URL || scriptPath.startsWith('file:') ? fileURLToPath(scriptPath) : scriptPath;
         // Not built: no process to start (it would only print a stack and exit).
         if (!fs.existsSync(file)) throw new Error(`no worker script at ${file}`);
-        // A search waits for the query worker, so it runs where the host does.
-        w = forkEmbedWorker(file, workerConfig, role === 'passage' ? config.passageLauncher : undefined);
+        w = forkEmbedWorker(file, workerConfig, undefined);
       } catch (err) {
         crashes++;
         // Which process: every Walnut process writes the same day's log, and a missing script is

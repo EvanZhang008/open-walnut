@@ -7,8 +7,9 @@
  * job (launchd's Standard type, the utility band, base priority 20), so the
  * server is no longer starved by the agent work on a busy Mac. Children
  * inherit the parent's band, so without a clamp the local daemon, every Claude
- * Code session it runs, the worker that embeds stored text and the git backups would
- * have moved up with it and the server would have gained nothing over them.
+ * Code session it runs and the git backups would have moved up with it and the
+ * server would have gained nothing over them. (The search's embed workers do run
+ * in its band: core/search/wiring.ts buildEmbedderConfig says why.)
  * That job, and only that job, sets WALNUT_DAEMON_QOS_CLAMP=1 (in the plist's
  * EnvironmentVariables, so the submit fallback, which stays in the utility
  * band, never carries it). The server reads it once at startup and takes it out

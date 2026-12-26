@@ -2403,7 +2403,7 @@ fi # the old stop, not under the launcher
 # 200+. Interactive is what apps get (base priority 31). The same plist sets
 # WALNUT_DAEMON_QOS_CLAMP=1, which tells the server it was raised, so it keeps
 # its background children (the local daemon and every agent session, the
-# embedding model worker, the git backups) in the utility band where they ran
+# git backups) in the utility band where they ran
 # before (src/lib/background-qos.ts) and only the server moves. The submit
 # fallback stays in the utility band, so it does not carry the flag, and a
 # server started any other way leaves its children alone. No root is needed

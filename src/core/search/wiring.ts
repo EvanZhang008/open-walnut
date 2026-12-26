@@ -38,7 +38,6 @@ import { notesRoot } from '../notes/note-paths.js';
 import { searchableNote } from '../notes/vault-files.js';
 import { isFollower } from '../server-role.js';
 import { log } from '../../logging/index.js';
-import { utilityQosForkExec } from '../../lib/background-qos.js';
 import { isSqliteBusy } from '../../lib/sqlite.js';
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js';
 import { createIncrementalQueue, type IncrementalQueue } from './incremental-queue.js';
@@ -199,12 +198,12 @@ function buildEmbedderConfig(): EmbedderConfig | undefined {
   // stays after the last query; 0 keeps it resident (embedder.ts).
   const rawIdle = process.env.WALNUT_EMBED_QUERY_IDLE_MS;
   const idle = rawIdle ? Number(rawIdle) : NaN;
-  // Embedding stored text is background work: when the deploy raised this server to
-  // Interactive, the passage worker stays in the utility band like the agents
-  // (src/lib/background-qos.ts); otherwise it inherits the server's band. The query worker
-  // always runs in the server's own: a search waits for it, and in the utility band a query
-  // took 295 ms instead of 47 at a load of 100 (2026-12-24).
-  const launch = utilityQosForkExec([]);
+  // Both workers run in the server's own band. The query worker: a search waits for it, and in the
+  // utility band a query took 295 ms instead of 47 at a load of 100 (2026-12-24). The passage worker,
+  // though its work is background work: it runs only while the person is away (backfill-pacing.ts) and
+  // holds 1 to 2 GB until it is done. In the utility band, beside the agents, its two threads got 0.7
+  // of a core and a passage took 2.7 s (35 batches at a load above 28, 2026-12-26); on a quiet Mac it
+  // takes 0.7 s. How much of that the band gives back is read from the batch lines after this went live.
   return {
     ...model, workerPath, cacheDir: embedModelCacheDir(),
     moduleUrl: embeddingModuleUrl,
@@ -212,7 +211,6 @@ function buildEmbedderConfig(): EmbedderConfig | undefined {
     // a follower those passages run behind everything the box is for.
     ...(isFollower() ? { passageNice: FOLLOWER_PASSAGE_NICE } : { elsewhere: searchEmbedElsewhere }),
     ...(Number.isFinite(idle) && idle >= 0 ? { queryIdleMs: idle } : {}),
-    ...(launch.execPath ? { passageLauncher: { execPath: launch.execPath, execArgv: launch.execArgv } } : {}),
   };
 }
 

@@ -101,8 +101,6 @@ describe('search by meaning from the embedding component', () => {
       dims: 384,
       cacheDir: path.join(os.tmpdir(), 'walnut-components-model-cache'),
       workerPath: path.join(REPO, 'src', 'lib', 'hybrid-search', 'embed-worker.ts'),
-      // The worker entry is TypeScript here: bun runs it as is.
-      passageLauncher: { execPath: process.execPath, execArgv: [] },
       moduleUrl: () => resolveComponent('embedding')?.source === 'installed' ? loaded.entryUrl : null,
     }, () => {});
     try {

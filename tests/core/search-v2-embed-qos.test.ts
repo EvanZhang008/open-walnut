@@ -1,18 +1,12 @@
 /**
- * The search wiring starts the worker that embeds stored text through the
- * utility QoS clamp when the deploy raised the server above that band
- * (src/core/search/wiring.ts buildEmbedderConfig, src/lib/background-qos.ts),
- * and forks it plainly otherwise. The query worker is always forked plainly: a
- * search waits for it (clamped, it took six times as long on a loaded Mac, and
- * most of the agents' searches gave up waiting, 2026-12-24).
- *
- * End to end through the real index singleton: the semantic lane is opted in,
- * the worker the wiring finds is a stand-in placed where a dist entry's
- * `lib/hybrid-search/embed-worker.js` would be (process.argv[1]'s dir), and the
- * clamp program is a stand-in that records its argv and execs the rest. A query
- * makes the index fork its query worker, and a backfill its passage worker.
+ * Neither embed worker runs under the utility QoS clamp, also when the deploy raised the server above
+ * that band and asked for it for its background children (src/core/search/wiring.ts buildEmbedderConfig,
+ * src/lib/background-qos.ts). A search waits for the query worker (clamped, it took six times as long on
+ * a loaded Mac). The passage worker holds 1 to 2 GB until its passages are done and runs only while the
+ * person is away: clamped, it got 0.7 of a core on a loaded Mac.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -22,6 +16,7 @@ import {
   _resetQosClampRequestForTest,
   _setQosClampProgramForTest,
   takeQosClampRequest,
+  withUtilityQosClamp,
 } from '../../src/lib/background-qos.js'
 import { log } from '../../src/logging/index.js'
 
@@ -93,14 +88,18 @@ async function embedStored(): Promise<void> {
 }
 
 describe('embedding workers and the QoS clamp', () => {
-  it('the passage worker is forked behind the clamp when the server asked for it, the query worker never', async () => {
+  it('neither worker is forked behind the clamp when the server asked for it for its background children', async () => {
     expect(takeQosClampRequest({ [QOS_CLAMP_ENV]: '1' })).toBe(true)
-    const clamped = () => fs.readFileSync(clampLog, 'utf8').split('\n').filter(Boolean)
+    // The clamp is on here, and its stand-in writes down what goes through it.
+    const [cmd, args] = withUtilityQosClamp(process.execPath, ['-e', '0'])
+    execFileSync(cmd, args)
+    expect(fs.readFileSync(clampLog, 'utf8')).toBe(`-c utility ${process.execPath} -e 0\n`)
+    fs.rmSync(clampLog)
     await embedStored()
-    expect(clamped()).toEqual([`-c utility ${process.execPath} ${worker}`])
     const states = await query()
+    // Both workers ran (the lane is not disabled), and not through the clamp.
     expect(states).not.toEqual(['disabled'])
-    expect(clamped()).toHaveLength(1)
+    expect(fs.existsSync(clampLog)).toBe(false)
   }, 20_000)
 
   it('both are forked plainly when it did not (a terminal or the Mac app)', async () => {
