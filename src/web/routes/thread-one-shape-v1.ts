@@ -10,6 +10,9 @@
  *     { restore: "all" | [id], dry_run_at }      what the last step did taken back; what was written since stays.
  *                                                `step` names one: it and those after it; needed (409 name_the_step)
  *                                                once a step was taken back and nothing written since
+ *     { restore: "all" | [id], step, written: "<the at a write answered>", dry_run: true }, then with dry_run_at
+ *                                                only what that one write of the step did taken back: the writes before and
+ *                                                after it stay (404 unknown_write, with those that stand, when none has it)
  *     each may name a `step`: a dry run and its write then make the steps up to it alone
  *     { step: "merged_replies", dry_run: true, history?: path }   what merges took from him, looked for and counted
  *                                                (minutes), then with dry_run_at put back; made only when named, that step
@@ -110,17 +113,18 @@ threadOneShapeV1Router.post('/org/threads-one-shape', async (req: Request, res: 
   try {
     if (isFollower()) { primaryOnly(res); return }
     const b = (req.body ?? {}) as Record<string, unknown>
-    const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore', 'step', 'history', 'settle', 'answers', 'no_answer', 'reword', 'pairs', 'chat'].includes(k))
+    const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore', 'written', 'step', 'history', 'settle', 'answers', 'no_answer', 'reword', 'pairs', 'chat'].includes(k))
       ?? (b.dry_run !== undefined && typeof b.dry_run !== 'boolean' ? 'dry_run' : b.dry_run_at !== undefined && typeof b.dry_run_at !== 'string' ? 'dry_run_at'
         : b.nodes !== undefined && !ids(b.nodes) ? 'nodes' : b.restore !== undefined && b.restore !== 'all' && !ids(b.restore) ? 'restore'
+          : b.written !== undefined && (typeof b.written !== 'string' || !b.written || b.restore === undefined || b.step === undefined) ? 'written'
           : b.step !== undefined && !(SHAPE_STEPS as readonly unknown[]).includes(b.step) ? 'step'
             : b.history !== undefined && (typeof b.history !== 'string' || !['merged_replies', 'questions'].includes(String(b.step)) || b.dry_run !== true || b.restore !== undefined) ? 'history'
               : badList(b))
-    if (bad) { sendV1Error(res, 400, 'bad_input', `${bad}: send { dry_run: true }, then { dry_run_at, nodes? }, or { restore: "all" or ids } with the same dry_run or dry_run_at; each may name a step: ${SHAPE_STEPS.join(', ')}.`); return }
+    if (bad) { sendV1Error(res, 400, 'bad_input', `${bad}: send { dry_run: true }, then { dry_run_at, nodes? }, or { restore: "all" or ids } with the same dry_run or dry_run_at (written: the at of one write, with its step); each may name a step: ${SHAPE_STEPS.join(', ')}.`); return }
     const o = { dryRun: b.dry_run === true, dryRunAt: b.dry_run_at as string | undefined, by: String((await callerOf(req)).by) }
     const history = b.history === undefined ? undefined : await keptHistory(b.history as string)
     if (history === null) { sendV1Error(res, 400, 'bad_input', 'history: name a folder inside the data folder or a Walnut task directory.'); return }
-    const run: Promise<ShapeReport | BackReport> = b.restore !== undefined ? takeOneShapeBack(b.restore as 'all' | string[], { ...o, step: b.step as ShapeStep | undefined }) : runOneShape({ ...o, nodes: b.nodes as string[] | undefined, step: b.step as ShapeStep | undefined, ...(history ? { history } : {}), ...(b.settle ? { settle: b.settle as SettleItem[] } : {}), ...(b.pairs ? { pairs: b.pairs as PairItem[] } : {}), ...(b.reword ? { reword: b.reword as RewordItem[] } : {}), ...(b.chat ? { chat: b.chat as ChatAnswerItem[] } : {}), ...(b.answers || b.no_answer ? { answered: [...(b.answers ?? []) as AnsweredItem[], ...(b.no_answer ?? []) as AnsweredItem[]] } : {}) })
+    const run: Promise<ShapeReport | BackReport> = b.restore !== undefined ? takeOneShapeBack(b.restore as 'all' | string[], { ...o, step: b.step as ShapeStep | undefined, written: b.written as string | undefined }) : runOneShape({ ...o, nodes: b.nodes as string[] | undefined, step: b.step as ShapeStep | undefined, ...(history ? { history } : {}), ...(b.settle ? { settle: b.settle as SettleItem[] } : {}), ...(b.pairs ? { pairs: b.pairs as PairItem[] } : {}), ...(b.reword ? { reword: b.reword as RewordItem[] } : {}), ...(b.chat ? { chat: b.chat as ChatAnswerItem[] } : {}), ...(b.answers || b.no_answer ? { answered: [...(b.answers ?? []) as AnsweredItem[], ...(b.no_answer ?? []) as AnsweredItem[]] } : {}) })
     const report = await within(run, runHoldMs(req))
     if (report === TIMED_OUT) { run.catch(() => undefined); res.status(202).json({ running: true }); return }
     res.json(report)

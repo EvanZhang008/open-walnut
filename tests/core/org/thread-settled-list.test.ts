@@ -102,6 +102,62 @@ it('is never made without its name or its own dry run, and again for a second li
   expect(said((await stored())[0]!).map((r) => r.acted?.how)).toEqual(['done', 'done'])
 })
 
+describe('one write taken back alone', () => {
+  const write = async (...ns: number[]) => { const { wrote } = await step(ns.map((n) => ({ thread: A, reply: id(n) }))); expect(wrote.nodes.written).toBe(1); return wrote.at }
+  const plan = (written: string, on: 'all' | string[] = 'all') => takeOneShapeBack(on, { step: 'settled', written, dryRun: true })
+  const undo = async (written: string) => takeOneShapeBack('all', { step: 'settled', written, dryRunAt: (await plan(written)).at })
+  const acts = async () => said((await stored())[0]!).map((r) => r.acted?.how)
+  const lay = () => put([thread(A, [reply(2, 'One.'), reply(3, 'Two.'), reply(4, 'Three.'), reply(5, 'Four.'), reply(6, 'Five.')])])
+
+  it('the middle one of three goes back; the others stay, and each goes back later, to the letter of the first', async () => {
+    await lay()
+    const was = said((await stored())[0]!), one = await write(2), two = await write(3, 4), three = await write(5), full = await text(), dryBack = await plan(two)
+    expect(await text()).toBe(full)
+    expect([dryBack.written, dryBack.messages, dryBack.after.unread - dryBack.before.unread]).toEqual([two, { back: 2, kept_as_now: 0 }, 2])
+    // Its numbers allow that write alone.
+    for (const o of [{ written: one }, {}]) await expect(takeOneShapeBack('all', { step: 'settled', ...o, dryRunAt: dryBack.at })).rejects.toMatchObject({ code: 'dry_run_first' })
+    expect((await takeOneShapeBack('all', { step: 'settled', written: two, dryRunAt: dryBack.at })).messages).toEqual({ back: 2, kept_as_now: 0 })
+    expect(await acts()).toEqual(['done', undefined, undefined, 'done', undefined])
+    // Again: refused by name, with those that stand, and nothing changed.
+    const now = await text()
+    await expect(plan(two)).rejects.toMatchObject({ status: 404, code: 'unknown_write', message: expect.stringContaining(`${one}, ${three}`) })
+    expect(await text()).toBe(now)
+    expect((await undo(one)).messages.back).toBe(1)
+    expect(await acts()).toEqual([undefined, undefined, undefined, 'done', undefined])
+    // The rest of the step, as it was always taken back.
+    const rest = await takeOneShapeBack('all', { step: 'settled', dryRun: true })
+    expect(rest.messages.back).toBe(1)
+    await takeOneShapeBack('all', { step: 'settled', dryRunAt: rest.at })
+    expect(said((await stored())[0]!)).toEqual(was)
+  })
+
+  it('a reply he acknowledged since stays, and is counted', async () => {
+    await lay()
+    const two = await write(3, 4), threads = await stored(), ack = { at: at(70), how: 'ack' }
+    said(threads[0]!).find((r) => r.id === id(3))!.acted = ack
+    await put(threads)
+    expect((await undo(two)).messages).toEqual({ back: 1, kept_as_now: 1 })
+    expect(said((await stored())[0]!).map((r) => r.acted)).toEqual([undefined, ack, undefined, undefined, undefined])
+  })
+
+  it('a time that is no write of this step, or not of the named node, is refused by name', async () => {
+    await lay()
+    const { plan: numbers, wrote } = await step([{ thread: A, reply: id(2) }])
+    await expect(plan(numbers.at)).rejects.toMatchObject({ code: 'unknown_write', message: expect.stringContaining(numbers.at) })
+    await expect(takeOneShapeBack('all', { step: 'reword', written: wrote.at, dryRun: true })).rejects.toMatchObject({ code: 'unknown_write' })
+    await expect(plan(wrote.at, ['bed-z'])).rejects.toMatchObject({ code: 'nothing_to_take_back', message: expect.stringContaining('bed-z') })
+  })
+
+  it('another step made on the very text an undone write left goes back to that text, not to what the undone one made', async () => {
+    await lay()
+    await undo(await write(2))
+    const words = { dryRun: true, step: 'reword', reword: [{ thread: A, reply: id(2), from: 'One', to: 'First' }] } as const
+    const wrote = await runOneShape({ step: 'reword', dryRunAt: (await runOneShape(words)).at }), o = { step: 'reword', written: wrote.at } as const
+    await takeOneShapeBack('all', { ...o, dryRunAt: (await takeOneShapeBack('all', { ...o, dryRun: true })).at })
+    expect(said((await stored())[0]!)[0]).toEqual(reply(2, 'One.'))
+  })
+})
+
 it('said again by a decision that waits: the words before it are handled, the decision waits on as it was', async () => {
   await put([thread(A, [reply(2, 'Four are tied.'), reply(3, 'Four are tied. Tie the rest?', { kind: 'ask', ask: 'Tie the rest?', options: [{ id: 'a', label: 'Yes' }, { id: 'b', label: 'No' }] })], { state: 'needs', needsAt: at(3), ask: 'Tie the rest?', options: [{ id: 'a', label: 'Yes' }, { id: 'b', label: 'No' }] })])
   const { plan, wrote } = await step([{ thread: A, reply: id(2), in: id(3) }])

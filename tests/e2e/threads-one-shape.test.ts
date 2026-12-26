@@ -100,6 +100,15 @@ it('counts, writes only what was counted, and takes it back', async () => {
   const undo = await call('POST', SHAPE, { restore: 'all', dry_run: true, step: 'reword' })
   expect((await call('POST', SHAPE, { restore: 'all', dry_run_at: undo.body.at, step: 'reword' })).status).toBe(200)
   expect(await served()).toEqual(net)
+  // One write alone, by the time it answered: with its step, for a way back only, and a time no write has is refused.
+  for (const o of [{ restore: 'all', written: 'x' }, { step: 'reword', written: 'x' }, { restore: 'all', step: 'reword', written: 7 }]) expect((await call('POST', SHAPE, { dry_run: true, ...o })).body.error.code, JSON.stringify(o)).toBe('bad_input')
+  const never = await call('POST', SHAPE, { restore: 'all', step: 'reword', written: plans.body.at, dry_run: true })
+  expect([never.status, never.body.error.code]).toEqual([404, 'unknown_write'])
+  const anew = await call('POST', SHAPE, { dry_run: true, step: 'reword', reword: [{ thread: id, reply: net.id, from: 'What you have to do:', to: 'You asked me to:' }] })
+  const alone = { restore: 'all', step: 'reword', written: (await call('POST', SHAPE, { dry_run_at: anew.body.at, step: 'reword' })).body.at }
+  const only = await call('POST', SHAPE, { ...alone, dry_run_at: (await call('POST', SHAPE, { ...alone, dry_run: true })).body.at })
+  expect([only.status, only.body.written, only.body.nodes.taken_back]).toEqual([200, alone.written, 1])
+  expect(await served()).toEqual(net)
   // Pairs of one answer stored under two requests: each named in full, for its own dry run alone.
   const pair = { thread: 'th-1', reply: 'rp-1', other: 'rp-2' }
   for (const o of [{}, { pairs: [] }, { pairs: [{ thread: 'th-1', reply: 'rp-1' }] }, { pairs: [{ ...pair, in: 'rp-3' }] }, { dry_run: false, pairs: [pair] }, { step: 'said_once', pairs: [pair] }]) {
