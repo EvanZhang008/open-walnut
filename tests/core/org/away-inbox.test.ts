@@ -85,10 +85,10 @@ describe('the user-away hint', () => {
   it('while he is away a step stays in the status line, even when an engine says he has not heard from it; back, steps are told again', () => {
     for (const threads of [true, false]) {
       const text = userAwayText(NOW, threads);
-      expect(text).toMatch(/a step on the way \([^)]*\) is not written here, even when a reminder says he has not heard from you: your status report shows it/);
-      expect(text).toMatch(/In words: the result he asked for, and what he must decide or act on\.$/);
+      expect(text).toMatch(/a step on the way to what was asked \([^)]*\) is not written here, even when a reminder says he has not heard from you: your status report shows it/);
+      expect(text).toMatch(/In words: the result, what changes it for him \([^)]*\), and what he must decide or act on\.$/);
     }
-    expect(USER_BACK_TEXT).toMatch(/so does each step worth telling him/);
+    expect(USER_BACK_TEXT).toMatch(/so does each step worth telling him.* Begin with a line on what changed while he was away/);
   });
 
   it('no presence read (a worker, any other task) says nothing', () => {

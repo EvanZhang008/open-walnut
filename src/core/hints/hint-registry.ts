@@ -379,10 +379,10 @@ const BUILT_IN: readonly HintSpec[] = [
  * names the reminder because Claude Code's own (silent_turn_reminder) does not know he left, and brought
  * steps back in the trial. The trial: docs/reference/org-and-inbox.md, "Steps while he is away".
  */
-const AWAY_STEPS_TEXT = 'Until he is back, a step on the way (a test run, a review, a fix, a merge, a new time) is not written here, '
+const AWAY_STEPS_TEXT = 'Until he is back, a step on the way to what was asked (a test run, a review, a fix, a merge, a new time) is not written here, '
   + 'even when a reminder says he has not heard from you: your status report shows it, and he comes back to find one result, '
   + 'not a list of steps to read through. A turn with only such steps ends on the agent-ack line alone. '
-  + 'In words: the result he asked for, and what he must decide or act on.';
+  + 'In words: the result, what changes it for him (a part left out, another way taken), and what he must decide or act on.';
 
 /** What a node hears while the user is away from its chat (org/user-away.ts); the rules are in its prompt (AWAY_INBOX_LINE). */
 export function userAwayText(lastSeenAt: number | null, threads = threadsOnNow()): string {
@@ -399,7 +399,8 @@ export function userFocusText(focus: { name: string; until?: number }): string {
 
 export const USER_FOCUS_ENDED_TEXT = 'the user left his focus space: everything reaches him again as usual.';
 
-export const USER_BACK_TEXT = 'the user is back in this chat: updates go here again, not to his inbox, and so does each step worth telling him, as before he left.';
+export const USER_BACK_TEXT = 'the user is back in this chat: updates go here again, not to his inbox, and so does each step worth telling him, as before he left. '
+  + 'Begin with a line on what changed while he was away that he has not been told.';
 
 const BUILT_IN_BY_KIND = new Map(BUILT_IN.map((s) => [s.kind, s]));
 

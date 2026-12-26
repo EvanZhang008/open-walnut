@@ -236,12 +236,14 @@ say the same cut once more on a message it prepares itself.
 when the node's team moved since its Brief was written (`src/core/sessions/brief-hint.ts`): one
 line, how old the Brief is or what moved; a node with no Brief hears to write one. A Brief that is current and only its write changed says nothing (2026-10-31, the user:
 "每三轮提示他一下").
-`user-away` (Main and the leads only) at session start, on a change and after a
+`user-away` (Main, the leads and a task with Threads on) at session start, on a change and after a
 compaction: one line that the user has not been in this chat for 30 minutes and it is not open
 anywhere (`src/core/org/user-away.ts`: the last message a person typed into it, `chatInputAt`,
 never a letter's answer; the web's and the phone's attention heartbeats on it, an open session
-stream on the phone; `WALNUT_AWAY_AFTER_MINUTES`), so what needs him goes to his inbox, and once
-that he is back. The rules for it are in the prompt (`AWAY_INBOX_LINE`).
+stream on the phone; `WALNUT_AWAY_AFTER_MINUTES`), so what needs him goes to his inbox and
+a step on the way stays in the status line, and once that he is back, so steps are told again. The
+inbox rules are in Main's and the leads' prompt (`AWAY_INBOX_LINE`); the one on steps is only here
+(`AWAY_STEPS_TEXT`; [Steps while he is away](./org-and-inbox.md)).
 `threads` (Main and the leads only) on each message the user sends there (typed into the chat, or
 the note answering one of its letters): Walnut files the message as one of the node's Threads (his
 own requests, one thread per subject; `src/core/org/thread-capture.ts`), whether or not the hint is

@@ -194,17 +194,18 @@ Regression coverage: `tests/core/org/thread-reaction-ratchet.test.ts`, `tests/co
 
 ### Steps while he is away
 
-- **While he is away a step on the way stays in the status line; in words go the result, and what he must decide or act on** (`AWAY_STEPS_TEXT` in `src/core/hints/hint-registry.ts`, 2026-12-26: two tasks wrote 151 and 111 texts in a night he said nothing, and he had to dig the results out). Counted in those two sessions: at most 11% and 17% of the texts followed Claude Code's own quiet-turn reminder ("The user hasn't heard from you in a while"); most ended a turn that a background job or another task had started, because the prompt says news (a result, a finding, a changed plan) goes in words. The rule rides the `user-away` hint, never the prompt: he is told nothing less while he is in the chat, no session gets an instruction notice, and it costs about 400 bytes once per absence (again after a compaction). The status question runs at every turn end, an agent-ack one too, so the status line keeps moving. Claude Code's reminder stays as the CLI ships it (`CLAUDE_CODE_SILENT_TURN_REMINDER_TURNS`, `_SECONDS` and `_TEXT` exist but are undocumented, and Walnut sets no engine's defaults).
+- **While he is away a step on the way stays in the status line; in words go the result, what changes it for him, and what he must decide or act on** (`AWAY_STEPS_TEXT` in `src/core/hints/hint-registry.ts`, 2026-12-26: two tasks wrote 151 and 111 texts in a night he said nothing, and he had to dig the results out). Counted in those two sessions: at most 11% and 17% of the texts followed Claude Code's own quiet-turn reminder ("The user hasn't heard from you in a while"); most ended a turn that a background job or another task had started, because the prompt says news (a result, a finding, a changed plan) goes in words. The rule rides the `user-away` hint, never the prompt: he is told nothing less while he is in the chat, no session gets an instruction notice, and it costs about 400 bytes once per absence (again after a compaction). The status line keeps moving: an agent-ack turn end asks the status question as any other, and a task whose helpers never all stop is asked every 2 hours (`src/core/sessions/working-status.ts`). Known limit: the note rides the next message Walnut sends, so a session only its own background jobs wake hears neither that he left nor that he is back until one comes or he types. Claude Code's reminder stays as the CLI ships it (`CLAUDE_CODE_SILENT_TURN_REMINDER_TURNS`, `_SECONDS` and `_TEXT` exist but are undocumented, and Walnut sets no engine's defaults).
 
 A trial on the installed CLI and the model sessions run on, made-up garden data, 5 to 10 runs each:
 
 | Case | Counted | Before | After |
 |---|---|---|---|
 | Away, jobs and tasks report step by step | steps written in words | 29 of 54 | 0 of 72 |
-| Away, the result; a decision only he can make; a failed release | told in words | all | 8 of 8 each |
+| Away, the result; a decision only he can make; a failed release; a part left out | told in words | all | 8 of 8 each |
+| Away, a small fix after the result | told in words | 4 of 6 | 1 of 8 |
 | He comes back | later steps told | 48 of 60 | 48 of 48 |
 | Away, one turn of 12 commands, the CLI's reminder every 3 | texts inside the turn, per run | 4.4 | 0 |
-| The same, the reminder off | the same | 3.2 | 0.3 |
+| The same, the reminder off | the same | 3.2 | not run (0.3 with the wording before) |
 
 ## The team charter and whose word counts
 
