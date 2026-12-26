@@ -1,6 +1,6 @@
 /**
- * Every place of the page that lists notes, while the server has no notes index to answer from: it
- * says why in its own line, never "no notes match", asks again by itself at most every two seconds,
+ * Every place of the page that lists notes, while the server has no notes index to answer from, or does
+ * not answer: it says why in its own line, never "no notes match", asks again by itself at most every two seconds,
  * shows the rows once the index is built without another keystroke, and stops asking when it closes.
  *
  * Why (2026-12-26): the server gave an empty list while it built the index, and the notes search, the
@@ -13,7 +13,7 @@ import { createElement, act, type ComponentType } from '../../web/node_modules/r
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 type Index = 'building' | 'failed' | 'no answer' | 'whole'
-const server = vi.hoisted(() => ({ index: 'whole' as string, asked: [] as Array<{ path: string; at: number; signal?: AbortSignal }>, hang: false, full: false }))
+const server = vi.hoisted(() => ({ index: 'whole' as string, asked: [] as Array<{ path: string; at: number; signal?: AbortSignal }>, hang: false, full: false, backlinks: 1 }))
 const NOTE = { path: 'garden/roses.md', name: 'roses.md', title: 'Roses', snippet: 'by the wall', matchType: 'exact' }
 const BY_MEANING = { path: 'garden/climbers.md', name: 'climbers.md', title: 'Climbers', snippet: 'thorny ones', matchType: 'semantic' }
 vi.mock('../../web/src/api/client', async (orig) => {
@@ -28,7 +28,7 @@ vi.mock('../../web/src/api/client', async (orig) => {
     if (server.full && params?.mode === 'hybrid') return { results: [NOTE, BY_MEANING] }
     const picker = path.startsWith('/api/mention-sources/')
     if (server.index === 'whole') {
-      return { results: [NOTE], backlinks: [NOTE], tags: [{ tag: 'plants', count: 1 }], items: [{ ref: NOTE.path, title: 'roses', kind: 'note' }] }
+      return { results: [NOTE], backlinks: Array.from({ length: server.backlinks }, (_, i) => ({ ...NOTE, path: `garden/roses-${i}.md` })), tags: [{ tag: 'plants', count: 1 }], items: [{ ref: NOTE.path, title: 'roses', kind: 'note' }] }
     }
     if (picker && server.index !== 'no answer') return { items: [], error: server.index === 'building' ? 'indexing' : 'failed' }
     if (picker) return { items: [], error: 'timeout' }
@@ -38,7 +38,25 @@ vi.mock('../../web/src/api/client', async (orig) => {
   }
   return { ...real, apiGet }
 })
-vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: (_, k) => (k === 'state' ? 'connected' : () => () => {}) }) }))
+/** The page's socket: who listens, and what the server says on it. */
+const socket = vi.hoisted(() => {
+  const events = new Map<string, Set<(data: unknown) => void>>()
+  const connection = new Set<(state: string) => void>()
+  const of = (name: string) => { if (!events.has(name)) events.set(name, new Set()); return events.get(name)! }
+  return {
+    connection,
+    client: {
+      state: 'connected',
+      onEvent: (name: string, cb: (data: unknown) => void) => { of(name).add(cb) },
+      offEvent: (name: string, cb: (data: unknown) => void) => { of(name).delete(cb) },
+      onConnectionChange: (cb: (state: string) => void) => { connection.add(cb) },
+      offConnectionChange: (cb: (state: string) => void) => { connection.delete(cb) },
+    },
+    say: (name: string) => { for (const cb of [...of(name)]) cb({}) },
+    back: () => { for (const state of ['disconnected', 'connected']) for (const cb of [...connection]) cb(state) },
+  }
+})
+vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy(socket.client, { get: (t, k) => (k in t ? t[k as keyof typeof t] : () => () => {}) }) }))
 vi.mock('../../web/src/hooks/useOverlayLayer', () => ({ useOverlayLayer: () => {} }))
 vi.mock('../../web/src/hooks/useModalOverlay', () => ({ useModalOverlay: () => {} }))
 vi.mock('../../web/src/hooks/useMoreBelow', () => ({ useMoreBelow: () => false }))
@@ -62,7 +80,7 @@ beforeEach(() => {
   Object.defineProperty(dom.document, 'visibilityState', { value: 'visible', configurable: true, writable: true })
   host = dom.document.getElementById('host') as unknown as HTMLElement
   root = createRoot(host)
-  Object.assign(server, { index: 'building', asked: [], hang: false, full: false })
+  Object.assign(server, { index: 'building', asked: [], hang: false, full: false, backlinks: 1 })
 })
 afterEach(async () => {
   await close()
@@ -189,6 +207,42 @@ for (const [name, place] of Object.entries(PLACES)) {
       }
     })
 
+    // 2026-12-26: a server restarted in the middle of a build, and an index mended after a failed one,
+    // left every open place at its line until the words changed.
+    const OVER: Record<string, () => Promise<unknown>> = {
+      'the server says that the index is whole': async () => act(async () => socket.say('notes:index-ready')),
+      'the server is back': async () => act(async () => socket.back()),
+      'a while has passed': () => pass(30_000),
+    }
+    it('after a failure, shows the rows by itself once the server can give them', async () => {
+      for (const index of ['failed', 'no answer'] as const) {
+        for (const [what, over] of Object.entries(OVER)) {
+          server.index = index satisfies Index
+          root ??= createRoot(host)
+          await place.open()
+          await pass(1_000)
+          const said = place.said[index]
+          if (said) expect(words(), `${index}, ${what}`).toContain(said)
+          const before = asksOf(place.path).length
+          await pass(20_000)
+          expect(asksOf(place.path).length, 'asks while nothing says that it is over').toBe(before)
+          server.index = 'whole'
+          await over()
+          await pass(100)
+          expect(words().toLowerCase(), `${index}, ${what}`).toContain(place.row)
+          if (said) expect(words(), `${index}, ${what}`).not.toContain(said)
+          server.index = index
+          await close()
+          const closed = asksOf(place.path).length
+          socket.say('notes:index-ready')
+          socket.back()
+          await pass(30_000)
+          expect(asksOf(place.path).length, 'asks after it closed').toBe(closed)
+          vi.resetModules()
+        }
+      }
+    })
+
     it('stops asking when it closes, and while the page is out of sight', async () => {
       await place.open()
       await pass(1_000)
@@ -208,6 +262,17 @@ for (const [name, place] of Object.entries(PLACES)) {
     })
   })
 }
+
+it('the backlinks of a note opened in the middle of a merge of ids are asked for again once it is done', async () => {
+  server.index = 'whole'
+  await PLACES['the backlinks of an open note']!.open()
+  await pass(1_000)
+  expect(words()).toContain('1 backlink')
+  server.backlinks = 3
+  await act(async () => socket.say('notes:index-ready'))
+  await pass(1_500)
+  expect(words()).toContain('3 backlinks')
+})
 
 describe('Enter while a search of the notes has no answer', () => {
   it('makes no note from the command palette, and opens the hit once it is there', async () => {

@@ -32,6 +32,7 @@ vi.mock('../../src/utils/file-lock.js', async (orig) => {
 })
 
 import { NOTES_DIR, WALNUT_HOME } from '../../src/constants.js'
+import { bus, EventNames } from '../../src/core/event-bus.js'
 import * as ni from '../../src/core/notes-index.js'
 import { mergeDivergentIds } from '../../src/core/notes-identity.js'
 import { rebuildIndex, resetNotesIndexer, scanForDrift, scheduleNotesIndexUpdate, settleAllLinks } from '../../src/core/notes-indexer.js'
@@ -89,6 +90,9 @@ describe('a file that changes while every link is resolved', () => {
     const whole = Array.from({ length: PAIRS }, (_, i) => ({ dst_name: `first/bed-${i}`, status: 'resolved', dst_id: `n_first${i}` }))
     expect(links()).toEqual(whole)
 
+    // What an open page is told once the merge is done: the links it read meanwhile are of its middle.
+    const told: unknown[] = []
+    bus.subscribe('web-ui', (event) => { if (event.name === EventNames.NOTES_INDEX_READY) told.push(links()) })
     let ran = false
     atLock.run = async () => { // the merge asks for the index's lock first for its pass over the links
       ran = true
@@ -99,7 +103,9 @@ describe('a file that changes while every link is resolved', () => {
       await untilTaken(() => rowsUnder('second') === PAIRS)
     }
     expect(await mergeDivergentIds()).toMatchObject({ groups: PAIRS })
+    bus.unsubscribe('web-ui')
     expect(ran).toBe(true)
+    expect(told, 'told once, with every link').toEqual([whole])
     expect(links()).toEqual(whole)
     expect(diaryRow(), 'the save is found once the merge is done').toContain('Monday')
 

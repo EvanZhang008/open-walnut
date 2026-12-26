@@ -19,7 +19,7 @@
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import { wsClient } from '@/api/ws';
-import { askUntilIndexed } from '@/api/notes-index-state';
+import { askUntilAnswered } from '@/api/notes-index-state';
 import { fetchNotesList, fetchTags, type NotesList, type TagCount } from '@/api/notes-v2';
 
 /** A save's index reconcile lands ~300 ms after the `notes:updated` event; wait it out, and coalesce autosave bursts. */
@@ -157,7 +157,7 @@ export function useNoteTagsCorpus(enabled: boolean): TagCount[] {
     wireNotesCorpusEvents();
     // The list comes from the notes' files; the tags are the index's, so they wait for a build of it.
     const ac = new AbortController();
-    void askUntilIndexed(() => noteTagsCorpus.ensure(), { signal: ac.signal }).catch(() => {});
+    void askUntilAnswered(() => noteTagsCorpus.ensure(), { signal: ac.signal }).catch(() => {});
     return () => ac.abort();
   }, [enabled]);
   return value ?? EMPTY_TAGS;

@@ -195,8 +195,8 @@ export function useSourceSearch(sourceIds: readonly string[], query: string, lim
           });
           if (controller.signal.aborted) return;
           land(id, answer);
-          if (answer.error !== 'indexing') return;
-          await untilNextAsk(controller.signal);
+          if (!answer.error) return;
+          await untilNextAsk(controller.signal, answer.error === 'indexing' ? 'indexing' : 'failed');
         }
       };
       for (const id of loading) void ask(id);

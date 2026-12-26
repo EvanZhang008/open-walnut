@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { fetchBacklinks } from '@/api/notes-v2';
 import type { BacklinkResult } from '@/api/notes-v2';
-import { askUntilIndexed, notesNoAnswerOf, type NotesNoAnswer } from '@/api/notes-index-state';
+import { askUntilAnswered, type NotesNoAnswer } from '@/api/notes-index-state';
 import { useEvent } from '@/hooks/useWebSocket';
 
 /** Collapse a burst of saves (autosave fires every ~500ms of typing) into one refetch. */
@@ -75,9 +75,9 @@ export function useBacklinks(notePath: string | null) {
     // A refresh must bypass the reuse window: it exists because the answer changed.
     const fresh = refreshPendingRef.current;
     refreshPendingRef.current = false;
-    askUntilIndexed(() => loadBacklinks(notePath, fresh, ac.signal), { signal: ac.signal, onIndexing: () => land([], 'indexing') })
+    askUntilAnswered(() => loadBacklinks(notePath, fresh, ac.signal), { signal: ac.signal, onNoAnswer: (why) => land([], why) })
       .then((data) => land(data, null))
-      .catch((err) => land([], notesNoAnswerOf(err)));
+      .catch(() => { /* another note, or closed */ });
 
     return () => ac.abort();
   }, [notePath, version]);
@@ -102,6 +102,12 @@ export function useBacklinks(notePath: string | null) {
    * that; the refetch is one small indexed query.
    */
   useEvent('notes:updated', () => {
+    if (!notePath) return;
+    scheduleRefresh();
+  });
+  // The index is whole again (a build, a merge of notes that shared an id): the links read while it
+  // was not are those of the middle of it.
+  useEvent('notes:index-ready', () => {
     if (!notePath) return;
     scheduleRefresh();
   });

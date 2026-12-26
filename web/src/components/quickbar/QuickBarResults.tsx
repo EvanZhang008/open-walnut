@@ -5,7 +5,7 @@
  */
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { searchQuickNotes, searchQuickTasks } from '@/api/quick';
-import { askUntilIndexed, notesNoAnswerOf, type NotesNoAnswer } from '@/api/notes-index-state';
+import { askUntilAnswered, type NotesNoAnswer } from '@/api/notes-index-state';
 import { NotesNoAnswerRow } from '@/components/notes/NotesNoAnswerRow';
 import { NoteGlyph, TaskGlyph } from './quickbar-glyphs';
 import { log } from '@/utils/log';
@@ -41,24 +41,22 @@ export const QuickBarResults = forwardRef<QuickBarResultsHandle, {
     const ctl = new AbortController();
     const t = setTimeout(() => {
       setState('searching');
+      const failed = (why: NotesNoAnswer, err: unknown) => {
+        if (why !== 'indexing') log.warn('quickbar', 'search failed', { mode, error: err instanceof Error ? err.message : String(err) });
+        if (why !== 'failed') setRows([]);
+        setState(why);
+      };
       const run = mode === 'tasks'
         ? searchQuickTasks(query, ctl.signal).then(({ tasks }) => tasks.map((task): QuickResult => ({
           key: task.id, title: task.title, sub: [task.project, task.stateLabel].filter(Boolean).join(' · '), to: taskPath(task.id),
         })))
-        : askUntilIndexed(() => searchQuickNotes(query, ctl.signal), {
-          signal: ctl.signal,
-          onIndexing: () => { if (!ctl.signal.aborted) { setRows([]); setState('indexing'); } },
-        }).then((notes) => notes.map((note): QuickResult => ({
+        : askUntilAnswered(() => searchQuickNotes(query, ctl.signal), { signal: ctl.signal, onNoAnswer: failed }).then((notes) => notes.map((note): QuickResult => ({
           key: note.path, title: note.name, sub: note.meta,
           // Quotes too (encodeURIComponent keeps ' and the Mac app's links refuse it).
           to: `/notes?path=${encodeURIComponent(note.path).replace(/'/g, '%27')}`,
         })));
       run.then((next) => { if (ctl.signal.aborted) return; setRows(next); setRowsFor(query); setCursor(0); setState('idle'); }).catch((err: unknown) => {
-        if (ctl.signal.aborted) return;
-        log.warn('quickbar', 'search failed', { mode, error: err instanceof Error ? err.message : String(err) });
-        const why = mode === 'notes' ? notesNoAnswerOf(err) : 'failed';
-        if (why !== 'failed') setRows([]);
-        setState(why);
+        if (!ctl.signal.aborted) failed('failed', err);
       });
     }, SETTLE_MS);
     return () => { clearTimeout(t); ctl.abort(); };

@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, memo } from 'react';
 import { searchNotesHybrid, revealNote, treeFilePaths } from '@/api/notes-v2';
 import type { NoteTreeNode, SearchResult, SearchFolderGroup, NotesSearchPayload } from '@/api/notes-v2';
-import { askUntilIndexed, notesNoAnswerOf, type NotesNoAnswer } from '@/api/notes-index-state';
+import { askUntilAnswered, type NotesNoAnswer } from '@/api/notes-index-state';
 import { NotesNoAnswerRow } from './NotesNoAnswerRow';
 import { noteHitLabel } from '../../../../src/core/note-hit-label';
 import { isImeKey } from '@/hooks/usePanelKeyRouter';
@@ -364,7 +364,7 @@ export const NotesTreePanel = memo(function NotesTreePanel({
   // server isn't doing embedding work for text the user already replaced.
   //
   // While the notes are being indexed both stages are told so at once: the list says it, stage 1 asks
-  // again until it has rows (askUntilIndexed), and stage 2 follows it.
+  // again until it has rows (askUntilAnswered), and stage 2 follows it. The same after a failure.
   const searchSeqRef = useRef(0);
   const searchAbortRef = useRef<AbortController | null>(null);
   // A new query's first answer shows the list from the top: the body keeps the
@@ -428,22 +428,23 @@ export const NotesTreePanel = memo(function NotesTreePanel({
       };
 
       // Stage 1 — instant, string-only.
-      const words = askUntilIndexed(() => searchNotesHybrid(q, { mode: 'string', signal: ac.signal }), {
+      const words = askUntilAnswered(() => searchNotesHybrid(q, { mode: 'string', signal: ac.signal }), {
         signal: ac.signal,
-        // The query's list has not come yet: Enter waits for it, as for any first answer.
-        onIndexing: () => { if (fresh()) showNoAnswer('indexing'); },
+        onNoAnswer: (why) => {
+          if (!fresh() || landed) return;
+          // While they are being indexed the query's list has not come yet: Enter waits for it, as for
+          // any first answer. A failure is its answer for now.
+          if (why !== 'indexing') landResults(seq, []);
+          showNoAnswer(why);
+        },
       });
       // The full answer may be there already (the build ended between the two first asks): it stays.
-      words.then((p) => { if (!landed) land(p); }).catch((err) => {
-        if (!fresh() || landed) return;
-        landResults(seq, []);
-        showNoAnswer(notesNoAnswerOf(err));
-      });
+      words.then((p) => { if (!landed) land(p); }).catch(() => { /* other words, or closed */ });
 
       // Stage 2 — semantic upgrade, merged in when it arrives.
       const full = () => searchNotesHybrid(q, { mode: 'hybrid', signal: ac.signal });
       full()
-        .catch((err) => { if (notesNoAnswerOf(err) === 'indexing') return words.then(full); throw err; })
+        .catch(() => words.then(full))
         .then(land)
         .catch(() => { /* stage 1 already rendered — a semantic failure is not fatal */ });
     }, SEARCH_DEBOUNCE_MS);

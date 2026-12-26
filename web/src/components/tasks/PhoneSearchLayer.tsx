@@ -16,7 +16,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { apiGet } from '@/api/client';
 import { searchNotesHybrid, type SearchResult as NoteHit } from '@/api/notes-v2';
-import { askUntilIndexed, notesNoAnswerOf, type NotesNoAnswer } from '@/api/notes-index-state';
+import { askUntilAnswered, type NotesNoAnswer } from '@/api/notes-index-state';
 import { NotesNoAnswerRow } from '@/components/notes/NotesNoAnswerRow';
 import { noteHitLabel } from '../../../../src/core/note-hit-label';
 import { usePhoneOverlay } from '@/hooks/usePhoneOverlayHistory';
@@ -106,7 +106,7 @@ function useSearch(query: string, withThreads: boolean): {
 } {
   const [server, setServer] = useState<Landed<ServerHit>>(undefined);
   const [notes, setNotes] = useState<Landed<NoteHit>>(undefined);
-  /** Why the notes request has no rows to give; while they are being indexed it asks again by itself. */
+  /** Why the notes request has no rows to give; it asks again by itself until it has. */
   const [notesNoAnswer, setNotesNoAnswer] = useState<NotesNoAnswer | null>(null);
   const [threads, setThreads] = useState<Landed<ThreadHitRow>>(undefined);
   const [threadsMore, setThreadsMore] = useState(false);
@@ -126,17 +126,16 @@ function useSearch(query: string, withThreads: boolean): {
         .then((r) => r.results ?? [])
         .catch((err) => { if (!ac.signal.aborted) log.warn('phone-search', 'task search failed', { error: String(err) }); return null; })
         .then((rows) => { if (!ac.signal.aborted) setServer(rows); });
-      void askUntilIndexed(() => searchNotesHybrid(q, { limit: 10, signal: ac.signal }), {
+      void askUntilAnswered(() => searchNotesHybrid(q, { limit: 10, signal: ac.signal }), {
         signal: ac.signal,
-        onIndexing: () => { if (!ac.signal.aborted) { setNotes([]); setNotesNoAnswer('indexing'); } },
+        onNoAnswer: (why, err) => {
+          if (why !== 'indexing') log.warn('phone-search', 'notes search failed', { error: String(err) });
+          setNotes(why === 'indexing' ? [] : null);
+          setNotesNoAnswer(why);
+        },
       })
         .then((r) => { if (!ac.signal.aborted) { setNotes(r.results ?? []); setNotesNoAnswer(null); } })
-        .catch((err) => {
-          if (ac.signal.aborted) return;
-          log.warn('phone-search', 'notes search failed', { error: String(err) });
-          setNotes(null);
-          setNotesNoAnswer(notesNoAnswerOf(err));
-        });
+        .catch(() => { /* other words, or closed */ });
     }, DEBOUNCE_MS);
     return () => { clearTimeout(timer); ac.abort(); };
   }, [q]);

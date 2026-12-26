@@ -25,7 +25,7 @@ import { createPortal } from 'react-dom';
 import { searchNotesHybrid } from '@/api/notes-v2';
 import { notesListCorpus, useNotesListCorpus } from '@/stores/notes-corpus-store';
 import type { NoteListItem, SearchResult, MatchType } from '@/api/notes-v2';
-import { askUntilIndexed, notesNoAnswerOf, type NotesNoAnswer } from '@/api/notes-index-state';
+import { askUntilAnswered, type NotesNoAnswer } from '@/api/notes-index-state';
 import { NotesNoAnswerRow } from './NotesNoAnswerRow';
 import { renderNoteSnippet } from './notes-markdown';
 import { HighlightedTitle } from '@/components/common/HighlightedText';
@@ -197,12 +197,12 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
     // backs the /notes full-text search page where recall beats latency.
     const mode = 'string' as const;
     const t = setTimeout(() => {
-      askUntilIndexed(() => searchNotesHybrid(q, { mode, limit: 20, signal: ctrl.signal }), {
+      askUntilAnswered(() => searchNotesHybrid(q, { mode, limit: 20, signal: ctrl.signal }), {
         signal: ctrl.signal,
-        onIndexing: () => {
-          if (ctrl.signal.aborted) return;
+        onNoAnswer: (why, err) => {
+          if (why !== 'indexing') log.warn('notes', 'Cmd+K hybrid search failed', { error: err instanceof Error ? err.message : String(err) });
           setResults([]);
-          setNoAnswer('indexing');
+          setNoAnswer(why);
           setSearching(false);
         },
       })
@@ -214,12 +214,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
           setDegraded(res.degraded === 'semantic-unavailable');
           setPartial(res.partial?.message ?? null);
         })
-        .catch((err) => {
-          if (ctrl.signal.aborted) return;
-          log.warn('notes', 'Cmd+K hybrid search failed', { error: err instanceof Error ? err.message : String(err) });
-          setResults([]);
-          setNoAnswer(notesNoAnswerOf(err));
-        })
+        .catch(() => { /* other words, or closed */ })
         .finally(() => { if (!ctrl.signal.aborted) setSearching(false); });
     }, SEARCH_DEBOUNCE_MS);
     return () => { clearTimeout(t); ctrl.abort(); };

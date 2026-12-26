@@ -41,7 +41,7 @@ import {
   repointLinks,
   setIndexMeta,
 } from './notes-index.js'
-import { reconcileNote, collectIndexableNotePaths, settleAllLinks, withIndexQueueHeld } from './notes-indexer.js'
+import { reconcileNote, collectIndexableNotePaths, settleAllLinks, withIndexQueueHeld, announceNotesIndexReady } from './notes-indexer.js'
 import { log } from '../logging/index.js'
 import { bootPolicy } from './boot-policy.js'
 import { noteIdFromPath } from './notes/vault-files.js'
@@ -194,6 +194,8 @@ async function mergeEachGroup(): Promise<MergeResult> {
   if (merged > 0) {
     await settleAllLinks()
     setIndexMeta('last_id_merge', new Date().toISOString())
+    // What a page read since the first group has the links of the middle of the merge.
+    announceNotesIndexReady()
     log.memory.info('notes-identity: divergent-id merge complete', {
       groups: merged,
       repointedIds,
