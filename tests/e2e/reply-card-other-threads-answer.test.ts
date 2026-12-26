@@ -31,7 +31,7 @@ import { cardStreamNow } from '../../src/core/org/card-stream-switch.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { resolveThreadAnswers } from '../../src/core/org/thread-answers.js'
 import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
-import { patchThread } from '../../src/core/org/threads-store.js'
+import { mergeThread, patchThread } from '../../src/core/org/threads-store.js'
 
 const SID = '77777777-6666-4777-8888-eeeeeeeeeeee'
 chat.sid = SID
@@ -210,13 +210,36 @@ describe('the words after the last line, outside every part', () => {
     const below = `Yes, a lid keeps the mosquitoes out, ${k}.`
     const reply = `${progress}\n${line(y, 'working', 'Turning')}\n\n${below}`
     await replies([reply])
-    // The chat's read and the part filing file nothing whole under M, and never Y's part. (The answered
-    // check that once filed the words below the last line under M, judged, was removed 2026-12-19 with
-    // threads_each_question: no line named Z, so M stays unanswered.)
+    // The words below the last line are no card's, and M is the one message of the turn no line gave words to: they stand
+    // under it as holding words (reply-part-answers.ts outsideAnswer), never Y's part.
+    await vi.waitFor(async () => { expect(await answerOn(z, mWords)).toMatchObject({ text: below, part: true, interim: true }) }, { timeout: 15_000 })
     await resolveThreadAnswers(chat.leadId)
-    expect(await answerOn(z, mWords)).toBeUndefined()
+    expect((await answerOn(z, mWords))?.text).toBe(below)
     await nextTurn(`${k} b`)
     await resolveThreadAnswers(chat.leadId)
     expect((await answerOn(z, mWords))?.text ?? '').not.toContain(progress)
+  }, 120_000)
+
+  it.each(['its own card', 'merged into another card in the turn'] as const)('M\'s answer above another card\'s opening, M on %s: the answer stands under M, after a merge too', async (where) => {
+    await setFlags(true)
+    const k = where.slice(0, 6)
+    const x = await hisMessage(`what do the fence posts cost, ${k}?`)
+    await replies([part(x, 'Twelve each at the yard.', 'Twelve each')])
+    await nextTurn(`${k} a`)
+    const y = await hisMessage(`how is the big bed laid out, ${k}?`)
+    await replies([part(y, 'In four rows.', 'Four rows')])
+    await nextTurn(`${k} b`)
+    const mWords = `and does row four get enough sun, ${k}?`
+    const z = await hisMessage(mWords)
+    const mergeIt = () => mergeThread(chat.leadId, z, y, `task:${chat.leadId}`)
+    if (where === 'its own card') await patchThread(chat.leadId, z, { title: 'Sun on row four' }, `task:${chat.leadId}`)
+    else await mergeIt()
+    const answer = `Six hours a day, so the tomatoes go there, ${k}.`, other = `The posts are ordered, ${k}.`
+    await replies([`${answer}\n\n${part(x, other, 'Posts ordered')}`])
+    await turnFiled(x, 'Posts ordered')
+    await nextTurn(`${k} c`)
+    if (where === 'its own card') await mergeIt()
+    expect(await answerOn(y, mWords)).toMatchObject({ text: answer, part: true, interim: true })
+    expect(JSON.stringify((await threads()).find((t) => t.id === x))).not.toContain(answer)
   }, 120_000)
 })

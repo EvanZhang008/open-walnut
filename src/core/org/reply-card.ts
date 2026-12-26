@@ -471,12 +471,14 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
     const again = fresh && input.reread && !input.settledOnly && !outrun ? turnAgain(sessionId, fresh) : undefined;
     const read = again?.turn ?? fresh;
     if (read && !input.settledOnly && !outrun) noteTurnRead(sessionId, read);
-    // The answered check reads the turn by value: with his messages still queued named on it.
-    const turn = read ? await fencedTurn(read, task.id, input.trace) : undefined;
+    // The turn by value: with his messages still queued named on it.
+    const fenced = read ? await fencedTurn(read, task.id, input.trace) : undefined;
     // Never in the way of the lines' write: a read that fails hands nothing.
     let unpaired: string | undefined;
-    try { unpaired = turn ? unpairedOf(input) : undefined; } catch { unpaired = undefined; }
-    noted(turn && unpaired !== undefined ? { ...turn, unpaired } : turn);
+    try { unpaired = fenced ? unpairedOf(input) : undefined; } catch { unpaired = undefined; }
+    // The write files these words too, under his message no line gave words to (reply-part-answers.ts outsideAnswer).
+    const turn = fenced && unpaired !== undefined ? { ...fenced, unpaired } : fenced;
+    noted(turn);
     try {
       // A send this turn made on its host hands its thread on at that host's drain: the filing waits for it (bounded), asked synchronously, so with none due or running it takes no step more.
       const handOffs = cards && !input.settledOnly ? hostHandOffWait(sessionId) : undefined;

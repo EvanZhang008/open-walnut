@@ -6,7 +6,7 @@
  * written (the switch off, a reply with no line) every answer is filed as before. Invented garden data.
  */
 import { describe, it, expect } from 'vitest'
-import { byMessage, heldBackAnswers, partAnswers } from '../../../src/core/org/reply-part-answers.js'
+import { byMessage, heldBackAnswers, outsideAnswer, partAnswers } from '../../../src/core/org/reply-part-answers.js'
 import { queueFateOf, type QueuedLine, type QueuedLines } from '../../../src/core/org/reply-queued.js'
 import { cardOpenLine, cardTagLine, readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
 import { linesByMessage } from '../../../src/core/org/turn-words.js'
@@ -534,5 +534,30 @@ describe('words on one card fill no holding words there only while his question 
     const homeThanks = { ...home, messages: [...home.messages, msg('tm-0000000000rb', 4, 'Thanks!')] }
     expect(filed([homeThanks, other(msg('tm-0000000000r3', 3, 'Do they need a crossbar?'))])).not.toContain('tm-0000000000r1')
     expect(filed([homeThanks])).toContain('tm-0000000000r1')
+  })
+})
+
+describe('the words of a turn outside every card', () => {
+  const OUT = 'The gate stays where it is.'
+  const outside = (f: ThreadsFile, cards: CardTag[], words: string | undefined, filed: string[] = []) => outsideAnswer(f, cards, words, new Set(filed), SAW, TURN, TURN.upTo)
+
+  it('go under the one message of the turn no line gave words to, as holding words', () => {
+    const { f, fence, seeds } = twoThreads(), filed = msgs(f, fence).map((m) => m.id)
+    const out = outside(f, cardsOf(`${FENCE}\n<walnut-card thread="${fence}" state="answered"/>`), OUT, filed)
+    expect(out).toEqual([{ thread: seeds, messages: [msgs(f, seeds)[0]!.id], answer: { text: OUT, at: at(10), part: true, interim: true } }])
+  })
+
+  it('are the answer itself when that thread\'s own line ends the matter', () => {
+    const { f, fence, seeds } = twoThreads(), filed = msgs(f, fence).map((m) => m.id)
+    const out = outside(f, cardsOf(`${FENCE}\n<walnut-card thread="${fence}" state="answered"/>\n<walnut-card thread="${seeds}" state="answered"/>`), OUT, filed)
+    expect(out[0]?.answer).toEqual({ text: OUT, at: at(10), part: true })
+  })
+
+  it('go nowhere when two threads wait, when a card took them, when none waits, or when there are none', () => {
+    const { f, fence, seeds } = twoThreads(), filed = msgs(f, fence).map((m) => m.id)
+    expect(outside(f, [], OUT)).toEqual([])
+    expect(outside(f, cardsOf(`${OUT}\n<walnut-card thread="${fence}" state="answered"/>`), OUT, filed)).toEqual([])
+    expect(outside(f, [], OUT, [...filed, msgs(f, seeds)[0]!.id])).toEqual([])
+    expect(outside(f, [], undefined, filed)).toEqual([])
   })
 })
