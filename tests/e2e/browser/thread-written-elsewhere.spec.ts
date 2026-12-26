@@ -347,7 +347,10 @@ for (const w of TOPS) {
     ] as const
     for (const { c, data, words, key } of ways) {
       const it = above.locator(`[data-testid="org-thread"][data-thread-id="${topId(w, c)}"]`)
-      for (let i = 0; i < 4 && !(await it.count()); i++) await above.getByTestId('top-thread-next').click()
+      // Newest change first (b0d0906f25), one of a card's walks may stand before the other: from the first card on.
+      const back = above.getByTestId('top-thread-prev'), on = above.getByTestId('top-thread-next')
+      while (!(await it.count()) && (await back.isEnabled())) await back.click()
+      while (!(await it.count()) && (await on.isEnabled())) await on.click()
       await expect(it).toBeVisible()
       await it.locator('.org-thread-title').first().hover()
       await afterRest(page)
