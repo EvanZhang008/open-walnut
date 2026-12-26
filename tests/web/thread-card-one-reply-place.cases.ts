@@ -153,6 +153,9 @@ afterEach(async () => {
   if (root) { await act(async () => { root!.unmount() }); root = null }
   document.body.innerHTML = ''
   for (const k of Object.keys(flags)) delete flags[k]
+  // The field's words are the thread's, kept while it is drawn anew in the same moment (card-field-lock.ts): every case
+  // draws the same thread, so the next one begins once this field is over.
+  await new Promise((done) => setTimeout(done, 0))
 })
 
 const stateOf = (t: unknown) => ({ threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {} }) as never
