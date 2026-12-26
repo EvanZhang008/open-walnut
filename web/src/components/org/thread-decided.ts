@@ -93,10 +93,13 @@ function saysIt(d: Decided, text: string): boolean {
 
 /** His message the decision was asked under, while its picture stands: as he saw it at his press, for the question under it is the picture's (2026-12-25: said a second time there, it pushed the picture 38 px down). */
 function bareBeside(d: Decided, b: Box): Box {
+  // Where its answer stands was said there at his press (request-answered-at.ts): that line stays too, though the card asks nothing now.
+  const at = d.bare.get(b.key)?.answeredAt;
+  if (at && !b.answeredAt && b.messages.length && !b.text?.trim()) return { ...b, answeredAt: at };
   const was = b.messages.length && b.text?.trim() && !b.ack && !b.more?.length && !b.live ? d.bare.get(b.key) : undefined;
   if (!was || !saysIt(d, b.text!)) return b;
   const { decided: _d, chose: _c, ...rest } = b;
-  return { ...rest, text: was.text, kind: was.kind, ...(was.waits !== undefined ? { waits: was.waits } : {}) };
+  return { ...rest, text: was.text, kind: was.kind, ...(was.waits !== undefined ? { waits: was.waits } : {}), ...(at ? { answeredAt: at } : {}) };
 }
 
 /** `earlier`, the read boxes behind those `placed`, without what the pictures there say. */

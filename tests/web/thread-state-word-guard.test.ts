@@ -47,8 +47,8 @@ function literals(src: string): string[] {
 
 /** The words a thread never shows as a state any more. */
 const RETIRED = /\b(Answered|To read|Known|Acknowledged)\b/;
-/** An "Acknowledged" a thread file may hold: the word a greyed card or box says while it stays (stay-words.ts); a closed row's reason, never a state (closed-reason.ts); and where the answer to a question stands, a sentence naming the Request (RequestCard.tsx). */
-const ACK_ALLOWED = [/`Answered with Request \$\{n\}`/g, /chat: 'Answered in the chat'/g, /export const ACK_WORD = 'Acknowledged';/g];
+/** An "Acknowledged" a thread file may hold: the word a greyed card or box says while it stays (stay-words.ts); a closed row's reason, never a state (closed-reason.ts); and where the answer to a question stands, a sentence naming that place (request-answered-words.ts). */
+const ACK_ALLOWED = [/(['`])Answered (with Request|with your message|with the question to you|in the first message here|in the update)\b/g, /chat: 'Answered in the chat'/g, /export const ACK_WORD = 'Acknowledged';/g];
 /** A "Done" a thread file may hold: the phone sheet's dismiss (its groups' and statuses' words are OrgStatusWords.swift's). */
 const DONE_ALLOWED = [/Button\("Done"\) \{ dismiss\(\) \}/g, /day: 'Done, a day passed'/g];
 

@@ -11,6 +11,7 @@ import { eachOf } from '../../web/src/components/org/request-each'
 import { besideOwn, ownWords } from '../../web/src/components/org/request-more-answers'
 import { headOfBox, requestHeads } from '../../web/src/components/org/request-runs'
 import { answeredWith } from '../../web/src/components/org/request-stored-words'
+import { answeredAtWords } from '../../web/src/components/org/request-answered-words'
 import { itemsOfThread } from '../../web/src/components/org/thread-time-model'
 import type { CardBox } from '../../web/src/components/org/thread-card-boxes-model'
 import type { OrgThread } from '../../src/core/org/threads-model'
@@ -183,6 +184,20 @@ describe.each(Object.keys(VIEWS))('words stored as a reply, in %s', (view) => {
       const raw = thread(more), its = VIEWS[view]!(raw).pieces.filter((p) => p.acks.some((a) => a.id === '#1 A2'))
       expect(its.map((p) => [p.req, p.text, p.status, p.open])).toEqual([[[1], text, 'read', true]])
     }
+  })
+
+  it('a message of his whose answer stands in another box says which one, by its number, his own words there, or what that box is', () => {
+    const says = (more: Row, req: number): unknown => {
+      const raw = thread(more), { t } = requestPageBoxes(raw), b = VIEWS[view]!(raw).boxes.find((x) => (x.messages as Row[]).at(-1)?.req === req)!, heads = requestHeads(t as never)
+      return [b.text, answeredAtWords(b, t as never, heads, headOfBox(heads, b)?.id ?? b.key, NOW)?.words]
+    }
+    const none = { asks: undefined }, both = (more: Row): Row => ({ messages: [his(10, 300, { ...none, answer: old(TRAYS, at(200)), replies: [reply('C1', at(200), TRAYS)] }), his(11, 250, { ...more, answer: old(TRAYS, at(200, 1)), replies: [reply('D1', at(200, 1), TRAYS)] })] })
+    expect(says(both({}), 10)).toEqual([undefined, 'Answered with Request 1'])
+    expect(says(both(none), 10)).toEqual([undefined, 'Answered with your message \u201cquestion 11\u201d'])
+    // A question he is asked now stands right there, a box of its own: nothing is said of it.
+    expect(says({ ...ASK, reply: WHY, replyAt: at(100), messages: [his(10, 300, none), his(11, 250, { ...none, replies: [asks('D1', at(100), WHY)] })] }, 11)).toEqual([undefined, undefined])
+    // One nobody answered says nothing of the kind.
+    expect(says({ messages: [his(10, 300, { answer: old(TRAYS, at(200)), replies: [reply('C1', at(200), TRAYS)] }), his(11, 150)] }, 11)).toEqual([undefined, undefined])
   })
 
   it('an update is left to the reply that holds it whole only when the two came together', () => {

@@ -18,6 +18,7 @@ import { withUnnamed } from './request-unnamed';
 import { moreBox, withMoreAnswers } from './request-more-answers';
 import { ownPart, requestHeads, storedAlone, storedOwn, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
 import { asStored, ofTwoTurns } from './request-stored-words';
+import { withAnsweredAt } from './request-answered-at';
 import { withOlderWords } from './request-older-words';
 import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
@@ -102,7 +103,7 @@ export function oneAnswerOnce<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t
  * A card's boxes as its Requests draw them: each reply where the thread keeps it (request-stored-words.ts), each of his messages with the answer of its own, each update in the question it answers, each read question with the
  * answer the thread keeps under it, what else it keeps under them, then each answer whole in one place, and what the card asks him to read in view. A read question the node only said "on it" to shows that. His short word on an answer goes last, into the box it is about. In this order: an answer put in after
  * the look for twins stood there a second time, beside the update that said it (2026-12-24, QA on his threads).
- * Words that name none of his messages are on none of them: each is a box of its own (request-unnamed.ts). Last, the older words a reply carries that none of these drew (request-older-words.ts).
+ * Words that name none of his messages are on none of them: each is a box of its own (request-unnamed.ts). Last, the older words a reply carries that none of these drew (request-older-words.ts), and where on the card the answer of each message that has none under it stands (request-answered-at.ts).
  */
 export function requestBoxes(drawn: CardBoxes<OrgThreadMessage>, t: OrgThread, conv: ThreadConversations | null = null): CardBoxes<OrgThreadMessage> {
   const { boxes, kept, whole } = asStored(drawn, t);
@@ -110,7 +111,7 @@ export function requestBoxes(drawn: CardBoxes<OrgThreadMessage>, t: OrgThread, c
   const alone = storedAlone(!!boxes.decision, true);
   const said = new Set(boxes.open.map((b) => flat(b.text ?? '')));
   const filled: typeof stored = (m) => { const r = stored(m) ?? alone(m); return r?.atWork && said.has(flat(r.text)) ? undefined : r; };
-  const out = withOlderWords(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, kept, stored, requestHeads(t)), kept, { stored, requests: true, news: true }), kept, filled), kept, stored), t), t), t), t), whole), t, conv)), t), t);
+  const out = withAnsweredAt(withOlderWords(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, kept, stored, requestHeads(t)), kept, { stored, requests: true, news: true }), kept, filled), kept, stored), t), t), t), t), whole), t, conv)), t), t), t);
   return out.decision ? { ...out, asRequests: true } : out;
 }
 

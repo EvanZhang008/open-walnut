@@ -18,6 +18,7 @@ import { questionAt } from '../../../../src/core/org/choice-reads';
 import { asksByStatus, conversationsOf } from './conversation-status';
 import { withMoreAnswers } from './request-more-answers';
 import { withOlderWords } from './request-older-words';
+import { withAnsweredAt } from './request-answered-at';
 import { withDecidedQuestions, withQuestionAtHome } from './request-decided';
 import { withUnreadInView } from './request-unread-in-view';
 import { withUnnamed } from './request-unnamed';
@@ -109,7 +110,7 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
   // His short word on an answer stands in the item of what it is about, as in the List (request-reactions.ts), never as an item of its own.
   // The decision's item says its own words alone: what was said on the way to it is an item of its own while he has it to read.
   const alone = <B extends CardBoxes<OrgThreadMessage>>(b: B): B => (b.decision?.more ? { ...b, decision: { ...b.decision, more: undefined } } : b);
-  const boxes = facts.once ? withOlderWords(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(alone(withQuestionAtHome(withDecidedQuestions(decisionApart(oneAnswerOnce(withMoreAnswers(each, kept), t)), t), t)), whole), t, conversationsOf(t))), t), t) : each;
+  const boxes = facts.once ? withAnsweredAt(withOlderWords(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(alone(withQuestionAtHome(withDecidedQuestions(decisionApart(oneAnswerOnce(withMoreAnswers(each, kept), t)), t), t)), whole), t, conversationsOf(t))), t), t), t) : each;
   const conv = facts.status ? conversationsOf(t) : null, owed = unansweredIn(t);
   const waits = new Set((t as { status5?: { unanswered?: string[] } }).status5?.unanswered), besideNone = (b: CardBox<OrgThreadMessage>): boolean => !!b.more?.some((r) => r.none) && b.messages.some((m) => waits.has(m.id));
   const of = (b: CardBox<OrgThreadMessage>, earlier: boolean): Conversation => {

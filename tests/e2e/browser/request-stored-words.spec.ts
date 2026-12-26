@@ -7,7 +7,8 @@
  *  3. One more paragraph than the decision has, in the old place, is said once, with the decision.
  *  4. The first post of a thread and the question it came with are one box.
  *  5. An answer no reply holds yet is drawn, beside the older one that is a reply.
- *  6. A reply he has not read stands under its own message with its key, though the first post said the very same words long before.
+ *  6. As 2, of two messages with no title, so no number: the other names his own message that has the answer, never "Acknowledged" over nothing.
+ *  7. A reply he has not read stands under its own message with its key, though the first post said the very same words long before.
  *
  * Made-up threads only. Stills: LOOK_SHOTS.
  */
@@ -22,11 +23,11 @@ import { TIME_FLAGS, TIME_SERVER_ON, at, items } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const FLAGS = [...TIME_FLAGS, 'threads_request_response', 'threads_conversation_status', 'threads_time_view']
-const MOVED = 'th-0f8000000001', BOTH = 'th-0f8000000002', ASKED = 'th-0f8000000003', OPENED = 'th-0f8000000004', NEWER = 'th-0f8000000005', AGAIN = 'th-0f8000000007'
+const MOVED = 'th-0f8000000001', BOTH = 'th-0f8000000002', ASKED = 'th-0f8000000003', OPENED = 'th-0f8000000004', NEWER = 'th-0f8000000005', NAMELESS = 'th-0f8000000006', AGAIN = 'th-0f8000000007'
 const TRAYS = 'Six trays fit on the south shelf, and the north shelf takes four more.', HOSE = 'The hose by the shed has a new washer, and both taps are dry.'
 const NEWS = 'I measured both shelves this morning, and the south one is a hand wider than we thought.', WHY = 'The south shelf warms first. The north one stays cool until June.'
 const SEEDS = 'The seeds came on Monday, and all of them are dry.', LATER = 'Two of the packets were wet after all, so I ordered them again.'
-const ROOF = 'The roof holds, no water came in.'
+const PATH = 'The path is dry again, and the gate shuts.', ROOF = 'The roof holds, no water came in.'
 const POST = 'The shelves are up, and the first trays can go in this week.'
 let look: Look | undefined, release: RestoreServerFlags | undefined
 
@@ -56,6 +57,10 @@ function threads(now: number): object[] {
     thread(OPENED, 'The new shelves', 8, { ...needs(ago(8), 'ask-shelf-two'), opener: { id: id('rp'), from: 'node', text: POST, at: ago(8), req: 6, round: 'A', replies: [said('A1', ago(8), POST, { kind: 'update', from: 'opener' }), ask(ago(8), 'ask-shelf-two')] } }),
     thread(NEWER, 'The seeds', 15, { messages: [
       his(7, 90, 'Did the seeds come?', { answer: { text: LATER, at: ago(15), part: true }, replies: [said('A1', ago(70), SEEDS)] }),
+    ] }),
+    thread(NAMELESS, 'The path', 14, { messages: [
+      { ...his(8, 90, 'is the path dry', { answer: { text: PATH, at: ago(14), part: true }, replies: [said('A1', ago(14), PATH)] }), asks: undefined },
+      { ...his(9, 60, 'and the gate', { answer: { text: PATH, at: ago(14, 1), part: true }, replies: [said('A1', ago(14, 1), PATH)] }), asks: undefined },
     ] }),
     thread(AGAIN, 'The shed roof', 12, { opener: { id: id('rp'), from: 'node', text: ROOF, at: ago(190), req: 10, round: 'A', replies: [said('A1', ago(190), ROOF, { kind: 'update', from: 'opener', acted: { how: 'ack', at: ago(180) } })] }, messages: [
       his(11, 90, 'Does the roof hold?', { answer: { text: 'I look after the rain.', at: ago(80), part: true }, replies: [said('A1', ago(80), 'I look after the rain.', { acted: { how: 'ack', at: ago(70) } }), said('A2', ago(12), ROOF)] }),
@@ -89,7 +94,7 @@ for (const width of [1568, 390]) for (const view of ['list', 'time']) test(`${wi
   await saysOnce(NEWER, SEEDS)
   await saysOnce(NEWER, LATER)
 
-  await show(AGAIN, '6-same-words')
+  await show(AGAIN, '7-same-words')
   const roof = drawn(page, AGAIN, view).locator('[data-request]').filter({ hasText: 'Does the roof hold?' })
   await expect(roof.getByTestId('org-request-response').filter({ hasText: ROOF }).getByRole('button', { name: 'Acknowledge', exact: true })).toBeVisible()
 
@@ -120,6 +125,13 @@ for (const width of [1568, 390]) for (const view of ['list', 'time']) test(`${wi
   await expect(other).toContainText('Answered with Request 2')
   await expect(other).toContainText('On it.')
   await show(BOTH, '2-two-questions-open')
+  // With no title on either, the one without the answer says which message of his has it.
+  await show(NAMELESS, '6-no-number')
+  await saysOnce(NAMELESS, PATH)
+  const first = view === 'time' ? drawn(page, NAMELESS, view).filter({ hasText: 'is the path dry' }) : under(NAMELESS, 'is the path dry')
+  await first.getByRole('button', { name: /is the path dry/ }).first().click()
+  await expect(first).toContainText('Answered with your message \u201cand the gate\u201d')
+  await show(NAMELESS, '6-no-number-open')
   // One press reads both of the stored replies.
   await under(BOTH, 'Do the taps still drip?').getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }).first().click()
   await expect.poll(async () => {
