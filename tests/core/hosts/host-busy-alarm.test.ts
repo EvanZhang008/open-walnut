@@ -124,7 +124,8 @@ describe('host.busy: refused calls counted', () => {
         expect(busy, `${f}: a busy refusal the guard cannot read: ${seg.slice(-120)}`).toBeTruthy()
         const data = busy![1] ?? ''
         // Its data inline (`{ cap: 'task', ... }`), or a variable built with its cap first.
-        if (data.startsWith('{')) expect(data, `${f}: a busy refusal names no cap`).toMatch(/\bcap:\s*'[a-z-]+'/)
+        // `got.full` is the cap the line gave up on (place-line.ts), typed as one of the caller's cap names.
+        if (data.startsWith('{')) expect(data, `${f}: a busy refusal names no cap`).toMatch(/\bcap:\s*('[a-z-]+'|got\.full\b)/)
         else expect(text, `${f}: a busy refusal names no cap (${data || 'no data'})`).toMatch(new RegExp(`const ${data || '\\$none'}: Record<string, unknown> = \\{ cap: `))
       }
       // The host's own busy, mapped to 429: named host-side where it is mapped.
