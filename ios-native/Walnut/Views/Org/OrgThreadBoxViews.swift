@@ -292,6 +292,11 @@ struct OrgThreadBoxStack: View {
         .buttonStyle(.plain)
         .accessibilityHint(open ? "Folds these messages" : "Shows these messages")
         .accessibilityIdentifier("org.thread.boxes.earlier")
+        // Where these messages are while they are folded (`OrgListPlace`).
+        .onGeometryChange(for: OrgCardWindow.Line.self) { .init(keys: keys, frame: $0.frame(in: .named(OrgThreadFeedHold.space))) } action: {
+            cardWindow?.laidOut(line: keys[0], card: windowKey, $0)
+        }
+        .onDisappear { cardWindow?.laidOut(line: keys[0], card: windowKey, nil) }
         .background {
             if let below, !open {
                 ForEach(run) { b in OrgDraftWatch(keys: [below.draftKey(b)]) { if $0 { his.set(keys, open: true) } } }

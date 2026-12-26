@@ -333,21 +333,35 @@ final class OrgCardWindow {
         seen.map { seen in
             OrgListPlace.of(slots.compactMap { key, s in
                 guard let f = s.frame, s.card.flatMap({ slots[$0]?.blank }) == nil else { return nil }
-                return .init(key: key, thread: s.thread, card: s.card == nil, frame: f)
+                return .init(key: key, thread: s.thread, card: s.card, frame: f)
             }, seen: seen)
         }
     }
-    /// Moves the list to `place`. False: it stands there; nil: nothing of it is laid out yet.
-    func move(to place: OrgListPlace) -> Bool? {
-        guard let s = scroll, s.window != nil, let y = place.y({ key in
-            guard let slot = slots[key], slot.view != nil, slot.card.flatMap({ slots[$0]?.blank }) == nil else { return nil }
-            return slot.frame
-        }) else { return nil }
+    /// Conversations folded in one line: which, and where that line is.
+    struct Line: Equatable { let keys: [String]; let frame: CGRect }
+    private var lines: [String: Line] = [:]
+    /// The line `id` of card `card` was laid out (nil: it is gone).
+    func laidOut(line id: String, card: String, _ line: Line?) { lines["\(card)\n\(id)"] = line }
+
+    /// Where `row` of a kept place is now.
+    func find(_ row: OrgListPlace.Row) -> OrgListPlace.Found {
+        if let card = row.card {
+            guard let c = slots[card], c.view != nil else { return .gone }
+            // Built, but not laid out yet, its conversations have no place either.
+            if c.blank != nil || c.guess || c.frame == nil { return c.frame.map { .inside($0) } ?? .gone }
+        }
+        if let s = slots[row.key], s.view != nil, let f = s.frame, f.height > 0 { return .at(f) }
+        let folded = lines.first { $0.key.hasPrefix("\(row.card ?? "")\n") && $0.value.keys.contains { "\(row.card ?? "")\n\($0)" == row.key } }
+        return folded.map { .at($0.value.frame) } ?? .gone
+    }
+    /// Moves the list to `place`. True: it stood there already.
+    func move(to place: OrgListPlace) -> Bool {
+        guard let s = scroll, s.window != nil, let to = place.y(find) else { return false }
         let inset = s.adjustedContentInset
-        let to = max(-inset.top, min(y - inset.top, s.contentSize.height + inset.bottom - s.bounds.height))
-        guard abs(to - s.contentOffset.y) > 0.5 else { return false }
-        s.contentOffset.y = to
-        return true
+        let y = max(-inset.top, min(to.y - inset.top, s.contentSize.height + inset.bottom - s.bounds.height))
+        guard abs(y - s.contentOffset.y) > 0.5 else { return to.there }
+        s.contentOffset.y = y
+        return false
     }
 
     /// The card of thread `id` was brought to him: built from now on, as one he touched.

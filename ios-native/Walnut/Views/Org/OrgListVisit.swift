@@ -63,28 +63,36 @@ final class OrgListVisit {
     }
 
     /// The list made anew goes back to `place`, and holds it while its cards take their heights; `shown` once
-    /// it stands there. His own scroll cancels it.
+    /// it stands there, and always when this ends: his own scroll, a push or a send takes over by cancelling it.
     func comeBack(to place: OrgListPlace, _ window: OrgCardWindow, _ feed: OrgThreadFeedHold, shown: () -> Void) async {
         returning = true
-        defer { returning = false }
+        defer { returning = false; shown() }
         let start = Date()
         var still = 0
         while !place.rows.isEmpty, !Task.isCancelled, still < 10, Date().timeIntervalSince(start) < 2 {
             feed.pageScrolls(0.15)
-            still = window.move(to: place) == false && !window.showsHole ? still + 1 : 0
+            still = window.move(to: place) && !window.showsHole ? still + 1 : 0
             if still >= 2 || Date().timeIntervalSince(start) > 0.7 { shown() }
             try? await Task.sleep(for: .milliseconds(30))
         }
-        if !Task.isCancelled { shown() }
     }
 }
 
 /// Where he left a list: the messages and cards by how well each says it, each with how far under the top
 /// of what he saw it stood. The first still there holds him: what was above may be one line by then.
 struct OrgListPlace: Equatable {
-    struct Row: Equatable { let key: String; let thread: String; let top: CGFloat }
+    /// `card`: the card it is a message of; nil for a card.
+    struct Row: Equatable { let key: String; let thread: String; var card: String? = nil; let top: CGFloat }
+    /// Where a row is in the list made anew.
+    enum Found: Equatable {
+        /// Laid out: itself, or the line it is folded in.
+        case at(CGRect)
+        /// Its card is an empty space at `CGRect` still: it is built once he is there.
+        case inside(CGRect)
+        case gone
+    }
     /// A card or a message as laid out, in the content's space.
-    struct Laid { let key: String; let thread: String; let card: Bool; let frame: CGRect }
+    struct Laid { let key: String; let thread: String; var card: String? = nil; let frame: CGRect }
     /// Empty: he was at the list's very top.
     let rows: [Row]
 
@@ -94,28 +102,34 @@ struct OrgListPlace: Equatable {
     static func of(_ laid: [Laid], seen: ClosedRange<CGFloat>) -> OrgListPlace {
         let top = seen.lowerBound
         guard top > 1 else { return .init(rows: []) }
-        let all = laid.filter { $0.frame.height > 0 }.sorted { ($0.frame.minY, $0.card ? 0 : 1) < ($1.frame.minY, $1.card ? 0 : 1) }
+        let all = laid.filter { $0.frame.height > 0 }.sorted { ($0.frame.minY, $0.card == nil ? 0 : 1) < ($1.frame.minY, $1.card == nil ? 0 : 1) }
         // Those that start in sight, then the one the top edge cuts: it may come back shorter.
         let started = all.filter { $0.frame.minY >= top - 1 && $0.frame.minY < seen.upperBound - line }
         let cut = all.filter { $0.frame.minY < top - 1 && $0.frame.maxY > top + 1 }
         let below = all.filter { $0.frame.minY >= seen.upperBound - line }.prefix(6)
         let above = all.filter { $0.frame.maxY <= top + 1 }.suffix(6).reversed()
         var rows: [Row] = []
-        func add(_ list: some Sequence<Laid>, _ at: (Laid) -> CGFloat) { for l in list { rows.append(Row(key: l.key, thread: l.thread, top: at(l))) } }
+        func add(_ list: some Sequence<Laid>, _ at: (Laid) -> CGFloat) { for l in list { rows.append(Row(key: l.key, thread: l.thread, card: l.card, top: at(l))) } }
         add(started) { $0.frame.minY - top }
-        add(cut.filter { !$0.card }) { $0.frame.minY - top }
+        add(cut.filter { $0.card != nil }) { $0.frame.minY - top }
         // Out of his sight: under the top edge, a line's room over it.
         add(below) { _ in line }
-        add(cut.filter(\.card)) { _ in 0 }
+        add(cut.filter { $0.card == nil }) { _ in 0 }
         add(above) { _ in line }
         return .init(rows: rows)
     }
 
-    /// The content that stands at the top of what he sees, for him to be where he was; nil: nothing of it is there.
-    func y(_ frame: (String) -> CGRect?) -> CGFloat? {
+    /// The content that stands at the top of what he sees, for him to be where he was; nil: nothing of it is
+    /// there. Not `there` yet: the card his message is in, to be built first. Only one that is gone gives way
+    /// to the next.
+    func y(_ find: (Row) -> Found) -> (y: CGFloat, there: Bool)? {
         for r in rows {
+            switch find(r) {
             // One he was deep in and that is shorter now: its end stays in sight.
-            if let f = frame(r.key), f.height > 0 { return f.minY - max(r.top, min(0, Self.line - f.height)) }
+            case .at(let f): return (f.minY - max(r.top, min(0, Self.line - f.height)), true)
+            case .inside(let card): return (card.minY, false)
+            case .gone: continue
+            }
         }
         return nil
     }

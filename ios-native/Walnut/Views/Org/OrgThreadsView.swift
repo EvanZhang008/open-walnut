@@ -458,6 +458,7 @@ struct OrgThreadsView: View {
         }
         .onChange(of: topAt) { _, at in
             guard at != nil else { return }
+            endLanding()
             guard foldsOn else {
                 feed.pageScrolls(); withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(Self.topAnchor, anchor: .top) }
                 return
@@ -807,6 +808,7 @@ struct OrgThreadsView: View {
 
     /// His tap on the top dot: to the card it names, its fold opened first when he folded it.
     private func goToTopDot(_ id: String, proxy: ScrollViewProxy) {
+        endLanding()
         // The card may be past the first draw's reach: every card draws before the jump.
         firstDraw.drawWhole()
         feed.seen(id)
@@ -926,11 +928,13 @@ struct OrgThreadsView: View {
             return
         case .unchecked:
             // Not marked revealed: a pull that reads the list again asks for it again.
+            endLanding()
             missingShown = false
             uncheckedShown = true
             scrollToNotice(proxy)
             AccessibilityNotification.Announcement(OrgThreadRevealModel.uncheckedText).post()
         case .missing:
+            endLanding()
             revealedAt.wrappedValue = focus.at
             testMark = nil
             missingShown = true
