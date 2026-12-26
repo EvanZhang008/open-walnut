@@ -156,19 +156,21 @@ function keptWordsStay(file: ThreadsFile, intoId: string, fromId: string, kept: 
     const o = x.mergeKept.from.opener as FirstPost | undefined;
     return [...(o?.text ? filedOf(o).flatMap((r) => r.id ?? []) : []), ...(x.mergeKept.note?.replies ?? [])];
   }));
+  // Its summary may be filed on no request of its own yet: then the thread's field is the one.
+  const field: Reply = { from: 'summary', at: kept?.from.replyAt, text: kept?.from.reply };
+  // Filed in the very millisecond of the merge, its own last words were there already (two requests sent together): what a merge files of a summary is `carried`.
+  const itsLast = (r: Reply & { filedAt?: string; carried?: unknown }): boolean => r.filedAt === mergedAt && !r.carried && sameThreadWord(r, field);
   // Its summary is part of the kept thread's by the merge, and a write since may have filed that part there: its words, under the kept thread's time.
   const said = new Set(paragraphs(kept?.from.reply));
-  const filedSince = (r: Reply & { filedAt?: string }): boolean => !!r.text && r.from === 'summary' && !!mergedAt && (r.filedAt ?? '') >= mergedAt && !others.has(r.id ?? '') && paragraphs(r.text).every((p) => said.has(p));
+  const filedSince = (r: Reply & { filedAt?: string }): boolean => !!r.text && r.from === 'summary' && !!mergedAt && (r.filedAt ?? '') >= mergedAt && !others.has(r.id ?? '') && !itsLast(r) && paragraphs(r.text).every((p) => said.has(p));
   // The kept thread's summary as it reads now, written into a message the merge had filed, and none of what the merged one said: it stays with that summary.
   const says = (of: unknown, r: Reply): boolean => !!of && saysSummary(of as Status5Thread, r.text!);
   const itsNow = (r: Reply): boolean => r.from === 'summary' && !!r.text && says(t, r) && !says(kept?.from, r);
-  const stays = (r: Reply & { filedAt?: string }): boolean => !!r.id && !filedSince(r) && !mine.some((f) => isFiled(r, f)) && (others.has(r.id) || ((r.from === 'summary' || r.from === 'ask') && !!mergedAt && (r.filedAt ?? '') >= mergedAt) || itsNow(r));
+  const stays = (r: Reply & { filedAt?: string }): boolean => !!r.id && !filedSince(r) && !itsLast(r) && !mine.some((f) => isFiled(r, f)) && (others.has(r.id) || ((r.from === 'summary' || r.from === 'ask') && !!mergedAt && (r.filedAt ?? '') >= mergedAt) || itsNow(r));
   const repliesAt = (m: ThreadMessage): Reply[] => (m as unknown as WithReplies).replies ?? [];
   const isGoing = (m: ThreadMessage): boolean => m.mergedFrom === fromId;
   // The merged thread's own summary, filed again on the kept one (its summary holds it): once, on the thread it is of, with his act.
   const its = [...t.messages.filter(isGoing).flatMap(repliesAt).filter((r) => !stays(r) && !filedSince(r)), ...((post as WithReplies | undefined)?.replies ?? [])];
-  // Its summary may be filed on no request of its own yet: then the thread's field is the one.
-  const field: Reply = { from: 'summary', at: kept?.from.replyAt, text: kept?.from.reply };
   if (!its.some((x) => sameThreadWord(x, field))) its.push(field);
   const ownOf = (r: Reply, going: boolean): Reply | undefined => (!r.id || others.has(r.id) ? undefined : (going ? undefined : its.find((x) => x.id !== r.id && sameThreadWord(x, r))) ?? (its.includes(field) && filedSince(r) ? field : undefined));
   const twice = new Map(t.messages.flatMap((m) => repliesAt(m).flatMap((r) => { const own = ownOf(r, isGoing(m)); return own ? [[r, own] as const] : []; })));

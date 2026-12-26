@@ -278,6 +278,41 @@ describe('Undos in another order than the changes', () => {
     expect(await Promise.all([X, K, Y].map(async (id) => held(await stored(beds, id))))).toEqual(was)
   }, 60_000)
 
+  // The clock stands still but where a case moves it, so each case is the same on every run.
+  describe('at fixed times', () => {
+    const START = Date.now() + 3_600_000
+    let k = 0
+    beforeAll(async () => { await popUp(true); vi.useFakeTimers({ toFake: ['Date'], now: START }) })
+    afterAll(() => { vi.useRealTimers() })
+    const garden = async () => {
+      k += 1
+      vi.setSystemTime(START + k * 60_000)
+      const beds = await node(`Beds times ${k}`), at = Date.now()
+      const [X, K, Y] = [1, 2, 3].map((i) => `th-d0${String(k).padStart(2, '0')}0${i}`) as [string, string, string]
+      await writeThreads(beds, [two(X, 'Hoses'), two(K, 'Taps'), two(Y, 'Water')])
+      await numbered(beds, [K, Y, X])
+      // A live server reads the clock again before it files a reply: 1 ms after the time of the words it says.
+      const later = (r: { from?: string; filedAt?: string }) => (r.from === 'summary' ? { ...r, filedAt: new Date(at + 1).toISOString() } : r)
+      await writeThreads(beds, (await readThreads(beds.id)).threads.map((t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, replies: (m as { replies?: object[] }).replies?.map(later) })) }) as unknown as OrgThread))
+      const all = () => Promise.all([X, K, Y].map(async (id) => held(await stored(beds, id))))
+      return { beds, X, K, Y, all, was: await all(), go: (ms: number) => { vi.setSystemTime(at + ms) } }
+    }
+    for (const gap of [-1, 0, 1]) it(`a message moved out, its thread merged ${gap} ms after: both Undos give back every message, and no copy`, async () => {
+      const g = await garden()
+      g.go(5_000); await split(g.beds, g.X, `tm-${g.X.slice(3)}02`, g.K)
+      g.go(5_000 + gap); await merge(g.beds, g.X, g.Y)
+      g.go(9_000); await press(g.beds, g.K, 'take', g.X)
+      await press(g.beds, g.Y, 'merge', g.X)
+      expect(await g.all()).toEqual(g.was)
+    }, 60_000)
+    for (const gap of [0, 1]) it(`a thread merged ${gap} ms after its own last reply was filed takes that reply home`, async () => {
+      const g = await garden()
+      g.go(1 + gap); await merge(g.beds, g.X, g.Y)
+      g.go(9_000); await press(g.beds, g.Y, 'merge', g.X)
+      expect(await g.all()).toEqual(g.was)
+    }, 60_000)
+  })
+
   it('two merges with words left open, the older undone first: the kept thread reads as before both', async () => {
     const beds = await node('Beds order notes')
     const [A, B, K] = ['th-f40001', 'th-f40002', 'th-f40003']
