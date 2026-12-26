@@ -389,37 +389,6 @@ it('the times of a line of messages say a day they share once', () => {
   expect(spanOf('9:05 AM', '9:05 AM')).toBe('9:05 AM')
 })
 
-it('a question asked later in one Request says No reply yet until it is answered, whatever is answered in another Request', async () => {
-  const say = (n: string, minAgo: number, text: string, acted?: object) => ({ ...reply(n, minAgo, text, acted), kind: 'answer', from: 'answer' })
-  const his = (n: number, minAgo: number, text: string, more: object) => ({ id: `tm-0a1b2c3d4f${String(n).padStart(2, '0')}`, at: at(minAgo), text, via: 'chat', by: 'human', req: n, round: 'A', ...more })
-  // The three ways the store has of an answer: a reply alone, on the message too, and as the thread's summary, which is what a thread_update writes: the card then has one box over both his questions.
-  const filed = (r: object, slot: boolean) => { const { text, at: when, acted } = r as { text: string; at: string; acted?: { at: string } }; return { replies: [r], ...(slot ? { answer: { text, at: when }, ...(acted ? { readAt: acted.at } : {}) } : {}) } }
-  const [alarm, roses] = ['tm-0a1b2c3d4f01', 'tm-0a1b2c3d4f02']
-  const thread = (last: object | undefined, over: object = {}, slot = false) => {
-    const t = { id: 'th-0a1b2c3d4f66', title: 'The old alarm', titled: true, state: last ? 'answered' : 'working', createdAt: at(110), updatedAt: at(2), messages: [
-      his(1, 100, 'Can the old alarm go off?', { asks: 'Can the old alarm go off?', ...filed(say('1', 90, 'Not yet, wait for one more night.', ACK(60)), slot) }),
-      his(2, 80, 'Did the roses freeze?', { asks: 'Did the roses freeze?', ...filed(say('2', 70, 'No, they are fine.', ACK(60)), slot) }),
-      his(3, 40, 'and who hears the bell', { sameAs: alarm }),
-      his(4, 30, 'and the tulips', { sameAs: roses, ...(last ? filed(last, slot && (last as { from?: string }).from !== 'summary') : {}) }),
-    ], ...over }
-    return { ...t, status5: status5Of(t as never, NOW) } as never as { id: string }
-  }
-  const alarmSays = () => host.querySelector(`[data-request="${alarm}"]`)!.textContent!
-  await draw(thread(undefined))
-  expect(alarmSays()).toContain('No reply yet')
-  for (const way of ['reply', 'slot', 'summary'] as const) for (const acted of [undefined, ACK(1)]) {
-    const last = { ...say('4', 5, 'The tulips are fine too.', acted), ...(way === 'summary' ? { from: 'summary' } : {}) }
-    const t = thread(last, way === 'summary' ? { reply: last.text, replyAt: last.at, latest: 'The tulips are fine' } : {}, way !== 'reply')
-    expect((t as never as { status5: { unanswered?: string[] } }).status5.unanswered).toEqual(['tm-0a1b2c3d4f03'])
-    await draw(t)
-    expect(alarmSays(), `${way}, ${acted ? 'the other answer read' : 'the other answer to read'}`).toContain('No reply yet')
-  }
-  // Answered in its own Request, by the words under the message after it: it waits no more.
-  const own = thread(say('4', 5, 'The tulips are fine too.', ACK(1))) as never as { messages: object[] }
-  await draw({ ...own, status5: status5Of({ ...own, messages: [...own.messages, his(5, 4, 'the bell I mean', { sameAs: alarm, replies: [say('5', 3, 'Your neighbour hears it.')] })] } as never, NOW), messages: [...own.messages, his(5, 4, 'the bell I mean', { sameAs: alarm, replies: [say('5', 3, 'Your neighbour hears it.')] })] } as never)
-  expect(alarmSays()).not.toContain('No reply yet')
-})
-
 it('what he chose is said by the line it folds to, among messages he only acknowledged and among other Requests', async () => {
   const word = (w: string, chose = false) => ({ word: w, ...(chose ? { chose } : {}) })
   expect(runName([word('Acknowledged'), word('Replied (Chose On Monday)', true)])).toBe('Replied (Chose On Monday), Acknowledged \u00b7 1')
@@ -485,7 +454,9 @@ describe('a question he is asked, and his questions nobody answered, are on the 
       his(3, 40, 'and who hears the bell', { sameAs: FERNS }),
       ...(said ? [thanks(8, 3, 35)] : []),
       his(4, 30, 'and the tulips', { sameAs: ROSES, replies: [last], ...(way === 'slot' ? { answer: { text: last.text, at: last.at } } : {}) }),
-    ], way === 'summary' ? { reply: last.text, replyAt: last.at, latest: 'x' } : {}))
+      // Still at work: the server lists his question (thread-status5.ts coveredIn).
+    ], { state: 'working', ...(way === 'summary' ? { reply: last.text, replyAt: last.at, latest: 'x' } : {}) }))
+    expect((t as unknown as { status5: { unanswered?: string[] } }).status5.unanswered).toEqual(['tm-0a1b2c3d4f03'])
     expect(byConversation([t as never], new Set(), NOW, FACTS).filter((c) => c.b?.messages.some((m) => m.id === 'tm-0a1b2c3d4f03')).map((c) => c.read)).toEqual([false])
   })
 })

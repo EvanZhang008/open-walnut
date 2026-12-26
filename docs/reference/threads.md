@@ -421,8 +421,7 @@ yet. "Every experiment on" turns it on.
   word, never a message's (2026-12-25). It leaves that list without an
   answer of its own (`coveredIn`, in `boxes`, which the web asks too) when he acted on the newest words under it, or when an
   answer elsewhere covers it: a reply naming its number (`for`), or, once the node handed the thread back or asks him there, the
-  first full answer after it to a message he sent no earlier (with `threads_request_response`, only one in the same Request:
-  `request-groups.ts`, the grouping the page draws). One covered by an answer says what that answer says,
+  first full answer after it to a message he sent no earlier. One covered by an answer says what that answer says,
   so an unread answer never makes it Acknowledged. The list, the group, the word and the keys go by this one rule: an open
   thread is listed for him (`shownToHim`) and grouped (`thread-groups.ts` statusGroupWhy) by its status, and a box of a Request has a key
   exactly while a reply it says is not acted on (`request-unread-in-view.ts`); a read mark counts only for words no reply records.
