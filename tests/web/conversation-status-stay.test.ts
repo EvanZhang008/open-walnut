@@ -297,6 +297,23 @@ describe('one door to a thread\'s conversations', () => {
     expect(await room('acknowledged')).toBe(after)
   })
 
+  it('a word that came during a stay keeps its room too: put aside, then answered, the time beside it stands (2026-12-26, 81 px)', async () => {
+    const list = listStore(), t = thread([])
+    const says = async (s: Parameters<typeof ConversationWordKept>[0]['s']) => {
+      await act(async () => { root!.render(h(AckStaysStoreContext.Provider, { value: list.store }, h(ConversationWordKept, { id: t.id, s, now: T0 }))) })
+      const el = doc.querySelector('.org-conversation-status')!
+      return el.querySelector('.org-thread-state-stay')?.getAttribute('data-was') ?? el.textContent!
+    }
+    const asks = await says({ status: 'decide' })
+    await act(async () => { list.set(stayChose(NO_STAYS, t, T0, 'Replied', true)) })
+    const aside = await says({ status: 'wait', until: iso(10) } as never)
+    expect(aside.length).toBeGreaterThan(asks.length)
+    expect(await says({ status: 'decide' }), 'the server took the end of his Snooze away').toBe(aside)
+    expect(await says(null)).toBe(aside)
+    await act(async () => { list.set(NO_STAYS) })
+    expect(await says({ status: 'decide' }), 'the stay over: its own').toBe(asks)
+  })
+
   it('every card that decides its Description row holds it for his stay (useStayHeld on the same line)', () => {
     const web = path.resolve(__dirname, '../../web/src')
     const bare: string[] = []
