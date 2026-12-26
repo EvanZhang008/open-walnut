@@ -1688,7 +1688,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     // Local sessions keep one too (2026-11-11): after a restart the parse cache is empty and a
     // local first paint read and parsed its transcript on this event loop. ACP journals fold
     // their own bounded P1 below, so a local one keeps none.
-    const viewRead = record && source !== 'streams'
+    let viewRead = record && source !== 'streams'
       && (record.host || engineCaps(record.engine).historySource !== 'acp-journal')
       ? (await import('../../core/history-view-snapshot.js')).beginHistoryViewRead(sessionId) : undefined
 
@@ -2055,8 +2055,9 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     const finishedAgentIdSet = new Set<string>()
     let fromRemote: { L: typeof import('../../core/history-remote/loading.js'); remote: boolean } | null = null
     let copyHeld = false
-    /** The mark of the ask made ahead for the page's question, given with a held answer. */
+    /** With a held answer: the mark of the ask made ahead for the page's question, and its host's name. */
     let heldAsk: string | undefined
+    let heldFrom: Promise<string> | undefined
     // The copy `copyHeld` found (history-copy-first.ts): what a cut read answers, and nothing else.
     let shownCopy: SessionHistoryMessage[] | undefined
     // The arguments of the read below; the copy shown first is the kept answer of the same.
@@ -2078,7 +2079,10 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
           const read = () => readOpenHistory(sessionId, record, { tailed: !!coldRead, turns: req.query.since === undefined ? turnCount : 0 })
           // The page's question after a held answer (`fromHost`): its host says it, whatever this side heard moments
           // ago, by the ask made as that answer was given (`ahead`, its mark) or by one of its own.
-          if (req.query.since !== undefined && req.query.fromHost === '1') return answerQuestion(req.query.ahead, sessionId, record?.host, read)
+          if (req.query.since !== undefined && req.query.fromHost === '1') {
+            // A joined ask read the chat when it was made: a view read since by another window stays the newer one.
+            return answerQuestion(req.query.ahead, sessionId, record?.host, read, (at) => { if (viewRead) viewRead = { ...viewRead, at } })
+          }
           if (!steps || !record?.host || !isRemoteHost(record.host)) return read()
           // Background reads of this host wait while its open runs, and a moment after (host-open-hold.ts).
           const release = holdHostForOpen(record.host)
@@ -2127,6 +2131,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         : await boundHostRead(record?.host, readHistory, ceiling())
       // Answered from what this side holds: its host is asked now what the page asks it next (history-held-question.ts).
       if (record?.host && steps?.fromHeld() && !res.destroyed) {
+        heldFrom = hostDisplayNameFor(record.host)
         const { mark, ended } = askAhead(sessionId, record.host, Date.now() + requestReadWait(Date.now()).answerByMs, () => readOpenHistory(sessionId, record, { tailed: !!coldRead, turns: 0 }))
         steps.askedAhead(ended)
         heldAsk = mark
@@ -2600,7 +2605,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         forkBoundaryIndex: adjustedForkBoundary, earlierInSource, initialUserText, finishedAgentIds,
       }, viewRead)
     }
-    const heldFrom = record?.host && steps?.fromHeld() ? await hostDisplayNameFor(record.host) : undefined
+    const heldName = await heldFrom
     steps?.mark('shaped')
     res.json({
       // Full payloads carry the flag too — a client that first loads mid-flight must
@@ -2617,7 +2622,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // windowed cache and does the real read).
       ...(historyWindowed ? { windowed: true } : {}),
       // Answered with no ask of its host: the page asks for what is new at once, and names the host while that takes long.
-      ...(heldFrom !== undefined ? { held: true, heldFrom, heldAsk } : {}),
+      ...(heldName !== undefined ? { held: true, heldFrom: heldName, heldAsk } : {}),
       ...(forkedFromSessionId ? { forkedFromSessionId } : {}),
       ...(adjustedForkBoundary != null ? { forkBoundaryIndex: adjustedForkBoundary } : {}),
       ...(earlierInSource !== undefined ? { earlierInSource } : {}),

@@ -645,8 +645,11 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
         });
       }
     };
-    /** A delta that brought nothing: what is held stays, under the loading line or the stale banner. */
-    const deltaFailed = (e: Error) => {
+    /**
+     * A delta that brought nothing: what is held stays, under the loading line or the stale banner. `opening`:
+     * the question after a held page, whose rows are on the screen: one the network lost is no failed load either.
+     */
+    const deltaFailed = (e: Error, opening = false) => {
       heldPageRef.current?.asked('failed');
       // A 5xx or timed-out delta means the live read failed (daemon or SSH not
       // answering). Keep the timeline we hold and show the stale banner, whose
@@ -661,7 +664,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
         rebuildFull();
         return;
       }
-      if (timedOut || (typeof status === 'number' && status >= 500)) {
+      if (timedOut || (typeof status === 'number' ? status >= 500 : opening)) {
         setStale(timedOut ? 'history read timed out' : (e.message || 'live read failed'));
       } else setError(e.message);
     };
@@ -777,7 +780,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           log.info('session-open', 'held page was short', { sessionId, rows: now.messages.length, revised: now.revisedMessages?.length ?? 0, delta: !!now.delta });
         }
         takeDelta(keptOverUnread(now));
-      }).catch((e: Error) => { if (!cancelled) deltaFailed(e); });
+      }).catch((e: Error) => { if (!cancelled) deltaFailed(e, true); });
     };
     const dropRecorders = () => { for (const r of recorders) r.drop(); heldPageRef.current?.drop(); };
     stage('historyEffect');

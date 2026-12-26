@@ -49,7 +49,8 @@ function checksOwnStaleFirst(after: string): boolean {
   if (!m) return false
   const body = after.slice(m.index + m[0].length)
   const stale = body.search(new RegExp(`\\b${m[1]}\\.stale\\b`))
-  // Handed whole to the one function that lays a delta on the rows held, which checks it (below).
+  // Handed whole to the one function that lays a delta on the rows held: that it takes a stale one so is
+  // held by what it does (tests/web/held-page-ask.test.ts, 'a stale answer moves no cursor').
   if (stale === -1 && new RegExp(`\\btakeDelta\\(${m[1]}\\b`).test(body.split('.catch(')[0]!)) return true
   const merge = body.search(/planDeltaMerge\(|historyCacheSet\(|setHistoryCache\(/)
   return stale !== -1 && (merge === -1 || stale < merge)
@@ -66,14 +67,6 @@ describe('every history delta caller takes a stale delta', () => {
 
   it.each(sites.map((s) => [s.key, s.after]))('%s checks its own result\'s .stale before it merges', (_key, after) => {
     expect(checksOwnStaleFirst(after), 'check the result\'s `stale` before merging the delta: a stale delta has no rows and no cursor').toBe(true)
-  })
-
-  it('the function that lays a delta for its callers checks it first', () => {
-    const hook = fs.readFileSync(path.join(WEB, 'hooks/useSessionHistory.ts'), 'utf8')
-    const lays = /const takeDelta = \((result): SessionHistoryResult[^\n]*=> \{\n([\s\S]*?)\n {4}\};\n/.exec(hook)
-    expect(lays?.[2]).toMatch(/planDeltaMerge\(/)
-    expect(lays![2]).toMatch(/if \(result\.stale\) \{[^}]*return;\s*\}/)
-    expect(checksOwnStaleFirst(`x.then((result) => {${lays![2]}`)).toBe(true)
   })
 
   it('the check itself tells a caller that forgets from one that checks', () => {

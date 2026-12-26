@@ -34,6 +34,12 @@ vi.mock('../../../src/core/sessions/history-held-question.js', async (orig) => {
   const real = await orig<typeof import('../../../src/core/sessions/history-held-question.js')>()
   return { ...real, askAhead: ((sid, host, by, read) => askingAhead.run(true, () => real.askAhead(sid, host, by, read))) as typeof real.askAhead }
 })
+/** Each read of the host's name for a page, and how many asks ahead there were then. */
+const named = vi.hoisted(() => ({ asksThen: [] as number[], asks: () => 0 }))
+vi.mock('../../../src/core/hosts/host-display-name.js', async (orig) => {
+  const real = await orig<typeof import('../../../src/core/hosts/host-display-name.js')>()
+  return { ...real, hostDisplayNameFor: (host: string) => { named.asksThen.push(named.asks()); return real.hostDisplayNameFor(host) } }
+})
 /** A slow disk: the kept copies' load takes this long. */
 const disk = vi.hoisted(() => ({ ms: 0 }))
 vi.mock('../../../src/core/sessions/host-history-kept-disk.js', async (orig) => {
@@ -65,7 +71,7 @@ import { DISK_LOAD_MS, heldFromDisk, kept } from '../../../src/core/sessions/hos
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { ReadProgress, creditCurrentRead, currentReadAsk, runWithReadAsk, runWithReadProgress } from '../../../src/core/hosts/read-progress.js'
 import { resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js'
-import { _resetHistoryViewsForTesting, readHistoryViewMeta } from '../../../src/core/history-view-snapshot.js'
+import { _resetHistoryViewsForTesting, readHistoryView, readHistoryViewMeta } from '../../../src/core/history-view-snapshot.js'
 import { _resetProbeKeepsForTesting } from '../../../src/core/sessions/host-history-probe-keep.js'
 import { _setFreshAnswerMsForTesting, FRESH_ANSWER_MS, noteSessionHistoryRewound } from '../../../src/core/sessions/host-history-inflight.js'
 import { HELD_STANDS_MS, _resetHeldProofsForTesting, confirmHeldProof, gatherHeld, heldProofOf, isHeldResident, judgeHeld, runAsHeldOpen, setHeldProof } from '../../../src/core/sessions/history-held-proof.js'
@@ -561,6 +567,76 @@ describe('the page\'s question asked ahead, as the held page is handed over', ()
     for (let i = 0; i < 2; i++) expect((await get(here, OPEN, false)).body).not.toHaveProperty('heldAsk')
     expect(_asksAheadForTesting()).toBe(0)
     expect(ahead.asks()).toEqual([])
+  })
+
+  it('the mark of a chat that moved to another host since is of no use', async () => {
+    // Two hosts nothing was heard of: the host alone tells the marks apart.
+    const { mark } = askAhead('s-moved', 'first-box', Infinity, async () => 'there')
+    expect(await answerQuestion(mark, 's-moved', 'second-box', async () => 'own')).toBe('own')
+    expect(await answerQuestion(mark, 's-moved', 'first-box', async () => 'own')).toBe('there')
+  })
+
+  it('a first screen another window read since the ask stays: the answer given to the question is older', async () => {
+    const sid = await opened(await chat())
+    ahead.reset()
+    const shown = (await click(sid)).body
+    await until(() => ahead.asks()[0]?.answeredAt !== undefined, 'the ask ahead is answered')
+    await sleep(10)
+    await write(sid, 5)
+    const { heldOk: _none, ...older } = OPEN
+    expect((await get(sid, older, false)).texts).toContain(`answer 5 of ${sid}`)
+    const screen = async () => (await readHistoryView(sid))!.messages.at(-1)!.text
+    expect(await screen()).toBe(`answer 5 of ${sid}`)
+    expect((await question(sid, shown)).body).toMatchObject({ delta: true, messages: [] })
+    expect(await screen()).toBe(`answer 5 of ${sid}`)
+  })
+
+  it('nothing is asked for a page that left before its held answer', async () => {
+    const sid = await opened(await chat())
+    await restart()
+    await start(FETCH_LATER)
+    connect()
+    await until(() => (heldProofOf(sid)?.checkedAt ?? 0) > 0, 'the file is looked at')
+    ahead.reset()
+    disk.ms = 200
+    const server = app.listen(0, '127.0.0.1')
+    try {
+      await until(() => server.listening, 'the server listens')
+      const got = await lines(sid, async () => {
+        const left = new AbortController()
+        const asked = fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/sessions/${sid}/history?${new URLSearchParams(OPEN)}`, { signal: left.signal }).catch(() => 'left')
+        await sleep(80)
+        left.abort()
+        expect(await asked).toBe('left')
+        await sleep(400)
+      })
+      expect(got).toEqual([expect.objectContaining({ aborted: true })])
+      expect(ahead.asks()).toEqual([])
+      expect(_asksAheadForTesting()).toBe(0)
+    } finally { disk.ms = 0; server.close() }
+  })
+
+  it('the host\'s name is read beside the ask, not once the rows are ready', async () => {
+    const sid = await opened(await chat())
+    Object.assign(named, { asksThen: [], asks: _asksAheadForTesting })
+    try { expect((await click(sid)).body).toMatchObject({ held: true, heldFrom: HOST }) } finally { named.asks = () => 0 }
+    expect(named.asksThen).toEqual([0])
+  })
+
+  it('a question still waiting when the server stops: the open\'s line is written all the same', async () => {
+    const sid = await opened(await chat())
+    const release = ahead.holdAnswers()
+    const got = await lines(sid, async () => {
+      const shown = (await click(sid)).body
+      const asked = question(sid, shown)
+      await until(() => _asksAheadForTesting() === 0, 'the question took its ask')
+      await sleep(20)
+      await held.stop()
+      await sleep(0)
+      release()
+      await asked
+    })
+    expect(got).toEqual([expect.objectContaining({ held: 'used', question: 'stopped' })])
   })
 
   describe('what nobody comes for', () => {

@@ -36,8 +36,12 @@
  *   question    a held open: its host was asked ahead for the page's question of what is new
  *               (sessions/history-held-question.ts), and what became of that: `joined` the question was
  *               given it (questionWaitMs: what it still waited), `changed` or `failed` it asked the host
- *               itself, `unused` no question came for it in time (the page left, or asked too late). The
- *               line of such an open is written once that is known; its times are of the answer all the same
+ *               itself, `unused` no question came for it in time (the page left, or asked too late),
+ *               `stopped` the server stopped while the question waited for it. The line of such an open is
+ *               written once that is known, so its timestamp is that moment, not the open's: seconds later,
+ *               or as late as a host that does not answer lets a read run. Its fields are the answer's. A
+ *               `joined` with a questionWaitMs past the request's ceiling (polled-read-wait.ts) came after
+ *               the question was answered "still loading". A server that dies meanwhile writes no line
  *   host...     what the host said it spent reading and encoding; absent when it said nothing. The rest
  *               of askMs is the link, the host's wait before it read, and this side's check of a delta;
  *               only on a line with no `joins`: a read joined under way may have begun long before, and

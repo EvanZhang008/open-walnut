@@ -71,13 +71,15 @@ afterEach(async () => {
 let shown: unknown[] = []
 let draws = 0
 let stale: unknown = null
+let failed: unknown = null
 let says: Array<string | null> = []
 let rows: Array<Record<string, unknown>> = []
 function Chat({ sid, version = 0 }: { sid: string; version?: number }) {
-  const { messages, stale: now, loadingFrom } = useSessionHistory(sid, version, true)
+  const { messages, stale: now, error, loadingFrom } = useSessionHistory(sid, version, true)
   if (says.at(-1) !== loadingFrom) says.push(loadingFrom)
   rows = messages as never
   stale = now
+  failed = error
   shown = messages.map((m) => m.text)
   draws++
   return null
@@ -300,6 +302,48 @@ describe('an open answered from a held page', () => {
       expect(fake.line).toEqual(['held', 'failed', 'read same'])
       expect(fake.asks.at(-1)!.heldOk).toBeUndefined()
     }
+  })
+
+  it('the network lost its question: the rows stay with no error, and the chat is read again by itself', async () => {
+    ;(window as unknown as { __staleBannerGraceMs?: number }).__staleBannerGraceMs = 0
+    fake.news = [async () => { throw new TypeError('Failed to fetch') }]
+    fake.open.messages = [row('u-1'), row('a-1')]
+    await open()
+    expect(failed).toBe(null)
+    expect(stale).toBeTruthy()
+    expect(shown).toEqual(['u-1', 'a-1'])
+    fake.open.messages = [row('u-1'), row('a-1'), row('a-2')]
+    await wait(12_000)
+    expect(shown).toEqual(['u-1', 'a-1', 'a-2'])
+    expect([failed, stale]).toEqual([null, null])
+    expect(fake.line).toEqual(['held', 'failed', 'read changed'])
+  })
+
+  it('a turn that ends while its question is out: the turn is read once, none twice, and the loading line goes', async () => {
+    says = []
+    const both = { messages: [row('u-2'), row('a-2')], cursor: 4, delta: true }
+    fake.news = [after(3_000, both), after(300, both)]
+    await open()
+    await wait(500)
+    expect(says.at(-1)).toBe('the greenhouse')
+    await act(async () => { root.render(createElement(Chat, { sid: 's-1', version: 1 })) })
+    await wait(400)
+    expect(deltas().map((a) => [a.since, a.fromHost])).toEqual([[2, true], [2, undefined]])
+    expect(shown).toEqual(['u-1', 'a-1', 'u-2', 'a-2'])
+    expect(says.at(-1)).toBe(null)
+    await wait(5_000)
+    expect(shown).toEqual(['u-1', 'a-1', 'u-2', 'a-2'])
+    expect(says.at(-1)).toBe(null)
+    expect(deltas()).toHaveLength(2)
+  })
+
+  it('a stale answer moves no cursor: the turn after it is read from the same row', async () => {
+    fake.news = [() => ({ messages: [], delta: true, stale: true, staleReason: 'away' })]
+    await open()
+    expect(fake.line).toEqual(['held', 'failed'])
+    await act(async () => { root.render(createElement(Chat, { sid: 's-1', version: 1 })) })
+    await wait(100)
+    expect(deltas().map((a) => a.since)).toEqual([2, 2])
   })
 
   it('a chat left while its ask is out takes nothing from it', async () => {
