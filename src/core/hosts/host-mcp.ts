@@ -35,6 +35,8 @@ const CALL_MAX_MS = 10 * 60_000
 const LIST_MS = 15_000
 /** The longest a call waits for one of its caller's places. */
 const PLACE_WAIT_MS = 20_000
+/** A place taken before the dial outlasts it: well over the longest dial (host-exec.ts DIAL_MS). */
+const DIAL_ROOM_MS = 60_000
 
 /** In flight, by call: which task, whose places (placeOwner), until when (a call nobody reads again ends by its deadline). */
 const inFlight = new Map<string, { taskId: string; owner: string; until: number }>()
@@ -126,11 +128,11 @@ async function start(caller: Caller, host: string, cmd: 'mcp.tools' | 'mcp.call'
   const grantId = await grantFor(caller, host, preview)
   const callId = `mc-${randomUUID()}`
   const owner = placeOwner(caller)
-  const hold = (): void => { inFlight.set(callId, { taskId: caller.taskId, owner, until: Date.now() + deadlineMs + REPLY_MARGIN_MS }) }
+  const hold = (room: number): void => { inFlight.set(callId, { taskId: caller.taskId, owner, until: Date.now() + deadlineMs + REPLY_MARGIN_MS + room }) }
   // Counted before the dial, so calls that arrive together cannot all pass the cap.
   const got = await places.wait({
     full: () => countFor(owner) >= MAX_CALLS_PER_TASK ? 'mcp-task' as const : null,
-    take: hold,
+    take: () => hold(DIAL_ROOM_MS),
     maxMs: Math.min(PLACE_WAIT_MS, (budgetLeft(caller, t0) - 5_000) / 2), ...(gone ? { gone } : {}),
   })
   if ('left' in got) throw new HostExecError('The call was gone before a place came free; nothing ran.', 499, 'caller_gone')
@@ -152,7 +154,7 @@ async function start(caller: Caller, host: string, cmd: 'mcp.tools' | 'mcp.call'
     release(callId) // Nothing was asked of the host.
     throw err
   }
-  hold()
+  hold(0)
   let reply: Record<string, unknown>
   try {
     reply = await ask(conn, host, cmd, { ...params, callId, taskId: caller.taskId, wait }, wait + Math.min(REPLY_MARGIN_MS, Math.max(1_000, budgetLeft(caller, t0) - wait)))

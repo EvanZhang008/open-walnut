@@ -6,7 +6,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const state = vi.hoisted(() => ({ now: 0, most: 0, holdMs: 10, dialFails: false }))
+const state = vi.hoisted(() => ({ now: 0, most: 0, holdMs: 10, dialFails: false, dialMs: 0, budget: Number.POSITIVE_INFINITY }))
 vi.mock('../../../src/core/hosts/host-exec.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/core/hosts/host-exec.js')>()
   return {
@@ -15,8 +15,10 @@ vi.mock('../../../src/core/hosts/host-exec.js', async (importOriginal) => {
     targetHost: async (h: string) => h,
     grantFor: async () => 'g-1',
     assertStillGranted: async () => 'g-1',
+    budgetLeft: () => state.budget,
     redact: async (text: string) => ({ text, redacted: 0 }),
     dial: async () => {
+      if (state.dialMs) await new Promise((r) => setTimeout(r, state.dialMs))
       if (state.dialFails) throw new real.HostExecError('away', 503, 'host_offline')
       return {
         send: async (cmd: string, payload: Record<string, unknown>) => {
@@ -44,7 +46,7 @@ const calls: Array<[string, () => Promise<Record<string, unknown>>]> = [
 ]
 
 beforeEach(() => {
-  Object.assign(state, { now: 0, most: 0, dialFails: false })
+  Object.assign(state, { now: 0, most: 0, dialFails: false, dialMs: 0, budget: Number.POSITIVE_INFINITY })
   resetHostHttpForTest()
   resetHostMcpForTest()
 })
@@ -62,5 +64,31 @@ describe.each(calls)('a burst of %s', (_name, call) => {
     expect(got.map((g) => (g as PromiseRejectedResult).reason?.code)).toEqual(Array(6).fill('host_offline'))
     state.dialFails = false
     await expect(call()).resolves.toBeTruthy()
+  })
+})
+
+describe('the time a waiting call has', () => {
+  it('an MCP call keeps its place through a dial longer than its own deadline', async () => {
+    vi.useFakeTimers()
+    try {
+      state.dialMs = 14_000
+      const got = Promise.all(Array.from({ length: 4 }, () => hostMcpCall({ host: 'macbox', server: 'notes', tool: 'list', timeout_ms: 2_000 }, 'sess-1')))
+      await vi.advanceTimersByTimeAsync(12_000)
+      const late = Promise.all(Array.from({ length: 4 }, () => hostMcpCall({ host: 'macbox', server: 'notes', tool: 'list', timeout_ms: 2_000 }, 'sess-1')))
+      await vi.advanceTimersByTimeAsync(30_000)
+      await Promise.all([got, late])
+      expect(state.most).toBe(4)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('a relayed POST past the cap is refused with nothing sent, never sent with less time than it asked for; a GET waits', async () => {
+    state.budget = 12_000
+    state.holdMs = 50
+    const send = (method: string) => httpOnHost({ host: 'macbox', url: 'http://127.0.0.1:8080/x', method }, 'sess-1')
+    const posts = await Promise.allSettled(Array.from({ length: 5 }, () => send('POST')))
+    expect(posts.filter((p) => p.status === 'fulfilled')).toHaveLength(4)
+    expect((posts[4] as PromiseRejectedResult).reason).toMatchObject({ status: 429, code: 'busy', data: { cap: 'http-task' } })
+    const gets = await Promise.allSettled(Array.from({ length: 5 }, () => send('GET')))
+    expect(gets.every((g) => g.status === 'fulfilled')).toBe(true)
   })
 })

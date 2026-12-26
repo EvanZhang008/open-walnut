@@ -372,6 +372,8 @@ async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grant
     job.to = plan.path
     job.total = size
     const { relayFile } = await import('../transfer/daemon-transfer-client.js')
+    // The call may have waited for its place since it judged the file: what goes is judged as it is now.
+    await (await import('./user-data-copy.js')).refuseUserDataCopy(job.fromHost, job.from, job.toHost)
     // Once more now (the target lock and the imports took time), then before every part.
     gate()
     const r = await relayFile(job.fromHost, job.from, job.toHost, job.to, {

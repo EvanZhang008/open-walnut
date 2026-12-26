@@ -6,7 +6,7 @@
  * this file is the gate, the same as host_exec's (host-exec.ts): a task's session
  * only, never its own host (its own curl), under the user's grant for this task on
  * this host, at most 4 at once per task (a request past that waits for a place,
- * place-line.ts, at most 20 s and half of the time it has), and a body that looks like a credential
+ * place-line.ts, as long as placeWaitMs says), and a body that looks like a credential
  * line by line is hidden before it leaves this server. From a session on another
  * host a request gets about 12 s (its gateway gives up at 20 s).
  */
@@ -25,6 +25,16 @@ const MAX_MS = 5 * 60_000
 
 /** The longest a request waits for one of its caller's places. */
 const PLACE_WAIT_MS = 20_000
+
+/**
+ * How long a request may wait for its place. A read takes up to half of the time the call has. Any
+ * other request keeps the time it asked for: sent with less, it could be cut off after the service
+ * took it, and its agent would send it twice, where a refusal sent nothing.
+ */
+function placeWaitMs(method: string, wantedMs: number, budgetMs: number): number {
+  const spare = budgetMs - 6_000
+  return Math.min(PLACE_WAIT_MS, method === 'GET' || method === 'HEAD' ? spare / 2 : spare - wantedMs)
+}
 
 const running = new Map<string, number>()
 const places = placeLine()
@@ -88,11 +98,12 @@ export async function httpOnHost(params: HttpParams, callerSid: string | undefin
   const grantId = await grantFor(caller, host, preview)
   // Counted per caller (placeOwner): a trigger's check has its own, apart from its task's sessions.
   const owner = placeOwner(caller)
+  const wanted = Math.min(typeof params.timeout_ms === 'number' && params.timeout_ms > 0 ? params.timeout_ms : DEFAULT_MS, MAX_MS)
   // Counted before the dial, so requests that arrive together cannot all pass the cap.
   const got = await places.wait({
     full: () => (running.get(owner) ?? 0) >= MAX_REQUESTS_PER_TASK ? 'http-task' as const : null,
     take: () => { running.set(owner, (running.get(owner) ?? 0) + 1) },
-    maxMs: Math.min(PLACE_WAIT_MS, (budgetLeft(caller, t0) - 6_000) / 2), ...(gone ? { gone } : {}),
+    maxMs: placeWaitMs(method, wanted, budgetLeft(caller, t0)), ...(gone ? { gone } : {}),
   })
   if ('left' in got) throw new HostExecError('The call was gone before a place came free; nothing was sent.', 499, 'caller_gone')
   if ('full' in got) {
@@ -104,7 +115,6 @@ export async function httpOnHost(params: HttpParams, callerSid: string | undefin
   let sent: { conn: unknown; heard: number | null } | null = null
   try {
     const left = budgetLeft(caller, t0) - 3_000
-    const wanted = Math.min(typeof params.timeout_ms === 'number' && params.timeout_ms > 0 ? params.timeout_ms : DEFAULT_MS, MAX_MS)
     const timeoutMs = Math.min(wanted, left - 2_000)
     if (timeoutMs < 1_000) throw new HostExecError(`${host} answered too slowly to send the request in time; nothing was sent. Try again.`, 503, 'host_offline')
     const headers = outgoingHeaders(params, host, caller)

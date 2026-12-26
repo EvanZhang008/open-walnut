@@ -48,6 +48,20 @@ vi.mock('../../../src/core/hosts/host-exec.js', async (importOriginal) => {
   }
 })
 
+/** What a source file turned into (its path), for the user-data check: the real check otherwise. */
+const turned = vi.hoisted(() => ({ userData: new Set<string>() }))
+vi.mock('../../../src/core/hosts/user-data-copy.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/core/hosts/user-data-copy.js')>()
+  const { HostExecError } = await import('../../../src/core/hosts/host-exec.js')
+  return {
+    ...real,
+    refuseUserDataCopy: async (fromHost: string, from: string, toHost: string) => {
+      if (turned.userData.has(from)) throw new HostExecError('the user\'s data', 403, 'user_data_copy')
+      return real.refuseUserDataCopy(fromHost, from, toHost)
+    },
+  }
+})
+
 vi.mock('../../../src/core/sessions/session-send-core.js', () => ({
   resolveCaller: async () => ({ kind: 'session', record: { host: gate.rawHost, taskId: gate.caller.taskId } }),
 }))
@@ -481,6 +495,22 @@ describe('host_copy', () => {
     const got = await Promise.all(names.map((n) => copyBetweenHosts({ from: `~/${n}.bin`, to_host: 'macbox', to: `~/${n}.bin` }, SID)))
     expect(got.map((g) => g.running)).toEqual(names.map(() => false))
     for (const n of names) expect(fs.readFileSync(path.join(hosts.macbox!.home, `${n}.bin`), 'utf8')).toBe(`body of ${n}`)
+  })
+
+  it('a file that became the user\'s data while its copy waited for a place is not sent', async () => {
+    setHostCopyTuningForTest({ chunkBytes: 1024 })
+    for (const n of ['a', 'b']) put('devbox', `${n}.bin`, crypto.randomBytes(4 * 1024))
+    put('devbox', 'c.bin', 'harmless when asked')
+    hosts.devbox!.knobs.readDelayMs = 40
+    const long = ['a', 'b'].map((n) => copyBetweenHosts({ from: `~/${n}.bin`, to_host: 'macbox', to: `~/${n}.bin` }, SID))
+    const waiting = refusal(copyBetweenHosts({ from: '~/c.bin', to_host: 'macbox', to: '~/c.bin' }, SID))
+    await Promise.race(long)
+    turned.userData.add('~/c.bin')
+    try {
+      expect(await waiting).toMatchObject({ status: 403, code: 'user_data_copy' })
+    } finally { turned.userData.clear() }
+    await Promise.all(long)
+    expect(writes('macbox').some((s) => String(s.params.path).endsWith('c.bin'))).toBe(false)
   })
 
   it('the same copy asked twice while it waits for a place runs once; one whose caller left never runs', async () => {
