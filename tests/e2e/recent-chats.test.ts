@@ -19,6 +19,7 @@ import fs from 'node:fs/promises';
 import type { Server as HttpServer } from 'node:http';
 import { WebSocket } from 'ws';
 import { createMockConstants } from '../helpers/mock-constants.js';
+import { ofTask, waitForWsEvent } from '../helpers/ws-event-wait.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-e2e-recent'));
 
@@ -27,13 +28,6 @@ import { startServer, stopServer } from '../../src/web/server.js';
 import { linkSession, touchLastSessionUpdate, getTask } from '../../src/core/task-manager.js';
 
 // ── Types ──
-
-interface WsFrame {
-  type: string;
-  name?: string;
-  data?: unknown;
-  [key: string]: unknown;
-}
 
 // ── Server state ──
 
@@ -51,24 +45,6 @@ function connectWs(): Promise<WebSocket> {
     const ws = new WebSocket(`ws://localhost:${port}/ws`);
     ws.on('open', () => resolve(ws));
     ws.on('error', reject);
-  });
-}
-
-function waitForWsEvent(ws: WebSocket, eventName: string, timeoutMs = 5000): Promise<WsFrame> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`Timed out waiting for WS event "${eventName}"`)),
-      timeoutMs,
-    );
-    const handler = (raw: WebSocket.RawData) => {
-      const frame = JSON.parse(raw.toString()) as WsFrame;
-      if (frame.type === 'event' && frame.name === eventName) {
-        clearTimeout(timer);
-        ws.off('message', handler);
-        resolve(frame);
-      }
-    };
-    ws.on('message', handler);
   });
 }
 
@@ -169,7 +145,7 @@ describe('touchLastSessionUpdate works', () => {
 
     const ws = await connectWs();
     try {
-      const eventPromise = waitForWsEvent(ws, 'task:updated');
+      const eventPromise = waitForWsEvent(ws, 'task:updated', ofTask(task.id, (t) => !!t.last_session_update));
 
       await touchLastSessionUpdate(task.id);
 

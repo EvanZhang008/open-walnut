@@ -22,6 +22,7 @@ import path from 'node:path';
 import type { Server as HttpServer } from 'node:http';
 import { WebSocket } from 'ws';
 import { createMockConstants } from '../helpers/mock-constants.js';
+import { ofTask, waitForWsEvent } from '../helpers/ws-event-wait.js';
 
 // Mock constants to isolate from real data
 vi.mock('../../src/constants.js', () => createMockConstants());
@@ -47,28 +48,6 @@ function connectWs(): Promise<WebSocket> {
     const ws = new WebSocket(wsUrl());
     ws.on('open', () => resolve(ws));
     ws.on('error', reject);
-  });
-}
-
-interface WsEvent {
-  type: string;
-  name?: string;
-  data?: Record<string, unknown>;
-  [key: string]: unknown;
-}
-
-function waitForWsEvent(ws: WebSocket, eventName: string, timeoutMs = 3000, is: (frame: WsEvent) => boolean = () => true): Promise<WsEvent> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`Timed out waiting for ${eventName}`)), timeoutMs);
-    const handler = (raw: WebSocket.RawData) => {
-      const frame = JSON.parse(raw.toString()) as WsEvent;
-      if (frame.type === 'event' && frame.name === eventName && is(frame)) {
-        clearTimeout(timer);
-        ws.off('message', handler);
-        resolve(frame);
-      }
-    };
-    ws.on('message', handler);
   });
 }
 
@@ -285,7 +264,7 @@ describe('Phase lifecycle E2E', () => {
       const task = await createTask('Phase test: WS event');
 
       // This task's own update: one of the test before it may still be on its way to a page that just connected.
-      const eventPromise = waitForWsEvent(ws, 'task:updated', 3000, (f) => (f.data as { task?: TaskResponse }).task?.id === task.id);
+      const eventPromise = waitForWsEvent(ws, 'task:updated', ofTask(task.id, (t) => t.phase === 'NEED_ACTION'));
       // (WAIT removed 2026-08-18 — NEED_ACTION is the handed-back phase that
       // also derives in_progress, so the event shape under test is unchanged.)
       await updateTask(task.id, { phase: 'NEED_ACTION' });
@@ -532,7 +511,7 @@ describe('Tags CRUD E2E', () => {
     try {
       const task = await createTask('Tags test: WS');
 
-      const eventPromise = waitForWsEvent(ws, 'task:updated');
+      const eventPromise = waitForWsEvent(ws, 'task:updated', ofTask(task.id, (t) => !!(t.tags as string[] | undefined)?.length));
       await updateTask(task.id, { add_tags: ['ws:tag'] });
 
       const event = await eventPromise;

@@ -224,7 +224,9 @@ function e2eTestFiles(): string[] {
 
 describe('e2e waits on per-session broadcasts', () => {
   const sources = TYPE_FILES.map((f) => fs.readFileSync(path.join(REPO, f), 'utf8'))
-  const events = new Set(perSessionEvents(sources))
+  // `task:updated` carries the whole task, and Walnut updates tasks by itself while a test runs (2026-12-26:
+  // task-update-ws got another task's frame): ofTask(id, ...) names the one.
+  const events = new Set([...perSessionEvents(sources), 'task:updated'])
 
   it('reads the per-session events from the event payload types', () => {
     for (const name of ['session:result', 'session:started', 'session:error', 'session:text-delta',

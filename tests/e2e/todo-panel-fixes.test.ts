@@ -14,6 +14,7 @@ import fs from 'node:fs/promises';
 import type { Server as HttpServer } from 'node:http';
 import { WebSocket } from 'ws';
 import { createMockConstants } from '../helpers/mock-constants.js';
+import { ofTask, waitForWsEvent as waitForEventOf } from '../helpers/ws-event-wait.js';
 
 // Mock constants to isolate from real data
 vi.mock('../../src/constants.js', () => createMockConstants());
@@ -135,7 +136,7 @@ describe('Fix 1: WS events carry { task } wrapper', () => {
   it('task:updated event from PATCH has task field', async () => {
     const task = await createTask('Update for WS test');
     const ws = await connectWs();
-    const eventPromise = waitForWsEvent(ws, 'task:updated');
+    const eventPromise = waitForEventOf(ws, 'task:updated', ofTask(task.id, (t) => t.title === 'Updated title'));
 
     await fetch(apiUrl(`/api/tasks/${task.id}`), {
       method: 'PATCH',
@@ -197,7 +198,7 @@ describe('Fix 2: Toggle complete E2E', () => {
     await fetch(apiUrl(`/api/tasks/${task.id}/complete`), { method: 'POST' });
 
     const ws = await connectWs();
-    const eventPromise = waitForWsEvent(ws, 'task:updated');
+    const eventPromise = waitForEventOf(ws, 'task:updated', ofTask(task.id, (t) => t.status === 'todo'));
 
     await fetch(apiUrl(`/api/tasks/${task.id}/toggle-complete`), { method: 'POST' });
 
@@ -386,7 +387,7 @@ describe('Full pipeline: REST → Core → Bus → WS delivery', () => {
     expect(completeData.task.status).toBe('done');
 
     // Step 3: Toggle back to todo — WS should receive task:updated
-    const reopenPromise = waitForWsEvent(ws, 'task:updated');
+    const reopenPromise = waitForEventOf(ws, 'task:updated', ofTask(task.id, (t) => t.status === 'todo'));
     await fetch(apiUrl(`/api/tasks/${task.id}/toggle-complete`), { method: 'POST' });
 
     const reopenEvent = await reopenPromise;

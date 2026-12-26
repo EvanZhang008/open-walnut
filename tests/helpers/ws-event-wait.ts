@@ -42,6 +42,17 @@ export function wsEventMatches(data: Record<string, unknown> | undefined, match:
   return true
 }
 
+/**
+ * A `task:updated` of task `id` that says what the test did (`says`, on the task it carries). Walnut updates tasks of its
+ * own accord (a title, a summary, a slot), so the next one is often another task's, or this one's from a moment before.
+ */
+export function ofTask(id: string, says: (task: Record<string, unknown>) => boolean = () => true): (data: Record<string, unknown>) => boolean {
+  return (data) => {
+    const task = data.task as Record<string, unknown> | undefined
+    return task?.id === id && says(task)
+  }
+}
+
 function describeMatch(match: WsEventMatch): string {
   if (typeof match === 'function') return 'a predicate'
   return Object.entries(match).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${String(v)}`).join(' ')

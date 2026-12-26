@@ -18,6 +18,7 @@ import fs from 'node:fs/promises';
 import type { Server as HttpServer } from 'node:http';
 import { WebSocket } from 'ws';
 import { createMockConstants } from '../helpers/mock-constants.js';
+import { ofTask, waitForWsEvent } from '../helpers/ws-event-wait.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-e2e-task-update-ws'));
 
@@ -65,27 +66,6 @@ function collectWsEvents(ws: WebSocket, eventNames: string[]): WsFrame[] {
     }
   });
   return events;
-}
-
-/**
- * Wait for the next WS event matching eventName (rejects on timeout).
- */
-function waitForWsEvent(ws: WebSocket, eventName: string, timeoutMs = 5000): Promise<WsFrame> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`Timed out waiting for WS event "${eventName}"`)),
-      timeoutMs,
-    );
-    const handler = (raw: WebSocket.RawData) => {
-      const frame = JSON.parse(raw.toString()) as WsFrame;
-      if (frame.type === 'event' && frame.name === eventName) {
-        clearTimeout(timer);
-        ws.off('message', handler);
-        resolve(frame);
-      }
-    };
-    ws.on('message', handler);
-  });
 }
 
 const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -145,7 +125,7 @@ describe('updateTask() centralized TASK_UPDATED emission', () => {
       const task = await createTask('WS emission test task');
 
       // Start collecting BEFORE the PATCH so we don't miss the event
-      const eventPromise = waitForWsEvent(ws, 'task:updated');
+      const eventPromise = waitForWsEvent(ws, 'task:updated', ofTask(task.id, (t) => t.phase === 'IN_PROGRESS'));
 
       await patchTask(task.id, { phase: 'IN_PROGRESS' });
 
@@ -176,7 +156,7 @@ describe('updateTask() centralized TASK_UPDATED emission', () => {
 
     const ws = await connectWs();
     try {
-      const eventPromise = waitForWsEvent(ws, 'task:updated');
+      const eventPromise = waitForWsEvent(ws, 'task:updated', ofTask(task.id, (t) => t.phase === 'IN_PROGRESS'));
 
       // Simulate internal phase-rollback: call updateTask() directly
       const { updateTask } = await import('../../src/core/task-manager.js');
