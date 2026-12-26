@@ -72,10 +72,4 @@ describe('what a card of his asks in words is his to read: nothing in them turns
       expect(thread, subject).toMatchObject({ state: 'needs', reply: subject })
     }
   })
-
-  it('a card with no summary, whose post is longer than the one line it shows, is refused for the missing field', () => {
-    const card = { title: 'Passkeys', text: 'Go ahead with this plan?\nThe extension stores passkeys next to passwords.', from: 'node' as const, ...kind, options: [{ label: 'Build it' }, { label: 'Skip it' }] }
-    expect(() => openThread(emptyThreads('vp'), card, 'task:vp', AT)).toThrow(/has no summary, so it shows him one line/)
-    expect(openThread(emptyThreads('vp'), { ...card, reply: 'Store passkeys in the password extension? I recommend yes.' }, 'task:vp', AT).thread.state).toBe('needs')
-  })
 })

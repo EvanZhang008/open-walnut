@@ -216,9 +216,8 @@ export const THREAD_ONE_PLACE_RULE =
 /**
  * A choice is clicked, never only read (2026-11-20, the user, on a needs thread whose summary listed
  * A (recommended) and B under only Acknowledge: "if you recommend this, why can I not just click
- * it?"; "Acknowledge is for when I do not need to make any choice"). Enforced where it writes, as a
- * field: thread-options.ts refuses an ask with no options, whatever its words. Not in the always-loaded
- * prompt (its budget, prompt-blocks-guard.test.ts): the thread ops carry it, and the refusal teaches it.
+ * it?"; "Acknowledge is for when I do not need to make any choice"). Said, never enforced (2026-12-26). Not in
+ * the always-loaded prompt (its budget, prompt-blocks-guard.test.ts): the thread ops carry it.
  */
 export const THREADS_OPTIONS_RULE =
   'A decision carries his answers as options (1 to 5, each a short label and a line of detail, your pick with '

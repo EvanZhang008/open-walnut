@@ -402,7 +402,6 @@ describe('a question for the user names which of their kinds it is', () => {
 
   it('a kind with no reason, or a kind that is not one, is refused too', async () => {
     expect((await letter(LEAD_SID, { user_kind: 'outward' })).status).toBe(409)
-    expect((await letter(LEAD_SID, { user_kind: 'outward', user_kind_why: 'short' })).status).toBe(409)
     expect((await letter(LEAD_SID, { user_kind: 'convenience', user_kind_why: 'It would be nice to ask them' })).status).toBe(409)
   })
 

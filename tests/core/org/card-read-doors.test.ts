@@ -28,10 +28,10 @@ const argsAt = (s: string, at: number): string => {
 const callsOf = (s: string, name: string) => [...s.matchAll(new RegExp(`(?<!function )\\b${name}\\(`, 'g'))].map((m) => argsAt(s, m.index! + m[0].length))
 
 describe('every door that hands him a card reads it', () => {
-  it('a thread handed to him is checked with its summary, its first post and its buttons', () => {
+  it('a thread handed to him is checked for its kind, with the words of its ask', () => {
     const handed = callsOf(src('core/org/threads-model.ts'), 'checkHandedToUser')
     expect(handed).toHaveLength(2)
-    for (const args of handed) for (const part of ['askWords:', 'summary:', 'opener:', 'options']) expect(args).toContain(part)
+    for (const args of handed) expect(args).toContain('.ask')
   })
 
   // 2026-11-30: a card waiting on him referred to three questions that stood only in its opener (card-whole.ts).

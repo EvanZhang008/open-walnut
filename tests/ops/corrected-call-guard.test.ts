@@ -31,8 +31,6 @@ interface Refusal { op: string; code: string; status: number; message: string; a
 /** One refusal each row reads, with the smallest call that meets it. Invented garden data. */
 const REFUSALS: Record<string, Refusal> = {
   user_kind: { op: 'thread_update', code: 'user_kind', status: 409, message: 'Not handed to the user: name which kind it is with user_kind (one of: spending (it costs money)) and user_kind_why.', args: { id: ID, state: 'needs', reply: 'Canes or netting for the peas?' } },
-  options: { op: 'thread_update', code: 'needs_options', status: 409, message: 'This thread asks him to pick among choices with no options.', args: { id: ID, state: 'needs', reply: 'Canes or netting for the peas?' } },
-  summary: { op: 'thread_update', code: 'user_kind', status: 409, message: 'Not handed to the user: the card has no summary, so it hides all below its first line.', args: { id: ID, state: 'needs' } },
   readable: { op: 'thread_update', code: 'nothing_to_read', status: 409, message: `Thread ${ID} would stand answered with nothing for him to read.`, args: { id: ID, state: 'answered' } },
   finished_door: { op: 'thread_update', code: 'not_reacted', status: 409, message: `Not closed: the user has not written to you since your last word in it (2026-12-10T09:00:05.000Z). ${FINISHED_DOOR}`, args: { id: ID, close: 'acked' } },
   his_decision: { op: 'thread_update', code: 'not_reacted', status: 409, message: `Not closed: thread ${ID} ${HIS_DECISION_WORDS} (state needs). His answer, or his words asking to close it (user_words), settles it.`, args: { id: ID, close: 'dropped', close_why: 'The peas are sown.' } },

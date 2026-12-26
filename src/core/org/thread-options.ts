@@ -5,8 +5,7 @@
  *
  * `options` on a thread (OrgThread.options) are read by the one reader of a choice's options
  * (ask-options.ts, the report's ask_options too): 1 to ASK_OPTIONS_MAX, kept only while the thread
- * is in needs. An agent's ask with none is refused, whatever its words: it is a field, not a reading of
- * the question. Only a fact he has to type (user_kind user_info) goes without. Pure; threads-model.ts
+ * is in needs. A card with none is written all the same: he answers it in words. Pure; threads-model.ts
  * turns the errors into ThreadError.
  */
 import type { AskOption } from '../user-status.js';
@@ -18,12 +17,5 @@ export function threadOptionsOf(raw: unknown): AskOption[] {
   if (list.length) checkChoiceCount(list, 'options');
   return list;
 }
-
-/** The refusal's words: what to pass. */
-export const NEEDS_OPTIONS_MESSAGE = 'Not handed to the user: a card that waits on him needs options, 1 to 5 buttons [{ "label": "...", "detail": "...", '
-  + '"recommended": true }, ...]. One button is enough when all he does is say it is done ("Signed in"). Only a fact he has to type (user_kind user_info) goes without.';
-
-/** Whether an ask of `kind` handed to him with `options` lacks its buttons. */
-export const lacksOptions = (options: unknown, kind: unknown): boolean => kind !== 'user_info' && !(Array.isArray(options) && options.length);
 
 export { AskOptionsError };

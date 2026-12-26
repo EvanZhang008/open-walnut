@@ -299,11 +299,9 @@ describe('a decision line is the thread_update it stands for', () => {
     const answered = updateThread(f, fence.id, { state: 'answered', reply: result }, 'task:lead-1', at(6)).file
     const patch = needsPatch(answered.threads[0], { ...card, thread: fence.id })
     expect(patch.reply).toBe('')
-    let why = ''
-    try { updateThread(answered, fence.id, patch, 'task:lead-1', at(7)) } catch (err) { why = (err as Error).message }
-    expect(why).toMatch(/the card has no summary/)
-    // Nothing was written: the thread still reads its result.
-    expect(answered.threads[0]).toMatchObject({ state: 'answered', reply: result })
+    const asked = updateThread(answered, fence.id, patch, 'task:lead-1', at(7)).thread
+    expect(asked.state).toBe('needs')
+    expect(asked.reply).toBeUndefined()
     // Choices named again keep their stored lines only while the pick is still first.
     const second = updateThread(f, fence.id, { state: 'needs', ask: 'Which wood for the fence?', reply: result, options: [{ label: 'Larch' }, { label: 'Oak', recommended: true }], user_kind: 'spending', user_kind_why: 'oak is twice the budget' }, 'human', at(6)).file
     expect(needsPatch(second.threads[0], { ...card, thread: fence.id }).options).toEqual([{ label: 'Larch', recommended: true }, { label: 'Oak' }])
@@ -348,22 +346,9 @@ describe('a decision line is the thread_update it stands for', () => {
     const next = { thread: fence.id, state: 'needs' as const, ask: 'Stain it now?', options: ['Stain it', 'Leave it bare'], kind: 'spending', why: 'the stain costs extra', since: 'Built it in larch, as he said, along the north side of the plot.', decision: 'same' as const }
     const patch = needsPatch(cur, next)
     expect(patch.reply).toBe('')
-    let why = ''
-    try { updateThread(built, fence.id, patch, 'task:lead-1', at(10)) } catch (err) { why = (err as Error).message }
-    expect(why).toMatch(/the card has no summary/)
     // A thread that never waited on him, and a closed one.
     expect(summaryIsTheDecisions({ title: 'Orchard fence', state: 'answered', replyAt: at(1) })).toBe(false)
     expect(summaryIsTheDecisions({ title: 'Orchard fence', state: 'needs', closed: { how: 'acked', at: at(7), by: 'user' } })).toBe(false)
-  })
-
-  it('a line with no summary on a thread that has none is refused: the card would show its question and nothing more', () => {
-    const f = twoThreads()
-    const seeds = f.threads[1]
-    let why = ''
-    try { updateThread(f, seeds.id, needsPatch(seeds, { ...card, thread: seeds.id }), 'task:lead-1', at(6)) } catch (err) { why = (err as Error).message }
-    expect(why).toMatch(/the card has no summary, so it shows him one line/)
-    // What is told carries that reason to the session.
-    expect(LINE_TOLD_TEXTS.needs(seeds.id, why)).toMatch(/was not put to him\. Not handed to the user: the card has no summary/)
   })
 
   it('a title goes on any thread, titled or not (2026-12-21)', () => {

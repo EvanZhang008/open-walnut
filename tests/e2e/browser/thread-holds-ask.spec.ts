@@ -163,10 +163,6 @@ test('the task\'s own thread waiting on him with options: the one card\'s row, n
   const own = filed.thread.id
   const reply = withAfterPick('Notes and artifacts: pick A or B.\nA (recommended): the vault.\nB: beside the code.')
   const kind = { user_kind: 'user_own', user_kind_why: 'It is his own notes and where he keeps them' }
-  const refused = await request.patch(`/api/v1/tasks/${taskId}/threads/${own}`, { data: { title: `Notes place ${STAMP}`, reply, state: 'needs', ...kind }, headers: { 'x-walnut-caller-sid': sid } })
-  const body = (await refused.json()) as { error?: { code?: string } }
-  expect(refused.status(), JSON.stringify(body)).toBe(409)
-  expect(body.error?.code).toBe('needs_options')
   await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${own}`, {
     title: `Notes place ${STAMP}`, reply, state: 'needs', ...kind,
     // The pick first.

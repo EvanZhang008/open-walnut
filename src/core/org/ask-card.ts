@@ -31,13 +31,3 @@ export function firstSentence(text: string): string {
   const m = /^.*?[?\uff1f.!\u3002\uff01](?=\s|$|[^?\uff1f.!\u3002\uff01])/u.exec(t.trim());
   return (m ? m[0] : t).trim().replace(/^[#>*\-\s]+/, '');
 }
-
-/**
- * A card that waits on him with no summary shows him one line: its question, or the first line of its
- * post, all below it hidden (2026-11-21, the user, of a card that showed one line and "has not written a
- * summary yet"). The refusal, or null when it has a summary, or a post that is that one line.
- */
-export function noSummaryRefusal(summary: string | undefined, opener: string | undefined): string | null {
-  if (summary?.trim() || (opener ?? '').split('\n').filter((l) => l.trim()).length === 1) return null;
-  return 'Not handed to the user: the card has no summary, so it shows him one line. Write it (reply; in a card line, the words above it).';
-}

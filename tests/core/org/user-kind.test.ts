@@ -20,7 +20,7 @@ describe('userKindVerdict', () => {
   })
 
   it('refuses a missing kind, a missing or short reason, and a kind that is not listed, naming the never-his list', () => {
-    for (const input of [{}, { user_kind: 'outward' }, { user_kind: 'outward', user_kind_why: 'too short', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, { user_kind_why: WHY, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] },
+    for (const input of [{}, { user_kind: 'outward' }, { user_kind: 'outward', user_kind_why: ' ', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, { user_kind_why: WHY, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] },
       { user_kind: 'convenience', user_kind_why: WHY, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, { user_kind: 7, user_kind_why: WHY, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }]) {
       const v = userKindVerdict(input as never)
       expect(v.ok).toBe(false)
@@ -29,10 +29,6 @@ describe('userKindVerdict', () => {
       expect(v.message).toContain('undoing something an agent broke or changed')
       expect(v.message).toContain('If none of the kinds fits, it is yours to decide')
     }
-  })
-
-  it('a reason is measured after whitespace is squeezed', () => {
-    expect(userKindVerdict({ user_kind: 'outward', user_kind_why: '   a   b   ', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }).ok).toBe(false)
   })
 
   it('leads a letter with the kind in plain words', () => {

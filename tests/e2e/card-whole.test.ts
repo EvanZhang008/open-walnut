@@ -149,14 +149,6 @@ describe('a thread handed to him', () => {
     await drop(lead.id, tid)
   })
 
-  it('a card with no buttons is refused, before any model is asked', async () => {
-    const { options: _none, ...noButtons } = SEPARATE
-    const r = await call('POST', `/api/v1/tasks/${lead.id}/threads/open`, { title: 'Path gravel', text: 'The path needs gravel.', from: 'task', reply: WHOLE, ...KIND, ...noButtons }, lead.sid)
-    expect(r.status, r.text).toBe(409)
-    expect(r.text).toContain('needs_options')
-    expect(reads).toHaveLength(0)
-  })
-
   it('no answer from the model (it fails, or none is set up): the card goes as before', async () => {
     setAuditReadOverride('whole', async () => { throw new Error('model down') })
     const failed = await call('POST', `/api/v1/tasks/${lead.id}/threads/open`, { title: 'Hedge trimming day', text: 'The hedge needs a trim', from: 'task', reply: POINTING, ...KIND, ...SEPARATE }, lead.sid)

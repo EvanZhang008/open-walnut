@@ -177,8 +177,7 @@ export const saysTheDecision = (t: DecisionThread | undefined, line: Pick<CardTa
  * (2026-11-29, the user, on two cards that showed their question twice and nothing else: a line
  * with no summary had written its question over the full summary a thread_update or thread_create
  * of the same turn gave): a line with no summary of its own leaves the summary of a thread that
- * already waits on him as it stands (it was written for that decision), and the store judges what he
- * then reads under the question (ask-card.ts noSummaryRefusal). So does the summary of a decision he wrote on and
+ * already waits on him as it stands (it was written for that decision). So does the summary of a decision he wrote on and
  * the node asks again (his words moved it out of needs; the summary is still that decision's:
  * summaryIsTheDecisions). Any other summary is an earlier result's: it never stands under the new
  * question (review 2026-11-29: a decision read with the last result under it), so such a line

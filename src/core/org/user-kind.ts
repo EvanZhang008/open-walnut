@@ -43,9 +43,6 @@ export const USER_KIND_WORDS: Readonly<Record<UserKind, string>> = {
 };
 
 
-/** Shortest `user_kind_why` (the `snooze_reason` floor). */
-export const USER_KIND_WHY_MIN = 10;
-
 /** The rule in one paragraph, for the refusal, the op help and the core instructions. */
 export const NOT_THE_USERS_DECISION =
   'Never the user\'s: undoing something an agent broke or changed (a build, an install, a test run, a file), choosing between '
@@ -119,11 +116,7 @@ function citedWordsRefusal(input: UserKindInput): string | null {
   // Only a caller that knows the ask's text checks it (the turn-end line has no room for the words).
   if (input.subject === undefined || !str(input.userKindWords ?? input.user_kind_words)) return null;
   const about = str(input.userKindAbout ?? input.user_kind_about);
-  if (!about) {
-    return 'Not sent to the user: user_kind_words needs user_kind_about, the task, CR, ticket or post those words were about. '
-      + 'Words of theirs cover only what they were about.';
-  }
-  if (wordsAboutThisAsk(about, str(input.subject))) return null;
+  if (!about || wordsAboutThisAsk(about, str(input.subject))) return null;
   return `Not sent to the user: the words you cite were about ${about}, and the question itself does not name it, so it reads as `
     + `about something else. Those words cover only what they were about. If this question is about ${about}, name it in the question; `
     + 'if it is not, leave user_kind_words out and say in user_kind_why what in this question makes it his. This is never his yes.';
@@ -146,7 +139,7 @@ export function userKindVerdict(input: UserKindInput): UserKindVerdict {
   const kind = str(input.userKind ?? input.user_kind);
   const why = str(input.userKindWhy ?? input.user_kind_why);
   const known = (USER_KINDS as readonly string[]).includes(kind);
-  if (known && why.length >= USER_KIND_WHY_MIN) {
+  if (known && why) {
     const cited = citedWordsRefusal(input);
     return cited ? { ok: false, message: cited } : { ok: true, kind: kind as UserKind, why };
   }
@@ -154,8 +147,8 @@ export function userKindVerdict(input: UserKindInput): UserKindVerdict {
   return {
     ok: false,
     message: `Not sent to the user: a question reaches the user only when it is theirs. Name which kind it is with user_kind (one of: ${kinds}) `
-      + `and user_kind_why (at least ${USER_KIND_WHY_MIN} characters, one line: what in THIS question makes it that kind). `
-      + `${known ? 'user_kind_why is missing or too short. ' : kind ? `"${kind}" is not a kind. ` : ''}`
+      + `and user_kind_why (one line: what in THIS question makes it that kind). `
+      + `${known ? 'user_kind_why is missing. ' : kind ? `"${kind}" is not a kind. ` : ''}`
       + `${NOT_THE_USERS_DECISION} If none of the kinds fits, it is yours to decide. Do not reword it as a report or another thread state to get around this.`,
   };
 }
@@ -184,4 +177,4 @@ export const USER_KIND_WORDS_PARAM =
 export const USER_KIND_ABOUT_PARAM =
   'With user_kind_words: the task, CR, ticket or post those words were about (its id or link). Refused when it is not what this ask is about.';
 export const USER_KIND_WHY_PARAM =
-  `With user_kind: one line (at least ${USER_KIND_WHY_MIN} characters), in the language you write to the user, saying what in THIS question makes it that kind. The user reads it first. ${NOT_THE_USERS_DECISION}`;
+  `With user_kind: one line, in the language you write to the user, saying what in THIS question makes it that kind. The user reads it first. ${NOT_THE_USERS_DECISION}`;

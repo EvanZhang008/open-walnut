@@ -13,7 +13,6 @@ import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch
 import { withNodeCloses } from '../../../src/core/org/thread-node-close.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { LINE_TOLD_TEXTS } from '../../../src/core/org/reply-card-told.js'
-import { NEEDS_OPTIONS_MESSAGE } from '../../../src/core/org/thread-options.js'
 import { CARD_OPEN_FORM, readCardTags } from '../../../src/lib/card-tag.js'
 import { userKindVerdict } from '../../../src/core/org/user-kind.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
@@ -189,7 +188,7 @@ describe('what left the block is taught by the refusal that fires', () => {
     const kind = userKindVerdict({ user_kind: 'choice' })
     expect(kind.ok).toBe(false)
     expect(LINE_TOLD_TEXTS.needs('th-aaaaaaaaaaaa', kind.ok ? '' : kind.message)).toContain('kind="..." and user_kind_why is why="..."')
-    expect(LINE_TOLD_TEXTS.needs('th-aaaaaaaaaaaa', NEEDS_OPTIONS_MESSAGE)).toContain('options="first; second", 1 to 5, the one you recommend first')
+    expect(LINE_TOLD_TEXTS.needs('th-aaaaaaaaaaaa', 'options takes 1 to 5')).toContain('options="first; second", 1 to 5, the one you recommend first')
     expect(LINE_TOLD_TEXTS.merge('th-aaaaaaaaaaaa', 'merging into it takes user_words')).toContain('words="..."')
   })
 

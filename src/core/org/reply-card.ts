@@ -10,7 +10,7 @@
  *    status-threads.ts applyThreadLines: planThreadWrites, patchForLine, lineMay and the rest), with
  *    its title and its "he reacted" mark under the same conditions the question's lines have;
  *  - needs: the thread_update op's own write (threads-store.ts patchThread), so every refusal of
- *    that op holds (user_kind, needs_options, same_ask, same_subject, other_open_asks, returned_ask),
+ *    that op holds (user_kind, same_ask, same_subject, other_open_asks, returned_ask),
  *    and a new decision opens its own thread (reply-card-decision.ts);
  *  - merge: thread_update merge_into (thread-tree-merge.ts, threads-store.ts mergeThread);
  *  - under (threads_layers): thread_update branch_of, the store's own write and refusals

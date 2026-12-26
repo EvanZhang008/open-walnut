@@ -22,7 +22,7 @@ import { ACK_PLACES, PLACE_WHY_MAX } from '../core/org/thread-view.js'
 import { ACK_REPLIES_MAX } from '../core/org/thread-requests.js'
 import { type StandingThread } from '../core/org/thread-reply-standing.js'
 import { unansweredCount, type OwedThread } from '../core/org/thread-owed.js'
-import { USER_KINDS, USER_KIND_WHY_MIN } from '../core/org/user-kind.js'
+import { USER_KINDS } from '../core/org/user-kind.js'
 import { OwnRefusalError, badInput } from './own-refusal.js'
 import { CLOSE_WHY_FIELD, closeWhyOf, nodeClosesOn } from '../core/org/thread-node-close.js'
 import { DESCRIPTION_FIELD } from '../core/org/thread-label-check.js'
@@ -73,7 +73,7 @@ const OPTION_ARG = z.object({
   detail: z.string().max(200).optional().describe('One line of what it leads to'),
   recommended: z.boolean().optional().describe('Your pick (shown first)'),
 })
-const OPTIONS_WHY = 'For a decision: his answers as buttons, required (409 needs_options) unless user_kind is user_info; [] takes them off'
+const OPTIONS_WHY = 'For a decision: his answers as buttons, so he picks with one tap and need not type; [] takes them off'
 
 const TASK_ARG = z.string().min(1).optional().describe('Main, a lead or a task with Threads on (id or unique prefix); default: your own task')
 
@@ -89,7 +89,7 @@ interface ThreadView extends Omit<Partial<StandingThread>, 'messages'> { id: str
  */
 const ASK_INPUT = {
   user_kind: z.enum(USER_KINDS).optional().describe('Required with needs: which of his own kinds this ask is (How we work; a refusal lists each). Anything else is yours to decide'),
-  user_kind_why: z.string().max(300).optional().describe(`With user_kind: one line (${USER_KIND_WHY_MIN}+ characters), in his language, saying what in THIS question makes it that kind`),
+  user_kind_why: z.string().max(300).optional().describe('With user_kind: one line, in his language, saying what in THIS question makes it that kind'),
   user_kind_words: z.string().max(500).optional().describe('His earlier words user_kind_why rests on, verbatim'),
   user_kind_about: z.string().max(200).optional().describe('What those words were about (a task, CR, ticket or post)'),
   /** Every thread op that hands a thread to the user (same-ask.ts). */

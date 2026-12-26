@@ -306,12 +306,6 @@ describe('a thread refusal says the call that goes through', () => {
     await expect(r).rejects.toThrow(/The call that goes through: thread_update \{"id":"th-a0a0a0","state":"needs","reply":"Pick one.","user_kind":"<one of [^>]+>","user_kind_why":"<one line/)
   })
 
-  it('a needs write that lists choices with no options: the call with options', async () => {
-    const refusal = Object.assign(new Error('This thread asks him to pick among choices with no options.'), { status: 409, code: 'needs_options' })
-    const r = run('thread_create', { title: 'Pick', text: 'A: one, B: two', from: 'node' }, { 'POST /tasks/vp-1/threads/open': () => { throw refusal } })
-    await expect(r).rejects.toThrow(/thread_create \{"title":"Pick","text":"A: one, B: two","from":"node","options":\[\{"label":"<your pick>","recommended":true\}/)
-  })
-
   it('a split of a thread\'s only message into another: the merge call instead', async () => {
     const refusal = Object.assign(new Error('A thread keeps at least one message; this one is already its own thread.'), { status: 409, code: 'last_message' })
     const r = run('thread_split', { id: 'th-a0a0a0', message: 'tm-100000', merge_into: 'th-c0c0c0' }, { 'POST /tasks/vp-1/threads/': () => { throw refusal } })

@@ -56,12 +56,12 @@ import { LEFT_OPEN_ARG } from './thread-agent-files-switch.js';
 import type { ThreadVia } from './thread-row-words.js';
 import { mergedTurnWrites, normalizeTurnWrites } from './turn-write-mark.js';
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
-import { choiceShapes, noSummaryRefusal } from './ask-card.js';
+import { choiceShapes } from './ask-card.js';
 import { asksThere, endedReportAsk, picksChoice, returnRefusal, returnedReply, sameOptions, wroteSinceNeeds } from './thread-return.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { forNowMark, joinRefusal, waitsOnHisDecision, withoutEarlier } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
-import { AskOptionsError, lacksOptions, NEEDS_OPTIONS_MESSAGE, threadOptionsOf } from './thread-options.js';
+import { AskOptionsError, threadOptionsOf } from './thread-options.js';
 import { tookOf, validOnQuestion, validTook } from './thread-take-back.js';
 import { repickBy, validRepick, type RepickThread } from './thread-repick.js';
 import { homeOf } from './thread-home.js';
@@ -250,7 +250,7 @@ export function movedAway(t: Pick<OrgThread, 'closed' | 'movedTo'>): boolean {
   return !!t.closed && !!t.movedTo;
 }
 
-export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_merged' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'needs_options' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read';
+export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_merged' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read';
 
 export class ThreadError extends Error {
   /** A merge's refusal: its reason (thread-merge-way.ts MERGE_REFUSALS). */
@@ -1323,17 +1323,14 @@ function ackReaction(t: OrgThread, by: ThreadWriter, at: string): OrgThread {
 const waitsOnUser = (state: ThreadState): boolean => state === 'needs';
 
 /**
- * What a card handed to him needs, as fields: a summary when its post is longer than the line it shows,
- * its kind and why (`askWords`: the ask's own words, where the ids of words it cites are looked for), and
- * his answers as buttons. The words of the question are read by nobody (tell-and-ask-rule.ts).
+ * What a card handed to him needs: its kind and why (`askWords`: the ask's own words, where the ids of words it cites are
+ * looked for). Without the kind, a step that needs his own yes reads like any other question. How the card is written, its
+ * summary and its buttons, is the instructions' to say (2026-12-26): a decision with neither still reaches him.
  */
-function checkHandedToUser(by: ThreadWriter, input: UserKindInput, card: { askWords: string; summary?: string; opener?: string; options?: unknown }): void {
+function checkHandedToUser(by: ThreadWriter, input: UserKindInput, askWords: string): void {
   if (by === 'human') return;
-  const bare = noSummaryRefusal(card.summary, card.opener);
-  if (bare) throw new ThreadError('user_kind', 409, bare);
-  const v = userKindVerdict({ ...input, subject: card.askWords });
+  const v = userKindVerdict({ ...input, subject: askWords });
   if (!v.ok) throw new ThreadError('user_kind', 409, v.message.replace(/^Not sent to the user:/, 'Not handed to the user:'));
-  if (lacksOptions(card.options, v.kind)) throw new ThreadError('needs_options', 409, NEEDS_OPTIONS_MESSAGE);
 }
 
 const SNOOZE_UNIT_MS: Record<string, number> = { m: 60_000, h: 3_600_000, d: 86_400_000 };
@@ -1785,20 +1782,14 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   const handing = patchHandsToUser(cur, patch);
   const back = returnRefusal(cur, patch, by, handing, opts.answered);
   if (back) throw new ThreadError('returned_ask', 409, back);
-  // The summary the decision stands on, before what was done since his words goes under it: that
-  // note is no background for the question, so the card's checks below read the summary without it.
-  const decisionSummary = isStr(patch.reply) ? patch.reply : cur.reply ?? '';
   if (handing && by !== 'human' && !answerBeforeAskNow() && wroteSinceNeeds(cur) && isStr(patch.since_you_wrote) && patch.since_you_wrote.trim()) {
-    patch = { ...patch, reply: returnedReply(cur, patch.since_you_wrote, decisionSummary) };
+    patch = { ...patch, reply: returnedReply(cur, patch.since_you_wrote, isStr(patch.reply) ? patch.reply : cur.reply ?? '') };
   }
   const part = patch.reply_is === 'reply';
   // Handed to the user: needs, from a state it was not in, or a closed thread reopened into it.
   if (handing) {
     // The ask's own words only: never older context, where a sender names its source (user-kind.ts).
-    checkHandedToUser(by, patch, { askWords: [patch.title ?? cur.title, patch.ask, patch.reply].filter(isStr).join('\n'), summary: decisionSummary, opener: cur.opener?.text, options: patch.options ?? cur.options });
-  } else if (by !== 'human' && patchRewordsAsk(cur, patch) && patch.options !== undefined && cur.options?.length && lacksOptions(patch.options, patch.user_kind)) {
-    // A question already waiting on him keeps its buttons: a write may change them, never take them all off.
-    throw new ThreadError('needs_options', 409, NEEDS_OPTIONS_MESSAGE);
+    checkHandedToUser(by, patch, [patch.title ?? cur.title, patch.ask, patch.reply].filter(isStr).join('\n'));
   }
   if (patch.watch === false && cur.watched) checkHisWatch(cur, by, 'unwatched');
   if (patch.close && !cur.closed) checkHisWatch(cur, by, 'closed');
@@ -2624,7 +2615,7 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
   if (quiet && input.state !== undefined && input.state !== 'pending') throw new ThreadError('bad_input', 400, 'A quiet thread opens pending.');
   const options = optionsOf(input.options);
   if (!quiet && waitsOnUser(input.state ?? 'needs')) {
-    checkHandedToUser(by, input, { askWords: [input.title, input.ask, input.text].filter(isStr).join('\n'), summary: input.reply, opener: input.text, options });
+    checkHandedToUser(by, input, [input.title, input.ask, input.text].filter(isStr).join('\n'));
   }
   if (options.length && !waitsOnUser(input.state ?? 'needs')) throw new ThreadError('bad_input', 400, 'options go with needs you: he picks one while it waits on him.');
   const tasks = taskList(input.tasks ?? []);

@@ -58,7 +58,6 @@ export function callArgs(args: Record<string, unknown>, add: Record<string, unkn
 }
 
 const KIND_FIX = { user_kind: `<one of ${USER_KINDS.join(', ')}>`, user_kind_why: '<one line: what in this question makes it that kind>' }
-const OPTIONS_FIX = { options: [{ label: '<your pick>', recommended: true }, { label: '<the other choice>' }] }
 const HIS_CLOSE_WORDS = '<his words asking to close it, quoted from his latest message>'
 
 /**
@@ -83,8 +82,6 @@ function watchedSaid(r: RefusedCall): string {
  */
 export const CORRECTIONS: readonly Correction[] = [
   { name: 'user_kind', when: (r) => r.code === 'user_kind' && /with user_kind \(one of/.test(r.msg), offers: [{ add: KIND_FIX }] },
-  { name: 'options', when: (r) => r.code === 'needs_options' || (r.code === 'user_kind' && /Pass options|as options/.test(r.msg)), offers: [{ add: OPTIONS_FIX }] },
-  { name: 'summary', when: (r) => r.code === 'user_kind' && /has no summary/.test(r.msg), offers: [{ add: { reply: '<first what he decides and what you recommend, then the key points>' } }] },
   // An answered card with nothing for him to read (core/org/thread-answered-readable.ts): its words go with it.
   {
     name: 'readable',
