@@ -94,17 +94,18 @@ export function useLines(): { value: Lines; key: ReactNode } {
   ) };
 }
 
-/** What he did with one message, as its own word says it, and whether that word is the choice he made on it. */
-export interface Did { word: string; chose?: boolean }
+/** What he did with one message, as its own word says it, and whether that word is the choice he made on it. `none`: nothing, it asked nothing of him. */
+export interface Did { word: string; chose?: boolean; none?: true }
 
 /** Each choice he made among `did`, said in full: folded or not, what he chose stays readable (2026-12-26: "Acknowledged \u00b7 2" stood over "Replied (Chose On Monday)"). */
 const choicesIn = (did: readonly Did[]): string[] => did.filter((x) => x.chose).map((x) => x.word);
 
-/** What a line of handled messages says: what he did with them where it is one thing for all, else each choice he made and that he is through with the others. Pure. */
-export function runName(did: readonly Did[]): string {
+/** What a line of handled messages says: what he did with them where it is one thing for all, else each choice he made and that he is through with the others. Those he did nothing on are counted by themselves, as updates: never "Acknowledged" (2026-12-26). Pure. */
+export function runName(all: readonly Did[]): string {
+  const did = all.filter((x) => !x.none), updates = all.length - did.length;
   const same = new Set(did.map((x) => x.word)).size === 1, chose = same ? [] : choicesIn(did), rest = did.filter((x) => same || !x.chose);
   const word = new Set(rest.map((x) => x.word)).size === 1 ? rest[0]!.word : STATUS5_WORDS.acknowledged;
-  return [...chose, ...(rest.length ? [`${word} \u00b7 ${rest.length}`] : [])].join(', ');
+  return [...chose, ...(rest.length ? [`${word} \u00b7 ${rest.length}`] : []), ...(updates ? [requestsName([], updates)] : [])].join(', ');
 }
 
 /** What the one line of handled Requests says at its end: the choices he made in them, then that he is through. Pure. */

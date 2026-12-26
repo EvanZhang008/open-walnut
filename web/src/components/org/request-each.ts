@@ -36,8 +36,10 @@ export interface Each {
   reply?: { id: string; at: string };
   /** What he did with it was write back, a short "ok, thanks" too: it says so, not "Acknowledged". */
   replied?: true;
-  /** It only tells how the work goes, beside a question of his nobody answered, and he pressed nothing on it: it stands whole and never says "Acknowledged". */
+  /** It only tells how the work goes, beside a question of his nobody answered, and he pressed nothing on it: it never says "Acknowledged", and neither does the line it is in. */
   untouched?: true;
+  /** The thread keeps no record of it (a first post whose own is gone from a long thread), so nothing says a status of it, and no answer he has not read says these words. */
+  unkept?: true;
 }
 
 export const eachWord = (s: MessageStatus5, ended?: Ended, replied = false): string =>
@@ -122,5 +124,5 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const ends = status === 'acknowledged' ? base.flatMap(({ r }) => (r.kind === 'ask' ? endedOf(t, r.id ?? (isOpenerCopy(r) ? (t.opener as { id?: string } | undefined)?.id : undefined), r) ?? [] : [])) : [];
   const ended = ends.find((e) => e.how === 'replied') ?? ends[0];
   const replied = status === 'acknowledged' && base.length > 0 && base.every(({ r }) => r.acted?.how === 'reply' || r.acted?.how === 'reaction');
-  return { ...(status ? { status } : {}), ...(ended ? { ended } : {}), acks, ...(own ? { own: name(own) } : {}), ...(own?.r.id && own.r.kind !== 'ask' ? { reply: { id: own.r.id, at: own.r.at } } : {}), ...(replied ? { replied } : {}), ...(p.none && status === 'acknowledged' && own && !hisOwnAct(own.r.acted?.how) ? { untouched: true as const } : {}) };
+  return { ...(status ? { status } : {}), ...(ended ? { ended } : {}), acks, ...(own ? { own: name(own) } : {}), ...(own?.r.id && own.r.kind !== 'ask' ? { reply: { id: own.r.id, at: own.r.at } } : {}), ...(replied ? { replied } : {}), ...(p.none && status === 'acknowledged' && own && !hisOwnAct(own.r.acted?.how) ? { untouched: true as const } : {}), ...(unrecorded && !status ? { unkept: true as const } : {}) };
 }

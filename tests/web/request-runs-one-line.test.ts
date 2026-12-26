@@ -219,7 +219,7 @@ it('one he reads stays open as another beside it, done with elsewhere, leaves hi
   end()
 })
 
-it('a Request with nothing left for him but its open decision says Needs you, never Acknowledged, and is in no line while that waits', async () => {
+it('a Request with nothing left for him but its open decision says Needs you, never Acknowledged, and is in no line while that waits: only what he handled in it is', async () => {
   const ASK = 'Which bed gets the beans?'
   for (const before of [[], [reply('4', 30, 'Both beds are dug.', ACK(25))]]) {
     const t = row(3) as never as { messages: Array<{ replies: object[] }> } & Record<string, unknown>
@@ -228,8 +228,8 @@ it('a Request with nothing left for him but its open decision says Needs you, ne
     delete t.status5
     t.status5 = status5Of(t as never, NOW)
     await draw(t)
-    // Whether he acknowledged what came before the question or nothing did.
-    expect(lines(), String(before.length)).toEqual(['Requests 1 to 2Acknowledged'])
+    // Whether he acknowledged what came before the question or nothing did: the Request stands, and what he handled in it is a line there.
+    expect(lines(), String(before.length)).toEqual(['Requests 1 to 2Acknowledged', ...before.map(() => expect.stringMatching(/^Acknowledged \u00b7 1/))])
     expect([card(3).hasAttribute('data-folded'), card(3).hasAttribute('data-grey')]).toEqual([false, false])
     const name = card(3).querySelector('.org-request-title')!.textContent!
     expect(name).toContain('Needs you')

@@ -9,6 +9,8 @@
  *  3. Greyed, a Request's name has a ground of its own while his words scroll under it, light and dark, the card greyed or that
  *     Request alone, or opened from its line.
  *  4. An option picked, then the news over it acknowledged, at once or once he comes back: no Acknowledge is left beside "Acknowledged".
+ *  5. What he is through with is a line the moment a card opens (1568 and 390 wide), whatever else keeps its Request whole: a decision in a box
+ *     of its own, a question nobody answered beside words that only tell how the work goes, news after a first post with no record.
  *
  * Stills: test-results/request-greyed/<step>-<width>.png.
  */
@@ -29,7 +31,8 @@ const STILLS = process.env.REQUEST_GREYED_STILLS ?? 'test-results/request-greyed
 const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_time_view', 'threads_choice_reads_box', 'threads_request_response']
 const SERVER_ON = { threads_kept_by_walnut: true, threads_card_stream: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_holding_ack: true, threads_ack_stays: true, threads_reply_said: true, threads_request_response: true }
 const SIZES = [{ w: 2504, h: 1363, tag: 'a' }, { w: 390, h: 844, tag: 'b' }] as const
-type Size = (typeof SIZES)[number]
+const LOOKS = [{ w: 1568, h: 1003, tag: 'c' }, SIZES[1]] as const
+type Size = (typeof SIZES)[number] | (typeof LOOKS)[number]
 const threadId = (s: Size, n = 1) => `th-0000002e${s.tag}0${n}0`
 const now = Date.now()
 const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
@@ -69,6 +72,26 @@ const vent = (s: Size, n: number) => {
     ] }],
   }
 }
+/** Three cards with something for him in a Request beside what he is through with. */
+const THROUGH = { decides: 7, waits: 8, post: 9 } as const
+const through = (s: Size) => {
+  const id = (n: number, k: number) => `rp-0000002e${s.tag}8${n}${k}`
+  const reply = (n: number, k: number, minAgo: number, text: string, more: object = {}) => ({ name: `A${k}`, id: id(n, k), at: at(minAgo), filedAt: at(minAgo), kind: 'answer', from: 'answer', placed: true, text, ...more })
+  const read = (minAgo: number) => ({ acted: { how: 'ack', at: at(minAgo) } }), told = (minAgo: number) => ({ kind: 'update', from: 'summary', told: true, acted: { how: 'told', at: at(minAgo) } })
+  const base = (n: number, title: string, more: object) => ({ id: threadId(s, n), title: `${title} ${STAMP}`, titled: true, state: 'answered', createdAt: at(400), updatedAt: at(5), ...more })
+  const ask = 'Which bed gets the beans?', askId = `ask-beans-${s.w}`, labels = ['East', 'West']
+  const drain = asked(s, 81, 81, 90, 'does the bed drain', 'Does the bed drain?', [])
+  return [
+    base(THROUGH.decides, 'Beans for the beds', { state: 'needs', ask, askId, needsAt: at(20), options: labels.map((label, i) => ({ id: `o${i + 1}`, label })), messages: [{ ...asked(s, 80, 80, 90, 'dig both beds', 'Dig both beds', []), replies: [
+      reply(7, 1, 80, 'The first bed is dug.', read(75)), reply(7, 2, 70, 'The second bed is dug.', read(65)), reply(7, 3, 20, ask, { kind: 'ask', from: 'ask', ask, askId, options: labels }),
+    ] }] }),
+    base(THROUGH.waits, 'The bed by the wall', { state: 'working', messages: [
+      { ...drain, ownAnswer: true, replies: [reply(8, 1, 80, 'It drains by noon.')] },
+      { ...asked(s, 82, 82, 50, 'and how deep is it', '', []), asks: undefined, ownAnswer: true, sameAs: drain.id, replies: [reply(8, 2, 40, 'Still at it: the tape is out.', told(40)), reply(8, 3, 30, 'One side is measured.', told(30))] },
+    ] }),
+    base(THROUGH.post, 'Beds in winter', { messages: [], opener: { id: id(9, 0), from: 'node', by: `task:${lead.task}`, at: at(390), text: 'The beds this winter.', req: 89, round: 'A', replies: [reply(9, 16, 60, 'The first bed is covered.', { kind: 'update', from: 'summary' })] } }),
+  ]
+}
 
 test.setTimeout(240_000)
 test.beforeAll(async ({ request }) => {
@@ -79,7 +102,7 @@ test.beforeAll(async ({ request }) => {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Pond ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
-  writeLeadThreads(walnutHome, lead.task, SIZES.flatMap((s) => [benches(s, 1), benches(s, 2), ...Object.values(VENTS).map((n) => vent(s, n))]))
+  writeLeadThreads(walnutHome, lead.task, SIZES.flatMap((s) => [benches(s, 1), benches(s, 2), ...Object.values(VENTS).map((n) => vent(s, n))]).concat(LOOKS.flatMap(through) as never[]))
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
@@ -237,3 +260,34 @@ for (const s of SIZES) {
     expect(Math.abs(line! - time!), 'the fold\'s time stands at the row\'s end').toBeLessThan(20)
   })
 }
+
+for (const s of LOOKS) test(`what he is through with is a line as its card opens (${s.w})`, async ({ page }) => {
+  const names = (card: Locator) => card.locator('.org-request-response, [data-testid="org-request-read"]').evaluateAll((all) => all.map((x) => (x as HTMLElement).innerText.replace(/\s+/g, ' ').trim()))
+  let card = await openCard(page, s, THROUGH.decides)
+  await expect(card.getByTestId('org-request-read')).toContainText('Acknowledged \u00b7 2')
+  await expect(card.getByText('The first bed is dug.')).toHaveCount(0)
+  await expect(card.getByTestId('org-thread-options')).toBeVisible()
+  await still(page, '5-decides', s)
+  await card.getByTestId('org-request-read').click()
+  await expect(card.getByText('The first bed is dug.')).toBeVisible()
+
+  card = await openCard(page, s, THROUGH.waits)
+  expect(await names(card)).toEqual([expect.stringMatching(/^It drains by noon\..*Needs you/), expect.stringMatching(/^2 updates/), 'No reply yet'])
+  await still(page, '5-waits', s)
+  // His press moves nothing and folds nothing.
+  const before = await place(card)
+  await card.getByRole('button', { name: 'Acknowledge', exact: true }).first().click()
+  await expect(undos(card)).toHaveCount(1)
+  expect(await place(card)).toEqual(before)
+
+  card = await openCard(page, s, THROUGH.post)
+  expect(await names(card)).toEqual([expect.stringMatching(/^1 update/), expect.stringMatching(/^The first bed is covered\..*Needs you/)])
+  await still(page, '5-post', s)
+  const view = page.locator(`.session-panel[data-session-id="${lead.sid}"]`).filter({ visible: true })
+  await view.getByTestId('org-threads-view-time').click()
+  await view.getByTestId('org-threads-time-conversation').click()
+  const item = view.locator(`[data-testid="thread-time-item"][data-thread-id="${threadId(s, THROUGH.post)}"]`).filter({ hasText: 'The first bed is covered.' })
+  await item.scrollIntoViewIfNeeded()
+  expect(await names(item)).toEqual([expect.stringMatching(/^1 update/), expect.stringMatching(/^The first bed is covered\./)])
+  await still(page, '5-post-conversation', s)
+})

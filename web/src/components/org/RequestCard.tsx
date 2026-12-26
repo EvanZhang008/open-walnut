@@ -11,6 +11,7 @@
 import { Fragment, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import { answeredByHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { hisOpener } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { EmptyState } from '@/components/common/EmptyState';
 import { DisclosureButton } from '@/components/controls/Disclosure';
@@ -194,8 +195,9 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const unread = all.filter((x) => x.each.acks.length > 0);
   // Each by its own mark: his press on the newest greys its box, and an older answer in that box is still his to read.
   const left = unread.filter((x) => !pressed.includes(x.key));
-  // It stands whole for what he has not read, or for a question of his nobody answered: not one he opened from its line, to read it.
-  const folded = useReadAsDrawn(t.id, all, unread.length > 0 || (open && !fold), (x) => pressed.includes(x.key));
+  // In a card it stands whole for something he has to see (words to read, a decision in a box of its own, a question nobody answered), so what he is
+  // through with is in a line: not one he opened from its own line, to read it, which is what an item of the Time view with nothing for him is.
+  const folded = useReadAsDrawn(t.id, all, !fold && (!alone || unread.length > 0 || open), (x) => pressed.includes(x.key));
   // The Request's one status, beside its name: what asks him to read it says so there, whatever the thread's own head says.
   // A message whose status nobody served is asked for by its box alone (an older server).
   const served = all.every((x) => !!x.each.status || !x.p.text?.trim() || !!x.p.live);
@@ -388,7 +390,7 @@ export const unreadIn = (t: OrgThread, b: Box): Each['acks'] => piecesOf(t, b).f
 /** What he asked last in `b` was met by a question asked for it, which waits for him now or which he has answered: its own box draws that one, and nothing here is still to come. One put to him before he asked it, filed under it since, answers nothing. */
 const askedOn = (t: OrgThread, b: Box): boolean => { const m = lastAsked(b) as (OrgThreadMessage & { replies?: ThreadReply[] }) | undefined, kept = m?.replies ?? []; return kept.some((r) => !r.noAnswer && r.at >= m!.at && (asksNow(r, kept, t) || (r.kind === 'ask' && answeredByHim(r)))); };
 
-const didOf = (x: Each): Did => ({ word: eachWord(x.status ?? 'acknowledged', x.ended, x.replied), ...(x.ended?.pick || x.ended?.lost ? { chose: true } : {}) });
+const didOf = (x: Each): Did => ({ ...(x.untouched || x.unkept ? { none: true as const } : {}), word: eachWord(x.status ?? 'acknowledged', x.ended, x.replied), ...(x.ended?.pick || x.ended?.lost ? { chose: true } : {}) });
 /** What he did with each Response of box `b`, for the line it folds to. */
 export const didIn = (t: OrgThread, b: Box): Did[] => piecesOf(t, b).filter((x) => !!x.p.text?.trim()).map((x) => didOf(x.each));
 
@@ -396,22 +398,30 @@ export const didIn = (t: OrgThread, b: Box): Did[] => piecesOf(t, b).filter((x) 
 function piecesOf(t: OrgThread, b: Box): Piece[] {
   const { before, after } = besideOwn(b), own = ownWords(b);
   const piece = (p: Box, mine: boolean): Piece => ({ key: `${b.key}/${mine ? 'own' : `${p.at}/${p.text!.length}`}`, b, p, own: mine, each: mine && !b.text && !b.live ? { acks: [] } : eachOf(t, b, p), ...(mine && !b.text && !b.live && askedOn(t, b) ? { asked: true } : {}) });
-  return [...before.map((p) => piece(p, false)), piece(own, true), ...after.map((p) => piece(p, false))];
+  const all = [...before.map((p) => piece(p, false)), piece(own, true), ...after.map((p) => piece(p, false))];
+  // Words with no record are what the box asks him to read where nothing else in it is, and his own where he wrote them: neither is done with.
+  const theirs = b.kind !== 'opener' || !hisOpener(t.opener), others = !(b.ack || b.unread) || all.some((x) => x.each.acks.length > 0);
+  return theirs && others ? all : all.map((x) => { if (!x.each.unkept) return x; const { unkept: _unkept, ...each } = x.each; return { ...x, each }; });
 }
 
+/** He is through with it: he acted on it, or nothing asks him to (words that only tell how the work goes, and those with no record). Pure. */
+const isThrough = (x: Piece): boolean => x.each.status === 'acknowledged' || !!x.each.unkept;
+
 /**
- * Those he had read when the card first drew them, in a Request that stands whole for something else (`holds`): a press of his folds none
- * under his eyes. Known by the message itself: the next answer moves its place in the card, and it is no new one for that
- * (2026-12-25: what he had just acknowledged folded, its Undo gone, the moment another answer came). His Clear all folds
+ * Those he was through with when the card first drew them, in a Request that stands whole for something else (`holds`): a press of his folds
+ * none under his eyes. Known by the message itself: the next answer moves its place in the card, and it is no new one for that
+ * (2026-12-25: what he had just acknowledged folded, its Undo gone, the moment another answer came). One he did nothing on that
+ * comes while he looks stands whole till the card is drawn anew: it is news to him. His Clear all folds
  * every one he is done with, here too (2026-12-25: only whole Requests went), and its Undo brings back those his presses greyed (`greyed`).
  */
 function useReadAsDrawn(threadId: string, pieces: readonly Piece[], holds: boolean, greyed: (x: Piece) => boolean): (x: Piece) => boolean {
-  const was = useRef(new Map<string, boolean>());
+  const was = useRef(new Map<string, boolean>()), drawn = useRef(false);
   const by = (x: Piece) => x.each.own?.id ?? x.key;
   for (const x of pieces) {
     if (greyed(x)) was.current.set(by(x), false);
-    else if (x.each.status === 'acknowledged' && justCleared(threadId)) was.current.set(by(x), true);
-    else if (!was.current.has(by(x))) was.current.set(by(x), holds && x.each.status === 'acknowledged' && !x.each.untouched);
+    else if (isThrough(x) && justCleared(threadId)) was.current.set(by(x), true);
+    else if (!was.current.has(by(x))) was.current.set(by(x), holds && isThrough(x) && !x.gave && !(drawn.current && didOf(x.each).none));
   }
-  return (x) => !!was.current.get(by(x)) && x.each.status === 'acknowledged';
+  drawn.current = true;
+  return (x) => !!was.current.get(by(x)) && isThrough(x);
 }
