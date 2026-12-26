@@ -16,7 +16,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { openLead, preparePage } from './thread-leave-stay-helpers'
-import { nodeSays, startNode } from './thread-reply-card-helpers'
+import { startNode } from './thread-reply-card-helpers'
 import { T, cleanLook, scroller, seedLook, setScroll, shot, type Look } from './thread-look-helpers'
 import { TIME_FLAGS, TIME_SERVER_ON, at, items } from './thread-time-helpers'
 
@@ -171,8 +171,16 @@ for (const width of WIDTHS) {
     await still(page, 'typed-3-reloaded', width)
     const his = roses.filter({ hasText: TYPED })
     await expect(his.getByText('No reply yet')).toHaveCount(1)
-    // The agent writes on the thread, naming no message: an item of its own, and his sentence still waits, before and after he read that.
-    await nodeSays(request, look!.lead, ROSES[width], { reply: 'The arch has a second screw now.', state: 'answered' })
+    // The agent writes on the thread, naming no message while others wait: an item of its own, and his sentence still waits, before and after he read that.
+    const { walnutHome } = await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457)), file = `${walnutHome}/org/threads/${look!.lead}.json`
+    /** A reply as the store keeps one, under the message he typed. */
+    const keep = (n: number, name: string, text: string, more: object) => {
+      const kept = JSON.parse(fs.readFileSync(file, 'utf8')) as { threads: Array<{ id: string; messages: Array<{ text: string; replies?: object[] }> }> }, when = new Date().toISOString()
+      const typed = kept.threads.find((t) => t.id === ROSES[width])!.messages.find((m) => m.text === TYPED)!
+      typed.replies = [...(typed.replies ?? []), { id: `rp-0fa0000${width === 390 ? 'b' : 'a'}${n}`, name, at: when, filedAt: when, kind: 'answer', placed: true, text, ...more }]
+      fs.writeFileSync(file, JSON.stringify(kept))
+    }
+    keep(98, 'Z8', 'The arch has a second screw now.', { from: 'summary', noAnswer: true })
     await again(page, width)
     await once('the agent wrote, naming no message')
     await expect(his.getByText('No reply yet')).toHaveCount(1)
@@ -186,11 +194,7 @@ for (const width of WIDTHS) {
     await expect(his.getByText('No reply yet')).toHaveCount(1)
     await still(page, 'typed-4-update-read', width)
     // An answer that names it, as the store keeps one.
-    const { walnutHome } = await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457)), file = `${walnutHome}/org/threads/${look!.lead}.json`
-    const kept = JSON.parse(fs.readFileSync(file, 'utf8')) as { threads: Array<{ id: string; messages: Array<{ text: string; replies?: object[] }> }> }, when = new Date().toISOString()
-    const typed = kept.threads.find((t) => t.id === ROSES[width])!.messages.find((m) => m.text === TYPED)!
-    typed.replies = [...(typed.replies ?? []), { id: `rp-0fa0000${width === 390 ? 'b' : 'a'}99`, name: 'Z9', at: when, filedAt: when, kind: 'answer', from: 'answer', placed: true, text: 'They are, all four.' }]
-    fs.writeFileSync(file, JSON.stringify(kept))
+    keep(99, 'Z9', 'They are, all four.', { from: 'answer' })
     await again(page, width)
     await once('answered and reloaded')
     await expect(his).toContainText('They are, all four.')
