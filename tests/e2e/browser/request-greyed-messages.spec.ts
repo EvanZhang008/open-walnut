@@ -89,7 +89,7 @@ const through = (s: Size) => {
       { ...drain, ownAnswer: true, replies: [reply(8, 1, 80, 'It drains by noon.')] },
       { ...asked(s, 82, 82, 50, 'and how deep is it', '', []), asks: undefined, ownAnswer: true, sameAs: drain.id, replies: [reply(8, 2, 40, 'Still at it: the tape is out.', told(40)), reply(8, 3, 30, 'One side is measured.', told(30))] },
     ] }),
-    base(THROUGH.post, 'Beds in winter', { messages: [], opener: { id: id(9, 0), from: 'node', by: `task:${lead.task}`, at: at(390), text: 'The beds this winter.', req: 89, round: 'A', replies: [reply(9, 16, 60, 'The first bed is covered.', { kind: 'update', from: 'summary' })] } }),
+    base(THROUGH.post, 'Beds in winter', { messages: [], entriesRead: { opener: at(390) }, opener: { id: id(9, 0), from: 'node', by: `task:${lead.task}`, at: at(390), text: 'The beds this winter.', req: 89, round: 'A', replies: [reply(9, 16, 60, 'The first bed is covered.', { kind: 'update', from: 'summary' })] } }),
   ]
 }
 
@@ -287,6 +287,9 @@ for (const s of LOOKS) test(`what he is through with is a line as its card opens
   await view.getByTestId('org-threads-view-time').click()
   await view.getByTestId('org-threads-time-conversation').click()
   const item = view.locator(`[data-testid="thread-time-item"][data-thread-id="${threadId(s, THROUGH.post)}"]`).filter({ hasText: 'The first bed is covered.' })
+  // The list grows as its end comes into sight.
+  const end = view.getByTestId('thread-time-end')
+  await expect.poll(async () => { if (!(await item.count()) && (await end.isVisible())) await end.scrollIntoViewIfNeeded({ timeout: 2_000 }).catch(() => undefined); return item.count() }, { timeout: 30_000 }).toBe(1)
   await item.scrollIntoViewIfNeeded()
   expect(await names(item)).toEqual([expect.stringMatching(/^1 update/), expect.stringMatching(/^The first bed is covered\./)])
   await still(page, '5-post-conversation', s)

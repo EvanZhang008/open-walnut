@@ -15,7 +15,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { openLead, preparePage } from './thread-leave-stay-helpers'
-import { nodeSays, startNode } from './thread-reply-card-helpers'
+import { startNode } from './thread-reply-card-helpers'
 import { T, cleanLook, seedLook, shot, type Look } from './thread-look-helpers'
 import { TIME_FLAGS, TIME_SERVER_ON, at, items } from './thread-time-helpers'
 
@@ -47,7 +47,7 @@ function threads(now: number): object[] {
 }
 
 interface Reply { id?: string; text: string; acted?: { how: string } }
-interface Kept { id: string; opener?: { replies?: Reply[] }; messages: Array<{ id: string; text: string; sameAs?: string; replies?: Reply[] }> }
+interface Kept { id: string; opener?: { replies?: Reply[] }; messages: Array<{ id: string; text: string; sameAs?: string; req?: number; replies?: Reply[] }> }
 const stored = async (request: APIRequestContext, id: string) => ((await (await request.get(`/api/v1/tasks/${look!.lead}/threads?rows=whole&limit=200`)).json()) as { threads: Kept[] }).threads.find((t) => t.id === id)!
 const ofThread = (page: Page, id: string, view: string) => (view === 'time' ? items(page) : at(page, 'org-thread')).and(page.locator(`[data-thread-id="${id}"]`))
 const message = (el: Locator, words: string) => el.getByTestId('org-request-response').filter({ hasText: words })
@@ -65,7 +65,7 @@ test.afterEach(async ({ request }) => { await release?.(request); release = unde
 for (const width of WIDTHS) for (const view of VIEWS) test(`${width}, ${view}: cards kept from before say what they are, and one Request is one card`, async ({ page, request }) => {
   test.setTimeout(180_000)
   look = await seedLook(request, 'Real cards', `${STAMP}${width}${view}`, (() => threads(Date.now())) as never)
-  release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { ...TIME_SERVER_ON, threads_request_response: true, threads_ack_clear: true })
+  release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { ...TIME_SERVER_ON, threads_request_response: true, threads_ack_clear: true, threads_reply_is_card: true })
   await openView(page, width, view)
   const show = async (id: string, name: string) => { const c = ofThread(page, id, view); await c.first().scrollIntoViewIfNeeded(); await shot(page, at(page, 'org-threads').first(), `${view}-${width}-${name}`); return c }
 
@@ -113,13 +113,17 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width}, ${view}: c
   await expect(message(two, 'No, they are fine.')).toContainText('Needs you')
 
   // 5: he asks more in the second Request, and it is answered while he looks.
-  await startNode(request, look!.lead)
+  const sid = await startNode(request, look!.lead)
   const roses = two.locator('[data-request="tm-0f7000000004"]').first()
   await button(roses.locator('.org-thread-entry-meta'), 'Reply').click()
   await page.keyboard.type('and the tulips')
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await stored(request, TWO)).messages.find((m) => m.text === 'and the tulips')?.sameAs, { timeout: 30_000 }).toBe('tm-0f7000000004')
-  await nodeSays(request, look!.lead, TWO, { reply: 'The tulips are fine too.', state: 'answered' })
+  // Two Requests wait now, so its words name the one they answer: with no number they answer neither (src/core/org/unnamed-answer.ts).
+  const no = (await stored(request, TWO)).messages.find((m) => m.text === 'and the tulips')!.req
+  const line = `The tulips are fine too.\n\n<walnut-card thread="${TWO}" state="answered" continues="#${no}"/>`
+  const told = await request.post(`/api/v1/sessions/${sid}/messages`, { data: { text: `stream-partial-say:${Buffer.from(line).toString('base64url')}` }, headers: { 'x-walnut-caller-sid': sid } })
+  expect(told.ok(), await told.text()).toBe(true)
   await expect(message(two, 'The tulips are fine too.')).toHaveCount(1, { timeout: 30_000 })
   await framesDrawn(page, 20)
   await shot(page, at(page, 'org-threads').first(), `${view}-${width}-5-answered`)
