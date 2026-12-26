@@ -232,8 +232,11 @@ describe('every card line a turn wrote is listed on its shown reply', () => {
     await settleStatusQuestion(SID, 10_000)
     const next = await nextTurn('waits')
     await listedOnce('gate hinges', ids, [gate, shed], next)
-    // The turn's lines are written after its end (listedOnce waited for them): the line moved the card.
-    expect((await threads()).find((t) => t.id === gate)?.state).toBe('answered')
+    // The turn's lines are written after its end (listedOnce waited for them): the line is the card's
+    // latest, and the decision he has not made still waits there, its question and choices whole.
+    const card = (await threads()).find((t) => t.id === gate)!
+    expect(card).toMatchObject({ state: 'needs', ask: 'Which way should the gate swing?', latest: 'Swings inward' })
+    expect(card.options?.map((o) => o.label)).toEqual(['Inward', 'Outward'])
   }, 60_000)
 
   it('a write that throws part way still lists its written lines, and not one whose words the store refused', async () => {
