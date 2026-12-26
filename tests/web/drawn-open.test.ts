@@ -42,14 +42,14 @@ describe('a card and its messages stay as the page first drew them', () => {
     noteReleased(['th-e'])
     expect(cardFolds('th-e', true, false), 'Clear all').toBe(true)
   })
-  it('what he sent from a Request joins it, whatever it is filed as; the same question asked at the card\'s end stands by itself', () => {
+  it('what he sent from a Request joins it, whatever it is filed as; what else comes for a Request goes into it at once, never a second one of its name', () => {
     const mine = (key: string, id: string, text: string) => ({ ...box(key), messages: [{ id, text }] })
     const thread = { id: 'th-s', messages: [{ id: 'a', text: 'Is it pruned?' }] } as never
-    const run = () => 'a'
+    const run = (b: { key: string }) => (b.key === 'c' ? 'a' : b.key)
     const was = mine('a', 'a', 'Is it pruned?')
     firstDrawn('th-s', { open: [was], earlier: [] }, quiet(), () => [], run)
     sentNow(thread, 'And this one?', { from: 'reply', run: 'a' })
     const now = firstDrawn('th-s', { open: [was, mine('l', 'local-1', 'And this one?'), mine('b', 'b', 'And this one?'), mine('c', 'c', 'Ask again')], earlier: [] }, quiet(), () => [], run)
-    expect([...now.runs]).toEqual([['a', 'a'], ['l', 'a'], ['b', 'a'], ['c', 'apart:c']])
+    expect([...now.runs]).toEqual([['a', 'a'], ['l', 'a'], ['b', 'a'], ['c', 'a']])
   })
 })
