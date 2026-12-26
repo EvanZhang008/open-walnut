@@ -11,6 +11,7 @@ import { answeredAsk } from '../../../../src/core/org/same-question';
 import { answeredByHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { OnQuestion } from '../../../../src/core/org/thread-message-types';
 import { optionAndWords } from './option-words';
+import { isWord } from './request-reactions';
 import { runOfBox, type RequestHead } from './request-runs';
 import type { CardBox, CardBoxes } from './thread-card-boxes-model';
 
@@ -87,11 +88,14 @@ export function withAnswersInPlace<B extends CardBoxes<OrgThreadMessage>>(boxes:
 export const standingIn = (b: Pick<Box, 'messages' | 'inDecision'>): readonly OrgThreadMessage[] => (b.inDecision ? b.messages.filter((m) => !b.inDecision!.includes(m.id)) : b.messages);
 
 /**
- * Whether something came on his answer `m` that he has not read: said after it and before he wrote again (`wrote`, all of his in the Request),
- * or being written now (`live`) with nothing of his after it. News on a later message keeps no older answer open (2026-12-26: one unread reply
- * opened every decision he had ever answered in its Request, on 38 of 399 cards). Pure.
+ * Whether something he has not read came on his answer `said` (each of his messages to that question): a reply the store keeps on one of them (as its answer, or by `id`),
+ * or said after it and before he wrote again (`wrote`, all of his in the Request; "ok" to what he read is no writing again), or being written now
+ * (`live`) with nothing of his after it. News on a later message keeps no older answer open (2026-12-26: one unread reply opened every decision
+ * he had ever answered in its Request, on 38 of 399 cards). Pure.
  */
-export function newsOnAnswer(m: Pick<OrgThreadMessage, 'at'>, wrote: ReadonlyArray<Pick<OrgThreadMessage, 'at'>>, unread: readonly string[], live: boolean): boolean {
-  const next = wrote.reduce<string | undefined>((a, x) => (x.at > m.at && (!a || x.at < a) ? x.at : a), undefined);
-  return (live && !next) || unread.some((at) => at >= m.at && (!next || at < next));
+export function newsOnAnswer(said: readonly OrgThreadMessage[], wrote: readonly OrgThreadMessage[], unread: ReadonlyArray<{ at: string; id: string | undefined }>, live: boolean): boolean {
+  return said.some((m) => {
+    const next = wrote.reduce<string | undefined>((a, x) => (x.at > m.at && !isWord(x) && (!a || x.at < a) ? x.at : a), undefined);
+    return (live && !next) || unread.some((y) => m.answer?.at === y.at || (!!y.id && !!(m as Holder).replies?.some((r) => r.id === y.id)) || (y.at >= m.at && (!next || y.at < next)));
+  });
 }

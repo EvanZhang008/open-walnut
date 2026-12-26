@@ -223,6 +223,33 @@ describe('of several he answered, only the one he waits on or has news on stands
     await openLines()
     expect(old(), host.textContent!).toEqual([1, 1])
   })
+  // Which answer a reply is for is what the store kept, never only when it came.
+  const FIRST = 'mine to the first', SECOND = 'mine to the second'
+  const on = (x: Thread, words: string, text: string, min: number): Thread => {
+    x.put({ ...x.t, state: 'answered', updatedAt: at(min), messages: x.t.messages.map((m: Loose) => (m.text === words ? { ...m, answer: { text, at: at(min) } } : m)) }, min)
+    return x
+  }
+  const two = () => new Thread(false).answers(FIRST, 40).ask(38, 'Who opens the gate?', 'The gate is locked.').answers(SECOND, 36)
+  it('a late reply to the older one, unread, keeps that one whole', async () => {
+    await draw(on(two(), FIRST, NEWS, 30))
+    expect([count(FIRST), count(NEWS)], host.textContent!).toEqual([1, 1])
+  })
+  it('a reply to each, both unread: both stand', async () => {
+    await draw(on(on(two(), SECOND, 'Noted the second.', 32), FIRST, NEWS, 30))
+    expect([count(FIRST), count(SECOND), count(NEWS)], host.textContent!).toEqual([1, 1, 1])
+  })
+  it('a short word of his after it is no writing again', async () => {
+    const x = new Thread(false).answers(FIRST, 40)
+    x.says('ok thanks', 39, { reactsTo: x.t.messages.at(-1).id })
+    await draw(on(x, FIRST, NEWS, 30))
+    expect([count(FIRST), count(NEWS)], host.textContent!).toEqual([1, 1])
+  })
+  it('two questions up at once, neither answer replied to: what the server says waits stands', async () => {
+    const x = two(), owed: string[] = x.page.status5.unanswered ?? []
+    await draw(x)
+    for (const [w, id] of x.t.messages.filter((m: Loose) => [FIRST, SECOND].includes(m.text)).map((m: Loose) => [m.text, m.id])) if (owed.includes(id)) expect(count(w), host.textContent!).toBe(1)
+    expect(owed.length).toBeGreaterThan(0)
+  })
   it('an unread reply to an older one keeps that one whole, and no other', async () => {
     const x = new Thread(false).answers('mine to the first', 48).replies('Noted the first.', 46).read(45).ask(44, 'Who opens the gate?', 'The gate is locked.')
       .answers('mine to the second', 42).replies('Noted the second.', 40).ask(38, 'Who waters it?', 'It is dry.')

@@ -205,7 +205,8 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const owed = new Set(segs.flatMap((g) => (g.items.some((x) => 'pieces' in x && x.pieces.some(noReplyYet)) ? g.b.messages.at(-1)?.id ?? [] : [])));
   // A decision he answered stands whole with his answer till he has read what came on that answer; the ones before it are lines again.
   const wrote = [...run.flatMap(({ b }) => b.messages), ...all.flatMap((x) => x.p.answered ?? [])];
-  const waits = (x: Piece): boolean => { const m = x.p.answered?.[0]; return !!m && (owed.has(m.id) || newsOnAnswer(m, wrote, unread.map((y) => y.p.at), last !== lead && !!last.live)); };
+  const unmet = new Set((t as { status5?: { unanswered?: string[] } }).status5?.unanswered), news = unread.map((y) => ({ at: y.p.at, id: y.each.reply?.id }));
+  const waits = (x: Piece): boolean => { const said = x.p.answered ?? []; return said.some((m) => owed.has(m.id) || unmet.has(m.id)) || newsOnAnswer(said, wrote, news, last !== lead && !!last.live); };
   const folded = useReadAsDrawn(t.id, all, !fold && (!alone || unread.length > 0 || open), (x) => pressed.includes(x.key), waits);
   const answer = (x: Piece): ReactNode => { const m = x.p.answered?.[0]; return m && !saidThere(m) ? <AnswerGiven m={m} pick={x.p.chose?.pick} yet={owed.has(m.id)} t={t} now={now} heads={heads} onShow={beside ? (y) => onShow(y, x.b) : null} /> : null; };
   const saidIn = new Set(all.flatMap((x) => { const m = x.p.answered?.[0]; return m && (m.images?.length || besidePick(hisWords(m, t), x.p.chose?.pick).trim()) ? [m.id] : []; }));
