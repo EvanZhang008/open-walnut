@@ -98,6 +98,14 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(keptDecisions(await thread(ID) as never)).toEqual([])
   })
 
+  it('kept, then the report asks it again by its id with a choice more: the new choice reaches him', async () => {
+    await seed(); await ask(); await plain()
+    await reports(Q, await keptId(), [...PICKS, 'Cedar'])
+    expect((await threads()).flatMap((t) => t.reportAsk?.options ?? [])).toEqual([...PICKS, 'Cedar'])
+    await says('Cedar'); await derive()
+    expect(await asked()).toEqual([])
+  })
+
   it('a card that holds both already is read as asking once, and his answer settles both', async () => {
     await seed(); await ask(); await plain()
     const id = 'ask-other3', t = await thread(ID)

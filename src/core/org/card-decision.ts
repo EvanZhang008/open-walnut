@@ -30,7 +30,7 @@ import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, oneDecision, type AskMemory, type DecisionWords } from '../ask-decision.js';
-import { asksHim, asksItsOwnAgain, decisionsAsked, declaresTaskDecision, inNeeds, lineAlike, lineExactly, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
+import { asksHim, asksItsOwnAgain, decisionsAsked, declaresTaskDecision, inNeeds, lineAlike, lineExactly, offersMore, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { askThreadsServed } from './ask-threads.js';
 import { replyTagNow } from './reply-card-switch.js';
@@ -68,7 +68,8 @@ export const needsThreadOf = (threads: readonly OrgThread[], ask: DecisionWords 
 export function decisionOn(threads: readonly OrgThread[], ask: DecisionWords | null | undefined): { card: OrgThread; as: OrgThread } | null {
   if (!replyTagNow() || !ask?.ask?.trim()) return null;
   const now = Date.now(), asked = threads.filter((t) => asksHim(t) && !asideNotByHim(t, now)).flatMap((card) => decisionsAsked(card).map((as) => ({ card, as })));
-  const own = asked.find(({ as }) => holdsDecisionId(as, ask.id)) ?? asked.find(({ as }) => sameDecisionExactly(threadWords(as), ask));
+  // One left open and asked again with a choice it does not offer is not that one: he would never see the new choice.
+  const own = asked.find(({ card, as }) => holdsDecisionId(as, ask.id) && (as === card || !offersMore(ask, threadWords(as)))) ?? asked.find(({ as }) => sameDecisionExactly(threadWords(as), ask));
   if (own) return own;
   const card = threads
     // His reply there ended this decision and has no answer yet: the task's own question never puts it back first (its choices left with it, so the question alone is compared).

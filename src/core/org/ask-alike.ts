@@ -26,6 +26,12 @@ export function sameDecisionExactly(a: DecisionWords, b: DecisionWords): boolean
   return oa.length === ob.length && oa.every((o, i) => o === ob[i]);
 }
 
+/** `now` offers a choice `was` does not: shown as `was`, he would never see it. Pure. */
+export const offersMore = (now: DecisionWords, was: DecisionWords): boolean => {
+  const had = new Set((was.options ?? []).map(norm));
+  return (now.options ?? []).some((o) => !had.has(norm(o)));
+};
+
 const memWords = (mem: Pick<AskMemory, 'ask' | 'options'>): DecisionWords => ({ ask: mem.ask, ...(mem.options?.length ? { options: mem.options } : {}) });
 const lineWords = (c: DecisionLine): DecisionWords => ({ ask: c.ask, ...(c.options?.length ? { options: [...c.options] } : {}) });
 
