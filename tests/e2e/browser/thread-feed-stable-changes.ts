@@ -107,21 +107,27 @@ const gone = (c: Ctx, id: string) => async () => (await c.page.locator(sel(c.box
 const left = (c: Ctx, id: string) => async () => (await greyed(c, id)()) || (await gone(c, id)())
 /** The list as dense as before: his Clear all takes what stands greyed, and another card comes for it. */
 const refill = async (c: Ctx) => { await clearAll(c); await nodeThread(c.request, c.node, 'answered'); await releaseHeld(c.page, c.box) }
-/** `id` asks him its decision and holds nothing else he has not read. */
-async function asksOnly(c: Ctx, id: string): Promise<void> {
-  const url = `/api/v1/tasks/${c.node.task}/threads/${id}`
-  type Reply = { id?: string; name?: string }
-  type Head = { id?: string; req?: number; reqNode?: string; replies?: Reply[] }
-  const read = async () => (await (await c.request.get(url)).json() as { thread: { opener?: Head; messages: Head[]; status5?: { messages: Record<string, string> } } }).thread
-  const said = Object.values((await read()).status5?.messages ?? {})
-  if (said.includes('decide') && !said.includes('read')) return
-  await patchThread(c, id, { ...NEEDS, reply: NET_ASK })
-  const t = await read()
+type Reply = { id?: string; name?: string }
+type Head = { id?: string; req?: number; reqNode?: string; replies?: Reply[] }
+type Stored = { opener?: Head; messages: Head[]; status5?: { messages: Record<string, string> } }
+const storedOf = async (request: FeedCtx['request'], node: Node, id: string) => ((await (await request.get(`/api/v1/tasks/${node.task}/threads/${id}`)).json()) as { thread: Stored }).thread
+/** He reads every answer of `id` he has not read, each by its name. */
+async function readsAll(request: FeedCtx['request'], node: Node, id: string): Promise<object[]> {
+  const t = await storedOf(request, node, id)
   const unread = [...(t.opener ? [t.opener] : []), ...t.messages].flatMap((h) => (h.replies ?? [])
     // The first post's copy among its replies has no id of its own: it is on the post.
     .filter((r) => h.req && r.name && t.status5?.messages[r.id ?? h.id ?? ''] === 'read')
     .map((r) => ({ req: h.req!, ...(h.reqNode ? { node: h.reqNode } : {}), name: r.name! })))
-  if (unread.length) await patchThread(c, id, { ack_replies: unread }, true)
+  if (unread.length) await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${id}`, { ack_replies: unread })
+  return unread
+}
+/** `id` asks him its decision and holds nothing else he has not read. */
+async function asksOnly(c: Ctx, id: string): Promise<void> {
+  const read = () => storedOf(c.request, c.node, id)
+  const said = Object.values((await read()).status5?.messages ?? {})
+  if (said.includes('decide') && !said.includes('read')) return
+  await patchThread(c, id, { ...NEEDS, reply: NET_ASK })
+  const unread = await readsAll(c.request, c.node, id)
   const now = Object.values((await read()).status5?.messages ?? {})
   expect({ decide: now.includes('decide'), read: now.includes('read') }, `${id} asks its decision alone: ${now}, he read ${JSON.stringify(unread)}`).toEqual({ decide: true, read: false })
 }
@@ -260,6 +266,8 @@ export const CHANGES: Change[] = [
   },
   {
     name: 'a thread above is merged into another', drives: ['merged'], on: ['only', 'pane', 'org'], who: 'above', onScreen: 'close',
+    // A card that waits on his decision goes under no other card but an older one (thread-merge-way.ts): the one above asks him none.
+    prepare: async (c) => { if (c.targetGroup === 'needs') await restoreIn(c, c.target!, 'read') },
     run: async (c, p) => {
       const into = p.above2 && p.above2 !== c.target ? p.above2 : null
       if (!into) return null
@@ -430,5 +438,6 @@ let lastForHim: Array<{ id: string; state: 'needs' | 'read' }> = []
 export async function seed(request: Parameters<typeof nodeThread>[0], node: Node, needs: number, answered: number, pending: number): Promise<void> {
   for (let i = 0; i < needs; i++) await nodeThread(request, node, 'needs')
   for (let i = 0; i < answered; i++) await nodeThread(request, node)
-  for (let i = 0; i < pending; i++) { const id = await nodeThread(request, node); await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${id}`, { state: 'pending' }, node.sid) }
+  // Waiting, then read: with an answer he has not read it would stand with the cards for him, and read before it waits it closes by itself.
+  for (let i = 0; i < pending; i++) { const id = await nodeThread(request, node); await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${id}`, { state: 'pending' }, node.sid); await readsAll(request, node, id) }
 }

@@ -261,15 +261,23 @@ async function runCell(page: Page, request: APIRequestContext, surface: 'only' |
   const s = await stopSampling(page)
   cell.held = (await page.locator(`${box} ${HELD_DOT}`).count()) > 0
   const devOf = (k: number) => s.ys[k]!.filter((v) => !Number.isNaN(v)).reduce((m, v) => (Math.abs(v - y0[k]!) > Math.abs(m) ? v - y0[k]! : m), 0)
-  cell.rowMaxDev = round(devOf(0))
   let worst = 0
   let worstId: string | null = null
   const shorter = run.shrinks && watch.includes(run.shrinks) ? Math.max(0, h0[watch.indexOf(run.shrinks)]! - await heightOf(run.shrinks)) : 0
+  // At the very top with the pointer on no card the list holds the card at the top of the view (useThreadsHold.ts) and makes no
+  // room above it (useScrollAnchor.ts `own`): a card he sees that gets shorter keeps its top, and the cards under it come up by
+  // exactly what it lost. With the pointer on a card, that one holds, and the shorter card above comes down to it.
+  const topHeld = shorter > 0 && startTop === 0 && presence === 'outside'
+  const movedOf = (k: number) => {
+    const d = devOf(k)
+    if (topHeld) return d < 0 && y0[k]! > y0[watch.indexOf(run.shrinks!)]! ? d + shorter : d
+    // It came down by what it lost, its foot where it was: only what goes past that is a move.
+    return watch[k] === run.shrinks && d > 0 ? Math.max(0, d - shorter) : d
+  }
+  cell.rowMaxDev = round(topHeld ? movedOf(0) : devOf(0))
   watch.forEach((id, k) => {
     if (id === c.target || Number.isNaN(y0[k]!)) return
-    let d = devOf(k)
-    // It came down by what it lost, its foot where it was: only what goes past that is a move.
-    if (id === run.shrinks && d > 0) d = Math.max(0, d - shorter)
+    const d = movedOf(k)
     if (Math.abs(d) > Math.abs(worst)) { worst = d; worstId = id }
   })
   cell.visMaxDev = round(worst)
@@ -280,6 +288,7 @@ async function runCell(page: Page, request: APIRequestContext, surface: 'only' |
   const kept = STABLE && ((await run.kept?.()) ?? false)
   cell.exempt = cell.targetOnScreen && !kept ? ch.onScreen : undefined
   if (kept) cell.changedBy = 'kept in his view'
+  else if (topHeld) cell.changedBy = `a card he sees got ${round(shorter)} px shorter, its top held`
   if (kept && Math.max(...[cell.rowMaxDev, cell.visMaxDev, c.target && watch.includes(c.target) ? devOf(watch.indexOf(c.target)) : 0].map(Math.abs)) > 1) {
     cell.note = 'error: a card in view moved more than 1 px while one was kept in its place'
     await page.screenshot({ path: `${OUT}/kept-moved-${surface}-${pos}-${presence}.png` })
