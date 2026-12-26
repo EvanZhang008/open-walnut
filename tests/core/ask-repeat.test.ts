@@ -69,6 +69,24 @@ describe('his answer, read from the thread record', () => {
     expect(answersOn('node-a', [answeredCard({ askIdByWords: 'ak-11aa22' })])[0]?.certain).toBe(false)
   })
 
+  describe('asked anew on another card of the same task', () => {
+    const OPTIONS = ['Water tonight', 'Wait for the rain'].map((label) => ({ label }))
+    /** He picked there: his message keeps the question and choices it took off the card. */
+    const first = answeredCard({}, { took: { ask: ASK, askId: 'ak-11aa22', needsAt: ago(25), options: OPTIONS } })
+    const second = (over: Partial<OrgThread> = {}) => ({ id: 'th-d4e5f6', title: 'No rain came', state: 'needs', ask: ASK, options: OPTIONS, askId: 'ak-33cc44', needsAt: ago(5), createdAt: ago(6), updatedAt: ago(5), messages: [], ...over }) as unknown as OrgThread
+    it.each<[string, Partial<OrgThread>, boolean]>([
+      ['the same question and choices, later: his old answer is void', {}, false],
+      ['the same id, held for certain, in other words', { ask: 'Do the tomatoes need the hose now?', askId: 'ak-11aa22' }, false],
+      ['that id by likeness of words only', { ask: 'Do the tomatoes need the hose now?', askId: 'ak-11aa22', askIdByWords: 'apart:ak-11aa22' }, true],
+      ['asked before he answered', { needsAt: ago(22) }, true],
+      ['other choices', { options: [{ label: 'Water at dawn' }, { label: 'Leave them' }] } as Partial<OrgThread>, true],
+      ['closed since', { closed: { at: ago(1), by: 'human' } } as Partial<OrgThread>, true],
+      ['it waits on him no more', { state: 'working' }, true],
+    ])('%s', (_name, over, stands) => {
+      expect(answersOn('node-a', [first, second(over)]).map((a) => a.threadId)).toEqual(stands ? ['th-a1b2c3'] : [])
+    })
+  })
+
   it('kept per parsed list: the same list is read once', () => {
     const list = [answeredCard()]
     expect(answersOn('node-a', list)).toBe(answersOn('node-a', list))
@@ -313,6 +331,22 @@ describe('the line', () => {
     }
     // A long question is cut: the line stays bounded.
     expect(Buffer.byteLength(repeatLine({ level: 'meaning', answer: answer({ ask: `${'Which bed gets the compost this week '.repeat(20)}?` }) }, 'Vegetable garden lead'))).toBeLessThanOrEqual(820)
+  })
+
+  it('for a reader that may not be told the words: the ids and the call that reads them, nothing else', () => {
+    const node = '5f0c2a8e-1111-4222-8333-444455556666', words = [ASK, 'Tomato beds watering', 'Wait for the rain', 'Vegetable garden lead']
+    const answered = repeatLine({ level: 'words', answer: answer({ node }) }, 'Vegetable garden lead', false)
+    expect(answered).toContain(`The user already answered this on the card th-a1b2c3 of the task ${node} at ${ago(20).slice(5, 16).replace('T', ' ')} UTC (thread_get {"id":"th-a1b2c3","task":"${node}"} reads it). If yours is that decision, do not ask it again`)
+    const open = answer({ node, open: true, chose: '', decision: 'open', certain: false })
+    const card = repeatLine({ level: 'words', answer: open }, 'Vegetable garden lead', false)
+    expect(card).toContain(`The user is already asked this on the card th-a1b2c3 of the task ${node}, since`)
+    const status = repeatLine({ level: 'words', answer: { ...open, threadId: '' } }, 'Vegetable garden lead', false)
+    expect(status).toContain(`on the Needs you of the task ${node}, since`)
+    expect(status).toContain(`(task_get {"id":"${node}"} reads it)`)
+    for (const line of [answered, card, status]) {
+      for (const w of words) expect(line).not.toContain(w)
+      expect(Buffer.byteLength(line)).toBeLessThanOrEqual(640)
+    }
   })
 
   it('CJK words: bytes bounded', () => {

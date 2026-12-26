@@ -200,6 +200,20 @@ describe('a Board choice about another task', () => {
   })
 })
 
+describe('the place another task left its decision to, ended with his words (ask-repeat.ts refuseAfterEnd)', () => {
+  it('a Board choice about that task names it by ids; the task itself reads his words', async () => {
+    const board = await task('Garden board')
+    const node = await task('Lower path')
+    const mark = () => [{ ask: 'Slate or gravel?', said: ASK, with: `${node}:th-0a0b0c0d`, at: now(), node, threadId: 'th-0a0b0c0d', ended: now(), how: 'answered', chose: 'Gravel, it drains' }]
+    const about = await task('Upper path', { standing_asks: mark() })
+    const why = await refusal(refuseSameAsk(about, ASK, 'choice', null, [], null, undefined, board))
+    expect(why).toContain(`on the card th-0a0b0c0d of the task ${node}, and the user answered it there (thread_get {"id":"th-0a0b0c0d","task":"${node}"})`)
+    expect(why).not.toMatch(/Gravel, it drains|Lower path/)
+    await updateTaskRaw(about, { standing_asks: mark() } as never, { source: 'test' })
+    expect(await refusal(refuseSameAsk(about, ASK, 'report'))).toContain('he chose "Gravel, it drains"')
+  })
+})
+
 describe('when the projects cannot be read', () => {
   it('a task is still told its own ask, and nothing of another\'s words', async () => {
     const own = await task('Terrace plan', asks(ASK))

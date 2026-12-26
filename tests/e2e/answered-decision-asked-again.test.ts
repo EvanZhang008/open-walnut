@@ -47,7 +47,8 @@ import { choiceReadsNow } from '../../src/core/org/choice-reads-switch.js'
 import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { asksOnceOn } from '../../src/core/ask-repeat.js'
+import { askAgainIfRepeat, asksOnceOn } from '../../src/core/ask-repeat.js'
+import type { StatusReport } from '../../src/core/user-status.js'
 import { boxWire } from '../../src/core/org/box-ref.js'
 import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
 
@@ -326,21 +327,25 @@ describe('row C, the control: he answers the subtask\'s card from the parent\'s 
   })
 })
 
+/** The task answers him on the card he wrote on: until it has, no card of its own asks him anything again (thread-return.ts). */
+const acts = async (w: Node, id: string): Promise<void> => went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${id}`, { state: 'answered', reply: `I do as you said (${n += 1}).` }, w.sid))
+
+/** A card of a new task that asked `d` and has his answer: a click on the first choice, or his own `words` on the card. `unread`: the task has not answered him there. */
+async function answered(title: string, d: Decision, words?: string, unread = false): Promise<{ w: Node; id: string }> {
+  const w = await node(title), id = await plainCard(w, title)
+  expect((await cardAsks(w, id, d)).status).toBe(200)
+  if (words === undefined) await pick(w, id, d.picks[0])
+  else {
+    await send(w, words, { threadId: id, ...boxWire(keptQuestionOf(asAsked(await cardOf(w, id) as never))?.box) })
+    await vi.waitFor(async () => expect((await stored(w, id)).messages.at(-1)?.text).toBe(words), { timeout: 15_000, interval: 100 })
+  }
+  if (!unread) await acts(w, id)
+  return { w, id }
+}
+const went = (r: Answer) => expect(r.status, r.text.slice(0, 300)).toBe(200)
+
 /** What must stay askable. Each walk picks on the task's own card first, as in row 1. */
 describe('a decision he answered can still be asked', () => {
-  /** A card of a new task that asked `d` and has his answer: a click on `label`, or his own `words` on the card. */
-  async function answered(title: string, d: Decision, words?: string): Promise<{ w: Node; id: string }> {
-    const w = await node(title), id = await plainCard(w, title)
-    expect((await cardAsks(w, id, d)).status).toBe(200)
-    if (words === undefined) await pick(w, id, d.picks[0])
-    else {
-      await send(w, words, { threadId: id, ...boxWire(keptQuestionOf(asAsked(await cardOf(w, id) as never))?.box) })
-      await vi.waitFor(async () => expect((await stored(w, id)).messages.at(-1)?.text).toBe(words), { timeout: 15_000, interval: 100 })
-    }
-    return { w, id }
-  }
-  const went = (r: Answer) => expect(r.status, r.text.slice(0, 300)).toBe(200)
-
   it('sent again as it is, it goes through; his next answer to it is told once more', async () => {
     const D: Decision = { ask: 'Who waters the seedlings this week?', picks: ['Ann waters them', 'The timer does'] }
     const { w, id } = await answered('Seedlings', D)
@@ -348,6 +353,7 @@ describe('a decision he answered can still be asked', () => {
     went(await cardAsks(w, id, D))
     expect(asksHim(await cardOf(w, id))).toBe(true)
     await pick(w, id, D.picks[1])
+    await acts(w, id)
     refused(await cardAsks(w, id, D), D.picks[1])
     went(await cardAsks(w, id, D))
   })
@@ -379,7 +385,7 @@ describe('a decision he answered can still be asked', () => {
 
   it('his words that end as a question answer nothing', async () => {
     const D: Decision = { ask: 'Which shed gets the new roof felt?', picks: ['The tool shed', 'The wood shed'] }
-    await answered('Roof felt', D, 'Which one leaks more?')
+    await answered('Roof felt', D, 'Which one leaks more?', true)
     // Its own cards wait for the answer to his question first (thread-return.ts), so another task asks.
     const other = await node('Roof')
     went(await cardAsks(other, await plainCard(other, 'Wood shed'), D))
@@ -387,7 +393,7 @@ describe('a decision he answered can still be asked', () => {
 
   it('a pick he took back is no answer', async () => {
     const D: Decision = { ask: 'What goes on the south wall trellis?', picks: ['The climbing rose', 'Runner beans'] }
-    const { w, id } = await answered('Trellis', D)
+    const { w, id } = await answered('Trellis', D, undefined, true)
     const key = (await stored(w, id)).messages.at(-1)!.key!
     const gone = await call('DELETE', `/api/v1/sessions/${w.sid}/queue/${key}`)
     expect(gone.status, gone.text).toBe(200)
@@ -403,5 +409,122 @@ describe('a decision he answered can still be asked', () => {
     await answered('Gravel', D, `${D.picks[0]}\nonly on the front half`)
     const other = await node('Path')
     refused(await cardAsks(other, await plainCard(other, 'Path edge'), { ask: D.ask, picks: [D.picks[0], 'Bark chips'] }), D.picks[0])
+  })
+})
+
+/** The conditions changed after he answered: the task asks the same decision again and says why, so his old answer is void. */
+describe('a decision he answered, asked again with a reason, waits on him', () => {
+  const REASON = { same_ask_reason: 'What he chose broke this morning, so the choice is open again.' }
+  /** What the turn-end door asks the session when its report asks `d` (nothing: it is stored as said). */
+  async function askedAtTurnEnd(w: Node, d: Decision, prev: StatusReport | null = null): Promise<string[]> {
+    const asked: string[] = []
+    const report = { state: 'needs', ask: d.ask, ask_kind: 'single', ask_options: d.picks.map((label) => ({ label })), at: new Date().toISOString() } as StatusReport
+    const out = await askAgainIfRepeat({ sessionId: w.sid, taskId: w.id, report, answer: '', prompt: 'Where does this task stand?', prev, ask: async (q) => { asked.push(q); return '' }, read: () => null })
+    expect(out?.report.ask).toBe(d.ask)
+    return asked
+  }
+
+  it('another task that asks it is told where it is asked now, never his old choice', async () => {
+    const D: Decision = { ask: 'Which hose goes to the lower garden beds this month?', picks: ['The long green one', 'The short one'] }
+    const { w } = await answered('Hoses', D)
+    const again = await plainCard(w, 'Hose burst')
+    went(await cardAsks(w, again, D, REASON))
+    const beds = await node('Lower beds')
+    const card = await plainCard(beds, 'Water for the beds')
+    const r = await cardAsks(beds, card, D)
+    expect(r.status, r.text).toBe(409)
+    expect(r.text).toContain('The user is already asked this on the card')
+    expect(r.text).toContain(again)
+    expect(r.text).not.toContain('he chose')
+    // His next answer is the one told.
+    await pick(w, again, D.picks[1])
+    refused(await cardAsks(beds, card, D), `he chose \\"${D.picks[1]}`)
+  })
+
+  it('the turn that put it up is not asked about it at its end', async () => {
+    const D: Decision = { ask: 'Which net covers the cherry tree this summer?', picks: ['The fine net', 'The old fruit net'] }
+    const { w } = await answered('Cherries', D)
+    const again = await plainCard(w, 'The net tore')
+    went(await cardAsks(w, again, D, REASON))
+    expect(asksHim(await cardOf(w, again))).toBe(true)
+    expect(await askedAtTurnEnd(w, D)).toEqual([])
+  })
+
+  it('nor one put up in its report', async () => {
+    const D: Decision = { ask: 'Which lamp lights the potting bench this winter?', picks: ['The desk lamp', 'A new strip light'] }
+    const { w } = await answered('Potting bench', D)
+    const r = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: D.ask, ask_more: REPLY, ask_kind: 'single', ask_options: D.picks, ...KIND, ...REASON }, w.sid)
+    went(r)
+    expect(await askedAtTurnEnd(w, D, (await getTask(w.id)).status_report)).toEqual([])
+  })
+
+  it('the control: with nothing asked since, the turn\'s end asks the session once more', async () => {
+    const D: Decision = { ask: 'Which twine ties up the climbing beans?', picks: ['The green twine', 'The jute'] }
+    const { w } = await answered('Beans', D)
+    const asked = await askedAtTurnEnd(w, D)
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toContain(`he chose "${D.picks[0]}"`)
+  })
+})
+
+/** A choice on `on`'s Board that asks `d`, about `about` when that is another task. */
+const boardAsks = (on: Node, d: Decision, about?: Node): Promise<Answer> => call('PUT', `/api/v1/tasks/${on.id}/board`,
+  { html: `<html><body><walnut-choice id="c1" title="${d.ask}" options="${d.picks.map((label, i) => `o${i}:${label}`).join(',')}"${about ? ` task="${about.id}"` : ''}></walnut-choice></body></html>` }, on.sid)
+
+describe('a choice on a Board that asks a decision he answered', () => {
+  it('is refused on the task\'s own Board, word for word; other choices, or sent again, go through', async () => {
+    const D: Decision = { ask: 'Which seeds go in the cold frame this week?', picks: ['The lettuce', 'The spinach'] }
+    const { w } = await answered('Cold frame', D)
+    went(await boardAsks(w, { ask: D.ask, picks: ['The radishes', 'Nothing yet'] }))
+    went(await call('PUT', `/api/v1/tasks/${w.id}/board`, { html: '<html><body><p>No choice</p></body></html>' }, w.sid))
+    refused(await boardAsks(w, D), D.picks[0])
+    went(await boardAsks(w, D))
+  })
+})
+
+/** One task writes for another: who reads the refusal is not whose answer it is. */
+describe('what he answered a private task, told to another task that writes about it', () => {
+  const WORDS = 'Rosebud, and tell nobody'
+  /** A task under the private mark that asked `d` on a card of title `title` and has his own words. */
+  async function secret(title: string, d: Decision): Promise<{ w: Node; id: string }> {
+    const made = await answered(title, d, WORDS)
+    await updateTaskRaw(made.w.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: '2026-12-20T00:00:00.000Z' } } as never, { source: 'test' })
+    await goesOn(made.w)
+    return made
+  }
+  /** Refused, with the ids and the call that reads the card, and none of the words. */
+  function byIds(r: Answer, t: { w: Node; id: string }, title: string, d: Decision): void {
+    expect(r.status, r.text).toBe(409)
+    expect(r.text).toContain('same_ask')
+    expect(JSON.parse(r.text).error.message).toContain(`on the card ${t.id} of the task ${t.w.id}`)
+    expect(JSON.parse(r.text).error.message).toContain(`(thread_get {"id":"${t.id}","task":"${t.w.id}"} reads it)`)
+    for (const word of [WORDS, title, d.ask]) expect(r.text).not.toContain(word)
+  }
+
+  it('a choice on another task\'s Board names it by its ids; the task itself still reads his words', async () => {
+    const D: Decision = { ask: 'What name goes on the hidden plaque?', picks: ['The old name', 'No name'] }
+    const t = await secret('Plaque bed', D)
+    byIds(await boardAsks(await node('Path plan'), D, t.w), t, 'Plaque bed', D)
+    refused(await cardAsks(t.w, await plainCard(t.w, 'Engraver'), D), WORDS)
+  })
+
+  it('so does a report another task writes for it', async () => {
+    const D: Decision = { ask: 'Which rose stands behind the hidden gate?', picks: ['The white rose', 'The red rose'] }
+    const t = await secret('Rose gate', D)
+    const other = await node('Rose list')
+    byIds(await call('PUT', `/api/v1/tasks/${t.w.id}/report`, { state: 'needs', ask: D.ask, ask_more: REPLY, ask_kind: 'single', ask_options: D.picks, ...KIND }, other.sid), t, 'Rose gate', D)
+  })
+
+  it('so does a card another task puts on its Threads', async () => {
+    const D: Decision = { ask: 'Which stone marks the hidden path?', picks: ['The flat stone', 'The round stone'] }
+    const t = await secret('Stone path', D)
+    const other = await node('Stone order')
+    byIds(await cardAsks({ id: t.w.id, sid: other.sid }, await plainCard(t.w, 'Stones'), D), t, 'Stone path', D)
+  })
+
+  it('without the mark the other task is told his words, as on a card of its own', async () => {
+    const D: Decision = { ask: 'What name goes on the front gate plaque?', picks: ['The old name', 'No name'] }
+    const t = await answered('Front plaque', D, WORDS)
+    refused(await boardAsks(await node('Front plan'), D, t.w), WORDS)
   })
 })

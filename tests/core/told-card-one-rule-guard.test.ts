@@ -56,7 +56,7 @@ const WRITERS: Record<string, { asks: 'the rule' | 'asked before' | 'a stricter 
   'src/core/sessions/standing-ended-mark.ts': { asks: 'asked before', why: 'as the place ended, by standing-asks.ts, which keeps it on the mark (`quiet`)' },
   'src/core/decision-owner.ts': { asks: 'the rule', why: 'of the title of the task a refused same_as names; the card it was merged into is named by its id and the call alone' },
   'src/core/sessions/letter-answered.ts': { asks: 'a stricter one', why: 'a letter, which no task holds (letter-pointer.ts mayPointAt)' },
-  'src/core/ask-repeat.ts': { asks: 'a stricter one', why: 'an answer or an open ask elsewhere is looked up only where privacyAllows (answersFor); one on the writer\'s own Threads is its own' },
+  'src/core/ask-repeat.ts': { asks: 'a stricter one', why: 'an answer or an open ask elsewhere is looked up only where privacyAllows (answersFor); one on the writer\'s own Threads is told to the writer. Another task that reads the refusal (a choice on its Board, a report or card it writes for the writer) is asked for itself, by the rule (same-ask-tree.ts toldTo), and told ids alone where it may not' },
   'src/core/sessions/owed-note-lines.ts': { asks: 'none needed', why: 'a lead is told of the note of a task under it' },
   'src/core/same-ask.ts': { asks: 'asked before', why: 'by same-ask-tree.ts refuseSameAsk, which hands a refusal the ask by its ids alone (askByIds) where the reader may not be told it; else it names the writer\'s own ask and the card of its own task he answered it on (ownAskMessage)' },
   'src/core/same-ask-tree.ts': { asks: 'the rule', why: 'of each place around a task (toldIn), but of one below the reader, which is told whatever the mark, as a lead is told of the note of a task under it: a refusal names one it may not tell by ids and the call that reads it, the question at a turn\'s end (sameAskQuestionFor) leaves it out, and a fold there gives its task\'s id alone' },
@@ -100,11 +100,22 @@ describe('whether a note may tell a task a card is asked in one place', () => {
     // Each refusal of it that names an ask or a report: asked of that one first.
     expect(refuse.match(/new SameAskError\(/g)).toHaveLength(4)
     expect(refuse.match(/await told\(/g)).toHaveLength(4)
+    expect(refuse).toMatch(/const told = toldTo\(readerId, everything\)/)
+    // The two it leaves to another file are asked there, for the task that reads them.
+    expect(refuse).toMatch(/refuseHandedAsk\([^\n]*, told\)/)
+    expect(refuse).toMatch(/refuseRepeat\([^\n]*, readerId\)/)
+    expect(code('src/core/ask-repeat.ts')).toMatch(/const told = readerId === taskId \|\| await [^\n]*toldTo\(readerId, everything\)\([^\n]*\n[^\n]*\n\s*throw new SameAskError\([^\n]*repeatLine\(found, found\.nodeTitle, told\)[^\n]*told \? place : askByIds\(place\)/)
     const question = tree.slice(tree.indexOf('export async function sameAskQuestionFor('))
     expect(question.indexOf('asks.filter(may)')).toBeGreaterThan(0)
     expect(question.indexOf('asks.filter(may)')).toBeLessThan(question.indexOf('asks.slice(0, QUESTION_ASKS_MAX)'))
     // The cards above it, read at every door, by the same helper.
     expect(code('src/core/same-ask-meaning.ts')).toMatch(/await toldIn\(self, everything\)/)
+  })
+
+  it('each door where one task writes for another says who reads the refusal', () => {
+    expect(code('src/core/boards/choice-same-ask.ts'), 'a choice about another task: the Board\'s own').toMatch(/refuseSameAsk\(c\.taskId, [^\n]*, boardTaskId\)/)
+    expect(code('src/core/sessions/report-set.ts'), 'a report: its writer').toMatch(/refuseSameAsk\(task\.id, [^\n]*, known\?\.taskId\)[\s\S]*refuseBesideOwnCard\(task\.id, [^\n]*, known\?\.taskId\)/)
+    expect(code('src/core/org/threads-store.ts'), 'a card: its writer').toMatch(/const reader = writerTask\(by\)[\s\S]*refuseBesideOwnAsk\(taskId, [^\n]*, reader\)[\s\S]*refuseSameAsk\(taskId, [^\n]*, reader\)/)
   })
 
   it('a new caller is seen by the send, by the name it takes, or by the call it writes out; a text written by hand is not', () => {

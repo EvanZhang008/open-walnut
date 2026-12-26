@@ -170,6 +170,26 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect((await task()).status_report.ask).toBeUndefined()
   })
 
+  // 2026-12-26: a task of another project wrote a report for a private one, and the refusal quoted that task's card to it.
+  it.each([['of another project', 'Pond', false], ['of the same project', 'Fence', true]] as const)('another task %s that writes for this one under the private mark reads its words: %s', async (_who, project, _told) => {
+    const told = project === 'Fence', S = (await addTask({ title: 'Writer', category: 'Garden', project } as Any)).task.id
+    await updateTaskRaw(id, () => ({ sync_hold: { target: 'local', state: 'private', by: 'user', at: '2026-12-20T00:00:00.000Z' } } as Any), { push: false })
+    const says = (e: Any, words: string[], read: string) => {
+      expect(e.code).toBe('same_ask')
+      for (const w of words) expect(e.message.includes(w), `${w} in: ${e.message}`).toBe(told)
+      expect(e.message.includes(`(${read} reads it)`), e.message).toBe(!told)
+      expect(e.message).toContain('same_ask_reason')
+    }
+    // Its card waits on him: a report the other task writes for it.
+    await card()
+    says(await setTaskReport(id, { state: 'needs', ask: AGAIN, ask_kind: 'single', ask_options: OPTIONS, ask_more: 'Once you pick, I order them.', ...KIND }, { taskId: S, title: 'Writer', sessionId: SID }).catch((e: Any) => e), [CARD], `thread_get {"id":"${T}","task":"${id}"}`)
+    // Its report asks him: a card the other task puts on its Threads.
+    await patchThread(id, T, { state: 'closed', close_why: 'The posts are ordered.' } as Any, `task:${id}` as Any).catch(() => {})
+    await report(OTHER, { same_ask_reason: 'it is about grit, not about the posts' }); await derive()
+    const U = (await fileThreadMessage(id, { text: 'And the gate?', via: 'chat', at: new Date(Date.now() + 5).toISOString(), newThread: true } as Any)).thread.id
+    says(await patchThread(id, U, { state: 'needs', ask: 'Paint or oil for the gate?', reply: 'Paint lasts longer. Once you pick, I start.', options: OPTIONS.map((label) => ({ label })), ...KIND } as Any, `task:${S}` as Any).catch((e: Any) => e), [OTHER], `task_get {"id":"${id}"}`)
+  })
+
   /** A second thread of his, and the write that puts another decision on it. */
   const second = async () => {
     const U = (await fileThreadMessage(id, { text: 'And the gate?', via: 'chat', at: new Date(Date.now() + 5).toISOString(), newThread: true } as Any)).thread.id

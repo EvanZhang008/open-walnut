@@ -107,6 +107,17 @@ describe('a task that handed its VP a thing to tell the user', () => {
     expect(again.status, await again.clone().text()).toBe(200)
   })
 
+  it('a report another task writes for a private one is refused by the ids alone, never by what that task handed over', async () => {
+    const b = await worker('Shared password import private', 'Vault')
+    const rq = await createSessionRequest({ fromSessionId: b.sid, toSessionId: VP_SID, toTaskId: vp, text: 'Two steps only he can do: open the seed cabinet with his key, then count the bean packets on the top shelf. Please tell him both.', fromTaskId: b.id })
+    await updateTaskRaw(b.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: '2026-12-20T00:00:00.000Z' } } as never, { source: 'test' })
+    const other = await worker('Shed inventory', 'Shed')
+    const ask = 'Open the seed cabinet with his key, then count the bean packets on the top shelf'
+    const text = await (await report(b.id, { state: 'needs', ...MORE, ask, ...KIND }, other.sid)).text()
+    for (const id of ['same_ask', rq.id, b.id, vp]) expect(text).toContain(id)
+    for (const word of ['seed cabinet', (await getTask(vp))!.title]) expect(text).not.toContain(word)
+  })
+
   it('same_as naming the request stores the wait; naming no request of its own is refused', async () => {
     const c = await worker('Shared password import four', 'Vault')
     const rq = await createSessionRequest({ fromSessionId: c.sid, toSessionId: VP_SID, toTaskId: vp, text: HANDED, fromTaskId: c.id })
