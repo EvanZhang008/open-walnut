@@ -20,9 +20,9 @@ it('an asking message is settled by a choice in one place', () => {
 })
 
 it('an answer in his own words is kept on the asking message in one place', () => {
-  // `ended` is what tells that answer from a reply that only read the decision's words (thread-requests.ts decisionSettled).
+  // `ended` is what tells that answer from a reply that only read the decision's words (decision-mark.ts decisionSettled).
   expect(saying(/\bended: true\b(?!;)/).filter(({ l }) => /how: 'reply'/.test(l)).map((x) => x.f), 'settle it with thread-picked.ts choseOn').toEqual(['src/core/org/thread-picked.ts'])
-  const raw = saying(/\bactSettlesDecision\(/).map((x) => x.f).filter((f) => f !== 'src/core/org/thread-requests.ts')
+  const raw = saying(/\bactSettlesDecision\(/).map((x) => x.f).filter((f) => f !== 'src/core/org/decision-mark.ts')
   expect(raw.sort(), 'read a stored decision with decisionSettled: an act alone does not say his words answered it').toEqual(['src/core/org/thread-merged-back.ts', 'src/core/org/thread-requests-write.ts'])
 })
 

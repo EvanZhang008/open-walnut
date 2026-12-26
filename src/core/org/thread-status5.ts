@@ -485,9 +485,8 @@ function withAll(t: Status5Thread, s: ThreadStatus5, messages: readonly MessageS
   // A closed thread is Done by itself, whatever in it he has not read: its messages keep their own status.
   if (!t.closed) for (const m of messages) { const c = COUNTS[m]; if (c) s = moreUrgent5(s, c); }
   for (const c of children) s = moreUrgent5(s, c);
-  // Set aside by the agent, a decision it left open is his all the same (undecided.ts); his own snooze of the card holds.
-  const his = s === 'decide' && (t as { snoozed?: { by?: string } }).snoozed?.by !== 'human' && keptDecisions(t).length > 0;
-  return !isPointer(t) && !t.closed && snoozedNow(t, now) && !his ? 'wait' : s;
+  // Set aside by the agent, a question he has not answered is his all the same (thread-view.ts snoozedNow).
+  return !isPointer(t) && !t.closed && snoozedNow(t, now) ? 'wait' : s;
 }
 
 /**

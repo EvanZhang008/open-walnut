@@ -30,6 +30,7 @@ import { freezeKept, isReadOnlyThread, keptSwitchesKey, markReadOnly } from './t
 import { switchEpoch } from '../switch-epoch.js';
 export { setAnswerReplacedRead } from './thread-answer-replaced.js';
 import { NO_ANSWER_YET } from './thread-card-words.js';
+import { waitsByMark } from './decision-mark.js';
 import { oneReplyOf } from './one-reply.js';
 import { openerAnswered } from './opener-answered.js';
 import { boxAskWaits, choiceReadsRead, readsNothingOnItsThread, replyCardRead, statusReads } from './reads-nothing.js';
@@ -204,6 +205,8 @@ export interface ViewThread<M extends ViewMessage = ViewMessage> {
   letter?: { id: string; done?: true; off?: true };
   /** Projected on read (thread-report-ask.ts): it reads needs because it holds the task's own ask. */
   heldAsk?: ThreadHeldAsk;
+  /** It is the place of its task's question (thread-report-ask.ts), stored while the report asks it. */
+  reportAsk?: { id: string };
   /** He acknowledged it while its work ran, and when that work ended (thread-known.ts). */
   ackedAt?: string;
   /** Whether what he acknowledged held its result (thread-known.ts ackHoldsResult): false when he acknowledged it before its result was in. */
@@ -842,15 +845,21 @@ export function sharedAnswers(threads: ReadonlyArray<{ id: string; messages: rea
  * Is this thread put aside now? Until its date, unless real news came since he snoozed it: a
  * message of his, or an answer of the node's (2026-11-02, the user: "in thread has a snoozed
  * section, also a snoozed button"). A move to needs or answered takes the snooze off in the model.
- * A node's own wait (thread-wait-time.ts) puts nothing away that he has not read: until he does, the card
- * stands where it would with no snooze. His own press puts it aside, read or not.
+ * A node's own wait (thread-wait-time.ts) puts nothing away that he has not read, and no question he has not
+ * answered: until he does, the card stands where it would with no snooze. His own press puts it aside, read or not.
  */
 export function snoozedNow(t: ViewThread, now: number = Date.now()): boolean {
   const s = t.snoozed;
   if (!s || t.closed || !(Date.parse(s.until) > now)) return false;
   if (newsSince(t, s)) return false;
-  return !s.by || s.by === 'human' || !staysToRead(t, now);
+  return !s.by || s.by === 'human' || !(staysToRead(t, now) || questionLeft(t));
 }
+/**
+ * It keeps a question of the node he has not answered: its task's, whose place it holds for as long as the report asks it
+ * (thread-report-ask.ts), or one a write left open (undecided.ts). 2026-12-26: Walnut's own 4 h wait was put on the card
+ * opened for a task's question, and the question went off his page a minute after it was asked, for he had snoozed nothing.
+ */
+const questionLeft = (t: ViewThread): boolean => !!t.heldAsk || !!t.reportAsk || [t.opener, ...t.messages].some((h) => ((h as { replies?: Array<Parameters<typeof waitsByMark>[0]> } | undefined)?.replies ?? []).some(waitsByMark));
 /** Holds something he has not read that keeps the card in his sight whatever its state, over a node's own wait too. */
 export const staysToRead = (t: ViewThread, now: number = Date.now()): boolean => hasUnreadReply(t, {}, now) || choiceLeftUnread(t) || newsLeft(t);
 

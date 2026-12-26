@@ -39,6 +39,7 @@ import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { agoWords } from '../user-status.js';
 import type { ByLang } from '../human-inbox/walnut-letters/language-types.js';
 import { isRecoverableSessionError } from '../session-error-kind.js';
+import { holdsItsAsk } from './held-marks.js';
 import { keepsThreads } from './keeps-threads.js';
 import { backToHim } from './thread-back-to-him.js';
 import { type OrgThread } from './threads-model.js';
@@ -213,6 +214,8 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
         const dueAt = snoozeDueAt(was);
         if (dueAt === null || dueAt > nowMs) continue;
         if (Date.parse(was.snoozed!.until) < tooOld) { done.push(was); continue; }
+        // A time nobody chose on the card of the task's own question (given before 2026-12-26): it waits on him, and no session has to look.
+        if (was.snoozed!.byDefault && holdsItsAsk(was)) { done.push(was); continue; }
         // His own snooze is over: he set the time to see the card again. What he acknowledged since he set it stays acknowledged.
         const t = was.snoozed!.by !== 'human' || shownToHim(was, shared, nowMs) ? was : await backToHim(node, was, was.snoozed!.at);
         const { taskId, found } = await wokenFor(node, t, all, stoppedTeams);

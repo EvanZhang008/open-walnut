@@ -20,6 +20,7 @@
  */
 import { choicesAsked, storedChoices, storedPick, type AskChoice, type Picked } from './thread-ask-choices.js';
 import type { ReadableVersion, ThreadWriter } from './thread-message-types.js';
+import { actSettlesDecision, decisionSettled, waitsByMark } from './decision-mark.js';
 import { askBrought, openedForAsk } from './held-marks.js';
 import { exchangesOf, newsOpen, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
@@ -312,11 +313,8 @@ export function splitRequestKey(key: string): { node: string; req: number } {
 /** A thread record that holds no conversation (a merged or moved thread's pointer). */
 export const isPointerThread = (t: { messages: readonly unknown[]; opener?: unknown }): boolean => !t.messages.length && !t.opener;
 
-/** Only the acts that answer a decision read it: his choice, a close, or the rules before numbers. */
-export const actSettlesDecision = (how: ReplyAct | undefined): boolean => how === 'choice' || how === 'close' || how === 'legacy';
-
-/** The decision `r` is over by what was done to it: such an act, or an answer in his own words. THE one test of a stored decision. Pure. */
-export const decisionSettled = (r: { acted?: { how: ReplyAct; ended?: true } }): boolean => !!r.acted && (actSettlesDecision(r.acted.how) || !!r.acted.ended);
+/** What ends a stored decision, and what keeps one open by its own mark: decision-mark.ts. */
+export { actSettlesDecision, decisionSettled };
 
 /** He answered it: a choice, or his own words. Pure. */
 export const answeredByHim = (r: { acted?: { how?: string; ended?: true } }): boolean => r.acted?.how === 'choice' || !!r.acted?.ended;
@@ -462,8 +460,7 @@ export const higherSays = (a: ReplySays, b: ReplySays): ReplySays => (rankOf(b) 
  */
 export function askStands(r: ThreadReply, t: Pick<RequestThread, 'state' | 'askId' | 'closed'>): boolean {
   if (r.kind !== 'ask' || t.closed || decisionSettled(r)) return false;
-  // One in words alone that he acknowledged he has answered as far as it asks (thread-status5.ts decidesNow).
-  if (r.undecided && r.keptOpen) return !(r.acted && !r.options?.length && !r.choices?.length);
+  if (r.undecided && r.keptOpen) return waitsByMark(r);
   if (r.askId && t.askId && r.askId !== t.askId) return false;
   return t.state === 'needs' || !!r.keptOpen;
 }

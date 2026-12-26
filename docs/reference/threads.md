@@ -2950,6 +2950,10 @@ unread stayed under Waiting with nobody told.
   act on. Words that only tell him (wip, snoozed), a reply that grew in place, one brought from another card and his own Mark
   unread are none, nor is a letter or Board choice another task answered for him. The snooze is taken off the card, so nothing is due at its old time. A wait the node set stays on the card,
   which shows him what he has to read over it.
+- **Only his own snooze puts a question of his aside** (`snoozedNow`, 2026-12-26): a wait a session or Walnut set hides
+  neither the task's question on the card nor a decision a write left open. The card Walnut opens for a task's question waits
+  on him, so it gets no default wait, and one given before ends with nobody woken. (Such a card is stored `pending`: Walnut's
+  4 h wait hid the question a minute after it was asked, and a longer one followed each that ended.)
 - **Once**: `snoozed.ended` is written on the snooze before the note goes (`pending` until it went, tried
   again after 10 minutes, with the same note and id: the queue takes an id once); a new snooze has none.
   Several due for one session are one note. It wakes a parked task for one turn: when that turn changed nothing on
