@@ -22,6 +22,7 @@ const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { status5Of } = await import('../../src/core/org/thread-status5')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 const { drawAnew } = await import('../../web/src/components/org/drawn-open')
+const { useStayHeld } = await import('../../web/src/components/org/ConversationStatus')
 const { useListClear } = await import('../../web/src/components/org/stay-clear-all')
 const { requestSwitches } = await import('../helpers/request-page')
 
@@ -169,9 +170,10 @@ it.each([
     return { ...t, status5: status5Of(t as never, NOW) } as never as { id: string }
   }
   const first = () => host.querySelector('[data-request="tm-0a1b2c3d4f31"]')!
-  const clear = () => { let c: import('../../web/src/components/org/stay-clear-all').ListClear | null = null; const Read = () => { c = useListClear(); return null }; return { Read, get: () => c! } }
-  const at_ = clear()
-  under = createElement(at_.Read)
+  let clear: import('../../web/src/components/org/stay-clear-all').ListClear | null = null, about = ''
+  // What the card holds of its description, as OrgThreads.tsx asks it.
+  const Reads = ({ now }: { now: string }) => { clear = useListClear(); about = useStayHeld('th-0a1b2c3d4f0c', now); return null }
+  under = createElement(Reads, { now: 'The barrel under the shed roof.' })
   await draw(barrel(false))
   server = barrel(true)
   await act(async () => { first().querySelector('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]')!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
@@ -182,12 +184,16 @@ it.each([
     await draw(server)
     expect(first().hasAttribute('data-folded'), first().outerHTML).toBe(true)
   }
-  await act(async () => { at_.get().run() })
+  await act(async () => { clear!.run() })
   await draw(server)
   expect(first().hasAttribute('data-folded'), first().outerHTML).toBe(true)
-  await act(async () => { at_.get().back!.run() })
+  // Its description, rewritten while it stands cleared, is no part of what he acknowledged: it comes back as it is now.
+  under = createElement(Reads, { now: 'The barrel, moved beside the pond.' })
+  await draw(server)
+  await act(async () => { clear!.back!.run() })
   await draw(server)
   expect([first().hasAttribute('data-folded'), first().hasAttribute('data-ack-stay-box'), first().textContent!.includes('It is half full.')], first().outerHTML).toEqual([away, !away, !away])
+  expect(about).toBe('The barrel, moved beside the pond.')
   under = null
 })
 

@@ -34,12 +34,13 @@ import type { OrgThreadsState } from './useOrgThreads';
  * just its place held (ack-stay-place.ts placeOnly), or what he read before it greyed (placeWithReads): a status word is about what the card draws now.
  * After his Undo it is held as before (`undone`): the card stands as it was, and nothing on it moves. So is one the Undo of his
  * Clear all greyed again (`back`): held by what the row says by then, what he had acknowledged was no message to grey (2026-12-26).
+ * The status alone (`grey`): words rewritten while the card was off his list come back as they are now.
  */
 export function useStayHeld<T>(id: string, value: T, { grey = false }: { grey?: boolean } = {}): T {
   const held = useAckStaysOf((m) => { const s = id ? m.stays.get(id) : undefined; return !!s && !(grey && (placeOnly(s) || (!!s.news && !s.whole)) && !s.undone); });
   // Derived from the last render (React's "information from previous renders"), as CardHeadName's line.
   const [was, setWas] = useState(value);
-  const back = useAckStaysOf((m) => !!id && !!m.stays.get(id)?.back);
+  const back = useAckStaysOf((m) => grey && !!id && !!m.stays.get(id)?.back);
   // As the last stay here held it, and whether one does now.
   const last = useRef<{ value: T; held: boolean } | null>(null);
   const drawn = !held ? value : back && last.current && !last.current.held ? last.current.value : was;
