@@ -9,6 +9,11 @@
  * Why (2026-12-16): the router handed three "Run failed: iOS fleet run - main" mails to the main CI
  * task. All three were runs one task dispatched by hand to test its own change, and their titles
  * named it; "main" in the subject is only the branch the workflow ran on.
+ *
+ * A run in which nothing failed is handed to nobody here: its open jobs only never got a machine (the
+ * run was cancelled while they waited, or GitHub gave up looking for one), and GitHub still mails "Run
+ * failed". The router decides it with that said (2026-12-26: four "Run failed: Push gate" mails in one
+ * day, each for one build that got no machine, each woke a task that found nothing to do).
  */
 import type { ExecFn } from '../pull-requests/providers.js';
 import { awakeTimeoutSignal } from '../../lib/awake-deadline.js';
@@ -42,6 +47,8 @@ export interface GithubRunFacts {
   sha: string;
   /** Who started it (a person, or a bot such as the repository's own CI dispatcher). */
   actor: string;
+  /** Only on an ended run in which no job failed: its jobs that never got a machine. */
+  neverRan?: string;
 }
 
 export interface GithubRunOwner {
@@ -135,6 +142,21 @@ async function askGithub(path: string, deps: GithubRunReadDeps): Promise<unknown
   } catch { return null; }
 }
 
+const ENDED_WELL: ReadonlySet<unknown> = new Set(['success', 'skipped', 'neutral']);
+
+/**
+ * The jobs that never got a machine, when they are all that kept an ended run from success; '' when a
+ * job failed, or was cancelled once it ran (one over its time limit ends as cancelled too), or when
+ * GitHub did not list every job.
+ */
+export function jobsNeverRan(raw: unknown): string {
+  const { jobs, total_count: total } = (raw ?? {}) as { jobs?: Array<Record<string, unknown>>; total_count?: unknown };
+  if (!Array.isArray(jobs) || total !== jobs.length) return '';
+  const open = jobs.filter((job) => !ENDED_WELL.has(job.conclusion));
+  const never = open.every((job) => job.conclusion === 'cancelled' && !job.runner_id && Array.isArray(job.steps) && !job.steps.length);
+  return never ? open.map((job) => String(job.name ?? 'a job')).join(', ').slice(0, 500) : '';
+}
+
 /** The workflow's own name (the one a run notice's subject carries), kept a day; null when GitHub did not say. */
 async function workflowName(repo: string, workflowId: unknown, deps: GithubRunReadDeps, now: number): Promise<string | null> {
   if (typeof workflowId !== 'number' && !(typeof workflowId === 'string' && /^\d{1,20}$/.test(workflowId))) return null;
@@ -162,7 +184,16 @@ export async function readGithubRun(repo: string, runId: string, deps: GithubRun
   // No gh (it answers missing) or signed out: the public API.
   const raw = await askGithub(`repos/${repo}/actions/runs/${runId}`, deps);
   let facts = factsOf(raw, repo, runId);
-  if (facts) facts = { ...facts, workflow: await workflowName(repo, (raw as { workflow_id?: unknown }).workflow_id, deps, now) ?? '' };
+  if (facts) {
+    const run = raw as { workflow_id?: unknown; status?: unknown; conclusion?: unknown };
+    facts = { ...facts, workflow: await workflowName(repo, run.workflow_id, deps, now) ?? '' };
+    if (run.status === 'completed' && (run.conclusion === 'failure' || run.conclusion === 'cancelled')) {
+      // Every attempt's jobs: one that failed before a rerun found no machine is a failure still.
+      const neverRan = jobsNeverRan(await askGithub(`repos/${repo}/actions/runs/${runId}/jobs?filter=all&per_page=100`, deps));
+      // Not kept: a rerun has the same run id and may fail for real, and its own notice must read that.
+      if (neverRan) { runCache.delete(key); return { ...facts, neverRan }; }
+    }
+  }
   runCache.set(key, { facts, at: now });
   while (runCache.size > CACHE_MAX) runCache.delete(runCache.keys().next().value!);
   return facts;
@@ -255,9 +286,24 @@ export function rememberRunFacts(source: RouterSource, facts: GithubRunFacts): v
 export function runFactsForContext(item: Pick<RouterItem, 'source'>): Record<string, string> | undefined {
   const facts = noticeFacts.get(routerKey(item.source));
   if (!facts) return undefined;
+  // Its rule stands in runRule, and it may well name a task: the note below would be false.
+  if (facts.neverRan) return { ...facts };
   // Facts only, no verdict: a repository's own CI may be dispatched by a bot (workflow_dispatch) and still be the branch's red.
   return {
     ...facts,
     note: 'What GitHub says about this run. Walnut found no single task it names (no ci-run tag, no task id in the title of a run started by hand); the subject\'s branch is where the workflow ran.',
   };
+}
+
+/**
+ * What the router does with a run in which nothing failed. Walnut's own fixed words, so router_context
+ * carries them outside the outside-data envelope (context-frame.ts); the job names stay inside, in githubRun.
+ */
+export const NEVER_RAN_RULE = 'No job of this GitHub run failed: the jobs in githubRun.neverRan never got a machine (the run was cancelled while they waited, or GitHub gave up looking for one). '
+  + 'Nothing was tested there, so there is nothing to fix; a task woken for it only reads that and stops, and a task that started the run itself watches it already. '
+  + 'So, before any search and whatever task its title names, this is an automated notice with nothing in it: not_routed. '
+  + 'Only when somebody waits for what those jobs make, such as a release or a deploy, hand it to the task that has to start them again, and say so.';
+
+export function runRuleForContext(item: Pick<RouterItem, 'source'>): string | undefined {
+  return noticeFacts.get(routerKey(item.source))?.neverRan ? NEVER_RAN_RULE : undefined;
 }

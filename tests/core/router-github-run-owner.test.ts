@@ -13,7 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  clearGithubRunCache, githubRunNotice, githubRunOwner, githubRunRoute, readGithubRun, runFactsForContext,
+  clearGithubRunCache, githubRunNotice, githubRunOwner, githubRunRoute, jobsNeverRan, NEVER_RAN_RULE, readGithubRun, runFactsForContext, runRuleForContext,
   taskIdsIn, TITLE_NAMES_OWNER_EVENTS, type GithubRunOwnerDeps, type OwnerTask,
 } from '../../src/core/router/github-run-owner.js'
 import { clearRunOwnerPass, routeNamedOwners } from '../../src/core/router/run-owner-pass.js'
@@ -37,15 +37,16 @@ const workflowId = (name: string) => Number(Object.entries(WORKFLOWS).find(([, o
  * A run as GitHub's API answers it: its `name` is its run-name (the same as its title) when the
  * workflow sets one, and the workflow's own name sits behind `workflow_id`. `name` here is the workflow.
  */
-function ghRun(id: string, event: string, title: string, over: { sha?: string; name?: string; actor?: string } = {}) {
+function ghRun(id: string, event: string, title: string, over: { sha?: string; name?: string; actor?: string; conclusion?: string } = {}) {
   return {
+    ...(over.conclusion ? { status: 'completed', conclusion: over.conclusion } : {}),
     id: Number(id), event, head_branch: 'main', display_title: title, name: title, workflow_id: workflowId(over.name ?? 'iOS fleet run'),
     head_sha: over.sha ?? '1fd97d2aa0c4e5b6d7f8091a2b3c4d5e6f708192', triggering_actor: { login: over.actor ?? 'pat-marina' },
   }
 }
 
 /** GitHub as gh answers: by run id; unknown ids fail. */
-function deps(runs: Record<string, ReturnType<typeof ghRun>>, tasks: OwnerTask[], tags: Record<string, string[]> = {}): GithubRunOwnerDeps & { ghCalls: string[][] } {
+function deps(runs: Record<string, ReturnType<typeof ghRun>>, tasks: OwnerTask[], tags: Record<string, string[]> = {}, jobs: Record<string, object[]> = {}): GithubRunOwnerDeps & { ghCalls: string[][] } {
   const ghCalls: string[][] = []
   return {
     ghCalls,
@@ -56,6 +57,8 @@ function deps(runs: Record<string, ReturnType<typeof ghRun>>, tasks: OwnerTask[]
       if (args[1]!.includes('/actions/workflows/')) {
         return WORKFLOWS[Number(id)] ? { code: 0, stdout: JSON.stringify({ id: Number(id), name: WORKFLOWS[Number(id)] }), stderr: '' } : { code: 1, stdout: '', stderr: 'HTTP 404' }
       }
+      const listed = /\/runs\/(\d+)\/jobs\?filter=all&per_page=100$/.exec(args[1]!)
+      if (listed) return { code: 0, stdout: JSON.stringify({ total_count: jobs[listed[1]!]!.length, jobs: jobs[listed[1]!] }), stderr: '' }
       return runs[id] ? { code: 0, stdout: JSON.stringify(runs[id]), stderr: '' } : { code: 1, stdout: '', stderr: 'HTTP 404' }
     },
     fetch: (async () => ({ ok: false, json: async () => ({}) })) as unknown as typeof fetch,
@@ -207,6 +210,29 @@ describe('the workflow is read apart from the run', () => {
   })
 })
 
+/** A job as GitHub answers it: one that never got a machine has runner id 0 and no step. */
+const job = (name: string, conclusion: string, ran = conclusion !== 'skipped') => ({
+  name, conclusion, runner_id: ran ? 1007 : 0, runner_name: ran ? 'GitHub Actions 7' : '', steps: ran ? [{ name: 'Set up job' }] : [],
+})
+const WAITED = job('Gate (iOS build)', 'cancelled', false)
+
+describe('jobsNeverRan', () => {
+  const of = (jobs: object[], total = jobs.length) => jobsNeverRan({ total_count: total, jobs })
+  it('names the jobs that never got a machine when nothing else kept the run from success', () => {
+    expect(of([job('quick', 'success'), job('docs', 'skipped'), WAITED, job('Mac', 'cancelled', false)])).toBe('Gate (iOS build), Mac')
+  })
+  it.each([
+    ['a job failed too', [WAITED, job('quick', 'failure')]],
+    ['a job was cancelled once it ran, as one over its time limit is', [WAITED, job('quick', 'cancelled')]],
+    ['a job is not over', [WAITED, { ...job('quick', 'success'), conclusion: null }]],
+    ['every job ended well', [job('quick', 'success')]],
+  ])('says nothing when %s', (_why, jobs) => { expect(of(jobs)).toBe('') })
+  it('says nothing when GitHub listed only some of the jobs, or none', () => {
+    expect(of([WAITED], 101)).toBe('')
+    expect(jobsNeverRan(null)).toBe('')
+  })
+})
+
 describe('readGithubRun', () => {
   it('falls back to the public API when gh is missing, and keeps a miss for 10 minutes', async () => {
     let now = 1_000_000
@@ -270,6 +296,44 @@ describe('routeNamedOwners (the wake\'s first step)', () => {
     items.get('4')!.body = BODY('301')
     expect(await routeNamedOwners('mail', 'router-task', sources, d as never)).toBe(1)
     expect(reads).toEqual(['4'])
+  })
+
+  // 2026-12-26: four "Run failed: Push gate" mails in a day were for one build that got no machine; each woke a task.
+  it('a run in which nothing failed wakes no task, its own starter included; a real failure still does', async () => {
+    const title = `iOS fleet run ${UUID}-t-1`
+    const waited = ['failure', 'cancelled'].map((conclusion, i) => [String(501 + i), ghRun(String(501 + i), 'workflow_dispatch', title, { conclusion })] as const)
+    const routes: Array<Record<string, unknown>> = []
+    const d = {
+      ...deps({ ...Object.fromEntries(waited), 503: ghRun('503', 'workflow_dispatch', title, { conclusion: 'failure' }) }, [{ id: UUID }], {},
+        { 501: [WAITED], 502: [WAITED], 503: [job('ui', 'failure')] }),
+      resolve: async (s: RouterSource) => item(s, SENDER, SUBJECT),
+      read: async (s: RouterSource) => content(item(s, SENDER, SUBJECT), BODY(s.message)),
+      route: async (input: Record<string, unknown>) => { routes.push(input); return { route: {} as never, fresh: true } },
+    }
+    expect(await routeNamedOwners('mail', 'router-task', ['501', '502', '503'].map(src), d as never)).toBe(1)
+    expect(routes.map((one) => (one.source as RouterSource).message)).toEqual(['503'])
+    for (const id of ['501', '502']) {
+      expect(runFactsForContext({ source: src(id) })).toMatchObject({ runId: id, neverRan: 'Gate (iOS build)' })
+      expect(runRuleForContext({ source: src(id) })).toBe(NEVER_RAN_RULE)
+      expect(runFactsForContext({ source: src(id) })).not.toHaveProperty('note')
+    }
+    expect(runFactsForContext({ source: src('503') })?.neverRan).toBeUndefined()
+    expect(runRuleForContext({ source: src('503') })).toBeUndefined()
+  })
+
+  it('a rerun of such a run that fails for real is told to its task: it has the same run id', async () => {
+    const jobs: Record<string, object[]> = { 601: [WAITED] }
+    const routes: Array<Record<string, unknown>> = []
+    const d = {
+      ...deps({ 601: ghRun('601', 'workflow_dispatch', `iOS fleet run ${UUID}-t-1`, { conclusion: 'failure' }) }, [{ id: UUID }], {}, jobs),
+      resolve: async (s: RouterSource) => item(s, SENDER, SUBJECT),
+      read: async (s: RouterSource) => content(item(s, SENDER, SUBJECT), BODY('601')),
+      route: async (input: Record<string, unknown>) => { routes.push(input); return { route: {} as never, fresh: true } },
+    }
+    expect(await routeNamedOwners('mail', 'router-task', [src('first')], d as never)).toBe(0)
+    jobs[601] = [WAITED, job('Gate (iOS build)', 'failure')]
+    expect(await routeNamedOwners('mail', 'router-task', [src('first'), src('rerun')], d as never)).toBe(1)
+    expect(routes.map((one) => (one.source as RouterSource).message)).toEqual(['rerun'])
   })
 
   it('a notice whose body never gives a run link is left to the router after three wakes', async () => {

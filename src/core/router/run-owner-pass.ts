@@ -97,11 +97,12 @@ export async function routeNamedOwners(areaId: string, routerTaskId: string, sou
     if (!notice?.runId) { tried(key); continue; }
     const found = await githubRunOwner(notice, ownerDeps).catch(() => ({ owner: undefined, facts: undefined }));
     if (found.facts) rememberRunFacts(source, found.facts);
-    if (!found.owner) {
+    // A run in which nothing failed is no work for the task that started it: the router reads why, and leaves it.
+    if (!found.owner || found.facts?.neverRan) {
       // Said once per item, so a run notice the router decided alone can be told apart from one GitHub never answered.
-      log.task.info('router: a GitHub run notice names no owner here; its router decides it', {
+      log.task.info('router: a GitHub run notice is handed to no task here; its router decides it', {
         areaId, message: source.message, runId: notice.runId, answered: !!found.facts,
-        ...(found.facts ? { event: found.facts.event, workflow: found.facts.workflow, title: found.facts.title.slice(0, 120) } : {}),
+        ...(found.facts ? { event: found.facts.event, workflow: found.facts.workflow, title: found.facts.title.slice(0, 120), neverRan: found.facts.neverRan } : {}),
       });
       // GitHub did not answer: asked again next wake (its miss is cached for 10 minutes).
       if (found.facts) remember(key);
