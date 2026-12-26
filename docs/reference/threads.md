@@ -330,7 +330,9 @@ yet. "Every experiment on" turns it on.
   it, so a later one still says he waits; across his messages only a name joins or
   moves replies, never words, and a reply he acted on never grows (the fuller text is a new one). A reply stored before has no mark and answers every message of
   the number, as it did. One answer filed on
-  several requests is one reply under the newest, `for: [older numbers]`. His acts mark replies
+  several requests is one reply under the newest, `for: [older numbers]`, also when its doors file it in
+  several writes (its card line first, the turn's end then: `thread-requests-replies.ts` `storedOnce`;
+  test: `tests/core/org/thread-answer-stored-once.test.ts`). His acts mark replies
   `acted`: a box reply (`re`), a choice, a reaction, and the Acknowledge or close the store's
   `patchThread` names (only where the write changed what a press changes). Only a choice or a close
   answers a decision: an Acknowledge, a reaction or a box reply leaves it Needs you. A decision stands

@@ -6,8 +6,9 @@
  *   (RequestFields.answerFiled) and whose words no reply of that request holds is a new reply, on any
  *   write that is no move: so an answer written while the switch was off, or by an older release, is
  *   filed at the next write (review 2026-12-08, finding 3). The mark, never the words, says it was
- *   filed, so a split or a merge never files it again (round 2, N3, N6, N7). One
- *   answer on several requests is one reply under the newest, naming the others.
+ *   filed, so a split or a merge never files it again (round 2, N3, N6, N7).
+ * - One answer on several requests is one reply under the newest, naming the others, also when its doors
+ *   file it in several writes (storedOnce: every answer and summary a write files goes through it).
  * - The node's summary, when this write changed it and it is not made only of the summaries of the
  *   threads a merge or split in this write moved messages between (a carried note is no new words),
  *   under the thread's newest request; a longer summary over a reply he acted
@@ -227,17 +228,15 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     // A request with no head on this thread (his reaction split off alone) files nothing here, and its
     // slot stays unmarked, so it is filed once it is under its head again (R3-4).
     if (!e.head(last)) continue;
-    const node = splitRequestKey(last).node;
-    const others = keys.slice(0, -1).filter((k) => splitRequestKey(k).node === node).map((k) => splitRequestKey(k).req);
     // Under the last of his messages in that number the answer is on; a place the line named holds none of them: the last read.
     const to = idx.filter((i) => e.msgs[i]!.req !== undefined && requestKey(e.msgs[i]!.req!, e.msgs[i]!.reqNode) === last).pop();
-    const on = to === undefined ? ev : { ...ev, to };
-    push(last, named ? placed(on) : others.length ? { ...on, for: others } : on);
+    const on = named ? placed(to === undefined ? ev : { ...ev, to }) : to === undefined ? ev : { ...ev, to };
+    push(...storedOnce(e, on, keys));
     for (const i of idx) e.setMessage(i, { answerFiled: answerMark(e.msgs[i]!.answer!) });
   }
-  // The summary this write changed: under the line's checked place, else his newest request the node has read. Words another door filed
-  // first (the chat's answer read) are never moved here: a line's word acts only with the reply as the card, whose
-  // part is the line's own write (reply-said.ts).
+  // The summary this write changed: under the line's checked place, else his newest request the node has read. Words another write
+  // filed first (the chat's answer read) are never moved here: a line's word acts only with the reply as the card, whose
+  // part is the line's own write (reply-said.ts). Those this very write filed are this answer (storedOnce).
   const base = before ?? (madeHere ? ({ messages: [] } as unknown as OrgThread) : null);
   const latest = e.latestRead();
   // The threads this write merged into it: the summary it has from one of them is that thread's words, a message the merge files (fileMergedWords, carryFirstPosts).
@@ -256,9 +255,9 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       const his = t.reply_by === 'human' ? { acted: { at: t.replyAt ?? at, how: 'reply' as const } } : {};
       const ev: Filing = { at: t.replyAt ?? at, text: words, ...told, ...his, from: 'summary', ...wrote, ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) };
       const again = put && !place && said?.answeredNone && kind === 'answer' ? restatedAnswer(e, prev && splitEarlier(prev).head, splitEarlier(words).head) : null;
-      if (place && kind !== 'ask') push(place.key, placed(ev));
+      if (place && kind !== 'ask') push(...storedOnce(e, placed(ev), [place.key]));
       else if (again) push(again.key, { ...ev, replaces: again.name });
-      else push(kind === 'ask' ? latest : answeredIn(events, ev) ?? grownIn(e, latest, ev) ?? latest, ev);
+      else push(kind === 'ask' ? latest : answeredIn(events, ev) ?? filedBefore(e, ev)?.key ?? grownIn(e, latest, ev) ?? latest, ev);
       if (put && !carried) for (const old of replacedWords(before, words)) notes.set(latest, [...(notes.get(latest) ?? []), old]);
     }
     const asks = t.state === 'needs' && !t.closed && (!!t.ask || !!t.options?.length);
@@ -291,6 +290,65 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
 function answeredIn(events: ReadonlyMap<string, readonly Filing[]>, summary: Filing): string | undefined {
   const { text } = withoutNote(summary).ev;
   return [...events].filter(([, evs]) => evs.some((x) => x.now && x.from === 'answer' && x.at === summary.at && says(x.text, text))).pop()?.[0];
+}
+
+/**
+ * The reply of the thread, no decision and no first post, that this very write filed before with these words: one answer.
+ * So is the part or the whole of them of one chat message (sameDoor), but for short words, which begin many answers.
+ */
+function filedBefore(e: Edit, whole: Filing): { key: string; r: ThreadReply } | undefined {
+  const { ev } = withoutNote(whole);
+  const long = (x: ThreadReply) => Math.min(norm(x.text).length, norm(ev.text).length) >= CUT_MIN;
+  for (const key of [...e.keys()].reverse()) {
+    const r = e.head(key)!.replies().filter((x) => x.kind !== 'ask' && x.from !== 'opener' && sameWrite(x, ev) && (same(x.text, ev.text) || (long(x) && sameDoor(x, ev) && partOf(x.text, ev.text)))).pop();
+    if (r) return { key, r };
+  }
+  return undefined;
+}
+
+/**
+ * ONE ANSWER IS STORED ONCE, whichever of its doors files it and however many of his messages wait for it: where `ev`,
+ * the answer to the requests `keys` (in the thread's order), is filed, and what it says there. It stands under the newest
+ * of the messages it answers and names the others (`for`). A door that filed it before under another of them (2026-12-26:
+ * a line's continues="#125" put it there, the turn's end then under the two that came by a merge, and he had it twice to
+ * read) has its reply moved here, as it is: its id, its acts and its time. One that corrects a reply stays by the reply
+ * it corrects. Every message it was filed for is named, one with an earlier answer too: no door's word is dropped here. The
+ * place a card's reply took for want of a better one is put right before, by its turn's end (placeCardReply). A request
+ * another node numbered has no name in `for`.
+ */
+function storedOnce(e: Edit, ev: Filing, keys: readonly string[]): [string, Filing] {
+  const last = keys[keys.length - 1]!, order = e.keys();
+  const keysOf = (r: { for?: number[] }, key: string): string[] => [...(r.for ?? []).map((n) => requestKey(n, splitRequestKey(key).node || undefined)), key];
+  const was = filedBefore(e, ev);
+  const all = new Set([...keys, ...keysOf(ev, last), ...(was ? keysOf(was.r, was.key) : [])]);
+  const newest = order.filter((k) => all.has(k)).pop() ?? last;
+  const key = ev.replaces ? last : was?.r.replaces ? was.key : was ? newest : last;
+  const node = splitRequestKey(key).node;
+  const others = order.filter((k) => k !== key && all.has(k) && splitRequestKey(k).node === node).map((k) => splitRequestKey(k).req);
+  const { for: _named, to, ...words } = ev;
+  // The message it is on goes with it; under another request than its own slots', the last of his there.
+  const now: Filing = { ...words, ...(to !== undefined && key === last ? { to } : {}), ...(others.length ? { for: others } : {}) };
+  // Within its own request fileOne moves it, to a later message only.
+  if (was) moveReply(e, was, key, { ...was.r, for: others }, was.key === key ? undefined : now.to ?? e.head(key)!.last());
+  return [key, now];
+}
+
+/** Puts the reply `was` under request `key`, saying `reply` there, on message `at` of his (none: where it stands). It is named anew under another request. */
+function moveReply(e: Edit, was: { key: string; r: ThreadReply }, key: string, reply: ThreadReply, at: number | undefined): void {
+  const from = e.head(was.key)!;
+  const { for: others, ...rest } = reply;
+  const now = { ...rest, ...(others?.length ? { for: others } : {}) } as ThreadReply;
+  if (key === was.key) {
+    const on = at !== undefined && now.placed ? new Map([[now.name, at]]) : undefined;
+    from.set({ replies: from.replies().map((r) => (r === was.r || r.name === was.r.name ? now : r)) }, on);
+    return;
+  }
+  // The asking it replaced stays where it was put: `replaces` names a reply of that request alone.
+  const { name: _n, replaces: _r, ...moved } = now;
+  from.set({ replies: from.replies().filter((r) => r.name !== was.r.name) });
+  const to = e.head(key)!;
+  const { name } = fileCarried(to, e.round(key, FIRST_ROUND), moved);
+  if (at !== undefined) to.set({ replies: to.replies() }, new Map([[name, at]]));
 }
 
 /**
@@ -418,18 +476,7 @@ function placeCardReply(e: Edit, asked: AskedBy, written: readonly Msg[], place:
   if (!last || place || !to) { from.set({ replies: from.replies().map((r, j) => (j === was!.i ? { ...r, text: mine.text } : r)) }); return; }
   // One answer to several of his requests is one reply, under the last, and says which others it answers.
   const others = [...new Set([...(was.r.for ?? []), ...on.filter((m) => (m.reqNode ?? '') === (last.reqNode ?? '')).map((m) => m.req!)])].filter((no) => no !== last.req);
-  const { for: _f, ...rest } = was.r;
-  const reply = { ...rest, text: mine.text, ...(others.length ? { for: others } : {}) };
-  const at = e.msgs.indexOf(last);
-  if (key === was.key) {
-    from.set({ replies: from.replies().map((r, j) => (j === was!.i ? reply : r)) }, reply.placed ? new Map([[reply.name, at]]) : undefined);
-  } else {
-    // The asking it replaced stays where it was put: `replaces` names a reply of that request alone.
-    const { name: _n, replaces: _r, ...moved } = reply;
-    from.set({ replies: from.replies().filter((_, j) => j !== was!.i) });
-    const { name } = fileCarried(to, e.round(key, FIRST_ROUND), moved);
-    to.set({ replies: to.replies() }, new Map([[name, at]]));
-  }
+  moveReply(e, was, key, { ...was.r, text: mine.text, for: others }, e.msgs.indexOf(last));
   for (const m of on) e.setMessage(e.msgs.indexOf(m), { answerFiled: answerMark(m.answer!) });
 }
 
@@ -751,6 +798,8 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
     // Words said now answer him, though those they go into did not.
     const { noAnswer, ...kept } = r;
     replies[i] = sayingNow({ ...kept, ...(noAnswer && isTold(ev) ? { noAnswer } : {}), ...withoutUndef(ev), text, from, name: r.name, filedAt: r.filedAt, at: ev.from === 'answer' || grew(r, ev) ? ev.at : r.at }, says);
+    // It answers whom it answered before as well: words that grew take no message's answer away.
+    if (r.for && ev.for && !isTold(r)) replies[i] = { ...replies[i]!, for: [...new Set([...r.for, ...ev.for])].sort((x, y) => x - y) };
     // Merged into the reply it replaces (its words grew): no reply replaces itself, and it keeps the
     // one it corrected before (a line's second door resolves its replaces to the reply its first filed).
     if (replies[i]!.replaces === r.name) { const { replaces: _self, ...rest } = replies[i]!; replies[i] = r.replaces ? { ...rest, replaces: r.replaces } : rest; }
