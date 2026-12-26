@@ -339,6 +339,20 @@ async function settled(page: Page, id: string, ready: (p: Place) => boolean = ()
   return seen!
 }
 
+/**
+ * How often `card` draws `words` of his. The line under the field may say them too, but only while the message in its
+ * Request is out of his sight (c31a7c2dee): it is left out of the count then, and counts as a second time otherwise.
+ */
+const timesDrawn = (card: Locator, words: string): Promise<number> => card.evaluate((el, words) => {
+  const count = (text: string) => text.split(words).length - 1
+  const message = Array.from(el.querySelectorAll<HTMLElement>('.org-request-said')).find((e) => count(e.innerText))
+  if (!message) return 0
+  const r = message.getBoundingClientRect()
+  const inSight = [r.top + 3, r.bottom - 3].every((y) => { const hit = document.elementFromPoint(r.left + r.width / 2, y); return !!hit && message.contains(hit) })
+  const line = Array.from(el.querySelectorAll<HTMLElement>('.org-thread-field-target')).reduce((n, e) => n + count(e.innerText), 0)
+  return count((el as HTMLElement).innerText) - (inSight ? 0 : line)
+}, words)
+
 interface HeldSend { message: string; threadId?: string; threadRe?: string }
 /**
  * His sends of `words`, each held on its way till the walk has looked. A send from a card goes over the page's socket
@@ -395,8 +409,7 @@ for (const width of WIDTHS) test(`a Done card at ${width} px: his words from its
   await field.press('Enter')
   await expect.poll(() => sends.length, { message: 'his send is on its way', timeout: 15_000 }).toBe(1)
   const atSend = await settled(page, id)
-  // In its Request, whatever the line under the field says of a message out of his sight.
-  const once = () => card.evaluate((el, words) => Array.from(el.querySelectorAll<HTMLElement>('.org-request-said')).map((e) => e.innerText).join('\n').split(words).length - 1, MORE)
+  const once = () => timesDrawn(card, MORE)
   const wordsAtSend = await once()
   console.log(`[${name}] 2 at his send, the write still out: ${JSON.stringify(atSend)}, his words drawn ${wordsAtSend} time(s)`)
   await page.screenshot({ path: `${OUT}/${name}-2-at-send.png` })
@@ -440,8 +453,7 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: a line from t
   await expect(field, 'the card has its bottom field').toBeVisible()
   await expect(card.getByTestId('org-thread-entry-ack'), 'two answers unread, each with its Acknowledge').toHaveCount(2)
   const gate = await GATES.make(name)
-  // In the Request, whatever the line under the field says of a message out of his sight.
-  const once = (words: string) => card.evaluate((el, x) => Array.from(el.querySelectorAll<HTMLElement>('.org-request-said')).map((e) => e.innerText).join('\n').split(x).length - 1, words)
+  const once = (words: string) => timesDrawn(card, words)
   const still = (a: Place, b: Place, when: string) => {
     const moved = Math.max(Math.abs(a.field - b.field), Math.abs(a.cardBottom - b.cardBottom), ...a.below.map((y, i) => Math.abs(y - b.below[i]!)))
     // The answer he has not read is at the edge: it is not pushed off, so the field came down by the rest.
