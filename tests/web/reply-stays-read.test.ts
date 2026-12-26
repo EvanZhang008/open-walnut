@@ -20,7 +20,7 @@ import { forgetBoxInput } from '../../src/core/org/box-input-switch.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import { status5Of } from '../../src/core/org/thread-status5.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { ownWords } from '../../web/src/components/org/request-more-answers'
+import { besideOwn, ownWords } from '../../web/src/components/org/request-more-answers'
 import { boxReplyRef } from '../../web/src/components/org/thread-box-reply'
 import { requestPageBoxes, requestSwitches } from '../helpers/request-page.js'
 
@@ -78,7 +78,8 @@ describe.each(['And how deep is it?', 'ok, thanks'])('his Reply "%s"', (words) =
       const before = await read(id)
       const { t, boxes } = requestPageBoxes(before)
       const b = boxes.open[i]
-      const his = b && ownWords(b).text
+      // The message over his Reply key: the last the box shows (thread-box-reply.tsx boxReplyRef).
+      const his = b && (besideOwn(b).after.at(-1) ?? ownWords(b)).text
       if (!b || !his) continue
       tried += 1
       const cap = await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: words, inChat: true, threadId: id, box: boxOfWire(boxWire(boxReplyRef(t, b) as never) as never)! })
