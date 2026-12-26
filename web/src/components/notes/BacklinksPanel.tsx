@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useBacklinks } from '@/hooks/useBacklinks';
 import { DisclosureChevron } from '@/components/controls';
+import { NotesNoAnswerRow } from './NotesNoAnswerRow';
 
 interface BacklinksPanelProps {
   notePath: string;
@@ -15,9 +16,11 @@ interface BacklinksPanelProps {
  * contract (§2.2 / §4.3).
  */
 export function BacklinksPanel({ notePath, onNavigate }: BacklinksPanelProps) {
-  const { backlinks, loading } = useBacklinks(notePath);
+  const { backlinks, loading, noAnswer } = useBacklinks(notePath);
   const [expanded, setExpanded] = useState(false);
 
+  // A request with no answer at all shows nothing, as before; the index's own state is said.
+  if (!loading && noAnswer && noAnswer !== 'failed') return <div className="notes-backlinks-panel"><NotesNoAnswerRow why={noAnswer} /></div>;
   if (loading || backlinks.length === 0) return null;
 
   return (

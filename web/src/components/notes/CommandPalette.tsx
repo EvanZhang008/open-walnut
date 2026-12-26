@@ -24,6 +24,8 @@ import { stableHtml } from '@/hooks/useStableHtml';
 import { createPortal } from 'react-dom';
 import { fetchNotesList, searchNotesHybrid } from '@/api/notes-v2';
 import type { NoteListItem, SearchResult, MatchType } from '@/api/notes-v2';
+import { askUntilIndexed, notesNoAnswerOf, type NotesNoAnswer } from '@/api/notes-index-state';
+import { NotesNoAnswerRow } from './NotesNoAnswerRow';
 import { renderNoteSnippet } from './notes-markdown';
 import { HighlightedTitle } from '@/components/common/HighlightedText';
 import { jumpNeedles, findQueries } from './jump-target';
@@ -142,6 +144,8 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
   const [degraded, setDegraded] = useState(false);
   /** This replica's copy leaves notes out: the server's sentence, shown above the results. */
   const [partial, setPartial] = useState<string | null>(null);
+  /** Why the search has no answer, said in place of "no notes match". */
+  const [noAnswer, setNoAnswer] = useState<NotesNoAnswer | null>(null);
   const [searching, setSearching] = useState(false);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -166,6 +170,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
     if (!open) return;
     setQuery('');
     setResults([]);
+    setNoAnswer(null);
     setSelectedIdx(0);
     fetchNotesList().then(setNotes).catch(() => setNotes([]));
     const t = setTimeout(() => inputRef.current?.focus(), 10);
@@ -177,7 +182,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
     if (!open) return;
     const q = query.trim();
     abortRef.current?.abort();
-    if (!q) { setResults([]); setDegraded(false); setSearching(false); return; }
+    if (!q) { setResults([]); setNoAnswer(null); setDegraded(false); setSearching(false); return; }
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setSearching(true);
@@ -190,9 +195,18 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
     // backs the /notes full-text search page where recall beats latency.
     const mode = 'string' as const;
     const t = setTimeout(() => {
-      searchNotesHybrid(q, { mode, limit: 20, signal: ctrl.signal })
+      askUntilIndexed(() => searchNotesHybrid(q, { mode, limit: 20, signal: ctrl.signal }), {
+        signal: ctrl.signal,
+        onIndexing: () => {
+          if (ctrl.signal.aborted) return;
+          setResults([]);
+          setNoAnswer('indexing');
+          setSearching(false);
+        },
+      })
         .then((res) => {
           if (ctrl.signal.aborted) return;
+          setNoAnswer(null);
           setResults(res.results);
           setResultTokens(res.queryTokens ?? []);
           setDegraded(res.degraded === 'semantic-unavailable');
@@ -202,6 +216,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
           if (ctrl.signal.aborted) return;
           log.warn('notes', 'Cmd+K hybrid search failed', { error: err instanceof Error ? err.message : String(err) });
           setResults([]);
+          setNoAnswer(notesNoAnswerOf(err));
         })
         .finally(() => { if (!ctrl.signal.aborted) setSearching(false); });
     }, SEARCH_DEBOUNCE_MS);
@@ -244,13 +259,14 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
     const lower = q.toLowerCase();
     const exactTitleExists = notes.some((n) => (n.title || n.name).toLowerCase() === lower);
     // Capture row only once the search has settled OR below existing results —
-    // never as a lone "Create note" flash while the first fetch is in flight.
-    const showCreate = !exactTitleExists && (!searching || results.length > 0);
+    // never as a lone "Create note" flash while the first fetch is in flight, nor while the notes are
+    // still being indexed (the note may be there).
+    const showCreate = !exactTitleExists && noAnswer !== 'indexing' && (!searching || results.length > 0);
     const captureRows: PaletteRow[] = showCreate
       ? [{ kind: 'create' as const, title: q }]
       : [];
     return [...searchRows, ...captureRows];
-  }, [query, notes, results, searching]);
+  }, [query, notes, results, searching, noAnswer]);
 
   // Reset selection when the row set changes.
   useEffect(() => { setSelectedIdx(0); }, [rows.length, query]);
@@ -360,14 +376,15 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
         )}
 
         <div className="notes-cmdk-list" ref={listRef}>
-          {rows.length === 0 && !searching && (
+          {q && noAnswer && <NotesNoAnswerRow why={noAnswer} />}
+          {rows.length === 0 && !searching && !(q && noAnswer) && (
             q
               ? <EmptyState size="row" title={<>No notes match “{q}”</>} hint={<>Press <kbd className="wn-key">↵</kbd> to create <strong>{q}</strong>.</>} />
               : <EmptyState size="row" title="No notes yet" hint={<span className="wn-keyboard-only">Press <kbd className="wn-key">⌘↵</kbd> for a blank note.</span>} />
           )}
           {/* First fetch in flight with nothing to keep showing — subtle hint
               instead of a lone "Create note" row flashing on every keystroke. */}
-          {rows.length === 0 && searching && (
+          {rows.length === 0 && searching && !noAnswer && (
             <div className="notes-cmdk-searching" role="status">Searching…</div>
           )}
           {rows.map((row, i) => {

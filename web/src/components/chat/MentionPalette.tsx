@@ -55,6 +55,7 @@ import { useMoreBelow } from '@/hooks/useMoreBelow';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { formatSize } from '@/utils/format';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
+import { NOTES_NO_ANSWER_TEXT } from '@/api/notes-index-state';
 import { log } from '@/utils/log';
 import { recordRecentFolder } from '@/utils/recentFolders';
 import { sourceRefTag, taskRefTag } from '@/utils/entity-ref-tags';
@@ -529,9 +530,15 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
     );
 
     const labelOf = (id: string) => sources.find((src) => src.id === id)?.label ?? id;
+    /** Why a source has no rows to show: still being indexed (it asks again by itself), late, or not available. */
+    const noAnswerRow = (label: string, error: string) => error === 'indexing'
+      ? <LoadingState size="row" role="presentation" testId="mention-indexing" title={NOTES_NO_ANSWER_TEXT.indexing} />
+      : <UnavailableState size="row" role="presentation" testId="mention-empty" title={error === 'timeout' ? `${label} did not answer in time` : `${label} is not available right now`} />;
     /** All's rows of the sources in one lane, a group (head and rows) per source. */
     const laneGroups = (lane: 'top' | 'below', list: Row[]): React.ReactNode[] => {
       const bySource = new Map<string, Array<Extract<Row, { kind: 'source' }>>>();
+      // The user's own notes always say why they are not there; a slow outside source just adds nothing.
+      if (lane === 'top' && onAll) for (const id of plan.top) if (topSearch.answers.get(id)?.error) bySource.set(id, []);
       for (const row of list) {
         if (row.kind !== 'source') continue;
         const rowsOf = bySource.get(row.sourceId) ?? [];
@@ -542,9 +549,9 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
         <div key={`lg-${sourceId}`} data-group={`src:${sourceId}`} data-lane={lane}>
           <div className="mention-group-head">
             <span className="mention-group-name">{labelOf(sourceId)}</span>
-            <span className="mention-group-verb">{VERB_KEY} inserts a reference</span>
+            {rowsOf.length > 0 && <span className="mention-group-verb">{VERB_KEY} inserts a reference</span>}
           </div>
-          {rowsOf.map(renderSourceRow)}
+          {rowsOf.length > 0 ? rowsOf.map(renderSourceRow) : noAnswerRow(labelOf(sourceId), topSearch.answers.get(sourceId)?.error ?? 'failed')}
         </div>
       ));
     };
@@ -561,11 +568,7 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
           {tabLoading && <span className="mention-searching" title="Searching…" />}
         </div>
         {tabAnswer?.error && sourceRows.length === 0 && (
-          <UnavailableState
-            size="row" role="presentation"
-            testId="mention-empty"
-            title={tabAnswer.error === 'timeout' ? `${activeSource.label} did not answer in time` : `${activeSource.label} is not available right now`}
-          />
+          noAnswerRow(activeSource.label, tabAnswer.error)
         )}
         {!tabAnswer && tabLoading && (
           <div className="mention-skeleton"><span className="sk-icon wn-shimmer" /><span className="sk-line wn-shimmer" /></div>

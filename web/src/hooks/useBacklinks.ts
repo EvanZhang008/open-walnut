@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { fetchBacklinks } from '@/api/notes-v2';
 import type { BacklinkResult } from '@/api/notes-v2';
+import { askUntilIndexed, notesNoAnswerOf, type NotesNoAnswer } from '@/api/notes-index-state';
 import { useEvent } from '@/hooks/useWebSocket';
 
 /** Collapse a burst of saves (autosave fires every ~500ms of typing) into one refetch. */
@@ -13,20 +14,41 @@ const REFRESH_DEBOUNCE_MS = 1200;
  * handed to the second caller instead; an in-flight request is shared.
  */
 const REUSE_WINDOW_MS = 2000;
-const recent = new Map<string, { at: number; promise: Promise<BacklinkResult[]> }>();
+interface Shared { at: number; promise: Promise<BacklinkResult[]>; users: number; settled: boolean; request: AbortController }
+const recent = new Map<string, Shared>();
 
-function loadBacklinks(notePath: string, fresh: boolean): Promise<BacklinkResult[]> {
-  const hit = recent.get(notePath);
-  if (!fresh && hit && Date.now() - hit.at < REUSE_WINDOW_MS) return hit.promise;
-  const promise = fetchBacklinks(notePath);
-  recent.set(notePath, { at: Date.now(), promise });
-  promise.catch(() => { if (recent.get(notePath)?.promise === promise) recent.delete(notePath); });
-  return promise;
+/**
+ * The backlinks of a note, for a caller that wants them until `signal` aborts. A request whose last
+ * caller has gone (another note is open) is cancelled: the page has few requests at a time, and the
+ * next note's text needs one (2026-12-26: a few notes opened in a row held them all).
+ */
+export function loadBacklinks(notePath: string, fresh: boolean, signal: AbortSignal): Promise<BacklinkResult[]> {
+  let shared = recent.get(notePath);
+  if (fresh || !shared || shared.request.signal.aborted || Date.now() - shared.at >= REUSE_WINDOW_MS) {
+    const request = new AbortController();
+    const mine: Shared = { at: Date.now(), promise: fetchBacklinks(notePath, { signal: request.signal }), users: 0, settled: false, request };
+    shared = mine;
+    recent.set(notePath, mine);
+    mine.promise.then(() => { mine.settled = true; }, () => {
+      mine.settled = true;
+      if (recent.get(notePath) === mine) recent.delete(notePath);
+    });
+  }
+  const used = shared;
+  used.users += 1;
+  signal.addEventListener('abort', () => {
+    used.users -= 1;
+    // After this turn: a panel that remounts in the same one takes the request over.
+    if (used.users === 0 && !used.settled) setTimeout(() => { if (used.users === 0 && !used.settled) used.request.abort(); }, 0);
+  }, { once: true });
+  return used.promise;
 }
 
 export function useBacklinks(notePath: string | null) {
   const [backlinks, setBacklinks] = useState<BacklinkResult[]>([]);
   const [loading, setLoading] = useState(false);
+  /** The notes are being indexed, or could not be: said where the links would be, never as "no links". */
+  const [noAnswer, setNoAnswer] = useState<NotesNoAnswer | null>(null);
   const [version, setVersion] = useState(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Set right before a refresh bumps `version`, consumed by the effect run it
@@ -37,21 +59,27 @@ export function useBacklinks(notePath: string | null) {
   useEffect(() => {
     if (!notePath) {
       setBacklinks([]);
+      setNoAnswer(null);
       return;
     }
 
     setLoading(true);
-    let cancelled = false;
+    const ac = new AbortController();
+    const land = (links: BacklinkResult[], why: NotesNoAnswer | null) => {
+      if (ac.signal.aborted) return;
+      setBacklinks(links);
+      setNoAnswer(why);
+      setLoading(false);
+    };
 
     // A refresh must bypass the reuse window: it exists because the answer changed.
     const fresh = refreshPendingRef.current;
     refreshPendingRef.current = false;
-    loadBacklinks(notePath, fresh)
-      .then((data) => { if (!cancelled) setBacklinks(data); })
-      .catch(() => { if (!cancelled) setBacklinks([]); })
-      .finally(() => { if (!cancelled) setLoading(false); });
+    askUntilIndexed(() => loadBacklinks(notePath, fresh, ac.signal), { signal: ac.signal, onIndexing: () => land([], 'indexing') })
+      .then((data) => land(data, null))
+      .catch((err) => land([], notesNoAnswerOf(err)));
 
-    return () => { cancelled = true; };
+    return () => ac.abort();
   }, [notePath, version]);
 
   const scheduleRefresh = useCallback(() => {
@@ -78,5 +106,5 @@ export function useBacklinks(notePath: string | null) {
     scheduleRefresh();
   });
 
-  return { backlinks, loading };
+  return { backlinks, loading, noAnswer };
 }

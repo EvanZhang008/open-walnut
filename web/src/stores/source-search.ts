@@ -13,9 +13,13 @@
  * again a few times before the tab says the source is not available (2026-11-12: a deploy
  * restarted the server under an open picker, and its Slack tab said "not available right
  * now" until the query was typed again). The tab stays on its loading line meanwhile.
+ *
+ * A source that is still being indexed says so at once (`error: 'indexing'`): that answer is shown, and
+ * the source is asked again until it has another, so its rows come without another keystroke.
  */
 import { useEffect, useRef, useState } from 'react';
 import { apiGet } from '@/api/client';
+import { untilNextAsk } from '@/api/notes-index-state';
 import { log } from '@/utils/log';
 import type { MentionSourceInfo, MentionSourceRow } from '@/components/chat/mention-sources-model';
 import { rememberSourceLabels } from '@/utils/entity-ref-tags';
@@ -161,32 +165,41 @@ export function useSourceSearch(sourceIds: readonly string[], query: string, lim
       const hit = recall(keyOf(id, q, limit));
       if (hit) answers.set(id, hit); else loading.add(id);
     }
-    setState({ answers: new Map(answers), forQuery: q, loading: new Set(loading) });
+    // The words changed while a source is being indexed: its line stays up until the new answer.
+    setState((prev) => {
+      const next = new Map(answers);
+      for (const id of loading) { const had = prev.answers.get(id); if (had?.error === 'indexing') next.set(id, had); }
+      return { answers: next, forQuery: q, loading: new Set(loading) };
+    });
     if (loading.size === 0) return;
     const controller = new AbortController();
     abortRef.current = controller;
     const timer = window.setTimeout(() => {
-      for (const id of loading) {
-        searchSourceRetrying(id, q, limit, controller.signal)
-          .catch((err): SourceAnswer => {
-            if (controller.signal.aborted) return { rows: [] };
-            log.warn('mention-sources', 'source search failed', { sourceId: id, q, error: err instanceof Error ? err.message : String(err) });
+      const land = (id: string, answer: SourceAnswer) => {
+        // A timeout is not kept: the next keystroke should ask again.
+        if (!answer.error) remember(keyOf(id, q, limit), answer);
+        setState((prev) => {
+          if (prev.forQuery !== q) return prev;
+          const nextAnswers = new Map(prev.answers);
+          nextAnswers.set(id, answer);
+          const nextLoading = new Set(prev.loading);
+          nextLoading.delete(id);
+          return { answers: nextAnswers, forQuery: q, loading: nextLoading };
+        });
+      };
+      const ask = async (id: string): Promise<void> => {
+        while (!controller.signal.aborted) {
+          const answer = await searchSourceRetrying(id, q, limit, controller.signal).catch((err): SourceAnswer => {
+            if (!controller.signal.aborted) log.warn('mention-sources', 'source search failed', { sourceId: id, q, error: err instanceof Error ? err.message : String(err) });
             return { rows: [], error: 'failed' };
-          })
-          .then((answer) => {
-            if (controller.signal.aborted) return;
-            // A timeout is not kept: the next keystroke should ask again.
-            if (!answer.error) remember(keyOf(id, q, limit), answer);
-            setState((prev) => {
-              if (prev.forQuery !== q) return prev;
-              const nextAnswers = new Map(prev.answers);
-              nextAnswers.set(id, answer);
-              const nextLoading = new Set(prev.loading);
-              nextLoading.delete(id);
-              return { answers: nextAnswers, forQuery: q, loading: nextLoading };
-            });
           });
-      }
+          if (controller.signal.aborted) return;
+          land(id, answer);
+          if (answer.error !== 'indexing') return;
+          await untilNextAsk(controller.signal);
+        }
+      };
+      for (const id of loading) void ask(id);
     }, debounceMs);
     return () => {
       window.clearTimeout(timer);

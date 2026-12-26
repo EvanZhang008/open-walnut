@@ -1,0 +1,234 @@
+/**
+ * Every place of the page that lists notes, while the server has no notes index to answer from: it
+ * says why in its own line, never "no notes match", asks again by itself at most every two seconds,
+ * shows the rows once the index is built without another keystroke, and stops asking when it closes.
+ *
+ * Why (2026-12-26): the server gave an empty list while it built the index, and the notes search, the
+ * command palette and the "@" picker each read it as "nothing found" and kept it. Rendered with real
+ * React on a DOM; the server's answers are stood in for at the API client.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { createElement, act, type ComponentType } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
+
+type Index = 'building' | 'failed' | 'no answer' | 'whole'
+const server = vi.hoisted(() => ({ index: 'whole' as string, asked: [] as Array<{ path: string; at: number; signal?: AbortSignal }>, hang: false }))
+const NOTE = { path: 'garden/roses.md', name: 'roses.md', title: 'Roses', snippet: 'by the wall', matchType: 'exact' }
+vi.mock('../../web/src/api/client', async (orig) => {
+  const real = await orig<typeof import('../../web/src/api/client')>()
+  const apiGet = async (path: string, _params?: unknown, opts?: { signal?: AbortSignal }): Promise<unknown> => {
+    if (path === '/api/mention-sources') return { sources: [{ id: 'notes', label: 'Notes', lane: 'top', minChars: 0, order: 1, keywords: ['notes'] }] }
+    if (path === '/api/notes-v2/list') return { notes: [] }
+    if (!/notes/.test(path)) return { results: [], tasks: [], items: [], entries: [] }
+    server.asked.push({ path, at: Date.now(), signal: opts?.signal })
+    if (server.hang) await new Promise((_, reject) => opts?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))
+    const picker = path.startsWith('/api/mention-sources/')
+    if (server.index === 'whole') {
+      return { results: [NOTE], backlinks: [NOTE], tags: [{ tag: 'plants', count: 1 }], items: [{ ref: NOTE.path, title: 'roses', kind: 'note' }] }
+    }
+    if (picker && server.index !== 'no answer') return { items: [], error: server.index === 'building' ? 'indexing' : 'failed' }
+    if (picker) return { items: [], error: 'timeout' }
+    if (server.index === 'no answer') throw new real.ApiError(500, 'Internal server error', { error: 'Internal server error' })
+    const code = server.index === 'building' ? 'notes_index_building' : 'notes_index_failed'
+    throw new real.ApiError(503, code, { error: code, code })
+  }
+  return { ...real, apiGet }
+})
+vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: (_, k) => (k === 'state' ? 'connected' : () => () => {}) }) }))
+vi.mock('../../web/src/hooks/useOverlayLayer', () => ({ useOverlayLayer: () => {} }))
+vi.mock('../../web/src/hooks/useModalOverlay', () => ({ useModalOverlay: () => {} }))
+vi.mock('../../web/src/hooks/useMoreBelow', () => ({ useMoreBelow: () => false }))
+vi.mock('../../web/src/components/mobile/usePhoneOverlay', () => ({ usePhoneOverlay: () => ({ close: () => {} }) }))
+vi.mock('../../web/node_modules/react-dom/index.js', async (orig) => ({ ...(await orig<object>()), createPortal: (el: unknown) => el }))
+vi.mock('../../web/src/components/common/MicButton', () => ({ MicButton: () => null }))
+
+let dom: ReturnType<typeof parseHTML>
+let host: HTMLElement
+let root: ReturnType<typeof createRoot> | null
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.resetModules()
+  dom = parseHTML('<!doctype html><html><body><div id="host"></div></body></html>')
+  const g = globalThis as Record<string, unknown>
+  Object.assign(dom.window, { matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }), setTimeout, clearTimeout })
+  g.window = dom.window; g.document = dom.document; g.HTMLElement = dom.HTMLElement; g.Element = dom.Element; g.Node = dom.Node
+  g.IS_REACT_ACT_ENVIRONMENT = true
+  Object.assign(dom.Element.prototype, { scrollIntoView: () => {} })
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} })
+  Object.defineProperty(dom.document, 'visibilityState', { value: 'visible', configurable: true, writable: true })
+  host = dom.document.getElementById('host') as unknown as HTMLElement
+  root = createRoot(host)
+  Object.assign(server, { index: 'building', asked: [], hang: false })
+})
+afterEach(async () => {
+  await close()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+const close = async () => { if (root) await act(async () => { root!.unmount() }); root = null }
+const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+const words = () => (host.textContent ?? '').replace(/\s+/g, ' ')
+/** React's own handler of the one search field drawn, called as the field calls it. */
+async function type(value: string): Promise<void> {
+  const input = host.querySelector('input')!
+  const props = (input as unknown as Record<string, any>)[Object.keys(input).find((k) => k.startsWith('__reactProps$'))!]
+  await act(async () => { (input as HTMLInputElement).value = value; props.onChange({ target: input, currentTarget: input, nativeEvent: {} }) })
+}
+const draw = async (component: unknown, props: Record<string, unknown>) => {
+  const { MemoryRouter } = await import('../../web/node_modules/react-router-dom/dist/index.js')
+  const { key, ...rest } = props
+  await act(async () => { root!.render(createElement(MemoryRouter as ComponentType<any>, null, createElement(component as ComponentType<any>, { key: key as string, ...rest }))) })
+}
+const nothing = () => {}
+
+/** Each place, opened with words in it. `path`: what it asks again. `said`: its words for the failure and for no answer. */
+const PLACES: Record<string, { open: () => Promise<void>; path: string; row: string; said: { failed: string | null; 'no answer': string | null } }> = {
+  'the notes page search': {
+    open: async () => {
+      const { NotesTreePanel } = await import('../../web/src/components/notes/NotesTreePanel')
+      await draw(NotesTreePanel, {
+        tree: [], selectedPath: null, onSelect: nothing, onPreviewAttachment: nothing, onHoverNote: nothing, onNewNote: nothing, onCreateFolder: nothing,
+        onDeleteNote: nothing, onDeleteFolder: nothing, onDeleteAttachment: nothing, onRenameNote: nothing, onStartRename: nothing, favoriteNotes: [], onToggleFavorite: nothing,
+      })
+      await type('roses')
+    },
+    path: '/api/notes-v2/search', row: 'roses', said: { failed: 'Notes could not be indexed', 'no answer': 'Notes search did not answer' },
+  },
+  'the command palette': {
+    open: async () => {
+      const { CommandPalette } = await import('../../web/src/components/notes/CommandPalette')
+      await draw(CommandPalette, { onNavigate: nothing, onCreate: nothing })
+      await act(async () => { dom.window.dispatchEvent(Object.assign(new dom.window.Event('keydown'), { ctrlKey: true, key: 'k' })) })
+      await type('roses')
+    },
+    path: '/api/notes-v2/search', row: 'roses', said: { failed: 'Notes could not be indexed', 'no answer': 'Notes search did not answer' },
+  },
+  'the quick bar': {
+    open: async () => {
+      const { QuickBarResults } = await import('../../web/src/components/quickbar/QuickBarResults')
+      await draw(QuickBarResults, { mode: 'notes', query: 'roses', onOpen: nothing })
+    },
+    path: '/api/notes-v2/search', row: 'roses', said: { failed: 'Notes could not be indexed', 'no answer': 'Search did not answer' },
+  },
+  'the phone search': {
+    open: async () => {
+      const { PhoneSearchLayer } = await import('../../web/src/components/tasks/PhoneSearchLayer')
+      await draw(PhoneSearchLayer, { open: true, onClose: nothing })
+      await type('roses')
+    },
+    path: '/api/notes-v2/search', row: 'roses', said: { failed: 'Notes could not be indexed', 'no answer': 'Notes search did not answer' },
+  },
+  'the backlinks of an open note': {
+    open: async () => {
+      const { BacklinksPanel } = await import('../../web/src/components/notes/BacklinksPanel')
+      await draw(BacklinksPanel, { notePath: 'garden/wall', onNavigate: nothing })
+    },
+    path: '/api/notes-v2/backlinks/garden/wall', row: '1 backlink', said: { failed: 'Notes could not be indexed', 'no answer': null },
+  },
+  'the "@" picker, All': {
+    open: () => openPicker('roses'),
+    path: '/api/mention-sources/notes/search', row: 'roses', said: { failed: 'Notes is not available right now', 'no answer': 'Notes did not answer in time' },
+  },
+  'the "@" picker, the Notes tab': {
+    open: () => openPicker('notes roses'),
+    path: '/api/mention-sources/notes/search', row: 'roses', said: { failed: 'Notes is not available right now', 'no answer': 'Notes did not answer in time' },
+  },
+}
+async function openPicker(query: string): Promise<void> {
+  const { MentionPalette } = await import('../../web/src/components/chat/MentionPalette')
+  await draw(MentionPalette, { query, order: 'entities-first', entitiesEnabled: true, onPickRef: nothing, onPickFile: nothing, onNavigate: nothing, onClose: nothing })
+}
+const asksOf = (path: string) => server.asked.filter((a) => a.path === path)
+
+for (const [name, place] of Object.entries(PLACES)) {
+  describe(name, () => {
+    it('says that the notes are being indexed, and shows the rows once they are, with no other keystroke', async () => {
+      await place.open()
+      await pass(1_000)
+      expect(words()).toContain('Indexing notes…')
+      expect(words()).not.toMatch(/No (notes|match(es)?)\b|not available|did not answer|Create note/i)
+
+      const before = asksOf(place.path).length
+      await pass(20_000)
+      expect(asksOf(place.path).length - before, 'asks in 20 s').toBeGreaterThanOrEqual(8)
+      expect(asksOf(place.path).length - before, 'asks in 20 s').toBeLessThanOrEqual(10)
+      expect(words()).toContain('Indexing notes…')
+
+      server.index = 'whole'
+      await pass(2_500)
+      expect(words().toLowerCase()).toContain(place.row)
+      expect(words()).not.toContain('Indexing notes…')
+      const after = asksOf(place.path).length
+      await pass(20_000)
+      expect(asksOf(place.path).length, 'asks after the rows came').toBe(after)
+    })
+
+    it('says that the notes could not be indexed, or that nothing answered, never that none match', async () => {
+      for (const index of ['failed', 'no answer'] as const) {
+        server.index = index satisfies Index
+        root ??= createRoot(host)
+        await place.open()
+        await pass(1_000)
+        const said = place.said[index]
+        if (said) expect(words()).toContain(said)
+        expect(words()).not.toMatch(/No (notes|match(es)?)\b|Indexing/i)
+        await close()
+        vi.resetModules()
+      }
+    })
+
+    it('stops asking when it closes, and while the page is out of sight', async () => {
+      await place.open()
+      await pass(1_000)
+      Object.assign(dom.document, { visibilityState: 'hidden' })
+      await pass(2_000)
+      const hidden = asksOf(place.path).length
+      await pass(20_000)
+      expect(asksOf(place.path).length, 'asks while hidden').toBe(hidden)
+      Object.assign(dom.document, { visibilityState: 'visible' })
+      await act(async () => { dom.document.dispatchEvent(new dom.window.Event('visibilitychange')) })
+      await pass(100)
+      expect(asksOf(place.path).length, 'the ask when it is seen again').toBe(hidden + 1)
+      await close()
+      const closed = asksOf(place.path).length
+      await pass(20_000)
+      expect(asksOf(place.path).length, 'asks after it closed').toBe(closed)
+    })
+  })
+}
+
+describe('notes opened one after the other', () => {
+  it('hold one request for backlinks: the one of the note before is cancelled', async () => {
+    server.hang = true
+    const { BacklinksPanel } = await import('../../web/src/components/notes/BacklinksPanel')
+    for (let i = 0; i < 6; i++) {
+      await draw(BacklinksPanel, { notePath: `garden/bed-${i}`, onNavigate: nothing })
+      await pass(50)
+    }
+    expect(server.asked.map((a) => a.signal!.aborted)).toEqual([true, true, true, true, true, false])
+  })
+
+  it('share the request of a note whose panel mounts again', async () => {
+    server.hang = true
+    const { BacklinksPanel } = await import('../../web/src/components/notes/BacklinksPanel')
+    await draw(BacklinksPanel, { key: 'a', notePath: 'garden/wall', onNavigate: nothing })
+    await draw(BacklinksPanel, { key: 'b', notePath: 'garden/wall', onNavigate: nothing })
+    await pass(50)
+    expect(server.asked.map((a) => a.signal!.aborted)).toEqual([false])
+  })
+})
+
+describe('the tags of the vault', () => {
+  it('are asked for again until the notes are indexed', async () => {
+    const { useNoteTagsCorpus } = await import('../../web/src/stores/notes-corpus-store')
+    await draw(function Tags() { return createElement('p', null, useNoteTagsCorpus(true).map((t) => t.tag).join()) }, {})
+    await pass(5_000)
+    expect(words()).toBe('')
+    server.index = 'whole'
+    await pass(2_000)
+    expect(words()).toBe('plants')
+  })
+})

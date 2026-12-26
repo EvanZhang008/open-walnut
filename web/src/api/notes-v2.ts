@@ -294,8 +294,8 @@ export interface NotesSearchPayload {
   partial?: { why: string; message: string };
 }
 
-export async function fetchBacklinks(notePath: string): Promise<BacklinkResult[]> {
-  const res = await apiGet<{ backlinks: BacklinkResult[] }>(`/api/notes-v2/backlinks/${notePath}`);
+export async function fetchBacklinks(notePath: string, opts?: { signal?: AbortSignal }): Promise<BacklinkResult[]> {
+  const res = await apiGet<{ backlinks: BacklinkResult[] }>(`/api/notes-v2/backlinks/${notePath}`, undefined, opts);
   return res.backlinks;
 }
 

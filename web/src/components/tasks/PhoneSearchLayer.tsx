@@ -16,6 +16,8 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { apiGet } from '@/api/client';
 import { searchNotesHybrid, type SearchResult as NoteHit } from '@/api/notes-v2';
+import { askUntilIndexed, notesNoAnswerOf, type NotesNoAnswer } from '@/api/notes-index-state';
+import { NotesNoAnswerRow } from '@/components/notes/NotesNoAnswerRow';
 import { noteHitLabel } from '../../../../src/core/note-hit-label';
 import { usePhoneOverlay } from '@/hooks/usePhoneOverlayHistory';
 import { log } from '@/utils/log';
@@ -99,10 +101,12 @@ type Landed<T> = T[] | null | undefined;
  * the other groups; its failure shows Home's "did not answer" line with a Retry that asks again.
  */
 function useSearch(query: string, withThreads: boolean): {
-  phase: Phase; groups: SearchGroups; threadsPhase: ThreadsPhase; threadsMore: boolean; pending: boolean; retryThreads: () => void;
+  phase: Phase; groups: SearchGroups; notesNoAnswer: NotesNoAnswer | null; threadsPhase: ThreadsPhase; threadsMore: boolean; pending: boolean; retryThreads: () => void;
 } {
   const [server, setServer] = useState<Landed<ServerHit>>(undefined);
   const [notes, setNotes] = useState<Landed<NoteHit>>(undefined);
+  /** Why the notes request has no rows to give; while they are being indexed it asks again by itself. */
+  const [notesNoAnswer, setNotesNoAnswer] = useState<NotesNoAnswer | null>(null);
   const [threads, setThreads] = useState<Landed<ThreadHitRow>>(undefined);
   const [threadsMore, setThreadsMore] = useState(false);
   const [threadsTry, setThreadsTry] = useState(0);
@@ -110,6 +114,7 @@ function useSearch(query: string, withThreads: boolean): {
   useEffect(() => {
     setServer(undefined);
     setNotes(undefined);
+    setNotesNoAnswer(null);
     if (!q) return undefined;
     const ac = new AbortController();
     const timer = setTimeout(() => {
@@ -120,10 +125,17 @@ function useSearch(query: string, withThreads: boolean): {
         .then((r) => r.results ?? [])
         .catch((err) => { if (!ac.signal.aborted) log.warn('phone-search', 'task search failed', { error: String(err) }); return null; })
         .then((rows) => { if (!ac.signal.aborted) setServer(rows); });
-      void searchNotesHybrid(q, { limit: 10, signal: ac.signal })
-        .then((r) => r.results ?? [])
-        .catch((err) => { if (!ac.signal.aborted) log.warn('phone-search', 'notes search failed', { error: String(err) }); return null; })
-        .then((rows) => { if (!ac.signal.aborted) setNotes(rows); });
+      void askUntilIndexed(() => searchNotesHybrid(q, { limit: 10, signal: ac.signal }), {
+        signal: ac.signal,
+        onIndexing: () => { if (!ac.signal.aborted) { setNotes([]); setNotesNoAnswer('indexing'); } },
+      })
+        .then((r) => { if (!ac.signal.aborted) { setNotes(r.results ?? []); setNotesNoAnswer(null); } })
+        .catch((err) => {
+          if (ac.signal.aborted) return;
+          log.warn('phone-search', 'notes search failed', { error: String(err) });
+          setNotes(null);
+          setNotesNoAnswer(notesNoAnswerOf(err));
+        });
     }, DEBOUNCE_MS);
     return () => { clearTimeout(timer); ac.abort(); };
   }, [q]);
@@ -155,7 +167,7 @@ function useSearch(query: string, withThreads: boolean): {
       : server === undefined && notes === undefined && (!withThreads || threads === undefined) ? 'loading'
         : 'done';
   const pending = !!q && (server === undefined || notes === undefined || threadsPhase === 'loading');
-  return { phase, groups, threadsPhase, threadsMore, pending, retryThreads };
+  return { phase, groups, notesNoAnswer, threadsPhase, threadsMore, pending, retryThreads };
 }
 
 export interface PhoneSearchLayerProps {
@@ -188,7 +200,7 @@ export function PhoneSearchLayer({ open, onClose }: PhoneSearchLayerProps) {
   });
   cancel.current = layer.close;
   const withThreads = useExperimental('threads_search');
-  const { phase, groups, threadsPhase, threadsMore, pending, retryThreads } = useSearch(open ? query : '', withThreads);
+  const { phase, groups, notesNoAnswer, threadsPhase, threadsMore, pending, retryThreads } = useSearch(open ? query : '', withThreads);
   const openThread = useOpenThread();
   const agentNames = useThreadAgentNames(groups.threads);
 
@@ -227,7 +239,7 @@ export function PhoneSearchLayer({ open, onClose }: PhoneSearchLayerProps) {
   if (!open) return null;
   // "Searching" while nothing is drawn and a request is still out; empty only once every request
   // asked has answered (a group still out may yet bring rows) and none failed.
-  const nothingDrawn = isEmptyGroups(groups) && threadsPhase !== 'failed';
+  const nothingDrawn = isEmptyGroups(groups) && threadsPhase !== 'failed' && !notesNoAnswer;
   const searching = phase === 'loading' || (phase === 'done' && nothingDrawn && pending);
   const empty = phase === 'done' && nothingDrawn && !pending;
   return createPortal(
@@ -280,8 +292,9 @@ export function PhoneSearchLayer({ open, onClose }: PhoneSearchLayerProps) {
             ))}
           </SearchGroup>
         )}
-        {phase === 'done' && groups.notes.length > 0 && (
+        {phase === 'done' && (groups.notes.length > 0 || notesNoAnswer) && (
           <SearchGroup label="Notes">
+            {notesNoAnswer && <NotesNoAnswerRow why={notesNoAnswer} />}
             {groups.notes.map((r) => (
               <ResultRow key={r.path} title={r.title} meta={r.meta} snippet={r.snippet} onOpen={() => openNote(r.path)} />
             ))}

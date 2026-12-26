@@ -1,6 +1,8 @@
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, memo } from 'react';
 import { searchNotesHybrid, revealNote, treeFilePaths } from '@/api/notes-v2';
-import type { NoteTreeNode, SearchResult, SearchFolderGroup } from '@/api/notes-v2';
+import type { NoteTreeNode, SearchResult, SearchFolderGroup, NotesSearchPayload } from '@/api/notes-v2';
+import { askUntilIndexed, notesNoAnswerOf, type NotesNoAnswer } from '@/api/notes-index-state';
+import { NotesNoAnswerRow } from './NotesNoAnswerRow';
 import { noteHitLabel } from '../../../../src/core/note-hit-label';
 import { isImeKey } from '@/hooks/usePanelKeyRouter';
 import { NotesBookmarksGroup } from './NotesBookmarksGroup';
@@ -180,6 +182,8 @@ export const NotesTreePanel = memo(function NotesTreePanel({
   const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
   /** This replica's copy leaves notes out: the server's sentence, above the results. */
   const [searchPartial, setSearchPartial] = useState<string | null>(null);
+  /** Why the search has no answer (then its results are empty): said in place of "no notes match". */
+  const [searchNoAnswer, setSearchNoAnswer] = useState<NotesNoAnswer | null>(null);
   // Folders whose NAME matched the query — rendered ABOVE the note rows so a
   // query like "dairy" answers with the Dairy/ folder, not 30 date-named notes.
   const [searchFolders, setSearchFolders] = useState<SearchFolderGroup[]>([]);
@@ -340,6 +344,7 @@ export const NotesTreePanel = memo(function NotesTreePanel({
   useEffect(() => {
     return () => {
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+      searchAbortRef.current?.abort();
     };
   }, []);
 
@@ -357,6 +362,9 @@ export const NotesTreePanel = memo(function NotesTreePanel({
   // seq guard drops out-of-order responses so a slow older query can't overwrite
   // a newer one, and each keystroke aborts the previous stage-2 request so the
   // server isn't doing embedding work for text the user already replaced.
+  //
+  // While the notes are being indexed both stages are told so at once: the list says it, stage 1 asks
+  // again until it has rows (askUntilIndexed), and stage 2 follows it.
   const searchSeqRef = useRef(0);
   const searchAbortRef = useRef<AbortController | null>(null);
   // A new query's first answer shows the list from the top: the body keeps the
@@ -387,6 +395,7 @@ export const NotesTreePanel = memo(function NotesTreePanel({
     if (!value.trim()) {
       searchSeqRef.current++; // invalidate any in-flight search
       setSearchResults(null);
+      setSearchNoAnswer(null);
       setSearchFolders([]);
       setSearchTokens([]);
       return;
@@ -399,26 +408,40 @@ export const NotesTreePanel = memo(function NotesTreePanel({
       searchAbortRef.current = ac;
       const fresh = () => seq === searchSeqRef.current;
 
+      let landed = false;
+      const land = (p: NotesSearchPayload) => {
+        if (!fresh()) return;
+        landed = true;
+        landResults(seq, p.results);
+        setSearchFolders(p.folders ?? []);
+        setSearchTokens(p.queryTokens ?? []);
+        setSearchPartial(p.partial?.message ?? null);
+        setSearchNoAnswer(null);
+      };
+      const showNoAnswer = (why: NotesNoAnswer) => {
+        setSearchResults([]);
+        setSearchFolders([]);
+        setSearchPartial(null);
+        setSearchNoAnswer(why);
+      };
+
       // Stage 1 — instant, string-only.
-      searchNotesHybrid(q, { mode: 'string', signal: ac.signal })
-        .then((p) => {
-          if (!fresh()) return;
-          landResults(seq, p.results);
-          setSearchFolders(p.folders ?? []);
-          setSearchTokens(p.queryTokens ?? []);
-          setSearchPartial(p.partial?.message ?? null);
-        })
-        .catch(() => { if (fresh()) landResults(seq, []); });
+      const words = askUntilIndexed(() => searchNotesHybrid(q, { mode: 'string', signal: ac.signal }), {
+        signal: ac.signal,
+        // The query's list has not come yet: Enter waits for it, as for any first answer.
+        onIndexing: () => { if (fresh()) showNoAnswer('indexing'); },
+      });
+      words.then(land).catch((err) => {
+        if (!fresh() || landed) return;
+        landResults(seq, []);
+        showNoAnswer(notesNoAnswerOf(err));
+      });
 
       // Stage 2 — semantic upgrade, merged in when it arrives.
-      searchNotesHybrid(q, { mode: 'hybrid', signal: ac.signal })
-        .then((p) => {
-          if (!fresh()) return;
-          landResults(seq, p.results);
-          setSearchFolders(p.folders ?? []);
-          setSearchTokens(p.queryTokens ?? []);
-          setSearchPartial(p.partial?.message ?? null);
-        })
+      const full = () => searchNotesHybrid(q, { mode: 'hybrid', signal: ac.signal });
+      full()
+        .catch((err) => { if (notesNoAnswerOf(err) === 'indexing') return words.then(full); throw err; })
+        .then(land)
         .catch(() => { /* stage 1 already rendered — a semantic failure is not fatal */ });
     }, SEARCH_DEBOUNCE_MS);
   }, [landResults]);
@@ -1058,7 +1081,9 @@ export const NotesTreePanel = memo(function NotesTreePanel({
           <div className="notes-search-results">
             {searchPartial && <div className="notes-search-partial" data-testid="notes-search-partial">{searchPartial}</div>}
             {searchGroups.length === 0 ? (
-              <EmptyState size="row" title="No notes match this search" />
+              searchNoAnswer
+                ? <NotesNoAnswerRow why={searchNoAnswer} />
+                : <EmptyState size="row" title="No notes match this search" />
             ) : (
               searchGroups.map((g, gi) => (
                 // Index-keyed: run-grouping can legitimately repeat a folder.
