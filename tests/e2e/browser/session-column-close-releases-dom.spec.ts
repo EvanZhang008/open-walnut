@@ -22,6 +22,11 @@
  * the shared fixture server read as thousands of nodes in CI), and the old bound,
  * three times the smallest column, sat right at what one held column costs.
  *
+ * 2026-12-26: again the last one, held by the ring of timers that ran last (utils/timer-origin.ts), whose
+ * callbacks close over the chat, on a page quiet enough that no later timer took their place. Beside it the
+ * boxes typed in last were held for counting lost keys (utils/typing-integrity.ts), so a chat he had written
+ * in stayed whole. So each column is used as he uses it before it closes: written in, scrolled, pressed.
+ *
  * The page keeps its own panel count and layout prefs: both live on the shared
  * fixture server, and another spec changing them took columns off this strip.
  *
@@ -44,7 +49,10 @@ async function openColumnsOnHome(page: Page) {
   await isolateUiPrefs(page)
   // Every restored session gets a column (fewer panels would minimize one to the taskbar).
   await patchClientConfig(page, { sessionPanels: String(SIDS.length) })
+  // The time tracker keeps his last press too, and stays off under automation: on here, with its samples kept from the shared server.
+  await page.context().route('**/api/time/heartbeats', (route) => route.fulfill({ json: { ok: true } }))
   await page.addInitScript((ids) => {
+    try { localStorage.setItem('walnut.time.allowAutomation', '1') } catch { /* ignore */ }
     (window as unknown as { __closedColumns: unknown[] }).__closedColumns = []
     try {
       sessionStorage.setItem(
@@ -122,6 +130,16 @@ async function openViaFinder(page: Page, query: string, sid: string): Promise<vo
 const closeFirstColumn = async (page: Page) => {
   const columns = page.locator('.main-page-sessions-area > .main-page-session-column')
   const n = await columns.count()
+  // What a listener keeps of the last box, wheel or press is in this column now.
+  const box = columns.first().locator('textarea').first()
+  await box.click()
+  await page.keyboard.type('seed')
+  await expect(box).toHaveValue('seed')
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Backspace')
+  await expect(box).toHaveValue('')
+  await columns.first().locator('.session-history').hover()
+  await page.mouse.wheel(0, -200)
+  await page.mouse.wheel(0, 200)
   await trackColumn(columns.first())
   await columns.first().getByRole('button', { name: 'Close session panel' }).click()
   await expect(columns).toHaveCount(n - 1)

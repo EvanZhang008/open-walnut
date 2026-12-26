@@ -10,6 +10,7 @@ import { afterTimerFields, AFTER_TIMER, isBareResolve, noteTimerRun, resetTimerR
 import { installCallbackTracing } from '../../web/src/utils/trace-dispatchers'
 
 type Timer = (cb: unknown, ms?: number) => unknown
+const RealWeakRef = WeakRef
 let queued: Array<() => void> = []
 let clock = 1_000
 beforeAll(() => {
@@ -70,6 +71,16 @@ describe('what goes on after a timer', () => {
     expect(runs(6_000, 90)).toBeUndefined()
     void new Promise((r) => { set('setTimeout')(r, 0) })
     expect(runs(7_000, 20)).toBeUndefined()
+  })
+
+  it('a callback the page let go of by the time the line is written is said to be gone, never held for it', () => {
+    vi.stubGlobal('WeakRef', class { deref() { return undefined } })
+    try {
+      set('setTimeout')(() => { void Promise.resolve().then(() => {}) }, 40)
+      expect(runs(8_000, 90)).toEqual(['timeout(40) collected (90ms)'])
+      void new Promise((r) => { set('setTimeout')(r, 250) })
+      expect(runs(9_000, 254)).toEqual(['timeout(250) collected (254ms)'])
+    } finally { vi.stubGlobal('WeakRef', RealWeakRef) }
   })
 
   it('a stack is kept for a bare resolve alone', () => {

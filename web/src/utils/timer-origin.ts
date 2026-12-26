@@ -11,13 +11,16 @@
  * files (the nearest callers, looked up in that build's files). No callback is given a name for it.
  *
  * Only where the browser reports long frames: only its script covers what runs after the callback.
- * Each timer that runs takes one slot of a small ring, which holds its callback until later timers
- * took its place. A bare `resolve` also keeps the stack it was set on, which the engine writes out
- * only when it is read: as a line is written.
+ * Each timer that runs takes one slot of a small ring. A bare `resolve` is told by the stack it was set
+ * on, which the engine writes out only when it is read: as a line is written. The slot holds the callback
+ * (or that stack) weakly: a callback closes over the parts of the page it works on, and on a quiet page
+ * no later timer takes its place (2026-12-26: a closed chat stayed in memory whole, held by a timer that
+ * had long run). A line is written right after its slow script; one whose callback is gone by then says so.
  */
 import type { ScriptSpan } from './frame-work';
 
-interface TimerRun { kind: string; cb: unknown; from?: Error; at: number; own: number }
+/** `what`: the stack a bare `resolve` was set on, else the callback. */
+interface TimerRun { kind: string; bare: boolean; what: WeakRef<object>; at: number; own: number }
 
 const RING = 64;
 const TOP = 2;
@@ -37,7 +40,7 @@ let next = 0;
 
 /** A timer's callback is about to run: the slot says how long it took itself once that is known. */
 export function noteTimerRun(kind: string, cb: unknown, from: Error | undefined, at: number): TimerRun {
-  const run: TimerRun = { kind, cb, from, at, own: 0 };
+  const run: TimerRun = { kind, bare: !!from, what: new WeakRef((from ?? cb) as object), at, own: 0 };
   runs[next] = run;
   next = (next + 1) % RING;
   return run;
@@ -70,7 +73,8 @@ function codeOf(cb: unknown): string {
 function told(run: TimerRun): string {
   const [, kind = 'timeout', delay = ''] = /^(\w+)\((.*)\)$/.exec(run.kind) ?? [];
   const origin = (globalThis as { location?: { origin?: string } }).location?.origin ?? '';
-  const who = isBareResolve(run.cb) ? (run.from?.stack && placesOf(run.from.stack, origin)) || 'resolve' : codeOf(run.cb);
+  const what = run.what.deref(), stack = run.bare ? (what as Error | undefined)?.stack : undefined;
+  const who = !what ? 'collected' : run.bare ? (stack && placesOf(stack, origin)) || 'resolve' : codeOf(what);
   return `${kind}(${Math.max(0, Math.round(Number(delay)) || 0)}) ${who}`;
 }
 

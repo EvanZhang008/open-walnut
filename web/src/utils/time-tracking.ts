@@ -203,7 +203,8 @@ export function installTimeTracker(deps: TrackerDeps): () => void {
 
   let state: LeaseState = { ...IDLE_LEASE };
   let pending: TimeSample[] = [];
-  let lastTarget: Element | null = null;
+  /** Weakly: his last press may be the key that closed a chat, and a strong hold keeps that whole chat in memory. */
+  let lastTarget: WeakRef<Element> | null = null;
   let lastResolveAt = 0;
 
   const enqueue = (samples: TimeSample[]): void => {
@@ -224,12 +225,12 @@ export function installTimeTracker(deps: TrackerDeps): () => void {
 
   const onSignal = (target: Element | null): void => {
     const now = clock();
-    if (target === lastTarget && now - lastResolveAt < RESOLVE_THROTTLE_MS) {
+    if (target === (lastTarget?.deref() ?? null) && now - lastResolveAt < RESOLVE_THROTTLE_MS) {
       // Same element within the throttle: renew without re-walking the DOM.
       if (state.ctx) state = { ...state, lastSignalAt: now };
       return;
     }
-    lastTarget = target;
+    lastTarget = target ? new WeakRef(target) : null;
     lastResolveAt = now;
     const ctx = resolveAttribution(target, deps.getPathname());
     // Unattributable signal: neither extend nor switch. The expiry tick closes

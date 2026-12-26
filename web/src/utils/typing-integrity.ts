@@ -208,8 +208,8 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
   const pending = new Map<EventTarget, PendingKey[]>();
   const typedAt = new WeakMap<EventTarget, number>();
   let lastTypedAt = -Infinity;
-  /** The box typed in last: gone from the page means it was replaced under the person. */
-  let lastBox: Element | null = null;
+  /** The box typed in last: gone from the page means it was replaced under the person. Held weakly, as every box here kept past its own keys: a chat he typed in and closed is not kept in memory for it. */
+  let lastBox: WeakRef<Element> | null = null;
   const preventers = new WeakMap<Event, string>();
   /** The person's last press: a key after it outside the box is their choice, not a loss. */
   let lastPressAt = -Infinity;
@@ -221,9 +221,9 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
   let focusBy: { at: number; by: string } | null = null;
   /** Why the box typed in last no longer holds the caret. */
   const whyOff = (): string => {
-    const b = lastBox as HTMLTextAreaElement | null;
-    if (!b) return '';
-    if (!b.isConnected) {
+    if (!lastBox) return '';
+    const b = lastBox.deref() as HTMLTextAreaElement | undefined;
+    if (!b?.isConnected) {
       if (lastPressAt >= lastTypedAt) return ` (box replaced, after a click on ${pressedOn})`;
       return focusBy && focusBy.at >= lastTypedAt && focusBy.by ? ` (box replaced, focus by ${focusBy.by})` : ' (box replaced)';
     }
@@ -287,7 +287,7 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
     }
     const box = (rescued ? doc.activeElement : k.target) as EventTarget;
     lastTypedAt = t;
-    lastBox = box as Element;
+    if (lastBox?.deref() !== box) lastBox = new WeakRef(box as Element);
     tick(t);
     w.keys++;
     if (rescued) w.rescued++;
@@ -302,10 +302,10 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
     else { w.dropped++; note(w.droppedAt, dropShape(p, lastInputElsewhereAt(p.box))); }
   };
   /** The last insert input on each box: a key pressed in one box whose text went to another. */
-  const insertAt = new Map<EventTarget, number>();
+  let insertAt: Array<{ box: WeakRef<EventTarget>; at: number }> = [];
   const lastInputElsewhereAt = (box: EventTarget): number => {
     let last = -Infinity;
-    for (const [b, at] of insertAt) if (b !== box && at > last) last = at;
+    for (const one of insertAt) if (one.at > last && one.box.deref() !== box) last = one.at;
     return last;
   };
   const onInput = (e: Event) => {
@@ -313,10 +313,10 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
     if (!isTextBox(e.target)) return;
     typedAt.set(e.target as EventTarget, deps.now());
     if (typeof ie.inputType === 'string' && !ie.inputType.startsWith('insert')) return;
-    insertAt.delete(e.target as EventTarget);
-    insertAt.set(e.target as EventTarget, deps.now());
-    // Only the few boxes typed in lately count.
-    if (insertAt.size > 8) insertAt.delete(insertAt.keys().next().value as EventTarget);
+    const known = insertAt.findIndex((one) => one.box.deref() === e.target);
+    const [box] = known < 0 ? [new WeakRef(e.target as EventTarget)] : insertAt.splice(known, 1).map((one) => one.box);
+    // Only the few boxes typed in lately count, the newest last.
+    insertAt = [...insertAt, { box: box!, at: deps.now() }].slice(-8);
     const list = pending.get(e.target as EventTarget);
     if (!list?.length) return;
     // One input event covers every key the engine coalesced into it.
@@ -355,7 +355,7 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
   };
   const onFocusOut = (e: Event) => {
     const f = e as FocusEvent;
-    if (f.target !== lastBox || f.relatedTarget) return;
+    if (f.target !== lastBox?.deref() || f.relatedTarget) return;
     // Past this listener's own frame (named or minified), what is left is the code that blurred.
     const frames = (new Error().stack ?? '').split('\n').filter((l) => l.trim() && !/^Error\b/.test(l.trim()));
     lastBlur = { at: deps.now(), by: frames.length > 1 ? callerOf(frames.slice(1).join('\n')) : '' };

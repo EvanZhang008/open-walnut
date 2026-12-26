@@ -80,7 +80,7 @@ let clock: () => number = () => performance.now();
 let redraws: MutationObserver | null = null;
 /** His last press: whether it was the mouse's (none yet: his keys), and the input box's frame it was in, till he presses Tab or Escape. */
 let mouse = true;
-let pressedIn: Element | null = null;
+let pressedIn: WeakRef<Element> | null = null;
 /** Letters an input method still composes, in any box. */
 let composing = false;
 
@@ -97,7 +97,7 @@ export function sentFrom(box: HTMLTextAreaElement | null | undefined): void {
   if (!box) return;
   const doc = box.ownerDocument;
   const frame = box.closest?.(FRAME);
-  const inFrame = () => !!frame && pressedIn === frame && !isTypingPlace(doc.activeElement) && (caretOnNothing(doc) || frame.contains(doc.activeElement));
+  const inFrame = () => !!frame && pressedIn?.deref() === frame && !isTypingPlace(doc.activeElement) && (caretOnNothing(doc) || frame.contains(doc.activeElement));
   if (doc.activeElement !== box && inFrame() && canTakeCaret(box) && (mouse || !!box.closest(FINGER_KEEPS_AT))) box.focus({ preventScroll: true });
   if (doc.activeElement !== box) return;
   sent = { box, key: box.dataset.draftKey ?? '', around: aroundOf(box), at: clock(), gives: 0 };
@@ -348,7 +348,8 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
   const onPress = (e: Event) => {
     const at = e.target as Element | null;
     if (e.type === 'pointerdown') mouse = (e as PointerEvent).pointerType === 'mouse';
-    pressedIn = at?.closest?.(FRAME) ?? null;
+    const pressed = at?.closest?.(FRAME);
+    pressedIn = pressed ? new WeakRef(pressed) : null;
     forgetSend();
     const t = typed;
     if (t && mouse && doc.activeElement === t.box && at?.closest?.('[data-keeps-writing]')) { t.at = now(); return; }

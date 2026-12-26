@@ -53,12 +53,14 @@ function trackPointer(): void {
   document.addEventListener('pointerdown', () => { pointerAt = performance.now(); }, { capture: true, passive: true });
   // A carry putting kept keys into the next box is not the person typing there.
   document.addEventListener('input', () => { if (!carryPutting) typedAt = performance.now(); }, { capture: true, passive: true });
-  document.addEventListener('focusin', (e) => { if (isText(e.target as Element | null)) lastText = e.target as HTMLElement; }, { capture: true, passive: true });
+  document.addEventListener('focusin', (e) => { if (isText(e.target as Element | null)) lastText = new WeakRef(e.target as HTMLElement); }, { capture: true, passive: true });
 }
-let lastText: HTMLElement | null = null;
+/** Weakly: the box he wrote in last may be gone from the page, with its whole chat. */
+let lastText: WeakRef<HTMLElement> | null = null;
 /** The text box the person was last in (a press on a button since may have taken the caret). */
 export function lastTextBox(): HTMLElement | null {
-  return lastText?.isConnected ? lastText : null;
+  const box = lastText?.deref();
+  return box?.isConnected ? box : null;
 }
 /** The caret moved by keyboard (a jump, or an advance to the next task). */
 export function noteKeyboardMove(): void {

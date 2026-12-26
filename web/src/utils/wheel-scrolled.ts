@@ -37,7 +37,8 @@ let listed = new WeakSet<Element>();
 const listeners = new Set<Listener>();
 let installedOn: Window | null = null;
 let lastWheelAt = -Infinity;
-let lastWheelTarget: Node | null = null;
+/** Weakly: the box he scrolled last may be gone from the page. */
+let lastWheelTarget: WeakRef<Node> | null = null;
 let lastWheelDiscrete = false;
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -51,7 +52,8 @@ export function looksDiscrete(event: { wheelDeltaY?: number; wheelDeltaX?: numbe
 function onWheel(event: Event): void {
   lastWheelAt = now();
   const t = event.target as Node | null;
-  lastWheelTarget = t && typeof t.nodeType === 'number' ? t : null;
+  if (!t || typeof t.nodeType !== 'number') lastWheelTarget = null;
+  else if (lastWheelTarget?.deref() !== t) lastWheelTarget = new WeakRef(t);
   lastWheelDiscrete = looksDiscrete(event as unknown as { wheelDeltaY?: number; wheelDeltaX?: number });
 }
 
@@ -59,7 +61,8 @@ function onScroll(event: Event): void {
   const box = event.target as Element | null;
   // The page's own scroll (the document) is the root scroller: WebKit never removes it.
   if (!box || box.nodeType !== 1 || box === box.ownerDocument?.scrollingElement) return;
-  if (now() - lastWheelAt > WHEEL_MS || !lastWheelTarget || !box.contains(lastWheelTarget)) return;
+  const wheel = now() - lastWheelAt > WHEEL_MS ? undefined : lastWheelTarget?.deref();
+  if (!wheel || !box.contains(wheel)) return;
   wheeled.add(box);
   if (!listed.has(box) && typeof WeakRef !== 'undefined') { listed.add(box); live.push(new WeakRef(box)); }
   if (listeners.size === 0) return;

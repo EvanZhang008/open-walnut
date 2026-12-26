@@ -33,12 +33,13 @@ export function isTypingElement(el: EventTarget | null): boolean {
   return !!e.closest('[contenteditable]:not([contenteditable="false"]), .cm-editor');
 }
 
-let lastPress: Element | null = null;
+/** Weakly: what he pressed last may be gone from the page, with all that was around it. */
+let lastPress: WeakRef<Element> | null = null;
 let listening = false;
 function listen(): void {
   if (listening || typeof document === 'undefined') return;
   listening = true;
-  document.addEventListener('pointerdown', (e) => { lastPress = e.target instanceof Element ? e.target : null; }, true);
+  document.addEventListener('pointerdown', (e) => { lastPress = e.target instanceof Element ? new WeakRef(e.target) : null; }, true);
   // Focus moved by the keyboard to something outside: the press no longer says where the reader is.
   document.addEventListener('focusin', (e) => { if (e.target instanceof Element && !ownerOf(e.target)) lastPress = null; }, true);
 }
@@ -58,7 +59,8 @@ export function pageShortcutBlocked(e: KeyboardEvent, own?: Element | null): boo
   const active = document.activeElement;
   if (isTypingElement(active) || isTypingElement(e.target)) return true;
   const inOwn = (region: Element | null) => !!region && !!own && region.contains(own);
-  for (const at of [active, e.target instanceof Element ? e.target : null, lastPress?.isConnected ? lastPress : null]) {
+  const pressed = lastPress?.deref();
+  for (const at of [active, e.target instanceof Element ? e.target : null, pressed?.isConnected ? pressed : null]) {
     const owner = ownerOf(at);
     if (owner && !inOwn(owner)) return true;
   }
