@@ -267,6 +267,15 @@ function hostCopyHash(rel: string): string | null {
   return null
 }
 
+/** A change arms a copy round 3 s later, and one asked for while a round runs follows it at once (host-replica-sync.ts, host-replica.ts hostRounds). */
+const COPY_QUIET_MS = 5_000
+/** How long ago the host's note copy was last written. */
+function hostCopyQuietMs(): number {
+  const root = path.join(c.base, 'hd', 'host-replica')
+  const at = fs.readdirSync(root).map((h) => { try { return fs.statSync(path.join(root, h, 'notes', 'index.json')).mtimeMs } catch { return 0 } })
+  return Date.now() - Math.max(0, ...at)
+}
+
 async function noteControl(method: string, url: URL, body: Record<string, unknown>): Promise<[number, unknown]> {
   if (method === 'GET' && url.pathname === '/control/mac-letters') {
     try {
@@ -300,13 +309,15 @@ async function noteControl(method: string, url: URL, body: Record<string, unknow
   const next = now.replace(find, String(body.replace))
   for (let tries = 1; ; tries++) {
     await waitUntil(() => hostCopyHash(rel) === sha12(now), 60_000, 'the host copy to hold the Mac\'s note')
+    // No round of an earlier change is still to come: one that reads the note after the edit below
+    // takes it to the host before the stop (2026-12-26, nightly 51956191251: five tries in a row).
+    if (body.sleep === true) await waitUntil(() => hostCopyQuietMs() >= COPY_QUIET_MS, 60_000, 'the host copy to be quiet')
     const r = await c.mac('PUT', notesApi(rel), { content: next, expectedHash: sha12(now) })
     if (r.status >= 300) return [r.status, r.json]
     if (body.sleep !== true) return [200, r.json]
     c.sleepMac(); const ms = await c.waitAway(probeToken, undefined, { judged: true })
-    // The round is debounced from the FIRST change, so one an earlier change armed can go out between
-    // this write and the stop, and the copy then holds the edit the caller was promised it lacks. Read
-    // the copy, and when that happened put the note back and do it again.
+    // A round can still go out between this write and the stop (a sweep), and the copy then holds the
+    // edit the caller was promised it lacks. Read the copy, and when that happened do it again.
     if (hostCopyHash(rel) === sha12(now)) return [200, { ...r.json, ms, tries }]
     if (tries === 5) return [500, { error: `the edit of ${rel} reached the host's copy before the Mac slept, ${tries} times` }]
     process.stderr.write(`REPLICA_FIXTURE_NOTE_ROUND_BEAT_SLEEP ${rel} try ${tries}\n`)
