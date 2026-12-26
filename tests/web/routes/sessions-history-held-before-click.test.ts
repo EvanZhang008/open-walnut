@@ -18,11 +18,14 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-history-h
 const onHost = vi.hoisted(() => new (require('node:async_hooks') as typeof import('node:async_hooks')).AsyncLocalStorage<true>())
 /** What a chat's row says besides what a test's record keeps (a rewind in place, the chat it was forked from). */
 const rowSays = vi.hoisted(() => new Map<string, Record<string, unknown>>())
+/** While `hold` stands, a read of a session's row waits for it; `waiting` counts those that came. */
+const rowGate = vi.hoisted(() => ({ hold: undefined as Promise<void> | undefined, waiting: 0 }))
 vi.mock('../../../src/core/session-tracker.js', async (orig) => {
   const real = await orig<typeof import('../../../src/core/session-tracker.js')>()
   return {
     ...real,
     getSessionByClaudeId: async (sid: string) => {
+      if (rowGate.hold) { rowGate.waiting++; await rowGate.hold }
       const row = await real.getSessionByClaudeId(sid)
       return row && { ...row, ...rowSays.get(sid), ...(onHost.getStore() ? { host: undefined } : {}) }
     },
@@ -34,11 +37,11 @@ vi.mock('../../../src/core/sessions/history-held-question.js', async (orig) => {
   const real = await orig<typeof import('../../../src/core/sessions/history-held-question.js')>()
   return { ...real, askAhead: ((sid, host, by, read) => askingAhead.run(true, () => real.askAhead(sid, host, by, read))) as typeof real.askAhead }
 })
-/** A slow disk: the kept copies' load takes this long. */
-const disk = vi.hoisted(() => ({ ms: 0 }))
+/** A slow disk: the kept copies' load takes this long (`begun`: loads so far). */
+const disk = vi.hoisted(() => ({ ms: 0, begun: 0 }))
 vi.mock('../../../src/core/sessions/host-history-kept-disk.js', async (orig) => {
   const real = await orig<typeof import('../../../src/core/sessions/host-history-kept-disk.js')>()
-  return { ...real, loadKeptAnswer: async (host: string, key: string) => { if (disk.ms) await new Promise((r) => setTimeout(r, disk.ms)); return real.loadKeptAnswer(host, key) } }
+  return { ...real, loadKeptAnswer: async (host: string, key: string) => { disk.begun++; if (disk.ms) await new Promise((r) => setTimeout(r, disk.ms)); return real.loadKeptAnswer(host, key) } }
 })
 vi.mock('../../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 vi.mock('../../../src/providers/daemon-connection.js', () => ({
@@ -57,6 +60,7 @@ import { configRouter } from '../../../src/web/routes/config.js'
 import { errorHandler } from '../../../src/web/middleware/error-handler.js'
 import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js'
 import { CLAUDE_HOME, CONFIG_FILE, HISTORY_CACHE_DIR, HOST_ANSWERS_CACHE_DIR, WALNUT_HOME } from '../../../src/constants.js'
+import { flushHistoryCacheWrites } from '../../../src/core/history-disk-cache.js'
 import { encodeProjectPath, _resetHistoryCacheForTesting } from '../../../src/core/session-history.js'
 import { _resetHistoryPagesForTests, readSessionHistoryBefore } from '../../../src/core/session-history-pages.js'
 import { _resetHostHistoryReadsForTesting, noteHostReadsHistory, setHostHistoryCaller, viaJudgingHost } from '../../../src/core/sessions/host-history-reads.js'
@@ -66,11 +70,11 @@ import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessi
 import { ReadProgress, creditCurrentRead, currentReadAsk, runWithReadAsk, runWithReadProgress } from '../../../src/core/hosts/read-progress.js'
 import { POLLED_HOST_READ_MS } from '../../../src/core/hosts/polled-read-wait.js'
 import { resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js'
-import { _resetHistoryViewsForTesting, readHistoryView, readHistoryViewMeta } from '../../../src/core/history-view-snapshot.js'
+import { _resetHistoryViewsForTesting, flushHistoryViews, readHistoryView, readHistoryViewMeta } from '../../../src/core/history-view-snapshot.js'
 import { _resetProbeKeepsForTesting } from '../../../src/core/sessions/host-history-probe-keep.js'
 import { _setFreshAnswerMsForTesting, FRESH_ANSWER_MS, noteSessionHistoryRewound } from '../../../src/core/sessions/host-history-inflight.js'
-import { HELD_STANDS_MS, _resetHeldProofsForTesting, confirmHeldProof, gatherHeld, heldProofOf, isHeldResident, judgeHeld, runAsHeldOpen, setHeldProof } from '../../../src/core/sessions/history-held-proof.js'
-import { HELD_CHECK_EVERY_MS, HELD_RESIDENT_CHATS, HELD_RESIDENT_MAX_CHARS, startHeldBeforeClick, type HeldBeforeClick, type HeldDeps } from '../../../src/core/sessions/history-held-before-click.js'
+import { HELD_STANDS_MS, _resetHeldProofsForTesting, confirmHeldProof, gatherHeld, heldProofOf, isHeldOpenOf, isHeldResident, judgeHeld, runAsHeldOpen, setHeldProof } from '../../../src/core/sessions/history-held-proof.js'
+import { HELD_CHATS_DEFAULT, HELD_CHECK_EVERY_MS, HELD_RESIDENT_CHATS, HELD_RESIDENT_MAX_CHARS, startHeldBeforeClick, type HeldBeforeClick, type HeldDeps } from '../../../src/core/sessions/history-held-before-click.js'
 import { ASK_AHEAD_KEEP_MS, ASK_AHEAD_MAX, answerQuestion, askAhead, dropAsksAhead, _asksAheadForTesting } from '../../../src/core/sessions/history-held-question.js'
 import { createHistoryReady, inThreadReadyExecutor, readyRequestFromWire } from '../../../src/providers/history-ready-core.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
@@ -79,6 +83,7 @@ import { log } from '../../../src/logging/index.js'
 import { hostOpenBusy, OPEN_QUIET_MS, waitForHostOpens, _resetHostOpenHoldsForTesting } from '../../../src/core/host-open-hold.js'
 import { resumeLeaderClocks, stopLeaderClocks } from '../../../src/lib/leader-clocks.js'
 import { hostHistoryLink } from '../../helpers/host-history-link.js'
+import { eventually, timersArmed } from '../../helpers/wall-clock-cures.js'
 
 const HOST = 'devbox'
 const CWD = '/tmp/history-held-before-click-project'
@@ -151,10 +156,10 @@ async function get(sid: string, query: Record<string, string> = OPEN, left = tru
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 /** What a page asks once it drew a held answer. */
 const news = (sid: string, shown: Body) => get(sid, { tail: '400', since: String(shown.cursor), anchorMsgId: shown.messages.at(-1)!.msgId!, anchorTail: '0', loadingOk: '1', staleOk: '1', fromHost: '1' })
-async function until(ok: () => boolean | Promise<boolean>, what: string): Promise<void> {
-  const end = Date.now() + 8_000
-  while (!await ok()) { if (Date.now() > end) throw new Error(`never: ${what}`); await sleep(10) }
-}
+/** Until it holds: one that never comes fails on the test's own timeout, however slow the machine. */
+const until = (ok: () => boolean | Promise<boolean>, what: string): Promise<void> => eventually(what, ok, undefined, 10)
+/** What the holder has at work: a fetch running, chats whose fetch comes after their change, chats waiting their turn. */
+const work = () => held as unknown as { pumping: boolean; due: Map<string, unknown>; queue: string[] }
 const quiet = async () => { await until(() => !held._state().busy, 'the fetches end'); await sleep(20); await until(() => !held._state().busy, 'the fetches end') }
 /** A chat opened once, and its page fetched after it. */
 async function opened(sid: string): Promise<string> {
@@ -454,12 +459,13 @@ describe('the page\'s question asked ahead, as the held page is handed over', ()
     const release = ahead.holdAnswers()
     const shown = (await click(sid)).body
     expect(shown.held).toBe(true)
-    let answered = false
-    const asked = question(sid, shown).then((r) => { answered = true; return r })
-    await sleep(100)
-    expect(answered).toBe(false)
+    const order: string[] = []
+    const asked = question(sid, shown).then((r) => { order.push('answered'); return r })
+    await until(() => _asksAheadForTesting() === 0, 'the question took its ask')
+    order.push('the host\'s answer let through')
     release()
     expect((await asked).texts).toEqual(lacked(sid))
+    expect(order).toEqual(['the host\'s answer let through', 'answered'])
     expect(link.asks()).toEqual([])
   })
 
@@ -590,8 +596,8 @@ describe('the page\'s question asked ahead, as the held page is handed over', ()
     const sid = await opened(await chat())
     ahead.reset()
     const shown = (await click(sid)).body
+    // Answered a trip of the link after it began: what is read from here on is later by the clock.
     await until(() => ahead.asks()[0]?.answeredAt !== undefined, 'the ask ahead is answered')
-    await sleep(10)
     await write(sid, 5)
     const { heldOk: _none, ...older } = OPEN
     expect((await get(sid, older, false)).texts).toContain(`answer 5 of ${sid}`)
@@ -603,27 +609,37 @@ describe('the page\'s question asked ahead, as the held page is handed over', ()
 
   it('nothing is asked for a page that left before its held answer', async () => {
     const sid = await opened(await chat())
-    await restart()
-    await start(FETCH_LATER)
-    connect()
-    await until(() => (heldProofOf(sid)?.checkedAt ?? 0) > 0, 'the file is looked at')
+    const held = async () => { const got = (await click(sid)).body.held; dropAsksAhead(); return got }
+    expect(await held()).toBe(true)
+    await until(() => ahead.asks().every((s) => s.answeredAt !== undefined), 'its ask is answered')
     ahead.reset()
-    disk.ms = 200
-    const server = app.listen(0, '127.0.0.1')
+    let gone = false, answered = false
+    const server = express().use((_req, res, next) => {
+      const json = res.json.bind(res)
+      res.json = (body: unknown) => { answered = true; return json(body) }
+      res.once('close', () => { gone = true })
+      next()
+    }).use(app).listen(0, '127.0.0.1')
+    let letGo!: () => void
     try {
       await until(() => server.listening, 'the server listens')
       const got = await lines(sid, async () => {
+        Object.assign(rowGate, { hold: new Promise<void>((r) => { letGo = r }), waiting: 0 })
         const left = new AbortController()
         const asked = fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/sessions/${sid}/history?${new URLSearchParams(OPEN)}`, { signal: left.signal }).catch(() => 'left')
-        await sleep(80)
+        await until(() => rowGate.waiting > 0, 'the open is at work')
         left.abort()
         expect(await asked).toBe('left')
-        await sleep(400)
+        await until(() => gone, 'the server hears that the page left')
+        rowGate.hold = undefined
+        letGo()
+        await until(() => answered, 'the open runs to its answer all the same')
       })
       expect(got).toEqual([expect.objectContaining({ aborted: true })])
       expect(ahead.asks()).toEqual([])
       expect(_asksAheadForTesting()).toBe(0)
-    } finally { disk.ms = 0; server.close() }
+    } finally { rowGate.hold = undefined; letGo?.(); server.close() }
+    expect(await held(), 'its page was held all along').toBe(true)
   })
 
   it('a question still waiting when the server stops: the open\'s line is written all the same', async () => {
@@ -633,7 +649,6 @@ describe('the page\'s question asked ahead, as the held page is handed over', ()
       const shown = (await click(sid)).body
       const asked = question(sid, shown)
       await until(() => _asksAheadForTesting() === 0, 'the question took its ask')
-      await sleep(20)
       await held.stop()
       await sleep(0)
       release()
@@ -688,8 +703,8 @@ describe('a held page stands only while both proofs do', () => {
     expect(during.line).toMatchObject({ held: 'running' })
     expect(during.texts).toContain(`question 5 of ${sid}`)
     link.reset()
-    await sleep(FETCH_LATER.times.afterChange + 100)
-    // Nothing is fetched while the turn runs.
+    // Nothing is fetched while the turn runs: its fetch came due, and ended with no read.
+    await quiet()
     expect(link.asks()).toEqual([])
     status(sid, 'idle')
     result(sid)
@@ -738,12 +753,15 @@ describe('a held page stands only while both proofs do', () => {
   })
 
   it('a change while the page is fetched leaves no proof', async () => {
-    // The chat's own next fetch comes well after what is looked at here.
-    await start(FETCH_LATER)
     for (const change of [(sid: string) => write(sid, 6), async (sid: string) => { result(sid) }]) {
+      const own = { ...times }
+      await held.stop()
+      await start({ times: own })
       const sid = await chat()
       await get(sid)
       await quiet()
+      // The fetch its change brings does not come here: what is looked at is the one the change came into.
+      own.afterChange = 3_600_000
       link.reset()
       await write(sid, 5)
       const release = link.holdAnswers()
@@ -751,12 +769,10 @@ describe('a held page stands only while both proofs do', () => {
       await link.untilAsked(1)
       await change(sid)
       release()
-      await until(() => link.asks().every((s) => s.answeredAt !== undefined), 'the fetch is answered')
-      await sleep(15)
+      await until(() => !work().pumping, 'the fetch ends')
       // The proof a fetch left before the change was heard is older than the change; a file that moved left none.
       const p = heldProofOf(sid)
       expect(p ? judgeHeld(sid, HOST, [...p.reads.keys()][0]!, false) : { why: 'changed' }).toEqual({ why: 'changed' })
-      await quiet()
       expect((await get(sid)).texts).toEqual(await ofHost(sid))
     }
   })
@@ -796,8 +812,9 @@ describe('a held page stands only while both proofs do', () => {
     await until(() => (heldProofOf(sid)?.checkedAt ?? 0) > 0, 'the file is looked at')
     disk.ms = 300
     try {
+      const begun = disk.begun
       const open = get(sid)
-      await sleep(150)
+      await until(() => disk.begun > begun, 'its page is on its way from this disk')
       await write(sid, 5)
       result(sid)
       const got = await open
@@ -916,9 +933,10 @@ describe('the link, and restarts', () => {
   it('a link that dropped and came back proves nothing until the file was looked at again', async () => {
     const sid = await opened(await chat())
     daemon.up = false
+    const looks = daemon.asks
     noteHostReadsHistory(HOST, 'down')
     noteHostReadsHistory(HOST, 'answers')
-    await sleep(30)
+    await until(() => daemon.asks > looks, 'the look at its return, which gets no answer')
     expect(await get(sid)).toMatchObject({ line: { held: 'changed' } })
     daemon.up = true
     noteHostReadsHistory(HOST, 'down')
@@ -934,9 +952,9 @@ describe('the link, and restarts', () => {
     const sids = [await opened(await chat()), await opened(await chat())]
     const before = await get(sids[0]!)
     await restart()
-    await start()
-    // The host's link comes after the start's own look.
-    await sleep(30)
+    // The host's link comes after the start's own look, which begins as the start ends and here reads no file first.
+    await start({ chats: async () => HELD_CHATS_DEFAULT })
+    await sleep(0)
     connect()
     await until(() => sids.every((s) => (heldProofOf(s)?.checkedAt ?? 0) > 0), 'the files are looked at')
     await quiet()
@@ -955,9 +973,8 @@ describe('the link, and restarts', () => {
     connect()
     let answer!: () => void
     daemon.before = () => new Promise<void>((r) => { answer = r })
-    const at = Date.now()
+    // Its answer comes only below: a start that waited for it would never end.
     await start()
-    expect(Date.now() - at).toBeLessThan(1_000)
     await until(() => daemon.asks === 1, 'the host is asked')
     expect(await get(sid)).toMatchObject({ line: { held: 'unchecked' } })
     daemon.before = undefined
@@ -975,12 +992,14 @@ describe('the link, and restarts', () => {
     await quiet()
     disk.ms = 2 * DISK_LOAD_MS
     try {
-      const at = Date.now()
-      const got = await get(sid)
-      expect(got.line).toMatchObject({ held: 'slow-disk' })
-      expect(got.texts).toEqual(before.texts)
-      // One wait for the disk, not one for the held page and one more for the ask.
-      expect(link.asks()[0]!.at - at).toBeLessThan(1.5 * DISK_LOAD_MS)
+      // Only the timers of the open's own read: the page's copy and the rest of the process have others.
+      const { outcome, delays } = await timersArmed(() => get(sid), { from: () => isHeldOpenOf(sid) })
+      if (outcome.status === 'rejected') throw outcome.reason
+      expect(outcome.value.line).toMatchObject({ held: 'slow-disk' })
+      expect(outcome.value.texts).toEqual(before.texts)
+      // One wait for the disk, the held page's, which ran out (`slow-disk`): the ask of the host after it has what is
+      // left of that one, which is nothing. (The link's own are of 5 ms; the slow disk's and the late writes' are longer.)
+      expect(delays.filter((ms) => ms > DISK_LOAD_MS / 4 && ms <= DISK_LOAD_MS).length, JSON.stringify(delays)).toBeLessThanOrEqual(1)
     } finally { disk.ms = 0 }
   })
 
@@ -1013,7 +1032,8 @@ describe('the link, and restarts', () => {
       await start({ keysDeps: async () => { throw new Error('no parts yet') } })
       connect()
       await until(() => said.mock.calls.some(([m]) => m === 'work on the held chats failed'), 'the look fails')
-      await sleep(20)
+      // A rejection nobody took is told before the next turn of the loop.
+      await new Promise((r) => setImmediate(r))
       expect(lost).toEqual([])
     } finally { process.off('unhandledRejection', hear) }
   })
@@ -1024,7 +1044,7 @@ describe('the link, and restarts', () => {
     daemon.up = false
     await start()
     connect()
-    await sleep(30)
+    await until(() => daemon.asks > 0, 'the look at the start, which gets no answer')
     expect(await get(sid)).toMatchObject({ line: { held: 'unchecked' } })
   })
 
@@ -1051,7 +1071,8 @@ describe('the link, and restarts', () => {
     const [closed, open] = [await opened(await chat()), await opened(await chat())]
     woke = now()
     for (const sid of [closed, open]) { await write(sid, 5); result(sid) }
-    await sleep(150)
+    // Their fetches came due, and were put off.
+    await until(() => !held._state().busy && work().queue.length === 2, 'the changes are heard out')
     expect(link.asks()).toEqual([])
     await get(open)
     // Its next turn too, not only the change it was opened at.
@@ -1161,7 +1182,9 @@ describe('what a held page may hold', () => {
     expect(JSON.stringify(got.body)).not.toContain(secret)
     expect(JSON.stringify(kept.keys().map((k) => kept.peek(k)))).not.toContain(secret)
     await held.stop()
-    await flushKeptAnswers()
+    // Every store that writes here writes later by its own clock, under a name it then renames: all of it is on
+    // the disk before the files are listed, the parse the host's half of this process keeps too.
+    await Promise.all([flushKeptAnswers(), flushHistoryCacheWrites(), flushHistoryViews()])
     const files = (await fsp.readdir(WALNUT_HOME, { recursive: true, withFileTypes: true }))
       // The transcript itself is the host's.
       .filter((f) => f.isFile() && !f.parentPath.startsWith(CLAUDE_HOME as string))
@@ -1295,7 +1318,7 @@ describe('what is on its way', () => {
     const release = link.holdAnswers()
     for (const s of sids) { await write(s, 5); result(s) }
     await link.untilAsked(1)
-    await sleep(150)
+    await until(() => work().due.size === 0 && work().queue.length === 2, 'the other two came due, and wait their turn')
     expect(link.asks()).toHaveLength(1)
     release()
     await quiet()
@@ -1304,7 +1327,8 @@ describe('what is on its way', () => {
 
   it('none begins while a page opens a chat on that host, nor just after', async () => {
     const [a, b] = [await opened(await chat()), await opened(await chat())]
-    await start({ waitForOpens: waitForHostOpens })
+    let atGate = 0
+    await start({ waitForOpens: async (host) => { atGate++; await waitForHostOpens(host).finally(() => { atGate-- }) } })
     status(a, 'running')
     const release = link.holdAnswers()
     const open = get(a)
@@ -1312,13 +1336,13 @@ describe('what is on its way', () => {
     expect(hostOpenBusy(HOST)).toBe(true)
     await write(b, 5)
     result(b)
-    await sleep(150)
+    await until(() => work().due.size === 0 && atGate === 1, 'the fetch came due, and waits for the open')
     expect(link.asks().map((s) => s.sid)).toEqual([a])
     release()
     await open
-    await sleep(OPEN_QUIET_MS / 2)
-    expect(link.asks().map((s) => s.sid)).toEqual([a])
     await until(() => link.asks().some((s) => s.sid === b), 'the other chat is fetched after it')
+    const [first, next] = [link.asks()[0]!, link.asks().find((s) => s.sid === b)!]
+    expect(next.at - first.answeredAt!, 'its ask, from the open\'s answer').toBeGreaterThanOrEqual(OPEN_QUIET_MS)
   })
 
   it('an open whose read failed holds them back no longer than one that was answered', async () => {
