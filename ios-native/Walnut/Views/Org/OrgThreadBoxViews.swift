@@ -449,6 +449,7 @@ struct OrgThreadBoxRow: View {
     /// What each reply of his in it answers, by its id, where that has to be said (`OrgKeysBelow.repliesTo`).
     var replyTo: [String: String] = [:]
 
+    @State private var ackRoom = OrgAckRoom()
     /// The field under it is open; its focus requests; a send of it was taken (it closes once its words are gone).
     @State private var replyOpen = false
     @State private var replyFocus = 0
@@ -747,8 +748,8 @@ struct OrgThreadBoxRow: View {
                     .orgDrawnHidden(asksOwnAnswer(k) || box.sending != nil)
             }
             // Pressed, it keeps its room for the visit (its Undo stands there once filed), so Reply never
-            // slides to where he just pressed.
-            if live == nil, let ack = earlier ? carried : box.ack {
+            // slides to where he just pressed, also when the thread's own copy has nothing left to read.
+            if live == nil, let ack = ackRoom.keep(earlier ? carried : box.ack) {
                 Button { OrgThreadsPerf.tapped(); onEdit(.ackAnswers([ack])) } label: { Text("Acknowledge").lineLimit(1) }
                     .buttonStyle(.walnut(.secondary, size: .small))
                     .disabled(busy)

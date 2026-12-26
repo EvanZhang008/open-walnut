@@ -381,9 +381,10 @@ struct OrgThreadsView: View {
                 if feed.scrolled(offset: v.offset, view: v.top...max(v.top, v.bottom)), feedOn { Task { @MainActor in feedTick += 1 } }
                 readingCard?.at(feed.cardPastItsTitle)
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .overlay(alignment: .top) {
                 // Something for him landed above the view, not seen since: said at the bar's lower edge, on the
-                // bar's own ground, so it lies on no words and no key. What he sees stays where it is.
+                // bar's own ground, as if the bar were a row taller. Never an inset: that pushed the field he
+                // was typing in down by the row's height (2026-12-26).
                 if feedOn, let id = (feedTick >= 0 ? feed.topDot : nil) {
                     OrgThreadFeedDot(label: feed.topDotLabel, identifier: "org.threads.feedTopDot", above: feed.topDotWord) { goToTopDot(id, proxy: proxy) }
                         // Its touch reaches past the row, which is no taller than it has to be.
