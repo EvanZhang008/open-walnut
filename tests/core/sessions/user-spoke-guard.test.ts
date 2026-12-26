@@ -348,7 +348,7 @@ describe('an ask only the user approves stands on his words in Walnut\'s record 
     expect(c).toMatch(/async function linkedThreadWords[\s\S]*?\(t\.tasks \?\? \[\]\)\.includes\(taskId\)[\s\S]*?m\.via !== 'import'/)
     // The time is the decision's own (ask_since), stamped by both report writers.
     expect(code('src/core/sessions/ask-answer.ts')).toMatch(/async function askPutAt[\s\S]*?decisionSinceOf\(target\.status_report\)/)
-    for (const f of ['src/core/sessions/status-question.ts', 'src/core/sessions/report-set.ts']) expect(code(f), f).toMatch(/stampSaidDecision\([\s\S]*?askSinceStamp\(/)
+    for (const f of ['src/core/sessions/status-question.ts', 'src/core/sessions/report-set.ts']) expect(code(f), f).toMatch(/askStamped\([\s\S]*?askSinceStamp\(/)
   })
 })
 

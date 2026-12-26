@@ -22,12 +22,13 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { askStatus, settleStatusQuestion } from '../../src/core/sessions/status-question.js'
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
+import { ENGINE_SWITCHED_PREFIX } from '../../src/core/sessions/engine-switch-marker.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
-import { fileThreadMessage, readThreads } from '../../src/core/org/threads-store.js'
+import { fileThreadMessage, patchThread, readThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
 
-const SIDS = ['kept-story-1', 'kept-chat-1', 'kept-new-1', 'kept-done-1', 'kept-card-1']
+const SIDS = ['kept-story-1', 'kept-chat-1', 'kept-new-1', 'kept-done-1', 'kept-card-1', 'kept-aside-1', 'kept-aside-2', 'kept-close-1', 'kept-old-1', 'kept-old-2']
 let base = ''
 let leadId = ''
 const LEAD_SID = 'aaaaaaaa-1111-4222-8333-444444444401'
@@ -157,6 +158,48 @@ it('his message in the chat since it was asked answers it: the card closes sayin
   expect((await report(id, sid, { state: 'working' })).body.ask_kept).toBeUndefined()
   await derive(id)
   expect((await cardOf(id)).closed).toMatchObject({ how: 'dropped', by: 'agent', why: 'You wrote in the chat after it was asked.' })
+}, 60_000)
+
+it('an answer in the chat of an earlier session of the task counts too', async () => {
+  const id = await asked('Leek bed', 'kept-old-1')
+  // As an engine switch leaves it: the earlier session is history.
+  await updateSessionRecord('kept-old-1', { archived: true, archive_reason: `${ENGINE_SWITCHED_PREFIX}kept-old-2` } as never)
+  await createSessionRecord('kept-old-2', id, 'Garden', WALNUT_HOME)
+  await updateSessionRecord('kept-old-2', { process_status: 'stopped' })
+  await updateTaskRaw(id, { session_id: 'kept-old-2', session_ids: ['kept-old-1', 'kept-old-2'] } as never, { source: 'test' })
+  expect((await report(id, 'kept-old-2', { state: 'working' })).body.ask_kept).toBeTruthy()
+  await updateSessionRecord('kept-old-1', { chatInputAt: new Date().toISOString() } as never)
+  expect((await report(id, 'kept-old-2', { state: 'working' })).body.ask_kept).toBeUndefined()
+  expect((await getTask(id)).status_report?.last_ask?.over?.why).toBe('You wrote in the chat after it was asked.')
+}, 60_000)
+
+it.each([['task_report_set', 'kept-aside-1'], ['its turn\'s end', 'kept-aside-2']])('a question he put aside stays put aside after a plain report by %s', async (door, sid) => {
+  const id = await asked('Onion bed', sid), item = askItem(await getTask(id))!.id
+  const until = new Date(Date.now() + 3_600_000).toISOString()
+  expect((await post(`/tasks/${id}/actions/${encodeURIComponent(item)}/snooze`, 'PUT', { until })).status).toBe(200)
+  await derive(id)
+  const before = await getTask(id), at = (t: Task) => [t.user_status?.state, t.user_status?.actions?.map((a) => [a.kind, a.snoozedUntil])]
+  expect(before.user_status?.state).not.toBe('needs')
+  if (door === 'task_report_set') expect((await report(id, sid, { state: 'working', next: 'I water.' })).body.ask_kept).toBeTruthy()
+  else { scripted(sid, ['FOR_USER_STATE: working', 'FOR_USER_ASK: none', 'FOR_USER_NOW: Watered.']); expect(await askStatus(id, sid, Date.now() + 5_000)).toBe(true) }
+  await derive(id)
+  expect(at(await getTask(id))).toEqual(at(before))
+  // He brings it back by the item he sees now.
+  const now = askItem(await getTask(id))!.id
+  expect((await post(`/tasks/${id}/actions/${encodeURIComponent(now)}/snooze`, 'PUT', { until: null })).status).toBe(200)
+  await derive(id)
+  expect((await getTask(id)).user_status).toMatchObject({ state: 'needs', ask: ASK })
+  // Asked open still, the next task's same question would be folded into it.
+  await updateTask(id, { phase: 'COMPLETE' }, { source: 'api' })
+}, 60_000)
+
+it('his own close of its card ends it', async () => {
+  const sid = 'kept-close-1', id = await asked('Carrot bed', sid, { threads_on: true }), card = await cardOf(id)
+  await patchThread(id, card.id, { close: 'dropped' }, 'human')
+  expect((await report(id, sid, { state: 'working' })).body.ask_kept).toBeUndefined()
+  await derive(id)
+  const task = await getTask(id)
+  expect([task.status_report?.ask, task.status_report?.last_ask?.over?.why, task.user_status?.state === 'needs']).toEqual([undefined, 'You closed its card.', false])
 }, 60_000)
 
 it('a new question replaces it; a completed task has nothing to ask; each says so on the card', async () => {

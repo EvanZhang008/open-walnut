@@ -65,6 +65,9 @@ export function holdsAskThreadsOnly(task: ThreadKeeper | null | undefined, on = 
   return holdsAskThreads(task, on) && !keepsThreads(task);
 }
 
+/** The card of the decision `id`: it holds its place, or was opened for it. Pure. */
+export const isCardOfAsk = (t: Pick<OrgThread, 'askThread' | 'reportAsk'>, id: string | undefined): boolean => !!id && (t.reportAsk?.id ?? t.askThread?.id) === id;
+
 /** The threads a task is served (its routes, its card): a holder only, its ask threads alone; any other task, all. */
 export function askThreadsServed<T extends Pick<OrgThread, 'askThread'>>(task: ThreadKeeper | null | undefined, threads: readonly T[], on = askThreadsNow()): T[] {
   return holdsAskThreadsOnly(task, on) ? threads.filter(isAskThread) : [...threads];

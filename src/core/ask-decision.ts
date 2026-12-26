@@ -56,6 +56,7 @@ export interface AskOver { why: string; by?: string; at: string }
 export const ASK_OVER = {
   card: 'You answered it on this card.',
   chat: 'You wrote in the chat after it was asked.',
+  closed: 'You closed its card.',
   set: 'You set where the task stands yourself.',
   replaced: 'The task asks you something else now.',
   elsewhere: 'It is asked on another card now.',

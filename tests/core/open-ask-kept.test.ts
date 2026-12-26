@@ -1,7 +1,8 @@
 /** When the question a task's report asks him is over, and what the next report keeps of it (src/core/open-ask-kept.ts). Pure. */
 import { describe, expect, it } from 'vitest'
 import { ASK_OVER, askDecisionQuestion, stampSaidDecision } from '../../src/core/ask-decision.js'
-import { leavesQuestion, withAskOver, withOpenQuestion, type AskFacts } from '../../src/core/open-ask-kept.js'
+import { askStamped, leavesQuestion, withOpenQuestion, type AskFacts } from '../../src/core/open-ask-kept.js'
+import { ASK_FIELDS } from '../../src/core/org/ask-taken-report.js'
 import { deriveUserStatus, type StatusReport } from '../../src/core/user-status.js'
 
 const T = (min: number) => new Date(Date.parse('2026-12-24T22:20:00Z') + min * 60_000).toISOString()
@@ -16,20 +17,32 @@ describe('a report that asks nothing', () => {
     expect(r.report).toMatchObject({ state: 'needs', ask: 'Peat or bark for the beds?', ask_options: asks().ask_options, ask_more: 'Bark lasts longer.', now: 'The beds are dug.', at: T(4) })
     for (const k of ['waiting_on', 'waiting_kind', 'kindless_ask']) expect(r.report).not.toHaveProperty(k)
     // The one decision still, by its id; read as Needs you by the rule every reader asks.
-    const stamped = stampSaidDecision(r.report, asks())
+    const stamped = askStamped(r.report, asks(), r)
     expect([stamped.ask_id, stamped.ask_rev]).toEqual(['ask-garden01', undefined])
     expect(deriveUserStatus({ phase: 'IN_PROGRESS', status: 'in_progress', report: stamped } as never, Date.parse(T(5)))).toMatchObject({ state: 'needs', source: 'session', ask: 'Peat or bark for the beds?' })
   })
 
-  it('what it waits on is said as what comes next, when it says nothing else of that', () => {
+  // The item of his list, and with it what he put aside, goes by these: stamped as if the session named its id, it was another item.
+  it('every field of the question stays as it was: said by its session or not, and since when', () => {
+    for (const more of [{}, { ask_said: true as const, ask_rev: 2, ask_new: 'Bark is cheaper now', ask_since: T(-60) }, { ask_legacy_key: 'ask:abc123' }]) {
+      const was = asks(more), r = next(plain(), was), stored = askStamped(r.report, was, r)
+      for (const k of ASK_FIELDS) expect([k, stored[k]]).toEqual([k, was[k]])
+    }
+    // One an older Walnut stored with no id gets one, as ever.
+    const old = asks({ ask_id: undefined }), r = next(plain(), old)
+    expect(askStamped(r.report, old, r).ask_id).toMatch(/^ask-/)
+  })
+
+  it('what it waits on is said with what comes next', () => {
     const waits = plain({ state: 'waiting', waiting_kind: 'outside', waiting_on: 'the delivery' })
     expect(next(waits, asks()).report.next).toBe('the delivery')
-    expect(next({ ...waits, next: 'I plant.' }, asks()).report.next).toBe('I plant.')
+    expect(next({ ...waits, next: 'I plant.' }, asks()).report.next).toBe('the delivery; I plant.')
   })
 
   it.each([
     ['he answered on the card', plain(), { onCard: true }, { why: ASK_OVER.card }],
     ['he wrote in the chat', plain(), { inChat: true }, { why: ASK_OVER.chat }],
+    ['he closed its card', plain(), { closed: true }, { why: ASK_OVER.closed }],
     ['it was answered for him', plain(), { forHim: 'Garden lead' }, { why: 'Answered for you by Garden lead.' }],
     ['the task says why', plain({ close_why: ' Bark  came. ' }), {}, { why: 'Bark came.', by: 'task:garden' }],
     ['the task says why, and he wrote in the chat', plain({ close_why: 'Bark came.' }), { inChat: true }, { why: 'Bark came.', by: 'task:garden' }],
@@ -38,7 +51,7 @@ describe('a report that asks nothing', () => {
     const r = next(report, asks(), facts)
     expect([r.kept, r.over]).toEqual([undefined, { ...over, at: T(4) }])
     expect(r.report).not.toHaveProperty('close_why')
-    const stored = withAskOver(stampSaidDecision(r.report, asks()), asks(), r.over)
+    const stored = askStamped(r.report, asks(), r)
     expect([stored.ask, stored.last_ask]).toMatchObject([undefined, { id: 'ask-garden01', over }])
     // The report after it asks nothing either: how it ended is still known.
     expect(stampSaidDecision(plain({ at: T(9) }), stored).last_ask?.over).toMatchObject(over)

@@ -22,7 +22,7 @@
  *
  * Pure and browser-safe: the server derives it (user-status-sync.ts) and the web imports the types.
  */
-import type { AskForm, AskOption, UserStatus } from './user-status.js';
+import type { AskForm, AskOption, StatusReport, UserStatus } from './user-status.js';
 
 /** In the order a row draws them: what blocks a session first. */
 export type ActionKind = 'question' | 'permission' | 'approval' | 'letter' | 'choice' | 'ask';
@@ -114,6 +114,17 @@ export function writeSnooze(
   const kept = (prev ?? []).filter((s) => s.id !== id && Date.parse(s.until) > nowMs);
   if (until) kept.push({ id, until, at: new Date(nowMs).toISOString(), ...(by ? { by } : {}) });
   return kept.slice(-ACTION_SNOOZES_MAX);
+}
+
+/**
+ * What a write of `report` changes of the task's snoozes: one he set on the question while its item went by its words
+ * (ownItemOf: the report that asks it was from before the phase's last move) goes by the question's id from this report on,
+ * as its item does, or a question he put aside comes back by itself. Nothing for another question or other words. Pure.
+ */
+export function askSnoozeCarried(cur: { status_report?: StatusReport; action_snoozes?: ActionSnooze[] }, report: StatusReport): { action_snoozes?: ActionSnooze[] } {
+  const was = cur.status_report, id = report.ask_id, by = report.ask ? `ask:${hashWords(report.ask)}` : '';
+  if (!id || report.state !== 'needs' || was?.ask_id !== id || was.ask !== report.ask || !cur.action_snoozes?.some((s) => s.id === by)) return {};
+  return { action_snoozes: cur.action_snoozes.filter((s) => s.id !== id).map((s) => (s.id === by ? { ...s, id } : s)) };
 }
 
 /** The ask a status shows as its own item (a report's ask or a Board choice it already reads). */

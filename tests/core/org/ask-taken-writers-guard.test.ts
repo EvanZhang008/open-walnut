@@ -47,10 +47,10 @@ type Case = 'carries' | 'keeps the stored report' | 'takes' | 'asks it again'
 /** Every write of a task's report under src/, per file, with its case and the text that makes it. */
 const WRITES: Record<string, Array<{ what: string; case: Case; re: RegExp }>> = {
   'src/core/sessions/status-question.ts': [
-    { what: 'the turn-end status answer (saveStatusAnswer)', case: 'carries', re: /updateTaskRaw\(taskId, \(cur\) => \(\{ status_report: withTakenCarried\(report, cur\.status_report, prev\) \}\)/ },
+    { what: 'the turn-end status answer (saveStatusAnswer)', case: 'carries', re: /updateTaskRaw\(taskId, \(cur\) => \(\{ status_report: withTakenCarried\(report, cur\.status_report, prev\), \.\.\.askSnoozeCarried\(cur, report\) \}\)/ },
   ],
   'src/core/sessions/report-set.ts': [
-    { what: 'task_report_set and PUT /tasks/:id/report (saveTaskReport), his own too', case: 'carries', re: /updateTaskRaw\(task\.id, \(cur\) => \(\{ status_report: withTakenCarried\(report, cur\.status_report, task\.status_report\) \}\)/ },
+    { what: 'task_report_set and PUT /tasks/:id/report (saveTaskReport), his own too', case: 'carries', re: /updateTaskRaw\(task\.id, \(cur\) => \(\{ status_report: withTakenCarried\(report, cur\.status_report, task\.status_report\), \.\.\.askSnoozeCarried\(cur, report\) \}\)/ },
     { what: 'the card read kept with the ask (keepReportRead): only on a report that asks', case: 'keeps the stored report', re: /const r = cur\.status_report;\s*return reportIsDoorCard\(r\)[^\n]*\{ status_report: \{ \.\.\.r, ask_read: mark \} \}/ },
     { what: 'the mark that he answered the card the report points at, set or taken off again (markCardAnswerTold): only on the stored pointer', case: 'keeps the stored report', re: /status_report: \{ \.\.\.r, decision_owner: \{ \.\.\.pointer, [^\n]*told_at: / },
     { what: 'the pointer to a task whose ask changed (movePointer): only while the stored pointer is the one read', case: 'keeps the stored report', re: /JSON\.stringify\(r\.decision_owner\) === was \? \{ status_report: \{ \.\.\.r, same_as: to\.taskId, decision_owner: to \} \}/ },

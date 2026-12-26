@@ -15,8 +15,8 @@ import { choiceShapes } from '../org/ask-card.js';
 import { ASK_KINDS, ASK_MORE_MAX, ASK_OPTIONS_MAX, ASK_OPTIONS_MIN, choiceCountHolds, type AskKind, type AskOption, type StatusLineBy, type StatusReport, type WaitKind } from '../user-status.js';
 import { AskOptionsError, readAskOptions } from '../ask-options.js';
 import { askSinceStamp, needsSinceOf, settleCheck, type UserSaid } from './user-spoke.js';
-import { stampSaidDecision } from '../ask-decision.js';
-import { askFactsOf, leavesQuestion, withAskOver, withOpenQuestion } from '../open-ask-kept.js';
+import { askFactsOf, askStamped, leavesQuestion, withOpenQuestion } from '../open-ask-kept.js';
+import { askSnoozeCarried } from '../action-needed.js';
 import { closeWhyOf } from '../org/thread-node-close.js';
 import { withFileLock } from '../../utils/file-lock.js';
 import type { CardFace, DoorRead } from '../org/card-whole.js';
@@ -307,15 +307,13 @@ async function saveTaskReport(
   const { session_id: _fromBody, ...rest } = parsed;
   const sid = known?.sessionId?.trim();
   // A question he has not answered outlives a report that asks nothing (open-ask-kept.ts).
-  const { getSessionByClaudeId } = await import('../session-tracker.js');
   const prev = task.status_report;
-  const facts = leavesQuestion(rest, prev)
-    ? await askFactsOf(task, prev, task.session_id ? (await getSessionByClaudeId(task.session_id).catch(() => null))?.chatInputAt : undefined) : {};
+  const facts = leavesQuestion(rest, prev) ? await askFactsOf(task, prev) : {};
   const open = withOpenQuestion(rest, prev, facts, known ? `task:${known.taskId}` : 'agent', rest.at);
   const changed: StatusReport = sid ? { ...open.report, session_id: sid } : open.report;
   const needsSince = needsSinceOf(changed, task.status_report);
   // The decision it asks keeps its id across rewordings, unless the caller says it is new (ask-decision.ts).
-  const decided: StatusReport = withAskOver(stampSaidDecision(needsSince ? { ...changed, needs_since: needsSince } : changed, task.status_report), task.status_report, open.over);
+  const decided: StatusReport = askStamped(needsSince ? { ...changed, needs_since: needsSince } : changed, prev, open);
   // When that decision began to be asked: the user's words for it must follow (user-spoke.ts).
   const askSince = askSinceStamp(decided, task.status_report);
   let report: StatusReport = askSince ? { ...decided, ask_since: askSince } : decided;
@@ -358,7 +356,7 @@ async function saveTaskReport(
   // The ask a card took off the stored report goes on with this one while it asks nothing itself,
   // his own too; `task.status_report` is what this one was made from (org/ask-taken-report.ts withTakenCarried).
   const { withTakenCarried } = await import('../org/ask-taken-report.js');
-  await updateTaskRaw(task.id, (cur) => ({ status_report: withTakenCarried(report, cur.status_report, task.status_report) }), { emitEvent: true, source: 'report-set' });
+  await updateTaskRaw(task.id, (cur) => ({ status_report: withTakenCarried(report, cur.status_report, task.status_report), ...askSnoozeCarried(cur, report) }), { emitEvent: true, source: 'report-set' });
   // The line that an earlier place did not hold (status-question.ts) is over: this one does.
   if (report.decision_owner && sid) (await import('./status-riding.js')).unrideLine(sid, `same-as:${task.id}`);
   if (read?.owed && report.state === 'needs') void import('../org/card-owed.js').then((m) => m.afterDoorWrite('report', task.id, read));
@@ -366,6 +364,7 @@ async function saveTaskReport(
   // deliberate change it is (a lead or a person set it), so a parked task moves too. Not inside a
   // running turn: that turn's own report decides.
   const { phaseForReport, reportNeedsEvidence } = await import('./report-phase.js');
+  const { getSessionByClaudeId } = await import('../session-tracker.js');
   const rec = task.session_id ? await getSessionByClaudeId(task.session_id).catch(() => null) : null;
   let phase: string | null = null;
   if (rec?.process_status !== 'running' && !rec?.pendingPermission) {

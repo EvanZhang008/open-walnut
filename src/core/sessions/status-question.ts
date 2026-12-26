@@ -136,9 +136,9 @@ async function turnEndReport(
   const { keepOwnAskWrite, cardForOwnAsk } = await import('./own-ask-write.js');
   report = keepOwnAskWrite(report, prev, sessionId, rec?.humanInputAt);
   // A question he has not answered outlives an answer that asks nothing, whoever wrote it (open-ask-kept.ts).
-  const { askFactsOf, leavesQuestion, withAskOver, withOpenQuestion } = await import('../open-ask-kept.js');
-  const facts = leavesQuestion(report, prev) ? await askFactsOf(current, prev, rec?.chatInputAt) : {};
-  const { over, ...open } = withOpenQuestion(report, prev, facts, `task:${taskId}`, report.at);
+  const { askFactsOf, askStamped, leavesQuestion, withOpenQuestion } = await import('../open-ask-kept.js');
+  const facts = leavesQuestion(report, prev) ? await askFactsOf(current, prev) : {};
+  const open = withOpenQuestion(report, prev, facts, `task:${taskId}`, report.at);
   report = open.report;
   const { card, unused } = await cardForOwnAsk(taskId, report, settled);
   // Naming the place the standing pass told it to leave the decision to, a letter, or a card of another task for that very ask, gives way that earlier ask too.
@@ -160,8 +160,7 @@ async function turnEndReport(
   const needsSince = needsSinceOf(report, prev);
   if (needsSince) report = { ...report, needs_since: needsSince };
   // The decision it asks keeps its id across rewordings (ask-decision.ts).
-  const { stampSaidDecision } = await import('../ask-decision.js');
-  report = withAskOver(stampSaidDecision(report, prev), prev, over);
+  report = askStamped(report, prev, open);
   // ...and when that decision began to be asked: his words for it must follow (user-spoke.ts).
   const { askSinceStamp } = await import('./user-spoke.js');
   const askSince = askSinceStamp(report, prev);
@@ -265,7 +264,8 @@ async function saveStatusAnswer(
   // The ask a card took off the stored report goes on with this one while it asks nothing itself,
   // read against the report as stored at the write; `prev` is what this one was made from, so an ask
   // asked again meanwhile is not lost (org/ask-taken-report.ts withTakenCarried).
-  await updateTaskRaw(taskId, (cur) => ({ status_report: withTakenCarried(report, cur.status_report, prev) }), {
+  const { askSnoozeCarried } = await import('../action-needed.js');
+  await updateTaskRaw(taskId, (cur) => ({ status_report: withTakenCarried(report, cur.status_report, prev), ...askSnoozeCarried(cur, report) }), {
     emitEvent: true, source: 'status-report',
     // Checked again inside the write: a report put while the answer was being stored wins too.
     shouldUpdate: (cur) => {
