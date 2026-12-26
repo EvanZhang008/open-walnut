@@ -140,7 +140,12 @@ const box = (el: Locator) => el.evaluate((e) => { const r = e.getBoundingClientR
 async function inPlace(card: Locator): Promise<void> {
   const gaps = () => card.evaluate((el) => {
     const r = (s: string) => el.querySelector(s)!.getBoundingClientRect()
-    const row = r('.org-thread-tasks'), words = r('.org-thread-boxes-ground, .chat-thread-card-words'), foot = r('.org-thread-follow.is-card-field textarea, .ask-card-answer textarea, .chat-thread-card-foot')
+    const ground = el.querySelector('.org-thread-boxes-ground')
+    // What is below the row: the card's field, or on a card that waits on his decision its keys, his own answer being the decision's last
+    // option, among the words (bee29425ec, card-foot-field.ts).
+    const after = (s: string) => Array.from(el.querySelectorAll(s)).find((x) => !ground?.contains(x))
+    const row = r('.org-thread-tasks'), words = r('.org-thread-boxes-ground, .chat-thread-card-words')
+    const foot = (after('.org-thread-follow.is-card-field textarea, .ask-card-answer textarea, .chat-thread-card-foot') ?? after('.ask-card-answer')!).getBoundingClientRect()
     return { over: Math.round(row.top - words.bottom), under: Math.round(foot.top - row.bottom), fade: el.matches('.is-keys-below') ? 12 : 0 }
   })
   await expect.poll(async () => { const g = await gaps(); return g.over >= 0 && g.over <= 24 && g.under >= g.fade && g.under <= 48 ? 'in place' : JSON.stringify(g) }).toBe('in place')
