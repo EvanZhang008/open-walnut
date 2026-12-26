@@ -32,16 +32,18 @@ export function keptQuestion(t: Card): { r: ThreadReply; under: string } | undef
 /** What is stored where the served card says something else; null: nothing is. */
 export type StoredAs = Record<string, unknown>;
 
-/** `t` as it is served: asking the question it keeps, `storedAs` beside it when `back` asks for it; `t` itself when it keeps none. Pure. */
-export function servedAsking<T extends object>(t: T, back: boolean): T {
+/** `t` as it is served: asking the question it keeps, `storedAs` beside it; `t` itself when it keeps none. Pure. */
+export function servedAsking<T extends object>(t: T): T {
   const kept = keptQuestion(t as Card);
   if (!kept) return t;
   const { r } = kept, ask = r.ask?.trim() || r.text.trim();
   if (!ask) return t;
-  const options = choicesOf(r).map((c, i) => ({ ...c, id: c.id ?? String(i + 1) }));
+  // The question's own id in each: the app keeps a pressed choice's keys off by its ids, and the next question may offer the same words.
+  const options = choicesOf(r).map((c, i) => ({ ...c, id: `${r.id ?? r.at}-${c.id ?? i + 1}` }));
   const says: Record<string, unknown> = {
     state: 'needs', ask, askId: r.askId, askIdByWords: undefined, needsAt: r.at, options: options.length ? options : undefined,
-    reply: r.text.trim() || undefined, replyAt: r.at,
+    // What says whose words the summary is speaks of the later answer.
+    reply: r.text.trim() || undefined, replyAt: r.at, replyIs: undefined, reply_of: undefined,
   };
   const was = t as unknown as Record<string, unknown>, out: Record<string, unknown> = { ...was }, storedAs: StoredAs = {};
   for (const [key, value] of Object.entries(says)) {
@@ -49,7 +51,7 @@ export function servedAsking<T extends object>(t: T, back: boolean): T {
     storedAs[key] = was[key] ?? null;
     if (value === undefined) delete out[key]; else out[key] = value;
   }
-  return { ...out, ...(back ? { storedAs } : {}) } as T;
+  return { ...out, storedAs } as T;
 }
 
 /** A served card as it is stored (servedAsking undone); the same object when it says nothing of it. Pure. */

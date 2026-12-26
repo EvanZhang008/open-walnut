@@ -8,7 +8,7 @@ import { Edit, type Msg } from './thread-requests-edit.js';
 import { fileCarried, wasAsked } from './thread-requests-replies.js';
 import { certainAskId } from './ask-id-words.js';
 import { decisionKey } from './thread-merge-way.js';
-import { personsReply } from './thread-answer-facts.js';
+import { decisionNamedIn, personsReply } from './thread-answer-facts.js';
 import { pickedIn, settledBy, withReplies } from './thread-picked.js';
 import type { OrgThread } from './threads-model.js';
 import { asksDecision, heldOnClose, keptDecisions, leftOpen, saysVoid, undecidedOn } from './undecided.js';
@@ -29,7 +29,8 @@ export function keepUndecided(e: Edit, before: OrgThread, at: string, his: boole
   // Words of his filed here by the agent (they came by chat) are his answer as those he typed on the card are.
   const own = before.state !== 'needs' || !kept[0]?.askId || !before.askId || kept[0].askId === before.askId;
   // Of several his words answer the one whose choice they are, whole (a card in the installed app sends no more than that): the newest that offers it, the one his card asks.
-  const which = kept.length > 1 ? [...kept].sort((a, b) => b.at.localeCompare(a.at)).find((r) => { const m = answer.words(r.at); return !!m && !!pickedIn(r, m); }) : kept[0];
+  // A pick that names its question (ask_id) is of that one alone.
+  const which = kept.length > 1 ? [...kept].sort((a, b) => b.at.localeCompare(a.at)).find((r) => { const m = answer.words(r.at); const named = m && decisionNamedIn(m); return !!m && (!named || named.toLowerCase() === r.askId?.toLowerCase()) && !!pickedIn(r, m); }) : kept[0];
   const said = own && which ? answer.words(which.at) : undefined;
   for (const key of e.keys()) {
     const head = e.head(key), replies = head?.replies() ?? [];

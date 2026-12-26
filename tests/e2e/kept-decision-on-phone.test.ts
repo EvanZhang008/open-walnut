@@ -73,7 +73,7 @@ describe.each([['answered', {}, 'Larch or oak for the raised bed?'], ['done', { 
     // The plain answer is still there, a message of its own.
     expect(JSON.stringify((await one()).messages)).toContain(LATER)
     const agents = await list({ 'x-walnut-caller-sid': sid })
-    expect(agents).toMatchObject({ state: 'needs', ask: Q })
+    expect(agents, 'an agent reads what is stored').toMatchObject({ state: kept.state, reply: LATER })
     expect(agents).not.toHaveProperty('storedAs')
     // But when it came into its group on his page, which the list notes as it serves (thread-entry-read.ts).
     const card = ({ entered: _noted, ...t }: Raw) => t

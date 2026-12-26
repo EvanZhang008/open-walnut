@@ -34,7 +34,7 @@ describe('the one serializer', () => {
     const threads = readFileSync(join(ROUTES, 'org-threads-v1.ts'), 'utf8')
     const shape = threads.slice(threads.indexOf('function shapeAnswer(req: Request, res: Response, work: Work5): void {'), threads.indexOf('export function route('))
     expect(shape).toMatch(/const add = status5Adder\(undefined, work\)/)
-    expect(shape).toMatch(/sent\(withStatus5Answer\(body, add\)\)/)
+    expect(shape).toMatch(/asked = \(body: unknown\) => sent\([\s\S]*asked\(withStatus5Answer\(body, add\)\)/)
     const route = threads.slice(threads.indexOf('export function route('), threads.indexOf('function drawnBody('))
     expect(route.indexOf('shapeAnswer(req, res,')).toBeGreaterThan(0)
     expect(route.indexOf('shapeAnswer(req, res,')).toBeLessThan(route.indexOf('await fn(req, res)'))

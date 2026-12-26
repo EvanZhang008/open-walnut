@@ -161,9 +161,9 @@ function shapeAnswer(req: Request, res: Response, work: Work5): void {
   // threads_conversation_status: every thread an answer carries gets its status5, judged once (thread-status5-served.ts), on the copy sent.
   const add = status5Adder(undefined, work)
   const sent = res.json.bind(res)
-  // A decision it keeps while the agent goes on is served as the card asks it (kept-served.ts), judged first as stored; a page's answer says what is stored too, an agent's does not need it.
-  const page = !header(req, 'x-walnut-caller-sid')
-  const asked = (body: unknown) => sent(onThreads(body, (t) => servedAsking(t, page)))
+  // A decision it keeps while the agent goes on is served to him as the card asks it (kept-served.ts), judged first as stored. An agent reads what is stored: its own write's receipt says what it wrote.
+  const his = !header(req, 'x-walnut-caller-sid')
+  const asked = (body: unknown) => sent(his ? onThreads(body, servedAsking) : body)
   const json = add ? (body: unknown) => asked(withStatus5Answer(body, add)) : asked
   const kind = header(req, CALLER_KIND_HEADER)
   const drawn = !header(req, 'x-walnut-caller-sid') && (!kind || kind === 'person') && replyIsCardNow()

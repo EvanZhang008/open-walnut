@@ -17,6 +17,7 @@ import { keepAskOnThread } from '../../../src/core/org/thread-report-ask.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { fileThreadMessage, openNodeThread, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
+import { keptDecisions } from '../../../src/core/org/undecided.js'
 import { replyOnThread } from '../../../src/core/org/thread-reply.js'
 import { refuseSameAsk } from '../../../src/core/same-ask-tree.js'
 import { readStatusReport } from '../../../src/core/session-hooks/builtins.js'
@@ -127,7 +128,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(await turnEnds(answerOf(AGAIN), null)).toEqual([])
   })
 
-  it('only the card\'s id, the question left out: that card alone, and the question comes back when the card stops asking unanswered', async () => {
+  it('only the card\'s id, the question left out: that card alone, and it keeps the question when its words move on unanswered', async () => {
     await card()
     expect(await turnEnds(answerOf(AGAIN), `FOR_USER_STATE: needs-you\n**FOR_USER_ASK_SAME:** ${T}`)).toHaveLength(1)
     expect(await asking()).toEqual([T])
@@ -135,7 +136,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect((await task()).status_report.ask).toBeUndefined()
     await patchThread(id, T, { state: 'working', reply: 'The yard is asked for its price first.' } as Any, `task:${id}` as Any)
     await derive()
-    expect((await task()).status_report.ask).toBe(AGAIN)
+    expect((await threads()).flatMap((t) => keptDecisions(t as Any).map((r) => [t.id, r.ask]))).toEqual([[T, CARD]])
+    expect((await task()).status_report.ask, 'asked once, on the card').toBeUndefined()
   })
 
   it('nobody answers: the question is kept, and both show', async () => {
@@ -221,8 +223,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(await up({ reply: 'Larch is 40, oak is 90. Once you pick, I order the posts.' })).toBe('written')
     // Another question of its own since: nothing was said of the card beside that one.
     await patchThread(id, U, { state: 'working', reply: 'Asking the yard again.' } as Any, `task:${id}` as Any)
-    await report('Which day should the yard deliver?'); await derive()
-    expect(await up({ reply: 'Larch is 45, oak is 95. Once you pick, I order the posts.' })).toBe('same_ask')
+    // The card keeps the wood's question, and nothing was said of it beside this one.
+    await expect(report('Which day should the yard deliver?')).rejects.toThrow(/already waits on his decision/)
   })
 
   it('a card line of a reply is written, and that turn\'s end asks', async () => {

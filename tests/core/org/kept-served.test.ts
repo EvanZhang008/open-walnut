@@ -44,17 +44,16 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   const stored = async (): Promise<Raw> => (await readThreads(N)).threads[0] as Raw
   const node = (patch: Raw) => patchThread(N, ID, patch as never, `task:${N}`, { sid: SID, host: '__local__' }, { author: true } as never)
   const ask = (q = Q, words = WHY, picks = ['Larch', 'Oak']) => node({ state: 'needs', ask: q, reply: words, options: picks, user_kind: 'user_own', user_kind_why: 'It is his garden.' })
-  const says = (text: string) => fileThreadMessage(N, { text, at: new Date().toISOString(), via: 'follow-up', threadId: ID, sid: SID } as never)
+  const says = (text: string, more: Raw = {}) => fileThreadMessage(N, { text, at: new Date().toISOString(), via: 'follow-up', threadId: ID, sid: SID, ...more } as never)
 
   it.each([['answered', {}], ['done', { done: true }], ['working', { state: 'working' }]])('a plain write as %s: served as asking, stored as it was, and the way back is exact', async (_how, over) => {
     await ask(); await node({ state: 'answered', reply: LATER, ...over })
     const t = await stored(), before = structuredClone(t), kept = keptDecisions(t as never)[0]!
     expect(t.state).not.toBe('needs')
-    const s = servedAsking(t, true) as Raw
+    const s = servedAsking(t) as Raw
     expect(s).toMatchObject({ state: 'needs', ask: Q, askId: kept.askId, needsAt: kept.at, reply: WHY, replyAt: kept.at })
     expect(s.options.map((o: Raw) => [!!o.id, o.label])).toEqual([[true, 'Larch'], [true, 'Oak']])
     expect(asStored(s)).toEqual(before)
-    expect(servedAsking(t, false)).not.toHaveProperty('storedAs')
     expect(await stored(), 'nothing is stored').toEqual(before)
   })
 
@@ -64,7 +63,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const t = await stored()
     expect(keptDecisions(t as never)).toEqual([])
     expect(t.messages[0].replies.find((r: Raw) => r.kind === 'ask').acted).toMatchObject({ how: 'choice', pick: { label: 'Oak' } })
-    expect(servedAsking(t, true)).toBe(t)
+    expect(servedAsking(t)).toBe(t)
   })
 
   it('two kept: the newest is the card\'s, the same word settles that one, and the other comes after it', async () => {
@@ -75,12 +74,26 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const second = { ...first, name: 'A8', id: 'rp-00000000beef', at: new Date().toISOString(), filedAt: new Date().toISOString(), ask: LID, text: LID, askId: 'ak-lid00001', options: ['Pine', 'Oak'], choices: [{ label: 'Pine' }, { label: 'Oak' }] }
     held.messages[0].replies.push(second)
     await writeThreadsFor(N, (cur) => ({ file: { ...cur, threads: [held as never] }, out: null }))
-    expect(servedAsking(await stored(), true)).toMatchObject({ ask: LID, askId: 'ak-lid00001' })
+    expect(servedAsking(await stored())).toMatchObject({ ask: LID, askId: 'ak-lid00001' })
     await says('Oak')
     expect(keptDecisions(await stored() as never).map((r) => r.ask)).toEqual([Q])
-    expect(servedAsking(await stored(), true)).toMatchObject({ state: 'needs', ask: Q })
+    expect(servedAsking(await stored())).toMatchObject({ state: 'needs', ask: Q })
     await says('Larch')
     expect(keptDecisions(await stored() as never)).toEqual([])
+  })
+
+  it('two kept that offer the same: a pick that names the older settles that one alone, and their choices differ by id', async () => {
+    await ask(); await node({ state: 'answered', reply: LATER })
+    const held = structuredClone(await stored()), first = held.messages[0].replies.find((r: Raw) => r.kind === 'ask')
+    held.messages[0].replies.push({ ...first, name: 'A8', id: 'rp-00000000beef', at: new Date().toISOString(), filedAt: new Date().toISOString(), ask: LID, text: LID, askId: 'ak-lid00001' })
+    await writeThreadsFor(N, (cur) => ({ file: { ...cur, threads: [held as never] }, out: null }))
+    const newest = servedAsking(await stored()) as Raw
+    await says('Oak', { answers: { ask_id: first.askId } })
+    expect(keptDecisions(await stored() as never).map((r) => r.ask)).toEqual([LID])
+    expect((servedAsking(await stored()) as Raw).options).toEqual(newest.options)
+    await says('Oak')
+    expect(keptDecisions(await stored() as never)).toEqual([])
+    expect(newest.options.map((o: Raw) => o.id).some((x: string) => (first.choices ?? []).some((c: Raw) => c.id === x))).toBe(false)
   })
 
   it('words that are none of the choices, with two kept, leave both', async () => {
@@ -98,12 +111,12 @@ describe('cards served as they are', () => {
   const t = { id: ID, title: 'Raised bed', state: 'answered', messages: [{ id: 'tm-1', at: ago(9), text: 'How?', via: 'chat', replies: [r] }] }
   it.each([['closed', { closed: { how: 'acked', at: ago(1), by: 'human' } }], ['already asking another', { state: 'needs', ask: LID, askId: 'ask-2' }], ['a letter', { letter: { id: 'l-1' } }], ['a Board choice', { choice: { id: 'c-1' } }], ['its task\'s question', { heldAsk: { id: 'ask-9' } }], ['asked in another task', { askedIn: { task: 'x' } }]])('%s: the same object', (_how, over) => {
     const card = { ...t, ...over }
-    expect(servedAsking(card, true)).toBe(card)
+    expect(servedAsking(card)).toBe(card)
   })
   it('an answer keeps its other fields, and one with no such card is the same object', () => {
     const plain = { threads: [{ ...t, messages: [] }], shown_count: 1 }
-    expect(onThreads(plain, (x) => servedAsking(x, true))).toBe(plain)
-    const body = onThreads({ threads: [t], shown_count: 1, digest: 'd' }, (x) => servedAsking(x, true)) as Raw
+    expect(onThreads(plain, servedAsking)).toBe(plain)
+    const body = onThreads({ threads: [t], shown_count: 1, digest: 'd' }, servedAsking) as Raw
     expect([body.threads[0].state, body.shown_count, body.digest]).toEqual(['needs', 1, 'd'])
     expect((onThreads(body, asStored) as Raw).threads[0]).toEqual(t)
   })

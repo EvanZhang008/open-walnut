@@ -15,7 +15,7 @@ import { servedAsking } from '../../src/core/org/kept-served'
 const at = (min: number) => new Date(Date.parse('2026-11-10T09:00:00.000Z') + min * 60_000).toISOString()
 const stored = { id: 'th-000000000001', title: 'Raised bed', state: 'answered', createdAt: at(0), updatedAt: at(9), reply: 'The soil came today.', replyAt: at(9), messages: [{ id: 'tm-1', at: at(1), text: 'How is it?', via: 'chat', replies: [
   { name: 'A1', id: 'rp-1', at: at(5), filedAt: at(5), kind: 'ask', from: 'ask', text: 'Larch is cheaper.', ask: 'Larch or oak?', askId: 'ask-1', options: ['Larch', 'Oak'], undecided: true, keptOpen: at(9) }] }] } as unknown as OrgThread
-const served = servedAsking(stored, true)
+const served = servedAsking(stored)
 
 describe('the page\'s Threads door on a served card that asks the question it keeps', () => {
   beforeEach(() => forgetHeldThreads())
