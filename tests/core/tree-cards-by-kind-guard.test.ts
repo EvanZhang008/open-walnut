@@ -29,7 +29,7 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { clearMeaningCache, setMeaningJudgeOverride, treeThreadAsksOf } from '../../src/core/same-ask-meaning.js'
 import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
-import { addTask, ensureProject, taskStoreSnapshot, updateTaskRaw } from '../../src/core/task-manager.js'
+import { addTask, deleteTask, ensureProject, taskStoreSnapshot, updateTaskRaw } from '../../src/core/task-manager.js'
 
 /** Words that share nothing with any card's question. */
 const NEW_ASK = 'May I put pebbles beneath that terrace edge this month so water runs off?'
@@ -147,6 +147,21 @@ describe('a card is read only where its words may be told to the writer (session
     const holder = await plain('Pond', { threads_on: true, project: 'Ponds', ...above })
     const writer = await plain('Pond pump', { project: 'Ponds', ...below }, holder)
     expect(await doorsOf(holder, await card(holder, [writer]), writer)).toEqual(ALL)
+  })
+
+  it.each([
+    ['one project: told', 'Ponds', ALL],
+    ['another project: not told, what that task was is unknown', 'Sheds', []],
+  ])('the card lists a task deleted since, %s', async (_why, project, doors) => {
+    const holder = await plain('Pond', { threads_on: true, project: 'Ponds' })
+    const writer = await plain('Pond pump', { project }, holder)
+    const gone = await plain('Pond net', { project: 'Ponds' }, holder)
+    const id = await card(holder, [writer, gone])
+    await deleteTask(gone)
+    expect((await taskStoreSnapshot()).some((t) => t.id === gone)).toBe(false)
+    // The card still lists it: nothing takes a deleted task off a card.
+    expect((await readThreads(holder)).threads.find((t) => t.id === id)!.tasks).toContain(gone)
+    expect(await doorsOf(holder, id, writer)).toEqual(doors)
   })
 
   it('another project, nothing private: told', async () => {
