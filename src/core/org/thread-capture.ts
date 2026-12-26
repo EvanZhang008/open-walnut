@@ -32,6 +32,7 @@ import { userWordsOf } from './thread-row-words.js';
 import { boxQuestionOf, type BoxRef } from './thread-box-follow-up.js';
 import type { SeenRef } from './box-ref.js';
 import { boxInputOn } from './box-input-switch.js';
+import { requestResponseNow } from './request-response-switch.js';
 import { saidNoteOf, type SaidNote } from './thread-capture-said.js';
 import { mergedAway } from './thread-merged-record.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
@@ -521,7 +522,8 @@ function cardLineWords(s: Pick<ThreadHintState, 'threadId' | 'created' | 'untitl
   // A thread just opened has none, whatever the mark says.
   if (!s.untitled && !s.created) return ` End your reply with: ${line} (${states}).`;
   const merge = s.created && s.open.length ? ` Same subject as an open one: ${joinWords(s.threadId)} instead.${threadsLayersNow() ? ' A separate question of one: add under="th-...".' : ''}` : '';
-  return ` End your reply with: ${line.replace(/\/>$/, ' title="..."/>')} (${states}; title: a short one of your own).${merge}`;
+  // With Requests on, that title names his Request too, which has none without it (request-titles.ts threadTitleOf).
+  return ` End your reply with: ${line.replace(/\/>$/, `${requestResponseNow() ? ' request="new"' : ''} title="..."/>`)} (${states}; title: a short one of your own).${merge}`;
 }
 
 /** A thread the node should look at again: why, in a few words. */

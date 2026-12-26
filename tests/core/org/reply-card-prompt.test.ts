@@ -92,6 +92,17 @@ describe('on: the hint gives the card line that ends the reply', () => {
       expect(threadHintText(titled)).not.toContain('title=')
     })
 
+    // Without `request="new"` the line named the thread and left his Request with no title, which it then shows none of.
+    it('with Requests on, the same title opens his Request too', () => {
+      setReplyTag(true); setOneMatter(true); setReplyIsCard(true); setThreadsRequests(true); setRequestResponse(true)
+      expect(threadHintText(fresh)).toContain('state="done" request="new" title="..."/>')
+      const read = readCardTags('Done.\n<walnut-card thread="th-aaaaaa02" state="done" request="new" title="Spring seed order"/>', { request: true })
+      expect(read.errors).toEqual([])
+      expect(read.cards[0]).toMatchObject({ request: 'new', requestTitle: 'Spring seed order' })
+      const { untitled: _, ...titled } = fresh
+      expect(threadHintText(titled)).not.toContain('request=')
+    })
+
     it('no line asked: the mark changes nothing, the words are today\'s', () => {
       for (const kept of [false, true]) {
         setThreadsKept(kept)
