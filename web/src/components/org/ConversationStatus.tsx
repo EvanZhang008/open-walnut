@@ -239,13 +239,15 @@ export function CardHeadName({ t, title, ask, drawn, desc, hold = false, line, c
       {title && <ThreadTitle t={t} {...(title === true ? {} : { state: title })} className={`org-thread-head-name ${className}`.trim()} />}
       {tldr
         ? <span className={`org-thread-tldr ${className}`.trim()} data-testid="org-thread-tldr">{tldr}</span>
-        : <LineRoom className={className} />}
+        : lineRoom(null, className)}
     </>
   );
 }
 
+const lineRoom = (of: string | null | undefined, className = '') =>
+  <span className={`org-thread-tldr is-empty ${className}`.trim()} data-testid="org-thread-tldr-slot" aria-hidden="true" data-room={of || undefined}>{of ? null : '\u00a0'}</span>;
+
 /** The room of a head's line that is not there, empty. `of`: the line that left at his press, whose room it keeps, however many rows it took; its words are nowhere in the page. */
-export function LineRoom({ of, className = '' }: { of?: string | null; className?: string }) {
-  if (!useCardNames()) return null;
-  return <span className={`org-thread-tldr is-empty ${className}`.trim()} data-testid="org-thread-tldr-slot" aria-hidden="true" data-room={of || undefined}>{of ? null : '\u00a0'}</span>;
+export function LineRoom({ of, className }: { of?: string | null; className?: string }) {
+  return useCardNames() ? lineRoom(of, className) : null;
 }
