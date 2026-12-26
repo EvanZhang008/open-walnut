@@ -3,12 +3,14 @@
  * only the Claude CLI faked, the writes through the doors an agent and the phone use, the reads word for word as the phone
  * asks for them (ios-native WalnutAPIThreads.swift orgThreads). Invented garden data in a temp home.
  *
- *   1a  a card asks; the agent then writes a plain answer on it, state done
+ *   1a  a card asks; the agent then writes a plain answer on it, state done; he picks, then acknowledges that answer
  *   1b  the same, then the task's status report puts the same question again
  *   2a  one question on two cards of a task (left open on the first by a plain answer, then asked on the second): he picks
  *       on the second, by the phone's own send
  *   2b  a lead's card asks what a task below puts to him in its status report; he answers in that task
  *   2c  the same, the task below asking on a card of its own
+ *   3   two cards that each ask, both Yes or No, put together by the agent: he picks on the newer question, then on the older
+ *   4   a question with no words of its own beside it, one long text that is both; a plain answer follows
  *
  * With WALNUT_STAGES_OUT set to a path, the reads are written there as the data of
  * ios-native/WalnutUITests/ThreadDecisionStaysUITests.swift (ThreadDecisionStages.swift), which shows them on the phone.
@@ -93,6 +95,9 @@ async function start(name: string, n: Node, title: string, cards: Record<string,
 const waiting = (t: Raw): Raw[] => [t.opener, ...t.messages].filter(Boolean).flatMap((m: Raw) => m.replies ?? [])
   .filter((r: Raw) => r.kind === 'ask' && t.status5.messages[r.id] === 'decide').map((r: Raw) => ({ ask: r.ask, text: r.text, options: r.options }))
 
+/** What he has not acknowledged on a card. */
+const unread = (t: Raw): string[] => [t.opener, ...t.messages].filter(Boolean).flatMap((m: Raw) => m.replies ?? []).filter((r: Raw) => r.kind !== 'ask' && !r.acted).map((r: Raw) => r.text)
+
 beforeAll(async () => {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -145,9 +150,61 @@ describe('a decision not made yet, then other words, state done', () => {
     await holds(); await save('asked')
     await writes(n, card, { state: 'done', reply: PLAIN })
     await holds(); await save('after-the-answer')
-    if (!again) return
+    if (!again) {
+      await picks(n, card, 'Oak')
+      await save('after-his-pick')
+      expect(waiting(await cardOf(n, card)), 'the decision is settled').toEqual([])
+      expect(unread(await cardOf(n, card)), 'the later answer waits for his Acknowledge').toEqual([PLAIN])
+      await reads(n, card)
+      await save('after-his-acknowledge')
+      expect(unread(await cardOf(n, card))).toEqual([])
+      return
+    }
     await reports(n, Q, WOODS)
     await save('after-the-report'); await holds()
+  }, 60_000)
+
+  it('3: two questions on one card, the newer first, then the older', async () => {
+    const PAVING = 'Move the path to the south side?', HEDGE = 'Cut the hedge before spring?', YES_NO = ['Yes', 'No']
+    const n = await withSession('Tidy the front garden')
+    const older = await opens(n, 'The path', 'The path is worn through by the gate.')
+    const newer = await opens(n, 'The hedge', 'The hedge stands over the path.')
+    await asks(n, older, PAVING, 'The south side is dry all year. It costs a day of digging.', YES_NO)
+    await asks(n, newer, HEDGE, 'Cut now it is thin till May. Cut in summer the birds have left it.', YES_NO)
+    // Two that both wait are refused as one card; a plain answer on the older leaves its question open, and then it goes in.
+    await writes(n, older, { state: 'done', reply: 'The new slabs came today.' })
+    for (const id of [older, newer]) await reads(n, id)
+    await writes(n, older, { merge_into: newer, left_open: PAVING })
+    const save = await start('3', n, 'Tidy the front garden', { asks: newer })
+    await save('asked')
+    expect(waiting(await cardOf(n, newer)).map((q) => q.ask).sort(), 'both wait').toEqual([HEDGE, PAVING])
+    expect((await cardOf(n, newer)).ask).toBe(HEDGE)
+    await picks(n, newer, 'Yes')
+    await save('after-the-first-pick')
+    expect(waiting(await cardOf(n, newer)).map((q) => q.ask)).toEqual([PAVING])
+    expect(await cardOf(n, newer)).toMatchObject({ state: 'needs', ask: PAVING })
+    await picks(n, newer, 'No')
+    await save('after-the-second-pick')
+    expect(waiting(await cardOf(n, newer))).toEqual([])
+  }, 60_000)
+
+  it('4: a question with no words of its own beside it', async () => {
+    // Longer than the 200 letters the phone's list asks for.
+    const LONG = 'A sun lamp or a cable for the light in the shed? The lamp is 40 and goes dim in December, when you are in there most. The cable is 180 and takes a day to bury, and it is bright all year. The switch by the door stays where it is with either one. My pick is the lamp, since the shed may move with the path next year.'
+    const LAMPS = ['A sun lamp', 'A cable']
+    const n = await withSession('Light the shed')
+    const card = await opens(n, 'Light for the shed', 'I measured the shed for a lamp.')
+    await reads(n, card)
+    await writes(n, card, { state: 'needs', reply: LONG, options: LAMPS.map((label, i) => ({ label, ...(i ? {} : { recommended: true }) })), ...KIND })
+    const save = await start('4', n, 'Light the shed', { asks: card })
+    await save('asked')
+    await writes(n, card, { state: 'done', reply: 'The hooks are up.' })
+    await save('after-the-answer')
+    const t = await cardOf(n, card)
+    expect(t).toMatchObject({ state: 'needs', reply: LONG })
+    expect(t.options.map((o: Raw) => o.label)).toEqual(LAMPS)
+    // The one text is served once.
+    expect(t).not.toHaveProperty('ask')
   }, 60_000)
 })
 

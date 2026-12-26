@@ -25,35 +25,99 @@ final class ThreadDecisionStaysUITests: XCTestCase {
 
     // MARK: - A decision not made yet, then other words, state done
 
-    private static let woods = ["Larch", "Oak"], question = "Larch or oak for the raised bed?", own = "Larch costs 90 and lasts about ten years"
-    private static let answered = "a card that is answered is sent with no choices beside the question it still asks, and the phone draws them from there alone"
+    /// A question as his card puts it: the card's title, the question (nil: it has none beside its words), its own words, its choices.
+    private struct Question { let title: String, ask: String?, words: String, choices: [String] }
+    private static let bed = Question(title: "Wood for the raised bed", ask: "Larch or oak for the raised bed?",
+                                      words: "Larch costs 90 and lasts about ten years", choices: ["Larch", "Oak"])
+    private static let laterAnswer = "The soil came today"
 
     func testAPlainAnswerLeavesTheQuestion() throws {
         let data = try Served("1a"), card = try data.card("asks")
         try open(data, on: card)
         shot("1a-1-asked")
-        asks(card, "asked")
+        asks(Self.bed, card, "asked")
         moves(data, to: "after-the-answer")
         shot("1a-2-after-the-answer")
-        maybe(Self.answered) { self.asks(card, "after the answer") }
+        asks(Self.bed, card, "after the answer")
         try reopen(data, on: card)
         shot("1a-3-reopened")
-        maybe(Self.answered) { self.asks(card, "opened again") }
+        asks(Self.bed, card, "opened again")
+
+        // He picks: the question is settled, and the answer that came after it still waits for him to read it.
+        try picks("Oak", on: card, data, to: "after-his-pick")
+        shot("1a-4-after-his-pick")
+        asksNoMore(card, "after his pick", data)
+        XCTAssertTrue(says(Self.laterAnswer, on: card), "after his pick: the later answer is gone")
+        XCTAssertEqual(acknowledges(on: card).count, 1, "after his pick: the later answer has not its own Acknowledge")
+        try reopen(data, on: card)
+        shot("1a-5-after-his-pick-reopened")
+        asksNoMore(card, "after his pick, opened again", data)
+        XCTAssertTrue(says(Self.laterAnswer, on: card), "opened again: the later answer is gone")
+        let unread = data.unread(card), ack = acknowledges(on: card).firstMatch
+        XCTAssertEqual(unread.count, 1, "the server has not one answer for him to read")
+        XCTAssertTrue(inSight(ack), "opened again: the later answer has no Acknowledge under his finger")
+        ack.tap()
+        XCTAssertTrue(pollUntil(timeout: 15) { data.acknowledged != nil }, "his Acknowledge was not sent")
+        // The server's next answers were made with an Acknowledge of this very answer.
+        XCTAssertEqual(data.acknowledged, unread)
+        moves(data, to: "after-his-acknowledge")
+        shot("1a-6-after-his-acknowledge")
+        XCTAssertEqual(acknowledges(on: card).count, 0, "the answer he acknowledged asks for it again")
     }
 
     func testTheReportPutsTheSameQuestionAgain() throws {
         let data = try Served("1b"), card = try data.card("asks")
         try open(data, on: card)
         shot("1b-1-asked")
-        asks(card, "asked")
+        asks(Self.bed, card, "asked")
         moves(data, to: "after-the-answer")
         shot("1b-2-after-the-answer")
+        asks(Self.bed, card, "after the answer")
         moves(data, to: "after-the-report")
         shot("1b-3-after-the-report")
-        asks(card, "after the report")
+        asks(Self.bed, card, "after the report")
         try reopen(data, on: card)
         shot("1b-4-reopened")
-        asks(card, "opened again")
+        asks(Self.bed, card, "opened again")
+    }
+
+    // MARK: - Two questions on one card, both Yes or No
+
+    func testTwoQuestionsOnOneCard() throws {
+        let hedge = Question(title: "The hedge", ask: "Cut the hedge before spring?", words: "Cut now it is thin till May", choices: ["Yes", "No"])
+        let path = Question(title: "The hedge", ask: "Move the path to the south side?", words: "The south side is dry all year", choices: ["Yes", "No"])
+        let data = try Served("3"), card = try data.card("asks")
+        try open(data, on: card)
+        shot("3-1-asked")
+        asks(hedge, card, "both open")
+        try picks("Yes", on: card, data, to: "after-the-first-pick")
+        shot("3-2-after-the-first-pick")
+        // A card he picked on is drawn as it stood at his press till something newer comes for him, and the older question is not newer.
+        maybe("the card stays drawn as at his pick for up to five minutes, so the older question comes only after that") {
+            self.asks(path, card, "after his first pick")
+        }
+        try reopen(data, on: card)
+        shot("3-3-the-older-one-live")
+        asks(path, card, "opened again after his first pick")
+        try picks("No", on: card, data, to: "after-the-second-pick")
+        shot("3-4-after-the-second-pick")
+        asksNoMore(card, "after his second pick", data)
+    }
+
+    // MARK: - A question that is one long text, with none beside it
+
+    func testAQuestionThatIsOneText() throws {
+        let light = Question(title: "Light for the shed", ask: nil, words: "goes dim in December", choices: ["A sun lamp", "A cable"])
+        let data = try Served("4"), card = try data.card("asks")
+        try open(data, on: card)
+        shot("4-1-asked")
+        asks(light, card, "asked")
+        moves(data, to: "after-the-answer")
+        shot("4-2-after-the-answer")
+        asks(light, card, "after the answer")
+        try reopen(data, on: card)
+        shot("4-3-reopened")
+        asks(light, card, "opened again")
     }
 
     // MARK: - What he answered is not asked again
@@ -64,14 +128,7 @@ final class ThreadDecisionStaysUITests: XCTestCase {
         shot("2a-1-asked-on-the-first-card")
         XCTAssertTrue(toCard(picked), "the second card is not on the page")
         shot("2a-2-asked-on-the-second-card")
-        let wire = option("Wire", on: picked)
-        XCTAssertTrue(inSight(wire), "his choice is not under his finger")
-        wire.tap()
-        XCTAssertTrue(pollUntil(timeout: 15) { data.sent != nil }, "his pick was not sent")
-        // The server's next answers were made with this very send.
-        XCTAssertEqual(data.sent?["text"] as? String, "Wire")
-        XCTAssertEqual(data.sent?["threadId"] as? String, picked)
-        moves(data, to: "after-his-pick")
+        try picks("Wire", on: picked, data, to: "after-his-pick")
         shot("2a-3-after-his-pick")
         let again = "the second card asked the same words under a decision of its own, so his pick ends only the one he made it on"
         maybe(again) { self.asksNoMore(other, "after his pick", data) }
@@ -110,12 +167,17 @@ final class ThreadDecisionStaysUITests: XCTestCase {
 
     // MARK: - What must hold
 
-    /// The card puts his question to him: its title, its own words, and both choices under his finger.
-    private func asks(_ card: String, _ when: String) {
-        XCTAssertTrue(says("Wood for the raised bed", on: card), "\(when): the card has no title")
-        XCTAssertTrue(says(Self.question, on: card), "\(when): the question is not there")
-        XCTAssertTrue(says(Self.own, on: card), "\(when): the question's own words are gone")
-        for wood in Self.woods { XCTAssertTrue(inSight(option(wood, on: card)), "\(when): \(wood) cannot be pressed") }
+    /// The card puts `q` to him: its title, the question, its own words once, and each choice under his finger.
+    private func asks(_ q: Question, _ card: String, _ when: String) {
+        XCTAssertTrue(says(q.title, on: card), "\(when): the card has no title")
+        if let ask = q.ask { XCTAssertTrue(says(ask, on: card), "\(when): the question is not there") }
+        XCTAssertTrue(says(q.words, on: card), "\(when): the question's own words are gone")
+        XCTAssertEqual(times(q.words, on: card), 1, "\(when): the question's own words do not stand once")
+        for choice in q.choices {
+            let key = option(choice, on: card)
+            XCTAssertTrue(inSight(key), "\(when): \(choice) cannot be pressed")
+            XCTAssertTrue(key.exists && key.isEnabled, "\(when): \(choice) is off")
+        }
     }
 
     /// The card puts nothing to him: no choice on it, and the server does not say it waits on his decision.
@@ -129,6 +191,18 @@ final class ThreadDecisionStaysUITests: XCTestCase {
     }
 
     // MARK: - Steps
+
+    /// He takes `label` on the card, and the server's threads are those after it.
+    private func picks(_ label: String, on card: String, _ data: Served, to stage: String) throws {
+        let key = option(label, on: card)
+        XCTAssertTrue(inSight(key), "\(label) is not under his finger")
+        key.tap()
+        XCTAssertTrue(pollUntil(timeout: 15) { data.isAt(stage) }, "his pick was not sent: \(label)")
+        // The server's next answers were made with this very send.
+        XCTAssertEqual(data.sent?["text"] as? String, label)
+        XCTAssertEqual(data.sent?["threadId"] as? String, card)
+        moves(data, to: stage)
+    }
 
     private func open(_ data: Served, on card: String) throws {
         fixture = try data.serve()
@@ -202,6 +276,17 @@ final class ThreadDecisionStaysUITests: XCTestCase {
         element(card).descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.waitForExistence(timeout: 5)
     }
 
+    /// The Acknowledge of each answer on the card he has not read.
+    private func acknowledges(on card: String) -> XCUIElementQuery {
+        element(card).descendants(matching: .any).matching(identifier: "org.thread.box.ack")
+    }
+    /// How often the card says `words`, at one moment: an element and one inside it that both say them are one.
+    private func times(_ words: String, on card: String) -> Int {
+        guard let root = try? element(card).snapshot() else { return 0 }
+        func says(_ node: XCUIElementSnapshot) -> Bool { node.label.contains(words) }
+        return root.allNodes.filter { node in says(node) && !node.children.contains { $0.allNodes.contains(where: says) } }.count
+    }
+
     private func shot(_ name: String) {
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picture.name = name
@@ -221,6 +306,7 @@ private final class Served: @unchecked Sendable {
     private var at = 0
     private var reads = 0
     private var send: [String: Any]?
+    private var acks: [String]?
 
     init(_ name: String) throws {
         let lines = try ThreadDecisionStages.json.split(separator: "\n").map {
@@ -247,6 +333,15 @@ private final class Served: @unchecked Sendable {
     }
     /// The phone has the threads of the moment it is.
     var isRead: Bool { locked { reads > 0 } }
+    func isAt(_ stage: String) -> Bool { locked { stages[at].name == stage } }
+    /// The answers his Acknowledge named.
+    var acknowledged: [String]? { locked { acks } }
+    /// The answers on the card he has not read, by the names an Acknowledge gives them.
+    func unread(_ card: String) -> [String] {
+        let holders = [thread(card)?["opener"] as? [String: Any]].compactMap { $0 } + (thread(card)?["messages"] as? [[String: Any]] ?? [])
+        return holders.flatMap { $0["replies"] as? [[String: Any]] ?? [] }
+            .filter { $0["kind"] as? String != "ask" && $0["acted"] == nil }.compactMap { $0["name"] as? String }
+    }
     /// What the phone sent into the chat.
     var sent: [String: Any]? { locked { send } }
     /// The card's own status by the server.
@@ -264,8 +359,17 @@ private final class Served: @unchecked Sendable {
     private func took(_ body: [String: Any]) {
         locked {
             send = body
-            if at + 1 < stages.count { at += 1; reads = 0 }
+            next()
         }
+    }
+    private func took(acks names: [String]) {
+        locked {
+            acks = names
+            next()
+        }
+    }
+    private func next() {
+        if at + 1 < stages.count { at += 1; reads = 0 }
     }
     private func locked<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
 
@@ -304,6 +408,10 @@ private final class Served: @unchecked Sendable {
                 let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
                 took(json)
                 return (202, ["messageId": json["messageId"] as? String ?? "qm-mobile-stays"])
+            case ("PATCH", _) where path.hasPrefix("\(own)/threads/"):
+                let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+                if let named = json["ack_replies"] as? [[String: Any]] { took(acks: named.compactMap { $0["name"] as? String }) }
+                return (200, ["task_id": task, "thread": thread(String(path.dropFirst("\(own)/threads/".count))) ?? [:]] as [String: Any])
             case ("GET", _) where path.hasPrefix("\(own)/threads/"):
                 return thread(String(path.dropFirst("\(own)/threads/".count))).map { (200, ["task_id": task, "thread": $0] as [String: Any]) }
             default:
