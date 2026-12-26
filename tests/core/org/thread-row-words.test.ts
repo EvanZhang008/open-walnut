@@ -311,6 +311,7 @@ describe('every match of a thread message against a chat row goes through the on
     'src/core/org/thread-row-words.ts': 'the one place a row is matched to his message (rowMatches), pure, shared with the web',
     'src/core/org/thread-answer-rows.ts': 'the answers job over the rows, through that match (it re-exports it)',
     'src/core/org/thread-answers.ts': 'reads the rows (rowsSince) and hands them to answersFromRows',
+    'src/core/org/thread-chat-answers.ts': 'one row of the agent\'s, by the time a list names, for the step chat_answers: never matched with his message by words',
     'src/core/org/thread-answer-reach.ts': 'how far back a read reached: the oldest row\'s time only, never a row\'s words',
     'src/core/org/thread-answer-row-cache.ts': 'keeps the rows a read paged back through for the next read: their times and places, never a row\'s words',
     'src/core/org/reply-thread-index.ts': 'the history index: a served row\'s thread, his rows through rowMatches',
@@ -319,6 +320,7 @@ describe('every match of a thread message against a chat row goes through the on
   }
   /** Every function of those files (but the matcher's) that reads a text: its lines that read one, and why none compares his row with his message. */
   const TEXT_READS: Record<string, [number, string]> = {
+    'src/core/org/thread-chat-answers.ts chatAnswerFor': [1, 'the agent\'s own words of that row, filed as they are; his message is named by id'],
     'src/core/org/thread-answers.ts letterAnswerOf': [2, 'the reply in a letter\'s own turns, not a chat row'],
     'src/core/org/thread-answers.ts letterAnswers': [2, 'his letter message against the letter\'s own turns (the inbox store), not a chat row'],
     'src/core/org/reply-thread-index.ts readIndex': [1, 'the head of an answer kept on a message'],
