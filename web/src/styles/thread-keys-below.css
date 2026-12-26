@@ -311,12 +311,13 @@
   .org-thread.is-keys-below > .org-thread-head { margin-inline: -8px; width: calc(100% + 16px); padding-inline: 14px 36px; }
   .org-thread.is-keys-below > .org-thread-head > .org-thread-tldr { grid-column: 1 / -1; }
   .org-thread.is-keys-below > .org-thread-head > .org-thread-meta:not(.has-writer) { display: none; }
-  /* Who wrote last on it, when that is another task, under its status: as wide as the longest status, so the name and its line wrap the same whichever it is. */
-  .org-thread.is-keys-below > .org-thread-head > .org-thread-meta.has-writer { width: 132px; max-width: none; text-align: end; }
+  /* Who wrote last on it, when that is another task: in the head's own room over the status. Beside the card's line it took
+     half its width, so the line wrapped as he read and all under it went down 20 px (2026-12-26). In Time that column is always there (thread-time.css). */
+  .org-thread.is-keys-below > .org-thread-head > .org-thread-meta.has-writer { text-align: end; }
+  .org-thread:not(.is-by-time *).is-keys-below > .org-thread-head > .org-thread-meta.has-writer { position: absolute; grid-area: auto; top: 2px; inset-inline-end: 36px; max-width: calc(100% - 50px); line-height: 14px; }
   .org-thread-meta.has-writer > :is(.org-thread-watch, .org-thread-from, .org-thread-undecided, .org-thread-back, .org-thread-time, .org-thread-meta-dot),
   .org-thread-meta.has-writer .org-thread-writer-lead { display: none; }
-  .org-thread.is-keys-below > .org-thread-head > .org-thread-meta > .org-thread-writer { display: block; font-size: var(--font-size-xs); line-height: 20px; }
-  .org-thread.is-keys-below > .org-thread-head > .org-thread-meta.has-writer ~ .org-thread-tldr { grid-column: 1; }
+  .org-thread.is-keys-below > .org-thread-head > .org-thread-meta > .org-thread-writer { display: block; font-size: var(--font-size-xs); line-height: inherit; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-title::before { display: none; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question > .org-thread-tldr { padding-right: 0; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question { margin-inline: -8px; padding-inline: 14px; }
