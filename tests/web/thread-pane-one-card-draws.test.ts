@@ -245,7 +245,7 @@ describe('a card keeps what it drew only by rules that cover it', () => {
   it('every prop of ThreadItem has its rule (thread-item-same.ts ITEM_PROPS), and the list hands its cards the memoized item', async () => {
     const src = fs.readFileSync(path.join(__dirname, '../../web/src/components/org/OrgThreads.tsx'), 'utf8')
     const sig = /export function ThreadItem\(\{([^}]*)\}/.exec(src)![1]!
-    const props = sig.split(',').map((x) => x.split('=')[0]!.trim()).filter(Boolean).sort()
+    const props = sig.split(',').map((x) => x.split(/[=:]/)[0]!.trim()).filter(Boolean).sort()
     const { ITEM_PROPS } = await import('../../web/src/components/org/thread-item-same')
     expect(Object.keys(ITEM_PROPS).sort()).toEqual(props)
     // The list's cards: the memoized item, handed the cards' state (cards-state.ts), never the list's own.
