@@ -42,7 +42,7 @@ function AnswerVoiceRow({ config, onSave }: { config: Config; onSave: OnSave }) 
   return <SettingsRow label="Voice for answers" error={setting.error}
     help={setting.value === 'elevenlabs'
       ? 'The text of the answers read aloud is sent to ElevenLabs. Needs the key below; without one, a local voice reads.'
-      : 'Made on your own machine: the text of your answers is not sent to a voice service. Choosing ElevenLabs sends the text read aloud to ElevenLabs.'}
+      : 'Made on your own machine: the text is not sent to a voice service. With ElevenLabs, the text read aloud is.'}
     control={<SegmentedControl aria-label="Voice for answers" data-testid="tts-engine" value={setting.value} onChange={setting.set} disabled={setting.busy}
       options={[{ value: 'device', label: 'Local', testId: 'tts-engine-device' }, { value: 'elevenlabs', label: 'ElevenLabs', testId: 'tts-engine-elevenlabs' }]} />} />;
 }
