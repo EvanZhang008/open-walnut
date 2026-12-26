@@ -232,11 +232,13 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
     it.each([['no message of his holds that question', false], ['it was put under his second question', true]] as const)('his answer to a later question of the task is never placed by the decision he answered before: %s', async (_what, held) => {
       const { id } = await pears()
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - 15 * 60_000 })
       await write(id, 'Start at the low branches, and mind the nest')
-      await store.setThreadAnswers(NODE, new Map([[(await last(id)).id, { text: 'Netted.', at: ago(-1) }]]))
-      const two = await store.fileThreadMessage(NODE, { text: TWO, via: 'follow-up', at: ago(-2), threadId: id })
-      await store.setThreadAnswers(NODE, new Map([[two.message.id, { text: 'In August.', at: ago(-3) }]]))
-      const plums = { id: 'ask-plums-1', ask: 'Buy baskets for the plums?', at: ago(-4) }
+      vi.useRealTimers()
+      await store.setThreadAnswers(NODE, new Map([[(await last(id)).id, { text: 'Netted.', at: ago(14) }]]))
+      const two = await store.fileThreadMessage(NODE, { text: TWO, via: 'follow-up', at: ago(12), threadId: id })
+      await store.setThreadAnswers(NODE, new Map([[two.message.id, { text: 'In August.', at: ago(11) }]]))
+      const plums = { id: 'ask-plums-1', ask: 'Buy baskets for the plums?', at: ago(10) }
       await edit(id, (t) => ({ ...t, state: 'answered', reportAsk: plums, messages: t.messages.map((m) => (held && m.id === two.message.id ? { ...m, replies: [...(m.replies as Reply[]), reply(9, { kind: 'ask', from: 'ask', at: plums.at, filedAt: plums.at, text: plums.ask, ask: plums.ask, askId: plums.id })] } : m)) }))
       expect((await read(id)).askId, 'the older decision left its id there').toBe('ask-pears-1')
       const words = 'Get six of them, the wide ones with a lid'
@@ -281,6 +283,53 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
         expect(await acts(id)).toEqual({ A1: undefined, A2: undefined, A3: ended })
         expect(Object.values(await acts(id, 1))).toEqual([undefined])
       } finally { setAnswerBeforeAsk(false) }
+    })
+
+    it('one question asked again under its id, in his second Request: what he said to each asking stays in the Request he said it in', async () => {
+      const now = Date.now()
+      /** `run` at `min` minutes ago: an asking keeps the time it was put to him. */
+      const at = async <T>(min: number, run: (iso: string) => Promise<T>): Promise<T> => { vi.useFakeTimers({ toFake: ['Date'], now: now - min * 60_000 }); try { return await run(new Date().toISOString()) } finally { vi.useRealTimers() } }
+      let id = ''
+      const file = (text: string, min: number, answers?: { ask_id: string }) => at(min, (iso) => store.fileThreadMessage(NODE, { text, via: 'follow-up', ...(id ? { threadId: id } : {}), at: iso, key: `k-${NODE}-${text}`, delivery: { state: 'pending', at: iso, via: 'test' }, ...(answers ? { answers } : {}) } as never))
+      const gate = (ask: string, labels: string[], min: number) => at(min, (iso) => store.placeTaskAsk(NODE, { id: 'ask-gate-1', ask, options: labels.map((label, i) => ({ id: `o${i + 1}`, label })), since: iso, reported: iso } as never))
+      const answer = (m: string, text: string, min: number) => at(min, (iso) => store.setThreadAnswers(NODE, new Map([[m, { text, at: iso }]])))
+      const under = async () => Object.fromEntries((await drawn(id)).map((m) => [m.text, m.under]))
+      const one = await file(ONE, 60)
+      id = one.thread.id
+      await answer(one.message.id, 'The pears are pruned.', 50)
+      expect(await gate('Oak or ash for the gate?', ['Oak', 'Ash'], 45)).toBe(true)
+      await file('Oak', 40, { ask_id: 'ask-gate-1' })
+      expect(await under()).toMatchObject({ Oak: ONE })
+      await answer((await file(TWO, 35)).message.id, 'In August.', 30)
+      expect(await gate('Oak is sold out. Oak later, or elm now?', ['Oak', 'Elm'], 25)).toBe(true)
+      expect(await under(), 'asked again').toMatchObject({ Oak: ONE, [TWO]: TWO })
+      await file('Elm', 20, { ask_id: 'ask-gate-1' })
+      expect(await under(), 'answered again').toMatchObject({ Oak: ONE, [TWO]: TWO, Elm: TWO })
+      const reqOf = (text: string) => read(id).then((t) => { const m = t.messages.find((x) => x.text === text) as unknown as { req?: number; reactsTo?: { req: number } }; return m.req ?? m.reactsTo?.req })
+      expect(await reqOf('Oak')).toBe(await reqOf(ONE))
+      expect(await reqOf('Elm'), 'the server counts it there too').toBe(await reqOf(TWO))
+    })
+
+    it('a line in no box after his answer to a question of the task no message of his holds is no part of that answer', async () => {
+      const { id } = await garden('In August.')
+      await edit(id, (t) => ({ ...t, state: 'answered', reportAsk: { id: 'ask-plums-1', ask: 'Buy baskets for the plums?', at: ago(10) } }))
+      const [answer, next] = ['Get six of them, the wide ones', 'And who mows the lawn in May?']
+      await write(id, answer)
+      expect(answeredAsk(await last(id))).toBe('ask-plums-1')
+      await write(id, next)
+      const now = (await drawn(id)).slice(2)
+      expect(now).toMatchObject([{ text: answer, under: answer }, { text: next, under: next }])
+      expect(now[1]!.req).not.toBe(now[0]!.req)
+    })
+
+    it('his "ok, thanks" from the Reply of a decision he answered is in that Request, and reads nothing there', async () => {
+      const { id, one } = await pears()
+      await write(id, 'Start at the low branches, and mind the nest')
+      const box = await fromReply(id, one), before = await acts(id)
+      await write(id, 'ok, thanks', box.re, box.replies)
+      expect(await last(id)).toMatchObject({ reactsTo: { req: 1 } })
+      expect((await drawn(id)).at(-1)).toMatchObject({ text: 'ok, thanks', under: ONE })
+      expect(await acts(id)).toEqual(before)
     })
   })
 })

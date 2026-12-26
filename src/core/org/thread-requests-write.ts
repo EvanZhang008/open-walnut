@@ -690,7 +690,11 @@ function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<str
       let key: string | null = null;
       const askId = m.answers?.ask_id ?? (r.ask && 'askId' in r.ask ? r.ask.askId : undefined);
       if (r.ask && 'key' in r.ask) key = r.ask.key;
-      else if (askId) key = e.keys().find((k) => e.head(k)?.replies().some((x) => x.kind === 'ask' && x.askId === askId)) ?? null;
+      else if (askId) {
+        // Asked more than once under this id: the asking he had before him (placeOf), where the card draws his choice.
+        const asked = placeOf(e.msgs, { ...m, answers: { ask_id: askId } });
+        key = (asked && boxKey(e, asked)) || (e.keys().find((k) => e.head(k)?.replies().some((x) => x.kind === 'ask' && x.askId === askId)) ?? null);
+      }
       const place = m.re ?? placeOf(e.msgs, m);
       if (!key && place) key = boxKey(e, place);
       if (!key) key = r.how === 'reaction' ? newestReplied ?? newest : newest;

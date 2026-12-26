@@ -56,6 +56,12 @@ describe('the Requests of a thread', () => {
     expect(['m7', 'm8', 'm9', 'm10'].map((id) => h.get(id)?.id)).toEqual([undefined, undefined, undefined, 'm10'])
     expect(h.get('m1')).toMatchObject({ n: 1, times: 1, title: 'The heater' })
   })
+  it('his thanks typed in the box of a Request is in it, asked no second time; typed in no message of his it is in none', () => {
+    const thanks = (id: string, re?: string) => m(id, undefined, { reactsTo: { req: 58 }, ...(re ? { re } : {}) })
+    const h = requestHeads(thread([m('m1', 57, { asks: 'The heater' }), m('m2', 58, { asks: 'The pump' }), thanks('m3', 'm1'), thanks('m4', 'description'), thanks('m5')]))
+    expect(['m3', 'm4', 'm5'].map((id) => h.get(id)?.id)).toEqual(['m1', undefined, undefined])
+    expect(h.get('m1')).toMatchObject({ n: 1, times: 1 })
+  })
   it('says how often he asked', () => {
     expect(askedWord({ id: 'a', n: 1, times: 1 }, true)).toBeNull()
     expect(askedWord({ id: 'a', n: 1, times: 2 }, true)).toBe('Asked twice')
