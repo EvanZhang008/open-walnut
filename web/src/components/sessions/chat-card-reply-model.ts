@@ -320,6 +320,15 @@ function replySpanOf(t: OrgThread, row: ReplyRow): { from: number; to: number } 
 const typedOnCard = (m: OrgThreadMessage): boolean => m.via === 'follow-up' && !m.chose && !isLocalWords(m);
 
 /**
+ * Whether words he typed on a card of `t` stand on the one that is reply `reply`, written at `at` (ms): they name that reply, or,
+ * naming none, that card. Such a card never goes into a fold, whatever else he did with it (card-rows.ts olderFolded). Pure.
+ */
+export function hisWordsOn(t: OrgThread, reply: string, at: number, threads: readonly OrgThread[]): boolean {
+  const on = (m: OrgThreadMessage | undefined) => !!m && typedOnCard(m) && (m.replyTo ? m.replyTo.id === reply : ms(m.fromCard) === at);
+  return t.messages.some(on) || threads.some((x) => x.follows === t.id && x.id !== t.id && on(x.messages[0]));
+}
+
+/**
  * His messages shown under the card `cardKey` of `t` in reply row `row`, oldest first: those of `t`,
  * and the first message of each thread of `threads` (the chat's list) that follows `t`, his Reply
  * on the card once `t` was closed. `sends`: the send ids this page holds, each with the card it was

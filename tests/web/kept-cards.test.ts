@@ -98,6 +98,28 @@ describe('an older card of a thread, by what the server says of its reply', () =
     expect(outOfFold(one, one.stored)).toEqual(NEWS)
     expect(outOfFold(one, one.stored.map((r) => ({ ...r, acted: true })))).toEqual([NEWS[2]])
   })
+  // 2026-12-26: after a reload the card he had replied on was under "Sent 1 message", his words with it, whenever the threads were read before the rows were drawn.
+  describe('one that holds what he said stays: only his Acknowledge folds a card', () => {
+    const read = turns.stored.map((r) => ({ ...r, acted: true }))
+    const said = (m: object) => { const t = threadOf(read); return { ...t, messages: [...t.messages, { id: 'tm-00000000cf02', at: at(3_000), text: 'And the roses?', via: 'follow-up', by: 'human', ...m }] } }
+    const FIRST = [NEWS[0], NEWS[2]]
+    it.each([
+      ['his Reply, naming the reply', { replyTo: { thread: BULBS, id: 'rp-00000000cf00' } }, FIRST],
+      ['his Reply, naming the card', { fromCard: at(0) }, FIRST],
+      ['words he typed in the chat itself', { via: 'chat', replyTo: { thread: BULBS, id: 'rp-00000000cf00' } }, [NEWS[2]]],
+      ['a Reply on the newest', { replyTo: { thread: BULBS, id: 'rp-00000000cf02' } }, [NEWS[2]]],
+    ] as const)('%s', (_n, m, out) => { expect(opened(turns)([said(m)])).toEqual(out) })
+    it('his Reply that opened a thread after this one closed', () => {
+      const next = { id: 'th-00000000cf09', title: 'Roses', follows: BULBS, messages: [{ id: 'tm-00000000cf03', at: at(3_000), text: 'And the roses?', via: 'follow-up', replyTo: { thread: BULBS, id: 'rp-00000000cf00' } }] }
+      expect(opened(turns)([threadOf(read), next])).toEqual(FIRST)
+    })
+    it('his pick on a question', () => {
+      const t = threadOf([{ ...read[0]!, ask: true }, ...read.slice(1)]), m = t.messages[0]!
+      const by = (how: string) => ({ ...t, status5: { ...t.status5, messages: { ...t.status5.messages, 'rp-00000000cf00': 'acknowledged' } }, messages: [{ ...m, replies: m.replies.map((r, i) => (i ? r : { ...r, acted: { at: at(9_000), how } })) }] })
+      expect(opened(turns)([by('choice')])).toEqual(FIRST)
+      expect(opened(turns)([by('ack')])).toEqual([NEWS[2]])
+    })
+  })
   it('a question that still waits on him stays', () => {
     expect(outOfFold(served([[0, NEWS[0]!]], [[600, NEWS[1]!]]), [{ ...turns.stored[0]!, ask: true }, { ...turns.stored[1]!, note: true, acted: true }])).toEqual(NEWS.slice(0, 2))
   })

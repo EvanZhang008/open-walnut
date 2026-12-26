@@ -210,6 +210,27 @@ for (const [width, height] of [[1568, 900], [390, 844]] as const) test(`${width}
   await page.screenshot({ path: info.outputPath(`${width}-11-older-reload.png`) })
   await last.scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath(`${width}-12-newest-reload.png`) })
+
+  // Opened again, its threads read once he stands at the chat's end and that card is out of his sight: what they say he is through
+  // with folds then (chat-card-late-threads.spec.ts). His Reply read that card, and it went in with his words, or not, by whether he
+  // saw it at the moment the threads came (2026-12-26: now and then after a reload, under "Sent 1 message").
+  let come: () => void = () => {}
+  const atEnd = new Promise<void>((done) => { come = done })
+  const reads = /\/api\/v1\/tasks\/[^/]+\/threads\?/
+  await page.route(reads, async (r) => { await atEnd; await r.continue().catch(() => {}) })
+  await page.reload()
+  await expect(first, 'drawn before its thread is read').toBeAttached({ timeout: 60_000 })
+  const hist = c.panel.locator('.session-history')
+  await expect.poll(async () => { await hist.hover(); await page.mouse.wheel(0, 10_000); return hist.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop) }, { timeout: 20_000 }).toBeLessThanOrEqual(2)
+  await expect(first, 'out of his sight').not.toBeInViewport()
+  const read = page.waitForResponse((r) => reads.test(r.url()))
+  come()
+  await (await read).finished()
+  await expect(cards[1]!, 'its threads are read').toContainText('Needs you', { timeout: 20_000 })
+  await expect(first, 'his words are on it still').toContainText('Replied', { timeout: 20_000 })
+  expect(await asWritten('its threads read last'), 'each card as tall as before').toEqual(before)
+  await first.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath(`${width}-13-older-threads-late.png`) })
 })
 
 const QUESTION = 'Which day do we plant the bulbs?', LINE = 'Pick a planting day'

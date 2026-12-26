@@ -4,6 +4,8 @@
  * thread that lives in another task, words no reply of it keeps. Known to be over with no word of the reply itself (2026-12-26
  * review: cards he was through with came out for good): a thread no task holds any more (a closed one goes after a week), and
  * a thread served with no statuses (the experiment off, an older server), whose older cards fold as they always did.
+ * A card that holds what he said, his Reply or his pick, stays: only his Acknowledge folds a card (2026-12-26: his Reply on the
+ * oldest of three reads it, and a chat opened again had put that card, his words on it, under "Sent 1 message").
  *
  * Nothing folds under his eyes. The page is drawn before the threads are read, never held for them, so what they then say he is
  * through with folds only out of his sight, the line he reads staying where it is (reader-anchor.ts); what he sees, and one he
@@ -13,6 +15,7 @@ import { useMemo, useRef, useSyncExternalStore, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import type { ServedStatus5 } from '@/components/org/conversation-status';
 import type { SessionHistoryMessage } from '@/types/session';
+import { hisWordsOn } from './chat-card-reply-model';
 import { partKept } from './chat-card-stored-reply';
 import { rowThreadsOf } from './chat-thread-card-model';
 import { threadNow } from './hidden-card-lines-model';
@@ -46,7 +49,7 @@ export function olderFolded(older: Cards['older'], messages: readonly SessionHis
     // The same words again are a copy where the thread keeps one reply for both, or the later one's alone: two turns' are two replies.
     const copy = kept ? c.again.some((y) => partKept(t, y.words, y.span)?.id === kept.id) : c.oneTurn;
     if (copy) copies.push(c.key);
-    else if (kept?.handled || (t && !t.status5)) handled.push(c.key);
+    else if ((kept?.handled && !kept.chose && !hisWordsOn(t!, kept.id, c.span.from, threads as readonly OrgThread[])) || (t && !t.status5)) handled.push(c.key);
     else if (at?.away) away.push({ row: c.key, id: at.id });
   }
   return { read: !!threads, copies, handled, away };

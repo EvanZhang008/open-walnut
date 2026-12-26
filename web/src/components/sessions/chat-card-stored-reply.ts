@@ -130,8 +130,8 @@ export function cardReplyOf(t: OrgThread, words: string, row: PartRow): CardRepl
   return { at: x.ms, done, above, named: { key: x.key, ref: { id: x.r.id!, at: x.r.at } }, acks: done ? [] : [x, ...copies].filter((y) => statusOf(t, y.r) !== 'acknowledged').map((y) => y.key) };
 }
 
-/** The reply that is the part `words`, or holds it, written from `from` to its turn's end `to` (ms), and whether the server says he is through with it. Undefined: the thread keeps none. Pure. */
-export function partKept(t: OrgThread, words: string, { from, to }: { from: number; to: number }): { id: string; handled: boolean } | undefined {
+/** The reply that is the part `words`, or holds it, written from `from` to its turn's end `to` (ms), and whether the server says he is through with it (`chose`: by a pick, which the card shows). Undefined: the thread keeps none. Pure. */
+export function partKept(t: OrgThread, words: string, { from, to }: { from: number; to: number }): { id: string; handled: boolean; chose: boolean } | undefined {
   const x = replyHolding(t, words, (ms) => (ms >= from - SAME_END_MS && ms <= to + SAME_END_MS ? Math.abs(ms - from) : null), true);
-  return x && { id: x.r.id!, handled: (t as OrgThread & ServedStatus5).status5?.messages?.[x.r.id!] === 'acknowledged' };
+  return x && { id: x.r.id!, handled: (t as OrgThread & ServedStatus5).status5?.messages?.[x.r.id!] === 'acknowledged', chose: x.r.kind === 'ask' && x.r.acted?.how === 'choice' };
 }
