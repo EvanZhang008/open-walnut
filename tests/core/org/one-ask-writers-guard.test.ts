@@ -32,6 +32,7 @@ const WRITERS: Record<string, { lines: number; how: string }> = {
   'core/org/ask-thread-open.ts': { lines: 1, how: 'the words of that new card' },
   'core/org/thread-merge-way.ts': { lines: 2, how: 'mergeThread: the decision a merged card brings' },
   'core/org/thread-message-numbers.ts': { lines: 1, how: 'only read: the task\'s question standing on a kept card by its place, while a merge files the other\'s first post' },
+  'core/org/node-view-compute.ts': { lines: 2, how: 'reads a card as asking, to tell a pointer from a question of its own (pointersOf); writes nothing' },
   'core/org/one-decision-answered.ts': { lines: 1, how: 'the task\'s question moved to the card that keeps it, inside a write of the store' },
   'core/org/held-thread-model.ts': { lines: 1, how: 'the item itself, back on its card (writeHeldThread)' },
   'core/org/letter-thread-model.ts': { lines: 1, how: 'the letter\'s own card (writeHeldThread)' },

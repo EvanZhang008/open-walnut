@@ -32,7 +32,7 @@ export const standsAlone = (r: ThreadReply, t: Pick<AskingThread, 'state' | 'ask
 /** The decisions a write of the agent left open on `t`, which wait on him whatever its state says; one in words, that he acknowledged, waits no more. Pure. */
 export function keptDecisions(t: AskingThread): ThreadReply[] {
   if (t.closed || isPointerThread(t as never)) return [];
-  return headsOf(t).flatMap((h) => validReplies(h.replies).filter((r) => standsAlone(r, t) && !(r.acted && !r.options?.length && !r.choices?.length)));
+  return headsOf(t).flatMap((h) => validReplies(h.replies).filter((r) => standsAlone(r, t)));
 }
 
 /** The decisions left open on `t` when it was closed, which its close ended: opened again, none of them waits by itself (undecided-write.ts). Pure. */
@@ -58,8 +58,8 @@ export function undecidedOn(before: AskingThread, replies: readonly ThreadReply[
 /** The write says the question is void, on a card that stays open: a new `outdated` line, on one that leaves him. */
 export const saysVoid = (before: AskingThread, t: AskingThread): boolean => t.state !== 'needs' && !!t.outdated && t.outdated.at !== before.outdated?.at;
 
-/** `r` kept open by a write that would have ended it: standing by its own mark from now on. */
-export const leftOpen = (r: ThreadReply, at: string): ThreadReply => (r.undecided && r.keptOpen ? r : { ...r, undecided: true, keptOpen: r.keptOpen ?? at });
+/** `r` kept open by a write that would have ended it: standing by its own mark from now on. `alike`: its id was given by likeness of words. */
+export const leftOpen = (r: ThreadReply, at: string, alike = false): ThreadReply => (r.undecided && r.keptOpen ? r : { ...r, undecided: true, keptOpen: r.keptOpen ?? at, ...(alike ? { askIdAlike: true as const } : {}) });
 
 /** His message `m`, new on `t`, answers a question left open there: words on the thread while it is the only one, or in its own box. Pure. */
 export function endsUndecided(t: AskingThread, m: { re?: string; reReplies?: readonly string[]; inBox?: unknown }): boolean {

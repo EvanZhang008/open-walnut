@@ -121,6 +121,10 @@ export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' 
   'thread-return.ts#endedReportAsk': { how: 'certain', why: 'he wrote back on a card that showed its task\'s own question: the card keeps that question\'s id, the one it showed him, so it is known which decision his words ended' },
 };
 
+/** The question a card's message asks is the decision `id`, for certain: never by an id its card had by likeness of words (ThreadReply.askIdAlike). Pure. */
+export const replyAsksDecision = (r: { askId?: string; askIdAlike?: true }, id: string | null | undefined): boolean =>
+  !!id && !!r.askId && !r.askIdAlike && r.askId.toLowerCase() === id.toLowerCase();
+
 /**
  * Every place in src/ and web/src that reads a raw `askId` (`.askId`, `['askId']`, a destructuring), and why it may: none of them
  * makes a card one decision with another place; that is holdsDecisionId's alone (it reads the id
@@ -146,6 +150,14 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-requests-replies.ts#holdsAsk': { how: 'own', why: 'the card\'s own ask is among its replies' },
   'src/core/org/thread-requests-replies.ts#askOf': { how: 'own', why: 'the reply event names the ask its card shows' },
   'src/core/org/thread-requests-replies.ts#fileOne': { how: 'other', why: 'a reply record against an event of the same card' },
+  'src/core/org/one-decision-answered.ts#withQuestionsAnswered': { how: 'own', why: 'which message asks the card\'s own question; another card\'s is compared by its key, never one given by words' },
+  'src/core/org/undecided-write.ts#keepMoved': { how: 'own', why: 'the card a message left asks the very question that message holds' },
+  'src/core/org/undecided-write.ts#alike': { how: 'own', why: 'whether the card\'s own id was given by likeness of words, so its question is no other card\'s' },
+  'src/core/org/undecided-write.ts#decisionOf': { how: 'carries', why: 'the key of a question whose id is certain (alike), compared as a merge compares it' },
+  'src/core/org/undecided-write.ts#repliesOn': { how: 'other', why: 'only picks which messages are read; decisionOf says which are one decision' },
+  'src/core/org/undecided-write.ts#endOn': { how: 'own', why: 'the message that ends is the one the card itself asks by' },
+  'src/core/org/undecided-write.ts#endDecided': { how: 'other', why: 'the ids of the questions that wait, to read no other messages; decisionOf says which are one decision' },
+  'src/core/org/node-view-compute.ts#pointersOf': { how: 'own', why: 'the owner a card names is of the question the card itself asks' },
   'src/core/org/undecided.ts#ofItem': { how: 'own', why: 'which reply of the card is the question of the item the card holds (its report, letter or Board choice)' },
   'src/core/org/undecided-write.ts#keepUndecided': { how: 'own', why: 'whether the question left open on the card is the one the card asks now' },
   'src/core/org/thread-requests-write.ts#decisionEnded': { how: 'own', why: 'which reply of the card its own decision is: his choice on that one ended it' },

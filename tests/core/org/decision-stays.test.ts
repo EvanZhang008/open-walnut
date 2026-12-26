@@ -17,9 +17,10 @@ import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-swit
 import { ENDED_ASK_WORDS, prepareThreadCapture, threadHintText } from '../../../src/core/org/thread-capture.js'
 import { requestsOf, validReplies } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
+import { asksDecision } from '../../../src/core/org/undecided.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
-import { fileThreadMessage, mergeThread, openNodeThread, patchThread, readThreads, writeOwnThreads } from '../../../src/core/org/threads-store.js'
+import { fileThreadMessage, mergeThread, openNodeThread, patchThread, readThreads, splitThread, writeOwnThreads } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
@@ -164,6 +165,112 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await node({ state: 'answered', done: true, reply: 'The path is swept.' }, b)
     await write('and the path?', {}, b)
     expect((await waits(b)).decide).toBe(2)
+  })
+
+  /** Two cards of the node that ask him one decision by its id, as two doors of one task stored them. */
+  const TWICE = 'ask-abc123'
+  const asking = (id: string, n: number, over: Raw = {}): Raw => {
+    const t = card(id, n, n === 1 ? 'Raised bed' : 'Compost bin'), options = PICKS.map((label) => ({ label }))
+    t.messages[0].replies.push({ name: 'A2', id: rp(n + 20), at: ago(60), filedAt: ago(60), kind: 'ask', text: Q, ask: Q, options: PICKS, askId: TWICE, from: 'ask', placed: true })
+    return { ...t, state: 'needs', ask: Q, reply: Q, replyAt: ago(60), reply_by: BY, options, askId: TWICE, needsAt: ago(60), ...over }
+  }
+  const pickOn = async (id: string) => {
+    const [q] = await asks(id), box = heads(await thread(id)).find((m) => validReplies(m.replies).some((r) => r.name === q.name))!
+    await write('Oak', { re: box.id, reReplies: [q.name], answers: { ask_id: q.askId } }, id)
+  }
+
+  describe('one decision on two cards', () => {
+    it.each<[string, boolean, boolean]>([
+      ['both as asked', false, false], ['his answer on the one as asked, the other left open', false, true],
+      ['his answer on the one left open, the other as asked', true, false], ['both left open', true, true],
+    ])('his pick on one ends it on both: %s', async (_how, here, there) => {
+      await put([asking(ID, 1), asking(TWO, 2)])
+      if (here) await node({ state: 'answered', done: true, reply: 'The soil came today.' }, ID)
+      if (there) await node({ state: 'answered', done: true, reply: 'The bin is painted.' }, TWO)
+      await pickOn(ID)
+      for (const id of [ID, TWO]) {
+        expect(await waits(id), id).toMatchObject({ decide: 0, requests: 0 })
+        expect((await asks(id))[0].acted, id).toMatchObject({ how: 'choice', pick: { label: 'Oak' } })
+        expect((await thread(id)).state, id).not.toBe('needs')
+      }
+      for (const id of [ID, TWO]) await node({ state: 'answered', done: true, reply: 'The path is swept.' }, id)
+      for (const id of [ID, TWO]) expect((await waits(id)).decide, `${id}, after a plain line`).toBe(0)
+    })
+
+    it('his own words on one end it on both, and asked again after that it waits again', async () => {
+      await put([asking(ID, 1), asking(TWO, 2)])
+      await node({ state: 'answered', done: true, reply: 'The bin is painted.' }, TWO)
+      await write('What does larch cost?', {}, ID)
+      expect((await waits(TWO)).decide).toBe(0)
+      await node({ state: 'answered', reply: 'Larch costs half of oak.' }, ID)
+      await ask(Q, TWO)
+      expect(await waits(TWO)).toMatchObject(WAITS)
+      await node({ state: 'answered', done: true, reply: 'The path is swept.' }, TWO)
+      expect(await waits(TWO)).toMatchObject(WAITS)
+    })
+
+    it('an answer of another task, or the agent calling one void, ends the other card\'s in no way', async () => {
+      await put([asking(ID, 1), asking(TWO, 2)])
+      await node({ close: 'dropped', close_why: 'It is asked on the other card.' }, ID)
+      expect(await waits(TWO)).toMatchObject(WAITS)
+      await node({ state: 'answered', done: true, reply: 'The bin is painted.' }, TWO)
+      expect(await waits(TWO)).toMatchObject(WAITS)
+    })
+
+    it('an id given only by likeness of words is no shared id: the other question stays', async () => {
+      await put([asking(ID, 1), asking(TWO, 2, { askIdByWords: TWICE })])
+      await node({ state: 'answered', done: true, reply: 'The bin is painted.' }, TWO)
+      await ask('Paint it green?', TWO, ['Yes, green', 'No']); await write('Yes, green', {}, TWO)
+      await pickOn(ID)
+      const [q] = (await asks(TWO)).filter((r) => r.askId === TWICE)
+      expect(q.acted?.pick).toBeUndefined()
+    })
+
+    it('merged, they ask him once', async () => {
+      await put([asking(ID, 1), asking(TWO, 2)])
+      for (const id of [ID, TWO]) await node({ state: 'answered', done: true, reply: 'The soil came today.' }, id)
+      await mergeThread(N, TWO, ID, 'human')
+      expect(await waits(ID)).toEqual(WAITS)
+    })
+  })
+
+  it.each([['as asked', false], ['left open by a plain reply', true]] as const)('a split of the message that holds the question asks him on one card alone: %s', async (_how, left) => {
+    const t = card(ID, 1, 'Raised bed')
+    await put([t])
+    await write('And what wood?'); await ask(); if (left) await node({ state: 'answered', done: true, reply: 'The soil came today.' })
+    const box = heads(await thread()).find((m) => validReplies(m.replies).some((r) => r.kind === 'ask'))!
+    const { thread: out } = await splitThread(N, ID, box.id, BY)
+    const both = async () => [await waits(ID), await waits(out.id)]
+    expect((await both()).map((w) => w.decide).sort()).toEqual([0, 1])
+    const holder = (await waits(ID)).decide ? ID : out.id
+    for (const id of [ID, out.id]) await node({ state: 'answered', done: true, reply: 'The path is swept.' }, id)
+    expect((await both()).map((w) => w.decide).sort()).toEqual([0, 1])
+    await pickOn(holder)
+    expect((await both()).map((w) => w.decide)).toEqual([0, 0])
+  })
+
+  it.each([['as asked', false], ['left open by a plain reply', true]] as const)('chat words of his that opened a card, merged into the one that asks, answer it as words filed there do: %s', async (_how, left) => {
+    await ask(); if (left) await node({ state: 'answered', done: true, reply: 'The soil came today.' })
+    const chat = (text: string) => fileThreadMessage(N, { text, at: new Date().toISOString(), via: 'chat', sid: SID } as never)
+    const fresh = (await chat('Oak, it lasts longer')).thread.id
+    await mergeThread(N, fresh, ID, BY, { sameDecision: true } as never)
+    expect(await waits()).toMatchObject({ decide: 0, requests: 0 })
+    expect((await thread()).state).not.toBe('needs')
+    // His own merge of a card says nothing of the question.
+    await node({ state: 'answered', reply: 'Oak it is, for the raised bed.' }); await ask('Paint it green?', ID, ['Yes, green', 'No'])
+    const later = (await chat('The gate squeaks')).thread.id
+    await mergeThread(N, later, ID, 'human', { sameDecision: true } as never)
+    expect((await waits()).decide).toBe(1)
+  })
+
+  it('a question in words that he acknowledged waits no more, by every reader', async () => {
+    const t = asking(ID, 1, { options: undefined }); delete t.options; delete t.messages[0].replies[1].options
+    await put([t])
+    await node({ state: 'answered', done: true, reply: 'The soil came today.' })
+    expect([asksDecision(await thread() as never), (await waits()).requests]).toEqual([true, 1])
+    await patchThread(N, ID, { ack_replies: [{ req: 1, name: 'A2' }] } as never, 'human')
+    expect((await asks())[0].acted).toMatchObject({ how: 'ack' })
+    expect([asksDecision(await thread() as never), await waits()]).toEqual([false, { head: 'read', decide: 0, requests: 0 }])
   })
 
   it('he closes the card: that ends it', async () => {

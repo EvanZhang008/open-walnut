@@ -18,7 +18,13 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { readStatusFacts, settleUserStatusSync, stopUserStatusSync } from '../../src/core/user-status-sync.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
-import { readThreads } from '../../src/core/org/threads-store.js'
+import { openNodeThread, patchThread, readThreads } from '../../src/core/org/threads-store.js'
+import { asksDecision } from '../../src/core/org/undecided.js'
+import { askKey } from '../../src/core/same-ask.js'
+import { refreshPromptInputs } from '../../src/core/sessions/prompt-inputs.js'
+import { setAnswerBeforeAsk } from '../../src/core/org/answer-before-ask-switch.js'
+import { updateConfig } from '../../src/core/config-manager.js'
+import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 const PROJECT = 'Juniper'
@@ -193,5 +199,51 @@ describe('a thread whose decision a task asks him', () => {
     expect((await patch('th-b00002', { ask: 'Roll back the Talos node image' })).status).toBe(200)
     expect((await readThreads(lead)).threads.find((t) => t.id === 'th-b00002')!.askOwner).toBeUndefined()
     expect((await list()).threads.find((t) => t.id === 'th-b00002')).toMatchObject({ state: 'needs', shown: true })
+  })
+})
+
+/**
+ * 2026-12-26: a card that only points at a task's question asks nothing of its own (undecided-write.ts endDecided). A plain
+ * line of the lead before he answered made a second live copy of it, and one after it asked him the old question again.
+ */
+describe('a plain line of the lead on a card that only points at a task\'s question', () => {
+  const by = () => `task:${lead}` as const
+  const waits = async (id: string): Promise<boolean> => asksDecision((await readThreads(lead)).threads.find((x) => x.id === id) as never)
+  const line = (id: string, body: Record<string, unknown>) => patchThread(lead, id, body as never, by(), undefined, { author: true })
+  const open = (title: string, ask: string, options: string[]) => openNodeThread(lead, {
+    title, text: `${title}, for you`, reply: ask, ask, from: 'node', state: 'needs', tasks: [owner], options: options.map((label) => ({ label })),
+    user_kind: 'user_own', user_kind_why: 'Only he signs off.', same_ask_reason: 'It is the same review.',
+  } as never, by(), undefined, { author: true, sameSubject: true } as never)
+
+  beforeAll(async () => {
+    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never)
+    await refreshPromptInputs()
+    setAnswerBeforeAsk(true)
+  })
+
+  it.each([['its words', false], ['the owner the lead named', true]] as const)('leaves no question there, before he answers and after: known by %s', async (_how, named) => {
+    for (const answered of [false, true]) {
+      await asks(owner, ASK, 'ask-cccccc')
+      const { id } = await open(`Talos ${named} ${answered}`, named ? 'Can you look at the Talos thing before Friday?' : ASK, ['Approve', 'Not yet'])
+      if (named) expect((await patch(id, { ask_owner: owner })).status).toBe(200)
+      expect((await list()).threads.find((t) => t.id === id)).toMatchObject({ state: 'pending', askedIn: { task: owner } })
+      const at = new Date().toISOString()
+      if (answered) await updateTaskRaw(owner, {
+        phase: 'IN_PROGRESS', user_status: { state: 'working' }, status_report: { state: 'working', now: 'Building', at, last_ask: { id: 'ask-cccccc', ask: ASK, at } },
+        ask_answered: { key: askKey(ASK), ask: ASK, ask_id: 'ask-cccccc', text: 'Approve', at: new Date(Date.now() + 5).toISOString(), by: 'human', byTitle: 'you' },
+      } as never, { source: 'test' })
+      await line(id, { state: 'answered', done: true, reply: 'The review doc has a new page.' })
+      expect(await waits(id), answered ? 'after his answer' : 'while the task asks').toBe(false)
+      expect((await list()).threads.find((t) => t.id === id)!.state).toBe('answered')
+      await line(id, { state: 'working', reply: 'The next page is on its way.' })
+      expect(await waits(id)).toBe(false)
+    }
+  })
+
+  it('keeps a decision of its own, beside a task that asks another', async () => {
+    await asks(owner, ASK, 'ask-dddddd')
+    const { id } = await open('Pots', 'Clay or tin pots for the shelf?', ['Clay', 'Tin'])
+    await line(id, { state: 'answered', done: true, reply: 'The shelf is up.' })
+    expect(await waits(id)).toBe(true)
   })
 })

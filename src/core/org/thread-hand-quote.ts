@@ -28,6 +28,7 @@ import { hisOwnMessage, isInterim } from './thread-answer-facts.js';
 import { awaitingMessages } from './thread-handoff.js';
 import type { HandQuoteMark, OrgThread, ThreadMessage } from './threads-model.js';
 import { QUOTE_MIN_WIDTH, quoteTokens, type QuoteToken } from './thread-quote-tokens.js';
+import { asksDecision } from './undecided.js';
 
 const flag = experimentCache('threads_hand_quoted');
 /**
@@ -133,7 +134,7 @@ export type QuoteSettle = { move: true; task: string } | { move: false; stay: Qu
 export function quoteSettleDecision(t: OrgThread | undefined, marks: readonly HandQuoteMark[]): QuoteSettle {
   const stay = (why: QuoteStay): QuoteSettle => ({ move: false, stay: why });
   if (!t || t.closed || t.movedTo) return stay('gone');
-  if (t.state === 'needs') return stay('asks');
+  if (asksDecision(t)) return stay('asks');
   if (t.state === 'answered' || t.doneAt) return stay('answered');
   const quoted = new Set(marks.flatMap((m) => m.messages));
   // An answer the answered check judged (`judged`, kept on old data; removed 2026-12-19): it read the sender's plain words as his answer. The chat's

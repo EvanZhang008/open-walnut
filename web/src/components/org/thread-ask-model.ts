@@ -9,12 +9,13 @@
 import type { AskThread, HeldAskThread } from '@open-walnut/user-status';
 import { orderedForHim, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
+import { asksDecision } from '../../../../src/core/org/undecided';
 
 export { titleSaysQuestion } from '../../../../src/core/org/title-said';
 
 /** The task's own open threads that wait on him now (not snoozed), in his Threads' order. */
 export function waitingThreads(list: readonly OrgThread[] | null, now: number): OrgThread[] {
-  return orderedForHim((list ?? []).filter((t) => !t.closed && !t.owner && t.state === 'needs' && !snoozedNow(t, now)));
+  return orderedForHim((list ?? []).filter((t) => !t.owner && asksDecision(t) && !snoozedNow(t, now)));
 }
 
 /** The thread the card shows, or undefined for the one line. */

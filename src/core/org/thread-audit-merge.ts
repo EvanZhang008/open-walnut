@@ -11,6 +11,7 @@ import { asStored, mergeLoss } from './thread-merge-keeps.js';
 import { isOpen, notItsWords } from './thread-audit-rules.js';
 import type { DupReason } from './thread-dup-words.js';
 import { waitsForAnswer } from './thread-answer-facts.js';
+import { asksDecision } from './undecided.js';
 
 /**
  * Why one card may not be merged by Walnut now, or null. Pure but for the each-question switch.
@@ -21,7 +22,7 @@ import { waitsForAnswer } from './thread-answer-facts.js';
 export function cardRefusal(t: OrgThread, now: number): DupReason | null {
   if (!isOpen(t)) return 'not_open';
   if (t.splitOut) return 'split_out';
-  if (t.state === 'needs') return 'needs';
+  if (asksDecision(t)) return 'needs';
   if (snoozedNow(t, now)) return 'snoozed';
   if (notItsWords(t)) return 'not_its_words';
   return null;
@@ -59,7 +60,7 @@ export function sightRefusal(from: OrgThread, into: OrgThread, now: number): Dup
  */
 export function losesNothing(from: OrgThread, into: OrgThread, now: number, across: boolean): boolean {
   if (across) return false;
-  if (from.state === 'needs' || from.options?.length || notItsWords(from) || from.messages.some((m) => waitsForAnswer(from, m))) return false;
+  if (asksDecision(from) || from.options?.length || notItsWords(from) || from.messages.some((m) => waitsForAnswer(from, m))) return false;
   const before = { version: 1, taskId: '', threads: [from, into] } as unknown as ThreadsFile;
   try {
     const kept = asStored(before, mergeThreads(before, from.id, into.id, 'agent', new Date(now).toISOString(), { carry: true }).file, now).threads.find((t) => t.id === into.id);

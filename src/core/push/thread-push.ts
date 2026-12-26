@@ -26,6 +26,7 @@ import { DECISION_QUIET_MS } from '../human-inbox/away-thread.js'
 import type { LetterRecord } from '../human-inbox/types.js'
 import type { OrgThread } from '../org/threads-model.js'
 import { splitEarlier } from '../org/thread-reply-view.js'
+import { asksDecision } from '../org/undecided.js'
 import type { AwayState } from '../org/user-away.js'
 import type { PushTokenEntry, Task } from '../types.js'
 import { deliverPush } from './deliver.js'
@@ -67,7 +68,7 @@ export type ThreadBuzzPlan = { buzz: true } | { buzz: false; reason: string }
 export function planThreadBuzz(input: {
   threadId: string
   away: AwayState | null
-  threads: readonly Pick<OrgThread, 'id' | 'needsBuzzedAt' | 'state' | 'closed'>[]
+  threads: readonly (Pick<OrgThread, 'id'> & Buzzed)[]
   letters: readonly Pick<LetterRecord, 'createdAt' | 'read' | 'archived'>[]
   now: number
 }): ThreadBuzzPlan {
@@ -85,16 +86,19 @@ export function planThreadBuzz(input: {
   return { buzz: true }
 }
 
-/** A thread whose buzz still stands: it buzzed and still waits on him (like a letter he has not read). */
-function stillBuzzing(t: Pick<OrgThread, 'needsBuzzedAt' | 'state' | 'closed'>): boolean {
-  return !!t.needsBuzzedAt && t.state === 'needs' && !t.closed
+/** What a buzz is judged by: when it buzzed, and whether he still owes the thread a decision. */
+type Buzzed = Pick<OrgThread, 'needsBuzzedAt' | 'state' | 'closed'> & Partial<Pick<OrgThread, 'askId' | 'messages' | 'opener'>>
+
+/** A thread whose buzz still stands: it buzzed and its decision still waits on him (like a letter he has not read), left open by a plain reply too (org/undecided.ts). */
+function stillBuzzing(t: Buzzed): boolean {
+  return !!t.needsBuzzedAt && asksDecision({ ...t, messages: t.messages ?? [] })
 }
 
 /**
  * The latest buzz after `since` (epoch ms) of the node's threads that still wait on him, or null:
  * away-thread.ts counts it as the absence's buzz, inside the same DECISION_QUIET_MS clock.
  */
-export function lastThreadBuzz(threads: readonly Pick<OrgThread, 'needsBuzzedAt' | 'state' | 'closed'>[], since: number | null): number | null {
+export function lastThreadBuzz(threads: readonly Buzzed[], since: number | null): number | null {
   let last: number | null = null
   for (const t of threads) {
     const at = stillBuzzing(t) ? Date.parse(t.needsBuzzedAt!) : NaN

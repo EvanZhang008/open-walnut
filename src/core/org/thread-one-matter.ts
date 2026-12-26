@@ -30,6 +30,7 @@ import { EARLIER_MAX } from './thread-answer-max.js';
 
 // The switch's cache is its own module (one-matter-switch.ts), so another switch can read it with no rule module.
 import { oneMatterNow } from './one-matter-switch.js';
+import { keptDecisions } from './undecided.js';
 export { setOneMatter, oneMatterNow, oneMatterOn } from './one-matter-switch.js';
 
 /** threads_card_check: a card a node opens is read against its matter's open cards first (thread-one-matter-check.ts), and a new decision about a card's matter is asked on it. Its own switch. */
@@ -41,11 +42,14 @@ export const cardCheckOn = cardCheck.on;
  * A letter or Board choice that ended (done) or was set aside (off) does not count
  * (held-thread-model.ts liveHeld): its decision is over, so a merge may go on. Pure.
  */
-export function waitsOnHisDecision(t: Pick<OrgThread, 'state' | 'options' | 'letter' | 'choice'>): boolean {
+export function waitsOnHisDecision(t: Asking): boolean {
   return askedOnCard(t) || heldElsewhere(t);
 }
-/** The node asked him on the card itself: needs, or its choices. */
-const askedOnCard = (t: Pick<OrgThread, 'state' | 'options'>): boolean => t.state === 'needs' || !!t.options?.length;
+/** The parts of a card this rule reads; its messages hold a question left open by a plain reply (undecided.ts). */
+type Asking = Pick<OrgThread, 'state' | 'options' | 'letter' | 'choice'> & Partial<Pick<OrgThread, 'messages' | 'opener' | 'closed' | 'askId'>>;
+const leftOn = (t: Asking) => keptDecisions({ ...t, messages: t.messages ?? [] } as never);
+/** The node asked him on the card itself: needs, its choices, or a question left open there. */
+const askedOnCard = (t: Asking): boolean => t.state === 'needs' || !!t.options?.length || leftOn(t).length > 0;
 /** A decision letter or Board choice about it still held. */
 const heldElsewhere = (t: Pick<OrgThread, 'letter' | 'choice'>): boolean => liveHeld(t, 'letter') || liveHeld(t, 'choice');
 
@@ -56,10 +60,11 @@ const heldElsewhere = (t: Pick<OrgThread, 'letter' | 'choice'>): boolean => live
  * pick a day on the right thread, and the turn end then left his message as chat). A letter or Board
  * choice still held counts as ever. Pure but for the switches.
  */
-export function waitsOnHisDecisionFor(into: Pick<OrgThread, 'state' | 'options' | 'letter' | 'choice' | 'needsAt'>, from: Pick<OrgThread, 'messages'>): boolean {
+export function waitsOnHisDecisionFor(into: Asking & Pick<OrgThread, 'needsAt'>, from: Pick<OrgThread, 'messages'>): boolean {
   if (heldElsewhere(into)) return true;
   if (!askedOnCard(into)) return false;
-  return !into.needsAt || !from.messages.length || !from.messages.every((m) => m.at < into.needsAt!);
+  const before = (asked: string | undefined) => !!asked && from.messages.length > 0 && from.messages.every((m) => m.at < asked);
+  return leftOn(into).some((r) => !before(r.at)) || ((into.state === 'needs' || !!into.options?.length) && !before(into.needsAt));
 }
 
 /**
@@ -70,7 +75,7 @@ export function waitsOnHisDecisionFor(into: Pick<OrgThread, 'state' | 'options' 
  * threads_layers on the words offer the branch first: a thread waiting on his decision may be a
  * parent (thread-under.ts), the decision staying on its card. Pure but for the switches.
  */
-export function joinRefusal(from: Pick<OrgThread, 'id' | 'messages' | 'chatOnly'>, into: Pick<OrgThread, 'id' | 'state' | 'options' | 'letter' | 'choice' | 'needsAt'>, by: ThreadWriter, heAsked: boolean): string | null {
+export function joinRefusal(from: Pick<OrgThread, 'id' | 'messages' | 'chatOnly'>, into: Asking & Pick<OrgThread, 'id' | 'needsAt'>, by: ThreadWriter, heAsked: boolean): string | null {
   // Any word of his in it counts, whoever opened the moving thread (review 2026-11-30: a node's own thread holding his replies).
   // Only his chat-only words (the turn end's placement) are judged by when the decision was asked; a card of his joins as before.
   const waits = from.chatOnly ? waitsOnHisDecisionFor(into, from) : waitsOnHisDecision(into);

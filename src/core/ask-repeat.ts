@@ -107,6 +107,7 @@ import { isInboxProject } from './inbox-project.js';
 import { experimentCache } from './experimental-cache.js';
 import { OPEN_ASK_MAX_MS, askedFirst, openKey, openOn, openStatusAsks, openWordsCount } from './ask-open.js';
 import { treeAround } from './task-tree-index.js';
+import { asksDecision } from './org/undecided.js';
 
 const flag = experimentCache('asks_once_across_org');
 /** The experiment, read from the config now. */
@@ -183,7 +184,7 @@ export function answersOn(node: string, threads: readonly OrgThread[]): HisAnswe
   for (const t of threads) {
     if (t.letter || t.choice || t.askOwner || t.movedTo || t.mergedInto) continue;
     // A card waiting on him now holds a decision he has not answered yet, or one asked anew.
-    if (t.state === 'needs') continue;
+    if (asksDecision(t)) continue;
     for (let i = t.messages.length - 1; i >= 0; i--) {
       const m = t.messages[i]!;
       const id = decisionNamedIn(m);

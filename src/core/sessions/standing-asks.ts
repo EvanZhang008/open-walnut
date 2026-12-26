@@ -61,8 +61,9 @@ import type { Task } from '../types.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { filedInstead, pointsAtCard } from '../org/card-pointer.js';
 import { decisionNamedIn, decisionReply, personsReply } from '../org/thread-answer-facts.js';
-import { holdsDecisionId, shownAskId } from '../org/ask-id-words.js';
+import { holdsDecisionId, replyAsksDecision, shownAskId } from '../org/ask-id-words.js';
 import { askTakenOf } from '../org/ask-taken-report.js';
+import { keptDecisions } from '../org/undecided.js';
 import { pressOf } from '../org/thread-pressed.js';
 import { pressedThere } from '../pressed-button.js';
 import { isSignInCard, signInCardId } from '../human-inbox/sign-in-card.js';
@@ -460,6 +461,8 @@ export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnsw
     // A card that only points at a task's own ask (askOwner) asks him nothing: the decision shows there.
     if (!card.closed && card.askOwner) return ends({ how: 'gone' });
     const reasked = ([first, ...also]: AskedNow[]): Ended | Reasked | null => answered() ?? (elsewhere && !spoke ? null : { how: 'reasked', ...first!, ...(also.length ? { also } : {}) });
+    // Left open there by a plain reply, whatever the card says now: he still owes it (org/undecided.ts).
+    if (keptDecisions(card).some((r) => replyAsksDecision(r, m.decision) || sameWords(m, r.ask ?? r.text))) return null;
     if (!card.closed && card.state === 'needs') {
       const asked = askedNowOf(card, card);
       // The same decision by its id, in whatever words (the sign-in card's are written again as time passes); with no id on either side, by the words.

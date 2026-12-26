@@ -15,6 +15,7 @@ import { oneMatterOpenOn } from './thread-one-object-switch.js';
 import { openThreadOnObject } from './thread-one-object.js';
 import { ThreadError, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadWriter } from './threads-model.js';
 import type { ThreadTextSource } from './thread-answer-write.js';
+import { asksDecision } from './undecided.js';
 
 /** A topic's quiet thread on its host (topics/topic-host.ts) points at its topic by id. */
 const TOPIC_REF = /^tp-[a-f0-9]{12}$/;
@@ -44,7 +45,7 @@ export async function joinOnObject(taskId: string, input: OpenThreadInput, by: T
   const apart = !!input.separate_reason?.trim();
   const store = await import('./threads-store.js');
   // Not a thread waiting on his decision, nor one holding a letter, nor a topic's (Walnut's own cards).
-  const hit = openThreadOnObject((await store.readThreads(taskId)).threads, input, (t) => t.state === 'needs' || !!t.letter || t.opener?.from === 'letter' || TOPIC_REF.test(t.opener?.ref ?? ''));
+  const hit = openThreadOnObject((await store.readThreads(taskId)).threads, input, (t) => asksDecision(t) || !!t.letter || t.opener?.from === 'letter' || TOPIC_REF.test(t.opener?.ref ?? ''));
   if (!hit) return null;
   if (apart) { log.task.info('thread open about an open thread\'s object kept apart by its reason', { taskId, beside: hit.thread.id, object: hit.object.split(':')[0], by }); return null; }
   // A decision is never written for the node: putting a thread before him again needs words only it

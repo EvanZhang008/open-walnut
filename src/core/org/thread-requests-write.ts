@@ -33,7 +33,7 @@ import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { decisionPick } from './choice-reads.js';
 import { heldAskSeen } from './held-marks.js';
 import { choicesAsked, withChoices } from './thread-ask-choices.js';
-import { choseOn, pickedIn } from './thread-picked.js';
+import { pickedIn, settledBy } from './thread-picked.js';
 import { personsReply } from './thread-answer-facts.js';
 import { sameQuestion } from './thread-said-twice.js';
 import { repeatsDecision } from './thread-card-boxes.js';
@@ -48,7 +48,7 @@ import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { ASK_OVER, type AskOver } from '../ask-decision.js';
 import type { ThreadWriter } from './thread-message-types.js';
 import { fileCarried, fileReplies, fileSummary, wasAsked, type AskedBy } from './thread-requests-replies.js';
-import { keepMoved, keepUndecided } from './undecided-write.js';
+import { endDecided, keepMoved, keepUndecided, type PointsThere } from './undecided-write.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { saidFor, type SaidLine } from './reply-said.js';
@@ -107,6 +107,10 @@ export interface WithRequestsOpts {
   items?: ItemStamps | null;
   /** The session turn this write is for (turn-wrote.ts turnWritingNow), when known: its two doors are one reply. */
   turn?: TurnWrite | null;
+  /** Whether a question of a card is only a pointer to one a task asks or asked him (node-view-compute.ts pointersOf). */
+  points?: PointsThere;
+  /** The request is no press of his (sessions/stand-in-client.ts): what it answers here ends no other card's question. */
+  standIn?: boolean;
 }
 
 /** `next` with its numbers, replies and acts (see the header), the marks it leaves, the places of the lines' words it refused, and the threads it put an answer of the agent's on (`answered`: what `refused` says of those that wait there takes the place of what was told before). Pure. */
@@ -227,7 +231,9 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     for (const e of live) if (acting(e)) readWithDecision(e, curThreads.get(e.t.id), cur);
     for (const e of live) if (acting(e)) keepChoices(e, e.t);
   }
-  if (!o.move?.back) for (const e of live) if (reshaped.has(e)) keepMoved(e, curThreads, curThreadOf, o.at);
+  if (!o.move?.back) for (const e of live) if (reshaped.has(e)) keepMoved(e, curThreads, curThreadOf, o.at, live);
+  // Last, on every write: a question he has decided, wherever it was asked, waits nowhere.
+  endDecided(live, curThreads, o.at, { points: o.points, standIn: o.standIn });
   for (const e of live) keepWords(e, curThreads, curThreadOf);
 
   // Each message's number in its thread and each reply's id, on everything the write left (a move too; a merge's closed record says where its first post went).
@@ -784,9 +790,6 @@ function readsNamed(e: Edit, m: Msg, how: 'reply' | 'reaction'): boolean {
   }
   return true;
 }
-
-/** The asking message `r` settled by his message `m`: the choice it names is his pick. */
-const settledBy = (r: ThreadReply, m: Msg): ThreadReply => choseOn(r, m.at, pickedIn(r, m), personsReply(m));
 
 /**
  * His choice in words picked this stored decision reply: it is answered. `again`: his words sent to

@@ -39,6 +39,7 @@ import { lineOver } from '../org/thread-line-over.js';
 import { answeredReadable, readableOn } from '../org/thread-answered-readable.js';
 import type { Described } from '../org/thread-reply-view.js';
 import type { ThreadLineState, StatusThreadLine, StatusThreadNew, ThreadMark } from './status-thread-types.js';
+import { asksDecision } from '../org/undecided.js';
 export { THREAD_LINE_STATES, type ThreadLineState, type StatusThreadLine, type StatusThreadNew, type ThreadMark } from './status-thread-types.js';
 
 // The experiment's switch lives with its mark (the model reads it there); its names stay importable from here.
@@ -171,7 +172,7 @@ export function lineOutcome(t: OrgThread, line: StatusThreadLine, taskId?: strin
  */
 function doneNothingToSee(t: OrgThread, reply: string | undefined, taskId: string | undefined): boolean {
   // A decision stands, or an earlier answer is unread: still his.
-  if (t.state === 'needs' || (!doneKind(t) && stillHis(t))) return false;
+  if (asksDecision(t) || (!doneKind(t) && stillHis(t))) return false;
   return !(taskId && reply && doneReadKind(taskId, t.id, reply) === 'asks');
 }
 

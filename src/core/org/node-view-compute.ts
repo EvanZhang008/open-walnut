@@ -25,7 +25,9 @@ import type { SessionRecord, Task } from '../types.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
 import { memoryOf } from '../ask-decision.js';
 import type { OrgThread } from './threads-model.js';
-import { askPointerView, pointerTaskIds } from './thread-task-ask.js';
+import { askPointerView, pointerTaskIds, threadAskedIn } from './thread-task-ask.js';
+import { asksDecision } from './undecided.js';
+import type { PointsThere } from './undecided-write.js';
 import { ownThreadTaskIds } from './thread-subject-pairs.js';
 import { withHeldAsk } from './thread-report-ask.js';
 import { threadsPopUpNow } from './thread-popup-rules.js';
@@ -196,6 +198,35 @@ export async function computeNodeView<T extends OrgThread>(taskId: string, threa
  */
 export async function nodeView<T extends OrgThread>(taskId: string, threads: readonly T[], tasks?: readonly Task[], opts: NodeViewOpts = {}): Promise<NodeViewOf<T>> {
   return (await computeNodeView(taskId, threads, tasks, opts, clockAt(Date.now()))).view;
+}
+
+/**
+ * For a write of the node's threads: whether a question that waits on one of them is only a pointer, by the rule the view
+ * draws pointers with (thread-task-ask.ts threadAskedIn): a task asks him that decision, or asked it and he answered there
+ * (undecided-write.ts endDecided). `threads`: as they are before the write. Undefined when none names a task, or nothing could
+ * be read: a question then stays his.
+ */
+export async function pointersOf(taskId: string, threads: readonly OrgThread[]): Promise<PointsThere | undefined> {
+  const asking = threads.filter(asksDecision).map((t) => ({ ...t, state: 'needs' as const }));
+  const ids = pointerTaskIds(asking);
+  if (!ids.size) return undefined;
+  try {
+    const all = await (await import('../task-manager.js')).taskStoreSnapshot();
+    const { treeAroundTasks, taskByIdIn } = await import('../same-ask-tree.js');
+    const node = taskByIdIn(all, taskId);
+    if (!node) return undefined;
+    const around = treeAroundTasks(taskId, all, { allOpen: true }), byId = tasksByIdOf(around);
+    const quiet = around.filter((t) => ids.has(t.id) && t.user_status?.state !== 'needs');
+    const wrote = quiet.length ? (await personWroteAt(quiet)).at : new Map<string, string>();
+    return (t, r) => {
+      // The owner it named is of the question the card itself asks, never of an older one left open beside it.
+      const own = !r.askId || !t.askId || r.askId === t.askId;
+      return !!threadAskedIn({ state: 'needs', closed: t.closed, tasks: t.tasks, ask: r.ask ?? r.text, reply: undefined, askOwner: own ? t.askOwner : undefined }, node, byId, { personAt: (id) => wrote.get(id) });
+    };
+  } catch (err) {
+    rethrowFrozenWrite(err);
+    return undefined;
+  }
 }
 
 /** nodeView's threads alone. */

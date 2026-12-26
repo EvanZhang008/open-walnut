@@ -68,7 +68,9 @@ import { endingItems, ItemsOver, itemsOver, withoutItems, type Decides } from '.
 import { dbDropExpired, dbMutateThreads, dbPrefetchFileChecks, dbReadThreads, dbRewriteNode, dbStoredNode, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, noteThreadsWrite, threadsJsonFile as threadsFile, VIEW_KEEP_MS, type Rewritten, type StoredThreads } from './threads-sync.js';
 import { freezeReadForTests } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask } from './thread-task-ask.js';
-import { forgetPointerThreads } from './node-view-compute.js';
+import { forgetPointerThreads, pointersOf } from './node-view-compute.js';
+import { eachMessageRead } from './reads-nothing.js';
+import { ambientStandIn } from '../sessions/stand-in-client.js';
 import { askPlaceOf, placeOnThreads, type TaskAsk } from './thread-report-ask.js';
 import { waitingDecisions } from './thread-decision-waits.js';
 import { fileAfterHisMessage, standingAskOf } from './one-decision-answered.js';
@@ -330,6 +332,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   if (requests) await loadNumberMarks(taskId);
   const reqAt = new Date().toISOString();
   const keptMarks = requests ? numberMarksNow(taskId) : null;
+  // What his tasks ask is read before the lock: the step itself waits on nothing (undecided-write.ts endDecided).
+  const points = requests && eachMessageRead() && !opts.marksOnly ? await pointersOf(taskId, (await readThreads(taskId)).threads) : undefined;
+  const standIn = !!ambientStandIn();
   // Its threads are about to change: no pointer of another node reads the copy kept of them.
   forgetPointerThreads(taskId);
   let out: R | undefined;
@@ -406,7 +411,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
       if (file !== made) out = freshOut(out, file);
       return file;
     }
-    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, asked: opts.asked ?? null, over: opts.over, spoke: opts.spoke, items: opts.items ?? null, turn });
+    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, asked: opts.asked ?? null, over: opts.over, spoke: opts.spoke, items: opts.items ?? null, turn, standIn, ...(points ? { points } : {}) });
     advanceNumberMarks(taskId, r.marks);
     saidRefused = r.refused; saidAnswered = r.answered;
     // The write's answer is the thread as stored, its numbers and replies on it. A door that needs

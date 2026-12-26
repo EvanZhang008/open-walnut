@@ -16,6 +16,7 @@
 import { tasksByIdOf } from '../task-tree-index.js';
 import type { Task } from '../types.js';
 import type { OrgThread } from '../org/threads-model.js';
+import { asksDecision, keptDecisions } from '../org/undecided.js';
 
 const ITEM_MAX = 300;
 
@@ -32,10 +33,10 @@ function cut(t: string, max = ITEM_MAX): string {
  * one of them is there to act on his answer.
  */
 export function threadNamesTask(
-  t: Pick<OrgThread, 'closed' | 'state' | 'tasks' | 'askOwner' | 'opener'>, taskId: string,
+  t: Pick<OrgThread, 'closed' | 'state' | 'tasks' | 'askOwner' | 'opener'> & Partial<Pick<OrgThread, 'messages' | 'askId'>>, taskId: string,
   on?: { node: string; chain: ReadonlySet<string>; open: (taskId: string) => boolean },
 ): boolean {
-  if (t.closed || t.state !== 'needs') return false;
+  if (!asksDecision({ ...t, messages: t.messages ?? [] })) return false;
   if (t.askOwner?.task === taskId || t.opener?.ref === taskId) return true;
   const tasks = t.tasks ?? [];
   return tasks.includes(taskId) && !!on?.chain.has(on.node) && !tasks.some((id) => id !== taskId && on.open(id));
@@ -45,6 +46,14 @@ export function threadNamesTask(
 export function threadItemText(t: Pick<OrgThread, 'ask' | 'reply' | 'title'>, askText: (t: Pick<OrgThread, 'ask' | 'reply'>) => string | null): string {
   return cut(askText(t) ?? `Answer the thread "${t.title}"`);
 }
+
+/** The same of a stored card: a question left open there by a plain reply (org/undecided.ts) is what it asks, not its newest words. */
+const askedText = (t: OrgThread, askText: Parameters<typeof threadItemText>[1]): string => {
+  const left = t.state === 'needs' ? undefined : keptDecisions(t).at(-1);
+  return threadItemText(left ? { ...t, ask: left.ask ?? left.text } : t, askText);
+};
+/** Why the question of a card is over once its task's close settled it. */
+const SETTLED_THERE = 'You settled it when the task it was asked for was closed.';
 
 /** The task's lead chain: its parents up to LEAD_DEPTH (unreadable links end it). */
 export async function leadChain(task: Pick<Task, 'id' | 'parent_task_id'>, read: (id: string) => Promise<Pick<Task, 'id' | 'parent_task_id'> | null>): Promise<Set<string>> {
@@ -91,7 +100,7 @@ export async function threadWaitItems(task: Pick<Task, 'id' | 'parent_task_id'>,
       // already asks him, never hides one), and the nodes after it are read as ever.
       const view = await nodeThreadsView(node, { carry: false, reader: 'owed-waits' }).catch(() => null);
       const shown: ReadonlyArray<OrgThread & { askedIn?: unknown }> = view ? view.threads.filter((t) => ids.has(t.id)) : mine;
-      for (const t of shown) if (!t.closed && t.state === 'needs' && !t.askedIn) out.push({ node, id: t.id, text: threadItemText(t, threadAskText) });
+      for (const t of shown) if (asksDecision(t) && !t.askedIn) out.push({ node, id: t.id, text: askedText(t, threadAskText) });
     }
   } catch { /* unread: nothing */ }
   return out;
@@ -116,8 +125,9 @@ export async function quietSettledThreads(taskId: string, settled: readonly stri
       const file = await readThreads(node).catch(() => null);
       for (const t of file?.threads ?? []) {
         const about = (t.tasks ?? []).includes(taskId) || t.askOwner?.task === taskId || t.opener?.ref === taskId;
-        if (t.closed || t.state !== 'needs' || !about || !settled.includes(threadItemText(t, threadAskText))) continue;
-        await patchThread(node, t.id, { state: 'pending' }, by).then(() => { n++; }).catch(() => {});
+        if (!asksDecision(t) || !about || keptDecisions(t).length > 1 || !settled.includes(askedText(t, threadAskText))) continue;
+        // A state alone would leave the question waiting (org/undecided.ts): it says why it is over.
+        await patchThread(node, t.id, { ...(t.state === 'needs' ? { state: 'pending' as const } : {}), ...(by === 'human' && t.state === 'needs' ? {} : { outdated: SETTLED_THERE }) }, by).then(() => { n++; }).catch(() => {});
       }
     }
   } catch { /* nothing quieted */ }

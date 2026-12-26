@@ -1,0 +1,181 @@
+/**
+ * Every place that tests a card's state against `needs` is listed with what it asks (2026-12-26). A question he has not decided
+ * waits on him whatever state the agent gives its card later (src/core/org/undecided.ts), so "does he still owe a decision"
+ * is asked of asksDecision or keptDecisions alone: a reader of the state only took a card he still owed for settled (it no
+ * longer buzzed, a question another task followed read as gone, and Walnut could merge the card away by itself).
+ *
+ * Read from the source, by file, with how many lines there read the state. A new reader fails here: ask the judge, or count it
+ * with what else it asks.
+ */
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { expect, it } from 'vitest'
+import { sitesIn, sourceFiles } from '../../helpers/source-sites.js'
+
+const ROOT = path.resolve(import.meta.dirname, '../../..')
+/** A state tested against needs, but a task's report or status: those are no card. */
+const READ = /\b(?!(?:report|r|s|status|user_status|status_report|it|item|i|live)\b)(\w+(?:\.\w+)?)\??\.state\s*[!=]==\s*'needs'/
+export const stateReads = (rel: string, source: string) => sitesIn(rel, source, (code) => READ.test(code) && !/(user_status|status_report)\??\.state/.test(code.match(READ)![0]))
+
+/**
+ * What a listed read asks, none of it "does he still owe a decision" with no other test beside it:
+ *  - judge: the judge itself, or a rule that reads it beside the state;
+ *  - own: the question the card itself asks now (its ask, options, id, needsAt go with the state);
+ *  - line: what a card line or a patch says, no stored card;
+ *  - move: what a write did or does to the state;
+ *  - words: how the card's words are drawn or kept while they are its question;
+ *  - task: a task's own status or report under another name;
+ *  - old: data of before the mark, or a step over it.
+ */
+type Asks = 'judge' | 'own' | 'line' | 'move' | 'words' | 'task' | 'old'
+const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
+  'src/core/ask-decision.ts': [4, 'task'],
+  'src/core/ask-repeat.ts': [4, 'task'],
+  'src/core/human-inbox/letter-to-thread.ts': [1, 'own'],
+  'src/core/human-inbox/sign-in-card.ts': [3, 'own'],
+  'src/core/org/ask-alike.ts': [1, 'own'],
+  'src/core/org/ask-beside-reply.ts': [1, 'own'],
+  'src/core/org/ask-taken-report.ts': [1, 'task'],
+  'src/core/org/card-answer-thread.ts': [1, 'own'],
+  'src/core/org/card-decision.ts': [1, 'move'],
+  'src/core/org/card-line-below.ts': [2, 'line'],
+  'src/core/org/card-pointer.ts': [3, 'own'],
+  'src/core/org/choice-reads.ts': [1, 'own'],
+  'src/core/org/done-has-result.ts': [1, 'words'],
+  'src/core/org/held-marks.ts': [1, 'own'],
+  'src/core/org/held-over.ts': [2, 'own'],
+  'src/core/org/held-thread-model.ts': [1, 'own'],
+  'src/core/org/line-threads.ts': [1, 'line'],
+  'src/core/org/news-opens-card.ts': [1, 'move'],
+  'src/core/org/node-view-compute.ts': [2, 'judge'],
+  'src/core/org/one-decision-answered.ts': [3, 'judge'],
+  'src/core/org/organize/guards.ts': [1, 'judge'],
+  'src/core/org/reads-nothing.ts': [1, 'own'],
+  'src/core/org/reflection/candidates.ts': [3, 'words'],
+  'src/core/org/reply-card-decision.ts': [5, 'own'],
+  'src/core/org/reply-card-earlier.ts': [1, 'line'],
+  'src/core/org/reply-card-merged.ts': [1, 'line'],
+  'src/core/org/reply-card-op.ts': [1, 'own'],
+  'src/core/org/reply-card-stop.ts': [1, 'line'],
+  'src/core/org/reply-card-told.ts': [1, 'line'],
+  'src/core/org/reply-card.ts': [2, 'line'],
+  'src/core/org/reply-held-decision.ts': [2, 'own'],
+  'src/core/org/reply-part-answers.ts': [3, 'line'],
+  'src/core/org/still-waits.ts': [1, 'own'],
+  'src/core/org/thread-ack.ts': [1, 'move'],
+  'src/core/org/thread-agent-files.ts': [1, 'own'],
+  'src/core/org/thread-audit-rules.ts': [1, 'own'],
+  'src/core/org/thread-audit-whole.ts': [1, 'own'],
+  'src/core/org/thread-benchmark-rules.ts': [1, 'old'],
+  'src/core/org/thread-capture.ts': [2, 'judge'],
+  'src/core/org/thread-change-undo.ts': [1, 'move'],
+  'src/core/org/thread-chat-first.ts': [1, 'own'],
+  'src/core/org/thread-closed-by.ts': [3, 'judge'],
+  'src/core/org/thread-compact.ts': [1, 'words'],
+  'src/core/org/thread-covered.ts': [1, 'words'],
+  'src/core/org/thread-decision-waits.ts': [1, 'own'],
+  'src/core/org/thread-describe.ts': [2, 'words'],
+  'src/core/org/thread-for-now-propose.ts': [1, 'words'],
+  'src/core/org/thread-groups.ts': [3, 'judge'],
+  'src/core/org/thread-holds.ts': [1, 'own'],
+  'src/core/org/thread-late.ts': [1, 'own'],
+  'src/core/org/thread-layers-auto-rules.ts': [1, 'words'],
+  'src/core/org/thread-merge-carry.ts': [1, 'words'],
+  'src/core/org/thread-merge-keeps.ts': [1, 'words'],
+  'src/core/org/thread-merge-left.ts': [2, 'words'],
+  'src/core/org/thread-merge-way.ts': [5, 'own'],
+  'src/core/org/thread-merged-record.ts': [1, 'move'],
+  'src/core/org/thread-message-numbers.ts': [1, 'move'],
+  'src/core/org/thread-one-body.ts': [2, 'words'],
+  'src/core/org/thread-one-matter.ts': [3, 'judge'],
+  'src/core/org/thread-one-shape-steps.ts': [1, 'old'],
+  'src/core/org/thread-owed.ts': [2, 'judge'],
+  'src/core/org/thread-popup-rules.ts': [4, 'move'],
+  'src/core/org/thread-question.ts': [1, 'move'],
+  'src/core/org/thread-questions-lost.ts': [4, 'old'],
+  'src/core/org/thread-repick.ts': [1, 'own'],
+  'src/core/org/thread-reply.ts': [1, 'own'],
+  'src/core/org/thread-requests-ack.ts': [1, 'own'],
+  'src/core/org/thread-requests-replies.ts': [8, 'move'],
+  'src/core/org/thread-requests-write.ts': [9, 'move'],
+  'src/core/org/thread-requests.ts': [4, 'judge'],
+  'src/core/org/thread-return.ts': [4, 'move'],
+  'src/core/org/thread-settle.ts': [2, 'judge'],
+  'src/core/org/thread-status5.ts': [4, 'judge'],
+  'src/core/org/thread-subject-pairs.ts': [3, 'own'],
+  'src/core/org/thread-supersede.ts': [2, 'judge'],
+  'src/core/org/thread-sweep.ts': [1, 'words'],
+  'src/core/org/thread-take-back.ts': [1, 'move'],
+  'src/core/org/thread-task-ask.ts': [3, 'own'],
+  'src/core/org/thread-unmerge.ts': [2, 'move'],
+  'src/core/org/thread-view.ts': [8, 'judge'],
+  'src/core/org/thread-wip-left.ts': [1, 'own'],
+  'src/core/org/threads-model.ts': [23, 'move'],
+  'src/core/org/threads-store.ts': [5, 'move'],
+  'src/core/org/turn-end-late.ts': [1, 'line'],
+  'src/core/org/turn-words.ts': [1, 'line'],
+  'src/core/org/undecided-write.ts': [3, 'judge'],
+  'src/core/org/undecided.ts': [3, 'judge'],
+  'src/core/same-ask.ts': [2, 'task'],
+  'src/core/sessions/ask-answer.ts': [1, 'task'],
+  'src/core/sessions/owed-waits.ts': [2, 'judge'],
+  'src/core/sessions/own-ask-write.ts': [2, 'task'],
+  'src/core/sessions/pick-follow.ts': [1, 'own'],
+  'src/core/sessions/report-set.ts': [10, 'task'],
+  'src/core/sessions/settled-asks.ts': [1, 'judge'],
+  'src/core/sessions/standing-asks.ts': [1, 'judge'],
+  'src/core/sessions/status-push.ts': [8, 'task'],
+  'src/core/sessions/status-riding.ts': [1, 'line'],
+  'src/core/sessions/status-thread-line.ts': [3, 'judge'],
+  'src/core/sessions/status-thread-pick.ts': [1, 'own'],
+  'src/core/sessions/status-thread-question.ts': [1, 'own'],
+  'src/core/sessions/status-threads.ts': [1, 'words'],
+  'src/core/sessions/user-spoke.ts': [2, 'task'],
+  'src/core/status-consistency.ts': [1, 'task'],
+  'src/core/user-status-sync.ts': [7, 'task'],
+  'src/core/user-status.ts': [2, 'task'],
+  'src/core/worker-status.ts': [1, 'task'],
+  'src/lib/card-merge-line.ts': [1, 'line'],
+  'src/lib/card-tag.ts': [1, 'line'],
+  'src/lib/card-turn.ts': [1, 'line'],
+  'src/web/routes/org-threads-v1.ts': [3, 'line'],
+  'web/src/components/org/ConversationStatus.tsx': [1, 'words'],
+  'web/src/components/org/OrgThreads.tsx': [2, 'words'],
+  'web/src/components/org/ThreadChoiceAnswer.tsx': [1, 'own'],
+  'web/src/components/org/ThreadLetterAnswer.tsx': [1, 'own'],
+  'web/src/components/org/kept-question.ts': [2, 'judge'],
+  'web/src/components/org/sent-on.ts': [1, 'move'],
+  'web/src/components/org/thread-card-actions.ts': [1, 'own'],
+  'web/src/components/org/thread-card-decision.tsx': [1, 'own'],
+  'web/src/components/org/thread-drawn-now.ts': [2, 'move'],
+  'web/src/components/org/thread-sweep-page-model.ts': [1, 'words'],
+  'web/src/components/org/thread-tldr.ts': [2, 'words'],
+  'web/src/components/org/thread-triage.ts': [1, 'own'],
+  'web/src/components/sessions/chat-thread-card.tsx': [3, 'line'],
+}
+
+const found = new Map<string, number>()
+for (const p of [...sourceFiles(path.join(ROOT, 'src')), ...sourceFiles(path.join(ROOT, 'web', 'src'))]) {
+  const source = readFileSync(p, 'utf8'), rel = path.relative(ROOT, p)
+  if (/thread/i.test(source)) for (const s of stateReads(rel, source)) found.set(rel, (found.get(rel) ?? 0) + 1)
+}
+
+it('every test of a card\'s state against needs is counted, with what it asks', () => {
+  expect(found.size).toBeGreaterThan(50)
+  const say = (rel: string, n: number, want: number) => `${rel}: ${n} reads of a state against needs, ${want} listed. "Does he still owe a decision" is asksDecision or keptDecisions (src/core/org/undecided.ts); any other question: count it here`
+  const off = [...new Set([...found.keys(), ...Object.keys(LISTED)])].flatMap((rel) => { const n = found.get(rel) ?? 0, want = LISTED[rel]?.[0] ?? 0; return n === want ? [] : [say(rel, n, want)] })
+  expect(off).toEqual([])
+})
+
+it('the readers that ask it read the judge', () => {
+  for (const rel of ['src/core/push/thread-push.ts', 'src/core/sessions/standing-asks.ts', 'src/core/sessions/owed-waits.ts', 'src/core/sessions/status-thread-line.ts', 'src/core/ask-repeat.ts',
+    'src/core/org/thread-settle.ts', 'src/core/org/thread-owed.ts', 'src/core/org/thread-one-matter.ts', 'src/core/org/thread-audit-merge.ts', 'src/core/org/thread-capture.ts', 'src/core/org/thread-groups.ts',
+    'web/src/components/org/thread-ask-model.ts']) {
+    expect(readFileSync(path.join(ROOT, rel), 'utf8'), rel).toMatch(/import \{[^}]*\b(?:asksDecision|keptDecisions)\b[^}]*\} from '[^']*undecided(?:\.js)?'/)
+  }
+})
+
+it('a planted reader is seen', () => {
+  expect(stateReads('src/planted.ts', "export function owes(card) {\n  return !card.closed && card.state === 'needs'\n}\n")).toHaveLength(1)
+  expect(stateReads('src/planted.ts', "export function owes(task) {\n  return task.user_status?.state === 'needs'\n}\n")).toHaveLength(0)
+})

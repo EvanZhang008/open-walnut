@@ -118,6 +118,8 @@ export interface ThreadReply extends ReplyItemFields {
    * place. An older release reads `keptOpen` alone.
    */
   undecided?: true;
+  /** With `undecided`: its id was given by likeness of words (ask-id-words.ts), so it is no other card's question for certain (undecided-write.ts). */
+  askIdAlike?: true;
   /**
    * One reply that answers several requests of his (lines he sent in a row the node answered at once, in
    * two requests): stored once, under the newest, naming the others (numbers of the same node). Each of
@@ -453,7 +455,8 @@ export const higherSays = (a: ReplySays, b: ReplySays): ReplySays => (rankOf(b) 
  */
 export function askStands(r: ThreadReply, t: Pick<RequestThread, 'state' | 'askId' | 'closed'>): boolean {
   if (r.kind !== 'ask' || t.closed || decisionSettled(r)) return false;
-  if (r.undecided && r.keptOpen) return true;
+  // One in words alone that he acknowledged he has answered as far as it asks (thread-status5.ts decidesNow).
+  if (r.undecided && r.keptOpen) return !(r.acted && !r.options?.length && !r.choices?.length);
   if (r.askId && t.askId && r.askId !== t.askId) return false;
   return t.state === 'needs' || !!r.keptOpen;
 }

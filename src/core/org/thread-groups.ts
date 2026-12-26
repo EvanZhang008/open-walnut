@@ -17,6 +17,7 @@ import { atWork, backingNode, nodeWorks, withTasks, workingByTaskOn, type Workin
 import { questionOwed, threadStatus, type Status5Thread } from './thread-status5.js';
 import { statusReads } from './reads-nothing.js';
 import type { ThreadEntered } from './thread-entered.js';
+import { asksDecision, type AskingThread } from './undecided.js';
 
 // The web reads a thread he acknowledged at work (isKnown) through this module (@open-walnut/thread-groups), the one it groups by.
 // It reads which items a thread holds here too (thread-holds.ts), the server's rule for the same.
@@ -408,7 +409,7 @@ export function threadCounts<T extends Counted & { title: string }>(threads: rea
   const shown = lit.filter((t) => !t.owner);
   const below = lit.filter((t) => !!t.owner);
   // A thread holding the task's own ask is that task's Needs you, counted there (thread-report-ask.ts).
-  const needs = shown.filter((t) => t.state === 'needs' && !t.heldAsk);
+  const needs = shown.filter((t) => asksDecision(t as unknown as AskingThread) && !t.heldAsk);
   // Newest watch first: the one he watched last names the row when nothing waits on him.
   const watched = watchingOf(shown).reverse();
   const newest = (list: readonly T[]) => list.reduce<T | undefined>((a, t) => (!a || changedForHimAt(t) > changedForHimAt(a) ? t : a), undefined);

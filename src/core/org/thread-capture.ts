@@ -27,7 +27,7 @@ import { letterThreadId } from './letter-thread-model.js';
 import { cardAnswerFit, cardAnswerThread, pickedLabel } from './card-answer-thread.js';
 import { threadsSwitchedText, threadsSwitchIn, type ThreadsWordSwitch } from './threads-word-switch.js';
 import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
-import { endsUndecided } from './undecided.js';
+import { asksDecision, endsUndecided } from './undecided.js';
 import { asksBranchOut, branchFromOf, branchOutRequest } from './thread-branch-out.js';
 import { userWordsOf } from './thread-row-words.js';
 import { boxQuestionOf, type BoxRef } from './thread-box-follow-up.js';
@@ -334,7 +334,7 @@ export async function prepareThreadCapture(input: {
   const others = branched ? [] : sortedThreads(planned.file.threads).filter((t) => isOpen(t) && t.id !== planned.thread.id);
   const open = others.slice(0, HINT_OPEN_MAX);
   // Before the cap: an older decision past HINT_OPEN_MAX is still named (review 2026-12-17 N6).
-  const waits = others.find((t) => t.state === 'needs');
+  const waits = others.find(asksDecision);
   const follows = planned.thread.follows ? cur.threads.find((t) => t.id === planned.thread.follows) : undefined;
   // The box the store takes it for (fileMessage kept `re`): the node hears which question it follows.
   // A Branch out's box is a card of the thread it branched out of, where that message stays: that

@@ -17,7 +17,9 @@
  *    the task's ask reads as answered there (repliedSinceAsk) and the place rule keeps it there
  *    (thread-report-ask.ts placeAsk keeps a held place) instead of drawing it again on the other card.
  * A card that only looks alike (another id, or an id given by words) stays as it is. A letter or a
- * Board choice answers through its own door: neither side here. No new field.
+ * Board choice answers through its own door: neither side here. No new field. A question an earlier plain reply left open on a
+ * card (undecided.ts) is asked by the message that holds it, not by the card's state: undecided-write.ts endDecided, the last
+ * look of every write, ends it too.
  *
  * His answer to the task's own question where no card holds it (2026-12-15, a replay on the deployed
  * build: the task's question stood in the decision box at the top of the chat, a needs card of the node
@@ -50,6 +52,9 @@ import { hisOwnMessage } from './thread-answer-facts.js';
 import { askPlaceOn, decisionKey, sameKey, waitingOn, type DecisionKey } from './thread-merge-way.js';
 import type { FileMessageInput, FileMessageResult, OrgThread, ThreadMessage, ThreadsFile } from './threads-model.js';
 import { isDecisionId } from '../ask-decision.js';
+import { askIdByWords } from './ask-id-words.js';
+import { settledBy, withReplies } from './thread-picked.js';
+import { askStands, type ThreadReply } from './thread-requests.js';
 
 /** A card whose needs belongs to a letter or a Board choice: answered by that item's own door. */
 const itemCard = (t: OrgThread): boolean => !!t.letter || !!t.choice;
@@ -109,13 +114,21 @@ export function answeredOn(before: OrgThread, after: OrgThread): DecisionKey[] {
   return out;
 }
 
+/** `next` with each question that waited on it as `t`, and that `its` says is the decision he answered, answered by his message `m`. */
+function withQuestionsAnswered(t: OrgThread, next: OrgThread, its: (k: DecisionKey | undefined) => boolean, m: ThreadMessage): OrgThread {
+  // The card's own question may be the task's by the owner it names (waitingOn), under an id of its own.
+  const own = t.state === 'needs' && needsKeys(t).some(its);
+  const asks = (r: ThreadReply): boolean => askStands(r, t) && ((own && !r.undecided && (!r.askId || r.askId === t.askId)) || (!r.askIdAlike && !(askIdByWords(t) && r.askId === t.askId) && its(decisionKey('askId', r.askId))));
+  return withReplies(next, (r) => (asks(r) ? settledBy(r, m) : r));
+}
+
 const answers = (keys: readonly DecisionKey[], key: DecisionKey | undefined): boolean => keys.some((k) => sameKey(k, key));
 
 /**
  * `file` with every other open card that certainly asks a decision he just answered on `after`
  * settled (above). `before`: that card as it was before his message. The same file when none. Pure.
  */
-export function settleSameDecision(file: ThreadsFile, before: OrgThread | undefined, after: OrgThread, at: string, task?: DecisionKey): ThreadsFile {
+export function settleSameDecision(file: ThreadsFile, before: OrgThread | undefined, after: OrgThread, at: string, task?: DecisionKey, m?: ThreadMessage): ThreadsFile {
   const keys = before ? answeredOn(before, after) : [];
   // The task's own question his message answered (answersStanding): only its needs cards settle, its place stays.
   const needsOnly = task && !answers(keys, task) ? [task] : [];
@@ -125,10 +138,13 @@ export function settleSameDecision(file: ThreadsFile, before: OrgThread | undefi
   const threads = file.threads.map((t) => {
     if (t.id === after.id || t.closed || t.movedTo || itemCard(t)) return t;
     let next = t;
-    if (t.state === 'needs' && needsKeys(t).some((k) => answers(keys, k) || answers(needsOnly, k))) {
+    const its = (k: DecisionKey | undefined): boolean => answers(keys, k) || answers(needsOnly, k);
+    if (t.state === 'needs' && needsKeys(t).some(its)) {
       const { options: _options, ...rest } = next;
       next = { ...rest, state: 'working', updatedAt: at };
     }
+    // The question itself, in needs or left open there by a plain reply (undecided.ts): his answer is its answer too.
+    if (m) next = withQuestionsAnswered(t, next, its, m);
     if (placeAsks(t) && answers(keys, decisionKey('report', t.reportAsk!.id))) {
       // The place goes as the place rule takes one off (no clock moves: nothing he reads changed there).
       place = t.reportAsk;
@@ -167,7 +183,7 @@ export function hisAnswerSettles(input: Pick<FileMessageInput, 'writer'>, r: Pic
 export function fileAfterHisMessage(input: Pick<FileMessageInput, 'writer' | 'at'>, r: FileMessageResult, was: OrgThread | undefined, standing?: StandingAsk | null): ThreadsFile {
   if (!hisAnswerSettles(input, r)) return r.file;
   try {
-    return settleSameDecision(r.file, was, r.thread, input.at, answersStanding(standing, r.message));
+    return settleSameDecision(r.file, was, r.thread, input.at, answersStanding(standing, r.message), r.message);
   } catch (err) {
     log.task.warn('org threads: the other cards of the decision he answered were not settled', { threadId: r.thread.id, messageId: r.message.id, error: err instanceof Error ? err.message : String(err) });
     return r.file;
