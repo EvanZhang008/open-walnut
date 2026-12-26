@@ -24,16 +24,16 @@ const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', '
 const SERVER_ON = { ...TIME_SERVER_ON, ...Object.fromEntries(['threads_request_response', 'threads_reply_is_card', 'threads_reply_tag', 'threads_box_input', 'threads_answer_before_ask', 'threads_choice_reads_box'].map((k) => [k, true])) }
 const SIZES = [{ w: 1568, h: 995 }, { w: 390, h: 844 }] as const
 type Size = (typeof SIZES)[number]
-const WALKS = ['ask', 'line'] as const
+const WALKS = ['ask', 'line', 'reply'] as const
 type Walk = (typeof WALKS)[number]
 
 const now = Date.now(), at = (m: number) => new Date(now - m * 60_000).toISOString()
-const keyOf = (s: Size, walk: Walk) => `00000a${s.w === 390 ? 2 : 1}${walk === 'ask' ? 1 : 2}000`
+const keyOf = (s: Size, walk: Walk) => `00000a${s.w === 390 ? 2 : 1}${WALKS.indexOf(walk) + 1}000`
 const threadOf = (s: Size, walk: Walk) => `th-${keyOf(s, walk)}0`
-const asked = (key: string, k: number, m: number, asks: string, text: string) => ({ id: `tm-${key}${k}`, at: at(m + 3), text: asks.toLowerCase(), asks, via: 'chat', req: k, round: 'A', readsNothing: true, answer: { text, at: at(m) }, replies: [{ name: 'A1', id: `rp-${key}${k}0`, at: at(m), filedAt: at(m), from: 'answer', placed: true, kind: 'answer', text }] })
+const asked = (key: string, k: number, m: number, asks: string, text: string, more: readonly string[] = []) => ({ id: `tm-${key}${k}`, at: at(m + 3), text: asks.toLowerCase(), asks, via: 'chat', req: k, round: 'A', readsNothing: true, answer: { text, at: at(m) }, replies: [{ name: 'A1', id: `rp-${key}${k}0`, at: at(m), filedAt: at(m), from: 'answer', placed: true, kind: 'answer', text }, ...more.map((said, i) => ({ name: `A${i + 2}`, id: `rp-${key}${k}${i + 1}`, at: at(m - i - 1), filedAt: at(m - i - 1), from: 'answer', placed: true, kind: 'answer', text: said }))] })
 const beds = (s: Size, walk: Walk) => ({
   id: threadOf(s, walk), title: `Two beds ${STAMP}`, titled: true, state: 'answered', createdAt: at(90), updatedAt: at(40), latest: 'Both beds are dug',
-  messages: [asked(keyOf(s, walk), 1, 60, 'Does the far bed get sun?', 'The far bed gets sun until three.'), ...(walk === 'ask' ? [asked(keyOf(s, walk), 2, 40, 'Does the near bed drain?', 'The near bed drains well.')] : [])],
+  messages: [asked(keyOf(s, walk), 1, 60, 'Does the far bed get sun?', 'The far bed gets sun until three.', walk === 'reply' ? ['The far end is in shade by noon.', 'The gate is oiled.'] : []), ...(walk === 'ask' ? [asked(keyOf(s, walk), 2, 40, 'Does the near bed drain?', 'The near bed drains well.')] : [])],
 })
 
 type Lead = { task: string; sid: string }
@@ -149,6 +149,34 @@ for (const s of SIZES) test(`two Requests, one answered by its number: the other
     await expect(box(2)).not.toHaveAttribute('data-folded')
     await expect(box(2).locator('.org-request-title')).not.toContainText('Acknowledged')
   })
+})
+
+// 2026-12-26: "No reply yet" stood in the room his field had, beside his words, and pressed them to a grey line till he loaded the page again.
+for (const s of SIZES) test(`what he sends with Reply beside messages still to read is read whole, at once, filed and loaded again, ${s.w}`, async ({ page, request }) => {
+  const lead = leads.get(`reply${s.w}`)!, id = threadOf(s, 'reply'), HIS = 'and how wide is it at the gate'
+  let pane = await openPane(page, s, lead)
+  const card = () => pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first(), box = () => card().locator('[data-request][data-n="1"]')
+  await box().getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).last().click()
+  await expect(page.locator('textarea:focus')).toBeVisible()
+  await page.keyboard.type(HIS)
+  await page.keyboard.press('Enter')
+  const whole = async (when: string) => {
+    const his = box().locator('.org-thread-q').filter({ hasText: HIS })
+    await expect(his, when).toBeVisible()
+    await expect(box().getByText('No reply yet'), when).toHaveCount(1)
+    expect(await his.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return el.getBoundingClientRect().height >= r.getBoundingClientRect().height && el.scrollHeight <= el.clientHeight }), `${when}: his words whole`).toBe(true)
+  }
+  await whole('at his press')
+  const tall = (await box().boundingBox())!.height
+  await shot(page, card(), `0-sent-${s.w}`)
+  await numberOf(request, lead.task, id, HIS)
+await page.waitForTimeout(6000); console.log('MARKS', JSON.stringify(await box().locator('[data-message]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-message'), e.closest('[data-in-room]')?.className, e.textContent]))), JSON.stringify((await stored(request, lead.task, id)).messages.map((m) => [m.id, m.text])))
+  await whole('filed')
+  expect(Math.abs((await box().boundingBox())!.height - tall), 'as tall as at his press').toBeLessThan(1)
+  await shot(page, card(), `0-sent-filed-${s.w}`)
+  pane = await openPane(page, s, lead)
+  await whole('loaded again')
+  await shot(page, card(), `0-sent-loaded-${s.w}`)
 })
 
 for (const s of SIZES) test(`Time by thread: a line of his in no box waits on while his Reply before it is answered, ${s.w}`, async ({ page, request }) => {

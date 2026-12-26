@@ -66,7 +66,7 @@ const Name = ({ h, his }: { h: RequestHead; his?: boolean }) => <><span classNam
 const nameOf = (h: RequestHead, t: OrgThread, b: Box): string => { const m = t.messages.find((x) => x.id === h.id) ?? b.messages[0]; return h.title ?? opening(m ? hisWords(m, t) : b.text ?? ''); };
 
 /** His messages of one box, each with its time under it; over a decision the Request it is of is named (`shown`: the one the card's head names already). */
-export function RequestAsked({ bubbles, heads, shown, t, now, onShow, pictures }: { bubbles: readonly OrgThreadMessage[]; heads: Heads; shown?: string; t: OrgThread; now: number; onShow: Show | null; /** The pictures of words he just sent, as they were in the field. */ pictures?: SentInPlace['images'] }) {
+export function RequestAsked({ bubbles, heads, shown, t, now, onShow, pictures, yet }: { bubbles: readonly OrgThreadMessage[]; heads: Heads; shown?: string; t: OrgThread; now: number; onShow: Show | null; /** The pictures of words he just sent, as they were in the field. */ pictures?: SentInPlace['images']; /** Nobody replied to it yet: said beside its time. */ yet?: boolean }) {
   let at = shown;
   return <>{bubbles.map((m) => {
     const h = heads.get(m.id);
@@ -77,7 +77,7 @@ export function RequestAsked({ bubbles, heads, shown, t, now, onShow, pictures }
         {starts && <h4 className="org-request-head"><Name h={h} his /></h4>}
         <div className="org-request-said" data-message={m.id}>
           <Bubble m={m} t={t} onShow={onShow}>{pictures && <Pictures images={pictures} />}</Bubble>
-          <span className="org-request-when" title={fullTime(m.at)}>{clock(m.at, now)}</span>
+          <span className="org-request-when" title={fullTime(m.at)}>{clock(m.at, now)}{yet && <> {'\u00b7'} <span className="org-request-says">{NO_REPLY}</span></>}</span>
         </div>
       </div>
     );
@@ -184,6 +184,8 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const sentAs = (m: OrgThreadMessage) => reply.sent.find((s) => filedAs(s, m)) ?? fromFoot.find((s) => s.from === 'foot' && !!s.images && filedAs(s, m));
   const saidThere = (m: OrgThreadMessage) => !sentAs(m) && saidInPlace(to?.standing, m);
   const said = { room: reply.room, heads, t, now };
+  // Words he sent from here have only the room their field had, so they say themselves that nobody replied yet: a row for it there pressed them flat (2026-12-26).
+  const sentIn = (b: Box) => b.messages.filter(sentAs).pop();
   const notYet = reply.sent.filter((s) => !run.some(({ b }) => b.messages.some((m) => filedAs(s, m))));
   // His words always, the title's own too: they are what the Request is, and its head line stands over them.
   const hisOwn = run[0]!.b.messages.length > 0;
@@ -237,14 +239,14 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
         <StandReadyContext.Provider value={reply.standReady}>{segs.map((g) => (
           <Asked key={g.key} b={g.b} earlier={g.earlier} last={g.last} t={t} state={state} read={open && greyed(g.b)}>
             {g.items.map((x) => ('m' in x
-              ? sentAs(x.m) ? <SentHere key={x.m.id} s={sentAs(x.m)!} m={x.m} {...said} />
+              ? sentAs(x.m) ? <SentHere key={x.m.id} s={sentAs(x.m)!} m={x.m} {...said} yet={x.m === sentIn(g.b) && segs.some((y) => y.b === g.b && y.items.some((z) => 'pieces' in z && z.pieces.some(noReplyYet)))} />
               : saidThere(x.m) ? null : <RequestAsked key={x.m.id} bubbles={[x.m]} heads={heads} shown={h.id} t={t} now={now} onShow={beside ? (m) => onShow(m, g.b) : null} />
-              : <Responses key={x.pieces[0]!.key} b={g.b} withN={g.b.waits !== false || (g.b.text && g.b.kind !== 'holding' && g.b.filed !== 'work') ? 0 : heads.get(answeredWith(t, g.b) ?? '')?.n} pieces={x.pieces} t={t} now={now} tasks={tasks} words={words} title={h.title} leave={leave} read={readAs} folded={folded} only={(y) => (inRow(y) ? ackKey : null)} apart={left.length > 0} to={to} onGave={answers.onGave} />))}
+              : <Responses key={x.pieces[0]!.key} b={g.b} withN={g.b.waits !== false || (g.b.text && g.b.kind !== 'holding' && g.b.filed !== 'work') ? 0 : heads.get(answeredWith(t, g.b) ?? '')?.n} pieces={sentIn(g.b) ? x.pieces.filter((y) => !noReplyYet(y)) : x.pieces} t={t} now={now} tasks={tasks} words={words} title={h.title} leave={leave} read={readAs} folded={folded} only={(y) => (inRow(y) ? ackKey : null)} apart={left.length > 0} to={to} onGave={answers.onGave} />))}
           </Asked>
         ))}</StandReadyContext.Provider>
         {/* What he sent from here, a message of his like the others, in exactly the room its field had: nothing under this Request moves. It says at
             once that nobody replied yet where the head does not: beside a message he has not read it never does (2026-12-26). */}
-        {notYet.map((s, i) => <div key={s.at} className="org-request-asked org-request-sent" {...inRoom(s, reply.room)}><SentHere s={s} {...said} room={null} />{asks && !open && says !== NO_REPLY && i === notYet.length - 1 && <Awaited title={NO_REPLY} />}</div>)}
+        {notYet.map((s, i) => <div key={s.at} className="org-request-asked org-request-sent" {...inRoom(s, reply.room)}><SentHere s={s} {...said} room={null} yet={asks && says !== NO_REPLY && i === notYet.length - 1} /></div>)}
         <BoxLast />
         <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
           {/* Always drawn: narrow, it keeps the status's line as his press takes the status away (thread-keys-below.css). */}
@@ -267,9 +269,9 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
 const inRoom = (s: SentInPlace, room: SentInPlace | null): { style?: { height: number }; 'data-in-room'?: '' } => (s === room ? { style: { height: s.height }, 'data-in-room': '' } : {});
 
 /** What he sent from this Request (sent-in-place.ts), from his press on, with its pictures as they were in the field; `m`: the message it is filed as. */
-const SentHere = ({ s, m, room, ...at }: { s: SentInPlace; m?: OrgThreadMessage; room: SentInPlace | null; heads: Heads; t: OrgThread; now: number }) => (
+const SentHere = ({ s, m, room, yet, ...at }: { s: SentInPlace; m?: OrgThreadMessage; yet?: boolean; room: SentInPlace | null; heads: Heads; t: OrgThread; now: number }) => (
   <div className="org-request-sent-words" data-testid="org-thread-box-reply-sent" {...inRoom(s, room)}>
-    <RequestAsked {...at} bubbles={[{ id: m?.id ?? `sent-${s.at}`, at: m?.at ?? s.at, via: 'follow-up', text: s.words }]} shown={m && at.heads.get(m.id)?.id} pictures={s.images} onShow={null} />
+    <RequestAsked {...at} bubbles={[{ id: m?.id ?? `sent-${s.at}`, at: m?.at ?? s.at, via: 'follow-up', text: s.words }]} shown={m && at.heads.get(m.id)?.id} pictures={s.images} yet={yet} onShow={null} />
   </div>
 );
 

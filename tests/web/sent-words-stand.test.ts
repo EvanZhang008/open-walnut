@@ -232,6 +232,8 @@ describe.each([['List', false], ['Time', true]] as const)('a sentence he sends i
     await (await openReply(() => request(1)))(WORDS)
     const says = (when: string) => { expect([times(WORDS, request(1)), times('No reply yet', request(1))], `${when}: ${request(1).textContent}`).toEqual([1, 1]); expect(request(1).textContent!.indexOf('No reply yet'), when).toBeGreaterThan(request(1).textContent!.indexOf(WORDS)) }
     says('at his press')
+    // His field's room is his words' alone: a row beside them there presses them flat (2026-12-26).
+    expect(request(1).querySelectorAll('[data-in-room] .org-request-response, [data-in-room] .empty-state').length).toBe(0)
     await act(async () => { take() })
     says('taken')
     const m = filed({ id: 'tm-0c00000000a1', images: undefined })
