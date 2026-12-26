@@ -94,9 +94,13 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width}, ${view}: c
   // 3: his choice, on the line.
   const chose = await show(CHOSE, '3-choice')
   await expect(chose.getByTestId('org-request-read').filter({ hasText: 'Chose On Monday' })).toBeVisible()
+  // The times at the line's end are read across, never a column of words beside a long name.
+  expect((await chose.getByTestId('org-request-read').first().locator('.org-request-when').boundingBox())!.height, 'the times on two lines at most').toBeLessThan(40)
   await expect(message(chose, 'It is dug.')).toContainText('Needs you')
 
   // 4: nobody answered his second question.
+  // By conversation a question that waits for the agent, with nothing for him to do, is in the line of the rest.
+  if (view === 'time') await at(page, 'thread-time-rest').click()
   const two = await show(TWO, '4-no-reply')
   const alarm = view === 'list' ? two.locator('[data-request="tm-0f7000000003"]') : two.filter({ hasText: 'who hears the bell' })
   await expect(alarm).toContainText('No reply yet')
