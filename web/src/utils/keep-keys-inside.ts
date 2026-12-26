@@ -1,3 +1,5 @@
+import { MODAL_PANEL, scrollKeyToBody } from '@/utils/dialog-tab';
+
 /**
  * A block that answers inside a list (a task's Action needed: its answer box, its buttons, its
  * agent words) keeps its key presses off the row and the list's own keys, but never Escape.
@@ -11,8 +13,15 @@
  * The same holds for a dialog or a field inside an overlay: typing there must not reach the page's
  * shortcuts or a row's drag sensor, yet Escape goes on to the overlay's close (useModalOverlay,
  * useOverlayLayer), so an overlay's file holds no Escape test of its own.
+ *
+ * The stop also keeps the key from the dialog hooks' listeners on the document. A scroll key sent
+ * to a dialog's own panel (the focus is there as the dialog opens) is handed to the panel's body
+ * here, before the stop: without it the commit dialog, the transfer dialog and a director's memory
+ * panel, which keep their keys this way, would not scroll by key until a click.
  */
-export function keepKeysInside(e: { key: string; stopPropagation(): void }): void {
+export function keepKeysInside(e: { key: string; stopPropagation(): void; target?: EventTarget | null; nativeEvent?: KeyboardEvent }): void {
   if (e.key === 'Escape') return;
+  const at = e.target as HTMLElement | null | undefined;
+  if (e.nativeEvent && at && typeof at.matches === 'function' && at.matches(MODAL_PANEL)) scrollKeyToBody(at, e.nativeEvent);
   e.stopPropagation();
 }

@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useCallback, useRef } from 'react
 import { afterPhoneOverlayBacks } from './usePhoneOverlayHistory';
 import { registerModalOrder } from './useOverlayLayer';
 import { afterPaint } from '@/utils/after-paint';
-import { focusPanel, isTabKey, keepTabInside, MODAL_PANEL, notePress } from '@/utils/dialog-tab';
+import { focusPanel, isTabKey, keepTabInside, MODAL_PANEL, notePress, scrollKeyToBody } from '@/utils/dialog-tab';
 
 /**
  * Ref-counted body scroll lock — multiple overlapping modals
@@ -152,7 +152,11 @@ export function useModalOverlay(onClose: () => void) {
       closeRef.current();
       return;
     }
-    if (!isTabKey(e)) return;
+    if (!isTabKey(e)) {
+      // A scroll key while the panel has the focus (a dialog just opened) goes to its main body.
+      if (ownPanel.current?.isConnected) scrollKeyToBody(ownPanel.current, e);
+      return;
+    }
     // Tab stays in the dialog. 2026-12-25, measured: Tab left the add task form for the page under
     // it at the 12th press (Chromium) and the 6th (WebKit), the routine form at the 22nd and 15th.
     if (!ownPanel.current?.isConnected) ownPanel.current = openedPanel(panelsOnScreen(), atOpen.current?.before ?? new Set());

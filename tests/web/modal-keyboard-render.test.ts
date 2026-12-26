@@ -16,17 +16,21 @@ vi.mock('@/hooks/useOverlayLayer', () => ({ registerModalOrder: () => () => {} }
 import { useModalOverlay } from '../../web/src/hooks/useModalOverlay'
 import { useDialogFocus } from '../../web/src/hooks/useDialogFocus'
 import { focusPanel, releasePanelFocus } from '../../web/src/utils/dialog-tab'
+import { keepKeysInside } from '../../web/src/utils/keep-keys-inside'
 
 let host: HTMLElement
 let root: ReturnType<typeof createRoot>
 let show: (names: string[]) => void
 
-/** A dialog as the app draws one: its panel marked, a key at each end, and a field when `field` is set; `bare`: nothing to focus in it. */
-function Dialog({ name, mark = true, field = false, bare = false }: { name: string; mark?: boolean; field?: boolean; bare?: boolean }) {
+/**
+ * A dialog as the app draws one: its panel marked, a key at each end, and a field when `field` is
+ * set; `bare`: nothing to focus in it; `keep`: it keeps its keys from the page, as the commit dialog does.
+ */
+function Dialog({ name, mark = true, field = false, bare = false, keep = false }: { name: string; mark?: boolean; field?: boolean; bare?: boolean; keep?: boolean }) {
   useModalOverlay(() => {})
   // Its own field takes the keyboard as it mounts, as the add task form's does.
   useLayoutEffect(() => { if (field) document.querySelector<HTMLElement>(`[data-field="${name}"]`)?.focus() }, [])
-  return createElement('div', { 'data-dialog': name, ...(mark ? { role: 'dialog', 'aria-modal': 'true' } : {}) },
+  return createElement('div', { 'data-dialog': name, ...(mark ? { role: 'dialog', 'aria-modal': 'true' } : {}), ...(keep ? { onKeyDown: keepKeysInside } : {}) },
     ...(bare ? [createElement('p', null, 'words')] : [
       createElement('button', { 'data-key': name }), field ? createElement('input', { 'data-field': name }) : null,
       createElement('button', { 'data-end': name })]))
@@ -44,7 +48,7 @@ function Page(): ReactNode {
   const [names, setNames] = useState<string[]>([])
   show = setNames
   return createElement('div', null, createElement('button', { 'data-opener': '' }),
-    ...names.map((n) => n === 'panel' ? createElement(FocusPanel, { key: n }) : createElement(Dialog, { key: n, name: n.replace(/[!+-]$/, ''), mark: !n.endsWith('!'), field: n.endsWith('+'), bare: n.endsWith('-') })))
+    ...names.map((n) => n === 'panel' ? createElement(FocusPanel, { key: n }) : createElement(Dialog, { key: n, name: n.replace(/[!+^-]$/, ''), mark: !n.endsWith('!'), field: n.endsWith('+'), bare: n.endsWith('-'), keep: n.endsWith('^') })))
 }
 
 const el = (selector: string) => document.querySelector<HTMLElement>(selector)!
@@ -481,6 +485,126 @@ describe('Tab stays in the dialog', () => {
       expect(await tab(el('[data-end="a"]'))).toBe(true)
       expect(await tab(el('[data-key="a"]'))).toBe(true)
       expect(document.activeElement).toBe(body)
+    })
+  })
+
+  describe('a scroll key while the panel itself has the focus, as when a dialog opens', () => {
+    /** Marks `node` as a body that scrolls, `width` wide (the widest is the main one). */
+    const scrolling = (node: HTMLElement, width = 300) => {
+      for (const [prop, value] of [['scrollHeight', 500], ['clientHeight', 40], ['clientWidth', width]] as const) Object.defineProperty(node, prop, { configurable: true, value })
+      Object.assign(globalThis, { getComputedStyle: () => ({ overflowY: 'auto', overflowX: 'visible' }) })
+    }
+    /** A key press on `from`, as a browser sends it; `prevented`: whether something took it. */
+    const key = async (from: HTMLElement, name: string, extra: Record<string, unknown> = {}) => {
+      const e = new window.Event('keydown', { bubbles: true, cancelable: true }); Object.assign(e, { key: name, ...extra })
+      await act(async () => { from.dispatchEvent(e) })
+      return e.defaultPrevented
+    }
+    afterEach(() => { delete (globalThis as { getComputedStyle?: unknown }).getComputedStyle })
+
+    it('the main body takes the focus and the key is left to the browser, which scrolls it', async () => {
+      await open(['a'])
+      const panel = el('[data-dialog="a"]')
+      put('a', '<div data-side>list</div><div data-body><p>words</p></div><textarea data-box></textarea>')
+      scrolling(el('[data-side]'), 100); scrolling(el('[data-body]')); scrolling(el('[data-box]'), 900)
+      expect(document.activeElement).toBe(panel)
+      expect(await key(panel, 'PageDown')).toBe(false)
+      expect(document.activeElement).toBe(el('[data-body]'))
+      expect(el('[data-body]').getAttribute('tabindex')).toBe('-1')
+      expect(el('[data-body]').hasAttribute('data-modal-focus')).toBe(true)
+      expect(el('[data-side]').hasAttribute('tabindex')).toBe(false)
+      expect(el('[data-box]').hasAttribute('tabindex')).toBe(false)
+      // Tab goes on from the body: the first stop after it.
+      expect(await tab(el('[data-body]'))).toBe(true)
+      expect(document.activeElement).toBe(el('[data-box]'))
+    })
+
+    it('every scroll key hands over, Space with Shift too; a letter, an arrow with Shift and a key with Command do not', async () => {
+      for (const [name, extra, moves] of [['PageUp', {}, true], ['ArrowDown', {}, true], ['ArrowUp', {}, true], [' ', {}, true], [' ', { shiftKey: true }, true], ['Home', {}, true], ['End', {}, true],
+        ['a', {}, false], ['ArrowDown', { shiftKey: true }, false], ['ArrowDown', { metaKey: true }, false], ['Enter', {}, false]] as const) {
+        await open(['a'])
+        const panel = el('[data-dialog="a"]')
+        put('a', '<div data-body><p>words</p></div>')
+        scrolling(el('[data-body]'))
+        await key(panel, name, extra)
+        expect(document.activeElement === el('[data-body]'), `${name} ${JSON.stringify(extra)}`).toBe(moves)
+        await open([])
+      }
+    })
+
+    it('is left alone when something took the key, when the focus is on a key, and when the panel itself scrolls', async () => {
+      await open(['a'])
+      const panel = el('[data-dialog="a"]')
+      put('a', '<div data-body><p>words</p></div>')
+      scrolling(el('[data-body]'))
+      // A key in the dialog has the focus: the key is its own.
+      el('[data-key="a"]').focus()
+      await key(el('[data-key="a"]'), ' ')
+      expect(document.activeElement).toBe(el('[data-key="a"]'))
+      // The dialog's own handler took the key.
+      panel.focus()
+      const take = (e: Event) => e.preventDefault()
+      panel.addEventListener('keydown', take)
+      await key(panel, 'ArrowDown')
+      expect(document.activeElement).toBe(panel)
+      panel.removeEventListener('keydown', take)
+      // The panel scrolls itself: the browser already scrolls it.
+      scrolling(panel, 600)
+      await key(panel, 'PageDown')
+      expect(document.activeElement).toBe(panel)
+      expect(el('[data-body]').hasAttribute('tabindex')).toBe(false)
+    })
+
+    it('a body inside a body is not the main one, however large; a body with its own tabindex keeps it', async () => {
+      await open(['a'])
+      const panel = el('[data-dialog="a"]')
+      put('a', '<div data-body tabindex="-1"><div data-inner>a tool\'s output</div></div><div data-zero tabindex="0">rows</div>')
+      scrolling(el('[data-body]'), 300); scrolling(el('[data-inner]'), 900)
+      await key(panel, 'PageDown')
+      expect(document.activeElement).toBe(el('[data-body]'))
+      expect(el('[data-inner]').hasAttribute('tabindex')).toBe(false)
+      // Its own -1 stays and draws no ring; a body that is a stop keeps its ring.
+      expect(el('[data-body]').getAttribute('tabindex')).toBe('-1')
+      expect(el('[data-body]').hasAttribute('data-modal-focus')).toBe(true)
+      await open([])
+      await open(['a'])
+      put('a', '<div data-zero tabindex="0">rows</div>')
+      scrolling(el('[data-zero]'))
+      await key(el('[data-dialog="a"]'), 'PageDown')
+      expect(document.activeElement).toBe(el('[data-zero]'))
+      expect(el('[data-zero]').getAttribute('tabindex')).toBe('0')
+      expect(el('[data-zero]').hasAttribute('data-modal-focus')).toBe(false)
+    })
+
+    it('a dialog that keeps its keys from the page hands over too, and still keeps the key', async () => {
+      await open(['a^'])
+      const panel = el('[data-dialog="a"]')
+      put('a', '<div data-body><p>words</p></div>')
+      scrolling(el('[data-body]'))
+      let heard = 0
+      const hear = () => { heard++ }
+      document.addEventListener('keydown', hear)
+      try {
+        expect(await key(panel, 'PageDown')).toBe(false)
+        expect(document.activeElement).toBe(el('[data-body]'))
+        expect(heard).toBe(0)
+      } finally { document.removeEventListener('keydown', hear) }
+    })
+
+    it('a panel of the older hook hands over too, and not while a newer dialog stands over it', async () => {
+      await open(['panel'])
+      const panel = el('[data-dialog="panel"]')
+      const body = document.createElement('div'); body.innerHTML = '<p>words</p>'; panel.append(body)
+      scrolling(body)
+      await open(['panel', 'b'])
+      panel.focus()
+      await key(panel, 'PageDown')
+      expect(document.activeElement).toBe(panel)
+      await open(['panel'])
+      panel.focus()
+      expect(await key(panel, ' ')).toBe(false)
+      expect(document.activeElement).toBe(body)
+      expect(body.getAttribute('tabindex')).toBe('-1')
     })
   })
 

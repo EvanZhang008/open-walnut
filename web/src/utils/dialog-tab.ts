@@ -91,7 +91,7 @@ export function isTabKey(e: KeyboardEvent): boolean {
   return e.key === 'Tab' && !e.ctrlKey && !e.metaKey;
 }
 
-/** Bodies notePress gave a tabindex of -1, so a click could focus them: one can still become a stop. */
+/** Bodies given a tabindex of -1 here (notePress, scrollKeyToBody), so they could take the focus: one can still become a stop. */
 const pressFocusable = new WeakSet<HTMLElement>();
 
 /**
@@ -193,6 +193,61 @@ export function notePress(panel: HTMLElement, target: EventTarget | null): void 
   body.setAttribute('tabindex', '-1');
   body.setAttribute('data-modal-focus', '');
   pressFocusable.add(body);
+}
+
+/** A key the browser scrolls with. Shift goes with Space alone (it scrolls up): with an arrow it selects. */
+function isScrollKey(e: KeyboardEvent): boolean {
+  if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  return e.key === ' ' || (!e.shiftKey && /^(?:PageDown|PageUp|ArrowDown|ArrowUp|Home|End)$/.test(e.key));
+}
+
+/**
+ * The panel's largest body that scrolls up and down; null when the panel itself scrolls, or nothing
+ * in it does. A box that scrolls inside such a body is not one: a tool's output inside a transcript
+ * can be larger than the transcript in a short window, and may stand out of view.
+ */
+function mainScroller(panel: HTMLElement): HTMLElement | null {
+  if (typeof getComputedStyle !== 'function') return null;
+  const scrolls = (el: HTMLElement): boolean => el.scrollHeight > el.clientHeight + 1 && /^(?:auto|scroll)$/.test(getComputedStyle(el).overflowY);
+  if (scrolls(panel)) return null;
+  let best: HTMLElement | null = null;
+  let size = 0;
+  // In document order, so a body is met before what scrolls inside it.
+  const bodies: HTMLElement[] = [];
+  for (const el of Array.from(panel.querySelectorAll<HTMLElement>('*'))) {
+    // Not a text box (it scrolls its own words) and nothing of an editor's.
+    if (!scrolls(el) || el.matches('input, textarea, select') || el.closest(`${EDITOR}, [inert], [aria-hidden="true"]`)) continue;
+    if (bodies.some((body) => body.contains(el))) continue;
+    bodies.push(el);
+    const area = el.clientWidth * el.clientHeight;
+    if (area > size) { best = el; size = area; }
+  }
+  return best;
+}
+
+/**
+ * A scroll key while the panel itself has the focus, as it does when a dialog opens: the panel's
+ * main body takes the focus, and the same key already scrolls it (2026-12-26, a made-up page in
+ * Chromium and WebKit: PageDown 175 and 160 px with the focus handed over in the keydown, 0
+ * without). The keys started from the panel, outside the body that scrolls: in What it reads and a
+ * session's raw view, both engines, scrollTop stayed 0 after PageDown, the arrows, Space and End
+ * until a click, while the shortcuts help, whose panel scrolls itself, scrolled.
+ * Called after the page's own handlers: a key one of them took (prevented) is left alone. A block
+ * that keeps its keys from the page (keepKeysInside) calls it itself, for the dialog inside it.
+ * `covered`: whether a newer dialog stands over this panel; the key is that dialog's then.
+ */
+export function scrollKeyToBody(panel: HTMLElement, e: KeyboardEvent, covered?: () => boolean): void {
+  if (!isScrollKey(e) || e.defaultPrevented) return;
+  if (document.activeElement !== panel || e.target !== panel || covered?.()) return;
+  const body = mainScroller(panel);
+  if (!body) return;
+  if (!body.hasAttribute('tabindex')) {
+    body.setAttribute('tabindex', '-1');
+    pressFocusable.add(body);
+  }
+  // No ring on a body that is no Tab stop (its own tabindex of -1 too, as a code editor's scroller has).
+  if (body.getAttribute('tabindex') === '-1') body.setAttribute('data-modal-focus', '');
+  body.focus({ preventScroll: true });
 }
 
 /** A field whose parts Tab steps through (hour, minute, day): the step inside it is the browser's. */

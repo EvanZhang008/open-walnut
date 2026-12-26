@@ -7,7 +7,7 @@
  * portal) is left alone: the trap acts only while focus is in the panel or lost.
  */
 import { useEffect, useRef } from 'react';
-import { keepTabInside, MODAL_PANEL, notePress } from '@/utils/dialog-tab';
+import { keepTabInside, MODAL_PANEL, notePress, scrollKeyToBody } from '@/utils/dialog-tab';
 
 // The stops and the walk are the dialogs' one Tab walk now (utils/dialog-tab.ts); their old home
 // still names them for the files that read them here.
@@ -53,6 +53,10 @@ export function useDialogFocus(panel: HTMLElement | null, label: string, opener?
         && (typeof other.getClientRects !== 'function' || other.getClientRects().length > 0));
     const onKey = (e: KeyboardEvent): void => keepTabInside(panel, e, { covered });
     document.addEventListener('keydown', onKey, true);
+    // A scroll key while the panel has the focus goes to its main body. After the page's own
+    // handlers (no capture): a key one of them took stays theirs.
+    const onScrollKey = (e: KeyboardEvent): void => scrollKeyToBody(panel, e, covered);
+    document.addEventListener('keydown', onScrollKey);
     // A press in the panel: the next Tab goes on from it when it focused no stop.
     const onPress = (e: MouseEvent): void => notePress(panel, e.target);
     document.addEventListener('mousedown', onPress, true);
@@ -61,6 +65,7 @@ export function useDialogFocus(panel: HTMLElement | null, label: string, opener?
       for (const t of timers) clearTimeout(t);
       panel.removeEventListener('focusout', onFocusOut);
       document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('keydown', onScrollKey);
       for (const [k, v] of before) { if (v === null) panel.removeAttribute(k); else panel.setAttribute(k, v); }
       const had = returnTo.current;
       returnTo.current = null;
