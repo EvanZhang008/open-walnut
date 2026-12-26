@@ -1940,13 +1940,14 @@ private struct TimelineTableView: View {
                 }
             }
             .padding(TimelineMetrics.tablePadding)
+            .tableEdgeFades(Theme.Chat.panel, on: table.overflows)
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        // A table wider than the page says so when it appears: nothing else hints
-        // that the cut-off column scrolls into view.
+        // A table wider than the page says so: its indicator when it appears, and the
+        // edge with more behind it fades.
         .scrollIndicatorsFlash(onAppear: true)
-        .background(Theme.Chat.panel,
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(Theme.Chat.panel)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .padding(.horizontal, TimelineMetrics.hMargin)
         .padding(.vertical, TimelineMetrics.codeVMargin)
     }

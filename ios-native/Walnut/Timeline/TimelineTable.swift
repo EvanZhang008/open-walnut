@@ -41,8 +41,15 @@ struct TimelineTable: Hashable {
         let available = TimelineMetrics.tableContentWidth(width)
         let measured = MarkdownTableLayout.measure(
             header: header, rows: rendered, columns: columns, font: font)
+        // Each column's longest word, asked only of a table that must wrap.
+        let words = MarkdownTableLayout.contentWidth(
+            measured.natural, spacing: TimelineMetrics.tableColSpacing) <= available ? []
+            : MarkdownTableLayout.longestWords(header: header, rows: rendered, columns: columns).map {
+                MarkdownTableLayout.naturalWidth(
+                    MarkdownTableLayout.measurable($0, font: font, weight: .semibold))
+            }
         let widths = MarkdownTableLayout.columnWidths(
-            natural: measured.natural, available: available,
+            natural: measured.natural, words: words, available: available,
             spacing: TimelineMetrics.tableColSpacing,
             minColumnWidth: TimelineTextStyler.scaled(MarkdownTableLayout.baseMinColumnWidth,
                                                       relativeTo: .subheadline))

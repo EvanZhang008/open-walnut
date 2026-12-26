@@ -7,9 +7,9 @@ import UIKit
 /// Every column is as wide as its widest line when the whole table fits. When it does
 /// not, a column narrower than an even share keeps its own width and the wide ones
 /// share what is left in proportion to their content, so their cells WRAP; no column
-/// shrinks below `minColumnWidth` (or its own content, when that is narrower). Only a
-/// table whose columns cannot all keep that floor is wider than the screen, and that
-/// one scrolls sideways.
+/// shrinks below its longest word, nor below `minColumnWidth` where there is room for
+/// that. Only a table whose columns cannot all keep a floor is wider than the screen:
+/// that one scrolls sideways, and the edge with more behind it fades (`tableEdgeFades`).
 ///
 /// 2026-10-27: every cell was laid out on one unwrapped line, so a two-column table of
 /// task lists ran off the right edge with half a word showing, and with no line
@@ -25,13 +25,41 @@ enum MarkdownTableLayout {
     static let slack: CGFloat = 2
 
     /// Column widths for cells whose single-line widths are `natural`, inside
-    /// `available` points with `spacing` between columns. The sum (plus spacing) is
-    /// over `available` only when the floor made it so.
-    static func columnWidths(natural: [CGFloat], available: CGFloat,
+    /// `available` points with `spacing` between columns. `words` is each column's longest
+    /// word: while every column can hold its own, the cells wrap and the table fits.
+    /// The sum (plus spacing) is over `available` only when neither that nor the floor fits.
+    static func columnWidths(natural: [CGFloat], words: [CGFloat] = [], available: CGFloat,
                              spacing: CGFloat, minColumnWidth: CGFloat) -> [CGFloat] {
+        guard !natural.isEmpty else { return [] }
+        let room = max(0, available - spacing * CGFloat(natural.count - 1))
+        let readable = natural.map { min($0, minColumnWidth) }
+        let whole = zip(natural, words).map { min($0, $1) }
+        // Readable columns that also hold their words, then just their words.
+        let both = zip(whole, readable).map { max($0, $1) }
+        var floors = readable
+        if whole.count == natural.count {
+            if both.reduce(0, +) <= room { floors = both } else if whole.reduce(0, +) <= room { floors = whole }
+        }
+        let widths = shared(natural: natural, floors: floors, room: room)
+        let floor = floors.reduce(0, +)
+        guard widths.reduce(0, +) > room, floor <= room else { return widths }
+        // The columns kept at their own width left the others too little: each at its floor,
+        // the rest shared by what each still lacks.
+        let lacking = zip(natural, floors).map { $0 - $1 }
+        let total = max(1, lacking.reduce(0, +))
+        return zip(floors, lacking).map { ($0 + (room - floor) * $1 / total).rounded(.down) }
+    }
+
+    /// The narrowest these columns can be and still be read: the least width a table fits in.
+    static func narrowest(natural: [CGFloat], words: [CGFloat], minColumnWidth: CGFloat) -> [CGFloat] {
+        let readable = natural.map { min($0, minColumnWidth) }
+        let whole = zip(natural, words).map { min($0, $1) }
+        return whole.count == natural.count && whole.reduce(0, +) < readable.reduce(0, +) ? whole : readable
+    }
+
+    private static func shared(natural: [CGFloat], floors: [CGFloat], room: CGFloat) -> [CGFloat] {
         let count = natural.count
-        guard count > 0 else { return [] }
-        var left = max(0, available - spacing * CGFloat(count - 1))
+        var left = room
         if natural.reduce(0, +) <= left { return natural }
         var widths = natural
         var flexible = Array(0..<count)
@@ -50,21 +78,73 @@ enum MarkdownTableLayout {
                 for c in flexible { widths[c] = 0 }
                 break
             }
-            let room = max(0, left)
-            let floored = flexible.filter {
-                room * natural[$0] / total < min(natural[$0], minColumnWidth)
-            }
+            let rest = max(0, left)
+            let floored = flexible.filter { rest * natural[$0] / total < floors[$0] }
             if floored.isEmpty {
-                for c in flexible { widths[c] = (room * natural[c] / total).rounded(.down) }
+                for c in flexible { widths[c] = (rest * natural[c] / total).rounded(.down) }
                 break
             }
             for c in floored {
-                widths[c] = min(natural[c], minColumnWidth)
+                widths[c] = floors[c]
                 left -= widths[c]
             }
             flexible.removeAll { floored.contains($0) }
         }
         return widths
+    }
+
+    /// Each column's few longest words, one a line, for the caller to measure at the size it
+    /// draws them (semibold, the header's weight, so never too narrow). Scripts that break
+    /// anywhere count in pieces of four characters.
+    static func longestWords(header: [AttributedString], rows: [[AttributedString]],
+                             columns: Int) -> [AttributedString] {
+        (0..<columns).map { c in
+            var longest: [(weight: Int, cell: AttributedString, range: Range<Int>)] = []
+            for row in [header] + rows where c < row.count {
+                for (weight, range) in words(String(row[c].characters)) {
+                    if longest.count == 3, weight <= longest[2].weight { continue }
+                    longest.append((weight, row[c], range))
+                    longest.sort { $0.weight > $1.weight }
+                    if longest.count > 3 { longest.removeLast() }
+                }
+            }
+            var out = AttributedString("")
+            for word in longest {
+                let scalars = word.cell.unicodeScalars
+                let start = scalars.index(scalars.startIndex, offsetBy: word.range.lowerBound)
+                let end = scalars.index(start, offsetBy: word.range.count)
+                if !out.characters.isEmpty { out += AttributedString("\n") }
+                out += AttributedString(word.cell[start..<end])
+            }
+            return out
+        }
+    }
+
+    /// Where a line may break: each word's place, in scalars, and about how wide it is
+    /// (a CJK character counts twice).
+    static func words(_ text: String) -> [(weight: Int, range: Range<Int>)] {
+        var out: [(weight: Int, range: Range<Int>)] = []
+        var start = 0, length = 0, wideRun = false
+        func close() {
+            if length > 0 { out.append((wideRun ? length * 2 : length, start..<(start + length))) }
+            length = 0
+        }
+        for (i, scalar) in text.unicodeScalars.enumerated() {
+            if scalar.properties.isWhitespace { close(); continue }
+            let wide = breaksAnywhere(scalar)
+            if length > 0, wide != wideRun || (wide && length == 4) { close() }
+            if length == 0 { start = i; wideRun = wide }
+            length += 1
+        }
+        close()
+        return out
+    }
+
+    private static func breaksAnywhere(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x2E80...0x9FFF, 0xAC00...0xD7AF, 0xF900...0xFAFF, 0xFF00...0xFFEF, 0x20000...0x3FFFF: true
+        default: false
+        }
     }
 
     /// Total width of columns `widths` laid out with `spacing` between them.
@@ -168,5 +248,40 @@ struct MarkdownTableRule: View {
             .fill(Color(.separator))
             .frame(height: MarkdownTableLayout.ruleThickness)
             .gridCellUnsizedAxes(.horizontal)
+    }
+}
+
+extension View {
+    /// For the CONTENT of a sideways scroll: its edge fades into `ground` while more is
+    /// behind it. Drawn from the scroll's own position, so nothing is stored or laid out again.
+    @ViewBuilder func tableEdgeFades(_ ground: Color, on: Bool = true) -> some View {
+        if on {
+            overlay(alignment: .leading) { TableEdgeFade(ground: ground, trailing: false) }
+                .overlay(alignment: .trailing) { TableEdgeFade(ground: ground, trailing: true) }
+        } else {
+            self
+        }
+    }
+}
+
+private struct TableEdgeFade: View {
+    let ground: Color
+    let trailing: Bool
+
+    var body: some View {
+        LinearGradient(colors: [ground, ground.opacity(0)],
+                       startPoint: trailing ? .trailing : .leading,
+                       endPoint: trailing ? .leading : .trailing)
+            .frame(width: 32)
+            .visualEffect { [trailing] content, proxy in
+                let seen = proxy.bounds(of: .scrollView(axis: .horizontal)) ?? CGRect(origin: .zero, size: proxy.size)
+                // How far this edge of the content is outside what is seen.
+                let hidden = trailing ? proxy.size.width - seen.maxX : seen.minX
+                return content
+                    .opacity(min(1, max(0, hidden / 12)))
+                    .offset(x: trailing ? -max(0, hidden) : max(0, hidden))
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

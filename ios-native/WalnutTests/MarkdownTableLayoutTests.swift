@@ -5,7 +5,7 @@ import UIKit
 
 /// Markdown tables on a phone (2026-10-27 report): a cell too wide for the screen
 /// WRAPS inside its column instead of running off the right edge, a line runs
-/// between rows, and only a table whose columns cannot all keep a readable width
+/// between rows, and only a table whose columns cannot all hold their longest word
 /// scrolls sideways.
 ///
 /// The chat draws each cell in a frame of the height the actor computed, so a cell
@@ -55,6 +55,49 @@ final class MarkdownTableLayoutTests: XCTestCase {
         XCTAssertGreaterThan(MarkdownTableLayout.contentWidth(widths, spacing: 16), 329)
     }
 
+    // MARK: - Down to the longest word (2026-12-25: a table was cut at the right edge
+    // though every column could have wrapped)
+
+    func testAColumnGoesDownToItsLongestWordBeforeTheTableScrolls() {
+        XCTAssertEqual(MarkdownTableLayout.columnWidths(
+            natural: [300, 300, 300, 300, 300], words: [50, 50, 50, 50, 50],
+            available: 329, spacing: 16, minColumnWidth: 96), [53, 53, 53, 53, 53])
+    }
+
+    func testALongWordKeepsItsColumnWideEnough() {
+        XCTAssertEqual(MarkdownTableLayout.columnWidths(
+            natural: [40, 300, 300], words: [40, 150, 80],
+            available: 329, spacing: 16, minColumnWidth: 96), [40, 150, 107])
+    }
+
+    func testAColumnThatWouldFitWholeGivesWayToTheOthersWords() {
+        let widths = MarkdownTableLayout.columnWidths(
+            natural: [100, 500, 500], words: [50, 120, 120],
+            available: 332, spacing: 16, minColumnWidth: 96)
+        XCTAssertEqual(widths, [50, 124, 124])
+        XCTAssertLessThanOrEqual(MarkdownTableLayout.contentWidth(widths, spacing: 16), 332)
+    }
+
+    func testWordsTooLongForThePageScrollAtTheFloor() {
+        XCTAssertEqual(MarkdownTableLayout.columnWidths(
+            natural: [200, 200, 300, 300, 300], words: [120, 40, 120, 120, 120],
+            available: 329, spacing: 16, minColumnWidth: 96), [96, 96, 96, 96, 96])
+        XCTAssertEqual(MarkdownTableLayout.narrowest(
+            natural: [200, 30], words: [60, 30], minColumnWidth: 96), [60, 30])
+    }
+
+    func testTheLongestWordsOfAColumn() {
+        // CJK breaks anywhere: pieces of four, each character as wide as two letters.
+        XCTAssertEqual(MarkdownTableLayout.words("ab \u{4F60}\u{4F60}\u{4F60}\u{4F60}\u{4F60}c").map(\.weight),
+                       [2, 8, 2, 1])
+        let words = MarkdownTableLayout.longestWords(
+            header: [AttributedString("Host"), AttributedString("Why")],
+            rows: [[AttributedString("a devbox of mine")], [AttributedString("an old"), AttributedString("signing here")]],
+            columns: 2).map { String($0.characters) }
+        XCTAssertEqual(words[0], "devbox\nHost\nmine")
+        XCTAssertEqual(words[1], "signing\nhere\nWhy")
+    }
+
     func testEmptyAndSingleColumnTables() {
         XCTAssertEqual(MarkdownTableLayout.columnWidths(
             natural: [], available: 300, spacing: 16, minColumnWidth: 96), [])
@@ -76,7 +119,7 @@ final class MarkdownTableLayoutTests: XCTestCase {
     private let wide = """
     | Host | Owner | What runs there | Why it runs there | Next step |
     |---|---|---|---|---|
-    | devbox | Walnut lead | Builds, Linux tests and long gates | Always on, more cores than the Mac | Move the nightly gate there |
+    | devbox | Walnut lead | Builds, Linux tests and authentication gates | Always on, more cores for internationalization | Move the nightly reconciliation there |
     | Mac | Main | The server, iOS builds and simulators | Signing and WebKit need the Mac | Keep the simulators on lane B |
     """
 
@@ -161,6 +204,19 @@ final class MarkdownTableLayoutTests: XCTestCase {
         // The three long columns wrap at the floor; the short ones keep their own width.
         XCTAssertGreaterThanOrEqual(table.columnWidths.filter { $0 >= floor }.count, 3)
         assertEveryCellFits(table, "wide table")
+    }
+
+    /// Four columns of plain words, wider than the page at the readable floor: they wrap.
+    func testATableWhoseWordsFitWrapsInsideThePage() async throws {
+        let built = await table("""
+        | Room | What we do there | What it costs us | Who is on it |
+        |---|---|---|---|
+        | Hall | Paint the walls and the doors | Two days and a lot of paint | The two of us, next week |
+        | Bath | New taps, then the floor | A plumber for a day or two | A man from the shop in town |
+        """)
+        let table = try XCTUnwrap(built)
+        XCTAssertFalse(table.overflows)
+        assertEveryCellFits(table, "words fit")
     }
 
     func testCodePathsUrlsBoldAndEmptyCellsFit() async throws {

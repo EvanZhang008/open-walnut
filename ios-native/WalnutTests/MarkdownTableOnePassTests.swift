@@ -31,7 +31,7 @@ final class MarkdownTableOnePassTests: XCTestCase {
     private let wide = """
     | Host | Owner | What runs there | Why it runs there | Next step |
     |---|---|---|---|---|
-    | devbox | Walnut lead | Builds, Linux tests and long gates | Always on, more cores than the Mac | Move the nightly gate there |
+    | devbox | Walnut lead | Builds, Linux tests and authentication gates | Always on, more cores for internationalization | Move the nightly reconciliation there |
     | Mac | Main | The server, iOS builds and simulators | Signing and WebKit need the Mac | Keep the simulators on lane B |
     """
 

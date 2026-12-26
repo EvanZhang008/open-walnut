@@ -29,23 +29,34 @@ struct MarkdownTableView: View {
     private var columns: Int { max(1, header.count, rows.map(\.count).max() ?? 0) }
 
     var body: some View {
-        // The table as it is while its columns fit the page at their floors; only a
-        // table that cannot scrolls sideways, and says so when it appears.
+        // The table as it is while each column can hold its longest word; only a table
+        // that cannot scrolls sideways, its edge fading while more is behind it.
         ViewThatFits(in: .horizontal) {
-            grid.frame(maxWidth: .infinity, alignment: .leading)
-            ScrollView(.horizontal) { grid }
+            grid(fits: true).frame(maxWidth: .infinity, alignment: .leading)
+            ScrollView(.horizontal) { grid(fits: false).tableEdgeFades(Color(.secondarySystemBackground)) }
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 .scrollIndicatorsFlash(onAppear: true)
+                .clipShape(Theme.Radius.shape(Theme.Radius.sm))
         }
         .background(Color(.secondarySystemBackground).opacity(0.6),
                     in: Theme.Radius.shape(Theme.Radius.sm))
     }
 
-    private var grid: some View {
+    private func grid(fits: Bool) -> some View {
         MarkdownTableGrid(
             columns: columns, columnSpacing: Self.columnSpacing, rowSpacing: Self.rowSpacing,
-            minColumnWidth: minColumnWidth
+            minColumnWidth: minColumnWidth, fits: fits
         ) {
+            // Never drawn: what the layout measures each column's longest word with.
+            if fits {
+                ForEach(Array(MarkdownTableLayout.longestWords(header: header, rows: rows, columns: columns)
+                    .enumerated()), id: \.offset) { c, words in
+                    Text(words)
+                        .font(.subheadline.weight(.semibold))
+                        .hidden()
+                        .layoutValue(key: MarkdownTablePart.self, value: .words(column: c))
+                }
+            }
             cells(header, row: 0, font: .subheadline.weight(.semibold))
             rule
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
@@ -87,6 +98,8 @@ enum MarkdownTablePart: LayoutValueKey {
         case rule
         /// "… N more rows": as wide as the table.
         case caption
+        /// A column's longest words, one a line: measured, never drawn.
+        case words(column: Int)
         /// Not one of the table's parts: not drawn.
         case other
     }
@@ -96,19 +109,23 @@ enum MarkdownTablePart: LayoutValueKey {
 
 /// Rows of cells, with rules and a caption between and under them, in the order given.
 /// Column widths come from `MarkdownTableLayout.columnWidths` for the width proposed;
-/// no width proposed (asked for its ideal size) means the narrowest it can be, every
-/// column at its floor or its own width, which is also how a table too wide for the
-/// page draws inside its sideways scroll.
+/// no width proposed (asked for its ideal size) means the narrowest it can be: with
+/// `fits`, the least the page must have for it; without, every column at its floor or its
+/// own width, which is how a table too wide for the page draws inside its sideways scroll.
 struct MarkdownTableGrid: Layout {
     let columns: Int
     let columnSpacing: CGFloat
     let rowSpacing: CGFloat
     /// Scaled with the text size, so a new size is a new layout and its cells are measured again.
     let minColumnWidth: CGFloat
+    /// Its columns may go down to their longest words, to stay inside the page.
+    let fits: Bool
 
     struct Cache {
         /// Each column's widest single line, measured once per set of cells.
         var natural: [CGFloat]
+        /// Each column's longest word; empty where the table scrolls.
+        var words: [CGFloat]
         /// Each width this table answered, with the frames behind it, so it is placed with
         /// the very frames it was measured with and its cells are not measured again.
         var answered: [Answer] = []
@@ -121,11 +138,11 @@ struct MarkdownTableGrid: Layout {
     }
 
     func makeCache(subviews: Subviews) -> Cache {
-        Cache(natural: naturalWidths(subviews))
+        measured(subviews)
     }
 
     func updateCache(_ cache: inout Cache, subviews: Subviews) {
-        cache = Cache(natural: naturalWidths(subviews))
+        cache = measured(subviews)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
@@ -154,19 +171,28 @@ struct MarkdownTableGrid: Layout {
 
     /// SwiftUI's own single-line width of every cell (a `<br>` starts a line), so a
     /// column at its natural width never wraps what it was measured for.
-    private func naturalWidths(_ subviews: Subviews) -> [CGFloat] {
+    private func measured(_ subviews: Subviews) -> Cache {
         var natural = [CGFloat](repeating: 0, count: columns)
+        var words = [CGFloat](repeating: 0, count: fits ? columns : 0)
         for subview in subviews {
-            guard case .cell(_, let c) = subview[MarkdownTablePart.self], c < columns else { continue }
-            natural[c] = max(natural[c], ceil(subview.sizeThatFits(.unspecified).width))
+            switch subview[MarkdownTablePart.self] {
+            case .cell(_, let c) where c < columns:
+                natural[c] = max(natural[c], ceil(subview.sizeThatFits(.unspecified).width))
+            case .words(let c) where c < words.count:
+                words[c] = ceil(subview.sizeThatFits(.unspecified).width)
+            default: break
+            }
         }
-        return natural
+        return Cache(natural: natural, words: words)
     }
 
     private func layout(_ proposal: ProposedViewSize, _ subviews: Subviews, _ cache: Cache) -> Answer {
-        let widths = MarkdownTableLayout.columnWidths(
-            natural: cache.natural, available: proposal.width ?? 0,
-            spacing: columnSpacing, minColumnWidth: minColumnWidth)
+        let widths = proposal.width.map {
+            MarkdownTableLayout.columnWidths(
+                natural: cache.natural, words: cache.words, available: $0,
+                spacing: columnSpacing, minColumnWidth: minColumnWidth)
+        } ?? MarkdownTableLayout.narrowest(
+            natural: cache.natural, words: cache.words, minColumnWidth: minColumnWidth)
         let width = MarkdownTableLayout.contentWidth(widths, spacing: columnSpacing)
         let laid = frames(widths, width: width, subviews)
         return Answer(width: width, frames: laid.frames, height: laid.height)
@@ -214,7 +240,7 @@ struct MarkdownTableGrid: Layout {
                 closeRow(&openRow, &y, rowHeight)
                 let h = ceil(subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height)
                 frames[index] = CGRect(x: 0, y: next(h), width: width, height: h)
-            case .other:
+            case .words, .other:
                 continue
             }
         }
