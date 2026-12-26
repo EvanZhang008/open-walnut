@@ -85,7 +85,7 @@ const HELD_READERS: Record<string, string> = {
 /** The readers of the verdict, each with the call that takes it from the rule. */
 const READERS: Record<string, { fn: string; via: RegExp }> = {
   'src/core/org/thread-view.ts': { fn: 'threadOverdue (its unanswered and hisAt; overdueShown, overdueLine, shownToHim read them)', via: /\breplyStanding\(t\)/ },
-  'src/core/org/thread-recheck.ts': { fn: 'threadsDueRecheck, threadRecheckBody (which message of his the reminder names, and its age: the status rule\'s, thread-reminded.ts)', via: /\bwaitsOnNode\(t\b/ },
+  'src/core/org/thread-recheck.ts': { fn: 'threadsDueRecheck, threadRecheckBody (which message of his the reminder names, and its age: the status rule\'s, thread-reminded.ts)', via: /\btoRemind\(t\b/ },
   'src/core/org/reads-nothing.ts': { fn: 'boxAskWaits (his newest question from a box still has no reply: the overdue clock and the Stop summary of a card that stays answered)', via: /\breplyStanding\(\{ \.\.\.t, messages: t\.messages\.map\(\(m\) => \(asksAnswer\(m\)/ },
   'src/core/org/thread-summary-stop.ts': { fn: 'unrepliedThreads (the Stop hold for his message with no reply)', via: /\bhisLastUnanswered\(t\)/ },
   'src/core/sessions/status-thread-pick.ts': { fn: 'needName (behind, overdue)', via: /\bsummaryBehindHim\(t\)/ },

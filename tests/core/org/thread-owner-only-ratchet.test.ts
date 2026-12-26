@@ -45,7 +45,6 @@ const WRITERS: Record<string, string> = {
   noteSentToSession: 'marks records in place (the session his relayed reply went to)',
   noteWordsTakenBack: 'marks his words in place (taken back unread) and puts back the decision they ended on that thread',
   noteThreadsRechecked: 'marks records in place',
-  noteThreadsUnseenTold: 'marks records in place (the batch of unread replies a thread\'s node was asked about)',
   noteThreadsWipTold: 'marks records in place (a wip nobody works on, told to the node that holds it)',
   noteHandQuoted: 'marks a record of the node that holds it in place (a quoted hand-off, threads_hand_quoted)',
   holdHandedAnswers: 'holds replies on the record of the node that holds it, in place (a quoted hand-off settled)',

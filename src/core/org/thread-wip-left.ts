@@ -4,13 +4,14 @@
  * turns the threads' reminder names it, one line with why (thread-recheck.ts NOTE_REASONS `wip`), and the session
  * goes on, says the result, or snoozes it to a time.
  *
- * Once until he writes on it again, whatever the session writes or makes its state meanwhile (thread-reminded.ts untold and
+ * Once until he writes on it again, whatever the session writes or makes its state meanwhile (thread-reminded.ts toRemind and
  * remindedAlready, shared with the overdue reminder: what one of them named, both did). A thread with a message of his the
  * agent wrote nothing after is the overdue reminder's.
  */
 import { userStateOf } from './org-tree.js';
 import { threadTaskIds, type WorkingTasks } from './thread-at-work.js';
-import { hasWords, remindedAlready, untold, waitsOnNode } from './thread-reminded.js';
+import { hasWords, remindedAlready, toRemind } from './thread-reminded.js';
+import type { HandedWorkOf } from './handed-work-read.js';
 import { status5Of, type Status5Thread } from './thread-status5.js';
 import type { ThreadWipTold } from './thread-types.js';
 import type { OrgThread } from './threads-model.js';
@@ -48,21 +49,21 @@ export async function tasksAtWork(tasks: readonly WatchedTask[]): Promise<Workin
 }
 
 /** What stands: his newest message there (none: its first post), and the numbers of his requests the agent holds with "on it". */
-export interface WipLeft { on: string; requests: number[]; since: string; /** Every message of his that waits there, for the mark. */ named?: string[] }
+export interface WipLeft { on: string; requests: number[]; since: string; /** What the mark holds (thread-reminded.ts toRemind). */ named?: string[] }
 
 const standing = (t: Pick<OrgThread, 'messages'>): string => t.messages.at(-1)?.id ?? 'opener';
 
-/** What the session of `node` is told about `t` now, or null. `working`: atWorkOrAbove; unknown, nobody is told. Pure. */
-export function wipLeftDue(t: OrgThread & { owner?: { task_id: string } }, node: string, working: WorkingTasks | undefined, nowMs: number, retryMs: number): WipLeft | null {
+/** What the session of `node` is told about `t` now, or null. `working`: atWorkOrAbove; unknown, nobody is told. `handed`: what each task a message of his went to does now. Pure. */
+export function wipLeftDue(t: OrgThread & { owner?: { task_id: string } }, node: string, working: WorkingTasks | undefined, nowMs: number, retryMs: number, handed?: HandedWorkOf): WipLeft | null {
   if (!working || working.has(node) || threadTaskIds(t).some((id) => working.has(id))) return null;
   if (t.closed || t.owner || t.askOwner || t.state === 'new' || t.state === 'needs') return null;
   const s = status5Of(t as unknown as Status5Thread, nowMs);
-  const waiting = waitsOnNode(t), held = waiting.filter((m) => hasWords(t, m) && s.boxes[m.id] === undefined);
-  const own = t.state !== 'answered' && s.thread === 'wip' && waiting.every((m) => hasWords(t, m));
+  const { waiting, fresh, elsewhere, named } = toRemind(t, handed), held = waiting.filter((m) => hasWords(t, m) && s.boxes[m.id] === undefined);
+  const own = t.state !== 'answered' && s.thread === 'wip' && !elsewhere && waiting.every((m) => hasWords(t, m));
   // One of his with no word under it is the other reminder's, which names the rest with it: one note, not two.
   if (waiting.some((m) => !hasWords(t, m)) || (!own && !held.length)) return null;
-  if (t.wipTold?.pending ? nowMs - Date.parse(t.wipTold.at) < retryMs : waiting.length ? !untold(t, waiting).length : remindedAlready(t)) return null;
-  return { on: standing(t), requests: held.flatMap((m) => (m as { req?: number }).req ?? []), since: t.updatedAt, named: waiting.map((m) => m.id) };
+  if (t.wipTold?.pending ? nowMs - Date.parse(t.wipTold.at) < retryMs : waiting.length ? !fresh.length : remindedAlready(t)) return null;
+  return { on: standing(t), requests: held.flatMap((m) => (m as { req?: number }).req ?? []), since: t.updatedAt, named };
 }
 
 export const wipToldMark = (f: WipLeft, at: string, pending: boolean): ThreadWipTold => ({ on: f.on, at, ...(f.named ? { named: f.named } : {}), ...(pending ? { pending: true } : {}) });

@@ -149,6 +149,19 @@ describe('one reminder for one stretch', () => {
       expect(went).toHaveLength(1)
       expect(went[0]).toBeGreaterThan(61)
     })
+
+    it('told of after it stopped, then of a later message while it works again: never told of a second time', async () => {
+      await his(0, 'Is the pump worn?')
+      await agent(1, { state: 'working', tasks: [other] }); await under(1.5, 0, 'With the irrigation task.', true, other)
+      await his(5, 'And where do the leeks go?'); await under(8, 1, 'In the last bed, two rows.')
+      clock(61); await status(other, 61, 'waiting')
+      expect(await passes(65, 115, quiet)).toHaveLength(1)
+      clock(118); await status(other, 118, 'working')
+      await his(120, 'And the beans?')
+      expect(await passes(125, 180, quiet)).toHaveLength(1)
+      clock(181); await status(other, 181, 'waiting')
+      expect(await passes(185, 320, quiet)).toEqual([])
+    })
   })
 
   it('a second message of his is told of by itself: the first one\'s "on it" never uses up its reminder', async () => {

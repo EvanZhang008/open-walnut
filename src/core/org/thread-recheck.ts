@@ -9,7 +9,7 @@
  * Each pass sends every node with such a thread ONE note naming them, once (`recheck` on the thread,
  * recorded as pending before the send and as sent after it, so a failed wake is tried again every
  * RETRY_MS, never every pass). Each message of his is named once, by any reason, and again only when a task
- * it was handed to since stopped or came back, never for what the node itself wrote (thread-reminded.ts untold).
+ * it was handed to since stopped or came back, never for what the node itself wrote (thread-reminded.ts toRemind).
  * The same pass finds the lines that are not overdue ones (NOTE_REASONS, one entry per reason, each
  * behind its own switch): a thread or request whose node last said wip while nobody works on it any
  * more (thread-wip-left.ts). Replies he has not read are never a reason (they were until 2026-12-26:
@@ -38,7 +38,7 @@ import { agoWords } from '../user-status.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { handedClock, OVERDUE_SHOW_MS, REPLY_DUE_MS, sharedAnswers, snoozedNow, type ThreadOverdue } from './thread-view.js';
 import { cutEnd } from '../text-cut.js';
-import { hasWords, untold, waitsOnNode } from './thread-reminded.js';
+import { hasWords, toRemind, waitsOnNode } from './thread-reminded.js';
 import type { OrgThread, ThreadRecheck } from './threads-model.js';
 import { defaultNodes, nextSnoozeEnd, onSnoozeSet, putOffSnoozes, unsettle, untimedNodes } from './thread-snooze-times.js';
 import { parkClock } from './thread-wait-settle.js';
@@ -46,6 +46,7 @@ import { readAllSnoozes, runSnoozeWakes } from './thread-snooze-wake.js';
 import { experimentalEnabled, type ExperimentalFeatureId } from '../experimental.js';
 import { keepsThreads } from './keeps-threads.js';
 import { handedWorkOf, threadTaskIds, type WorkingTasks } from './thread-at-work.js';
+import type { HandedWorkOf } from './handed-work-read.js';
 import { threadsKeptNow } from './threads-kept.js';
 import { STATUS_QUESTION } from '../../lib/internal-lines.js';
 import { THREADS_WRITE_END, THREADS_WRITE_END_SHORT } from '../../lib/turn-end-marker.js';
@@ -72,7 +73,7 @@ export interface DueThread { thread: OrgThread; overdue: ThreadOverdue; named?: 
 
 /**
  * The open threads of one node due a wake now: a message of his the node owes a word (thread-reminded.ts waitsOnNode),
- * REPLY_DUE_MS old, that no reminder named since what it waits for changed (untold). `working` (tasksAtWork): a message that has the
+ * REPLY_DUE_MS old, that no reminder named since what it waits for changed (toRemind). `working` (tasksAtWork): a message that has the
  * node's words under it waits while the node, or a task of the thread, works on it: he was told so, and it is so. Pure.
  */
 export function threadsDueRecheck(
@@ -85,8 +86,7 @@ export function threadsDueRecheck(
   for (const t of threads) {
     if (t.closed || t.movedTo || (t as { heldAsk?: unknown }).heldAsk || snoozedNow(t, nowMs)) continue;
     if (t.recheck?.pending && nowMs - Date.parse(t.recheck.at) < RETRY_MS) continue;
-    // One with a task that works waits there: not told, and not named as told.
-    const all = waitsOnNode(t, handed), fresh = untold(t, all), waiting = fresh.filter((m) => handedClock(m, handed) !== null);
+    const { fresh: waiting, named: told } = toRemind(t, handed);
     const bare = waiting.filter((m) => !hasWords(t, m));
     if (!bare.length && work && (work.working.has(work.node) || threadTaskIds(t).some((id) => work.working.has(id)))) continue;
     // A snooze that ended woke the session at its time: the clock runs from then.
@@ -94,7 +94,7 @@ export function threadsDueRecheck(
     const since = [...waiting.flatMap((m) => handedClock(m, handed) ?? []), ...(waiting.length ? ended : [])].sort().pop();
     if (!since || nowMs - Date.parse(since) < REPLY_DUE_MS) continue;
     const dueAt = new Date(Date.parse(since) + REPLY_DUE_MS).toISOString(), hisAt = bare.at(-1)?.at;
-    out.push({ thread: t, named: waiting.map((m) => m.id), told: all.filter((m) => !fresh.includes(m) || waiting.includes(m)).map((m) => m.id), overdue: { why: 'reply', since, dueAt, showAt: new Date(Date.parse(dueAt) + OVERDUE_SHOW_MS).toISOString(), unanswered: !!hisAt, ...(hisAt ? { hisAt } : { holding: true as const }) } });
+    out.push({ thread: t, named: waiting.map((m) => m.id), told, overdue: { why: 'reply', since, dueAt, showAt: new Date(Date.parse(dueAt) + OVERDUE_SHOW_MS).toISOString(), unanswered: !!hisAt, ...(hisAt ? { hisAt } : { holding: true as const }) } });
     if (out.length >= MAX_PER_NOTE) break;
   }
   return out;
@@ -121,6 +121,8 @@ export interface NoteReasonContext {
   shared?: ReadonlySet<string>;
   /** The tasks at work now, with every task above one (thread-wip-left.ts atWorkOrAbove). */
   working?: WorkingTasks;
+  /** What each handed task does now (thread-at-work.ts handedWorkOf). */
+  handed?: HandedWorkOf;
 }
 
 /**
@@ -154,7 +156,7 @@ export const NOTE_REASONS = {
     head: WIP_HEAD,
     about: 'threads that say wip and nobody works on',
     afterTurnMs: 60_000,
-    due: (t, ctx) => wipLeftDue(t, ctx.node.id, ctx.working, ctx.nowMs, RETRY_MS),
+    due: (t, ctx) => wipLeftDue(t, ctx.node.id, ctx.working, ctx.nowMs, RETRY_MS, ctx.handed),
     line: (t, f, nowMs) => wipLeftLine(t, f, agoWords(nowMs - Date.parse(f.since))),
     mark: async (taskId, facts, at, pending) => {
       const { noteThreadsWipTold } = await import('./threads-store.js');
@@ -366,7 +368,7 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
       const threads = (await (await import('./node-view.js')).nodeThreadsView(node.id, { reader: 'recheck' })).threads;
       const due = threadsDueRecheck(threads, nowMs, all, { node: node.id, working });
       // The lines that are not overdue ones come first, and no skip of the overdue clock drops one.
-      let extra = reasons.length ? noteLinesDue(threads, { node, nowMs, working }, reasons) : [];
+      let extra = reasons.length ? noteLinesDue(threads, { node, nowMs, working, handed: handedWorkOf(all) }, reasons) : [];
       if (!due.length && !extra.length) continue;
       const { target } = await tellTargetOf(node.id);
       if (!target) continue;

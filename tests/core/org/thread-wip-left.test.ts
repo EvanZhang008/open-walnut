@@ -77,6 +77,14 @@ describe('a wip nobody works on', () => {
     expect(working === undefined ? wipLeftDue(wip(over) as never, NODE, undefined, T0 + 10 * MIN, 10 * MIN) : due(wip(over), working)).toBeNull()
   })
 
+  it('his question went to a task the thread does not list: silent while that task works, told once it stopped', () => {
+    const handed = wip()
+    handed.messages = [{ ...handed.messages[0]!, answer: { ...handed.messages[0]!.answer!, handedTo: ['task-spade'] } }] as never
+    const as = (working: boolean) => wipLeftDue(handed as never, NODE, NOBODY as never, T0 + 10 * MIN, 10 * MIN, (id) => (id === 'task-spade' ? { working, at: iso(2) } : undefined))
+    expect(as(true)).toBeNull()
+    expect(as(false)).toMatchObject({ named: ['tm-9a4de0000001'] })
+  })
+
   it('once: told again only after his next message, or a note that never went; never for what the node writes', () => {
     const told = wip({ wipTold: wipToldMark(due(wip())!, iso(10), false) })
     expect(due(told, NOBODY, 24 * 60)).toBeNull()

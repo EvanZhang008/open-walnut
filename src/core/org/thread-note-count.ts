@@ -26,6 +26,7 @@
  */
 import type { SessionRecord } from '../types.js';
 import { hasUnsettledHold } from './thread-handed-settle.js';
+import { handedWorkOf } from './thread-at-work.js';
 import { tasksAtWork } from './thread-wip-left.js';
 import { NOTE_REASONS, inTurnNow, noteLinesDue, noteNames, noteReasonsOn, nodesReminded, personStopped, threadsDueRecheck, type NoteReasonName } from './thread-recheck.js';
 
@@ -84,7 +85,7 @@ export async function countThreadNotes(nowMs = Date.now(), opts: { every?: boole
     if (!threads.length) continue;
     out.totals.nodesWithThreads += 1;
     const overdue = threadsDueRecheck(threads, nowMs, all, { node: node.id, working });
-    const extra = reasons.length ? noteLinesDue(threads, { node, nowMs, working }, reasons) : [];
+    const extra = reasons.length ? noteLinesDue(threads, { node, nowMs, working, handed: handedWorkOf(all) }, reasons) : [];
     const unsettled = hasUnsettledHold({ threads });
     if (!overdue.length && !extra.length && !unsettled) continue;
     const sessions = await getSessionsForTask(node.id).catch(() => [] as SessionRecord[]);

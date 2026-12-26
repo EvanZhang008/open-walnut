@@ -1,6 +1,6 @@
 /**
  * What the threads' reminder (thread-recheck.ts) asks of a thread, for every reason it has: which messages of his
- * the node owes a word (waitsOnNode), and which of them it was told of already (untold).
+ * the node owes a word (waitsOnNode), and which of them it was not told of yet (toRemind).
  *
  * 2026-12-26: one thread was rewritten four times in 50 minutes, each time because of a reminder. One named his first
  * question as unanswered after the result to all four of his messages had come, and what the agent wrote about one
@@ -50,12 +50,29 @@ export function hasWords(t: OrgThread, m: His): boolean {
 
 const told = (t: OrgThread) => [t.recheck, t.wipTold].filter((x): x is NonNullable<typeof x> => !!x && !x.pending);
 
+const toldOf = (t: OrgThread, m: His): boolean => told(t).some((x) => x.at >= changedAt(m) && (!x.named || x.named.includes(m.id)));
+
+/** The reminder's one read of a thread (toRemind). */
+export interface ToRemind {
+  /** The messages of his that wait on the node now. */
+  waiting: His[];
+  /** Those no reminder of any reason named since what each waits for last changed (changedAt). */
+  fresh: His[];
+  /** One of his went to a task that works: it waits there, on nobody here. */
+  elsewhere: boolean;
+  /** What the mark holds once `fresh` is named: with them, each he still waits for that was named before, or the next reminder would name it again. */
+  named: string[];
+}
+
 /**
- * Of `waiting`, those no reminder of any reason named since what each waits for last changed (changedAt): each is told of
- * once, and again only when it went to a task after that and the task stopped, or was done. Pure.
+ * Which of his messages a reminder of any reason may name: each is told of once, and again only when it went to a task after
+ * that and the task stopped, or was done. `handed`: the tasks as they stand; one with a task that works waits there. Pure.
  */
-export const untold = (t: OrgThread, waiting: readonly His[]): His[] =>
-  waiting.filter((m) => !told(t).some((x) => x.at >= changedAt(m) && (!x.named || x.named.includes(m.id))));
+export function toRemind(t: OrgThread, handed: HandedWorkOf | undefined): ToRemind {
+  const all = waitsOnNode(t, handed), waiting = all.filter((m) => handedClock(m, handed) !== null), fresh = waiting.filter((m) => !toldOf(t, m));
+  const owed = unansweredOf(t as unknown as Status5Thread);
+  return { waiting, fresh, elsewhere: waiting.length < all.length, named: t.messages.filter((m) => fresh.includes(m) || (owed.includes(m.id) && toldOf(t, m))).map((m) => m.id) };
+}
 
 /**
  * The same for a thread no message of his waits on: named by a reminder, and since then he wrote nothing on it and no task
