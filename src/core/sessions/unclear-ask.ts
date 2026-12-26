@@ -9,11 +9,16 @@
  * the fast model reads the card as someone who never saw the task. A model that cannot answer (none set
  * up, a timeout, a test run) passes it. A gap asks the session the status lines once more, with what to
  * fix (status-question.ts and the summary fallback in session-hooks/builtins.ts); the rewrite is kept
- * when it parses, and is never read again: a second miss still reaches the user, never dropped.
+ * when it can be read, and is never judged again: a second miss still reaches the user, never dropped.
+ *
+ * 2026-12-26: a rewrite that parsed was kept whatever it held, so one that left out its kind became a wait
+ * on the lead, one that left out its question a result to read, and what he was about to be asked was gone.
+ * So the second answer takes the question off him only when it says plainly that it is not his: its work goes
+ * on, it is done, or it waits on something else that it names (stillHisUnread).
  */
 import { randomBytes } from 'node:crypto';
 import { log } from '../../logging/index.js';
-import type { StatusReport } from '../user-status.js';
+import { waitIsUsers, type StatusReport } from '../user-status.js';
 
 /** The ask as the user reads it: the question, the detail, the buttons. */
 export function askCardText(r: Pick<StatusReport, 'ask' | 'ask_more' | 'ask_options' | 'ask_kind'>): string {
@@ -91,8 +96,14 @@ export function unclearAskRetry(prompt: string, reason: string, firstLines = '')
 }
 
 /**
+ * The second answer leaves it with him, or does not say whose it is, and holds no question he can be asked: left out,
+ * its kind unreadable (ask-repeat.ts unsaidAsk), or a wait on him or on nothing it names (waitIsUsers). Pure.
+ */
+const stillHisUnread = (r: StatusReport, unsaidAsk: (r: StatusReport) => boolean): boolean => unsaidAsk(r) || waitIsUsers(r);
+
+/**
  * The report to keep: `report` as answered, or its rewrite when its ask did not read on its own and
- * the session's second answer parses. One more question at most; never throws.
+ * the session's second answer can be read. One more question at most; never throws.
  */
 export async function askAgainIfUnclear<R extends StatusReport>(opts: {
   sessionId: string; taskId: string; report: R; answer: string; prompt: string; prevAsk?: string | null;
@@ -110,8 +121,10 @@ export async function askAgainIfUnclear<R extends StatusReport>(opts: {
   if (judged.size > 500) judged.clear();
   judged.add(key);
   const again = (await opts.ask(unclearAskRetry(opts.prompt, problem, opts.answer)).catch(() => '')).trim();
-  const reread = again && !opts.turnRunning?.() ? opts.read(again) : null;
-  log.session.info('unclear-ask: asked again', { sessionId: opts.sessionId, taskId: opts.taskId, reason: problem.slice(0, 200), rewritten: !!reread });
+  const second = again && !opts.turnRunning?.() ? opts.read(again) : null;
+  const unread = !!second && stillHisUnread(second, (await import('../ask-repeat.js')).unsaidAsk);
+  const reread = unread ? null : second;
+  log.session.info('unclear-ask: asked again', { sessionId: opts.sessionId, taskId: opts.taskId, reason: problem.slice(0, 200), rewritten: !!reread, ...(unread ? { unread: true } : {}) });
   if (reread) opts.onRewrite?.(again);
   return reread ?? opts.report;
 }

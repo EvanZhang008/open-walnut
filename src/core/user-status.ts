@@ -115,7 +115,7 @@ export function reportWaitsOnUser(report: StatusReport): boolean {
 }
 
 /** A waiting report whose wait is the user's to end: on them, or on nothing it names outside. */
-function waitIsUsers(report: StatusReport | null | undefined): boolean {
+export function waitIsUsers(report: StatusReport | null | undefined): boolean {
   if (report?.state !== 'waiting') return false;
   // An ask that named no kind of the user's own is no ask of theirs (readStatusReport).
   if (report.kindless_ask) return false;

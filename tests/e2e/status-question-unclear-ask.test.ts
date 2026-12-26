@@ -16,6 +16,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { askStatus, settleStatusQuestion } from '../../src/core/sessions/status-question.js'
 import { __resetUnclearAsk, setAskJudgeOverride } from '../../src/core/sessions/unclear-ask.js'
@@ -109,6 +110,24 @@ describe('a turn-end ask that does not read on its own', () => {
       expect(await askStatus(taskId, SID, Date.now())).toBe(true)
       expect(quiet.askSideQuestion).toHaveBeenCalledTimes(1)
     } finally { setAskJudgeOverride(null) }
+  })
+
+  it.each([
+    ['with its kind left out', 'FOR_USER_STATE: needs-you\nFOR_USER_ASK: Put the entry under All devices?'],
+    ['with its question left out', 'FOR_USER_STATE: needs-you\nFOR_USER_ASK: none'],
+    ['that waits on nothing it names', 'FOR_USER_STATE: waiting'],
+  ])('a second answer %s leaves the first question before him, on a task with a lead', async (_shape, second) => {
+    const lead = (await addTask({ title: 'Wi-Fi lead', project: 'Walnut' })).task.id
+    await updateTaskRaw(taskId, { parent_task_id: lead, phase: 'IN_PROGRESS', status_report: undefined, user_status: undefined } as never, { source: 'test' })
+    try {
+      fakeSession([UNCLEAR, second])
+      expect(await askStatus(taskId, SID, Date.now())).toBe(true)
+      await syncUserStatuses(null, Date.now() + 60_000)
+      const stored = await getTask(taskId)
+      expect(stored.status_report).toMatchObject({ state: 'needs', ask: '\u653e\u8fd9\u4e2a\u4f4d\u7f6e\u884c\u5417\uff1f' })
+      expect(stored.status_report?.kindless_ask).toBeUndefined()
+      expect(stored.user_status).toMatchObject({ state: 'needs', ask: '\u653e\u8fd9\u4e2a\u4f4d\u7f6e\u884c\u5417\uff1f' })
+    } finally { await updateTaskRaw(taskId, { parent_task_id: undefined } as never, { source: 'test' }) }
   })
 
   it('a retry that answers nothing keeps the first answer', async () => {

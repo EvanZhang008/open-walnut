@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { FOR_USER_PROMPT } from '../../../src/core/session-hooks/builtins.js'
+import { FOR_USER_PROMPT, readStatusReport } from '../../../src/core/session-hooks/builtins.js'
 import { __resetUnclearAsk, askAgainIfUnclear, askCardText, judgeAskCard, setAskJudgeOverride, turnEndAskProblem, unclearAskRetry } from '../../../src/core/sessions/unclear-ask.js'
 
 const SRC = path.resolve(__dirname, '../../../src')
@@ -201,6 +201,48 @@ describe('the turn-end ask is read as a newcomer reads it, and asked again at mo
       expect((await run()).ask).toBe(CLICK)
       expect([asked, judged]).toEqual([1, 1])
     } finally { setAskJudgeOverride(null); __resetUnclearAsk() }
+  })
+
+  // 2026-12-26: a rewrite was kept whenever it parsed, so one with its kind left out became a wait on the lead, or a
+  // result to read, and the question he was about to see was gone.
+  const WATER = 'FOR_USER_ASK: Water the ferns by hand while the pump is out?'
+  const KIND = 'FOR_USER_ASK_OWN: user_own: it is his garden'
+  const secondAnswer = async (lines: string[]) => {
+    __resetUnclearAsk()
+    let kept = ''
+    setAskJudgeOverride(async () => '- Say what the Browser view is')
+    try {
+      const first = report(CLICK)
+      const got = await askAgainIfUnclear({ sessionId: 's-1', taskId: 't-1', report: first, answer: '', prompt: 'PROMPT', ask: async () => lines.join('\n'), read: (a) => readStatusReport(a) as never, onRewrite: (a) => { kept = a } })
+      return { first, got: got as import('../../../src/core/user-status.js').StatusReport, kept }
+    } finally { setAskJudgeOverride(null); __resetUnclearAsk() }
+  }
+
+  it.each([
+    ['its ask names no kind', ['FOR_USER_STATE: needs-you', WATER]],
+    ['its ask names a kind there is none of', ['FOR_USER_STATE: needs-you', WATER, 'FOR_USER_ASK_OWN: gardening']],
+    ['it needs him and leaves its question out', ['FOR_USER_STATE: needs-you', 'FOR_USER_ASK: none', KIND]],
+    ['it waits and does not say on what', ['FOR_USER_STATE: waiting', WATER, KIND]],
+    ['it waits on him, with no question', ['FOR_USER_STATE: waiting', 'FOR_USER_WAITING_ON: you: say when']],
+    ['it waits on something of no known kind', ['FOR_USER_STATE: waiting', 'FOR_USER_WAITING_ON: the ferns']],
+    ['it holds no state', [WATER, KIND]],
+  ])('the first question stays when the second answer cannot be read: %s', async (_shape, lines) => {
+    const { first, got, kept } = await secondAnswer(lines)
+    expect(got).toBe(first)
+    expect(kept).toBe('')
+  })
+
+  it.each([
+    ['a readable question', ['FOR_USER_STATE: needs-you', WATER, KIND], { state: 'needs', ask: 'Water the ferns by hand while the pump is out?' }],
+    ['a wait on its lead', ['FOR_USER_STATE: waiting', 'FOR_USER_WAITING_ON: lead: the merge'], { state: 'waiting', waiting_kind: 'lead' }],
+    ['an ask addressed to its lead', ['FOR_USER_STATE: needs-you', 'FOR_USER_ASK: lead: merge the pump change'], { state: 'waiting', waiting_kind: 'lead' }],
+    ['a wait outside', ['FOR_USER_STATE: waiting', 'FOR_USER_WAITING_ON: outside: the pump delivery'], { state: 'waiting', waiting_kind: 'outside' }],
+    ['its own work', ['FOR_USER_STATE: working', 'FOR_USER_NOW: planting'], { state: 'working' }],
+    ['done', ['FOR_USER_STATE: done'], { state: 'done' }],
+  ])('a second answer that says plainly what it is replaces the first: %s', async (_shape, lines, want) => {
+    const { got, kept } = await secondAnswer(lines)
+    expect(got).toMatchObject(want)
+    expect(kept).toBe(lines.join('\n'))
   })
 
   it('the retry names the reason and asks every line again', () => {
