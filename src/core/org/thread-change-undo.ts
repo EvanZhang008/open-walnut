@@ -308,7 +308,7 @@ async function giveBack(node: string, id: string, c: Pick<UndoableChange, 'kind'
     const back = c.kind === 'split' ? unsplit(cur, id, by, at, lang) : untake(cur, id, k, by, at, lang);
     // A message a merge filed of a summary may have gone along with them, that merge taken back since: it comes off here.
     const named = repliedTo(back.file.threads);
-    const threads = back.file.threads.map((t) => (t.id === back.into || t.id === id ? withoutCarried(t, back.file.threads, named).thread : t));
+    const threads = back.file.threads.map((t) => (t.id === back.into || t.id === id ? withoutCarried(t, back.file.threads, at, named).thread : t));
     return threads.some((t, i) => t !== back.file.threads[i]) ? { ...back, file: { ...back.file, threads } } : back;
   };
   for (const { task } of step(await store.readThreads(node)).away) await wayHome(node, task);

@@ -48,6 +48,7 @@ import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
 import { sameEnd } from './one-reply.js';
 import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carriesWords, FIRST_ROUND, higherSays, isTold, replyPlace, sayingNow, TOLD, wasQuestion, requestKey, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type ThreadReply } from './thread-requests.js';
 import { recordsInto } from './thread-merged-record.js';
+import { UNDO_SHOWN_MS } from './thread-undoable.js';
 import type { Edit, HeadRef, Msg } from './thread-requests-edit.js';
 import { TELLS, type SaidLine } from './reply-said.js';
 import type { SaidPlace } from './thread-requests-said.js';
@@ -508,12 +509,13 @@ export function summarySaysCarried(t: OrgThread, threads: readonly OrgThread[]):
 /**
  * `t`, a thread a merge taken back leaves, without the messages that merge filed of its summary (fileMergedWords) where
  * the summary says them again; one he acknowledged there leaves the summary acknowledged (`plain`: without that act).
- * `named`: ids a reply on `threads` names, which stay. Pure.
+ * `named`: ids a reply on `threads` names, which stay; so does one filed over a week before `at`: its merge's record is
+ * swept by then and that merge stands for good, so a record missing says nothing of it. Pure.
  */
-export function withoutCarried(t: OrgThread, threads: readonly OrgThread[], named: ReadonlySet<string> = repliedTo(threads)): { thread: OrgThread; plain: OrgThread; off: string[] } {
-  const says = summarySaysCarried(t, threads), off: ThreadReply[] = [];
+export function withoutCarried(t: OrgThread, threads: readonly OrgThread[], at: string, named: ReadonlySet<string> = repliedTo(threads)): { thread: OrgThread; plain: OrgThread; off: string[] } {
+  const says = summarySaysCarried(t, threads), since = Date.parse(at) - UNDO_SHOWN_MS, off: ThreadReply[] = [];
   const left = <X extends object>(h: X): X => {
-    const rs = validReplies((h as Partial<Msg>).replies), go = rs.filter((r) => says(r) && !(r.id && named.has(r.id)));
+    const rs = validReplies((h as Partial<Msg>).replies), go = rs.filter((r) => says(r) && !(r.id && named.has(r.id)) && !(Date.parse(r.filedAt ?? '') < since));
     off.push(...go);
     return go.length ? { ...h, replies: rs.filter((r) => !go.includes(r)) } : h;
   };

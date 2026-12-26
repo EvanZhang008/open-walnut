@@ -363,8 +363,8 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
   const made = later ? all.map((t) => (t === later ? { ...t, mergeKept: { ...t.mergeKept!, cardsOff: [...(t.mergeKept!.cardsOff ?? []), ...cards] } } : t)) : all;
   // The summary each of the two has again needs no message of the merge's beside it.
   const named = repliedTo(made);
-  const clean = new Map(made.flatMap((t) => (t.id === intoId || t.id === fromId ? [[t.id, withoutCarried(t, made, named)] as const] : [])));
+  const clean = new Map(made.flatMap((t) => (t.id === intoId || t.id === fromId ? [[t.id, withoutCarried(t, made, at, named)] as const] : [])));
   const threads = made.map((t) => clean.get(t.id)?.thread ?? t), dropped = [...clean.values()].flatMap((c) => c.off);
-  const plain = made.map((t) => (t.id === fromId && thread !== unasked ? withoutCarried(unasked, made, named).plain : clean.get(t.id)?.plain ?? t));
+  const plain = made.map((t) => (t.id === fromId && thread !== unasked ? withoutCarried(unasked, made, at, named).plain : clean.get(t.id)?.plain ?? t));
   return { file: { ...cur, threads }, thread: threads.find((t) => t.id === fromId) ?? thread, messages: going.map((m) => m.id), into: intoId, taken: [...taken, ...dropped], noted: start, notes: noted.said, plain: { ...cur, threads: plain }, ...(kept?.home ? { home: kept.home } : {}) };
 }
