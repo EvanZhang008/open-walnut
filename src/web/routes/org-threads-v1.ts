@@ -707,8 +707,9 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', leaderOnly, route(async (re
     // A task's thread below, or one that moved on (threads_pop_up): the one record, read where it lives,
     // with the thread of this node whose subject it carries, as the list reads it. A merge's record here
     // by the same id is not it (thread-popup.ts elsewhereThread).
-    // A session reads any thread it may write (threadTask).
-    const there = named ?? (named === null ? null : header(req, 'x-walnut-caller-sid') ? await threadWhereItLives(task.id, id) : await elsewhereThread(task.id, id))
+    // A session reads any thread it may write (threadTask), but not the emptied record a merge left where the thread
+    // went: its answer is what became of it (merged_from).
+    const there = named ?? (named === null ? null : header(req, 'x-walnut-caller-sid') && !record ? await threadWhereItLives(task.id, id) : await elsewhereThread(task.id, id))
     if (there) {
       const carries = view.carried.find((c) => c.thread.id === id)?.carries
       const one = { ...await poppedOne(there), ...(carries ? { carries } : {}) }
