@@ -71,8 +71,8 @@ export const headOfBox = (heads: ReadonlyMap<string, RequestHead> | null, b: { m
  */
 export const looseHead = (b: { key: string }): RequestHead => ({ id: b.key, n: 0, times: 1 });
 
-/** The run a box stands in before the card says otherwise (drawn-open.ts): its Request's, a decision's box always its own, never by the name of the Request it was asked in, which other boxes stand in. */
-export const runOfBox = (heads: ReadonlyMap<string, RequestHead> | null, b: { key: string; kind: string; messages: ReadonlyArray<{ id: string }> }): string => (b.kind === 'decision' ? `decision ${b.key}` : headOfBox(heads, b)?.id ?? b.key);
+/** The run a box stands in before the card says otherwise (drawn-open.ts): its Request's, a decision's box always its own, never by the name of the Request it was asked in, which other boxes stand in; the box of his answer to a decision that question's (decision-answer.ts). */
+export const runOfBox = (heads: ReadonlyMap<string, RequestHead> | null, b: { key: string; kind: string; card?: string; messages: ReadonlyArray<{ id: string }> }): string => (b.kind === 'decision' ? `decision ${b.key}` : b.card ?? headOfBox(heads, b)?.id ?? b.key);
 
 /** A card's line of boxes as runs: the boxes of one Request together, where the first of them stands. Pure. */
 export function runsOf<X extends { b: { key: string } }>(line: readonly X[], run: (b: X['b']) => string): X[][] {

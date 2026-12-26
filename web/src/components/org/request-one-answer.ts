@@ -10,6 +10,7 @@ import type { OrgThreadMessage } from '@/api/org-threads';
 import type { OrgThread } from '@/api/org-threads';
 import { sameEnd } from '../../../../src/core/org/one-reply';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import { withAnswersInPlace } from './decision-answer';
 import { withDecidedQuestions, withoutPicks, withQuestionAtHome } from './request-decided';
 import type { ThreadConversations } from './conversation-status';
 import { withUnreadInView } from './request-unread-in-view';
@@ -111,7 +112,8 @@ export function requestBoxes(drawn: CardBoxes<OrgThreadMessage>, t: OrgThread, c
   const alone = storedAlone(!!boxes.decision, true);
   const said = new Set(boxes.open.map((b) => flat(b.text ?? '')));
   const filled: typeof stored = (m) => { const r = stored(m) ?? alone(m); return r?.atWork && said.has(flat(r.text)) ? undefined : r; };
-  const out = withAnsweredAt(withOlderWords(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, kept, stored, requestHeads(t)), kept, { stored, requests: true, news: true }), kept, filled), kept, stored), t), t), t), t), whole), t, conv)), t), t), t);
+  const heads = requestHeads(t);
+  const out = withAnswersInPlace(withAnsweredAt(withOlderWords(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, kept, stored, heads), kept, { stored, requests: true, news: true }), kept, filled), kept, stored), t), t), t), t), whole), t, conv)), t), t), t), heads);
   return out.decision ? { ...out, asRequests: true } : out;
 }
 

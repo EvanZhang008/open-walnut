@@ -101,6 +101,7 @@ import { openWithFold } from './thread-compact-model';
 import { MoreResponses, MoreWords } from './request-updates';
 import { didIn, holdsUnread, MessagesOver, RequestAsked, type Heads } from './RequestCard';
 import { KeptRequestRow } from './request-row-kept';
+import { standingIn } from './decision-answer';
 import { besideOwn, owedIn, ownWords } from './request-more-answers';
 import { acksOf, requestBoxes } from './request-one-answer';
 import { withOlderOf } from './request-older-words';
@@ -193,14 +194,14 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   // Its own words the answer being written (card-live-thread.ts): the stream's, through the one words component.
   const description = words || (own && b.live) ? <RowWords t={t} text={words ?? ''} source={source} live={own && !!b.live} /> : null;
   // On an old card (closed or acknowledged) a message of his that is only the title draws no bubble while the box says more (bubblesOf).
-  const leads = bubblesOf(b.messages, t, !!parts.question || !!description);
+  const leads = bubblesOf(standingIn(b), t, !!parts.question || !!description);
   // His short words on what it answered stand after it, not with his question.
   const after = heads && b.more ? leads.filter(isWord) : [];
   const lead = !leads.length ? null : heads ? <RequestAsked bubbles={after.length ? leads.filter((m) => !after.includes(m)) : leads} heads={heads} t={t} now={now} onShow={onShow} /> : leads.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />);
   // What it answered him before it asked (request-more-answers.ts).
   const more = b.more ? besideOwn(b) : null;
   // The picture is of the decision: what was said on the way to it has the status it has now, or one he acknowledged since still said "Needs you".
-  const answers = !more ? null : heads ? <MessagesOver b={b} t={t === live ? t : { ...t, status5: (live as { status5?: unknown }).status5 } as OrgThread} now={now} tasks={tasks} words={drawWords} leave={leave} his={after} bubble={(m) => <RequestAsked bubbles={[m]} heads={heads} t={t} now={now} onShow={onShow} />} /> : <MoreResponses list={[...more.before, ...more.after]} t={t} now={now} words={drawWords} />;
+  const answers = !more ? null : heads ? <MessagesOver b={b} t={t === live ? t : { ...t, status5: (live as { status5?: unknown }).status5 } as OrgThread} now={now} tasks={tasks} words={drawWords} leave={leave} heads={heads} onShow={onShow} his={after} bubble={(m) => <RequestAsked bubbles={[m]} heads={heads} t={t} now={now} onShow={onShow} />} /> : <MoreResponses list={[...more.before, ...more.after]} t={t} now={now} words={drawWords} />;
   // In a Request they are its own row over the decision, with his words: his choice greys the decision and none of them (2026-12-25: one he had not read greyed with it, its Acknowledge gone).
   const over = heads && answers ? <li className="org-thread-box is-request is-answer" data-testid="org-thread-said-before" {...(grey && !holdsUnread(t, b, () => false) ? { 'data-grey': '' } : {})}><div className="org-request-asked">{lead}{answers}</div></li> : null;
   const says = !!parts.question || !!description || !!lead;
@@ -561,11 +562,12 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const request = (run: Line[]) => {
     const back = [...run].reverse();
     // The one that asks something of him says the Request's word, the newest with a key first.
-    const { b, earlier } = back.find((x) => !x.earlier && !!x.b.ack) ?? back.find((x) => { const s = conv && cardBoxStatus(conv, boxes, x.b, { earlier: x.earlier, below }); return !!s && needsHimBy(s.status); }) ?? back[0]!;
+    const { b, earlier } = back.find((x) => !x.earlier && !!x.b.ack) ?? back.find((x) => { const s = conv && cardBoxStatus(conv, boxes, x.b, { earlier: x.earlier, below }); return !!s && needsHimBy(s.status); }) ?? back.find((x) => ownWords(x.b).answered ?? x.b.more?.some((r) => r.answered)) ?? back[0]!;
     // Nothing was said to him in it and it waits for nothing: no word, never "Acknowledged" over nothing (2026-12-26).
     const none = run.every((x) => x.b.waits === false && !x.b.text?.trim() && !x.b.live && !x.b.more?.length && !x.b.handedTo) && !!conv && cardBoxStatus(conv, boxes, b, { earlier, below })?.status === 'acknowledged';
     const status = none ? null : wordOf(b, earlier);
-    const done = inPlace && run.every((x) => quiet(x.b, x.earlier)), rests = done && run.every((x) => drawnQuiet(x.b));
+    // A decision he answered stands whole while nobody replied to that.
+    const done = inPlace && !(run.some((x) => x.b.inDecision) && owedIn(run.map((x) => x.b))) && run.every((x) => quiet(x.b, x.earlier)), rests = done && run.every((x) => drawnQuiet(x.b));
     // One card, so grey only when he has done his part on every message in it (greyBox).
     const grey = run.every((x) => greyOf(x.b, x.earlier));
     // Its answer stands in another card and is read there: this one greys with that card's press.
@@ -597,7 +599,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
       if (fold !== undefined && !said.has(fold)) {
         said.add(fold);
         const those = runs.filter((x) => lineOf(x) === fold), numbers = those.flatMap((x) => headOfBox(heads, x[0]!.b)?.n || []);
-        const his = those.filter((x) => !headOfBox(heads, x[0]!.b)?.n && x[0]!.b.messages.length > 0).length;
+        const his = those.filter((x) => !headOfBox(heads, x[0]!.b)?.n && standingIn(x[0]!.b).length > 0).length;
         out.push(<RunLine key={`fold/${fold}`} id={lineKey(fold)} name={requestsName(numbers, those.length - numbers.length - his, his)} says={those.every(rested) ? requestsSay(those.flat().flatMap((x) => didIn(t, x.b))) : undefined} from={fromThreads(those.flat().map((x) => x.b))} />);
       }
       if (fold !== undefined && !lines.value.isOpen(lineKey(fold))) continue;

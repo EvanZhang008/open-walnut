@@ -245,7 +245,10 @@ describe('the option he clicked', () => {
   const has = (raw: ReturnType<typeof thread>) => drawn(raw).boxes.some((x) => (x.b as { messages: Array<{ id: string }> }).messages.some((m) => m.id === 'tm-pick'))
   it('is said once, on the question it answered; words he typed stay', () => {
     expect(has(picked())).toBe(false)
-    expect(has(picked({ chose: undefined }))).toBe(true)
+    // One stored before the mark of a click: the store says it ended that question, whose option is marked, so no message says it beside it (2026-12-26).
+    expect(has(picked({ chose: undefined }))).toBe(false)
+    // The same words that ended no question of his are a message like any other.
+    expect(has(picked({ chose: undefined, at: at(25) }))).toBe(true)
     expect(has(picked({ text: 'Mulch, but only half' }))).toBe(true)
   })
 })

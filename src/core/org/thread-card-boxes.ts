@@ -97,7 +97,7 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   /** The same answer as other messages of his hold it, which show it no second time (web request-one-answer.ts): read by this box's one Acknowledge. */
   also?: Array<{ id: string; at: string; words?: string }>;
   /** What else the thread keeps as answers to its messages and no box of the card draws, each with its time (web request-more-answers.ts); `whole`: it holds this box's own words, and is drawn in their place; `note`: news on the way to an answer that he acknowledged; a long run of them takes one row (web request-updates.tsx). */
-  more?: Array<{ at: string; text: string; sid?: string; host?: string; whole?: true; note?: true; none?: true; decided?: string; chose?: Chose; over?: string; asks?: true }>;
+  more?: Array<{ at: string; text: string; sid?: string; host?: string; whole?: true; note?: true; none?: true; decided?: string; chose?: Chose; answered?: readonly M[]; over?: string; asks?: true }>;
   /** Its words answer no question of his (ThreadReply.noAnswer), one of `more` drawn as its own box: his question over them waits on. */
   none?: true;
   /** The question of a decision he made, over the words that asked it (web request-decided.ts). */
@@ -106,6 +106,12 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   under?: string;
   /** That decision's choices, and the one he picked (none: his own words): drawn under its words for good, greyed (threads_request_response). */
   chose?: Chose;
+  /** His messages that answered that decision, the one that ended it first, which is drawn under its choices (web decision-answer.ts). */
+  answered?: readonly M[];
+  /** Those of its messages that are drawn at the decision they answered, by id. */
+  inDecision?: readonly string[];
+  /** The Request card it stands in: that of the decision its message answered, where that is not its own. */
+  card?: string;
   /** Why the agent asks that question no more, in its words, under them (ThreadReply.voidWhy). */
   over?: string;
   /** Its own words (or those of one of `more`) are a question he is asked that the card draws no decision box for (web request-decided.ts withQuestionAtHome). */

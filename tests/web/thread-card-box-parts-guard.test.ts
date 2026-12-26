@@ -93,6 +93,10 @@ const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack'
   'under',
   // Its options, the one he picked marked (request-decided.ts, card-live-words.tsx RowWords).
   'chose',
+  // His messages that answered it: the first is drawn under those options (decision-answer.ts, RequestCard.tsx AnswerGiven).
+  'answered',
+  // Its messages drawn at the decision they answered, and the card of that decision, which it stands in (decision-answer.ts withAnswersInPlace): drawn by nothing.
+  'inDecision', 'card',
   // Why the agent asks that question no more, under it (request-decided.ts, card-live-words.tsx RowWords).
   'over',
   'asks',

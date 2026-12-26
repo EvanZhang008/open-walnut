@@ -3,7 +3,9 @@
  * Request's Reply stood six lines tall, the sixth cut in half, with nothing that opened the rest; and his own answer to a
  * decision has to stand in that decision, at full size. The room his field had stays as it is at his press, so nothing on
  * the page moves; words longer than it end in "Show all", which draws them whole in their place. In every view, at both widths of
- * daily use, and after a reload. Real server, real keys, invented garden words.
+ * daily use, and after a reload. The page drawn anew keeps the question, its greyed options and his answer in one box, whoever
+ * asked it, while he waits and once the agent replied (2026-12-26: his answer was a "Message" of its own, the question a line
+ * above it). Real server, real keys, invented garden words.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -11,8 +13,9 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
+import { nodeSays, removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
+import { openWaiting } from './threads-waiting-open'
 import { framesDrawn } from './thread-close-motion-helpers'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -23,19 +26,19 @@ const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const SIZES = [[1568, 995], [390, 844]] as const
 const VIEWS = ['list', 'time', 'conversation'] as const
 type View = typeof VIEWS[number]
-/** `reply`: an answer he replies to. `decide`: a decision he answers in words of his own, long; `short`: in one line. */
-const CARDS = ['reply', 'decide', 'short'] as const
+/** `reply`: an answer he replies to. `decide`: a decision he answers in words of his own, long; `short`: in one line; `post`: one the agent asked in a thread it opened, under no words of his. */
+const CARDS = ['reply', 'decide', 'short', 'post'] as const
 type Card = typeof CARDS[number]
 const LINES = (of: string) => Array.from({ length: 9 }, (_, i) => `${of} row ${i + 1} needs a new cover`)
-const SHORT = 'neither, ask the driver for Thursday'
+const SHORT = 'neither, ask the driver for Thursday', POST = 'let my brother fetch them himself'
+const ASK = 'Which day does the van come?', NEWS = 'It is arranged, and the gate stays open.'
 const idOf = (s: number, v: number, c: number) => `th-0000d4${s}${v}${c}0`
 const threadOf = (id: string, card: Card) => {
   const asks = card !== 'reply', words = asks ? 'The van is free on two days.' : 'All the plants are alive this evening.'
-  const ask = 'Which day does the van come?', options = ['On Monday', 'On Friday']
+  const ask = ASK, options = ['On Monday', 'On Friday']
   const r = { name: 'A1', id: `rp-${id.slice(3)}1`, at: at(10), filedAt: at(10), placed: true, text: words, ...(asks ? { kind: 'ask', from: 'ask', ask, options, askId: `ask-${id}` } : { kind: 'answer', from: 'answer' }) }
-  return { id, title: `Plant order ${id.slice(-5)} ${STAMP}`, titled: true, createdAt: at(30), updatedAt: at(10), latest: 'The plant order', state: asks ? 'needs' : 'answered',
-    ...(asks ? { ask, askId: `ask-${id}`, needsAt: at(10), reply: words, replyAt: at(10), options: options.map((label, i) => ({ id: `o${i + 1}`, label })), user_kind: 'user_own', user_kind_why: 'Only the user knows which day suits' } : { reply: words, replyAt: at(10) }),
-    messages: [{ id: `tm-${id.slice(3)}1`, at: at(20), text: 'what about the plant order', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [r], ...(asks ? {} : { answer: { text: words, at: at(10) } }) }] }
+  const post = card === 'post'
+  return { title: `Plant order ${id.slice(-5)} ${STAMP}`, titled: true, createdAt: at(30), updatedAt: at(10), latest: 'The plant order', state: asks ? 'needs' : 'answered', ...(asks ? { ask, askId: `ask-${id}`, needsAt: at(10), reply: words, replyAt: at(10), options: options.map((label, i) => ({ id: `o${i + 1}`, label })), user_kind: 'user_own', user_kind_why: 'Only the user knows which day suits' } : { reply: words, replyAt: at(10) }), id, ask, ...(post ? { by: 'agent', opener: { id: `rp-${id.slice(3)}0`, text: words, at: at(10), from: 'node', by: 'agent', req: 1, round: 'A', replies: [r] } } : {}), messages: post ? [] : [{ id: `tm-${id.slice(3)}1`, at: at(20), text: 'what about the plant order', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [r], ...(asks ? {} : { answer: { text: words, at: at(10) } }) }] }
 }
 const leads = new Map<string, string>(), tasks = new Map<string, string>()
 const made: string[] = []
@@ -84,7 +87,7 @@ const readable = (el: Locator, lines: string[]) => el.evaluate((root, all) => {
   return all.filter(seen).length
 }, lines)
 
-for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries()) test(`all he wrote is there to read: ${view}, ${w}`, async ({ page }) => {
+for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries()) test(`all he wrote is there to read: ${view}, ${w}`, async ({ page, request }) => {
   test.setTimeout(300_000)
   const sid = leads.get(`${s}${v}`)!, id = (c: Card) => idOf(s, v, CARDS.indexOf(c))
   await page.setViewportSize({ width: w, height: h })
@@ -144,27 +147,53 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await sends('short', cards('short').first().locator('[data-decision-box] textarea').first(), SHORT)
     expect.soft(await readable(cards('short').first().locator('[data-decision-box]').first(), [SHORT]), 'in the decision itself').toBe(1)
   })
+  await test.step('one line, his own answer to a decision the agent opened the thread with', async () => {
+    await sends('post', cards('post').first().locator('[data-decision-box] textarea').first(), POST)
+  })
   await test.step('nine more lines, from the Reply of the decision he answered', async () => {
     await cards('short').first().locator('[data-decision-box]').first().getByTestId('org-thread-box-reply').first().click()
     await sends('short', cards('short').first().locator('.org-thread-box-reply textarea').first(), LINES('More').join('\n'), 'more')
     expect.soft(await readable(cards('short').first().locator('[data-decision-box]').first(), [SHORT]), 'his answer stays in the decision as he writes on under it').toBe(1)
     await whole('short', LINES('More'), 'more')
   })
-  await test.step('after a reload', async () => {
+  /** The page drawn anew, with what waits (`open`) opened where it stands. */
+  const anew = async (as: string, open: readonly Card[]) => {
     await page.reload()
     await expect(pane.getByTestId('org-threads-view-list')).toBeVisible({ timeout: 60_000 })
     await framesDrawn(page, 60)
-    await shot(page, `${w}-${view}-4-reload`)
+    await shot(page, `${w}-${view}-${as}`)
+    if (open.length) await openWaiting(pane, open.map(id))
+  }
+  /** The question, its greyed options and his answer `lines` are in one box, with no press; each of his lines stands on the page once. */
+  const together = async (c: Card, lines: string[], as: string, yet: boolean) => {
+    const box = cards(c).getByTestId('org-thread-entry').filter({ hasText: ASK })
+    await expect.soft(box, `${as} ${c}: one box has the question`).toHaveCount(1)
+    if (await box.count() !== 1) return
+    await box.scrollIntoViewIfNeeded()
+    await framesDrawn(page, 20)
+    await shot(page, `${w}-${view}-${as}-${c}`)
+    expect.soft(await readable(box, [ASK, 'On Monday', 'On Friday', ...lines]), `${as} ${c}: the question, its options and his answer, in its box`).toBe(3 + lines.length)
+    for (const label of ['On Monday', 'On Friday']) await expect.soft(box.getByRole('button', { name: label, exact: true }), `${as} ${c}: greyed`).toBeDisabled()
+    for (const line of lines) await expect.soft(cards(c).getByText(line, { exact: false }), `${as} ${c}: once`).toHaveCount(1)
+    await expect.soft(cards(c).getByText('No reply yet'), `${as} ${c}: said once while it is true`).toHaveCount(yet ? 1 : 0)
+    if (!yet) expect.soft(await box.evaluate((el, [his, news]) => { const text = el.textContent ?? ''; return text.indexOf(his!) >= 0 && text.indexOf(news!) > text.indexOf(his!) }, [lines.at(-1)!, NEWS]), `${as} ${c}: the reply comes after his answer`).toBe(true)
+  }
+  await test.step('after a reload, the agent has not replied', async () => {
+    await anew('4-reload', CARDS)
+    await together('decide', LINES('Van'), '4-reload', true)
+    await together('post', [POST], '4-reload', true)
     if (view !== 'list') return
-    // He is through with all three, so they stand folded: each opens where it is.
-    await pane.getByRole('button', { name: /^WIP/ }).first().click()
-    for (const c of CARDS) {
-      await pane.locator(`[data-thread-id="${id(c)}"]`).first().getByRole('button', { name: 'Show', exact: true }).click()
-      await cards(c).first().getByRole('button', { name: 'Expand all', exact: true }).click()
+    for (const [c, lines] of [['short', [SHORT, ...LINES('More')]], ['reply', LINES('Reply')]] as const) {
       await cards(c).first().scrollIntoViewIfNeeded()
       await framesDrawn(page, 20)
       await shot(page, `${w}-${view}-${c}-4-reload`)
-      expect.soft(await readable(cards(c).first(), c === 'reply' ? LINES('Reply') : c === 'decide' ? LINES('Van') : [SHORT, ...LINES('More')]), `${c}: whole after a reload`).toBe(c === 'short' ? 10 : 9)
+      expect.soft(await readable(cards(c).first(), [...lines]), `${c}: whole after a reload`).toBe(lines.length)
     }
+  })
+  await test.step('after a reload, the agent has replied', async () => {
+    for (const c of ['decide', 'post'] as const) await nodeSays(request, tasks.get(`${s}${v}`)!, id(c), { state: 'answered', reply: NEWS })
+    await anew('5-replied', [])
+    await together('decide', LINES('Van'), '5-replied', false)
+    await together('post', [POST], '5-replied', false)
   })
 })

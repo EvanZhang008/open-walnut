@@ -1,0 +1,208 @@
+/**
+ * His answer to a decision stands in that decision, under its greyed options, with the page drawn anew (2026-12-26: the
+ * question was a line, "Replied", and his own answer a "Message" beside it): whoever asked it, in his own words or an option
+ * with words, while he waits for the reply and after it. The store's own writes make the threads, real React draws the
+ * cards, and a few made at random are counted: each of his answers is drawn once. Invented garden data.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { createElement, act } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
+
+const flags: Record<string, boolean> = {}
+vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
+vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
+vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => flags, useExperimental: (k: string) => !!flags[k], experimentalOn: (k: string) => !!flags[k] }))
+const plain = (text: string) => `<p>${String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`
+vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+
+const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
+const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
+const { status5Of } = await import('../../src/core/org/thread-status5')
+const { fileMessage } = await import('../../src/core/org/threads-model')
+const { withRequests } = await import('../../src/core/org/thread-requests-write')
+const { answersIn } = await import('../../web/src/components/org/decision-answer')
+const { boxesIn, itemsOfThread } = await import('../../web/src/components/org/thread-time-model')
+const { requestSwitches } = await import('../helpers/request-page')
+const { seeded } = await import('../helpers/made-up-threads')
+
+const NOW = Date.parse('2026-12-10T12:00:00.000Z')
+const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
+const WORDS = 'The van is free on two days.', ASK = 'Which day does the van come?', DAYS = ['On Monday', 'On Friday']
+const OWN = 'neither, ask the driver for Thursday', WITH = 'before the shop opens', NEWS = 'It is arranged, and the gate stays open.'
+const ON = ['threads_ack_stays', 'threads_box_input', 'threads_card_boxes', 'threads_one_card', 'threads_one_matter', 'threads_reply_is_card', 'threads_reply_tag', 'threads_conversation_status', 'threads_requests', 'threads_keys_below', 'threads_choice_reads_box', 'threads_request_response', 'threads_done_group', 'threads_holding_ack', 'threads_ack_every_card']
+
+type Loose = any // eslint-disable-line @typescript-eslint/no-explicit-any -- the store's rows as a test writes them
+let root: { render: (n: unknown) => void; unmount: () => void } | null = null
+let host: HTMLElement
+beforeAll(() => {
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window
+  g.document = dom.document
+  g.Element = (dom.window as Loose).Element
+  g.IS_REACT_ACT_ENVIRONMENT = true
+  g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
+  g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+})
+beforeEach(() => {
+  requestSwitches(true)
+  for (const k of ON) flags[k] = true
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+})
+afterEach(async () => {
+  if (root) { await act(async () => { root!.unmount() }); root = null }
+  document.body.innerHTML = ''
+  requestSwitches(false)
+  for (const k of Object.keys(flags)) delete flags[k]
+})
+
+let made = 0
+/** One thread as the store writes it: `post`, the agent opened it with the question; else he asked something first. */
+class Thread {
+  file: Loose
+  marks: Loose = { req: 1, thread: 1 }
+  asks = 0
+  id = `th-0c1b2c3d${String(++made).padStart(4, '0')}`
+  constructor(public post: boolean) {
+    this.file = { version: 1, taskId: 'garden', threads: [] }
+    const own = { id: this.id, title: 'Plant order', titled: true, createdAt: at(60), updatedAt: at(60) }
+    if (!post) this.put({ ...own, state: 'new', by: 'human', messages: [{ id: 'tm-0c1b2c3d0001', at: at(60), text: 'What about the plant order?', via: 'chat' }] }, 60)
+    else this.put({ ...own, ...this.question(50, ASK, WORDS), by: 'agent', createdAt: at(50), messages: [], opener: { text: WORDS, at: at(50), from: 'node', by: 'agent' } }, 50)
+    if (!post) this.ask(50)
+  }
+  get t(): Loose { return this.file.threads[0] }
+  put(t: Loose, min: number): void { const r = withRequests(this.file, { ...this.file, threads: [t] }, { node: 'garden', marks: this.marks, at: at(min) } as never) as Loose; this.file = r.file; this.marks = r.marks }
+  question(min: number, ask: string, reply: string): Loose { return { state: 'needs', needsAt: at(min), ask, askId: `ask-0c1b2c3d${++this.asks}`, options: DAYS.map((label, i) => ({ id: `o${i + 1}`, label })), reply, replyAt: at(min), reply_by: 'agent', updatedAt: at(min) } }
+  ask(min: number, ask = ASK, reply = WORDS): this { this.put({ ...this.t, ...this.question(min, ask, reply) }, min); return this }
+  /** He answers the question it asks him, as his press on its card sends it. */
+  answers(text: string, min: number): this {
+    const next = fileMessage(this.file, { text, via: 'follow-up', at: at(min), threadId: this.id, answers: { ask_id: this.t.askId }, ...(DAYS.includes(text.split('\n')[0]!) ? { chose: true } : {}) } as never) as Loose
+    this.put(next.file.threads[0], min)
+    return this
+  }
+  /** The agent's own answer to the last thing he wrote. */
+  replies(text: string, min: number): this {
+    const last = this.t.messages.at(-1)
+    this.put({ ...this.t, state: 'answered', updatedAt: at(min), messages: this.t.messages.map((m: Loose) => (m === last ? { ...m, answer: { text, at: at(min) } } : m)) }, min)
+    return this
+  }
+  /** He read all of it. */
+  read(min: number): this {
+    const done = (h: Loose) => (h?.replies ? { ...h, replies: h.replies.map((r: Loose) => (r.acted ? r : { ...r, acted: { at: at(min), how: 'ack' } })) } : h)
+    this.file = { ...this.file, threads: [{ ...this.t, ...(this.t.opener ? { opener: done(this.t.opener) } : {}), messages: this.t.messages.map((m: Loose) => ({ ...done(m), readAt: at(min) })) }] }
+    return this
+  }
+  /** As a release before his answer was kept on the question left it: read by the old rules. */
+  old(): this {
+    const was = (h: Loose) => (h?.replies ? { ...h, replies: h.replies.map((r: Loose) => (r.kind === 'ask' && r.acted ? { ...r, acted: { at: r.acted.at, how: 'legacy' } } : r)) } : h)
+    this.file = { ...this.file, threads: [{ ...this.t, ...(this.t.opener ? { opener: was(this.t.opener) } : {}), messages: this.t.messages.map((m: Loose) => { const { onQuestion: _on, ...rest } = was(m); return rest }) }] }
+    return this
+  }
+  get page(): Loose { return { ...this.t, status5: status5Of(this.t as never, NOW) } }
+}
+
+async function draw(x: Thread): Promise<void> {
+  const t = x.page as never
+  const card = createElement(ThreadItem, { t, all: [t], shared: new Set(), tasks: [], state: { threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {} } as never, onFollowUp: () => {}, name: 'Garden', now: NOW, snoozed: false, owner: undefined, foldable: false } as never)
+  await act(async () => { root!.render(createElement(MemoryRouter, null, card)) })
+}
+const count = (words: string, of: Element = host) => (of.textContent ?? '').split(words).length - 1
+const entries = (words: string) => Array.from(host.querySelectorAll('[data-testid="org-thread-entry"]')).filter((el) => count(words, el) > 0)
+/** One box has the question `ask`, its options greyed, and his answer `said` under them, which stands nowhere else. */
+function together(ask: string, said: string): Element {
+  expect(count(said), host.textContent!).toBe(1)
+  expect(entries(ask).length, host.textContent!).toBe(1)
+  const box = entries(ask)[0]!, text = box.textContent!
+  expect(count(said, box), text).toBe(1)
+  const options = Array.from(box.querySelectorAll('[data-testid="org-thread-decided-options"]'), (el) => el.textContent!), from = text.indexOf(ask)
+  expect(options.length, text).toBeGreaterThan(0)
+  for (const o of options) expect(DAYS.every((d) => o.includes(d)), o).toBe(true)
+  // His words come after the options of this question, and before anything the next one says.
+  expect(text.slice(from, text.indexOf(said)).split(DAYS[1]!).length - 1, text).toBe(1)
+  // Nothing on the card is an empty strip where his answer was filed.
+  expect(Array.from(host.querySelectorAll('[data-testid="org-request-asked"]')).filter((el) => !el.textContent!.trim()).length, text).toBe(0)
+  return box
+}
+const items = (x: Thread) => itemsOfThread(x.page, new Set(), NOW, { decision: (t: Loose) => ({ stored: t, decides: false }), everyAck: true, once: true, status: true } as never)
+
+describe.each([['the agent opened the thread with', true], ['asked under words of his', false]])('a decision %s', (_name, post) => {
+  describe.each([['in his own words', OWN, OWN, undefined], ['with an option and words', `${DAYS[0]}\n\n${WITH}`, WITH, DAYS[0]]])('answered %s', (_how, sent, said, pick) => {
+    it.each([['now', false], ['by an older release', true]])('stands whole with his answer while the agent has not replied, stored %s', async (_when, old) => {
+      const x = new Thread(post).answers(sent, 30)
+      await draw(old ? x.old() : x)
+      const box = together(ASK, said)
+      expect(count('No reply yet'), host.textContent!).toBe(1)
+      expect(count('No reply yet', box)).toBe(1)
+      // An older release kept no pick: his whole message says it.
+      if (pick && !old) expect(box.textContent).toContain(`Chose ${pick}`)
+    })
+
+    it('has the reply right after his answer, and stands whole till he read it', async () => {
+      await draw(new Thread(post).answers(sent, 30).replies(NEWS, 20))
+      const text = together(ASK, said).textContent!
+      expect(count(NEWS), text).toBe(1)
+      expect(text.indexOf(NEWS), text).toBeGreaterThan(text.indexOf(said))
+      expect(count('No reply yet'), host.textContent!).toBe(0)
+    })
+
+    it('is one line once he read all of it, and one press shows the question, its options and his answer', async () => {
+      await draw(new Thread(post).answers(sent, 30).replies(NEWS, 20).read(10))
+      expect(count(said), host.textContent!).toBe(0)
+      const lines = host.querySelectorAll('[data-testid="org-thread-box-line"]')
+      expect(lines.length, host.textContent!).toBe(1)
+      expect(entries('Replied')[0]?.textContent, host.textContent!).toContain(pick ? `Chose ${pick}` : 'Replied')
+      await act(async () => { (lines[0] as HTMLElement).dispatchEvent(new (window as Loose).Event('click', { bubbles: true })) })
+      together(ASK, said)
+      expect(count(NEWS), host.textContent!).toBe(1)
+    })
+
+    it('is one item of the Time view with his answer and the reply', () => {
+      for (const x of [new Thread(post).answers(sent, 30), new Thread(post).answers(sent, 30).replies(NEWS, 20)]) {
+        const has = items(x).filter((c) => boxesIn(c).some((b) => b.messages.some((m) => m.text === sent) || [b, ...(b.more ?? [])].some((r) => r.text?.includes(WORDS))))
+        expect(has.length).toBe(1)
+        expect(has[0]!.read).toBe(false)
+      }
+    })
+  })
+
+  it('keeps his answer when the agent asks the next one: each stands in its own question', async () => {
+    const x = new Thread(post).answers(OWN, 30).ask(20, 'Who opens the gate?', 'The gate is locked on Thursdays.')
+    await draw(x)
+    expect(count(OWN), host.textContent!).toBe(1)
+    x.answers('my brother has the key', 15).replies(NEWS, 10)
+    await draw(x)
+    expect(count(OWN), host.textContent!).toBe(1)
+    together('Who opens the gate?', 'my brother has the key')
+  })
+})
+
+it('a few made at random: each of his answers is on the card once, in one box with its question', async () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const r = seeded(seed), x = new Thread(r() < 0.5)
+    const said: Array<[string, string]> = []
+    let min = 50, ask = ASK
+    for (let i = 0, n = 1 + Math.floor(r() * 3); i < n; i++) {
+      const own = `answer ${seed} of ${i} in his words`
+      x.answers(r() < 0.3 ? `${DAYS[i % 2]}\n\n${own}` : own, min -= 3)
+      said.push([ask, own])
+      if (r() < 0.6) x.replies(`reply ${seed} to ${i} is here`, min -= 3)
+      if (i + 1 < n) x.ask(min -= 3, ask = `Question ${seed} number ${i + 1}?`, `Background ${seed} number ${i + 1}.`)
+    }
+    expect([...answersIn(x.t).values()].flat().length, `${seed}`).toBe(said.length)
+    await draw(x)
+    // What he is done with stands on lines: each opens where it is.
+    for (let k = 0; k < 6; k++) { const line = host.querySelector('[data-testid="org-thread-box-line"], .org-request-run-line button, [data-testid="org-request-fold"]') as HTMLElement | null; if (!line) break; await act(async () => { line.dispatchEvent(new (window as Loose).Event('click', { bubbles: true })) }) }
+    for (const [q, own] of said) {
+      expect(count(own), `${seed}: ${own}: ${host.textContent}`).toBe(1)
+      expect(entries(own).some((el) => count(q, el) > 0), `${seed}: ${own} with ${q}: ${host.textContent}`).toBe(true)
+    }
+    await act(async () => { root!.unmount() })
+    root = createRoot(host)
+  }
+})

@@ -147,7 +147,8 @@ function List({ t }: { t: Row }) {
 const clear = async () => { await act(async () => { root.unmount() }); document.body.innerHTML = '' }
 const mount = () => { host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host) as never }
 async function draw(t: Row, anew = false): Promise<void> {
-  if (anew) { await clear(); mount() }
+  // As a reload: what the page keeps of how a card stood goes a tick after its last one left (drawn-open.ts useDrawnOpen).
+  if (anew) { await clear(); await new Promise((r) => setTimeout(r, 0)); mount() }
   await act(async () => { root.render(createElement(MemoryRouter, null, createElement(List, { t }))) })
   await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 }
@@ -222,7 +223,9 @@ describe.each(KINDS)('%s', (kind) => {
     await draw(withEnded(after, 'replied'), true)
     await openAll()
     const now = decision()
-    expect(now, 'drawn anew, the server says he answered').toMatchObject({ options: LABELS, details, off: true, picked, word: words ? 'Replied' : `Replied (Chose ${PICK.label})` })
+    expect(now, 'drawn anew, the server says he answered').toMatchObject({ options: LABELS, details, off: true, picked, word: words ? '' : `Replied (Chose ${PICK.label})` })
+    // His own words stand in it, still waiting for the reply: that is said beside them, once, and the question says he replied.
+    if (words) for (const said of [words, 'No reply yet', 'Replied']) expect(now.box.split(said).length - 1, `${said} in ${now.box}`).toBe(1)
     if (kind !== 'a Board choice') expect(now.box, 'the choices stand with the words they were asked in').toContain(WHY)
     expect(now.box.match(/\d:\d\d [AP]M/g)!.length, 'a time for the question and one for his answer, none over no words').toBeLessThanOrEqual(2)
     expect(now.whys, 'said once').toBe(kind === 'a Board choice' ? 0 : 1)

@@ -2,7 +2,8 @@
  * What needs him is one of two things (2026-12-25, the user): one to acknowledge, or a decision, "a few options and the
  * last one is for me to write; sometimes there is no option, then I just answer". So a decision has his own answer as the
  * last of its options, in its own box, in every view, and the card has no second field for it. He picks, he writes, he
- * comes back to words he had begun, and nothing under his press moves. Real server, real keys, invented garden words.
+ * comes back to words he had begun, and nothing under his press moves. The page drawn anew has his answer in that decision still,
+ * under its question and its greyed options (2026-12-26: it was a "Message" of its own). Real server, real keys, invented garden words.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -11,6 +12,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
+import { openWaiting } from './threads-waiting-open'
 import { PROD } from './thread-leave-stay-helpers'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -163,5 +165,32 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     type Row = { id: string; messages: Array<{ replies?: Array<{ kind: string; acted?: { pick?: { label: string } } }> }> }
     const ended = async () => ((await (await request.get(`/api/v1/tasks/${tasks.get(`${s}${v}`)}/threads`)).json()) as { threads: Row[] }).threads.find((t) => t.id === id('kept'))?.messages[0]!.replies?.find((r) => r.kind === 'ask')?.acted?.pick?.label
     await expect.poll(ended, { timeout: 30_000 }).toBe('Yes')
+  })
+
+  await test.step('an option he picks takes the words he had begun with it', async () => {
+    const yes = box('old').getByRole('button', { name: 'Yes', exact: true })
+    await yes.scrollIntoViewIfNeeded()
+    await still(() => yes.click({ timeout: 15_000 }), 'picked-with-words')
+  })
+
+  await test.step('the page drawn anew: each answer stands in its decision, whole, with no press', async () => {
+    const stored = async () => ((await (await request.get(`/api/v1/tasks/${tasks.get(`${s}${v}`)}/threads`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string }> }> }).threads.flatMap((t) => (t.id === id('write') || t.id === id('old') ? t.messages.map((m) => m.text) : []))
+    await expect.poll(async () => { const all = await stored(); return [ANSWER, OLD].every((words) => all.some((x) => x.includes(words))) }, { timeout: 30_000 }).toBe(true)
+    await page.reload()
+    await expect(pane.getByTestId('org-threads-view-list')).toBeVisible({ timeout: 60_000 })
+    await openWaiting(pane, [id('write'), id('old')])
+    const all = (c: Card) => (view === 'conversation' ? pane.locator(`[data-testid="thread-time-item"][data-thread-id="${id(c)}"]`) : pane.locator(`[data-testid="org-thread"][data-thread-id="${id(c)}"]:not([data-copy])`))
+    for (const [c, words] of [['write', ANSWER], ['old', OLD]] as const) {
+      const whole = all(c).getByTestId('org-thread-entry').filter({ hasText: 'May I throw away the old pots?' })
+      await expect(whole, c).toHaveCount(1)
+      await whole.scrollIntoViewIfNeeded()
+      await shot(page, `${w}-${view}-anew-${c}`)
+      await expect(whole.getByTestId('org-thread-decided-options').getByRole('button'), c).toHaveCount(2)
+      await expect(whole.getByTestId('org-thread-decided-options').getByRole('button').first(), c).toBeDisabled()
+      await expect(whole.getByTestId('org-request-answered').getByText(words, { exact: true }), c).toBeVisible()
+      await expect(all(c).getByText(words, { exact: true }), `${c}: once`).toHaveCount(1)
+      await expect(all(c).getByText('No reply yet'), `${c}: once`).toHaveCount(1)
+      if (c === 'old') await expect(whole, 'the option he picked').toContainText('Chose Yes')
+    }
   })
 })

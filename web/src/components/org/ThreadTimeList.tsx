@@ -34,6 +34,7 @@ import { ThreadSweepFoot, sweepFrameAttrs } from './thread-sweep-frame';
 import { ThreadCardBoxes } from './thread-card-boxes';
 import { COVER_LIST_PROPS } from './leave-motion-names';
 import { Bubble } from './thread-bubble';
+import { standingIn } from './decision-answer';
 import { ThreadDecisionOnly, decidesAs, decisionOf } from './ThreadDecisionOnly';
 import { DECISION_BOX, answersDecision, boxGreyed, cardGreyed, type AckStays } from './ack-stay';
 import { asksAnew } from './thread-decided';
@@ -117,7 +118,7 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp, tasks, now, toC
     </div>
     {decision
       ? (<>
-        {b.messages.map((m) => <Bubble key={m.id} m={m} t={t} onShow={null} />)}
+        {standingIn(b).map((m) => <Bubble key={m.id} m={m} t={t} onShow={null} />)}
         <DecisionAloneContext.Provider value={true}><ThreadDecisionOnly t={t} owner={owner} shared={shared} state={state} onFollowUp={onFollowUp!} now={now} tasks={tasks} said="" answered={c.read} reply={reply} /></DecisionAloneContext.Provider>
       </>)
       : <ThreadCardBoxes t={t} boxes={boxes} now={now} state={state} leave={leave} tasks={tasks} description={null} describedAbove unfolded decides={false} reply={reply} chatSid={owner ? resolveTaskSessionId(owner) : null} {...(owner ? { node: owner.id } : {})} />}
