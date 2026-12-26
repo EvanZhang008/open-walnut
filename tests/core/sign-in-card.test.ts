@@ -74,6 +74,7 @@ describe('the sign-ins he owes, one card on the main agent\'s Threads', () => {
     expect(card!.title).toBe((await getLetter(letter.id))!.subject)
     expect(card!.ask).toBe(card!.title)
     expect(card!.reply).toMatch(/^What stops without it: [\s\S]+run `acmelogin` there \(SSH certificate runs out .+\)/)
+    expect(card).toMatchObject({ latest: expect.stringMatching(/^Sign in once; runs out /), latestCut: false, description: expect.stringContaining('Done when: ') })
     const asked = card!.replyAt
 
     expect((await sendBox(soon + 1000)).id).toBe(letter.id)
@@ -261,7 +262,7 @@ describe('the sign-ins he owes, one card on the main agent\'s Threads', () => {
       reply: 'The start of a long note.', replyAt: at, replyWhole: 'The start of a long note. And its end.', replyKey: 'garden', replyEarlier: 'An older note.', reply_by: 'task:garden-lead', reply_sid: 'garden-session', reply_host: 'cloudbox',
       createdAt: at, updatedAt: at, by: 'agent',
     } as unknown as OrgThread
-    const words = { title: 'Sign in on two machines', reply: 'On the Mac, run acmelogin.' }
+    const words = { title: 'Sign in on two machines', reply: 'On the Mac, run acmelogin.', tldr: 'Sign in on 2 machines' }
     const shown = shownCard(talk, words, ['letter-a'], next)!
     // Rewritten, it is no news: the time it was asked at stays.
     expect(shown).toMatchObject({ state: 'needs', reply: words.reply, replyAt: at, reply_by: 'agent' })
@@ -269,21 +270,29 @@ describe('the sign-ins he owes, one card on the main agent\'s Threads', () => {
     expect(ended).toMatchObject({ state: 'answered', reply: words.reply, replyAt: next, reply_by: 'agent', closed: { how: 'dropped', by: 'agent' } })
     for (const t of [shown, ended]) for (const k of ['replyWhole', 'replyKey', 'replyEarlier', 'reply_sid', 'reply_host']) expect(t).not.toHaveProperty(k)
   })
-  it('closed, the main agent\'s line under the title no longer says it waits on him; asked again, the old line goes', () => {
+  it('carries its line and description from the start, keeps them true, and leaves a description he wrote', () => {
     const at = '2026-12-25T01:40:00.000Z'
     const card = { id: signInCardId('letter-a'), title: 'Sign in', state: 'needs', messages: [], latest: 'Runs out at 20:40, waiting for you to sign in', latest_at: at, opener: { text: 'Sign in', at, from: 'letter', ref: 'letter-a', by: 'agent' }, createdAt: at, updatedAt: at, by: 'agent' } as unknown as OrgThread
-    const ended = endedCard(card, { title: 'Nothing left', reply: 'Every machine is signed in again.' }, '2026-12-25T06:13:00.000Z')
-    expect(ended.latest).toBe('Every machine is signed in again.')
-    const again = shownCard(ended, { title: 'Sign in', reply: 'Run acmelogin.' }, ['letter-a'], '2026-12-25T15:11:00.000Z')!
-    expect(again.closed).toBeUndefined()
-    expect(again.latest).toBeUndefined()
-    const { latest: _l, ...none } = card
-    expect(endedCard(none as OrgThread, { title: 'Nothing left', reply: 'Done.' }, at).latest).toBeUndefined()
+    const words = { title: 'Sign in', reply: 'Run acmelogin.', tldr: 'Sign in once', description: 'The sign-in lasts a limited time.' }
+    const shown = shownCard(card, words, ['letter-a'], at)!
+    expect(shown).toMatchObject({ latest: 'Sign in once', description: words.description })
+    expect(shownCard(shown, words, ['letter-a'], at)).toBeNull()
+    expect(shownCard(shown, { ...words, tldr: 'It ran out' }, ['letter-a'], at)!.latest).toBe('It ran out')
+    // Closed, the line no longer says it waits on him; asked again, it does.
+    const ended = endedCard(shown, { title: 'Nothing left', reply: 'Every machine is signed in again.', tldr: 'All signed in' }, '2026-12-25T06:13:00.000Z')
+    expect(ended).toMatchObject({ latest: 'All signed in', description: words.description })
+    expect(shownCard(ended, words, ['letter-a'], '2026-12-25T15:11:00.000Z')!.latest).toBe('Sign in once')
+    const acked = endedCard({ ...shown, state: 'pending', ackedAt: '2026-12-25T05:00:00.000Z' } as OrgThread, words, '2026-12-25T06:13:00.000Z')
+    expect(acked.closed?.by).toBe('human')
+    expect(acked.latest).toBeUndefined()
+    const his = { ...shown, description: 'My own words.', descriptionBy: 'human' as const }
+    expect(shownCard(his, words, ['letter-a'], at)).toBeNull()
+    expect(shownCard(his, { ...words, title: 'Sign in now' }, ['letter-a'], at)!.description).toBe('My own words.')
   })
   it('says a long list of sign-ins once: past the length the card shows, the same words are no change', () => {
     const at = '2026-12-24T03:00:00.000Z'
     const card = { id: signInCardId('letter-a'), title: 'Sign in', state: 'needs', messages: [], opener: { text: 'Sign in', at, from: 'letter', ref: 'letter-a', by: 'agent' }, createdAt: at, updatedAt: at, by: 'agent' } as unknown as OrgThread
-    const words = { title: 'Sign in on many machines', reply: Array.from({ length: 80 }, (_, i) => `- On machine ${i}, run acmelogin --host machine-${i}.`).join('\n') }
+    const words = { title: 'Sign in on many machines', reply: Array.from({ length: 80 }, (_, i) => `- On machine ${i}, run acmelogin --host machine-${i}.`).join('\n'), tldr: 'Sign in on 80 machines' }
     const shown = shownCard(card, words, ['letter-a'], at)!
     expect(shown.replyWhole).toBe(words.reply)
     expect(shownCard(shown, words, ['letter-a'], at)).toBeNull()

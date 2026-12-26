@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest'
 import { holdsLetter, letterThreadId, normalizeThreadLetter, openLetterThread, settleLetterThread } from '../../../src/core/org/letter-thread-model.js'
 import { emptyThreads, normalizeThreads, THREAD_ID_RE, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { letterOutcome } from '../../../src/core/human-inbox/letter-threads.js'
+import { decisionCardLabel } from '../../../src/core/human-inbox/walnut-letters/decision-card-words.js'
+import { latestFits } from '../../../src/lib/thread-latest.js'
 import type { LetterRecord } from '../../../src/core/human-inbox/types.js'
 
 const at = (m: number) => new Date(Date.UTC(2026, 10, 20, 9, m)).toISOString()
@@ -33,6 +35,19 @@ describe('one thread per letter', () => {
       letter: { id: 'lt-orchard-1', task: 'task-orchard', options: [{ id: 'a', label: '72 cells' }, { id: 'b', label: '128 cells', description: 'Denser' }] },
     })
     expect(holdsLetter(r.thread)).toBe(true)
+  })
+
+  it('carries the line under its title and its description from the start; the line goes once it is answered', () => {
+    const label = decisionCardLabel('en', { subject: input().letter.subject, options: [{ label: '72 cells' }, { label: '128 cells', recommended: true }] }, 'Seedling order')
+    expect(label.tldr).toBe('Waits for your pick: 128 cells / 72 cells')
+    const { file, thread } = openLetterThread(emptyThreads('task-orchard'), { ...input(), label })
+    expect(thread).toMatchObject({ latest: label.tldr, description: expect.stringMatching(/^The task "Seedling order" asks you to decide: Buy the 72-cell[\s\S]+Done when: /) })
+    const his = settleLetterThread(file, thread.id, { kind: 'his', words: 'You answered: 72 cells' }, at(5))!.thread
+    expect(his.latest).toBeUndefined()
+    expect(his.description).toBe(label.description)
+    // However long its options, the line fits a card whole.
+    const long = Array.from({ length: 6 }, (_, i) => ({ label: `A long option about seedling tray number ${i} for the spring`, ...(i === 2 ? { recommended: true } : {}) }))
+    for (const lang of ['en', 'zh'] as const) for (const options of [[], long]) expect(latestFits(decisionCardLabel(lang, { subject: 'x', options }, 'y').tldr)).toBe(true)
   })
 
   it('run again, it changes nothing; another letter has another thread', () => {
@@ -98,6 +113,14 @@ describe('the thread says how its letter ended', () => {
     expect(settleLetterThread(working, thread.id, { kind: 'off' }, at(5))).toBeNull()
     const ended = settleLetterThread(working, thread.id, { kind: 'his', words: 'x' }, at(5))!
     expect(ended.thread).toEqual({ ...working.threads[0], letter: { ...working.threads[0]!.letter, done: true } })
+  })
+
+  it('answered in his own words, the line that said it waits for his pick goes; one its node wrote since stays', () => {
+    const label = decisionCardLabel('en', { subject: input().letter.subject, options: input().letter.options }, 'Seedling order')
+    const { file, thread } = openLetterThread(emptyThreads('task-orchard'), { ...input(), label })
+    const spoken = (patch: Partial<typeof thread>) => settleLetterThread({ ...file, threads: [{ ...thread, state: 'working', ...patch }] }, thread.id, { kind: 'his', words: 'You wrote back' }, at(5))!.thread
+    expect(spoken({}).latest).toBeUndefined()
+    expect(spoken({ latest: 'Ordering the 72-cell trays', latest_at: at(4) }).latest).toBe('Ordering the 72-cell trays')
   })
 
   // 2026-12-24: the card drew the ended letter again, "Need you to decide" with nothing to press.

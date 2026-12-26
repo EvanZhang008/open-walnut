@@ -1,5 +1,5 @@
 /**
- * "SSH certificate runs out tonight at 2:25 AM: sign in again on your Mac": this machine's SSH certificate for
+ * "SSH certificate runs out tonight at 9:33 PM: sign in again on your Mac": this machine's SSH certificate for
  * remote hosts runs out soon (hosts/ssh-cert-expiry-alert.ts). Renewing it needs the user's own hand, so
  * the letter goes out a few hours ahead; when it has run out and a fresh sign-in fails, the same
  * letter gets one more turn (sshCertExpiredTurn), so the whole story stays in one thread; a letter

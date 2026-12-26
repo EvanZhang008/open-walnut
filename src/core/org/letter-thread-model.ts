@@ -55,6 +55,8 @@ export function holdsLetter(t: Pick<OrgThread, 'closed' | 'state' | 'letter'>): 
 
 export interface LetterThreadInput {
   letter: { id: string; task: string; subject: string; detail?: string; preview?: string; options: ThreadLetter['options']; createdAt: number };
+  /** The line under the title and the description, written by Walnut as it opens the card (walnut-letters/decision-card-words.ts). */
+  label?: { tldr: string; description: string };
   /** The task that sent it (its session wrote the letter). */
   by: ThreadWriter;
   at: string;
@@ -76,6 +78,7 @@ export function openLetterThread(file: ThreadsFile, input: LetterThreadInput): {
     return {
       id, title: subject, titled: true, ask: clip(l.subject, ASK_MAX) || subject, state: 'needs',
       ...(detail ? { reply: detail, replyAt: sent, reply_by: input.by } : {}),
+      ...(input.label ? { latest: input.label.tldr, latest_at: sent, description: input.label.description } : {}),
       messages: [],
       opener: { text: clip(l.preview?.trim() || l.subject, TEXT_MAX), at: sent, from: 'letter', ref: l.id, by: input.by },
       createdAt: sent, updatedAt: input.at, by: input.by,

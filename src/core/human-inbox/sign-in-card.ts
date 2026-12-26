@@ -13,18 +13,19 @@
  * Everything is judged per letter (signInCardPlan): a letter's card has one id, so it is never
  * opened twice, and a card left from an earlier expiry never stands in the way of the next one. A
  * card he wrote on, or the main agent closed, is their talk: Walnut leaves it and its letter alone.
+ * Until then its title, words, line and description are Walnut's, written over at each change (a description he wrote stays).
  * It buzzes nothing (org/threads-store.ts): the letter's own push did. Leader only.
  */
 import crypto from 'node:crypto';
 import { movedAway, setReply, type OrgThread } from '../org/threads-model.js';
 import { descriptionOf } from '../org/thread-reply-view.js';
-import { applyLatest } from '../org/thread-latest-write.js';
+import { applyDescription, applyLatest } from '../org/thread-latest-write.js';
 import { validReplies } from '../org/thread-requests.js';
 import { log } from '../../logging/index.js';
 import { experimentCache } from '../experimental-cache.js';
 import { credentialAfterFold, credentialScopes, signInAskOpen, type CredentialAsk } from './credential-ask.js';
 import { inSignInRound, signInMachines } from './sign-in-round.js';
-import { SIGN_IN_CARD_DONE, SIGN_IN_CARD_OFF, signInCardWords, signInTitle, type CardWords, type LetterClock } from './walnut-letters/sign-in-words.js';
+import { SIGN_IN_CARD_DONE, SIGN_IN_CARD_OFF, signInCardLabel, signInCardWords, signInTitle, type CardWords, type LetterClock } from './walnut-letters/sign-in-words.js';
 import { walnutLetterLanguage } from './walnut-letters/languages.js';
 import type { LetterRecord } from './types.js';
 
@@ -109,11 +110,17 @@ export function signInCardPlan<L extends Asking>(cards: readonly OrgThread[], le
   return { archive, show: card ? show : [], ...(card ? { card } : {}), end };
 }
 
+/** The line under the title and the description, Walnut's to write as the card is; a description he wrote stays. Mutates `next`. */
+function labelled(next: OrgThread, cur: OrgThread, words: CardWords, at: string): void {
+  applyLatest(next, cur, words.tldr, at);
+  if (cur.descriptionBy !== 'human') applyDescription(next, words.description);
+}
+
 /** The card saying `words` now; null: it does already. A closed one opens again, as asked at `at`. Pure. */
 export function shownCard(t: OrgThread, words: CardWords, letters: readonly string[], at: string): OrgThread | null {
   const live = isLive(t);
   // The whole words: past the store's length `reply` holds them cut (setReply), and each sync would write them again.
-  if (live && t.title === words.title && descriptionOf(t) === words.reply && shows(t).join() === letters.join()) return null;
+  if (live && t.title === words.title && descriptionOf(t) === words.reply && shows(t).join() === letters.join() && t.latest === words.tldr && (t.descriptionBy === 'human' || t.description === words.description)) return null;
   const { closed: _c, snoozed, ackedAt: _a, ackedResult: _r, ackDone: _d, ackPlaced: _p, ...rest } = t;
   const next: OrgThread = {
     ...rest, ...(live && snoozed ? { snoozed } : {}), title: words.title, ask: words.title, state: 'needs', signInLetters: [...letters],
@@ -121,8 +128,7 @@ export function shownCard(t: OrgThread, words: CardWords, letters: readonly stri
     opener: { ...(live ? askedNow(t.opener!, words) : t.opener!), text: words.title }, ...(live ? {} : { replyAt: at, by: 'agent' as const }), updatedAt: at,
   };
   setReply(next, words.reply, 'agent', undefined);
-  // Asked again, the line of the round before (its end, or an old expiry) is not this one's.
-  if (!live) applyLatest(next, t, '', at);
+  labelled(next, t, words, at);
   return next;
 }
 
@@ -141,7 +147,12 @@ function askedNow(opener: NonNullable<OrgThread['opener']>, words: CardWords): N
 export function endedCard(t: OrgThread, last: CardWords, at: string): OrgThread {
   const his = hisClose(t);
   const { snoozed: _s, ...rest } = t;
-  if (his) return { ...rest, updatedAt: at, closed: { how: 'acked', at: new Date(his).toISOString(), by: 'human', told: true } };
+  if (his) {
+    const acked: OrgThread = { ...rest, updatedAt: at, closed: { how: 'acked', at: new Date(his).toISOString(), by: 'human', told: true } };
+    // The line under its title said it waits on him.
+    applyLatest(acked, t, '', at);
+    return acked;
+  }
   const { ask: _ask, ...said } = rest;
   const next: OrgThread = {
     ...said, title: last.title, state: 'answered', replyAt: at, opener: { ...t.opener!, text: last.title },
@@ -149,15 +160,17 @@ export function endedCard(t: OrgThread, last: CardWords, at: string): OrgThread 
   };
   setReply(next, last.reply, 'agent', undefined);
   // The main agent's line under the title still said it waits on him (2026-12-25).
-  if (t.latest !== undefined) applyLatest(next, t, last.reply, at);
+  applyLatest(next, t, last.tldr, at);
   return next;
 }
 
 function newCard(id: string, letters: readonly string[], words: CardWords, at: string): OrgThread {
-  return {
+  const card: OrgThread = {
     id, title: words.title, titled: true, ask: words.title, state: 'needs', reply: words.reply, replyAt: at, reply_by: 'agent', messages: [], signInLetters: [...letters],
     opener: { text: words.title, at, from: 'letter', ref: letters.find((l) => signInCardId(l) === id)!, by: 'agent' }, createdAt: at, updatedAt: at, by: 'agent',
   };
+  labelled(card, { ...card }, words, at);
+  return card;
 }
 
 /** What the card says for `letters`: their machines together, each with the step its sender gave. */
@@ -177,7 +190,7 @@ async function cardWords(letters: readonly LetterRecord[], clock: LetterClock): 
   }
   const nameOf = (host: string) => config.hosts?.[host]?.label || host;
   const machines = signInMachines(lang, ask, nameOf, stepReader(config, said, credentialScopes(ask).map((s) => s.host)));
-  return { title: signInTitle(lang, machines, clock), reply: signInCardWords(lang, machines, clock) };
+  return { title: signInTitle(lang, machines, clock), reply: signInCardWords(lang, machines, clock), ...signInCardLabel(lang, machines, clock) };
 }
 
 let chain: Promise<unknown> = Promise.resolve();

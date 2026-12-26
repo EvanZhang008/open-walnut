@@ -87,6 +87,8 @@ export function settleHeldThread(file: ThreadsFile, threadId: string, kind: Held
   if (!holdsHeld(cur, kind) || hasOtherChoices(cur, kind)) {
     if (outcome.kind === 'off') return null;
     const ended = { ...cur, [kind]: { ...mark, done: true } } as OrgThread;
+    // The line Walnut opened it with said it waits for his pick (its time is the card's own): it goes; one its node wrote since stays.
+    if (ended.latest_at === cur.createdAt) { delete ended.latest; delete ended.latest_at; delete ended.latestCut; }
     return swap(outcome.kind === 'his' ? itemPicked(ended, kind, outcome, at, cur.reply) : ended);
   }
   let next: OrgThread;
@@ -100,7 +102,8 @@ export function settleHeldThread(file: ThreadsFile, threadId: string, kind: Held
     const reply = clip(outcome.words, REPLY_MAX);
     const by: ThreadWriter = outcome.kind === 'his' || (outcome.kind === 'moot' && outcome.byHim) ? 'human' : 'agent';
     // Walnut wrote this summary from the item: no session's words, and nothing kept beside the ones before it (threads-model.ts setReply, which this file cannot import: a cycle).
-    const { replyIs: _i, replyWhole: _w, replyEarlier: _e, replyKey: _k, latest_at: _l, reply_sid: _sid, reply_host: _h, ...bare } = cur;
+    // The line under the title said it waits on him: it goes with the question.
+    const { replyIs: _i, replyWhole: _w, replyEarlier: _e, replyKey: _k, latest: _line, latest_at: _l, latestCut: _cut, reply_sid: _sid, reply_host: _h, ...bare } = cur;
     const { snoozed: _s, ...rest } = bare;
     next = {
       ...(outcome.kind === 'for_him' ? bare : rest), state: 'answered', reply, reply_by: by, replyAt: at, updatedAt: at, by,

@@ -17,8 +17,9 @@ import { sendLetterOnce, getLetter, listLetters, narrowSignIn, setLetterState } 
 import { refreshSignInLetter, refreshSignInLetters } from '../../src/core/human-inbox/sign-in-refresh.js'
 import { SSH_CERT_EXPIRY, sshCertExpiredTurn } from '../../src/core/human-inbox/walnut-letters/ssh-cert-expiry.js'
 import { HOST_SIGN_IN } from '../../src/core/human-inbox/walnut-letters/host-sign-in.js'
-import { hintStep, signInCardWords, signInSteps, signInTitle, stepIn, whenWords } from '../../src/core/human-inbox/walnut-letters/sign-in-words.js'
+import { hintStep, SIGN_IN_CARD_DONE, SIGN_IN_CARD_OFF, signInCardLabel, signInCardWords, signInSteps, signInTitle, stepIn, whenWords } from '../../src/core/human-inbox/walnut-letters/sign-in-words.js'
 import { signInMachines } from '../../src/core/human-inbox/sign-in-round.js'
+import { latestFits } from '../../src/lib/thread-latest.js'
 import { sshCertificateExpiry } from '../../src/providers/ssh-credential-evidence.js'
 
 const HOUR = 3_600_000
@@ -30,9 +31,6 @@ afterAll(() => { process.env.TZ = ZONE_WAS })
 const NIGHT = Date.UTC(2026, 11, 23, 10, 25, 19)
 const EVENING = Date.UTC(2026, 11, 23, 2, 0)
 const HINT = 'run acmelogin on the Mac'
-const zh = {
-  tonight: '\u4eca\u665a 2:25',
-}
 
 describe('only a certificate runs out', () => {
   // 2026-12-24: signed in at 22:11, asked again at 7:11 for the certificate that lasts 12 hours.
@@ -81,17 +79,34 @@ describe('only a certificate runs out', () => {
 describe('the time on the user\'s clock', () => {
   it('says it as a person would, whatever day it is read', () => {
     const at = (now: number) => [whenWords('en', NIGHT, { now }), whenWords('zh', NIGHT, { now })]
-    expect(at(EVENING)).toEqual(['tonight at 2:25 AM', zh.tonight])
+    expect(at(EVENING)).toEqual(['tomorrow at 2:25 AM', '\u660e\u5929\u51cc\u6668 2:25'])
     expect(at(NIGHT - HOUR)).toEqual(['today at 2:25 AM', '\u4eca\u5929\u51cc\u6668 2:25'])
     expect(at(NIGHT + 24 * HOUR)).toEqual(['yesterday at 2:25 AM', '\u6628\u5929\u51cc\u6668 2:25'])
     expect(at(NIGHT + 72 * HOUR)).toEqual(['on Dec 23 at 2:25 AM', '12 \u6708 23 \u65e5 2:25'])
     expect(whenWords('zh', Date.UTC(2026, 11, 23, 23, 5), { now: EVENING })).toBe('\u660e\u5929 15:05')
   })
+  it('the next morning is never "tonight": a card written at 18:33 for 5:33 the next day', () => {
+    const [sent, cert, cookie] = [Date.UTC(2026, 11, 26, 2, 33), Date.UTC(2026, 11, 26, 5, 33), Date.UTC(2026, 11, 26, 13, 33)]
+    expect(whenWords('zh', cookie, { now: sent })).toBe('\u660e\u5929\u51cc\u6668 5:33')
+    const all = [{ name: 'your Mac', runsOut: [{ kind: 'ssh-certificate' as const, at: cert }, { kind: 'login-cookie' as const, at: cookie }] }]
+    expect(signInCardWords('en', all, { now: sent })).toContain('SSH certificate runs out tonight at 9:33 PM, login cookie runs out tomorrow at 5:33 AM')
+  })
+  it('a card\'s line and description: they fit, say the date, and follow what ran out', () => {
+    const m = (name: string, at: number) => ({ name, runsOut: [{ kind: 'login' as const, at }] })
+    const two = [m('your Mac', NIGHT), m('Dev box', NIGHT + HOUR)]
+    expect(signInCardLabel('en', two, { now: EVENING }).tldr).toBe('Sign in on 2 machines; first runs out Dec 23, 2:25 AM')
+    expect(signInCardLabel('en', two, { now: NIGHT }).tldr).toBe('Sign in on 2 machines; 1 ran out already')
+    expect(signInCardLabel('en', [two[0]!], { now: EVENING })).toMatchObject({ tldr: 'Sign in once; runs out Dec 23, 2:25 AM', description: expect.stringMatching(/^The sign-in on your Mac lasts [\s\S]+\nDone when: /) })
+    const many = Array.from({ length: 32 }, (_, i) => m(`Build machine ${i}`, NIGHT + i * HOUR))
+    const lines = (['en', 'zh'] as const).flatMap((l) => [two, [two[0]!], many].flatMap((ms) => [EVENING, NIGHT, NIGHT + 90 * HOUR].map((now) => signInCardLabel(l, ms, { now }).tldr)))
+    const last = [SIGN_IN_CARD_DONE, SIGN_IN_CARD_OFF].flatMap((w) => [w.en.tldr, w.zh.tldr])
+    expect([...lines, ...last].filter((x) => !latestFits(x))).toEqual([])
+  })
   it('the title: ahead, for bed time, run out on one machine, on all', () => {
     const m = (name: string, at?: number) => ({ name, runsOut: [{ kind: 'login' as const, ...(at ? { at } : {}) }] })
     const t = (ms: Array<ReturnType<typeof m>>, now: number) => signInTitle('en', ms, { now })
-    expect(t([m('your Mac', NIGHT), m('Dev box', NIGHT + 10_000)], EVENING)).toBe('Sign-in runs out tonight at 2:25 AM: sign in again on your Mac and Dev box before bed')
-    expect(t([m('your Mac', NIGHT), m('Dev box', NIGHT + HOUR)], EVENING)).toMatch(/^Sign-in runs out as early as tonight at 2:25 AM/)
+    expect(t([m('your Mac', NIGHT), m('Dev box', NIGHT + 10_000)], EVENING)).toBe('Sign-in runs out tomorrow at 2:25 AM: sign in again on your Mac and Dev box before bed')
+    expect(t([m('your Mac', NIGHT), m('Dev box', NIGHT + HOUR)], EVENING)).toMatch(/^Sign-in runs out as early as tomorrow at 2:25 AM/)
     expect(t([m('your Mac', EVENING + HOUR)], EVENING)).toBe('Sign-in runs out tonight at 7:00 PM: sign in again on your Mac')
     expect(t([m('your Mac', NIGHT), m('Dev box', NIGHT + HOUR)], NIGHT)).toBe('Sign-in ran out on your Mac: sign in again on your Mac and Dev box')
     expect(t([m('your Mac', NIGHT), m('Dev box', NIGHT)], NIGHT)).toBe('Sign-in ran out: sign in again on your Mac and Dev box')

@@ -174,6 +174,7 @@ describe('decision letters wait on the thread', () => {
     const listed = (await api<{ threads: OrgThread[] }>('GET', `/tasks/${trees.taskId}/threads`)).json.threads.find((t) => t.id === letterThreadId(fresh))
     expect(listed).toMatchObject({
       state: 'needs', ask: 'Prune in winter or in summer?',
+      latest: 'Waits for your pick: Winter / Summer', description: expect.stringContaining('Prune in winter or in summer?'),
       opener: { from: 'letter', ref: fresh },
       letter: { id: fresh, task: trees.taskId, options: [{ id: 'one', label: 'Winter' }, { id: 'two', label: 'Summer' }] },
     })

@@ -33,6 +33,8 @@ import { forgetHeld, heldHolders, heldSeen, noteHeld, noteHolder, startHeldThrea
 import { awaitsUserDecision, userAnsweredInThread } from './open-decision.js';
 import { LETTER_TYPE_ROUTES, filesUpdatesAsThreads } from './letter-to-thread.js';
 import { isSeenSignInCard, syncSignInCard } from './sign-in-card.js';
+import { decisionCardLabel } from './walnut-letters/decision-card-words.js';
+import { walnutLetterLanguage } from './walnut-letters/languages.js';
 import type { LetterRecord, LetterType } from './types.js';
 
 const flag = experimentCache('letters_as_threads');
@@ -142,7 +144,8 @@ async function syncNow(seen: LetterRecord, taskId: string, tasks?: readonly Task
   // A thread that holds it, closed or not (one written before the ledger was): never a second one after it is deleted.
   if (waits && holder) await noteHolder(holder.thread);
   if (waits && on && (!holder || aside)) {
-    if (!(await letterThreadTask(l, tasks))) return null;
+    const asker = await letterThreadTask(l, tasks);
+    if (!asker) return null;
     // It had a thread here that was deleted a week after it closed (held-threads.ts): never a second one.
     if (!holder && (await heldSeen(id)) === 'open') return null;
     const { letterItem, letterBodyWords } = await import('../action-needed-facts.js');
@@ -151,10 +154,12 @@ async function syncNow(seen: LetterRecord, taskId: string, tasks?: readonly Task
     const full = await (await import('./store.js')).getLetter(l.id).catch(() => null);
     const body = full?.body && !full.bodyMissing ? letterBodyWords(full.body, full.bodyFormat) : '';
     const detail = body || item.detail;
+    const options = (l.actions ?? []).map((a) => ({ id: a.id, label: a.label, ...(a.description ? { description: a.description } : {}), ...(a.recommended ? { recommended: true as const } : {}) }));
     const input = {
+      label: decisionCardLabel(await walnutLetterLanguage().catch(() => 'en' as const), { subject: item.summary, options }, asker.title),
       letter: {
         id: l.id, task: taskId, subject: item.summary, ...(detail ? { detail } : {}), preview: detail ?? l.textPreview, createdAt: l.createdAt,
-        options: (l.actions ?? []).map((a) => ({ id: a.id, label: a.label, ...(a.description ? { description: a.description } : {}), ...(a.recommended ? { recommended: true as const } : {}) })),
+        options,
       },
       by: `task:${taskId}` as const, at,
     };

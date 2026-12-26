@@ -1,6 +1,6 @@
 /**
  * The words of Walnut's own sign-in letters: the title and the steps at the top of the document, both
- * written from what the letter asks NOW. They say the time on the user's clock ("tonight at 2:25 AM"),
+ * written from what the letter asks NOW. They say the time on the user's clock ("tonight at 9:33 PM"),
  * one step per machine, and that a sign-in ran out once it has.
  *
  * 2026-12-23: a letter about two machines was titled "(first runs out 2026-12-23 10:25 UTC)"; the
@@ -52,11 +52,14 @@ export function fixedTimeWords(lang: LetterLang, ms: number): string {
   return lang === 'zh' ? monthDayZh(ms, clock24(ms)) : pointInTime(ms, { dated: true });
 }
 
-/** The time as the user would say it now. The small hours of the coming night are "tonight". */
+/**
+ * The time as the user would say it now. The small hours are the next day's, never "tonight": a card
+ * written at 18:33 said "tonight 5:33" for the next morning, and read as run out already (2026-12-25).
+ */
 export function whenWords(lang: LetterLang, at: number, { now }: LetterClock): string {
   const [t, n] = [local(at), local(now)];
   const days = t.day - n.day;
-  const tonight = (days === 0 && t.hour >= 18) || (days === 1 && t.hour < 6 && n.hour >= 12);
+  const tonight = days === 0 && t.hour >= 18;
   if (lang === 'zh') {
     const clock = clock24(at);
     if (tonight) return `今晚 ${clock}`;
@@ -231,8 +234,30 @@ function machineRows(lang: LetterLang, machines: readonly SignInMachine[], clock
   }).join('\n');
 }
 
-/** A card's title and its one post. */
-export interface CardWords { title: string; reply: string }
+/** A card's title, its one post, the line under its title (at most LATEST_MAX wide), and what the card is about. */
+export interface CardWords { title: string; reply: string; tldr: string; description?: string }
+
+/** The line under a card's title and its description. The line's time is a date: it stays right however late it is read. */
+export function signInCardLabel(lang: LetterLang, machines: readonly SignInMachine[], clock: LetterClock): Required<Pick<CardWords, 'tldr' | 'description'>> {
+  const { out, first, oneTime } = standing(machines, clock);
+  const n = machines.length;
+  const cert = certOnly(machines);
+  const where = list(lang, machines.map((m) => m.name));
+  if (lang === 'zh') {
+    const when = out.length ? (out.length < n ? `，其中 ${out.length} 台已过期` : n > 1 ? '，都已过期' : '，已经过期')
+      : first !== undefined ? `，${oneTime ? '' : '最早 '}${fixedTimeWords(lang, first)} 过期` : '';
+    return {
+      tldr: `${n > 1 ? `等你登录 ${n} 台机器` : '等你重新登录一次'}${when}`,
+      description: `${gap(where).trimStart()}上的${cert ? ' SSH 证书' : '登录'}每次只管一段时间，要你亲手续，Walnut 和 agent 都不能替你登录。不续的话，要用它的新会话、测试和自动任务会停。\n做好的样子：${n > 1 ? '每台机器都' : '这台机器'}重新登录过，这张卡自己消失。`,
+    };
+  }
+  const when = out.length ? (out.length < n ? `; ${out.length} ran out already` : n > 1 ? '; all ran out' : '; it ran out')
+    : first !== undefined ? `; ${oneTime ? '' : 'first '}runs out ${fixedTimeWords(lang, first)}` : '';
+  return {
+    tldr: `Sign in ${n > 1 ? `on ${n} machines` : 'once'}${when}`,
+    description: `The ${cert ? `SSH certificate${n > 1 ? 's' : ''}` : `sign-in${n > 1 ? 's' : ''}`} on ${where} last${n > 1 ? '' : 's'} a limited time and need${n > 1 ? '' : 's'} your own hand to renew: neither Walnut nor an agent can sign in for you. Without it, new sessions, tests and scheduled work that use it stop.\nDone when: ${n > 1 ? 'every machine is' : 'you are'} signed in again; this card then goes by itself.`,
+  };
+}
 
 /**
  * The card on the main agent's Threads for the sign-ins owed now (sign-in-card.ts): what stops
@@ -260,14 +285,14 @@ export function signInCardWords(lang: LetterLang, machines: readonly SignInMachi
 
 /** What the card says once nothing is owed any more. */
 export const SIGN_IN_CARD_DONE: ByLang<CardWords> = {
-  en: { title: 'Nothing left to sign in to', reply: 'Every machine is signed in again, or its letter was closed.' },
-  zh: { title: '没有要登录的了', reply: '机器都已重新登录，或者那封信已经关掉。' },
+  en: { title: 'Nothing left to sign in to', reply: 'Every machine is signed in again, or its letter was closed.', tldr: 'All signed in again, or the letter was closed' },
+  zh: { title: '没有要登录的了', reply: '机器都已重新登录，或者那封信已经关掉。', tldr: '都已重新登录，或那封信已关掉' },
 };
 
 /** What it says when its experiment is switched off while a sign-in is owed. */
 export const SIGN_IN_CARD_OFF: ByLang<CardWords> = {
-  en: { title: 'Sign-ins are asked in the inbox', reply: 'Sign-in cards are switched off; the letter in your inbox still asks.' },
-  zh: { title: '登录提醒只在收件箱里', reply: '登录卡片已关掉，收件箱里的信还在提醒。' },
+  en: { title: 'Sign-ins are asked in the inbox', reply: 'Sign-in cards are switched off; the letter in your inbox still asks.', tldr: 'Cards are off; the letter in your inbox still asks' },
+  zh: { title: '登录提醒只在收件箱里', reply: '登录卡片已关掉，收件箱里的信还在提醒。', tldr: '卡片已关掉，收件箱里的信还在提醒' },
 };
 
 /** The top of the letter's document: where it stands, one step per machine, and how the letter ends. */
