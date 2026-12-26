@@ -87,6 +87,8 @@ const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack'
   'more',
   // The question of a decision he made, over its words (request-decided.ts, card-live-words.tsx RowWords).
   'decided',
+  // A decision's: the message of his it was asked under. Drawn by nothing: his words from its Reply name it (wordsRefOf).
+  'under',
   // Its options, the one he picked marked (request-decided.ts, card-live-words.tsx RowWords).
   'chose',
   'asks',

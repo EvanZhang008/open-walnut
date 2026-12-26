@@ -38,7 +38,6 @@ const DELIVERS: Array<{ kind: string; file: string; fn: string; tells: RegExp }>
 
 /** Files that read a press and tell no session of it in words of their own, with why. */
 const READS: Record<string, string> = {
-  'src/core/org/thread-status5.ts': 'how an answered question reads on his page',
   'src/core/boards/board-choice-answer.ts': 'records the answer and delivers buildChoicePrompt\'s text',
   'src/core/boards/board-items.ts': 'the Board\'s own record',
   'src/core/human-inbox/duplicate-letter.ts': 'whether a letter still waits',
@@ -46,12 +45,12 @@ const READS: Record<string, string> = {
   'src/core/human-inbox/replica-state.ts': 'whether a turn is the same answer',
   'src/core/human-inbox/store.ts': 'a refusal to whoever answers twice',
   'src/core/offline-merge/apply-inbox-reply.ts': 'whether a turn is the same answer',
-  'src/core/org/thread-repick.ts': 'which option is his pick, and what a new one changes; the session is told by pressOf',
   'src/core/org/card-answer-thread.ts': 'finds the thread his answer goes to',
   'src/core/org/choice-thread-model.ts': 'the choice\'s thread as he sees it',
   'src/core/org/follow-up-answer.ts': 'a quiet note after his words already reached the session: which option the Board read in them',
   'src/core/org/thread-pressed.ts': 'the reader of the marks for the shared line',
   'src/core/org/thread-questions-lost.ts': 'finds the question an old answer of his was on, to put it back on the thread; the session heard the press then',
+  'src/core/org/same-question.ts': 'which question a message of his stands with, on an older row; the session heard the press then',
   'src/core/org/thread-return.ts': 'the mark itself, and whether his words wait for an answer',
   'src/core/org/thread-take-back.ts': 'puts the decision back when he takes his words back',
   'src/core/org/threads-model.ts': 'files his message with the mark',

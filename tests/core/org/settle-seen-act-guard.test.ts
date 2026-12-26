@@ -106,7 +106,8 @@ describe('his act is read by its mark, decided once when filed', () => {
       const text = code(read(rel))
       for (const f of functions(text)) if (/\breadsAsThanks\(/.test(f.body) && !/^export function readsAsThanks/.test(f.body.trimStart())) calls.push(`${rel} ${f.name}`)
     }
-    expect(calls).toEqual(['src/core/org/threads-model.ts actOnAnswered'])
+    // And by the filing, for his thanks on a question that waits: recorded there once too (ThreadMessage.onQuestion).
+    expect(calls).toEqual(['src/core/org/threads-model.ts fileMessage', 'src/core/org/threads-model.ts actOnAnswered'])
     // A thanks to an answer that asks him answers it (thread-settle.ts cardAsksHim), so it is no act.
     const decide = functions(code(read('src/core/org/threads-model.ts'))).find((f) => f.name === 'actOnAnswered')!.body
     expect(decide).toMatch(/return !cardAsksHim\(t\);/)

@@ -99,6 +99,7 @@ export function withAskId<T extends OrgThread>(t: T, id: string, how: AskIdHow):
 export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' | 'carries' | 'clears' | 'view'; why: string }>> = {
   'thread-take-back.ts#tookOf': { how: 'carries', why: 'his message keeps the id, and its mark, of the decision it ends' },
   'thread-take-back.ts#validTook': { how: 'carries', why: 'that record as read from disk' },
+  'thread-take-back.ts#validOnQuestion': { how: 'carries', why: 'the question his message was filed on, as read from disk' },
   'thread-take-back.ts#decisionBack': { how: 'carries', why: 'he took his answer back unread: the card gets the id it had, with its mark' },
   'thread-questions-back.ts#asking': { how: 'carries', why: 'the message of a decision he settled comes back with the id his own answer names' },
   'thread-popup-rules.ts#stampAskIds': { how: 'certain', why: 'mints a card id (ak-) when a card enters needs, else keeps the id the card holds' },
@@ -136,6 +137,7 @@ export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' 
 export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 'sentence' | 'other'; why: string }>> = {
   'src/core/org/thread-take-back.ts#tookOf': { how: 'own', why: 'keeps the card\'s own id on his message that ends its decision' },
   'src/core/org/thread-take-back.ts#validTook': { how: 'own', why: 'the same record as read from disk' },
+  'src/core/org/thread-take-back.ts#validOnQuestion': { how: 'own', why: 'the question his message on the card was filed on, as read from disk' },
   'src/core/org/thread-take-back.ts#sameAsking': { how: 'own', why: 'the card still asks what his message ended: its id now against the one it had' },
   'src/core/org/thread-take-back.ts#decisionBack': { how: 'own', why: 'the card gets back the id it had, and its own reply of that id is open again' },
   'web/src/components/org/thread-decided.ts#questionOf': { how: 'own', why: 'a key for the question one card asks now, told from every other it asked' },
@@ -159,7 +161,6 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/same-question.ts#placeOf': { how: 'own', why: 'the message of the same card that question was asked under' },
   'src/core/org/thread-decision-waits.ts#questionOn': { how: 'own', why: 'the question the card asks him as he writes on it, kept on his message' },
   'web/src/components/org/thread-card-boxes.tsx#DecisionRow': { how: 'own', why: 'the message the card\'s own decision, as its box draws it, was asked under' },
-  'web/src/components/org/thread-card-boxes-model.ts#wordsRefOf': { how: 'own', why: 'the message the card\'s own decision was asked under' },
   'src/core/org/thread-requests-write.ts#openAsks': { how: 'own', why: 'the open asks of one card, by its own id' },
   'src/core/org/thread-requests-write.ts#numberRequests': { how: 'other', why: 'a reaction names the ask it answers' },
   'src/core/org/thread-requests-write.ts#newestAsk': { how: 'own', why: 'the newest asking on the same card of the question his pick, or its place, names' },

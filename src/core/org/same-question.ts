@@ -84,8 +84,9 @@ export function answeredAsk(m: Pick<WithAsks, 'answers' | 'onQuestion' | 'took'>
  * no message of his holds that question, and on an older row that took its task's question (its id may be another's). Pure.
  */
 export function placeOf(messages: readonly WithAsks[], m: WithAsks): string | undefined {
-  const on = m.answers?.ask_id ? { askId: m.answers.ask_id } : m.onQuestion ?? (m.took && !m.took.state ? { askId: m.took.askId } : undefined);
-  const at = on?.askId ? lastUnder(messages, (r) => r.askId === on.askId) : messages.find((x) => !!x.id && x.id === (on as OnQuestion | undefined)?.under && !x.reactsTo)?.id;
+  const { answers, onQuestion: on, took } = m;
+  const id = answers?.ask_id ?? (on ? on.askId : took?.state ? undefined : took?.askId);
+  const at = id ? lastUnder(messages, (r) => r.askId === id) : messages.find((x) => x.id === on?.under && !x.reactsTo)?.id;
   return at === m.id ? undefined : at;
 }
 /**
