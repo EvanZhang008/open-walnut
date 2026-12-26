@@ -77,4 +77,8 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   // thread-rules.ts REQUEST_RULE: the opening of a thing he asked to have done, with its Chinese words.
   { on: '2026-12-26', meaning: '1e847e035f5e', why: '"You want:" put into Chinese read as his own to do, on a job that was done' },
   { on: '2026-12-26', wording: ['69ea6df77877', 'df3a2861b69b'] },
+  // thread-rules.ts SAY_ONCE: what is worth words on a card, named, in place of "progress only news".
+  { on: '2026-12-26', meaning: '78cf4dda1c5c', why: 'a later time or version number from another task had his whole card written anew, and each stood unread' },
+  { on: '2026-12-26', meaning: '86af5c4aa3ad', why: 'a later time or version number from another task had his whole card written anew, and each stood unread' },
+  { on: '2026-12-26', wording: ['99f7d12d6186', 'c928190eb00f'] },
 ];

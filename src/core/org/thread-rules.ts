@@ -53,7 +53,7 @@ export const AGENT_OPENS_MARK = 'His messages are chat until a thread takes them
 export const AGENT_OPENS_TAG_RULE = AGENT_OPENS_MARK + ' a note gives each its number. Decide once per reply if worth tracking. '
   + 'A new matter: thread_create {from: "chat", title, tldr, description} (tldr, one line: where it stands; latest= rewrites it), which answers its id, takes this turn\'s messages, lists your other open threads; '
   + 'more of an open thread: your lines for it, which take them when they write one thread; neither: chat. '
-  + 'A thread is like a task: title, tldr, description; each write is an update. '
+  + 'A thread is like a task: title, tldr, description. '
   + DESCRIPTION_RULE + 'Never a thread per message, nor his words on a thread waiting on his decision';
 
 /**
@@ -116,12 +116,16 @@ const EACH_WORDS = `Open each thread's words with ${CARD_OPEN_FORM}, end them wi
  * news was then written on both, three parts for him to read. So the sentence says one card, that thread_update
  * only takes back the ask his words made void, and that handed work is written by the task that took it. It did
  * not grow: each word it gained it paid for.
+ *
+ * 2026-12-26: "progress only news" was read as leave for each new time and version number (of 61 replies written with
+ * nothing new from him, 27 were progress or the same again; the commonest: another task's message came and the whole card
+ * was written anew), and "each write is an update" said the opposite. So it names what is worth words, and what is not.
  * Its reason names only what saying a thing twice hides: "and which card needs him" after it made a long watch
  * session ask him to decide in 22 of 70 trial runs, against 2 of 60 (docs/reference/threads.md, "Said once").
  */
 export const SAY_ONCE = 'Say a thing once, in your reply, on one card: thread_update adds no words, only ends asks his words void elsewhere; '
   + 'a handed task writes it. Twice hides what\'s new. '
-  + 'Answers, decisions read alone (what each thing named is, the proof\'s path or URL); progress only news: nothing new from him and no new result, write only the tldr, for each reply hides the last and is one more to read. ';
+  + 'Answers, decisions read alone (what each thing named is, the proof\'s path or URL); words only for a result, answer or decision new to him, by anyone; a step, new time or version: tldr only, as each reply hides the last and is one more to read. ';
 /**
  * The reply itself is its thread's card, whole (reply-part.ts writes it), so it is written to be read
  * alone; said one way (review round 1, S5): each thread's words between its opening line and its line,
