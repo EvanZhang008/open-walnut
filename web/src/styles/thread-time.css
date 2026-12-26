@@ -39,7 +39,8 @@
   position: sticky; top: var(--head-top); z-index: var(--over-words, 2); background: var(--item-ground); box-shadow: 0 -6px 0 var(--item-ground); clip-path: inset(-6px -16px var(--line-gone, 0px));
 }
 .thread-time-item [data-one-line] > .thread-time-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.thread-time-item .org-request-title:not([data-titled]) { position: static; }
+/* It scrolls away under the pinned name: a part of a column keeps its layer though it is not pinned (2026-12-26: "Message" was drawn over that name). */
+.thread-time-item .org-request-title:not([data-titled]) { position: static; z-index: auto; }
 .thread-time-item .org-request-response:is([data-needs-him], :has(> .org-request-foot > .org-request-foot-end > .thread-ack-stay-label)) > .org-request-words { margin-bottom: -96px; }
 .thread-time-item .org-request-response:is([data-needs-him], :has(> .org-request-foot > .org-request-foot-end > .thread-ack-stay-label)) > .org-request-foot {
   position: sticky; bottom: calc(0px - var(--list-foot, 0px)); z-index: 1; margin-top: 96px; background: var(--item-ground);

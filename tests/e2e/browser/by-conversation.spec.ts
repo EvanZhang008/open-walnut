@@ -4,7 +4,8 @@
  *
  *  1. Clear all folds every message he is done with, at the press, in each item that stays; nothing unread and no sentence of
  *     his folds. The line says what he chose, now and when he comes back, and no word in it is broken at its end.
- *  2. Scrolling a long answer, what it answers stays in sight in one line with the key that reads it.
+ *  2. Scrolling a long answer, what it answers stays in sight in one line with the key that reads it; under words with no title that is
+ *     the thread's name, and nothing is drawn over it.
  *  3. A sentence of his nobody answered stands once, "No reply yet", after a reload too, whatever the agent wrote on the thread
  *     naming no message; answered, it stands once with its answer.
  *
@@ -25,7 +26,7 @@ const FLAGS = [...TIME_FLAGS, 'threads_request_response', 'threads_conversation_
 const WIDTHS = [1568, 390] as const
 type Width = (typeof WIDTHS)[number]
 const ids = (n: number): Record<Width, string> => ({ 1568: `th-0f7a${n}0000000`, 390: `th-0f7b${n}0000000` })
-const VAN = ids(1), LONG = ids(2), ROSES = ids(3)
+const VAN = ids(1), LONG = ids(2), ROSES = ids(3), BARE = ids(4)
 const VAN_WAITS = 'and does the driver need the gate key', LONG_ASKS = 'Which plants came through the frost?', TYPED = 'and are the climbing roses fine too'
 const long = Array.from({ length: 40 }, (_, i) => `Bed ${i + 1}: every plant in it is alive, and the straw over it stays on until the nights are warm again.`).join('\n\n')
 let look: Look | undefined
@@ -50,6 +51,7 @@ test.beforeAll(async ({ request }) => {
         asked(2, 30, VAN_WAITS, null, [], { re: `tm-0fa00000${k}1`, sameAs: `tm-0fa00000${k}1`, round: 'B' }),
       ], 30),
       thread(LONG[w], `Winter beds ${w}`, [asked(3, 100, 'go through all the beds and tell me which plants came through', LONG_ASKS, [said(3, 'A1', 20, `All of them.\n\n${long}`)])], 20),
+      thread(BARE[w], `Garden tools ${w}`, [asked(5, 90, 'go through the tools too', null, [said(5, 'A1', 15, `All sharp.\n\n${long}`)])], 15),
       thread(ROSES[w], `Rose arch ${w}`, [asked(4, 120, 'did the rose arch hold in the storm', 'Did the rose arch hold in the storm?', [said(4, 'A1', 110, 'It held, one screw is new.', { acted: { how: 'ack', at: ago(105) } })])], 105),
     ]
   }))
@@ -143,6 +145,33 @@ for (const width of WIDTHS) {
     await acks(beds).click()
     await expect(beds).toHaveClass(/is-greyed/)
     await expect.poll(async () => (await answers(request, LONG[width]))[0]!.replies!.every((r) => !!r.acted), 'read on the server').toBe(true)
+  })
+
+  test(`${width}: words with no title scroll away under the thread's name, never over it`, async ({ page }) => {
+    await open(page, width)
+    const tools = ofThread(page, BARE[width]), head = tools.locator('.thread-time-head'), name = tools.locator('.org-request-title')
+    await tools.scrollIntoViewIfNeeded()
+    for (const share of [0.5, 0.9]) {
+      // "Message" and its status partly behind the pinned name.
+      for (let i = 0; i < 4; i++) {
+        const h = (await head.boundingBox())!, n = (await name.locator('.org-request-head').boundingBox())!, by = n.y - (h.y + h.height - n.height * share)
+        if (Math.abs(by) < 1) break
+        await scroller(page).evaluate((el, d) => { el.scrollTop += d }, by)
+        await framesDrawn(page, 6)
+      }
+      await still(page, `bare-${share * 10}`, width)
+      const over = await name.evaluate((el) => {
+        const head = el.closest('[data-thread-id]')!.querySelector('.thread-time-head')!, h = head.getBoundingClientRect(), out: string[] = []
+        for (const part of el.querySelectorAll('.org-request-head, .org-request-state')) {
+          const r = part.getBoundingClientRect(), y = Math.max(r.top, h.top) + 2
+          if (!r.width || y > Math.min(r.bottom, h.bottom) - 2) continue
+          out.push(head.contains(document.elementFromPoint(r.left + Math.min(r.width / 2, 20), y)) ? 'under' : `over: ${part.textContent}`)
+        }
+        return out
+      })
+      expect(over.length, 'they meet').toBeGreaterThan(0)
+      expect(over.filter((x) => x !== 'under')).toEqual([])
+    }
   })
 
   test(`${width}: a sentence of his nobody answered stands once and says so, until an answer names it`, async ({ page, request }) => {

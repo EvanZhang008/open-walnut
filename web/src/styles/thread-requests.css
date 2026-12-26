@@ -57,7 +57,8 @@
 .org-request-sent-words[data-cut] .org-thread-q, .org-thread-box-sent[data-cut] > .org-thread-box-sent-words { mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
 .thread-stay-said[data-cut] { mask-image: linear-gradient(transparent, #000 28px); }
 .org-sent-whole.org-sent-whole { font-size: var(--font-size-sm); }
-.org-request-when > .org-sent-whole { margin-inline-start: 10px; }
+/* On the time's own line: as tall as it, so the two stand level. */
+.org-request-when > .org-sent-whole.org-sent-whole { margin-inline-start: 10px; min-height: 18px; line-height: 18px; vertical-align: top; }
 [data-in-room] :is(.org-request-head, .org-request-when) { flex: none; }
 .org-request-top { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 /* His words: grey, as wide as the card, on every card that draws them as boxes (the one above a chat and a decision's too). */

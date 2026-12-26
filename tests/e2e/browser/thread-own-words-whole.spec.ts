@@ -117,10 +117,19 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
   const whole = async (c: Card, lines: string[], as: string = c) => {
     const all = cards(c).first().getByRole('button', { name: 'Show all', exact: true })
     await expect.soft(all, `${as}: the way to the rest`).toHaveCount(1, { timeout: 5000 })
+    const was = await places(pane)
     if (await all.count()) await all.click()
     await framesDrawn(page, 20)
     await shot(page, `${w}-${view}-${as}-3-whole`)
     expect.soft(await readable(cards(c).first(), lines), `${as}: every line`).toBe(lines.length)
+    // The same key takes it back, and nothing stands elsewhere than before.
+    const less = cards(c).first().getByRole('button', { name: 'Show less', exact: true })
+    await less.click()
+    await framesDrawn(page, 20)
+    expect.soft(await places(pane), `${as}: as it was before he opened it`).toEqual(was)
+    await all.click()
+    await framesDrawn(page, 20)
+    await shot(page, `${w}-${view}-${as}-4-again`)
   }
   await test.step('nine lines from a Reply', async () => {
     await cards('reply').first().getByTestId('org-thread-box-reply').first().click()
