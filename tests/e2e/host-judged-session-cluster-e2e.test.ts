@@ -254,8 +254,10 @@ describe.skipIf(!RUN)('a host runs and judges its sessions, every piece a real p
       const sent = await h.door('POST', '/host-api/sessions/send', { sessionId: sid, taskId, message: 'ROUND away', busSource: 'ui' })
       expect(sent.json, JSON.stringify(sent.json)).toEqual({ ok: true })
       await waitFor(async () => resultOn((await h.host(`/events?sid=${sid}`)) as ProbeEvent[], 'echo: ROUND away'), 60_000, 'the away turn to complete on the host')
-      const away = factsOf((await hostFacts(before)).recs, sid)
-      expect(away.some((r) => r.name === 'session:result')).toBe(true)
+      // The host's log is written in batches and answers only what is on disk (fact-log.ts
+      // FACT_FLUSH_MS), so the result its bus just said may not be readable there yet.
+      let away: HostFactRecord[] = []
+      await waitFor(async () => (away = factsOf((await hostFacts(before)).recs, sid)).some((r) => r.name === 'session:result'), 30_000, 'the away turn\'s result in the host\'s log')
       // Away past lateMs: what the Mac reads back then is late.
       const newest = Math.max(...away.map((r) => r.at))
       await waitFor(() => Date.now() - newest > LATE_MS + 3_000, LATE_MS + 60_000, 'the away records to age past lateMs', 1_000)
