@@ -389,10 +389,23 @@ describe('a note of an alarm nobody could be told', () => {
     expect(w.opened).toHaveLength(1)
   })
 
+  it('two at once, or one beside Health\'s own step: one task', async () => {
+    const def = BUILTIN_ALARMS.find((d) => d.action.then === 'route')!
+    const w = world()
+    const inst = ringing(def, T0, 4)
+    w.state.alarms[inst.id] = inst
+    const mine = { ...note, alarmId: inst.id }
+    const [a, , b] = await Promise.all([w.fixes.fileUntold(mine, T0), w.fixes.take(def, inst, 'crossed', T0, undefined), w.fixes.fileUntold(mine, T0)])
+    expect([a, b, inst.fixTaskId]).toEqual(['fix-1', 'fix-1', 'fix-1'])
+    expect(w.opened).toHaveLength(1)
+  })
+
   it('its task cannot be read or reopened: it says so, and files no second one', async () => {
     const w = world()
     await w.fixes.fileUntold(note, T0)
     Object.assign((w.fixes as unknown as { deps: EngineDeps }).deps, { reopenFixTask: async () => { throw new Error('task store busy') } })
+    await expect(w.fixes.fileUntold(note, T0 + HOUR)).rejects.toThrow('task store busy')
+    // A failed one holds up nothing after it.
     await expect(w.fixes.fileUntold(note, T0 + HOUR)).rejects.toThrow('task store busy')
     expect(w.opened).toHaveLength(1)
   })
@@ -428,7 +441,7 @@ describe('no other way to a new fix task', () => {
     expect(body.indexOf('this.lastFixOf(')).toBeGreaterThan(0)
     expect(body.indexOf('this.lastFixOf(')).toBeLessThan(body.indexOf('this.deps.openFixTask('))
     // The note of an alarm nobody could be told asks for the last one too, before it files.
-    const untold = src.slice(src.indexOf('async fileUntold('), src.indexOf('private adopt('))
+    const untold = src.slice(src.indexOf('  fileUntold('), src.indexOf('private adopt('))
     expect(untold.indexOf('this.lastFixOf(')).toBeGreaterThan(0)
     expect(untold.indexOf('this.deps.reopenFixTask(')).toBeGreaterThan(untold.indexOf('this.lastFixOf('))
     expect(untold.indexOf('this.deps.reopenFixTask(')).toBeLessThan(untold.indexOf('this.deps.openFixTask('))

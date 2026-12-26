@@ -9,7 +9,7 @@
  * Delivery: one note row per recipient and day sequence, written before it is sent. The first
  * of a day goes at once; later alarms that day join the next row, sent 4 hours after the one
  * before. A row is marked sent only after the session took it; a failed send is tried again
- * every 10 minutes, 6 times, then its note is filed as a task; rows survive a restart, and a resend
+ * every 10 minutes, 6 times, then its note is filed as a task (tried for a day); rows survive a restart, and a resend
  * uses the row's id, so a row is never delivered twice. A row waits up to 4 hours, so its recipient is
  * read again as it is sent: one that completed or was deleted meanwhile hands its items to who hears
  * them now (handOn).
@@ -24,6 +24,8 @@ const HOUR_MS = 3_600_000
 export const BATCH_GAP_MS = 4 * HOUR_MS
 const RETRY_MS = 10 * 60_000
 const MAX_TRIES = 6
+/** A note that could not be filed either is tried again as long as this many tries take, a day. */
+const GIVE_UP_TRIES = MAX_TRIES + 24 * HOUR_MS / RETRY_MS
 /** Walnut's own tools and pages belong to the Walnut project's lead when no watch names them. */
 export const TOOLS_PROJECT = 'Walnut'
 
@@ -197,7 +199,7 @@ async function sendRow(listed: SendRow, deps: RouteDeps, now: number): Promise<b
         r = { ok: false, detail: `${r.detail}; not filed: ${err instanceof Error ? err.message : String(err)}` }
       }
     }
-    const state: SendRow['state'] = r.ok ? 'sent' : tries >= MAX_TRIES ? 'failed' : 'pending'
+    const state: SendRow['state'] = r.ok ? 'sent' : tries >= GIVE_UP_TRIES ? 'failed' : 'pending'
     const dueAt = r.ok || state === 'failed' ? row.dueAt : now + RETRY_MS
     Object.assign(listed, { tries, state, dueAt, detail: r.detail.slice(0, 300), ...(r.ok ? { sentAt: now } : {}) })
     usageDb(undefined, (d) => {

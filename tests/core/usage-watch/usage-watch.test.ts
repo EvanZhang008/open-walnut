@@ -666,11 +666,23 @@ describe('where an alarm goes', () => {
     expect(_sendsForTesting()).toMatchObject([{ state: 'sent', tries: 6, detail: 'no session: filed as filed-1' }])
   })
 
-  it('a note that could not be filed either reads as failed', async () => {
-    const { deps, clock } = fakeDeps({ tasks: { vp: { title: 'Walnut VP' } }, fail: { n: 99 }, fileTask: async () => { throw new Error('disk full') } })
+  it('a note that could not be filed either is tried again, for up to a day', async () => {
+    let disk = 'full'
+    const { deps, clock } = fakeDeps({ tasks: { vp: { title: 'Walnut VP' } }, fail: { n: 999 }, fileTask: async () => { if (disk === 'full') throw new Error('disk full'); return 'filed-1' } })
     await routeUsageAlarm(cutAlarm(), deps)
-    for (let i = 0; i < 8; i++) { clock.now += 10 * 60_000; await sendDueNotes(deps) }
-    expect(_sendsForTesting()).toMatchObject([{ state: 'failed', tries: 6, detail: 'no session; not filed: disk full' }])
+    const more = async (n: number) => { for (let i = 0; i < n; i++) { clock.now += 10 * 60_000; await sendDueNotes(deps) } }
+    await more(8)
+    expect(_sendsForTesting()).toMatchObject([{ state: 'pending', tries: 9, detail: 'no session; not filed: disk full' }])
+    disk = 'free'
+    await more(1)
+    expect(_sendsForTesting()).toMatchObject([{ state: 'sent', tries: 10, detail: 'no session: filed as filed-1' }])
+  })
+
+  it('a note nobody could file for a whole day reads as failed', async () => {
+    const { deps, clock } = fakeDeps({ tasks: { vp: { title: 'Walnut VP' } }, fail: { n: 999 }, fileTask: async () => { throw new Error('disk full') } })
+    await routeUsageAlarm(cutAlarm(), deps)
+    for (let i = 0; i < 160; i++) { clock.now += 10 * 60_000; await sendDueNotes(deps) }
+    expect(_sendsForTesting()).toMatchObject([{ state: 'failed', tries: 150 }])
   })
 
   it('a send in flight is not sent twice, and an alarm meanwhile goes in a later note, never lost', async () => {

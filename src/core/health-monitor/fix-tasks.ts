@@ -52,6 +52,9 @@ const LAST_FIX_MAX = 500
 export type LastFix = NonNullable<StateFile['lastFix']>[string]
 
 export class FixTasks {
+  /** The filings under way, by alarm (oneAtATime). */
+  private readonly filing = new Map<string, Promise<unknown>>()
+
   constructor(
     private readonly deps: EngineDeps,
     private readonly state: () => StateFile,
@@ -69,7 +72,15 @@ export class FixTasks {
   /** The one way an alarm reaches a task: its owner when it has one, else (or when that task is gone) the fix-task way. */
   async take(def: AlarmDef, inst: AlarmInstanceState, reason: string, now: number, owner: string | undefined): Promise<void> {
     if (owner && await this.toOwner(def, inst, owner, reason, now)) return
-    await this.fixTask(def, inst, reason, now, owner)
+    await this.oneAtATime(inst.id, () => this.fixTask(def, inst, reason, now, owner))
+  }
+
+  /** An alarm's look for its last fix task and the task filed after it, never two at once: both would find none. */
+  private oneAtATime<T>(alarmId: string, work: () => Promise<T>): Promise<T> {
+    const next = (this.filing.get(alarmId) ?? Promise.resolve()).then(work)
+    const settled = next.then(() => undefined, () => undefined).then(() => { if (this.filing.get(alarmId) === settled) this.filing.delete(alarmId) })
+    this.filing.set(alarmId, settled)
+    return next
   }
 
   /**
@@ -206,15 +217,17 @@ export class FixTasks {
    * daily room, and it goes with fix tasks off too, being the alarm's last trace. A read or write that
    * fails throws: never a second task on a guess.
    */
-  async fileUntold(note: { alarmId: string; title: string; brief: string }, now: number): Promise<string> {
-    const inst = this.state().alarms[note.alarmId]
-    const last = inst ? this.lastFixOf(inst, undefined) : this.state().lastFix?.[note.alarmId]
-    if (last && !(await this.deps.reopenFixTask({ taskId: last.taskId, text: note.brief, start: false })).gone) return last.taskId
-    const { taskId } = await this.deps.openFixTask({ ...note, mode: 'record' })
-    if (inst) this.adopt(inst, taskId, now)
-    else this.remember(note.alarmId, null, taskId, now)
-    log.obs.info('health monitor: a note nobody could be told is kept as a task', { alarm: note.alarmId, taskId })
-    return taskId
+  fileUntold(note: { alarmId: string; title: string; brief: string }, now: number): Promise<string> {
+    return this.oneAtATime(note.alarmId, async () => {
+      const inst = this.state().alarms[note.alarmId]
+      const last = inst ? this.lastFixOf(inst, undefined) : this.state().lastFix?.[note.alarmId]
+      const kept = !!last && !(await this.deps.reopenFixTask({ taskId: last.taskId, text: note.brief, start: false })).gone
+      const taskId = kept ? last.taskId : (await this.deps.openFixTask({ ...note, mode: 'record' })).taskId
+      if (inst) this.adopt(inst, taskId, now)
+      else this.remember(note.alarmId, kept ? last.value : null, taskId, now)
+      log.obs.info('health monitor: a note nobody could be told is kept on a task', { alarm: note.alarmId, taskId, filed: !kept })
+      return taskId
+    })
   }
 
   /** This alarm's fix task from now on: on the instance, and kept in lastFix for when it comes back. */
