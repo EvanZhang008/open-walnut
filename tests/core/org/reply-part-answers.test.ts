@@ -5,7 +5,12 @@
  * it (in either order), and a part is never "one reply to this and another thread". With no part
  * written (the switch off, a reply with no line) every answer is filed as before. Invented garden data.
  */
-import { describe, it, expect } from 'vitest'
+import { afterEach, describe, it, expect } from 'vitest'
+import { setCardStream } from '../../../src/core/org/card-stream-switch.js'
+import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
+import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
+import { unpairedOf } from '../../../src/core/org/turn-unpaired.js'
 import { byMessage, heldBackAnswers, outsideAnswer, partAnswers } from '../../../src/core/org/reply-part-answers.js'
 import { queueFateOf, type QueuedLine, type QueuedLines } from '../../../src/core/org/reply-queued.js'
 import { cardOpenLine, cardTagLine, readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
@@ -538,6 +543,8 @@ describe('words on one card fill no holding words there only while his question 
 })
 
 describe('the words of a turn outside every card', () => {
+  const SWITCHES = [setReplyIsCard, setReplyTag, setOneMatter, setCardStream]
+  afterEach(() => { for (const on of SWITCHES) on(false) })
   const OUT = 'The gate stays where it is.'
   const outside = (f: ThreadsFile, cards: CardTag[], words: string | undefined, filed: string[] = []) => outsideAnswer(f, cards, words, new Set(filed), SAW, TURN, TURN.upTo)
 
@@ -547,10 +554,20 @@ describe('the words of a turn outside every card', () => {
     expect(out).toEqual([{ thread: seeds, messages: [msgs(f, seeds)[0]!.id], answer: { text: OUT, at: at(10), part: true, interim: true } }])
   })
 
-  it('are the answer itself when that thread\'s own line ends the matter', () => {
+  it('are holding words also where that thread\'s own line ends the matter: a lead-in is no answer, and the real one takes its place', () => {
     const { f, fence, seeds } = twoThreads(), filed = msgs(f, fence).map((m) => m.id)
-    const out = outside(f, cardsOf(`${FENCE}\n<walnut-card thread="${fence}" state="answered"/>\n<walnut-card thread="${seeds}" state="answered"/>`), OUT, filed)
-    expect(out[0]?.answer).toEqual({ text: OUT, at: at(10), part: true })
+    const out = outside(f, cardsOf(`${FENCE}\n<walnut-card thread="${fence}" state="answered"/>\n<walnut-card thread="${seeds}" state="answered"/>`), 'Two things moved:', filed)
+    expect(out[0]?.answer).toEqual({ text: 'Two things moved:', at: at(10), part: true, interim: true })
+    const next = fileParts(setAnswers(f, byMessage(out)).file, `${SEEDS}\n<walnut-card thread="${seeds}" state="answered"/>`, { after: at(10), upTo: at(20) })
+    expect(msgs(next, seeds)[0]!.answer).toMatchObject({ text: SEEDS, at: at(20) })
+    expect(msgs(next, seeds)[0]!.answer!.interim).toBeUndefined()
+  })
+
+  it('are those of the turn\'s last message alone: what it says between its tool calls is no answer', () => {
+    for (const on of SWITCHES) on(true)
+    const card = `<walnut-card open="th-00000a"/>\nThe posts are in.\n<walnut-card thread="th-00000a" state="answered"/>`
+    expect(unpairedOf({ reply: `${OUT}\n\n${card}`, replies: ['Let me read the bed plan first.', 'Found it; now the posts.', `${OUT}\n\n${card}`] })).toBe(OUT)
+    expect(unpairedOf({ reply: card, replies: ['Let me read the bed plan first.', card] }) || undefined).toBeUndefined()
   })
 
   it('go nowhere when two threads wait, when a card took them, when none waits, or when there are none', () => {

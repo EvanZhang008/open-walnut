@@ -327,8 +327,8 @@ export function heldBackAnswers(file: ThreadsFile, cards: readonly PartLine[], f
  * The turn's words outside every card's (ReplyTurn.unpaired), under his messages of the turn no line gave words to, when
  * those stand on one thread: they were said to him in the turn that read those messages, and are kept nowhere but the chat
  * else (2026-12-24, production: an answer written above another card's opening left his message on its card with nothing
- * under it). Whose they are is not said, so they are holding words, which his real answer replaces, unless that thread's own
- * line ends the matter. None when two threads wait (whose they are cannot be told) or a card took them (partsFromTurn). `filed`: the messages with words. Pure.
+ * under it). Whose they are is not said, so they are holding words, which his real answer replaces, whatever that thread's own
+ * line says (a lead-in, "Two things moved:", is no answer). None when two threads wait (whose they are cannot be told) or a card took them (partsFromTurn). `filed`: the messages with words. Pure.
  */
 export function outsideAnswer(file: ThreadsFile, cards: readonly PartLine[], outside: string | undefined, filed: ReadonlySet<string>, saw: (t: OrgThread, m: ThreadMessage) => boolean, turn: { after?: string; upTo: string } | undefined, at: string): PartAnswer[] {
   const words = replyPartText(outside);
@@ -336,8 +336,8 @@ export function outsideAnswer(file: ThreadsFile, cards: readonly PartLine[], out
   const left = file.threads.filter((t) => !t.closed && !t.movedTo && !t.mergedInto)
     .map((t) => ({ t, ids: turnMessages(t, turn, (m) => saw(t, m)).filter((m) => !filed.has(m.id) && !m.answer && asksOwnAnswer(m) && waitsForAnswer(t, m)).map((m) => m.id) })).filter((x) => x.ids.length);
   if (left.length !== 1) return [];
-  const { t, ids } = left[0]!, line = cards.find((c) => c.thread === t.id && !c.merge && !closesNow(c));
-  return [{ thread: t.id, messages: ids, answer: partAnswer(line ?? {}, words.slice(0, cutEnd(words, REPLY_PART_MAX)), words, at, undefined, !endsMatter(line?.state)) }];
+  const { t, ids } = left[0]!;
+  return [{ thread: t.id, messages: ids, answer: partAnswer({}, words.slice(0, cutEnd(words, REPLY_PART_MAX)), words, at, undefined, true) }];
 }
 
 /**
