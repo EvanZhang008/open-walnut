@@ -20,19 +20,22 @@ import { earlierHeadFor } from '../../../../src/core/org/thread-reply-view';
 // The grey line's width and its cut are the server's own (a wide character 2, any other 1; LATEST_MAX 60).
 import { LATEST_MAX, cutToWidth, firstSentenceLatest, widthUnits } from '../../../../src/lib/thread-latest';
 export { LATEST_MAX, cutToWidth, widthUnits };
+import { lineOver } from '../../../../src/core/org/thread-line-over';
+
+type Asked = Parameters<typeof lineOver>[0];
 
 /**
- * The thread's own `latest` while it is not older than the description (it was written for this one), else
- * null. The one rule every reader of the line asks: the folded row, the open card's grey line and the
+ * The thread's own `latest` while it is not older than the description (it was written for this one) nor than a decision he
+ * made since (lineOver), else null. The one rule every reader of the line asks: the folded row, the open card's grey line and the
  * card head's TLDR (thread-tldr.ts headTldrOf) say the same. Pure.
  */
-export function freshLatest(t: { latest?: string; latest_at?: string }, d: { at?: string } | null | undefined): string | null {
+export function freshLatest(t: Asked & { latest?: string; latest_at?: string }, d: { at?: string } | null | undefined): string | null {
   const own = t.latest?.trim();
-  return own && (!t.latest_at || !d?.at || t.latest_at >= d.at) ? own : null;
+  return own && (!t.latest_at || !d?.at || t.latest_at >= d.at) && !lineOver(t) ? own : null;
 }
 
 /** The grey line under the subject: `latest` while it is not older than the description (freshLatest), else the description's first sentence. */
-export function latestLine(t: { latest?: string; latest_at?: string }, d: { text: string; at?: string } | null): { text: string; from: 'latest' | 'description' } | null {
+export function latestLine(t: Asked & { latest?: string; latest_at?: string }, d: { text: string; at?: string } | null): { text: string; from: 'latest' | 'description' } | null {
   const own = freshLatest(t, d);
   if (own) return { text: own, from: 'latest' };
   const head = d ? firstSentenceLatest(d.text) : '';
@@ -40,7 +43,7 @@ export function latestLine(t: { latest?: string; latest_at?: string }, d: { text
 }
 
 /** The grey line on the open card: only a latest line of its own (the description under it starts with its first sentence). */
-export function openCardLatest(t: { latest?: string; latest_at?: string }, d: { text: string; at?: string } | null): { text: string; from: 'latest' } | null {
+export function openCardLatest(t: Asked & { latest?: string; latest_at?: string }, d: { text: string; at?: string } | null): { text: string; from: 'latest' } | null {
   const line = latestLine(t, d);
   return line?.from === 'latest' ? { text: line.text, from: 'latest' } : null;
 }

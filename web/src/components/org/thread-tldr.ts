@@ -18,6 +18,8 @@ import { firstSentence } from '../../../../src/core/org/ask-card';
 import { descriptionOf, summaryIsMessage, type Described } from '../../../../src/core/org/thread-reply-view';
 import { ELLIPSIS, FILLER, HELD_WORDS, fillerAround, same, tldrSaid, weight, wordsIn } from '../../../../src/core/org/title-said';
 import { freshLatest } from './thread-reply-card-model';
+import { lastDecided, lineOver } from '../../../../src/core/org/thread-line-over';
+import { choseWord } from './stay-words';
 import { ownDescriptionOf } from './thread-description';
 import type { WentWords } from '../../../../src/core/org/thread-went-words';
 
@@ -307,6 +309,9 @@ export function headTldrOf(given: HeadThread, { ask, drawn = [], desc: drawnDesc
   // A reply that is nothing but its latest keeps its words (bodyWithoutHead): the head takes the next line of its chain then.
   const echoed = !!kept && wholeOf(kept, replies);
   if (kept && !echoed) return kept;
+  // He has decided what that line asked: until the node writes the next, it says what he chose.
+  const decided = lastDecided(t), pick = decided?.acted?.pick?.label, chose = pick ? said(withoutCredentials(choseWord(pick))) : null;
+  if (chose && lineOver(t)) return chose;
   const own = withoutCredentials((ask ?? (t.state === 'needs' ? t.ask : undefined)) ?? '').trim();
   const asked = own ? said(askLine(own)) : null;
   const words = (drawn as Partial<CardDrawn>).decisionWords;
@@ -328,7 +333,9 @@ export function headTldrOf(given: HeadThread, { ask, drawn = [], desc: drawnDesc
       // Its own description (thread_create, thread_update: OrgThread.description), the thread's words, never a message's.
       ...lineSentences(ownDescriptionOf(t)),
       // An ask it no longer waits on (answered, closed): the card draws it as its summary when nothing else is there (thread-view.ts cardView).
-      ...(own ? [] : lineSentences(t.ask)),
+      // Never one he has decided: what he chose says that.
+      ...(own || decided ? [] : lineSentences(t.ask)),
+      ...(chose ? [chose] : []),
     ].filter((x) => !nearTitle(x, t.title)),
   ];
   const lines = pool.filter((x) => !described.some((d) => sameWords(d, x)));

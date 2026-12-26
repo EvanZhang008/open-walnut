@@ -52,6 +52,7 @@
  * Pure: every function takes the file and returns the next one, or throws ThreadError. The
  * store (threads-store.ts) runs them under the file lock.
  */
+import { lineOver } from './thread-line-over.js';
 import { LEFT_OPEN_ARG } from './thread-agent-files-switch.js';
 import type { ThreadVia } from './thread-row-words.js';
 import { mergedTurnWrites, normalizeTurnWrites } from './turn-write-mark.js';
@@ -428,7 +429,9 @@ export function setReply(next: OrgThread, text: string | undefined, by: ThreadWr
   // New words: the latest line over the old ones goes, unless the same write gives one (thread-latest-write.ts applyLatest).
   // `latest` is the thread's TL;DR, what it is and where it stands, written at its open and kept current
   // by the node: new words never take it off, and it keeps no time older than theirs, so the card's head
-  // goes on showing it (QA 2026-12-18: the reply wiped it, the card showed a title alone).
+  // goes on showing it (QA 2026-12-18: the reply wiped it, the card showed a title alone). One that asks what he has decided
+  // since goes (thread-line-over.ts): with no time left on it, nothing could tell it from a line of now.
+  if (lineOver(next)) delete next.latest;
   delete next.latest_at;
   delete next.reply_by;
   delete next.reply_sid;
