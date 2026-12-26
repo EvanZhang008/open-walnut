@@ -82,9 +82,10 @@ test.beforeAll(async ({ request }) => {
     const id = (k: number) => `th-${`0c${i}a${k}`.padStart(12, '0')}`
     const tm = (k: number) => `tm-${`0c${i}b${k}`.padStart(12, '0')}`
     const answered = (k: number, topic: string, extra: Record<string, unknown> = {}) => ({
-      id: id(k), title: `The ${topic} ${STAMP}`, titled: true, state: 'answered', createdAt: at(60 + k), updatedAt: at(2 + k), ...extra,
+      id: id(k), title: `The ${topic} ${STAMP}`, titled: true, state: 'answered', createdAt: at(60 + k), updatedAt: at(2 + k),
       messages: [{ id: tm(k), at: at(30 + k), text: `How is the ${topic} doing?`, via: 'chat', readsNothing: true,
         answer: { text: `The ${topic} is checked: all fine, nothing else is needed this week.`, at: at(2 + k) } }],
+      ...extra,
     })
     const threads = [
       answered(0, 'compost heap'),
@@ -98,7 +99,8 @@ test.beforeAll(async ({ request }) => {
         reply: 'Order the seeds this week or next?', ask: 'Order the seeds this week or next?',
         options: [{ id: 'o-now', label: 'This week', recommended: true }, { id: 'o-later', label: 'Next week' }],
         messages: [{ id: tm(2), at: at(60), text: 'When should the seeds be ordered?', via: 'chat' }] },
-      answered(3, 'garden gate'),
+      // The node's own result, for its close: over an unread answer to a question of his no close goes through (4877ff083c).
+      answered(3, 'garden gate', { messages: [], opener: { from: 'node', text: 'The garden gate is checked: all fine, nothing else is needed this week.', at: at(5) } }),
       answered(4, 'shed roof', { tasks: [below] }),
     ]
     fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads }))

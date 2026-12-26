@@ -70,6 +70,12 @@ function readCard(id: string, title: string, min: number) {
   }
 }
 
+/** The same card opened by its node with a result, for the close: over an unread answer to a question of his no close goes through (4877ff083c). */
+function resultCard(id: string, title: string, min: number) {
+  const { messages, ...c } = readCard(id, title, min)
+  return { ...c, messages: [], opener: { from: 'node', text: messages[0]!.answer.text, at: at(min) } }
+}
+
 /**
  * A decision with nothing on it left to read. Since 2026-12-24 (a session's wait is a snooze with a time) a task's own
  * snooze puts away only what he has read (thread-view.ts snoozedNow), so this is what another task's snooze can take.
@@ -113,7 +119,7 @@ test.beforeAll(async ({ request }) => {
     },
     // An answer he has not read, on a card he put aside: its row says Snoozed.
     { ...readCard(T.asideUnread, `Sharpen the shears ${STAMP}`, 76), snoozed: { until: new Date(now + 3 * 86_400_000).toISOString(), at: at(75) } },
-    ...WALKS.flatMap((w, n) => [...GONE, 'into' as const].map((g, i) => (g === 'snooze' ? decideCard : readCard)(goneId(w, g), TITLES[g], 30 + n * 6 + i))),
+    ...WALKS.flatMap((w, n) => [...GONE, 'into' as const].map((g, i) => (g === 'snooze' ? decideCard : g === 'close' ? resultCard : readCard)(goneId(w, g), TITLES[g], 30 + n * 6 + i))),
     ...T.under.map((id, i) => readCard(id, `${['Mend the gate', 'Sow the peas', 'Tie up the vines', 'Stack the pots'][i]} ${STAMP}`, 50 + i * 2)),
     // His question answered with words for him under a waiting line: drawn for him, reading Waiting, a reply unread.
     {

@@ -6,7 +6,8 @@
  * decision (Needs you), and one whose newest question of his has no answer yet.
  *  1. The lead closes the answered one with its reason, through its own session: with no click of
  *     his, the card leaves Needs you and shows in Done, its closed line saying who closed it and why, with
- *     no Acknowledge. The answer he had not read is still there to read, stored handled by the lead, not read by him.
+ *     no Acknowledge. The result he had not read is still there to read, stored handled by the lead, not read by him.
+ *     It is the lead's own post: over an unread answer to a question of his no close goes through (4877ff083c).
  *  2. The lead's close of the decision card and of the card with his open question are refused, and
  *     both stay where they were.
  *  3. With threads_ack_stays on (production's switches), five closes 2 s apart: each card stays greyed
@@ -46,7 +47,7 @@ test.use({ viewport: { width: 1280, height: 800 } })
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
 const th = (n: number) => `th-f${String(n).padStart(9, '0')}`
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
-/** The lead's answer to his question, never read by him. */
+/** The lead's result, never read by him. */
 const STAKES = 'Bamboo canes, tied every 30 cm; six bundles ordered.'
 const REASON = 'The canes arrived and all six beds are staked.'
 /** Answered cards closed in tests 3 (the first) and 4 (the other five, at once). */
@@ -60,17 +61,20 @@ function writeThreads(home: string): void {
   const asked = (n: number, k: number, min: number, text: string, answer?: string) => ({
     id: `tm-f000000${n}${k}`, at: ago(min), text, via: 'chat', ...(answer ? { answer: { at: ago(min - 1), text: answer } } : {}),
   })
+  /** A card the lead opened with its result: he asked nothing on it, so what he has not read holds no close. */
+  const result = (n: number, title: string, min: number, text: string) => ({
+    id: th(n), title, titled: true, state: 'answered', createdAt: ago(min), updatedAt: ago(min), messages: [],
+    opener: { from: 'node', text, at: ago(min), req: 1, round: 'A', replies: [{ name: 'A1', kind: 'update', text, at: ago(min), filedAt: ago(min), from: 'opener' }] },
+  })
   fs.writeFileSync(`${dir}/${ids.lead}.json`, JSON.stringify({ version: 1, taskId: ids.lead, threads: [
-    { id: th(1), title: 'Stakes for the tall tomatoes', titled: true, state: 'answered', createdAt: ago(40), updatedAt: ago(39), reply: STAKES, replyAt: ago(39),
-      messages: [asked(1, 1, 40, 'Which stakes hold the tall tomatoes?', STAKES)] },
+    result(1, 'Stakes for the tall tomatoes', 39, STAKES),
     { id: th(2), title: 'Rosemary: bed or pot', titled: true, state: 'needs', needsAt: ago(29), createdAt: ago(30), updatedAt: ago(29), ask: 'A pot or the bed for the rosemary?',
       reply: 'Pick where the rosemary goes. I recommend a pot: the bed stays wet all winter.', replyAt: ago(29),
       options: [{ id: 'pot', label: 'A pot', recommended: true }, { id: 'bed', label: 'The bed' }],
       messages: [asked(2, 1, 30, 'Where should the rosemary go?')] },
     { id: th(3), title: 'Watering the thyme', titled: true, state: 'answered', createdAt: ago(25), updatedAt: ago(10), reply: 'Water once a week; less in winter.', replyAt: ago(20),
       messages: [asked(3, 1, 25, 'How often should the thyme be watered?', 'Water once a week; less in winter.'), asked(3, 2, 10, 'And how much water each time?')] },
-    ...BEDS.map(([n, bed]) => ({ id: th(n), title: `Mulch for the ${bed}`, titled: true, state: 'answered', createdAt: ago(50 + n), updatedAt: ago(45 + n), reply: `The ${bed} is mulched with straw.`, replyAt: ago(45 + n),
-      messages: [asked(n, 1, 50 + n, `Should the ${bed} get mulch?`, `The ${bed} is mulched with straw.`)] })),
+    ...BEDS.map(([n, bed]) => result(n, `Mulch for the ${bed}`, 45 + n, `The ${bed} is mulched with straw.`)),
   ] }))
 }
 
@@ -141,7 +145,7 @@ test('the lead closes its finished card: it leaves Needs you for Done with its r
 
   const closed = await nodeClose(request, 1, { close: 'acked', close_why: REASON })
   expect(closed.status(), await closed.text()).toBe(200)
-  const stored = await ok<{ threads: Array<{ id: string; known?: unknown; reactedAt?: string; closed?: { at: string; by: string; unread?: string[] }; messages: Array<{ replies?: Array<{ text: string; acted?: { at: string; how: string } }> }> }> }>(await request.get(`/api/v1/tasks/${ids.lead}/threads`), 'threads')
+  const stored = await ok<{ threads: Array<{ id: string; known?: unknown; reactedAt?: string; closed?: { at: string; by: string; unread?: string[] }; opener?: { replies?: Array<{ text: string; acted?: { at: string; how: string } }> } }> }>(await request.get(`/api/v1/tasks/${ids.lead}/threads`), 'threads')
   // No click of his: the page hears the change and the card moves.
   await expect(read.locator(`[data-thread-id="${th(1)}"]`)).toHaveCount(0, { timeout: 20_000 })
   const done = group(page, 'finished')
@@ -153,7 +157,7 @@ test('the lead closes its finished card: it leaves Needs you for Done with its r
   await expect(card.getByTestId('org-thread-closed')).toContainText('Closed by ')
   await expect(card.getByTestId('org-thread-closed')).toContainText(REASON)
   await expect(card.getByTestId('org-thread-ack')).toHaveCount(0)
-  // The answer he had not read is still there to read.
+  // The result he had not read is still there to read.
   const show = card.getByTestId('org-thread-show')
   if (await show.count()) await show.first().click()
   await expect(card.getByText(STAKES).filter({ visible: true }).first()).toBeVisible()
@@ -162,8 +166,8 @@ test('the lead closes its finished card: it leaves Needs you for Done with its r
   const t1 = stored.threads.find((t) => t.id === th(1))!
   expect({ known: t1.known, reactedAt: t1.reactedAt }, 'nothing of it is his own act').toEqual({ known: undefined, reactedAt: undefined })
   expect(t1.closed?.by, 'closed by the lead').toBe(`task:${ids.lead}`)
-  expect(t1.messages.flatMap((m) => m.replies ?? []).map((r) => [r.text, r.acted]), 'the answer handled by the close').toEqual([[STAKES, { at: t1.closed!.at, how: 'done' }]])
-  expect(t1.closed?.unread, 'the close names the answer he had not read').toHaveLength(1)
+  expect((t1.opener?.replies ?? []).map((r) => [r.text, r.acted]), 'the result handled by the close').toEqual([[STAKES, { at: t1.closed!.at, how: 'done' }]])
+  expect(t1.closed?.unread, 'the close names the result he had not read').toHaveLength(1)
   await shot(page, '2-in-done', done)
 })
 

@@ -61,6 +61,8 @@ function cardOf(w: Walk, c: Card) {
       message(msgId(w, c, 1), 1, min + 5, `What do we do for: ${CARDS[c].toLowerCase()}?`, c === 'into' ? 'Two bags.' : long(w.lines), read),
       message(msgId(w, c, 2), 2, min, 'And who can help?', 'Sam is free on Saturday morning and brings gloves for both of us.', read),
     ],
+    // The node's own long result, for the close: over an unread answer to a question of his no close goes through (4877ff083c).
+    ...(c === 'close' ? { messages: [], opener: { from: 'node', text: long(w.lines), at: at(min - 1), req: 1, round: 'A', replies: [{ name: 'A1', kind: 'update', text: long(w.lines), at: at(min - 1), filedAt: at(min - 1), from: 'opener' }] } } : {}),
     // Two decisions with one message he has read: `back` has its own long words, `work` none, so taken back it has nothing for him to read.
     ...(c === 'back' || c === 'work' ? { messages: [message(msgId(w, c, 1), 1, min + 5, 'Do we need both?', c === 'work' ? long(w.lines) : 'One is enough.', true)] } : {}),
     ...(c === 'decide' || c === 'line' || c === 'back' || c === 'work' ? {
