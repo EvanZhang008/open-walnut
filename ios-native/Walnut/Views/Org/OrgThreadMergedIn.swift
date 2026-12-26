@@ -77,9 +77,10 @@ struct OrgThreadMergedInLine: View {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 10) { words.fixedSize(horizontal: false, vertical: true); HStack { undo; Spacer(minLength: 8); time } }
             } else {
-                // The words take what the key and the time leave.
+                // The words take what the key and the time leave, on more lines when they need them: the whole
+                // title is what tells him which thread it was.
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    words.lineLimit(1)
+                    words.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     undo.layoutPriority(1)
                     Spacer(minLength: 8)
                     time
