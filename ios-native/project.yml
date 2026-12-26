@@ -366,6 +366,8 @@ targets:
     platform: iOS
     sources:
       - WalnutTests
+      # The real server's answers around a decision, which the UI test of them shows.
+      - path: WalnutUITests/ThreadDecisionStages.swift
     dependencies:
       - target: Walnut
     settings:
