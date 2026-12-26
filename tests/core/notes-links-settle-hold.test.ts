@@ -149,10 +149,18 @@ describe('the links of a finished build', () => {
   }, 120_000)
 
   it('stop part way when the server stops', async () => {
+    const settled = () => (edges() as Array<{ status: string }>).filter((e) => e.status !== 'unresolved').length
+    // What a whole pass settles: "part way" is less than that, on a machine of any speed.
     unresolveAll()
+    await ni.reresolveAllEdges()
+    const whole = settled()
+    unresolveAll()
+    // The pass asks between two steps whether to go on: told to stop at its third ask, it has done two steps.
     let turns = 0
-    await ni.reresolveAllEdges(async (steps) => { turns += 1; await steps() }, () => turns === 2)
-    expect(turns).toBe(2)
-    expect((edges() as Array<{ status: string }>).filter((e) => e.status !== 'unresolved').length).toBeLessThan(NOTES)
+    let asked = 0
+    await ni.reresolveAllEdges(async (steps) => { turns += 1; await steps() }, () => (asked += 1) > 2)
+    expect(turns).toBe(1)
+    expect(settled()).toBeGreaterThan(0)
+    expect(settled()).toBeLessThan(whole)
   })
 })
