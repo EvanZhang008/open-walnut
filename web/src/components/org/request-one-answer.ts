@@ -15,7 +15,7 @@ import { withUnreadInView } from './request-unread-in-view';
 import { lastAsked, withHisWords } from './request-reactions';
 import { moreBox, withMoreAnswers } from './request-more-answers';
 import { ownPart, requestHeads, storedAlone, storedOwn, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
-import { asStored } from './request-stored-words';
+import { asStored, ofTwoTurns } from './request-stored-words';
 import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -25,7 +25,7 @@ type Box = CardBox<OrgThreadMessage>;
  * filed under two of his messages is dated a second or two apart when one is the chat's copy and the other the card's
  * (2026-12-24, QA on his threads: three drew it twice). The same words later, or after he wrote again, are a second answer.
  */
-function saidOnce(all: readonly Box[]): Box[][] {
+function saidOnce(all: readonly Box[], t?: OrgThread): Box[][] {
   const his = all.flatMap((b) => b.messages.map((m) => m.at));
   const same = new Map<string, Box[]>();
   for (const b of all) {
@@ -40,7 +40,7 @@ function saidOnce(all: readonly Box[]): Box[][] {
     for (const b of [...bs].sort((x, y) => x.at.localeCompare(y.at))) {
       const g = groups[groups.length - 1];
       // Two the card draws itself are two turns' replies, however close (one-reply.ts joined what is one of those).
-      const one = g?.every((x) => x.at === b.at || (!!x.filed !== !!b.filed && sameEnd(x.at, b.at) && !his.some((at) => at > x.at && at <= b.at)));
+      const one = g?.every((x) => x.at === b.at || (!!x.filed !== !!b.filed && sameEnd(x.at, b.at) && !his.some((at) => at > x.at && at <= b.at) && !(t && ofTwoTurns(t, x, b))));
       if (one) g!.push(b); else groups.push([b]);
     }
     // Words stored under one message as said at work, and under the next as its answer, are that answer.
@@ -52,9 +52,9 @@ function saidOnce(all: readonly Box[]): Box[][] {
 }
 
 /** Each box whose answer another box shows, with that box: the one asked last. */
-function shownIn(all: readonly Box[], open: readonly Box[]): Map<Box, Box> {
+function shownIn(all: readonly Box[], open: readonly Box[], t?: OrgThread): Map<Box, Box> {
   const out = new Map<Box, Box>();
-  for (const twins of saidOnce(all)) {
+  for (const twins of saidOnce(all, t)) {
     if (twins.length < 2) continue;
     const byAsked = [...twins].sort((a, b) => (a.asked ?? a.at).localeCompare(b.asked ?? b.at));
     // In a box the card itself draws, before one filled from the thread's store: that one may be read and behind Load earlier.
@@ -78,9 +78,9 @@ function without(b: Box): Box {
   return own ? { ...moreBox(b, own), ...kept, filed: 'reply' } : { ...kept, kind: 'waiting', at: b.asked ?? b.at, ack: null };
 }
 
-/** A card's boxes with each answer in one of them alone. */
-export function oneAnswerOnce<B extends CardBoxes<OrgThreadMessage>>(boxes: B): B {
-  const at = shownIn([...boxes.earlier, ...boxes.open], boxes.open);
+/** A card's boxes with each answer in one of them alone. `t`: its thread, whose replies say which are two turns' (`Done.` twice). */
+export function oneAnswerOnce<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t?: OrgThread): B {
+  const at = shownIn([...boxes.earlier, ...boxes.open], boxes.open, t);
   if (!at.size) return boxes;
   const also = new Map<Box, Array<{ id: string; at: string }>>();
   for (const [b, whole] of at) if (b.ack) also.set(whole, [...(also.get(whole) ?? []), b.ack]);
@@ -106,7 +106,7 @@ export function requestBoxes(drawn: CardBoxes<OrgThreadMessage>, t: OrgThread, c
   const alone = storedAlone(!!boxes.decision, true);
   const said = new Set(boxes.open.map((b) => flat(b.text ?? '')));
   const filled: typeof stored = (m) => { const r = stored(m) ?? alone(m); return r?.atWork && said.has(flat(r.text)) ? undefined : r; };
-  return waitingAsServed(withHisWords(withUnreadInView(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, kept, stored, requestHeads(t)), kept, { stored, requests: true, news: true }), kept, filled), kept, stored)), t), t), t), t, conv)), t);
+  return waitingAsServed(withHisWords(withUnreadInView(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, kept, stored, requestHeads(t)), kept, { stored, requests: true, news: true }), kept, filled), kept, stored), t), t), t), t), t, conv)), t);
 }
 
 /**

@@ -23,7 +23,7 @@ import { hisOpener } from '../../../../src/core/org/thread-view';
 import { replyStatusOf, type ThreadConversations } from './conversation-status';
 import { openerBoxOf } from './request-more-answers';
 import { ownPart } from './request-runs';
-import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
 type Box = CardBox<OrgThreadMessage>;
 type Key = NonNullable<Box['ack']>;
@@ -57,11 +57,15 @@ export function withUnreadInView(boxes: CardBoxes<OrgThreadMessage>, t: OrgThrea
   // One he put aside is still his to acknowledge, on the box it is stored under. A decision is asked by its own box.
   const asksHim = (x: Said, b: Box): boolean => x.status === 'read' || (x.status === 'wait' && (!b.messages.length || holds(b, x)));
   /** The messages the box's words are, the older ones it draws over them too, under any message: the same words said twice stand in one box, and that one asks for them. None for words no reply records. */
-  const kept = (b: Box): Said[] => { const words = [b.text, ...(b.more ?? []).map((m) => m.text)].map(own).filter(Boolean); return all.filter((x) => words.includes(x.words)); };
+  const wordsIn = (b: Box): string[] => [b.text, ...(b.more ?? []).map((m) => m.text)].map(own).filter(Boolean);
+  const kept = (b: Box): Said[] => { const words = wordsIn(b); return all.filter((x) => words.includes(x.words)); };
   // A message another box says is that box's to ask for: one unread message has one key. What was said on the way to a
   // decision stands over it, in its box, each with its key (RequestCard.tsx MessagesOver).
   const saidBy = new Map<Said, Set<string>>();
   for (const b of [...(boxes.decision ? [{ ...boxes.decision, text: undefined }] : []), ...boxes.open, ...boxes.earlier]) for (const x of kept(b)) (saidBy.get(x) ?? saidBy.set(x, new Set()).get(x)!).add(b.key);
+  // Said by the box of the message it is stored under, by itself or in longer words, it is that one's alone: the same short words of another question ask for nothing (2026-12-26: "Done." from hours before had the key of the new one).
+  const drawnAll = [...boxes.open, ...boxes.earlier];
+  for (const [x, at] of saidBy) if (x.under !== OPENER) { const home = drawnAll.filter((b) => b.messages.length > 0 && holds(b, x) && (at.has(b.key) || wordsIn(b).some((w) => saysNote(w, x.words)))); if (home.length) saidBy.set(x, new Set(home.map((b) => b.key))); }
   const here = (x: Said, b: Box): boolean => { const at = saidBy.get(x); return !at || at.has(b.key); };
   // The summary no reply records, unread: the server's word too (thread-status5.ts unreadUnrecorded).
   const summary = served?.boxes?.[SUMMARY] === 'read' ? own(descriptionOf(t as Parameters<typeof descriptionOf>[0])) : '';

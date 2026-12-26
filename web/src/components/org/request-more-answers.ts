@@ -17,8 +17,7 @@
  */
 import type { ViewMessage } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
-import { holdsWords } from '../../../../src/core/org/one-reply';
-import { sameEnd } from '../../../../src/core/org/one-reply';
+import { holdsWords, sameEnd, twoTurns } from '../../../../src/core/org/one-reply';
 import { earlierHeadFor, notesIn, splitEarlier } from '../../../../src/core/org/thread-reply-view';
 import { hisOwnAct, isAnswerToHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
@@ -44,6 +43,19 @@ export function withMoreAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread
   const opener = t.opener as { replies?: ThreadReply[] } | undefined;
   const all = [...(boxes.decision ? [boxes.decision] : []), ...boxes.earlier, ...boxes.open];
   const drawn = all.flatMap((b) => (b.text?.trim() ? [b.text] : []));
+  const said: Array<{ b: Box; text: string; words: string; at: string }> = [], byWords = new Map<string, typeof said>();
+  const nowSaid = (b: Box, text: string, at: string): void => { const d = { b, text, words: flat(ownPart(text)), at }, had = byWords.get(d.words); said.push(d); if (had) had.push(d); else byWords.set(d.words, [d]); };
+  for (const b of all) if (b.text?.trim()) nowSaid(b, b.text, b.at);
+  // A reply stands under the message it is stored under (2026-12-26: 25 he had not read were drawn in another Request, for
+  // that one had the same short words from hours before, or words with these in them). So what another message of his was told
+  // says it only as the same reply filed twice, or from the place an answer had before replies, at that moment.
+  const another = (d: (typeof said)[number], b: Box, r: ThreadReply, k: string): boolean => d.b !== b && d.b.messages.length > 0
+    && (!sameEnd(d.at, r.at) || d.b.messages.some((m) => byId.get(m.id)?.replies?.some((y) => flat(ownPart(y.text)) === d.words && (d.words !== k || twoTurns(y, r)))));
+  const stands = (b: Box, r: ThreadReply, text: string): boolean => {
+    const k = flat(text), here = (d: (typeof said)[number]): boolean => !another(d, b, r, k);
+    // The very words first: the look inside longer ones is the slow part.
+    return !!byWords.get(k)?.some(here) || said.some((d) => d.words !== k && here(d) && within(d.text, text));
+  };
   const now = new Map<Box, Box>();
   // Of one answer kept under two messages, the one asked last has it, as everywhere (request-one-answer.ts).
   const answered = all.filter((b) => b.messages.length > 0 && !b.part && (!!b.text?.trim() || !!b.live || b.kind === 'decision'));
@@ -84,21 +96,21 @@ export function withMoreAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread
       // Newest first: of two that say the same, or one inside the other, the later one stands.
       for (const r of keptOf(id).answers.sort((x, y) => y.at.localeCompare(x.at))) {
         const text = wordsOf(r, b);
-        if (!text || drawn.some((d) => within(d, text))) continue;
+        if (!text || stands(b, r, text)) continue;
         drawn.push(text);
+        nowSaid(b, text, r.at);
         // A copy that holds the box's own words is drawn in their place; the box keeps its words, which its Acknowledge and status go by.
-        // So is the whole of a reply whose part another box has: one turn's end, filed under two messages.
         const holds = (x: Box): boolean => x.kind !== 'decision' && !x.live && !!x.text?.trim() && !mores.get(x)?.some((y) => y.whole) && within(text, x.text);
-        const on = holds(b) ? b : answered.find((x) => sameEnd(x.at, r.at) && (boxes.open.includes(x) || !boxes.open.includes(b)) && holds(x));
-        put(on ?? b, r, text, on ? { whole: true } : {});
+        put(b, r, text, holds(b) ? { whole: true } : {});
       }
     }
   }
   // After every answer has its place: a note says only what none of them does.
   for (const b of holders) for (const id of idsOf(b).reverse()) for (const r of keptOf(id).notes.sort((x, y) => y.at.localeCompare(x.at))) {
     const text = ownPart(r.text) || r.ask?.trim() || '';
-    if (!text || drawn.some((d) => within(d, text))) continue;
+    if (!text || stands(b, r, text)) continue;
     drawn.push(text);
+    nowSaid(b, text, r.at);
     put(b, r, text, readOf(id, r) ? { note: true } : {});
   }
   for (const [b, more] of mores) now.set(b, { ...b, more: more.sort((x, y) => x.at.localeCompare(y.at)) });

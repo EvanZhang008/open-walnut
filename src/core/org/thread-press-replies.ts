@@ -11,7 +11,7 @@
  */
 import { ackAnswerOn, nodeEntriesOn, type AckRefusal, type AckSeen } from './thread-answer-ack.js';
 import type { ViewMessage, ViewThread } from './thread-view.js';
-import { sameEnd } from './one-reply.js';
+import { sameEnd, twoTurns } from './one-reply.js';
 import { splitEarlier } from './thread-reply-view.js';
 import { norm, standsIn } from './thread-text-stands.js';
 import { statusItemsOf, type Status5Thread } from './thread-status5.js';
@@ -86,7 +86,7 @@ export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: 
   const has = (r: { no?: number; node?: string }, x: ThreadReply): boolean => replies.some((y) => y.req === r.no && y.node === r.node && y.name === x.name);
   const read = requests.flatMap((r) => r.replies.filter((x) => has(r, x)));
   for (const r of requests) for (const x of r.replies) {
-    if (r.no !== undefined && unread(x) && !has(r, x) && read.some((y) => sameEnd(y.at, x.at) && ownWordsOf(y) === ownWordsOf(x))) replies.push({ req: r.no, ...(r.node ? { node: r.node } : {}), name: x.name });
+    if (r.no !== undefined && unread(x) && !has(r, x) && read.some((y) => sameEnd(y.at, x.at) && !twoTurns(y, x) && ownWordsOf(y) === ownWordsOf(x))) replies.push({ req: r.no, ...(r.node ? { node: r.node } : {}), name: x.name });
   }
   // The last of what the thread has for him: his press names the boxes too, so it ends the card as any last Acknowledge does.
   // A message with no answer slot (its answer came by a card line) has nothing the old marks could read: named, it refuses the whole press.

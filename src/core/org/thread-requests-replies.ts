@@ -46,7 +46,7 @@ import type { OrgThread } from './threads-model.js';
 import { descriptionOf, earlierNoteOf, EARLIER_HEADS, EARLIER_LABEL, notesIn, splitEarlier } from './thread-reply-view.js';
 import { CUT_MARK } from './thread-answer-max.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
-import { sameEnd } from './one-reply.js';
+import { sameDoor, sameEnd, type FromWrite } from './one-reply.js';
 import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carriesWords, FIRST_ROUND, higherSays, isTold, replyPlace, sayingNow, TOLD, wasQuestion, requestKey, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type ThreadReply } from './thread-requests.js';
 import { recordsInto } from './thread-merged-record.js';
 import { UNDO_SHOWN_MS } from './thread-undoable.js';
@@ -700,7 +700,6 @@ const textOf = (a: { text: string; kind: ReplyKind }, b: { text: string; kind: R
 /** Both texts fit in one reply: else they are two, for the cap would cut one. Words and the decision they came with always do: each is within the cap. */
 const fits = (a: { text: string; kind: ReplyKind }, b: { text: string; kind: ReplyKind }): boolean => textOf(a, b).length <= ((a.kind === 'ask') !== (b.kind === 'ask') ? 2 * THREAD_ANSWER_MAX + 2 : THREAD_ANSWER_MAX);
 
-type FromWrite = { at: string; write?: string; msgId?: string };
 /** Holding words ("On it") beside a result: a reply of their own, which draws no card, never a tail on the result. */
 const heldBeside = (a: ReplySays, b: ReplySays): boolean => a.kind !== 'ask' && b.kind !== 'ask' && isTold(a) !== isTold(b);
 /** Where the words of one reply made of two came from: a decision that came with words to him says so (`answer`: carriesWords). */
@@ -727,13 +726,8 @@ function keepsAsk(r: ThreadReply, ev: ReplyEvent): boolean {
 const onlyAsks = (r: ThreadReply, ev: ReplyEvent): boolean => !!r.ask && !!r.askId && r.askId === ev.askId && norm(r.text) === norm(r.ask) && norm(ev.ask ?? '') === norm(r.ask) && !r.acted
   && JSON.stringify([...(r.options ?? [])].sort()) === JSON.stringify([...(ev.options ?? [])].sort());
 
-/** One turn's write: the same stored time (a chat row's), or the same chat message or op call. THE test for "the same turn", never minutes. */
+/** One turn's write: the same stored time (a chat row's), or the same chat message or op call. THE test for "the same turn", never minutes. A decision is read by sameDoor alone: its time is when the thread began to wait, however often it is asked again. */
 export const sameWrite = (r: FromWrite, ev: FromWrite): boolean => r.at === ev.at || sameDoor(r, ev);
-/** The same chat message or op call. A decision is read by this alone: its time is when the thread began to wait, however often it is asked again. */
-function sameDoor(r: FromWrite, ev: FromWrite): boolean {
-  const ids = [r.write, r.msgId].filter(Boolean);
-  return ids.includes(ev.write ?? '') || ids.includes(ev.msgId ?? '');
-}
 type Asked = FromWrite & { filedAt: string };
 /** `words` and the decision `ask` came in one write. A later asking keeps the time of the first (above), so a time tells it only of the one filed first: `asks`, all that carry a question. */
 const cameWith = (words: FromWrite, ask: Asked, asks: ReadonlyArray<Pick<Asked, 'at' | 'filedAt'>>): boolean =>

@@ -76,6 +76,17 @@ export const SAME_END_MS = 60_000;
 /** Two filings of the same words that close in time may be one reply (web request-one-answer.ts asks it of two boxes). */
 export const sameEnd = (a: string, b: string): boolean => Math.abs(Date.parse(a) - Date.parse(b)) <= SAME_END_MS;
 
+/** What a stored reply says of where its words came from (thread-requests.ts ThreadReply). */
+export type FromWrite = { at: string; write?: string; msgId?: string };
+/** The same chat message or op call. */
+export function sameDoor(a: FromWrite, b: FromWrite): boolean {
+  const ids = [a.write, a.msgId].filter(Boolean);
+  return ids.includes(b.write ?? '') || ids.includes(b.msgId ?? '');
+}
+/** Two turns wrote them, each naming its own write: two messages, though they say the same short words a moment apart ("Done." to one question, "Done." to the next). */
+export const twoTurns = (a: FromWrite, b: FromWrite): boolean =>
+  a.at !== b.at && !sameDoor(a, b) && ((!!a.write && !!b.write) || (!!a.msgId && !!b.msgId));
+
 /**
  * The one answer two answers are, when they are one reply of the node (see the header), else null.
  * `asked`: the time of the newest message of his the two would cover. The answer is the one whose words

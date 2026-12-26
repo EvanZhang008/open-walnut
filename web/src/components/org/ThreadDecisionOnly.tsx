@@ -26,6 +26,7 @@ import { useAckStaysFor, useAckStaysList } from './ack-stay-store';
 import { decidedStands } from './thread-decided';
 import { ThreadCardId, useLeaveCard } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
+import { asStored } from './request-stored-words';
 
 const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/gu, ' ').trim();
 
@@ -63,7 +64,10 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   const kind = answered && t === live ? null : asksNow;
   const heldWords = useMemo(() => (words && flat(words.detail) === flat(said) ? { ...words, detail: '' } : words), [words, said]);
   const view = useMemo(() => cardView(stored, shared, { reply: true }), [stored, shared]);
-  const all = useCardBoxes(stored, view, shared, decidesAs(kind), now);
+  const card = useCardBoxes(stored, view, shared, decidesAs(kind), now);
+  // With the words of its own message that no reply holds, as its card has them (request-stored-words.ts).
+  const requests = useExperimental('threads_request_response');
+  const all = useMemo(() => (requests ? asStored(card, t).boxes : card), [requests, card, t]);
   // The decision's box alone: his messages it answers are in the chat, and so are words the card says.
   const boxes = useMemo(() => {
     if (!all.decision) return { ...all, open: [], earlier: [] };

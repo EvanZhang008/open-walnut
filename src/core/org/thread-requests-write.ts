@@ -28,7 +28,7 @@ import { askInWords, summaryUnsaid } from './thread-status5.js';
 import { actMarked, movedAway, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { cardView, exchangesOf, heldForHisAct, sharedAnswers, summaryUnread } from './thread-view.js';
 import { says, standsIn } from './thread-text-stands.js';
-import { sameEnd } from './one-reply.js';
+import { sameEnd, twoTurns } from './one-reply.js';
 import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { decisionPick } from './choice-reads.js';
 import { heldAskSeen } from './held-marks.js';
@@ -772,7 +772,7 @@ function readsNamed(e: Edit, m: Msg, how: 'reply' | 'reaction'): boolean {
   const read = (e.head(key)?.replies() ?? []).filter((r) => names.has(r.name) && r.kind !== 'ask');
   actOnNamedKey(e, key, names, m.at, how);
   for (const k of e.keys()) {
-    const same = (e.head(k)?.replies() ?? []).filter((r) => r.kind !== 'ask' && read.some((x) => sameEnd(x.at, r.at) && ownWords(x) === ownWords(r)));
+    const same = (e.head(k)?.replies() ?? []).filter((r) => r.kind !== 'ask' && read.some((x) => sameEnd(x.at, r.at) && !twoTurns(x, r) && ownWords(x) === ownWords(r)));
     if (same.length) actOnNamedKey(e, k, new Set(same.map((r) => r.name)), m.at, how);
   }
   return true;

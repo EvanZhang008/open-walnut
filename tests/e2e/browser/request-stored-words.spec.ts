@@ -3,9 +3,10 @@
  * from when an answer also had a place on his message, in the List and by conversation:
  *
  *  1. An answer stays under its own question; a later one whose old place holds the same words says "No reply yet".
- *  2. Stored as a reply of two questions, it stands under the newest, and the other says "Answered with Request 2".
- *  3. Beside the replies of a question that ended in a decision, the old place adds no paragraph.
+ *  2. Stored as a reply of two questions, it stands under the newest, and the other keeps its "On it." and says "Answered with Request 2".
+ *  3. One more paragraph than the decision has, in the old place, is said once, with the decision.
  *  4. The first post of a thread and the question it came with are one box.
+ *  5. An answer no reply holds yet is drawn, beside the older one that is a reply.
  *
  * Made-up threads only. Stills: LOOK_SHOTS.
  */
@@ -20,9 +21,10 @@ import { TIME_FLAGS, TIME_SERVER_ON, at, items } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const FLAGS = [...TIME_FLAGS, 'threads_request_response', 'threads_conversation_status', 'threads_time_view']
-const MOVED = 'th-0f8000000001', BOTH = 'th-0f8000000002', ASKED = 'th-0f8000000003', OPENED = 'th-0f8000000004'
+const MOVED = 'th-0f8000000001', BOTH = 'th-0f8000000002', ASKED = 'th-0f8000000003', OPENED = 'th-0f8000000004', NEWER = 'th-0f8000000005'
 const TRAYS = 'Six trays fit on the south shelf, and the north shelf takes four more.', HOSE = 'The hose by the shed has a new washer, and both taps are dry.'
 const NEWS = 'I measured both shelves this morning, and the south one is a hand wider than we thought.', WHY = 'The south shelf warms first. The north one stays cool until June.'
+const SEEDS = 'The seeds came on Monday, and all of them are dry.', LATER = 'Two of the packets were wet after all, so I ordered them again.'
 const POST = 'The shelves are up, and the first trays can go in this week.'
 let look: Look | undefined, release: RestoreServerFlags | undefined
 
@@ -43,13 +45,16 @@ function threads(now: number): object[] {
       his(2, 60, 'Who waters on Friday?', { answer: { text: TRAYS, at: ago(20, 1), part: true } }),
     ] }),
     thread(BOTH, 'The hose', 18, { messages: [
-      his(3, 90, 'Is the hose mended?', { answer: { text: HOSE, at: ago(18), part: true }, replies: [said('A1', ago(18), HOSE)] }),
+      his(3, 90, 'Is the hose mended?', { answer: { text: HOSE, at: ago(18), part: true }, replies: [told('A1', ago(80)), said('A2', ago(18), HOSE)] }),
       his(4, 60, 'Do the taps still drip?', { answer: { text: HOSE, at: ago(18, 1), part: true }, replies: [said('A1', ago(18, 1), HOSE)] }),
     ] }),
     thread(ASKED, 'Which shelf', 10, { ...needs(ago(10), 'ask-shelf-one'), messages: [
       his(5, 90, 'Can the trays go in?', { answer: { text: `${WHY}\n\nI would start with the south one.`, at: ago(10), part: true }, replies: [told('A1', ago(80)), said('A2', ago(30), NEWS, { kind: 'update', from: 'summary' }), ask(ago(10), 'ask-shelf-one')] }),
     ] }),
     thread(OPENED, 'The new shelves', 8, { ...needs(ago(8), 'ask-shelf-two'), opener: { id: id('rp'), from: 'node', text: POST, at: ago(8), req: 6, round: 'A', replies: [said('A1', ago(8), POST, { kind: 'update', from: 'opener' }), ask(ago(8), 'ask-shelf-two')] } }),
+    thread(NEWER, 'The seeds', 15, { messages: [
+      his(7, 90, 'Did the seeds come?', { answer: { text: LATER, at: ago(15), part: true }, replies: [said('A1', ago(70), SEEDS)] }),
+    ] }),
   ]
 }
 
@@ -72,7 +77,12 @@ for (const width of [1568, 390]) for (const view of ['list', 'time']) test(`${wi
   await show(ASKED, '3-decision')
   await saysOnce(ASKED, 'The south shelf warms first.')
   await saysOnce(ASKED, NEWS)
-  await expect(drawn(page, ASKED, view).getByText('I would start with the south one.')).toHaveCount(0)
+  await saysOnce(ASKED, 'I would start with the south one.')
+  await expect(drawn(page, ASKED, view).filter({ has: page.locator('.is-decision') }).first()).toContainText('I would start with the south one.')
+
+  await show(NEWER, '5-newer')
+  await saysOnce(NEWER, SEEDS)
+  await saysOnce(NEWER, LATER)
 
   const opened = await show(OPENED, '4-first-post')
   await saysOnce(OPENED, POST)
@@ -99,6 +109,7 @@ for (const width of [1568, 390]) for (const view of ['list', 'time']) test(`${wi
   const other = view === 'time' ? drawn(page, BOTH, view).filter({ hasText: 'Is the hose mended?' }) : under(BOTH, 'Is the hose mended?')
   await other.getByRole('button', { name: /Is the hose mended\?/ }).first().click()
   await expect(other).toContainText('Answered with Request 2')
+  await expect(other).toContainText('On it.')
   await show(BOTH, '2-two-questions-open')
   // One press reads both of the stored replies.
   await under(BOTH, 'Do the taps still drip?').getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }).first().click()

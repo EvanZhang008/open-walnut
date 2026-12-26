@@ -235,11 +235,11 @@ describe('the boxes of a card drawn as Requests', () => {
       expect(rows(out)).toEqual([['m1', whole, []]])
     })
 
-    it('the whole of a reply, a part of which another message\'s box has, is drawn there, once', () => {
+    it('the whole of a reply stands under the message it is stored under, though another message\'s box has a part of it', () => {
       const s = (n: number) => `2026-01-01T12:00:${String(n).padStart(2, '0')}.000Z`
       const t = thread(msg('m1', 1), msg('m2', 3, [reply('Two.', 4), { ...reply('Dug.\n\nPlanted.', 1), at: s(2) }]))
       const out = requestBoxes(boxes([], [box('m1', at(1), 'Planted.', s(1), true), read('m2', 3, 'Two.', 4)]), t)
-      expect(all(out).map(says)).toEqual([['Dug.\n\nPlanted.'], ['Two.']])
+      expect(all(out).map(says)).toEqual([['Planted.'], ['Two.', 'Dug.\n\nPlanted.']])
     })
 
     it('a decision he made is what was said then, beside one he has not made', () => {

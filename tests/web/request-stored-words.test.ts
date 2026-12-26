@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { pressedReplies } from '../../src/core/org/thread-press-replies'
 import { eachOf } from '../../web/src/components/org/request-each'
 import { besideOwn, ownWords } from '../../web/src/components/org/request-more-answers'
+import { headOfBox, requestHeads } from '../../web/src/components/org/request-runs'
 import { answeredWith } from '../../web/src/components/org/request-stored-words'
 import { itemsOfThread } from '../../web/src/components/org/thread-time-model'
 import type { CardBox } from '../../web/src/components/org/thread-card-boxes-model'
@@ -81,18 +82,95 @@ describe.each(Object.keys(VIEWS))('words stored as a reply, in %s', (view) => {
     expect(boxes.filter((b) => b.kind === 'waiting').map((b) => answeredWith(raw as never, b))).toEqual([raw.messages[1]!.id])
   })
 
-  it('beside its replies, the old place adds no paragraph with no status', () => {
-    const news = 'I measured both shelves this morning. '.repeat(12).trim()
-    const raw = thread({ ...ASK, reply: WHY, replyAt: at(100), messages: [his(10, 300, { answer: old(`${WHY}\n\nI would start with the south one, for it warms first.`, at(99)), replies: [told('A1', at(290), 'On it.'), reply('A2', at(200), news, { kind: 'update', from: 'summary' }), asks('A3', at(100), WHY)] })] })
-    expect(VIEWS[view]!(raw).pieces.map((p) => [p.kind === 'decision', p.text, p.kind === 'decision' || p.status])).toEqual([[true, WHY, true], [false, 'On it.', 'acknowledged'], [false, news, 'read']])
+  it('a question put to him with one more paragraph in the old place is one message: the decision says it whole, and nothing is said twice', () => {
+    const news = 'I measured both shelves this morning. '.repeat(12).trim(), whole = `${WHY}\n\nI would start with the south one, for it warms first.`
+    const raw = thread({ ...ASK, reply: WHY, replyAt: at(100), messages: [his(10, 300, { answer: old(whole, at(99)), replies: [told('A1', at(290), 'On it.'), reply('A2', at(200), news, { kind: 'update', from: 'summary' }), asks('A3', at(100), WHY)] })] })
+    expect(VIEWS[view]!(raw).pieces.map((p) => [p.kind === 'decision', p.text, p.kind === 'decision' || p.status])).toEqual([[true, whole, true], [false, 'On it.', 'acknowledged'], [false, news, 'read']])
   })
 
-  it('an update that the reply of its turn says whole, with more, is stored as one and drawn as one', () => {
-    const whole = `Measured this morning.\n\n${TRAYS}\n\nI start on Saturday.`
-    for (const [summary, answer] of [[210, 200], [200, 210]] as const) {
-      const raw = thread({ reply: TRAYS, replyAt: at(summary), messages: [his(10, 300, { answer: old(whole, at(answer)), replies: [reply('A1', at(answer), whole)] })] })
-      expect(says(raw, view)).toEqual([['10', whole, 'read']])
+  it('an answer no reply on the thread holds is drawn, whatever replies stand beside it', () => {
+    const LONG = 'I looked at the hose first: it leaks at the second joint, so I ordered two washers, and I measure the shelves after lunch.', HOSE = 'The hose is mended and the tap no longer drips at night.'
+    const ack = { acted: { how: 'ack', at: at(150) } }, chosen = { ...asks('C1', at(200), WHY), acted: { how: 'choice', at: at(150) } }
+    const beside: Array<[Row, Row[]]> = [
+      [old(TRAYS, at(200)), [told('C1', at(290), 'On it.')]],
+      [old(TRAYS, at(100)), [reply('C1', at(200), HOSE, ack)]],
+      [old(TRAYS, at(100)), [reply('C1', at(200), HOSE)]],
+      [old(`${HOSE}\n\n${TRAYS}`, at(200)), [reply('C1', at(200), HOSE)]],
+      [old(TRAYS, at(100)), [chosen]],
+      [old(LONG, at(100), { interim: true }), [told('C1', at(290), 'On it.')]],
+    ]
+    for (const [answer, replies] of beside) {
+      const drawn = VIEWS[view]!(thread({ messages: [his(10, 300, { answer, replies })] })).pieces
+      for (const text of [answer.text as string, ...replies.map((r) => r.text as string)]) expect([text, drawn.filter((p) => p.text.includes(text)).length]).toEqual([text, 1])
     }
+    // One more paragraph than its unread reply: that reply's status and key, as before.
+    const [p] = VIEWS[view]!(thread({ messages: [his(10, 300, { answer: beside[3]![0], replies: beside[3]![1] })] })).pieces
+    expect([p!.status, p!.acks.length]).toEqual(['read', 1])
+  })
+
+  it('a question whose answer stands with another Request keeps what it was told on the way, and waits for nothing', () => {
+    const LONG = 'I looked at the hose first, and I measure the shelves after lunch.'
+    for (const own of [undefined, old(TRAYS, at(200)), old(LONG, at(290), { interim: true })]) for (const read of [{}, { acted: { how: 'ack', at: at(100) } }]) {
+      const raw = thread({ messages: [his(10, 300, { ...(own ? { answer: own } : {}), replies: [told('C1', at(290), LONG), reply('C2', at(200), TRAYS, read)] }), his(11, 250, { answer: old('On it.', at(201), { interim: true }), replies: [told('D1', at(201), 'On it.'), reply('D2', at(200, 1), TRAYS, read)] })] })
+      const { boxes, pieces } = VIEWS[view]!(raw)
+      expect(pieces.map((p) => [p.req.join(), p.text]).sort()).toEqual([['10', LONG], ['11', 'On it.'], ['11', TRAYS]])
+      const first = boxes.find((b) => (b.messages as Row[]).some((m) => m.req === 10))!
+      expect([first.kind, first.waits, answeredWith(raw as never, first)]).toEqual(['holding', false, raw.messages[1]!.id])
+    }
+  })
+
+  it('the same short answer of two turns, seconds apart, is two answers, each with a key of its own', () => {
+    for (const ids of [[{ write: 'w1' }, { write: 'w2' }], [{ msgId: 'm1' }, { msgId: 'm2' }]] as const) for (const slots of [true, false]) {
+      const raw = thread({ messages: [his(10, 300, { ...(slots ? { answer: old('Done.', at(200)) } : {}), replies: [reply('C1', at(200), 'Done.', ids[0])] }), his(11, 290, { answer: old('Done.', at(200, 40)), replies: [reply('D1', at(200, 40), 'Done.', ids[1])] })] })
+      const { pieces } = VIEWS[view]!(raw)
+      expect(pieces.map((p) => [p.req.join(), p.text, p.status, pressedReplies(raw as never, p.acks).replies.map((r) => r.name)]).sort()).toEqual([['10', 'Done.', 'read', ['C1']], ['11', 'Done.', 'read', ['D1']]])
+    }
+    // Both beside longer words of their questions.
+    const raw = thread({ messages: [his(10, 300, { answer: old(TRAYS, at(190)), replies: [reply('C1', at(200), 'Done.', { write: 'w1' }), reply('C2', at(190), TRAYS, { write: 'w3' })] }), his(11, 290, { answer: old('Done.', at(200, 40)), replies: [reply('D1', at(200, 40), 'Done.', { write: 'w2' })] })] })
+    expect(VIEWS[view]!(raw).pieces.filter((p) => p.text === 'Done.').map((p) => [p.req.join(), p.acks.length]).sort()).toEqual([['10', 1], ['11', 1]])
+  })
+
+  it('a reply handled under one question and not read under the next stands once, under the next, with its key; the first waits for nothing', () => {
+    for (const s of [0, 1]) for (const [on4, on5] of [[true, true], [true, false], [false, true], [false, false]]) {
+      const raw = thread({ messages: [his(4, 300, { ...(on4 ? { answer: old(TRAYS, at(200)) } : {}), replies: [reply('D1', at(200), TRAYS, { acted: { how: 'ack', at: at(100) } })] }), his(5, 250, { ...(on5 ? { answer: old(TRAYS, at(200, s)) } : {}), replies: [reply('E1', at(200, s), TRAYS)] })] })
+      const { boxes, pieces } = VIEWS[view]!(raw)
+      expect(pieces.map((p) => [p.req, p.status, p.open, pressedReplies(raw as never, p.acks).replies.map((r) => r.name)])).toEqual([[[5], 'read', true, ['E1']]])
+      expect(boxes.filter((b) => !b.text).map((b) => [b.waits, answeredWith(raw as never, b)])).toEqual([[false, raw.messages[1]!.id]])
+    }
+  })
+
+  it('an unread reply stands under its own question, whatever an earlier one was told: the same short words, longer words with these in them, or a part of it', () => {
+    const HOSE = 'The hose is mended and the tap no longer drips at night.', WHOLE = `Measured.\n\n${TRAYS}\n\nI start on Saturday.`, ack = { acted: { how: 'ack', at: at(150) } }
+    const one = (text: string, when: string) => his(1, 500, { answer: old(text, when), replies: [reply('A1', when, text, ack)] })
+    const five = (text: string, when: string, more: Row = {}) => his(5, 250, { answer: old(HOSE, at(190)), replies: [reply('E1', when, text), reply('E2', at(190), HOSE, ack)], ...more })
+    const threads: Array<[string, Row[]]> = [
+      ['Done.', [one('Done.', at(490)), five('Done.', at(220))]],
+      ['Done.', [one('Done.', at(490)), five('Done.', at(200), { answer: old('Done.', at(200)) })]],
+      [TRAYS, [one(WHOLE, at(490)), five(TRAYS, at(220))]],
+      [WHOLE, [one(TRAYS, at(200)), five(WHOLE, at(200, 1))]],
+      [WHOLE, [his(1, 500, { answer: old(TRAYS, at(200)), replies: [told('A1', at(490), 'On it.')] }), five(WHOLE, at(200, 1))]],
+      [TRAYS, [his(1, 500, { answer: old(TRAYS, at(200)) }), his(5, 250, { replies: [reply('E1', at(200, 1), TRAYS, { for: [1] })] })]],
+    ]
+    for (const [text, messages] of threads) {
+      const raw = thread({ messages }), { boxes, pieces } = VIEWS[view]!(raw)
+      expect(pieces.filter((p) => p.status === 'read').map((p) => [p.req, p.text, p.open, pressedReplies(raw as never, p.acks).replies.map((r) => r.name)])).toEqual([[[5], text, true, ['E1']]])
+      // Nothing of it is asked for in Request 1.
+      expect(boxes.filter((b) => (b.messages as Row[]).some((m) => m.req === 1)).map((b) => b.ack)).toEqual([null])
+    }
+    // Sent from Request 1's own Reply, his message is in Request 1, and what answers it with it.
+    const raw = thread({ messages: [one(HOSE, at(490)), his(5, 250, { replies: [reply('E1', at(200), TRAYS)] })] })
+    ;(raw.messages[1] as Row).sameAs = raw.messages[0]!.id
+    const box = VIEWS[view]!(raw).boxes.find((b) => b.text === TRAYS)!, heads = requestHeads(raw as never)
+    expect([(b => b.messages.map((m) => (m as Row).req))(box), headOfBox(heads, box)?.n]).toEqual([[5], 1])
+  })
+
+  it('an update is left to the reply that holds it whole only when the two came together', () => {
+    const whole = `Measured this morning.\n\n${TRAYS}\n\nI start on Saturday.`
+    const made = (summary: string, answer: string, more: Row = {}) => says(thread({ reply: TRAYS, replyAt: summary, messages: [his(10, 300, { answer: old(whole, answer), replies: [reply('A1', answer, whole, more)] })] }), view)
+    // One write, or the reply its turn ended with.
+    for (const [summary, answer] of [[at(200), at(200)], [at(200, 20), at(200)], [at(210), at(200)]] as const) expect(made(summary, answer)).toEqual([['10', whole, 'read']])
+    // A reply he read before the update came holds nothing back.
+    expect(made(at(100), at(200), { acted: { how: 'ack', at: at(150) } }).map(([, text]) => text)).toEqual([whole, TRAYS])
   })
 
   it('a message with no reply at all, from before replies, says what the old place has', () => {
@@ -122,11 +200,12 @@ function made(rnd: () => number): { raw: OrgThread; shapes: string[] } {
     // One write a moment after the last question's answer, with no message of his between them.
     const near = last && !last.told ? new Date(Date.parse(last.at) + (rnd() < 0.3 ? 0 : 1000)).toISOString() : ''
     const shape = !fresh ? pick(['old only', 'nothing'] as const)
-      : pick(['own, old place the same', 'own, no old place', 'own, old place "on it"', 'own, old place says more', 'nothing', 'on it alone', ...(near ? ['old place of the one before', 'old place of the one before, beside an "on it"', 'reply of both', 'reply of both, and its own', 'one reply for both'] as const : [])] as const)
+      : pick(['own, old place the same', 'own, no old place', 'own, old place "on it"', 'own, old place says more', 'own, old place newer', 'on it, old place an answer', 'nothing', 'on it alone', ...(near ? ['old place of the one before', 'old place of the one before, beside an "on it"', 'reply of both', 'reply of both, and its own', 'one reply for both'] as const : [])] as const)
     if (near && /the one before|both/.test(shape)) m.at = new Date(Date.parse(last!.at) - 5000).toISOString()
     shapes.push(shape)
     if (shape === 'old only') m.answer = old(own.text, own.at)
-    if (shape.startsWith('own,')) { m.replies = [told(`${L}1`, at(min - 5), `On it, ${ids}.`), own]; if (!shape.endsWith('no old place')) m.answer = shape.endsWith('the same') ? old(own.text, own.at) : shape.endsWith('more') ? old(`${own.text}\n\nAnd more, ${ids}, which no reply says.`, own.at) : old(m.replies[0].text, m.replies[0].at, { interim: true }) }
+    if (shape.startsWith('own,')) { m.replies = [told(`${L}1`, at(min - 5), `On it, ${ids}.`), own]; if (!shape.endsWith('no old place')) m.answer = shape.endsWith('the same') ? old(own.text, own.at) : shape.endsWith('newer') ? old(words(`${i} again`), at(min - 30)) : shape.endsWith('more') ? old(`${own.text}\n\nAnd more, ${ids}, which no reply says.`, own.at) : old(m.replies[0].text, m.replies[0].at, { interim: true }) }
+    if (shape === 'on it, old place an answer') { m.replies = [told(`${L}1`, at(min - 5), `On it, ${ids}.`)]; m.answer = old(own.text, own.at) }
     if (shape === 'on it alone') { m.replies = [told(`${L}1`, at(min - 5), `On it, ${ids}.`)]; m.answer = old(m.replies[0].text, m.replies[0].at, { interim: true }) }
     if (shape.startsWith('old place')) { m.answer = old(last!.text, near); if (shape.endsWith('"')) m.replies = [told(`${L}1`, m.at, `Looking, ${++ids}.`)] }
     if (shape.startsWith('reply of both')) { m.answer = old(last!.text, near); m.replies = [reply(`${L}1`, near, last!.text, act()), ...(shape.endsWith('own') ? [own] : [])] }
@@ -139,25 +218,47 @@ function made(rnd: () => number): { raw: OrgThread; shapes: string[] } {
 }
 
 describe.each(Object.keys(VIEWS))('made-up threads of every form, in %s', (view) => {
-  it('no reply he has not read loses its place or its key, none is drawn twice, and none stands under a question that does not have it', () => {
+  it('no reply he has not read loses its place or its key, no words written to him are missing or drawn twice, and none stands under a question that does not have it', () => {
     const wrong = new Map<string, number>()
     const count = (what: string, shapes: string[]) => { for (const s of new Set(shapes)) wrong.set(`${what}: ${s}`, (wrong.get(`${what}: ${s}`) ?? 0) + 1) }
     for (let seed = 1; seed <= 1500; seed++) {
       const { raw, shapes } = made(seeded(seed))
       const replies = raw.messages.flatMap((m) => ((m as Row).replies ?? []).map((r: Row) => ({ r, req: (m as Row).req as number }))) as Array<{ r: Row; req: number }>
-      const { pieces } = VIEWS[view]!(raw)
+      const { pieces } = VIEWS[view]!(raw), more = new Set(raw.messages.flatMap((m) => ((m as Row).answer?.text.includes('which no reply says') ? [(m as Row).answer.text as string] : [])))
       for (const text of new Set(replies.map(({ r }) => r.text as string))) {
         const its = replies.filter((x) => x.r.text === text), on = pieces.filter((p) => p.text.includes(text))
         const at = its.map((x) => shapes[x.req - 1]!)
-        if (on.length > 1) count('drawn twice', [[...new Set([...its.map((x) => x.req), ...on.flatMap((p) => p.req)])].sort().map((q) => shapes[q - 1]).join(' + ')])
+        // An old place that says a reply and more is drawn as it is, for no reply holds all of it: beside that reply, where another question has it.
+        if (on.filter((p) => !more.has(p.text)).length > 1) count('drawn twice', [[...new Set([...its.map((x) => x.req), ...on.flatMap((p) => p.req)])].sort().map((q) => shapes[q - 1]).join(' + ')])
         if (!its.some((x) => !x.r.acted)) continue
         if (!on.some((p) => p.open)) count('unread and not in view', at)
         else if (!on.some((p) => p.status === 'read' && p.acks.length)) count('unread with no key', at)
         if (its.length > 1 && on.length && !on.some((p) => p.req.includes(its.at(-1)!.req))) count('not under the newest of two', shapes)
         if (on.length && !on.some((p) => p.req.some((q) => its.some((x) => x.req === q)))) count('under another question', shapes)
       }
-      for (const p of pieces) if (!p.status && replies.some((x) => p.req.includes(x.req))) count('beside replies, with no status', p.req.map((q) => shapes[q - 1]!))
+      // The words of every old place, and of every reply, stand on the page.
+      for (const m of raw.messages as Row[]) for (const text of [m.answer?.text, ...(m.replies ?? []).map((r: Row) => r.text)] as string[]) if (text && !pieces.some((p) => p.text.includes(text))) count('not on the page', [shapes[m.req - 1]!])
+      // One with no status is an answer no reply holds yet.
+      for (const p of pieces) if (!p.status && replies.some((x) => x.r.text === p.text)) count('a reply with no status', p.req.map((q) => shapes[q - 1]!))
     }
     expect(Object.fromEntries(wrong)).toEqual({})
+  }, 60_000)
+
+  it('with the same short words said again and again, each reply he has not read stands once under its own question, and its key is there alone', () => {
+    const wrong: string[] = []
+    for (let seed = 1; seed <= 1500; seed++) {
+      const rnd = seeded(seed), pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]!, say = () => pick(['Done.', 'Yes.', TRAYS, `Measured.\n\n${TRAYS}`])
+      const messages = Array.from({ length: 2 + Math.floor(rnd() * 3) }, (_, i): Row => {
+        const min = 900 - i * 100, replies = Array.from({ length: 1 + Math.floor(rnd() * 2) }, (_, k) => reply(`${String.fromCharCode(65 + i)}${k + 1}`, at(min - 20 - k * 20), k ? `${say()} And once more, ${++ids}.` : say(), rnd() < 0.5 ? { acted: { how: 'ack', at: at(1) } } : {})), slot = pick([...replies, undefined])
+        return his(i + 1, min, { replies, ...(slot ? { answer: old(slot.text, slot.at) } : {}) })
+      })
+      const raw = thread({ messages }), { boxes, pieces } = VIEWS[view]!(raw)
+      for (const m of messages) for (const r of m.replies as Row[]) {
+        const key = `#${m.req} ${r.name}`, has = pieces.filter((p) => p.acks.some((a) => a.id === key))
+        const where = [...has.map((p) => p.req.join('+')), ...boxes.filter((b) => [b.ack, ...(b.also ?? [])].some((a) => a?.id === key)).map((b) => (b.messages as Row[]).map((x) => x.req).join('+'))]
+        if (r.acted ? has.length : has.length !== 1 || !has[0]!.open || !has[0]!.text.includes(r.text) || where.some((q) => q !== `${m.req}`)) wrong.push(`${seed}: ${key} in ${where.join()}`)
+      }
+    }
+    expect(wrong.slice(0, 10)).toEqual([])
   }, 60_000)
 })

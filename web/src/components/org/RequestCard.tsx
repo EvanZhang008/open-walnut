@@ -114,6 +114,7 @@ const FoldName = ({ open, turn, h, his, says, more }: { open: boolean; turn: (op
 
 /** Nobody answered it yet: said where its reply will be, and on the line it folds to. */
 const NO_REPLY = 'No reply yet';
+const answeredIn = (n: number): string => `Answered with Request ${n}`;
 
 interface RequestRowProps extends Omit<RequestCardProps, 'fold' | 'opened'> {
   /** Nothing in it is for him, as the card was drawn: its name alone, and a press opens it where it stands. */
@@ -229,7 +230,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
             {g.items.map((x) => ('m' in x
               ? sentAs(x.m) ? <SentHere key={x.m.id} s={sentAs(x.m)!} m={x.m} {...said} />
               : saidThere(x.m) ? null : <RequestAsked key={x.m.id} bubbles={[x.m]} heads={heads} shown={h.id} t={t} now={now} onShow={beside ? (m) => onShow(m, g.b) : null} />
-              : <Responses key={x.pieces[0]!.key} b={g.b} withN={g.b.text || g.b.waits !== false ? 0 : heads.get(answeredWith(t, g.b) ?? '')?.n} pieces={x.pieces} t={t} now={now} tasks={tasks} words={words} title={h.title} leave={leave} read={readAs} folded={folded} only={(y) => (inRow(y) ? ackKey : null)} apart={left.length > 0} />))}
+              : <Responses key={x.pieces[0]!.key} b={g.b} withN={g.b.waits !== false || (g.b.text && g.b.kind !== 'holding' && g.b.filed !== 'work') ? 0 : heads.get(answeredWith(t, g.b) ?? '')?.n} pieces={x.pieces} t={t} now={now} tasks={tasks} words={words} title={h.title} leave={leave} read={readAs} folded={folded} only={(y) => (inRow(y) ? ackKey : null)} apart={left.length > 0} />))}
           </Asked>
         ))}
         {/* What he sent from here, a message of his like the others, in exactly the room its field had: nothing under this Request moves. */}
@@ -316,14 +317,14 @@ export const spanOf = (from: string, to: string): string => {
 };
 
 /** What was answered that time, each Response with its status and its Acknowledge (EachResponse); "No reply yet" while it waits for them, and where a later result went past it, that it has none of its own. */
-function Responses({ b, withN, pieces, t, now, tasks, words: draw, title, leave, read, folded, only, apart }: { b: Box; /** The Request that shows the answer filed under this one too. */ withN?: number; pieces: readonly Piece[]; t: OrgThread; now: number; tasks: readonly Task[]; words: (b: Box) => ReactNode; title?: string; leave: CardLeave; read: (x: Piece) => boolean; folded: (x: Piece) => boolean; only: (x: Piece) => ReactNode; apart: boolean }) {
+function Responses({ b, withN, pieces, t, now, tasks, words: draw, title, leave, read, folded, only, apart }: { b: Box; /** The Request that shows the answer filed under this one too: said where that answer would stand, under what it was told on the way. */ withN?: number; pieces: readonly Piece[]; t: OrgThread; now: number; tasks: readonly Task[]; words: (b: Box) => ReactNode; title?: string; leave: CardLeave; read: (x: Piece) => boolean; folded: (x: Piece) => boolean; only: (x: Piece) => ReactNode; apart: boolean }) {
   // An answer opens with his question in one line; under a Request that is named by it, it is said once.
   const words = (x: Box): ReactNode => draw(x.text ? { ...x, text: bodyWithoutTitle(x.text, title) || x.text } : x);
   const handed = b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>;
   const one = ({ key, p, own, each }: Piece): ReactNode => (own && !b.text && !b.live ? (
     <div key={key} className="org-request-response" data-testid="org-request-response">
       <div className="org-request-words">
-        {!b.handedTo && <EmptyState size="row" className="org-request-yet" role="presentation" title={b.waits !== false ? NO_REPLY : withN ? `Answered with Request ${withN}` : 'No reply of its own'} />}
+        {!b.handedTo && <EmptyState size="row" className="org-request-yet" role="presentation" title={b.waits !== false ? NO_REPLY : withN ? answeredIn(withN) : 'No reply of its own'} />}
         {handed}
       </div>
     </div>
@@ -342,6 +343,7 @@ function Responses({ b, withN, pieces, t, now, tasks, words: draw, title, leave,
     out.push(<RunFold key={`read/${run[0]!.key}`} id={`request-read\n${t.id}\n${run[0]!.key}`} name={runName(run.map(({ each }) => didOf(each)))} span={spanOf(from, to)}>{run.map(one)}</RunFold>);
     i = end;
   }
+  if (withN && b.text && pieces.some((x) => x.own)) out.push(<div key="with" className="org-request-response"><div className="org-request-words"><EmptyState size="row" className="org-request-yet" role="presentation" title={answeredIn(withN)} /></div></div>);
   return <>{out}</>;
 }
 
