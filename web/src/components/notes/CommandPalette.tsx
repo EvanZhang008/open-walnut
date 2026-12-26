@@ -324,9 +324,10 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
       e.preventDefault();
       // ↵ with a query and no rows → create a note titled by the query — but only
       // once the search has SETTLED. Mid-fetch with nothing visible, Enter is a
-      // no-op (results may be about to land; don't create a note by surprise).
+      // no-op (results may be about to land; don't create a note by surprise), and so it is while
+      // the notes are being indexed: the note may be there.
       if (rows.length === 0) {
-        if (!searching && query.trim()) runRow({ kind: 'create', title: query.trim() });
+        if (!searching && noAnswer !== 'indexing' && query.trim()) runRow({ kind: 'create', title: query.trim() });
         return;
       }
       runRow(rows[selectedIdx]);
@@ -339,7 +340,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
       e.preventDefault();
       setSelectedIdx((i) => Math.max(i - 1, 0));
     }
-  }, [rows, selectedIdx, query, searching, close, runRow, onCreate]);
+  }, [rows, selectedIdx, query, searching, noAnswer, close, runRow, onCreate]);
 
   if (!open) return null;
 

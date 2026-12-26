@@ -431,7 +431,8 @@ export const NotesTreePanel = memo(function NotesTreePanel({
         // The query's list has not come yet: Enter waits for it, as for any first answer.
         onIndexing: () => { if (fresh()) showNoAnswer('indexing'); },
       });
-      words.then(land).catch((err) => {
+      // The full answer may be there already (the build ended between the two first asks): it stays.
+      words.then((p) => { if (!landed) land(p); }).catch((err) => {
         if (!fresh() || landed) return;
         landResults(seq, []);
         showNoAnswer(notesNoAnswerOf(err));

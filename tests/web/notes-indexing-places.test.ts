@@ -13,16 +13,19 @@ import { createElement, act, type ComponentType } from '../../web/node_modules/r
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 type Index = 'building' | 'failed' | 'no answer' | 'whole'
-const server = vi.hoisted(() => ({ index: 'whole' as string, asked: [] as Array<{ path: string; at: number; signal?: AbortSignal }>, hang: false }))
+const server = vi.hoisted(() => ({ index: 'whole' as string, asked: [] as Array<{ path: string; at: number; signal?: AbortSignal }>, hang: false, full: false }))
 const NOTE = { path: 'garden/roses.md', name: 'roses.md', title: 'Roses', snippet: 'by the wall', matchType: 'exact' }
+const BY_MEANING = { path: 'garden/climbers.md', name: 'climbers.md', title: 'Climbers', snippet: 'thorny ones', matchType: 'semantic' }
 vi.mock('../../web/src/api/client', async (orig) => {
   const real = await orig<typeof import('../../web/src/api/client')>()
-  const apiGet = async (path: string, _params?: unknown, opts?: { signal?: AbortSignal }): Promise<unknown> => {
+  const apiGet = async (path: string, params?: Record<string, string>, opts?: { signal?: AbortSignal }): Promise<unknown> => {
     if (path === '/api/mention-sources') return { sources: [{ id: 'notes', label: 'Notes', lane: 'top', minChars: 0, order: 1, keywords: ['notes'] }] }
     if (path === '/api/notes-v2/list') return { notes: [] }
     if (!/notes/.test(path)) return { results: [], tasks: [], items: [], entries: [] }
     server.asked.push({ path, at: Date.now(), signal: opts?.signal })
     if (server.hang) await new Promise((_, reject) => opts?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))
+    // The build ended just before the second of the two first asks: that one has the full answer.
+    if (server.full && params?.mode === 'hybrid') return { results: [NOTE, BY_MEANING] }
     const picker = path.startsWith('/api/mention-sources/')
     if (server.index === 'whole') {
       return { results: [NOTE], backlinks: [NOTE], tags: [{ tag: 'plants', count: 1 }], items: [{ ref: NOTE.path, title: 'roses', kind: 'note' }] }
@@ -60,7 +63,7 @@ beforeEach(() => {
   Object.defineProperty(dom.document, 'visibilityState', { value: 'visible', configurable: true, writable: true })
   host = dom.document.getElementById('host') as unknown as HTMLElement
   root = createRoot(host)
-  Object.assign(server, { index: 'building', asked: [], hang: false })
+  Object.assign(server, { index: 'building', asked: [], hang: false, full: false })
 })
 afterEach(async () => {
   await close()
@@ -77,22 +80,29 @@ async function type(value: string): Promise<void> {
   const props = (input as unknown as Record<string, any>)[Object.keys(input).find((k) => k.startsWith('__reactProps$'))!]
   await act(async () => { (input as HTMLInputElement).value = value; props.onChange({ target: input, currentTarget: input, nativeEvent: {} }) })
 }
+/** Enter in the one search field drawn. */
+async function enter(): Promise<void> {
+  const input = host.querySelector('input')!
+  const props = (input as unknown as Record<string, any>)[Object.keys(input).find((k) => k.startsWith('__reactProps$'))!]
+  await act(async () => { props.onKeyDown({ key: 'Enter', preventDefault: nothing, stopPropagation: nothing, nativeEvent: {}, target: input, currentTarget: input }) })
+}
 const draw = async (component: unknown, props: Record<string, unknown>) => {
   const { MemoryRouter } = await import('../../web/node_modules/react-router-dom/dist/index.js')
   const { key, ...rest } = props
   await act(async () => { root!.render(createElement(MemoryRouter as ComponentType<any>, null, createElement(component as ComponentType<any>, { key: key as string, ...rest }))) })
 }
 const nothing = () => {}
+const TREE = {
+  tree: [], selectedPath: null, onSelect: nothing, onPreviewAttachment: nothing, onHoverNote: nothing, onNewNote: nothing, onCreateFolder: nothing,
+  onDeleteNote: nothing, onDeleteFolder: nothing, onDeleteAttachment: nothing, onRenameNote: nothing, onStartRename: nothing, favoriteNotes: [], onToggleFavorite: nothing,
+}
 
 /** Each place, opened with words in it. `path`: what it asks again. `said`: its words for the failure and for no answer. */
 const PLACES: Record<string, { open: () => Promise<void>; path: string; row: string; said: { failed: string | null; 'no answer': string | null } }> = {
   'the notes page search': {
     open: async () => {
       const { NotesTreePanel } = await import('../../web/src/components/notes/NotesTreePanel')
-      await draw(NotesTreePanel, {
-        tree: [], selectedPath: null, onSelect: nothing, onPreviewAttachment: nothing, onHoverNote: nothing, onNewNote: nothing, onCreateFolder: nothing,
-        onDeleteNote: nothing, onDeleteFolder: nothing, onDeleteAttachment: nothing, onRenameNote: nothing, onStartRename: nothing, favoriteNotes: [], onToggleFavorite: nothing,
-      })
+      await draw(NotesTreePanel, TREE)
       await type('roses')
     },
     path: '/api/notes-v2/search', row: 'roses', said: { failed: 'Notes could not be indexed', 'no answer': 'Notes search did not answer' },
@@ -199,6 +209,72 @@ for (const [name, place] of Object.entries(PLACES)) {
     })
   })
 }
+
+describe('Enter while the notes are being indexed', () => {
+  it('makes no note from the command palette, and opens the hit once it is there', async () => {
+    const { CommandPalette } = await import('../../web/src/components/notes/CommandPalette')
+    const onCreate = vi.fn()
+    const onNavigate = vi.fn()
+    await draw(CommandPalette, { onNavigate, onCreate })
+    await act(async () => { dom.window.dispatchEvent(Object.assign(new dom.window.Event('keydown'), { ctrlKey: true, key: 'k' })) })
+    await type('roses')
+    for (const ms of [0, 1_000, 3_000]) {
+      await pass(ms)
+      await enter()
+      expect(onCreate, `Enter after ${ms} ms`).not.toHaveBeenCalled()
+    }
+    expect(words()).toContain('Indexing notes\u2026')
+    server.index = 'whole'
+    await pass(2_500)
+    await enter()
+    expect(onCreate).not.toHaveBeenCalled()
+    expect(onNavigate.mock.calls.map((c) => c[0])).toEqual([NOTE.path])
+  })
+
+  it('makes no note from the notes page search', async () => {
+    const { NotesTreePanel } = await import('../../web/src/components/notes/NotesTreePanel')
+    const made = vi.fn()
+    await draw(NotesTreePanel, { ...TREE, onNewNote: made, onCreateFolder: made })
+    await type('roses')
+    await pass(1_000)
+    await enter()
+    await pass(3_000)
+    expect(words()).toContain('Indexing notes\u2026')
+    expect(made).not.toHaveBeenCalled()
+  })
+
+  it('opens nothing from the quick bar', async () => {
+    const { QuickBarResults } = await import('../../web/src/components/quickbar/QuickBarResults')
+    const bar: { current: { chosen(): unknown } | null } = { current: null }
+    await draw(QuickBarResults, { ref: bar, mode: 'notes', query: 'roses', onOpen: nothing })
+    await pass(1_000)
+    expect(bar.current!.chosen()).toBeNull()
+  })
+
+  it('picks nothing from the "@" picker with no other row', async () => {
+    const { MentionPalette } = await import('../../web/src/components/chat/MentionPalette')
+    const picked = vi.fn()
+    const picker: { current: { primary(): void; selectCurrent(): void } | null } = { current: null }
+    await draw(MentionPalette, { ref: picker, query: 'notes roses', order: 'entities-first', entitiesEnabled: true, onPickRef: picked, onPickFile: picked, onNavigate: picked, onClose: nothing })
+    await pass(1_000)
+    expect(words()).toContain('Indexing notes\u2026')
+    await act(async () => { picker.current!.primary(); picker.current!.selectCurrent() })
+    expect(picked).not.toHaveBeenCalled()
+  })
+})
+
+describe('the full answer of the notes page search', () => {
+  it('stays when the words-only answer comes after it', async () => {
+    server.full = true
+    await PLACES['the notes page search']!.open()
+    await pass(1_000)
+    expect(words()).toContain('Climbers')
+    server.index = 'whole'
+    await pass(5_000)
+    expect(asksOf('/api/notes-v2/search').length, 'the words were asked for again').toBe(3)
+    expect(words()).toContain('Climbers')
+  })
+})
 
 describe('notes opened one after the other', () => {
   it('hold one request for backlinks: the one of the note before is cancelled', async () => {
