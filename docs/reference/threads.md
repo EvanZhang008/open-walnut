@@ -489,15 +489,18 @@ yet. "Every experiment on" turns it on.
   only says the title again; never on a folded one), "Asked twice" or a link "Follow-up to Request 1", then each time he
   asked with its Response under it, and one last row whose Acknowledge reads every Response there in one write.
   The card's own key counts Requests. A Request hides behind Load earlier whole or not at all, and opened from
-  there it shows its Responses, one stored only as a reply under his message included. What he has in front of him
-  never regroups: a box that joins later stays apart until the card is drawn anew (`drawn-open.ts` `runs`). His
-  "ok, thanks" and a decision keep their own box; words with no `asks` (older threads) show "Request 2" alone.
+  there it shows its Responses, one stored only as a reply under his message included. A message that comes
+  while he looks goes into its Request at once, one card per Request; one drawn already, whose Request the agent says
+  later, stays where it stands until the card is drawn anew (`drawn-open.ts` `runs`). His
+  "ok, thanks" and a decision keep their own box, and a Request he is through with folds though the decision asked in
+  it waits: that box says it needs him. A reply says its status and has a key by its id, or by its request and name
+  where it was stored before ids (`conversation-status.ts` replyStatusOf, `request-each.ts`); words with no `asks` (older threads) show "Request 2" alone.
   One answer the thread files under several of his messages is whole in one box, the newest he has not read; the
   others say "Answered with Request 3" and have no key, and that one Acknowledge names it in every place it is
   filed (`request-one-answer.ts`; in Time by conversation the messages stand together over it, one item). Two
   questions joined by mistake come apart by the agent's `same=""` as he says so (`request-apart.ts`; POST
   `/tasks/:id/threads/:thread/split` with `within`: `apart` or `back`). What he is done with, side by side, is one
-  line in its place, "Requests 1 to 10 and 1 update" (`request-folds.tsx`), and a message in no Request is drawn as
+  line in its place, "Requests 1 to 10 and 1 update", with each choice he made in them (`request-folds.tsx`), and a message in no Request is drawn as
   one all the same, named "Update" or "Message" (`request-runs.ts` looseHead).
   What was read there can be unread again (2026-12-25): `unack: { boxes: ["rp-..."] }` (its id, or its name `"#57 A1"`)
   with no time takes off exactly those replies whatever read them: his Acknowledge however old, his words to it, or
