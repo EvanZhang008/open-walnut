@@ -8,6 +8,7 @@ import { emptyThreads, mergeThreads, type MergeOptions, type OrgThread, type Thr
 import { asStored } from '../../src/core/org/thread-merge-keeps.js'
 import { statusItemsOf, messageStatus, type Status5Thread } from '../../src/core/org/thread-status5.js'
 import { FIRST_MARKS, withRequests } from '../../src/core/org/thread-requests-write.js'
+import { replyCardRead, setReadsNothingRead } from '../../src/core/org/reads-nothing.js'
 import type { ThreadReply } from '../../src/core/org/thread-requests.js'
 
 type Head = { replies?: ThreadReply[] }
@@ -32,3 +33,20 @@ export function mergeStored(file: ThreadsFile, from: string, into: string, by: T
 /** Every message of the node on `t`, as its words and its status at `now`: what he is asked to read, and what he is done with. */
 export const messagesOn = (t: OrgThread, now: string): Array<[words: string, status: string]> =>
   statusItemsOf(t as unknown as Status5Thread).flatMap((x) => (x.reply ? [[x.reply.r.text, messageStatus(x.item, Date.parse(now))] as [string, string]] : []))
+
+/**
+ * What a browser test writes as a node's threads file, as JSON: a hand-made file as the store would keep it (`numbered`). A thread
+ * written with numbers of its own is the store's form already and stays as it is. What he has read is asked with the reply as
+ * the card, as the server has it (reads-nothing.ts): without it his next question reads the answer before it.
+ */
+export const storedThreads = (file: { version: number; taskId: string; threads: readonly unknown[] }): string => {
+  const all = file as unknown as ThreadsFile
+  const kept = (t: OrgThread): boolean => t.messages.some((m) => (m as { req?: number }).req !== undefined)
+  const was = replyCardRead()
+  setReadsNothingRead(() => true)
+  try {
+    const made = numbered({ ...all, threads: all.threads.filter((t) => !kept(t)) }, new Date().toISOString())
+    const byId = new Map(made.threads.map((t) => [t.id, t]))
+    return JSON.stringify({ ...made, threads: all.threads.map((t) => byId.get(t.id) ?? t) })
+  } finally { setReadsNothingRead(() => was) }
+}

@@ -20,6 +20,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, openLead, preparePage, type View } from './thread-leave-stay-helpers'
+import { storedThreads } from '../../helpers/numbered-threads.js'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -51,14 +52,15 @@ test.beforeAll(async ({ request }) => {
   let n = 0
   const q = (min: number, asked: string, said: string, seen: boolean) => ({ id: `tm-0e10${(++n).toString(16).padStart(6, '0')}`, at: ago(min), text: asked, via: 'chat', readsNothing: true, answer: { text: said, at: ago(min - 1), part: true }, ...(seen ? { readAt: ago(min - 2) } : {}) })
   const thread = (id: string, messages: unknown[]) => ({ id, title: TITLE[id]!, titled: true, state: 'answered', createdAt: ago(690), updatedAt: ago(90), messages })
-  // One subject told twice (the one pair a merge run proposes), and a card no run touches.
+  // One subject told twice (the one pair a merge run proposes), its answers not read yet: one he has read all of
+  // is closed by Walnut at the turn's end. And a card no run touches.
   const seed = [
     thread(T.pond, [q(280, 'Is the liner sound?', 'The liner has one small tear, patched today.', false)]),
-    thread(T.one, [q(190, 'When are the compost bins turned?', 'Every second Monday.', true)]),
-    thread(T.two, [q(180, 'Who turns the compost bins?', 'The Monday crew turns them.', true)]),
+    thread(T.one, [q(190, 'When are the compost bins turned?', 'Every second Monday.', false)]),
+    thread(T.two, [q(180, 'Who turns the compost bins?', 'The Monday crew turns them.', false)]),
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads: seed }))
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, storedThreads({ version: 1, taskId: lead, threads: seed }))
   await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${lead}/threads`)).json()) as { threads?: unknown[] }).threads?.length ?? 0, { timeout: 30_000 }).toBe(seed.length)
   fs.mkdirSync(SHOTS, { recursive: true })
 })

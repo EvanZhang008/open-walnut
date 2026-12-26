@@ -28,6 +28,7 @@ import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
+import { storedThreads } from '../../helpers/numbered-threads.js'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -61,19 +62,21 @@ test.beforeAll(async ({ request }) => {
   const now = Date.now()
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
   const m = (id: string, minAgo: number, text: string, answer: string, read = false) => ({ id, at: at(minAgo), text, via: 'chat', readsNothing: true, answer: { text: answer, at: at(minAgo - 3), part: true }, ...(read ? { readAt: at(minAgo - 4) } : {}) })
+  // An old answered card that is still open: its task runs, so Walnut does not close it at the turn's end (thread-settle.ts `running`).
+  const open = { tasks: [made[0]!] }
   const base = (id: string, title: string, minAgo: number) => ({ id, title: `${title} ${STAMP}`, titled: true, state: 'answered', createdAt: at(minAgo + 60), updatedAt: at(minAgo) })
   const threads = [
     { ...base(T.tall, 'Mulch the roses', 1), messages: [m('tm-00000000c2a1', 40, 'How deep?', LONG), m('tm-00000000c2a2', 30, 'And the hedge?', LONG), m('tm-00000000c2a3', 20, 'And the beds?', LONG)] },
     { ...base(T.ack, 'Prune the apple', 2), messages: [m('tm-00000000c2b1', 40, 'When do I prune?', 'In late winter, before the buds swell.'), m('tm-00000000c2b2', 30, 'How much?', 'A third at most, the crossing branches first.')] },
-    { ...base(T.old, 'Compost heap', 3), messages: [m('tm-00000000c2c1', 90, 'Is the heap warm?', 'Warm in the middle.', true), m('tm-00000000c2c2', 80, 'Turn it this week?', 'Turn it on Saturday.', true)] },
-    { ...base(T.fail, 'Seed order', 4), messages: [m('tm-00000000c2d1', 90, 'Which beans?', 'The runner beans, two packets.', true)] },
-    { ...base(T.old800, 'Leaf mould', 3.5), messages: [m('tm-00000000c2g1', 90, 'Is the leaf mould ready?', 'Ready at the bottom of the bin.', true), m('tm-00000000c2g2', 80, 'Sieve it first?', 'Sieve it for the seed trays only.', true)] },
-    { ...base(T.fail800, 'Bulb order', 4.5), messages: [m('tm-00000000c2h1', 90, 'Which tulips?', 'The late red ones, fifty bulbs.', true)] },
+    { ...base(T.old, 'Compost heap', 3), ...open, messages: [m('tm-00000000c2c1', 90, 'Is the heap warm?', 'Warm in the middle.', true), m('tm-00000000c2c2', 80, 'Turn it this week?', 'Turn it on Saturday.', true)] },
+    { ...base(T.fail, 'Seed order', 4), ...open, messages: [m('tm-00000000c2d1', 90, 'Which beans?', 'The runner beans, two packets.', true)] },
+    { ...base(T.old800, 'Leaf mould', 3.5), ...open, messages: [m('tm-00000000c2g1', 90, 'Is the leaf mould ready?', 'Ready at the bottom of the bin.', true), m('tm-00000000c2g2', 80, 'Sieve it first?', 'Sieve it for the seed trays only.', true)] },
+    { ...base(T.fail800, 'Bulb order', 4.5), ...open, messages: [m('tm-00000000c2h1', 90, 'Which tulips?', 'The late red ones, fifty bulbs.', true)] },
     { ...base(T.f1, 'Water butt', 5), messages: [m('tm-00000000c2e1', 90, 'Is it full?', 'Full after the rain.')] },
     { ...base(T.f2, 'Shed roof', 6), messages: [m('tm-00000000c2f1', 90, 'Does it leak?', 'Only at the back corner.')] },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, storedThreads({ version: 1, taskId: lead.task, threads }))
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: START, taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
 })

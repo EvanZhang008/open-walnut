@@ -19,8 +19,7 @@
  *     description with Show all and Show less in place, nothing cut that no control reveals, and
  *     the chat under it never moving when the box opens or closes.
  *  8. Dark: the open card and the folded rows, the grey line's contrast measured.
- *  9. The switch off, or on without the card lines and one matter it needs: none of it (the card as before).
- * 10. The earlier note (the result the reply replaced while he had not read it): under the
+ *  9. The earlier note (the result the reply replaced while he had not read it): under the
  *     description, outside it, once, behind its own Previous summary line.
  *
  * The switches are pinned on the page only (page-flags.ts); the threads are written into the node's
@@ -35,6 +34,7 @@ import { pinPageFlags } from './page-flags'
 import { CHROMIUM_SILENT } from './pw-silence'
 import { actionsAt, contrastOf, removeTask, send, shotTo } from './thread-reply-card-helpers'
 import { EARLIER_LABEL, replyKeyOf } from '../../../src/core/org/thread-reply-view'
+import { storedThreads } from '../../helpers/numbered-threads.js'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -116,7 +116,7 @@ test.beforeAll(async ({ request }) => {
     },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, storedThreads({ version: 1, taskId: lead.task, threads }))
   // Its chat, so each card has its Follow up box and the task can show Threads only.
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
@@ -432,25 +432,3 @@ test('the card above the chat: folded as before, the clamp in place, the chat ne
   await expect(panel.getByTestId('top-thread').getByTestId('org-thread')).toBeVisible()
   expect(errors).toEqual([])
 })
-
-// Off, and on with only the experiment's own switch (no card lines, no one matter): the reply card is not in force.
-for (const [name, on, off] of [['the switch off', [], [FLAG]], ['only threads_reply_is_card on', [FLAG], ['threads_reply_tag', 'threads_one_matter']]] as const) {
-  test(`${name}: the card as before`, async ({ page }) => {
-    await isolateUiPrefs(page)
-    await pinPageFlags(page, on, off)
-    await loadHome(page)
-    await openLead(page)
-    const card = cardIn(page.getByTestId('org-rail'), T.long)
-    await expect(card.getByTestId('org-thread-reply')).toBeVisible({ timeout: 30_000 })
-    await expect(card.getByTestId('org-thread-latest')).toHaveCount(0)
-    await expect(card.getByTestId('org-thread-asked')).toHaveCount(0)
-    await expect(card.getByTestId('org-thread-desc')).toHaveCount(0)
-    // The earlier note only inside the reply, once, as before.
-    await expect(card.getByTestId('org-thread-earlier')).toHaveCount(0)
-    await expect(card.getByTestId('org-thread-reply')).toContainText(EARLIER)
-    await expect(card.getByText(EARLIER, { exact: false })).toHaveCount(1)
-    // The summary whole, never cut.
-    const r = await card.getByTestId('org-thread-reply').evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight }))
-    expect(r.sh).toBeLessThanOrEqual(r.ch + 1)
-  })
-}

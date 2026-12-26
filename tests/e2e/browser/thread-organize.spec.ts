@@ -70,7 +70,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { expectDialogHeadLine, expectDialogInset } from './dialog-title'
 import { loadHome, seedColumns } from './draft-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { removeTask, send } from './thread-reply-card-helpers'
+import { firstTurnOver, removeTask, send } from './thread-reply-card-helpers'
 import { SEPARATE, STAMP, WHY, call } from './threads-hold-changes'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { KEYS_BESIDE, firstLineOf, firstLineSays, keysBesideFirstLine } from './thread-clear-all-top-helpers'
@@ -81,6 +81,7 @@ import { COMPACT_AGAIN_WORDS, REPLACE_TITLE } from '../../../web/src/components/
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 import type { OrganizeActionId, OrganizePreview } from '../../../web/src/api/org-organize'
 import { choiceOptions } from '../../helpers/choice-card'
+import { storedThreads } from '../../helpers/numbered-threads.js'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PROJECT = `Allotment organize ${STAMP}`
@@ -166,11 +167,15 @@ test.use({ viewport: { width: V.width, height: V.height } })
 test.beforeAll(async ({ request }) => {
   test.setTimeout(400_000)
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
-  const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
   releaseServer = await holdServerFlags(request, walnutHome, SERVER_ON)
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Allotment work ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
+  // The lead's agent, idle between turns: the one the stale request goes to. Its first turn is over before he reads the
+  // threads below, so the ones he has read all of are still open (Walnut closes them at the end of its next one).
+  lead.sid = await firstTurnOver(request, walnutHome, lead.task)
+  await expect.poll(async () => ((await (await request.get(`/api/sessions/${lead.sid}`)).json()).session?.process_status ?? ''), { timeout: 90_000 }).not.toBe('running')
   seededAt = Date.now()
   const seed = [
     // Replies he has not seen, two and three under one thread: what Compact combines.
@@ -203,12 +208,8 @@ test.beforeAll(async ({ request }) => {
     thread(T.rhubarb, [q(138, 'Are the rhubarb crowns split?', 'Three crowns are split and replanted.')]),
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads: seed }))
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, storedThreads({ version: 1, taskId: lead.task, threads: seed }))
   await expect.poll(async () => (await threads(request)).some((t) => t.id === T.frame), { timeout: 30_000 }).toBe(true)
-  // The lead's agent, idle between turns: the one the stale request goes to.
-  await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
-  await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
-  await expect.poll(async () => ((await (await request.get(`/api/sessions/${lead.sid}`)).json()).session?.process_status ?? ''), { timeout: 90_000 }).not.toBe('running')
   fs.mkdirSync(STILLS, { recursive: true })
 })
 
@@ -1104,7 +1105,7 @@ async function seedShed(request: APIRequestContext): Promise<void> {
     thread(T.cloche, [q(142, 'Is the cloche mended?', 'One pane is taped.')]),
     thread(T.barrow, [q(141, 'Is the barrow handle fixed?', 'The handle is glued and clamped.')]),
   ]
-  fs.writeFileSync(`${walnutHome}/org/threads/${shed.task}.json`, JSON.stringify({ version: 1, taskId: shed.task, threads: seed }))
+  fs.writeFileSync(`${walnutHome}/org/threads/${shed.task}.json`, storedThreads({ version: 1, taskId: shed.task, threads: seed }))
   await expect.poll(async () => (await threads(request, shed.task)).some((t) => t.id === T.bench), { timeout: 30_000 }).toBe(true)
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: shed.task })
   let sid = ''

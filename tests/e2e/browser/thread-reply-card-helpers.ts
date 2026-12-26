@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import { expect, type APIRequestContext, type Locator } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { withCssColor } from './css-color'
+import { storedThreads } from '../../helpers/numbered-threads.js'
 
 /** When the fixture's seen-mark store began: before every row a spec backdates (src/core/org/card-seen-store.ts `since`). */
 export const FIXTURE_SEEN_SINCE = '2000-01-01T00:00:00.000Z'
@@ -48,6 +49,25 @@ export async function startNode(request: APIRequestContext, node: string): Promi
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: node })
   const sid = await sessionOf(request, node, 90_000)
   await expect.poll(async () => ((await (await request.get(`/api/v1/sessions/${sid}/history?tail=80`)).json()) as { messages?: Array<{ role?: string }> }).messages?.some((m) => m.role === 'assistant') ?? false, { timeout: 90_000 }).toBe(true)
+  return sid
+}
+
+/**
+ * `node`'s first turn over, with all that Walnut does at a turn's end done, before a spec writes its threads file: a lead starts
+ * by itself once its page is opened, and that end closes every thread he has read all of and takes the "not placed yet" mark
+ * off (thread-settle-run.ts settleAtTurnEnd, thread-for-now.ts settleForNow). A read thread stands in the file meanwhile: it is
+ * closed by the last step of the end.
+ */
+export async function firstTurnOver(request: APIRequestContext, walnutHome: string, node: string): Promise<string> {
+  const id = 'th-0000000c0de0'
+  const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  fs.writeFileSync(`${walnutHome}/org/threads/${node}.json`, storedThreads({ version: 1, taskId: node, threads: [{
+    id, title: 'Read before the first turn', titled: true, state: 'answered', createdAt: at(60), updatedAt: at(50),
+    messages: [{ id: 'tm-0000000c0de0', at: at(55), text: 'Is the gate shut?', via: 'chat', readsNothing: true, answer: { text: 'The gate is shut.', at: at(54), part: true }, readAt: at(53) }],
+  }] }))
+  const sid = await startNode(request, node)
+  await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${node}/threads`)).json()) as { threads?: Array<{ id: string; closed?: unknown }> }).threads?.some((t) => t.id === id && !!t.closed) ?? false, { timeout: 60_000, message: 'the end of the first turn closed what he has read' }).toBe(true)
   return sid
 }
 

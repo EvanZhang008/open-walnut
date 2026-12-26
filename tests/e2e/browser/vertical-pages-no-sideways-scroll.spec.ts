@@ -23,6 +23,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { openAllSections, showTasks, taskOpener } from './org-view-helpers'
 import { PHONE, backButton, menuButton, openDrawer } from './phone-helpers'
 import { describeSideways, sidewaysScrollers } from './sideways-scroll-helpers'
+import { storedThreads } from '../../helpers/numbered-threads.js'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -99,7 +100,7 @@ test.beforeAll(async ({ request }) => {
     messages: [{ id: `tm-wide-${n}`, at, text: md, via: 'chat', answer: { at: new Date(Date.parse(at) + 1000 + n).toISOString(), text: md } }],
   }))
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${ids.lead}.json`, JSON.stringify({ version: 1, taskId: ids.lead, threads }))
+  fs.writeFileSync(`${walnutHome}/org/threads/${ids.lead}.json`, storedThreads({ version: 1, taskId: ids.lead, threads }))
   const brief = await request.put(`/api/v1/tasks/${ids.lead}/brief`, { data: { content: `### Needs you\n\n${md}\n\n### Working\n\n${md}\n\n### Waiting\n\n${TOKEN}` } })
   expect(brief.ok(), await brief.text()).toBe(true)
   // An info letter enters the inbox only as a report the user asked for (520fd93f76); unmarked it
@@ -206,12 +207,14 @@ for (const size of [{ width: 390, height: 844, phone: true }, { width: 1280, hei
           if (await toggle.count()) await toggle.click()
           const more = cards.nth(i).getByTestId('org-thread-answer-body-more')
           if (await more.count() && /Show more/.test(await more.innerText())) await more.click()
-          // The whole conversation: every ask and every answer, the user's own long words too. By its own key: a press
-          // on the head's middle is on the title, which it edits.
+          // What of the conversation its card does not draw already, by its own key: a press on the head's middle is on the title, which it edits.
           const talk = cards.nth(i).getByTestId('org-thread-history')
           if (await talk.count() && await talk.getAttribute('aria-expanded') === 'false') await talk.click()
         }
-        await expect(page.getByTestId('org-thread-messages').first()).toBeVisible()
+        // His ask and its answer, both the long words, stand on the card itself.
+        const entry = cards.getByTestId('org-thread-entry').first()
+        await expect(entry).toBeVisible()
+        await expect.poll(async () => (await entry.innerText()).split(TOKEN.slice(0, 20)).length - 1).toBeGreaterThanOrEqual(2)
       })
       await step('org brief', async () => {
         await railView(page, 'brief')

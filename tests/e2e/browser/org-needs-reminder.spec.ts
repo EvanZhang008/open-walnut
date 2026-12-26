@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { storedThreads } from '../../helpers/numbered-threads.js'
 
 test('needs cards use the quiet check clock and the linked task deadline, not the reply clock', async ({ page, request }) => {
   test.setTimeout(120_000)
@@ -23,7 +24,7 @@ test('needs cards use the quiet check clock and the linked task deadline, not th
   })
   const dir = `${walnutHome}/org/threads`
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(`${dir}/${node}.json`, JSON.stringify({ version: 1, taskId: node, threads: [
+  fs.writeFileSync(`${dir}/${node}.json`, storedThreads({ version: 1, taskId: node, threads: [
     t('th-00000000d001', 'Four hours is not overdue', 8),
     t('th-00000000d002', 'Quiet for more than a day', 26),
     t('th-00000000d003', 'Checked recently', 26, { recheck: { since: ago(27), at: ago(3), why: 'needs' } }),
@@ -44,11 +45,14 @@ test('needs cards use the quiet check clock and the linked task deadline, not th
     await expect(card('th-00000000d003').getByTestId('org-thread-overdue')).toHaveCount(0)
     await expect(card('th-00000000d004').getByTestId('org-thread-overdue')).toContainText('A linked task is due')
     await expect(card('th-00000000d005').getByTestId('org-thread-overdue')).toHaveCount(0)
-    // Normal reading still works after the clock change: open and fold the conversation.
-    await card('th-00000000d001').getByTestId('org-thread-history').click()
-    await expect(card('th-00000000d001').getByTestId('org-thread-opener')).toBeVisible()
-    await card('th-00000000d001').getByTestId('org-thread-history').click()
-    await expect(card('th-00000000d001').getByTestId('org-thread-opener')).toHaveCount(0)
+    // Normal reading still works after the clock change: the card says what its agent opened it with, folds to its line and opens again.
+    const first = card('th-00000000d001')
+    await expect(first).toContainText('Choose the release date.')
+    await first.getByTestId('org-thread-close').click()
+    await expect(first.getByTestId('org-thread-folded')).toBeVisible()
+    await expect(first).not.toContainText('Choose the release date.')
+    await first.getByTestId('org-thread-show').click()
+    await expect(first).toContainText('Choose the release date.')
     const shots = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/shots`
     fs.mkdirSync(shots, { recursive: true })
     await page.getByTestId('org-rail').screenshot({ path: `${shots}/org-needs-reminder-${test.info().project.name}.png` })

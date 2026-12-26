@@ -20,7 +20,8 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
-import { removeTask, send, shotTo } from './thread-reply-card-helpers'
+import { firstTurnOver, removeTask, send, shotTo } from './thread-reply-card-helpers'
+import { storedThreads } from '../../helpers/numbered-threads.js'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -47,6 +48,8 @@ test.beforeAll(async ({ request }) => {
   lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead)
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  // The lead has had its first turn: the one his visit starts would place the message below at its end.
+  await firstTurnOver(request, walnutHome, lead)
   const now = Date.now()
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
   const needs = (id: string, title: string, ask: string, min: number) => ({
@@ -82,7 +85,7 @@ test.beforeAll(async ({ request }) => {
     },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads }))
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, storedThreads({ version: 1, taskId: lead, threads }))
 })
 
 test.afterAll(async ({ request }) => {
