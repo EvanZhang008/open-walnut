@@ -997,5 +997,11 @@ if [ "$FETCHED" = 0 ]; then
   exit 74
 fi
 say "results: $LOCAL$([ -f "$LOCAL/out/run.mp4" ] && echo " (video: $LOCAL/out/run.mp4)")"
+# GitHub mails the run's end too, and Walnut hands that mail to this task. Its result is said above, so
+# the mail need not start a turn for it. Last on purpose: a script stopped before here told nobody, and
+# the mail comes. Not taken by Walnut, it comes too.
+if printf '%s' "$RES" | js 'sys.exit(0 if d.get("ended") is True and d.get("url") else 1)'; then
+  op api "$(python3 -c 'import json,sys; print(json.dumps({"method": "POST", "path": "/api/v1/router/run-read", "body": {"url": sys.argv[1]}}))' "$GH_RUN_URL")" >/dev/null 2>&1 || true
+fi
 exit "$STATUS"
 }

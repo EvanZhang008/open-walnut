@@ -7,14 +7,18 @@
  * Why (2026-12-16): three "Run failed: iOS fleet run - main" mails went to the main CI task, though
  * each run was one task's own test of its change and its title named that task.
  *
+ * 2026-12-26, one night: 17 "Run failed" mails started a turn each in 4 tasks. In most of them only a job
+ * had been cancelled, and the others told a task what the run it waited for had told it already. Such
+ * a notice stays in the mailbox and starts no turn; one with a failed job goes on as before.
+ *
  * GitHub, the mail cache, the task store and the route are fakes. All repositories and ids are invented.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  clearGithubRunCache, githubRunNotice, githubRunOwner, githubRunRoute, jobsNeverRan, NEVER_RAN_RULE, readGithubRun, runFactsForContext, runRuleForContext,
-  taskIdsIn, TITLE_NAMES_OWNER_EVENTS, type GithubRunOwnerDeps, type OwnerTask,
+  clearGithubRunCache, githubRunNotice, githubRunOwner, githubRunRoute, noteRunRead, readGithubRun, runFactsForContext,
+  runUrlOf, taskIdsIn, TITLE_NAMES_OWNER_EVENTS, type GithubRunOwnerDeps, type OwnerTask,
 } from '../../src/core/router/github-run-owner.js'
 import { clearRunOwnerPass, routeNamedOwners } from '../../src/core/router/run-owner-pass.js'
 import type { RouterItem, RouterSource } from '../../src/core/router/types.js'
@@ -37,16 +41,15 @@ const workflowId = (name: string) => Number(Object.entries(WORKFLOWS).find(([, o
  * A run as GitHub's API answers it: its `name` is its run-name (the same as its title) when the
  * workflow sets one, and the workflow's own name sits behind `workflow_id`. `name` here is the workflow.
  */
-function ghRun(id: string, event: string, title: string, over: { sha?: string; name?: string; actor?: string; conclusion?: string } = {}) {
+function ghRun(id: string, event: string, title: string, over: { sha?: string; name?: string; actor?: string } = {}) {
   return {
-    ...(over.conclusion ? { status: 'completed', conclusion: over.conclusion } : {}),
     id: Number(id), event, head_branch: 'main', display_title: title, name: title, workflow_id: workflowId(over.name ?? 'iOS fleet run'),
     head_sha: over.sha ?? '1fd97d2aa0c4e5b6d7f8091a2b3c4d5e6f708192', triggering_actor: { login: over.actor ?? 'pat-marina' },
   }
 }
 
 /** GitHub as gh answers: by run id; unknown ids fail. */
-function deps(runs: Record<string, ReturnType<typeof ghRun>>, tasks: OwnerTask[], tags: Record<string, string[]> = {}, jobs: Record<string, object[]> = {}): GithubRunOwnerDeps & { ghCalls: string[][] } {
+function deps(runs: Record<string, ReturnType<typeof ghRun>>, tasks: OwnerTask[], tags: Record<string, string[]> = {}, jobs: Record<string, unknown> = {}): GithubRunOwnerDeps & { ghCalls: string[][] } {
   const ghCalls: string[][] = []
   return {
     ghCalls,
@@ -54,11 +57,18 @@ function deps(runs: Record<string, ReturnType<typeof ghRun>>, tasks: OwnerTask[]
     exec: async (_file, args) => {
       ghCalls.push(args)
       const id = args[1]!.split('/').pop()!
+      const jobsOf = /\/runs\/(\d+)\/jobs\?filter=all&per_page=100$/.exec(args[1]!)?.[1]
+      if (jobsOf) return jobs[jobsOf] ? { code: 0, stdout: JSON.stringify(jobs[jobsOf]), stderr: '' } : { code: 1, stdout: '', stderr: 'HTTP 404' }
+      const note = /\/check-runs\/(\d+)\/annotations$/.exec(args[1]!)?.[1]
+      if (note) {
+        // By job id: 7xx hit its time limit, for 9xx GitHub does not answer, any other was cancelled by someone.
+        if (note.startsWith('9')) return { code: 1, stdout: '', stderr: 'HTTP 502' }
+        const message = note.startsWith('7') ? 'The job running on runner r-1 has exceeded the maximum execution time of 60 minutes.' : 'The operation was canceled.'
+        return { code: 0, stdout: JSON.stringify([{ annotation_level: 'failure', message }]), stderr: '' }
+      }
       if (args[1]!.includes('/actions/workflows/')) {
         return WORKFLOWS[Number(id)] ? { code: 0, stdout: JSON.stringify({ id: Number(id), name: WORKFLOWS[Number(id)] }), stderr: '' } : { code: 1, stdout: '', stderr: 'HTTP 404' }
       }
-      const listed = /\/runs\/(\d+)\/jobs\?filter=all&per_page=100$/.exec(args[1]!)
-      if (listed) return { code: 0, stdout: JSON.stringify({ total_count: jobs[listed[1]!]!.length, jobs: jobs[listed[1]!] }), stderr: '' }
       return runs[id] ? { code: 0, stdout: JSON.stringify(runs[id]), stderr: '' } : { code: 1, stdout: '', stderr: 'HTTP 404' }
     },
     fetch: (async () => ({ ok: false, json: async () => ({}) })) as unknown as typeof fetch,
@@ -210,29 +220,6 @@ describe('the workflow is read apart from the run', () => {
   })
 })
 
-/** A job as GitHub answers it: one that never got a machine has runner id 0 and no step. */
-const job = (name: string, conclusion: string, ran = conclusion !== 'skipped') => ({
-  name, conclusion, runner_id: ran ? 1007 : 0, runner_name: ran ? 'GitHub Actions 7' : '', steps: ran ? [{ name: 'Set up job' }] : [],
-})
-const WAITED = job('Gate (iOS build)', 'cancelled', false)
-
-describe('jobsNeverRan', () => {
-  const of = (jobs: object[], total = jobs.length) => jobsNeverRan({ total_count: total, jobs })
-  it('names the jobs that never got a machine when nothing else kept the run from success', () => {
-    expect(of([job('quick', 'success'), job('docs', 'skipped'), WAITED, job('Mac', 'cancelled', false)])).toBe('Gate (iOS build), Mac')
-  })
-  it.each([
-    ['a job failed too', [WAITED, job('quick', 'failure')]],
-    ['a job was cancelled once it ran, as one over its time limit is', [WAITED, job('quick', 'cancelled')]],
-    ['a job is not over', [WAITED, { ...job('quick', 'success'), conclusion: null }]],
-    ['every job ended well', [job('quick', 'success')]],
-  ])('says nothing when %s', (_why, jobs) => { expect(of(jobs)).toBe('') })
-  it('says nothing when GitHub listed only some of the jobs, or none', () => {
-    expect(of([WAITED], 101)).toBe('')
-    expect(jobsNeverRan(null)).toBe('')
-  })
-})
-
 describe('readGithubRun', () => {
   it('falls back to the public API when gh is missing, and keeps a miss for 10 minutes', async () => {
     let now = 1_000_000
@@ -298,44 +285,6 @@ describe('routeNamedOwners (the wake\'s first step)', () => {
     expect(reads).toEqual(['4'])
   })
 
-  // 2026-12-26: four "Run failed: Push gate" mails in a day were for one build that got no machine; each woke a task.
-  it('a run in which nothing failed wakes no task, its own starter included; a real failure still does', async () => {
-    const title = `iOS fleet run ${UUID}-t-1`
-    const waited = ['failure', 'cancelled'].map((conclusion, i) => [String(501 + i), ghRun(String(501 + i), 'workflow_dispatch', title, { conclusion })] as const)
-    const routes: Array<Record<string, unknown>> = []
-    const d = {
-      ...deps({ ...Object.fromEntries(waited), 503: ghRun('503', 'workflow_dispatch', title, { conclusion: 'failure' }) }, [{ id: UUID }], {},
-        { 501: [WAITED], 502: [WAITED], 503: [job('ui', 'failure')] }),
-      resolve: async (s: RouterSource) => item(s, SENDER, SUBJECT),
-      read: async (s: RouterSource) => content(item(s, SENDER, SUBJECT), BODY(s.message)),
-      route: async (input: Record<string, unknown>) => { routes.push(input); return { route: {} as never, fresh: true } },
-    }
-    expect(await routeNamedOwners('mail', 'router-task', ['501', '502', '503'].map(src), d as never)).toBe(1)
-    expect(routes.map((one) => (one.source as RouterSource).message)).toEqual(['503'])
-    for (const id of ['501', '502']) {
-      expect(runFactsForContext({ source: src(id) })).toMatchObject({ runId: id, neverRan: 'Gate (iOS build)' })
-      expect(runRuleForContext({ source: src(id) })).toBe(NEVER_RAN_RULE)
-      expect(runFactsForContext({ source: src(id) })).not.toHaveProperty('note')
-    }
-    expect(runFactsForContext({ source: src('503') })?.neverRan).toBeUndefined()
-    expect(runRuleForContext({ source: src('503') })).toBeUndefined()
-  })
-
-  it('a rerun of such a run that fails for real is told to its task: it has the same run id', async () => {
-    const jobs: Record<string, object[]> = { 601: [WAITED] }
-    const routes: Array<Record<string, unknown>> = []
-    const d = {
-      ...deps({ 601: ghRun('601', 'workflow_dispatch', `iOS fleet run ${UUID}-t-1`, { conclusion: 'failure' }) }, [{ id: UUID }], {}, jobs),
-      resolve: async (s: RouterSource) => item(s, SENDER, SUBJECT),
-      read: async (s: RouterSource) => content(item(s, SENDER, SUBJECT), BODY('601')),
-      route: async (input: Record<string, unknown>) => { routes.push(input); return { route: {} as never, fresh: true } },
-    }
-    expect(await routeNamedOwners('mail', 'router-task', [src('first')], d as never)).toBe(0)
-    jobs[601] = [WAITED, job('Gate (iOS build)', 'failure')]
-    expect(await routeNamedOwners('mail', 'router-task', [src('first'), src('rerun')], d as never)).toBe(1)
-    expect(routes.map((one) => (one.source as RouterSource).message)).toEqual(['rerun'])
-  })
-
   it('a notice whose body never gives a run link is left to the router after three wakes', async () => {
     const reads: string[] = []
     const d = {
@@ -367,5 +316,83 @@ describe('routeNamedOwners (the wake\'s first step)', () => {
       route: async () => { throw new Error('area_forbidden') },
     }
     expect(await routeNamedOwners('mail', 'router-task', [src('bad'), src('ok')], d as never)).toBe(0)
+  })
+
+  // ── A run notice nobody has to see (2026-12-26) ──
+
+  const jobs = (from: number, attempt: number, conclusions: Array<string | null>) => ({
+    total_count: conclusions.length, jobs: conclusions.map((conclusion, i) => ({ id: from + i, run_attempt: attempt, name: `Job ${i + 1}`, conclusion, steps: [{ name: 'Set up job' }] })),
+  })
+  const jobList = (...conclusions: Array<string | null>) => jobs(100, 1, conclusions)
+  /** One mail through the pass; `routes` is what it decided, empty when it left the mail to the router. */
+  async function pass(id: string, run: ReturnType<typeof ghRun>, listed: unknown, subject = SUBJECT) {
+    const routes: Array<Record<string, unknown>> = []
+    const d = {
+      ...deps({ [id]: run }, [{ id: UUID }], {}, listed ? { [id]: listed } : {}),
+      resolve: async (s: RouterSource) => item(s, SENDER, subject),
+      read: async (s: RouterSource) => content(item(s, SENDER, subject), BODY(id)),
+      route: async (input: Record<string, unknown>) => { routes.push(input); return { route: {} as never, fresh: true } },
+    }
+    await routeNamedOwners('mail', 'router-task', [src(id)], d as never)
+    return routes
+  }
+  const own = (id: string) => ghRun(id, 'workflow_dispatch', `iOS fleet run ${UUID}-t-1`)
+  const gate = (id: string) => ghRun(id, 'workflow_dispatch', 'Push gate 1fd97d2c0ffee', { name: 'CI' })
+  const GATE_SUBJECT = `[${REPO}] Run failed: CI - main (1fd97d2)`
+
+  it('leaves a run whose only unpassed jobs were cancelled in the mailbox, a named task\'s run or anyone\'s', async () => {
+    for (const [id, run, subject] of [['601', own('601'), SUBJECT], ['602', gate('602'), GATE_SUBJECT]] as const) {
+      const routes = await pass(id, run, jobList('success', 'cancelled', 'neutral', 'cancelled'), subject)
+      expect(routes).toEqual([expect.objectContaining({ notRouted: true, keepInMail: true, byTaskId: 'router-task' })])
+      expect(routes[0]!.taskId).toBeUndefined()
+      expect(String(routes[0]!.reason)).toContain('Job 2, Job 4')
+    }
+  })
+
+  it.each([
+    ['one job failed beside a cancelled one', jobList('cancelled', 'failure', 'success')],
+    ['a job timed out', jobList('timed_out', 'cancelled')],
+    ['a cancelled job was stopped at its time limit', jobs(700, 1, ['cancelled'])],
+    ['GitHub does not say why a job was cancelled', jobs(900, 1, ['cancelled'])],
+    ['it failed before a rerun of it was cancelled', { total_count: 2, jobs: [...jobs(100, 1, ['failure']).jobs, ...jobs(200, 2, ['cancelled']).jobs] }],
+    ['a publish job was skipped behind the cancelled build', jobList('success', 'cancelled', 'skipped')],
+    ['a job has not ended', jobList(null, 'cancelled')],
+    ['GitHub names more jobs than it listed', { ...jobList('cancelled'), total_count: 140 }],
+    ['every job passed', jobList('success', 'success')],
+    ['GitHub does not answer for its jobs', undefined],
+  ])('hands the mail on when %s', async (_why, listed) => {
+    expect(await pass('603', own('603'), listed)).toEqual([expect.objectContaining({ taskId: UUID })])
+    clearRunOwnerPass(); clearGithubRunCache()
+    // No task named: the router decides it, as before.
+    expect(await pass('604', gate('604'), listed, GATE_SUBJECT)).toEqual([])
+  })
+
+  it('tells a task nothing about a run it waited for and read, and still hands on one it did not', async () => {
+    noteRunRead(runUrl('605').toUpperCase().replace('HTTPS://GITHUB.COM', 'https://github.com'), UUID)
+    const failed = jobList('failure')
+    expect(await pass('605', own('605'), failed)).toEqual([expect.objectContaining({ notRouted: true, keepInMail: true })])
+    expect(await pass('606', own('606'), failed)).toEqual([expect.objectContaining({ taskId: UUID })])
+    // Run again since: which attempt the mail and the read are about cannot be told.
+    noteRunRead(runUrl('609'), UUID)
+    expect(await pass('609', own('609'), jobs(100, 2, ['failure']))).toEqual([expect.objectContaining({ taskId: UUID })])
+    // Read by another task than the one it belongs to, or a day ago: its owner still hears of it.
+    noteRunRead(runUrl('607'), SHORT)
+    expect(await pass('607', own('607'), failed)).toEqual([expect.objectContaining({ taskId: UUID })])
+    noteRunRead(runUrl('608'), UUID, Date.now() - 25 * 3600_000)
+    expect(await pass('608', own('608'), failed)).toEqual([expect.objectContaining({ taskId: UUID })])
+  })
+
+  // The Push gate mails of 2026-12-26: "The job was not acquired by Runner of type hosted".
+  it('leaves a run whose job never got a machine in the mailbox without asking why, and hands on its rerun that fails', async () => {
+    const waited = { ...jobs(900, 1, ['cancelled']).jobs[0]!, steps: [] }
+    expect(await pass('610', own('610'), { total_count: 1, jobs: [waited] })).toEqual([expect.objectContaining({ notRouted: true, keepInMail: true })])
+    clearRunOwnerPass()
+    // The same run id, so its notice reads the jobs anew.
+    expect(await pass('610', own('610'), { total_count: 2, jobs: [waited, ...jobs(200, 2, ['failure']).jobs] })).toEqual([expect.objectContaining({ taskId: UUID })])
+  })
+
+  it('takes only a GitHub run address as a run that was read', () => {
+    expect(runUrlOf(` ${runUrl('9')} `)).toBe(runUrl('9'))
+    for (const bad of [undefined, 9, '', 'https://example.invalid/a/b/actions/runs/9', `${runUrl('9')}/job/1`, `https://github.com/${REPO}/pull/9`]) expect(runUrlOf(bad)).toBeNull()
   })
 })

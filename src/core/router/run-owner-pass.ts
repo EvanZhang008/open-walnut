@@ -2,12 +2,14 @@
  * The wake's first step (wake.ts): each pending item that names its own owner goes to that task
  * before the router is woken, decided by its area's router (the ledger row says it was the run's
  * own title or tag). Today one kind names its owner: a GitHub Actions run notice
- * (github-run-owner.ts). Anything it cannot settle in time stays pending for the router.
+ * (github-run-owner.ts). A run notice nobody has to see (every job that did not pass was only
+ * cancelled, or its task waited for the run and read its result) is left in the mailbox here, so it
+ * starts no turn, the router's own included. Anything it cannot settle in time stays pending for the router.
  */
 import type { RouterItem, RouterSource } from './types.js';
 import { routerKey } from './store.js';
 import {
-  githubRunNotice, githubRunOwner, githubRunRoute, rememberRunFacts,
+  githubRunNotice, githubRunOwner, githubRunRoute, rememberRunFacts, whyRunNeedsNobody,
   type GithubRunOwnerDeps, type OwnerTask,
 } from './github-run-owner.js';
 import type { RouteItemInput, RouteItemResult } from './service.js';
@@ -71,7 +73,7 @@ function bodyText(content: RouterItemContent | undefined): string {
   return content.body.text ?? content.body.html ?? '';
 }
 
-/** Routes the items among `sources` that name their owner; returns how many it handed on. */
+/** Settles the items among `sources` that name their owner or need nobody; returns how many it settled. */
 export async function routeNamedOwners(areaId: string, routerTaskId: string, sources: readonly RouterSource[], deps: RunOwnerPassDeps = {}): Promise<number> {
   const now = deps.now ?? Date.now;
   const until = now() + RUN_OWNER_PASS_BUDGET_MS;
@@ -97,19 +99,28 @@ export async function routeNamedOwners(areaId: string, routerTaskId: string, sou
     if (!notice?.runId) { tried(key); continue; }
     const found = await githubRunOwner(notice, ownerDeps).catch(() => ({ owner: undefined, facts: undefined }));
     if (found.facts) rememberRunFacts(source, found.facts);
-    // A run in which nothing failed is no work for the task that started it: the router reads why, and leaves it.
-    if (!found.owner || found.facts?.neverRan) {
+    const route = deps.route ?? (await import('./service.js')).routeItem;
+    const nobody = await whyRunNeedsNobody(notice, found, ownerDeps).catch(() => undefined);
+    if (nobody) {
+      try {
+        const result = await route({ source, reason: nobody, byTaskId: routerTaskId, notRouted: true, keepInMail: true });
+        if (result.fresh) routed += 1;
+        log.task.info('router: a GitHub run notice needs nobody; left in the mailbox', { areaId, message: source.message, runId: notice.runId, reason: nobody.slice(0, 200) });
+      } catch { /* refused: the router decides it as before */ }
+      remember(key);
+      continue;
+    }
+    if (!found.owner) {
       // Said once per item, so a run notice the router decided alone can be told apart from one GitHub never answered.
-      log.task.info('router: a GitHub run notice is handed to no task here; its router decides it', {
+      log.task.info('router: a GitHub run notice names no owner here; its router decides it', {
         areaId, message: source.message, runId: notice.runId, answered: !!found.facts,
-        ...(found.facts ? { event: found.facts.event, workflow: found.facts.workflow, title: found.facts.title.slice(0, 120), neverRan: found.facts.neverRan } : {}),
+        ...(found.facts ? { event: found.facts.event, workflow: found.facts.workflow, title: found.facts.title.slice(0, 120) } : {}),
       });
       // GitHub did not answer: asked again next wake (its miss is cached for 10 minutes).
       if (found.facts) remember(key);
       continue;
     }
     const { reason, text } = githubRunRoute(notice, found.owner, found.facts);
-    const route = deps.route ?? (await import('./service.js')).routeItem;
     try {
       const result = await route({ source, taskId: found.owner.taskId, reason, text, byTaskId: routerTaskId });
       remember(key);

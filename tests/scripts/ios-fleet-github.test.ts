@@ -186,7 +186,7 @@ describe('github-run.sh', () => {
     const none = ghRun([SHA, 'build'], fakeGh({ result: null, views: [{ status: 'completed', conclusion: 'failure' }] }))
     expect(none.status).toBe(1)
     expect(none.stderr).toContain('the run left no result line of its own; read as failure')
-    expect(none.result).toMatchObject({ exit: 1, state: 'failed', url: 'https://github.com/o/r/actions/runs/7' })
+    expect(none.result).toMatchObject({ exit: 1, state: 'failed', url: 'https://github.com/o/r/actions/runs/7', ended: true })
   })
 
   it('fails with the address and the way to fetch it when the run left no artifact or outlasts its time', () => {
@@ -197,6 +197,8 @@ describe('github-run.sh', () => {
     for (const f of fs.readdirSync(dir)) if (f.startsWith('turn-') || f === 'gh-calls.jsonl' || f === 'dispatched-names') fs.rmSync(path.join(dir, f))
     const long = ghRun([SHA, 'unit'], fakeGh({ views: [{ status: 'in_progress', step: 'Run' }] }), { IOS_FLEET_GH_MAX_SECS: '0' })
     expect(long.status).toBe(1)
+    // Not over yet: its caller has not heard how it went, so the run's mail must still reach it.
+    expect(long.result).toMatchObject({ ended: false })
     expect(long.stderr).toContain('it goes on at https://github.com/o/r/actions/runs/7')
     expect(long.stderr).toContain('gh run download 7 -R o/r -n ios-fleet-out')
     // Still running: never cancelled for being slow.

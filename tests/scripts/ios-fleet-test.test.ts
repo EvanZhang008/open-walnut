@@ -1375,6 +1375,8 @@ describe('a GitHub macOS runner', () => {
     expect(give).toBeGreaterThan(-1)
     expect(give).toBeLessThan(ops.indexOf(last))
     expect(r.stderr).toContain('ran on a GitHub macOS runner: https://github.com/o/r/actions/runs/7')
+    // This result does not say the run ended (it outlasted its caller): Walnut hears of no read.
+    expect(r.calls.some((c) => c.op === 'api')).toBe(false)
     const fetch = r.calls.find((c) => c.op === 'host_copy' && c.args.from_host === 'gh-box')!
     expect(fs.readFileSync(path.join(path.dirname(String(fetch.args.to)), 'out/run.mp4'), 'utf8')).toBe('mp4')
     expect(fs.existsSync(clock())).toBe(false)
@@ -1563,7 +1565,7 @@ describe('a GitHub macOS runner', () => {
     const fleet = path.join(repo, 'ios-native/tests/fleet')
     fs.mkdirSync(fleet, { recursive: true })
     // Both halves stand in for the real ones: they leave a result and an out.tgz in the run's folder.
-    for (const [name, url] of [['github-run.sh', ', "where": "github", "url": "https://github.com/o/r/actions/runs/11"'], ['remote-run.sh', '']]) {
+    for (const [name, url] of [['github-run.sh', ', "where": "github", "url": "https://github.com/o/r/actions/runs/11", "ended": true'], ['remote-run.sh', '']]) {
       fs.writeFileSync(path.join(fleet, name), `#!/bin/bash
 D=$1; shift
 printf '%s\\n' "$*" > "$HOME/${name}.args"
@@ -1583,6 +1585,9 @@ echo 'FLEET_RESULT {"exit": 0, "state": "passed", "out": "'"$D"'/out.tgz", "byte
     expect(fs.readFileSync(path.join(dir, 'github-run.sh.args'), 'utf8')).toBe(`${gh.sha} ui --video -- -only-testing:WalnutUITests/BoardRingTapUITests\n`)
     expect(r.stderr).toContain('running on this computer as here-')
     expect(r.stderr).toContain('ran on a GitHub macOS runner: https://github.com/o/r/actions/runs/11')
+    // The result is in this task's hands: Walnut is told, so the run's own mail does not wake it again.
+    const told = (ran: ReturnType<typeof run>) => ran.calls.filter((c) => c.op === 'api').map((c) => c.args)
+    expect(told(r)).toEqual([{ method: 'POST', path: '/api/v1/router/run-read', body: { url: 'https://github.com/o/r/actions/runs/11' } }])
     const results = (r.stderr.match(/results: (\S+) \(video: /) || [])[1]
     expect(fs.readFileSync(path.join(results, 'out/run.mp4'), 'utf8')).toBe('mp4\n')
     // The run's folder there (here) is gone once its results are in.
@@ -1592,6 +1597,7 @@ echo 'FLEET_RESULT {"exit": 0, "state": "passed", "out": "'"$D"'/out.tgz", "byte
     fs.rmSync(path.join(dir, 'calls.jsonl'), { force: true })
     const mac = run(['unit', '--', '-only-testing:WalnutTests/BoardTests'], fakeWalnut([{ host: '__local__', loadPerCpu: 0.2 }], outTgz(), { execSameHost: true }), SCRIPT, { IOS_FLEET_GITHUB_URL: gh.url })
     expect(mac.status, mac.stderr).toBe(0)
+    expect(told(mac)).toEqual([])
     expect(fs.readFileSync(path.join(dir, 'remote-run.sh.args'), 'utf8')).toMatch(/^unit --min-idle 25 --max-load 2 -- -only-testing:WalnutTests\/BoardTests\n$/)
     const macResults = (mac.stderr.match(/results: (\S+)/) || [])[1]
     expect(fs.readFileSync(path.join(macResults, 'out/run.mp4'), 'utf8')).toBe('mp4\n')

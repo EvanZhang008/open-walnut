@@ -10,10 +10,9 @@
  * task. All three were runs one task dispatched by hand to test its own change, and their titles
  * named it; "main" in the subject is only the branch the workflow ran on.
  *
- * A run in which nothing failed is handed to nobody here: its open jobs only never got a machine (the
- * run was cancelled while they waited, or GitHub gave up looking for one), and GitHub still mails "Run
- * failed". The router decides it with that said (2026-12-26: four "Run failed: Push gate" mails in one
- * day, each for one build that got no machine, each woke a task that found nothing to do).
+ * Two kinds of run notice wake nobody and stay in the mailbox (whyRunNeedsNobody). Why (2026-12-26):
+ * one night, "Run failed" mails started 17 turns in 4 tasks. GitHub calls a run failed when a job of
+ * it was only cancelled, and a task that waited for its own run had read the result already.
  */
 import type { ExecFn } from '../pull-requests/providers.js';
 import { awakeTimeoutSignal } from '../../lib/awake-deadline.js';
@@ -47,8 +46,6 @@ export interface GithubRunFacts {
   sha: string;
   /** Who started it (a person, or a bot such as the repository's own CI dispatcher). */
   actor: string;
-  /** Only on an ended run in which no job failed: its jobs that never got a machine. */
-  neverRan?: string;
 }
 
 export interface GithubRunOwner {
@@ -142,21 +139,6 @@ async function askGithub(path: string, deps: GithubRunReadDeps): Promise<unknown
   } catch { return null; }
 }
 
-const ENDED_WELL: ReadonlySet<unknown> = new Set(['success', 'skipped', 'neutral']);
-
-/**
- * The jobs that never got a machine, when they are all that kept an ended run from success; '' when a
- * job failed, or was cancelled once it ran (one over its time limit ends as cancelled too), or when
- * GitHub did not list every job.
- */
-export function jobsNeverRan(raw: unknown): string {
-  const { jobs, total_count: total } = (raw ?? {}) as { jobs?: Array<Record<string, unknown>>; total_count?: unknown };
-  if (!Array.isArray(jobs) || total !== jobs.length) return '';
-  const open = jobs.filter((job) => !ENDED_WELL.has(job.conclusion));
-  const never = open.every((job) => job.conclusion === 'cancelled' && !job.runner_id && Array.isArray(job.steps) && !job.steps.length);
-  return never ? open.map((job) => String(job.name ?? 'a job')).join(', ').slice(0, 500) : '';
-}
-
 /** The workflow's own name (the one a run notice's subject carries), kept a day; null when GitHub did not say. */
 async function workflowName(repo: string, workflowId: unknown, deps: GithubRunReadDeps, now: number): Promise<string | null> {
   if (typeof workflowId !== 'number' && !(typeof workflowId === 'string' && /^\d{1,20}$/.test(workflowId))) return null;
@@ -184,22 +166,110 @@ export async function readGithubRun(repo: string, runId: string, deps: GithubRun
   // No gh (it answers missing) or signed out: the public API.
   const raw = await askGithub(`repos/${repo}/actions/runs/${runId}`, deps);
   let facts = factsOf(raw, repo, runId);
-  if (facts) {
-    const run = raw as { workflow_id?: unknown; status?: unknown; conclusion?: unknown };
-    facts = { ...facts, workflow: await workflowName(repo, run.workflow_id, deps, now) ?? '' };
-    if (run.status === 'completed' && (run.conclusion === 'failure' || run.conclusion === 'cancelled')) {
-      // Every attempt's jobs: one that failed before a rerun found no machine is a failure still.
-      const neverRan = jobsNeverRan(await askGithub(`repos/${repo}/actions/runs/${runId}/jobs?filter=all&per_page=100`, deps));
-      // Not kept: a rerun has the same run id and may fail for real, and its own notice must read that.
-      if (neverRan) { runCache.delete(key); return { ...facts, neverRan }; }
-    }
-  }
+  if (facts) facts = { ...facts, workflow: await workflowName(repo, (raw as { workflow_id?: unknown }).workflow_id, deps, now) ?? '' };
   runCache.set(key, { facts, at: now });
   while (runCache.size > CACHE_MAX) runCache.delete(runCache.keys().next().value!);
   return facts;
 }
 
+/** A job of the run, by GitHub's own words; `conclusion` is '' while it goes on. */
+export interface GithubRunJob { id: number; name: string; conclusion: string; attempt: number; ran: boolean }
+
+const JOBS_PAGE = 100;
+/** Conclusions that are no failure of the job: it passed, or was not asked to run. */
+const JOB_PASSED: ReadonlySet<string> = new Set(['success', 'skipped', 'neutral']);
+/** Cancelled jobs whose reason is read; a run with more goes on to its reader. */
+const CANCELLED_READ_MAX = 10;
+/** What GitHub writes on a job it stopped at its time limit, which it also calls cancelled. */
+const TIME_LIMIT_RE = /exceeded the maximum execution time/i;
+
+/**
+ * The run's jobs, every attempt's: a rerun has the same run id and address, and a job that failed
+ * before a rerun was cancelled is a failure still. Null when GitHub did not answer, or answered less
+ * than every job. Never cached, for a rerun changes the answer.
+ */
+export async function readRunJobs(repo: string, runId: string, deps: GithubRunReadDeps = {}): Promise<GithubRunJob[] | null> {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^\d{1,20}$/.test(runId)) return null;
+  const raw = await askGithub(`repos/${repo}/actions/runs/${runId}/jobs?filter=all&per_page=${JOBS_PAGE}`, deps) as { total_count?: unknown; jobs?: unknown } | null;
+  if (!raw || !Array.isArray(raw.jobs) || !raw.jobs.length || raw.total_count !== raw.jobs.length) return null;
+  const jobs = raw.jobs as Array<{ id?: unknown; name?: unknown; conclusion?: unknown; run_attempt?: unknown; steps?: unknown } | null>;
+  if (jobs.some((job) => !job || typeof job.id !== 'number' || typeof job.run_attempt !== 'number')) return null;
+  return jobs.map((job) => ({
+    id: job!.id as number,
+    name: typeof job!.name === 'string' ? job!.name.slice(0, 120) : '',
+    conclusion: typeof job!.conclusion === 'string' ? job!.conclusion : '',
+    attempt: job!.run_attempt as number,
+    // One that never got a machine has an empty list of steps.
+    ran: !Array.isArray(job!.steps) || job!.steps.length > 0,
+  }));
+}
+
+/** Whether these jobs were only cancelled: none that ran was stopped at its time limit, as a test that hangs is. */
+async function onlyCancelled(repo: string, jobs: GithubRunJob[], deps: GithubRunReadDeps): Promise<boolean> {
+  if (!jobs.length || jobs.some((job) => job.conclusion !== 'cancelled')) return false;
+  const ran = jobs.filter((job) => job.ran);
+  if (ran.length > CANCELLED_READ_MAX) return false;
+  const notes = await Promise.all(ran.map((job) => askGithub(`repos/${repo}/check-runs/${job.id}/annotations`, deps)));
+  return notes.every((list) => Array.isArray(list)
+    && !list.some((note: { message?: unknown } | null) => typeof note?.message === 'string' && TIME_LIMIT_RE.test(note.message)));
+}
+
+// ── Runs whose end a task read itself ──
+
+/**
+ * By run URL, the task that waited for the run and read its result (scripts/ios-fleet-test.sh says so
+ * once the result is in its hands). In memory: a restart between a run's end and its mail, minutes
+ * apart, only lets that one mail through.
+ */
+const readRuns = new Map<string, { taskId: string; at: number }>();
+const runKey = (runUrl: string) => runUrl.trim().toLowerCase();
+
+/** The run a run URL names, or null for any other text. */
+export function runUrlOf(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const m = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d{1,20}$/i.exec(value.trim());
+  return m ? m[0] : null;
+}
+
+export function noteRunRead(runUrl: string, taskId: string, now = Date.now()): void {
+  readRuns.delete(runKey(runUrl));
+  readRuns.set(runKey(runUrl), { taskId, at: now });
+  while (readRuns.size > CACHE_MAX) readRuns.delete(readRuns.keys().next().value!);
+}
+
+/** The task that read this run's end within the last day. */
+export function runReadBy(runUrl: string, now = Date.now()): string | undefined {
+  const row = readRuns.get(runKey(runUrl));
+  return row && now - row.at < FACTS_TTL_MS ? row.taskId : undefined;
+}
+
+/**
+ * Why a run notice needs nobody, as its ledger reason; undefined when somebody has to see it.
+ * - Its owner waited for the run and has read how it ended.
+ * - Every job that did not pass was only cancelled (by someone, or because GitHub had no runner for
+ *   it) and no job was skipped: nothing failed, and nothing that was to follow was left out. A release
+ *   whose build is cancelled skips its publish job, so somebody has to start it again and the mail
+ *   goes on; so does one with a failure or a time limit among its jobs.
+ * A run GitHub does not answer for, or describes as another than the mail does, is never one of these,
+ * and a run that was run again is never the read one: a failure nobody saw must not stay in the mailbox.
+ */
+export async function whyRunNeedsNobody(notice: GithubRunNotice, found: { owner?: GithubRunOwner; facts?: GithubRunFacts }, deps: GithubRunReadDeps = {}): Promise<string | undefined> {
+  if (!notice.runId || !notice.runUrl || !found.facts) return undefined;
+  const run = `GitHub run ${notice.runId} of "${notice.workflow.slice(0, 80)}"`;
+  const jobs = await readRunJobs(notice.repo, notice.runId, deps);
+  if (!jobs) return undefined;
+  const now = (deps.now ?? Date.now)();
+  if (found.owner && runReadBy(notice.runUrl, now) === found.owner.taskId && jobs.every((job) => job.attempt === 1)) {
+    return `${run}: task ${found.owner.taskId} started it, waited for it and has read its result, so this mail tells it nothing. Left in Mail.`;
+  }
+  const unpassed = jobs.filter((job) => !JOB_PASSED.has(job.conclusion));
+  if (jobs.some((job) => job.conclusion === 'skipped') || !await onlyCancelled(notice.repo, unpassed, deps)) return undefined;
+  const names = unpassed.slice(0, 3).map((job) => job.name).join(', ').slice(0, 200);
+  return `${run}: nothing failed, the only jobs that did not pass were cancelled (${names}${unpassed.length > 3 ? ` and ${unpassed.length - 3} more` : ''}). Left in Mail.`;
+}
+
 export function clearGithubRunCache(): void {
+  readRuns.clear();
   runCache.clear();
   workflowCache.clear();
   noticeFacts.clear();
@@ -286,24 +356,9 @@ export function rememberRunFacts(source: RouterSource, facts: GithubRunFacts): v
 export function runFactsForContext(item: Pick<RouterItem, 'source'>): Record<string, string> | undefined {
   const facts = noticeFacts.get(routerKey(item.source));
   if (!facts) return undefined;
-  // Its rule stands in runRule, and it may well name a task: the note below would be false.
-  if (facts.neverRan) return { ...facts };
   // Facts only, no verdict: a repository's own CI may be dispatched by a bot (workflow_dispatch) and still be the branch's red.
   return {
     ...facts,
     note: 'What GitHub says about this run. Walnut found no single task it names (no ci-run tag, no task id in the title of a run started by hand); the subject\'s branch is where the workflow ran.',
   };
-}
-
-/**
- * What the router does with a run in which nothing failed. Walnut's own fixed words, so router_context
- * carries them outside the outside-data envelope (context-frame.ts); the job names stay inside, in githubRun.
- */
-export const NEVER_RAN_RULE = 'No job of this GitHub run failed: the jobs in githubRun.neverRan never got a machine (the run was cancelled while they waited, or GitHub gave up looking for one). '
-  + 'Nothing was tested there, so there is nothing to fix; a task woken for it only reads that and stops, and a task that started the run itself watches it already. '
-  + 'So, before any search and whatever task its title names, this is an automated notice with nothing in it: not_routed. '
-  + 'Only when somebody waits for what those jobs make, such as a release or a deploy, hand it to the task that has to start them again, and say so.';
-
-export function runRuleForContext(item: Pick<RouterItem, 'source'>): string | undefined {
-  return noticeFacts.get(routerKey(item.source))?.neverRan ? NEVER_RAN_RULE : undefined;
 }

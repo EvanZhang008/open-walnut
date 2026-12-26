@@ -141,6 +141,23 @@ describe('the router node summary', () => {
     expect((await post({ area_id: 'orchard', since, dry_run: true }, { 'x-walnut-caller-sid': 'session-of-another-task' })).status).toBe(403);
   });
 
+  it('a task says it read its own GitHub run; a person, an unknown session and any other address are refused', async () => {
+    const { clearGithubRunCache, runReadBy } = await import('../../src/core/router/github-run-owner.js');
+    clearGithubRunCache();
+    const url = 'https://github.com/acme-labs/marina-app/actions/runs/701';
+    const sid = '7b0c9a1e-0000-4000-8000-00000000c222';
+    const waiter = await addTask({ title: 'Test the dock app' });
+    await createSessionRecord(sid, waiter.task.id, '', WALNUT_HOME, { title: 'dock app', initialProcessStatus: 'idle' });
+    const post = (body: unknown, headers: Record<string, string> = {}) => fetch(`${base}/api/v1/router/run-read`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+    expect((await post({ url })).status).toBe(400);
+    expect((await post({ url }, { 'x-walnut-caller-sid': 'no-such-session' })).status).toBe(400);
+    expect((await post({ url: 'https://example.invalid/1' }, { 'x-walnut-caller-sid': sid })).status).toBe(400);
+    expect(runReadBy(url)).toBeUndefined();
+    const ok = await post({ url }, { 'x-walnut-caller-sid': sid });
+    expect(ok.status, await ok.clone().text()).toBe(200);
+    expect(runReadBy(url)).toBe(waiter.task.id);
+  });
+
   it('carries the last missed-message check as counts only, and none before the first', async () => {
     const id = await createRouter('checked');
     expect((await (await summary(id)).json()).reconcile).toBeUndefined();

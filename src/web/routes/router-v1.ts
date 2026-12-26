@@ -328,6 +328,24 @@ routerV1Router.get('/router/context', async (req: Request, res: Response, next: 
   } catch (error) { failure(res, next, error); }
 });
 
+// POST /api/v1/router/run-read { url } → { noted }: the calling task waited for this GitHub run and has
+// its result, so the run's own mail wakes it no more (github-run-owner.ts). Said by scripts/ios-fleet-test.sh.
+routerV1Router.post('/router/run-read', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    primary(true);
+    const { noteRunRead, runUrlOf } = await import('../../core/router/github-run-owner.js');
+    const url = runUrlOf((req.body as Record<string, unknown> | undefined)?.url);
+    if (!url) throw new RouterError('bad_request', 'Give url: a GitHub Actions run, https://github.com/<owner>/<name>/actions/runs/<id>.');
+    const sid = callerSid(req);
+    const { resolveCaller } = await import('../../core/sessions/session-send-core.js');
+    const caller = sid ? await resolveCaller(sid) : undefined;
+    const taskId = caller?.kind === 'session' ? caller.record.taskId : undefined;
+    if (!taskId) throw new RouterError('task_required', 'Only a task says it read its run: call this from its session.');
+    noteRunRead(url, taskId);
+    res.json({ noted: true });
+  } catch (error) { failure(res, next, error); }
+});
+
 /** What to do about a hand-off with no outcome yet: nothing (redeliver.ts has it). */
 const owedNext = (route: Pick<RouterRoute, 'status'>) => (ROUTE_STATUS_SETTLED[route.status] ? {} : { next: OWED_NEXT });
 

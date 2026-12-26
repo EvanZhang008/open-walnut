@@ -335,7 +335,7 @@ async function wake(gate: Extract<RouterWakeGate, { ready: true }>, target: stri
     waiting = await pendingSources(gate.file, gate.area, deps);
     if (waiting.length > 0) named = await deps.routeNamedOwners(gate.area.id, gate.task.id, waiting).catch(() => 0);
   }
-  const handed = named > 0 ? ` Handed ${named} item${named === 1 ? ' to the task it names' : 's to the tasks they name'}.` : '';
+  const handed = named > 0 ? ` Settled ${named} item${named === 1 ? '' : 's'} before the router: handed to the task it names, or left in the mailbox.` : '';
   const open = records.filter((record) => !record.archived);
   if (open.some((record) => record.process_status === 'running')) return { status: 'ok', summary: `The router is already processing.${handed}` };
   // Nothing handed on: the list just read still holds.

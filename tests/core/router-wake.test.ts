@@ -342,12 +342,12 @@ describe('router executor', () => {
     const result = await createRouterWakeExecutor(fake).run(await wakeJob(), ref, '')
     expect(calls).toEqual([{ areaId: 'personal', routerTaskId: ROUTER, count: 3 }])
     expect(JSON.parse(fake.sent[0]!.message).items).toEqual([mail('INBOX:1:0'), mail('INBOX:1:2')])
-    expect(result.summary).toBe('Sent 2 pending items to it. Handed 1 item to the task it names.')
+    expect(result.summary).toBe('Sent 2 pending items to it. Settled 1 item before the router: handed to the task it names, or left in the mailbox.')
 
     handed.clear(); calls.length = 0
     const running = withPass(deps({ sessions: [routerSession('running')] }))
     expect((await createRouterWakeExecutor(running).run(await wakeJob(), ref, '')).summary)
-      .toBe('The router is already processing. Handed 1 item to the task it names.')
+      .toBe('The router is already processing. Settled 1 item before the router: handed to the task it names, or left in the mailbox.')
     expect(calls).toHaveLength(1)
     expect(running.sent).toEqual([])
   })

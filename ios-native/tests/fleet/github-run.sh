@@ -197,14 +197,15 @@ NAME=$(printf '%s' "$RUN_DIR" | sed -nE 's|.*/tasks/([^/]+)/ios-fleet/([^/]+)/?$
 NAME=$(printf '%s' "$NAME" | tr -c 'A-Za-z0-9._-' '-' | cut -c1-100)
 OUT="$RUN_DIR/out"
 T0=$(date +%s); STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-URL=""
+URL=""; ENDED=0
 
 say() { echo "github-run: $*" >&2; }
-# The result line the caller reads, as remote-run.sh writes it, with the run's address on GitHub.
+# The result line the caller reads, as remote-run.sh writes it, with the run's address on GitHub, and
+# `ended` once GitHub said the run was over: a caller that stopped waiting before has not heard how it went.
 result() { # $1 = exit status, $2 = state word, $3 = the runner's own FLEET_RESULT JSON (or empty)
-  python3 - "$1" "$2" "${3:-}" "$RUN_DIR/out.tgz" "$URL" "$STARTED_AT" "$(( $(date +%s) - T0 ))" "$RUNNER" <<'PY'
+  python3 - "$1" "$2" "${3:-}" "$RUN_DIR/out.tgz" "$URL" "$STARTED_AT" "$(( $(date +%s) - T0 ))" "$RUNNER" "$ENDED" <<'PY'
 import json, os, sys, time
-status, state, inner, out, url, started, secs, runner = sys.argv[1:9]
+status, state, inner, out, url, started, secs, runner, ended = sys.argv[1:10]
 r = {}
 try:
     r = json.loads(inner) if inner else {}
@@ -214,7 +215,7 @@ keep = {k: r[k] for k in ("xcode", "runtime", "passed", "failed", "skipped", "xc
 line = {"exit": int(status), "state": state, "out": out, "bytes": os.path.getsize(out) if os.path.exists(out) else 0,
         "udid": r.get("udid", ""), "xcode": keep.pop("xcode", ""), "runtime": keep.pop("runtime", ""),
         "startedAt": started, "endedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "secs": int(secs),
-        "place": "", "where": "github", "url": url, "runner": runner}
+        "place": "", "where": "github", "url": url, "runner": runner, "ended": ended == "1"}
 line.update(keep)
 print("FLEET_RESULT " + json.dumps(line, separators=(",", ":")))
 PY
@@ -525,7 +526,7 @@ while :; do
   fi
   nap "$POLL"
 done
-RUN_ID=${IDS[$W]}; RUNNER=${RUNNERS[$W]}; CONCLUSION=$CO
+RUN_ID=${IDS[$W]}; RUNNER=${RUNNERS[$W]}; CONCLUSION=$CO; ENDED=1
 URL="https://github.com/$REPO/actions/runs/$RUN_ID"
 
 # The results: the workflow's one artifact, screened before it was uploaded (ios-fleet.yml).

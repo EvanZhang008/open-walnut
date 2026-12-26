@@ -72,7 +72,7 @@ export const ROUTER_FIELD_SHAPES: Readonly<Record<string, (value: unknown) => bo
 
 /** The answer's own top-level fields that are Walnut's; the item, the route and the lists are split field by field. */
 export const ROUTER_CONTEXT_WALNUT_FIELDS = [
-  'router', 'instructions', 'runRule', 'trust', 'bodyAvailable', 'bodyTruncated', 'bodyUnavailableReason',
+  'router', 'instructions', 'trust', 'bodyAvailable', 'bodyTruncated', 'bodyUnavailableReason',
   'attachmentsTruncated', 'attachmentsAvailable',
 ] as const;
 
@@ -137,10 +137,10 @@ export function frameRouterContext(result: unknown): unknown {
   const named = isRouterSource(source);
   const attrs: Record<string, string> = named ? { account: String(source.account), message: String(source.message) } : {};
   // Walnut's fields first, then the envelope, then the router's instructions last, where it reads them.
-  const { instructions, runRule, trust, ...head } = shown;
+  const { instructions, trust, ...head } = shown;
   return frameOutsideData({ source: named ? String(source.kind) : 'router item', attrs }, data, ROUTER_FRAME_NOTE, {
     before: head,
-    after: { ...(instructions !== undefined ? { instructions } : {}), ...(runRule !== undefined ? { runRule } : {}), ...(trust !== undefined ? { trust } : {}) },
+    after: { ...(instructions !== undefined ? { instructions } : {}), ...(trust !== undefined ? { trust } : {}) },
   });
 }
 

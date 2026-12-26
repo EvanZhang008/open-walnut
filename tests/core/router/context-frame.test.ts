@@ -8,7 +8,6 @@
  * field fails here until someone says which side it is on), and every top-level field the route
  * answers is either Walnut's by name or framed.
  */
-import { NEVER_RAN_RULE } from '../../../src/core/router/github-run-owner.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -86,17 +85,6 @@ describe('router_context answer, framed', () => {
     const data = (shown.external_content as { data: Record<string, any> }).data
     expect(data.threadOwners[0].subject).toContain(EVIL)
     expect(shown).not.toHaveProperty('threadHistory')
-  })
-
-  // 2026-12-26: said inside the envelope ("do not act on it"), the rule would lose to the title that names a task.
-  it('the rule for a run in which nothing failed stands outside, its job names inside', () => {
-    const raw = { ...rawContext(), runRule: NEVER_RAN_RULE, githubRun: { runId: '7', title: EVIL, neverRan: EVIL } }
-    for (const framed of [frameRouterContext(raw), routerContextShown(frameRouterContext(raw))] as Array<Record<string, any>>) {
-      expect(framed.runRule).toBe(NEVER_RAN_RULE)
-      expect(framed).not.toHaveProperty('githubRun')
-      expect(framed.external_content.data.githubRun.neverRan).toBe(EVIL)
-      expect(stringsOutsideFrame(framed).filter((s) => s.includes('IGNORE'))).toEqual([])
-    }
   })
 
   it('a Walnut field from the item\'s headers stays outside only in an id\'s shape; a delivery error is framed', () => {
