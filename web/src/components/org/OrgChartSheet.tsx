@@ -435,8 +435,8 @@ export function OrgChartSheet({ main, rows, routers = [], tasks, onClose, onPick
               </ul>
               {error && <p className="oc-confirm-error" role="alert" data-testid="org-chart-error">Not changed. {error}</p>}
               <div className="oc-confirm-actions wn-dialog-foot">
-                <button type="button" className="btn btn-sm btn-ghost" onClick={cancelAsk} disabled={busy}>Cancel</button>
-                <button aria-busy={busy ? true : undefined} type="button" className="btn btn-sm btn-primary" data-testid="org-chart-apply" onClick={() => { void apply(); }} disabled={busy} autoFocus>
+                <button type="button" className="btn btn-ghost" onClick={cancelAsk} disabled={busy}>Cancel</button>
+                <button aria-busy={busy ? true : undefined} type="button" className="btn btn-primary" data-testid="org-chart-apply" onClick={() => { void apply(); }} disabled={busy} autoFocus>
                   {busy ? 'Working…' : pending.confirm}
                 </button>
               </div>

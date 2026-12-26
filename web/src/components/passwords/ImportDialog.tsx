@@ -75,7 +75,7 @@ export function ImportDialog({ onClose, onImported }: { onClose: () => void; onI
           <div className="pw-modal-body">
             <p className="pw-import-done">Imported {added} item{added === 1 ? '' : 's'}.</p>
             <p className="pw-hint">Delete the exported file now: it holds every password in plain text.</p>
-            <div className="pw-modal-actions wn-dialog-foot"><button type="button" className="btn btn-sm btn-primary" onClick={onClose}>Done</button></div>
+            <div className="pw-modal-actions wn-dialog-foot"><button type="button" className="btn btn-primary" onClick={onClose}>Done</button></div>
           </div>
         ) : (
           <div className="pw-modal-body">
@@ -112,8 +112,8 @@ export function ImportDialog({ onClose, onImported }: { onClose: () => void; onI
               </div>
             )}
             <div className="pw-modal-actions wn-dialog-foot">
-              <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>Cancel</button>
-              <button type="button" className="btn btn-sm btn-primary" disabled={!report || report.toAdd === 0 || busy} onClick={() => void go()}>
+              <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
+              <button type="button" className="btn btn-primary" disabled={!report || report.toAdd === 0 || busy} onClick={() => void go()}>
                 Import {report?.toAdd ? `${report.toAdd} item${report.toAdd === 1 ? '' : 's'}` : ''}
               </button>
             </div>
