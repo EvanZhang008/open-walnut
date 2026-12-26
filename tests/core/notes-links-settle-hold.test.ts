@@ -12,15 +12,15 @@ import fs from 'node:fs/promises'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-notes-links-settle'))
-/** How many asks for a lock time out before one is given (each stands for a wait of 10 s). */
-const lock = vi.hoisted(() => ({ refuse: 0, refused: 0 }))
+/** How many asks for a lock time out before one is given (each stands for a wait of 10 s), and how often a lock was given. */
+const lock = vi.hoisted(() => ({ refuse: 0, refused: 0, given: 0 }))
 vi.mock('../../src/utils/file-lock.js', async (orig) => {
   const real = await orig<typeof import('../../src/utils/file-lock.js')>()
   return {
     ...real,
-    withFileLock: (async (...args: Parameters<typeof real.withFileLock>) => {
-      if (lock.refuse > 0) { lock.refuse -= 1; lock.refused += 1; throw new real.FileLockTimeoutError(args[0], 10_000) }
-      return real.withFileLock(...args)
+    withFileLock: (async (file: string, fn: () => Promise<unknown>, opts?: { timeoutMs?: number }) => {
+      if (lock.refuse > 0) { lock.refuse -= 1; lock.refused += 1; throw new real.FileLockTimeoutError(file, 10_000) }
+      return real.withFileLock(file, () => { lock.given += 1; return fn() }, opts)
     }) as typeof real.withFileLock,
   }
 })
@@ -39,6 +39,12 @@ const LINKS = 3
  * slower core. The one long pass held it for the whole of its time, seconds on this vault.
  */
 const CPU_HOLD_MS = 60
+/**
+ * How many times the pass may take the lock again past a save that waits for it. One is what the free
+ * time between two turns gives; a pass that took it back at once kept a save out for turn after turn,
+ * until the save gave up. Counted in turns, for a busy machine makes a turn longer, not the queue.
+ */
+const TURNS_PAST_A_SAVE = 5
 
 const unresolveAll = () => ni.getNotesIndexDb()!.exec(`UPDATE links SET dst_id=NULL, status='unresolved', candidates=NULL`)
 const edges = () => ni.getNotesIndexDb()!.prepare('SELECT src_id, dst_name, dst_id, status, candidates FROM links ORDER BY src_id, dst_name').all()
@@ -71,23 +77,26 @@ describe('the links of a finished build', () => {
     expect(edges()).toHaveLength(NOTES * LINKS)
     let running = true
     let saves = 0
-    let longestWait = 0
+    let mostTurns = 0
     // What a save does: it takes the index's lock for a write of its own.
     const saver = (async () => {
       while (running) {
-        const asked = performance.now()
-        await withFileLock(ni.NOTES_INDEX_PATH, async () => { saves += 1 })
-        longestWait = Math.max(longestWait, performance.now() - asked)
+        const before = lock.given
+        await withFileLock(ni.NOTES_INDEX_PATH, async () => { saves += 1; mostTurns = Math.max(mostTurns, lock.given - before - 1) })
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
     })()
-    const { cpuHoldMs, longest } = await longestLoopHold(() => settleAllLinks())
+    const { cpuHoldMs, longest } = await longestLoopHold(async () => {
+      // One pass, and more on a fast machine: a save kept out for all of it was kept out for more turns than it may be.
+      const from = lock.given
+      do { await settleAllLinks() } while (lock.given - from - saves <= 2 * TURNS_PAST_A_SAVE)
+    })
     const savedMeanwhile = saves
     running = false
     await saver
     expect(cpuHoldMs, `the longest turn: ${JSON.stringify(longest)}`).toBeLessThan(CPU_HOLD_MS)
+    expect(mostTurns, 'turns of the pass that a save waiting for the lock was kept out for').toBeLessThanOrEqual(TURNS_PAST_A_SAVE)
     expect(savedMeanwhile, 'saves that got the lock while the links were resolved').toBeGreaterThan(1)
-    expect(longestWait, 'the longest a save waited for the lock (it gives up after 10 s)').toBeLessThan(5_000)
 
     const rows = edges() as Array<{ src_id: string; dst_name: string; dst_id: string | null; status: string; candidates: string | null }>
     const of = (src: string) => Object.fromEntries(rows.filter((r) => r.src_id === src).map((r) => [r.dst_name.split(/[ /]/)[0], [r.status, r.dst_id, r.candidates]]))

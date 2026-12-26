@@ -42,7 +42,6 @@ vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: (_, k) =
 vi.mock('../../web/src/hooks/useOverlayLayer', () => ({ useOverlayLayer: () => {} }))
 vi.mock('../../web/src/hooks/useModalOverlay', () => ({ useModalOverlay: () => {} }))
 vi.mock('../../web/src/hooks/useMoreBelow', () => ({ useMoreBelow: () => false }))
-vi.mock('../../web/src/components/mobile/usePhoneOverlay', () => ({ usePhoneOverlay: () => ({ close: () => {} }) }))
 vi.mock('../../web/node_modules/react-dom/index.js', async (orig) => ({ ...(await orig<object>()), createPortal: (el: unknown) => el }))
 vi.mock('../../web/src/components/common/MicButton', () => ({ MicButton: () => null }))
 
