@@ -69,10 +69,12 @@ let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let host: HTMLElement
 const BASE = { error: null, update: async () => true, split: async () => true, heard: () => {}, leave: () => () => {} }
 const onFollowUp = async (_id: string, text: string, images?: unknown[], box?: Went['box']) => { const w = { text, ...(images ? { images } : {}), box }; went.push(w); await answer(w); return true }
+/** The card has its close key. */
+let foldable = false
 function List({ t }: { t: Thread }) {
   const list = useAckStay({ ...BASE, threads: [t] } as unknown as State, 'node-orchard', { every: true })
   const drawn = list.state.threads![0]!
-  return h(MemoryRouter, null, h(InTimeContext.Provider, { value: inTime ? visit : null } as never, list.provide(h(ThreadItem, { t: drawn, all: [drawn], shared: new Set(), tasks: [OWNER], state: list.state, onFollowUp, name: 'Orchard', now, snoozed: false, owner: OWNER, foldable: false } as never)) as never) as never)
+  return h(MemoryRouter, null, h(InTimeContext.Provider, { value: inTime ? visit : null } as never, list.provide(h(ThreadItem, { t: drawn, all: [drawn], shared: new Set(), tasks: [OWNER], state: list.state, onFollowUp, name: 'Orchard', now, snoozed: false, owner: OWNER, foldable } as never)) as never) as never)
 }
 /** Each case has a thread of its own: what the list holds greyed is kept by thread. */
 let no = 0
@@ -257,6 +259,24 @@ describe.each(CARDS)('a sentence from the foot of %s stands at once where a relo
     await draw(row({ state: 'answered', updatedAt: iso(1), messages: [...MESSAGES, mine({ ...pics, answer: { text: 'It is by the shed.', at: iso(1) }, replies: [{ id: 'rp-0c0000000021', name: 'A1', at: iso(1), filedAt: iso(1), kind: 'answer', text: 'It is by the shed.', from: 'answer' }] })] }))
     stands('answered')
     expect(times('It is by the shed.', request(2))).toBe(1)
+  })
+  // 2026-12-26: the record of a send went with the field, and the page's own copy of his words stood beside the stored one for good.
+  it('folded before the server has filed it, then opened: once, answered too', async () => {
+    foldable = true
+    await draw(READ)
+    let take = () => {}
+    const was = answer
+    answer = (w) => new Promise((r) => { take = () => r(was(w)) })
+    try {
+      await say(SAID)
+      await click(host.querySelector('[data-testid="org-thread-close"]')!)
+      await act(async () => { take() })
+      await draw(row({ state: 'working', updatedAt: iso(1), messages: [...MESSAGES, mine()] }))
+      await click(host.querySelector('[data-testid="org-thread-show"]')!)
+      await draw(row({ state: 'answered', updatedAt: iso(2), messages: [...MESSAGES, mine({ answer: { text: 'It is by the shed.', at: iso(2) }, replies: [{ id: 'rp-0c0000000021', name: 'A1', at: iso(2), filedAt: iso(2), kind: 'answer', text: 'It is by the shed.', from: 'answer' }] })] }))
+      expect([times(SAID), times('It is by the shed.')]).toEqual([1, 1])
+      expect(host.querySelectorAll('[data-request][data-n="2"]')).toHaveLength(1)
+    } finally { answer = was; foldable = false }
   })
   it('with no message of his to reply to: a box of its own with no Request number, the same one once filed', async () => {
     const own = () => [...host.querySelectorAll('[data-request]:not([data-n])')].find((x) => x.textContent!.includes(SAID))!

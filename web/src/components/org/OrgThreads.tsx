@@ -117,6 +117,7 @@ import { inTime, threadsByTime, wordsAt } from './thread-time-model';
 import { ByTimeContext, InTimeContext } from './thread-by-time';
 import { useCardFieldSlot } from './card-field-slot';
 import { useFootSent } from './foot-sent';
+import { useSends } from './sent-in-place';
 import { boxesBesideSent } from './sent-in-place';
 import { KEYS_BELOW_CARD, KeysBelowPlace, useKeysBelow } from './keys-below';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
@@ -383,6 +384,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Its slot, where the open decision registers its words send (card-field-slot.ts): one per card, kept across kinds. With it what he sent from
   // the card now: from its foot it is a message of the thread at once (foot-sent.ts).
   const fieldSlot = useCardFieldSlot();
+  // Folded while the server still files it, the card draws no field: its record stays for as long as the slot that shows it does.
+  useSends(t.id);
   const boxThread = useFootSent(storedThread, fieldSlot.sent), justSaid = boxThread !== storedThread;
   // The same words in the stored thread, which every reader of the card gets (card-live-thread.ts: the rows thread builds row models alone).
   const readThread = useFootSent(t, fieldSlot.sent);
