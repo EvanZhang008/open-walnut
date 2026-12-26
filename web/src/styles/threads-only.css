@@ -10,7 +10,8 @@
 }
 .threads-only-view.is-bar-only { flex: none; display: flex; padding: 6px 8px 0; overflow: visible; }
 
-.threads-only-back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+/* It lies over the chat's own lines, so it has a ground of its own. */
+.threads-only-back { --btn-under: var(--bg); display: inline-flex; align-items: center; gap: 4px; margin-bottom: 8px; }
 
 /* A card a message just landed in: one small bounce and a short light (alone when motion is reduced). */
 .threads-only-view .org-thread.is-landed,
@@ -94,6 +95,8 @@
   padding: 0;
 }
 .session-panel-chat-col.is-threads-only.is-only-chat.is-only-narrow > .session-panel-body { --sp-top-h: 40px; }
+/* The list waits behind it, not drawn: he comes back to it as he left it. */
+.session-panel-chat-col.is-threads-only.is-only-chat.is-only-narrow > :is(.threads-search-row, .threads-search-host, .threads-only-view:not(.is-bar-only)) { display: none; }
 
 /* His message in Pending triage before Walnut filed it (ThreadsOnlyView PendingCard): a card like the
    others, its words whole, one quiet line saying what happens next. */

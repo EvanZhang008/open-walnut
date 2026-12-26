@@ -12,7 +12,7 @@
  *
  * The store lives as long as the provider is mounted, and a provider mounted again starts a new turn
  * watch that never saw the turn: words of a turn that already ended do not come back. So a surface
- * that folds to another form (TopThread's one line, ThreadsOnlyView's bar-only form) mounts it
+ * that folds to another form (TopThread's one line) or waits behind the chat (ThreadsOnlyView) mounts it
  * around its whole self, never inside one branch, and its live words hold across the fold until
  * the stored card takes their place (2026-12-10 review). The Org rail mounts it in its Threads tab
  * only: the chat beside shows the same words, and its other tabs draw ask cards of other sessions.

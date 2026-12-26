@@ -73,6 +73,8 @@ const PERSISTENT_KINDS = ['session', 'draft', 'chat', 'file', 'board']
 const CLASSIFIED: Record<string, 'true' | 'none' | 'pass'> = {
   "components/sessions/SessionPanel.tsx 'session'": 'true',
   "components/sessions/SessionPanel.tsx activeView === 'board' ? 'board' : 'viewer'": 'true',
+  // The chat over the Threads: a wider window shows it beside them.
+  "components/sessions/SessionPanel.tsx 'viewer'": 'true',
   "components/sessions/SessionFileExplorer.tsx 'file'": 'true',
   "components/sessions/DraftSessionPanel.tsx 'draft'": 'true',
   "components/chat/AskWalnutSlot.tsx 'chat'": 'true',
@@ -134,6 +136,8 @@ describe('source guard: which phone layers survive leaving phone layout', () => 
 /** Calls that sit on another layer, by `<file> <kind expression>`, and the parent they name. */
 const PARENTED: Record<string, string> = {
   "components/sessions/SessionPanel.tsx activeView === 'board' ? 'board' : 'viewer'": 'phoneLayer ? `session:${sessionId}` : phoneHostSlot',
+  // Over the Threads view when it is an open view, over the session itself in Threads only.
+  "components/sessions/SessionPanel.tsx 'viewer'": 'activeView ? phoneViewerId : phoneLayer ? `session:${sessionId}` : phoneHostSlot',
   "components/sessions/SessionFileExplorer.tsx 'file'": 'phoneParentId',
   'components/sessions/phone-session-layer.tsx o.kind': 'o.parentId',
 }

@@ -63,10 +63,10 @@ beforeAll(async () => {
   const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
   const { OrgThreads } = await import('../../web/src/components/org/OrgThreads')
   const { useOrgThreads, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
-  const { ChatBeside } = await import('../../web/src/components/org/thread-chat-beside')
+  const { CHAT_IN_VIEW, ChatBeside } = await import('../../web/src/components/org/thread-chat-beside')
   function Pane({ node, owner }: { node: string; owner: unknown }) {
     const state = useOrgThreads(node, true)
-    return h(ChatBeside.Provider, { value: true }, h(OrgThreads, { name: 'Garden', owner: owner as never, state, onFollowUp: ((...a: Parameters<typeof followUp>) => followUp(...a)) as never, place: 'chat-pane' }))
+    return h(ChatBeside.Provider, { value: CHAT_IN_VIEW }, h(OrgThreads, { name: 'Garden', owner: owner as never, state, onFollowUp: ((...a: Parameters<typeof followUp>) => followUp(...a)) as never, place: 'chat-pane' }))
   }
   let r: { render(n: unknown): void; unmount(): void } | null = null
   unmount = async () => { await act(async () => { r?.unmount() }); r = null; host?.remove(); resetOrgThreadsForTest() }

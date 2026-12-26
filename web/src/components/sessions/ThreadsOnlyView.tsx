@@ -29,6 +29,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { createPortal } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import { threadFollowUp } from '@/components/org/thread-follow-up-send';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { useMinuteNow } from '@/utils/minute-clock';
@@ -82,7 +83,7 @@ function PendingCard({ send: { id, text, at, where }, now, onShowChat }: { send:
 interface ThreadsOnlyProps {
   task: Task;
   sessionId: string;
-  /** The ⋮ menu's Show chat is on: in a narrow column the chat takes the place and this is only its way back. */
+  /** The chat is shown (the ⋮ menu's Show chat, a press on his words in a card): in a narrow column it takes the place and the way back lies over it. */
   chatShown: boolean;
   onShowChat: (shown: boolean) => void;
   /** Says when the column turns narrow or wide (the panel lays the shown chat out by it). */
@@ -93,7 +94,7 @@ interface ThreadsOnlyProps {
 
 /**
  * The words its session writes for a thread come onto that card as they are written
- * (threads_card_stream). The stream lives as long as the view, the bar-only form included: going
+ * (threads_card_stream). The stream lives as long as the view, the chat shown over it included: going
  * narrow, Show chat, then back to Threads after the turn ended keeps the live words until the stored
  * card takes their place (2026-12-10 review).
  */
@@ -112,6 +113,9 @@ function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, sea
   const foldMemory = useFoldMemory('threads-only', 'folds', task.id);
   const rootRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
+  // The chat has the whole column: the list waits behind it as he left it, scroll, folds and words, never made anew.
+  const covered = chatShown && narrow;
+  const showChat = useLeanCallback(() => onShowChat(true), []);
   useLayoutEffect(() => {
     // The chat column's width. The search's host around this view (ThreadsSearchHost) is not the
     // column: its parent is. The column is a box in every panel that shows this view: the one
@@ -147,6 +151,8 @@ function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, sea
     for (const s of mine) {
       if (flown.current!.has(s.id)) continue;
       flown.current!.add(s.id);
+      // Behind the chat nothing is seen to fly.
+      if (covered) continue;
       // Pending triage stands below the cards for him (OrgThreads): its card is brought into view, so
       // it is where his eye goes, the list moving only as far as it must.
       const card = root.querySelector(`[data-pending-send="${s.id}"]`);
@@ -187,6 +193,8 @@ function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, sea
   snapshot.current = () => {
     const root = rootRef.current;
     if (!root || !all) return;
+    // Behind the chat no card has a place to fly from.
+    if (covered) { rects.current = new Map(); return; }
     // Only the cards of open threads on screen: a closed one has nothing left to merge.
     const ids = new Set(all.filter((t) => !t.closed).map((t) => t.id));
     const titles = new Map(all.map((t) => [t.id, t.title]));
@@ -217,24 +225,23 @@ function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, sea
     root.addEventListener('scroll', soon, { passive: true });
     root.addEventListener('click', soon);
     return () => { cancelAnimationFrame(frame); root.removeEventListener('scroll', soon); root.removeEventListener('click', soon); };
-    // The root is another element while the shown chat takes a narrow column (the bar alone).
-  }, [chatShown, narrow]);
+  }, []);
+  // The chat takes the column, or gives it back: the cards' places are read anew.
+  useLayoutEffect(() => { snapshot.current(); }, [covered]);
   const followUp = useMemo(() => threadFollowUp(send, sessionId), [send, sessionId]);
 
-  if (chatShown && narrow) {
-    return (
-      <div ref={rootRef} className="threads-only-view is-bar-only" data-testid="threads-only-view">
-        <button type="button" className="btn btn-ghost btn-sm threads-only-back" onClick={() => onShowChat(false)}><span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Threads</button>
-      </div>
-    );
-  }
   return (<>
+    {covered && (
+      <div className="threads-only-view is-bar-only" data-testid="threads-only-bar">
+        <button type="button" className="btn btn-sm threads-only-back" onClick={() => onShowChat(false)}><span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Threads</button>
+      </div>
+    )}
     {searchKeySlot && createPortal(<ThreadsSearchKey search={search} className="btn-ghost task-action-btn" />, searchKeySlot)}
     <ThreadsSearchRow search={search} />
     <ThreadsSearchHost search={search}>
       <div ref={rootRef} className={`threads-only-view${narrow ? ' is-narrow' : ''}`} data-testid="threads-only-view">
-        {/* Its chat is on screen only while the menu's Show chat lays it beside (thread-chat-beside.ts). */}
-        <ChatBeside.Provider value={chatShown}><OrgThreads name={task.title} owner={task} state={threads} onFollowUp={followUp} now={now} place="threads-only" pending={pending} foldMemory={foldMemory} /></ChatBeside.Provider>
+        {/* A press on his words shows the chat as the menu's Show chat does, beside or in this place (thread-chat-beside.ts). */}
+        <ChatBeside.Provider value={showChat}><OrgThreads name={task.title} owner={task} state={threads} onFollowUp={followUp} now={now} place="threads-only" pending={pending} foldMemory={foldMemory} /></ChatBeside.Provider>
       </div>
     </ThreadsSearchHost>
   </>);

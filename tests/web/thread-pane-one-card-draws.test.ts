@@ -65,7 +65,7 @@ vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: ()
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { OrgThreads } = await import('../../web/src/components/org/OrgThreads')
 const { useOrgThreads, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
-const { ChatBeside } = await import('../../web/src/components/org/thread-chat-beside')
+const { CHAT_IN_VIEW, ChatBeside } = await import('../../web/src/components/org/thread-chat-beside')
 const { ThreadsFoundContext } = await import('../../web/src/components/org/threads-found')
 
 const NODE = 'task-garden-node'
@@ -104,7 +104,7 @@ const followUp = async () => true
 let found: { slot: HTMLElement; rows: Array<{ node: string; threadId: string; title: string; closed: boolean }>; query: string } | null = null
 function Pane() {
   state = useOrgThreads(NODE, true)
-  const pane = createElement(ChatBeside.Provider, { value: true }, createElement(OrgThreads, { name: 'Garden', owner: owner as never, state, onFollowUp: followUp, place: 'chat-pane' }))
+  const pane = createElement(ChatBeside.Provider, { value: CHAT_IN_VIEW }, createElement(OrgThreads, { name: 'Garden', owner: owner as never, state, onFollowUp: followUp, place: 'chat-pane' }))
   return createElement(MemoryRouter, null, found ? createElement(ThreadsFoundContext.Provider, { value: found }, pane) : pane)
 }
 const settle = async (ms = 40, rounds = 8) => { for (let i = 0; i < rounds; i++) await act(async () => { await new Promise((r) => setTimeout(r, ms)) }) }

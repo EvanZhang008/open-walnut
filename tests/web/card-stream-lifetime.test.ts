@@ -4,7 +4,7 @@
  * so words of a turn that already ended would not come back: the stored card's old answer would show,
  * then jump to the new one when it lands. So the store must outlive the surface's own folds:
  *  - TopThread folded to its one line by its x, then shown again;
- *  - ThreadsOnlyView in a narrow column, Show chat (its bar-only form), then back to Threads.
+ *  - ThreadsOnlyView in a narrow column, Show chat (its list behind the chat), then back to Threads.
  * Real React on a DOM, the real provider and store; the card itself and the surfaces' other
  * readers are stand-ins that record which store they were given. Invented garden data.
  */
@@ -107,10 +107,11 @@ describe('a surface keeps its live store across its own folds', () => {
     expect(host.querySelector('.threads-only-view.is-narrow'), 'the column reads narrow').not.toBeNull()
     expect(stores[0], 'the stream is on').toBeTruthy()
     await act(async () => { draw(true) })
-    expect(host.querySelector('.threads-only-view.is-bar-only'), 'Show chat: the bar alone').not.toBeNull()
+    expect(host.querySelector('.threads-only-view.is-bar-only'), 'Show chat: the way back').not.toBeNull()
+    expect(host.querySelector('.threads-only-view.is-narrow'), 'the list waits behind the chat').not.toBeNull()
     const before = stores.length
     await act(async () => { draw(false) })
     expect(stores.length, 'back to Threads: the list is drawn').toBeGreaterThan(before)
-    expect(distinct(), 'one store across the bar-only form').toBe(1)
+    expect(distinct(), 'one store across the look at the chat').toBe(1)
   })
 })

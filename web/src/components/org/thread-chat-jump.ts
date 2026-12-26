@@ -4,9 +4,13 @@
  * row is found the way he would: among the user messages of that session's history (already loaded
  * on this page, session-cache.ts), the one the server's own match takes for his message (thread-row-words.ts
  * rowMatches: Walnut's hints, envelopes and framing peeled off both sides, his pictures compared;
- * exactly his words, never a prefix; review round 2, R2-2) and whose time is nearest his message's. Only the chat he is looking at moves: the panel the card sits in, else one on screen,
- * never a hidden surface. It then scrolls to the row and marks it a moment (utils/chat-row-jump.ts,
- * the one way every chat jump does it).
+ * exactly his words, never a prefix; review round 2, R2-2) and whose time is nearest his message's. Only the chat of the panel the card sits in moves, else one on screen.
+ * It then scrolls to the row and marks it a moment (utils/chat-row-jump.ts, the one way every chat jump does it).
+ *
+ * That chat is not always on screen: on a phone the Threads lie over it, and Threads only puts it away. A row
+ * of a box that is not drawn cannot be scrolled to, so the page is asked to show the chat first
+ * (thread-chat-beside.ts) and the jump is made once it is drawn. The same at every width: only whether the
+ * chat is on screen is asked.
  *
  * When no chat on screen holds that message it says so (false); the card then tells him where he
  * clicked (thread-card-boxes.tsx, the panel's own toast).
@@ -15,6 +19,8 @@ import { getHistoryCache } from '@/cache/session-cache';
 import { rowMatches, type ThreadVia } from '@open-walnut/thread-row-words';
 import type { SessionHistoryMessage } from '@/types/session';
 import { showChatRow } from '@/utils/chat-row-jump';
+import { log } from '@/utils/log';
+import type { BringChat } from './thread-chat-beside';
 
 /** A chat row this far from his message's time is not it. */
 export const CHAT_ROW_NEAR_MS = 10 * 60_000;
@@ -40,7 +46,17 @@ export function chatIndexOf(messages: readonly Pick<SessionHistoryMessage, 'role
 
 const onScreen = (el: Element): boolean => el.getClientRects().length > 0;
 
-/** The chat of session `sid` he is looking at: the panel `from` sits in, else one drawn on screen. */
+/** Frames a chat asked for has to be drawn in: far more than the page's switch takes. */
+const SHOWN_WITHIN_FRAMES = 120;
+
+/** Runs `then` once `el` is drawn: at once when it is, else in the frame that draws it. */
+function onceDrawn(el: Element, then: () => void, frames = SHOWN_WITHIN_FRAMES): void {
+  if (onScreen(el)) then();
+  else if (frames > 0) requestAnimationFrame(() => onceDrawn(el, then, frames - 1));
+  else log.warn('thread-chat-jump', 'the chat asked for was never drawn');
+}
+
+/** The chat of session `sid` a jump goes to: the panel `from` sits in, drawn or not, else one drawn on screen. */
 export function chatHistoryFor(sid: string, from?: Element | null): Element | null {
   const sel = `.session-panel[data-session-id="${CSS.escape(sid)}"]`;
   const own = from?.closest(sel)?.querySelector('.session-history');
@@ -52,14 +68,22 @@ export function chatHistoryFor(sid: string, from?: Element | null): Element | nu
   return null;
 }
 
-/** Scroll the chat of session `sid` he is looking at to his message. False when it cannot. */
-export function showInChat(sid: string | null | undefined, m: FiledWords, from?: Element | null): boolean {
-  if (!sid) return false;
+/** The row of his message in the chat of session `sid` as this page holds it. */
+function rowOf(sid: string, m: FiledWords): number | null {
   const messages = getHistoryCache(sid)?.messages;
-  const index = messages ? chatIndexOf(messages, m) : null;
-  if (index === null) return false;
+  return messages ? chatIndexOf(messages, m) : null;
+}
+
+/** Go to his message in the chat of session `sid`, which `bring` puts on screen when it is not. False when it cannot: then nothing moved. */
+export function showInChat(sid: string | null | undefined, m: FiledWords, from: Element | null, bring: BringChat | null): boolean {
+  if (!sid || rowOf(sid, m) === null) return false;
   const history = chatHistoryFor(sid, from);
   if (!history) return false;
-  showChatRow(history, index);
+  if (!onScreen(history)) {
+    if (!bring) return false;
+    bring();
+  }
+  // The row is looked up again as it is gone to: the chat may have taken rows while it came.
+  onceDrawn(history, () => { const index = rowOf(sid, m); if (index !== null) showChatRow(history, index); });
   return true;
 }

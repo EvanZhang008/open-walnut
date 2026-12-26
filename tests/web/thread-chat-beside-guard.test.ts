@@ -1,12 +1,14 @@
 /**
- * Guard: a thread card's box offers Show in chat (his bubble a button, the menu's item) only where
- * the chat of its session is on screen beside it (threads_card_boxes, review round 2, R2-3; the
- * context is web/src/components/org/thread-chat-beside.ts, default off).
+ * Guard: a thread card's box offers Show in chat (his bubble a button, the menu's item) wherever its
+ * page has a way to the chat of its session, and only there (threads_card_boxes, review round 2, R2-3;
+ * the context is web/src/components/org/thread-chat-beside.ts, default none). A surface hands over the
+ * way itself, never whether the chat shows or how wide the window is: a surface that said "beside" while
+ * the chat lay under it had a press that did nothing, and one that said "not beside" had none (2026-12-26).
  *
  * Read from the source: every place a thread card is drawn. It starts at the card kinds' components
  * (OrgThreads.tsx and PoppedThreadCard.tsx exports) and follows each mount outward, through the
  * components that mount them, until a mount sits inside `<ChatBeside.Provider value={...}>` (the
- * surface says whether its chat is beside) or in a file listed below as drawing no chat. A new
+ * surface says how its chat comes on screen) or in a file listed below as drawing no chat. A new
  * surface fails here until it does one of the two; a listed one that no longer draws a card fails too.
  */
 import fs from 'node:fs'
@@ -25,7 +27,7 @@ const CARD_KINDS = [`${ORG}/OrgThreads.tsx`, `${ORG}/PoppedThreadCard.tsx`]
 // A component exported as a function, or memo'd (`export const X = memo(function X(`).
 const exportsOf = (src: string) => [...src.matchAll(/export (?:function (\w+)|const (\w+) = memo\()/g)].map((m) => (m[1] ?? m[2])!)
 
-/** Surfaces that draw thread cards with no chat of their session on screen: why. */
+/** Surfaces that draw thread cards with no way to the chat of their session: why. */
 const NO_CHAT: Record<string, string> = {
   // The Org page's side bar draws a node's Threads, streamed (card-stream-provider.tsx), beside its
   // chat while the page shows that chat (OrgNodeDetail `shown === 'chat'`). The rail does not say
@@ -34,11 +36,12 @@ const NO_CHAT: Record<string, string> = {
   'web/src/components/actions/RowAsks.tsx': 'a task row\'s asks in a list: no chat beside a row',
 }
 
-/** What the chat-beside value is at each surface that says it: the provider's value, as written. */
+/** The way to the chat each surface gives: the provider's value, as written, never a condition. */
 const BESIDE: Record<string, string[]> = {
-  'web/src/components/sessions/SessionThreadsPane.tsx': ['true'],
-  'web/src/components/sessions/ThreadsOnlyView.tsx': ['chatShown'],
-  'web/src/components/actions/SessionActionStrip.tsx': ['true', 'true'],
+  'web/src/components/sessions/SessionThreadsPane.tsx': ['onShowChat'],
+  'web/src/components/sessions/ThreadsOnlyView.tsx': ['showChat'],
+  // Above the chat, in its own body: there whenever the strip is.
+  'web/src/components/actions/SessionActionStrip.tsx': ['CHAT_IN_VIEW', 'CHAT_IN_VIEW'],
 }
 
 function reached(): { leaves: Map<string, string[]>; unknown: string[] } {
@@ -78,33 +81,43 @@ function reached(): { leaves: Map<string, string[]>; unknown: string[] } {
   return { leaves, unknown }
 }
 
-describe('Show in chat only where the chat is on screen', () => {
+describe('Show in chat wherever there is a way to the chat, and only there', () => {
   const { leaves, unknown } = reached()
 
-  it('every surface that draws a thread card says whether its chat is beside, or is listed as drawing none', () => {
+  it('every surface that draws a thread card says how its chat comes on screen, or is listed as having no way to one', () => {
     expect(unknown, 'a mount with no surface to decide it').toEqual([])
     const provides = Object.fromEntries([...leaves].filter(([f]) => !NO_CHAT[f]).map(([f, v]) => [f, v]))
-    expect(provides, 'a new surface: wrap its cards in <ChatBeside.Provider value={chat on screen}>, or list it in NO_CHAT with why').toEqual(BESIDE)
+    expect(provides, 'a new surface: wrap its cards in <ChatBeside.Provider value={its switch to the chat}>, or list it in NO_CHAT with why').toEqual(BESIDE)
   })
 
-  it('each surface listed as drawing no chat still draws a card, and provides no chat', () => {
+  it('each surface listed as having no chat still draws a card, and gives no way to one', () => {
     for (const f of Object.keys(NO_CHAT)) {
       expect(leaves.has(f), `${f} draws no card any more: take it off`).toBe(true)
       expect(code(f), f).not.toMatch(/ChatBeside\.Provider/)
     }
   })
 
-  it('the box reads the context: no chat, no button and no Show in chat item', () => {
+  it('the panel hands its Threads pane the bar\'s own Show chat', () => {
+    const panel = code('web/src/components/sessions/SessionPanel.tsx')
+    expect(panel).toMatch(/const bringChat = useLeanCallback\(\(\) => collapseChat\(false\), \[\]\)/)
+    expect(panel).toMatch(/onShowChat=\{bringChat\}/)
+  })
+
+  it('the box reads the context: no way to a chat, no button and no Show in chat item', () => {
     const boxes = code(`${ORG}/thread-card-boxes.tsx`)
-    expect(boxes).toMatch(/const beside = useChatBeside\(\)/)
+    expect(boxes.match(/const bringChat = useBringChat\(\), beside = !!bringChat;/g)).toHaveLength(2)
+    // Every jump hands the way on.
+    expect(boxes.match(/showInChat\([^;]*?, bringChat\)/g)).toHaveLength(boxes.match(/showInChat\(/g)!.length)
     expect(boxes).toMatch(/<Bubble key=\{m\.id\} m=\{m\} t=\{t\} onShow=\{beside \? show : null\} \/>/)
-    expect(boxes).toMatch(/onShow=\{beside \? \(\) => show\(his\) : null\}/)
+    // The menu's row, only for a box with a message of his to go to.
+    expect(boxes).toMatch(/toChat = beside && !!his;/)
+    expect(boxes).toMatch(/onShow=\{toChat \? \(\) => show\(his\) : null\}/)
     // The static bubble has no role, no focus stop and no tooltip.
     const statics = boxes.slice(boxes.indexOf('if (!onShow) return'), boxes.indexOf('const show = (e: MouseEvent)'))
     expect(statics).not.toMatch(/role=|tabIndex|data-hover-tip|onClick/)
     const menu = code(`${ORG}/thread-card-box-menu.tsx`)
     expect(menu).toMatch(/\.\.\.\(onShow \? \[\{ key: 'show-in-chat'/)
-    // The context's default is no chat.
-    expect(read(`${ORG}/thread-chat-beside.ts`)).toMatch(/createContext\(false\)/)
+    // The context's default is no way.
+    expect(read(`${ORG}/thread-chat-beside.ts`)).toMatch(/createContext<BringChat \| null>\(null\)/)
   })
 })

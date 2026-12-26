@@ -23,11 +23,13 @@ import { useThreadsViewSearch } from '@/components/org/useThreadsViewSearch';
 import { useExperimental } from '@/hooks/useExperimental';
 import '@/styles/session-threads.css';
 
-export function SessionThreadsPane({ task, sessionId, barRightSlot, onClose }: {
+export function SessionThreadsPane({ task, sessionId, barRightSlot, onShowChat, onClose }: {
   task: Task;
   sessionId: string;
   /** Chat segment of the full-width bar (see SessionFileExplorer.barRightSlot). */
   barRightSlot?: ReactNode;
+  /** The panel's own switch to the chat, which this view covers on a phone and whenever he put the chat away. */
+  onShowChat: () => void;
   /** Main's or a lead's, opened from a card in its chat: no chip in the header closes this view, so its bar does. Theirs are no switch of this view's. */
   onClose?: () => void;
 }) {
@@ -68,8 +70,8 @@ export function SessionThreadsPane({ task, sessionId, barRightSlot, onClose }: {
         <div className="session-threads-body">
           {/* The words its session writes for a thread show on that card as they come (threads_card_stream). */}
           <SessionCardStream sessionId={sessionId}>
-            {/* Beside the chat: his bubble shows its message there (thread-chat-beside.ts). */}
-            <ChatBeside.Provider value={true}><OrgThreads name={task.title} owner={task} state={threads} onFollowUp={followUp} place="chat-pane" /></ChatBeside.Provider>
+            {/* His bubble shows its message in the chat, beside this view or under it (thread-chat-beside.ts). */}
+            <ChatBeside.Provider value={onShowChat}><OrgThreads name={task.title} owner={task} state={threads} onFollowUp={followUp} place="chat-pane" /></ChatBeside.Provider>
           </SessionCardStream>
         </div>
       </ThreadsSearchHost>

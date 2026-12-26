@@ -1,15 +1,29 @@
 /**
- * Whether the chat of the cards' session is on screen beside them (threads_card_boxes; review round
- * 2, R2-3): only then is his bubble a button and a box's menu offers Show in chat. Each surface that
- * draws thread cards says it where it mounts them: the Threads pane beside the chat and the strip
- * above it (true), Threads only (while its chat is shown beside it); the Org page and a task row
- * draw no chat, so they leave the default (false). Guard: tests/web/thread-chat-beside-guard.test.ts.
+ * How the chat of the cards' session comes on screen from them (threads_card_boxes): where there is a way,
+ * his bubble is a button and a box's menu offers Show in chat. Each surface that draws thread cards says it
+ * where it mounts them: the strip above the chat (CHAT_IN_VIEW: it is there already), the Threads pane and
+ * Threads only (the page's own switch to the chat). Whether the chat is beside the cards, under them or put
+ * away is never asked of a width: the press looks whether it is on screen (thread-chat-jump.ts) and calls
+ * this only when it is not (2026-12-26: on a phone, in a narrow window and in Threads only the one lies over
+ * the other, and the press did nothing or was no press). The Org page and a task row have no way to a chat,
+ * so they leave the default (none). Guard: tests/web/thread-chat-beside-guard.test.ts.
  */
 import { createContext, useContext } from 'react';
 
-export const ChatBeside = createContext(false);
+/** Brings the chat on screen, by the page's own switch. */
+export type BringChat = () => void;
 
-/** The chat of these cards is on screen beside them. */
-export function useChatBeside(): boolean {
+/** The chat is always on screen with these cards: nothing to switch. */
+export const CHAT_IN_VIEW: BringChat = () => {};
+
+export const ChatBeside = createContext<BringChat | null>(null);
+
+/** How the chat of these cards comes on screen; null: it cannot from here. */
+export function useBringChat(): BringChat | null {
   return useContext(ChatBeside);
+}
+
+/** The chat of these cards is on screen beside them, or one press away. */
+export function useChatBeside(): boolean {
+  return useContext(ChatBeside) !== null;
 }

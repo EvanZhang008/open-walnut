@@ -7,9 +7,9 @@ import type { MouseEvent, ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { Words } from './thread-card-text';
 
-/** His words, as the chat's own bubble; with the chat on screen beside the card (`onShow`), a click shows that message there. `children`: what stands under his words in it (the pictures he just sent). */
+/** His words, as the chat's own bubble; with a way to the chat (`onShow`), a click shows that message there. `children`: what stands under his words in it (the pictures he just sent). */
 export function Bubble({ m, t, onShow, children }: { m: OrgThreadMessage; t: OrgThread; onShow: ((m: OrgThreadMessage) => void) | null; children?: ReactNode }) {
-  // No chat on screen (Threads only, the Org page): his words, and nothing to press (review round 2, R2-3).
+  // No way to the chat (the Org page): his words, and nothing to press (review round 2, R2-3).
   if (!onShow) return <div className="org-thread-q"><div className="session-msg session-msg-user org-thread-bubble is-static" data-testid="org-thread-bubble" data-message-id={m.id}><Words m={m} t={t} />{children}</div></div>;
   const show = (e: MouseEvent) => {
     // A selection made in the bubble is his, not a click on it; a link in his words opens the link.

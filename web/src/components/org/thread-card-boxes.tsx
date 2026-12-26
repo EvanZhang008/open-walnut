@@ -73,7 +73,7 @@ import { BoxLine } from './thread-box-line';
 import { showInChat } from './thread-chat-jump';
 import { useBoxSeen } from './thread-box-seen';
 import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
-import { useChatBeside } from './thread-chat-beside';
+import { useBringChat } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { LiveRoom, LiveWhen, REPLY_ROOM, RowWords } from './card-live-words';
 import { liveBoxes } from './card-live-thread';
@@ -263,14 +263,14 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   const stands = ack ?? (alone ? pressed : null);
   const stay = useBoxStay(t.id, stands?.id, stands?.at);
   const toast = useThreadToast();
-  const beside = useChatBeside();
+  const bringChat = useBringChat(), beside = !!bringChat;
   useBoxSeen(ref, b, t, state, earlier);
   const show = (m: OrgThreadMessage | undefined) => {
     // The session that answered his messages here, else the card's own.
-    if (m && showInChat(b.exchange?.answer?.sid ?? chatSid, m, ref.current)) return;
+    if (m && showInChat(b.exchange?.answer?.sid ?? chatSid, m, ref.current, bringChat)) return;
     toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 });
   };
-  const his = b.messages[b.messages.length - 1];
+  const his = b.messages[b.messages.length - 1], toChat = beside && !!his;
   // His messages it draws (bubblesOf).
   const bubbles = bubblesOf(reply.stands?.length ? b.messages.filter((m) => !reply.stands!.includes(m)) : b.messages, t, !!b.text?.trim() || live);
   const own = ownWords(b);
@@ -321,7 +321,8 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
           {stay.label}
           {(ack ? live : ackRoom && !stay.label) && <LiveRoom ack>Acknowledge</LiveRoom>}
           {ack && !live && <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch(acksOf({ ack, also: b.also })), ack.id)}>Acknowledge</button>}
-          {!b.history && !b.part && (beside || snooze || hadMenu) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} snooze={snooze} off={!beside && !snooze ? hadMenu : null} />}
+          {/* An update with no message of his has nothing to show in the chat. */}
+          {!b.history && !b.part && (toChat || snooze || hadMenu) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={toChat ? () => show(his) : null} snooze={snooze} off={!toChat && !snooze ? hadMenu : null} />}
         </span>
       </div>
       {reply.field}
@@ -492,9 +493,9 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   }, [noteDrawn, t.id, acks]);
   // Counted as before the read holding boxes went behind Earlier (compactCountsOf): the same line for the same card.
   const counts = compactCountsOf({ open: boxed, earlier: boxes.earlier }, open.length);
-  const beside = useChatBeside();
+  const bringChat = useBringChat(), beside = !!bringChat;
   const toast = useThreadToast();
-  const showHis = (m: OrgThreadMessage, b?: Box) => { if (!showInChat(b?.exchange?.answer?.sid ?? chatSid, m, groundRef.current)) toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 }); };
+  const showHis = (m: OrgThreadMessage, b?: Box) => { if (!showInChat(b?.exchange?.answer?.sid ?? chatSid, m, groundRef.current, bringChat)) toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 }); };
   // Each box's own status (cardBoxStatus): none with the switch off, or on a thread with no request data the server served no status for.
   const conv = useConversations(t);
   const readsWith = (b: Box) => (below ? readsWithOf(boxes, b) ?? undefined : undefined);

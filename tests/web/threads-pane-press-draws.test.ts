@@ -126,7 +126,7 @@ const { createRoot } = await import('../../web/node_modules/react-dom/client.js'
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { OrgThreads } = await import('../../web/src/components/org/OrgThreads')
 const { useOrgThreads, useThreadsSource, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
-const { ChatBeside } = await import('../../web/src/components/org/thread-chat-beside')
+const { CHAT_IN_VIEW, ChatBeside } = await import('../../web/src/components/org/thread-chat-beside')
 const { ThreadsOfChat } = await import('../../web/src/components/sessions/threads-of-chat')
 const { ReplyThreadContext, ReplyThreadsContext, ReplyThreadLine } = await import('../../web/src/components/sessions/reply-thread-line')
 const { FiledThreadLine, HiddenCardLines } = await import('../../web/src/components/sessions/hidden-card-lines')
@@ -220,7 +220,7 @@ function Pane() {
   page.setOwner = setOwner
   const state = useOrgThreads(NODE, true)
   page.state = state
-  return h(ChatBeside.Provider, { value: true }, h(OrgThreads, { name: 'Garden', owner: owner as never, state, onFollowUp: followUp, place: 'chat-pane' }))
+  return h(ChatBeside.Provider, { value: CHAT_IN_VIEW }, h(OrgThreads, { name: 'Garden', owner: owner as never, state, onFollowUp: followUp, place: 'chat-pane' }))
 }
 
 /** A step's line: the card it is about, every other card (summed, and how many), and what is drawn outside the cards. */

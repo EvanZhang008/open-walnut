@@ -12,8 +12,8 @@
  *  3. Switch off: today's card (the numbered entries, no box), its DOM saved for the A/B with the base.
  *  4. Beside the chat (the Threads pane) his bubble is a button, its tip above it at 1440 and 800, and
  *     a click shows that message in the chat; so does the menu's Show in chat.
- *  5. With no chat beside (Threads only): his words are no button and a box has no "..." menu:
- *     nothing on the page takes a message out of its thread.
+ *  5. In Threads only the same presses are there, the chat put away: they bring it (thread-jump-one-on-screen.spec.ts).
+ *     An update with no message of his has no "..." menu: nothing on the page takes a message out of its thread.
  *  6. Earlier opens and closes, writes nothing, and its boxes have no Acknowledge.
  *  7. A long answer is whole, nothing scrolls inside, and the list scrolls as one; resized from
  *     1440 to 800 nothing runs out sideways.
@@ -370,15 +370,14 @@ for (const width of [1440, 800]) {
       await expect(kCard.getByText('No answer yet')).toHaveCount(0)
       await still(kCard, 'K-earlier')
       await kCard.getByTestId('org-thread-history').click()
-      // H: the pointer on his first bubble of C. Threads only shows no chat beside it (review round 2,
-      // R2-3): his words are not a button, no tip; the tip above a bubble is the chat jump test's (beside the chat).
+      // H: the pointer on his first bubble of C: a key to the chat, put away or not, and its tip says so.
       const c = cardIn(view, T.c)
       await c.scrollIntoViewIfNeeded()
       const bubble = boxesOf(c).first().getByTestId('org-thread-bubble')
-      await expect(bubble).not.toHaveAttribute('role', 'button')
+      await expect(bubble).toHaveAttribute('role', 'button')
       await bubble.hover()
+      await expect(page.getByTestId('hover-tip')).toHaveText('Show this message in the chat')
       await still(c, 'H')
-      await expect(page.getByTestId('hover-tip')).toBeHidden()
       await page.mouse.move(2, 2)
       // C, E, H, I: its second box a real answer that also hands a part on (chip, time, Acknowledge); J: hand-off only.
       await expect(boxesOf(c).nth(1).getByTestId('org-thread-entry-ack')).toBeVisible()
@@ -387,8 +386,8 @@ for (const width of [1440, 800]) {
       await expect(boxesOf(cardIn(view, T.h)).first().locator('.org-thread-entry-by')).toContainText('No answer yet')
       // The card's own menus among its tools.
       await expect(c.locator('.org-thread-actions .ask-card-tools button[aria-haspopup]').last()).toBeVisible()
-      // No chat beside the card and nothing to snooze: a box has no "..." (it holds no row that moves a message).
-      await expect(boxesOf(c).nth(1).getByTestId('org-thread-box-more')).toHaveCount(0)
+      // The chat is one press away (thread-chat-beside.ts): a box with a message of his has its "...", Show in chat in it.
+      await expect(boxesOf(c).nth(1).getByTestId('org-thread-box-more')).toHaveCount(1)
       expect(errors).toEqual([])
     })
   }
@@ -419,7 +418,7 @@ test('switch off: the card as before, with no box', async ({ page, request }) =>
   fs.writeFileSync(`${STILLS}/switch-off-dom.html`, dom)
 })
 
-test('no chat beside (Threads only): a box has no menu, his or an update\'s', async ({ page, request }) => {
+test('Threads only: his message is one press from the chat, so its box has a menu; an update with no message of his has none', async ({ page, request }) => {
   const view = await openThreadsOnly(page, request, 1440)
   const b = cardIn(view, T.b)
   const update = b.locator('[data-testid="org-thread-entry"][data-entry="description"]')
@@ -435,15 +434,15 @@ test('no chat beside (Threads only): a box has no menu, his or an update\'s', as
   await expectEarlier(b, 1, 1)
   // No boxed card on the page says "Earlier summary".
   await expect(view.getByTestId('org-thread-boxes').getByText('Earlier summary')).toHaveCount(0)
-  // No chat on screen here (review round 2, R2-3): an update box has nothing to offer, so no "...".
+  // Nothing of his in it to go to: an update box has nothing to offer, so no "...".
   await expect(update.getByTestId('org-thread-box-more')).toHaveCount(0)
   const k = cardIn(view, T.k)
   await k.scrollIntoViewIfNeeded()
   const second = boxesOf(k).nth(1)
-  // His words are not a button here: no role, no tip.
-  await expect(second.getByTestId('org-thread-bubble')).not.toHaveAttribute('role', 'button')
-  await expect(second.getByTestId('org-thread-bubble')).not.toHaveAttribute('data-hover-tip', /.+/)
-  await expect(second.getByTestId('org-thread-box-more')).toHaveCount(0)
+  // His words are a key here too, though the chat is put away: the press brings it (thread-jump-one-on-screen.spec.ts).
+  await expect(second.getByTestId('org-thread-bubble')).toHaveAttribute('role', 'button')
+  await expect(second.getByTestId('org-thread-bubble')).toHaveAttribute('data-hover-tip', 'Show this message in the chat')
+  await expect(second.getByTestId('org-thread-box-more')).toHaveCount(1)
   await expect(k.getByText('Split out')).toHaveCount(0)
 })
 
@@ -606,7 +605,7 @@ test('Earlier opens and closes, writes nothing, and its boxes have no Acknowledg
   const earlier = a.getByTestId('org-thread-earlier-boxes')
   await expect(earlier.getByTestId('org-thread-entry')).toHaveCount(1)
   await expect(earlier.getByTestId('org-thread-entry-ack')).toHaveCount(0)
-  await expect(earlier.getByTestId('org-thread-box-more')).toHaveCount(0)
+  await expect(earlier.getByTestId('org-thread-box-more')).toHaveCount(1)
   await expect(earlier.getByTestId('org-thread-bubble')).toHaveText('Is the gate primed?')
   await toggle.click()
   await expect(a.getByTestId('org-thread-earlier-boxes')).toHaveCount(0)

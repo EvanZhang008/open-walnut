@@ -1856,6 +1856,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     autoCollapsed.current = false;
     setChatCollapsed(collapsed);
   }, []);
+  /** A thread card's press on his words (thread-chat-beside.ts): the bar's Show chat. */
+  const bringChat = useLeanCallback(() => collapseChat(false), []);
   // The kebab's Locate (and an inset panel's view request): the host's own find when it gave
   // one; else a nested column, whose session is not on screen as a column, opens it as one,
   // and any other panel finds its task on Home.
@@ -3137,20 +3139,22 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const { open: openReader } = reader;
   const sendInSplit = useCallback(() => openReader(), [openReader]);
   // Phone: the open column is a layer whose bar is the top bar (one bar, C64).
+  const phoneTitle = headerTitle || carriedTitle || fallbackTaskTitle || 'Untitled session';
+  const phoneSubtitle = phoneSessionLabel({
+    // Before the record loads, the status the home row read (N2-10), never a default Stopped.
+    process_status: ps ?? liveStatus?.process_status ?? null,
+    pendingPermissionTool: pendingPermission?.toolName ?? null,
+    cardTool: phoneCardTool.tool,
+    missing: missing || phoneCardTool.gone,
+    taskNeedsYou: (() => { const t = session ? sessionTask : phoneEarlyTask; return !!t && taskNeedsAction(t); })(),
+    loading: loading && !session,
+  });
   const phoneBar = usePhoneLayerWithBar({
     id: `session:${sessionId}`,
     kind: 'session',
     active: !!phoneLayer,
-    title: headerTitle || carriedTitle || fallbackTaskTitle || 'Untitled session',
-    subtitle: phoneSessionLabel({
-      // Before the record loads, the status the home row read (N2-10), never a default Stopped.
-      process_status: ps ?? liveStatus?.process_status ?? null,
-      pendingPermissionTool: pendingPermission?.toolName ?? null,
-      cardTool: phoneCardTool.tool,
-      missing: missing || phoneCardTool.gone,
-      taskNeedsYou: (() => { const t = session ? sessionTask : phoneEarlyTask; return !!t && taskNeedsAction(t); })(),
-      loading: loading && !session,
-    }),
+    title: phoneTitle,
+    subtitle: phoneSubtitle,
     onClose: () => closePanel(sessionId),
     // A resize to desktop keeps the column open (the session is not closed by a breakpoint).
     keepOnBreakpoint: true,
@@ -3175,8 +3179,21 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     parentId: phoneLayer ? `session:${sessionId}` : phoneHostSlot,
     onClose: () => { setActiveView(null); collapseChat(false); },
   });
+  // The chat shown over the Threads (a press on his words in a card, Show chat) is the layer opened last:
+  // Back is the Threads again, where he left them, never the page under both.
+  const chatOverThreads = usePhoneLayerWithBar({
+    id: `chat-over-threads:${sessionId}`,
+    kind: 'viewer',
+    active: !!(phoneLayer || phoneHostSlot) && (activeView ? activeView === 'threads' && !chatCollapsed : onlyChatShown && onlyNarrow),
+    title: phoneTitle,
+    subtitle: phoneSubtitle,
+    withAction: !!phoneLayer,
+    keepOnBreakpoint: true,
+    parentId: activeView ? phoneViewerId : phoneLayer ? `session:${sessionId}` : phoneHostSlot,
+    onClose: () => showThreadsView(),
+  });
   // Where the kebab goes on a phone: this panel's own bar, or its host's.
-  const kebabSlot = phoneLayer ? phoneBar.slot : (phoneHostSlot && phoneBar.phone ? hostSlot : null);
+  const kebabSlot = phoneLayer ? chatOverThreads.slot ?? phoneBar.slot : (phoneHostSlot && phoneBar.phone ? hostSlot : null);
   // A host that draws the header (headerSlot): the badge and the kebab go there, the full desktop menu.
   // Not in fullscreen: the panel is an overlay then, over the host too, and needs its own header to come back.
   const hostHeader = !kebabSlot && !(phoneLayer || phoneHostSlot) && !!headerSlot && !shownFullscreen;
@@ -4361,6 +4378,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                         task={sessionTask}
                         sessionId={sessionId}
                         barRightSlot={chatBarSlot}
+                        onShowChat={bringChat}
                         {...(threadsKept ? {} : { onClose: closeThreadsPane })}
                       />
                     )}

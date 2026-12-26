@@ -22,7 +22,7 @@ export const menuPlaceOf = (snooze: BoxSnooze | null): BoxMenuPlace | null => (!
 /** The menu's rows. Pure. */
 export function boxMenuItems(onShow: (() => void) | null, snooze: BoxSnooze | null = null): ContextMenuItem[] {
   return [
-    // Only with the chat on screen beside the card (thread-chat-beside.ts).
+    // Only where there is a way from the card to the chat (thread-chat-beside.ts).
     ...(onShow ? [{ key: 'show-in-chat', label: 'Show in chat', icon: ICON_CHAT, title: 'Show this message in the chat', onSelect: onShow }] : []),
     ...(!snooze || snooze.soon ? [] : snooze.waits
       ? [{ key: 'end-snooze', label: 'End snooze', icon: ICON_SNOOZE, title: 'Bring this message back now', onSelect: snooze.onSelect }]

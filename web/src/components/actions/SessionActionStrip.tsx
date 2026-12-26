@@ -32,7 +32,7 @@ import { AskFoldLine, FOLD_WORDS } from './AskFold';
 import { frameLater } from '@/utils/frame-later';
 import { whenRoomGoes } from '@/components/org/leave-handover';
 import { motionMode } from '@/utils/motion';
-import { ChatBeside } from '@/components/org/thread-chat-beside';
+import { CHAT_IN_VIEW, ChatBeside } from '@/components/org/thread-chat-beside';
 import { DECISION_WORDS_BLOCK, TOP_WORD_BLOCKS_SELECTOR } from '@/components/org/top-word-blocks';
 import { floorBoxes, newestBoxShown, optionalRowsHeight } from '@/components/org/top-card-rows';
 import { useAckStay } from '@/components/org/useAckStay';
@@ -101,7 +101,7 @@ function PlainStrip({ task, sessionId }: { task: Task; sessionId: string }) {
   // the body, its card scrolling inside it, never half the window.
   // Above the chat: a thread card's bubble shows its message there (thread-chat-beside.ts).
   return (
-    <ChatBeside.Provider value={true}>
+    <ChatBeside.Provider value={CHAT_IN_VIEW}>
     <div className="session-top is-strip-only" data-testid="session-top">
       {hidden
         ? <StripLine task={task} items={awake} onShow={() => setHidden(false)} />
@@ -550,7 +550,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
   if (!shown) return null;
   // Above the chat: a thread card's bubble shows its message there (thread-chat-beside.ts).
   return (
-    <ChatBeside.Provider value={true}>
+    <ChatBeside.Provider value={CHAT_IN_VIEW}>
     <div className="session-top" data-testid="session-top" ref={room}>
       {items.length > 0 && (hidden
         ? <StripLine task={task} items={items} onShow={() => setHidden(false)} />
