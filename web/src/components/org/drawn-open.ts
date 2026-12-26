@@ -19,9 +19,6 @@ export interface FirstDrawn { lines: Set<string>; past: Set<string>; runs: Map<s
 /** `folds`: the line each Request he is done with stands behind, by its key; `foldsOf`: the drawing they were made for (null: made anew with the next). */
 interface Drawn { cards: number; open: boolean; first: FirstDrawn | null; folds: Map<string, string>; foldsOf: FirstDrawn | null; /** Requests in his view as those were asked to be made anew: each stays by itself. */ apart?: ReadonlySet<string> | undefined }
 
-/** Marks the run of a box that stands apart from its Request while he looks. */
-const APART = 'apart:';
-
 const drawn = new Map<string, Drawn>();
 const of = (id: string): Drawn => drawn.get(id) ?? drawn.set(id, { cards: 0, open: false, first: null, folds: new Map(), foldsOf: null }).get(id)!;
 
@@ -104,9 +101,11 @@ export const drawnRun = (id: string, key: string): string | undefined => drawn.g
 
 /**
  * What each box of card `id` was as first drawn: `isQuiet` one with nothing for him, `past` the keys behind Load earlier
- * by the rule now (read once the boxes have their Requests), `runOf` the Request a box belongs to. A box that joins later,
- * or whose Request the agent says later, stays a card of its own where it stands: it goes into its Request the next time
- * the card is drawn anew. What he sent from a Request here is in it at once (sent-in-place.ts `run`): his own press put it there.
+ * by the rule now (read once the boxes have their Requests), `runOf` the Request a box belongs to. A box that joins later
+ * goes into its Request at once: one Request is one card, before a reload and after it (2026-12-26: the answer to what he asked
+ * in Request 3 stood in a second "Request 3" under Request 5, with one key too many). What he sent from a Request here is in
+ * that one (sent-in-place.ts `run`): his own press put it there. One drawn already whose Request the agent says later stays
+ * where it stands, and goes into it the next time the card is drawn anew.
  */
 export function firstDrawn<B extends { key: string; ackId?: string; messages?: ReadonlyArray<{ id: string; text: string }> }>(id: string, { open, earlier }: { open: readonly B[]; earlier: readonly B[] }, isQuiet: (b: B, earlier: boolean) => boolean, past: () => readonly string[], runOf: (b: B) => string = (b) => b.key): FirstDrawn {
   const d = of(id);
@@ -118,7 +117,7 @@ export function firstDrawn<B extends { key: string; ackId?: string; messages?: R
   } else {
     const { runs } = d.first;
     const sentIn = (b: B) => b.messages?.map((m) => sendOf(id, m)?.run).find((run) => run !== undefined);
-    for (const b of boxes) if (!runs.has(b.key)) runs.set(b.key, sentIn(b) ?? ([...runs.values()].includes(runOf(b)) ? `${APART}${b.key}` : runOf(b)));
+    for (const b of boxes) if (!runs.has(b.key)) runs.set(b.key, sentIn(b) ?? runOf(b));
     // One with something for him again is drawn whole, and stays so.
     for (const k of d.first.lines) if (!quiet.has(k)) { d.first.lines.delete(k); d.first.past.delete(k); }
   }

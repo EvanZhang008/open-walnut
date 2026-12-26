@@ -66,13 +66,20 @@ describe('the order of a card\'s runs', () => {
 })
 
 describe('what he has in front of him keeps its place', () => {
-  it('a question the agent says he asked before joins its Request only as the card is drawn anew', () => {
-    const before = thread([m('m1', 57), m('m2', 58)])
-    const after = thread([m('m1', 57), m('m2', 58), m('m3', 59, { sameAs: 'm1' })])
+  it('a question the agent says later he asked before joins its Request only as the card is drawn anew', () => {
+    const own = { asks: 'Which bed gets the beans?' }
+    const before = thread([m('m1', 57, own), m('m2', 58, own), m('m3', 59, own)])
+    const after = thread([m('m1', 57, own), m('m2', 58, own), m('m3', 59, { ...own, sameAs: 'm1' })])
     const draw = (t: OrgThread, id = 'th-still') => firstDrawn(id, { open: t.messages.map((x) => box(x.id, t)), earlier: [] }, () => false, () => [], (b) => runOfBox(requestHeads(t), b)).runs
     draw(before)
     expect(draw(after).get('m3')).not.toBe('m1')
     expect(draw(after, 'th-anew').get('m3')).toBe('m1')
+  })
+  it('one that comes while he looks is in its Request at once: one Request is one card', () => {
+    const more = thread([m('m1', 57), m('m2', 58), m('m3', 59, { sameAs: 'm1' })])
+    const draw = (t: OrgThread) => firstDrawn('th-joins', { open: t.messages.map((x) => box(x.id, t)), earlier: [] }, () => false, () => [], (b) => runOfBox(requestHeads(t), b)).runs
+    draw(thread([m('m1', 57), m('m2', 58)]))
+    expect(draw(more).get('m3')).toBe('m1')
   })
 })
 
