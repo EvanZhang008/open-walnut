@@ -4,13 +4,15 @@
  * chat a second after he chose on it, folded as short words on the way. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { keptCardKeys, keptCardRows, type CardReply } from '../../web/src/components/sessions/kept-cards'
+import { cardRowsOf, liveCardKeys, turnCards, type CardReply } from '../../web/src/components/sessions/kept-cards'
+import { olderNeedingHim, partTurnOf } from '../../web/src/components/sessions/card-rows'
 import { joinsQuiet, type PlaceRead } from '../../web/src/components/sessions/fold-rows'
 import { cardOpenLine, CARD_STATES } from '../../src/lib/card-tag'
+import { status5Of } from '../../src/core/org/thread-status5'
 
 const BULBS = 'th-00000000cf01', HOSE = 'th-00000000cf02'
 const reply = (id: string, state: string, words: string): CardReply => ({ words, lines: `${cardOpenLine(id)}\n<walnut-card thread="${id}" state="${state}" latest="Garden news"/>` })
-const kept = (...replies: CardReply[]) => [...keptCardKeys(replies.map((r, i) => [i, r] as const))].sort()
+const kept = (...replies: CardReply[]) => [...turnCards(replies.map((r, i) => [i, r] as const)).newest].sort()
 
 describe('the turn\'s fold leaves its cards', () => {
   it.each(CARD_STATES.filter((s) => s !== 'working' && s !== 'waiting'))('a card in state %s, words after it or not', (state) => {
@@ -46,6 +48,56 @@ describe('the turn\'s fold leaves its cards', () => {
   })
 })
 
+/** 2026-12-26: three answers of one stretch, none read, and the two older ones went into "Worked for": nothing said which one the newest card's "Needs you" was about. */
+describe('an older card of a thread, by what the server says of its reply', () => {
+  const NEWS = ['The first bed is dug.', 'The second bed is too wet to dig.', 'The third bed waits for dry weather.']
+  const at = (min: number) => new Date(Date.parse('2026-12-26T08:00:00.000Z') + min * 60_000).toISOString()
+  type Row = { words: string; at: string; turnAt?: string }
+  type Stored = { text: string; at: string; acted?: boolean; ask?: boolean; note?: boolean }
+  const threadOf = (stored: readonly Stored[]) => {
+    const replies = stored.map((r, i) => ({ id: `rp-00000000cf0${i}`, name: `A${i + 1}`, kind: r.ask ? 'ask' : r.note ? 'update' : 'answer', text: r.text, at: r.at, filedAt: r.at, placed: true, from: r.ask ? 'ask' : r.note ? 'summary' : 'answer', ...(r.ask ? { options: ['Dig', 'Wait'] } : {}), ...(r.acted ? { acted: { at: at(90), how: 'ack' } } : {}) }))
+    const t = { id: BULBS, title: 'Beds', titled: true, state: stored.some((r) => r.ask) ? 'needs' : 'answered', tno: 1, by: 'agent', createdAt: at(0), updatedAt: at(60), messages: [{ id: 'tm-00000000cf01', at: at(0), text: 'How are the beds?', via: 'chat', by: 'human', readsNothing: true, req: 1, round: 'A', replies }] }
+    return { ...t, status5: status5Of(t as never, Date.parse(at(100))) }
+  }
+  const outOfFold = (rows: readonly Row[], stored: readonly Stored[] | null) => {
+    const messages = rows.map((r, i) => ({ role: 'assistant', msgId: `m${i}`, text: r.words, timestamp: r.at, hidden: reply(BULBS, 'answered', r.words).lines, thread: { id: BULBS, ...(r.turnAt ? { turnAt: r.turnAt } : {}) } })) as never as Parameters<typeof olderNeedingHim>[1]
+    const cards = cardRowsOf([rows.map((_, i) => i)], new Set(rows.keys()), (g) => ({ words: rows[g]!.words, lines: messages[g]!.hidden!, turnOf: partTurnOf(messages[g]!) }))
+    return [...cards.newest, ...olderNeedingHim(cards.older, messages, stored && [threadOf(stored)] as never)].sort()
+  }
+  const turns = NEWS.map((words, i) => ({ words, at: at(10 * i + 10) }))
+  const answers = NEWS.map((text, i) => ({ text, at: at(10 * i + 10) }))
+
+  it('unread stays, whichever one he read of three turns', () => {
+    for (let read = 0; read < 8; read++) {
+      const acted = answers.map((r, i) => ({ ...r, acted: !!(read & (1 << i)) }))
+      expect(outOfFold(turns, acted), `read: ${read.toString(2)}`).toEqual([0, 1, 2].filter((i) => i === 2 || !acted[i]!.acted))
+    }
+  })
+  it('several cards of one turn, which the store keeps as one reply: all stay until he read it', () => {
+    const rows = NEWS.map((words, i) => ({ words, at: at(i), turnAt: at(2) })), text = NEWS.join('\n\n')
+    expect(outOfFold(rows, [{ text, at: at(2) }])).toEqual([0, 1, 2])
+    expect(outOfFold(rows, [{ text, at: at(2), acted: true }])).toEqual([2])
+  })
+  it('a question that still waits on him stays', () => {
+    expect(outOfFold(turns.slice(0, 2), [{ ...answers[0]!, ask: true }, { ...answers[1]!, note: true, acted: true }])).toEqual([0, 1])
+  })
+  it('the same words again: one turn wrote them twice, and one card stays; two turns did, and both are his to read', () => {
+    const same = (turnAt?: string) => [{ words: NEWS[0]!, at: at(10), ...(turnAt ? { turnAt } : {}) }, { words: NEWS[0]!, at: at(20) }]
+    expect(outOfFold(same(at(20)), [{ text: NEWS[0]!, at: at(20) }])).toEqual([1])
+    expect(outOfFold(same(), [{ text: NEWS[0]!, at: at(10) }, { text: NEWS[0]!, at: at(20) }])).toEqual([0, 1])
+  })
+  it('threads not read yet, or no such reply on them: the newest alone', () => {
+    expect(outOfFold(turns, null)).toEqual([2])
+    expect(outOfFold(turns, [answers[2]!])).toEqual([2])
+  })
+  it('live, every card stays that is no copy of a later one of its own turn', () => {
+    const live = (...said: Array<[words: string, turn: number]>) => [...liveCardKeys(said.map(([words, turn], i) => [i, { ...reply(BULBS, 'answered', words), turnOf: () => String(turn) }] as const))].sort()
+    expect(live([NEWS[0]!, 0], [NEWS[1]!, 0], [NEWS[2]!, 1])).toEqual([0, 1, 2])
+    expect(live([NEWS[0]!, 0], [`${NEWS[0]} It is warm.`, 0])).toEqual([1])
+    expect(live([NEWS[0]!, 0], [NEWS[0]!, 1])).toEqual([0, 1])
+  })
+})
+
 /** Which rows of a chat hold a card, for a chat that draws a part of its rows: the same as when every row it holds is read. */
 describe('the rows drawn that hold a card', () => {
   /** A small generator, so a failing chat can be made again from its seed. */
@@ -67,11 +119,12 @@ describe('the rows drawn that hold a card', () => {
     return { rows, turns }
   }
   /** Every row read, as the chat did before: what each window is held against. */
-  const everyRow = ({ rows, turns }: ReturnType<typeof chatOf>) => new Set(turns.flatMap((turn) => [...keptCardKeys(turn.flatMap((g) => (rows[g] ? [[g, rows[g]!] as const] : [])))]))
+  const everyRow = ({ rows, turns }: ReturnType<typeof chatOf>) => new Set(turns.flatMap((turn) => [...turnCards(turn.flatMap((g) => (rows[g] ? [[g, rows[g]!] as const] : []))).newest]))
   const span = (from: number, to: number) => new Set(Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i).filter((g) => g >= 0))
   const same = (chat: ReturnType<typeof chatOf>, drawn: ReadonlySet<number>) => {
     const asked: number[] = []
-    const got = keptCardRows(chat.turns, drawn, (g) => { asked.push(g); return chat.rows[g]! })
+    const { newest: got, older } = cardRowsOf(chat.turns, drawn, (g) => { asked.push(g); return chat.rows[g]! })
+    expect(older.filter((c) => !drawn.has(c.key) || got.has(c.key)), 'an older card is a drawn row, and no newest one').toEqual([])
     expect([...got].sort((a, b) => a - b)).toEqual([...everyRow(chat)].filter((g) => drawn.has(g)).sort((a, b) => a - b))
     return asked
   }

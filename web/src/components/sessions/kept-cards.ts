@@ -4,15 +4,26 @@
  * short words on the way to the fold, and went in with the steps: one that asked him while the turn went on left
  * the chat a second after he chose on it (QA, same day). Bare holding words of a thread (a light card) still fold,
  * and so does a card the same turn writes again below (a reply sent back and rewritten): its newest one stays.
+ *
+ * An older card with other words is no such copy: it folds only once he read it (2026-12-26: three answers of one stretch,
+ * all unread, and the two older ones went into "Worked for", the newest still said Needs you and nothing showed why).
+ * What he has not read is the server's status of its reply (chat-thread-card-model.ts partNeedsHim), never its words.
  */
 import { memoByText } from '../../../../src/lib/bounded-cache';
 import { CARD_STREAM_READ } from '../../../../src/lib/card-stream';
 import { hasCardLine, readCardTags } from '../../../../src/lib/card-tag';
+import { rewrites } from '../../../../src/lib/card-turn-join';
 import { chatCardsWhileWritten } from './chat-cards-held';
 import { lightPartOf } from './chat-thread-card-model';
 
-/** A reply: its words as shown, the lines Walnut left out of them, and the reply as written where the chat holds it. */
-export interface CardReply { words: string; lines: string; written?: string | undefined }
+/**
+ * A reply: its words as shown, the lines Walnut left out of them, and the reply as written where the chat holds it. `turnOf`:
+ * which turn wrote its part of a thread, where the stretch read is several turns (none: they are one).
+ */
+export interface CardReply { words: string; lines: string; written?: string | undefined; turnOf?: ((thread: string) => string | undefined) | undefined }
+
+/** A card with another of its thread below it in the same stretch, which does not say its words again. */
+export interface OlderCard<K> { key: K; thread: string; words: string }
 
 /** The threads a reply as written draws a full card of: the chat's own pieces (chat-cards.tsx). */
 const drawnIn = memoByText((written): string => ids((chatCardsWhileWritten(written, false)?.pieces ?? []).flatMap((p) => (p.kind === 'card' && !lightPartOf(p, p.text) ? [p.thread] : []))));
@@ -34,28 +45,48 @@ const openedIn = memoByText((key): string => {
 const ids = (threads: readonly string[]): string => [...new Set(threads)].join(' ');
 const threadsOf = (r: CardReply): string => (r.written ? drawnIn(r.written) : openedIn(`${r.words}\u0000${r.lines}`));
 
-/**
- * Of a turn's replies in order, the ones that hold the turn's newest card of some thread (their keys). Pure.
- */
-export function keptCardKeys<K>(replies: Iterable<readonly [K, CardReply]>): ReadonlySet<K> {
-  const newest = new Map<string, K>();
-  for (const [key, r] of replies) for (const id of threadsOf(r).split(' ')) if (id) newest.set(id, key);
-  return new Set(newest.values());
+/** The words a reply's card of `thread` draws: its own part, or the whole reply before the chat holds it as written. */
+function wordsOf(r: CardReply, thread: string): string {
+  const part = chatCardsWhileWritten(r.written ?? r.lines, !r.written)?.pieces.find((p) => p.kind === 'card' && p.thread === thread);
+  return (part?.kind === 'card' && part.text.trim()) || r.words;
 }
 
 /**
- * The rows drawn that hold their turn's newest card of some thread. `turns`: each turn's rows in order; `replyAt`: the
- * row's reply, or null when it holds no card line. A turn is read from its first row drawn on: a row above that decides
- * nothing of the ones under it, and one the window leaves out below may still write a card again. Turns with no row
- * drawn are not read: a chat holds hundreds of rows and draws a part of them. Pure.
+ * Of a turn's replies in order: those that hold its newest card of some thread (`newest`, their keys), and the cards above one of
+ * those that are no copy of it (`older`). A copy is what the store keeps once: words the same turn said again (rewrites). Pure.
  */
-export function keptCardRows(turns: Iterable<readonly number[]>, drawn: ReadonlySet<number>, replyAt: (row: number) => CardReply | null): ReadonlySet<number> {
-  const out = new Set<number>();
+export function turnCards<K>(replies: Iterable<readonly [K, CardReply]>): { newest: ReadonlySet<K>; older: OlderCard<K>[] } {
+  const by = new Map<string, Array<readonly [K, CardReply]>>();
+  for (const at of replies) for (const id of threadsOf(at[1]).split(' ')) if (id) { const l = by.get(id); if (l) l.push(at); else by.set(id, [at]); }
+  const newest = new Set([...by.values()].map((l) => l[l.length - 1]![0]));
+  const older = [...by].flatMap(([thread, l]) => l.slice(0, -1).flatMap(([key, r], i) => {
+    if (newest.has(key)) return [];
+    const words = wordsOf(r, thread), turn = r.turnOf?.(thread);
+    return l.slice(i + 1).some(([, b]) => b.turnOf?.(thread) === turn && rewrites(words, wordsOf(b, thread))) ? [] : [{ key, thread, words }];
+  }));
+  return { newest, older };
+}
+
+/** The live turn's cards that stay where they are: every one that is no copy, for he cannot have read what is still being written. Pure. */
+export function liveCardKeys<K>(replies: Iterable<readonly [K, CardReply]>): ReadonlySet<K> {
+  const { newest, older } = turnCards(replies);
+  return new Set([...newest, ...older.map((c) => c.key)]);
+}
+
+/**
+ * The same of the rows drawn. `turns`: each turn's rows in order; `replyAt`: the row's reply, or null when it holds no card
+ * line. A turn is read from its first row drawn on: a row above that decides nothing of the ones under it, and one the window
+ * leaves out below may still write a card again. Turns with no row drawn are not read: a chat holds hundreds of rows and draws
+ * a part of them. Pure.
+ */
+export function cardRowsOf(turns: Iterable<readonly number[]>, drawn: ReadonlySet<number>, replyAt: (row: number) => CardReply | null): { newest: ReadonlySet<number>; older: OlderCard<number>[] } {
+  const newest = new Set<number>(), older: OlderCard<number>[] = [];
   for (const rows of turns) {
     const from = rows.findIndex((g) => drawn.has(g));
     if (from < 0) continue;
-    const replies = rows.slice(from).flatMap((g) => { const reply = replyAt(g); return reply ? [[g, reply] as const] : []; });
-    for (const g of keptCardKeys(replies)) if (drawn.has(g)) out.add(g);
+    const turn = turnCards(rows.slice(from).flatMap((g) => { const reply = replyAt(g); return reply ? [[g, reply] as const] : []; }));
+    for (const g of turn.newest) if (drawn.has(g)) newest.add(g);
+    older.push(...turn.older.filter((c) => drawn.has(c.key)));
   }
-  return out;
+  return { newest, older };
 }

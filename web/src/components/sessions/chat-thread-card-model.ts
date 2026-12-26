@@ -28,8 +28,10 @@ import { cardView } from '@open-walnut/thread-view';
 import { sameEnd } from '../../../../src/core/org/one-reply';
 import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import { needsHim5 } from '../../../../src/core/org/thread-status5';
 import type { ReplyThread } from '@open-walnut/reply-thread';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import type { ServedStatus5 } from '@/components/org/conversation-status';
 import { drawnKeys, type ReplyRef } from '@/components/org/drawn-keys';
 import { boxesOfCard, type BoxKind, type CardBox } from '@/components/org/thread-card-boxes-model';
 import { CUT_MARK, cutFormsOf } from '../../../../src/core/org/thread-answer-max';
@@ -97,10 +99,20 @@ function saysPart(words: string): (text: string) => boolean {
     : text.length < whole.length && text.endsWith(CUT_MARK) && (cuts ??= cutFormsOf(words, HEAD_CHARS)).has(text);
 }
 
-/** Whether `text` is several parts of one turn, a paragraph or more each, the last of them `words`, whole. Pure. */
-function endsWithPart(text: string, words: string): boolean {
-  const parts = text.split(/\n[^\S\n]*\n/u), whole = flat(words);
-  return parts.some((_, i) => i > 0 && drawn(parts.slice(i).join('\n\n')) === whole);
+/** Whether `text` is several parts of one turn, a paragraph or more each, one of them `words`, whole: the last of them, or (`anywhere`) any. Pure. */
+function holdsPart(text: string, words: string, anywhere = false): boolean {
+  const parts = text.split(/\n[^\S\n]*\n/u), whole = flat(words), n = parts.length;
+  return parts.some((_, i) => (anywhere ? parts.slice(i).some((__, k) => (i > 0 || i + k + 1 < n) && drawn(parts.slice(i, i + k + 1).join('\n\n')) === whole)
+    : i > 0 && drawn(parts.slice(i).join('\n\n')) === whole));
+}
+
+/** The replies `t` keeps, under his messages or its first post, that were written at one of `times`, the nearest first. Pure. */
+function repliesAt(t: OrgThread, times: readonly (string | undefined)[]): ThreadReply[] {
+  type Holds = { req?: number; replies?: ThreadReply[] };
+  const at = times.filter((x): x is string => !!x);
+  const off = (r: ThreadReply) => Math.min(...at.map((x) => Math.abs(Date.parse(x) - Date.parse(r.at))));
+  return [t.opener as Holds | undefined, ...(t.messages as readonly Holds[])].flatMap((m) => (m?.req === undefined ? [] : m.replies ?? []))
+    .filter((r) => r.id && !isOpenerCopy(r) && at.some((x) => sameEnd(x, r.at))).sort((x, y) => off(x) - off(y));
 }
 
 /**
@@ -113,14 +125,23 @@ function endsWithPart(text: string, words: string): boolean {
  * none, as there is more of the reply below it (2026-12-26: neither was, and the reply asked him for ever). Pure.
  */
 function replyOfPart(t: OrgThread, words: string, times: readonly (string | undefined)[]): ReplyRef | undefined {
-  type Holds = { req?: number; replies?: ThreadReply[] };
   if (!flat(words)) return undefined;
-  const says = saysPart(words), at = times.filter((x): x is string => !!x);
-  const off = (r: ThreadReply) => Math.min(...at.map((x) => Math.abs(Date.parse(x) - Date.parse(r.at))));
-  const then = [t.opener as Holds | undefined, ...(t.messages as readonly Holds[])].flatMap((m) => (m?.req === undefined ? [] : m.replies ?? []))
-    .filter((r) => r.id && r.kind !== 'ask' && !isOpenerCopy(r) && at.some((x) => sameEnd(x, r.at))).sort((x, y) => off(x) - off(y));
-  const r = then.find((x) => says(drawn(ownPart(x.text)))) ?? then.find((x) => endsWithPart(ownPart(x.text), words));
+  const says = saysPart(words), then = repliesAt(t, times).filter((r) => r.kind !== 'ask');
+  const r = then.find((x) => says(drawn(ownPart(x.text)))) ?? then.find((x) => holdsPart(ownPart(x.text), words));
   return r && { id: r.id!, at: r.at };
+}
+
+/**
+ * Whether the part `words` written at one of `times` is still his to read or decide: the status the server gives the reply that
+ * is it, or that holds it anywhere (one turn's parts are kept as one reply, all of it unread until he read its end). False
+ * where the page holds no such reply or no statuses (an older server). Pure.
+ */
+export function partNeedsHim(t: OrgThread, words: string, times: readonly (string | undefined)[]): boolean {
+  const said = (t as OrgThread & ServedStatus5).status5?.messages;
+  if (!said || !flat(words)) return false;
+  const says = saysPart(words), then = repliesAt(t, times);
+  const r = then.find((x) => says(drawn(ownPart(x.text)))) ?? then.find((x) => holdsPart(ownPart(x.text), words, true));
+  return !!r && needsHim5(said[r.id!]);
 }
 
 /** The box a part is: filed at the row's time or its entry's (several: by the words' start), else the one whose words ARE the part's. */

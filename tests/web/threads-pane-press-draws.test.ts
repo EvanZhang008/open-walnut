@@ -131,6 +131,7 @@ const { ThreadsOfChat } = await import('../../web/src/components/sessions/thread
 const { ReplyThreadContext, ReplyThreadsContext, ReplyThreadLine } = await import('../../web/src/components/sessions/reply-thread-line')
 const { FiledThreadLine, HiddenCardLines } = await import('../../web/src/components/sessions/hidden-card-lines')
 const { useCardThreadIds } = await import('../../web/src/components/sessions/chat-cards')
+const { useCardRows } = await import('../../web/src/components/sessions/card-rows')
 
 const NODE = 'task-garden-node'
 const OWNER = { id: NODE, title: 'Garden', status: 'todo', phase: 'IN_PROGRESS', session_id: 'sess-garden-1', user_status: { threads: { needs: 0, answered: 50 } } } as Record<string, unknown>
@@ -178,6 +179,11 @@ function MessageCards({ cards }: { cards: ChatCards | null }) {
   const ids = useCardThreadIds(cards)
   return h('i', { 'data-testid': 'bubble', 'data-card-ids': ids ? [...ids].join(' ') : '' })
 }
+/** The history as far as it reads the threads: which older card he has not read, so no fold takes it (SessionChatHistory). */
+function HistoryCards({ rows }: { rows: { cards: Parameters<typeof useCardRows>[0]; messages: Parameters<typeof useCardRows>[1]; stay: Set<string> } }) {
+  return h('i', { 'data-testid': 'history-cards', 'data-rows': [...useCardRows(rows.cards, rows.messages, rows.stay)].join(' ') })
+}
+const ROWS = { cards: { newest: new Set([1]), older: [{ key: 0, thread: PRESSED, words: 'Stake them on Friday.' }] }, messages: [0, 1].map((i) => ({ role: 'assistant' as const, msgId: `m${i}`, text: 'Stake them.', timestamp: ago(20 - i) })) as never, stay: new Set<string>() }
 const BUBBLES_WITHOUT_CARDS = 20
 const LEAVES = [
   h(ReplyThreadLine, { key: 'line-pressed', thread: { id: PRESSED, title: 'As the row held it' }, side: 'answer' }),
@@ -186,10 +192,11 @@ const LEAVES = [
   h(FiledThreadLine, { key: 'filed', hints: [{ kind: 'threads', text: `filed as new thread ${NAMED}.` }], sentAt: ago(600) }),
   h(MessageCards, { key: 'cards-pressed', cards: cardsOf(PRESSED) }),
   h(MessageCards, { key: 'cards-named', cards: cardsOf(NAMED) }),
+  h(HistoryCards, { key: 'history-cards', rows: ROWS }),
   ...Array.from({ length: BUBBLES_WITHOUT_CARDS }, (_, i) => h(MessageCards, { key: `plain-${i}`, cards: null })),
 ]
 /** The leaves by their component: each must be seen to mount, or a "drew nothing" would say nothing. */
-const LEAF_PARTS = ['ReplyThreadLine', 'HiddenPieces', 'FiledThreadLine', 'MessageCards'] as const
+const LEAF_PARTS = ['ReplyThreadLine', 'HiddenPieces', 'FiledThreadLine', 'MessageCards', 'HistoryCards'] as const
 const HOST = { chat: NODE, showOwn: () => {} }
 function Chat() {
   return h('div', { 'data-testid': 'chat' }, h(ReplyThreadContext.Provider, { value: HOST }, h(ThreadsOfChat, { taskId: NODE }, LEAVES)))
@@ -555,6 +562,7 @@ describe('the chat reads the node\'s threads through one selector', () => {
   it('every leaf that asks is one of this file\'s chat: a new one joins LEAVES above', () => {
     const askers = files(SRC).map((f) => ({ file: path.relative(REPO, f).split(path.sep).join('/'), n: (fs.readFileSync(f, 'utf8').match(/\buseThreadsOf\(/g) ?? []).length })).filter((f) => f.n > 0)
     expect(Object.fromEntries(askers.map((f) => [f.file, f.n]))).toEqual({
+      'web/src/components/sessions/card-rows.ts': 1,
       'web/src/components/sessions/chat-cards.tsx': 1,
       'web/src/components/sessions/hidden-card-lines.tsx': 2,
       'web/src/components/sessions/reply-thread-line.tsx': 1,

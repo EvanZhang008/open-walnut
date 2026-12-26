@@ -5,7 +5,8 @@
  *  - the newest of three answers;
  *  - the last of two parts one turn said (its Stop hook sent it on), which the thread keeps as one answer: that whole answer;
  *  - one whose thread closed since: his words open it again.
- * After a reload his words stand under that card, which is still greyed. Every shape of a thread: tests/web/chat-reply-stays-read.test.ts.
+ * After a reload his words stand under that card, which is still greyed; and the answers he has not read stand in the chat as they
+ * did, each saying it needs him: none goes into the turn's "Worked for" (2026-12-26: both older ones did). Every shape of a thread: tests/web/chat-reply-stays-read.test.ts.
  * A real mock session writes every reply. Invented garden data.
  */
 import fs from 'node:fs'
@@ -76,6 +77,16 @@ for (const [width, height] of [[2504, 1363], [390, 844]] as const) for (const k 
   if (k.closed) { await c.close(); await expect.poll(async () => !!(await c.thread())?.closed).toBe(true) }
   await page.setViewportSize({ width, height })
   const before = await c.unread()
+  /** The parts beside the one he replies on that he has not read: every one a whole card in the chat, never in a fold. */
+  const others = k.oneTurn ? [] : k.news.filter((w) => w !== words)
+  const othersStand = async (when: string) => {
+    for (const w of others) {
+      await expect(c.card(w), `${when}: ${w}`).toBeVisible({ timeout: 60_000 })
+      await expect(c.card(w)).toContainText('Needs you')
+    }
+  }
+  for (const w of k.news) await expect(c.card(w), `each is a card he sees: ${w}`).toBeVisible()
+  await othersStand('before')
   if (!k.closed) expect(before.filter((x) => x.includes(words)), 'his to read before he replies').toHaveLength(1)
   const key = card.getByTestId('chat-thread-card-reply')
   await key.scrollIntoViewIfNeeded()
@@ -89,12 +100,14 @@ for (const [width, height] of [[2504, 1363], [390, 844]] as const) for (const k 
   expect(t.closed, 'open again, or still').toBeFalsy()
   expect(t.messages.find((m) => m.text === HIS)!.replyTo?.id, 'his words name that answer').toBe(its.id)
   expect(await c.unread()).toEqual(before.filter((x) => x !== its.text))
+  await othersStand('sent')
   await page.screenshot({ path: info.outputPath(`${width}-${k.name}-2-sent.png`) })
 
   await page.reload()
   await expect(card).toContainText('Replied', { timeout: 60_000 })
   await expect(card).toContainText(/Waiting for an answer|Got an answer/)
   await card.scrollIntoViewIfNeeded()
+  await othersStand('after a reload')
   await page.screenshot({ path: info.outputPath(`${width}-${k.name}-3-reload.png`) })
   expect(await c.unread()).toEqual(before.filter((x) => x !== its.text))
 })
