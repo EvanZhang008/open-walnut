@@ -191,6 +191,7 @@ import '@/styles/notice-card.css';
 
 import { LoadingState } from '@/components/common/EmptyState';
 import { COVER_LIST_PROPS } from './leave-motion-names';
+import { useLostMarked } from './undelivered-answers';
 
 /** Where Walnut's stand-in summary line comes from (core/org/thread-view.ts SummaryLine). */
 const STAND_IN_SOURCE: Record<Exclude<NonNullable<SummaryLine['from']>, 'none'>, (name: string) => string> = {
@@ -730,7 +731,7 @@ function ThreadSoon({ t, listed, now, owner, shared }: { t: OrgThread; listed: b
 /** One thread of his list as every surface draws it: a thread of a task below is the ask card
  *  (PoppedThreadCard), the node's own the thread card. The Threads view and the top of the chat
  *  (TopThread) both draw through this, so one thread reads the same in both. */
-export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused = false, listed = true, onReadWhole, copy, foldable = true, askSlot, compact, foldPlace, inList = false }: {
+export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused = false, listed = true, onReadWhole, copy, foldable = true, askSlot, compact, foldPlace, inList = false }: {
   t: OrgThread; all: readonly OrgThread[]; shared: ReadonlySet<string>; tasks: readonly Task[];
   owner: Task | undefined; state: OrgThreadsState; onFollowUp: Props['onFollowUp']; name: string; now: number; snoozed: boolean;
   /** A chat message's thread line just opened it (thread-focus.ts). */
@@ -752,6 +753,7 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
   /** Drawn in this view's Threads list (OrgThreads' root): only there is a latest line held past a turn (thread-fold.tsx). */
   inList?: boolean;
 }) {
+  const t = useLostMarked(given);
   // The card he just took away himself (useLeaveCard.ts) goes in this frame; its other cards with the lists, a frame later.
   const cardId = useId();
   // Past the list's first cards: its title now, the card a frame or two after (cards-soon.tsx). A

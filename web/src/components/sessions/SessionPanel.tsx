@@ -4223,6 +4223,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             the size of the chat (globals.css). The chat subtree below NEVER changes
             shape — same JSX, same position — so SessionChatHistory's WS/stream stays
             mounted (no remount). */}
+        <ChatUndelivered.Provider value={undelivered}>
         <KeptBox keep={keptChain?.split} className={`session-panel-split${splitOpen ? ' is-changed-open' : ''}${splitOpen && chatCollapsed ? ' is-chat-collapsed' : ''}`}>
           {(() => {
             // Chat toggle while the chat is COLLAPSED: parks at the far right
@@ -4635,7 +4636,6 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           <MessageAboutContext.Provider value={sessionTask?.org_role === 'main' || sessionTask?.org_role === 'lead'}>
           <TreeHalfContext.Provider value={rightHalf}>
           <SessionReaderContext.Provider value={reader.api}>
-          <ChatUndelivered.Provider value={undelivered}>
           <SessionChatHistory
             // With the panel's kept elements the history outlives a rewind too: its own render is
             // keyed inside (remountKey), into the same scroll box.
@@ -4685,7 +4685,6 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             onQuoteInChat={quoteInChat}
             {...(plainChat ? { workingText: 'Walnut is thinking…' } : {})}
           />
-          </ChatUndelivered.Provider>
           </SessionReaderContext.Provider>
           </TreeHalfContext.Provider>
           </MessageAboutContext.Provider>
@@ -4827,6 +4826,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
         </div>
           </KeptBox>{/* .session-panel-chat-col */}
         </KeptBox>{/* .session-panel-split */}
+        </ChatUndelivered.Provider>
         {engineSettingsEntry.popover}
         {triggerPicker.popover}
         {latestUpdate.popover}

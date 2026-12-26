@@ -9,6 +9,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { pointInTime } from '@/utils/time';
 import { endedWord } from './decision-ended';
+import { useLostMarked } from './undelivered-answers';
 import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, STATUS_LOOK, withSnoozesOf, withWhatCame, type HeadStatus, type ServedStatus5, type ThreadConversations } from './conversation-status';
 import { placeOnly } from './ack-stay-place';
 import { headLeft } from './stay-head-part';
@@ -197,7 +198,8 @@ export interface HeadLineOf { ask?: string; drawn: CardDrawn; desc?: { at?: stri
  * the head draws that very sentence (review r1 of 2026-12-19: a held head drew nothing while the box
  * dropped the new latest, read nowhere). `off`: not read (a head handed its line).
  */
-export function useHeadLine(t: OrgThread | null | undefined, { ask, drawn, desc, hold = false }: HeadLineOf, off = false): string | null {
+export function useHeadLine(given: OrgThread | null | undefined, { ask, drawn, desc, hold = false }: HeadLineOf, off = false): string | null {
+  const t = useLostMarked(given);
   const on = useCardNames() && !!t && !off;
   // The card makes its list anew on every render: the memo reads its words.
   const said = [...drawn, drawn.decisionWords, drawn.descriptionWords, drawn.questionWords, ...(drawn.replyWords ?? [])].map((d) => d ?? '').join('\u0000');

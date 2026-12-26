@@ -7,13 +7,14 @@
  */
 import type { OrgThread } from '@/api/org-threads';
 import { askStands, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { isLost, type MayBeLost } from '../../../../src/core/org/thread-line-over';
 import { OPENER_KEY } from '../../../../src/core/org/thread-status5';
 import { REPLIED_WORD, choseWord } from './stay-words';
 
 export type EndedHow = 'replied' | 'history';
 /** Keyed as `status5.messages` and `status5.boxes` are: a reply's rp-, the first post's own id, `opener`. */
 export type EndedMessages = Record<string, EndedHow>;
-export interface Ended { how: EndedHow; /** The label of the option he picked; none: words of his own. */ pick?: string; /** Another question came after it. */ newer?: true }
+export interface Ended { how: EndedHow; /** The label of the option he picked; none: words of his own. */ pick?: string; /** Another question came after it. */ newer?: true; /** His answer did not reach the agent: what is said in its place (thread-line-over.ts LostAnswer). */ lost?: string }
 
 type Holder = { id?: string; replies?: ThreadReply[] };
 const holdersOf = (t: Pick<OrgThread, 'opener' | 'messages'>): Holder[] => [...(t.opener ? [t.opener as Holder] : []), ...(t.messages as readonly Holder[])];
@@ -48,11 +49,12 @@ export function endedOf(t: OrgThread & { status5?: object & { ended?: EndedMessa
   const replies = on?.replies ?? [], asked = r ?? replies.find((x) => x.id === key);
   // Told of the first post itself: the question is that post, kept as a reply under it.
   const pick = (asked && pickKept(asked, replies)) ?? (replies.some((x) => x.id === key) ? undefined : replies.find((x) => x.kind === 'ask' && !!x.acted?.pick)?.acted?.pick);
-  return { how, ...(pick ? { pick: pick.label } : {}) };
+  const lost = (asked ? sameQuestion(asked, replies) : replies).some((x) => isLost(t, x)) ? (t as MayBeLost).lost!.word : undefined;
+  return { how, ...(pick ? { pick: pick.label } : {}), ...(lost ? { lost } : {}) };
 }
 
 /** What a message that ended so says of itself: his answer, with the option he picked, or why it asks him no more. */
-export const endedWord = ({ how, pick, newer }: Ended): string => (how === 'history' ? (newer ? 'Replaced by a newer question' : 'No longer asked') : pick ? `${REPLIED_WORD} (${choseWord(pick)})` : REPLIED_WORD);
+export const endedWord = ({ how, pick, newer, lost }: Ended): string => (lost ? lost : how === 'history' ? (newer ? 'Replaced by a newer question' : 'No longer asked') : pick ? `${REPLIED_WORD} (${choseWord(pick)})` : REPLIED_WORD);
 
 /** Box `b` holds a question he is asked that has no decision box (request-decided.ts withQuestionAtHome). Pure. */
 export const asksInBox = (b: { asks?: true; more?: ReadonlyArray<{ asks?: true }> }): boolean => !!b.asks || !!b.more?.some((x) => x.asks);

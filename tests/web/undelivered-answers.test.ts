@@ -6,7 +6,7 @@ import { act, createElement } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { parseHTML } from 'linkedom'
 import { describe, expect, it, vi } from 'vitest'
-import { undeliveredNote, undeliveredOf, withUndelivered } from '../../web/src/components/org/undelivered-answers'
+import { ChatUndelivered, noteThrown, undeliveredNote, undeliveredOf, useLostMarked, withUndelivered } from '../../web/src/components/org/undelivered-answers'
 import { useShowUndelivered } from '../../web/src/components/org/top-onward'
 import { noteSentOn } from '../../web/src/utils/sent-on-thread'
 
@@ -73,6 +73,33 @@ describe('its card comes back above the chat', () => {
     expect(show).toHaveBeenCalledTimes(2)
     await draw(other, true)
     expect(show).toHaveBeenCalledTimes(2)
+    await act(async () => { root.unmount() })
+  })
+})
+
+describe('the thread a card draws, while his answer did not reach the agent', () => {
+  it('is marked with what is said in its place, through his Discard, until it asks him again', async () => {
+    const dom = parseHTML('<!DOCTYPE html><html><body><div id="r"></div></body></html>')
+    Object.assign(globalThis as object, { window: dom.window, document: dom.document, Node: dom.window.Node, IS_REACT_ACT_ENVIRONMENT: true })
+    const T = '2026-12-26T09:00:00.000Z', ask = 'Which day?'
+    const thread = (acted?: object) => ({ id: 'th-a', messages: [{ id: 'm1', at: T, text: 'plant them', replies: [{ kind: 'ask', at: T, ask, text: 'Two days.', ...(acted ? { acted } : {}) }] }, { id: 'm2', key: 'qm-a', at: T, text: 'Yes', took: { ask } }] })
+    const chose = thread({ how: 'choice', at: T, pick: { label: 'Yes' } }), waits = thread()
+    let drawn: { lost?: { at: string; word: string } } | undefined
+    const Card = ({ t }: { t: object }) => { drawn = useLostMarked(t as never) as typeof drawn; return null }
+    const root = createRoot(dom.document.getElementById('r') as never)
+    const draw = (t: object, lost: readonly unknown[]) => act(async () => { root.render(createElement(ChatUndelivered.Provider, { value: lost as never }, createElement(Card, { t }))) })
+    await draw(chose, [])
+    expect(drawn, 'it arrived: the very same thread').toBe(chose)
+    const parked = undeliveredOf([failed('qm-a', { thread: { id: 'th-a' } })], keys)
+    await draw(chose, parked)
+    expect(drawn!.lost).toEqual({ at: T, word: 'Not delivered' })
+    noteThrown('qm-a')
+    await draw(chose, [])
+    expect(drawn!.lost, 'thrown away, not asked again yet').toEqual({ at: T, word: 'Not delivered' })
+    await draw(waits, [])
+    expect(drawn, 'it asks him again').toBe(waits)
+    await draw(chose, [])
+    expect(drawn, 'and his next choice arrives').toBe(chose)
     await act(async () => { root.unmount() })
   })
 })

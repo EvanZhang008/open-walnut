@@ -11,7 +11,7 @@
  * Which thread a message was sent on: its queue row's (`thread`, a reload too), else what this page's own
  * send named (noteSentOn). An answer that goes to another task's session is not in this chat's queue.
  */
-import { createContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import type { OptimisticMessage } from '@/components/sessions/SessionChatHistory';
 import { parkedWords } from '@/components/sessions/parked-bubbles';
@@ -19,6 +19,8 @@ import { isFolderGoneReason } from '@/utils/folder-gone';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { threadSentOn } from '@/utils/sent-on-thread';
 import { STAY_LIVE } from '@/utils/stay-live';
+import { lastDecided, type MayBeLost } from '../../../../src/core/org/thread-line-over';
+import { lostChoiceOf } from './lost-choice';
 import type { OnwardNote } from './top-onward';
 
 export interface UndeliveredAnswer {
@@ -108,6 +110,24 @@ export function useLostChoice(lost: UndeliveredAnswer | null, said: boolean): Un
 export const NOT_DELIVERED = 'Not delivered';
 /** What a card says of his choice in place of "Chose ...", while it did not arrive. */
 export const lostWord = (lost: Pick<UndeliveredAnswer, 'sending'>): string => (lost.sending ? 'Sending again\u2026' : NOT_DELIVERED);
+
+const NONE: readonly UndeliveredAnswer[] = [];
+/**
+ * `t`, its last answer marked when the chat around knows it did not reach the agent (thread-line-over.ts LostAnswer), so
+ * every line of a card that says what he did says that and never "Chose ...": the one under its name, each message's own
+ * word, the folded ones. The same object where nothing is lost.
+ */
+export function useLostMarked<T extends OrgThread | null | undefined>(t: T): T {
+  const all = useContext(ChatUndelivered);
+  const [of, setOf] = useState<string | null>(null);
+  const decided = t && (all.length || of) ? lastDecided(t) : undefined, at = decided?.acted.at;
+  const now = t && at ? lostChoiceOf(t, decided!.ask, [], all.length ? all : NONE) : null;
+  if (now && of !== at) setOf(at!);
+  // Through his Discard too, until the thread asks him again.
+  const lost = useLostChoice(now, !!at && at === (now ? at : of));
+  const word = lost && at ? lostWord(lost) : null;
+  return useMemo(() => (t && word && at ? { ...t, lost: { at, word } satisfies MayBeLost['lost'] } as T : t), [t, word, at]);
+}
 
 /** His choice that did not arrive, in the place of "Chose ..." in the decision's last row: so, and its keys. */
 export function LostChoice({ lost }: { lost: UndeliveredAnswer }) {

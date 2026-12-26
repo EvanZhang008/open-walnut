@@ -10,6 +10,7 @@ import { setReplyTag } from '../../src/core/org/reply-card-switch'
 import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
 import { setThreadsKept } from '../../src/core/org/threads-kept'
 import { planThreadWrites } from '../../src/core/sessions/status-threads'
+import { endedOf, endedWord } from '../../web/src/components/org/decision-ended'
 import { headTldrOf, type CardDrawn, type HeadThread } from '../../web/src/components/org/thread-tldr'
 
 const at = (h: number) => new Date(Date.UTC(2026, 11, 20, 0, h * 60)).toISOString()
@@ -36,6 +37,19 @@ describe('the line under a card\'s title', () => {
     const acted = { how: 'reply', at: at(9), ended: true }
     expect(line(thread(acted))).toBe(ABOUT)
     expect(line(thread(acted, { description: undefined, ask: 'Which day does the van come?' })), 'nor by the question the thread still keeps').toBeNull()
+  })
+  it('never says what he chose, nor that he replied, for an answer that did not reach the agent', () => {
+    const lost = { lost: { at: at(9), word: 'Not delivered' } }, chose = { how: 'choice', at: at(9), pick: { label: 'On Monday' } }
+    expect(line(thread(chose, lost)), 'the line it had while the question waited').toBe('Pick a day for the van')
+    expect(line(thread(chose, { ...lost, latest: undefined, latest_at: undefined })), 'nor with no line of the node').toBe(ABOUT)
+    expect(line(thread({ how: 'choice', at: at(10), pick: { label: 'On Monday' } }, lost)), 'an answer of another time arrived').toBe('Chose On Monday')
+    const says = (acted: object, more: object = {}) => {
+      const t = thread(acted, { status5: { ended: { 'rp-1': 'replied' } }, ...more }) as never as Parameters<typeof endedOf>[0]
+      return endedWord(endedOf(t, 'rp-1', t.messages[0]!.replies![0] as never)!)
+    }
+    expect(says(chose)).toBe('Replied (Chose On Monday)')
+    expect(says(chose, lost)).toBe('Not delivered')
+    expect(says({ how: 'reply', at: at(9), ended: true }, lost), 'words of his own too').toBe('Not delivered')
   })
   it('is the node\'s own again once it writes one after his decision', () => {
     expect(line(thread({ how: 'choice', at: at(9) }, { latest: 'The van comes on Monday', latest_at: at(10) }))).toBe('The van comes on Monday')

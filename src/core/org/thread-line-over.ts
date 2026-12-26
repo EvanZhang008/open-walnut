@@ -8,12 +8,22 @@
 import { answeredByHim, type ThreadReply } from './thread-requests.js';
 
 interface Asked { opener?: { text?: string; replies?: unknown }; messages?: readonly { text?: string; replies?: unknown }[] }
+/**
+ * His last answer, by its time, when the page knows its message never reached the agent, and what is said in its place. Until
+ * it arrives he has decided nothing: no line says what he chose (2026-12-26: "Chose 15 November" under a card that said "Not delivered").
+ * Set by the page on the thread as it draws it (web undelivered-answers.tsx useLostMarked), never stored.
+ */
+export interface LostAnswer { at: string; word: string }
+export interface MayBeLost { lost?: LostAnswer }
+export const isLost = (t: object, r: { kind?: string; acted?: { at?: string } }): boolean =>
+  !!(t as MayBeLost).lost && r.kind === 'ask' && r.acted?.at === (t as MayBeLost).lost!.at;
+
 type Decided = ThreadReply & { acted: NonNullable<ThreadReply['acted']> };
 
-/** The questions of the thread he answered, by a choice or in his words. */
+/** The questions of the thread he answered, by a choice or in his words, whose answer is not known to be lost. */
 const decidedOf = (t: Asked): Decided[] => [t.opener, ...(t.messages ?? [])]
   .flatMap((m) => (Array.isArray(m?.replies) ? (m.replies as ThreadReply[]) : []))
-  .filter((r): r is Decided => r.kind === 'ask' && !!r.acted && answeredByHim(r));
+  .filter((r): r is Decided => r.kind === 'ask' && !!r.acted && answeredByHim(r) && !isLost(t, r));
 
 /** The one of them he answered last. */
 export const lastDecided = (t: Asked): Decided | undefined =>
