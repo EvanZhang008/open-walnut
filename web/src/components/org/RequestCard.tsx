@@ -380,6 +380,9 @@ const NOT_READ = () => false;
 /** A Response of box `b` is still his to read, with those `greyed` by his presses read. */
 export const holdsUnread = (t: OrgThread, b: Box, greyed: (ack: { id: string; at: string }) => boolean): boolean => piecesOf(t, b).some((x) => !!x.each.acks[0] && !greyed(x.each.acks[0]));
 
+/** Every Response of box `b` that is still his to read, each by its own name: what a key that reads the box names. */
+export const unreadIn = (t: OrgThread, b: Box): Each['acks'] => piecesOf(t, b).filter((x) => !x.p.live).flatMap((x) => x.each.acks);
+
 /** What he asked last in `b` was met by a question asked for it, which waits for him now or which he has answered: its own box draws that one, and nothing here is still to come. One put to him before he asked it, filed under it since, answers nothing. */
 const askedOn = (t: OrgThread, b: Box): boolean => { const m = lastAsked(b) as (OrgThreadMessage & { replies?: ThreadReply[] }) | undefined, kept = m?.replies ?? []; return kept.some((r) => !r.noAnswer && r.at >= m!.at && (asksNow(r, kept, t) || (r.kind === 'ask' && answeredByHim(r)))); };
 

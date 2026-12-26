@@ -65,9 +65,11 @@ const row = (read: readonly number[]) => {
 }
 
 let server = row([])
+/** What each press sent. */
+const sent: object[] = []
 let list: ReturnType<typeof useAckStay>
 function List({ t }: { t: object }) {
-  list = useAckStay({ threads: [t], error: null, update: async (_id: string, _p: object, _c?: string, o?: { saved?: (t: object) => void }) => { o?.saved?.(server); return true }, split: async () => true, heard: () => {} } as never, 'node-beds', { every: true } as never)
+  list = useAckStay({ threads: [t], error: null, update: async (_id: string, p: object, _c?: string, o?: { saved?: (t: object) => void }) => { sent.push(p); o?.saved?.(server); return true }, split: async () => true, heard: () => {} } as never, 'node-beds', { every: true } as never)
   const all = list.state.threads!
   return list.provide(createElement('ul', { className: 'org-threads is-keys-below-list' }, all.map((x) => createElement(ThreadItem, { key: x.id, t: x, all, shared: new Set(), tasks: [], state: list.state, onFollowUp: async () => true, name: 'Garden', now: NOW, snoozed: false, owner: undefined, foldable: false, inList: true } as never)))) as never
 }
@@ -130,4 +132,20 @@ it('one he just acknowledged stays open with its Undo when the next answer comes
   server = one(3, [2])
   await draw(server)
   expect([says(1), says(2), says(3)], host.textContent!).toEqual([1, 1, 1])
+})
+
+// 2026-12-26: three threads merged into one, all he had read in none: the first post's box held two messages, and the key named one of them.
+it('names every message he has not read, the ones that share a box too', async () => {
+  Object.assign(flags, Object.fromEntries(ON.map((k) => [k, true])))
+  const said = (n: number, ago: number, text: string, more: object = {}) => ({ name: `A${n}`, n, id: `rp-0a1b2c3d4e2${n}`, at: at(ago), filedAt: at(ago), kind: 'update', from: 'summary', text, ...more })
+  const card = { id: 'th-0a1b2c3d4f09', title: 'Hedge trim', titled: true, state: 'answered', createdAt: at(20), updatedAt: at(5), nextN: 4, reply: 'One gap by the gate.', replyAt: at(17), messages: [],
+    opener: { text: 'Trimmed on Monday.', at: at(18), from: 'node', by: 'task:node-beds', req: 14, round: 'A', id: 'rp-0a1b2c3d4e29', replies: [
+      said(1, 18, 'Trimmed on Monday.', { kind: 'answer', from: 'opener' }), said(2, 19, 'The hedge is two metres.', { was: { thread: 'th-0a1b2c3d4f0a', n: 1 } }), said(3, 17, 'One gap by the gate.', { was: { thread: 'th-0a1b2c3d4f0b', n: 1 } })] } }
+  const t = { ...card, status5: status5Of(card as never, NOW) } as never as { id: string }
+  server = t
+  await draw(t)
+  sent.length = 0
+  await act(async () => { host.querySelector('[data-testid="org-thread-ack-all"]')!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+  const named = JSON.stringify(sent)
+  for (const at_ of [at(18), at(19), at(17)]) expect(named, host.textContent!).toContain(at_)
 })

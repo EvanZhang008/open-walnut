@@ -27,6 +27,7 @@ import { carriedShown } from './thread-card-boxes-model';
 import { useExperimental } from '@/hooks/useExperimental';
 import { drawnRun } from './drawn-open';
 import { headOfBox, requestHeads, runOfBox } from './request-runs';
+import { unreadIn } from './RequestCard';
 
 /**
  * His "Acknowledge n replies" on a card that waits on his decision (threads_keys_below): each answer as
@@ -43,7 +44,7 @@ export function cardKeyBoxes<B extends Pick<CardBoxes, 'decision' | 'open'>>(con
 
 export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   t: OrgThread;
-  boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'>;
+  boxes: Pick<CardBoxes<OrgThread['messages'][number]>, 'decision' | 'open' | 'earlier'>;
   /** The compact card (above a chat): never drawn there. */
   compact?: boolean;
   /** The card waits on his decision: its decision answers it. */
@@ -100,8 +101,12 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   // An earlier update on screen that the newest one carries is read with it (thread-card-boxes.tsx `readsWith`): one more message
   // this key reads. It has no Acknowledge of its own, so where the key counts those (Requests) it adds none.
   const n = heads ? own.n : all.n + (below ? carriedShown(boxes, greyed) : 0);
+  // A box can hold several messages, each with an Acknowledge of its own: this key names every one of them he has not read
+  // (2026-12-26: one a merge brought into the first post's box was left out, and the card stood there with it unread).
+  const reads = heads ? [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].filter((b) => b.ack && !b.live && !greyed(b.ack)).flatMap((b) => unreadIn(t, b)) : [];
+  const named = new Map([...(all.patch.ack_answers ?? []), ...reads.filter((a) => !greyed(a))].map((a) => [`${a.id} ${a.at}`, a]));
   return (
-    <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-primary="" data-testid="org-thread-ack-all" data-n={n} onClick={() => onAck(all.patch)}>
+    <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-primary="" data-testid="org-thread-ack-all" data-n={n} onClick={() => onAck(ackAnswersPatch([...named.values()]))}>
       {inRoom(label(n))}
     </button>
   );
