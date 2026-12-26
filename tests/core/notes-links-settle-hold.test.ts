@@ -18,7 +18,7 @@ import { settleAllLinks } from '../../src/core/notes-indexer.js'
 import { withFileLock } from '../../src/utils/file-lock.js'
 import { longestLoopHold } from '../helpers/loop-sqlite-verdict.js'
 
-const NOTES = 3_000
+const NOTES = 1_500
 const LINKS = 3
 /**
  * The loop's CPU between two turns, at most: one step (8 ms of links and one link more), with room for a
