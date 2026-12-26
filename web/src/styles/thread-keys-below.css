@@ -314,7 +314,7 @@
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question { --line-goes: 1; clip-path: inset(0 0 var(--line-gone, 0px) 0); }
   .org-thread.is-keys-below > .org-thread-head > :is(.org-thread-tldr, .org-thread-meta),
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question > .org-thread-tldr { clip-path: inset(0 0 var(--line-gone, 0px) 0); }
-  .org-thread.is-keys-below :is(.org-thread-head, .ask-card-question) > .org-thread-title:not(:has(textarea, input)) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .org-thread.is-keys-below :is(.org-thread-head, .ask-card-question) > .org-thread-title:not(.is-renamed-here) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .org-thread.is-keys-below > .org-thread-head > .org-thread-tldr { grid-column: 1 / -1; }
   .org-thread.is-keys-below > .org-thread-head > .org-thread-meta:not(.has-writer) { display: none; }
   /* Who wrote last on it, when that is another task: in the head's own room over the status. Beside the card's line it took

@@ -131,7 +131,7 @@ export function ThreadTitle({ t, state, className }: { t: OrgThread; state?: Org
   const { editing, opener, start, done } = useWordsEdit<HTMLSpanElement>();
   const look = { className: `org-thread-title${className ? ` ${className}` : ''}`, 'data-testid': 'org-thread-title' };
   if (!state) return <span {...look}>{words}</span>;
-  if (editing) return <span {...look}><WordsField t={t} state={state} what="title" onDone={done}>{words}</WordsField></span>;
+  if (editing) return <span {...look} className={`${look.className} is-renamed-here`}><WordsField t={t} state={state} what="title" onDone={done}>{words}</WordsField></span>;
   return <span {...look} ref={opener} {...pressProps(start)} onClick={(e) => { e.stopPropagation(); start(); }} title="Click to rename">{words}</span>;
 }
 
