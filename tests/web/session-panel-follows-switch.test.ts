@@ -146,7 +146,11 @@ describe('every surface that holds a session id stays on the task\'s current con
 
   it('every send by session id is the composer hook (which follows) or a one-shot sender', () => {
     // One RPC call site (the acceptance rule, api/session-send.ts); its callers are the senders.
-    const rpc = files.filter((f) => /['"]session:send['"]/.test(fs.readFileSync(f, 'utf8'))).map(rel);
+    // api/rpc-methods.ts only lists the method names an over-budget line may print: it calls nothing.
+    const NAMES_ONLY = 'web/src/api/rpc-methods.ts';
+    expect(read(NAMES_ONLY), 'the names list never talks to the socket').not.toMatch(/\bsendRpc\b|\bwsClient\b|\bimport\b/);
+    const rpc = files.filter((f) => /['"]session:send['"]/.test(fs.readFileSync(f, 'utf8'))).map(rel)
+      .filter((f) => f !== NAMES_ONLY);
     expect(rpc).toEqual(['web/src/api/session-send.ts']);
     const found = files.filter((f) => /\bsendSessionMessage\(/.test(fs.readFileSync(f, 'utf8'))).map(rel)
       .filter((f) => f !== 'web/src/api/session-send.ts').sort();
