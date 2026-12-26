@@ -88,11 +88,11 @@ function watchView(w: Watch): Record<string, unknown> {
 function rowView(r: ReportRow): Record<string, unknown> {
   const base = { kind: r.kind, name: r.name, calls: r.calls }
   if (r.kind === 'op') {
-    // failed: Walnut's own faults only; caller_side: bad arguments and designed refusals, never failures (agg.ts).
+    // failed: Walnut's own faults only; caller_side: bad arguments and designed refusals of the calls sessions made, never failures (agg.ts).
     // no_session: the part of calls, bad_args and refused that a script, a check or a plugin made (agg.ts sessionCalls).
     const s = r.bySessions
     const apart = r.calls > s.calls ? { no_session: { calls: r.calls - s.calls, bad_args: r.badArgs - s.badArgs, refused: r.refused - s.refused } } : {}
-    return { ...base, ...apart, failed: ownFaults(r), caller_side: callerSide(r), refused: r.refused, bad_args: r.badArgs, errors: r.errors + r.timeouts, unreachable: r.unreachable, cut: r.cut, over_limit: r.overLimit, answer_p95: r.sizeP95, largest: r.largest, codes: r.codes }
+    return { ...base, ...apart, failed: ownFaults(r), caller_side: callerSide(s), refused: r.refused, bad_args: r.badArgs, errors: r.errors + r.timeouts, unreachable: r.unreachable, cut: r.cut, over_limit: r.overLimit, answer_p95: r.sizeP95, largest: r.largest, codes: r.codes }
   }
   if (r.kind === 'http') return { ...base, slow: r.slow, server_errors: r.serverErrors, unreachable: r.unreachable, p95_ms: r.msP95, codes: r.codes }
   // A page's speed budget (client-budgets.ts): its samples, the ones over it, and their times.

@@ -68,7 +68,7 @@ describe('an alarm names the codes of what it counted', () => {
 
   it('a share names its codes without counts, since it reads a few of the day\'s events', () => {
     for (let i = 0; i < 6; i++) call('bad_args', i < 4 ? 'invalid_args' : 'client_bad_args', NOW - 3_600_000 + i)
-    expect(line('usage.bad_args', 30, { kind: 'op', name: 'browser' })).toBe('30 % of calls in the last 24 h; error codes invalid_args, client_bad_args.')
+    expect(line('usage.bad_args', 30, { kind: 'op', name: 'browser' })).toBe('30 % of sessions\' calls in the last 24 h; error codes invalid_args, client_bad_args.')
   })
 
   it('reading the codes records no minute of its own, and nothing is read while nobody is told', async () => {

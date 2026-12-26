@@ -9,7 +9,7 @@
  * While it is armed, an alarm on one of its targets goes to its task (route.ts).
  */
 import { randomUUID } from 'node:crypto'
-import { callerSide, emptyAgg, heldMax, mergeAgg, msPercentile, ownFaults, type Agg, type UsageKind } from './agg.js'
+import { callerSide, emptyAgg, heldMax, mergeAgg, msPercentile, ownFaults, sessionCalls, type Agg, type UsageKind } from './agg.js'
 import { readAlive, readHours, readSlept, usageDb } from './store.js'
 import { ASLEEP_CODE, pageKindIsPagesOwn, pageRequestOf } from './normalize.js'
 import { RECORDED_NON_OPS } from './counters.js'
@@ -83,9 +83,10 @@ export interface TargetResult {
   cut?: number
   /**
    * The caller's side, never a failure (agg.ts callerSide): calls refused for their arguments or by a
-   * rule's design, their share and any codes new since the week before.
+   * rule's design, their share and any codes new since the week before. Of the calls sessions made
+   * (agg.ts sessionCalls): `of` is how many those are, set when some uses came from no session.
    */
-  callerSide?: { calls: number; pct: number; badArgs: number; refused: number; newCodes?: string[] }
+  callerSide?: { calls: number; pct: number; badArgs: number; refused: number; of?: number; newCodes?: string[] }
   /** A page target: of its uses (visits), those known only by the day (page-uses.ts placeUseOf). */
   byDay?: number
   /** A failed verdict: the hours of the failures it failed on, which no other watch's verdict counts again (reported.ts). */
@@ -309,9 +310,12 @@ export function judgeTarget(target: string, checks: WatchChecks, since: number, 
   const pct = (n: number) => (agg.calls ? Math.round((n / agg.calls) * 1000) / 10 : 0)
   const failPct = pct(ownFaults(agg))
   const out: TargetResult = { target, uses: agg.calls, ok: true, notes, failPct }
-  const caller = callerSide(agg)
+  const made = sessionCalls(agg)
+  const caller = callerSide(made)
   // A route's 4xx answers stay out of both, as before: a route's caller side is its own client's.
-  if (caller > 0 && target.startsWith('op:')) out.callerSide = { calls: caller, pct: pct(caller), badArgs: agg.badArgs, refused: agg.refused }
+  if (caller > 0 && target.startsWith('op:')) {
+    out.callerSide = { calls: caller, pct: Math.round((caller / Math.max(1, made.calls)) * 1000) / 10, badArgs: made.badArgs, refused: made.refused, ...(made.calls < agg.calls ? { of: made.calls } : {}) }
+  }
   if (target.startsWith('op:')) {
     // An answer the op gives whole by its own rule (an inline screenshot) is never over a limit.
     const largest = heldMax(agg)
@@ -420,7 +424,7 @@ export function callerLine(r: TargetResult): string {
   const c = r.callerSide
   if (!c) return ''
   const parts = [c.badArgs ? `${c.badArgs} with bad arguments` : '', c.refused ? `${c.refused} refused by design` : ''].filter(Boolean).join(', ')
-  return ` (not failures: ${parts}, ${c.pct}% of uses${c.newCodes?.length ? `; new codes ${c.newCodes.slice(0, 5).join(', ')}` : ''})`
+  return ` (not failures: ${parts}, ${c.pct}% of ${c.of === undefined ? 'uses' : `the ${c.of} uses by sessions`}${c.newCodes?.length ? `; new codes ${c.newCodes.slice(0, 5).join(', ')}` : ''})`
 }
 
 /**

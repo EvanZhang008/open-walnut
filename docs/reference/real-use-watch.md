@@ -119,7 +119,7 @@ the report's `caller_side` list, and the bad-arguments alarm (`usage-watch/agg.t
 `callerSide`; 2026-11-25: a watch failed `task_report_set` at 21.7% on agents' wrong arguments
 alone). How agents use a tool is read from the calls sessions made: a call from no session (a script,
 a trigger's check, a plugin, a model run outside Walnut) stays in every count, is named beside it as
-`no_session`, and is in neither that alarm nor the `caller_side` list (`agg.ts` `sessionCalls`;
+`no_session`, and is in neither that alarm nor any `caller_side` (`agg.ts` `sessionCalls`;
 2026-12-26: a practice run with no session made 49 of `thread_create`'s 57 calls, and the alarm said
 agents call it wrong). A practice run labels its calls (`WALNUT_TEST_RUN=<label>` in its environment)
 or has no way to the user's Walnut. A host away (`unreachable`, `asleep`) is neither. A tool that fails because a sign-in ran

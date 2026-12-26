@@ -20,8 +20,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { closeUsageWatchStore, readHours, readToolErrors, setUsageWatchFile } from '../../../src/core/usage-watch/store.js'
-import { BAD_ARGS_CODE, _resetUsageRecorderForTesting, flushUsage, recordToolError } from '../../../src/core/usage-watch/record.js'
+import { closeUsageWatchStore, readEvents, readHours, readToolErrors, setUsageWatchFile } from '../../../src/core/usage-watch/store.js'
+import { emptyAgg, mergeAgg, sessionCalls, type Agg } from '../../../src/core/usage-watch/agg.js'
+import { callerLine, judgeTarget } from '../../../src/core/usage-watch/watches.js'
+import { BAD_ARGS_CODE, NO_SESSION_BAD_ARGS, _resetUsageRecorderForTesting, flushUsage, recordToolError } from '../../../src/core/usage-watch/record.js'
 import { NO_SESSION_SID, badArgsKeptSettled, recordGatewayCall } from '../../../src/core/usage-watch/gateway-record.js'
 import { alarmLine } from '../../../src/core/usage-watch/runtime.js'
 import { runUsageWatchAction, type ActionContext } from '../../../src/core/usage-watch/actions.js'
@@ -132,7 +134,7 @@ describe('how agents use a tool is read from the calls sessions made', () => {
     try { flushUsage() } finally { setGaugeSink(null) }
     return seen.get(`usage.op.bad_args_pct{op=${op}}`) ?? null
   }
-  const report = async (target?: string) => await runUsageWatchAction({ action: 'report', range: '24h', ...(target ? { target } : {}) }, {} as ActionContext) as { rows: Array<Record<string, unknown>>; caller_side?: Array<Record<string, unknown>>; recent_problems?: Array<{ problem: string }> }
+  const report = async (target?: string) => await runUsageWatchAction({ action: 'report', range: '24h', ...(target ? { target } : {}) }, {} as ActionContext) as { rows: Array<Record<string, unknown>>; caller_side?: Array<Record<string, unknown>> }
 
   it('the day that rang: 25 of 49 calls with no session refused, 1 of 8 by sessions, reports no share', async () => {
     calls(25, REFUSED, { host: 'clouddev' })
@@ -144,9 +146,14 @@ describe('how agents use a tool is read from the calls sessions made', () => {
     expect(shareOf('thread_create')).toBeNull()
     const [row] = (await report('op:thread_create')).rows
     // Nothing is lost: every call is in the row, the ones with no session named beside it.
-    expect(row).toMatchObject({ calls: 57, bad_args: 26, no_session: { calls: 49, bad_args: 25, refused: 24 } })
+    expect(row).toMatchObject({ calls: 57, bad_args: 26, refused: 25, caller_side: 2, no_session: { calls: 49, bad_args: 25, refused: 24 } })
     expect((await report()).caller_side).toEqual([{ name: 'thread_create', calls: 8, bad_args: 1, refused: 1, pct: 25 }])
-    expect((await report('op:thread_create')).recent_problems!.filter((e) => e.problem === 'bad_args_no_session')).not.toHaveLength(0)
+    expect(readEvents({ since: 0, kind: 'op', name: 'thread_create', problems: [NO_SESSION_BAD_ARGS] })).toHaveLength(25)
+    // A watch's verdict says the sessions' part, and names no code only a script met.
+    const verdict = judgeTarget('op:thread_create', {}, Date.now() - 3_600_000, Date.now() + 1)
+    expect(verdict.callerSide).toMatchObject({ calls: 2, badArgs: 1, refused: 1, pct: 25, of: 8 })
+    expect(verdict.callerSide!.newCodes).not.toContain('not_found')
+    expect(callerLine(verdict)).toContain('1 with bad arguments, 1 refused by design, 25% of the 8 uses by sessions')
   })
 
   it('agents that do call it wrong still ring, at their own share, and the note names their codes alone', async () => {
@@ -169,6 +176,13 @@ describe('how agents use a tool is read from the calls sessions made', () => {
     expect(shareOf('skill_read')).toBeNull()
     const [row] = (await report('op:skill_read')).rows
     expect(row).toMatchObject({ calls: 12, no_session: { calls: 12, bad_args: 12 } })
+  })
+
+  it('a row from before the counts were kept, or merged by a version without them, reads as all made by sessions', () => {
+    const { noSessionCalls: _c, noSessionBadArgs: _b, noSessionRefused: _r, ...old } = { ...emptyAgg(), calls: 20, badArgs: 12, refused: 3 }
+    expect(sessionCalls(old)).toEqual({ calls: 20, badArgs: 12, refused: 3 })
+    const now = { ...emptyAgg(), calls: 10, badArgs: 5, noSessionCalls: 10, noSessionBadArgs: 5 }
+    expect(sessionCalls(mergeAgg(old as Agg, now))).toEqual({ calls: 20, badArgs: 12, refused: 3 })
   })
 
   it('a session through the gateway is an agent', async () => {

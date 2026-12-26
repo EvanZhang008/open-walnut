@@ -101,7 +101,7 @@ export interface Agg {
   codes: Record<string, number>
   /** The codes of Walnut's own faults (error, timeout) alone, for the new-code check. Older rows have none. */
   ownCodes: Record<string, number>
-  /** The codes of the caller's side (bad_args, refused) alone. Older rows have none. */
+  /** The codes of the caller's side (bad_args, refused) alone, of the calls sessions made (sessionCalls). Older rows have none. */
   callerCodes: Record<string, number>
   /** Requests: server errors (5xx). */
   serverErrors: number
@@ -192,7 +192,7 @@ export function addCall(agg: Agg, c: { cls: OutcomeClass; code?: string; chars?:
   }
   if (c.code) {
     agg.codes[c.code] = (agg.codes[c.code] ?? 0) + 1
-    const side = c.cls === 'ok' ? null : OUTCOME_SIDE[c.cls] === 'own' ? 'ownCodes' : OUTCOME_SIDE[c.cls] === 'caller' ? 'callerCodes' : null
+    const side = c.cls === 'ok' ? null : OUTCOME_SIDE[c.cls] === 'own' ? 'ownCodes' : OUTCOME_SIDE[c.cls] === 'caller' && !c.noSession ? 'callerCodes' : null
     if (side) { agg[side] ??= {}; agg[side][c.code] = (agg[side][c.code] ?? 0) + 1 }
   }
   if (c.chars !== undefined) {
