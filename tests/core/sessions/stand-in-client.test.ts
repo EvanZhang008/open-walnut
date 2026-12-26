@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { withAutomatedClient } from '../../../src/core/sessions/automated-client.js';
-import { ambientStandIn, AUTOMATED_SEND_SOURCE, standInSourceOf, TEST_RUN_SEND_SOURCE } from '../../../src/core/sessions/stand-in-client.js';
+import { ambientStandIn, AUTOMATED_SEND_SOURCE, outsideStandIn, standInSourceOf, TEST_RUN_SEND_SOURCE } from '../../../src/core/sessions/stand-in-client.js';
 import { withTestRun } from '../../../src/core/test-run.js';
 import {
   PERSON_ONLY_SOURCES, PERSON_SEND_SOURCES, PERSON_START_SOURCES, isPersonSendSource, isPersonSource, queueSentBy, releasedRowSource, routeIsPerson, routeSource,
@@ -91,6 +91,33 @@ describe("inside a test run's request nothing it writes is the user's", () => {
     // A value this version does not know (a newer peer's row) names no stand-in.
     expect(releasedRowSource({ sentBy: 'agent', standIn: 'something-newer' })).toBe('api-agent');
     expect(sendSourceReopensTerminal('api-agent')).toBe(true);
+  });
+
+  it('outsideStandIn: work whose author was judged elsewhere runs as no stand-in\'s, and the request around it keeps its own', async () => {
+    const requests: Array<[string, <T>(fn: () => T) => T]> = [
+      ['a test run', (fn) => withTestRun('garden-check', fn)],
+      ['a webdriver browser', (fn) => withAutomatedClient('webdriver', fn)],
+      ['a headless browser inside a test run', (fn) => withTestRun('garden-check', () => withAutomatedClient('headless', fn))],
+    ];
+    for (const [name, run] of requests) {
+      await run(async () => {
+        const around = ambientStandIn();
+        expect(around, name).toBeDefined();
+        // Inside the request, his letter's answer would be sent on as the stand-in's.
+        expect(sendSourceOf('human-inbox'), name).toBe(around!.source);
+        // Across an await too: what the work does later is still nobody's stand-in.
+        const inside = await outsideStandIn(async () => {
+          const first = ambientStandIn();
+          await new Promise((r) => setImmediate(r));
+          return [first, ambientStandIn(), queueSentBy('ui'), sendSourceOf('human-inbox')];
+        });
+        expect(inside, name).toEqual([undefined, undefined, 'person', 'human-inbox']);
+        expect(ambientStandIn(), name).toEqual(around);
+        expect(queueSentBy('ui'), name).toBe('agent');
+      });
+    }
+    expect(outsideStandIn(() => ambientStandIn())).toBeUndefined();
+    expect(outsideStandIn(() => queueSentBy('ui'))).toBe('person');
   });
 
   it('the scope ends with its request, and a browser under automation keeps its own name', () => {

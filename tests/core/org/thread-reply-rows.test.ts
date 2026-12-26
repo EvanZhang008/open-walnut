@@ -149,6 +149,9 @@ describe('the rows a reply was sent under', () => {
   it('backToPending keeps every row it went under and only what a pending reply has', () => {
     expect(backToPending(claimed, '2026-11-29T11:00:00.000Z')).toEqual({ state: 'pending', at: '2026-11-29T11:00:00.000Z', via: 'lead', earlierRows: ['qm-reply-a', 'qm-reply-b'] });
     expect(backToPending({ state: 'claimed', at: claimed.at, by: 'agent' }, 'x')).toEqual({ state: 'pending', at: 'x', by: 'agent' });
+    // A reply a stand-in wrote keeps which one through a send that failed: sent again, it is still that stand-in's (ThreadDelivery.standIn).
+    expect(backToPending({ state: 'claimed', at: claimed.at, by: 'agent', standIn: 'test-run', queued: 'qm-reply-c' }, 'x'))
+      .toEqual({ state: 'pending', at: 'x', by: 'agent', standIn: 'test-run', earlierRows: ['qm-reply-c'] });
     const many: ThreadDelivery = { state: 'claimed', at: 'x', queued: 'qm-last', earlierRows: Array.from({ length: 30 }, (_, i) => `qm-${i}`) };
     const kept = backToPending(many, 'y').earlierRows!;
     expect(kept).toHaveLength(20);

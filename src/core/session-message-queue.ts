@@ -47,7 +47,7 @@ import { noteSettledLine, settledLineUuid } from './session-queue-lines.js';
 import { staleTriggerText } from './routines/trigger-stale.js';
 import type { PendingInstructionNotice } from './sessions/instruction-notice.js';
 import { carriesNotice, markNoticeDelivering, noticeKeptLast } from './sessions/instruction-notice-flight.js';
-import { AUTOMATED_SEND_SOURCE, PERSON_SEND_SOURCES, TEST_RUN_SEND_SOURCE, isPersonSendSource, queueSentBy, sendSourceOf, sentByPerson } from './sessions/send-sent-by.js';
+import { AUTOMATED_SEND_SOURCE, PERSON_SEND_SOURCES, TEST_RUN_SEND_SOURCE, isPersonSendSource, queueSentBy, releasedRowSource, sendSourceOf, sentByPerson } from './sessions/send-sent-by.js';
 import { standInSourceOf } from './sessions/stand-in-client.js';
 import { frameAsWalnut, frameForSource, frameLooseText } from './sessions/send-frame.js';
 import { composeLine, inLineOrder, personRowsFirst } from './sessions/person-words-first.js';
@@ -414,6 +414,12 @@ export async function sendMessageToSession(
     /** Line it up for after the running turn instead of writing it into the live CLI: it can be edited or withdrawn until then (sessions/queue-after-turn.ts). */
     afterTurn?: boolean;
     /**
+     * The stand-in that wrote these words, when the send itself runs after that stand-in's request
+     * ended and so names another source (a thread reply: org/thread-reply.ts): the row keeps it
+     * (QueuedMessage.standIn), and a hold's release sends it as that stand-in's.
+     */
+    standIn?: string;
+    /**
      * Why this notice must start a turn although its kind asks nothing (sessions/wake-policy.ts):
      * e.g. a lead's team note that names a task waiting on it (org/lead-waits.ts). Without it, a
      * message of notices that ask nothing is held for the session's next message.
@@ -634,6 +640,7 @@ export async function sendMessageToSession(
         ...(heldForMove || heldForTurn ? { heldReason: heldForMove ?? heldForTurn } : {}),
         ...(heldCold ? { heldReason: heldCold, coldSend: { source: opts?.source ?? 'unknown', ...(opts?.endsWait ? { endsWait: true as const } : {}) } } : {}),
         ...(opts?.source ? { source: opts.source } : {}), ...(opts?.taskId ? { taskId: opts.taskId } : {}),
+        ...(opts?.standIn ? { standIn: opts.standIn } : {}),
         ...(opts?.clock ? { clock: opts.clock } : {}),
       });
     } catch (err) {
@@ -1095,8 +1102,16 @@ export async function editMessage(
     if (newText.startsWith('/') && hasAiOnly(msg.message)) droppedBrief = !handOnBrief(queue, msg, queue.indexOf(msg));
     msg.message = newText.startsWith('/') ? newText
       : noticeKeptLast(msg.message, replaceHintedText(msg.message, keepAiOnly(msg.message, keepWalnutFrame(msg.message, newText))));
-    // The words that go are the stand-in's now: a hold's release sends them as its own (QueuedMessage.standIn).
-    if (automated) { msg.sentBy = 'agent'; msg.standIn = automated.source; delete msg.closesPrompt; }
+    // Whose words go now decides how a hold's release sends them (send-sent-by.ts releasedRowSource,
+    // cold-hold.ts coldSend.source). A stand-in's edit makes the row its own; anyone else's edit of
+    // a stand-in's row takes that mark off, so their words never go out as a test run's.
+    if (automated) {
+      msg.sentBy = 'agent'; msg.standIn = automated.source; delete msg.closesPrompt;
+      if (msg.coldSend) msg.coldSend = { ...msg.coldSend, source: automated.source };
+    } else if (msg.standIn) {
+      delete msg.standIn;
+      if (msg.coldSend && standInSourceOf(msg.coldSend.source)) msg.coldSend = { ...msg.coldSend, source: releasedRowSource(msg) };
+    }
     // Its dictations pair with the words that go now: the person's edit is the box text; an agent's
     // words are no one's dictation, and the person's old pairing goes.
     if (msg.dictation) {

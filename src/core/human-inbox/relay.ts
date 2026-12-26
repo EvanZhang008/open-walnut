@@ -100,7 +100,11 @@ export async function handleHumanInboxRelayAction(
       if (sub === 'item-execute') {
         const { humanActionApiBase } = await import('../../ops/human-action-policy.js');
         // A follower that names no verdict is older than it, and kept the old rule: the person.
-        const receipt = await executeInboxItem(letterId, itemId, p.body, origin, humanActionApiBase(), p.asPerson !== false);
+        const asPerson = p.asPerson !== false;
+        // A caller whose press is not the person's own is named to the letter's sender (callerSid);
+        // a follower older than that field which says "not the person" sent an outside caller.
+        const pressedBy = str(p.callerSid) || (asPerson ? undefined : 'external');
+        const receipt = await executeInboxItem(letterId, itemId, p.body, origin, humanActionApiBase(), asPerson, pressedBy);
         return { ...await queryInboxItem(letterId, itemId, origin), receipt };
       }
       if (sub === 'item-execution') return await queryInboxItem(letterId, itemId, origin) as unknown as Record<string, unknown>;

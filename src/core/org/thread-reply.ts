@@ -29,6 +29,7 @@ import { REPLY_ROW_PREFIX, backToPending, carries, ledgerTrailsOf, placeUnplaced
 import type { DeliveryTrail } from '../sessions/delivery-ledger.js';
 import type { AckSeen } from './thread-answer-ack.js';
 import { discardedByPerson } from '../sessions/person-row-guard.js';
+import { ambientStandIn } from '../sessions/stand-in-client.js';
 import { marksOnly } from '../../lib/threads-change.js';
 
 const GATHER_MS = 1_500;
@@ -106,7 +107,9 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
   // His reply goes after a gather window, outside this request: the app he sent it from goes with it (sessions/sent-from.ts).
   const { requestSentFrom, sentFromArg } = await import('../sessions/sent-from.js');
   const from = input.by === 'human' ? requestSentFrom() : null;
-  const delivery: ThreadDelivery = { state: 'pending', at: input.at, via: input.viewer, ...(input.by !== 'human' ? { by: input.by } : {}), ...(from ? { from: sentFromArg(from) } : {}) };
+  // A stand-in's reply is filed as an agent's (thread-caller.ts): which stand-in goes with it too, for the same reason.
+  const standIn = input.by === 'agent' ? ambientStandIn()?.source : undefined;
+  const delivery: ThreadDelivery = { state: 'pending', at: input.at, via: input.viewer, ...(input.by !== 'human' ? { by: input.by } : {}), ...(from ? { from: sentFromArg(from) } : {}), ...(standIn ? { standIn } : {}) };
   const res = await store.fileThreadMessage(input.node, {
     text: input.text, images: input.images ?? [], via: 'follow-up', threadId: input.threadId, at: input.at,
     key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery, ...(input.notLive ? { notLive: true as const } : {}), ...(input.re ? { re: input.re } : {}), ...(input.reReplies ? { reReplies: input.reReplies } : {}), ...(input.reReply ? { reReply: input.reReply } : {}), ...(input.reAt !== undefined ? { reAt: input.reAt } : {}), ...(input.boxOff ? { boxOff: true as const } : {}),
@@ -239,14 +242,17 @@ async function deliverPending(owner: string): Promise<void> {
   // One writer per message: his own replies go as his, each task's as that task's own (its frame
   // names one sender); a reply of another writer waits for the next wake, a moment later.
   let writer: ThreadWriter | undefined;
+  // A stand-in's replies go apart from an agent's: the row says which stand-in wrote them (ThreadDelivery.standIn).
+  let standIn: string | undefined;
   const claimed = await store.updateReplyDeliveries(owner, (t, m) => {
     if (m.delivery!.state !== 'pending') return undefined;
     // His own reply goes even when the thread closed meanwhile (the task or he settled it before it
     // went): his words reach the task, which reads them against the closed thread. An agent's goes no more.
     if (t.closed && !personsReply(m)) return { ...m.delivery!, state: 'dropped', at };
     const by: ThreadWriter = personsReply(m) ? 'human' : m.delivery!.by!;
-    writer ??= by;
-    if (by !== writer) return undefined;
+    const wroteAs = by === 'human' ? undefined : m.delivery!.standIn;
+    if (writer === undefined) { writer = by; standIn = wroteAs; }
+    if (by !== writer || wroteAs !== standIn) return undefined;
     return { ...m.delivery!, state: 'claimed', at, queued: qm };
     // Each claimed reply names this session in the claim's own write, before the send: a short turn's
     // read cannot miss it, and the queued fence keeps one not read yet out of the read mark
@@ -259,7 +265,7 @@ async function deliverPending(owner: string): Promise<void> {
   if (!going.length) { if (!(await store.hasOpenDeliveries(owner))) pendingOwners.delete(owner); return; }
   queuedRows.set(qm, owner);
   try {
-    await sendReplies(session, owner, going, qm, writer ?? 'human');
+    await sendReplies(session, owner, going, qm, writer ?? 'human', standIn);
   } catch (err) {
     queuedRows.delete(qm);
     await store.updateReplyDeliveries(owner, (_t, m) => (m.delivery?.queued === qm && m.delivery.state === 'claimed' ? backToPending(m.delivery, at) : undefined));
@@ -279,13 +285,13 @@ function wordsOf(m: ThreadMessage, header: (paths: readonly string[]) => string)
  * he wrote them, under the threads hint of the first; several replies each say their thread. A
  * reply to an ask the thread no longer asks gets Walnut's note riding in front, never in his words.
  */
-async function sendReplies(s: SessionRecord, owner: string, going: Array<{ thread: OrgThread; message: ThreadMessage }>, qm: string, writer: ThreadWriter): Promise<void> {
+async function sendReplies(s: SessionRecord, owner: string, going: Array<{ thread: OrgThread; message: ThreadMessage }>, qm: string, writer: ThreadWriter, standIn?: string): Promise<void> {
   // Where this reply's time went, logged when it ends, failed or not (sessions/send-steps.ts).
   const { withSendSteps } = await import('../sessions/send-steps.js');
-  return withSendSteps('thread:reply', (clock) => sendRepliesTimed(s, owner, going, qm, writer, clock), () => ({ sessionId: s.claudeSessionId, taskId: owner }), { log: 'task' });
+  return withSendSteps('thread:reply', (clock) => sendRepliesTimed(s, owner, going, qm, writer, clock, standIn), () => ({ sessionId: s.claudeSessionId, taskId: owner }), { log: 'task' });
 }
 
-async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ thread: OrgThread; message: ThreadMessage }>, qm: string, writer: ThreadWriter, clock: import('../../lib/step-clock.js').StepClock): Promise<void> {
+async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ thread: OrgThread; message: ThreadMessage }>, qm: string, writer: ThreadWriter, clock: import('../../lib/step-clock.js').StepClock, standIn?: string): Promise<void> {
   const sid = s.claudeSessionId;
   const human = writer === 'human';
   const { attachmentHeaderBlock } = await import('../../lib/attachment-headers.js');
@@ -329,6 +335,8 @@ async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ 
   await sendMessageToSession(sid, prepared.displayText, {
     // His reply goes into the running turn, as his chat does; a task's reply waits for the turn's end.
     source: human ? 'ui' : 'agent', taskId: owner, enqueueMessage: enqueue, hinted: true, messageId: qm, ...(human ? {} : { afterTurn: true }), clock,
+    // A stand-in wrote it: the row keeps which one, so a hold's release is its send and reopens no finished task.
+    ...(!human && standIn ? { standIn } : {}),
   });
   clock.mark('enqueue');
   // Queued: from here it is on its way, whatever the hints' bookkeeping does (never sent twice).

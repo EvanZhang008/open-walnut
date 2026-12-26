@@ -23,8 +23,8 @@
  *
  * Dependency-free at import, as its two parts are.
  */
-import { ambientTestRun } from '../test-run.js';
-import { ambientAutomatedClient, automatedClientLabel } from './automated-client.js';
+import { ambientTestRun, withTestRun } from '../test-run.js';
+import { ambientAutomatedClient, automatedClientLabel, withAutomatedClient } from './automated-client.js';
 
 /** The source a person's send takes when a browser under automation made it. */
 export const AUTOMATED_SEND_SOURCE = 'browser-automation';
@@ -57,4 +57,15 @@ export function ambientStandIn(): StandIn | undefined {
   if (automated) return { source: AUTOMATED_SEND_SOURCE, label: automatedClientLabel(automated) };
   const run = ambientTestRun();
   return run === undefined ? undefined : { source: TEST_RUN_SEND_SOURCE, label: `test run ${run}` };
+}
+
+/**
+ * Run `fn` as no stand-in's work, whatever request is open around it: for work whose author was
+ * judged elsewhere and that only happens to run while such a request is open (the user's own turn
+ * replayed from a replica's journal, offline-merge/apply-inbox-reply.ts). Each scope is covered by
+ * one that is not live, which every reader takes as none: nothing in `fn` is refused as a stand-in's,
+ * and no send in it takes a stand-in's source.
+ */
+export function outsideStandIn<T>(fn: () => T): T {
+  return withAutomatedClient('webdriver', () => withTestRun('none', fn, () => false), () => false);
 }

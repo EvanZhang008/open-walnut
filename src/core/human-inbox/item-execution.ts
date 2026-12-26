@@ -10,7 +10,7 @@ import { currentItemTaskStatus, exactItemTask } from './item-status.js';
 import { resolveTaskLaunchReadOnly } from '../sessions/task-launch-plan.js';
 import { humanActionRefusal } from '../../ops/human-action-policy.js';
 import { executeOp, getOp } from '../../ops/index.js';
-import { deliverLetterToOrigin } from './letter-ops.js';
+import { answeredByCaller, deliverLetterToOrigin, standInRefusal } from './letter-ops.js';
 import { walnutLetterLanguage } from './walnut-letters/languages.js';
 import { RECEIPT_WORDS, type ReceiptWords } from './walnut-letters/receipt-words.js';
 
@@ -109,10 +109,25 @@ export function confirmedMailRead(result: unknown, account: string): boolean {
   } catch { return false; }
 }
 /**
+ * A test run or a browser under automation never presses a button of a letter's item: the press
+ * tells the letter's sender what the user chose, starts or creates a task, or marks his mail read
+ * (letter-ops.ts refuseStandIn has the rule and why). First in the execute route, before a replica
+ * relays, and again where the plan runs. Guard: tests/core/human-inbox/stand-in-never-answers.test.ts.
+ */
+export function refuseStandInItem(): void {
+  const why = standInRefusal('press a button on a letter');
+  if (why) throw new ItemActionError('stand_in', why, 403);
+}
+/**
  * `asPerson`: whether the request that confirmed the plan is the person's own (web/routes/person-caller.ts).
  * Its ops run as his own call only then; any other caller's run as an automation, never in his name.
+ * `pressedBy`: the session id of a caller whose press is not the person's own words, in every proof
+ * mode (a task's session, or an outside caller: web/routes/changed-by.ts wordsCallerSid). A
+ * question the button sends to the letter's sender then goes as that caller's, in the user's place,
+ * never as the user's own choice.
  */
-export async function executeInboxItem(letterId: string, itemId: string, raw: unknown, origin: string, apiBase: string, asPerson = true) {
+export async function executeInboxItem(letterId: string, itemId: string, raw: unknown, origin: string, apiBase: string, asPerson = true, pressedBy?: string) {
+  refuseStandInItem();
   const parsed = inboxExecuteSchema.safeParse(raw);
   if (!parsed.success) throw new ItemActionError('bad_request', parsed.error.message, 400);
   const request = parsed.data;
@@ -129,7 +144,7 @@ export async function executeInboxItem(letterId: string, itemId: string, raw: un
   const claimed = await claimItemExecution(saved, request.requestId);
   await writeItemReceipt(letterId, itemId, claimed.receipt);
   if (claimed.fresh) {
-    const attempt = runItemPlan(saved, claimed.receipt, origin, apiBase, asPerson).catch(() => claimed.receipt).finally(async () => { active.delete(request.requestId); await releaseItemWorker(request.requestId).catch(() => {}); });
+    const attempt = runItemPlan(saved, claimed.receipt, origin, apiBase, asPerson, pressedBy).catch(() => claimed.receipt).finally(async () => { active.delete(request.requestId); await releaseItemWorker(request.requestId).catch(() => {}); });
     active.set(request.requestId, attempt);
   }
   return claimed.receipt;
@@ -270,7 +285,7 @@ async function persistStartRecoveryRefusal(saved: SavedItemPlan, receipt: InboxI
     reason: (await words()).recoveryRefused(reason),
     recovery: ['retry_start', 'check_status', 'open_task'] });
 }
-async function runItemPlan(saved: SavedItemPlan, receipt: InboxItemReceipt, origin: string, apiBase: string, asPerson: boolean): Promise<InboxItemReceipt> {
+async function runItemPlan(saved: SavedItemPlan, receipt: InboxItemReceipt, origin: string, apiBase: string, asPerson: boolean, pressedBy?: string): Promise<InboxItemReceipt> {
   const plan = saved.plan;
   let taskCreated = false;
   let dispatched = false;
@@ -280,10 +295,13 @@ async function runItemPlan(saved: SavedItemPlan, receipt: InboxItemReceipt, orig
     if (plan.intent === 'reply_ai') {
       const action = item.actions.find(a => a.id === plan.actionId);
       if (action?.kind !== 'reply_ai') throw new Error('The AI question is unavailable');
+      // Whose press it was, when not the person's own: that caller's task, or an outside caller (letter-ops.ts answeredByCaller).
+      const by = pressedBy ? await answeredByCaller(pressedBy) : undefined;
       const messageId = `qm-inbox-ai-${fingerprint(`${plan.letterId}:${plan.itemId}:${plan.actionId}`).slice(0, 35)}`;
       await persist(saved, receipt.requestId, { stage: 'delivering', messageId });
       dispatched = true;
-      const delivery = await deliverLetterToOrigin(letter, { choice: action.label, text: action.question }, { messageId });
+      // Pressed by anyone but the person: the sender hears whose press it was, as a task's answer in his place (deliverLetterToOrigin).
+      const delivery = await deliverLetterToOrigin(letter, { choice: action.label, text: action.question, ...(by ? { by } : {}) }, { messageId });
       // A timeout stored nothing (lib/send-deadline.ts): a failure the action can be run again
       // for, never "may still arrive". Only `pending` is unsure.
       const uncertain = delivery.status === 'pending';

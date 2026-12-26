@@ -20,7 +20,8 @@ import {
 } from '../../../src/core/session-message-queue.js';
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../../src/core/session-tracker.js';
 import { getSessionQueuePayload } from '../../../src/core/sessions/session-extras.js';
-import { STOP_PARKED_REASON } from '../../../src/core/relay-fates.js';
+import { COLD_HOLD_REASON, STOP_PARKED_REASON } from '../../../src/core/relay-fates.js';
+import { releaseAndSend } from '../../../src/core/sessions/cold-hold.js';
 import { sendSourceReopensTerminal } from '../../../src/core/phase.js';
 import { withTestRun } from '../../../src/core/test-run.js';
 import { withAutomatedClient } from '../../../src/core/sessions/automated-client.js';
@@ -306,9 +307,71 @@ describe('a released row goes out as whoever sent it', () => {
     expect(sends).toEqual([{ sessionId: 'w-his', source: 'mobile' }]);
   });
 
+  it('a send that names the stand-in whose words it carries is released as that stand-in\'s (a reply on a thread, sent after its request ended)', async () => {
+    // org/thread-reply.ts sends a reply from its wake, as an agent's: the stand-in that wrote it
+    // rides in `standIn`, since no request's scope is open any more. A name that is no stand-in's is not kept.
+    const cases: Array<[string, string | undefined, string]> = [
+      ['w-reply-run', 'test-run', 'test-run'], ['w-reply-window', 'browser-automation', 'browser-automation'],
+      ['w-reply-task', undefined, 'api-agent'], ['w-reply-other', 'mobile', 'api-agent'],
+    ];
+    for (const [sid, standIn, source] of cases) {
+      running.add(sid);
+      const row = await hold(sid, 'A reply written on a thread', { source: 'agent', ...(standIn ? { standIn } : {}) });
+      expect(row, sid).toMatchObject({ status: 'parked', parkedReason: AFTER_TURN_REASON });
+      expect((row as { standIn?: string }).standIn, sid).toBe(source === 'api-agent' ? undefined : source);
+      running.delete(sid);
+      expect(await releaseAfterTurn(sid, { viaEvent: true }), sid).toBe('released');
+    }
+    expect(sends).toEqual(cases.map(([sessionId, , source]) => ({ sessionId, source })));
+  });
+
+  it('a stand-in\'s held row edited by anyone else carries their words: the stand-in\'s mark goes, and it is released as a task\'s row', async () => {
+    running.add('w-taken');
+    const row = await withTestRun('garden-check', () => hold('w-taken', 'Is the page up?'));
+    expect(row).toMatchObject({ sentBy: 'agent', standIn: 'test-run' });
+    // The user or a task's session rewrites it (queued-change.ts editQueued: an agent's row is anyone's to edit).
+    expect(await editMessage('w-taken', row.id, 'Ship it once the tests pass')).toBe(true);
+    const after = (await getQueue('w-taken'))[0];
+    expect(after).toMatchObject({ id: row.id, sentBy: 'agent' });
+    expect(after).not.toHaveProperty('standIn');
+    expect(after.message).toContain('Ship it once the tests pass');
+    running.delete('w-taken');
+    expect(await releaseAfterTurn('w-taken', { viaEvent: true })).toBe('released');
+    // No longer a test run's send, which opens no finished task: their words go as a task's row does.
+    expect(sends).toEqual([{ sessionId: 'w-taken', source: 'api-agent' }]);
+  });
+
+  it('a row held for a cold session\'s next wake goes out under the source its send had: a stand-in\'s edit makes that the stand-in\'s, anyone else\'s edit after it a task\'s again', async () => {
+    // Another task's note waits for the session's next wake as `peer` (cold-hold.ts coldSend.source), a
+    // source that opens a finished task again: the words a check typed over it must not go out under it.
+    const typedOver = await enqueueMessage('w-cold', 'A note from another task', { heldReason: COLD_HOLD_REASON, coldSend: { source: 'peer' }, sentBy: 'agent' });
+    expect(await withTestRun('garden-check', () => editMessage('w-cold', typedOver.id, 'words a check typed over it'))).toBe(true);
+    expect((await getQueue('w-cold'))[0]).toMatchObject({ sentBy: 'agent', standIn: 'test-run', coldSend: { source: 'test-run' } });
+    expect(await releaseAndSend('w-cold', 'its test')).toBe(1);
+
+    const takenBack = await enqueueMessage('w-cold-again', 'A note from another task', { heldReason: COLD_HOLD_REASON, coldSend: { source: 'peer', endsWait: true }, sentBy: 'agent' });
+    expect(await withAutomatedClient('webdriver', () => editMessage('w-cold-again', takenBack.id, 'words a window typed over it'))).toBe(true);
+    expect(await editMessage('w-cold-again', takenBack.id, 'Go on with the next step')).toBe(true);
+    const row = (await getQueue('w-cold-again'))[0];
+    expect(row).toMatchObject({ sentBy: 'agent', coldSend: { source: 'api-agent', endsWait: true } });
+    expect(row).not.toHaveProperty('standIn');
+    expect(await releaseAndSend('w-cold-again', 'its test')).toBe(1);
+
+    // A held row no stand-in touched keeps its own source through an edit.
+    const plain = await enqueueMessage('w-cold-plain', 'A note from another task', { heldReason: COLD_HOLD_REASON, coldSend: { source: 'peer' }, sentBy: 'agent' });
+    expect(await editMessage('w-cold-plain', plain.id, 'A note, reworded')).toBe(true);
+    expect((await getQueue('w-cold-plain'))[0].coldSend).toEqual({ source: 'peer' });
+
+    expect(sends).toEqual([{ sessionId: 'w-cold', source: 'test-run' }, { sessionId: 'w-cold-again', source: 'api-agent' }]);
+    expect([sendSourceReopensTerminal('peer'), sendSourceReopensTerminal('test-run')]).toEqual([true, false]);
+  });
+
   it('his held row edited by a stand-in carries the stand-in\'s words: released as the stand-in\'s, never as his', async () => {
     running.add('w-edit');
     const row = await hold('w-edit', 'his own words');
+    // Called here below the route: the normal entry refuses a stand-in's edit of his row first
+    // (sessions/queued-change.ts editQueued, person-row-guard.ts keptFor). This is what holds if a
+    // caller ever reaches the queue's own edit.
     expect(await withTestRun('garden-check', () => editMessage('w-edit', row.id, 'words a check typed over them'))).toBe(true);
     expect((await getQueue('w-edit'))[0]).toMatchObject({ id: row.id, sentBy: 'agent', standIn: 'test-run' });
     running.delete('w-edit');

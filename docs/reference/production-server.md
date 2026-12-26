@@ -140,13 +140,23 @@ meet: a task's record names a test run as an agent, so when it settles an open i
 report it meets an agent's checks (it may be asked to say why, `src/web/routes/task-v1.ts`). A message recorded under
 his name by mistake is put right with `POST /api/delivery/mark-test {ids, run}` (`{ids, undo: true}`
 takes a wrong mark back), which adds a line to the delivery ledger and edits none (`src/core/sessions/delivery-ledger-mark.ts`).
-A stand-in (a test run or a browser under automation) never answers, replies to or settles a letter:
-every door answers 403 `stand_in` and records nothing, since a letter's answer is the user's own
-decision (`src/core/human-inbox/letter-ops.ts` refuseStandIn; a script that is no stand-in, such as a
-trigger's check reporting a renewed sign-in, still settles as an outside caller). A message it lines up
-for after the running turn keeps which stand-in sent it on its row, so it goes out later as that
-stand-in's own source, never as a task's send, which would reopen a finished task
-(`src/core/sessions/send-sent-by.ts` releasedRowSource).
+A stand-in (a test run or a browser under automation) never answers, replies to or settles a letter,
+and presses no button of a letter's item: each of those doors answers 403 `stand_in` and records
+nothing, since a letter's answer is the user's own decision (`src/core/human-inbox/letter-ops.ts`
+refuseStandIn, `item-execution.ts` refuseStandInItem). A script that is no stand-in, such as a
+trigger's check reporting a renewed sign-in, still settles as an outside caller; a button that it or
+a task's session presses is told to the letter's sender as that caller's, in the user's place, never
+as the user's own choice. Reviewing a button's action (`prepare`) only saves a plan that expires, so
+it is refused to nobody. Not covered: a letter's state marks (`/read`, `/pin`, `/archive`) read no
+caller, so a stand-in's mark is kept like the user's own, and its archive reads as his close
+(`letter-threads.ts`: an archive with no reason is his). The user's own turn replayed from a
+replica's journal runs outside every request's scope (`stand-in-client.ts` outsideStandIn): a
+stand-in's request open at that moment neither refuses it nor sends it on as its own. A message a
+stand-in lines up for after the running turn, and a reply it writes on a task's thread that is held
+the same way (`ThreadDelivery.standIn`), keeps which stand-in wrote it on its row, so it goes out
+later as that stand-in's own source, never as a task's send, which would reopen a finished task
+(`src/core/sessions/send-sent-by.ts` releasedRowSource). The same holds for a row someone edits
+while it is held: a stand-in's edit makes the row its own, anyone else's edit takes that mark off.
 
 **A browser under automation is never the user** (`src/core/sessions/automated-client.ts`;
 2026-11-16: a task recording a proof video drove headless Chromium on the user's own Walnut and

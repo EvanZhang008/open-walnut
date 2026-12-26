@@ -6,10 +6,12 @@
  *
  * Applied through the online route's own calls, as the human's own turn (no `by`), from
  * the phone: a reply is humanReplyAndDeliver with its `clientId`, an answer is
- * answerLetterAndDeliver. Each is marked `journaled`: the companion journals only a turn of a
- * caller with no session, after its route refused a test run or a browser under automation
+ * answerLetterAndDeliver. The whole replay runs outside any request's stand-in scope
+ * (sessions/stand-in-client.ts outsideStandIn): the companion journals only a turn of a caller with
+ * no session, after its route refused a test run or a browser under automation
  * (web/routes/human-inbox-replica.ts, human-inbox-v1.ts), so whatever request is open here while the
- * drain runs is not this turn's caller (letter-ops.ts refuseStandIn). The drain waits for the delivery's outcome (one attempt is bounded
+ * drain runs is not this turn's caller. It is neither refused (letter-ops.ts refuseStandIn) nor sent
+ * on as that request's words. The drain waits for the delivery's outcome (one attempt is bounded
  * by the store's delivery timeout): the record is acked only once the words are in the
  * session's durable queue or the turn says why not (skipped, failed, as an online reply
  * shows). Acking on a `pending` delivery let a restart lose the words between the ledger row
@@ -45,6 +47,7 @@ import { log } from '../../logging/index.js';
 import { RefusedWrite } from './patch-check.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 import type { LetterDelivery } from '../human-inbox/letter-ops.js';
+import { outsideStandIn } from '../sessions/stand-in-client.js';
 
 /**
  * The record's moment is the companion's clock plus the measured offset, an estimate: an
@@ -103,7 +106,12 @@ function directOutcome(record: V2Record): LetterDelivery | undefined {
   return { status: 'queued', sessionId, ...(typeof direct?.messageId === 'string' ? { messageId: direct.messageId } : {}) };
 }
 
-export async function applyInboxReply(ctx: V2Context, record: V2Record): Promise<void> {
+export function applyInboxReply(ctx: V2Context, record: V2Record): Promise<void> {
+  // The user's own turn, whoever's request is open here while the journal drains.
+  return outsideStandIn(() => replayInboxReply(ctx, record));
+}
+
+async function replayInboxReply(ctx: V2Context, record: V2Record): Promise<void> {
   const { letterId, op, text, clientId, actionId, freeText, madeAt } = record as {
     letterId?: unknown; op?: unknown; text?: unknown; clientId?: unknown; actionId?: unknown; freeText?: unknown; madeAt?: unknown;
   };
@@ -131,7 +139,7 @@ export async function applyInboxReply(ctx: V2Context, record: V2Record): Promise
       const again = await repeatsRecordedTurn(letterId as string, { kind: 'reply', clientId });
       // A turn already on its letter keeps the pictures it has: nothing is saved twice.
       const images = again || !letter ? [] : await savedPictures(ctx, record, what);
-      const out = await humanReplyAndDeliver(letterId as string, { text: text as string, clientId: clientId as string, flagsAt: since, journaled: true, ...(images.length ? { images } : {}), ...(delivered ? { delivered } : {}) });
+      const out = await humanReplyAndDeliver(letterId as string, { text: text as string, clientId: clientId as string, flagsAt: since, ...(images.length ? { images } : {}), ...(delivered ? { delivered } : {}) });
       log.notif.info('offline handover: a reply written on the companion is on its letter', {
         host: ctx.hostKey, seq: record.seq, opId: record.opId, letterId, delivery: out.delivery.status, ...(images.length ? { pictures: images.length } : {}), ...(again ? { duplicate: true } : {}), ...(delivered ? { deliveredBy: 'companion' } : {}),
       });
@@ -151,7 +159,7 @@ export async function applyInboxReply(ctx: V2Context, record: V2Record): Promise
       return;
     }
     const images = letter ? await savedPictures(ctx, record, what) : [];
-    const out = await answerLetterAndDeliver(letterId as string, { actionId: actionId as string, ...(note ? { freeText: note } : {}), flagsAt: since, journaled: true, ...(images.length ? { images } : {}), ...(delivered ? { delivered } : {}) }, 'phone');
+    const out = await answerLetterAndDeliver(letterId as string, { actionId: actionId as string, ...(note ? { freeText: note } : {}), flagsAt: since, ...(images.length ? { images } : {}), ...(delivered ? { delivered } : {}) }, 'phone');
     log.notif.info('offline handover: an answer written on the companion is on its letter', {
       host: ctx.hostKey, seq: record.seq, opId: record.opId, letterId, delivery: out.delivery.status, ...(images.length ? { pictures: images.length } : {}), ...(delivered ? { deliveredBy: 'companion' } : {}),
     });

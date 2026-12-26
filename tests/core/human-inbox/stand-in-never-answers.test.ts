@@ -1,18 +1,21 @@
 /**
  * A test run or a browser under automation never answers, replies to or settles a letter on the
- * user's own Walnut (src/core/human-inbox/letter-ops.ts refuseStandIn).
+ * user's own Walnut, and presses no button of a letter's item (src/core/human-inbox/letter-ops.ts
+ * refuseStandIn, item-execution.ts refuseStandInItem).
  *
  * 2026-12-25: such a caller reached the letter routes as an outside one (`external`), so it could
  * answer a decision with words it quoted itself, settle a letter with none, and its answer reached
  * the sender as a task's message, which reopens a finished task. A letter's answer is the user's own
- * decision; a check's script or window gives none.
+ * decision; a check's script or window gives none. The same day's review found a fourth door: the
+ * buttons of a letter's item, whose press told the sender what "the user" chose.
  *
  * The class, two ways:
  *   - behaviour: every door that turns a caller into a letter's turn refuses each stand-in (a test
  *     run, a webdriver browser, a headless one), the letter stays byte for byte and nothing is
  *     delivered; the same calls with no stand-in go through, an outside caller that is no stand-in
- *     still settles and reports a renewed sign-in (a trigger's check does, daily), and the user's own
- *     turn replayed from a replica's journal is recorded whatever request is open meanwhile;
+ *     still settles and reports a renewed sign-in (a trigger's check does, daily), a press by anyone
+ *     but the user goes as that caller's, and the user's own turn replayed from a replica's journal
+ *     is recorded and sent on as his, whatever request is open meanwhile;
  *   - ratchet: every file in src/ that calls a writer of a letter's turn is listed with how a
  *     stand-in is refused there (or why none can reach it), call for call. A new call site fails here
  *     until it is read and listed.
@@ -26,12 +29,19 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-stand-in-never-answers', { IS_EPHEMERAL: true }))
 
-/** Every delivery to a session: the letter's origin is told the human's words here. */
-const delivered = vi.hoisted(() => ({ sends: [] as Array<{ sid: string; source?: string }> }))
+/**
+ * Every delivery to a session: the letter's origin is told the human's words here. `standIn`: the
+ * stand-in whose request the send runs in, when there is one; the real queue reads the same to send
+ * the words on as that stand-in's (sessions/send-sent-by.ts sendSourceOf). `texts`: what was sent.
+ */
+const delivered = vi.hoisted(() => ({ sends: [] as Array<{ sid: string; source?: string; standIn?: string }>, texts: [] as string[] }))
 vi.mock('../../../src/core/session-message-queue.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/core/session-message-queue.js')>()),
-  sendMessageToSession: vi.fn(async (sid: string, _text: string, opts: { source?: string } = {}) => {
-    delivered.sends.push({ sid, source: opts.source })
+  sendMessageToSession: vi.fn(async (sid: string, text: string, opts: { source?: string } = {}) => {
+    const { ambientStandIn } = await import('../../../src/core/sessions/stand-in-client.js')
+    const standIn = ambientStandIn()?.source
+    delivered.sends.push({ sid, source: opts.source, ...(standIn ? { standIn } : {}) })
+    delivered.texts.push(text)
     return { id: `qm-test-${delivered.sends.length}` }
   }),
 }))
@@ -45,6 +55,9 @@ import { withAutomatedClient } from '../../../src/core/sessions/automated-client
 import { answeredByCaller, answerLetterAndDeliver, humanReplyAndDeliver, refuseStandIn } from '../../../src/core/human-inbox/letter-ops.js'
 import { getLetter, sendLetter, sendLetterOnce } from '../../../src/core/human-inbox/store.js'
 import { handleHumanInboxRelayAction } from '../../../src/core/human-inbox/relay.js'
+import { executeInboxItem } from '../../../src/core/human-inbox/item-execution.js'
+import { registerInboxMailSource } from '../../../src/core/human-inbox/item-source-registry.js'
+import { setSelfApiRoot } from '../../../src/lib/self-api-root.js'
 import { settlerFor, type SettleInput } from '../../../src/core/sessions/ask-settle.js'
 import { applyInboxReply } from '../../../src/core/offline-merge/apply-inbox-reply.js'
 import type { V2Context, V2Record } from '../../../src/core/offline-merge/apply-v2.js'
@@ -87,6 +100,38 @@ async function signInLetter(): Promise<LetterRecord> {
 
 const onDisk = async (id: string) => JSON.stringify(await getLetter(id))
 
+/** Exactly what the `walnut` CLI sends for a call with no session and no terminal (ops/executor.ts). */
+const SCRIPT = { 'user-agent': 'Bun/1.4.4', 'x-walnut-op-call': '1', 'x-walnut-caller-kind': 'automation', 'x-walnut-sender': 'trigger-check' }
+const HEADLESS = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36'
+/** What each stand-in's request carries, as its client sends it. */
+const REQUESTS: Array<{ name: string; headers: Record<string, string>; label: RegExp }> = [
+  { name: 'a test run', headers: { 'x-walnut-test-run': 'garden-check' }, label: /test run garden-check/ },
+  { name: 'a test run that names a session', headers: { 'x-walnut-test-run': 'garden-check', 'x-walnut-caller-sid': CALLER_SID }, label: /test run garden-check/ },
+  { name: 'a script in a test run', headers: { ...SCRIPT, 'x-walnut-test-run': 'garden-check' }, label: /test run garden-check/ },
+  { name: 'a webdriver browser', headers: { 'x-walnut-automated': 'webdriver' }, label: /browser automation \(webdriver\)/ },
+  { name: 'a headless browser', headers: { 'user-agent': HEADLESS }, label: /browser automation \(headless browser\)/ },
+]
+
+/** The letter routes as the server mounts them (api-v1.ts), behind the two middlewares that mark a stand-in's request. */
+async function standInApp(): Promise<express.Express> {
+  // On for this rule's own test: a throwaway server lets both stand in for the user (stand-in-client.ts).
+  vi.stubEnv('WALNUT_TEST_RUN_MARK', '1')
+  vi.stubEnv('WALNUT_AUTOMATED_CLIENT_AGENT', '1')
+  const { automatedClientMiddleware } = await import('../../../src/web/middleware/automated-client.js')
+  const { testRunMiddleware } = await import('../../../src/web/middleware/test-run.js')
+  const { humanInboxItemsV1Router } = await import('../../../src/web/routes/human-inbox-items-v1.js')
+  const { humanInboxV1Router } = await import('../../../src/web/routes/human-inbox-v1.js')
+  const { errorHandler } = await import('../../../src/web/middleware/error-handler.js')
+  const app = express()
+  app.use(express.json())
+  app.use('/api', await automatedClientMiddleware())
+  app.use('/api', await testRunMiddleware())
+  app.use('/api/v1', humanInboxItemsV1Router)
+  app.use('/api/v1', humanInboxV1Router)
+  app.use(errorHandler)
+  return app
+}
+
 beforeAll(async () => {
   await wipeInbox(WALNUT_HOME)
   const { addTask } = await import('../../../src/core/task-manager.js')
@@ -104,7 +149,7 @@ afterAll(async () => {
   await fs.promises.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
-beforeEach(() => { delivered.sends.length = 0 })
+beforeEach(() => { delivered.sends.length = 0; delivered.texts.length = 0 })
 
 describe('every door refuses a stand-in, and the letter stays as it was', () => {
   for (const standIn of STAND_INS) {
@@ -218,34 +263,9 @@ describe('every door refuses a stand-in, and the letter stays as it was', () => 
 })
 
 describe('the v1 routes refuse a stand-in first, before the caller is read or a replica relays', () => {
-  /** Exactly what the `walnut` CLI sends for a call with no session and no terminal (ops/executor.ts). */
-  const SCRIPT = { 'user-agent': 'Bun/1.4.4', 'x-walnut-op-call': '1', 'x-walnut-caller-kind': 'automation', 'x-walnut-sender': 'trigger-check' }
-  const HEADLESS = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36'
-  /** What each stand-in's request carries, as its client sends it. */
-  const REQUESTS: Array<{ name: string; headers: Record<string, string>; label: RegExp }> = [
-    { name: 'a test run', headers: { 'x-walnut-test-run': 'garden-check' }, label: /test run garden-check/ },
-    { name: 'a test run that names a session', headers: { 'x-walnut-test-run': 'garden-check', 'x-walnut-caller-sid': CALLER_SID }, label: /test run garden-check/ },
-    { name: 'a script in a test run', headers: { ...SCRIPT, 'x-walnut-test-run': 'garden-check' }, label: /test run garden-check/ },
-    { name: 'a webdriver browser', headers: { 'x-walnut-automated': 'webdriver' }, label: /browser automation \(webdriver\)/ },
-    { name: 'a headless browser', headers: { 'user-agent': HEADLESS }, label: /browser automation \(headless browser\)/ },
-  ]
   let app: express.Express
 
-  beforeAll(async () => {
-    // On for this rule's own test: a throwaway server lets both stand in for the user (stand-in-client.ts).
-    vi.stubEnv('WALNUT_TEST_RUN_MARK', '1')
-    vi.stubEnv('WALNUT_AUTOMATED_CLIENT_AGENT', '1')
-    const { automatedClientMiddleware } = await import('../../../src/web/middleware/automated-client.js')
-    const { testRunMiddleware } = await import('../../../src/web/middleware/test-run.js')
-    const { humanInboxV1Router } = await import('../../../src/web/routes/human-inbox-v1.js')
-    const { errorHandler } = await import('../../../src/web/middleware/error-handler.js')
-    app = express()
-    app.use(express.json())
-    app.use('/api', await automatedClientMiddleware())
-    app.use('/api', await testRunMiddleware())
-    app.use('/api/v1', humanInboxV1Router)
-    app.use(errorHandler)
-  })
+  beforeAll(async () => { app = await standInApp() })
   afterAll(() => { vi.unstubAllEnvs() })
 
   const post = (route: string, headers: Record<string, string>, body: Record<string, unknown>) =>
@@ -304,6 +324,134 @@ describe('the v1 routes refuse a stand-in first, before the caller is read or a 
   })
 })
 
+describe('the buttons of a letter\'s item: a stand-in presses none, and nobody else\'s press is the user\'s', () => {
+  // 2026-12-25 (review): the execute route took a stand-in for "not the person" and went on. Its
+  // press wrote a receipt on the letter and told the sender what "the user" chose (a button that
+  // asks the sender a question); the other buttons create or start a task and mark his mail read.
+  let app: express.Express
+  let forgetSource: () => void
+  let mails = 0
+  let presses = 0
+  const REFUSED_PRESS = { code: 'stand_in', status: 403 }
+  const SAYS_PRESS = /cannot press a button on a letter.*throwaway Walnut/
+  type Plan = { id: string; version: unknown; actionId: string }
+  type Receipt = { intent: string; status: string; delivery?: string }
+
+  beforeAll(async () => {
+    app = await standInApp()
+    forgetSource = registerInboxMailSource({ resolve: async (source) => ({
+      key: `cache:${JSON.stringify([source.account, source.message])}`, source,
+      adapter: { legacyTaskId: async () => undefined, writeLegacy: async () => {} },
+    }) })
+  })
+  afterAll(() => { forgetSource(); vi.unstubAllEnvs() })
+
+  /** A letter with one mail item: a button that asks the sender a question, and one that marks the mail read. */
+  async function itemLetter(): Promise<LetterRecord> {
+    return sendLetter({
+      subject: 'Mail summary', type: 'info', userAsked: true, markdown: 'One mail came in.',
+      sender: { sessionId: SID, taskId, taskTitle: 'Marina page' },
+      items: [{
+        id: 'mail-one', subject: 'One mail', summary: 'A made-up mail', source: { kind: 'mail', account: 'account-a', message: `mail-${++mails}` },
+        actions: [{ id: 'ask-one', kind: 'reply_ai', label: 'Explain this email', question: 'Explain this fixture update' }, { id: 'read-one', kind: 'op', intent: 'mark_read' }],
+      }],
+    } as never)
+  }
+  const item = (id: string, suffix: string) => `/api/v1/human-inbox/${id}/items/mail-one/${suffix}`
+  /** The action reviewed by the caller `headers` name: the plan a press then confirms. */
+  async function planOf(id: string, headers: Record<string, string> = {}): Promise<Plan> {
+    const res = await request(app).post(item(id, 'prepare')).set(headers).send({ actionId: 'ask-one' })
+    expect(res.status, res.text).toBe(200)
+    return res.body.plan as Plan
+  }
+  const pressBody = (plan: Plan) => ({ actionId: plan.actionId, requestId: `press-${++presses}`, planId: plan.id, planVersion: plan.version })
+  const press = (id: string, plan: Plan, headers: Record<string, string> = {}) => request(app).post(item(id, 'execute')).set(headers).send(pressBody(plan))
+  const receipts = async (id: string) => (await request(app).get(item(id, 'execution'))).body.receipts as Receipt[]
+  /** The press ran to its end: its receipt, as the letter's reader shows it. */
+  const finished = (id: string) => vi.waitFor(async () => {
+    const receipt = (await receipts(id)).find((r) => r.intent === 'reply_ai')
+    expect(receipt?.status).toBe('success')
+    return receipt!
+  }, { timeout: 15_000 })
+
+  for (const who of REQUESTS) {
+    it(`${who.name}: its press is 403 stand_in, on an action the user reviewed and on one it reviewed itself`, async () => {
+      const letter = await itemLetter()
+      const before = await onDisk(letter.id)
+      // Reviewing an action saves a plan that expires and nothing else: no word on the letter,
+      // nothing sent. It stays open to every caller; only the press is refused.
+      const plans = [await planOf(letter.id), await planOf(letter.id, who.headers)]
+      for (const plan of plans) {
+        const res = await press(letter.id, plan, who.headers)
+        expect(res.status, res.text).toBe(403)
+        expect(res.body.error.code).toBe('stand_in')
+        expect(res.body.error.message).toMatch(who.label)
+        expect(res.body.error.message).toMatch(SAYS_PRESS)
+      }
+      expect(await onDisk(letter.id)).toBe(before)
+      expect(await receipts(letter.id)).toEqual([])
+      expect(delivered.sends).toEqual([])
+    })
+  }
+
+  for (const standIn of STAND_INS) {
+    it(`${standIn.name}: the plan's own entry and a replica's relayed press refuse too`, async () => {
+      const letter = await itemLetter()
+      const body = pressBody(await planOf(letter.id))
+      const before = await onDisk(letter.id)
+      // A relayed press reads this server's own address first (ops/human-action-policy.ts humanActionApiBase).
+      setSelfApiRoot('http://127.0.0.1:9')
+      try {
+        const refusal = await standIn.run(() => executeInboxItem(letter.id, 'mail-one', body, '__local__', 'http://127.0.0.1:9')).then(() => null, (err: unknown) => err as Error)
+        expect(refusal).toMatchObject(REFUSED_PRESS)
+        expect(refusal!.message).toMatch(standIn.label)
+        expect(refusal!.message).toMatch(SAYS_PRESS)
+        // Whatever the replica said of its caller: the person, another caller, a session.
+        for (const caller of [{}, { asPerson: true }, { asPerson: false }, { asPerson: false, callerSid: CALLER_SID }]) {
+          await expect(standIn.run(() => handleHumanInboxRelayAction('item-execute', { letterId: letter.id, itemId: 'mail-one', body, ...caller })), JSON.stringify(caller))
+            .rejects.toMatchObject(REFUSED_PRESS)
+        }
+      } finally { setSelfApiRoot(null) }
+      expect(await onDisk(letter.id)).toBe(before)
+      expect(delivered.sends).toEqual([])
+    })
+  }
+
+  it('control: the user\'s own press tells the sender what the user chose, as his', async () => {
+    const letter = await itemLetter()
+    const res = await press(letter.id, await planOf(letter.id))
+    expect([200, 202], res.text).toContain(res.status)
+    expect(await finished(letter.id)).toMatchObject({ delivery: 'queued' })
+    expect(delivered.sends).toEqual([{ sid: SID, source: 'human-inbox' }])
+    expect(delivered.texts[0]).toContain('Your user answered a letter you sent them.')
+  })
+
+  it('a press by a task or a script that is no stand-in goes on as that caller\'s, in the user\'s place: never as the user\'s own choice', async () => {
+    // The older hole of the same door: a task's session or a script pressed, and the sender read
+    // "Your user answered". Whatever the user can do an agent can too, so the press is not refused;
+    // it is told as a task's answer in his place, the way a letter answered by a task is. In every
+    // proof mode: this server's (off) lets a call with no proof reach what he does, and a press that
+    // names a session or marks itself an automation is still not his words.
+    const byTask = await itemLetter()
+    await press(byTask.id, await planOf(byTask.id), { 'x-walnut-caller-sid': CALLER_SID })
+    expect(await finished(byTask.id)).toMatchObject({ delivery: 'queued' })
+    const byScript = await itemLetter()
+    await press(byScript.id, await planOf(byScript.id), SCRIPT)
+    expect(await finished(byScript.id)).toMatchObject({ delivery: 'queued' })
+    expect(delivered.sends).toEqual([{ sid: SID, source: 'peer' }, { sid: SID, source: 'peer' }])
+    expect(delivered.texts[0]).toContain('Another task, the task "Lighthouse review"')
+    for (const text of delivered.texts) {
+      expect(text).toContain('answered a letter you sent your user, in their place.')
+      expect(text).not.toContain('Your user answered a letter you sent them.')
+    }
+    // The sender pressing a button of its own letter asks itself: nothing comes back to it.
+    const byItself = await itemLetter()
+    await press(byItself.id, await planOf(byItself.id), { 'x-walnut-caller-sid': SID })
+    expect(await finished(byItself.id)).toMatchObject({ delivery: 'skipped' })
+    expect(delivered.sends).toHaveLength(2)
+  })
+})
+
 describe('the user\'s own turn, taken by a replica while this box was away, is never a stand-in\'s', () => {
   const ctx = (): V2Context => ({ hostKey: 'companion', at: Date.now(), offset: 0, conflicts: {} as never, remap: new Map(), result: { replayed: 0, skipped: 0 } })
 
@@ -320,15 +468,28 @@ describe('the user\'s own turn, taken by a replica while this box was away, is n
       expect(after?.answered).toMatchObject({ actionId: 'b' })
       expect(after?.answered?.by).toBeUndefined()
       expect(drained.result).toEqual({ replayed: 2, skipped: 0 })
-      // His words: letter-ops hands them to the queue as a letter's answer of his, never a task's.
+      // His words go to the queue as a letter's answer of his, and outside the open request's scope:
+      // a send that still ran inside it would be recorded with that stand-in here, as the queue
+      // would send the words on as the stand-in's (the next test shows the probe sees one).
       expect(delivered.sends).toEqual([{ sid: SID, source: 'human-inbox' }, { sid: SID, source: 'human-inbox' }])
     })
   }
+
+  it('the probe sees a stand-in when one is there: a send inside its request is recorded with it', async () => {
+    const { sendMessageToSession } = await import('../../../src/core/session-message-queue.js')
+    await withTestRun('garden-check', () => sendMessageToSession(SID, 'A made-up line', { source: 'human-inbox' }))
+    await withAutomatedClient('webdriver', () => sendMessageToSession(SID, 'Another made-up line', { source: 'human-inbox' }))
+    expect(delivered.sends).toEqual([{ sid: SID, source: 'human-inbox', standIn: 'test-run' }, { sid: SID, source: 'human-inbox', standIn: 'browser-automation' }])
+  })
 })
 
 describe('every caller of a letter\'s turn writers is listed with how a stand-in is refused there (ratchet)', () => {
-  /** Every function that writes a human turn, an answer or a settle onto a letter. */
-  const WRITER = /\b(answerLetterAndDeliver|humanReplyAndDeliver|settleLetter|reportSignInRenewed|answerLetter|humanReplyTurn|humanReply|endLetterQuietly|settleLettersWhere|narrowSignIn)\(/g
+  /**
+   * Every function that writes a human turn, an answer or a settle onto a letter, tells its sender
+   * what the user said (deliverLetterToOrigin), or runs a button of one of its items and records
+   * that on the letter (executeInboxItem, writeItemReceipt).
+   */
+  const WRITER = /\b(answerLetterAndDeliver|humanReplyAndDeliver|settleLetter|reportSignInRenewed|answerLetter|humanReplyTurn|humanReply|endLetterQuietly|settleLettersWhere|narrowSignIn|deliverLetterToOrigin|executeInboxItem|writeItemReceipt)\(/g
   const code = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
@@ -345,22 +506,39 @@ describe('every caller of a letter\'s turn writers is listed with how a stand-in
       how: 'the three routes refuse first (refuseStandInTurn), before the caller is read and before a replica relays',
       reads: [/async function refuseStandInTurn\(\): Promise<void> \{\s*\(await import\('\.\.\/\.\.\/core\/human-inbox\/letter-ops\.js'\)\)\.refuseStandIn\(\)/],
     },
+    'src/web/routes/human-inbox-items-v1.ts': {
+      calls: 1,
+      how: 'a button of a letter\'s item: the execute route refuses first (refuseStandInItem), before a replica relays and before the caller is read',
+      reads: [/\/execute`, \(req, res, next\) => guard\(res, next, async \(\) => \{\s*const \{ executeInboxItem, queryInboxItem, refuseStandInItem \} = await import\('\.\.\/\.\.\/core\/human-inbox\/item-execution\.js'\);\s*refuseStandInItem\(\);\s*if \(await relay\(req, res, 'execute'\)\) return;/],
+    },
+    'src/core/human-inbox/item-execution.ts': {
+      calls: 4,
+      how: 'the buttons\' plan: executeInboxItem refuses first, so a stand-in gets no receipt on the letter and no word to its sender; reading an execution only records what one already did',
+      reads: [
+        /export function refuseStandInItem\(\): void \{\s*const why = standInRefusal\('press a button on a letter'\);\s*if \(why\) throw new ItemActionError\('stand_in', why, 403\);/,
+        /export async function executeInboxItem\([^\n]*\) \{\s*refuseStandInItem\(\);/,
+        // Pressed by anyone but the person, the sender is told whose press it was: never the user's own choice.
+        /const by = pressedBy \? await answeredByCaller\(pressedBy\) : undefined;/,
+        /deliverLetterToOrigin\(letter, \{ choice: action\.label, text: action\.question, \.\.\.\(by \? \{ by \} : \{\}\) \}, \{ messageId \}\)/,
+      ],
+    },
     'src/core/human-inbox/letter-ops.ts': {
-      calls: 2,
-      how: 'the gate itself: answeredByCaller refuses, and both turn functions refuse first unless the turn is a journal\'s replay',
+      calls: 3,
+      how: 'the gate itself: answeredByCaller refuses, both turn functions refuse first, and the one delivery (in deliverAndRecord) is reached only through them or the journal\'s replay',
       reads: [
         /export async function answeredByCaller\(sid: string \| undefined\): Promise<LetterAnsweredBy \| undefined> \{\s*refuseStandIn\(\);/,
-        /if \(!input\.journaled\) refuseStandIn\(\);\s*await refuseApprovalByTask\(id, input\.by, \{ actionId:/,
-        /if \(!input\.journaled\) refuseStandIn\(\);\s*await refuseApprovalByTask\(id, input\.by, \{ text:/,
+        /\): Promise<AnsweredLetter> \{\s*refuseStandIn\(\);\s*await refuseApprovalByTask\(id, input\.by, \{ actionId:/,
+        /\): Promise<AnsweredLetter> \{\s*refuseStandIn\(\);\s*await refuseApprovalByTask\(id, input\.by, \{ text:/,
       ],
     },
     'src/core/human-inbox/relay.ts': {
-      calls: 4,
-      how: 'a replica\'s relayed turn: answeredByCaller refuses before the answer, the settle, the renewal and the reply',
+      calls: 5,
+      how: 'a replica\'s relayed turn: answeredByCaller refuses before the answer, the settle, the renewal and the reply, and a relayed press runs executeInboxItem, which refuses',
       reads: [
         /case 'answer': \{\s*const by = withUserWords\(await answeredByCaller\(/,
         /case 'settle': \{\s*const by = await answeredByCaller\(/,
         /case 'human-reply': \{\s*const by = withUserWords\(await answeredByCaller\(/,
+        /const pressedBy = str\(p\.callerSid\) \|\| \(asPerson \? undefined : 'external'\);\s*const receipt = await executeInboxItem\(letterId, itemId, p\.body, origin, humanActionApiBase\(\), asPerson, pressedBy\);/,
       ],
     },
     'src/core/sessions/ask-settle.ts': {
@@ -375,8 +553,8 @@ describe('every caller of a letter\'s turn writers is listed with how a stand-in
     },
     'src/core/offline-merge/apply-inbox-reply.ts': {
       calls: 2,
-      how: 'replays the user\'s own turn from a replica\'s journal (`journaled`): the replica journals only a caller with no session, after its route refused a stand-in',
-      reads: [/humanReplyAndDeliver\(letterId as string, \{[^\n]*\bjournaled: true/, /answerLetterAndDeliver\(letterId as string, \{[^\n]*\bjournaled: true/],
+      how: 'replays the user\'s own turn from a replica\'s journal, outside every request\'s stand-in scope (outsideStandIn): the replica journals only a caller with no session, after its route refused a stand-in',
+      reads: [/export function applyInboxReply\(ctx: V2Context, record: V2Record\): Promise<void> \{\s*return outsideStandIn\(\(\) => replayInboxReply\(ctx, record\)\);\s*\}/],
     },
     'src/core/human-inbox/sign-in-renewed.ts': { calls: 1, how: 'the renewal itself: called by the settle route and the relay, after they refused; its own sweep names no caller' },
     'src/core/human-inbox/store.ts': { calls: 3, how: 'the store: the writers call one another, and Walnut closes its own alert letter; no caller is read here' },
@@ -421,9 +599,20 @@ describe('every caller of a letter\'s turn writers is listed with how a stand-in
     }
   })
 
-  it('only the journal\'s replay may say a turn is journaled, and a replica journals only a caller with no session', () => {
-    const says = walk(SRC).map((f) => path.relative(ROOT, f)).filter((f) => /\bjournaled:\s*true\b/.test(code(f)))
-    expect(says).toEqual(['src/core/offline-merge/apply-inbox-reply.ts'])
+  it('the buttons\' route refuses before the replica branch and before it reads its caller', () => {
+    const text = code('src/web/routes/human-inbox-items-v1.ts')
+    const route = text.slice(text.indexOf('/execute`'), text.indexOf('/execution`'))
+    const gate = route.indexOf('refuseStandInItem();')
+    expect(gate).toBeGreaterThan(-1)
+    for (const later of ['await relay(', 'noSessionIsPerson(req)', 'wordsCallerSid(req)', 'executeInboxItem(param']) {
+      expect(route.indexOf(later), later).toBeGreaterThan(gate)
+    }
+  })
+
+  it('only the journal\'s replay steps outside a request\'s stand-in scopes, and a replica journals only a caller with no session', () => {
+    const steps = walk(SRC).map((f) => path.relative(ROOT, f)).filter((f) => /\boutsideStandIn\(/.test(code(f))).sort()
+    expect(steps, 'work that runs as no stand-in\'s whatever request is open: read why its author was judged elsewhere, then list it')
+      .toEqual(['src/core/offline-merge/apply-inbox-reply.ts'])
     expect(code('src/web/routes/human-inbox-replica.ts')).toMatch(/const journalable = macDrains\([^\n]*\) && !opts\.callerSid\b/)
   })
 })

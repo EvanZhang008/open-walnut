@@ -739,21 +739,27 @@ export async function savePicturesOnce(
  * with none, and its answer reached the sender as a task's message, which reopens a finished task.
  *
  * Refused while its request is open, at every door that turns a caller into a letter's turn: the
- * routes before they relay (web/routes/human-inbox-v1.ts), answeredByCaller, and the two turn
- * functions below. Nothing is recorded and nothing is delivered. A script that is no stand-in (a
+ * routes before they relay (web/routes/human-inbox-v1.ts), answeredByCaller, the two turn
+ * functions below, and the buttons of a letter's items (item-execution.ts refuseStandInItem), which
+ * tell the sender what the user chose. Nothing is recorded and nothing is delivered. A script that is no stand-in (a
  * trigger's check reporting a renewed sign-in) stays an outside caller, as before. A turn replayed
- * from a replica's journal says so (`journaled`): its caller was judged where it was taken, and a
- * request that happens to be open here while the journal drains must not cost the user their answer.
+ * from a replica's journal runs outside every request's scope (offline-merge/apply-inbox-reply.ts,
+ * stand-in-client.ts outsideStandIn): its caller was judged where it was taken, and a request that
+ * happens to be open here while the journal drains costs the user neither their answer nor its
+ * being sent on as their own.
  * Guard: tests/core/human-inbox/stand-in-never-answers.test.ts.
  */
 export function refuseStandIn(): void {
+  const why = standInRefusal('answer, reply to or settle a letter');
+  if (why) throw new LetterError(why, 'stand_in', 403);
+}
+
+/** The sentence a stand-in is refused with at a letter's door, `cannot` being what that door does; null for anyone else. */
+export function standInRefusal(cannot: string): string | null {
   const standIn = ambientStandIn();
-  if (!standIn) return;
-  throw new LetterError(
-    `Not recorded: ${standIn.label} cannot answer, reply to or settle a letter. A letter's answer is the user's own decision, `
-    + 'and a test run or a browser under automation never gives it. Try this on a throwaway Walnut, or have the session that sent the letter take it back.',
-    'stand_in', 403,
-  );
+  if (!standIn) return null;
+  return `Not recorded: ${standIn.label} cannot ${cannot}. A letter's answer is the user's own decision, `
+    + 'and a test run or a browser under automation never gives it. Try this on a throwaway Walnut, or have the session that sent the letter take it back.';
 }
 
 /**
@@ -785,13 +791,11 @@ export async function answerLetterAndDeliver(
     actionId: string; freeText?: string; by?: LetterAnsweredBy; images?: string[]; flagsAt?: number;
     /** A replica already handed the answer to the session (offline-merge/apply-inbox-reply.ts): record this outcome, deliver nothing. */
     delivered?: LetterDelivery;
-    /** The user's turn a replica took while this box was away, replayed from its journal (offline-merge/apply-inbox-reply.ts): see refuseStandIn. */
-    journaled?: true;
   },
   source: LetterAnswerSource = 'web',
   wait: DeliveryWait = {},
 ): Promise<AnsweredLetter> {
-  if (!input.journaled) refuseStandIn();
+  refuseStandIn();
   await refuseApprovalByTask(id, input.by, { actionId: input.actionId, ...(input.freeText ? { note: input.freeText } : {}) });
   // The user answering over a task's answer for them: the sender is told this one replaces it.
   const replaces = input.by ? undefined : (await getLetter(id, { deferBodies: true }).catch(() => null))?.answered?.by;
@@ -855,12 +859,10 @@ export async function humanReplyAndDeliver(
     delivered?: LetterDelivery;
     /** The companion relayed his words: the reply goes as that relay's row (sessions/relayed-row.ts). */
     relayed?: RelayedAs;
-    /** The user's turn a replica took while this box was away, replayed from its journal (offline-merge/apply-inbox-reply.ts): see refuseStandIn. */
-    journaled?: true;
   },
   wait: DeliveryWait = {},
 ): Promise<AnsweredLetter> {
-  if (!input.journaled) refuseStandIn();
+  refuseStandIn();
   await refuseApprovalByTask(id, input.by, { text: input.text });
   const { record, turn, duplicate } = await humanReplyTurn(id, input);
   const entry = record.thread[turn];

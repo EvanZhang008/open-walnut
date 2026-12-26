@@ -179,6 +179,14 @@ export interface ThreadDelivery {
    * sessions/sent-from.ts), so the message it goes in later still says it. Additive: older builds drop it.
    */
   from?: string;
+  /**
+   * An agent's reply that a stand-in wrote (a test run, a browser under automation with no session:
+   * thread-caller.ts files it as `agent`): which one, as its send source (sessions/stand-in-client.ts
+   * standInSourceOf). The reply goes after its request ended, so the queue row it rides takes this
+   * (QueuedMessage.standIn): held for the end of a running turn, it is released as the stand-in's
+   * send, never as a task's, which would reopen a finished task. Additive: older builds drop it.
+   */
+  standIn?: string;
   /** Dropped because he took it back from the queue before the task read it (thread-reply.ts markWithdrawn). */
   withdrawn?: true;
   /** Delivered because the task read it in its own Threads before its queue row went: written by builds before 2026-12-01 only (a read no longer takes his row, thread-reply.ts repliesSeenByOwner). */
