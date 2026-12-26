@@ -215,6 +215,6 @@ describe('every turn-end report keeps the turn\'s own write (ratchet)', () => {
     expect(body.slice(joined, write).replace(/\s+/g, ' ').trim()).toBe('report = derived; } let newerMeanwhile = false; await')
     // Every derivation of the answer (the own ask kept, a handed ask, the gate) lives in turnEndReport, never beside the check.
     const between = body.slice(0, write)
-    for (const step of ['keepOwnAskWrite(', 'admitTurnEndAsk(', 'handedReport(', 'askOnNeedsThread(', 'stampSaidDecision(']) expect(between).not.toContain(step)
+    for (const step of ['keepOwnAskWrite(', 'admitTurnEndAsk(', 'handedReport(', 'askOnNeedsThread(', 'withOpenQuestion(', 'askStamped(', 'stampSaidDecision(']) expect(between).not.toContain(step)
   })
 })

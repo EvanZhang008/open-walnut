@@ -391,7 +391,8 @@ describe('every surface shows the same state after every step', () => {
     expect((await line())?.line).toMatchObject({ text: 'Pick A or B for the parser output', by: 'self' })
     await expectEverywhere(worker.id, lead.id, 'needs', 'its own ask')
     // Its lead changes it: waiting on the lead to land it. Recorded as the lead's, the phase follows.
-    const set = await put({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'Its lead, to land commit abc123' }, leadSid)
+    // The task's own question is over by that, and the lead says why, or it would stand (open-ask-kept.ts).
+    const set = await put({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'Its lead, to land commit abc123', close_why: 'The lead chose A.' }, leadSid)
     expect(set.status, await set.clone().text()).toBe(200)
     expect((await getTask(worker.id)).phase).toBe('WAITING')
     expect(await line()).toMatchObject({ state: 'waiting', kind: 'lead', line: { text: 'Its lead, to land commit abc123', by: `task:${lead.id}`, byName: 'Lineflow lead' } })

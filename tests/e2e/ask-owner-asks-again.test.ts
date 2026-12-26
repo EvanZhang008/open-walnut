@@ -121,9 +121,11 @@ async function turnEnd(t: { id: string; sid: string }, ask: string, o: { same?: 
   expect(await applyStatusAnswer(t.id, t.sid, answer, Date.now())).toBe(true)
   await settle()
 }
-/** The task asks him nothing in its report any more: it works on, or (`needs-you`) has something to read. */
-async function asksNothing(t: Worker, state = 'working'): Promise<void> {
-  const answer = readStatusReport(`FOR_USER_STATE: ${state}\nFOR_USER_NOW: digging the next bed`)!
+/** A message he types in the chat puts down both times (claude-code-session.ts). */
+const hisChat = (at: string) => ({ humanInputAt: at, chatInputAt: at })
+/** The task asks him nothing in its report any more: it works on, or (`needs-you`) has something to read. It says why his question is over, or the question stands (open-ask-kept.ts); `why` null: he answered it. */
+async function asksNothing(t: Worker, state = 'working', why: string | null = 'It is settled another way.'): Promise<void> {
+  const answer = readStatusReport(`FOR_USER_STATE: ${state}\nFOR_USER_NOW: digging the next bed${why ? `\nFOR_USER_ASK_CLOSE_WHY: ${why}` : ''}`)!
   await new Promise((r) => setTimeout(r, 5))
   expect(await applyStatusAnswer(t.id, t.sid, answer, Date.now())).toBe(true)
   await settle()
@@ -685,7 +687,7 @@ async function answered(keeper: Worker, ask: string): Promise<void> {
   await updateTaskRaw(keeper.id, { ask_answered: a, asks_answered: [a] } as never, { source: 'test' })
   await asksNothing(keeper)
 }
-const spokeIn = (t: Worker) => updateSessionRecord(t.sid, { humanInputAt: new Date(Date.now() + 120_000).toISOString() } as never)
+const spokeIn = (t: Worker) => updateSessionRecord(t.sid, hisChat(new Date(Date.now() + 120_000).toISOString()) as never)
 const closeCard = async (k: Worker, id: string) => {
   const open = (await readThreads(k.id)).threads.find((t) => t.id === id)!
   await putCard(k.id, { ...open, state: 'answered', closed: { how: 'acked', at: new Date().toISOString(), by: `task:${k.id}` } } as OrgThread)
@@ -703,7 +705,7 @@ const HIS_CARD = 'th-90170301'
  */
 const ENDS: Record<string, { ask: (k: Worker) => Promise<unknown>; end: (k: Worker) => Promise<unknown>; his?: true }> = {
   'his answer recorded on it': { ask: (k) => turnEnd(k, OTHER), end: (k) => answered(k, OTHER), his: true },
-  'his words in its chat': { ask: (k) => turnEnd(k, OTHER), end: async (k) => { await spokeIn(k); await asksNothing(k) }, his: true },
+  'his words in its chat': { ask: (k) => turnEnd(k, OTHER), end: async (k) => { await spokeIn(k); await asksNothing(k, 'working', null) }, his: true },
   'his answer on its card': {
     ask: async (k) => { await putCard(k.id, card(k.id, HIS_CARD, OTHER)); await asksNothing(k) },
     end: async (k) => {
@@ -797,7 +799,7 @@ describe('the new question of the owner ends', () => {
     const { keeper, follower } = await pair('Back')
     await turnEnd(keeper, OTHER)
     // After the fold on the first one, and before the pass that finds it again (settle runs a minute ahead).
-    await updateSessionRecord(keeper.sid, { humanInputAt: new Date(Date.now() + 60_000).toISOString() } as never)
+    await updateSessionRecord(keeper.sid, hisChat(new Date(Date.now() + 60_000).toISOString()) as never)
     await turnEnd(keeper, FIRST)
     await behind(follower, keeper.id, cameUp.length)
     await asksNothing(keeper)
@@ -885,7 +887,7 @@ describe('the new question of the owner ends', () => {
 })
 
 /** He wrote in the owner's chat while it asked the pointed one: after the fold on it, and before the pass that finds its next ask (settle runs a minute ahead). */
-const wroteFirst = (k: Worker) => updateSessionRecord(k.sid, { humanInputAt: new Date(Date.now() + 60_000).toISOString() } as never)
+const wroteFirst = (k: Worker) => updateSessionRecord(k.sid, hisChat(new Date(Date.now() + 60_000).toISOString()) as never)
 
 describe('he writes something in the owner\'s chat, and the owner then asks in other words', () => {
   for (const stopped of [false, true]) {

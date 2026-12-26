@@ -430,8 +430,8 @@ describe('a newer report of the task that leaves the question out', () => {
     const task = await getTask(id)
     expect(task.status_report?.ask, JSON.stringify(task.status_report)).toBe(compostOf('19'))
     expect(takenThreads(task.status_report)).toEqual([card])
-    // The session stops asking the compost: the chard decision is asked again, never lost.
-    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'working', now: 'Raking the chard beds.' }, sid)
+    // The compost is over, and the session says why: the chard decision is asked again, never lost.
+    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'working', now: 'Raking the chard beds.', close_why: 'The neighbour gave two bags.' }, sid)
     expect(set.status, message(set)).toBe(200)
     await expectAskedAgainOnce(id, askId, ask, 'newer own ask, card pending, then the new ask ends')
   })

@@ -83,6 +83,9 @@ async function userWrites(taskId: string, text: string): Promise<void> {
   const capture = await prepareUserAskCapture({ task, message: text, inChat: true, ...(task.session_id ? { sid: task.session_id } : {}) })
   expect(capture, 'his words are filed').not.toBeNull()
   await capture!.commit()
+  // The send itself puts these down on the session he typed to (claude-code-session.ts).
+  const typed = new Date().toISOString()
+  if (task.session_id) await updateSessionRecord(task.session_id, { humanInputAt: typed, chatInputAt: typed } as never)
   expect((await readUserAsks(taskId)).asks.map((a) => a.text)).toContain(text)
   await tick()
 }

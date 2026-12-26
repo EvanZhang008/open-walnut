@@ -263,7 +263,8 @@ describe('a turn ends asking a decision he answered in another team', () => {
     expect(await askStatus(w.id, w.sid, Date.now())).toBe(true)
     expect(side).toHaveBeenCalledTimes(2)
     expect(side.mock.calls[1][0] as string).toContain('on the card "Old pear tree"')
-    expect((await getTask(w.id)).status_report?.ask ?? '').toBe('')
+    const after = (await getTask(w.id)).status_report
+    expect([after?.ask ?? '', after?.last_ask?.over?.why]).toEqual(['', 'You answered it on the card "Old pear tree".'])
   })
 
   it('alike words: asked once more, said as a likeness, with the card to read first', async () => {

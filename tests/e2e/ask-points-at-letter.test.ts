@@ -627,7 +627,7 @@ describe('every kind of place a pointer can name has an end that reaches the tas
       await settle()
       const r = await pointAt(s, holder.id)
       expect(r.status, r.text).toBe(200)
-      return () => call('PUT', `/api/v1/tasks/${holder.id}/report`, { state: 'working', next: 'digging the bed' }, holder.sid)
+      return () => call('PUT', `/api/v1/tasks/${holder.id}/report`, { state: 'working', next: 'digging the bed', close_why: 'The plan says the east bed.' }, holder.sid)
     },
     thread: async (s) => {
       const c = card(lead, 'th-1e770001', 'Lift the bulbs or leave them in?', [s.id])

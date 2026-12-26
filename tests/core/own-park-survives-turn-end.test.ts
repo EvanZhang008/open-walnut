@@ -79,6 +79,8 @@ describe('a park of its own survives the turn end', () => {
 
   it('a park it set itself stays when its report says it works on; one Walnut restored leaves for it', async () => {
     const end = Date.now() - 15_000
+    // No question of it is open: one that is reads Needs you, never parked (user-ask-park.ts), and a report that asks nothing leaves it (open-ask-kept.ts).
+    await updateTaskRaw(id, { status_report: { state: 'working', at: iso(end - 200_000) } }, { source: 'test' })
     await answerThenPark(end)
     const working = { state: 'working' as const, now: 'Fixing the two failing checks', at: iso(end + 5_000) }
     expect(await applyStatusAnswer(id, SID, working, end)).toBe(true)

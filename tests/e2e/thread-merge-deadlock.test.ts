@@ -313,7 +313,7 @@ describe('after the merge the decision is one, end to end', () => {
       { id: `th-71b71b7${k}`, ask: `Which bed do the onions of row ${k} go in, the south bed or the east bed?`, options: BEDS, minAgo: 90 })
     await shownOnce(id, card.id, askId)
     const stored = (await readThreads(id)).threads.find((t) => t.id === card.id)!.state
-    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'working', now: 'Planting the onions in the south bed, as the plan says.' }, SID)
+    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'working', now: 'Planting the onions in the south bed, as the plan says.', close_why: 'The plan says the south bed.' }, SID)
     expect(set.status, message(set)).toBe(200)
     await derive(id)
     expect(askItem(await getTask(id))).toBeUndefined()

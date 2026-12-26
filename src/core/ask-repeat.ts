@@ -625,7 +625,7 @@ export async function isOwnCard(taskId: string, card: string): Promise<boolean |
 export async function askAgainIfRepeat<R extends StatusReport>(opts: {
   sessionId: string; taskId: string; report: R;
   /** The lines of the answer `report` was read from (a rewrite's own, when one was kept). */
-  answer: string; prompt: string; prev?: Pick<StatusReport, 'state' | 'ask' | 'decision_owner'> | null;
+  answer: string; prompt: string; prev?: Pick<StatusReport, 'state' | 'ask' | 'ask_id' | 'decision_owner'> | null;
   ask: (prompt: string) => Promise<string>; read: (answer: string) => R | null;
   /** The answer was asked for while a turn runs (a watch). */
   midTurn?: boolean;
@@ -697,7 +697,10 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     if (!stillAsks && !found.answer.open) await followHisPick(opts.taskId, found.answer, true);
     // It left its ask to a place that asks it now: told again when that place stops asking it.
     if (!stillAsks && found.answer.open) await followPlace(opts.taskId, found.answer);
-    return { report: adopted, lines: again, ...(tells ? { after: async () => { await tellAnswered(opts.taskId, opts.sessionId, r.ask!, there, key, !!found.answer.open); } } : {}) };
+    // Told where he answered it, it left it out: the question the task's report asked before is over for that (open-ask-kept.ts).
+    const same = opts.prev?.state === 'needs' && (askKey(opts.prev.ask) === askKey(r.ask) || (!!opts.prev.ask_id && opts.prev.ask_id === r.ask_id));
+    const over = !stillAsks && same && !adopted.close_why ? { close_why: `${found.answer.open ? 'It is asked on the card' : 'You answered it on the card'} "${clip(found.answer.title, 60)}".` } : {};
+    return { report: { ...adopted, ...over }, lines: again, ...(tells ? { after: async () => { await tellAnswered(opts.taskId, opts.sessionId, r.ask!, there, key, !!found.answer.open); } } : {}) };
   } catch (err) {
     log.session.debug('ask-repeat: the turn-end check failed, the answer is kept', { taskId: opts.taskId, error: err instanceof Error ? err.message : String(err) });
     return keep;
