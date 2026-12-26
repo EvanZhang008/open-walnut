@@ -30,3 +30,13 @@ func keyboardTop(_ app: XCUIApplication) -> CGFloat? {
     guard !bar.isEmpty, bar.minY < keys.minY, bar.maxY >= keys.minY - 1 else { return keys.minY }
     return bar.minY
 }
+
+/// Waits for the keyboard, and puts away the system's tip ("Speed up your typing…") a simulator lays over the
+/// keys the first time one opens: it hid the lower half of every picture after it (2026-12-26).
+func keyboardComes(_ app: XCUIApplication, timeout: TimeInterval = 8) -> Bool {
+    guard app.keyboards.firstMatch.waitForExistence(timeout: timeout) else { return false }
+    let tip = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Speed up your typing'")).firstMatch
+    let go = app.buttons["Continue"].firstMatch
+    if tip.waitForExistence(timeout: 1), go.exists { go.tap() }
+    return app.keyboards.firstMatch.waitForExistence(timeout: timeout)
+}

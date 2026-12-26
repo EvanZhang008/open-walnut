@@ -135,7 +135,7 @@ final class ThreadsWalkUITests: XCTestCase {
             XCTAssertFalse(card(D.openQuestion).buttons["org.thread.box.reply"].firstMatch.exists, "the same key twice")
             if bring(own, "his-own-answer") {
                 own.tap()
-                XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "his own answer opens no field")
+                XCTAssertTrue(keyboardComes(app), "his own answer opens no field")
                 rest(1)
                 shot("his-own-answer-open")
                 own.tap()
@@ -199,7 +199,7 @@ final class ThreadsWalkUITests: XCTestCase {
         let reply = card(D.long).buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "org.thread.box.reply", "Two hinges")).firstMatch
         guard bring(reply, "reply-key") else { return }
         reply.tap()
-        guard app.keyboards.firstMatch.waitForExistence(timeout: 8), input.exists else { return missing("keyboard-in-the-reply-field") }
+        guard keyboardComes(app), input.exists else { return missing("keyboard-in-the-reply-field") }
         rest(1)
         shot("reply-field-open")
         app.typeText("Three then, and ")
