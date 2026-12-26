@@ -95,7 +95,9 @@ const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack'
   'chose',
   'asks',
   // News on the way to an answer that he acknowledged; a long run of them takes one row (request-more-answers.ts, request-updates.tsx).
-  'note']
+  'note',
+  // Where its answer is drawn, when another box of the card draws it (request-answered-at.ts, request-answered-words.ts).
+  'answeredAt']
 
 /**
  * Every kind of box (BOX_KINDS) and where an earlier update a newer summary replaced may stand as

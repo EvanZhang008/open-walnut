@@ -16,6 +16,7 @@
  * unseen (review round 2, S1). ackAnswersOn reads several at once ("Acknowledge all", one entry that
  * answers several messages): exactly the ones named, each as he saw it. Pure.
  */
+import { ACK_REPLIES_MAX } from './thread-requests.js';
 import { joinedCardAt } from './choice-card-at.js';
 import { answerForHim, cardView, exchangesOf, heldForHisAct, hisOpener, holdingAckRead, isInterim, seenFrom, summaryAt, unreadReplyOf, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
 import { unansweredOf, type Status5Thread } from './thread-status5.js';
@@ -35,10 +36,11 @@ export type AckRefusal = 'no_message' | 'no_answer' | 'already_read' | 'thread_c
 export interface AckSeen { id: string; at?: string }
 
 /**
- * At most this many answers in one ack_answers: more than a card holds, so one press reads the whole card in one write, with
- * one Undo. It was 50, and "Acknowledge all" of a card with 66 unread was refused (2026-12-26).
+ * At most this many answers in one ack_answers, so one press reads the whole card in one write, with one Undo. It was 50, and
+ * "Acknowledge all" of a card with 66 unread was refused (2026-12-26). No higher while each name builds the card anew: at 200
+ * one press held the server for 2.5 s.
  */
-export const ACK_ANSWERS_MAX = 1000;
+export const ACK_ANSWERS_MAX = ACK_REPLIES_MAX;
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -107,7 +109,7 @@ export function parseAckAnswers(v: unknown): Array<Required<AckSeen>> | null {
     if (!x || typeof x !== 'object') return null;
     const { id, at } = x as { id?: unknown; at?: unknown };
     if (typeof id !== 'string' || !(MESSAGE_ID.test(id) || NODE_ENTRIES.has(id) || REPLY_NAMES.test(id)) || !(ISO(at) || (at === '' && NODE_ENTRIES.has(id)))) return null;
-    out.push({ id, at: at as string });
+    if (!out.some((y) => y.id === id && y.at === at)) out.push({ id, at: at as string });
   }
   return out;
 }

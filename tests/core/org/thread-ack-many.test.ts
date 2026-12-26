@@ -69,3 +69,7 @@ it('still refuses a press that names more than any card holds', () => {
   expect(parseAckAnswers(Array.from({ length: ACK_ANSWERS_MAX + 1 }, () => ({ id: 'tm-a70001', at: ago(1) })))).toBeNull()
   expect(parseAckReplies(Array.from({ length: ACK_REPLIES_MAX + 1 }, () => ({ req: 1, name: 'A1' })))).toBeNull()
 })
+
+it('one name sent many times in a press counts once: each builds the card anew', () => {
+  expect(parseAckAnswers(Array.from({ length: ACK_ANSWERS_MAX }, () => ({ id: 'tm-a70001', at: '2026-12-26T16:00:00.000Z' })))).toHaveLength(1)
+})

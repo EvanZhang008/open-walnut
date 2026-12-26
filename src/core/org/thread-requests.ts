@@ -694,7 +694,7 @@ export function postAsk(round: string, replies: readonly ThreadReply[], from?: s
 }
 
 /** At most this many replies one Acknowledge names by name (`ack_replies`). */
-export const ACK_REPLIES_MAX = 1000;
+export const ACK_REPLIES_MAX = 100;
 
 /**
  * `ack_replies` as sent by the retired request view, or null when it is not one: 1 to ACK_REPLIES_MAX
