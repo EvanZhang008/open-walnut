@@ -290,7 +290,7 @@ describe('Org Threads', () => {
     // He said nothing since: the lead's close and known mark are refused, the thread stays open.
     const refused = await patch(t.id, { close: 'acked', latest: 'Small model: the fast model in the local config.' }, LEAD_SID)
     expect(refused.status).toBe(409)
-    expect(((await refused.json()) as { error?: { code?: string } }).error?.code ?? '').toBe('not_reacted')
+    expect(((await refused.json()) as { error?: { code?: string } }).error?.code ?? '').toBe('no_answer')
     expect((await patch(t.id, { known: 'all' }, LEAD_SID)).status).toBe(409)
     expect((await threads()).find((x) => x.id === t.id)?.closed).toBeUndefined()
     // His words asking to close it ride the route: a quote he never wrote is refused.

@@ -78,6 +78,11 @@ const close = (id: string, body: Record<string, unknown>) => api<{ thread?: OrgT
 const stored = async (id: string) => (await readThreads(vp.taskId)).threads.find((t) => t.id === id)!
 type Kept = { text: string; at: string; answer?: { text: string; at: string }; replies?: Array<{ text: string; at: string; acted?: { at: string; how: string } }> }
 const acts = (t: OrgThread) => (t.messages as Kept[]).flatMap((m) => (m.replies ?? []).map((r) => r.acted))
+/** Every reply he has not acted on, acknowledged by him while the card stays open (as the store holds it): an answer he has not read keeps its card open (2026-12-26). */
+async function hisAck(id: string): Promise<void> {
+  const acted = { at: new Date().toISOString(), how: 'ack' }
+  await writeThreadsFor(vp.taskId, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id !== id ? t : { ...t, messages: (t.messages as Kept[]).map((m) => ({ ...m, ...(m.replies ? { replies: m.replies.map((r) => (r.acted ? r : { ...r, acted })) } : {}) })) } as unknown as OrgThread)) } }))
+}
 const words = (t: OrgThread) => (t.messages as Kept[]).map((m) => [m.text, m.at, m.answer?.text, m.answer?.at, ...(m.replies ?? []).flatMap((r) => [r.text, r.at])])
 
 beforeAll(async () => {
@@ -107,16 +112,19 @@ describe('a node closes its own finished thread', () => {
     const t = await answeredThread('Which basil survives a cold balcony?', 'Thai basil, potted, moved indoors under 10 C; two pots ordered.')
     const r = await close(t.id, { close: 'acked', close_why: 'The pots came and are on the sill.' })
     expect(r.status).toBe(409)
-    expect(JSON.stringify(r.json)).not.toContain('close_why')
+    expect(r.json).toMatchObject({ error: { code: 'no_answer' } })
     expect((await stored(t.id)).closed).toBeUndefined()
   }, 60_000)
 
-  it('on: closes with its reason into Done, what he had not read handled with it by the word of the node', async () => {
+  it('on: refused while he has not read the answer; acknowledged, it closes with its reason into Done', async () => {
     await nodeCloses(true)
     const t = await answeredThread('Do the mint cuttings need a cover?', 'No cover: a jar of water on the sill roots them in ten days.')
-    const refused = await close(t.id, { close: 'acked' })
-    expect(refused.status).toBe(409)
-    expect(JSON.stringify(refused.json)).toContain('close_why')
+    for (const more of [{}, { close_why: 'The cuttings rooted and are potted.' }]) {
+      const refused = await close(t.id, { close: 'acked', ...more })
+      expect([refused.status, refused.json]).toMatchObject([409, { error: { code: 'no_answer' } }])
+    }
+    expect((await stored(t.id)).closed).toBeUndefined()
+    await hisAck(t.id)
     const before = await stored(t.id)
     const r = await close(t.id, { close: 'acked', close_why: 'The cuttings rooted and are potted.' })
     expect(r.status, JSON.stringify(r.json)).toBe(200)
@@ -124,13 +132,11 @@ describe('a node closes its own finished thread', () => {
     expect(listed.closed).toMatchObject({ how: 'acked', by: `task:${vp.taskId}`, why: 'The cuttings rooted and are potted.' })
     // The Done group is not drawn here (the server): Closed, never back in For your information.
     expect(threadGroupOf(listed as never, false)).toBe('done')
-    // Each unread message handled at the close's time, and named by it; every word as it was, no known mark, no reaction.
+    // His own Acknowledge stays his, and every word is as it was.
     const after = await stored(t.id)
-    expect(acts(after)).toEqual(acts(before).map(() => ({ at: after.closed!.at, how: 'done' })))
-    expect(after.closed!.unread).toHaveLength(acts(after).length)
+    expect(acts(after)).toEqual(acts(before))
+    expect(acts(after).map((a) => a?.how)).toEqual(acts(after).map(() => 'ack'))
     expect(words(after)).toEqual(words(before))
-    expect(after.known).toBeUndefined()
-    expect(after.reactedAt).toBeUndefined()
   }, 60_000)
 
   it('on: a thread waiting on his decision, and one with his question unanswered, are refused and stay open', async () => {
@@ -176,6 +182,7 @@ describe('a node closes its own finished thread', () => {
     }
     for (const id of ['th-0e2e0c0c0c01', 'th-0e2e0c0c0c02']) {
       expect(await read(id)).not.toContain('with no answer yet')
+      await hisAck(id)
       const r = await close(id, { close: 'acked', close_why: 'Sown and netted.' })
       expect(r.status, `${id} ${JSON.stringify(r.json)}`).toBe(200)
       expect((await stored(id)).closed).toMatchObject({ how: 'acked', why: 'Sown and netted.' })
@@ -191,6 +198,7 @@ describe('a node closes its own finished thread', () => {
     // The call it names: a summary after his question answers it; then the close goes through.
     expect((await close(owed, { reply: 'Water every other day until they flower.', state: 'answered' })).status).toBe(200)
     expect(await read(owed)).not.toContain('with no answer yet')
+    await hisAck(owed)
     expect((await close(owed, { close: 'acked', close_why: 'Sown and netted.' })).status).toBe(200)
   }, 60_000)
 
@@ -224,6 +232,7 @@ describe('a node closes its own finished thread', () => {
       const view = await listed(id)
       expect(threadRow(view as never).unanswered, id).toBe(0)
       expect(await read(id)).not.toContain('with no answer yet')
+      await hisAck(id)
       const was = await stored(id)
       const r = await close(id, { close: 'acked', close_why: 'Sown and netted.' })
       expect(r.status, `${id} ${JSON.stringify(r.json)}`).toBe(200)
@@ -231,8 +240,8 @@ describe('a node closes its own finished thread', () => {
       expect(after.closed).toMatchObject({ how: 'acked', why: 'Sown and netted.' })
       // Nothing but the close and what it handled: his messages, the summary and its time as they were; no reaction.
       expect(words(after)).toEqual(words(was))
-      // The holding words only told him (or were numbered as read); none is left to read, and none reads as his press.
-      expect(acts(after).every((a) => ['told', 'legacy', 'done'].includes(a?.how ?? ''))).toBe(true)
+      // The holding words only told him (or were numbered as read); none is left to read, and the close changed none.
+      expect(acts(after).every((a) => ['told', 'legacy', 'ack'].includes(a?.how ?? ''))).toBe(true)
       expect({ reply: after.reply, replyAt: after.replyAt, reply_by: after.reply_by }).toEqual({ reply: was.reply, replyAt: was.replyAt, reply_by: was.reply_by })
       expect(after.known).toBeUndefined()
       expect(after.reactedAt).toBeUndefined()
@@ -277,6 +286,7 @@ describe('a node closes its own finished thread', () => {
     }
     for (const via of BRANCH_VIAS) {
       const made = await pair({ via, by: who[via] })
+      await hisAck(made.under)
       const out = await op({ id: made.under, close: 'acked', close_why: WHY })
       expect(out.ok, `hung by ${via}: ${JSON.stringify(out)}`).toBe(true)
       expect((await stored(made.under)).closed, via).toMatchObject({ how: 'acked', by: node, why: WHY })
@@ -289,6 +299,7 @@ describe('a node closes its own finished thread', () => {
     const hung = await op({ id: sub.id, branch_of: root.json.thread.id })
     expect(hung.ok, JSON.stringify(hung)).toBe(true)
     expect((await stored(sub.id)).branchOf?.id).toBe(root.json.thread.id)
+    await hisAck(sub.id)
     const closed = await op({ id: sub.id, close: 'acked', close_why: 'The mint is potted.' })
     expect(closed.ok, JSON.stringify(closed)).toBe(true)
     expect((await stored(sub.id)).closed).toMatchObject({ how: 'acked', why: 'The mint is potted.' })

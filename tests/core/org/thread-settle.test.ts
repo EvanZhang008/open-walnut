@@ -207,6 +207,7 @@ describe('a node\'s own close of a settled thread', () => {
   it('threads_branch_keeps_parent on: refused while an open sub-card hangs under it, the refusal naming that sub-card (review r27 M4)', () => {
     // His other message came before the answer: he has not reacted to it, so the close is refused.
     const f = asked({ next: { at: at(0.5) }, reacted: false })
+    for (const r of f.file.threads.flatMap((t) => t.messages).flatMap((m) => m.replies ?? [])) r.acted ??= { at: at(12), how: 'done' }
     const file = { ...f.file, threads: f.file.threads.map((t) => (t.id === f.next ? { ...t, title: 'Fence paint', branchOf: { id: f.id, by: `task:${TASK}`, at: at(11), via: 'said' as const } } : t)) }
     setBranchKeepsParent(true)
     let err: unknown

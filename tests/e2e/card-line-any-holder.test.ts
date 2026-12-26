@@ -38,7 +38,7 @@ import { settleStatusQuestion } from '../../src/core/sessions/status-question.js
 import { threadsKeptNow } from '../../src/core/org/threads-kept.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { nodeClosesNow } from '../../src/core/org/thread-node-close.js'
-import { readThreads } from '../../src/core/org/threads-store.js'
+import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { applyReplyCards, resetHeldCards } from '../../src/core/org/reply-card.js'
 import { resetCardNudges } from '../../src/core/org/reply-card-stop.js'
 import { resetCarded } from '../../src/core/sessions/status-thread-carded.js'
@@ -186,7 +186,11 @@ describe('a task writes a thread another, unrelated task holds', () => {
   })
 
   it('the writer\'s thread_update closes that task\'s thread as finished, with close_why', async () => {
-    const r = await executeOp('thread_update', { id: PUMP, close: 'acked', close_why: 'The pump runs again; nothing is left to decide.' }, { apiBase: `${base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
+    const close = () => executeOp('thread_update', { id: PUMP, close: 'acked', close_why: 'The pump runs again; nothing is left to decide.' }, { apiBase: `${base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
+    // The answers he has not read keep it open for every writer; acknowledged by him, it closes.
+    expect((await close()).ok).toBe(false)
+    await writeThreadsFor(otherId, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id !== PUMP ? t : { ...t, messages: t.messages.map((m) => ({ ...m, ...(m.replies ? { replies: m.replies.map((x) => (x.acted ? x : { ...x, acted: { at: new Date().toISOString(), how: 'ack' } })) } : {}) })) } as never)) } }))
+    const r = await close()
     expect(r.ok, JSON.stringify(r)).toBe(true)
     expect((await on(otherId, PUMP)).closed).toMatchObject({ how: 'acked', by: `task:${taskId}`, why: 'The pump runs again; nothing is left to decide.' })
     // His pending decision is not closed that way: the rule holds for every writer.
