@@ -93,8 +93,8 @@
 }
 .org-thread-head > .org-thread-tldr ~ .org-thread-latest { grid-row: 4; }
 .org-thread-head-name { display: block; }
-/* The room of a line that is not there, or that left at his press (CardHeadName `room`). */
-.org-thread-tldr.is-empty { visibility: hidden; }
+/* The room of a line that left at his press (ConversationStatus.tsx LineRoom): as many rows as it took, its words nowhere in the page. */
+.org-thread-tldr.is-empty[data-room]::before { content: attr(data-room); visibility: hidden; }
 /* The row beside the state fills its column and lays its pieces out right-aligned; only the node's
    name gives way (ellipsis, the full name on hover), the state and the time stay whole. An
    end-aligned item at its text width overflowed to the left over the state in WebKit (2026-11-09). */

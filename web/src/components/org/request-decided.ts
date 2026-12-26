@@ -70,15 +70,17 @@ export interface Decided { ask: string; ended: Ended; chose?: Chose; said?: OrgT
 /**
  * What he decided on the question `ask`, for the one message that put it (a card in the chat, whose reply was the thread's
  * newest until `until`, ms): what the Threads page draws under those words. The last one put so before `until`. A card whose
- * reply asked nothing (no `ask`) has the question put on its thread while it was the newest, from `from` on. Undefined
+ * reply asked nothing (no `ask`) has the question put on its thread while it was the newest, from `from` on, unless another
+ * card asked it itself (`asked`: 2026-12-26, the card after the one that asked drew his choice a second time). Undefined
  * while it waits on him, when he answered nothing (it was withdrawn or replaced), and with none kept. Pure.
  */
-export function decidedOn(t: OrgThread, ask: string | undefined, { from, until = Number.POSITIVE_INFINITY }: { from: number; until?: number | undefined }): Decided | undefined {
+export function decidedOn(t: OrgThread, ask: string | undefined, { from, until = Number.POSITIVE_INFINITY, asked = [] }: { from: number; until?: number | undefined; asked?: readonly string[] }): Decided | undefined {
   const words = flat(ask ?? '');
   // The question of the next card can be on the thread a little before that card's reply (a thread_update asks first).
   const to = words ? until : until - ASKS_BEFORE_MS;
+  const others = new Set(asked.map(flat));
   const put = [t.opener as Keeps | undefined, ...(t.messages as Keeps[])].flatMap((m) => (m?.replies ?? [])
-    .filter((r) => { const at = Date.parse(r.at); return r.kind === 'ask' && !!r.ask?.trim() && at < to && (words ? flat(r.ask) === words : at >= from); })
+    .filter((r) => { const at = Date.parse(r.at); return r.kind === 'ask' && !!r.ask?.trim() && at < to && (words ? flat(r.ask) === words : at >= from && !others.has(flat(r.ask))); })
     .map((r) => ({ r, m: m!, beside: m!.replies! })));
   const last = put.reduce<(typeof put)[number] | undefined>((a, b) => (!a || b.r.at >= a.r.at ? b : a), undefined);
   if (!last || asksNow(last.r, last.beside, t)) return undefined;

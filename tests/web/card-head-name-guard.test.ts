@@ -97,7 +97,8 @@ describe('every card kind names its thread in its head', () => {
     const line = src.split('\n').find((l) => l.includes('<CardHeadName'))
     // The line its useHeadLine gave (the one its words read too), over its kind's helper list (review r1 of 2026-12-19).
     // Inside its card's id filter (card-id-words.tsx, review r1 of QA round 2): the TLDR names no thread by id.
-    expect(line?.trim()).toBe('{t && !askedBelow && <CardIdWordsOf id={t.id}><CardHeadName t={t} drawn={headDrawn} desc={headDesc} line={headLine} /></CardIdWordsOf>}')
+    // Once he answered, the line that asked him leaves its room, empty (2026-12-26).
+    expect(line?.trim()).toBe('{t && !askedBelow && <CardIdWordsOf id={t.id}>{lineOver ? <LineRoom of={over ? headLine : null} /> : <CardHeadName t={t} drawn={headDrawn} desc={headDesc} line={headLine} />}</CardIdWordsOf>}')
     // No line only where it is, word for word, the question the card's decision box asks right below.
     expect(src).toContain('const askedBelow = decided && asksIt && sameWords(ownLine, t?.heldAsk?.ask ?? t?.ask);')
     expect(src).toContain('const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null });')

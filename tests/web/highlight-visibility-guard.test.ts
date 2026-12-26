@@ -190,6 +190,8 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/components/approvals/approvals.css :: .approval-thread-box[data-approval-held] .approval-head :is(.approval-kicker, .approval-clock)': CONTROL,
   // A card greyed by his choice: its group's old state word, generated content that only sizes the box his choice's word takes (ThreadState.tsx).
   'web/src/styles/thread-ack-stay.css :: .org-thread-state-stay::before': 'generated content that only sizes a box: no words in the page a painter marks',
+  // A chat card he chose on: the line that had asked him, generated content that only sizes its empty room (ConversationStatus.tsx LineRoom).
+  'web/src/styles/org-threads.css :: .org-thread-tldr.is-empty[data-room]::before': 'generated content that only sizes a box: no words in the page a painter marks',
   // The sweep's key hint on the card it holds (thread-sweep-frame.tsx SweepKeys), its room the card's own until the sweep jumps on, seen only with the focus.
   'web/src/styles/thread-sweep.css :: :is(.org-thread, .thread-time-item)[data-sweep-room=\'ack\'] .thread-sweep-keys[data-keys=\'ack\'], :is(.org-thread, .thread-time-item)[data-sweep-room=\'pick\'] .thread-sweep-keys[data-keys=\'pick\']': CONTROL,
   // The number beside each option of that card: generated content in a key's own badge.

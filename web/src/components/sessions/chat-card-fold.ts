@@ -35,10 +35,10 @@ import type { PartStanding } from './chat-thread-card-model';
 
 /**
  * A card the chat draws: the thread it is of now (followed through a merge), its row's time (ms; a row
- * still streaming is the chat's newest), whether its end line came, its words as drawn, and its standing
+ * still streaming is the chat's newest), when that row began (`since`: a streaming one's too), whether its end line came, its words as drawn, and its standing
  * on the thread as it draws it (after any take-over, liveStandingOf; null: none yet).
  */
-export interface DrawnCard { thread: string; at: number; closed: boolean; words?: string; standing?: PartStanding | null; /** One quiet row that asks nothing (lightPartOf). */ light?: boolean }
+export interface DrawnCard { thread: string; at: number; since?: number; closed: boolean; words?: string; standing?: PartStanding | null; /** One quiet row that asks nothing (lightPartOf). */ light?: boolean; /** The question its own end line asks. */ ask?: string }
 
 /** The time a card's row stands at among the chat's cards: a row still streaming is below every saved one. Pure. */
 export function drawnAtOf(rowAt: string, streaming: boolean): number {
@@ -177,7 +177,7 @@ export function cardAsksOf(folded: boolean, decides = false): CardAsks {
 function sigOf(c: DrawnCard): string {
   const s = c.standing;
   const a = s?.answer;
-  return [c.thread, c.at, c.closed, !!c.light, flat(c.words), s?.foot ?? '', s?.how ?? '', s?.filedAt ?? '', a?.box ?? '', a?.ackId ?? '', a?.ack?.id ?? '', a?.ack?.at ?? ''].join('\n');
+  return [c.thread, c.at, c.since ?? '', c.closed, !!c.light, c.ask ?? '', flat(c.words), s?.foot ?? '', s?.how ?? '', s?.filedAt ?? '', a?.box ?? '', a?.ackId ?? '', a?.ack?.id ?? '', a?.ack?.at ?? ''].join('\n');
 }
 
 /**
@@ -269,15 +269,17 @@ export function useThreadCardsHeard(store: DrawnCards | null, thread: string | u
 export function usePutDrawnCard(store: DrawnCards | null, key: string, card: DrawnCard | null): void {
   const thread = card?.thread;
   const at = card?.at ?? Number.NaN;
+  const since = card?.since;
   const closed = !!card?.closed;
   const words = card?.words;
   const standing = card?.standing;
   const light = !!card?.light;
+  const ask = card?.ask;
   useLayoutEffect(() => {
     if (!store) return undefined;
-    store.set(key, thread ? { thread, at, closed, words, standing, light } : null);
+    store.set(key, thread ? { thread, at, ...(since === undefined ? {} : { since }), closed, words, standing, light, ...(ask ? { ask } : {}) } : null);
     return undefined;
-  }, [store, key, thread, at, closed, words, standing, light]);
+  }, [store, key, thread, at, since, closed, words, standing, light, ask]);
   useLayoutEffect(() => () => { store?.set(key, null); }, [store, key]);
 }
 

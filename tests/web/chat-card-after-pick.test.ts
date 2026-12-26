@@ -48,6 +48,7 @@ vi.mock('../../web/src/hooks/useSessionSend', async (orig) => ({ ...(await orig<
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ChatThreadCard } = await import('../../web/src/components/sessions/chat-thread-card')
 const { ChatCardReplyRow } = await import('../../web/src/components/sessions/chat-card-reply-row')
+const { DrawnCardsContext, drawnCardsStore } = await import('../../web/src/components/sessions/chat-card-fold')
 const { ReplyThreadContext } = await import('../../web/src/components/sessions/reply-thread-line')
 const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 const { saysQuestion } = await import('../../web/src/components/org/thread-decision-words')
@@ -129,6 +130,42 @@ describe('a chat card that asked him, drawn anew once he answered', () => {
 
   it('a line its thread wrote since stands there', async () => {
     expect((await drawn('15 November', 'choice', 'The bulbs are ordered')).line).toBe('The bulbs are ordered')
+  })
+})
+
+describe('the other cards of the thread, which asked nothing', () => {
+  const props = (text: string, tag: object, min: number, streaming = false) => ({
+    piece: { kind: 'card', thread: ID, text, closed: true, tag }, rowAt: iso(min), rowId: `msg-bulbs-${min}`, rowThreads: [{ id: ID, ...(streaming ? {} : { turnAt: iso(min) }) }], rowStreaming: streaming, scope: `card-${min}`, streaming, md: {},
+  })
+  /** The cards of `rows` in one chat, as drawn. */
+  async function chat(rows: ReturnType<typeof props>[], latest = LINE) {
+    hold.threads = [thread('15 November', 'choice', latest)]
+    const value = { chat: 'task-bulbs-1', showOwn: () => {}, replyField: ChatCardReplyRow }
+    const cards = createElement(DrawnCardsContext.Provider, { value: drawnCardsStore() } as never, ...rows.map((r) => createElement(ChatThreadCard, { key: r.rowId, ...r } as never)))
+    await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(ReplyThreadContext.Provider, { value } as never, cards))) })
+    return [...host.querySelectorAll('[data-testid="chat-thread-card"]')]
+  }
+  const asks = (streaming = false) => props(WORDS, { state: 'needs', ask: ASK, options: LABELS, latest: LINE }, 0, streaming)
+  /** One whose question a write of the node put on the thread, never its own words. */
+  const silent = () => props('The soil is ready on both days.', { state: 'answered', latest: 'Soil ready' }, 0, true)
+  const above = () => props('The bulbs came this morning.', { state: 'answered', latest: 'They came' }, -30)
+  const below = () => props('The first bed is watered.', { state: 'answered', latest: 'First bulbs are in' }, 1)
+  const none = (card: Element) => {
+    expect(card.querySelector('[data-testid="chat-thread-card-decided"]')).toBeNull()
+    expect(card.textContent).not.toMatch(/November|Chose/)
+  }
+
+  it.each([['still written', true], ['saved', false]])('the one above takes no part of the decision while the one that asked is %s', async (_name, streaming) => {
+    none((await chat([above(), asks(streaming)]))[0]!)
+  })
+  it('nor while the one below is still written and says no question itself', async () => {
+    none((await chat([above(), silent()]))[0]!)
+  })
+  it('the one below keeps its own line and takes no part of it, a minute after the question', async () => {
+    const [asked, last] = await chat([asks(), below()], 'First bulbs are in')
+    none(last!)
+    expect(last!.textContent).toContain('First bulbs are in')
+    expect(asked!.querySelector('[data-testid="chat-thread-card-decided"]'), 'it stands on the card that asked').not.toBeNull()
   })
 })
 

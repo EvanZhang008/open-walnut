@@ -218,10 +218,9 @@ export function useHeadLine(t: OrgThread | null | undefined, { ask, drawn, desc,
  * these same props, the one its replies read too (drawn as given). A head with no line keeps the line's
  * room, empty (`org-thread-tldr-slot`), so the line that comes later (the ask of a decision the node opens
  * on a thread with no `latest`: a reply written without one clears it, threads-model.ts setReply) moves no
- * box of the card (2026-12-19, thread-decision-card.spec.ts Z: box 0 went 23 px down). `room`: the line that left at
- * his press, whose whole room the empty one keeps, however many rows it took. Off: nothing.
+ * box of the card (2026-12-19, thread-decision-card.spec.ts Z: box 0 went 23 px down). Off: nothing.
  */
-export function CardHeadName({ t, title, ask, drawn, desc, hold = false, line, room, className = '' }: HeadLineOf & { t: OrgThread; title?: true | OrgThreadsState; line?: string | null; room?: string | undefined; className?: string }) {
+export function CardHeadName({ t, title, ask, drawn, desc, hold = false, line, className = '' }: HeadLineOf & { t: OrgThread; title?: true | OrgThreadsState; line?: string | null; className?: string }) {
   const on = useCardNames();
   const own = useHeadLine(t, { ...(ask ? { ask } : {}), drawn, desc: desc ?? null, hold }, line !== undefined);
   // Its ids out before the line is asked whether it says anything: a pointer-only line keeps the empty slot.
@@ -234,7 +233,13 @@ export function CardHeadName({ t, title, ask, drawn, desc, hold = false, line, r
       {title && <ThreadTitle t={t} {...(title === true ? {} : { state: title })} className={`org-thread-head-name ${className}`.trim()} />}
       {tldr
         ? <span className={`org-thread-tldr ${className}`.trim()} data-testid="org-thread-tldr">{tldr}</span>
-        : <span className={`org-thread-tldr is-empty ${className}`.trim()} data-testid="org-thread-tldr-slot" aria-hidden="true">{room || '\u00a0'}</span>}
+        : <LineRoom className={className} />}
     </>
   );
+}
+
+/** The room of a head's line that is not there, empty. `of`: the line that left at his press, whose room it keeps, however many rows it took; its words are nowhere in the page. */
+export function LineRoom({ of, className = '' }: { of?: string | null; className?: string }) {
+  if (!useCardNames()) return null;
+  return <span className={`org-thread-tldr is-empty ${className}`.trim()} data-testid="org-thread-tldr-slot" aria-hidden="true" data-room={of || undefined}>{of ? null : '\u00a0'}</span>;
 }
