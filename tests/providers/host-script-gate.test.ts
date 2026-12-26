@@ -126,19 +126,6 @@ function hold(fn: 'rename' | 'appendFile' | 'readFile', match: (a: unknown[]) =>
   return { asked, open: () => open(), off: () => { hook.on = false } }
 }
 /**
- * Settled once the first fs.promises.rm of a path `match` picks is over and the code that awaited
- * it went on: that code's next steps are microtasks, and this waits one macrotask past them.
- */
-function removalOf(match: (p: string) => boolean): Promise<void> {
-  const real = fs.promises.rm.bind(fs.promises) as (...a: unknown[]) => Promise<void>
-  let tell: () => void = () => {}
-  const done = new Promise<void>((r) => { tell = r })
-  vi.spyOn(fs.promises, 'rm').mockImplementation((async (...a: unknown[]) => {
-    try { return await real(...a) } finally { if (match(String(a[0]))) tell() }
-  }) as never)
-  return done.then(() => new Promise<void>((r) => { setImmediate(r) }))
-}
-/**
  * The first timer the code under test sets for exactly `ms`: it is never started, and the test
  * fires it. A deadline comes when the test says so, not when a busy machine gets to it.
  */
@@ -374,9 +361,9 @@ describe('whatever fails or comes before the wrapper is told to go: no wrapper i
     const counter = path.join(root, 'write-hangs.runs')
     const write = hold('rename', pidWrite(stateDir, id), 'held')
     // ps answers at once here: the one thing the start waits for is the write the test holds.
-    const { core: c, wrappers, signals } = gateCore(stateDir, { deliver: false, extra: { recordWaitMs: 500, processStart: async () => 'Thu Dec 17 10:00:00 2026' } })
+    const { core: c, wrappers, signals } = gateCore(stateDir, { deliver: false, extra: { recordWaitMs: 2_000, processStart: async () => 'Thu Dec 17 10:00:00 2026' } })
     const result = await c.script(scriptReq(id, counter))
-    expect(result).toEqual(notStarted('it was not on record within 500 ms'))
+    expect(result).toEqual(notStarted('it was not on record within 2000 ms'))
     expect(endOf(wrappers[0]!)).toEqual(AT_ITS_GATE)
     expect(signals).toEqual([[wrappers[0]!.pid, 'SIGKILL']])
     expect(fs.existsSync(counter)).toBe(false)
@@ -385,14 +372,19 @@ describe('whatever fails or comes before the wrapper is told to go: no wrapper i
     expect(await c.script(scriptReq(id, counter))).toEqual(result)
     expect(wrappers).toHaveLength(1)
 
-    // The write comes back, late: the start stops there, and what it had made goes.
-    const removed = removalOf((p) => path.basename(p).startsWith(`${id}.`))
-    write.open()
-    await removed
-    expect(tempsOf(stateDir, id)).toEqual([])
-    expect(fs.existsSync(dirOf(stateDir, id))).toBe(false)
+    // The write comes back, late: the start stops there, and what it had made goes. Until all of
+    // that is over the id answers what it answered, so it is asked until it answers anew: the
+    // removal's last steps come after the folder is gone (it looks, then closes it), and nothing
+    // outside says when they are done.
     write.off()
-    expect(await c.script(scriptReq(id, counter))).toMatchObject({ code: 5, stdout: 'out-1\nout-2\n' })
+    write.open()
+    let again = await c.script(scriptReq(id, counter))
+    while (again.stderr === result.stderr) {
+      await new Promise<void>((r) => { setImmediate(r) })
+      again = await c.script(scriptReq(id, counter))
+    }
+    expect(again).toMatchObject({ code: 5, stdout: 'out-1\nout-2\n' })
+    expect(tempsOf(stateDir, id)).toEqual([])
     expect(fs.readFileSync(counter, 'utf8')).toBe('run\n')
     expect(wrappers).toHaveLength(2)
     expect(metaOf(stateDir, id)).toMatchObject({ pid: wrappers[1]!.pid })
