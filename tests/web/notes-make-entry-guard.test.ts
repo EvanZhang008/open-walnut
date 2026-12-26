@@ -47,6 +47,8 @@ vi.mock('../../web/node_modules/react-dom/index.js', async (orig) => ({ ...(awai
 /** The note "Rose garden", in rg-1.md, as the server lists it from its index and from the files. */
 const WHOLE = { notes: [{ id: 'n_rose', title: 'Rose garden', path: 'plants/rg-1.md', name: 'rg-1' }] }
 const FROM_FILES = { notes: [{ id: '', title: 'rg-1', path: 'plants/rg-1.md', name: 'rg-1' }], unfinished: 'indexing' }
+/** After a start, until the server has looked for files changed while it was down. */
+const SCANNING = { notes: [{ id: 'n_shed', title: 'Shed', path: 'shed.md', name: 'shed' }], unfinished: 'scanning' }
 const listOf = (body: { notes: unknown[]; unfinished?: string }) => ({ notes: body.notes, unfinished: body.unfinished ?? null })
 
 let dom: ReturnType<typeof parseHTML>
@@ -188,7 +190,40 @@ describe('a list that offers to make a note', () => {
       await offer.enter()
       expect(chosen, 'the note found by its title').toEqual(['plants/rg-1.md'])
     })
+
+    it(`${name}: the offer stands while the server has yet to look for changed files`, async () => {
+      const chosen: unknown[] = []
+      api.list = SCANNING
+      await offer.open(chosen)
+      expect(words()).not.toContain('Indexing notes…')
+      await offer.enter()
+      expect(chosen).toEqual([{ make: 'Rose garden' }])
+    })
   }
+
+  it('the command palette: the offer stands then too, and a press or key before the server looked lets it go', async () => {
+    api.list = SCANNING
+    const { CommandPalette } = await import('../../web/src/components/notes/CommandPalette')
+    const { notesListCorpus } = await import('../../web/src/stores/notes-corpus-store')
+    const did: string[] = []
+    await draw(CommandPalette, { onNavigate: (p: string) => did.push(`open ${p}`), onCreate: (title: string) => did.push(`make ${title}`) })
+    await act(async () => { dom.window.dispatchEvent(Object.assign(new dom.window.Event('keydown'), { ctrlKey: true, key: 'k' })) })
+    const enter = () => act(async () => { field().props.onKeyDown(key('Enter')) })
+    await type('Rose garden')
+    await pass(1_000)
+    expect(words()).toContain('Create note Rose garden')
+    expect(words()).not.toContain('Indexing notes…')
+    await enter()
+    await pass(100)
+    expect(did, 'not before the server looked').toEqual([])
+    await press('keydown', { key: 'x' })
+    api.list = WHOLE
+    await act(async () => { notesListCorpus.renew() })
+    await pass(100)
+    expect(did, 'let go').toEqual([])
+    expect(words(), 'the words are still there').not.toContain('Create note')
+    expect(field().input.value).toBe('Rose garden')
+  })
 
   it('the command palette: no offer by a list with no titles, and the list is asked again when the index is whole', async () => {
     const { CommandPalette } = await import('../../web/src/components/notes/CommandPalette')
@@ -225,8 +260,8 @@ describe('a list that offers to make a note', () => {
 /** Each way to make a note for a name, by the function it is in, with how it knows that no note has it. */
 const ENTRIES: Record<string, string> = {
   'components/notes/wiki-link/useFollowWikiLink.ts follow: mayCreate': "resolveWikiLinkTarget said 'unresolved'",
-  'components/notes/wiki-link/WikiLinkAutocomplete.tsx WikiLinkAutocomplete: onCreateNew': "resolveWikiLinkTarget said 'unresolved'; the click that follows asks again",
-  'components/notes/CommandPalette.tsx CommandPalette: onCreate': 'its search answered, and the list has titles (list.unfinished)',
+  'components/notes/wiki-link/WikiLinkAutocomplete.tsx WikiLinkAutocomplete: onCreateNew': 'only an offer (mayOfferNew): the name chosen is followed (useFollowWikiLink)',
+  'components/notes/CommandPalette.tsx CommandPalette: onCreate': 'its search answered, and useFollowWikiLink found no note of the name',
   'pages/NotesPage.tsx handleFollowLink: createPathsRef.add': 'told by the followed link (mayCreate)',
   'pages/NotesPage.tsx handleQuickCreate: createPathsRef.add': 'the palette asked; its create had no answer',
   'pages/NotesPage.tsx handleQuickCreate: createNote': 'the palette asked; create-only, so a file with the name is never replaced',

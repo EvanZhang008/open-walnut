@@ -133,6 +133,9 @@ class Corpus<T, O extends CorpusFetchOptions = CorpusFetchOptions> {
 export const notesListCorpus = new Corpus<NotesList, NotesListFetchOptions>((opts) => fetchNotesList(opts));
 export const noteTagsCorpus = new Corpus<TagCount[]>((opts) => fetchTags(opts));
 
+/** The list again, once the server has looked for files changed while it was down: for a name it lacks that someone wants opened or made. */
+export const renewListAfterScan = (): void => notesListCorpus.renew({ scanned: true });
+
 let wired = false;
 /** Subscribe the corpora to the server's change signals. Idempotent; runs on first use. */
 export function wireNotesCorpusEvents(): void {

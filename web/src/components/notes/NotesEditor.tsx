@@ -91,7 +91,7 @@ interface NotesEditorProps {
   wikiLinkNotes?: NotesList;
   /** A link was drawn as missing: the owner of the notes list may look again (it can lag a bulk write). */
   onWikiLinkMissing?: () => void;
-  /** A link was pressed that the notes list cannot answer for: its owner gets one that can, now. */
+  /** A name was chosen (a link pressed, a new note picked) that the notes list cannot answer for: its owner gets one that can, now. */
   onWikiLinkUnknown?: () => void;
   /** Called when a wiki link is clicked */
   onWikiLinkClick?: FollowLink;
@@ -776,6 +776,7 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
           tasks={tasks}
           focusedTaskId={focusedTaskId}
           wikiLinkNotes={notesList}
+          onWikiLinkUnknown={onWikiLinkUnknown}
           onClose={handleSlashClose}
         />
       )}

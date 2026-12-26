@@ -23,8 +23,9 @@ import { useState, useEffect, useRef, useCallback, useMemo, type ReactNode } fro
 import { stableHtml } from '@/hooks/useStableHtml';
 import { createPortal } from 'react-dom';
 import { searchNotesHybrid } from '@/api/notes-v2';
-import { resolveWikiLinkTarget } from './wiki-link/resolve-wiki-link';
-import { notesListCorpus, useNotesListCorpus } from '@/stores/notes-corpus-store';
+import { listNoAnswer, mayOfferNew } from './wiki-link/resolve-wiki-link';
+import { useFollowWikiLink } from './wiki-link/useFollowWikiLink';
+import { notesListCorpus, renewListAfterScan, useNotesListCorpus } from '@/stores/notes-corpus-store';
 import type { NoteListItem, SearchResult, MatchType } from '@/api/notes-v2';
 import { askUntilAnswered, type NotesNoAnswer } from '@/api/notes-index-state';
 import { NotesNoAnswerRow } from './NotesNoAnswerRow';
@@ -222,7 +223,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
   }, [query, open]);
 
   // Whether the words may name a new note: no note has them as its title or its file's name.
-  const mayMake = !!query.trim() && resolveWikiLinkTarget(query, list).kind === 'unresolved';
+  const mayMake = mayOfferNew(query, list);
 
   // ── Build the unified row list (jump on empty, hybrid + capture on query) ──
   const rows = useMemo<PaletteRow[]>(() => {
@@ -284,10 +285,24 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
     setQuery('');
   }, []);
 
+  // Make a note named by the words, as a link to it is followed: a note that has the name after all
+  // (it came while the server was down) is opened instead. Until that is known the words stay here.
+  const makeOrOpen = useFollowWikiLink({
+    list,
+    navigate: (path, opts) => {
+      if (opts?.mayCreate) onCreate(path.replace(/\.md$/, ''));
+      else { pushRecent(path); onNavigate(path); }
+      close();
+    },
+    onAmbiguous: (_name, candidates) => { onNavigate(candidates[0]!.path); close(); },
+    onUnknown: renewListAfterScan,
+  });
+
   const runRow = useCallback((row: PaletteRow | undefined) => {
     if (!row) return;
-    if (row.kind === 'create' || row.kind === 'create-blank') {
-      onCreate(row.kind === 'create-blank' ? '' : row.title);
+    if (row.kind === 'create') { makeOrOpen(row.title); return; }
+    if (row.kind === 'create-blank') {
+      onCreate('');
     } else if (row.path) {
       // Attachment hits (OCR/PDF text) open in the PREVIEW pane, never the note
       // loader (which .md-suffixes the path → 404 tab), and never enter recents.
@@ -307,7 +322,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
     }
     setOpen(false);
     setQuery('');
-  }, [onCreate, onNavigate, onPreviewAttachment, query]);
+  }, [makeOrOpen, onCreate, onNavigate, onPreviewAttachment, query]);
 
   const onInputKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (composingRef.current || e.nativeEvent.isComposing || (e.nativeEvent as KeyboardEvent).keyCode === 229) return;
@@ -346,7 +361,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
   const q = query.trim();
   const showHint = q.length > 0;
   // With no hit either, a list that cannot say "no such note" is said in place of "no notes match".
-  const why = q ? noAnswer ?? (rows.length === 0 && !searching ? list.unfinished : null) : null;
+  const why = q ? noAnswer ?? (rows.length === 0 && !searching ? listNoAnswer(list) : null) : null;
 
   return createPortal(
     <div className="notes-cmdk-overlay wn-scrim" onMouseDown={close} role="dialog" aria-modal="true" aria-label="Notes command palette">

@@ -6,7 +6,7 @@ import { NOTES_PLACEHOLDER, NotesEditor } from './NotesEditor';
 import { NotesFormatToolbar } from './NotesFormatToolbar';
 import { BacklinksPanel } from './BacklinksPanel';
 import { RawMarkdownView } from './RawMarkdownView';
-import { notesListCorpus, useNotesListCorpus, useNoteTagsCorpus } from '@/stores/notes-corpus-store';
+import { notesListCorpus, renewListAfterScan, useNotesListCorpus, useNoteTagsCorpus } from '@/stores/notes-corpus-store';
 import type { NotesList, TagCount } from '@/api/notes-v2';
 import type { FollowLink } from './wiki-link/useFollowWikiLink';
 import type { PendingExternalChange } from '@/hooks/useNoteContent';
@@ -27,8 +27,6 @@ import './notes-width.css';
 
 /** A link drawn as missing: the shared notes list looks again (it can lag a bulk write). */
 const recheckNotesList = () => notesListCorpus.recheck();
-/** A pressed link the list cannot answer for: the server looks at the files first, if it has yet to since its start. */
-const scanForPressedLink = () => notesListCorpus.renew({ scanned: true });
 
 /**
  * MarkdownEditorPanel — the ONE reusable editor shell for EVERY markdown surface
@@ -638,7 +636,7 @@ export function MarkdownEditorPanel({
             enableBlockTools={enableBlockTools}
             wikiLinkNotes={notesList}
             onWikiLinkMissing={wikiLinkNotes ? undefined : recheckNotesList}
-            onWikiLinkUnknown={wikiLinkNotes ? undefined : scanForPressedLink}
+            onWikiLinkUnknown={wikiLinkNotes ? undefined : renewListAfterScan}
             tagSuggestions={tagList}
             onWikiLinkClick={onWikiLinkClick}
             attachmentNotePath={attachmentNotePath ?? undefined}

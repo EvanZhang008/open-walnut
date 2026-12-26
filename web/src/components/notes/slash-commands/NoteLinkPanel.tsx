@@ -8,7 +8,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import type { NotesList } from '@/api/notes-v2';
 import { NotesNoAnswerRow } from '../NotesNoAnswerRow';
-import { resolveWikiLinkTarget } from '../wiki-link/resolve-wiki-link';
+import { listNoAnswer, mayOfferNew } from '../wiki-link/resolve-wiki-link';
 import { MicInput } from '@/components/common/BoxMic';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ICON_ARROW_LEFT } from '@/components/common/Icons';
@@ -43,8 +43,9 @@ export function NoteLinkPanel({ list, onSelect, onBack }: NoteLinkPanelProps) {
       .slice(0, MAX_RESULTS);
   }, [list, query]);
 
-  // Offered only for a name no note has, by its title or its file: never while the list cannot say so.
-  const showCreate = query.trim().length > 0 && resolveWikiLinkTarget(query, list).kind === 'unresolved';
+  // Offered only for a name no note has, by its title or its file: never while the list has no titles.
+  const noAnswer = listNoAnswer(list);
+  const showCreate = mayOfferNew(query, list);
 
   // Total selectable rows = results + (create row?)
   const rowCount = results.length + (showCreate ? 1 : 0);
@@ -109,7 +110,7 @@ export function NoteLinkPanel({ list, onSelect, onBack }: NoteLinkPanelProps) {
       </div>
       <div className="notes-task-search-list" ref={listRef}>
         {rowCount === 0 ? (
-          list.unfinished ? <NotesNoAnswerRow why={list.unfinished} testId="note-link-no-answer" /> : <EmptyState size="row" title="No notes found" />
+          noAnswer ? <NotesNoAnswerRow why={noAnswer} testId="note-link-no-answer" /> : <EmptyState size="row" title="No notes found" />
         ) : (
           <>
             {results.map((note, i) => (

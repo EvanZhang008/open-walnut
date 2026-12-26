@@ -10,7 +10,7 @@ import type { Editor } from '@tiptap/core';
 import type { WikiLinkState } from './WikiLinkExtension';
 import type { NoteListItem, NotesList } from '@/api/notes-v2';
 import { NotesNoAnswerRow } from '../NotesNoAnswerRow';
-import { resolveWikiLinkTarget } from './resolve-wiki-link';
+import { listNoAnswer, mayOfferNew } from './resolve-wiki-link';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import '@/styles/pick-and-nav.css';
 
@@ -45,9 +45,10 @@ export function WikiLinkAutocomplete({
       .filter(n => n.name.toLowerCase().includes(q) || n.path.toLowerCase().includes(q) || n.title?.toLowerCase().includes(q))
       .slice(0, 10);
   }, [list, state.query]);
-  // Offered only for a name no note has, by its title or its file: never while the list cannot say so.
+  // Offered only for a name no note has, by its title or its file: never while the list has no titles.
+  const noAnswer = listNoAnswer(list);
   const newName = state.query.trim();
-  const showCreateOption = resolveWikiLinkTarget(newName, list).kind === 'unresolved' && newName.length > 0;
+  const showCreateOption = mayOfferNew(newName, list);
 
   // Reset selection when results change
   useEffect(() => { setSelectedIdx(0); }, [filtered]);
@@ -129,7 +130,7 @@ export function WikiLinkAutocomplete({
       }}
     >
       {filtered.length === 0 && !showCreateOption ? (
-        list.unfinished ? <NotesNoAnswerRow why={list.unfinished} testId="wikilink-no-answer" /> : <EmptyState size="row" title="No notes found" />
+        noAnswer ? <NotesNoAnswerRow why={noAnswer} testId="wikilink-no-answer" /> : <EmptyState size="row" title="No notes found" />
       ) : (
         <>
           {filtered.map((note, i) => (

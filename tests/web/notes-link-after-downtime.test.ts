@@ -29,9 +29,13 @@ vi.mock('../../web/src/api/client', async (orig) => ({
     return (await fetch(net.base + full)).json()
   },
 }))
+vi.mock('../../web/src/hooks/useOverlayLayer', () => ({ useOverlayLayer: () => {} }))
+vi.mock('../../web/src/hooks/useModalOverlay', () => ({ useModalOverlay: () => {} }))
+vi.mock('../../web/src/components/common/MicButton', () => ({ MicButton: () => null }))
+vi.mock('../../web/node_modules/react-dom/index.js', async (orig) => ({ ...(await orig<object>()), createPortal: (el: unknown) => el }))
 vi.mock('../../web/src/api/ws', () => ({
   wsClient: {
-    state: 'connected', offEvent: () => {}, onConnectionChange: () => {}, offConnectionChange: () => {},
+    state: 'connected', subscribeAll: () => () => {}, offEvent: () => {}, onConnectionChange: () => {}, offConnectionChange: () => {},
     onEvent: (name: string, cb: (data: unknown) => void) => { net.events.set(name, [...(net.events.get(name) ?? []), cb]) },
   },
 }))
@@ -78,12 +82,18 @@ afterEach(async () => {
   vi.unstubAllEnvs()
 })
 
-/** The page: the list it keeps, and a press on a link by it, as the editor does both. */
-async function openPage() {
+/**
+ * The page: the list it keeps, and a name followed by it, as the editor does both. `More` is drawn
+ * beside it, with the list and that follow.
+ */
+async function openPage(More: ((p: { list: any; follow: (name: string) => void; ask: () => void; opened: unknown[][] }) => unknown) | null = null) {
   const dom = parseHTML('<!doctype html><html><body><div id="host"></div></body></html>')
   const g = globalThis as Record<string, unknown>
   g.window = dom.window; g.document = dom.document; g.HTMLElement = dom.HTMLElement; g.Element = dom.Element; g.Node = dom.Node
   g.IS_REACT_ACT_ENVIRONMENT = true
+  Object.assign(dom.window, { matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }), setTimeout, clearTimeout, innerWidth: 1000 })
+  Object.assign(dom.Element.prototype, { scrollIntoView: () => {} })
+  g.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
   Object.defineProperty(dom.document, 'visibilityState', { value: 'visible', configurable: true })
   const { notesListCorpus, useNotesListCorpus } = await import('../../web/src/stores/notes-corpus-store')
   const { useFollowWikiLink } = await import('../../web/src/components/notes/wiki-link/useFollowWikiLink')
@@ -91,17 +101,17 @@ async function openPage() {
   const opened: unknown[][] = []
   let press!: (target: string) => void
   const Page = () => {
-    press = useFollowWikiLink({
-      list: useNotesListCorpus(true), navigate: (...a) => opened.push(a), onAmbiguous: () => {},
-      onUnknown: () => notesListCorpus.renew({ scanned: true }),
-    })
-    return null
+    const list = useNotesListCorpus(true)
+    const ask = () => notesListCorpus.renew({ scanned: true })
+    press = useFollowWikiLink({ list, navigate: (...a) => opened.push(a), onAmbiguous: () => {}, onUnknown: ask })
+    return More ? createElement(More as never, { list, follow: press, ask, opened } as never) : null
   }
   root = createRoot(dom.document.getElementById('host') as unknown as HTMLElement)
   await act(async () => { root!.render(createElement(Page)) })
   await vi.waitFor(() => expect(notesListCorpus.get()?.notes.map((n) => n.title)).toEqual(['Garden']))
   await act(async () => {}) // the list is drawn
-  return { opened, press: (target: string) => act(async () => { press(target) }) }
+  const host = dom.document.getElementById('host') as unknown as HTMLElement
+  return { dom, host, opened, press: (target: string) => act(async () => { press(target) }) }
 }
 
 it('opens the note that was there all along, at once, and makes no second one', async () => {
@@ -139,4 +149,71 @@ it('the first scan tells the pages though nothing changed: a link to no note is 
   await vi.waitFor(async () => { await act(async () => {}); expect(page.opened).not.toEqual([]) })
   expect(page.opened).toEqual([['Rose garden.md', { mayCreate: true }]])
   expect(told).toContain('notes:index-ready')
+})
+
+/** React's own handlers of an element. */
+const handlers = (el: Element) => (el as unknown as Record<string, any>)[Object.keys(el).find((k) => k.startsWith('__reactProps$'))!]
+const plainKey = (key: string) => ({ key, preventDefault: () => {}, stopPropagation: () => {}, nativeEvent: {} })
+type Page = Awaited<ReturnType<typeof openPage>>
+
+/** Each place that offers to make a note named by the words: `choose` types them and takes the offer. */
+const OFFERS: Record<string, (name: string) => Promise<Page>> = {
+  'the [[ list': async (name) => {
+    const { WikiLinkAutocomplete } = await import('../../web/src/components/notes/wiki-link/WikiLinkAutocomplete')
+    const EDITOR = { view: { coordsAtPos: () => ({ left: 0, top: 300, bottom: 310 }) } }
+    const page = await openPage(({ list, follow, opened }) => createElement(WikiLinkAutocomplete as never, {
+      editor: EDITOR, state: { phase: 'searching', range: { from: 1, to: 2 }, query: name }, list,
+      onClose: () => {}, onSelect: (n: { path: string }) => opened.push([n.path]), onCreateNew: follow,
+    } as never))
+    expect(page.host.textContent).toContain(`Create "${name}"`)
+    await act(async () => { handlers(page.host.querySelector('.notes-wikilink-create')!).onClick({}) })
+    return page
+  },
+  'Ctrl+K': async (name) => {
+    const { CommandPalette } = await import('../../web/src/components/notes/CommandPalette')
+    const page = await openPage(({ opened }) => createElement(CommandPalette as never, {
+      onNavigate: (p: string) => opened.push([p]), onCreate: (title: string) => opened.push([`${title}.md`, { mayCreate: true }]),
+    } as never))
+    await act(async () => { page.dom.window.dispatchEvent(Object.assign(new page.dom.window.Event('keydown'), { ctrlKey: true, key: 'k' })) })
+    const input = page.host.querySelector('input')!
+    await act(async () => { input.value = name; handlers(input).onChange({ target: input, currentTarget: input, nativeEvent: {} }) })
+    await vi.waitFor(async () => { await act(async () => {}); expect(page.host.textContent).toContain(`Create note ${name}`) })
+    await act(async () => { handlers(page.host.querySelector('.notes-cmdk-create')!).onMouseDown({ preventDefault: () => {} }) })
+    return page
+  },
+}
+
+for (const [place, choose] of Object.entries(OFFERS)) {
+  it(`${place} offers a new note right after the start: a name that a note has opens that note, another is made`, async () => {
+    const found = await choose('Rose garden')
+    await vi.waitFor(async () => { await act(async () => {}); expect(found.opened).not.toEqual([]) })
+    expect(found.opened).toEqual([['plants/rg-1.md']])
+    expect(net.asked).toContain('/api/notes-v2/list?scanned=1')
+  })
+
+  it(`${place} makes the note when no note has the name`, async () => {
+    const made = await choose('A new idea')
+    await vi.waitFor(async () => { await act(async () => {}); expect(made.opened).not.toEqual([]) })
+    expect(made.opened).toEqual([['A new idea.md', { mayCreate: true }]])
+    expect(net.asked, 'the server looked first').toContain('/api/notes-v2/list?scanned=1')
+  })
+}
+
+it('the slash menu, Link to note, writes the link right after the start, and the list then has the note it leads to', async () => {
+  const { SlashCommandPortal } = await import('../../web/src/components/notes/slash-commands/SlashCommandPortal')
+  const written: string[] = []
+  const chain: any = new Proxy({}, { get: (_, k) => (k === 'insertContent' ? (text: string) => { written.push(text); return chain } : () => chain) })
+  const EDITOR = { view: { coordsAtPos: () => ({ left: 0, top: 300, bottom: 310 }), dom: { addEventListener: () => {}, removeEventListener: () => {} } }, state: { doc: { content: { size: 100 } } }, chain: () => chain, commands: { focus: () => {} } }
+  const STATE = { phase: 'commands', range: { from: 1, to: 2 }, query: 'note' }
+  const page = await openPage(({ list, ask }) => createElement(SlashCommandPortal as never, { editor: EDITOR, state: STATE, wikiLinkNotes: list, onWikiLinkUnknown: ask, onClose: () => {} } as never))
+  const command = [...page.host.querySelectorAll('.notes-slash-item')].find((row) => /link/i.test(row.textContent ?? ''))!
+  await act(async () => { handlers(command).onMouseDown({ preventDefault: () => {} }) })
+  const input = page.host.querySelector('.notes-task-search-input') as unknown as HTMLInputElement
+  await act(async () => { input.value = 'Rose garden'; handlers(input).onChange({ target: input, currentTarget: input, nativeEvent: {} }) })
+  expect(page.host.textContent).toContain('Link new note "Rose garden"')
+  await act(async () => { handlers(page.host.querySelector('.notes-task-search')!).onKeyDown(plainKey('Enter')) })
+  expect(written).toEqual(['[[Rose garden]] '])
+  const { notesListCorpus } = await import('../../web/src/stores/notes-corpus-store')
+  await vi.waitFor(() => expect(notesListCorpus.get()).toMatchObject({ unfinished: null, notes: [{ title: 'Garden' }, { title: 'Rose garden' }] }))
+  expect(page.opened, 'nothing opened or made').toEqual([])
 })

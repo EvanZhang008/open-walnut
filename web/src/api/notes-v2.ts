@@ -311,21 +311,23 @@ export async function fetchForwardLinks(notePath: string): Promise<ForwardLink[]
 }
 
 /**
- * The vault's notes. `unfinished`: why the list cannot say that a note is not there (the server made
- * it from the files, whose names are not the notes' titles, or has yet to look for files changed while
- * it was down; or no list came yet). Whatever would draw a note as missing, or make one, for what the
- * list lacks asks `resolveWikiLinkTarget`, which answers 'unknown' then.
+ * The vault's notes. `unfinished`: why the list cannot say that a note is not there. The server made
+ * it from the files, whose names are not the notes' titles ('indexing', 'index_failed'; also before
+ * the first list came), or it has yet to look for files changed while it was down ('scanning': whole
+ * but for those, and it looks at once when it is asked with `scanned`). Whatever would draw a note as
+ * missing, or make one, for what the list lacks asks `resolveWikiLinkTarget`, which answers 'unknown' then.
  */
 export interface NotesList {
   notes: NoteListItem[];
-  unfinished: NotesNoAnswer | null;
+  unfinished: NotesNoAnswer | 'scanning' | null;
 }
 
 export async function fetchNotesList({ scanned, ...opts }: NotesListFetchOptions = {}): Promise<NotesList> {
   const res = await apiGet<{ notes: NoteListItem[]; moves?: MoveMap | null; unfinished?: string }>('/api/notes-v2/list', scanned ? { scanned: '1' } : undefined, opts);
   setWikiLinkMoves(res.moves);
   // Whatever the server's word for it: only a list without one is whole.
-  return { notes: res.notes, unfinished: !res.unfinished ? null : res.unfinished === 'index_failed' ? 'index_failed' : 'indexing' };
+  const why = res.unfinished;
+  return { notes: res.notes, unfinished: !why ? null : why === 'index_failed' || why === 'scanning' ? why : 'indexing' };
 }
 
 /** A vault tag with its usage count (frequency-ranked, desc) — §1.2 #11. */

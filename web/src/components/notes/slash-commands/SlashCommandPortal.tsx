@@ -8,6 +8,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import type { Editor } from '@tiptap/core';
 import type { Task } from '@open-walnut/core';
+import { resolveWikiLinkTarget } from '../wiki-link/resolve-wiki-link';
 import type { NotesList } from '@/api/notes-v2';
 import { NO_NOTES_LIST_YET } from '@/stores/notes-corpus-store';
 import type { SlashCommandState, NoteSlashCommand, SlashRange } from './types';
@@ -26,10 +27,12 @@ interface SlashCommandPortalProps {
   focusedTaskId?: string;
   /** Notes for the "Link to note" sub-panel (Obsidian-native [[Title]] insert). */
   wikiLinkNotes?: NotesList;
+  /** A link was written to a name the list cannot answer for (NotesEditor.onWikiLinkUnknown). */
+  onWikiLinkUnknown?: () => void;
   onClose: () => void;
 }
 
-export function SlashCommandPortal({ editor, state, tasks, focusedTaskId, wikiLinkNotes, onClose }: SlashCommandPortalProps) {
+export function SlashCommandPortal({ editor, state, tasks, focusedTaskId, wikiLinkNotes, onWikiLinkUnknown, onClose }: SlashCommandPortalProps) {
   const sharedTasks = useTasksContextSafe();
   const [subPanel, setSubPanel] = useState<'task-search' | 'note-link' | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -131,8 +134,10 @@ export function SlashCommandPortal({ editor, state, tasks, focusedTaskId, wikiLi
       .insertContent(`[[${noteName}]] `)
       .run();
 
+    // A name no note seems to have: the link is the same either way, and the list learns whether one does.
+    if (wikiLinkNotes && resolveWikiLinkTarget(noteName, wikiLinkNotes).kind === 'unknown') onWikiLinkUnknown?.();
     onClose();
-  }, [editor, onClose]);
+  }, [editor, onClose, wikiLinkNotes, onWikiLinkUnknown]);
 
   // Back from a sub-panel -> command list
   const handleBack = useCallback(() => {

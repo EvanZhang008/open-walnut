@@ -21,6 +21,7 @@
  */
 
 import type { NoteListItem, NotesList } from '@/api/notes-v2';
+import type { NotesNoAnswer } from '@/api/notes-index-state';
 import { movedPath, type MoveMap } from '../../../../../src/core/artifacts/unify/map';
 
 let linkMoves: MoveMap | null = null;
@@ -72,4 +73,21 @@ function findTarget(target: string, notes: NoteListItem[], moves: MoveMap | null
   if (matches.length === 1) return { kind: 'resolved', note: matches[0] };
   if (matches.length > 1) return { kind: 'ambiguous', candidates: matches };
   return { kind: 'unresolved' };
+}
+
+/**
+ * Whether a list may offer to make a note named `name`: no note has it. While the server has yet to
+ * look for files changed while it was down that is not certain, and the offer stands all the same (it
+ * lasts half a minute after every start): what is chosen is followed (useFollowWikiLink), which has
+ * the server look first, and opens the note when there is one.
+ */
+export function mayOfferNew(name: string, list: NotesList): boolean {
+  if (!name.trim()) return false;
+  const { kind } = resolveWikiLinkTarget(name, list);
+  return kind === 'unresolved' || (kind === 'unknown' && list.unfinished === 'scanning');
+}
+
+/** Why a list that shows no note cannot say "no notes found", or null when it can. */
+export function listNoAnswer(list: NotesList): NotesNoAnswer | null {
+  return list.unfinished === 'scanning' ? null : list.unfinished;
 }
