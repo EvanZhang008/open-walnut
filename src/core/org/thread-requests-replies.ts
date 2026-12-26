@@ -797,7 +797,7 @@ export function bothTexts(a: string, b: string): string {
 }
 const inTurn = (first: string, then: string): string => [first.trimEnd(), ...paragraphsOf(then).filter((p) => !standsIn(p, first))].join('\n\n');
 /** The same for words and the decision they came with: the words first, then what he decides. */
-const wordsThenAsk = (words: string, ask: string): string => (standsIn(words, ask) ? ask : standsIn(ask, words) ? words : inTurn(words, ask));
+export const wordsThenAsk = (words: string, ask: string): string => (standsIn(words, ask) ? ask : standsIn(ask, words) ? words : inTurn(words, ask));
 /** One text of two replies, by what they are. */
 const textOf = (a: { text: string; kind: ReplyKind }, b: { text: string; kind: ReplyKind }): string =>
   ((a.kind === 'ask') === (b.kind === 'ask') ? bothTexts(a.text, b.text) : a.kind === 'ask' ? wordsThenAsk(b.text, a.text) : wordsThenAsk(a.text, b.text));
@@ -822,6 +822,8 @@ const asksSame = (r: ThreadReply, ev: ReplyEvent): boolean => {
   const list = (x: ThreadReply | ReplyEvent): string => (whole ? choicesOf(x).map(choiceSig) : [...(x.options ?? [])]).sort().join('\u0001');
   return same(r.text, ev.text) && same(r.ask ?? '', ev.ask ?? '') && list(r) === list(ev);
 };
+/** The same question with words added: all it said stands in the new asking. One message, of the time it grew, as an answer that grows (2026-12-26). */
+const asksMore = (r: ThreadReply, ev: ReplyEvent): boolean => !r.acted && standsIn(r.text, ev.text) && asksSame({ ...r, text: ev.text }, ev);
 /** Its question and each of its choices stand in the new asking: taking the new ones over them loses no word. */
 function keepsAsk(r: ThreadReply, ev: ReplyEvent): boolean {
   return (!r.ask || standsIn(r.ask, ev.ask ?? '')) && (r.options ?? []).every((o) => !!ev.options?.includes(o));
@@ -941,6 +943,7 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
     // The item put its question alone, and its node says why under it: that message, with its words now (2026-12-25, a Board choice).
     else if (was && onlyAsks(was, ev)) { merge(open); replies[open] = { ...replies[open]!, text: ev.text }; }
     else if (was && (asksSame(was, ev) || (!rewordsPost(was) && sameDoor(was, ev) && keepsAsk(was, ev) && fits(was, ev)))) merge(open);
+    else if (was && !rewordsPost(was) && asksMore(was, ev)) { merge(open); replies[open] = { ...replies[open]!, at: ev.at }; }
     else if (again >= 0 && !replies.slice(again + 1).some((r) => r.kind === 'answer')) {
       if (was && open !== again) replies[open] = wasAsked(was, at, ev.text);
       const before = replies[again]!;
@@ -986,7 +989,8 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
       let i = findLast(replies, (r) => open(r) && part(r));
       if (i < 0) i = findLast(replies, (r) => (r.kind === 'ask' ? !actedOn(r) && !isOpenerCopy(r) && (here(r) || !carriesWords(r)) : open(r) && here(r)) && sameWrite(r, ev) && !rewordsPost(r) && !heldBeside(r, ev) && fits(r, ev));
       if (i >= 0) merge(i);
-      else append();
+      // The question that waits there says these words already (a line's words went into it): stored once.
+      else if (!replies.some((r) => r.kind === 'ask' && !actedOn(r) && here(r) && sameSession(r, ev) && standsIn(ev.text, r.text))) append();
     }
   }
   head.set({ replies }, where);

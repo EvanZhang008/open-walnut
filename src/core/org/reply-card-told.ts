@@ -46,7 +46,7 @@ import type { SaidRefusal } from './thread-requests-said.js';
 import type { GoesOnRefusal } from './thread-goes-on.js';
 import { LINE_TOLD, LINE_TOLD_ALWAYS, lineWordsCurrentNow, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
-export type RefusalKind = 'asksOn' | 'stands' | 'beside' | 'seen' | 'until' | 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'newer' | 'turnunread' | 'said' | 'notapplied';
+export type RefusalKind = 'asksOn' | 'stands' | 'seen' | 'until' | 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'newer' | 'turnunread' | 'said' | 'notapplied';
 
 /** A card line that was not written, or (`notice`) one that was and whose session is told something of it. */
 export interface LineRefusal {
@@ -123,8 +123,6 @@ export const refusal = {
   asksOn: (thread: string, askId: string, ask: string): LineRefusal => ({ kind: 'asksOn', thread, key: `asksOn:${askId}`, reason: `${thread}: your question "${oneLine(ask)}" (${askId}) stands on your reply there now, with its choices, until he answers. To take it back: thread_update {"id":"${thread}","state":"wip"}.`, standing: true, notice: true }),
   /** A state line under the decision the turn's own thread_update asked (reply-card-op.ts opAskedThisTurn): it stays up. */
   stands: (thread: string): LineRefusal => ({ kind: 'stands', thread, key: `stands:${thread}`, reason: `${thread}: your decision there still waits for him, as your thread_update of this turn asked it; your line changed only its latest line. To take it back: thread_update {"id":"${thread}","state":"wip"}.`, standing: true, notice: true }),
-  /** The words above a decision line answer more of his messages than the decision its thread_update asked (reply-part-answers.ts saidByAsk): unread beside it. */
-  beside: (thread: string, at: string): LineRefusal => ({ kind: 'beside', thread, key: `beside:${thread}`, reason: `${thread}: your reply of ${at} is his to read beside the decision your thread_update asked, for more than one message of his waited there for an answer. If the decision says all of it, he reads the same twice: send thread_update {"id":"${thread}","covers":"${at}"} alone, no words. If not, leave it.`, standing: true, notice: true }),
   /** A line's seen="yes" that marks nothing (thread-goes-on.ts): said once per thread, the rest of the line is written. */
   seen: (thread: string, why: GoesOnRefusal): LineRefusal => ({ kind: 'seen', thread, key: `seen:${thread}`, reason: `${thread}: seen="yes" marked nothing: ${GOES_ON_WHY[why]}.${why === 'decides' ? '' : ' That answer stays unread until he acts on it.'}`, standing: true, notice: true }),
   /** A snoozed line whose time is shorter than a session's snooze may be: the store made it longer (snoozeRaisedNote). */
@@ -279,7 +277,6 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'opening':
     case 'asksOn':
     case 'stands':
-    case 'beside':
     case 'seen':
     case 'until':
     case 'thin':

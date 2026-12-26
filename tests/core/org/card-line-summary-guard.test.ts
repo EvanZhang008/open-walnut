@@ -82,6 +82,7 @@ const RULE: Record<string, string> = {
   'src/core/org/reply-card-decision.ts needsPatch: reply: c.summary': 'built only by applyNeedsCard, after its opWroteThisTurn check',
   'src/core/org/reply-card-decision.ts needsPatch: reply: \'\'': 'built only by applyNeedsCard, after its opWroteThisTurn check',
   'src/core/org/reply-card-decision.ts needsPatch: reply: part': 'threads_reply_is_card: the reply\'s words above a decision line with no summary; built only by applyNeedsCard, after its opWroteThisTurn check',
+  'src/core/org/reply-card-decision.ts standingNews: reply#1': 'a line that asks the decision standing there again: that decision\'s own words whole, with what the line adds after them',
   'src/core/sessions/status-thread-line.ts linePatch: reply#1': 'threads_reply_is_card: a done line\'s words are the chat reply itself (line.part), planned only past cardLines\' opWroteThisTurn check',
   'src/core/sessions/status-thread-line.ts linePatch: reply#2': 'threads_reply_is_card: a state line\'s words are the chat reply itself (line.part), planned only past cardLines\' opWroteThisTurn check',
   'src/core/org/reply-card-decision.ts openNewDecision: reply: patch.reply': 'reached only from applyNeedsCard, after its check; a new thread holds no op\'s summary',

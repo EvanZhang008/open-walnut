@@ -3,13 +3,11 @@
  * acceptedLines): every refusal kind (reply-card-told.ts, classified in LISTED_AFTER, which the
  * compiler holds complete) and every reason a line's words were not written
  * (sessions/status-thread-line.ts LINE_REASONS). A line is listed unless what was refused or left
- * unwritten means it wrote nothing it stands for: `same`, `kept_result` and a
- * decision already up, only reworded (ASK_UP), stand. Pure.
+ * unwritten means it wrote nothing it stands for: `same` and `kept_result` stand. Pure.
  */
 import { describe, expect, it } from 'vitest'
 import { acceptedLines, LISTED_AFTER, lineStands } from '../../../src/core/org/reply-card-end.js'
 import { refusal, type LineRefusal, type RefusalKind } from '../../../src/core/org/reply-card-told.js'
-import { ASK_UP } from '../../../src/core/org/reply-card-decision.js'
 import { LINE_REASONS, LINE_STANDS, type LineUnwrittenReason } from '../../../src/core/sessions/status-thread-line.js'
 
 const A = 'th-aaaaaaaaaaaa'
@@ -38,11 +36,9 @@ describe('acceptedLines', () => {
     expect([...LINE_STANDS].sort()).toEqual(['kept_result', 'same', 'written'])
   })
 
-  it('a decision already up, only reworded, is listed; a store refusal of another kind is not', () => {
-    expect(acceptedLines([A], [refusal.unwritten(A, 'store_refused', ASK_UP)])).toEqual([A])
+  it('a store refusal is not listed', () => {
     expect(acceptedLines([A], [refusal.unwritten(A, 'store_refused', { code: 'same_ask', text: 'the same decision is asked on another thread' })])).toEqual([])
-    expect(acceptedLines([A], [], [{ thread: A, why: 'store_refused', store: ASK_UP.code }])).toEqual([A])
-    expect(lineStands({ why: 'store_refused', store: 'same_ask' })).toBe(false)
+    expect(lineStands({ why: 'store_refused' })).toBe(false)
   })
 
   it('a refusal that names no thread, and ids named twice: each accepted thread once', () => {

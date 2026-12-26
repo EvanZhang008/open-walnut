@@ -1,0 +1,147 @@
+/**
+ * A card line that asks the decision its card asks already only draws the card (src/core/org/reply-card-decision.ts
+ * asksStanding, needsPatch). 2026-12-26: an agent wrote a decision whole with thread_update (its link, what each choice
+ * leads to) and ended its reply with a line of the same choices, so the chat draws the card. The line, which names no
+ * question of its own, put a second ask with the question alone, and the whole one was read: he opened the card and saw
+ * neither the link nor the choices' words. Whoever wrote the first ask, in whatever turn, on this task's thread or
+ * another's: one message, with every word of both. Through the turn end's own write, on both stores. Garden data.
+ */
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-line-same-ask'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
+import * as store from '../../../src/core/org/threads-store.js'
+import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
+import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
+import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
+import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
+import { requestsOf } from '../../../src/core/org/thread-requests.js'
+import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+import type { ThreadPatch } from '../../../src/core/org/thread-patch-types.js'
+
+let NODE = '', n = 0
+const SID = '5e55104a-0000-4000-8000-0000000a5c04', OTHER = '5e55104a-0000-4000-8000-0000000a5c05'
+const NOW = Date.parse('2026-12-26T12:00:00.000Z')
+const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
+const LABELS = ['By hand', 'Hire the digger'], ASK = 'How do I break up the clay?'
+const WHOLE = 'Water stands in the pear bed for an hour: the drawing is at https://garden.example/bed.\n\nBy hand takes two evenings. The digger takes one day and costs 90 euros.'
+const QUESTION = 'How do you want the clay broken up?', NEWS = 'The digger costs 120 euros now.'
+const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
+const all = async (id: string) => requestsOf(await read(id)).flatMap((r) => r.replies)
+const asks = async (id: string) => (await all(id)).filter((r) => r.kind === 'ask').map((r) => ({ text: r.text, acted: r.acted?.how ?? null }))
+/** What is his to read or decide there. */
+const waits = async (id: string) => (await all(id)).filter((r) => !r.acted).map((r) => r.text)
+const line = (id: string, more = '', options = LABELS) => `<walnut-card thread="${id}" needs="you" options="${options.join('; ')}" kind="user_own" why="The digger costs him money." latest="Clay: how to break it up"${more}/>`
+/** `prev`: when the session's turn before ended, minutes ago (none given: before his message). */
+const ends = (reply: string, o: { prev?: number; task?: string; min?: number } = {}) => {
+  vi.setSystemTime(NOW - (o.min ?? 1) * 60_000)
+  return applyReplyCards({ task: { id: o.task ?? NODE, title: 'Garden', threads_on: true } as never, sessionId: o.task ? OTHER : SID, reply, replies: [reply], endedAt: ago(o.min ?? 1), prevEndedAt: ago(o.prev ?? 70), turn: { after: ago(o.prev ?? 70), upTo: ago(o.min ?? 1) } as never })
+}
+
+afterAll(async () => {
+  vi.useRealTimers()
+  setThreadsRequests(false); setReplyIsCard(false); setReplyTag(false); setOneMatter(false)
+  _resetThreadsBackendForTesting(undefined)
+  closeThreadsDb()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe.each([['JSON files', false], ['the Threads database', true]] as const)('on %s', (_, db) => {
+  let id = ''
+  const put = (patch: Record<string, unknown> = {}, min = 5, sid: string | undefined = SID) => {
+    vi.setSystemTime(NOW - min * 60_000)
+    return store.patchThread(NODE, id, { state: 'needs', ask: ASK, reply: WHOLE, options: [{ label: LABELS[0], recommended: true, detail: 'Two evenings, no cost.' }, { label: LABELS[1], detail: 'One day, 90 euros.' }], user_kind: 'user_own', user_kind_why: 'The digger costs him money.', ...patch } as ThreadPatch, `task:${NODE}`, sid ? ({ sid } as never) : undefined)
+  }
+  /** The decision as he reads it: up, whole, its choices with what each leads to. */
+  const whole = async (text: string) => {
+    const t = await read(id)
+    expect({ state: t.state, ask: t.ask, reply: t.reply, details: t.options?.map((o) => o.detail) }).toEqual({ state: 'needs', ask: ASK, reply: text, details: ['Two evenings, no cost.', 'One day, 90 euros.'] })
+    expect(await asks(id)).toEqual([{ text, acted: null }])
+    expect(await waits(id)).toEqual([text])
+  }
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+    NODE = `node-same-ask-${++n}`
+    closeThreadsDb(); resetHeldCards()
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+    await fsp.mkdir(WALNUT_HOME, { recursive: true })
+    _resetThreadsBackendForTesting(db)
+    _forgetNumberMarks()
+    await updateConfig({ experimental: LIVE_THREADS_FLAGS } as never)
+    setThreadsRequests(true); setReplyIsCard(true); setReplyTag(true); setOneMatter(true)
+    vi.setSystemTime(NOW - 60 * 60_000)
+    id = (await store.fileThreadMessage(NODE, { text: 'How is the pear bed?', via: 'chat', at: ago(60) })).thread.id
+  })
+
+  describe.each([
+    ['this session, this turn', SID, {}],
+    ['this session, the turn before', SID, { prev: 3 }],
+    ['a call that names no session', undefined, {}],
+    ['another session of the task', OTHER, {}],
+    ['its own task, the line another task\'s', SID, { task: 'node-other' }],
+  ] as const)('the decision put by %s', (_name, sid, turn) => {
+    it.each([['no words', ''], ['words the decision says', 'By hand takes two evenings.\n\n']])('a line under %s changes nothing', async (_w, words) => {
+      await put({}, 5, sid)
+      await ends(`${words}${line(id)}`, turn)
+      await whole(WHOLE)
+    })
+    it.each([QUESTION, NEWS])('a line under words of its own (%s): they stand in the one message, after the whole ones', async (words) => {
+      await put({}, 5, sid)
+      await ends(`${words}\n\n${line(id)}`, turn)
+      await whole(`${WHOLE}\n\n${words}`)
+      // The end of the same turn read again adds nothing.
+      await ends(`${words}\n\n${line(id)}`, turn)
+      await whole(`${WHOLE}\n\n${words}`)
+    })
+  })
+
+  it('the line first, then the thread_update of the same turn: one that waits, the whole one', async () => {
+    await ends(`${QUESTION}\n\n${line(id)}`, { min: 6 })
+    await put()
+    expect(await waits(id)).toEqual([WHOLE])
+  })
+
+  it('the choices in another order are the same choices, and the first is its pick now', async () => {
+    await put()
+    await ends(line(id, '', [...LABELS].reverse()), { prev: 3 })
+    expect(await asks(id)).toEqual([{ text: WHOLE, acted: null }])
+    expect((await read(id)).options?.map((o) => [o.label, o.detail, !!o.recommended])).toEqual([['Hire the digger', 'One day, 90 euros.', true], ['By hand', 'Two evenings, no cost.', false]])
+  })
+
+  it.each([
+    ['a question of its own', ' ask="Who digs the pear bed?"', LABELS, QUESTION],
+    ['decision="new"', ' decision="new"', LABELS, QUESTION],
+    ['other choices', '', ['By hand', 'Leave it wet'], QUESTION],
+    ['words that name another thing', '', LABELS, 'Take the drawing at https://garden.example/hedge?'],
+  ])('a line of a later turn with %s is another decision, as before', async (_name, more, options, words) => {
+    await put()
+    await ends(`${words}\n\n${line(id, more, options)}`, { prev: 3 })
+    const threads = (await store.readThreads(NODE)).threads, up = threads.filter((t) => t.state === 'needs' && !t.closed)
+    expect(up.map((t) => t.reply)).toEqual([words])
+  })
+
+  it('one he picked on already is not the one that stands: the line puts its own', async () => {
+    await put()
+    vi.setSystemTime(NOW - 4 * 60_000)
+    await store.fileThreadMessage(NODE, { text: 'By hand', via: 'chat', at: ago(4), threadId: id })
+    await ends(`${QUESTION}\n\n${line(id)}`, { prev: 3 })
+    expect(await waits(id)).toContain(QUESTION)
+    expect((await asks(id)).at(-1)).toEqual({ text: QUESTION, acted: null })
+  })
+
+  it('a line that says which of his requests it answers keeps the one message, under that one', async () => {
+    await put()
+    vi.setSystemTime(NOW - 4 * 60_000)
+    const req = requestsOf(await read(id))[0]!.no
+    await ends(`${QUESTION}\n\n${line(id, ` continues="#${req}"`)}`, { prev: 3 })
+    await whole(`${WHOLE}\n\n${QUESTION}`)
+  })
+})

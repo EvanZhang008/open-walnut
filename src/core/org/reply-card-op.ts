@@ -9,8 +9,8 @@
  *
  * What a decision is held to (2026-12-25; every pair of the two doors: tests/e2e/ask-said-twice.test.ts):
  *   - the op asked nothing: a decision line goes up as any other, beside what the op said;
- *   - the op asked: its question, words and choices stand. A decision line there says it again in the chat, so the
- *     words above it are held by the question (thread-covered.ts withSaidByAsk), one thing to read; a state line
+ *   - the op asked: its question, words and choices stand. A decision line that asks it again only draws the card, and
+ *     what its words add goes into it (reply-card-decision.ts asksStanding, 2026-12-26); a state line
  *     leaves it up, writes its latest alone, and the session is told once how to take it back (opAskedThisTurn).
  *
  * 2026-12-02, production: a line's 240 characters replaced a summary the op had written in the same

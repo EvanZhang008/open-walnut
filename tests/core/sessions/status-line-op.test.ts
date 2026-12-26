@@ -13,7 +13,6 @@
  *   item 3  (the reply's own card lines, `side` false: the status answer writes no words)
  *           a later line over the node's own picture writes its words, marked as over it
  *           (threads_line_words_current): the picture stands as a reply of its own
- *   item 4  a repeated decision with other words is found (sameAskNewWords)
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import fs from 'node:fs'
@@ -23,7 +22,6 @@ import { noteTurnEnd, resetTurnEnds } from '../../../src/core/sessions/turn-ends
 import { planThreadWrites, setLineWordsCurrent, type StatusThreadLine } from '../../../src/core/sessions/status-thread-line.js'
 import { unwrittenRefusals } from '../../../src/core/org/reply-card-told.js'
 import { threadQuestionOf } from '../../../src/core/sessions/status-thread-question.js'
-import { sameAskNewWords } from '../../../src/core/org/reply-card-decision.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 12, min)).toISOString()
 const ms = (min: number) => Date.parse(at(min))
@@ -213,19 +211,5 @@ describe('item 3: a line that moves the card\'s state always has its words on th
       expect(p.outcomes[0], state).toEqual({ id, why: 'written', news: true })
       expect(unwrittenRefusals(p.outcomes), state).toEqual([])
     }
-  })
-})
-
-describe('item 4: a silent drop', () => {
-  it('a decision asked again with other words is found; the same words, or none, are not', () => {
-    const { f, id } = byOp(3)
-    const t: OrgThread = { ...of(f, id), state: 'needs', ask: 'Oak or pine shelves?', options: [{ id: 'o1', label: 'Oak', recommended: true }, { id: 'o2', label: 'Pine' }] }
-    const card = { thread: id, state: 'needs', ask: 'Oak or pine shelves?', options: ['Oak', 'Pine'] }
-    expect(sameAskNewWords([t], { ...card, summary: 'Oak is twice the price.' })).toBe(id)
-    expect(sameAskNewWords([t], { ...card, summary: 'the third shelf, waiting on longer screws' })).toBeUndefined()
-    expect(sameAskNewWords([t], card)).toBeUndefined()
-    // The turn's end tells it, with the switch on (its words are a line's words, LINE_TOLD's store_refused).
-    const src = fs.readFileSync('src/core/org/reply-card.ts', 'utf8')
-    expect(src).toMatch(/upAlready\(current, c\)\) \{[\s\S]{0,400}lineWordsCurrentNow\(\)\) \{ const up = sameAskNewWords\(current, c\); if \(up\) refuse\(refusal\.unwritten\(up, 'store_refused', ASK_UP\)\)/)
   })
 })

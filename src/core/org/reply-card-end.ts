@@ -8,7 +8,6 @@
 import { noteCarded } from '../sessions/status-thread-carded.js';
 import { linesThatAsked } from '../sessions/status-thread-asked.js';
 import { LINE_STANDS, type LineUnwritten } from '../sessions/status-thread-line.js';
-import { ASK_UP } from './reply-card-decision.js';
 import type { LineRefusal, RefusalKind } from './reply-card-told.js';
 import { markTurnLines } from './turn-wrote.js';
 
@@ -21,18 +20,14 @@ import { markTurnLines } from './turn-wrote.js';
 export const LISTED_AFTER: Readonly<Record<RefusalKind, boolean | 'by_reason'>> = {
   gone: false, newer: false, yielded: false, needs: false, merge: false, close: false,
   unwritten: 'by_reason',
-  asksOn: true, stands: true, beside: true, seen: true, until: true, unread: true, opening: true, unnamed: true, under: true, nothing: true, thin: true, asks: true, cut: true, turnunread: true, said: true, notapplied: true,
+  asksOn: true, stands: true, seen: true, until: true, unread: true, opening: true, unnamed: true, under: true, nothing: true, thin: true, asks: true, cut: true, turnunread: true, said: true, notapplied: true,
 };
 
 /**
  * A line whose words were not written still stands when its thread says what it said
- * (status-thread-line.ts LINE_STANDS: `same`, `kept_result`), or when it is a decision
- * already up with the same question, only reworded (ASK_UP). Pure.
+ * (status-thread-line.ts LINE_STANDS: `same`, `kept_result`). Pure.
  */
-export function lineStands(u: { why?: string | undefined; store?: string | { code: string } | undefined }): boolean {
-  const code = typeof u.store === 'string' ? u.store : u.store?.code;
-  return (!!u.why && LINE_STANDS.has(u.why as never)) || code === ASK_UP.code;
-}
+export const lineStands = (u: { why?: string | undefined }): boolean => !!u.why && LINE_STANDS.has(u.why as never);
 
 /** The threads of `ids` whose line was accepted: no refusal of `told` and no entry of `unwritten` says it wrote nothing. Pure. */
 export function acceptedLines(ids: readonly string[], told: ReadonlyArray<Pick<LineRefusal, 'kind' | 'thread' | 'why' | 'store'>>, unwritten: readonly LineUnwritten[] = []): string[] {

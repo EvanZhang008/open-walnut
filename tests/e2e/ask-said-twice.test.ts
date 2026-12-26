@@ -4,6 +4,7 @@
  * doors to a thread, thread_update while it runs and the line its reply ends with; every pair of them, through a real
  * turn end with the switches of daily use (tests/helpers/live-threads-flags.ts):
  *   - a decision a turn puts up, by either door, stands at its end, with its choices;
+ *   - a line that asks it again only draws the card: what its words add stands in that one message (2026-12-26);
  *   - what he has to read beside it is only what another call of the node said, and that call's receipt names it with the
  *     one short call that takes it off;
  *   - no words are gone from the thread.
@@ -23,6 +24,7 @@ import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
+import { status5Of } from '../../src/core/org/thread-status5.js'
 import { cliStarts, cliTakes, flow, noticeTurnEnds, of, opensHisChat, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000a5c02'
@@ -85,17 +87,27 @@ describe('a turn that asks by its reply\'s line', () => {
     expect((await said(id)).map((x) => x.text)).toContain(UPDATE)
   }, 90_000)
 
-  it('after a thread_update that asked it already, in other words: one decision to read, the op\'s with its choices whole; the reply\'s words stay on the card', async () => {
+  it('after a thread_update that asked it already, in other words: one message, the op\'s with its choices whole and the reply\'s words in it', async () => {
     const { rows, id } = await asked('What did the pear bed show?')
     await asks(id)
     await questionAfter(await turnEnds(rows, `${UPDATE}\n\n${askLine(id)}`))
     await settled()
     expect((await decides(id)).options?.map((o) => o.detail)).toEqual(['Two evenings, no cost.', 'One day, 90 euros.'])
-    expect(await unread(id)).toEqual([`decides: ${DECISION}`])
-    expect((await said(id)).map((x) => x.text)).toContain(UPDATE)
+    expect((await said(id)).map((x) => [x.text, x.acted])).toEqual([[`${DECISION}\n\n${UPDATE}`, null]])
   }, 90_000)
 
-  it('the same while another message of his there waited too: the reply is its answer, so it stays his to read, and the session is told the one short call', async () => {
+  it.each([['the same turn', false], ['the turn after', true]])('the line as agents are taught it, with no question of its own, in %s: the whole decision stays the one he reads', async (_name, later) => {
+    const { rows, id } = await asked(`How wide is the pear bed, ${later}?`)
+    await asks(id)
+    const reply = `How do you want it broken up?\n\n<walnut-card thread="${id}" needs="you" options="${LABELS.join('; ')}" kind="user_own" why="The digger costs him money he has not set aside" latest="Clay: how to break it up"/>`
+    if (later) await questionAfter(await turnEnds(rows, 'It is on the card.'))
+    await questionAfter(later ? await noticeTurnEnds(NOTICE, reply) : await turnEnds(rows, reply))
+    await settled()
+    expect((await decides(id)).options?.map((o) => o.detail)).toEqual(['Two evenings, no cost.', 'One day, 90 euros.'])
+    expect((await said(id)).filter((x) => x.ask)).toMatchObject([{ text: `${DECISION}\n\nHow do you want it broken up?`, acted: null }])
+  }, 90_000)
+
+  it('the same while another message of his there waited too: the reply is in the one message, both of his are answered, and nothing is told', async () => {
     const { rows, id } = await asked('How far is the pear bed?')
     await say('And is the hose mended?', id)
     const more = await cliTakes()
@@ -104,13 +116,10 @@ describe('a turn that asks by its reply\'s line', () => {
     const reply = 'The pear bed is dug and wet. The hose is mended with a new clamp.'
     await questionAfter(await turnEnds([...rows, ...more], `${reply}\n\n${askLine(id)}`))
     await settled()
-    await decides(id)
-    expect(await unread(id)).toEqual([reply, `decides: ${DECISION}`].sort())
-    const told = await toldNext(), at = (await said(id)).find((x) => x.text === reply)!.at
-    expect(told).toContain(`${id}: your reply of ${at} is his to read beside the decision`)
-    await update({ id, covers: at })
-    expect(await unread(id)).toEqual([`decides: ${DECISION}`])
-    await decides(id)
+    const t = await decides(id)
+    expect(await unread(id)).toEqual([`decides: ${DECISION}\n\n${reply}`])
+    expect(status5Of(t as never, Date.now()).unanswered ?? []).toEqual([])
+    expect(await toldNext()).not.toContain('is his to read beside the decision')
   }, 120_000)
 
   it('in a turn with no message of his: the same', async () => {

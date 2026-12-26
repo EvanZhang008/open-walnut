@@ -383,12 +383,10 @@ export async function filePartAnswers(x: {
   said?: readonly SaidLine[];
   saidOut?: SaidRefusal[];
   /**
-   * Threads whose decision this turn asked by op, named by a decision line: the words above it say that decision again,
-   * so it holds them (thread-covered.ts). Not when they answer more than the one message the decision is about: an answer
-   * he never saw stays his to read, and `besideAsk` gets it (its thread, its time), for the session to decide.
+   * Threads whose decision a decision line asks again: the words above it say that decision (reply-card-decision.ts
+   * asksStanding put them in it), so it holds them (thread-covered.ts).
    */
   saidByAsk?: ReadonlySet<string>;
-  besideAsk?: (thread: string, at: string) => void;
   /** Given: takes the write of the words whose thread lives on another node, for after the caller's one write of this node (thread-filings.ts writtenAsOne). */
   elsewhere?: (write: () => Promise<void>) => void;
 }): Promise<void> {
@@ -411,9 +409,7 @@ export async function filePartAnswers(x: {
   const continued = new Set(all.flatMap((p) => p.continued ?? []));
   const kept = await (await import('./threads-store.js')).setThreadAnswers(taskId, byMessage(all, source), { upTo: turn.upTo, own, ...(continued.size ? { continued } : {}), ...(again ? { again } : {}), ...(x.since ? { since: x.since } : {}), ...(x.asked ? { asked: { ...x.asked, replies } } : {}), ...(x.said ? { said: x.said, ...(x.saidOut ? { saidOut: x.saidOut } : {}) } : {}) });
   const onAsk = all.filter((p) => x.saidByAsk?.has(p.thread));
-  const answersMore = (p: PartAnswer): boolean => new Set(onAsk.filter((y) => y.thread === p.thread).flatMap((y) => y.messages)).size > 1;
-  await (await import('./thread-covered.js')).writeSaidByAsk(taskId, onAsk.filter((p) => !answersMore(p)).map((p) => ({ thread: p.thread, at: p.answer.at })));
-  for (const p of onAsk) if (answersMore(p)) x.besideAsk?.(p.thread, p.answer.at);
+  await (await import('./thread-covered.js')).writeSaidByAsk(taskId, onAsk.map((p) => ({ thread: p.thread, at: p.answer.at })));
   log.task.info('reply card lines: parts filed as answers', { taskId, sessionId, threads: all.map((p) => p.thread), kept });
   // A card whose act just got a reply that adds nothing new (forAct) settles now, its turn
   // over: the settle pass of the turn's end held it while that reply was not filed yet (thread-settle.ts actAwaitsReply).

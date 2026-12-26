@@ -1341,6 +1341,9 @@ line of its own outside a code block with at most 3 other lines after it; a quot
   when this session's last turn ended (`turn_ended_at`), and only a message filed after it is owed a
   line (`readBefore`). The check writes nothing: it keeps the lines it read for the turn's end, and a
   decision already up with the same question and choices is left as it is there (`askedAlready`).
+  A decision line with the choices of the decision that stands on its card, and no question of its own
+  that differs, only draws that card, whoever asked it and in whatever turn: what its words add goes
+  into that one message (`asksStanding`). `decision="new"`, other choices or its own `ask` is another decision.
 - **No thread bookkeeping in his chat.** Whatever a session writes after a hook sends its turn back
   is a chat message to him (2026-11-25: sent back about answers he had written after, a session
   closed its reply with "I've left those three threads as they are ... so I haven't marked any of
