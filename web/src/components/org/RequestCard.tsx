@@ -114,7 +114,7 @@ const FoldName = ({ open, turn, h, his, says, more }: { open: boolean; turn: (op
 /** Nobody answered it yet: said where its reply will be, and on the line it folds to. */
 const NO_REPLY = 'No reply yet';
 
-interface RequestRowProps extends Omit<RequestCardProps, 'fold'> {
+interface RequestRowProps extends Omit<RequestCardProps, 'fold' | 'opened'> {
   /** Nothing in it is for him, as the card was drawn: its name alone, and a press opens it where it stands. */
   rests: boolean;
   /** Nothing in it is for him now, his press of this visit counted: it stays as it is, and its name folds it whenever he wants. */
