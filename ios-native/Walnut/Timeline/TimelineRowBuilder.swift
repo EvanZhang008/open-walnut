@@ -1727,7 +1727,7 @@ final class TimelineRowBuilder {
     /// Utility row (load-earlier button).
     func loadEarlierRow(scope: String = TimelineScope.unscoped,
                         state: TimelineLoadEarlierState = .ready) -> TimelineRow {
-        TimelineRow(id: TimelineScope.namespace(scope, "load-earlier"), revision: state.rawValue,
+        TimelineRow(id: TimelineScope.namespace(scope, "load-earlier"), revision: state.hashValue,
                     content: .loadEarlier(state), height: TimelineMetrics.loadEarlierHeight)
     }
 }

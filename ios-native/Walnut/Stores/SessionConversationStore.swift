@@ -440,12 +440,23 @@ final class SessionConversationStore {
     private(set) var loadEarlierFailed = false
     /// The last older page was refused as one only the Mac reads, and it is out of reach.
     private(set) var loadEarlierNeedsMac = false
+    /// The last older page is on the session's own machine, which is away: the server's words
+    /// for it ("Reconnecting to <machine>").
+    private(set) var loadEarlierMachineAway: String?
+    /// The sentence of a 503 `host_reconnecting` up to its last colon (session-read-failed.ts
+    /// keptOnThatMachine): a machine's own name may hold one.
+    static func machineAwayWords(_ message: String) -> String {
+        message.range(of: ": ", options: .backwards).map { String(message[..<$0.lowerBound]) } ?? message
+    }
     var showsLoadEarlier: Bool { canPage && olderExists && !historyMessages.isEmpty }
     /// Equality-gated, like `setStreaming`: reconcile runs per poll and turn end.
     private func setCanPage(_ value: Bool) { if canPage != value { canPage = value } }
     private func setOlderExists(_ value: Bool) { if olderExists != value { olderExists = value } }
     var loadEarlierState: TimelineLoadEarlierState {
-        loadingEarlier ? .loading : (loadEarlierNeedsMac ? .needsMac : (loadEarlierFailed ? .failed : .ready))
+        if loadingEarlier { return .loading }
+        if loadEarlierNeedsMac { return .needsMac }
+        if let words = loadEarlierMachineAway { return .machineAway(words) }
+        return loadEarlierFailed ? .failed : .ready
     }
 
     /// True from "created with a first message" until the first turn-start or
@@ -942,6 +953,7 @@ final class SessionConversationStore {
                 if next.pageable == true { setCanPage(true) } else if next.rich != false { setCanPage(false) }
                 // The Mac built this one itself: an older page that needed it may be read again.
                 if next.rich != false, loadEarlierNeedsMac { loadEarlierNeedsMac = false }
+                if next.rich != false, loadEarlierMachineAway != nil { loadEarlierMachineAway = nil }
             }
             transcriptMissing = false
             transcriptUnreadable = false
@@ -1501,6 +1513,7 @@ final class SessionConversationStore {
         loadingEarlier = true
         loadEarlierFailed = false
         loadEarlierNeedsMac = false
+        loadEarlierMachineAway = nil
         defer { loadingEarlier = false }
         do {
             let page = try await api.sessionTranscriptPage(
@@ -1521,6 +1534,8 @@ final class SessionConversationStore {
             } else if let api = error as? APIError, case .server(503, "page_unavailable", let message, _, _) = api,
                       message.hasPrefix(Self.pageNeedsMacPrefix) {
                 loadEarlierNeedsMac = true
+            } else if let api = error as? APIError, case .server(503, "host_reconnecting", let message, _, _) = api {
+                loadEarlierMachineAway = Self.machineAwayWords(message)
             } else {
                 loadEarlierFailed = true
             }

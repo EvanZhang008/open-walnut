@@ -293,9 +293,11 @@ struct TimelineAddedMenu: Hashable {
 
 /// What the Load earlier row says. One height for all of them, so a tap never
 /// moves the rows below it. `needsMac`: the server said the older page is read
-/// from the Mac, which it cannot reach now (503 page_unavailable).
-enum TimelineLoadEarlierState: Int, Hashable {
+/// from the Mac, which it cannot reach now (503 page_unavailable). `machineAway`: the
+/// session's own machine is away (503 host_reconnecting), in the server's words for it.
+enum TimelineLoadEarlierState: Hashable {
     case ready, loading, failed, needsMac
+    case machineAway(String)
 }
 
 extension TimelineRowContent {

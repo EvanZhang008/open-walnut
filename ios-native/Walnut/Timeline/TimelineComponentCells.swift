@@ -315,6 +315,12 @@ enum TimelineHostedCell {
                         delegate?.timelineCell(didRequest: .loadEarlier)
                     }
                     .foregroundStyle(.secondary)
+                case .machineAway(let words):
+                    Button("\(words). Retry") {
+                        delegate?.timelineCell(didRequest: .loadEarlier)
+                    }
+                    .foregroundStyle(.secondary)
+                    .truncationMode(.middle)
                 case .loading:
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.mini)

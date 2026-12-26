@@ -193,6 +193,24 @@ final class SessionTranscriptPagingTests: XCTestCase {
         store.close()
     }
 
+    /// An older page of a session whose own machine is away: the row names that machine, never the Mac.
+    func testAnOlderPageOnAMachineThatIsAwayNamesThatMachine() async {
+        let server = FakeServer(conversation(turns: 60, calls: 20))
+        let (store, transport, _) = await openedStore(server, pinned: false)
+        let before = store.messages.count
+        transport.pageError = APIError.server(status: 503, code: "host_reconnecting",
+                                              message: "Reconnecting to Lab: work laptop: this part of the conversation is kept on that machine and can be read once it answers",
+                                              serverHash: nil, serverContent: nil)
+        await store.loadEarlier()
+        XCTAssertEqual(store.loadEarlierState, .machineAway("Reconnecting to Lab: work laptop"))
+        XCTAssertTrue(store.showsLoadEarlier)
+        XCTAssertEqual(store.messages.count, before)
+        transport.pageError = nil
+        await store.loadEarlier()
+        XCTAssertEqual(store.loadEarlierState, .ready)
+        XCTAssertGreaterThan(store.messages.count, before)
+    }
+
     /// An older page only the Mac reads, while the companion cannot reach it: the row says so
     /// and stays a retry, instead of "Couldn't load".
     func testAnOlderPageOnlyTheMacReadsSaysItNeedsTheMac() async {
