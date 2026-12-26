@@ -9,7 +9,8 @@
  *  1. The old Threads list at 1440 px: each box says its own conversation's status (the Done one behind
  *     Earlier), the card's head says the thread's, the most urgent: Needs you.
  *  2. The chat cards of two replies: one he has not read says the thread's status in its head, Needs
- *     you, once; one read by his later message is greyed, and its head asks nothing of him: Done.
+ *     you, once; one with a later message of his on the thread too, since that message read nothing. His
+ *     Acknowledge greys it, and its head then says what is left of the thread: WIP.
  *  3. The switch off: no conversation word, and the head reads today's word again.
  *  Amendment 1: on both, the head shows the thread's title and one TLDR line, its summary's first
  *  sentence (thread-tldr.ts headTldrOf): the thread has no description of its own, so the Threads card
@@ -23,7 +24,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
-import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { holdServerFlags, type RestoreServerFlags, serverFlags } from './server-flags'
 import { loadHome } from './draft-helpers'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
@@ -107,8 +108,11 @@ test.beforeAll(async ({ request }) => {
   }])
 })
 
+/** The switches the chat cards' statuses are served with. */
+const served = serverFlags()
 test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
+  await served.restore(request)
   if (releaseServer) await releaseServer(request)
 })
 
@@ -179,11 +183,15 @@ test('the old Threads list: each conversation its own status, the head the threa
   expect(errors).toEqual([])
 })
 
-test('the chat cards: the head of one he has not read says Needs you, once; of one read by his later message, Done', async ({ page }) => {
+test('the chat cards: the head of one he has not read says Needs you, once, also after a later message of his; acknowledged, it no longer asks', async ({ page, request }) => {
+  // The statuses are the server's to serve: without them the page falls back to an older rule no build draws by (2026-12-26: a
+  // greyed card said "Read" and "Needs you" of one answer). The older list above is drawn without them.
+  await served.set(request, { threads_conversation_status: true, threads_requests: true, threads_reply_is_card: true, threads_card_boxes: true })
   await page.setViewportSize({ width: 1440, height: 900 })
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
-  await pinPageFlags(page, FLAGS, ['top_thread'])
+  // As the cards are drawn today: each reply is one message with its own status and its own Acknowledge.
+  await pinPageFlags(page, [...FLAGS, 'threads_request_response'], ['top_thread'])
   await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
   await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
     const url = new URL(route.request().url())
@@ -204,21 +212,23 @@ test('the chat cards: the head of one he has not read says Needs you, once; of o
   await expect(unread.getByTestId('chat-thread-card-conversation')).toHaveCount(0)
   await expect(unread.getByTestId('chat-thread-card-ack')).toBeVisible()
   await expect(unread.getByTestId('chat-thread-card-words')).toContainText('by the end of September')
-  // Read by his later message on the thread (the test above: exchangesOf `later`): the card is greyed and says
-  // Read, and since 2026-12-23 (e1b9145ede, chat-thread-card-grey.ts greyedHead) the head of a greyed card asks
-  // nothing he has done. The thread is not Done: its card in the list says Needs you (the test above).
+  // His later message on the thread is about something else and read nothing: the server keeps this answer as his to
+  // read, and the thread's card in the list says Needs you (the test above). So does this one, with the key to read it.
   const card = cardOf(T)
   await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(card.getByTestId('org-thread-state')).toHaveText('Needs you')
+  await expect(card).not.toHaveAttribute('data-ack-stay-box', /.*/)
+  await card.getByTestId('chat-thread-card-ack').click()
+  // Read by him, it asks no more: the card is greyed, and its head says what is left of the thread, the work on his last message.
   await expect(card).toHaveAttribute('data-ack-stay-box', '')
-  await expect(card.getByTestId('thread-ack-stay-label')).toHaveText('Read')
-  // Its Acknowledge is only the label's room: nothing he can press.
+  await expect(card.getByTestId('thread-ack-stay-label')).toHaveText('Acknowledged')
   await expect(card.getByTestId('chat-thread-card-ack')).toBeHidden()
-  await expect(card.getByTestId('org-thread-state')).toHaveText('Done')
+  await expect(card.getByTestId('org-thread-state')).toHaveText('WIP')
   await expect(card.getByTestId('chat-thread-card-title')).toHaveText(`Tulip bed ${STAMP}`)
   await expect(card.getByTestId('org-thread-tldr')).toHaveText(TLDR)
   // The card is one message, and its status is said once, in the head.
   await expect(card.getByTestId('chat-thread-card-conversation')).toHaveCount(0)
-  // The card keeps its words (its Acknowledge follows the old view's read of the box: see convstatus/left.md).
+  // The card keeps its words.
   await expect(card.getByTestId('chat-thread-card-words')).toContainText('three times as deep')
   await shot(page, card, 'chat-card')
   await shot(page, unread, 'chat-card-unread')
