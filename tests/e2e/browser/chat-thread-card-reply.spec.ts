@@ -193,14 +193,19 @@ async function mostMovedFor(card: Locator, ms: number): Promise<number> {
   }), ms)
 }
 
-/** The card's foot keys and its reply row lie inside the card, and no two keys overlap. */
+/**
+ * The card's foot keys, its reply row and his words lie inside the card, and no two keys overlap. Not measured: what stands at no
+ * opacity, the emptied field that keeps his focus after a send (styles/thread-stay-field.css [data-stays]: one clipped pixel tall,
+ * the field in it at its full size). He sees none of it, and no press lands on it.
+ */
 async function replyFits(card: Locator): Promise<string[]> {
   return card.evaluate((el) => {
     const c = el.getBoundingClientRect()
     const out: string[] = []
-    const parts = Array.from(el.querySelectorAll('.chat-thread-card-foot button, .chat-thread-card-reply-row, .chat-thread-card-reply-row button, .chat-thread-card-reply-row textarea'))
+    const parts = Array.from(el.querySelectorAll('.chat-thread-card-foot button, .chat-thread-card-reply-row, .chat-thread-card-reply-row button, .chat-thread-card-reply-row textarea, .org-thread-bubble'))
+      .filter((x) => x.checkVisibility({ opacityProperty: true }))
       .map((x) => ({ x, r: x.getBoundingClientRect() })).filter(({ r }) => r.width > 0 && r.height > 0)
-    for (const { x, r } of parts) if (r.left < c.left - 0.5 || r.right > c.right + 0.5 || r.bottom > c.bottom + 0.5) out.push(`${x.className}: outside its card`)
+    for (const { x, r } of parts) if (r.left < c.left - 0.5 || r.top < c.top - 0.5 || r.right > c.right + 0.5 || r.bottom > c.bottom + 0.5) out.push(`${x.className}: outside its card`)
     // What he sees in the foot and the row: each key, and the greyed card's label (it stands over the hidden Acknowledge alone).
     const seen = (x: Element) => el.ownerDocument.defaultView!.getComputedStyle(x).visibility === 'visible'
     const labels = Array.from(el.querySelectorAll('.chat-thread-card-foot [role="status"]')).filter(seen).map((x) => x.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0)
