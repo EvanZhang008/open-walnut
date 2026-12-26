@@ -110,7 +110,7 @@ struct OrgThreadBoxStack: View {
     /// Where each box drawn in `rows` stands among his Requests, for its heading (`OrgThreadHeadings`).
     private func places(_ rows: [OrgBoxRow]) -> [String: OrgThreadHeadings.Place] {
         guard below != nil, let requests = thread.requests?.list, !requests.isEmpty else { return [:] }
-        return OrgThreadHeadings.places(rows.flatMap { r -> [OrgThreadBoxes.Box] in
+        return OrgThreadHeadings.places(card: thread.title, rows.flatMap { r -> [OrgThreadBoxes.Box] in
             switch r {
             case .one(let b, _): return [b]
             case .run(let run): return openRuns.contains(run[0].key) ? run : []

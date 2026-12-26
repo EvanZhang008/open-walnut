@@ -45,6 +45,13 @@ final class OrgThreadHeadingsTests: XCTestCase {
         XCTAssertEqual(heads([box(text: "News.", key: "description", under: "description")]), [nil])
     }
 
+    func testARequestCalledWhatTheCardIsCalledDrawsNoSecondTitle() {
+        let places = OrgThreadHeadings.places(card: "Shelf for the hall.", [box("tm-1"), box("tm-2")], in: [shelf, paint])
+        XCTAssertEqual(places["tm-1"]?.heads, false)
+        XCTAssertEqual(places["tm-2"]?.heads, true)
+        XCTAssertNil(OrgThreadRequestTitle.of(box("tm-1", asks: "Shelf for the hall"), place: places["tm-1"]).title)
+    }
+
     /// Boxes in a folded line are not drawn: the first one that is has the heading, and gives it up once they are.
     func testAFoldedBoxHasNoneTillItIsOpened() {
         XCTAssertEqual(heads([box("tm-3")]), ["Shelf for the hall"])
