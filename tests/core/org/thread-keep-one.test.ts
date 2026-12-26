@@ -164,7 +164,9 @@ describe('keepOneIn', () => {
     const waits = filed(three({ state: 'needs', ask: 'Spread it now or in spring?', reply: 'Spread it now?', replyAt: day(6), needsAt: day(6), options: [{ id: 'o1', label: 'Now' }, { id: 'o2', label: 'Spring' }] } as unknown as Partial<OrgThread>))
     const closed = filed(three({ closed: { how: 'acked', at: AT, by: 'human' } } as Partial<OrgThread>))
     const once = keepOneIn(filed(three()), [{ thread: T }], AT, NOW, WORD).file
-    for (const [f, why] of [[waits, 'decides'], [closed, 'closed'], [once, 'one']] as const) {
+    // The task's own question, put on the card by its report: a decision that waits there too.
+    const taskAsks = filed(three({ reportAsk: { id: 'ask-mulch1', at: day(9), ask: 'Spread it now or in spring?', options: ['Now', 'Spring'] } } as unknown as Partial<OrgThread>))
+    for (const [f, why] of [[waits, 'decides'], [taskAsks, 'decides'], [closed, 'closed'], [once, 'one']] as const) {
       const out = keepOneIn(f, [{ thread: T }], AT, NOW, WORD)
       expect(out.skipped, why).toEqual([{ thread: T, why }])
       expect(out.file, why).toBe(f)

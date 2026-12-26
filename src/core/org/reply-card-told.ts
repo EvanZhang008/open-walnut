@@ -97,7 +97,7 @@ const UNWRITTEN = 'unwritten:';
 const GOES_ON_WHY: Record<GoesOnRefusal, string> = {
   not_his: 'no message he typed this turn is on that thread',
   too_soon: 'your last answer there came too shortly before his message for him to have read it',
-  decides: 'it asks him to choose, and only his choice settles that',
+  decides: 'the last thing you said there before his message is a question that waits on him, and only his answer settles that; nothing else there was left for him to read',
   his_to_read: 'your last answer there is one he must read himself',
 };
 
@@ -126,7 +126,7 @@ export const refusal = {
   /** The words above a decision line answer more of his messages than the decision its thread_update asked (reply-part-answers.ts saidByAsk): unread beside it. */
   beside: (thread: string, at: string): LineRefusal => ({ kind: 'beside', thread, key: `beside:${thread}`, reason: `${thread}: your reply of ${at} is his to read beside the decision your thread_update asked, for more than one message of his waited there for an answer. If the decision says all of it, he reads the same twice: send thread_update {"id":"${thread}","covers":"${at}"} alone, no words. If not, leave it.`, standing: true, notice: true }),
   /** A line's seen="yes" that marks nothing (thread-goes-on.ts): said once per thread, the rest of the line is written. */
-  seen: (thread: string, why: GoesOnRefusal): LineRefusal => ({ kind: 'seen', thread, key: `seen:${thread}`, reason: `${thread}: seen="yes" marked nothing: ${GOES_ON_WHY[why]}. That answer stays unread until he acts on it.`, standing: true, notice: true }),
+  seen: (thread: string, why: GoesOnRefusal): LineRefusal => ({ kind: 'seen', thread, key: `seen:${thread}`, reason: `${thread}: seen="yes" marked nothing: ${GOES_ON_WHY[why]}.${why === 'decides' ? '' : ' That answer stays unread until he acts on it.'}`, standing: true, notice: true }),
   /** A snoozed line whose time is shorter than a session's snooze may be: the store made it longer (snoozeRaisedNote). */
   shortUntil: (c: CardTag, words: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: 'until:short', reason: `${c.thread}: ${words}`, standing: true, notice: true }),
   /** A snoozed line with a time on a thread he put aside himself (hisSnoozeNote): his time stands. */

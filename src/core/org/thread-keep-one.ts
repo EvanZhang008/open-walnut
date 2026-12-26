@@ -28,6 +28,7 @@ import { recordPress } from './thread-ack-undo.js';
 import { sweepUnseen, type SweepUnseen } from './thread-sweep.js';
 import { exchangesOf, nodeShared } from './thread-view.js';
 import { statusItemsOf } from './thread-status5.js';
+import { waitingDecisions } from './thread-decision-waits.js';
 import { descriptionOf, splitEarlier } from './thread-reply-view.js';
 import { says, standsIn } from './thread-text-stands.js';
 import { Edit } from './thread-requests-edit.js';
@@ -56,7 +57,7 @@ type Kept = { ok: true; thread: OrgThread; kept: SweepUnseen; acks: SweepUnseen[
 
 /** The replies of `t` he has not read, as its card counts them (thread-status5.ts): the node's news, never "on it", never his decision. */
 const unreadCount = (t: OrgThread): number => statusItemsOf(t).filter((x) => x.item.author === 'node' && !x.item.decision && !x.item.acted).length;
-const waitsOnHim = (t: OrgThread): boolean => t.state === 'needs' || statusItemsOf(t).some((x) => x.item.author === 'node' && x.item.decision);
+const waitsOnHim = (t: OrgThread): boolean => waitingDecisions(t).asked.length > 0;
 const readable = (r: ThreadReply): boolean => !actedOn(r) && r.kind !== 'ask';
 
 /** The words the box `u` shows. */

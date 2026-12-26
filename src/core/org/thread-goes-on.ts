@@ -10,8 +10,12 @@
  *   - it came long enough after the answer for him to have read it (readAfter), so three questions typed
  *     before any answer came leave three answers to read;
  *   - the answer is the last one before it. An earlier one he never opened stays his to read;
- *   - no decision waited on him there when he wrote, and it holds no words only he may read (heldNamedOf).
- *     One this turn asks is about what comes next, so a line that asks may say it too.
+ *   - it holds no words only he may read (heldNamedOf).
+ *
+ * A decision that waits on him there, wherever it came from (the thread's own, the task's report, a letter, a Board
+ * choice), is a message of its own: it is passed over, so it is neither read nor answered, and it holds back no other
+ * (thread-decision-waits.ts; 2026-12-26: his words on an answer left it unread, for the task's report asked something
+ * else on that card). Only when nothing but the decision is what he went on from is the mark refused for it (`decides`).
  *
  * It is read on both records, the read marks and the reply's own act (`reply`), at the time of his message.
  * It closes nothing: what he just wrote has no answer yet. Anything else leaves the thread as it was, and
@@ -26,7 +30,7 @@ import { personsReply } from './thread-answer-facts.js';
 import { readsOneBox } from './reads-nothing.js';
 import { isTold, type ThreadReply } from './thread-requests.js';
 import { Edit } from './thread-requests-edit.js';
-import { statusItemsOf } from './thread-status5.js';
+import { waitingDecisions, type WaitingDecisions } from './thread-decision-waits.js';
 import { readOlder } from './thread-sweep-batch.js';
 import { sweepUnseen } from './thread-sweep.js';
 import { exchangesOf, nodeShared, readAfter, seenFrom, summaryReadText } from './thread-view.js';
@@ -69,25 +73,31 @@ function byHisReply(t: OrgThread, next: OrgThread): OrgThread {
   return e.changed ? e.t : next;
 }
 
-/** A decision waited on him on `t` at `at`: his choice settles that, never words the agent says go on from it. Pure. */
-function decidedThen(t: OrgThread, at: string): boolean {
-  if (t.reportAsk && t.reportAsk.at <= at) return true;
-  if (t.state === 'needs') return !t.needsAt || t.needsAt <= at;
-  return !t.reportAsk && statusItemsOf(t).some((x) => x.item.author === 'node' && x.item.decision);
+/** What the node said on `t` by `at` other than the decisions `d`, each with its time: its replies ("on it" is none), and the answers under his messages. A question these very words answered goes with the decisions. Pure. */
+function saidBy(t: OrgThread, all: readonly ThreadReply[], d: WaitingDecisions, at: string): Array<{ at: string; text: string }> {
+  return [
+    ...all.filter((r) => !isTold(r) && r.at <= at && !d.is(r) && !(r.kind === 'ask' && r.acted?.at === at)),
+    ...exchangesOf(t).flatMap((x) => (x.answer && x.answer.at <= at && !d.says(x.messages[0]!.id, x.answer.at, x.answer.text) ? [x.answer] : [])),
+  ];
 }
 
 /** `t` with its last answer before his message `his` read by it; the same `t` when that answer is read already. Pure. */
 export function goesOnFrom(t: OrgThread, his: string | undefined, by: ThreadWriter, shared: ReadonlySet<string>, now: number, requests: boolean): OrgThread | { why: GoesOnRefusal } {
   const h = his === undefined ? undefined : t.messages.find((m) => m.id === his);
-  const unread = sweepUnseen(t, now, shared);
+  const waits = waitingDecisions(t, h?.at);
+  const unread = sweepUnseen(t, now, shared).filter((x) => !waits.says(x.id, x.at, wordsOf(t, x)));
   if (!h || !chatWordOf([h])) return unread.length ? { why: 'not_his' } : t;
-  if (decidedThen(t, h.at)) return { why: 'decides' };
+  const all = repliesOf(t), said = saidBy(t, all, waits, h.at);
+  // Nothing to read: said so only when what he went on from is a decision, asked after everything else the node said there.
+  const none = (): OrgThread | { why: GoesOnRefusal } => {
+    const byThis = t.messages.some((m) => m.readAt === h.at) || all.some((r) => r.acted?.at === h.at);
+    return !byThis && waits.asked.some((a) => a <= h.at && said.every((r) => r.at <= a)) ? { why: 'decides' } : t;
+  };
   const u = unread.filter((x) => x.at <= h.at).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
-  if (!u) return t;
-  const word = wordsOf(t, u), all = repliesOf(t);
+  if (!u) return none();
+  const word = wordsOf(t, u);
   // He read the last thing said before it: the unread one is an earlier one, still his to read.
-  const said = [...all.filter((r) => !isTold(r) && r.at <= h.at), ...exchangesOf(t).flatMap((x) => (x.answer && x.answer.at <= h.at ? [x.answer] : []))];
-  if (said.some((r) => r.at > u.at && !sameWords(r.text, word))) return t;
+  if (said.some((r) => r.at > u.at && !sameWords(r.text, word))) return none();
   const answer = exchangesOf(t).find((x) => x.messages.some((m) => m.id === u.id))?.answer;
   const filedAt = seenFrom(answer ?? replyOfBox(all, u, word) ?? { at: u.at });
   if (!(u.id === 'description' ? readAfter({ at: u.at, text: summaryReadText(t), filedAt }, h.at) : readAfter({ at: u.at, text: word, filedAt }, h.at))) return { why: 'too_soon' };

@@ -69,6 +69,7 @@ import { freezeReadForTests } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask } from './thread-task-ask.js';
 import { forgetPointerThreads } from './node-view-compute.js';
 import { askPlaceOf, placeOnThreads, type TaskAsk } from './thread-report-ask.js';
+import { waitingDecisions } from './thread-decision-waits.js';
 import { fileAfterHisMessage, standingAskOf } from './one-decision-answered.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { withNewsEndingSnooze } from './news-ends-snooze.js';
@@ -933,15 +934,17 @@ async function ackLastIsClose(taskId: string, id: string, rest: ThreadPatch, at:
   const file = await readThreads(taskId);
   const cur = file.threads.find((t) => t.id === id);
   if (!cur) return null;
+  // A question of the task's report on this card is a message of its own: reading the last answer beside it closes nothing (thread-decision-waits.ts; 2026-12-26).
+  const asksHim = (t: OrgThread): boolean => waitingDecisions(t).asked.length > 0;
   // Holding words with real words are his own to read: a node's write leaves them out, told as
   // skipped (heldNamedOf); naming only them is refused unless the write carries more (ackSeenFor).
   // Replies named, and nothing the old marks can read with them: the press still ends a card it left nothing on.
   const byName = (): AckPlan => {
     const card = cardView(cur, sharedAnswers(file.threads), { reply: true });
-    const closes = by === 'human' && !rest.close && cur.state === 'answered' && !cur.closed && !card.entries?.length && !owesHim(card) && !leavesUnread(cur, named!);
+    const closes = by === 'human' && !rest.close && cur.state === 'answered' && !cur.closed && !card.entries?.length && !owesHim(card) && !asksHim(cur) && !leavesUnread(cur, named!);
     delete rest.ack_answer; delete rest.ack_answer_at; delete rest.ack_answers; delete rest.ack_skip_stale;
     if (closes) rest.close = 'acked';
-    return { seen: [], fields: {}, closes, leaves: (t) => leavesUnread(t, named!) };
+    return { seen: [], fields: {}, closes, leaves: (t) => asksHim(t as OrgThread) || leavesUnread(t, named!) };
   };
   if (named?.length && !ackSeenOf(rest)?.length) return byName();
   const held = heldNamedOf(cur, rest, by);
@@ -962,6 +965,7 @@ async function ackLastIsClose(taskId: string, id: string, rest: ThreadPatch, at:
   // of each message. Asked of the card as the press leaves it, its replies marked as the write marks them (pressActsOn).
   const shared = sharedAnswers(file.threads);
   const leaves = (t: OrgThread): boolean => {
+    if (asksHim(t)) return true;
     const read = ackAnswersOn(t, seen, at, shared, own);
     if (!read.ok) return leavesUnread(t, named ?? []);
     const entries = Object.fromEntries(seen.flatMap((s) => ((s.id === 'opener' || s.id === 'description') && s.at ? [[s.id, s.at]] : [])));

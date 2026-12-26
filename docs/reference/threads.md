@@ -1150,8 +1150,9 @@ words (working, waiting, update, answered, needs, and done with `words`) are sti
 `summary` (240 characters), `title` (an untitled thread) and `seen="yes"` (he reacted to the earlier
 answer) ride it under the same conditions that question's lines have. What he types in the chat reads nothing by itself;
 `seen="yes"` makes his chat message of this turn on that thread a receipt for the last answer before it, that one alone,
-when he had time to read it and no decision waited there when he wrote (`thread-goes-on.ts`, 2026-12-25; the line may ask one itself): the answer is replied to, and the
-card stays open for the new one. Left off, the session is told once why. `merge="th-..."` alone joins
+when he had time to read it (`thread-goes-on.ts`, 2026-12-25): the answer is replied to, and the
+card stays open for the new one. A decision that waits there, the thread's own or the task's, is a message of its own: it is
+neither read nor answered by it and holds back no other (2026-12-26); only when it was the last thing said and nothing else is left to read is the mark refused (`decides`). Left off, the session is told once why. `merge="th-..."` alone joins
 the thread to that open one; `state="done"` may ride it when the reply answers his question
 there, with the same result (the reply that carries the line is that question's answer: below). `words="..."` quotes him: with `state="done"` he asked to close the
 thread (or said it is done or no longer wanted) and it closes now; with `merge` he asked to combine

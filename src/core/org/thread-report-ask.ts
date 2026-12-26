@@ -436,7 +436,7 @@ const isCopyOf = (copy: string, whole: string): boolean => {
 };
 
 /** `t` reading as it holds `ask`: needs, the ask's id and words, its summary leading with the question, and `heldAsk` (`at`: when it was asked). Pure. */
-function heldOn<T extends OrgThread>(t: T, ask: TaskAsk, at: string | undefined): T & { heldAsk: ThreadHeldAsk } {
+export function heldOn<T extends OrgThread>(t: T, ask: TaskAsk, at: string | undefined): T & { heldAsk: ThreadHeldAsk } {
   const reply = t.reply?.trim() ? t.reply : undefined;
   // What the task's own card says under the question (the ask's detail) comes with it: the card that
   // takes the ask's place reads question, detail, then the thread's summary (2026-11-29: one showed its question and nothing else).

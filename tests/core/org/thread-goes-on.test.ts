@@ -19,6 +19,12 @@ import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
+import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
+import { statusItemsOf } from '../../../src/core/org/thread-status5.js'
+import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
+import { setChoiceReads } from '../../../src/core/org/choice-reads-switch.js'
+import { setAskThreads } from '../../../src/core/org/keeps-threads.js'
+import { placeAsk } from '../../../src/core/org/thread-report-ask.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { setReadsNothingRead } from '../../../src/core/org/thread-view.js'
 import { chatWordOf, readByHisWords } from '../../../src/core/org/thread-goes-on.js'
@@ -54,13 +60,16 @@ async function goesOn(min = 5) {
 
 afterAll(async () => {
   vi.useRealTimers()
-  setThreadsRequests(false); setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false)
+  setThreadsRequests(false); setExperimentConfigReader(async () => ({}) as never); setChoiceReads(false); setAskThreads(false); setRequestResponse(false); setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
-describe.each([['JSON files', false], ['the Threads database', true]] as const)('on %s', (_, db) => {
+describe.each([
+  ['JSON files', false, true], ['the Threads database', true, true],
+  ['JSON files, threads_request_response off', false, false], ['the Threads database, threads_request_response off', true, false],
+] as const)('on %s', (_, db, response) => {
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: NOW })
     NODE = `node-goes-on-${++n}`
@@ -69,7 +78,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await fsp.mkdir(WALNUT_HOME, { recursive: true })
     _resetThreadsBackendForTesting(db)
     _forgetNumberMarks()
-    setThreadsRequests(true); setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true)
+    setAskThreads(false); setThreadsRequests(true); setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setRequestResponse(response)
+    setExperimentConfigReader(async () => ({ experimental: { threads_choice_reads_box: true } }) as never)
   })
 
   it('the last answer before his words is replied to, on both records; the earlier one he never opened stays his to read', async () => {
@@ -110,15 +120,167 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
   const decide = (id: string) => store.patchThread(NODE, id, { state: 'needs', reply: 'Oak or larch for the cage?', options: [{ label: 'Oak' }, { label: 'Larch' }], user_kind: 'user_own', user_kind_why: 'A matter of taste.' } as never, `task:${NODE}`)
 
-  it('a card that waited on his decision when he wrote is left as it is', async () => {
+  /** The task's own report asks him something else, and Walnut put that question on this card, `min` minutes ago. */
+  const taskAsks = (id: string, min: number) => { then(min); return store.writeThreadsFor(NODE, (cur) => ({ file: placeAsk(cur, { id: 'ask-gate01', ask: 'Paint the gate green or white?', options: [{ label: 'Green' }, { label: 'White' }] }, ago(min), id), out: null })) }
+  const decides = (t: OrgThread) => statusItemsOf(t as never).filter((x) => x.item.author === 'node' && x.item.decision).map((x) => x.reply?.r.text)
+  const seen = async (id: string, his: string) => { then(0); return readByHisWords(NODE, [{ thread: id, his }], NOW) }
+
+  it.each([['before the answer', 40], ['after it', 10]] as const)('the task\'s own question on the card, asked %s: his words read the answer, and the question waits on', async (_when, at) => {
+    const q = await say('Where does the compost bin go?', 50)
+    const id = q.thread.id
+    if (at === 40) await taskAsks(id, at)
+    await answer(q.message.id, BIN, 29)
+    if (at === 10) await taskAsks(id, at)
+    const his = await say('Behind the shed is fine. How deep should it stand?', 5, id)
+    const before = await read(id)
+    expect([before.reportAsk?.id, before.state !== 'needs', acts(before)]).toEqual(['ask-gate01', true, [[BIN, null]]])
+    expect(await seen(id, his.message.id)).toEqual([])
+    const t = await read(id)
+    expect([acts(t), readAts(t)[0], t.reportAsk, t.closed]).toEqual([[[BIN, 'reply']], his.message.at, before.reportAsk, undefined])
+    expect(await seen(id, his.message.id), 'said again, it changes nothing').toEqual([])
+    expect(await read(id)).toEqual(t)
+  })
+
+  it('a decision asked after the answer, waiting when he wrote: the answer is read, the older one is not, the decision waits on unread', async () => {
     const { id, his } = await goesOn()
+    then(10)
+    await decide(id)
+    expect((await read(id)).state).toBe('needs')
+    expect(await seen(id, his.id)).toEqual([])
+    const t = await read(id)
+    expect([t.state, t.options?.map((o) => o.label), decides(t)]).toEqual(['needs', ['Oak', 'Larch'], ['Oak or larch for the cage?']])
+    expect(acts(t)).toEqual([[BIN, null], [CAGE, 'reply'], ['Oak or larch for the cage?', null]])
+    expect(readAts(t)).toEqual([null, his.at, null])
+    expect(t.entriesRead?.description).toBeUndefined()
+    expect(await seen(id, his.id), 'said again, it changes nothing').toEqual([])
+    expect(await read(id)).toEqual(t)
+  })
+
+  it.each([['a question about it', 'What does each cost?', null], ['his choice', 'Oak', 'choice']] as const)('he wrote on in the chat after the decision, %s: it reads no answer by itself, and seen="yes" reads the last one alone', async (_what, words, how) => {
+    const q1 = await say('Where does the compost bin go?', 50)
+    const id = q1.thread.id
+    await answer(q1.message.id, BIN, 45)
+    const q2 = await say('And the leaf cage?', 40, id)
+    await answer(q2.message.id, CAGE, 29)
+    then(10)
+    await decide(id)
+    const his = await say(words, 5, id)
+    const before = await read(id)
+    expect([acts(before), readAts(before)]).toEqual([[[BIN, null], [CAGE, null], ['Oak or larch for the cage?', how]], [null, null, null]])
+    expect(await seen(id, his.message.id)).toEqual([])
+    const t = await read(id)
+    expect([acts(t), readAts(t)]).toEqual([[[BIN, null], [CAGE, 'reply'], ['Oak or larch for the cage?', how]], [null, his.message.at, null]])
+    expect([t.state, decides(t)]).toEqual([before.state, how ? [] : ['Oak or larch for the cage?']])
+  })
+
+  it('his Acknowledge of the last answer closes no card that still asks him the task\'s question', async () => {
+    const q = await say('Where does the compost bin go?', 50)
+    const id = q.thread.id
+    await answer(q.message.id, BIN, 29)
+    then(20)
+    await store.patchThread(NODE, id, { state: 'answered' } as never, `task:${NODE}`)
+    await taskAsks(id, 10)
+    then(0)
+    await store.patchThread(NODE, id, { ack_answer: q.message.id } as never, 'human')
+    const t = await read(id)
+    expect([t.closed, t.reportAsk?.id, acts(t)]).toEqual([undefined, 'ask-gate01', [[BIN, 'ack']]])
+  })
+
+  it('a decision in words, with no choices, is a decision too', async () => {
+    const { id, his } = await goesOn()
+    then(10)
+    await store.patchThread(NODE, id, { state: 'needs', reply: 'How many buckets do you want by the bin?', user_kind: 'user_info', user_kind_why: 'Only he knows how many he fills.' } as never, `task:${NODE}`)
+    expect(await seen(id, his.id)).toEqual([])
+    expect(acts(await read(id))).toEqual([[BIN, null], [CAGE, 'reply'], ['How many buckets do you want by the bin?', null]])
+  })
+
+  it('nothing but the decision: it says so, and nothing is written', async () => {
+    const { id, his } = await goesOn()
+    for (const m of (await read(id)).messages.slice(0, 2)) await store.patchThread(NODE, id, { ack_answer: m.id } as never, 'human')
     then(10)
     await decide(id)
     then(0)
     const t = await read(id)
-    expect(t.state).toBe('needs')
-    expect(await readByHisWords(NODE, [{ thread: id, his: his.id }], NOW)).toEqual([{ thread: id, why: 'decides' }])
+    expect(acts(t).map(([, how]) => how)).toEqual(['ack', 'ack', null])
+    expect(await seen(id, his.id)).toEqual([{ thread: id, why: 'decides' }])
     expect(await read(id)).toEqual(t)
+  })
+
+  it('words the decision came with are the decision: they are never read, and the answer before them is', async () => {
+    const { id, his } = await goesOn()
+    then(12)
+    await store.patchThread(NODE, id, { state: 'answered', reply: 'Both woods are at the yard.' } as never, `task:${NODE}`)
+    then(10)
+    await store.patchThread(NODE, id, { state: 'needs', ask: 'Oak or larch for the cage?', options: [{ label: 'Oak' }, { label: 'Larch' }], user_kind: 'user_own', user_kind_why: 'A matter of taste.' } as never, `task:${NODE}`)
+    then(0)
+    const waiting = decides(await read(id))
+    expect(waiting).toHaveLength(1)
+    expect(await seen(id, his.id)).toEqual([])
+    const t = await read(id)
+    expect([t.state, decides(t)]).toEqual(['needs', waiting])
+    expect(Object.fromEntries(acts(t) as Array<[string, string | null]>)).toMatchObject({ [BIN]: null, [waiting[0]!]: null })
+  })
+
+  it('the card Walnut opened for the task\'s question: its first post is the question, never read by his words', async () => {
+    setAskThreads(true)
+    then(30)
+    const post = await store.openNodeThread(NODE, { title: 'Gate paint', text: 'Paint the gate green or white?', from: 'node', state: 'pending' } as never, `task:${NODE}`)
+    const id = post.id
+    await store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, askThread: { id: 'ask-gate01', at: t.opener!.at }, reportAsk: { id: 'ask-gate01', at: t.opener!.at, ask: 'Paint the gate green or white?', options: ['Green', 'White'] } } : t)) } }))
+    const his = await say('What does the paint cost?', 5, id)
+    const t = await read(id)
+    expect(t.reportAsk?.id).toBe('ask-gate01')
+    expect(await seen(id, his.message.id)).toEqual([{ thread: id, why: 'decides' }])
+    expect(await read(id)).toEqual(t)
+  })
+
+  it('a letter that waits on the card: the answer beside it is read, the letter is neither read nor answered', async () => {
+    const { id, his } = await goesOn()
+    const letter = { id: 'lt-aaaaaa000001', task: NODE, subject: 'Order the oak for the cage?', options: [{ id: 'y', label: 'Order it' }, { id: 'n', label: 'Not yet' }], createdAt: ago(10) }
+    await store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, state: 'needs' as const, needsAt: ago(10), letter } as never as OrgThread : t)) } }))
+    const before = await read(id)
+    expect([before.letter?.id, before.state]).toEqual(['lt-aaaaaa000001', 'needs'])
+    expect(await seen(id, his.id)).toEqual([])
+    const t = await read(id)
+    expect([acts(t), t.letter, t.state]).toEqual([[[BIN, null], [CAGE, 'reply']], before.letter, 'needs'])
+  })
+
+  it('an earlier unread answer behind one he read stays his, with a decision after both', async () => {
+    const { id, his } = await goesOn()
+    await store.patchThread(NODE, id, { ack_answer: (await read(id)).messages[1]!.id } as never, 'human')
+    then(10)
+    await decide(id)
+    expect(await seen(id, his.id)).toEqual([{ thread: id, why: 'decides' }])
+    expect(acts(await read(id))).toEqual([[BIN, null], [CAGE, 'ack'], ['Oak or larch for the cage?', null]])
+  })
+
+  describe('the same said with thread_update (known)', () => {
+    /** An answer, what is asked beside it, then his "ok, thanks" elsewhere: the receipt `known` goes by. */
+    async function thenThanks(ask: (id: string) => Promise<unknown>) {
+      const other = await say('Look at the hose, please.', 55)
+      const q = await say('Where does the compost bin go?', 50)
+      await answer(q.message.id, BIN, 29)
+      await ask(q.thread.id)
+      await say('ok, thanks', 5, other.thread.id)
+      then(0)
+      return q.thread.id
+    }
+    it.each([['the task\'s question', (id: string) => taskAsks(id, 10)], ['the decision', (id: string) => { then(10); return decide(id) }]] as const)('the answer is read, %s beside it waits on', async (_what, ask) => {
+      const id = await thenThanks(ask)
+      const before = await read(id)
+      await store.patchThread(NODE, id, { known: 'all' } as never, `task:${NODE}`)
+      const t = await read(id)
+      expect(acts(t)[0]).toEqual([BIN, 'reply'])
+      expect([t.state, t.reportAsk, decides(t), acts(t).slice(1)]).toEqual([before.state, before.reportAsk, decides(before), acts(before).slice(1)])
+    })
+
+    it('an answer that is the decision itself is refused, and nothing is written', async () => {
+      const id = await thenThanks((x) => { then(10); return store.patchThread(NODE, x, { state: 'needs', reply: BIN, ask: 'Shall it stand on bricks?', options: [{ label: 'Bricks' }, { label: 'Soil' }], user_kind: 'user_own', user_kind_why: 'A matter of taste.' } as never, `task:${NODE}`) })
+      const t = await read(id)
+      expect(decides(t)).toHaveLength(1)
+      await expect(store.patchThread(NODE, id, { known: 'all' } as never, `task:${NODE}`)).rejects.toThrow(/waits on him/)
+      expect(await read(id)).toEqual(t)
+    })
   })
 
   it('a decision asked after his words is another matter: the answer he went on from is replied to, the decision waits', async () => {

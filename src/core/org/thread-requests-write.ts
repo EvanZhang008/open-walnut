@@ -40,6 +40,7 @@ import { reworded, isOpenerCopy, type ItemStamps } from './thread-message-fields
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { decidesInWords } from './thread-decision-words.js';
 import { optionNamedBy } from '../ask-options.js';
+import { waitingDecisions } from './thread-decision-waits.js';
 import { FIRST_ROUND, answeredByHim, isTold, answerMark, answerReply, actSettlesDecision, decisionSettled, askStands, carriesWords, isPointerThread, normalizeRequestFields, openerReply, postReplies, requestKey, requestsOf, roundLetter, standingAsk, validTno, actedOn, type ReplyAct, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
@@ -802,6 +803,12 @@ function pressWritten(before: OrgThread, after: OrgThread): boolean {
   return after.messages.some((m) => was.has(m.id) && was.get(m.id) !== m.readAt);
 }
 
+/** What an agent's write may mark read on `t`: never holding words only he may read, nor a decision that waits on him, words it came with included (thread-decision-waits.ts; `at`: his act it goes by). */
+function agentReads(t: OrgThread, at: string, never: (r: ThreadReply) => boolean = () => false): (r: ThreadReply) => boolean {
+  const waits = waitingDecisions(t, at);
+  return (r) => !heldReply(r) && !waits.is(r) && !never(r);
+}
+
 /**
  * His press on a card, as the requests layer keeps it: where the write changed what a press changes
  * (pressWritten), the replies he acted on are marked (actOn), a close of his as a close, else as an
@@ -811,7 +818,7 @@ function pressWritten(before: OrgThread, after: OrgThread): boolean {
  */
 function actOnPress(e: Edit, before: OrgThread, seen: RequestActs['seen'], at: string, agent: boolean, shared: () => ReadonlySet<string>, pressed = false, named = false): void {
   if (!pressWritten(before, e.t)) return;
-  actOn(e, seen, at, e.t.closed && !agent ? 'close' : 'ack', shared, agent ? (r) => !heldReply(r) && !askInWords(r, e.t) : undefined, pressed, named);
+  actOn(e, seen, at, e.t.closed && !agent ? 'close' : 'ack', shared, agent ? agentReads(e.t, at, (r) => askInWords(r, e.t)) : undefined, pressed, named);
 }
 
 /**
@@ -823,7 +830,7 @@ function actOnKnown(e: Edit, agent: boolean, shared: () => ReadonlySet<string>):
   const through = e.t.messages.findIndex((m) => m.id === e.t.known?.through);
   const one = e.t.messages[through]?.answer;
   e.t.messages.forEach((m, i) => {
-    if (m.answer && m.readAt && (agent ? m.answer.at === one?.at && m.answer.text === one.text : i <= through)) actOn(e, [{ id: m.id, at: m.answer.at }], m.readAt, 'reply', shared, agent ? (r) => !heldReply(r) : undefined);
+    if (m.answer && m.readAt && (agent ? m.answer.at === one?.at && m.answer.text === one.text : i <= through)) actOn(e, [{ id: m.id, at: m.answer.at }], m.readAt, 'reply', shared, agent ? agentReads(e.t, m.readAt) : undefined);
   });
 }
 

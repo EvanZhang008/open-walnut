@@ -80,6 +80,7 @@ import { decisionBoxSeen } from './choice-reads.js';
 import { choiceSeenReadOn, decisionReads, repeatsSeen } from './choice-reads-seen.js';
 import { heldAskSeen } from './held-marks.js';
 import { choiceReadsNow } from './choice-reads-switch.js';
+import { waitingDecisions } from './thread-decision-waits.js';
 import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-box-follow-up.js';
 import { marksAskId } from './ask-id-words.js';
 import { BRANCH_OUT } from './box-ref.js';
@@ -958,7 +959,7 @@ function latestAnswered(file: ThreadsFile, at: string): OrgThread | undefined {
  * his "ok, thanks" or "looks good, thanks" still reads the answer; review round 3, S4). A follow-up is
  * another question, never his receipt for the answers before it (2026-12-03, the user, paraphrased:
  * every follow-up's answer must be read, not only the last). His answer to a decision waiting on him
- * (`into` in needs) is not marked: he answers what he read, as before. A Follow up typed on the
+ * (`into` in needs) is marked where it is filed, with what it reads there: the decision's own box (fileMessage). A Follow up typed on the
  * thread's card is marked too, for the node's other threads: on its own thread it is his receipt for
  * what the card showed (reads-nothing.ts readsNothingOnItsThread, 2026-12-04).
  */
@@ -1108,9 +1109,13 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // His words to the letter this thread holds answer the decision there, wherever he typed them (its card, the inbox).
   const answersItsLetter = answerBeforeAskNow() && input.via === 'letter' && !!named && !toOldLetter;
   // His answer to the decision waiting on him, from its card (threads_choice_reads_box): it reads the
-  // decision's own box alone (not sent live, only one written before he sent); never a box message, a chat message, a reopen.
+  // decision's own box alone (not sent live, only one written before he sent); never a box message, a reopen.
   const chose = !notHis && choiceReadsNow() && (input.via === 'follow-up' || answersItsLetter) && !inBox && !!named && named === target && isOpen(named) && !reopened && named.state === 'needs';
   if (chose) { message.chose = true; message.notLive = true; message.readsNothing = true; }
+  // What he types in the chat reads no answer by itself, on a thread that waits on his decision as on any other: the decision's own box alone
+  // (2026-12-26: his words there marked every answer of the card read in the old marks, and the agent's word could read none of them after).
+  const chatOnDecision = !chose && !notHis && choiceReadsNow() && input.via === 'chat' && !inBox && !!named && named === target && isOpen(named) && named.state === 'needs' && readsNothingNow(text);
+  if (chatOnDecision) message.readsNothing = true;
   if (answerBeforeAskNow() && !toOldLetter && named && isOpen(named) && asksThere(named) && picksChoice(named, text)) message.picked = true;
   // A Follow up filed after the fact, or stated not live, may answer an older card than this thread now (ThreadMessage.notLive).
   if (input.via === 'follow-up' && (input.notLive || input.filedLate)) message.notLive = true;
@@ -1168,9 +1173,10 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // His choice reads the decision's box as his card drew it (choice-reads.ts); not sent live, that box
     // only when it was written before he sent and nothing newer was asked since (his send's own time).
     const sentAt = input.notLive || input.filedLate ? input.at : undefined;
-    const choiceSeen = chose ? decisionBoxSeen(target, sharedAnswers(file.threads), sentAt) : null;
+    const onDecision = chose || chatOnDecision;
+    const choiceSeen = onDecision ? decisionBoxSeen(target, sharedAnswers(file.threads), sentAt) : null;
     // Live from his card, it reads every entry the card showed at his press too (choice-reads-seen.ts).
-    const read = chose ? choiceSeenReadOn(rest, choiceSeen, [...repeatsSeen(target, sharedAnswers(file.threads), sentAt), ...(answerBeforeAskNow() ? heldAskSeen(target) : []), ...(live ? input.cardSeen ?? [] : [])], input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : reacted(rest);
+    const read = onDecision ? choiceSeenReadOn(rest, choiceSeen, [...repeatsSeen(target, sharedAnswers(file.threads), sentAt), ...(answerBeforeAskNow() ? heldAskSeen(target) : []), ...(live ? input.cardSeen ?? [] : [])], input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : reacted(rest);
     // Words of his on the task's own question, shown on this card, end it as they end the card's own (thread-return.ts).
     const added: OrgThread = { ...read, ...(named && !notHis && !keepsDecision && !(inBox && !answers) ? endedReportAsk(target) : {}), messages: [...read.messages, message], updatedAt: input.at, by: writer };
     // From one box (its box kept, or refused on a card that takes box fields no more or never named
@@ -1546,23 +1552,29 @@ function afterAllSaid(t: OrgThread, m: ThreadMessage): boolean {
  * What he knows, as the node may mark it: the exchange of the latest message of his whose
  * answer Walnut has read and he wrote after (his own mark: everything up to it). An answer given after his last message is
  * passed over; one given before it that he had no time to read is refused, never an earlier one marked in its place.
+ * The words of a decision that waits on him are no such answer: passed over too, for only his answer settles them (thread-decision-waits.ts).
  */
 function knownThrough(file: ThreadsFile, t: OrgThread, upTo: number, by: ThreadWriter): number {
   if (by === 'human') return upTo;
+  const waits = waitingDecisions(t, lastReactionAt(file) ?? undefined);
+  let decides = false;
   for (let k = upTo; k >= 0; k--) {
     const a = t.messages[k].answer;
+    if (a && waits.says(t.messages[k].id, a.at, a.text)) { decides ||= reactedSince(file, a); continue; }
     if (a && reactedSince(file, a)) return k;
     // Said before his last message, too late for him to have read it: he goes on from nothing the node can mark.
     if (a && seenFrom(a) <= (lastReactionAt(file) ?? '')) break;
   }
-  throw notReacted('marked known', nodeWordAt(t, upTo));
+  throw notReacted('marked known', decides ? { decides: true } : nodeWordAt(t, upTo));
 }
 
-/** `at`: when the node last spoke in it; or `unread`: his earlier message whose answer is still his to read. */
-export function notReacted(what: string, at: string | { unread: Pick<ThreadMessage, 'id' | 'text'> }, words?: string): ThreadError {
+/** `at`: when the node last spoke in it; `unread`: his earlier message whose answer is still his to read; `decides`: all he went on from is a decision that waits on him. */
+export function notReacted(what: string, at: string | { unread: Pick<ThreadMessage, 'id' | 'text'> } | { decides: true }, words?: string): ThreadError {
   const quoted = !!words?.trim();
   // He has not written since (the time rule), or went on from a later answer only.
-  const why = (typeof at === 'string'
+  const why = typeof at === 'object' && 'decides' in at
+    ? 'the last thing you said there before his message is a question that waits on him, and only his answer settles that. Nothing else there was left for him to read.'
+    : (typeof at === 'string'
     ? `${at ? `the user has not written to you since your last word in it (${at})` : 'there is no answer of yours in it he could have reacted to yet'}. `
       + 'An answer he has not reacted to is not known: the thread stays open (answered, your answer in full) until he replies, says ok or '
       + 'thanks, follows up, or acknowledges it. '
