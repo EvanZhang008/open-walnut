@@ -16,7 +16,7 @@ import { FLAGS as LOOK_FLAGS, T, cleanLook, seedLook, shot, type Look } from './
 /** With what a card of today is drawn by, beside the helper's own list: every message's keys at its foot, each card its Acknowledge. */
 const FLAGS = [...LOOK_FLAGS, 'threads_keys_below', 'threads_ack_every_card', 'threads_holding_ack', 'ask_threads', 'threads_card_reasons', 'threads_reply_said', 'threads_explicit_open', 'threads_followup_joins', 'threads_apart_own_card']
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
-/** The one decision of the lead's own, with choices. */
+/** The one decision of the lead's own, with choices; he has read what was said before it, so nothing else on the card is his. */
 const PATH_THREAD = 'th-0ff500000000'
 /** Two he acknowledged and closed, one per size. */
 const CLOSED = ['th-0ff600000000', 'th-0ff700000000']
@@ -24,7 +24,7 @@ let look: Look | undefined
 test.setTimeout(240_000)
 let release: RestoreServerFlags | undefined
 test.beforeAll(async ({ request }) => {
-  look = await seedLook(request, 'Time view', STAMP, ({ q, thread }) => [{ ...thread(PATH_THREAD, 'Greenhouse path', [q(150, 'Gravel path or brick path?', 'Both fit. My pick is brick.')], 60), state: 'needs', needsAt: new Date(Date.now() - 60 * 60_000).toISOString(), ask: 'Gravel path or brick path?', options: [{ id: 'o1', label: 'Brick path', recommended: true }, { id: 'o2', label: 'Gravel path' }] },
+  look = await seedLook(request, 'Time view', STAMP, ({ q, thread }) => [{ ...thread(PATH_THREAD, 'Greenhouse path', [q(150, 'Gravel path or brick path?', 'Both fit. My pick is brick.', true)], 60), state: 'needs', needsAt: new Date(Date.now() - 60 * 60_000).toISOString(), ask: 'Gravel path or brick path?', options: [{ id: 'o1', label: 'Brick path', recommended: true }, { id: 'o2', label: 'Gravel path' }] },
     ...CLOSED.map((id, i) => ({ ...thread(id, `Compost bin ${i + 1}`, [q(240 - i, `Is bin ${i + 1} turned?`, `Bin ${i + 1} is turned.`, true)], 120), closed: { how: 'acked', at: new Date(Date.now() - 100 * 60_000).toISOString(), by: 'user' } }))])
   // The server keeps what an Acknowledge changed, so his Undo can name it. His own words on a decision end it, as production
   // has it: without that the decision stands after them and, a card's word going by what he did with each message since

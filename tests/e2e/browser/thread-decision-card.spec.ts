@@ -952,7 +952,8 @@ test('Z: turning into a decision changes no box: the same two boxes, in the same
   expect(before.fields).toEqual([false, false])
   await expect(fieldsOf(card)).toHaveCount(1)
   await expect(cardFieldOf(card)).toHaveCount(1)
-  expect(before.foot).toEqual(['snooze', 'watch', 'menu'])
+  // No menu: it held only what the AI alone does since 2026-12-24 (merge, split, move).
+  expect(before.foot).toEqual(['snooze', 'watch'])
   await still(card, `${TAG}-Z-before-needs-1440-light`)
   await ask(request, cards.z.task, Z_ASK, [{ id: 'yes', label: 'Buy one', recommended: true }, { id: 'no', label: 'Not this year' }])
   await heldOn(request, cards.z.task, cards.z.id)
@@ -968,7 +969,7 @@ test('Z: turning into a decision changes no box: the same two boxes, in the same
   await expect(decisionFieldOf(card)).toBeVisible()
   expect(after.acks.slice(off, off + 2)).toEqual(before.acks)
   expect(await flatText(card)).toEqual([])
-  // The foot keeps every tool it had: Snooze (now the ask's), Watch and the menu (review P3).
+  // The foot keeps every tool it had: Snooze (now the ask's) and Watch (review P3).
   expect(after.foot).toEqual(before.foot)
   if (!PART2) {
     // The decision enters last, and the two boxes he had stay where they were, within a pixel (B3).

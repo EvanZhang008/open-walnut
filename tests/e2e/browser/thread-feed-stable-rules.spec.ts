@@ -46,6 +46,7 @@ import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { STAMP, call, longReply, nodeThread, sel, type Node } from './threads-hold-changes'
 import { keepSocket, settled } from './threads-hold-page'
+import { framesDrawn } from './thread-close-motion-helpers'
 import { HELD_DOT, TOP_DOT } from './thread-feed-stable-changes'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -821,12 +822,17 @@ test('after his Send in the card he wrote in, at the very top: the line it left 
   const group = await groupOf()
   // The most ordinary flow: he answers one card with its own Send key, then watches for the next.
   await page.locator(`${sel(box, mine)} [data-testid$="follow-send"]`).first().click()
-  // The caret stays in the field while the card does (thread-reply-held.ts, 2026-12-24: keys typed straight on after a send are
-  // kept), and goes with it: read as no field of the card that holds it, for the card may be gone by then.
-  await expect(page.locator(`${sel(box, mine)} [data-testid="reply-composer"] textarea:focus`)).toHaveCount(0, { timeout: 15_000 })
+  // The card stays where he wrote, its field with his caret (keys typed straight on after a send are kept), till he presses
+  // elsewhere: that ends his writing, and his next press lets the card go (turn-groups.ts, 43fbd673ca).
+  await expect(page.locator(`${sel(box, mine)} [data-testid="reply-composer"] textarea:focus`)).toHaveCount(1)
+  const inNeeds = page.locator(`${box} [data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread"][data-thread-id="${mine}"]:not([data-copy])`)
+  await expect.poll(groupOf, { timeout: 20_000, message: 'the card he answered is no longer his to act on' }).not.toBe(group)
+  await expect(inNeeds, 'and stands where he wrote on it').toHaveCount(1)
+  const beside = (await inView(page, box)).find((id) => id !== mine)!
+  for (let press = 0; press < 2; press++) { await page.locator(sel(box, beside)).first().click({ position: { x: 4, y: 4 } }); await framesDrawn(page, 4) }
   await page.mouse.move(5, 5)
   // His own move is over first: the card he answered has left its group (to Working).
-  await expect.poll(groupOf, { timeout: 20_000, message: 'the card he answered leaves its group' }).not.toBe(group)
+  await expect(inNeeds, 'the card he answered leaves its group').toHaveCount(0, { timeout: 20_000 })
   // The line it left in its place ("Moved to Working") goes by no clock with threads_ack_clear on
   // (thread-moves.ts MOVE_NOTE_MS, 6 s, with it off: the cards below went up 38 px by themselves):
   // past that time it still stands and no

@@ -73,14 +73,15 @@ function message(id: string, req: number, minAgo: number, text: string, answer: 
 }
 /**
  * The decision card holds nothing he has not read, its question alone: since 2026-12-24 (900176bcba) a task's
- * snooze puts aside only what he has read, so a card with an unread answer would stay his to read.
+ * snooze puts aside only what he has read, so a card with an unread answer would stay his to read. Nor does a split take
+ * a card away while a message left on it is unread (28527c3bc8, 2026-12-25), so he has read the one that stays.
  */
 function cardOf(w: Walk, c: Card) {
   const min = 60 - CARDS.indexOf(c) * 5
   return {
     id: threadId(w, c), title: TITLES[c], titled: true, createdAt: at(90), updatedAt: at(min - 1), state: 'answered', latest: 'One answer is in, one is new',
     messages: [
-      message(msgId(w, c, 1), 1, min + 5, `What do we need for: ${TITLES[c].toLowerCase()}?`, 'Two hours, a ladder, and the long shears from the shed. The neighbour lends the ladder on Saturdays.', c === 'decide'),
+      message(msgId(w, c, 1), 1, min + 5, `What do we need for: ${TITLES[c].toLowerCase()}?`, 'Two hours, a ladder, and the long shears from the shed. The neighbour lends the ladder on Saturdays.', c === 'decide' || c === 'split'),
       message(msgId(w, c, 2), 2, min, 'And who can help?', 'Sam is free on Saturday morning and brings gloves for both of us.', c === 'decide'),
     ],
     ...(c === 'decide' ? {
@@ -249,7 +250,7 @@ for (const w of WALKS) {
     await expect(it.getByTestId('org-thread-entry-ack').first(), 'its answers wait for him as before').toBeEnabled()
     const mine0 = still0[threadId(w, 'snooze')]!
     const after0 = await tops(view)
-    expect.soft(Object.entries(still0).filter(([id, y]) => y >= mine0 && Math.abs((after0[id] ?? 1e6) - y) > 1), 'the snooze moved no card from his down').toEqual([])
+    expect.soft(Object.entries(still0).map(([id, y]) => ({ id, y, by: after0[id] === undefined ? null : after0[id]! - y })).filter((m) => m.y >= mine0 && (m.by === null || Math.abs(m.by) > 1)), 'the snooze moved no card from his down').toEqual([])
     await still(view, 'snooze-unread')
 
     // 3. Each way out of the list: the card stays where it is. A press where its Acknowledge was reaches no other card.

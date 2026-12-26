@@ -1,7 +1,8 @@
 /** What the specs of the Time view share (thread-time-view.spec.ts, thread-time-answers.spec.ts): the switches they run on, and its items. */
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL } from './thread-leave-stay-helpers'
-import { FLAGS as LOOK_FLAGS } from './thread-look-helpers'
+import { FLAGS as LOOK_FLAGS, setScroll } from './thread-look-helpers'
 
 /** With what a card of today is drawn by, beside the helper's own list: every message's keys at its foot, each card its Acknowledge. */
 export const TIME_FLAGS = [...LOOK_FLAGS, 'threads_keys_below', 'threads_ack_every_card', 'threads_holding_ack', 'ask_threads', 'threads_card_reasons', 'threads_reply_said', 'threads_explicit_open', 'threads_followup_joins', 'threads_apart_own_card', 'threads_requests', 'threads_leave_at_once']
@@ -12,3 +13,13 @@ export const TIME_SERVER_ON = Object.fromEntries(['threads_ack_stays', 'threads_
 export const at = (page: Page, id: string) => page.locator(`${RAIL} [data-testid="${id}"]`)
 /** The items of By conversation. */
 export const items = (page: Page) => at(page, 'thread-time-item')
+/** The one line at the end of Time that holds what is not for him ("12 WIP and Done"), either way of Time. */
+export const restLine = (page: Page) => at(page, 'thread-time-rest').or(at(page, 'org-threads-hidden'))
+/** He opens that line, where the list ends: more of the list is drawn as its end comes near. */
+export async function openRest(page: Page): Promise<void> {
+  const line = restLine(page)
+  await expect(async () => { await setScroll(page, 1e6); await expect(line).toBeAttached({ timeout: 500 }) }).toPass({ timeout: 40_000 })
+  if (await line.getAttribute('aria-expanded') !== 'true') await line.click()
+  await expect(line).toHaveAttribute('aria-expanded', 'true')
+  await framesDrawn(page, 6)
+}

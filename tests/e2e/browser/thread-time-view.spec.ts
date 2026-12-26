@@ -1,8 +1,8 @@
 /**
  * The Time view of a Threads list (experiment threads_time_view; web/src/components/org/ThreadTimeList.tsx),
  * by thread and by conversation, in the side pane and at a phone's width. Made-up threads only
- * (thread-look-helpers.ts). Held here: newest first and no groups; a read conversation is one line and
- * folded again each time he comes back; what he sends while scrolled down is in sight at once and moves
+ * (thread-look-helpers.ts). Held here: newest first and no groups; what has nothing for him is under one line at the
+ * end, each a line of its own, folded again each time he comes back; what he sends while scrolled down is in sight at once and moves
  * nothing else; Acknowledge greys it in place, with its Undo; the end of the list draws every one.
  */
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -12,7 +12,7 @@ import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, openLead, preparePage } from './thread-leave-stay-helpers'
 import { nodeSays, send } from './thread-reply-card-helpers'
 import { T, barBottom, cleanLook, scroller, seedLook, setScroll, shot, type Look } from './thread-look-helpers'
-import { TIME_FLAGS as FLAGS, TIME_SERVER_ON as SERVER_ON, at, items } from './thread-time-helpers'
+import { TIME_FLAGS as FLAGS, TIME_SERVER_ON as SERVER_ON, at, items, openRest, restLine } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 /** The one decision of the lead's own, with choices. */
@@ -155,6 +155,8 @@ test('a thread at work with an update he has not read is open; one with nothing 
   await expect(row(AT_WORK.news).getByText('Needs you').first()).toBeVisible()
   await expect(row(AT_WORK.news)).not.toHaveClass(/org-thread-folded/)
   await expect(row(AT_WORK.news).getByText('The pump came and runs.').first()).toBeVisible()
+  await expect(row(AT_WORK.quiet), 'it stands under the line of what is not for him').toHaveCount(0)
+  await openRest(page)
   await expect(row(AT_WORK.quiet)).toHaveClass(/org-thread-folded/)
 })
 
@@ -189,6 +191,7 @@ test('what he acknowledged keeps its place and its height past the stay, both wa
       await expect(rows[1]!.getByRole('button', { name: 'Reply', exact: true }), 'read, and he can still reply').toBeVisible()
       await at(page, 'org-threads-view-list').click()
       await at(page, 'org-threads-view-time').click()
+      await openRest(page)
       await expect(rows[0]!).toHaveClass(/is-line/)
     }
   }
@@ -202,6 +205,7 @@ test('by thread, a read one he opened is its line each time he comes back; his R
   const row = (id: string) => at(page, 'org-threads').locator(`li[data-thread-id="${id}"]`).first()
   const hedge = row(T.hedge), LINE = /org-thread-folded/
   const show = async () => { await hedge.getByTestId('org-thread-show').click(); await expect(hedge).not.toHaveClass(LINE) }
+  await openRest(page)
   await expect(hedge).toHaveClass(LINE)
   await show()
   // Words that come while he reads it leave it open.
@@ -212,12 +216,14 @@ test('by thread, a read one he opened is its line each time he comes back; his R
     await at(page, out).click()
     await framesDrawn(page, 6)
     await at(page, back).click()
+    await openRest(page)
     await expect(hedge, `${out} and back`).toHaveClass(LINE)
     await show()
   }
   await page.locator('.sidebar-nav a[href="/"]').first().click()
   await expect(page.getByTestId('org-page')).toBeHidden()
   await page.getByTestId('sidebar-org').click()
+  await openRest(page)
   await expect(hedge, 'another page and back').toHaveClass(LINE, { timeout: 30_000 })
 
   const bed = row(T.beds[9]!)
@@ -288,7 +294,8 @@ test('two conversations of one thread acknowledged: each has its own Undo, which
 
 /** Time by conversation made anew: its newest first, right under the bar. */
 async function atTheTop(page: Page): Promise<void> {
-  await expect(items(page).first()).toBeInViewport()
+  // Its first of any kind: a decision is drawn as its card, among the conversations.
+  await expect(at(page, 'thread-time-list').locator('> li').first()).toBeInViewport()
   await framesDrawn(page, 20)
   expect(await scroller(page).evaluate((box) => box.scrollTop), 'from its top').toBe(0)
 }
@@ -334,7 +341,9 @@ test('words begun on a decision wait there; Clear all leaves one line; what he o
   // One of a thread's two acknowledged, then Clear all: it is a line, the other as it was.
   const two = items(page).and(page.locator(`[data-thread-id="${T.frame}"]`))
   await expect(async () => { await setScroll(page, 1e6); await expect(two).toHaveCount(2, { timeout: 500 }) }).toPass({ timeout: 20_000 })
-  const one = two.first()
+  // By its own name: once he is done with it, it stands under the line, after the other.
+  const one = items(page).and(page.locator(`[data-group="${await two.first().getAttribute('data-group')}"]`))
+  const other = two.and(page.locator(`:not([data-group="${await one.getAttribute('data-group')}"])`))
   await one.scrollIntoViewIfNeeded()
   const nameAt = async () => { const b = (await one.locator('.thread-time-name').boundingBox())!; return [Math.round(b.x), Math.round(b.height)] }
   const was = await nameAt()
@@ -343,7 +352,7 @@ test('words begun on a decision wait there; Clear all leaves one line; what he o
   await framesDrawn(page, 10)
   expect(await nameAt(), 'greyed, its name stands where it stood, on as many lines').toEqual(was)
   await clearAll(one)
-  await expect(two.nth(1)).not.toHaveClass(/is-line|is-greyed/)
+  await expect(other).not.toHaveClass(/is-line|is-greyed/)
 
   // Deep in the list he writes in one, looks at the List and comes back: Time is by the time again, its newest on top, and he is there.
   const deep = items(page).and(page.locator(`[data-thread-id="${T.beds[20]!}"]`)).first()
@@ -369,12 +378,15 @@ test('words begun on a decision wait there; Clear all leaves one line; what he o
   await at(page, 'org-threads-view-time').click()
   await expect(items(page).first(), 'what came meanwhile is the first').toHaveAttribute('data-thread-id', late.id)
   await expect.poll(() => inView(page, 'The hose is mended.'), { message: 'and in his view' }).toBe(true)
-  await expect(items(page).nth(1), 'then what he wrote before he left').toHaveAttribute('data-thread-id', T.beds[20]!)
+  // What he wrote before he left waits for its answer: not for him yet, so it is the first under the line at the end.
+  await expect(items(page).and(page.locator(`[data-thread-id="${T.beds[20]!}"]`))).toHaveCount(0)
+  await openRest(page)
+  await expect(at(page, 'thread-time-list-rest').locator('> li').first(), 'then what he wrote before he left').toHaveAttribute('data-thread-id', T.beds[20]!)
   await expect(async () => { await setScroll(page, 1e6); await expect(two).toHaveCount(2, { timeout: 500 }) }).toPass({ timeout: 20_000 })
 
   // A read one opened, and folded again: its head stays where he pressed, also with the pointer elsewhere before.
-  await one.getByTestId('thread-time-line').scrollIntoViewIfNeeded()
-  await scroller(page).evaluate((el) => { el.scrollTop -= 160 })
+  // In the middle of his view: near the list's end its line stands low, and scrolled down out of it, the click itself scrolled.
+  await one.getByTestId('thread-time-line').evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await framesDrawn(page, 8)
   const y = (await one.boundingBox())!.y
   await one.getByTestId('thread-time-line').click()
@@ -395,7 +407,9 @@ test('an answer written on the thread is in the question it answers; what he loo
   const base = `/api/v1/tasks/${look!.lead}/threads`
   const { thread } = await send<{ thread: { id: string } }>(request, 'post', base, { text: 'Is the lock mended?' })
   const lock = items(page).and(page.locator(`[data-thread-id="${thread.id}"]`))
-  await expect(lock.first()).toBeAttached({ timeout: 30_000 })
+  // His question alone is not for him: it is under the line at the end till there is an answer to read.
+  await filed(request, thread.id, 'Is the lock mended?')
+  await expect(lock).toHaveCount(0)
   const say = async (reply: string, state: string) => {
     await nodeSays(request, look!.lead, thread.id, { reply, state })
     await expect(lock.filter({ hasText: reply })).toHaveCount(1, { timeout: 30_000 })
@@ -553,8 +567,10 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     const stands = (await card.boundingBox())!.y
     const { thread: gate } = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${look!.lead}/threads`, { text: `Is the shed locked, ${tag}?` })
     const gateCard = at(page, 'org-thread').and(page.locator(`[data-thread-id="${gate.id}"]`)).first()
-    await expect(gateCard).toBeAttached({ timeout: 30_000 })
+    // His question alone is not for him yet: it is under the line at the end.
+    await filed(request, gate.id, `Is the shed locked, ${tag}?`)
     await framesDrawn(page, 10)
+    await expect(gateCard).toHaveCount(0)
     expect(Math.abs((await card.boundingBox())!.y - stands), 'by thread, a new card came in: his card stands still').toBeLessThan(2)
     await nodeSays(request, look!.lead, gate.id, { reply: 'The shed is locked.', state: 'answered' })
     await expect(gateCard).toContainText('The shed is locked.', { timeout: 30_000 })
@@ -590,8 +606,9 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
       await page.mouse.move(...(away ? [4, 4] as const : [box.x + 60, box.y + 30] as const))
       const y = box.y
       const { thread } = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${look!.lead}/threads`, { text: `Is the gate ${n} painted, ${tag}?` })
-      await expect(items(page).and(page.locator(`[data-thread-id="${thread.id}"]`))).toHaveCount(1, { timeout: 30_000 })
+      await filed(request, thread.id, `Is the gate ${n} painted, ${tag}?`)
       await framesDrawn(page, 10)
+      await expect(items(page).and(page.locator(`[data-thread-id="${thread.id}"]`)), 'nothing for him in it yet').toHaveCount(0)
       expect(Math.abs((await held.boundingBox())!.y - y), `a new one came in (${n}): his card stands still`).toBeLessThan(2)
       await nodeSays(request, look!.lead, thread.id, { reply: `Gate ${n} is painted green.`, state: 'answered' })
       await expect(at(page, 'thread-feed-top-dot')).toBeVisible({ timeout: 30_000 })
@@ -621,6 +638,9 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     await expect(at(page, 'thread-time-list').locator('xpath=following-sibling::*[@data-testid="thread-time-end"]')).toHaveCount(0)
     await expect(items(page).and(page.locator(`[data-thread-id="${T.frame}"]`))).toHaveCount(2)
     const read = items(page).and(page.locator(`[data-thread-id="${T.hedge}"]`))
+    await expect(read, 'the read one is under the line at the end').toHaveCount(0)
+    await expect(restLine(page)).toHaveText(/^\d+ WIP and Done$/)
+    await openRest(page)
     await expect(read).toHaveClass(/is-line/)
     await read.getByTestId('thread-time-line').click()
     await expect(read).not.toHaveClass(/is-line/)
@@ -701,7 +721,7 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     await at(page, 'org-threads-view-time').click()
     await expect(at(page, 'org-threads-time-conversation')).toHaveAttribute('aria-checked', 'true')
     await expect(at(page, 'thread-time-list')).toBeVisible()
-    for (let i = 0; i < 12 && !(await read.count()); i++) { await setScroll(page, 1e6); await framesDrawn(page, 4) }
+    await openRest(page)
     await expect(read).toHaveClass(/is-line/)
     expect(await scroller(page).evaluate((el) => el.scrollWidth - el.clientWidth), 'nothing sideways').toBeLessThanOrEqual(1)
     expect(errors).toEqual([])
@@ -732,11 +752,14 @@ test('Clear all far below a decision he just answered in words: what he reads st
   const above = items(page).and(page.locator(`[data-thread-id="${T.beds[29]!}"]`)).first()
   const stood = await y(above)
   await clearAll(bed)
-  await expect(items(page).filter({ hasText: 'Oak, left untreated' }).first(), 'his words came in above').toBeAttached({ timeout: 30_000 })
+  // The clear lets the decision above go too: one line where it stood; what he wrote waits for its answer, under the line at the end.
+  await expect(gate, 'the decision he answered is one line above').toHaveClass(/is-line/, { timeout: 30_000 })
   await framesDrawn(page, 12)
   await shot(page, at(page, 'org-threads').first(), 'cleared-below')
   expect(Math.abs(await y(above) - stood), 'what he reads stands where it stood').toBeLessThan(2)
   await expect(next).toBeInViewport()
+  await openRest(page)
+  await expect(at(page, 'thread-time-list-rest').getByText('Oak, left untreated').first(), 'and his words are there').toBeAttached({ timeout: 20_000 })
 })
 
 test('the count key goes to a decision, its number key chooses; words he began are in it after the List', async ({ page }) => {
@@ -914,7 +937,7 @@ test('a title pressed and Time again at once: made anew by the time, from its to
   await framesDrawn(page, 8)
   await at(page, 'org-threads-view-time').click()
   await atTheTop(page)
-  await reach(page, above)
+  await openRest(page)
   await expect(above).toHaveClass(/is-line/)
 })
 

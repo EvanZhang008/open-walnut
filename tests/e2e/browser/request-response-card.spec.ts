@@ -10,9 +10,9 @@
  *     says so; the card's key counts the cards.
  *  2. One Acknowledge reads a card, its Undo gives it back, and nothing moves.
  *  3. What he is done with is one line in its place, never behind Load earlier: a press opens it where it stands, and
- *     Expand all opens every one. It folds when he comes back from elsewhere in Walnut, never at his press.
- *  4. One answer filed under two of his questions is said once and read once; a question joined by mistake is separated
- *     from its card's menu and put back.
+ *     Expand all opens every one. Two or more of them side by side are one line for all ("Requests 1 to 2"), each a line
+ *     of its own under it once he opens that. It folds when he comes back from elsewhere in Walnut, never at his press.
+ *  4. One answer filed under two of his questions is said once and read once.
  *  6. The switch off: one box per message, as before.
  *  7. No Request says WIP (the thread's head does); it says Acknowledged when he acted on the newest words under it, or on a full answer elsewhere on the
  *     thread that covers it; one covered by an answer he has not read stays in view till he reads that answer.
@@ -226,6 +226,8 @@ const labels = (w: Width) => {
 
 test.describe.configure({ mode: 'default' })
 test.setTimeout(240_000)
+/** A step that finds nothing to act on says so soon, never at the end of the test's own time. */
+test.use({ actionTimeout: 15_000 })
 
 /** Two questions with answers to read, and one in the second Request that nobody answered. */
 const BELL = 12
@@ -302,6 +304,22 @@ async function openCard(page: Page, width: number, id: string, on = true): Promi
   await expect(card.getByTestId('org-thread-boxes')).toBeVisible()
   await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   return card
+}
+/** The one line of the handled Requests that stand side by side. */
+const runLine = (card: Locator) => card.locator('.org-thread-boxes > [data-testid="org-request-fold"]')
+/** He opens each such line: its Requests stand after it, each the line it is. */
+async function openRuns(card: Locator): Promise<void> {
+  const shut = card.locator('.org-thread-boxes > [data-testid="org-request-fold"]:not([data-open])').getByTestId('org-request-read')
+  for (let i = 0; i < 6 && await shut.count(); i++) await shut.first().click()
+  await expect(shut).toHaveCount(0)
+}
+/** What he is done with is folded when he comes back: opened as he opens it, a line of several first, until `shown` shows. */
+async function openTo(card: Locator, shown: Locator): Promise<void> {
+  for (let i = 0; i < 6 && !(await shown.isVisible()); i++) {
+    const shut = card.locator('[data-testid="org-request-read"][aria-expanded="false"], [data-testid="org-thread-box-line"]')
+    if (!(await shut.count())) break
+    await shut.first().click()
+  }
 }
 const cardN = (card: Locator, n: number) => card.locator(`[data-request][data-n="${n}"]`)
 async function still(page: Page, card: Locator, name: string, width: number): Promise<void> {
@@ -424,6 +442,14 @@ for (const w of WIDTHS) {
     const card = await openCard(page, w, threadId(w, OLD))
     const view = page.locator('.main-page-session-column').getByTestId('threads-only-view')
     await expect(card.getByTestId('org-thread-history')).toHaveCount(0)
+    // The two he is done with are one line for both, and a press opens it where it stands.
+    await expect(runLine(card)).toHaveCount(1)
+    await expect(runLine(card)).toHaveText(/^Requests 1 to 2\s*Acknowledged$/)
+    await expect(card.locator('[data-request]')).toHaveCount(1)
+    const lineTop = () => runLine(card).evaluate((el) => el.getBoundingClientRect().top)
+    const lineAt = await lineTop()
+    await openRuns(card)
+    expect(Math.abs((await lineTop()) - lineAt), 'the line opens where it stands').toBeLessThan(1)
     await expect(card.locator('[data-request]')).toHaveCount(3)
     for (const n of [1, 2]) await expect(cardN(card, n)).toHaveAttribute('data-folded', '')
     await expect(cardN(card, 1)).toContainText(`Moving the seedlings ${STAMP}`)
@@ -441,7 +467,7 @@ for (const w of WIDTHS) {
     expect(await faults(card)).toEqual([])
     await still(page, card, '4-expanded', w)
     await card.getByTestId('org-request-all').click()
-    await expect(card.locator('[data-folded]')).toHaveCount(2)
+    await expect(card.locator('[data-request]'), 'all in the one line again').toHaveCount(1)
 
     // His press greys and moves nothing; another app and back, the same.
     const tall = () => blocksOf(card)
@@ -468,14 +494,17 @@ for (const w of WIDTHS) {
       // On a phone the page is drawn anew when he comes back to it.
       await openCard(page, w, threadId(w, OLD))
     }
-    await expect(cardN(card, 3)).toHaveAttribute('data-folded', '')
+    await expect(runLine(card), 'all he is done with, one line').toHaveText(/^Requests 1 to 3\s*Acknowledged$/)
+    await expect(card.locator('[data-request]')).toHaveCount(0)
     await atRest(name)
     if (w > 700) expect(Math.abs((await name.boundingBox())!.y - nameTop), 'the line he looks at').toBeLessThan(2)
+    await openRuns(card)
+    await expect(cardN(card, 3)).toHaveAttribute('data-folded', '')
     await still(page, card, '4-came-back', w)
   })
 }
 
-test('one answer to two questions is said once and read once; a question joined by mistake is separated, and put back', async ({ page }) => {
+test('one answer to two questions is said once and read once', async ({ page }) => {
   const card = await openCard(page, 1280, threadId(1280, ONCE))
   await expect(card.locator('[data-request]')).toHaveCount(3)
   // The first question's answer stands in the third: with nothing of its own to read, it is one line.
@@ -488,17 +517,6 @@ test('one answer to two questions is said once and read once; a question joined 
   await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 2 requests')
   await still(page, card, '5-answered-once', 1280)
 
-  await expect(cardN(card, 2).getByTestId('org-request-asked')).toHaveCount(2)
-  await cardN(card, 2).getByTestId('org-thread-box-more').click()
-  await page.getByRole('menuitem', { name: 'Make a separate request: "does the hose leak"' }).click()
-  await expect(card.locator('[data-request]')).toHaveCount(4)
-  await expect(cardN(card, 4).getByTestId('org-request-asks')).toHaveText('Does the hose leak?')
-  await expect(cardN(card, 4)).toContainText('it was checked today')
-  await expect(cardN(card, 2).getByTestId('org-request-asked')).toHaveCount(1)
-  await still(page, card, '6-separated', 1280)
-  await cardN(card, 4).getByTestId('org-thread-box-more').click()
-  await page.getByRole('menuitem', { name: 'Put back with "Is the hose long enough?"' }).click()
-  await expect(card.locator('[data-request]')).toHaveCount(3)
   await expect(cardN(card, 2).getByTestId('org-request-asked')).toHaveCount(2)
 
   // One press on Request 3 reads the answer for both.
@@ -513,6 +531,7 @@ test('one answer to two questions is said once and read once; a question joined 
 
 test('a decision he made still says what it decided, over the words that explained it', async ({ page }) => {
   const card = await openCard(page, 1280, threadId(1280, CHOSE))
+  await openRuns(card)
   await cardN(card, 1).getByTestId('org-thread-box-line').click()
   await expect(cardN(card, 1).getByTestId('org-thread-decided-question')).toHaveText('Patch the roof or replace the sheet?')
   await expect(cardN(card, 1)).toContainText('A patch lasts one winter')
@@ -530,7 +549,10 @@ for (const w of WIDTHS) {
   test(`a question he has handled says Acknowledged, one still owed says no word, never WIP (${w})`, async ({ page }) => {
     const word = (card: Locator, n: number) => cardN(card, n).locator('.org-conversation-status')
     const card = await openCard(page, w, threadId(w, HEARD))
-    // Each stands in its place: done with or still at work, one line; the one to read, whole.
+    // The four he is done with are one line; each stands in its place under it.
+    await expect(runLine(card)).toHaveText(/^Requests 1 to 4\s*Acknowledged$/)
+    await openRuns(card)
+    // Done with or still at work, one line; the one to read, whole.
     expect(await card.locator('[data-request]').evaluateAll((els) => els.map((el) => `${el.getAttribute('data-n')}${el.hasAttribute('data-folded') ? '' : ' whole'}`))).toEqual(['1', '2', '3', '4', '5 whole', '6'])
     // Request 4 only heard how the work goes: nothing for him to read, so Acknowledged.
     for (const n of [1, 2, 3, 4]) await expect(word(card, n), `Request ${n}`).toHaveText('Acknowledged')
@@ -543,6 +565,7 @@ for (const w of WIDTHS) {
     await cardN(card, 5).getByTestId('org-thread-entry-ack').click()
     await expect(cardN(card, 5)).toHaveAttribute('data-ack-stay-box', '')
     const anew = await openCard(page, w, threadId(w, HEARD))
+    await openRuns(anew)
     await expect(anew.locator('[data-request]:not([data-folded])')).toHaveCount(0)
     await expect(word(anew, 4)).toHaveText('Acknowledged')
   })
@@ -610,6 +633,7 @@ for (const w of WIDTHS) {
     test.setTimeout(420_000)
     const open = async () => { const card = await openCard(page, w, threadId(w, LOG)); return { card, box: cardN(card, 3), keys: cardN(card, 3).getByTestId('org-response-ack') } }
     const { card, box, keys } = await open()
+    await openRuns(card)
     for (const n of [1, 2]) await expect(cardN(card, n)).toHaveAttribute('data-folded', '')
     await expect(keys).toHaveCount(6)
     await expect(box.getByTestId('org-request-read')).toHaveCount(5)
@@ -678,6 +702,7 @@ for (const w of WIDTHS) {
     await now.box.getByTestId('org-thread-box-less').click()
     await expect(now.box).toHaveAttribute('data-folded', '')
     now = await open()
+    await openRuns(now.card)
     for (const n of [1, 2, 3]) await expect(cardN(now.card, n)).toHaveAttribute('data-folded', '')
     await expect(now.card.getByTestId('org-thread-state').first()).not.toHaveText('Needs you')
     await still(page, now.card, '10-all-read', w)
@@ -697,9 +722,8 @@ for (const w of WIDTHS) {
       await expect(card.locator('[data-chosen="true"]')).toHaveText('Wait until Monday')
       await expect.poll(async () => ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads`)).json()) as { threads: Array<{ id: string; state: string }> }).threads.find((x) => x.id === id)?.state).not.toBe('needs')
       card = await openCard(page, w, id)
-      const line = card.locator('[data-request][data-folded]').getByTestId('org-thread-box-line')
-      if (await line.count()) await line.first().click()
       const made = card.getByTestId('org-thread-decided-options')
+      await openTo(card, made)
       await expect(made).toHaveCount(1)
       await expect(made.locator('[data-chosen="true"]')).toHaveText('Wait until Monday')
       await expect(made.locator('button:not([disabled])')).toHaveCount(0)
@@ -744,12 +768,7 @@ for (const [w, screen] of [[1280, 1440], [390, 390]] as const) {
 
       card = await openCard(page, screen, id)
       const made = card.getByTestId('org-thread-decided-options').last()
-      // What he is done with is folded when he comes back: opened as he opens it, a line of several first, until the options show.
-      for (let i = 0; i < 6 && !(await made.isVisible()); i++) {
-        const shut = card.locator('[data-testid="org-request-read"][aria-expanded="false"], [data-testid="org-thread-box-line"]')
-        if (!(await shut.count())) break
-        await shut.first().click()
-      }
+      await openTo(card, made)
       await expect(made).toBeVisible()
       const rows = await optionRows(made)
       await still(page, card, `13-${of.replace(/ /g, '-')}-3-reloaded`, screen)

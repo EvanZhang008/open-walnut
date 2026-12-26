@@ -18,7 +18,7 @@
 import { expect, test, type Locator, type Page, type Route, type WebSocketRoute } from '@playwright/test'
 import fs from 'node:fs'
 import { discoverBrowserFixture } from './codex-test-audit'
-import { removeTask, send } from './thread-reply-card-helpers'
+import { numberThreads, removeTask, send } from './thread-reply-card-helpers'
 import { PROD, cardSel, copyOf, endTimer, openCard, preparePage, resting } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
 import { holdApprovalsLock } from './approvals-lock'
@@ -150,6 +150,7 @@ test.beforeAll(async ({ request }) => {
             ...(how === 'resnooze' && n > 0 ? { snoozed: { until: until(4 + n), at: at(1), by: 'human' } } : {}),
             messages: [{ id: tm(n), at: at(60), text: `When should the ${tree} be pruned?`, via: 'chat' }] })
       fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads }))
+      await numberThreads(request, lead, id(0))
       // The lead's session, which his Follow up and his choice are sent to.
       if (SESSIONS.has(how)) await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead })
       leads.set(`${width}-${seed}`, { project, lead, below, ids: [id(0), id(1), id(2)], ...(how === 'resnooze' ? { until: until(5) } : {}) })
@@ -946,10 +947,11 @@ test('800 px: his own question on a card in its stay keeps it greyed where it st
   await clearAll(card)
   // A card under his pointer keeps its section: the pointer leaves it.
   await page.mouse.move(5, 5)
-  const working = page.locator(`[data-testid="org-rail"] [data-testid="org-thread-group"][data-group="working"]`)
-  await expect(working, 'a Working group holds it now').toHaveCount(1, { timeout: 10_000 })
-  if ((await working.getAttribute('data-open')) !== 'true') await working.getByTestId('org-thread-group-head').click()
-  await expect.poll(() => drawnIn(page, 'working'), { timeout: 10_000, message: 'filed in Working' }).toContain(pressed)
+  // Neither the task on the card nor the lead is at work on it yet, so it waits (core/org/thread-status5.ts nodeStands).
+  const waiting = page.locator(`[data-testid="org-rail"] [data-testid="org-thread-group"][data-group="waiting"]`)
+  await expect(waiting, 'the group of what waits holds it now').toHaveCount(1, { timeout: 10_000 })
+  if ((await waiting.getAttribute('data-open')) !== 'true') await waiting.getByTestId('org-thread-group-head').click()
+  await expect.poll(() => drawnIn(page, 'waiting'), { timeout: 10_000, message: 'filed with what waits' }).toContain(pressed)
   console.log(`his Clear all filed the card ${Date.now() - asked} ms after his question was sent`)
   await unstretch()
   expect(await drawnIn(page, from), 'gone from where it stood').not.toContain(pressed)

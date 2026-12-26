@@ -34,6 +34,7 @@
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { ACK_STAY_MS } from '../../../web/src/components/org/ack-stay'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
@@ -383,16 +384,20 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     if (lines.includes(GROUPED)) expect(released.group, 'in Needs you under the grouped list').toBe('needs')
     const letGoMoved = Math.round(released.offset - placeAfter.offset)
     await shot(card, `${shotName}-4-let-go`)
-    // His Acknowledge of the answer: the lead's list no longer lists it, and the card leaves the list:
-    // after the stay's timer in the flat list; under the grouped list its place is held until his next
-    // input elsewhere, as for every placed card (useAckStay.tsx letPlacesGo).
+    // His Acknowledge of the answer: the lead's list no longer lists it, and the card leaves the list, never under his eyes:
+    // under the grouped list at his next input elsewhere (useAckStay.tsx letPlacesGo), in the flat list at the end of the
+    // stay's five minutes (ack-stay.ts ACK_STAY_MS), which the page's clock is moved past here.
     await ack.click()
     await expect.poll(() => leadLists(request, id), { timeout: 30_000 }).toBe(false)
-    if (lines.includes(GROUPED)) {
+    await framesDrawn(page, 4)
+    await expect(card, 'greyed where he pressed').toHaveCount(1)
+    await nextInputElsewhere()
+    if (!lines.includes(GROUPED)) {
       await framesDrawn(page, 4)
-      await nextInputElsewhere()
+      await expect(card, 'the flat list keeps it for the stay').toHaveCount(1)
+      await page.evaluate((ms) => { const now = Date.now; Date.now = () => now() + ms; document.dispatchEvent(new Event('visibilitychange')); Date.now = now }, ACK_STAY_MS)
     }
-    await expect(card, 'gone after his Acknowledge and the timer').toHaveCount(0, { timeout: 30_000 })
+    await expect(card, 'gone once its stay is over').toHaveCount(0, { timeout: 30_000 })
     numbers[shotName] = { heightBefore: Math.round(before.height), afterReply: Math.round(reply.height), blankAfterReply: reply.blank, afterAnswer: Math.round(after.height), letGoMoved }
     fs.mkdirSync(SHOTS, { recursive: true })
     fs.writeFileSync(`${SHOTS}/numbers-${shotName}.json`, JSON.stringify(numbers[shotName], null, 2))
@@ -508,7 +513,8 @@ for (const { width, n } of [{ width: 1440, n: 0 }, { width: 1280, n: 1 }, { widt
   await send(request, 'patch', `/api/tasks/${owner}`, { threads_on: true })
   const keys = ['c', 'd', 'e'].map((x) => `${x}${n}7`)
   const file = `${walnutHomeOfRun}/org/threads/${owner}.json`
-  fs.writeFileSync(file, JSON.stringify({ version: 1, taskId: owner, threads: [...keys.map((k) => decisionCard(k)), resultCard(`f${n}7`, 1)] }))
+  const old = JSON.stringify({ version: 1, taskId: owner, threads: [...keys.map((k) => decisionCard(k)), resultCard(`f${n}7`, 1)] })
+  fs.writeFileSync(file, old)
   await expect.poll(() => leadLists(request, tid(keys[2]!)), { timeout: 30_000 }).toBe(true)
   const mine = [...keys, `f${n}7`].map(tid)
   // A phone's Org page opens behind its Menu key: opened wide there, then narrowed.
@@ -537,7 +543,11 @@ for (const { width, n } of [{ width: 1440, n: 0 }, { width: 1280, n: 1 }, { widt
   /** The menu keys of the other cards of this task: those drawn, and the places kept for one. */
   const menus = (id: string) => { const all = page.locator(cardSel(id)).getByTestId('org-thread-box-more'); return { drawn: all.and(page.locator(':not([data-live-room])')), place: all.and(page.locator('[data-live-room]')) } }
   const filed = () => (JSON.parse(fs.readFileSync(file, 'utf8')) as { threads: Array<{ id: string; nextN?: number }> }).threads.filter((t) => t.nextN).length
-  expect(filed(), 'no message of the task has a number or an id yet').toBe(0)
+  // Walnut's own looks over the threads write the file too, which numbers it before his press: put back as it was, and read again.
+  await expect(async () => {
+    if (filed()) { fs.writeFileSync(file, old); await touchLead(request); await resting(page, rail) }
+    expect(filed(), 'no message of the task has a number or an id yet').toBe(0)
+  }).toPass({ timeout: 60_000 })
 
   // By Tab from the first key of another card to past its decision's Reply: the place is no stop.
   const near = page.locator(cardSel(others.find((id) => id !== tid(`f${n}7`))!))

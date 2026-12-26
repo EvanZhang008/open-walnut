@@ -136,6 +136,8 @@ async function look(page: Page, id: string) {
       top: Math.round(card.getBoundingClientRect().top - (document.querySelector('[data-testid="org-rail"] [data-testid="org-thread-groups"]')?.getBoundingClientRect().top ?? 0)),
       height: Math.round(card.getBoundingClientRect().height),
       below: Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-rail"] [data-testid="org-thread"]:not([data-copy])')).filter((c) => c !== card).map((c) => Math.round(c.getBoundingClientRect().top - (document.querySelector('[data-testid="org-rail"] [data-testid="org-thread-groups"]')?.getBoundingClientRect().top ?? 0))),
+      // The same cards where he sees them: the list may scroll by what grew above, so nothing in his view moves.
+      seen: Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-rail"] [data-testid="org-thread"]:not([data-copy])')).filter((c) => c !== card).map((c) => Math.round(c.getBoundingClientRect().top)),
       drain: (card.innerText ?? '').includes('drain well'),
       sill: (card.innerText ?? '').includes('how heavy is it'),
       // How many times his words are drawn on the card (a line cut short by an ellipsis still holds them).
@@ -184,7 +186,7 @@ for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear'
     const typed = async () => { typedAt = await look(page, w.pot); await shot(page, `${kind}-${WIDTH}-typed`) }
     const moved = (step: string, after: NonNullable<Awaited<ReturnType<typeof look>>>) => {
       const b = typedAt!
-      const d = { card: after.height - b.height, below: after.below.map((y, i) => y - (b.below[i] ?? y)) }
+      const d = { card: after.height - b.height, below: after.below.map((y, i) => y - (b.below[i] ?? y)), seen: after.seen.map((y, i) => y - (b.seen[i] ?? y)) }
       console.log(`[${walk}] ${step}: his Send moved ${JSON.stringify(d)} px`)
       return d
     }
@@ -221,10 +223,15 @@ for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear'
         const t = await threadOf(request, w.lead, w.pot)
         const drawn = await here.locator('[data-testid="org-thread-entry"][data-ack-id]:has([data-testid="org-thread-entry-ack"])').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.ackId!))
         if (!drawn.length) return 200
-        const answers = ((t?.messages ?? []) as Array<{ id: string; answer?: { at: string } }>).filter((m) => m.answer && drawn.includes(m.id)).map((m) => ({ id: m.id, at: m.answer!.at }))
-        const opener = drawn.includes('opener') ? [{ id: 'opener', at: (t?.opener as { at: string }).at }] : []
-        const r = await request.patch(`/api/v1/tasks/${w.lead}/threads/${w.pot}`, { data: { ack_answers: [...answers, ...opener] } })
-        console.log(`[${walk}] read elsewhere ${JSON.stringify([...answers, ...opener])}: ${r.status()} ${(await r.text()).slice(0, 200)}`)
+        // The time of each thing a box can be named by: his message's answer, one of its replies ("#4 B1"), the first post, the summary.
+        const at: Record<string, string | undefined> = { opener: (t?.opener as { at: string } | undefined)?.at, description: t?.replyAt as string | undefined }
+        for (const m of (t?.messages ?? []) as Array<{ id: string; req?: number; answer?: { at: string }; replies?: Array<{ name: string; at: string }> }>) {
+          at[m.id] = m.answer?.at
+          for (const r of m.replies ?? []) at[`#${m.req} ${r.name}`] = r.at
+        }
+        const reads = drawn.filter((id) => at[id]).map((id) => ({ id, at: at[id]! }))
+        const r = await request.patch(`/api/v1/tasks/${w.lead}/threads/${w.pot}`, { data: { ack_answers: reads } })
+        console.log(`[${walk}] read elsewhere ${JSON.stringify(reads)} of ${JSON.stringify(drawn)}: ${r.status()} ${(await r.text()).slice(0, 200)}`)
         // Read again until the card draws no Acknowledge.
         return 0
       }, { timeout: 60_000, intervals: [1_500] }).toBe(200)
@@ -256,8 +263,9 @@ for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear'
     await still(page, w.pot, 2, (seen) => seen.drainN > 0)
     const after = await say('4 sent')
     const went = moved('4 sent', after)
-    // His words from a box's own field are a new box at the card's end (the card grows below); from the card's field nothing moves.
-    if (kind === 'foot') expect.soft(went.below.every((y) => y === 0), 'the cards below at his words').toBe(true)
+    // His words from a box's own field are a new box at the card's end (the card grows below). From the card's field they stand as a
+    // message over that field, and the list scrolls by as much: the field he sent them from and all under it stay where he sees them.
+    if (kind === 'foot') expect.soft(went.seen.every((y) => Math.abs(y) <= 1), `the cards below at his words, where he sees them: ${JSON.stringify(went.seen)}`).toBe(true)
     await shot(page, `${kind}-${WIDTH}-4-sent`)
     expect.soft(sameGroup(after.group, before.group), `group after his words: ${after.group}`).toBe(true)
     expect.soft(after.top - before.top, 'top after his words').toBe(0)

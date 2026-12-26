@@ -11,7 +11,7 @@ import { framesDrawn } from './thread-close-motion-helpers'
 import { openLead, preparePage } from './thread-leave-stay-helpers'
 import { nodeSays, startNode } from './thread-reply-card-helpers'
 import { T, cleanLook, scroller, seedLook, setScroll, shot, type Look } from './thread-look-helpers'
-import { TIME_FLAGS, TIME_SERVER_ON, at, items } from './thread-time-helpers'
+import { TIME_FLAGS, TIME_SERVER_ON, at, items, openRest } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const FLAGS = [...TIME_FLAGS, 'threads_request_response', 'threads_conversation_status', 'threads_time_view']
@@ -176,6 +176,8 @@ for (const width of WIDTHS) {
     await open(page, width)
     for (const [n, id] of PLANT[width].entries()) {
       const plant = ofThread(page, id)
+      // The one whose answer he has read stands under the line at the end; its question is his to decide, above.
+      if (n) await openRest(page)
       await plant.first().scrollIntoViewIfNeeded({ timeout: 20_000 })
       const asks = plant.filter({ hasText: PLANT_ASK }), his = plant.filter({ hasText: PLANT_TYPED })
       await expect(asks, 'the question he has to decide is one item').toHaveCount(1)

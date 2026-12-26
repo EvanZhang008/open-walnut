@@ -30,6 +30,15 @@ export function writeLeadThreads(walnutHome: string, task: string, threads: unkn
   fs.writeFileSync(file, `${JSON.stringify({ v: cur.v ?? 2, since: FIXTURE_SEEN_SINCE, marks: cur.marks ?? [] })}\n`)
 }
 
+/**
+ * Threads a spec wrote into the file by hand, kept as the store keeps them: the first write of a file numbers every message
+ * of it, and only then does each box draw its own status line, 22 px. Done here, a walk that measures his press meets cards
+ * that stood so from the start (2026-12-26). The write itself changes nothing: watched, and back.
+ */
+export async function numberThreads(request: APIRequestContext, task: string, id: string): Promise<void> {
+  for (const watch of [true, false]) await send(request, 'patch', `/api/v1/tasks/${task}/threads/${id}`, { watch })
+}
+
 export async function send<R>(request: APIRequestContext, method: 'post' | 'patch' | 'put', url: string, data: unknown): Promise<R> {
   const res = await request[method](url, { data })
   expect(res.ok(), `${url}: ${await res.text()}`).toBe(true)

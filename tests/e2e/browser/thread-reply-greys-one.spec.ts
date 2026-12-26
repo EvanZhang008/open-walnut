@@ -307,8 +307,9 @@ async function place(page: Page, id: string) {
     const unread = card.querySelector('[data-testid="org-thread-entry-ack"]')?.closest('.org-request-response')
     return {
       room: unread && inSight(unread) ? Math.round((unread.getBoundingClientRect().top - edge(unread)) * 10) / 10 : null,
-      // Its lower edge: his long words leave it, and it is one line again.
-      field: Math.round((card.querySelector('[data-testid="org-thread-follow-input"]')?.getBoundingClientRect().bottom ?? NaN) * 10) / 10,
+      // The box he writes in, as he sees it: his long words leave it, and once they are filed it is one line again.
+      field: Math.round((card.querySelector('[data-testid="org-thread-follow-input"]')?.closest('.chat-input-container')?.getBoundingClientRect().bottom ?? NaN) * 10) / 10,
+      fieldTop: Math.round((card.querySelector('[data-testid="org-thread-follow-input"]')?.closest('.chat-input-container')?.getBoundingClientRect().top ?? NaN) * 10) / 10,
       cardBottom: Math.round(card.getBoundingClientRect().bottom * 10) / 10,
       shownTo: Math.round(list.getBoundingClientRect().bottom * 10) / 10,
       top: Math.round(card.getBoundingClientRect().top * 10) / 10,
@@ -455,9 +456,11 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: a line from t
   const gate = await GATES.make(name)
   const once = (words: string) => timesDrawn(card, words)
   const still = (a: Place, b: Place, when: string) => {
-    const moved = Math.max(Math.abs(a.field - b.field), Math.abs(a.cardBottom - b.cardBottom), ...a.below.map((y, i) => Math.abs(y - b.below[i]!)))
+    // With the card's end in his sight that end stays, and the field and the cards under it. With it further down the list the top of
+    // the field stays, where he types on: it gets shorter from below, and what comes up there he had not in sight.
+    const moved = b.cardBottom <= b.shownTo + 1 ? Math.max(Math.abs(a.field - b.field), Math.abs(a.cardBottom - b.cardBottom), ...a.below.map((y, i) => Math.abs(y - b.below[i]!))) : Math.abs(a.fieldTop - b.fieldTop)
     // The answer he has not read is at the edge: it is not pushed off, so the field came down by the rest.
-    expect.soft(moved <= 1 || (a.room !== null && Math.abs(a.room) <= 1), `${when}: the field, the card's end and the cards below moved ${moved} px, with the unread answer ${a.room} px under the edge`).toBe(true)
+    expect.soft(moved <= 1 || (a.room !== null && Math.abs(a.room) <= 1), `${when}: the field (and, in sight, the card's end and the cards below) moved ${moved} px, with the unread answer ${a.room} px under the edge`).toBe(true)
     if (b.room !== null) expect.soft(a.room, `${when}: the answer he has not read stays in sight`).not.toBeNull()
   }
   for (const [i, line] of FOOT.entries()) {

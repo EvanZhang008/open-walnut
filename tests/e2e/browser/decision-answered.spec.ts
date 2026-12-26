@@ -119,9 +119,13 @@ for (const [size, [width, height]] of ([[1568, 1080], [390, 844]] as const).entr
     page.setDefaultTimeout(10_000)
     const view = page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`).getByTestId('threads-only-view')
     const up = async () => {
-      await expect(view.getByTestId('org-thread').first()).toBeVisible({ timeout: 60_000 })
+      await expect(view.getByTestId('org-threads-view-time').first()).toBeVisible({ timeout: 60_000 })
       await view.getByTestId('org-threads-view-time').first().click()
       await view.getByTestId('org-threads-time-thread').first().click()
+      // Once he answered them all, Time says "Nothing for you now" over one line of them, which he opens.
+      const rest = view.getByTestId('org-threads-hidden')
+      await expect(view.getByTestId('org-thread').or(rest).first()).toBeVisible({ timeout: 60_000 })
+      if (await rest.count() && await rest.getAttribute('aria-expanded') !== 'true') await rest.click()
     }
     await up()
     const cardOf = (id: string) => view.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first()

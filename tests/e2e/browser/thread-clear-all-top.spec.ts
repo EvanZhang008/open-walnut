@@ -18,7 +18,7 @@ import fs from 'node:fs'
 import { expect, test, type Locator, type Page, type Request, type Route } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { removeTask, send } from './thread-reply-card-helpers'
+import { numberThreads, removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { ONE_FRAME_MS, startSpread, stopCopies, watchCopies } from './thread-close-copies'
 import { PROD, RAIL, cardSel, openCard, openLead, preparePage, type View } from './thread-leave-stay-helpers'
@@ -91,6 +91,7 @@ test.beforeAll(async ({ request }) => {
     plain(S.p[1]!, 'Herb row two', 12, 'Yes: the chives are sown in the second row.'),
   ] }))
   await expect.poll(async () => (await threadsOf(request, leadShort.task)).some((t) => t.id === S.p[1]), { timeout: 30_000 }).toBe(true)
+  await numberThreads(request, leadShort.task, S.p[0]!)
   fs.mkdirSync(OUT, { recursive: true })
 })
 
