@@ -441,7 +441,21 @@ describe('a lead files its card again, and nothing links the new one to the old'
     await behind(follower, lead, since)
   })
 
-  for (const [ends, team] of [[false, false], [true, false], [false, true], [true, true]] as const) {
+  it('the new card lists a task under the private mark: for one of the lead\'s own team it is read all the same, and followed with nobody told', async () => {
+    const { th, follower, since } = await pair('Private')
+    const hidden = await privateTask()
+    const next = cardId()
+    await closeCard(lead, th)
+    await putCard(lead, card(lead, next, AGAIN, { needsAt: at(0), createdAt: at(0), tasks: [hidden.id] }))
+    await settle()
+    setMeaningJudgeOverride(sameIs(AGAIN))
+    for (let i = 0; i < 3; i++) expect(await tick()).toEqual([])
+    expect(await pointerOf(follower)).toMatchObject({ taskId: lead, thread: next })
+    await behind(follower, lead, since)
+    expect(sentTo(follower)).toEqual([])
+  })
+
+  for (const [ends, team] of [[false, false], [true, false], [true, true]] as const) {
     it(`the new card lists a task under the private mark: its words are read by no model, and told ${team ? 'to the lead\'s own team alone' : 'to no task of another project'}${ends ? ', also when it ends unread' : ''}`, async () => {
       const { th, follower } = await pair('Private')
       const hidden = await privateTask()
