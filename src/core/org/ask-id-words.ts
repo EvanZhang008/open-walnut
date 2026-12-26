@@ -159,6 +159,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/same-question.ts#askingUnder': { how: 'own', why: 'the message of the same card the question it asks now was asked under' },
   'src/core/org/same-question.ts#answeredAsk': { how: 'own', why: 'the question of the same card his message was filed on' },
   'src/core/org/same-question.ts#placeOf': { how: 'own', why: 'the message of the same card that question was asked under' },
+  'src/core/org/same-question.ts#wroteOnAsk': { how: 'own', why: 'whether his message was filed on a question of the same card' },
   'src/core/org/thread-decision-waits.ts#questionOn': { how: 'own', why: 'the question the card asks him as he writes on it, kept on his message' },
   'web/src/components/org/thread-card-boxes-model.ts#decisionUnder': { how: 'own', why: 'the message the card\'s own decision, as its box draws it, was asked under' },
   'src/core/org/thread-requests-write.ts#openAsks': { how: 'own', why: 'the open asks of one card, by its own id' },
