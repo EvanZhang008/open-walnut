@@ -157,9 +157,6 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
     'src/web/routes/session-send-v1.ts': 'threadId',
     // The ops call the thread routes above.
     'src/ops/org-threads.ts': '/threads/${encodeURIComponent(threadId)}',
-    // A refusal's corrected call only writes the caller's own ids back in words, after the route above
-    // refused the call: it reads no thread and hands no id on.
-    'src/ops/thread-corrected-call.ts': "keep: ['id', 'merge_into']",
   }
 
   it('every route or op file that takes a thread id is listed with the door it goes through', () => {

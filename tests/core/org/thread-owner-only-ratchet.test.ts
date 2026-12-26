@@ -103,19 +103,15 @@ describe('the pure rules', () => {
     expect(() => relocateThreadOut(out.file, id, to, 'human', AT)).toThrow(ThreadError)
   })
 
-  it('a reply still on its way keeps the owner from closing the thread or calling it answered; he still can', () => {
+  it('a reply still on its way is answered by nothing the owner writes: closing over it is refused; he still can', () => {
     setThreadsPopUp(true)
     const { file, id } = needsFile()
     const filed = fileMessage(file, { text: '72-cell', via: 'follow-up', threadId: id, at: AT, delivery: { state: 'pending', at: AT, via: 'lead-1' } }).file
-    for (const patch of [{ close: 'dropped' as const, user_words: 'done', latest: 'Seed trays: 72-cell.' }, { state: 'answered' as const }]) {
-      expect(() => updateThread(filed, id, patch, 'task:owner-1', AT)).toThrow(/reply_pending|not reached/)
-    }
+    expect(() => updateThread(filed, id, { close: 'dropped', close_why: 'Bought.' }, 'task:owner-1', AT)).toThrow(/no answer yet/)
+    expect(() => updateThread(filed, id, { state: 'answered', reply: 'Bought the trays.' }, 'task:owner-1', AT)).not.toThrow()
     expect(() => updateThread(filed, id, { close: 'acked' }, 'human', AT)).not.toThrow()
     const delivered = { ...filed, threads: filed.threads.map((t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, delivery: { state: 'delivered' as const, at: AT } })) })) }
     expect(() => updateThread(delivered, id, { state: 'answered', reply: 'Use the 72-cell trays.' }, 'task:owner-1', AT)).not.toThrow()
-    // Off: today's rules, whatever a message carries.
-    setThreadsPopUp(false)
-    expect(() => updateThread(filed, id, { state: 'answered', reply: 'Use the 72-cell trays.' }, 'task:owner-1', AT)).not.toThrow()
   })
 
   it('a decision gets an ask id when it enters needs, keeps it while reworded, and a new one when it comes back', () => {

@@ -154,12 +154,11 @@ describe('the node\'s own subject: words that are no result, and none at all', (
     } finally { await setTag(true, SWITCHES) }
   }, 150_000)
 
-  it('thread_update answered with no reply is refused with the call that goes through; with its reply it is answered', async () => {
+  it('thread_update answered goes through, with its reply or without', async () => {
     const id = await openBySubject('Cold frame', 'Building the cold frame lid')
     const bare = await asSession('thread_update', { id, state: 'answered' })
-    expect(bare.ok).toBe(false)
-    expect(String(bare.message ?? bare.error)).toMatch(/nothing for him to read[\s\S]*The call that goes through: thread_update \{[^}]*"reply"/)
-    expect((await byId(id))!.state).toBe('working')
+    expect(bare.ok, bare.message).toBe(true)
+    expect((await byId(id))!.state).toBe('answered')
     const given = await asSession('thread_update', { id, state: 'answered', reply: 'The cold frame lid is glazed and hinged.' })
     expect(given.ok, given.message).toBe(true)
     expect(descriptionOf((await byId(id))!)).toBe('The cold frame lid is glazed and hinged.')

@@ -279,7 +279,7 @@ describe('thread_split takes a title for the thread it makes (real use, 2026-11-
       const r = await run('thread_split', { id: 'th-a0a0a0', message: 'tm-100027', title: 'Seed trays' }, routes({ thread, already_split: true }))
       expect(sent(r.calls).at(-1)).toBe('PATCH /tasks/vp-1/threads/th-e0e0e0 {"title":"Seed trays"}')
       expect(r.answer.not_applied).toBeUndefined()
-      expect(String(r.answer.outcome)).toContain('it is its own thread th-e0e0e0 "Seed trays".')
+      expect(String(r.answer.outcome)).toContain('is its own thread th-e0e0e0 "Seed trays".')
       expect(r.answer.next).toBe('No further action is required.')
     }
   })
@@ -306,14 +306,8 @@ describe('a thread refusal says the call that goes through', () => {
     await expect(r).rejects.toThrow(/The call that goes through: thread_update \{"id":"th-a0a0a0","state":"needs","reply":"Pick one.","user_kind":"<one of [^>]+>","user_kind_why":"<one line/)
   })
 
-  it('a split of a thread\'s only message into another: the merge call instead', async () => {
-    const refusal = Object.assign(new Error('A thread keeps at least one message; this one is already its own thread.'), { status: 409, code: 'last_message' })
-    const r = run('thread_split', { id: 'th-a0a0a0', message: 'tm-100000', merge_into: 'th-c0c0c0' }, { 'POST /tasks/vp-1/threads/': () => { throw refusal } })
-    await expect(r).rejects.toThrow('thread_update {"id":"th-a0a0a0","merge_into":"th-c0c0c0"}')
-  })
-
-  it('a close he has not reacted to: the call with his words', async () => {
-    const byTime = Object.assign(new Error('Not closed: the user has not written to you since your last word in it (2026-11-14T06:02:00.000Z).'), { status: 409, code: 'not_reacted' })
+  it('a close over his decision: the call with his words', async () => {
+    const byTime = Object.assign(new Error('Not closed: thread th-a0a0a0 waits on his decision (state needs).'), { status: 409, code: 'not_reacted' })
     const r = run('thread_update', { id: 'th-a0a0a0', close: 'acked' }, { 'PATCH /tasks/vp-1/threads/': () => { throw byTime } })
     await expect(r).rejects.toThrow(/The call that goes through: thread_update \{"id":"th-a0a0a0","close":"acked","user_words":"<his words asking to close it/)
   })
@@ -532,14 +526,14 @@ describe('thread_split states only what the server answered', () => {
 
   it('a corrected refusal is a new error of the same kind; the original keeps its words', async () => {
     class CallError extends Error { constructor(message: string, readonly status: number, readonly code: string, readonly lost: boolean) { super(message) } }
-    const refusal = new CallError('A thread keeps at least one message.', 409, 'last_message', false)
-    const r = run('thread_split', { id: 'th-a0a0a0', message: 'tm-100000', merge_into: 'th-c0c0c0' }, { 'POST /tasks/vp-1/threads/': () => { throw refusal } })
+    const refusal = new CallError('Not closed: the user watches it.', 409, 'watched_by_user', false)
+    const r = run('thread_update', { id: 'th-a0a0a0', title: 'Pea rows', close: 'acked' }, { 'PATCH /tasks/vp-1/threads/': () => { throw refusal } })
     const err = await r.catch((e: unknown) => e) as CallError
     expect(err).not.toBe(refusal)
     expect(err).toBeInstanceOf(CallError)
-    expect(err).toMatchObject({ status: 409, code: 'last_message', lost: false })
-    expect(err.message).toContain('thread_update {"id":"th-a0a0a0","merge_into":"th-c0c0c0"}')
-    expect(refusal.message).toBe('A thread keeps at least one message.')
+    expect(err).toMatchObject({ status: 409, code: 'watched_by_user', lost: false })
+    expect(err.message).toContain('thread_update {"id":"th-a0a0a0","title":"Pea rows"}')
+    expect(refusal.message).toBe('Not closed: the user watches it.')
   })
 
   it('human_inbox_reply keeps the server\'s next when it gives one', () => {

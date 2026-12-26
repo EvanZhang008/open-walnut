@@ -2,11 +2,11 @@
  * A card he acknowledged comes back only with news (2026-11-24, the threads inspection, item 10: the
  * status line was braked after his Acknowledge, but a node's own thread_update could write the same
  * result again and reopen a card Walnut had closed for it, and nothing compared it with what he
- * acknowledged). thread-ack-repeat.ts repeatsAcknowledged, threads-model.ts updateThread and setAnswers.
+ * acknowledged). The same words are the same reply (thread-requests-write.ts), so nothing comes back with them.
  *
  * Every door that writes a node's words on a card he acknowledged is listed here: a line (lineMay),
  * a node's thread_update (still pending, or closed by Walnut's placement), and a chat answer Walnut
- * attaches late. Each either refuses words that repeat it or leaves his card as he left it.
+ * attaches late. Each leaves his card as he left it when its words repeat it.
  */
 import { describe, expect, it } from 'vitest'
 import { ackKnown, ackPlace } from '../../../src/core/org/thread-ack.js'
@@ -42,13 +42,12 @@ const write = (f: ThreadsFile, id: string, reply: string, extra: Record<string, 
 
 describe('a node\'s words on a card he acknowledged', () => {
   for (const [name, make] of [['still pending', acknowledged], ['closed by Walnut for his Acknowledge', placedClosed]] as const) {
-    it(`${name}: the same result again is refused, and his card stays out of his sight`, () => {
+    it(`${name}: the same result again is no news, and his card stays out of his sight`, () => {
       const { file, id } = make()
       expect(shownToHim(file.threads[0], undefined, NOW)).toBe(false)
-      for (const again of [RESULT, `${RESULT} `, 'Orchard fence: two metres high, the posts are ordered, delivery Friday.']) {
-        expect(() => write(file, id, again), again).toThrow(ThreadError)
-      }
-      try { write(file, id, RESULT) } catch (e) { expect((e as ThreadError).code).toBe('he_has_it') }
+      const again = filed(file, write(file, id, RESULT).file, at(30)).threads[0]
+      expect(!!again.closed).toBe(!!file.threads[0].closed)
+      expect(shownToHim(again, undefined, NOW)).toBe(false)
     })
 
     it(`${name}: real news (a new number, a new step) shows him the card again`, () => {
@@ -58,12 +57,6 @@ describe('a node\'s words on a card he acknowledged', () => {
       expect(shownToHim(news.thread, undefined, NOW)).toBe(true)
     })
   }
-
-  it('a new decision for him (needs) and a close are never judged as a repeat', () => {
-    const { file, id } = acknowledged()
-    const answered = { ...file, threads: file.threads.map((t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, answer: { text: RESULT, at: at(5) } })) })) }
-    expect(() => updateThread(answered, id, { close: 'acked', reply: RESULT }, 'task:lead-1', at(30))).not.toThrow()
-  })
 
   it('a line keeps its own brake (lineMay): only a close goes on', () => {
     const { file, id } = acknowledged()

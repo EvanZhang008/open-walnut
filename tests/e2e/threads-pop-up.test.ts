@@ -249,7 +249,7 @@ describe('threads pop up', () => {
     expect(r.status).toBe(200)
     await new Promise((res) => setTimeout(res, 2500))
     expect((await messageOf(hose, r.json.message.id))?.delivery?.state).toBe('pending')
-    await expect(patchThread(hose, t.id, { close: 'dropped', user_words: 'done' }, `task:${hose}`)).rejects.toMatchObject({ code: 'reply_pending' })
+    await expect(patchThread(hose, t.id, { close: 'dropped', close_why: 'Done.' }, `task:${hose}`)).rejects.toMatchObject({ code: 'no_answer' })
     const sid = await startSessionFor(hose, 'Orchard')
     await vi.waitFor(() => {
       expect((queued.get(sid) ?? []).some((m) => m.message?.includes('Patch it for this season.'))).toBe(true)

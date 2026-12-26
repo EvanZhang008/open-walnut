@@ -30,10 +30,8 @@ interface Refusal { op: string; code: string; status: number; message: string; a
 /** One refusal each row reads, with the smallest call that meets it. Invented garden data. */
 const REFUSALS: Record<string, Refusal> = {
   user_kind: { op: 'thread_update', code: 'user_kind', status: 409, message: 'Not handed to the user: name which kind it is with user_kind (one of: spending (it costs money)) and user_kind_why.', args: { id: ID, state: 'needs', reply: 'Canes or netting for the peas?' } },
-  readable: { op: 'thread_update', code: 'nothing_to_read', status: 409, message: `Thread ${ID} would stand answered with nothing for him to read.`, args: { id: ID, state: 'answered' } },
   his_words: { op: 'thread_update', code: 'not_reacted', status: 409, message: `Not closed: thread ${ID} waits on his decision (state needs).`, args: { id: ID, close: 'acked' } },
   same_ask: { op: 'thread_update', code: 'same_ask', status: 409, message: 'Not handed to the user: the task "Pea rows" already asks him this.', args: { id: ID, state: 'needs', reply: 'Canes or netting for the peas?' } },
-  last_message: { op: 'thread_split', code: 'last_message', status: 409, message: 'A thread keeps at least one message; this one is already its own thread.', args: { id: ID, message: 'tm-0c0c0c', merge_into: 'th-0d0d0d' } },
   watched: { op: 'thread_update', code: 'watched_by_user', status: 409, message: `Thread ${ID} is watched by the user: only he unwatches or closes it.`, args: { id: ID, close: 'acked', watch: false } },
 }
 

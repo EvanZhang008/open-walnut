@@ -7,6 +7,7 @@
  * release joined keeps its mark, and the node's own line or split still takes it out. Pure.
  */
 import { mergeThreads, splitMessageInto, splitThreadMessage, ThreadError, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
+import { leftUnsaidRefusal } from './thread-merge-left.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 
 /**
@@ -44,15 +45,19 @@ export function splitOutRun(file: ThreadsFile, threadId: string, run: readonly s
  * A node's split of a message the check already took out (2026-11-24, real use: thread_split refused
  * no_message 4 s after the check moved his message, as the node acted on the filing hint "thread_split
  * it out"): the split it asked for is done. Null when the message is still in `threadId` (or nowhere:
- * the usual refusal). Already alone at the head of an open thread of its own: that thread, unchanged.
- * With `intoId`: it goes there from where it is now (its thread merged in when it holds it alone).
+ * the usual refusal). Already alone at the head of an open thread of its own, `threadId` itself with nothing else on it
+ * included: that thread, unchanged.
+ * With `intoId`: it goes there from where it is now (its thread merged in when it holds it alone, by the merge's own
+ * rule of what it leaves open: thread-merge-left.ts).
  * Anywhere else (a merge put it inside another thread): refused, naming where it is. Pure.
  */
 export function splitWhereItIs(file: ThreadsFile, threadId: string, messageId: string, intoId: string | undefined, by: ThreadWriter, at: string, lang?: LetterLang):
   { file: ThreadsFile; thread: OrgThread; from: OrgThread; closedFrom: boolean; already: true } | null {
   const source = file.threads.find((t) => t.id === threadId);
-  if (!source || source.messages.some((m) => m.id === messageId)) return null;
-  const holder = file.threads.find((t) => t.id !== threadId && !t.closed && !t.movedTo && t.messages.some((m) => m.id === messageId));
+  const here = source?.messages.some((m) => m.id === messageId);
+  const alone = here && source!.messages.length === 1 && !source!.opener && !source!.closed && intoId !== threadId;
+  if (!source || (here && !alone)) return null;
+  const holder = alone ? source : file.threads.find((t) => t.id !== threadId && !t.closed && !t.movedTo && t.messages.some((m) => m.id === messageId));
   if (!holder) return null;
   const head = holder.messages[0].id === messageId;
   if (!intoId) {
@@ -60,8 +65,10 @@ export function splitWhereItIs(file: ThreadsFile, threadId: string, messageId: s
   } else if (holder.id === intoId) {
     return { file, thread: holder, from: source, closedFrom: false, already: true };
   } else if (head && holder.messages.length === 1) {
+    const unsaid = alone && by !== 'human' ? leftUnsaidRefusal(file, threadId, intoId, by, {}) : null;
+    if (unsaid) throw unsaid;
     const r = mergeThreads(file, holder.id, intoId, by, at);
-    return { file: r.file, thread: r.thread, from: source, closedFrom: false, already: true };
+    return { file: r.file, thread: r.thread, from: r.file.threads.find((t) => t.id === threadId) ?? source, closedFrom: false, already: true };
   } else if (head) {
     const r = splitMessageInto(file, holder.id, messageId, intoId, by, at, lang, { keepOpen: true });
     return { file: r.file, thread: r.thread, from: source, closedFrom: false, already: true };

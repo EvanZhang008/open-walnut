@@ -583,9 +583,9 @@ defineOp({
     }
     const giveTitle = (ifNone = '') => title.thread ? 'No further action is required.'
       : `Give it a title with thread_update {"id":"${body.thread.id}","title":"..."}${ifNone}.`
-    // Walnut took it out when it was filed (its subject check), before this call: done, nothing moved twice.
+    // Walnut took it out before this call, or it was alone on its thread: done, nothing moved.
     if (body.already_split && !body.merged_into) {
-      return withOutcome(marked(), `Already done: Walnut split ${String(args.message)} out when it was filed; it is its own thread ${body.thread.id}${named}.${titleWords}`, giveTitle(' if it has none'))
+      return withOutcome(marked(), `Already done: ${String(args.message)} is its own thread ${body.thread.id}${named}.${titleWords}`, giveTitle(' if it has none'))
     }
     const source = splitSourceWords(body.from, body.from_closed === true)
     const ignored = notAppliedWords(given, body)

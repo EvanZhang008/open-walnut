@@ -76,14 +76,6 @@ const DOORS: Record<string, Door> = {
   'the status answer\'s line': (f, id, state, words) => planned(f, { id, title: 'Compost bins', state, ...(words ? { progress: words } : {}) }, true),
   'a reply\'s card line with summary=': (f, id, state, words) => planned(f, { id, title: 'Compost bins', state, ...(words ? { progress: words } : {}) }, false),
   'a reply\'s card line with latest= only': (f, id, state, words) => planned(f, { id, title: 'Compost bins', state, ...(words ? { latest: words } : {}) }, false),
-  // What thread_update sends: its state and its reply (it has no latest line); the op itself on a real server is the e2e test's.
-  'thread_update': (f, id, state, words) => {
-    if (state === 'done') return { file: f, why: 'no such state' }
-    try { return { file: updateThread(f, id, { state: state === 'waiting' ? 'pending' : state, ...(words ? { reply: words } : {}) }, BY, at(5)).file, why: 'written' } } catch (err) {
-      if (!(err instanceof ThreadError)) throw err
-      return { file: f, why: err.code }
-    }
-  },
 }
 const STATUS = 'the status answer\'s line'
 
@@ -163,15 +155,11 @@ describe('(a) no door leaves a thread answered with nothing to read', () => {
     expect(off.messages[0].answer?.text ?? '').toBe('')
   })
 
-  it('an interim answer under his request is nothing to read: a bare answered write on it is refused', () => {
+  it('an interim answer under his request is nothing to read', () => {
     on(true)
     const f0 = hisRequest()
-    const id = f0.threads[0].id
     const f = { ...f0, threads: f0.threads.map((t): OrgThread => ({ ...t, messages: t.messages.map((m) => ({ ...m, answer: { text: 'On it, checking sizes.', at: at(2), interim: true as const } })) })) }
     expect(readableOn(f.threads[0])).toBe(false)
-    let code: string | undefined
-    try { updateThread(f, id, { state: 'answered' }, BY, at(4)) } catch (err) { if (!(err instanceof ThreadError)) throw err; code = err.code }
-    expect(code).toBe('nothing_to_read')
     // A real answer under it is something to read.
     expect(readableOn({ messages: [{ answer: { text: 'Get the 300 l ones.' } }] })).toBe(true)
   })
@@ -211,7 +199,6 @@ const WORD_DOORS: Record<string, Door> = {
   'a reply\'s card line under its words': (f, id, state, words) => planned(f, { id, title: 'Compost bins', state, ...(words ? { progress: words, part: true as const } : {}) }, false),
   'the status answer\'s line': DOORS['the status answer\'s line'],
   'a reply\'s card line with summary=': DOORS['a reply\'s card line with summary='],
-  'thread_update': DOORS['thread_update'],
 }
 
 describe('(a2) an answered line\'s words are what he reads, whatever they say, at every door', () => {
@@ -363,8 +350,7 @@ describe('(b) every writer of state answered is listed', () => {
     expect(shorthandWrites('function f({ state }: Line) { return 1 }; const g = ({ state }) => state')).toHaveLength(0)
   })
 
-  it('the doors call the rule: updateThread before it returns, the line plan before it plans', () => {
-    expect(code('src/core/org/threads-model.ts')).toMatch(/'refuse' in answeredReadable\(cur, next, undefined\)\) throw new ThreadError\('nothing_to_read'[\s\S]{0,80}\n  return \{ file: replace\(file, next, at\), thread: next \};\n\}/)
+  it('the lines call the rule before they plan', () => {
     // A status line's new subject stays answered only with something to read, checked at run time by the store (writeOwnThreads), never by type alone.
     expect(code('src/core/org/threads-store.ts')).toMatch(/export interface OwnThreadOpen \{ title: string; text: string; state: ThreadState; reply\?: string \}/)
     expect(code('src/core/org/threads-store.ts')).toMatch(/const empty = o\.state === 'answered' && answeredEmpty\(r\.thread\);\n        if \(empty\) refused\.push\(\{ id: r\.thread\.id, patch: \{ state: 'answered' \}, code: 'nothing_to_read'/)

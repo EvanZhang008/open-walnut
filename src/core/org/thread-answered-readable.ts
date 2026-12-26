@@ -5,10 +5,10 @@
  * on a thread with no message of his (the only check, answerInReply, looks at his newest message).
  * Three older cards were opened answered by the open door with no summary at all.
  *
- * The one rule every door that leaves a thread answered goes through: a line's plan
+ * The one rule every line that leaves a thread answered goes through: its plan
  * (sessions/status-thread-line.ts readablePlan: the status question's line, a reply's card line, the
- * live card's closing line) and updateThread (threads-model.ts: thread_update and every other write).
- * An open is not held to it (2026-12-21): thread_create opens the thread in the state it gives:
+ * live card's closing line). A session's own write is not held to it, an open (2026-12-21) or a
+ * thread_update (2026-12-26): it stands in the state it gives:
  *  - a card that holds something to read (readableOn: its description, or an answer under a message
  *    of his) is let through;
  *  - else the words of the write that makes it answered become its description (`fill`): only an

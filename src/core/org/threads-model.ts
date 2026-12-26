@@ -100,7 +100,6 @@ import { carriedSummaryOf, leftReplyStands, mergeCarryOf, type CarriedSummary, t
 import { normalizeFullTold } from './card-full-told.js';
 import { normalizeAskRead } from './ask-read-mark.js';
 import { ackHoldsResult, isKnown, lineMay, NO_LINE_REPLY } from './thread-known.js';
-import { repeatsAcknowledged } from './thread-ack-repeat.js';
 import { reactionHomeClear } from './thread-agent-files.js';
 import { asksQuestion, inReplyTurn, isPlainReaction, mergedState, wordsKey, type ReplyTurn } from './thread-question.js';
 import { mergedAway, mergeKeptOf, normalizeMergedRecord, threadsAfterMerge, validMerged } from './thread-merged-record.js';
@@ -125,7 +124,6 @@ import { parentIds } from './thread-layers-view.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
 import { applyDescription, applyLatest, closedLabelOnly, onlyLatestMoved, onlyWordsMoved, writeClosedLabel } from './thread-latest-write.js';
 import { asideStale, carriedNote, descriptionOf, flat, replyKeyOf, splitEarlier, withoutCarriedNote } from './thread-reply-view.js';
-import { answeredReadable, nothingToReadText } from './thread-answered-readable.js';
 import { replyWithEarlier } from './reply-earlier.js';
 import { THREAD_REPLY_MAX, clipTo as clip } from './thread-answer-max.js';
 import { closeWhyOf, finishedCloseRefusal } from './thread-node-close.js';
@@ -221,7 +219,7 @@ export function closedSinceMs(t: OrgThread): number | null {
 
 /**
  * His reply the owner has not read yet: on its way and not `seen` in a thread_get that showed his
- * words whole. What a reader of "he waits on the task" asks (the reply_pending gate, a thread's
+ * words whole. What a reader of "he waits on the task" asks (a thread's
  * close by quiet, its card's "Sent, not read yet"); the delivery itself still asks deliveryOpen, as
  * a seen reply still goes as his message.
  */
@@ -250,7 +248,7 @@ export function movedAway(t: Pick<OrgThread, 'closed' | 'movedTo'>): boolean {
   return !!t.closed && !!t.movedTo;
 }
 
-export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_merged' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_node' | 'reply_pending' | 'returned_ask' | 'other_open_asks' | 'he_has_it' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read';
+export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_merged' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_node' | 'returned_ask' | 'other_open_asks' | 'he_has_it' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read';
 
 export class ThreadError extends Error {
   /** A merge's refusal: its reason (thread-merge-way.ts MERGE_REFUSALS). */
@@ -261,7 +259,7 @@ export class ThreadError extends Error {
   }
 }
 
-/** Words he wrote on a card are his: a node's description never goes over them. */
+/** Words he wrote on a card are his: a node's description over them would lose them for good. */
 const HIS_DESCRIPTION = 'He wrote this thread\'s description himself, so it stays. Send the call without description.';
 
 /** The keys of a patch that only acknowledge: a patch of nothing else carries nothing but its Acknowledge. */
@@ -295,6 +293,7 @@ export function ackSeenFor(t: Pick<OrgThread, 'id' | 'messages'>, patch: Pick<Th
   const seen = named.filter((s) => !held.has(s.id));
   if (named.length && !seen.length) {
     if (more) return null;
+    // Read by a node, words that say work is still owed him would leave his card before he saw them.
     throw new ThreadError('he_has_it', 409, `Thread ${t.id}: the holding words named are his to read on his card; only his own Acknowledge or reply there reads them.`);
   }
   return seen;
@@ -1537,7 +1536,7 @@ export function notReacted(what: string, at: string | { decides: true }, words?:
   return new ThreadError('not_reacted', 409, `Not ${what}: ${why}`);
 }
 
-/** He watches it: a node's write may not end his watch (an unwatch, or a close that takes it out of Watching). */
+/** He watches it: a node's write may not end his watch (an unwatch, or a close: a closed card leaves Watching, watchedNow), or what he chose to follow is gone from his list unsaid. */
 function checkHisWatch(t: OrgThread, by: ThreadWriter, what: string): void {
   if (by !== 'human' && t.watched?.by === 'human') {
     throw new ThreadError('watched_by_user', 409, `Not ${what}: the user watches thread ${t.id} (it is on his Watching list); only he stops watching it.`);
@@ -1651,11 +1650,6 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (opts.line && !lineMay(cur, patch)) {
     throw new ThreadError('he_has_it', 409, `Thread ${id}: he acknowledged its result. A status line only closes it (done); something new for him is your thread_update.`);
   }
-  // Nor a node's own words that say again what he acknowledged (a close carrying them, a reopen on news), on a card closed since too.
-  if (by !== 'human' && !opts.line && !patch.close && isStr(patch.reply) && patch.state !== 'needs') {
-    const again = repeatsAcknowledged(cur, patch.reply);
-    if (again) throw new ThreadError('he_has_it', 409, `Thread ${id}: ${again}`);
-  }
   // A node's write on a card that is closed: news for him opens it, however long ago it was closed; a state alone or words
   // that only tell how the work goes are its latest line, the answer he read kept (thread-closed-by.ts closedUpdate). One he
   // closed keeps its close and the checks below. A close that closes nothing (the thread is closed that way already) with
@@ -1704,11 +1698,6 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   if (patch.watch === false && cur.watched) checkHisWatch(cur, by, 'unwatched');
   if (patch.close && !cur.closed) checkHisWatch(cur, by, 'closed');
-  // His reply from a card above has not reached the task yet: it is not done with it (thread-reply.ts).
-  const unread = threadsPopUpNow() && by !== 'human' && !cur.closed && (patch.close || patch.state === 'answered') ? cur.messages.find(replyUnread) : undefined;
-  if (unread) {
-    throw new ThreadError('reply_pending', 409, `Thread ${id} holds his reply that has not reached you yet: ${unread.delivery?.whole ? 'it is longer than a thread keeps, so read it as it comes to you, as his message, then write this' : `read it whole first with thread_get {"id":"${id}","message":"${unread.id}"} (it also comes to you as his message)`}.`);
-  }
   if (onlyWatch(patch)) return watchOnly(file, cur, patch, by, at);
   // An Outdated flag alone (organize/outdated.ts): only the flag is written, so the card neither moves nor reads newer.
   if (onlyOutdated(patch)) return outdatedOnly(file, cur, patch, by, at);
@@ -1905,15 +1894,6 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // The Outdated flag given with other changes is set after them; one already there ends with a close or the node's new words.
   if (patch.outdated !== undefined) setOutdated(next, patch.outdated, by, at);
   if (next.outdated && !outdatedHolds(next)) delete next.outdated;
-  // Never answered with nothing to read (thread-answered-readable.ts): a write that would leave it so
-  // is refused and the thread keeps its state. A wrong answer taken off with no state of its own sets
-  // working (above), so it is never refused; only a write that names answered over nothing is.
-  // A line's write (`opts.line`, threads-store.ts writeOwnThreads) was judged where its plan is made
-  // (status-thread-line.ts readablePlan), which knows the line's words and its turn: a line whose
-  // turn's reply the answers job files under his message after this write is let through there, and
-  // judged again here it would be refused in between (2026-12-12, main red: a reply's card lines,
-  // then the answers).
-  if (by !== 'human' && !opts.line && 'refuse' in answeredReadable(cur, next, undefined)) throw new ThreadError('nothing_to_read', 409, nothingToReadText(id));
   return { file: replace(file, next, at), thread: next };
 }
 

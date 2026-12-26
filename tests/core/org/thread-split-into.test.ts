@@ -19,7 +19,6 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
 import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { ThreadError } from '../../../src/core/org/threads-model.js'
 
 const NODE = 'node-split-into'
 const SUB = 'test-thread-split-into'
@@ -81,9 +80,8 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('spl
     expect(open.closedFrom).toBe(false)
     expect((await store.readThreads(NODE)).threads.find((t) => t.id === kept.a)!.closed).toBeUndefined()
     const seen = events()
-    const plain = await store.splitThread(NODE, open.thread.id, open.thread.messages[0].id, 'human').catch((err: unknown) => err)
-    // The new thread holds one message: nothing to split, refused, nothing told.
-    expect(plain).toBeInstanceOf(ThreadError)
+    // The new thread holds one message: it is its own thread already, and nothing is told.
+    expect(await store.splitThread(NODE, open.thread.id, open.thread.messages[0].id, 'human')).toMatchObject({ already: true, thread: { id: open.thread.id } })
     expect(seen).toEqual([])
   })
 

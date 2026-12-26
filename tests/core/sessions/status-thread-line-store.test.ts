@@ -174,7 +174,7 @@ describe('what a store refusal is told', () => {
     expect(text).toContain(`thread_update {"id":"${SETTLED}","reopen":true}`)
     expect(text).not.toMatch(/line again/)
     // Any other refusal of the store: its own words, then the fix.
-    const other = await refusalText(refusal.unwritten(SETTLED, 'store_refused', { code: 'reply_pending', text: 'His reply has not reached you yet.' }))
+    const other = await refusalText(refusal.unwritten(SETTLED, 'store_refused', { code: 'watched_by_user', text: 'His reply has not reached you yet.' }))
     expect(other).toContain('(His reply has not reached you yet)')
     expect(other).toContain('give its line again with that fixed')
   })

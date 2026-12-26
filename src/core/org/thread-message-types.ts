@@ -226,8 +226,8 @@ export interface ThreadDelivery {
   /** Delivered because the task read it in its own Threads before its queue row went: written by builds before 2026-12-01 only (a read no longer takes his row, thread-reply.ts repliesSeenByOwner). */
   read?: 'threads';
   /**
-   * When the task read the thread whole (thread_get) while this reply was still on its way: its
-   * thread_update is no longer refused with reply_pending. The reply stays open and still goes as
+   * When the task read the thread whole (thread_get) while this reply was still on its way: a
+   * reply it writes may answer it (thread-requests-edit.ts unreadByNode). It stays open and still goes as
    * his own message (thread-reply.ts repliesSeenByOwner). Additive: older builds ignore it.
    */
   seen?: string;

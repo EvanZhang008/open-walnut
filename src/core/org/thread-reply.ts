@@ -398,10 +398,9 @@ async function takeBackSpent(owner: string, settled: ReadonlyArray<{ message: Th
 
 /**
  * The task that owns this thread read his replies `messageIds` whole (its thread_get answer held
- * their words, ops/org-threads.ts): those still on their way are marked `seen`, so its
- * thread_update is no longer refused with reply_pending (2026-11-20: a reply held behind a stuck
- * queue row stayed "on its way" after the task had read it, and every thread_update was refused
- * while its stop hook asked for that very update), and no reader counts them unread (replyUnread).
+ * their words, ops/org-threads.ts): those still on their way are marked `seen`, so a
+ * reply it writes may answer them (thread-requests-edit.ts unreadByNode), and no reader counts them
+ * unread (replyUnread).
  *
  * A read never takes his words out of the queue: the row still goes as his own message (a task's after the
  * running turn), and stays his message's unread mark (reply-queued.ts queuedLines) until it does.
@@ -493,8 +492,9 @@ function noteOwnerChanged(owner: string): void {
 /**
  * Rows written to a CLI that still holds them in its queue (written into a running turn): his words
  * reach the model only when the CLI takes the line (SESSION_USER_LINE) or the row leaves the queue
- * answered. Until then the reply stays unread, so the reply_pending gate still stops the owner from
- * closing or answering that thread in the very turn his "wait, not done" was written into.
+ * answered. Until then the reply stays unread, so nothing the owner writes in
+ * the very turn his "wait, not done" was written into answers it (thread-requests-edit.ts unreadByNode),
+ * and its close of that thread is refused (thread-owed.ts).
  * 2026-12-03 review of the at-once card reply: the write alone marked it delivered.
  */
 const writtenRows = new Set<string>();

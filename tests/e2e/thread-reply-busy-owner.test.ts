@@ -152,16 +152,15 @@ describe('his reply to a busy owner', () => {
     expect((await api('GET', `/tasks/${trays.taskId}/threads?open=1`, undefined, trays.sid)).status).toBe(200)
     expect((await api('GET', `/tasks/${trays.taskId}/threads/${other.id}`, undefined, trays.sid)).status).toBe(200)
 
-    // Written, not yet taken (the CLI queued it behind its turn): unread, so the owner cannot mark that
-    // thread answered in this turn before the model has his words (2026-12-03 review: the write alone
-    // marked it delivered and let the reply_pending gate pass).
+    // Written, not yet taken (the CLI queued it behind its turn): unread, so what the owner writes on
+    // that thread in this turn answers nothing of his (2026-12-03 review: the write alone marked it delivered).
     expect(await busy(trays.sid)).toBe(true)
     const midTurn = await deliveryOf(trays.taskId, message)
     expect(midTurn?.state).toBe('claimed')
     expect(midTurn?.seen).toBeFalsy()
     const early = await api<{ error?: string; code?: string }>('PATCH', `/tasks/${trays.taskId}/threads/${card.id}`, { state: 'answered', summary: 'Re-cut it' }, trays.sid)
-    expect(early.status).toBe(409)
-    expect(JSON.stringify(early.json)).toContain('reply_pending')
+    expect(early.status, JSON.stringify(early.json)).toBe(200)
+    expect((await readThreads(trays.taskId)).threads.find((t) => t.id === card.id)!.messages.find((m) => m.id === message)?.answer).toBeUndefined()
 
     // Once, as a line of its own, and the reply is delivered once the CLI took it.
     const lines = linesTo(trays.sid).filter((l) => l.includes(words))

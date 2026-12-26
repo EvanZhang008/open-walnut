@@ -75,8 +75,8 @@ const QUIET: Record<string, (id: string) => Promise<unknown>> = {
   'a wip word': (id) => node(id, { state: 'working', reply: 'Halfway through the back bed.' }),
   'a snoozed word': (id) => node(id, { state: 'pending', reply: 'The back bed waits for the rain to stop.' }),
   'a latest line': (id) => node(id, { latest: 'Digging the back bed' }),
-  // The store refuses it: he read that result.
-  'the same reply again': (id) => expect(node(id, { reply: FIRST })).rejects.toThrow('nothing new for him'),
+  // The words he read already: the same reply, no news.
+  'the same reply again': (id) => node(id, { reply: FIRST }),
   'a wip word filed under his message': (id) => answer(id, 'Halfway through the back bed.', 10, 'update', true),
   'his own Mark unread': async (id) => store.patchThread(N, id, { unack: { boxes: [kept(await card(id))[0]!.id!] } } as never, 'human'),
 }

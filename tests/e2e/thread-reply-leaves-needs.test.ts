@@ -47,6 +47,7 @@ import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.js'
 import { openNodeThread, readThreads, updateReplyDeliveries } from '../../src/core/org/threads-store.js'
+import { owedQuestions } from '../../src/core/org/thread-owed.js'
 import { sweepThreadReplies } from '../../src/core/org/thread-reply.js'
 import { deleteMessage, enqueueMessage, findQueuedMessage, getQueue, markProcessing, removeProcessed, unparkMessage } from '../../src/core/session-message-queue.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
@@ -318,23 +319,21 @@ describe('a reply on its way is sent once, across a restart too', () => {
     expect((await getQueue(trays.sid)).some((m) => m.message.includes('At dawn'))).toBe(false)
   })
 
-  // 2026-11-20: the owner read his reply in its own Threads while its queue row was held, and
-  // every thread_update it made was refused with reply_pending while its stop hook asked for it.
+  // 2026-11-20: the owner read his reply in its own Threads while its queue row was held.
   // 2026-11-30: a read that took his row back left "re-cut the video ending" unread for 9.5 hours,
-  // so a read now only lets the update through: his row still goes as his own message.
+  // so a read now only lets an update answer it: his row still goes as his own message.
   it('the owner reading the thread whole may answer it; his row still goes, and a list read changes nothing', async () => {
     const qm = `qm-reply-${randomUUID()}`
     const { thread, message } = await claimed('Stack the trays in the barn or the shed?', 'In the barn', qm, 'Stack them in the barn', 'Stack them in the shed')
     const update = () => api('PATCH', `/tasks/${trays.taskId}/threads/${thread}`, { state: 'answered', reply: 'Stacked in the barn.' }, trays.sid)
-    const refused = await update()
-    expect(refused.status).toBe(409)
-    expect(JSON.stringify(refused.json)).toContain('reply_pending')
-    expect(JSON.stringify(refused.json)).toContain(`thread_get {\\"id\\":\\"${thread}\\",\\"message\\":\\"${message}\\"}`)
+    const early = await update()
+    expect(early.status, JSON.stringify(early.json)).toBe(200)
+    // Not read yet: those words answer nothing of his.
+    expect(owedQuestions((await readThreads(trays.taskId)).threads.find((t) => t.id === thread)!).map((q) => q.id)).toEqual([message])
     // The owner's thread_list shows a line of each thread: nothing changes.
     expect((await api('GET', `/tasks/${trays.taskId}/threads?open=1`, undefined, trays.sid)).status).toBe(200)
     expect(await deliveryOf(message)).toMatchObject({ state: 'claimed', queued: qm })
     expect((await deliveryOf(message))?.seen).toBeUndefined()
-    expect((await update()).status).toBe(409)
     // Its thread_get: the route's answer holds every message uncut, so his reply is seen and the
     // update goes; the row still waits to go, and says it was read, so the task does not act on it
     // twice (2026-12-01 review).
@@ -389,7 +388,10 @@ describe('a reply on its way is sent once, across a restart too', () => {
     expect(await deliveryOf(message)).toMatchObject({ state: 'claimed', queued: qm })
     expect((await deliveryOf(message))?.seen).toBeUndefined()
     expect((await getQueue(trays.sid)).filter((m) => m.id === qm)).toHaveLength(1)
-    expect((await api('PATCH', `/tasks/${trays.taskId}/threads/${thread}`, { state: 'answered', reply: 'Re-cut.' }, trays.sid)).status).toBe(409)
+    expect((await api('PATCH', `/tasks/${trays.taskId}/threads/${thread}`, { state: 'answered', reply: 'Re-cut.' }, trays.sid)).status).toBe(200)
+    // The write went through and answered nothing of his: his reply is still on its way, and the task cannot close over it.
+    expect(await deliveryOf(message)).toMatchObject({ state: 'claimed', queued: qm })
+    expect((await api('PATCH', `/tasks/${trays.taskId}/threads/${thread}`, { close: 'acked' }, trays.sid)).status).toBe(409)
     await deleteMessage(trays.sid, qm)
   })
 

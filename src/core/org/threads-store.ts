@@ -787,7 +787,7 @@ export interface ThreadDoor {
 /**
  * The reads of a card its author hands him, or rewords while it waits (card-whole.ts readCardAtDoor): a
  * step that sends words in his name without them is refused, 409 `not_on_card`; what the card leaves
- * unsaid is told on the write's answer (tellCardRead). Answers the signature of the card read, for the write under the lock to compare, with
+ * unsaid is told on the write's answer (tellCardRead). Refused, for his yes to words he never saw is no yes. Answers the signature of the card read, for the write under the lock to compare, with
  * what the read came to (its mark, or owed a read: card-owed.ts); none when nothing was read (not the
  * author, or the experiment off). `made`: the thread is being opened by this call.
  */
@@ -802,7 +802,7 @@ async function readHandedCard(taskId: string, t: OrgThread, door: ThreadDoor, ma
   return { sig: wholeSig(face), read };
 }
 
-/** An ask handed him on cited words that are not his in the record: 409 `user_kind` (cited-words.ts). */
+/** An ask handed him on cited words that are not his in the record: 409 `user_kind` (cited-words.ts), or he would read as his own what he never said. */
 async function refuseCitedWords(taskId: string, input: { user_kind?: unknown; user_kind_words?: unknown }): Promise<void> {
   const { citedWordsNotHis } = await import('./cited-words.js');
   const refusal = await citedWordsNotHis(taskId, taskId, { kind: input.user_kind, words: input.user_kind_words });
@@ -1572,7 +1572,7 @@ export async function splitThread(taskId: string, threadId: string, messageId: s
     const thread = file.threads.find((t) => t.id === r.thread.id) ?? r.thread;
     return { file, out: { thread, from: r.from, closedFrom: r.closedFrom, ...(into ? { mergedInto: into } : {}) } };
   }, { move: {}, identityTold: true });
-  emit(into ? { taskId, kind: 'merged', threadId: into } : { taskId, kind: 'split', threadId: res.thread.id });
+  if (into || !('already' in res)) emit(into ? { taskId, kind: 'merged', threadId: into } : { taskId, kind: 'split', threadId: res.thread.id });
   return res;
 }
 

@@ -70,24 +70,12 @@ function watchedSaid(r: RefusedCall): string {
  */
 export const CORRECTIONS: readonly Correction[] = [
   { name: 'user_kind', when: (r) => r.code === 'user_kind' && /with user_kind \(one of/.test(r.msg), offers: [{ add: KIND_FIX }] },
-  // An answered card with nothing for him to read (core/org/thread-answered-readable.ts): its words go with it.
-  {
-    name: 'readable',
-    when: (r) => r.code === 'nothing_to_read',
-    offers: [{ add: { reply: '<what he reads on the card: the result, readable on its own>' } }],
-  },
   { name: 'his_words', when: (r) => r.code === 'not_reacted' && !!r.given.close, offers: [{ add: { user_words: HIS_CLOSE_WORDS } }] },
   {
     name: 'same_ask',
     when: (r) => r.code === 'same_ask',
     offers: [{ add: { same_ask_reason: '<one line: why this is a different decision>' }, then: ', or leave the ask to that task and keep this thread working' }],
     instead: 'Leave the ask to that task and keep this thread working.',
-  },
-  // A split of a thread's only message into another thread: the merge moves the whole thread.
-  {
-    name: 'last_message',
-    when: (r) => r.code === 'last_message' && typeof r.given.merge_into === 'string',
-    offers: [{ op: 'thread_update', keep: ['id', 'merge_into'], then: ' (its only message moves with the whole thread; add left_open when you wrote on it)' }],
   },
   { name: 'watched', when: (r) => r.code === 'watched_by_user', offers: [{ drop: ['watch', 'watch_at', 'close'] }], said: watchedSaid },
 ]

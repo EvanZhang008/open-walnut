@@ -13,7 +13,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-jo
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { emptyThreads, fileMessage, mergeThreads, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, mergeThreads, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { splitOutRun, splitWhereItIs } from '../../../src/core/org/thread-join-check.js'
 
 const NODE = 'orchard-join-node'
@@ -58,6 +58,21 @@ describe('a node splits a message the check already took out (real use, 2026-11-
     expect(!left || !!left.closed || !!left.movedTo).toBe(true)
     // Into the thread that holds it already: nothing to do.
     expect(splitWhereItIs(moved.file, thread, joined, moved.id, 'agent', at(60))!.file).toBe(moved.file)
+  })
+
+  it('the only message of a thread: alone it is its own thread already, and into another thread the whole thread goes', () => {
+    let f = fileMessage(emptyThreads('lead-1'), { text: 'Water the seedlings', via: 'chat', at: at(0) }).file
+    const [one] = f.threads
+    f = fileMessage(f, { text: 'Paint the fence', via: 'chat', at: at(1), newThread: true } as never).file
+    const other = f.threads.find((t) => t.id !== one.id)!
+    const same = splitWhereItIs(f, one.id, one.messages[0].id, undefined, 'agent', at(60))!
+    expect([same.file, same.thread.id, same.already]).toEqual([f, one.id, true])
+    const into = splitWhereItIs(f, one.id, one.messages[0].id, other.id, 'agent', at(60))!
+    expect(into.thread.messages.map((m) => m.text)).toEqual(['Water the seedlings', 'Paint the fence'])
+    expect(into.from.mergedInto?.id).toBe(other.id)
+    // One the agent wrote on says what it leaves open, as every merge of it does.
+    const wrote = updateThread(f, one.id, { state: 'answered', reply: 'Watered.' }, 'agent', at(2)).file
+    expect(() => splitWhereItIs(wrote, one.id, one.messages[0].id, other.id, 'agent', at(60))).toThrow(/left_open/)
   })
 
   it('a message still in the thread takes the usual split; one merged inside another thread is refused, naming where it is', () => {
