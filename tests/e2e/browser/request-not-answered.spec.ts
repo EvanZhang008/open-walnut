@@ -170,7 +170,6 @@ for (const s of SIZES) test(`what he sends with Reply beside messages still to r
   const tall = (await box().boundingBox())!.height
   await shot(page, card(), `0-sent-${s.w}`)
   await numberOf(request, lead.task, id, HIS)
-await page.waitForTimeout(6000); console.log('MARKS', JSON.stringify(await box().locator('[data-message]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-message'), e.closest('[data-in-room]')?.className, e.textContent]))), JSON.stringify((await stored(request, lead.task, id)).messages.map((m) => [m.id, m.text])))
   await whole('filed')
   expect(Math.abs((await box().boundingBox())!.height - tall), 'as tall as at his press').toBeLessThan(1)
   await shot(page, card(), `0-sent-filed-${s.w}`)
