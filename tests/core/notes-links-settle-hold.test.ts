@@ -4,18 +4,32 @@
  * notes table, and the pass took every link of the vault in one synchronous transaction, so a vault of
  * a few thousand linked notes answered nobody for seconds at the end of its first build (2026-12-26).
  * It goes in short steps now, and gives the index's file lock back every few of them, so a note saved
- * meanwhile gets its turn too, and it ends with the edges the one long pass gave.
+ * meanwhile gets its turn too, and it ends with the edges the one long pass gave. A lock it waits for in
+ * vain is asked for again: one busy holder does not fail a build at its last part.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-notes-links-settle'))
+/** How many asks for a lock time out before one is given (each stands for a wait of 10 s). */
+const lock = vi.hoisted(() => ({ refuse: 0, refused: 0 }))
+vi.mock('../../src/utils/file-lock.js', async (orig) => {
+  const real = await orig<typeof import('../../src/utils/file-lock.js')>()
+  return {
+    ...real,
+    withFileLock: (async (...args: Parameters<typeof real.withFileLock>) => {
+      if (lock.refuse > 0) { lock.refuse -= 1; lock.refused += 1; throw new real.FileLockTimeoutError(args[0], 10_000) }
+      return real.withFileLock(...args)
+    }) as typeof real.withFileLock,
+  }
+})
 
-import { WALNUT_HOME } from '../../src/constants.js'
+import path from 'node:path'
+import { NOTES_DIR, WALNUT_HOME } from '../../src/constants.js'
 import * as ni from '../../src/core/notes-index.js'
-import { settleAllLinks } from '../../src/core/notes-indexer.js'
-import { withFileLock } from '../../src/utils/file-lock.js'
+import { reconcileNoteNow, settleAllLinks } from '../../src/core/notes-indexer.js'
+import { FileLockTimeoutError, withFileLock } from '../../src/utils/file-lock.js'
 import { longestLoopHold } from '../helpers/loop-sqlite-verdict.js'
 
 const NOTES = 1_500
@@ -26,6 +40,7 @@ const LINKS = 3
  */
 const CPU_HOLD_MS = 60
 
+const unresolveAll = () => ni.getNotesIndexDb()!.exec(`UPDATE links SET dst_id=NULL, status='unresolved', candidates=NULL`)
 const edges = () => ni.getNotesIndexDb()!.prepare('SELECT src_id, dst_name, dst_id, status, candidates FROM links ORDER BY src_id, dst_name').all()
 
 beforeAll(async () => {
@@ -83,8 +98,49 @@ describe('the links of a finished build', () => {
     expect(edges()).toEqual(rows)
   }, 240_000)
 
+  it('are right for a note saved, and one deleted, between two turns of the pass', async () => {
+    unresolveAll()
+    const relOf = (i: number) => `Areas/f${i % 40}/note-${i}.md`
+    const saved = 1200
+    const gone = 1300
+    await fs.mkdir(path.dirname(path.join(NOTES_DIR, relOf(saved))), { recursive: true })
+    await fs.writeFile(path.join(NOTES_DIR, relOf(saved)), `---\nid: n${saved}\n---\n# Note ${saved}\nSee [[Note 3]], [[Twin]] and [[Nowhere at all]].\n`)
+    let turns = 0
+    await ni.reresolveAllEdges(async (steps) => {
+      turns += 1
+      if (turns === 2) {
+        await reconcileNoteNow(relOf(saved))
+        ni.deleteNoteByPath(relOf(gone))
+      }
+      await steps()
+    })
+    expect(turns).toBeGreaterThanOrEqual(2)
+    const rows = edges() as Array<{ src_id: string; dst_name: string; dst_id: string | null; status: string }>
+    const of = (src: string) => rows.filter((r) => r.src_id === src).map((r) => [r.dst_name, r.status, r.dst_id])
+    expect(of(`n${saved}`)).toEqual([['Note 3', 'resolved', 'n3'], ['Nowhere at all', 'unresolved', null], ['Twin', 'ambiguous', null]])
+    expect(of(`n${gone}`), 'links written back for a note that is gone').toEqual([])
+    const toGone = rows.filter((r) => r.dst_name === `Note ${gone}`)
+    expect(toGone.length).toBeGreaterThan(0)
+    expect(rows.filter((r) => r.dst_id === `n${gone}`), 'links that still point at it').toEqual([])
+    // The pass over the table as it stands now has nothing left to change.
+    await ni.reresolveAllEdges()
+    expect(edges()).toEqual(rows)
+  }, 120_000)
+
+  it('ask again for a lock that timed out, and give up after some tries', async () => {
+    unresolveAll()
+    Object.assign(lock, { refuse: 3, refused: 0 })
+    await settleAllLinks()
+    expect(lock.refused).toBe(3)
+    expect((edges() as Array<{ status: string }>).filter((e) => e.status === 'resolved').length).toBeGreaterThan(NOTES)
+    Object.assign(lock, { refuse: 1_000, refused: 0 })
+    await expect(settleAllLinks()).rejects.toBeInstanceOf(FileLockTimeoutError)
+    expect(lock.refused).toBe(6)
+    lock.refuse = 0
+  }, 120_000)
+
   it('stop part way when the server stops', async () => {
-    ni.getNotesIndexDb()!.exec(`UPDATE links SET dst_id=NULL, status='unresolved', candidates=NULL`)
+    unresolveAll()
     let turns = 0
     await ni.reresolveAllEdges(async (steps) => { turns += 1; await steps() }, () => turns === 2)
     expect(turns).toBe(2)

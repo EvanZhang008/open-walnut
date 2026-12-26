@@ -24,7 +24,7 @@ import path from 'node:path'
 import { noteAbs, noteRelOf, notesRoot } from './notes/note-paths.js'
 import { bootPolicy } from './boot-policy.js'
 import { searchFirstPassPending } from './search/first-pass.js'
-import { withFileLock } from '../utils/file-lock.js'
+import { FileLockTimeoutError, withFileLock } from '../utils/file-lock.js'
 import { notesIndexBuildingError, notesIndexFailedError } from './notes-index-errors.js'
 import { ServerStoppingError } from './server-stopping.js'
 import { withUserFileLock } from '../utils/user-file-lock.js'
@@ -661,10 +661,26 @@ async function writeRebuildBatch(batch: RebuildNote[]): Promise<void> {
  * Every link edge resolved again against the complete notes table, in steps that let the event loop go
  * (notes-index.ts reresolveAllEdges). The index's file lock is taken for a few steps at a time: a save's
  * reconcile waits for those, never for the whole pass (the lock gives up after 10 s).
+ *
+ * The pass takes the lock many times, and it is the last part of a build: a turn that waited in vain
+ * asks again, so that one busy holder does not throw the whole build away.
  */
 export async function settleAllLinks(): Promise<void> {
-  await reresolveAllEdges((steps) => withFileLock(NOTES_INDEX_PATH, steps), () => stopped)
+  await reresolveAllEdges(async (steps) => {
+    for (let tries = 1; ; tries++) {
+      try {
+        return await withFileLock(NOTES_INDEX_PATH, steps)
+      } catch (err) {
+        if (!(err instanceof FileLockTimeoutError) || tries >= LINK_LOCK_TRIES) throw err
+        if (stopped) return
+        log.memory.warn('notes-index: the links wait for the index lock', { tries, error: err.message })
+      }
+    }
+  }, () => stopped)
 }
+
+/** How often one turn of settleAllLinks asks for the lock, 10 s each time, before the build fails. */
+const LINK_LOCK_TRIES = 6
 
 async function performRebuild(options: RebuildIndexOptions): Promise<void> {
   // With no index every write below does nothing, and the build would end as if it had written the
