@@ -259,9 +259,9 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
     const lower = q.toLowerCase();
     const exactTitleExists = notes.some((n) => (n.title || n.name).toLowerCase() === lower);
     // Capture row only once the search has settled OR below existing results —
-    // never as a lone "Create note" flash while the first fetch is in flight, nor while the notes are
-    // still being indexed (the note may be there).
-    const showCreate = !exactTitleExists && noAnswer !== 'indexing' && (!searching || results.length > 0);
+    // never as a lone "Create note" flash while the first fetch is in flight, nor when the search has
+    // no answer (the notes are being indexed, could not be, or nothing came back): the note may be there.
+    const showCreate = !exactTitleExists && !noAnswer && (!searching || results.length > 0);
     const captureRows: PaletteRow[] = showCreate
       ? [{ kind: 'create' as const, title: q }]
       : [];
@@ -324,10 +324,10 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
       e.preventDefault();
       // ↵ with a query and no rows → create a note titled by the query — but only
       // once the search has SETTLED. Mid-fetch with nothing visible, Enter is a
-      // no-op (results may be about to land; don't create a note by surprise), and so it is while
-      // the notes are being indexed: the note may be there.
+      // no-op (results may be about to land; don't create a note by surprise), and so it is when the
+      // search has no answer: the note may be there.
       if (rows.length === 0) {
-        if (!searching && noAnswer !== 'indexing' && query.trim()) runRow({ kind: 'create', title: query.trim() });
+        if (!searching && !noAnswer && query.trim()) runRow({ kind: 'create', title: query.trim() });
         return;
       }
       runRow(rows[selectedIdx]);

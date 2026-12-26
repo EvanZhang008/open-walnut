@@ -81,10 +81,10 @@ async function type(value: string): Promise<void> {
   await act(async () => { (input as HTMLInputElement).value = value; props.onChange({ target: input, currentTarget: input, nativeEvent: {} }) })
 }
 /** Enter in the one search field drawn. */
-async function enter(): Promise<void> {
+async function enter(keys: { metaKey?: boolean } = {}): Promise<void> {
   const input = host.querySelector('input')!
   const props = (input as unknown as Record<string, any>)[Object.keys(input).find((k) => k.startsWith('__reactProps$'))!]
-  await act(async () => { props.onKeyDown({ key: 'Enter', preventDefault: nothing, stopPropagation: nothing, nativeEvent: {}, target: input, currentTarget: input }) })
+  await act(async () => { props.onKeyDown({ key: 'Enter', ...keys, preventDefault: nothing, stopPropagation: nothing, nativeEvent: {}, target: input, currentTarget: input }) })
 }
 const draw = async (component: unknown, props: Record<string, unknown>) => {
   const { MemoryRouter } = await import('../../web/node_modules/react-router-dom/dist/index.js')
@@ -210,7 +210,7 @@ for (const [name, place] of Object.entries(PLACES)) {
   })
 }
 
-describe('Enter while the notes are being indexed', () => {
+describe('Enter while a search of the notes has no answer', () => {
   it('makes no note from the command palette, and opens the hit once it is there', async () => {
     const { CommandPalette } = await import('../../web/src/components/notes/CommandPalette')
     const onCreate = vi.fn()
@@ -229,6 +229,27 @@ describe('Enter while the notes are being indexed', () => {
     await enter()
     expect(onCreate).not.toHaveBeenCalled()
     expect(onNavigate.mock.calls.map((c) => c[0])).toEqual([NOTE.path])
+  })
+
+  it('makes no note from the command palette when the search failed; a blank note is still made when asked for', async () => {
+    for (const index of ['failed', 'no answer'] as const) {
+      server.index = index satisfies Index
+      root ??= createRoot(host)
+      const { CommandPalette } = await import('../../web/src/components/notes/CommandPalette')
+      const onCreate = vi.fn()
+      await draw(CommandPalette, { onNavigate: nothing, onCreate })
+      await act(async () => { dom.window.dispatchEvent(Object.assign(new dom.window.Event('keydown'), { ctrlKey: true, key: 'k' })) })
+      await type('roses')
+      await pass(1_000)
+      expect(words(), index).not.toContain('Create note')
+      await enter()
+      expect(onCreate, `Enter, ${index}`).not.toHaveBeenCalled()
+      expect(words(), index).toContain(PLACES['the command palette']!.said[index])
+      await enter({ metaKey: true })
+      expect(onCreate.mock.calls, `the blank note, ${index}`).toEqual([['']])
+      await close()
+      vi.resetModules()
+    }
   })
 
   it('makes no note from the notes page search', async () => {
