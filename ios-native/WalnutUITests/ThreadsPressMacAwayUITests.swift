@@ -63,7 +63,7 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         ack.tap()
         XCTAssertTrue(pollUntil(timeout: 20) { self.moment(D.long)?.waiting == 1 }, "the press did not grey the reply")
         shot("2-pressed-with-the-mac-away")
-        try staysPressed(D.long, waiting: 1, turnedAway: 2)
+        try staysPressed(D.long, waiting: 1, turnedAway: 6, for: 80)
         XCTAssertEqual(data.presses(D.long), 0, "the Mac was away, and holds a press")
         shot("3-still-greyed-while-the-mac-is-away")
 
@@ -106,7 +106,7 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         data.macIsAway(true)
         all.tap()
         XCTAssertTrue(pollUntil(timeout: 20) { !all.exists && self.moment(D.boat)?.waiting == 0 }, "the press did not grey the card")
-        try staysPressed(D.boat, waiting: 0, turnedAway: 2)
+        try staysPressed(D.boat, waiting: 0, turnedAway: 6, for: 80)
         XCTAssertFalse(all.exists, "the card's Acknowledge came back while the Mac was away")
         shot("whole-1-still-greyed-while-the-mac-is-away")
         data.macIsAway(false)
@@ -121,14 +121,15 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
 
     // MARK: - Steps
 
-    /// Until the phone was turned away `turnedAway` times, with the list read again all the while: the press
-    /// shows at every look (four or more: one look takes seconds on a CI runner), and no failure is said.
-    private func staysPressed(_ id: String, waiting: Int, turnedAway: Int) throws {
+    /// Until the phone was turned away `turnedAway` times and `seconds` went by, with the list read again all the
+    /// while: the press shows at every look (four or more: one look takes seconds on a CI runner), and no failure
+    /// is said. Longer than a minute: a press was once given up after 62 s of the Mac away, and sprang back.
+    private func staysPressed(_ id: String, waiting: Int, turnedAway: Int, for seconds: TimeInterval) throws {
         let start = Date()
         var looks = 0
-        while data.turnedAway < turnedAway || looks < 4 || Date().timeIntervalSince(start) < 6 {
-            guard Date().timeIntervalSince(start) < 60 else {
-                return XCTFail("turned away \(data.turnedAway) times only in 60 s, \(looks) looks: the press is not sent again")
+        while data.turnedAway < turnedAway || looks < 4 || Date().timeIntervalSince(start) < seconds {
+            guard Date().timeIntervalSince(start) < seconds + 90 else {
+                return XCTFail("turned away \(data.turnedAway) times only in \(seconds + 90) s, \(looks) looks: the press is not sent again")
             }
             changed()
             let now = try XCTUnwrap(moment(id), "the card is gone \(Date().timeIntervalSince(start)) s after his press")
