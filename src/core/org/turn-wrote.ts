@@ -60,6 +60,7 @@ export const TURN_WRITE_DOORS: Readonly<Record<string, string>> = {
   'PUT /tasks/:id/threads/:thread/follow-ups/:messageId': 'quiet: his follow-up from a card, never a session\'s',
   'POST /tasks/:id/threads/:thread/move': 'quiet: thread_move hands the thread on, its summary and state unchanged',
   'POST /tasks/:id/threads/:thread/undo': 'quiet: an Undo of a merge, a split or a move puts the threads back as they were, no summary or state of a turn',
+  'POST /tasks/:id/threads/:thread/shown': 'quiet: marks his own replies as shown to the session, no words of the node\'s and nothing he sees',
   'POST /org/threads-compact/run': 'quiet: thread_compact sets how his unread replies show (a Compact record or its Undo memory), no summary or state',
   'POST /org/threads-compact/undo': 'quiet: his Undo of a combined reply, no summary or state',
   'POST /tasks/:id/thread-parents': 'quiet: thread_parent groups threads, no summary or state',
