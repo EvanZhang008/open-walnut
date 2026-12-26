@@ -59,7 +59,7 @@ const BEDS = [1, 2, 3]
 let titles = new Set(BEDS)
 /** Three Requests with one answer each; `read`: those he acknowledged. */
 const row = (read: readonly number[]) => {
-  const t = { id: 'th-0a1b2c3d4f07', title: 'Beds', titled: true, state: 'answered', createdAt: at(60), updatedAt: at(5), messages: BEDS.map((n) => ({ id: `tm-0a1b2c3d4f0${n}`, at: at(60 - n * 10), text: `Dig bed ${n}.`, title: `Bed ${n}`, ...(titles.has(n) ? { asks: `When is bed ${n} dug` } : {}), asks: `Dig bed ${n}`, via: 'chat', by: 'human', req: n, round: 'A',
+  const t = { id: 'th-0a1b2c3d4f07', title: 'Beds', titled: true, state: 'answered', createdAt: at(60), updatedAt: at(5), messages: BEDS.map((n) => ({ id: `tm-0a1b2c3d4f0${n}`, at: at(60 - n * 10), text: `Dig bed ${n}.`, title: `Bed ${n}`, ...(titles.has(n) ? { asks: `When is bed ${n} dug` } : {}), via: 'chat', by: 'human', req: n, round: 'A',
     replies: [{ name: `A${n}`, id: `rp-0a1b2c3d4e0${n}`, at: at(58 - n * 10), filedAt: at(58 - n * 10), kind: 'answer', text: `Bed ${n} is dug.`, from: 'summary', placed: true, ...(read.includes(n) ? { acted: { how: 'ack', at: at(1) } } : {}) }] })) }
   return { ...t, status5: status5Of(t as never, NOW) } as never as { id: string }
 }
