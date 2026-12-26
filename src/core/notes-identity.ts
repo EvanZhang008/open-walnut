@@ -41,7 +41,7 @@ import {
   repointLinks,
   setIndexMeta,
 } from './notes-index.js'
-import { reconcileNote, collectIndexableNotePaths, settleAllLinks } from './notes-indexer.js'
+import { reconcileNote, collectIndexableNotePaths, settleAllLinks, withIndexQueueHeld } from './notes-indexer.js'
 import { log } from '../logging/index.js'
 import { bootPolicy } from './boot-policy.js'
 import { noteIdFromPath } from './notes/vault-files.js'
@@ -169,7 +169,12 @@ export interface MergeResult {
  * Runs off the event loop (admin action / post-pull settle); never at the
  * per-save hot path.
  */
-export async function mergeDivergentIds(): Promise<MergeResult> {
+export function mergeDivergentIds(): Promise<MergeResult> {
+  // The files it writes itself, too, are taken after its pass over the links.
+  return withIndexQueueHeld(mergeEachGroup)
+}
+
+async function mergeEachGroup(): Promise<MergeResult> {
   const groups = await divergentCopyGroups()
   let merged = 0
   let repointedIds = 0

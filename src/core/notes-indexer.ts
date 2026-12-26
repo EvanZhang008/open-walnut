@@ -225,6 +225,8 @@ async function removeSemantic(relPath: string): Promise<void> {
 
 interface ReconcileNoteOptions {
   deferSemantic?: boolean
+  /** Runs once the row is written or gone; what is left then is the search index's. */
+  rowDone?: () => void
   /** Takes the note's row in place of writing it: the caller writes it with others (a rebuild's batch). */
   collect?: (note: RebuildNote) => void
 }
@@ -257,6 +259,7 @@ async function reconcileNoteInternal(
     if (err?.code === 'ENOENT') {
       // Deletion.
       await withFileLock(NOTES_INDEX_PATH, async () => { deleteNoteByPath(relPath) })
+      options?.rowDone?.()
       if (!options?.deferSemantic) await removeSemantic(relPath)
       return null
     }
@@ -371,6 +374,7 @@ async function reconcileNoteInternal(
   await withFileLock(NOTES_INDEX_PATH, async () => {
     upsertNote(row, links, tags)
   })
+  options?.rowDone?.()
   if (!options?.deferSemantic) await reconcileSemantic(relPath)
   return id
 }
@@ -410,10 +414,39 @@ export function scheduleNotesIndexUpdate(relPath: string): void {
   drainTimer = setTimeout(() => { void track(drainQueue()) }, DEBOUNCE_MS)
 }
 
+let queueHolds = 0
+/** Files the queue or the drift scan has read and not yet written to the index. */
+const taking = new Set<Promise<void>>()
+
+function takeChanged(relPath: string): Promise<string | null> {
+  let rowDone = () => {}
+  const row = new Promise<void>((resolve) => { rowDone = resolve })
+  taking.add(row)
+  void row.then(() => taking.delete(row))
+  return reconcileNoteInternal(relPath, { rowDone }).finally(rowDone)
+}
+
+/**
+ * Run `work` with the changed files left in their queue, and take them after it. For the pass over
+ * every link (settleAllLinks), which reads the rows in many steps: two files that share an id share one
+ * row, which goes to the path taken last, so a file taken in the middle moved that row, and the links to
+ * the other path that were still to come found no note. As when the pass was one long step, a changed
+ * file is taken before it or after it. A save never waits here: it writes its file and queues the path.
+ */
+export async function withIndexQueueHeld<T>(work: () => Promise<T>): Promise<T> {
+  queueHolds += 1
+  try {
+    await Promise.all(taking)
+    return await work()
+  } finally {
+    queueHolds -= 1
+  }
+}
+
 async function drainQueue(): Promise<void> {
   if (stopped) return
-  if (draining) {
-    // Re-arm so we don't lose the latest burst while a drain is in flight.
+  if (draining || queueHolds > 0) {
+    // Re-arm so we don't lose the latest burst while a drain is in flight, or the queue is held.
     if (drainTimer) clearTimeout(drainTimer)
     drainTimer = setTimeout(() => { void track(drainQueue()) }, DEBOUNCE_MS)
     return
@@ -425,8 +458,9 @@ async function drainQueue(): Promise<void> {
   try {
     for (const relPath of batch) {
       if (stopped) break
+      if (queueHolds > 0) { scheduleNotesIndexUpdate(relPath); continue }
       try {
-        await reconcileNote(relPath)
+        await takeChanged(relPath)
       } catch (err) {
         log.memory.debug('notes-indexer: reconcile failed', {
           path: relPath,
@@ -663,10 +697,11 @@ async function writeRebuildBatch(batch: RebuildNote[]): Promise<void> {
  * reconcile waits for those, never for the whole pass (the lock gives up after 10 s).
  *
  * The pass takes the lock many times, and it is the last part of a build: a turn that waited in vain
- * asks again, so that one busy holder does not throw the whole build away.
+ * asks again, so that one busy holder does not throw the whole build away. Changed files wait in their
+ * queue until it is done (withIndexQueueHeld).
  */
 export async function settleAllLinks(): Promise<void> {
-  await reresolveAllEdges(async (steps) => {
+  await withIndexQueueHeld(() => reresolveAllEdges(async (steps) => {
     for (let tries = 1; ; tries++) {
       try {
         return await withFileLock(NOTES_INDEX_PATH, steps)
@@ -676,7 +711,7 @@ export async function settleAllLinks(): Promise<void> {
         log.memory.warn('notes-index: the links wait for the index lock', { tries, error: err.message })
       }
     }
-  }, () => stopped)
+  }, () => stopped))
 }
 
 /** How often one turn of settleAllLinks asks for the lock, 10 s each time, before the build fails. */
@@ -838,8 +873,9 @@ export async function scanForDrift(): Promise<DriftScanResult> {
     }
     // New file or stat drift → normal reconcile. A hash-skip (mtime-only touch)
     // returns null and refreshes the stat columns — not counted as a change.
+    if (queueHolds > 0) { scheduleNotesIndexUpdate(relPath); continue }
     try {
-      const id = await reconcileNote(relPath)
+      const id = await takeChanged(relPath)
       if (id) changed++
     } catch (err) {
       log.memory.debug('notes-indexer: drift reconcile failed', {
