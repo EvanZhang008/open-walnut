@@ -10,7 +10,7 @@
  * there are not lost: the card's field gathers a box's once, before its composer first reads it, when its own key holds none
  * (gatherCardDraft), and the decision's field takes back its own (wordsBackFrom).
  */
-import { clearDraft, draftHash, draftHolds, draftKey, draftKeysWith, readDraft, readDraftJson, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
+import { clearDraft, draftHash, draftHolds, draftKey, draftKeysWith, onDraftKeys, readDraft, readDraftJson, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
 import { begunOn, moveBegun } from './words-begun';
 import { lockOf, parsedLock, sameLock, type OpenDecision } from './card-field-target';
 import type { CardBoxes } from './thread-card-boxes-model';
@@ -28,6 +28,7 @@ export const boxReplyDraftKey = (threadId: string, key: string): string => draft
 /** Whether his words, not sent yet, wait in the card: in its reply field (or its decision's own), or in the Reply of one of its boxes (`boxKeys`, and what he wrote on a message of it elsewhere: messageOf). */
 export const typedInCard = (t: DraftCard, boxKeys: readonly string[] = []): boolean =>
   !!shownDraft(cardDraftKey(t.id)) || decisionDrafts(t.id).some((d) => draftHolds(d.draft)) || boxKeys.some((k) => draftHolds(boxReplyDraftKey(t.id, k)))
+  || wroteAll().some((d) => d.thread === t.id && d.to === DECISION && draftHolds(d.key))
   || wroteAll().some((d) => d.thread !== t.id && (messageOf(t, d) || broughtTo(t, d.key)) && draftHolds(d.key));
 
 /** A box's own field of an earlier version: the thread and the box's stable key (read only to gather it). */
@@ -110,11 +111,16 @@ function moveWords(from: string, into: string, beside?: string): void {
   if (beside) clearDraft(beside);
 }
 
+/** Words an earlier version kept in the Reply `from`, into `into` when that holds none. */
+export function moveReply(from: string, into: string): void { if (shownDraft(from).trim() && !draftHolds(into)) moveWords(from, into, begunKey(from)); }
+
 /** The keys of every box a card holds, its decision's among them: where a Reply of it may keep his words (typedInCard). Pure. */
 export const boxKeysOf = (boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'> | null): readonly string[] =>
   (boxes ? [...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier].map((b) => b.key) : []);
 
 const FOLLOW = draftKey('thread-follow', '');
+/** The key of a decision's box (ack-stay.ts DECISION_BOX), and what the key of its Reply starts with (thread-decided.ts replyKeyOf). */
+const DECISION = 'decision';
 
 /** A draft of a card's field or Reply: the thread he wrote it on, and the message (or the card's own words) it is a Reply to. */
 interface Wrote { key: string; thread: string; to?: string }
@@ -171,6 +177,21 @@ export function repliesIn(t: DraftCard, run: readonly DraftBox[]): string[] {
 
 /** Whether the words under `key` were begun on a thread the AI merged into `t`. */
 export const broughtTo = (t: DraftCard, key: string): boolean => !!t.was?.includes(key.slice(FOLLOW.length).split(':')[0]!);
+
+/** The Replies of decisions drawn now, by their draft keys, each by how many places. */
+const standing = new Map<string, number>(), standingListeners = new Set<() => void>();
+/** A decision whose Reply keeps its words under `key` is drawn, till the call of what this gives. */
+export function replyStands(key: string): () => void {
+  const count = (by: number) => { const n = (standing.get(key) ?? 0) + by; if (n) standing.set(key, n); else standing.delete(key); for (const cb of [...standingListeners]) cb(); };
+  count(1);
+  return () => count(-1);
+}
+export const isStanding = (key: string): boolean => standing.has(key);
+/** `cb` as words he wrote come or go, or the decision they are under does. */
+export function onLeftWords(cb: () => void): () => void { const off = onDraftKeys(cb); standingListeners.add(cb); return () => { off(); standingListeners.delete(cb); }; }
+/** Words he left in the Reply of a decision that no card draws now (drawn anew, or cleared): the card's end draws them. Those of an earlier version, kept by the box's place (`decision:decided`), too. */
+export const leftReplies = (threadId: string): string[] =>
+  wroteAll().filter((d) => d.thread === threadId && d.to === DECISION && d.key !== boxReplyDraftKey(threadId, DECISION) && !isStanding(d.key) && draftHolds(d.key)).map((d) => d.key);
 
 /** The drafts of threads merged into `t` that no box of it draws (`boxes`: all it has): the card's end draws them, so none is kept and never seen. */
 export const endsIn = (t: DraftCard, boxes: readonly DraftBox[]): string[] =>

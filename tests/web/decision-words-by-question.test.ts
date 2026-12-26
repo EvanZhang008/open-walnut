@@ -236,6 +236,57 @@ it('has one field once a question comes, though his last words went from the car
   expect(fields()).toHaveLength(1)
 })
 
+// 2026-12-26, review: the Reply under a decision he answered kept its words by the box's place, which the next question takes: the
+// start of his sentence came out in that one's box, the rest went on unseen, and a reload drew neither.
+describe('what he types on with under a decision he answered', () => {
+  const NEXT = 'And water it', soon = () => new Date(Date.now() + 1000).toISOString()
+  const next = (): Thread => { const now = soon(); return { ...asking(BED), needsAt: now, updatedAt: now } }
+  const asksNow = () => [...host.querySelectorAll('[data-decision-box]')].find((b) => b.textContent!.includes(BED.ask))!
+  /** He answered the first question, and typed `begun` on. */
+  const answered = async (begun: string): Promise<HTMLTextAreaElement> => {
+    await draw(asking(BARK))
+    await type(answer()!, 'The coarse one'); await send(answer()!)
+    const at = document.activeElement as HTMLTextAreaElement
+    await type(at, begun)
+    return at
+  }
+  const keeping = async (walk: () => Promise<void>) => {
+    vi.stubGlobal('MutationObserver', (dom.window as unknown as { MutationObserver: unknown }).MutationObserver)
+    const stop = initComposerCaretKeep({ doc: document })
+    try { await walk() } finally { stop(); vi.unstubAllGlobals() }
+  }
+
+  it('stays whole in its field as the next question comes, and goes from there', () => keeping(async () => {
+    const at = await answered('And wat')
+    await draw(next()); await later()
+    expect([at.isConnected, document.activeElement === at, at.value, !!at.closest('[inert], [hidden], [data-ready]')], 'the caret and what he typed').toEqual([true, true, 'And wat', false])
+    expect(asksNow().contains(at), 'never in the next question').toBe(false)
+    expect(words().filter(Boolean)).toEqual(['And wat'])
+    await type(at, NEXT); await send(at)
+    expect(went.map((x) => x.text)).toEqual(['The coarse one', NEXT])
+    expect([...asksNow().querySelectorAll('textarea')].map((f) => f.value), 'the next question took nothing of it').toEqual([''])
+  }))
+
+  it.each([['before the next question', false], ['after it', true]])('is on the card after a reload, begun %s', (_name, late) => keeping(async () => {
+    const at = await answered(late ? 'And wat' : NEXT)
+    await draw(next()); await later()
+    if (late) await type(at, NEXT)
+    await again(); await draw(next()); await later()
+    const field = holding(NEXT)!
+    expect(field, 'drawn').toBeTruthy()
+    expect([asksNow().contains(field), gone(), answer()!.value]).toEqual([false, 0, ''])
+    await send(field)
+    expect(went.at(-1), 'a plain reply to a message').toMatchObject({ text: NEXT, box: { re: expect.any(String) } })
+  }))
+
+  it.each(['decision', 'decision:decided', 'decision:1:decided'])('is found under the key an earlier version kept it by: %s', async (key) => {
+    writeDraft(`draft:thread-follow:${ID}:reply:${key}`, NEXT)
+    await draw(asking(BED)); await later()
+    expect(words().filter((w) => w === NEXT)).toHaveLength(1)
+    expect(answer()!.value, 'never as the answer').toBe('')
+  })
+})
+
 describe('a question the thread keeps open', () => {
   it.each(['pick', 'words'])('stays on the card with his answer (%s), and the server\'s copy keeps it there', async (way) => {
     await draw(keeping(asked(1, 'Is the row netted?', NET)))

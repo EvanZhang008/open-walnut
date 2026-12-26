@@ -15,6 +15,7 @@
  * again, and a thread drawn as many items (the Time view) has it only in the one he pressed in.
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { draftHash } from '@/utils/drafts';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { standsIn } from '../../../../src/core/org/thread-text-stands';
 import { DECISION_BOX, answersDecision, type Stay } from './ack-stay';
@@ -54,6 +55,9 @@ const KEPT = new WeakMap<AckStaysStore, Map<string, Decided[]>>();
 
 /** The question a thread asks, one it keeps open too, told from every other one it asks. */
 const questionOf = (of: OrgThread): string => { const t = asAsked(of); return JSON.stringify([t.askId ?? null, t.ask_id ?? null, t.heldAsk?.id ?? null, t.needsAt ?? null, t.ask ?? null]); };
+
+/** The box key a decision's Reply keeps its words under: the question's own, the same as it waits, once he answered it and beside the next one. The box's place is another question's by then (2026-12-26: half a sentence went on under each of two). Pure. */
+export const replyKeyOf = (of: OrgThread): string => `${DECISION_BOX}:${draftHash(questionOf(of))}`;
 
 /** The thread asks him another question than the one `s` answers. Pure. */
 export const asksAnew = (s: Stay | undefined, t: OrgThread): boolean => answersDecision(s) && asksHim(t) && !t.closed && questionOf(t) !== questionOf(s!.row);

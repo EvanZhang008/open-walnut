@@ -44,7 +44,7 @@ import { justCleared } from './ack-stay-release';
 import { AckStayDrawnContext } from './useAckStay';
 import { WordsAtEnd, sendsFrom, type BoxReplyTo } from './thread-box-reply';
 import { decisionOf as askedOf, firstWords } from './card-field-target';
-import { goneWords, wroteAnswer } from './thread-box-draft';
+import { goneWords, leftReplies, wroteAnswer } from './thread-box-draft';
 import { asAsked, askedNow } from './kept-question';
 import { DecisionAloneContext } from './card-field-slot';
 import { NewsDot, atListTop, listToTop, useNews } from './thread-news';
@@ -71,7 +71,7 @@ const NONE: readonly Stood[] = [];
 const itemId = (c: Conversation): string => c.id;
 const asksHere = (t: OrgThread): boolean => decidesHere(asAsked(t));
 /** He wrote words for a question the thread asks no more, and has not sent them: its first item shows them, so it is no line and under none. */
-const leftWords = (t: OrgThread): boolean => wroteAnswer(t.id) && goneWords(t.id, askedNow(t, asksHere(t)).map(askedOf)).length > 0;
+const leftWords = (t: OrgThread): boolean => leftReplies(t.id).length > 0 || (wroteAnswer(t.id) && goneWords(t.id, askedNow(t, asksHere(t)).map(askedOf)).length > 0);
 
 interface ItemProps {
   /** `kept`: it was drawn whole before he was done with it, so it stays whole, greyed (keptOf). */

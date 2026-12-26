@@ -42,7 +42,7 @@ import { askedNow } from './kept-question';
 import { isLocalWords } from './thread-drawn-now';
 import { FieldNote } from './thread-sending';
 import { Pictures } from '@/components/common/PictureStrip';
-import { boxReplyDraftKey, askedDrafts, broughtTo, cardDraftKey, draftIn, endsIn, goneWords, repliesIn } from './thread-box-draft';
+import { boxReplyDraftKey, askedDrafts, broughtTo, cardDraftKey, draftIn, endsIn, goneWords, isStanding, leftReplies, onLeftWords, repliesIn } from './thread-box-draft';
 import { useKeysBelow } from './keys-below';
 import { MESSAGE_KEYS } from './message-keys';
 import { useHeldState } from '@/hooks/held-state';
@@ -127,18 +127,18 @@ function MoreReply({ t, b, to, run, draft, gone }: { t: OrgThread; b: Box; to: B
  * a field of its own key, for as long as the card is drawn, so his caret and his pictures stay with them. Those he began on a
  * thread merged into this one (endsIn; `boxes`: the card's, none where it draws only a part of them), and those for a
  * question the thread asks no more (goneWords), with that said (2026-12-26: they stood in the next question's field, and went
- * as its answer). They go as a reply to the newest message, never an answer, and read nothing.
+ * as its answer), and those he left in the Reply of a decision he answered, which stands no more (leftReplies). They go as a reply to the newest message, never an answer, and read nothing.
  */
 export function WordsAtEnd({ t, asks, boxes, to }: { t: OrgThread; /** The thread asks him something here now. */ asks: boolean; boxes: CardBoxes<OrgThreadMessage> | null; to: BoxReplyTo | null }) {
   const all = boxes && [...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier];
   const asked = useMemo(() => askedNow(t, asks).map(decisionOf), [t, asks]);
-  const now = () => ({ brought: all ? endsIn(t, all) : [], gone: goneWords(t.id, asked) });
-  useSyncExternalStore(onDraftKeys, () => { const { brought, gone } = now(); return [...brought, ...gone].join('\n'); });
+  const now = () => ({ brought: all ? endsIn(t, all) : [], gone: goneWords(t.id, asked), left: leftReplies(t.id) });
+  useSyncExternalStore(onLeftWords, () => { const { brought, gone, left } = now(); return [...brought, ...gone, ...left].join('\n'); });
   // One he sent or emptied keeps its place, till the question it is for is asked again.
-  const { brought, gone } = now(), drawn = useRef<{ key: string; gone: boolean }[]>([]), open = askedDrafts(t.id, asked);
+  const { brought, gone, left } = now(), drawn = useRef<{ key: string; gone: boolean; left?: true }[]>([]), open = askedDrafts(t.id, asked);
   drawn.current = [
-    ...drawn.current.filter((d) => (d.gone ? !open.has(d.key) : !!all && broughtTo(t, d.key) && !draftIn(t, all, d.key))),
-    ...[...brought.map((key) => ({ key, gone: false })), ...gone.map((key) => ({ key, gone: true }))].filter((d) => !drawn.current.some((x) => x.key === d.key)),
+    ...drawn.current.filter((d) => (d.left ? !isStanding(d.key) : d.gone ? !open.has(d.key) : !!all && broughtTo(t, d.key) && !draftIn(t, all, d.key))),
+    ...[...brought.map((key) => ({ key, gone: false })), ...gone.map((key) => ({ key, gone: true })), ...left.map((key) => ({ key, gone: false, left: true as const }))].filter((d) => !drawn.current.some((x) => x.key === d.key)),
   ];
   const near = boxes && replyBoxOf(boxes), last = t.messages.filter((m) => !isLocalWords(m)).at(-1);
   const b: Box = { key: '', ackId: near ? boxRefOf(near, t.messages).re : last?.id ?? 'description', kind: 'update', messages: [], text: t.title, at: '', ack: null };

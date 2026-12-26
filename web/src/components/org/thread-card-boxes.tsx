@@ -84,7 +84,7 @@ import { ENTRY_ROWS } from './leave-motion-names';
 import { DECISION_BOX, placeOnly, pressTook, type Stay } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
-import { repliesIn } from './thread-box-draft';
+import { boxReplyDraftKey, moveReply, repliesIn, replyStands } from './thread-box-draft';
 import { boxesAsking } from './kept-question';
 import { CardFieldSlotContext } from './card-field-slot';
 import { sentFromIn } from '@/utils/composer-caret-keep';
@@ -111,7 +111,7 @@ import { useThreadCompact } from './useThreadCompact';
 import { ConversationWord, ConversationWordKept, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
 import { STATUS_LOOK, boxSnoozeOf, boxSnoozeSoon, cardBoxStatus, doneBox, greyBox, needsHimBy, onMessage, quietBox, restsBox } from './conversation-status';
 import { besideDecided } from './beside-decided';
-import { asksOf, isPast, besidePictures, placeDecided, type Decided, type LastDrawn, type Placed } from './thread-decided';
+import { asksOf, isPast, besidePictures, placeDecided, replyKeyOf, type Decided, type LastDrawn, type Placed } from './thread-decided';
 import { STAY_GREYED } from '@/utils/stay-live';
 import { keepsTitle } from './thread-message-rows';
 import { ownDescriptionOf, withDescription, type ThreadDescription } from './thread-description';
@@ -211,7 +211,16 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   // Words under one the thread is past are a reply here, never the answer to a question asked since.
   const under = useMemo(() => decisionUnder(live, t), [live, t]);
   // None while it waits on him: his own answer is the last of its options.
-  const taken = useBoxReply(live, { ...b, ...(under ? { under } : {}), ...(decided ? { kind: 'answer' as const } : {}) }, reply), answered = !!useChoiceHeld(t.id) || !!at?.decided;
+  const answered = !!useChoiceHeld(t.id) || !!at?.decided;
+  // Its words are the question's, whatever the thread asks next. Those of an earlier version, kept by the box, are drawn in it as it waits and are its own from his press on.
+  const asks = useRef('');
+  if (!answered || !asks.current) asks.current = replyKeyOf(live);
+  const replyKey = at?.decided ? replyKeyOf(at.decided.row) : asks.current;
+  const box: Box = { ...b, key: replyKey, ...(under ? { under } : {}), ...(decided ? { kind: 'answer' as const } : {}) };
+  const taken = useBoxReply(live, box, reply, answered ? [box] : [box, { ...box, key: DECISION_BOX }]);
+  const draft = boxReplyDraftKey(t.id, replyKey);
+  useLayoutEffect(() => replyStands(draft), [draft]);
+  useEffect(() => { if (answered && b.key === DECISION_BOX) moveReply(boxReplyDraftKey(t.id, DECISION_BOX), draft); }, [answered, b.key, t.id, draft]);
   // He answered in its own field, which greys with it: what he types on with is a reply here, in a field that stands ready before his next key.
   const root = useRef<HTMLLIElement>(null), { standReady } = taken;
   useLayoutEffect(() => { const from = answered && sentFromIn(root.current); if (from) standReady?.(from); }, [answered, standReady]);
