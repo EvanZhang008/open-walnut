@@ -9,8 +9,9 @@ import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js';
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js';
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js';
 import { setStatusReads } from '../../../src/core/org/reads-nothing.js';
+import { asStored } from '../../../src/core/org/thread-merge-keeps.js';
+import { messagesOn } from '../../helpers/numbered-threads.js';
 import { mergeThreads } from '../../../src/core/org/threads-model.js';
-import { noteSeen } from '../../../src/core/org/thread-reply-view.js';
 import { summaryUnread } from '../../../src/core/org/thread-view.js';
 import { mergedFromLine } from '../../../src/core/org/merged-from-line.js';
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js';
@@ -76,15 +77,12 @@ describe('where what is left is written on the kept card', () => {
     expect(leftWrite({ ...t, messages: [came, his] } as OrgThread, from, 'Which supplier is not decided.')?.said).toEqual([{ thread: 'th-b00001', kind: 'update', left: true, reqs: [7] }]);
   });
 
-  it('with no reply kept by itself, the results on the card stay under it, and one he has not read stays in his sight', () => {
-    const t = card('th-b00001', { state: 'answered', reply: 'The beds are dug.\n\n**Earlier on this card:** The seeds came.', replyAt: '2026-12-01T11:00:00.000Z', replyBy: NODE } as Partial<OrgThread>);
-    const w = leftWrite(t, from, 'Which supplier is not decided.', false);
-    expect(w?.patch.reply).toMatch(/^Which supplier is not decided\./);
-    expect(w?.patch.reply).toContain('The beds are dug.');
-    expect(w?.note.text).toBe('The seeds came.');
+  it('copies no result of the card under it: each is a message of its own there; one he has not read keeps the card in his sight', () => {
+    const t = card('th-b00001', { state: 'answered', opener: { text: 'The beds.', at: AT, from: 'node' }, messages: [], reply: 'The beds are dug.', replyAt: '2026-12-01T11:00:00.000Z' } as Partial<OrgThread>);
+    const w = leftWrite(t, from, 'Which supplier is not decided.');
+    expect(w?.patch.reply).toBe('Which supplier is not decided.\n\nMerged in: [Order the seeds](thread:th-a00001)');
+    expect(w?.note).toBeUndefined();
     expect(w?.patch.state).toBe('answered');
-    const needs = leftWrite({ ...t, state: 'needs', ask: 'Which bed?' }, from, 'Which supplier is not decided.', false);
-    expect(needs?.note.text).toBe('The seeds came.');
   });
 
   it('"none" writes nothing; words that only start so are words', () => {
@@ -105,30 +103,37 @@ describe('what a merge left open, when the kept card is part of another merge', 
   afterAll(() => inForce(false));
   const LATER = '2026-12-01T12:00:00.000Z', NOW = '2026-12-01T13:00:00.000Z';
   const words = `The hinge is not picked.\n\n${mergedFromLine({ id: 'th-c00001', title: 'Gate hinge' })}`;
-  const open = (id: string, over: Partial<OrgThread> = {}) => card(id, { reply: words, replyAt: LATER, was: ['th-c00001'], wasBy: { 'th-c00001': { by: NODE, at: LATER, title: 'Gate hinge' } }, ...over });
-  const answer = (id: string, replyAt: string) => card(id, { state: 'answered', reply: 'The seeds came.', replyAt });
-  const merged = (from: OrgThread, into: OrgThread) => mergeThreads(file(from, into), from.id, into.id, NODE, NOW, {}).file.threads.find((t) => t.id === into.id)!;
+  /** `t` as the store keeps it: its message (or first post) numbered, `text` its reply, unread. */
+  const filed = (t: OrgThread, text: string, at: string): OrgThread => {
+    const no = t.id.startsWith('th-b') ? 1 : t.id.startsWith('th-a') ? 2 : 3;
+    const head = { req: no, round: 'A', n: 1, replies: [{ name: 'A1', id: `rp-${t.id.slice(3)}`, n: 2, text, at, filedAt: at, kind: 'update', from: 'summary', said: true }] };
+    return { ...t, tno: no, nextN: 3, ...(t.messages.length ? { messages: [{ ...t.messages[0]!, ...head }] } : { opener: { ...t.opener!, ...head } }) } as unknown as OrgThread;
+  };
+  const open = (id: string, over: Partial<OrgThread> = {}) => filed(card(id, { reply: words, replyAt: LATER, was: ['th-c00001'], wasBy: { 'th-c00001': { by: NODE, at: LATER, title: 'Gate hinge' } }, ...over }), words, LATER);
+  const answer = (id: string, replyAt: string, over: Partial<OrgThread> = {}) => filed(card(id, { state: 'answered', reply: 'The seeds came.', replyAt, ...over }), 'The seeds came.', replyAt);
+  const merged = (from: OrgThread, into: OrgThread) => {
+    const before = file(from, into);
+    return asStored(before, mergeThreads(before, from.id, into.id, NODE, NOW, {}).file, Date.parse(NOW)).threads.find((t) => t.id === into.id)!;
+  };
 
   for (const [age, at] of [['an older', AT], ['a newer', '2026-12-01T12:30:00.000Z']] as const) {
-    it(`${age} answer that joins it goes under it: it keeps its place, unread, on a card still at work`, () => {
+    it(`${age} answer that joins it stands beside it: it keeps its place, unread, on a card still at work`, () => {
       const kept = merged(answer('th-a00001', at), open('th-b00001'));
       expect(kept.reply?.startsWith('The hinge is not picked.')).toBe(true);
-      expect(`${kept.reply} ${kept.replyEarlier ?? ''}`).toContain('The seeds came.');
-      expect(summaryUnread(kept)).toBe(true);
+      expect(messagesOn(kept, NOW)).toEqual(expect.arrayContaining([['The seeds came.', 'read'], [words, 'read']]));
       expect(kept.state).toBe('working');
     });
   }
 
   it('its card joins one with an answer: it is on that card, not as words he has read', () => {
     const kept = merged(open('th-b00001'), answer('th-a00001', AT));
-    expect(`${kept.reply} ${kept.replyEarlier ?? ''}`).toContain('The hinge is not picked.');
-    expect(kept.reply?.startsWith('The hinge is not picked.') ? !summaryUnread(kept) : noteSeen(kept)).toBe(false);
+    expect(messagesOn(kept, NOW)).toContainEqual([words, 'read']);
   });
 
   for (const state of ['pending', 'working', 'new', 'answered'] as const) {
     it(`into a card in ${state} that has nothing unread: never answered for it, or it would close once he read it`, () => {
       const at = { state, ...(state === 'answered' ? { reply: 'Old news.', replyAt: AT, entriesRead: { description: AT } } : {}) } as Partial<OrgThread>;
-      const from = open('th-b00001', { messages: [{ ...card('th-b00001').messages[0]!, answer: { text: 'It came.', at: AT }, replies: [{ name: 'A1', text: words, at: LATER, filedAt: LATER, kind: 'update', from: 'summary', said: true }] }] } as Partial<OrgThread>);
+      const from = open('th-b00001');
       const kept = merged(from, card('th-a00001', at));
       expect(kept.reply?.startsWith('The hinge is not picked.')).toBe(true);
       expect(kept.state).not.toBe('answered');
@@ -144,9 +149,8 @@ describe('what a merge left open, when the kept card is part of another merge', 
     expect(read.reply?.startsWith('The hinge is not picked.')).toBe(true);
     expect(read.state).toBe('answered');
     const unread = merged(a, card('th-b00001', { state: 'answered', reply: 'Fresh news.', replyAt: LATER, opener, messages: [] } as Partial<OrgThread>));
-    const next = merged({ ...answer('th-c00009', '2026-12-01T12:40:00.000Z'), opener, messages: [] } as OrgThread, unread);
-    expect(`${next.reply} ${next.replyEarlier ?? ''}`).toContain('The hinge is not picked.');
-    expect(noteSeen(next)).toBe(false);
+    const next = merged(answer('th-c00009', '2026-12-01T12:40:00.000Z', { opener, messages: [] }), unread);
+    expect(messagesOn(next, NOW)).toContainEqual([words, 'read']);
   });
 
   it('his chat message filed onto a card is no merge of two cards: no title of it is kept', () => {

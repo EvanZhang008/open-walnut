@@ -1,17 +1,18 @@
 /**
  * The class guard of src/core/org/thread-merge-carry.ts: every generated pair of cards (both states,
  * a first post or not, a summary or not, read or not, which is newer, short or long words, who merges)
- * is merged, and after it the kept card still holds every word, an unread result stays the summary,
+ * is merged, and stored, every message of both stands on the kept card as its own (thread-merge-keeps.ts), an unread result stays the summary,
  * a hidden card's words never go above a result he can see, the kept card's read state is the
- * merge's to keep, a moving unread result on top is in his sight, and words he has not read are never
- * cut, nor is a merge refused for its length: where they do not fit in one summary they are whole
- * beside it. Invented garden data.
+ * merge's to keep, a moving unread result on top is in his sight, and none is refused for its length.
+ * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { mergeThreads, type MergeOptions, type OrgThread, type ThreadState, type ThreadWriter } from '../../../src/core/org/threads-model.js'
+import { mergeThreads, type MergeOptions, type OrgThread, type ThreadState, type ThreadsFile, type ThreadWriter } from '../../../src/core/org/threads-model.js'
 import { cardSummaryOf } from '../../../src/core/org/thread-one-matter.js'
 import { exchangesOf, summaryUnread } from '../../../src/core/org/thread-view.js'
-import { descriptionOf, earlierNoteOf } from '../../../src/core/org/thread-reply-view.js'
+import { descriptionOf } from '../../../src/core/org/thread-reply-view.js'
+import { asStored, mergeLoss } from '../../../src/core/org/thread-merge-keeps.js'
+import { numbered } from '../../helpers/numbered-threads.js'
 
 const T0 = Date.parse('2026-11-01T00:00:00Z')
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
@@ -46,11 +47,7 @@ const openerUnread = (t: OrgThread) => !!t.opener && !exchangesOf(t).find((e) =>
 const wordOf = (t: OrgThread) => (t.reply ? cardSummaryOf(t) : t.opener?.text ?? '')
 const unreadWords = (t: OrgThread) => (t.reply ? summaryUnread(t) : openerUnread(t))
 const unreadResult = (t: OrgThread) => !hidden(t) && unreadWords(t)
-const faceOf = (t: OrgThread) => flat([t.reply, descriptionOf(t), earlierNoteOf(t), t.opener?.text, ...t.messages.map((m) => m.answer?.text)].filter(Boolean).join('\n'))
-/** The words are on the card's face, whole: no merge cuts any (2026-12-24). */
-const onFace = (t: OrgThread, words: string): boolean => faceOf(t).includes(flat(words))
-
-describe('every generated pair: the kept card keeps every word, and an unread result stays the summary', () => {
+describe('every generated pair: every message of both stands on it as its own, and an unread result stays the summary', () => {
   const mergers: Array<[string, ThreadWriter, MergeOptions]> = [
     ['carry asked', 'agent', { carry: true }],
     ['node', BY, {}],
@@ -62,13 +59,14 @@ describe('every generated pair: the kept card keeps every word, and an unread re
       for (const fo of bools) for (const io of bools) for (const fsum of bools) for (const isum of bools)
         for (const fr of bools) for (const ir of bools) for (const fromNewer of bools) for (const [size, fz, iz] of SIZES)
           for (const [name, by, opts] of mergers) {
-            const from = cardOf('th-a0a0a0a0a0a0', { state: fs, opener: fo, summary: fsum, read: fr, size: fz }, fromNewer ? 30 : 20)
-            const into = cardOf('th-b0b0b0b0b0b0', { state: is, opener: io, summary: isum, read: ir, size: iz }, fromNewer ? 20 : 30)
+            const file = numbered({ version: 1, taskId: NODE, threads: [cardOf('th-a0a0a0a0a0a0', { state: fs, opener: fo, summary: fsum, read: fr, size: fz }, fromNewer ? 30 : 20), cardOf('th-b0b0b0b0b0b0', { state: is, opener: io, summary: isum, read: ir, size: iz }, fromNewer ? 20 : 30)] } as ThreadsFile, at(39))
+            const [from, into] = [file.threads[0]!, file.threads[1]!]
             const label = JSON.stringify({ fs, is, fo, io, fsum, isum, fr, ir, fromNewer, size, name })
             const hisOwn = by === 'human'
             let t: OrgThread
             try {
-              t = mergeThreads({ version: 1, taskId: NODE, threads: [from, into] }, from.id, into.id, by, at(40), opts).thread
+              const merged = mergeThreads(file, from.id, into.id, by, at(40), opts).file
+              t = asStored(file, merged, Date.parse(at(41))).threads.find((x) => x.id === into.id)!
             } catch (err) {
               const msg = (err as Error).message
               // The one refusal of this space: the node's own post never goes under his ask.
@@ -78,13 +76,10 @@ describe('every generated pair: the kept card keeps every word, and an unread re
             checked++
             // Every merge but his own carries the moving card's words; two cards the node opened always do.
             const carries = fo || opts.carry === true || !hisOwn
-            // Rule 1: the kept card's summary and first post are never dropped, whoever merges.
-            if (into.reply) expect(onFace(t, cardSummaryOf(into)), `${label}: kept summary`).toBe(true)
+            // Rule 1: every message of both, whoever merges, stands on the kept card as its own, its words and its status, none twice.
+            expect(mergeLoss(from, into, t, Date.parse(at(41))), `${label}: nothing lost`).toBeNull()
             if (into.opener) expect(t.opener?.text, label).toBe(into.opener.text)
             if (!carries) { expect(t.reply, label).toBe(into.reply); continue }
-            // A carrying merge keeps the moving card's words too: its summary, and its first post while unread.
-            if (from.reply) expect(onFace(t, cardSummaryOf(from)), `${label}: moving summary`).toBe(true)
-            if (from.opener && (!from.reply || openerUnread(from))) expect(onFace(t, from.opener.text), `${label}: moving first post`).toBe(true)
             const kU = !!into.reply && unreadResult(into)
             const mU = !!wordOf(from) && unreadResult(from)
             const keptOnTop = !!into.reply && topOf(t) === cardSummaryOf(into)
@@ -92,14 +87,13 @@ describe('every generated pair: the kept card keeps every word, and an unread re
             if (kU && !mU) expect(keptOnTop && t.replyAt === into.replyAt && summaryUnread(t), `${label}: kept unread result`).toBe(true)
             // A hidden card's words never go above a result on a card he can see, read or unread.
             if (into.reply && hidden(from) && !hidden(into)) expect(keptOnTop, `${label}: hidden words above a result`).toBe(true)
-            // The kept card on top keeps its time and its read state, unread too while a moving result under it is.
-            if (keptOnTop) expect([t.replyAt, summaryUnread(t)], `${label}: kept read state`).toEqual([into.replyAt, summaryUnread(into) || mU])
+            // The kept card on top keeps its time and its read state.
+            if (keptOnTop) expect([t.replyAt, summaryUnread(t)], `${label}: kept read state`).toEqual([into.replyAt, summaryUnread(into)])
             // A card that waits on his decision keeps its own words over its buttons.
             if (is === 'needs' && into.reply) expect(keptOnTop, `${label}: a decision's words`).toBe(true)
             // Rule 3: a moving result he has not read is on top of anything that is not one, and of an older one.
             if (mU && is !== 'needs' && (!kU || fromNewer)) {
-              // With its own unread first post under it, when it has one.
-              expect([flat(wordOf(from)), flat(`${wordOf(from)} ${from.opener?.text ?? ''}`)], `${label}: moving unread result on top`).toContain(flat(topOf(t)))
+              expect(flat(topOf(t)), `${label}: moving unread result on top`).toBe(flat(wordOf(from)))
               // And it is in his sight, unless the card waits on his decision.
               expect(t.state, `${label}: in his sight`).toBe(into.state === 'needs' ? 'needs' : 'answered')
             }

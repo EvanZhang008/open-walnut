@@ -6,7 +6,11 @@
  * and the older rule for two cards the node opened made that progress line the summary, the result
  * gone from his card).
  *
- * One card's words go on top as the summary, the other's under it as its earlier note:
+ * One card's words are the kept card's summary; the other's stay on the thread as the message they are, with their own
+ * time and his read mark, never as a note under it (2026-12-25, the user: each message is its own card, so no text
+ * twice). His messages bring their replies, the moving card's first post and the replies under it come along
+ * (thread-message-numbers.ts carryFirstPosts), and words no message says yet become one (thread-requests-replies.ts
+ * fileMergedWords), so a merge loses nothing. Which card's words are on top:
  *  - a result he has not read (a card in his sight, answered or needs, whose summary or first post
  *    he has not read, or a status line's words above such a result: thread-words-over.ts heldResult)
  *    is never put under words that are not one: progress, or a result he has read;
@@ -15,32 +19,24 @@
  *    review with one line of progress on top);
  *  - a card that waits on his decision keeps its own words on top: its buttons are drawn under them
  *    (2026-12-24, a walk of the page: another card's result stood over them and read as the question);
- *  - what an earlier merge left open, while he has not read it, keeps its place on top as well, and is a
- *    result wherever it goes, on a card in any state: it is written on a card at work, whose words are
- *    else progress (2026-12-25, a walk of the page: the next merge's answer put it under itself as words
- *    he had read, and a matter still open was gone again);
+ *  - so does one whose summary says what an earlier merge left open, while he has not read it: it is no result, and any
+ *    card's words would hide a matter still open (2026-12-25, a walk of the page);
  *  - otherwise the newer goes on top, except a moving result he already acknowledged (resultKnown);
  *  - a kept card with no summary takes the moving card's words as its summary (its first post stays).
  * A moving unread result on top puts the card in his sight (threads-model.ts mergeThreads: `raises`).
  * A merge cuts nothing and none is refused for its length (2026-12-24, the user: long or not is no
- * reason to stop one): where the two do not fit in one summary, the top is kept whole and the other's
- * words whole beside it (`whole`, `earlier`), as a long reply is. A note that holds no result he has not read is marked so (`seenNote`): his reading
- * time then counts the summary's own words, and no existing card's reading changes.
- * The card on top keeps its own words, writer and time, so a kept result stays unread exactly as it
- * was; the earlier note it held stays in its note, with the other card's words added. A moving card
+ * reason to stop one): words longer than a summary are kept whole beside its head, as a long reply is.
+ * The words on top keep their writer and time, so a result stays unread exactly as it was. A moving card
  * the node opened (its first post, `opener`) with no summary of its own brings that post as its
- * words; one with a summary brings its first post too while he has not read it, or when he wrote it
- * himself (read from the start, yet his request), and the summary does not say it (it has no other
- * place once the card is gone): on top it stands under that summary (`post`), else in the note with it. A status line's words above a held result
- * are progress about it: the result is the card's words, the line's are left to the node's chat
- * (review r1 of threads_line_words_current). Pure.
+ * words. A status line's words above a held result are progress about it: the result is the card's words, the line's
+ * are left to the node's chat (review r1 of threads_line_words_current). Pure.
  */
 import { THREAD_REPLY_MAX, type OrgThread } from './threads-model.js';
-import { exchangesOf, hasUnreadReply, hisOpener, joinedNoteUnread, summaryUnread } from './thread-view.js';
+import { exchangesOf, hasUnreadReply, joinedNoteUnread, summaryUnread } from './thread-view.js';
 import { heldResult } from './thread-words-over.js';
-import { cardSummaryOf, withEarlierWhole } from './thread-one-matter.js';
-import { descriptionOf, earlierNoteOf, flat, noteSeen, splitEarlier } from './thread-reply-view.js';
-import { replyWithEarlier } from './reply-earlier.js';
+import { cardSummaryOf } from './thread-one-matter.js';
+import { descriptionOf, earlierNoteOf, noteSeen, splitEarlier } from './thread-reply-view.js';
+import { replyHead } from './thread-latest-write.js';
 import { namesMerged } from './merged-from-line.js';
 
 export interface MergeCarry {
@@ -49,16 +45,10 @@ export interface MergeCarry {
    * summary (`from`), or the moving card's first post (`opener`, a card the node opened with no summary).
    */
   top: 'into' | 'from' | 'opener';
-  /** The other card's words, to go under the top as its earlier note; '' for none. */
-  under: string;
-  /** The moving card's first post its summary on top does not say: it goes with that summary, never into the note, where it would make words he had read of the kept card unread again. */
-  post?: string;
   /** The words on top are the moving card's result he has not read: the merged card goes in his sight. */
   raises: boolean;
-  /** The moving card's words, on top or under it, say what an earlier merge left open, and he has not read them: the merged card never becomes answered for them, for it would close once he read it. */
+  /** The moving card's words, on top or not, say what an earlier merge left open, and he has not read them: the merged card never becomes answered for them, for it would close once he read it. */
   open?: true;
-  /** The words under the top hold a result he has not read (a card in his sight): they may not be cut, nor read with the summary's time. */
-  underUnread: boolean;
 }
 
 type Card = OrgThread;
@@ -72,15 +62,6 @@ type Card = OrgThread;
  */
 const RESULT_STATES: ReadonlySet<string> = new Set(['answered', 'needs']);
 export const progressState = (state: string): boolean => !RESULT_STATES.has(state);
-
-const joined = (...parts: Array<string | undefined>): string => {
-  const out: string[] = [];
-  for (const p of parts) {
-    const s = p?.trim();
-    if (s && !out.some((o) => flat(o).includes(flat(s)))) out.push(s);
-  }
-  return out.join('\n\n');
-};
 
 /** He acknowledged the card's result, alone or with the card, or it was marked known, after it was written (`at`). Pure. */
 export function resultKnown(t: Pick<OrgThread, 'ackedAt' | 'known' | 'entriesRead'>, at: string): boolean {
@@ -104,18 +85,6 @@ function noteOf(t: Card): string | undefined {
 function wholeOf(t: Card): string | undefined {
   const whole = heldResult(t) === undefined ? descriptionOf(t) : undefined;
   return whole !== undefined && whole !== t.reply ? whole : undefined;
-}
-
-/** The card's summary words for a carry, whole: what it stands for (never only the head of a long one) and the earlier note it holds. Pure. */
-export function carriedWordsOf(t: Card): string {
-  return joined(wholeOf(t) ?? cardSummaryOf(t), noteOf(t));
-}
-
-/** The card's words apart, whole: its summary's own and the note under it, each '' when `answered` and an answer or the first post on the card says it already. Pure. */
-export function summaryParts(t: Card, answered = true): { own: string; note: string } {
-  const said = answered ? [t.opener?.text, ...t.messages.map((m) => m.answer?.text)].map((x) => flat(x ?? '')) : [];
-  const alone = (x: string | undefined): string => (x?.trim() && !said.some((s) => s.includes(flat(x))) ? x.trim() : '');
-  return { own: alone(wholeOf(t) ?? cardSummaryOf(t)), note: alone(noteOf(t)) };
 }
 
 const saysLeft = (t: Card, text: string | undefined): boolean => !!text && Object.keys(t.wasBy ?? {}).some((id) => namesMerged(text, id));
@@ -145,18 +114,12 @@ export function mergeCarryOf(from: Card, into: Card): MergeCarry | null {
   const fromSays = !!cardSummaryOf(from).trim();
   if (!fromSays && !from.opener) return null;
   const word = fromSays ? 'summary' : 'opener';
-  // Its first post its summary does not say, while unread: nowhere else once the card is gone. His own
-  // first post (hisOpener) is read from the start and is carried all the same: it is his request, and
-  // only his messages move with a merge, never a first post.
-  const post = fromSays && from.opener && (openerUnread(from) || hisOpener(from.opener)) && !flat(from.reply ?? '').includes(flat(from.opener.text)) ? from.opener.text : undefined;
-  const fromWords = fromSays ? joined(carriedWordsOf(from), post) : from.opener!.text;
-  const intoWords = carriedWordsOf(into);
   const fromTop: MergeCarry['top'] = fromSays ? 'from' : 'opener';
   const movingUnread = unreadResult(from, word);
   const open = fromSays && leftUnread(from) ? { open: true as const } : {};
   // Its unread first post is a result only on a card in his sight; on a hidden one it is progress.
-  const postUnread = !!post && openerUnread(from) && !progressState(from.state);
-  if (!cardSummaryOf(into).trim()) return { top: fromTop, under: fromSays ? post ?? '' : '', raises: movingUnread || postUnread, underUnread: postUnread, ...open };
+  const postUnread = fromSays && openerUnread(from) && !progressState(from.state);
+  if (!cardSummaryOf(into).trim()) return { top: fromTop, raises: movingUnread || postUnread, ...open };
   const fromAt = fromSays ? from.replyAt ?? from.updatedAt : from.opener!.at;
   const intoAt = into.replyAt ?? into.updatedAt;
   const keptUnread = unreadResult(into, 'summary');
@@ -166,50 +129,16 @@ export function mergeCarryOf(from: Card, into: Card): MergeCarry | null {
   const movesUp = into.state === 'needs' || leftUnread(into) ? false : keptUnread !== movingUnread ? movingUnread
     : fromShown !== intoShown ? fromShown
       : fromAt > intoAt && !resultKnown(from, fromAt);
-  if (!movesUp) return { top: 'into', under: fromWords, raises: false, underUnread: movingUnread || postUnread, ...open };
-  return { top: fromTop, under: intoWords, ...(post ? { post } : {}), raises: movingUnread || postUnread, underUnread: keptUnread, ...open };
+  return movesUp ? { top: fromTop, raises: movingUnread || postUnread, ...open } : { top: 'into', raises: false, ...open };
 }
 
-/** The kept card's summary a carry writes: `reply`, and for a reply's part kept whole the whole and the note beside it. */
-export interface CarriedSummary {
-  reply: string;
-  /** The part whole (OrgThread.replyWhole), when the card on top keeps one beside its head. */
-  whole?: string;
-  /** The note beside that part (OrgThread.replyEarlier). */
-  earlier?: string;
-  /** The note holds only words he had read, or progress (OrgThread.seenNote): his reading time counts the summary's own words. */
-  seenNote?: true;
-}
+/** The kept card's summary a carry writes: `reply`, and beside a head cut to its room the words whole (OrgThread.replyWhole). */
+export interface CarriedSummary { reply: string; whole?: string }
 
-/**
- * The summary `plan` writes on the kept card, or null when the card on top is the kept one and it
- * says the other's words already (nothing to write: every field of it stays as it is). The top's
- * own words first, never cut for the note; its note with the other card's words added under them,
- * whole when it fits; when it does not, both are kept whole beside the summary's head. Pure.
- */
-export function carriedSummaryOf(from: Card, into: Card, plan: MergeCarry): CarriedSummary | null {
-  if (plan.top === 'into' && plan.under && flat(into.reply ?? '').includes(flat(plan.under))) return null;
-  // The note under the top holds no result he has not read: the other card's words, and the top's own note while its summary is read.
-  const top = plan.top === 'into' ? into : from;
-  const ownNote = plan.top === 'opener' ? undefined : noteOf(top);
-  // Unread words in the note: the other card's, or the top's own from an earlier merge.
-  const noteUnread = plan.underUnread || (!!ownNote && !noteSeen(top) && unreadResult(top, 'summary'));
-  const known = (note: string): Pick<CarriedSummary, 'seenNote'> => (note && !noteUnread ? { seenNote: true } : {});
-  // Kept whole beside the head: a reply's part, a long summary, or two results that do not fit in one.
-  const beside = (whole: string, note: string): CarriedSummary => {
-    return { reply: replyWithEarlier(whole, note || undefined, THREAD_REPLY_MAX), whole, ...(note ? { earlier: note } : {}), ...known(note) };
-  };
-  const write = (main: string, note: string): CarriedSummary => {
-    // Words that quote the note's own label are kept apart: in one text what stands after it reads as an older note.
-    const quotes = [main, note].some((s) => splitEarlier(s).note !== undefined);
-    const one = note ? (quotes ? null : withEarlierWhole(main, note, THREAD_REPLY_MAX)) : main.length <= THREAD_REPLY_MAX ? main : null;
-    return one === null ? beside(main, note) : { reply: one, ...known(note) };
-  };
-  if (plan.top === 'opener') return write(from.opener!.text.trim(), plan.under);
-  const own = (words: string): string => joined(words, plan.post);
-  const note = joined(ownNote, plan.under);
-  // Words kept whole beside their head (a reply's part, a long summary): they stay whole, the note beside them.
-  const whole = wholeOf(top);
-  if (whole !== undefined) return beside(own(whole), note);
-  return write(own(cardSummaryOf(top)), note);
+/** The summary `plan` writes on the kept card, or null when the kept card's own words stay (every field of it as it is). Pure. */
+export function carriedSummaryOf(from: Card, plan: MergeCarry): CarriedSummary | null {
+  if (plan.top === 'into') return null;
+  const whole = plan.top === 'from' ? wholeOf(from) : undefined;
+  const words = (whole ?? (plan.top === 'from' ? cardSummaryOf(from) : from.opener!.text)).trim();
+  return whole === undefined && words.length <= THREAD_REPLY_MAX ? { reply: words } : { reply: replyHead(words, THREAD_REPLY_MAX), whole: words };
 }

@@ -19,6 +19,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+import { messagesOn } from '../helpers/numbered-threads.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-under-doors', { IS_EPHEMERAL: true }))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -155,10 +156,13 @@ describe('Walnut\'s own doors know the layer', () => {
     const r = await nodeUpdate(node.id, b, { merge_into: a, left_open: 'The new line is not spliced yet.' }, node.sid)
     expect(r.status, JSON.stringify(r.json)).toBe(200)
     const kept = await thread(a, node.id)
-    // What is left on top, then the newer summary and the older under it: nothing of either is lost.
+    // What is left is the summary; each summary of before stands in one message, the one it was filed in before: nothing of either is lost.
     expect(kept.reply).toMatch(/^The new line is not spliced yet\./)
-    expect(kept.reply).toContain(`Three-strand nylon, as on ${a}.`)
-    expect(kept.reply).toContain('The frayed line is off; a spare holds the boat until Friday.')
+    const said = messagesOn(kept, new Date().toISOString()).map(([words]) => words)
+    for (const words of [`Three-strand nylon, as on ${a}.`, 'The frayed line is off; a spare holds the boat until Friday.']) {
+      expect(said.filter((x) => x.includes(words))).toHaveLength(1)
+      expect(kept.reply).not.toContain(words)
+    }
     const record = await thread(b, node.id)
     expect(record.mergedInto?.id).toBe(a)
     expect(record.opened).toMatchObject({ by: 'him', via: 'chat' })

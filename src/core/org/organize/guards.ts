@@ -27,6 +27,8 @@
 import { sweepUnseen } from '../thread-sweep.js';
 import { waitsOnHim } from '../thread-settle.js';
 import { holdsForHim, type Status5Thread } from '../thread-status5.js';
+import { summarySaysCarried } from '../thread-requests-replies.js';
+import { asStored, mergeLoss, type MergeLoss } from '../thread-merge-keeps.js';
 import { waitsOnHisDecision } from '../thread-one-matter.js';
 import { ackAsMarks } from '../thread-answer-ack.js';
 import { cardMessages, cardView, exchangesOf, inOneRead, sharedAnswers, unreadReplyOf } from '../thread-view.js';
@@ -173,6 +175,13 @@ export function readMarks(file: File): ReadMarks {
 
 const mergedNow = (before: OrgThread | undefined, after: OrgThread): boolean => !!after.mergedInto && !before?.mergedInto;
 
+/** What a merge refused by rule 1 would do, by the titles of the two threads. */
+const LOSS_SAID: Record<MergeLoss['what'], (from: string, into: string) => string> = {
+  gone: (from, into) => `a message of ${from} or ${into} would be on neither thread.`,
+  status: (from, into) => `a message of ${from} or ${into} would no longer read as you left it.`,
+  copy: (from, into) => `words of ${from} or ${into} would stand on the thread twice.`,
+};
+
 /**
  * The three rules on one write: `before` the file under the lock, `after` what the action would
  * write. Throws OrganizeGuardError for the first rule broken; returns for a write that keeps all three.
@@ -181,10 +190,11 @@ export function guardWrite(before: File, after: File, ctx: GuardContext): void {
   if (before === after) return;
   if (ctx.taken?.size) {
     const taken = ctx.taken;
-    // Never gone, never other words: each is, word for word, the first post of a thread this write reshapes, or a reply under it.
-    const posts = after.threads.filter((t) => ctx.reshaped?.has(t.id) && !t.closed && t.opener?.text).flatMap((t) => filedOf(t.opener as FirstPost));
-    type Held = { replies?: Array<{ id?: string; at?: string; text?: string; from?: string }> };
-    const first = (r: NonNullable<Held['replies']>[number]): boolean => !!r.id && taken.has(r.id) && posts.some((p) => isFiled(r, p));
+    // Never gone, never other words: each is, word for word, the first post of a thread this write reshapes, a reply under it, or what a merge filed of the summary it has again.
+    const cards = after.threads.filter((t) => ctx.reshaped?.has(t.id) && !t.closed);
+    const posts = cards.filter((t) => t.opener?.text).flatMap((t) => filedOf(t.opener as FirstPost)), summaries = cards.map((t) => summarySaysCarried(t, after.threads));
+    type Held = { replies?: Array<{ id?: string; at?: string; text?: string; from?: string; carried?: unknown; acted?: unknown }> };
+    const first = (r: NonNullable<Held['replies']>[number]): boolean => !!r.id && taken.has(r.id) && (posts.some((p) => isFiled(r, p)) || summaries.some((says) => says(r)));
     const without = <X extends Held>(x: X): X => (x.replies?.some(first) ? { ...x, replies: x.replies.filter((r) => !first(r)) } : x);
     const found = new Set(before.threads.flatMap((t) => [t.opener as Held | undefined, ...t.messages as Held[]]).flatMap((x) => (x?.replies ?? []).filter(first).map((r) => r.id!)));
     for (const id of taken) if (!found.has(id)) throw new OrganizeGuardError('seen', 'Not written: a reply would be gone from the node\'s threads. Organize removes no message.', {});
@@ -197,6 +207,9 @@ export function guardWrite(before: File, after: File, ctx: GuardContext): void {
   const shared = sharedAnswers(before.threads);
   /** The cards this write took away as cards on purpose: each merged into another. */
   const gone = new Set<string>();
+  /** The cards one was merged into. */
+  const joined = new Set<string>();
+  let stored: File | undefined;
   for (const t of after.threads) {
     const b = was.get(t.id);
     if (!b) continue;
@@ -208,6 +221,11 @@ export function guardWrite(before: File, after: File, ctx: GuardContext): void {
         const why = side ? decisionHold(side, before, ctx) : null;
         if (why) throw new OrganizeGuardError('decision_merged', `Not merged: the thread ${titleSaid(side)} stays as it is, ${clause(why)}. A thread that waits on your decision is never merged by Organize.`, { thread: side!.id });
       }
+      // Rule 1 for the two of them: each message stands on the one that stays, its own words and its own status.
+      const kept = into ? (stored ??= asStored(before, after, ctx.now)).threads.find((x) => x.id === into.id) : undefined;
+      const loss = into && kept ? mergeLoss(b, into, kept, ctx.now) : { what: 'gone' as const };
+      if (loss) throw new OrganizeGuardError('seen', `Not merged: ${LOSS_SAID[loss.what](titleSaid(b), titleSaid(into))}`, { thread: b.id });
+      joined.add(t.mergedInto!.id);
       continue;
     }
     // Rule 2: a card closed by this write held nothing he had not seen.
@@ -237,17 +255,17 @@ export function guardWrite(before: File, after: File, ctx: GuardContext): void {
   for (const id of marksBefore.unseen) {
     if (!marksAfter.unseen.has(id)) throw seen(`a reply on the thread ${titleSaid(home.get(id))}, which you have not seen, would read as seen.`, home.get(id), id);
   }
-  unseenWordsKept(before, after, ctx, gone);
+  unseenWordsKept(before, after, ctx, new Set([...gone, ...joined]));
 }
 
 /**
  * Rule 1 on the words themselves, by the ONE rule for unseen: every piece of words a card's own
  * Acknowledge named before the write is still named after it. A reply under a message of his, by
  * that message, on whichever card holds it now; the node's own words (a summary, a first post: no
- * message carries them), by what they say, on the card they are on now (the card they were merged
- * into, when this write merged theirs away). A card this write closed is rule 2's.
+ * message carries them), by what they say, on the same card. A card this write closed is rule 2's; the
+ * cards of a merge (`merged`) are held message by message (thread-merge-keeps.ts mergeLoss).
  */
-function unseenWordsKept(before: File, after: File, ctx: GuardContext, gone: ReadonlySet<string>): void {
+function unseenWordsKept(before: File, after: File, ctx: GuardContext, merged: ReadonlySet<string>): void {
   const sharedBefore = sharedAnswers(before.threads);
   const sharedAfter = sharedAnswers(after.threads);
   const now = new Map(after.threads.map((t) => [t.id, t] as const));
@@ -263,12 +281,11 @@ function unseenWordsKept(before: File, after: File, ctx: GuardContext, gone: Rea
   let byMessage: Set<string> | undefined;
   const messagesNamed = (): Set<string> => (byMessage ??= new Set(after.threads.filter((t) => !t.mergedInto && !t.movedTo).flatMap((t) => namedOn(t).filter((u) => !NODE_WORDS.has(u.id)).map((u) => u.id))));
   for (const b of before.threads) {
-    // What a closed card, a pointer or a merged record holds is on no card of his.
-    if (b.closed || b.movedTo || b.mergedInto) continue;
+    // What a closed card, a pointer or a merged record holds is on no card of his; the two cards of a merge are held message by message (mergeLoss).
+    if (b.closed || b.movedTo || b.mergedInto || merged.has(b.id)) continue;
     const was = unseenWordsOf(b, ctx.now, sharedBefore);
     if (!was.length) continue;
-    const same = now.get(b.id);
-    const dest = same && gone.has(b.id) && same.mergedInto ? now.get(same.mergedInto.id) : same;
+    const dest = now.get(b.id);
     // Closed by this write: rule 2 refused it above when it held anything unseen.
     if (dest?.closed && !dest.mergedInto) continue;
     for (const u of was) {

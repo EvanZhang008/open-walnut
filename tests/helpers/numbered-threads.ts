@@ -4,7 +4,9 @@
  * A file built by hand with answer slots alone has no such message. `read`: threads whose replies his reaction at that
  * time read, each marked as the store marks one he reacted to.
  */
-import { emptyThreads, type OrgThread, type ThreadsFile } from '../../src/core/org/threads-model.js'
+import { emptyThreads, mergeThreads, type MergeOptions, type OrgThread, type ThreadsFile, type ThreadWriter } from '../../src/core/org/threads-model.js'
+import { asStored } from '../../src/core/org/thread-merge-keeps.js'
+import { statusItemsOf, messageStatus, type Status5Thread } from '../../src/core/org/thread-status5.js'
 import { FIRST_MARKS, withRequests } from '../../src/core/org/thread-requests-write.js'
 import type { ThreadReply } from '../../src/core/org/thread-requests.js'
 
@@ -19,3 +21,14 @@ export function readUpTo(file: ThreadsFile, read: Record<string, string>): Threa
 
 export const numbered = (file: ThreadsFile, at: string, read: Record<string, string> = {}): ThreadsFile =>
   readUpTo(withRequests(emptyThreads(file.taskId), file, { node: file.taskId, marks: FIRST_MARKS, at }).file, read)
+
+/** The merge of `from` into `into` as the store writes it: both numbered before (`file` as it is when it is numbered already), every message of the kept card filed after. */
+export function mergeStored(file: ThreadsFile, from: string, into: string, by: ThreadWriter, at: string, opts?: MergeOptions): { file: ThreadsFile; thread: OrgThread } {
+  const before = file.threads.every((t) => t.tno !== undefined) ? file : numbered(file, at)
+  const stored = asStored(before, mergeThreads(before, from, into, by, at, opts).file, Date.parse(at))
+  return { file: stored, thread: stored.threads.find((t) => t.id === into)! }
+}
+
+/** Every message of the node on `t`, as its words and its status at `now`: what he is asked to read, and what he is done with. */
+export const messagesOn = (t: OrgThread, now: string): Array<[words: string, status: string]> =>
+  statusItemsOf(t as unknown as Status5Thread).flatMap((x) => (x.reply ? [[x.reply.r.text, messageStatus(x.item, Date.parse(now))] as [string, string]] : []))

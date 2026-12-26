@@ -14,6 +14,7 @@ import { joinRefusal, setOneMatter } from '../../../src/core/org/thread-one-matt
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { sameMatterOpenedWords, sameMatterWords } from '../../../src/core/org/thread-dup-words.js'
 import { mergeThreads, normalizeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { mergeStored, messagesOn, numbered } from '../../helpers/numbered-threads.js'
 import type { TreeThreads } from '../../../src/core/org/thread-same-subject.js'
 
 const NODE = 'boatyard-lead'
@@ -173,14 +174,17 @@ describe('a merge never loses the moving card\'s summary', () => {
     return { f: file([kept, moving]), kept, moving }
   }
 
-  it('a node\'s merge carries it, newer first; his own merge, as before', () => {
+  it('a node\'s merge carries it when it is newer; his own merge changes no summary; either way both are messages on the card', () => {
     const { f, kept, moving } = pair()
     for (const [by, opts] of [[BY, {}], ['agent', { carry: true }]] as const) {
       const carried = mergeThreads(f, moving.id, kept.id, by, at(30), opts).thread.reply!
-      expect(carried.startsWith('The keel takes three coats: it sits in water.')).toBe(true)
-      expect(carried).toContain('Two coats of the white, dry by Friday.')
+      expect(carried).toBe('The keel takes three coats: it sits in water.')
     }
     expect(mergeThreads(f, moving.id, kept.id, 'human', at(30)).thread.reply).toBe('Two coats of the white, dry by Friday.')
+    for (const by of [BY, 'human'] as const) {
+      const words = messagesOn(mergeStored(f, moving.id, kept.id, by, at(30)).thread, at(30)).map(([w]) => w)
+      for (const x of [kept.reply!, moving.reply!]) expect(words.filter((w) => w === x), x).toHaveLength(1)
+    }
   })
 
   it('a merge he asked for is his own: nothing carried', () => {
@@ -190,7 +194,7 @@ describe('a merge never loses the moving card\'s summary', () => {
     expect(mergeThreads(f, moving.id, kept.id, BY, at(30), { userWords: 'Put the keel one with the hull one, please' }).thread.reply).toBe('Two coats of the white, dry by Friday.')
   })
 
-  it('a result he already acknowledged never goes above the kept card\'s summary: its earlier note, or the summary of a card with none', () => {
+  it('a result he already acknowledged never goes above the kept card\'s summary: a message on it, or the summary of a card with none', () => {
     const CARRY = { carry: true }
     const kept = thread('Hull paint', { reply: 'Two coats of the white, dry by Friday.', replyAt: at(10) })
     const acked = thread('Coats on the keel', { createdAt: at(20), reply: 'The keel takes three coats: it sits in water.', replyAt: at(25), ackedAt: at(26) })
@@ -198,8 +202,8 @@ describe('a merge never loses the moving card\'s summary', () => {
     const known = { ...primer, known: { through: primer.messages[0]!.id, by: 'human' as const, at: at(27) } }
     for (const moving of [acked, known]) {
       const reply = mergeThreads(file([kept, moving]), moving.id, kept.id, 'agent', at(30), CARRY).thread.reply!
-      expect(reply.startsWith('Two coats of the white, dry by Friday.'), reply).toBe(true)
-      expect(reply).toContain(moving.reply!)
+      expect(reply).toBe('Two coats of the white, dry by Friday.')
+      expect(messagesOn(mergeStored(numbered(file([kept, moving]), at(29), { [moving.id]: at(27) }), moving.id, kept.id, 'agent', at(30), CARRY).thread, at(30))).toContainEqual([moving.reply!, 'acknowledged'])
       // No summary on the kept card: the result is kept as its summary, never dropped (review 2026-12-02).
       const bare = thread('Hull paint', {})
       expect(mergeThreads(file([bare, moving]), moving.id, bare.id, 'agent', at(30), CARRY).thread.reply).toBe(moving.reply)

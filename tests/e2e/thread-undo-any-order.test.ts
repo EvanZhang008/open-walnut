@@ -128,7 +128,13 @@ async function play(seed: number): Promise<void> {
   for (let left = 80, stuck = 0; left > 0; left--) {
     const offers = (await Promise.all(tasks.map(async (at) => (await api<{ threads: Array<OrgThread & { undoable?: UndoableChange[] }> }>('GET', `/tasks/${at.id}/threads`)).json.threads
       .flatMap((t) => (t.undoable ?? []).filter((c) => c.kind !== 'group' && c.kind !== 'out').map((c) => ({ at, id: t.id, c })))))).flat()
-    if (!offers.length) break
+    if (!offers.length) {
+      // A card split out that his Acknowledge closed offers its Undo once it is open again (thread-undoable.ts): he reopens it.
+      const shut = (await Promise.all(tasks.map(async (at) => (await readThreads(at.id)).threads.filter((t) => t.closed && t.splitFrom && !t.mergedInto && !t.movedTo && !ids.includes(t.id)).map((t) => ({ at, t }))))).flat()[0]
+      if (!shut) break
+      expect(say(`he reopens ${shut.t.id}`, await api('PATCH', `/tasks/${shut.at.id}/threads/${shut.t.id}`, { reopen: true })), steps.join('\n')).toBe(true)
+      continue
+    }
     expect(stuck, `every Undo left is refused\n${steps.join('\n')}`).toBeLessThan(40)
     const { at, id, c } = pick(offers)
     const r = await api<{ error?: { message?: string } }>('POST', `/tasks/${at.id}/threads/${id}/undo`, { kind: c.kind, at: c.at, ...(c.thread ? { thread: c.thread } : {}) })
@@ -161,7 +167,7 @@ async function play(seed: number): Promise<void> {
 
 describe('every Undo, in any order', () => {
   // The later ones each found a fault of an Undo; UNDO_FROM and UNDO_SEEDS run a longer range by hand.
-  const seeds = process.env.UNDO_SEEDS ? Array.from({ length: Number(process.env.UNDO_SEEDS) }, (_, i) => i + Number(process.env.UNDO_FROM ?? 1)) : [1, 2, 3, 4, 18, 50, 223, 257, 314, 434, 571, 579]
+  const seeds = process.env.UNDO_SEEDS ? Array.from({ length: Number(process.env.UNDO_SEEDS) }, (_, i) => i + Number(process.env.UNDO_FROM ?? 1)) : [1, 2, 3, 4, 18, 50, 223, 257, 314, 434, 571, 579, 1001, 1037, 1039, 1063, 1073, 2038, 2109, 2195]
   const only = (process.env.UNDO_SEED ?? '').split(',').filter(Boolean).map(Number)
   for (const seed of only.length ? only : seeds) it(`gives back what was there (seed ${seed})`, () => play(seed), 60_000)
 })

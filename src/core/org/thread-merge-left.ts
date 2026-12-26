@@ -19,14 +19,12 @@
  *  - "none": no message. The old title still finds the thread (OrgThread.wasBy, search/thread-docs.ts).
  */
 import { log } from '../../logging/index.js';
-import { descriptionOf, flat, noteSeen, splitEarlier } from './thread-reply-view.js';
+import { descriptionOf, splitEarlier } from './thread-reply-view.js';
 import { mergedFromLine, type LeftFrom } from './merged-from-line.js';
-import { summaryParts } from './thread-merge-carry.js';
-import { shownOnlyAnswered, summaryUnread } from './thread-view.js';
-import { threadsRequestsNow } from './thread-requests-switch.js';
+import { shownOnlyAnswered } from './thread-view.js';
 import { mergedAway, withMergeNote } from './thread-merged-record.js';
 import { standingAsk, validReplies } from './thread-requests.js';
-import { mergeThreads, movedAway, THREAD_ANSWER_MAX, ThreadError, threadIdNow, type MergeOptions, type NoteMade, type OrgThread, type ThreadPatch, type ThreadsFile, type ThreadWriter } from './threads-model.js';
+import { mergeThreads, movedAway, THREAD_ANSWER_MAX, ThreadError, threadIdNow, type MergeOptions, type OrgThread, type ThreadPatch, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { writtenByTurn, type TurnDoor } from './turn-wrote.js';
 import type { SaidLine } from './reply-said.js';
 import type { ThreadTextSource } from './thread-message-types.js';
@@ -100,38 +98,24 @@ function decisionWords(t: OrgThread): string {
 
 /**
  * The write that puts `left` on the kept thread `t` as it stands after the merge, or null when nothing is left.
- * It takes nothing off the card: a result only the summary holds stays under what is left, in the same
- * box, and the note under it stays as it is (`note`), read or not. With `kept` (threads_requests) each
- * reply is kept by itself, so a summary he has read, or one an answer on the card says, may go; without it
- * the summary is all that holds the results. A card with a result he has not read stays in his sight. Pure.
+ * It takes nothing off the card and copies nothing: the result it stands over is a message of its own there
+ * (thread-requests-replies.ts replacedWords). A card with a result he has not read stays in his sight. Pure.
  */
-export function leftWrite(t: OrgThread, from: LeftFrom, left: string, kept = true): { patch: ThreadPatch; note: NoteMade; said?: SaidLine[] } | null {
+export function leftWrite(t: OrgThread, from: LeftFrom, left: string): { patch: ThreadPatch; note?: string; said?: SaidLine[] } | null {
   const words = left.trim();
   if (!words || nothingLeft(words)) return null;
   const where = mergedFromLine(from);
-  const parts = summaryParts(t, kept);
-  const own = kept && !summaryUnread(t) ? '' : parts.own;
-  const noteNow: NoteMade = { text: parts.note, ...(noteSeen(t) || !summaryUnread(t) ? { seen: true } : {}) };
-  // One box holds what a summary may (THREAD_ANSWER_MAX); a result that does not fit under what is left goes whole into the note, unread.
-  const boxed = (top: string): { reply: string; note: NoteMade } => {
-    const reply = own && !flat(top).includes(flat(own)) ? `${top}\n\n---\n\n${own}` : top;
-    return reply.length <= THREAD_ANSWER_MAX ? { reply, note: noteNow } : { reply: top, note: { text: [own, parts.note].filter(Boolean).join('\n\n') } };
-  };
   if (t.state === 'needs') {
     const asks = decisionWords(t);
-    const text = [asks, `**Also open here:** ${words}`, where].filter(Boolean).join('\n\n');
-    // The decision fills the box by itself: what is left goes under it, whole and unread, never cut off its end.
-    if (text.length > THREAD_ANSWER_MAX) return { patch: { reply: asks }, note: { text: [words, where, own, parts.note].filter((x) => x && !flat(asks).includes(flat(x))).join('\n\n') } };
-    const { reply, note } = boxed(text);
-    return { patch: { reply }, note };
+    const reply = [asks, `**Also open here:** ${words}`, where].filter(Boolean).join('\n\n');
+    // The decision fills the box by itself: what is left goes under it as a message of its own, never cut off its end.
+    return reply.length <= THREAD_ANSWER_MAX ? { patch: { reply } } : { patch: { reply: asks }, note: `${words}\n\n${where}` };
   }
   const unread = t.state === 'answered' && shownOnlyAnswered(t);
-  const { reply, note } = boxed(`${words}\n\n${where}`);
   // Filed under his newest message that came with the merge: it is about that matter, never the answer to another question on the card.
   const req = t.messages.filter((m) => m.mergedFrom === from.id).map((m) => m.req).filter((n): n is number => typeof n === 'number').pop();
   return {
-    patch: { ...(unread ? { state: 'answered' } : t.state === 'pending' ? { state: 'pending' } : { state: 'working' }), reply },
-    note,
+    patch: { ...(unread ? { state: 'answered' } : t.state === 'pending' ? { state: 'pending' } : { state: 'working' }), reply: `${words}\n\n${where}` },
     said: [{ thread: t.id, kind: 'update', left: true, ...(req ? { reqs: [req] } : {}) }],
   };
 }
@@ -147,10 +131,10 @@ export async function noteLeft(x: { node: string; into: string; from: LeftFrom; 
   try {
     const store = await import('./threads-store.js');
     const kept = (await store.readThreads(x.node)).threads.find((t) => t.id === x.into);
-    const write = kept && leftWrite(kept, x.from, x.left, threadsRequestsNow());
+    const write = kept && leftWrite(kept, x.from, x.left);
     if (!write) return {};
     const at = new Date().toISOString();
-    const thread = await writtenByTurn(x.turn, () => store.patchThread(x.node, x.into, write.patch, x.by, x.source, { noteMade: write.note, last: (read, made) => withMergeNote(read, made, x.from.id, x.into, at), ...(write.said ? { said: write.said } : {}) }));
+    const thread = await writtenByTurn(x.turn, () => store.patchThread(x.node, x.into, write.patch, x.by, x.source, { ...(write.note ? { noteMade: write.note } : {}), last: (read, made) => withMergeNote(read, made, x.from.id, x.into, at), ...(write.said ? { said: write.said } : {}) }));
     // The task that holds the kept thread has that work to do now: it hears what is left (thread-holder-told.ts).
     if (x.by.startsWith('task:') && x.by !== `task:${x.node}`) await (await import('./thread-holder-told.js')).tellHolder(x.node, x.by.slice('task:'.length), kept, thread);
     return { thread };

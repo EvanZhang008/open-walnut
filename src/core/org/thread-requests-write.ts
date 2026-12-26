@@ -91,8 +91,8 @@ export interface WithRequestsOpts {
   /** The write's time. */
   at: string;
   acts?: RequestActs | null;
-  /** The write only moves things; `from`: the node a thread or its messages came from; `outOf`: the thread there its messages were in, when that is another one. */
-  move?: { from?: string; outOf?: string } | null;
+  /** The write only moves things; `from`: the node a thread or its messages came from; `outOf`: the thread there its messages were in, when that is another one; `back`: it is an Undo. */
+  move?: { from?: string; outOf?: string; back?: true } | null;
   /** What the card lines of the turn this write is for said of their replies, one per thread (the caller reads the switch). */
   said?: readonly SaidLine[] | null;
   /** Whose turn ends with this write, and since when a decision it asked is that turn's (thread-requests-replies.ts AskedBy). */
@@ -222,7 +222,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   for (const e of live) keepWords(e, curThreads, curThreadOf);
 
   // Each message's number in its thread and each reply's id, on everything the write left (a move too; a merge's closed record says where its first post went).
-  numberItems(edits, cur, { node: o.node, at: o.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o.items ?? null, ...(o.move?.outOf ? { outOf: o.move.outOf } : {}) });
+  numberItems(edits, cur, { node: o.node, at: o.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o.items ?? null, ...(o.move?.outOf ? { outOf: o.move.outOf } : {}), ...(o.move?.back ? { back: true as const } : {}) });
 
   if (!edits.some((e) => e.changed)) return { file: next, marks, refused };
   return { file: { ...next, threads: edits.map((e) => e.t) }, marks, refused };

@@ -23,8 +23,8 @@
  *   acting on the thread changed in place, takes the thread's one line written with it (`tldr`) and no snooze of
  *   the words it replaced; his words typed in a card's box reply to what that box showed
  *   (`replyTo`); a `replyTo` whose target moved in this write follows it;
- * - the first post of a thread this write merged away is filed on the kept card as a reply of its own,
- *   and a `replyTo` naming it (or a reply under it) names that reply;
+ * - the first post of a thread this write merged away is filed on the kept card as a reply of its own, so is
+ *   the summary of each card of the merge that no message says, and a `replyTo` naming it (or a reply under it) names that reply;
  * - what a door names by id (`stamps`, routes/thread-items-v1.ts).
  * A thread this write did not touch whose every message already has its own number (below the mark)
  * and id, each field well-formed, is skipped.
@@ -32,7 +32,7 @@
  */
 import { newReplyId, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { FIRST_ROUND, actedOn, decisionSettled, askStands, postAsk, postReplies, saysAsKept, standingAsk, type ThreadReply } from './thread-requests.js';
-import { fileCarried, wasAsked } from './thread-requests-replies.js';
+import { fileCarried, fileMergedWords, wasAsked } from './thread-requests-replies.js';
 import { postInAsk } from './thread-first-post-filed.js';
 import { oneMessage } from './thread-one-body.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
@@ -136,6 +136,8 @@ export interface NumberItemsOpts {
   stamps?: ItemStamps | null;
   /** The thread of the other node the messages of a move came out of (a merge undone there), when it is not the one that moves. */
   outOf?: string;
+  /** The write is an Undo: it puts words back where they were. */
+  back?: true;
   /** A new id for the node's message from its seed (default threads-model.ts newReplyId). */
   newId?: (seed: string) => string;
 }
@@ -247,6 +249,11 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
       names.set(name, filed.name);
       if (typeof r.id === 'string') repoint.set(r.id, { thread: kept.t.id, id: r.id });
     }
+  }
+  // Then the summary of each card a merge made one, where no message says it.
+  for (const kept of new Set(went.map((x) => x.kept))) {
+    const one = [kept.t.id, ...went.filter((x) => x.kept === kept).map((x) => x.gone)].flatMap((id) => curThreads.get(id) ?? []);
+    fileMergedWords(kept, one.filter((t) => !t.mergedInto && o.live(t)), o.at, curThreads, o.back);
   }
 }
 

@@ -3,8 +3,8 @@
  * does Walnut stop it, long or not?). Until then a merge of two cards whose results did not fit in one
  * summary was refused (cut_unread) and the session told to shorten one.
  *
- * What holds instead, whatever the lengths: every word he has not read is on the kept card after the
- * merge, in its summary or whole beside it (thread-merge-carry.ts carriedSummaryOf), and as many
+ * What holds instead, whatever the lengths: every message of both cards is whole on the kept card after the
+ * merge, one of its own, unread where he had not read it (thread-merge-keeps.ts), and as many
  * replies are unread as before. Also: a card whose own work goes on is not turned into a finished one
  * by a result that joins it. Made-up garden data, the model alone.
  */
@@ -13,17 +13,18 @@ import { fileMessage, mergeThreads, THREAD_REPLY_MAX, updateThread, type OrgThre
 import { setChoiceReads } from '../../../src/core/org/choice-reads-switch'
 import { setChoiceReadsRead, setReadsNothingRead } from '../../../src/core/org/reads-nothing'
 import { cardView, exchangesOf, hasThreadNews, shownOnlyAnswered, shownToHim, summaryUnread, unreadReplies } from '../../../src/core/org/thread-view'
-import { boxesOfCard, boxesWithDecision, historyOf } from '../../../src/core/org/thread-card-boxes'
-import { descriptionOf, drawnSummary, earlierNoteOf, noteSeen, replyKeyOf } from '../../../src/core/org/thread-reply-view'
+import { boxesOfCard, historyOf } from '../../../src/core/org/thread-card-boxes'
+import { descriptionOf, drawnSummary, replyKeyOf } from '../../../src/core/org/thread-reply-view'
 import { unmergeThread } from '../../../src/core/org/thread-unmerge'
 import { readMarks } from '../../../src/core/org/organize/guards'
 import { ackHoldsResult, saidMoreSinceAck } from '../../../src/core/org/thread-known'
 import { settleVerdict } from '../../../src/core/org/thread-settle'
-import { ackAnswersOn } from '../../../src/core/org/thread-answer-ack'
 import { losesNothing } from '../../../src/core/org/thread-audit-merge'
 import { owedQuestions } from '../../../src/core/org/thread-owed'
 import { setCardCheck } from '../../../src/core/org/thread-one-matter'
 import { leftWrite } from '../../../src/core/org/thread-merge-left'
+import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write'
+import { mergeStored, messagesOn, numbered } from '../../helpers/numbered-threads'
 
 const BY = 'task:garden' as const
 /** When the merges here are made. */
@@ -42,8 +43,22 @@ function card(id: string, text: string, min: number, read = false, more: Partial
 }
 const merged = (from: OrgThread, into: OrgThread, by: 'human' | typeof BY = BY) =>
   mergeThreads({ version: 1, taskId: 'garden', threads: [from, into] } as unknown as ThreadsFile, from.id, into.id, by, JOINED, {}).thread
-/** Every word the kept card's summary holds: the summary, the part whole beside it, its note. */
-const onCard = (t: OrgThread) => [t.reply, t.replyWhole, t.replyEarlier].filter(Boolean).join('\n')
+/** The file as the store keeps it; `read`: the cards he had read all of. */
+const kept0f = (read: string[], ...threads: OrgThread[]) => numbered({ version: 1, taskId: 'garden', threads } as unknown as ThreadsFile, at(50), Object.fromEntries(read.map((id) => [id, at(50)])))
+/** The merge into INTO as stored. */
+const stored = (file: ThreadsFile, by: 'human' | typeof BY = BY, from = FROM) => mergeStored(file, from, INTO, by, JOINED, {})
+const LATER = '2026-12-26T09:00:01.000Z'
+/** What the merge left open, written on the kept card as the store writes it (thread-merge-left.ts noteLeft). */
+function leave(file: ThreadsFile, left: string): OrgThread {
+  const w = leftWrite(file.threads.find((t) => t.id === INTO)!, { id: FROM }, left)!
+  const after = updateThread(file, INTO, w.patch, BY, LATER, undefined, w.note ? { noteMade: w.note } : {}).file
+  return withRequests(file, after, { node: 'garden', marks: FIRST_MARKS, at: LATER, said: w.said ?? [], spoke: new Set([INTO]) }).file.threads.find((t) => t.id === INTO)!
+}
+/** Each of these texts is a message of the card, once, with this status. */
+function says(t: OrgThread, ...words: Array<[string, 'read' | 'acknowledged' | 'decide']>): void {
+  const all = messagesOn(t, LATER)
+  for (const [w, status] of words) expect(all.filter(([x]) => x === w), w.slice(0, 40)).toEqual([[w, status]])
+}
 const FROM = 'th-0000000c9e01'
 const INTO = 'th-0000000c9e02'
 
@@ -68,8 +83,7 @@ describe('a merge of any length', () => {
         expect(before).toBe(Number(!fromRead) + Number(!intoRead))
         const kept = merged(from, into)
         expect(unreadReplies(kept)).toHaveLength(before)
-        if (!fromRead) expect(onCard(kept)).toContain(from.reply)
-        if (!intoRead) expect(onCard(kept)).toContain(into.reply)
+        says(stored(kept0f([], from, into)).thread, [from.reply!, fromRead ? 'acknowledged' : 'read'], [into.reply!, intoRead ? 'acknowledged' : 'read'])
         expect(kept.reply!.length).toBeLessThanOrEqual(THREAD_REPLY_MAX)
       })
     }
@@ -79,9 +93,7 @@ describe('a merge of any length', () => {
     const opener = { text: 'Pruning report.', at: at(0), from: 'node', by: BY } as OrgThread['opener']
     const from = card(FROM, words('MOVED', 1900), 1, false, { opener, messages: [] })
     const into = card(INTO, words('KEPTS', 1900), 10, false, { opener, messages: [] })
-    const kept = merged(from, into, 'human')
-    expect(onCard(kept)).toContain(from.reply)
-    expect(onCard(kept)).toContain(into.reply)
+    says(stored(kept0f([], from, into), 'human').thread, [from.reply!, 'read'], [into.reply!, 'read'])
   })
 
   it('two long reports, each kept whole beside its own head, are both whole on the kept card', () => {
@@ -92,10 +104,8 @@ describe('a merge of any length', () => {
     }
     const from = long('MOVED', 9000, FROM, 1)
     const into = long('KEPTS', 12000, INTO, 10)
-    const kept = merged(from, into)
-    expect(onCard(kept)).toContain(from.replyWhole)
-    expect(onCard(kept)).toContain(into.replyWhole)
-    expect(unreadReplies(kept)).toHaveLength(2)
+    says(stored(kept0f([], from, into)).thread, [from.replyWhole!, 'read'], [into.replyWhole!, 'read'])
+    expect(unreadReplies(merged(from, into))).toHaveLength(2)
   })
 
   for (const n of [300, 1900]) {
@@ -113,18 +123,18 @@ describe('a merge of any length', () => {
   }
 
   it('Organize finds nothing lost in a pair of any length', () => {
+    const pairOf = (from: OrgThread, into: OrgThread) => kept0f([], from, into).threads as [OrgThread, OrgThread]
     const long = (id: string, text: string, min: number) => { const reply = `${text.slice(0, 1990)}\u2026`; return opened(id, reply, min, false, { replyWhole: text, replyKey: replyKeyOf(reply) } as Partial<OrgThread>) }
-    expect(losesNothing(long(FROM, words('MOVED', 3400), 1), long(INTO, words('KEPTS', 4300), 10), Date.parse(JOINED), false)).toBe(true)
-    for (const n of [300, 1276, 1900]) expect(losesNothing(card(FROM, words('MOVED', n), 1), card(INTO, words('KEPTS', n), 10), Date.parse(JOINED), false)).toBe(true)
+    expect(losesNothing(...pairOf(long(FROM, words('MOVED', 3400), 1), long(INTO, words('KEPTS', 4300), 10)), Date.parse(JOINED), false)).toBe(true)
+    for (const n of [300, 1276, 1900]) expect(losesNothing(...pairOf(card(FROM, words('MOVED', n), 1), card(INTO, words('KEPTS', n), 10)), Date.parse(JOINED), false)).toBe(true)
   })
 
   it('what the merge leaves open goes above both, and still cuts neither', () => {
     const from = card(FROM, words('MOVED', 1900), 1)
     const into = card(INTO, words('KEPTS', 1900), 10)
-    const kept = merged(from, into)
-    const w0 = leftWrite(kept, { id: FROM, title: from.title }, 'The wire is not tight yet.', false)!
-    const text = `${w0.patch.reply}\n${w0.note.text}`
-    for (const w of ['The wire is not tight yet.', from.reply!, into.reply!]) expect(text).toContain(w)
+    const t = leave(stored(kept0f([], from, into)).file, 'The wire is not tight yet.')
+    expect(t.reply!.startsWith('The wire is not tight yet.')).toBe(true)
+    says(t, [t.reply!, 'read'], [from.reply!, 'read'], [into.reply!, 'read'])
   })
 })
 
@@ -159,14 +169,13 @@ describe('what he did on the kept card before the merge', () => {
     expect(t.reply).toContain(from.reply)
   })
 
-  it('a long result he had read stays read under an unread one of a card the node opened, whose first post he had not read either', () => {
+  it('a long result he had read stays read beside an unread one of a card the node opened, whose first post he had not read either', () => {
     const opener = (text: string) => ({ text, at: at(0), from: 'node', by: BY }) as OrgThread['opener']
     const from = card(FROM, words('MOVED', 1900), 20, false, { messages: [], opener: opener('Look into the wire.') })
     const into = card(INTO, words('KEPTS', 1900), 10, true, { messages: [], opener: opener('Look into the pears.') })
-    const t = merged(from, into)
-    expect(descriptionOf(t)).toBe(`${from.reply}\n\nLook into the wire.`)
-    expect(earlierNoteOf(t)).toBe(into.reply)
-    expect(t.seenNote).toBe(replyKeyOf(t.reply))
+    const t = stored(kept0f([INTO], from, into)).thread
+    expect(descriptionOf(t)).toBe(from.reply)
+    says(t, [from.reply!, 'read'], ['Look into the wire.', 'read'], [into.reply!, 'acknowledged'])
   })
 
   it('what he had read on its own card stays read, and the card keeps his Acknowledge', () => {
@@ -235,16 +244,13 @@ describe('what the merge does not touch (review of 2026-12-24)', () => {
     expect(summaryUnread({ ...t, reactedAt: '2026-12-27T09:00:00.000Z' } as OrgThread)).toBe(false)
   })
 
-  for (const cardCheck of [true, false]) for (const requests of [true, false]) {
-    it(`what is left open, written on the card, wipes no unread result (card check ${cardCheck}, requests ${requests})`, () => {
+  for (const cardCheck of [true, false]) {
+    it(`what is left open, written on the card, wipes no unread result (card check ${cardCheck})`, () => {
       setCardCheck(cardCheck)
       try {
         const [from, into] = [opened(FROM, words('MOVED', 1900), 1), opened(INTO, words('KEPTS', 1900), 10)]
-        const m = mergeThreads(fileOf(from, into), FROM, INTO, BY, JOINED, {})
-        const w = leftWrite(m.thread, { id: FROM, title: from.title }, 'The wire is not tight yet.', requests)!
-        const t = updateThread(m.file, INTO, w.patch, BY, '2026-12-26T09:00:01.000Z', undefined, { noteMade: w.note }).thread
-        for (const x of ['The wire is not tight yet.', from.reply!, into.reply!]) expect(drawn(t)).toContain(x)
-        expect(summaryUnread(t)).toBe(true)
+        const t = leave(stored(kept0f([], from, into)).file, 'The wire is not tight yet.')
+        says(t, [t.reply!, 'read'], [from.reply!, 'read'], [into.reply!, 'read'])
         expect(shownToHim(t, undefined, Date.parse(JOINED))).toBe(true)
       } finally { setCardCheck(false) }
     })
@@ -254,46 +260,31 @@ describe('what the merge does not touch (review of 2026-12-24)', () => {
     const text = words('MOVED', 15_990)
     const reply = `${text.slice(0, 1990)}\u2026`
     const from = opened(FROM, reply, 20, false, { replyWhole: text, replyKey: replyKeyOf(reply) } as Partial<OrgThread>)
-    const m = mergeThreads(fileOf(from, opened(INTO, 'The pears are pruned.', 10, true)), FROM, INTO, BY, JOINED, {})
-    const w = leftWrite(m.thread, { id: FROM }, 'The wire is not tight yet.')!
-    const t = drawnSummary(updateThread(m.file, INTO, w.patch, BY, '2026-12-26T09:00:01.000Z', undefined, { noteMade: w.note }).thread)
-    expect(drawn(t)).toContain('The wire is not tight yet.')
-    expect(historyOf(t, cardView(t, new Set(), { reply: true }), exchangesOf(t)).map((h) => [h.text.includes(text), !!h.unread])).toEqual([[true, true]])
+    const t = leave(stored(kept0f([INTO], from, opened(INTO, 'The pears are pruned.', 10, true))).file, 'The wire is not tight yet.')
+    expect(t.reply!.startsWith('The wire is not tight yet.')).toBe(true)
+    says(t, [text, 'read'])
   })
 
   for (const left of ['', 'The gate is open.']) {
-    it(`a decision that waits on him stays on top, whole, and the result that joins it is on the card too (${left ? 'something' : 'nothing'} left open)`, () => {
+    it(`a decision that waits on him stays on top, whole, and the result that joins it is a message of its own, unread (${left ? 'something' : 'nothing'} left open)`, () => {
       for (const read of [true, false]) {
-        const into = opened(INTO, words('DECIDE', 1900), 10, read, { state: 'needs', ask: 'Which wire?', options: [{ id: 'o1', label: 'Steel' }] })
+        const into = opened(INTO, words('DECIDE', 1900), 10, read, { state: 'needs', needsAt: at(11), ask: 'Which wire?', options: [{ id: 'o1', label: 'Steel' }] })
         const from = opened(FROM, words('MOVED', 1900), 20)
-        const m = mergeThreads(fileOf(from, into), FROM, INTO, BY, JOINED, {})
-        const w = left ? leftWrite(m.thread, { id: FROM }, left) : null
-        const t = w ? updateThread(m.file, INTO, w.patch, BY, '2026-12-26T09:00:01.000Z', undefined, { noteMade: w.note }).thread : m.thread
+        const m = stored(kept0f([], from, into)), t = left ? leave(m.file, left) : m.thread
         expect([t.state, t.options?.length]).toEqual(['needs', 1])
         expect(descriptionOf(t)!.startsWith(into.reply!)).toBe(true)
-        for (const x of [into.reply!, from.reply!, left]) expect(drawn(t)).toContain(x)
-        expect(drawn(t).split(into.reply!)).toHaveLength(2)
-        expect(summaryUnread(t)).toBe(true)
-        // Its own open box with its own Acknowledge, unread; that press reads it and leaves the decision.
-        const at0 = t.replyAt!
-        expect(openBoxes(t)).toContainEqual([expect.stringContaining(from.reply!), { id: 'description', at: at0 }])
-        const press = ackAnswersOn(t, [{ id: 'description', at: at0 }], '2026-12-26T09:05:00.000Z', new Set(), true)
-        expect(press.ok && press.entriesRead?.description).toBe(at0)
-        expect(openBoxes({ ...t, entriesRead: { description: at0 } } as OrgThread).filter(([x]) => x.includes(from.reply!))).toEqual([])
+        expect(descriptionOf(t)).toContain(left)
+        says(t, [from.reply!, 'read'])
+        expect(messagesOn(t, LATER).filter(([, status]) => status === 'decide').map(([w]) => w.startsWith(into.reply!))).toEqual([true])
       }
     })
   }
 
   for (const left of ['', 'The gate is open.']) {
-    it(`a long result he had read is drawn whole as read under the new one (${left ? 'something' : 'nothing'} left open)`, () => {
+    it(`a long result he had read is whole and read beside the new one (${left ? 'something' : 'nothing'} left open)`, () => {
       const [from, into] = [opened(FROM, words('MOVED', 1900), 20), opened(INTO, words('KEPTS', 1900), 10, true)]
-      const m = mergeThreads(fileOf(from, into), FROM, INTO, BY, JOINED, {})
-      const w = left ? leftWrite(m.thread, { id: FROM }, left) : null
-      const t = drawnSummary(w ? updateThread(m.file, INTO, w.patch, BY, '2026-12-26T09:00:01.000Z', undefined, { noteMade: w.note }).thread : m.thread)
-      const earlier = historyOf(t, cardView(t, new Set(), { reply: true }), exchangesOf(t))
-      expect(earlier.map((h) => [h.text, !!h.unread])).toEqual([[into.reply, false]])
-      expect(descriptionOf(t)).toContain(from.reply)
-      expect(summaryUnread(t)).toBe(true)
+      const m = stored(kept0f([INTO], from, into)), t = left ? leave(m.file, left) : m.thread
+      says(t, [into.reply!, 'acknowledged'], [from.reply!, 'read'])
     })
   }
 
@@ -306,15 +297,12 @@ describe('what the merge does not touch (review of 2026-12-24)', () => {
     expect(shownToHim(read, undefined, Date.parse(JOINED))).toBe(true)
   })
 
-  it('three unread results of any length, then a card he had read: all three stay whole', () => {
+  it('three unread results of any length, then a card he had read: all three stay whole and unread', () => {
     const all = [words('ONEEE', 9000), words('TWOOO', 9000), words('THREE', 9000)]
     const long = (id: string, text: string, min: number) => { const reply = text.slice(0, THREAD_REPLY_MAX); return opened(id, reply, min, false, { replyWhole: text, replyKey: replyKeyOf(reply) } as Partial<OrgThread>) }
-    let t = long(INTO, all[0]!, 10)
-    t = merged(long(FROM, all[1]!, 20), t)
-    t = merged(long('th-0000000c9e05', all[2]!, 30), t)
-    t = merged(opened('th-0000000c9e06', 'The shed is swept.', 40, true), t)
-    for (const w of all) expect(onCard(t)).toContain(w)
-    expect(summaryUnread(t)).toBe(true)
+    let file = kept0f(['th-0000000c9e06'], long(INTO, all[0]!, 10), long(FROM, all[1]!, 20), long('th-0000000c9e05', all[2]!, 30), opened('th-0000000c9e06', 'The shed is swept.', 40, true))
+    for (const id of [FROM, 'th-0000000c9e05', 'th-0000000c9e06']) file = stored(file, BY, id).file
+    says(file.threads.find((t) => t.id === INTO)!, ...all.map((w) => [w, 'read'] as [string, 'read']), ['The shed is swept.', 'acknowledged'])
   })
 
   // The class: every rule that compares what he did on a card with its summary's time (review of the fix, 2026-12-24).
@@ -342,19 +330,17 @@ describe('what the merge does not touch (review of 2026-12-24)', () => {
     }
   })
 
-  it('under a decision that is the answer to his question, the result has its own box too, and his pick leaves it', () => {
+  it('under a decision that is the answer to his question, the result is a message of its own, and his pick leaves it', () => {
     setChoiceReads(true)
     setChoiceReadsRead(() => true)
     try {
       for (const read of [true, false]) {
         const into = card(INTO, 'Which wire do you want?', 10, read, { state: 'needs', needsAt: at(11), ask: 'Which wire?', options: [{ id: 'o1', label: 'Steel' }] })
-        const m = mergeThreads(fileOf(opened(FROM, words('MOVED', 1900), 20), into), FROM, INTO, BY, JOINED, {})
+        const m = stored(kept0f([], opened(FROM, words('MOVED', 1900), 20), into))
         const pick = { threadId: INTO, text: 'Steel', at: '2026-12-26T09:00:03.000Z', via: 'follow-up', id: 'tm-0000000c9e78', option: 'o1', choice: 'o1', chose: true }
-        const picked = fileMessage(m.file, pick as unknown as Parameters<typeof fileMessage>[1]).file.threads.find((x) => x.id === INTO)!
-        for (const t of [m.thread, picked]) {
-          expect(summaryUnread(t)).toBe(true)
-          expect(openBoxes(t).filter(([x, ack]) => x.includes(words('MOVED', 1900)) && !!ack)).toHaveLength(1)
-        }
+        const filed = fileMessage(m.file, pick as unknown as Parameters<typeof fileMessage>[1]).file
+        const picked = withRequests(m.file, filed, { node: 'garden', marks: FIRST_MARKS, at: pick.at }).file.threads.find((x) => x.id === INTO)!
+        for (const t of [m.thread, picked]) says(t, [words('MOVED', 1900), 'read'])
       }
     } finally { setChoiceReads(false); setChoiceReadsRead(() => false) }
   })
@@ -362,33 +348,32 @@ describe('what the merge does not touch (review of 2026-12-24)', () => {
   it('a decision asked after its answer never takes the result for its own words', () => {
     for (const read of [true, false]) {
       const into = card(INTO, 'Oak is dry and steel is on sale.', 10, read, { state: 'needs', needsAt: at(15), ask: 'Oak or steel?', options: [{ id: 'o1', label: 'Steel' }] })
-      const t = drawnSummary(merged(opened(FROM, words('MOVED', 1900), 20), into))
-      const made = boxesOfCard(t as Parameters<typeof boxesOfCard>[0], cardView(t, new Set(), { reply: true }), new Set(), 'after', Date.parse(JOINED))
-      const b = boxesWithDecision(made, {})
-      expect(b.decision?.text ?? '').not.toContain('MOVED')
-      expect(b.open.filter((x) => x.text?.includes(words('MOVED', 1900)) && !!x.ack)).toHaveLength(1)
+      const t = stored(kept0f([], opened(FROM, words('MOVED', 1900), 20), into)).thread
+      says(t, [words('MOVED', 1900), 'read'])
+      expect(messagesOn(t, LATER).filter(([w, status]) => status === 'decide' && w.includes('MOVED'))).toEqual([])
     }
   })
 
-  it('his pick on a decision does not read the result a merge folded under it', () => {
+  it('his pick on a decision does not read the result a merge brought', () => {
     setChoiceReads(true)
     setChoiceReadsRead(() => true)
     try {
       for (const read of [true, false]) {
         const into = opened(INTO, 'Which wire do you want?', 10, read, { state: 'needs', needsAt: at(11), ask: 'Which wire?', options: [{ id: 'o1', label: 'Steel' }] })
-        const m = mergeThreads(fileOf(opened(FROM, words('MOVED', 600), 20), into), FROM, INTO, BY, JOINED, {})
+        const m = stored(kept0f([], opened(FROM, words('MOVED', 600), 20), into))
         const pick = { threadId: INTO, text: 'Steel', at: '2026-12-26T09:00:03.000Z', via: 'follow-up', id: 'tm-0000000c9e77', option: 'o1', choice: 'o1', chose: true }
-        const t = fileMessage(m.file, pick as unknown as Parameters<typeof fileMessage>[1]).file.threads.find((x) => x.id === INTO)!
-        expect([t.state, t.options, summaryUnread(t)]).toEqual(['working', undefined, true])
-        expect(drawn(t)).toContain(words('MOVED', 600))
+        const filed = fileMessage(m.file, pick as unknown as Parameters<typeof fileMessage>[1]).file
+        const t = withRequests(m.file, filed, { node: 'garden', marks: FIRST_MARKS, at: pick.at }).file.threads.find((x) => x.id === INTO)!
+        expect([t.state, t.options]).toEqual(['working', undefined])
+        says(t, [words('MOVED', 600), 'read'])
       }
     } finally { setChoiceReads(false); setChoiceReadsRead(() => false) }
   })
 
   it('words that quote the note\'s own label keep what stands after it', () => {
     const quoted = `The gate is shut.\n\n**Earlier on this card:** ${words('OLDER', 900)}`
-    const t = merged(opened(FROM, 'The leaves are raked.', 1, false, { opener: { text: quoted, at: at(0), from: 'node', by: BY } as OrgThread['opener'], entriesRead: { description: at(2) } }), opened(INTO, 'The pears are pruned.', 10))
-    expect(onCard(t)).toContain(words('OLDER', 900))
+    const t = stored(kept0f([], opened(FROM, 'The leaves are raked.', 1, false, { opener: { text: quoted, at: at(0), from: 'node', by: BY } as OrgThread['opener'] }), opened(INTO, 'The pears are pruned.', 10))).thread
+    expect(messagesOn(t, LATER).map(([w]) => w).join('\n')).toContain(words('OLDER', 900))
   })
 
   it('a decision that fills a whole summary keeps what is left open under it, to its last word', () => {
@@ -403,10 +388,10 @@ describe('what the merge does not touch (review of 2026-12-24)', () => {
     expect(summaryUnread(t)).toBe(true)
   })
 
-  it('a note he had read stays read when a second card he had read joins under an unread result', () => {
-    const one = merged(opened(FROM, 'The wire has rust.', 20), opened(INTO, 'The pears are pruned.', 10, true))
-    expect(noteSeen(one)).toBe(true)
-    expect(noteSeen(merged(opened('th-0000000c9e07', 'The shed is swept.', 4, true), one))).toBe(true)
+  it('what he had read stays read when a second card he had read joins an unread result', () => {
+    const file = kept0f([INTO, 'th-0000000c9e07'], opened(FROM, 'The wire has rust.', 20), opened(INTO, 'The pears are pruned.', 10, true), opened('th-0000000c9e07', 'The shed is swept.', 4, true))
+    const t = stored(stored(file).file, BY, 'th-0000000c9e07').thread
+    says(t, ['The pears are pruned.', 'acknowledged'], ['The shed is swept.', 'acknowledged'], ['The wire has rust.', 'read'])
   })
 
   it('a newer result he had read by its own box goes under the kept one, never on top as new', () => {

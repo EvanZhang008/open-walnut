@@ -47,6 +47,7 @@ import { CUT_MARK } from './thread-answer-max.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
 import { sameEnd } from './one-reply.js';
 import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carriesWords, FIRST_ROUND, higherSays, isTold, replyPlace, sayingNow, TOLD, wasQuestion, requestKey, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type ThreadReply } from './thread-requests.js';
+import { recordsInto } from './thread-merged-record.js';
 import type { Edit, HeadRef, Msg } from './thread-requests-edit.js';
 import { TELLS, type SaidLine } from './reply-said.js';
 import type { SaidPlace } from './thread-requests-said.js';
@@ -237,6 +238,9 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   // part is the line's own write (reply-said.ts).
   const base = before ?? (madeHere ? ({ messages: [] } as unknown as OrgThread) : null);
   const latest = e.latestRead();
+  // The threads this write merged into it: the summary it has from one of them is that thread's words, a message the merge files (fileMergedWords, carryFirstPosts).
+  const came = before ? (t.was ?? []).filter((id) => !before.was?.includes(id)).flatMap((id) => were.get(id) ?? []) : [];
+  if (came.length) carried = [...(carried ?? []), ...[before!, ...came].flatMap((x) => [descriptionOf(x) ?? '', x.opener?.text ?? ''])];
   if (base && latest) {
     const words = descriptionOf(t);
     const prev = descriptionOf(base);
@@ -462,13 +466,68 @@ function withoutNote(whole: Filing): { ev: Filing; older: string[] } {
  * The words this write took off the card before he read them, oldest first: a reply of their own each
  * when none says them (fileOlder), as on a thread written before its replies were kept. A card never
  * holds a copy of them under the new ones (2026-12-25: 95 replies stood on their cards twice). The words of
- * a decision that waits are its question, put otherwise now: that reply says it.
+ * a decision that waits are its question, put otherwise now: that reply says it, so only a note under them is told.
  */
 function replacedWords(before: OrgThread | undefined, now: string): string[] {
-  const was = before && descriptionOf(before)?.trim();
-  if (!was || before.state === 'needs' || !summaryUnread(before as unknown as ViewThread)) return [];
-  const { head } = splitEarlier(was), note = earlierNoteOf(before) ?? '';
-  return [...notesIn(was).reverse(), note, head].filter((w) => w && !standsIn(w, now));
+  return before && summaryUnread(before as unknown as ViewThread) ? summaryWordsOf(before).filter((w) => !standsIn(w, now)) : [];
+}
+
+/** The words of the card's summary, oldest first: each note under it, then its own, but for a decision's (its question). */
+function summaryWordsOf(t: OrgThread): string[] {
+  const was = descriptionOf(t)?.trim();
+  return was ? [...notesIn(was).reverse(), earlierNoteOf(t) ?? '', t.state === 'needs' ? '' : splitEarlier(was).head].filter(Boolean) : [];
+}
+
+/**
+ * The summary words of `threads`, those a write made one thread, the kept one as it was among them, read or not: a merge
+ * puts one card's words on top and keeps no copy of the other's under them (thread-merge-carry.ts), so all of them stand
+ * on the kept thread `e` as messages (fileOlder files only what no message says), each under the newest message of its own
+ * thread; the newest there for one that has none. For every write that merges, one that only moves too (thread-message-numbers.ts).
+ * `back`: an Undo puts words back, and a message moved here alone (no other card in `threads`) joins no card's words: then what
+ * the kept thread's summary says needs no message beside it, and one filed all the same is of no merge that stands.
+ */
+export function fileMergedWords(e: Edit, threads: readonly OrgThread[], at: string, were: ReadonlyMap<string, OrgThread>, back = false): void {
+  const gone = back ? undefined : threads.find((t) => t.id !== e.t.id)?.id;
+  const says = new Set(gone ? [] : summaryWordsOf(e.t).map(norm));
+  for (const t of threads) {
+    const m = [...e.msgs].reverse().find((x) => x.req !== undefined && t.messages.some((y) => y.id === x.id));
+    const key = m ? requestKey(m.req!, m.reqNode) : e.latest();
+    if (key && e.head(key)) for (const words of new Set(summaryWordsOf(t))) if (!says.has(norm(words))) fileOlder(e, key, words, at, at, were, { carried: gone && t.id !== e.t.id ? t.id : gone ?? e.t.id });
+  }
+}
+
+/** Whether a reply is one a merge filed of a summary (fileMergedWords) that the summary of `t` says itself, read or unread as that reply is, once that merge stands no more: `threads` hold no record of it into `t`, or into a card merged into `t`. Pure. */
+export function summarySaysCarried(t: OrgThread, threads: readonly OrgThread[]): (r: { carried?: unknown; text?: string; acted?: unknown }) => boolean {
+  const says = new Set(summaryWordsOf(t).map(norm)), unread = summaryUnread(t as unknown as ViewThread);
+  const stands = new Set(recordsInto(threads, t.id).map((x) => x.id));
+  // One he acted on there reads the summary with it (withoutCarried); one that was read before the merge needs a summary that is.
+  const same = (acted: { how?: string } | undefined): boolean => (acted ? acted.how !== 'legacy' || !unread : unread);
+  return (r) => typeof r.carried === 'string' && !stands.has(r.carried) && says.has(norm(r.text ?? '')) && same(r.acted as { how?: string } | undefined);
+}
+
+/**
+ * `t`, a thread a merge taken back leaves, without the messages that merge filed of its summary (fileMergedWords) where
+ * the summary says them again; one he acknowledged there leaves the summary acknowledged (`plain`: without that act).
+ * `named`: ids a reply on `threads` names, which stay. Pure.
+ */
+export function withoutCarried(t: OrgThread, threads: readonly OrgThread[], named: ReadonlySet<string> = repliedTo(threads)): { thread: OrgThread; plain: OrgThread; off: string[] } {
+  const says = summarySaysCarried(t, threads), off: ThreadReply[] = [];
+  const left = <X extends object>(h: X): X => {
+    const rs = validReplies((h as Partial<Msg>).replies), go = rs.filter((r) => says(r) && !(r.id && named.has(r.id)));
+    off.push(...go);
+    return go.length ? { ...h, replies: rs.filter((r) => !go.includes(r)) } : h;
+  };
+  const messages = t.messages.map(left);
+  if (!off.length) return { thread: t, plain: t, off: [] };
+  const read = off.some((r) => r.acted && r.acted.how !== 'legacy') && t.replyAt ? { entriesRead: { ...t.entriesRead, description: t.replyAt } } : {};
+  const plain = { ...t, messages };
+  return { thread: { ...plain, ...read }, plain, off: off.flatMap((r) => r.id ?? []) };
+}
+
+/** Every id a reply-to on `threads` names. Pure. */
+export function repliedTo(threads: readonly OrgThread[]): Set<string> {
+  type Ref = { replyTo?: { id: string }; replies?: Array<{ replyTo?: { id: string } }> };
+  return new Set(threads.flatMap((t) => [t.opener, ...t.messages] as Array<Ref | undefined>).flatMap((h) => [h?.replyTo?.id, ...(h?.replies ?? []).map((r) => r.replyTo?.id)]).flatMap((id) => id ?? []));
 }
 
 /** A reply's own words, without the note one stored before 2026-12-23 may hold. */
@@ -486,7 +545,7 @@ export function saysNote(text: string, note: string): boolean {
  * where they stood before this write (`were`: a reply, else a summary). Words found nowhere are the
  * node's own, typed under the label: new to him. A note the card's room cut keeps its mark, so it is known again.
  */
-function fileOlder(e: Edit, key: string, note: string, newAt: string, at: string, were: ReadonlyMap<string, OrgThread>): void {
+function fileOlder(e: Edit, key: string, note: string, newAt: string, at: string, were: ReadonlyMap<string, OrgThread>, more: Pick<ThreadReply, 'carried'> = {}): void {
   // Its paragraphs may stand in several: a note an older thread carried is read so.
   const stand = [...(e.opener ? [e.opener.text] : []), ...e.keys().flatMap((k) => e.head(k)!.replies().map((r) => r.text))];
   if ([[note], paragraphsOf(note)].some((parts) => parts.every((p) => stand.some((w) => saysNote(w, p))))) return;
@@ -495,8 +554,8 @@ function fileOlder(e: Edit, key: string, note: string, newAt: string, at: string
   const own = were.get(e.t.id);
   for (const t of [...(own ? [own] : []), ...[...were.values()].filter((x) => x !== own)]) {
     if (found) break;
-    // Another card's first post is filed by the merge itself (thread-message-numbers.ts carryFirstPosts).
-    if (t.id !== e.t.id && t.opener && saysNote(t.opener.text, note)) return;
+    // Another card's first post, and the replies under it, are filed by the merge itself (thread-message-numbers.ts carryFirstPosts).
+    if (t.id !== e.t.id && t.opener && [t.opener.text, ...validReplies((t.opener as Partial<Msg>).replies).map((r) => r.text)].some((w) => saysNote(w, note))) return;
     const held = [t.opener, ...t.messages].flatMap((m) => validReplies((m as Partial<Msg> | undefined)?.replies)).find((r) => saysNote(r.text, note));
     if (held) { found = { at: held.at, kind: held.kind === 'ask' ? 'update' : held.kind, ...(isTold(held) ? { told: true as const } : {}), text: held.text, from: held.from === 'opener' ? 'summary' : held.from, ...withoutUndef({ sid: held.sid, host: held.host, msgId: held.msgId, write: held.write, acted: held.acted }) }; continue; }
     const said = splitEarlier(descriptionOf(t) ?? '');
@@ -506,9 +565,12 @@ function fileOlder(e: Edit, key: string, note: string, newAt: string, at: string
       found = { at: since, kind: t.state === 'answered' ? 'answer' : 'update', text, from: 'summary', ...withoutUndef({ sid: t.reply_sid, host: t.reply_host }), ...(summaryUnread(t as unknown as ViewThread) ? {} : { acted: { at: since, how: 'legacy' as const } }) };
     }
   }
+  const head = e.head(key)!;
+  // Older words never settle the question that waits on him there (thread-requests.ts standingAsk).
+  if (found?.kind === 'answer' && head.replies().some((r) => r.kind === 'ask' && !decisionSettled(r))) found = { ...found, kind: 'update' };
   // Older than the new words, by a moment: with the same time the two would read as one turn's (sameWrite) and join.
   const before = new Date((Date.parse(newAt) || Date.parse(at)) - 1).toISOString();
-  fileCarried(e.head(key)!, e.round(key, FIRST_ROUND), { ...(found ?? { at: before, kind: 'update', text: note, from: 'summary' }), filedAt: at, placed: true });
+  fileCarried(head, e.round(key, FIRST_ROUND), { ...(found ?? { at: before, kind: 'update', text: note, from: 'summary' }), filedAt: at, placed: true, ...more });
 }
 
 /**

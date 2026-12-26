@@ -57,6 +57,8 @@ import { applyMerge, listMerges, mergePairs, mergePairsInTurns } from '../../../
 import { splitBack } from '../../../src/core/org/thread-merge-back.js'
 import { organizePreview, previewShared } from '../../../src/core/org/organize/preview.js'
 import type { OrganizeAction, OrganizeActionId } from '../../../src/core/org/organize/types.js'
+import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
+import { messagesOn } from '../../helpers/numbered-threads.js'
 
 const NODE = 'node-organize-runs'
 const MOMENT = '2026-12-01T00:00:00.000Z'
@@ -339,6 +341,9 @@ describe('merge', () => {
   }, 60_000)
 
   describe('split back', () => {
+    // Every message filed and numbered, as he runs it.
+    beforeEach(async () => { await updateConfig({ experimental: { threads_requests: true } } as never); setThreadsRequests(true) })
+    afterEach(() => setThreadsRequests(false))
     async function merged(): Promise<{ from: OrgThread; into: OrgThread; file: ThreadsFile }> {
       const [moving, kept] = pair()
       const into = { ...kept, reply: 'The heater trips at night because the breaker is too small; a bigger one comes on Monday.', replyAt: ago(309) } as OrgThread
@@ -387,9 +392,10 @@ describe('merge', () => {
         await seed([from, fan, into])
         await applyMerge(NODE, from.id, into.id, 'human')
         await applyMerge(NODE, fan.id, into.id, 'human')
-        // The kept card's box holds all three summaries now, two of them in its note.
-        const box = (await stored(into.id)).reply!
-        for (const t of [from, fan, into]) expect(box).toContain(t.reply!.slice(0, 30))
+        // The kept card has all three summaries now, each a message of its own.
+        const wordsOn = async (id: string) => messagesOn(await stored(id), new Date().toISOString()).map(([w]) => w)
+        const all = await wordsOn(into.id)
+        for (const t of [from, fan, into]) expect(all.filter((w) => w === t.reply), t.title).toHaveLength(1)
         for (const t of first === 'older' ? [from, fan] : [fan, from]) {
           const back = await splitBack(NODE, into.id, t.id, 'human')
           expect(back.thread!.id).toBe(t.id)
@@ -400,6 +406,8 @@ describe('merge', () => {
           const now = after.threads.find((x) => x.id === t.id)!
           expect([now.reply, now.replyAt, now.messages.map((m) => m.id)], t.title).toEqual([t.reply, t.replyAt, t.messages.map((m) => m.id)])
           expect(threadIdNow(after, t.id)).toBe(t.id)
+          // Its words went home with it: on no other card.
+          for (const other of [from, fan, into]) if (other !== t) expect(await wordsOn(other.id), `${t.title} on ${other.title}`).not.toContain(t.reply)
         }
         expect((await listMerges(NODE)).merged).toEqual([])
       }, 60_000)

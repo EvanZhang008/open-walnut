@@ -32,6 +32,7 @@ import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests
 import { guardWrite, unseenWordsOf } from '../../../src/core/org/organize/guards.js'
 import { sharedAnswers } from '../../../src/core/org/thread-view.js'
 import { cardRefusal, pairRefusal } from '../../../src/core/org/thread-audit-merge.js'
+import { asStored } from '../../../src/core/org/thread-merge-keeps.js'
 import { releaseModule } from '../../helpers/release-threads-reader.js'
 
 const NODE = 'node-garden-unmerge'
@@ -343,10 +344,13 @@ describe('a merge taken back: the merged thread is a thread again under its own 
     const ack = { at: at(105), how: 'ack', by: 'human' }
     const change = (f: (x: R) => R) => { const g = (h: { replies?: R[] }) => (h.replies ? { ...h, replies: h.replies.map(f) } : h); return { ...merged, threads: merged.threads.map((t) => (t.id === B ? { ...t, opener: g(t.opener as never), messages: t.messages.map((m) => g(m as never)) } as unknown as OrgThread : t)) } }
     const pressed = change((x) => (x.id === 'rp-00000000a002' ? { ...x, acted: ack } : x)), home = unmergeThread(pressed, B, A, 'human', at(110))!
-    expect(home.taken.sort()).toEqual(['rp-00000000a001', 'rp-00000000a002', 'rp-00000000a003'])
+    // And the kept thread's own summary, which the merge filed as a message: the summary says it again.
+    const its = under(of(merged, B)).find((x) => x.text === night.reply)!.id
+    expect(home.taken.sort()).toEqual(['rp-00000000a001', 'rp-00000000a002', 'rp-00000000a003', its].sort())
+    expect(under(of(home.file, B)).map((x) => x.text)).not.toContain(night.reply)
     expect(mine(of(home.file, B))).toEqual([])
     expect((of(home.file, A).opener as unknown as { replies: R[] }).replies.filter((x) => x.name !== 'A1')).toEqual([{ ...post.replies[0], acted: ack }, post.replies[1]])
-    expect(() => guardWrite(pressed, home.file, { now: T0 + 200 * 60_000, reshaped: new Set([A, B]), taken: new Set(home.taken) })).not.toThrow()
+    expect(() => guardWrite(home.noted, home.plain, { now: T0 + 200 * 60_000, reshaped: new Set([A, B]), taken: new Set(home.taken) })).not.toThrow()
     const rewritten = change((x) => (x.id === 'rp-00000000a003' ? { ...x, text: 'The bigger one is in.' } : x)), kept = unmergeThread(rewritten, B, A, 'human', at(110))!
     // Under the message of his it was filed under, wherever that one is now; the words it had are at home, one id each.
     expect([A, B].flatMap((id) => under(of(kept.file, id))).filter((x) => x.id === 'rp-00000000a003').map((x) => x.text)).toEqual(['The bigger one is in.'])
@@ -498,19 +502,23 @@ describe('Organize\'s rule 1 holds the write: nothing he has not seen reads as s
     expect(() => guardWrite(merged, lost, ctx(A, B))).toThrow(/you have not seen would read as seen, or be gone/)
   })
 
-  it('a summary of the kept thread he had read before the merge reads as read again, only while none of its read marks moved', () => {
+  it('a summary of the kept thread he had read before the merge reads as read again; one he had not is refused once a read mark of its own moved', () => {
     const before = roundTrip(file(heaterAgain(), readNight()))
     expect(unseen(before, B)).not.toContain('description')
     const merged = merge(before, A, B, 100)
-    // On the merged card the box holds both summaries and reads as unseen: the moving card's is.
+    // The merged card's summary is the moving card's, unseen.
     expect(unseen(merged, B)).toContain('description')
     const back = unmergeThread(merged, B, A, 'human', at(110))!.file
     expect(() => guardWrite(merged, back, ctx(A, B))).not.toThrow()
     expect(unseen(back, B)).not.toContain('description')
     expect(unseen(back, A)).toContain('description')
-    // The same words back on the kept card with a read mark of its own moved: refused.
-    const marked = { ...back, threads: back.threads.map((t) => (t.id === B ? { ...t, reactedAt: at(109) } : t)) }
-    expect(() => guardWrite(merged, marked, ctx(A, B))).toThrow(/Organize marks nothing as seen/)
+    // Unread, and as the store keeps it: back on the kept card with a read mark of its own moved, refused.
+    const unread = roundTrip(file(heaterAgain(), heaterNight())), stored = asStored(unread, merge(unread, A, B, 100), T0 + 100 * 60_000)
+    const home = unmergeThread(stored, B, A, 'human', at(110))!
+    const its = { ...ctx(A, B), taken: new Set(home.taken) }
+    expect(() => guardWrite(home.noted, home.plain, its)).not.toThrow()
+    const marked = { ...home.plain, threads: home.plain.threads.map((t) => (t.id === B ? { ...t, reactedAt: at(109), messages: t.messages.map((m) => ({ ...m, replies: (m as { replies?: object[] }).replies?.map((r) => ({ acted: { at: at(109), how: 'ack' }, ...r })) })) } : t)) } as ThreadsFile
+    expect(() => guardWrite(home.noted, marked, its)).toThrow(/a reply would be gone from the node.s threads/)
   })
 })
 
@@ -563,38 +571,39 @@ describe('upgrade and downgrade: the record with the kept fields', () => {
 
   // The reader right before a long summary was kept as an edit: it keeps of a field its `was` and `left` alone.
   const noEdits = releaseModule('src/core/org/thread-merged-record.ts', 'keptFieldsOf', 'af6236a596a1')
-  it.skipIf(!noEdits).each([['the merge alone', false], ['with its note', true]] as const)('%s: a build that knows no edits writes the record back: the Undo here then leaves the kept thread\'s summary as it is, never takes it away', async (_what, note) => {
+  // The merge itself copies no summary under another (2026-12-26), so only what it left open, written over the kept one, is kept as an edit.
+  it.skipIf(!noEdits)('a build that knows no edits writes the record back: the Undo here then leaves the kept thread\'s summary as it is, never takes it away', async () => {
     const { validMergeKept: before } = await import(noEdits!) as { validMergeKept: typeof validMergeKept }
     const long = 'The heater stands in the shed by the door. '.repeat(10).trim(), more = 'It wants a new fuse, then a dry day to try it. '.repeat(8).trim()
-    const kept = { ...thread(B, 'Heater', [q(B_1, 5, 'Is it on?', 'It is on.')]), state: 'answered', reply: long, replyAt: at(6), reply_by: BY } as OrgThread
+    const kept = { ...thread(B, 'Heater', [q(B_1, 5, 'Is it on?', 'It is on.')]), state: 'answered', reply: long, replyAt: at(60), reply_by: BY } as OrgThread
     const start = { version: 1, taskId: NODE, threads: [heaterAgain(), kept] } as ThreadsFile
     const one = roundTrip(mergeThreads(start, A, B, BY, at(100)).file)
     const noted = structuredClone(one)
     of(noted, B).reply = `${more}\n\n${of(one, B).reply}`
-    const f = note ? roundTrip(withMergeNote(one, noted, A, B, at(101))) : one
+    const f = roundTrip(withMergeNote(one, noted, A, B, at(101)))
     const mine = of(f, A).mergeKept!
-    // The case is there: the merge keeps an edit, its note too, and none of it is in `into`.
-    for (const x of note ? [mine, mine.note!] : [mine]) expect(x.edits?.reply?.edit).toBeDefined()
-    for (const into of note ? [mine.into, mine.note!.into] : [mine.into]) expect(Object.entries(into).filter(([k, x]) => x.edit || ['reply', 'replyAt', 'state'].includes(k))).toEqual([])
+    // The case is there: the note keeps an edit, and none of it is in `into`.
+    expect(mine.note!.edits?.reply?.edit).toBeDefined()
+    for (const into of [mine.into, mine.note!.into]) expect(Object.entries(into).filter(([k, x]) => x.edit || ['reply', 'replyAt', 'state'].includes(k))).toEqual([])
     const there = JSON.parse(JSON.stringify(f)) as ThreadsFile
     of(there, A).mergeKept = JSON.parse(JSON.stringify(before(mine, A)))
-    expect(of(there, A).mergeKept).not.toHaveProperty('edits')
+    expect(JSON.stringify(of(there, A).mergeKept)).not.toContain('"edits"')
     const back = roundTrip(unmergeThread(roundTrip(there), B, A, 'human', at(110))!.file)
     expect([of(back, B).reply, of(back, B).replyAt]).toEqual([of(f, B).reply, of(f, B).replyAt])
     expect(of(back, B).reply).toContain(long)
     expect(of(back, A).reply).toBe(heaterAgain().reply)
     // Kept whole, both go back as they were.
     const whole = roundTrip(unmergeThread(f, B, A, 'human', at(110))!.file)
-    expect([of(whole, B).reply, of(whole, B).replyAt]).toEqual([long, at(6)])
+    expect([of(whole, B).reply, of(whole, B).replyAt]).toEqual([long, at(60)])
   })
 
   it('each mark a record may have lost to another build reads as not known: the Undo still goes, and takes no word from the kept thread', () => {
-    const f = merged(), full = of(f, A).mergeKept!
+    const start = roundTrip(file(heaterAgain(), heaterNight())), f = roundTrip(asStored(start, merge(start, A, B, 100), T0 + 100 * 60_000)), full = of(f, A).mergeKept!
     for (const lost of ['into', 'marks', 'branches', 'asked', 'home', 'note', 'on', 'notesOff', 'cardsOff'] as const) {
       const g = structuredClone(f)
       of(g, A).mergeKept = { ...full, ...(lost === 'into' ? { into: {} } : { [lost]: undefined }) }
       const back = roundTrip(unmergeThread(g, B, A, 'human', at(110))!.file)
-      expect(of(back, B).reply, lost).toContain(heaterNight().reply!)
+      expect(JSON.stringify(of(back, B)), lost).toContain(heaterNight().reply!)
       expect(of(back, B).messages.map((m) => m.id), lost).toEqual([B_1])
       expect(of(back, A).messages.map((m) => m.id), lost).toEqual([A_1, A_2])
     }

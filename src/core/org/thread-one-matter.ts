@@ -169,18 +169,4 @@ export function withEarlier(summary: string, earlier: string | undefined, max: n
   return `${main}\n\n${head} ${earlierLines(before, room)}`;
 }
 
-/**
- * `summary` with `earlier` kept under it WHOLE as the same earlier note (a status line's words above
- * a result he has not read, sessions/status-thread-line.ts): never cut, its own line breaks kept;
- * null when the whole does not fit within `max`. Just the summary when the earlier words are already
- * in it, or are empty. Pure.
- */
-export function withEarlierWhole(summary: string, earlier: string | undefined, max: number): string | null {
-  const main = withoutEarlier(summary);
-  const before = withoutEarlier(earlier ?? '');
-  if (!before || flat(main).includes(flat(before))) return main.length <= max ? main : null;
-  const out = `${main}\n\n${headFor(main, before)} ${before}`;
-  return out.length <= max ? out : null;
-}
-
 const headFor = earlierHeadFor;

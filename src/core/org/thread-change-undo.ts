@@ -22,6 +22,7 @@ import { splitBack, undoRefusal, wayHome } from './thread-merge-back.js';
 import { CHANGE_GONE, MOVE_UNDONE, noUndo as no, said, WORDS_BACK } from './thread-undo-words.js';
 import { changeRecords, mergeMarks, undoableChanges, type ChangeKind, type TakenFrom, type UndoableChange } from './thread-undoable.js';
 import { fallbackTitle, mergeThreads, splitThreadMessage, ThreadError, withoutMessages, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
+import { repliedTo, withoutCarried } from './thread-requests-replies.js';
 import { mergedTurnWrites } from './turn-write-mark.js';
 
 type Lang = Parameters<typeof fallbackTitle>[1];
@@ -304,7 +305,11 @@ async function giveBack(node: string, id: string, c: Pick<UndoableChange, 'kind'
     const t = cur.threads.find((x) => x.id === id);
     const k = c.kind === 'split' ? t?.splitFrom : t?.tookIn?.find((x) => x.at === c.at && x.id === c.thread);
     if (!k || k.at !== c.at) throw no(CHANGE_GONE);
-    return c.kind === 'split' ? unsplit(cur, id, by, at, lang) : untake(cur, id, k, by, at, lang);
+    const back = c.kind === 'split' ? unsplit(cur, id, by, at, lang) : untake(cur, id, k, by, at, lang);
+    // A message a merge filed of a summary may have gone along with them, that merge taken back since: it comes off here.
+    const named = repliedTo(back.file.threads);
+    const threads = back.file.threads.map((t) => (t.id === back.into || t.id === id ? withoutCarried(t, back.file.threads, named).thread : t));
+    return threads.some((t, i) => t !== back.file.threads[i]) ? { ...back, file: { ...back.file, threads } } : back;
   };
   for (const { task } of step(await store.readThreads(node)).away) await wayHome(node, task);
   let r: GivenBack | undefined;

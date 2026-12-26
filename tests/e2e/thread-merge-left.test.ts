@@ -21,6 +21,7 @@ import { fileThreadMessage, readThreads } from '../../src/core/org/threads-store
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { validReplies } from '../../src/core/org/thread-requests.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { messagesOn } from '../helpers/numbered-threads.js'
 import { getOp } from '../../src/ops/index.js'
 import { agentAnswer, CONTENT_MAX_CHARS } from '../../src/ops/answer.js'
 
@@ -107,7 +108,7 @@ beforeAll(async () => {
   await writeThreads(child.id, [
     asked('th-e00006', 'fix the roof gutter on the north side'),
     asked('th-e0000e', 'does the gutter hold', { state: 'answered', ...wrote('The gutter holds.') }),
-    asked('th-e0000f', 'gutter work', { state: 'answered', ...wrote('The ladder is here.\n\nEarlier on this card: The hooks came.') }),
+    asked('th-e0000f', 'gutter work', { state: 'answered', ...wrote('The ladder is here.\n\n**Earlier on this card:** The hooks came.') }),
     asked('th-e0000c', 'order roof tiles', wrote('Ordered.')),
     asked('th-e0000d', 'roof tiles', wrote('They come in May.')),
   ])
@@ -194,8 +195,14 @@ describe('a session that merges says what is left open', () => {
     // The kept card holds two of its own words, the newer unread; the write comes from the task above.
     const r = await op('thread_update', { id: 'th-e0000e', merge_into: 'th-e0000f', left_open: 'The gutter bracket is still to buy.' }, parent.sid)
     expect(r.result.merged_on).toMatchObject({ task: child.id })
-    const reply = (await stored(child.id, 'th-e0000f'))?.reply ?? ''
-    for (const words of ['The gutter bracket is still to buy.', 'The gutter holds.', 'The ladder is here.', 'The hooks came.']) expect(reply).toContain(words)
+    const kept = (await stored(child.id, 'th-e0000f'))!
+    expect(kept.reply).toContain('The gutter bracket is still to buy.')
+    // Each a message of its own, once, and none of them copied into the summary.
+    const said = messagesOn(kept, new Date().toISOString()).map(([words]) => words)
+    for (const words of ['The gutter holds.', 'The ladder is here.', 'The hooks came.']) {
+      expect(said.filter((x) => x === words)).toEqual([words])
+      expect(kept.reply).not.toContain(words)
+    }
   })
 
   it('across tasks it is written on the kept card there', async () => {

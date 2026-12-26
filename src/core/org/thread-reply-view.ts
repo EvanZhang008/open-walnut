@@ -90,8 +90,8 @@ export const notesIn = (summary: string): string[] => (EARLIER_NOTE.exec(summary
  * A summary as its own words and the earlier note written into its end (a card written by the
  * older writers keeps the note inside `reply`): `note` its words, the heads taken off; none when it
  * holds no note. `was`: the words the card held before a write (thread-one-matter.ts cardWordsOf).
- * Walnut writes the note only from those words (withEarlier cuts them, withEarlierWhole and a status
- * line keep them whole), so a note whose words were not on the card is a node's own text under a head
+ * Walnut writes the note only from those words (withEarlier cuts them, older builds' merges and status
+ * lines kept them whole), so a note whose words were not on the card is a node's own text under a head
  * it typed, and stays in `head` (the card-full read, card-full.ts answeredFace). Pure.
  */
 export function splitEarlier(summary: string, was?: string): { head: string; note?: string } {
@@ -160,7 +160,7 @@ export function earlierNoteOf(t: Described): string | undefined {
  * keeps the note beside it (`replyEarlier`), only that note: a label in the summary whose words are
  * not it is one the node quoted in its own words, and stays its words (review round 1 of 2026-12-06,
  * F1: splitEarlier's `was` guard, from what the thread keeps). With none beside it nothing tells a
- * quote from a status line's whole note (withEarlierWhole keeps its paragraphs: 8 open cards on his
+ * quote from a status line's whole note (its paragraphs kept: 8 open cards on his
  * data), so it is split as every reader splits it. Pure.
  */
 export function carriedNote(t: Described): { head: string; note?: string } {

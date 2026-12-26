@@ -28,6 +28,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { messagesOn } from '../helpers/numbered-threads.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-organize'))
 
@@ -404,10 +405,11 @@ describe('with the switch on', () => {
     expect(there.readAt).toBe(moved.readAt)
     expect(there.readAt).toBeUndefined()
     expect(unseenIds(kept)).toContain(moved.id)
-    // The kept card's own marks are as they were, and both summaries are on it.
+    // The kept card's own marks are as they were, and both summaries are on it, each a message of its own once.
     expect(marksOf({ ...kept, messages: kept.messages.filter((m) => m.id !== moved.id) })).toEqual(marksOf(into))
-    expect(kept.reply).toContain('tripped once more on Tuesday night')
-    expect(kept.reply).toContain('the breaker is too small')
+    expect(kept.reply).toBe(from.reply)
+    const said = messagesOn(kept, new Date().toISOString()).map(([words]) => words)
+    for (const words of [from.reply, into.reply]) expect(said.filter((x) => x === words)).toEqual([words])
     const record = await stored(M_FROM)
     expect(record.mergedInto).toMatchObject({ id: M_INTO, by: `task:${lead}` })
     expect(record.messages).toEqual([])

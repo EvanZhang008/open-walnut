@@ -1,15 +1,16 @@
 /**
- * A merge never takes words off the kept card that the moving card's words do not hold
- * (src/core/org/thread-merge-carry.ts, the one rule for every merge that carries). 2026-12-06: a status
+ * Whose words are the summary of a card two became (src/core/org/thread-merge-carry.ts, the one rule for every merge
+ * that carries); the other's are a message on it, never a note under them (that none is lost: thread-merge-keeps.test.ts). 2026-12-06: a status
  * answer opened a hidden thread with one line of progress as its first post; Walnut's auto merge
  * merged it into an answered card whose result he had not read, and the older rule for two cards the
  * node opened made the progress line the summary: the result left his card. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
 import { mergeThreads, normalizeThreads, openThread, emptyThreads, updateThread, type OrgThread, type ThreadsFile, type ThreadState, type ThreadWriter, type MergeOptions } from '../../../src/core/org/threads-model.js'
+import { mergeStored, messagesOn } from '../../helpers/numbered-threads.js'
 import { cardSummaryOf } from '../../../src/core/org/thread-one-matter.js'
-import { hasThreadNews, summaryReadText, summaryUnread } from '../../../src/core/org/thread-view.js'
-import { descriptionOf, earlierNoteOf, noteSeen, replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
+import { hasThreadNews, summaryUnread } from '../../../src/core/org/thread-view.js'
+import { descriptionOf, earlierNoteOf, replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
 import { planThreadWrites } from '../../../src/core/sessions/status-thread-line.js'
 
 const T0 = Date.parse('2026-11-01T00:00:00Z')
@@ -19,7 +20,8 @@ const BY = `task:${NODE}` as const
 const HEAD = '**Earlier on this card:**'
 const RESULT = 'The soil test is back: pH 6.4, low in potassium. Add wood ash to the tomato bed before planting.'
 const PROGRESS = 'Checking the compost temperature now.'
-const flat = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim()
+/** The words of each message on the card a merge of the file as stored leaves, once each. */
+const storedWords = (f: ThreadsFile, from: string, into: string, by: ThreadWriter, when: string, opts: MergeOptions): string[] => messagesOn(mergeStored(f, from, into, by, when, opts).thread, when).map(([w]) => w)
 
 /** The production shape: an answered card the node opened, its result unread; then a hidden card the status answer opened with one line of progress. */
 function productionPair(): { f: ThreadsFile; kept: string; moving: string } {
@@ -40,12 +42,13 @@ describe('the production case: a progress line merged into a card holding a resu
     ['his own merge', 'human', {}],
   ]
   for (const [name, by, opts] of ways) {
-    it(`${name}: the result stays the summary, unread, at its own time; the progress line goes under it`, () => {
+    it(`${name}: the result stays the summary, unread, at its own time; the progress line is a message beside it`, () => {
       const { f, kept, moving } = productionPair()
       const before = f.threads.find((t) => t.id === kept)!
       expect(summaryUnread(before)).toBe(true)
       const t = mergeThreads(f, moving, kept, by, at(32), opts).thread
-      expect(t.reply).toBe(`${RESULT}\n\n${HEAD} ${PROGRESS}`)
+      expect(t.reply).toBe(RESULT)
+      expect(storedWords(f, moving, kept, by, at(32), opts).filter((w) => w === RESULT || w === PROGRESS).sort()).toEqual([PROGRESS, RESULT].sort())
       expect(t.replyAt).toBe(at(10))
       expect(t.reply_by).toBe(BY)
       expect(t.state).toBe('answered')
@@ -56,7 +59,7 @@ describe('the production case: a progress line merged into a card holding a resu
 })
 
 describe('the kept summary is never dropped', () => {
-  it('two hidden cards the node opened (pending, full summaries): the newer one-line post on top, the summary under it whole', () => {
+  it('two hidden cards the node opened (pending, full summaries): the newer one-line post on top, the summary a message beside it', () => {
     const SUMMARY = 'The drip line runs 20 minutes at dawn; the timer battery was replaced and the rain sensor skips wet days.'
     let f = openThread(emptyThreads(NODE), { title: 'Watering', text: 'Set up the drip line.', from: 'task', state: 'answered' }, BY, at(0)).file
     const kept = f.threads[0].id
@@ -65,10 +68,11 @@ describe('the kept summary is never dropped', () => {
     const moving = f.threads.find((t) => t.id !== kept)!.id
     f = { ...f, threads: f.threads.map((t) => (t.id === moving ? { ...t, state: 'working' as ThreadState } : t)) }
     const t = mergeThreads(f, moving, kept, BY, at(21), { carry: true }).thread
-    expect(t.reply).toBe(`${PROGRESS}\n\n${HEAD} ${SUMMARY}`)
+    expect(t.reply).toBe(PROGRESS)
+    expect(storedWords(f, moving, kept, BY, at(21), { carry: true })).toEqual(expect.arrayContaining([PROGRESS, SUMMARY]))
   })
 
-  it('the kept card\'s own earlier note stays, the moving words added to it', () => {
+  it('a kept card that stays on top keeps every field of its summary, an older note under it too', () => {
     let f = openThread(emptyThreads(NODE), { title: 'Seedlings', text: 'Sowed the peppers.', from: 'task', state: 'answered' }, BY, at(0)).file
     const kept = f.threads[0].id
     f = updateThread(f, kept, { reply: `The peppers sprouted.\n\n${HEAD} The seed tray was moved to the warm shelf.` }, BY, at(10)).file
@@ -76,19 +80,19 @@ describe('the kept summary is never dropped', () => {
     const moving = f.threads.find((t) => t.id !== kept)!.id
     f = { ...f, threads: f.threads.map((t) => (t.id === moving ? { ...t, state: 'working' as ThreadState } : t)) }
     const t = mergeThreads(f, moving, kept, 'agent', at(31), { carry: true }).thread
-    expect(t.reply).toBe(`The peppers sprouted.\n\n${HEAD} The seed tray was moved to the warm shelf.\n\n${PROGRESS}`)
+    expect(t.reply).toBe(`The peppers sprouted.\n\n${HEAD} The seed tray was moved to the warm shelf.`)
+    expect(storedWords(f, moving, kept, 'agent', at(31), { carry: true })).toEqual(expect.arrayContaining(['The peppers sprouted.', 'The seed tray was moved to the warm shelf.', PROGRESS]))
     expect(t.replyAt).toBe(at(10))
   })
 
-  it('a reply\'s part kept whole beside its head stays whole, the moving words in the note beside it', () => {
+  it('a reply\'s part kept whole beside its head stays whole, no note beside it', () => {
     const { f, kept, moving } = productionPair()
     const whole = `${RESULT}\n\n${'The bed gets three bags of compost and a layer of straw. '.repeat(40).trim()}`
     const head = whole.slice(0, 1500)
     const parted = { ...f, threads: f.threads.map((t) => (t.id === kept ? { ...t, reply: head, replyIs: 'reply' as const, replyWhole: whole, replyKey: replyKeyOf(head) } : t)) }
     const t = mergeThreads(parted, moving, kept, 'agent', at(32), { carry: true }).thread
     expect(descriptionOf(t)).toBe(whole)
-    expect(earlierNoteOf(t)).toBe(PROGRESS)
-    expect(t.reply).toContain(PROGRESS)
+    expect(earlierNoteOf(t)).toBeUndefined()
     expect(t.replyAt).toBe(at(10))
   })
 })
@@ -101,17 +105,17 @@ describe('an unread result is never put under words that are not one', () => {
     f = openThread(f, { title: 'Fence post', text: 'The post is set in concrete; it holds.', from: 'task', state: 'answered' }, BY, at(10)).file
     const moving = f.threads.find((t) => t.id !== kept)!.id
     const t = mergeThreads(f, moving, kept, 'agent', at(21), { carry: true }).thread
-    expect(t.reply).toBe(`The post is set in concrete; it holds.\n\n${HEAD} Looking for a post driver.`)
+    expect(t.reply).toBe('The post is set in concrete; it holds.')
     expect(t.replyAt).toBe(at(10))
   })
 
-  it('a newer moving result he has not read goes on top of the kept one, the kept under it', () => {
+  it('a newer moving result he has not read goes on top of the kept one', () => {
     const { f, kept } = productionPair()
     let g = openThread(f, { title: 'Soil fix', text: 'Wood ash went on the bed; the retest reads pH 6.8.', from: 'task', state: 'answered' }, BY, at(40)).file
     const newer = g.threads.find((t) => t.opener?.at === at(40))!.id
     g = { ...g, threads: g.threads.filter((t) => t.state !== 'working') }
     const t = mergeThreads(g, newer, kept, 'agent', at(41), { carry: true }).thread
-    expect(t.reply).toBe(`Wood ash went on the bed; the retest reads pH 6.8.\n\n${HEAD} ${RESULT}`)
+    expect(t.reply).toBe('Wood ash went on the bed; the retest reads pH 6.8.')
     expect(t.replyAt).toBe(at(40))
   })
 })
@@ -133,11 +137,11 @@ describe('words of a card out of his sight never go above a result on a card he 
     ['a node\'s merge', BY, {}],
   ]
   for (const [name, by, opts] of ways) {
-    it(`${name}: the acknowledged result stays on top, read, at its time; the progress under it`, () => {
+    it(`${name}: the acknowledged result stays on top, read, at its time`, () => {
       const into = acked()
       expect(summaryUnread(into)).toBe(false)
       const t = merge(progress(), into, by, opts)
-      expect(t.reply).toBe(`${RESULT}\n\n${HEAD} ${PROGRESS}`)
+      expect(t.reply).toBe(RESULT)
       expect(t).toMatchObject({ replyAt: at(10), reply_by: BY, state: 'answered' })
       expect(summaryUnread(t)).toBe(false)
       expect(hasThreadNews(t)).toBe(false)
@@ -151,35 +155,35 @@ describe('words of a card out of his sight never go above a result on a card he 
   })
 })
 
-describe('a note a merge adds never makes a summary he read unread again', () => {
-  // He wrote "thanks" 8 s after a 130-character result: read. A 200-character note under it must not undo that.
+describe('words a merge brings never make a summary he read unread again', () => {
+  // He wrote "thanks" 8 s after a 130-character result: read. 200 characters that join it must not undo that.
   const SHORT = 'The soil test is back: pH 6.4, low in potassium. Add wood ash to the tomato bed before planting, about two cups per square metre.'
   const thanks = new Date(Date.parse(at(10)) + 8000).toISOString()
   const read = (o: Partial<OrgThread>) => card('th-b0b0b0b0b0d1', { reply: SHORT, replyAt: at(10), reply_by: BY, reactedAt: thanks, messages: [{ id: 'tm-0000000000a1', at: thanks, text: 'thanks', via: 'chat' }] as OrgThread['messages'], ...o })
-  it('two cards the node opened (a status merge): older progress under, still read', () => {
+  it('two cards the node opened (a status merge): older progress joins it, still read', () => {
     const into = read({ opener: POST })
     expect(summaryUnread(into)).toBe(false)
     const t = merge(card('th-a0a0a0a0a0d1', { state: 'working', opener: { ...POST, text: LONG('Older progress', 200), at: at(5) } }), into, BY)
-    expect(t.reply).toContain(LONG('Older progress', 200))
+    expect(t.reply).toBe(SHORT)
     expect(summaryUnread(t)).toBe(false)
   })
   it('his own question\'s cards on the carry path (it was unread after the merge before this fix too)', () => {
     const t = merge(card('th-a0a0a0a0a0d2', { state: 'working', reply: LONG('Older progress summary', 200), replyAt: at(5), reply_by: BY }), read({}), 'agent', { carry: true })
-    expect(t.reply).toContain(LONG('Older progress summary', 200))
+    expect(t.reply).toBe(SHORT)
     expect(summaryUnread(t)).toBe(false)
   })
 })
 
 describe('a merge never cuts words he has not read', () => {
   const kept = (n: number, o: Partial<OrgThread> = {}) => card('th-b0b0b0b0b0b1', { reply: LONG('Kept result', n), replyAt: at(10), reply_by: BY, ...o })
-  // No length refuses a merge (2026-12-24): what does not fit in one summary is whole beside it.
-  const whole = (t: OrgThread) => [descriptionOf(t), earlierNoteOf(t)].join('\n')
-  it('two unread results too long for one summary: every merge goes, the newer whole on top, the other whole beside it', () => {
-    const from = card('th-a0a0a0a0a0a1', { reply: LONG('Moving result', 1900), replyAt: at(20), reply_by: BY })
+  // No length refuses a merge (2026-12-24): the other's words are whole on a message of their own.
+  const storedOf = (from: OrgThread, into: OrgThread, by: ThreadWriter, opts: MergeOptions) => storedWords({ version: 1, taskId: NODE, threads: [from, into] }, from.id, into.id, by, at(100), opts)
+  it('two unread results of any length: every merge goes, the newer whole on top, both whole on the card', () => {
+    const from = card('th-a0a0a0a0a0a1', { opener: POST, reply: LONG('Moving result', 1900), replyAt: at(20), reply_by: BY })
     for (const [by, opts] of [['agent', { carry: true }], [BY, {}]] as const) {
-      const t = merge(from, kept(900), by, opts)
+      const t = merge(from, kept(900, { opener: POST }), by, opts)
       expect(descriptionOf(t)).toBe(from.reply)
-      expect(earlierNoteOf(t)).toBe(kept(900).reply)
+      expect(storedOf(from, kept(900, { opener: POST }), by, opts)).toEqual(expect.arrayContaining([from.reply, kept(900).reply]))
       expect(t.reply!.length).toBeLessThanOrEqual(2000)
       expect(summaryUnread(t)).toBe(true)
     }
@@ -187,21 +191,18 @@ describe('a merge never cuts words he has not read', () => {
   it('the same with the moving card\'s first post newer and long (two cards the node opened), his own merge too', () => {
     const from = card('th-a0a0a0a0a0a3', { opener: { ...POST, text: LONG('Moving first post', 1700), at: at(20) } })
     for (const by of [BY, 'human'] as const) {
-      const t = merge(from, kept(1000, { opener: POST }), by, {})
-      expect(whole(t)).toContain(from.opener!.text)
-      expect(whole(t)).toContain(kept(1000).reply)
+      expect(storedOf(from, kept(1000, { opener: POST }), by, {})).toEqual(expect.arrayContaining([from.opener!.text, kept(1000).reply]))
     }
   })
   it('his own merge of cards he asked carries nothing, as before', () => {
     const from = card('th-a0a0a0a0a0a1', { reply: LONG('Moving result', 1900), replyAt: at(20), reply_by: BY })
     expect(merge(from, kept(900, { opener: POST }), 'human', {}).reply).toBe(LONG('Kept result', 900))
   })
-  it('a long result he already read stays whole beside an unread one, and stays read', () => {
+  it('a long result he already read goes from the summary for an unread one; no note, no mark of one', () => {
     const from = card('th-a0a0a0a0a0a1', { reply: LONG('Moving result', 1900), replyAt: at(20), reply_by: BY })
     const t = merge(from, kept(900, { ackedAt: at(12), known: { by: 'human', at: at(12) } }), 'agent', { carry: true })
     expect(descriptionOf(t)).toBe(LONG('Moving result', 1900))
-    expect(earlierNoteOf(t)).toBe(LONG('Kept result', 900))
-    expect(noteSeen(t)).toBe(true)
+    expect([earlierNoteOf(t), t.seenNote]).toEqual([undefined, undefined])
   })
 })
 
@@ -210,8 +211,7 @@ describe('a moving unread result on top puts the card in his sight', () => {
   for (const state of ['pending', 'working'] as const) {
     it(`a ${state} kept card becomes answered`, () => {
       const t = merge(unread(), card('th-b0b0b0b0b0e1', { state, opener: POST, reply: 'Waiting for the overnight low.', replyAt: at(5), reply_by: BY }), state === 'pending' ? BY : 'agent', { carry: true })
-      // Its own first post, unread too, stays with it.
-      expect(cardSummaryOf(t)).toBe(`Frost hit -2 C; the tomatoes need covers tonight.\n\n${POST.text}`)
+      expect(cardSummaryOf(t)).toBe('Frost hit -2 C; the tomatoes need covers tonight.')
       expect(t.state).toBe('answered')
       expect(hasThreadNews(t)).toBe(true)
     })
@@ -231,7 +231,7 @@ it('with the moving first post on top the newest line stays (the kept card\'s wh
 
 // ---- Round 2 of the review: the reading time and the refusal ----
 
-describe('the reading time leaves out only a note of words he had read, or progress', () => {
+describe('his reading time of a summary', () => {
   const iso = (min: number, sec: number) => new Date(Date.parse(at(min)) + sec * 1000).toISOString()
   it('no merge: a short summary over an unread earlier result, his "ok" 6 s later: still unread', () => {
     const t = card('th-b0b0b0b0b0f4', { reply: `The bed is ready.\n\n${HEAD} ${LONG('An earlier result he never read', 600)}`, replyAt: at(10), reply_by: BY, reactedAt: iso(10, 6), messages: [{ id: 'tm-0000000000b1', at: iso(10, 6), text: 'ok', via: 'chat' }] as OrgThread['messages'] })
@@ -246,14 +246,6 @@ describe('the reading time leaves out only a note of words he had read, or progr
     expect(t.seenNote).toBeUndefined()
     expect(summaryUnread(t)).toBe(true)
   })
-  it('a progress note under a summary he read is marked, and a later write of the summary leaves the mark stale', () => {
-    const into = card('th-b0b0b0b0b0f5', { opener: POST, reply: RESULT, replyAt: at(10), reply_by: BY, ackedAt: at(15), known: { by: 'human', at: at(15) } })
-    const t = merge(card('th-a0a0a0a0a0f5', { state: 'working', opener: { ...POST, text: PROGRESS, at: at(30) } }), into, BY)
-    expect(t.seenNote).toBe(replyKeyOf(t.reply))
-    const f = updateThread({ version: 1, taskId: NODE, threads: [t] }, t.id, { reply: 'The tomato bed got its wood ash.' }, BY, at(110)).file
-    expect(f.threads[0].seenNote === replyKeyOf(f.threads[0].reply)).toBe(false)
-    expect(summaryReadText(f.threads[0])).toBe(f.threads[0].reply)
-  })
 })
 
 describe('no merge is refused for its length', () => {
@@ -262,11 +254,10 @@ describe('no merge is refused for its length', () => {
   const ways: Array<[string, ThreadWriter, MergeOptions]> = [['a status merge line', BY, {}], ['Walnut\'s merge', 'agent', { carry: true }], ['a node\'s merge_into', BY, {}]]
   for (const [name, by, opts] of ways) {
     for (const read of [true, false]) {
-      it(`${name}: one line of a hidden card's progress under a 1972-character result he ${read ? 'read' : 'has not read'} goes through, the result whole`, () => {
+      it(`${name}: one line of a hidden card's progress under a 1972-character result he ${read ? 'read' : 'has not read'} goes through, the result whole and as he left it`, () => {
         const into = long(read ? { ackedAt: at(15), known: { by: 'human', at: at(15) } } : {})
         const t = merge(progress(), into, by, opts)
         expect(descriptionOf(t)).toBe(into.reply)
-        expect(earlierNoteOf(t)).toContain('Checking the compost temperature now.')
         expect(t.replyAt).toBe(at(10))
         expect(summaryUnread(t)).toBe(!read)
       })
@@ -289,10 +280,10 @@ describe('a waiting card\'s words are progress', () => {
     const waiting = (o: Partial<OrgThread>) => card('th-a0a0a0a0a0h1', { state, opener: { ...POST, text: 'Waiting for the lab to email the full report.', at: at(30) }, ...o })
     const kept = (o: Partial<OrgThread> = {}) => card('th-b0b0b0b0b0h1', { opener: POST, reply: RESULT, replyAt: at(10), reply_by: BY, ...o })
     const acked = { ackedAt: at(15), known: { by: 'human' as const, at: at(15) } }
-    it(`P16c/P16d (${state}): his unread result stays on top, unread, at its time; the waiting words under it`, () => {
+    it(`P16c/P16d (${state}): his unread result stays on top, unread, at its time`, () => {
       for (const [by, opts] of [['agent', { carry: true }], [BY, {}]] as const) {
         const t = merge(waiting({}), kept(), by, opts)
-        expect(t.reply).toBe(`${RESULT}\n\n${HEAD} Waiting for the lab to email the full report.`)
+        expect(t.reply).toBe(RESULT)
         expect(t.replyAt).toBe(at(10))
         expect(summaryUnread(t)).toBe(true)
       }

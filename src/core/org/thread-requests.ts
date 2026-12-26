@@ -141,6 +141,12 @@ export interface ThreadReply extends ReplyItemFields {
    * the number.
    */
   placed?: true;
+  /**
+   * The words of a card's summary, filed by the merge of this thread into another (thread-requests-replies.ts
+   * fileMergedWords): that merge's Undo takes it off once the summary says them again. It stays while the merge stands.
+   * The thread's own id: filed by an Undo that put another card's words here, so by no merge that can stand.
+   */
+  carried?: string;
 }
 
 /**
@@ -352,6 +358,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.replaces !== undefined && (!isStr(x.replaces) || x.replaces === x.name)) { const { replaces: _bad, ...rest } = out; out = rest; }
   if (x.replacedBy !== undefined && !isStr(x.replacedBy)) { const { replacedBy: _bad, ...rest } = out; out = rest; }
   if (x.placed !== undefined && x.placed !== true) { const { placed: _bad, ...rest } = out; out = rest; }
+  if (x.carried !== undefined && !isStr(x.carried)) { const { carried: _bad, ...rest } = out; out = rest; }
   if (x.write !== undefined && !isStr(x.write)) { const { write: _bad, ...rest } = out; out = rest; }
   if (x.said !== undefined && x.said !== true) { const { said: _bad, ...rest } = out; out = rest; }
   if (x.unread !== undefined && !(x.unread && isTime(x.unread.at) && validWriter(x.unread.by) && (x.unread.was === undefined || (!!x.unread.was && typeof x.unread.was === 'object')))) { const { unread: _bad, ...rest } = out; out = rest; }

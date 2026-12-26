@@ -1,13 +1,13 @@
 /**
- * A merge carries the moving card's first post with its summary when the summary does not say it:
- * that post has no other place once the card is gone (only his messages move with a merge, a first
- * post never does). His own first post is read from the start (thread-view.ts hisOpener), and "while
+ * A merge keeps the moving card's first post as a message of the kept card (thread-message-numbers.ts
+ * carryFirstPosts): it has no other place once the card is gone. His own first post is read from the start (thread-view.ts hisOpener), and "while
  * unread" alone then dropped his original request at every merge of a thread he opened himself.
  * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { carriedSummaryOf, mergeCarryOf } from '../../../src/core/org/thread-merge-carry'
-import type { OrgThread } from '../../../src/core/org/threads-model'
+import { mergeStored, messagesOn, numbered } from '../../helpers/numbered-threads'
+import { mergeCarryOf } from '../../../src/core/org/thread-merge-carry'
+import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 9, 9, min)).toISOString()
 const REQUEST = 'Please check whether the quince needs staking before the storm.'
@@ -16,31 +16,29 @@ const moving = (by: string, more: Partial<OrgThread> = {}): OrgThread => ({
   opener: { text: REQUEST, at: at(0), from: 'node', by }, reply: 'Staked with two posts and a soft tie.', replyAt: at(10), reply_by: 'task:garden', ...more,
 }) as OrgThread
 const kept = (): OrgThread => ({
-  id: 'th-0000000c9e02', title: 'Storm work', titled: true, state: 'answered', createdAt: at(1), updatedAt: at(5), by: 'task:garden', messages: [],
+  id: 'th-0000000c9e02', title: 'Storm work', titled: true, state: 'answered', createdAt: at(1), updatedAt: at(5), by: 'task:garden', messages: [], opener: { text: 'The storm comes on Friday.', at: at(1), from: 'node', by: 'task:garden' },
   reply: 'The cold frames are weighted down.', replyAt: at(5), reply_by: 'task:garden',
 }) as OrgThread
 
+const NOW = at(30)
+/** The two merged as stored; `read`: he had read all of both. */
+const merge = (from: OrgThread, into: OrgThread, read = false) =>
+  mergeStored(numbered({ version: 1, taskId: 'garden', threads: [from, into] } as ThreadsFile, NOW, read ? { [from.id]: NOW, [into.id]: NOW } : {}), from.id, into.id, 'task:garden', NOW).thread
+
 describe('his opening words at a merge', () => {
-  it.each([['he wrote it (read from the start)', 'human'], ['the node wrote it (unread)', 'task:garden']])('the first post is carried when %s', (_, by) => {
-    const from = moving(by)
-    const plan = mergeCarryOf(from, kept())!
-    const said = carriedSummaryOf(from, kept(), plan)
-    expect(JSON.stringify([plan.under, said]), 'the first post is among the words the kept card holds').toContain(REQUEST)
+  it.each([['he wrote it (read from the start)', 'human', 'acknowledged'], ['the node wrote it (unread)', 'task:garden', 'read']])('the first post is a message of the kept card, once, when %s', (_, by, status) => {
+    expect(messagesOn(merge(moving(by), kept()), NOW).filter(([w]) => w.includes(REQUEST))).toEqual([[REQUEST, status]])
   })
 
   it('his own first post is carried as words he has read: it raises nothing and marks nothing unread', () => {
     // The moving card's summary read too: nothing on it is news.
-    const from = moving('human', { entriesRead: { description: at(10) } })
-    const plan = mergeCarryOf(from, { ...kept(), entriesRead: { description: at(5) } } as OrgThread)!
-    expect(plan.raises).toBe(false)
-    expect(plan.underUnread).toBe(false)
-    expect(JSON.stringify([plan.under, carriedSummaryOf(from, kept(), plan)])).toContain(REQUEST)
+    const from = moving('human', { entriesRead: { description: at(10) } }), into = { ...kept(), entriesRead: { opener: at(1), description: at(5) } } as OrgThread
+    expect(mergeCarryOf(from, into)!.raises).toBe(false)
+    expect(messagesOn(merge(from, into, true), NOW).filter(([, status]) => status !== 'acknowledged')).toEqual([])
   })
 
-  it('a first post the summary already says is not carried twice', () => {
-    const from = moving('human', { reply: `${REQUEST} Done: staked.` })
-    const plan = mergeCarryOf(from, kept())!
-    const all = JSON.stringify([plan.under, carriedSummaryOf(from, kept(), plan)])
-    expect(all.split(REQUEST).length - 1).toBe(1)
+  it('a first post the summary already says is still one message, the summary another', () => {
+    const said = `${REQUEST} Done: staked.`
+    expect(messagesOn(merge(moving('human', { reply: said }), kept()), NOW).filter(([w]) => w.includes(REQUEST)).map(([w]) => w).sort()).toEqual([REQUEST, said].sort())
   })
 })

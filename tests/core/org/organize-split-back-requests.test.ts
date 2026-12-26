@@ -171,19 +171,21 @@ describe('a merge Organize applied, taken back with the requests layer on', () =
       { ...into, reply: own, replyAt: at(21) },
     ] }))
     await store.writeThreadsFor(node, (cur) => ({ file: cur, out: null }))
+    const before = (await threads(node)).find((t) => t.id === INTO)!
     await store.mergeThread(node, FROM, INTO, 'human', { carry: true, undo: true })
     const merged = (await threads(node)).find((t) => t.id === INTO)!
+    // The merge puts the other summary on the card and files this one as a message.
     expect(merged.reply).not.toBe(own)
+    expect(repliesOf(merged).flatMap(([, rs]) => rs.map((r) => r[3])).filter((x) => x === own)).toEqual([own])
     // He asks again on the kept card, and presses Split back before the node writes anything.
     await store.writeThreadsFor(node, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === INTO ? { ...t, messages: [...t.messages, { id: NEW, at: new Date().toISOString(), text: 'Did it hold this week?', via: 'chat', readsNothing: true }] } as OrgThread : t)) }, out: null }))
-    const before = (await threads(node)).find((t) => t.id === INTO)!
     const back = await splitBack(node, INTO, FROM, 'human')
     expect(back.thread!.id).toBe(FROM)
     const kept = (await threads(node)).find((t) => t.id === INTO)!
-    // Its own summary is back, and no reply was filed for it: each message holds the replies it held.
+    // Its own summary is back, and no reply stands for it: each message holds the replies it held before the merge.
     expect(kept.reply).toBe(own)
     const held = new Map(repliesOf(before).map(([id, r]) => [id, r]))
-    for (const [id, replies] of repliesOf(kept)) expect(replies, String(id)).toEqual(held.get(id))
+    for (const [id, replies] of repliesOf(kept)) expect(replies, String(id)).toEqual(held.get(id) ?? [])
     expect(repliesOf(kept).find(([id]) => id === NEW)![1]).toEqual([])
   }, 60_000)
 

@@ -5,13 +5,11 @@
  * card's state after it (keepState), and how a node takes his messages back out (splitBackWords).
  */
 import { log } from '../../logging/index.js';
-import { cardView, shownToHim, snoozedNow } from './thread-view.js';
+import { shownToHim, snoozedNow } from './thread-view.js';
 import { mergeThreads, threadIdNow, type OrgThread, type ThreadsFile, type ThreadState } from './threads-model.js';
-import { descriptionOf, earlierNoteOf } from './thread-reply-view.js';
-import { withoutEarlier } from './thread-one-matter.js';
+import { asStored, mergeLoss } from './thread-merge-keeps.js';
 import { isOpen, notItsWords } from './thread-audit-rules.js';
 import type { DupReason } from './thread-dup-words.js';
-import { heldResult } from './thread-words-over.js';
 import { waitsForAnswer } from './thread-answer-facts.js';
 
 /**
@@ -49,9 +47,9 @@ export function sightRefusal(from: OrgThread, into: OrgThread, now: number): Dup
 /**
  * The merge loses nothing of his: the moving card asks him nothing
  * (no decision, no choices, no letter: cardRefusal holds those), every word of his there has its
- * answer, and the merged card, with the moving card's summary carried (MergeOptions.carry), still
- * shows him every summary and every unread answer either card showed; thread_split takes a message
- * back out. A merge that would cut a summary short, or read an unread answer as known, does not.
+ * answer, and every message of either card stands on the merged one as its own, with its words and its
+ * status (thread-merge-keeps.ts mergeLoss, on the file as the store would write it); thread_split takes a
+ * message back out.
  * `across`: the two cards are on two nodes. That merge never loses nothing by this rule: it takes his
  * words off the node he wrote them to, onto a card whose node never answered them, and the judge's
  * `same` alone is the only read that it is one matter (2026-12-03: a new complaint at a lead, answered
@@ -62,23 +60,13 @@ export function sightRefusal(from: OrgThread, into: OrgThread, now: number): Dup
 export function losesNothing(from: OrgThread, into: OrgThread, now: number, across: boolean): boolean {
   if (across) return false;
   if (from.state === 'needs' || from.options?.length || notItsWords(from) || from.messages.some((m) => waitsForAnswer(from, m))) return false;
-  const at = new Date(now).toISOString();
-  let merged: OrgThread;
+  const before = { version: 1, taskId: '', threads: [from, into] } as unknown as ThreadsFile;
   try {
-    merged = mergeThreads({ taskId: '', threads: [from, into] } as unknown as ThreadsFile, from.id, into.id, 'agent', at, { carry: true }).thread;
+    const kept = asStored(before, mergeThreads(before, from.id, into.id, 'agent', new Date(now).toISOString(), { carry: true }).file, now).threads.find((t) => t.id === into.id);
+    return !!kept && mergeLoss(from, into, kept, now) === null;
   } catch {
     return false;
   }
-  const flat = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
-  // Whole: what does not fit in one summary is kept beside it (thread-merge-carry.ts), and drawn.
-  const shownNow = flat([merged.reply, descriptionOf(merged), earlierNoteOf(merged)].filter(Boolean).join('\n'));
-  for (const t of [from, into]) {
-    // A card a status line's words went above a result he has not read: those words and that result (thread-words-over.ts).
-    for (const own of [flat(withoutEarlier(descriptionOf(t) ?? '')), flat(heldResult(t))]) if (own && !shownNow.includes(own)) return false;
-  }
-  const unreadOf = (t: OrgThread) => cardView(t).unread.flatMap((x) => (x.answer ? [`${x.answer.at}\n${x.answer.text}`] : []));
-  const after = new Set(unreadOf(merged));
-  return [...unreadOf(from), ...unreadOf(into)].every((k) => after.has(k));
 }
 
 const SPLIT_IDS_MAX = 3;
