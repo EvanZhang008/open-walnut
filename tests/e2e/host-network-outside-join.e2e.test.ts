@@ -83,6 +83,10 @@ suite('a machine outside this test joins a Walnut with no companion', () => {
   }, 120_000)
 
   it('hands out a ticket, takes the machine in, and reaches its daemon', async () => {
+    // A new Walnut uses no relay until the user picks one, so this one picks Public relays, as its
+    // user would in Settings: the join runs through them, not only over this runner's own network.
+    const pick = await api('/api/hosts/net/relay', { method: 'PUT', body: JSON.stringify({ relay: 'public' }) })
+    expect(pick.status).toBe(200)
     const relay = await (await api('/api/hosts/net')).json() as { relay?: string }
     expect(relay.relay).toBe('public')
     // The first invite turns the network on; walnut-net may still be starting (or downloading).
