@@ -33,6 +33,7 @@ import type { ReplyRef } from '@/components/org/drawn-keys';
 import { boxReplyRef, boxUnread, replyRefBox } from '@/components/org/box-reply-ref';
 import type { ThreadBox } from '@/components/org/thread-follow-up-send';
 import { hasCardLine } from '../../../../src/lib/card-tag';
+import { splitInternalLines } from '../../../../src/lib/internal-lines';
 import { NO_REPLY } from '../../../../src/core/org/box-ref';
 import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { toldWaits } from '../../../../src/core/org/still-waits';
@@ -106,19 +107,15 @@ export interface SentReply { m: OrgThreadMessage; t: OrgThread; waits: boolean; 
  */
 export interface ReplyRow { at: string; turnAt?: string | undefined; box?: string | null | undefined; nextAt?: string | undefined; replies?: readonly ReplyRef[] | undefined }
 
-/** A row of the chat as the card times read it: who wrote it, its time, the lines Walnut left out of it (`hidden`: a card line among them draws a card) and the threads it names as served (`thread`, then `wrote`). */
-interface TimedRow { role?: string | undefined; timestamp?: string | undefined; hidden?: string | undefined; thread?: { id: string } | undefined; wrote?: readonly { id: string }[] | undefined }
-
-/** The key of cardTimesOf for the rows with a card of any thread: no thread's id. */
-const ANY_CARD = '*';
+/** A row of the chat as the card times read it: who wrote it, its time and the threads it names as served (`thread`, then `wrote`). */
+interface TimedRow { role?: string | undefined; timestamp?: string | undefined; thread?: { id: string } | undefined; wrote?: readonly { id: string }[] | undefined }
 
 /**
  * The times of the chat's rows that name each thread (its card's rows), oldest first: one pass over
  * the chat when its rows change, so each card finds the next card of its thread without a scan.
  * Only the node's rows (assistant) draw cards: his own row carries `thread` too (the thread Walnut
  * filed it under, a card's Reply among them), and counted it would end the card's span before his
- * next Reply (2026-12-13 review: after a reload his second Reply showed under no card). Under ANY_CARD, every row that
- * draws a card, whichever threads: only a thread's last row is sure to name it. Pure.
+ * next Reply (2026-12-13 review: after a reload his second Reply showed under no card). Pure.
  */
 export function cardTimesOf(rows: readonly TimedRow[]): ReadonlyMap<string, readonly number[]> {
   const out = new Map<string, number[]>();
@@ -126,7 +123,7 @@ export function cardTimesOf(rows: readonly TimedRow[]): ReadonlyMap<string, read
     if (r.role !== 'assistant') continue;
     const at = ms(r.timestamp);
     if (!Number.isFinite(at)) continue;
-    for (const e of [...(r.hidden && hasCardLine(r.hidden) ? [{ id: ANY_CARD }] : []), ...(r.thread ? [r.thread] : []), ...(r.wrote ?? [])]) {
+    for (const e of [...(r.thread ? [r.thread] : []), ...(r.wrote ?? [])]) {
       const list = out.get(e.id) ?? [];
       if (list[list.length - 1] !== at) list.push(at);
       out.set(e.id, list);
@@ -160,23 +157,64 @@ export function cardTimesKept(prev: ReadonlyMap<string, readonly number[]> | nul
 /** Words as one line, however a row wraps them. */
 const flatWords = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();
 
-/** A row of his as the card reads it: a history row filed on a thread (`thread`), or a send the page holds until its row comes (`threadId`: the thread it named). */
-interface OwnRow { role?: string | undefined; text?: string | undefined; timestamp?: string | undefined; thread?: { id: string } | undefined; threadId?: string | undefined }
-/** What he said on thread `thread` in a row of this chat, as one line, and when. */
-export interface OwnWords { thread: string; words: string; at: number }
+/**
+ * A row of the chat as his words are placed in it: a saved row (`hidden`: the lines Walnut left out of it, a card line among
+ * them draws a card), or a send the page holds until its row comes (`threadId`: the thread it named).
+ */
+interface PlacedRow { role?: string | undefined; text?: string | undefined; timestamp?: string | undefined; msgId?: string | undefined; hidden?: string | undefined; thread?: { id: string } | undefined; threadId?: string | undefined }
+/** An item of the chat's live end, in its order (SessionChatHistory buildTimeline): a block still streaming, or a send of his. */
+interface LiveItem { kind: string; msg?: PlacedRow; block?: { type: string; content?: unknown; msgId?: string | undefined; parentToolUseId?: string | undefined } }
+
+/** The row a card is in, by its reply's id (the same while it streams and once it is saved), else by its time. */
+export const cardRowOf = (msgId: string | undefined, at: string | undefined): string => msgId ?? at ?? '';
+
+/** What he said in a row of this chat, as one line, and when; the thread it is filed on (null: none yet), and the nearest row above it that draws a card (`under`, cardRowOf; null: none). */
+export interface OwnWords { thread: string | null; words: string; at: number; under: string | null }
+/** His words in the rows of this chat, each with its place among the cards, and the last row that draws a card. */
+export interface ChatSaid { said: readonly OwnWords[]; last: string | null }
+
+/** `into` with `r` read after it: a row that draws a card, or words of his under the last one. */
+function readRow(into: { said: OwnWords[]; last: string | null }, r: PlacedRow): void {
+  if (r.role === 'assistant') { if (r.hidden && hasCardLine(r.hidden)) into.last = cardRowOf(r.msgId, r.timestamp); return; }
+  const words = r.role === 'user' || r.role === undefined ? flatWords(r.text) : '';
+  if (words) into.said.push({ thread: r.threadId ?? r.thread?.id ?? null, words, at: ms(r.timestamp), under: into.last });
+}
 
 /**
- * What he said on a thread and this chat shows in rows of its own (`rows`: the history; `sends`: his sends
- * on their way): a card's Reply is one of them, so his words stand there once, and the card says only how
- * they stand (2026-12-23, his page: a dozen lines in the greyed card, and the same dozen right under it).
- * `prev` itself while it says the same (cardTimesKept). Pure.
+ * What he said in the chat's saved rows, in the chat's order: a card's Reply is one of them, so his words stand there once, and
+ * the card says only how they stand (2026-12-23, his page: a dozen lines in the greyed card, and the same dozen right under it).
+ * The order is the rows' own, never their times: a message he sends while the agent works stands where the agent took it, under
+ * what was written meanwhile, with the time he sent it (2026-12-26: the card he replied on then said none of his words). Pure.
  */
-export function ownWordsKept(prev: readonly OwnWords[] | null, rows: readonly OwnRow[], sends: readonly OwnRow[] = []): readonly OwnWords[] {
-  const next: OwnWords[] = [];
-  const add = (r: OwnRow, thread: string | undefined) => { const words = flatWords(r.text); if (thread && words) next.push({ thread, words, at: ms(r.timestamp) }); };
-  for (const r of rows) if (r.role === 'user') add(r, r.thread?.id);
-  for (const r of sends) add(r, r.threadId ?? r.thread?.id);
-  return prev && prev.length === next.length && next.every((n, i) => { const p = prev[i]!; return p.thread === n.thread && p.words === n.words && Object.is(p.at, n.at); }) ? prev : next;
+export function chatSaidOf(rows: readonly PlacedRow[]): ChatSaid {
+  const out: { said: OwnWords[]; last: string | null } = { said: [], last: null };
+  for (const r of rows) readRow(out, r);
+  return out;
+}
+
+/** Whether a streamed reply draws a card, once per block object: a block that grows is a new one. */
+const blockCards = new WeakMap<object, boolean>();
+function blockDrawsCard(block: NonNullable<LiveItem['block']>): boolean {
+  if (block.type !== 'text' || !block.msgId || block.parentToolUseId || typeof block.content !== 'string') return false;
+  let is = blockCards.get(block);
+  // Read as its saved row will be: a card line quoted in the reply's words draws none there.
+  if (is === undefined) blockCards.set(block, is = hasCardLine(block.content) && hasCardLine(splitInternalLines(block.content).hidden));
+  return is;
+}
+
+/**
+ * `saved` (chatSaidOf) with the chat's live end read after it: his sends on their way, each where the chat draws it among the
+ * replies still streaming. `prev` itself while it says the same (cardTimesKept). Pure.
+ */
+export function chatSaidKept(prev: ChatSaid | null, saved: ChatSaid, live: readonly LiveItem[] = []): ChatSaid {
+  const next = { said: [...saved.said], last: saved.last };
+  // With none of his on its way, no block is read: a card asks where his words stand, and all of them are saved.
+  if (live.some((x) => x.kind === 'user')) for (const x of live) {
+    if (x.msg) readRow(next, x.msg);
+    else if (x.block && blockDrawsCard(x.block)) next.last = cardRowOf(x.block.msgId, undefined);
+  }
+  return prev && prev.last === next.last && prev.said.length === next.said.length
+    && next.said.every((n, i) => { const p = prev.said[i]!; return p.thread === n.thread && p.words === n.words && p.under === n.under && Object.is(p.at, n.at); }) ? prev : next;
 }
 
 /** The store keeps a long message's start only: what of it a row is asked for. */
@@ -185,28 +223,35 @@ const WORDS_ASKED = 200;
 const ROW_EARLY_MS = 120_000;
 
 /**
- * Whether a row of this chat says `text`, his on one of `threads` at `at`. Never the whole row's text: its row may
- * say more, as Walnut puts what a picture is above his words and its notes under them, and Claude Code takes
- * several sends as one line. Pure.
+ * The row of this chat that says `text`, his on one of `threads` at `at`: the nearest in time, for he may say the same twice.
+ * Never the whole row's text: its row may say more, as Walnut puts what a picture is above his words and its notes under them,
+ * and Claude Code takes several sends as one line. A row not filed yet counts: its thread comes with a later read. Pure.
  */
-export function saidInChat(own: readonly OwnWords[] | null, threads: readonly (string | undefined)[], text: string, at: string): boolean {
+function rowSaying(chat: ChatSaid | null, threads: readonly (string | undefined)[], text: string, at: string): OwnWords | undefined {
   const words = flatWords(text).slice(0, WORDS_ASKED).trim();
-  if (!own || !words) return false;
-  const from = ms(at) - ROW_EARLY_MS;
-  return own.some((o) => threads.includes(o.thread) && !(o.at < from) && o.words.includes(words));
+  if (!chat || !words) return undefined;
+  const t = ms(at), away = (o: OwnWords) => { const d = Math.abs(o.at - t); return Number.isNaN(d) ? Number.POSITIVE_INFINITY : d; };
+  let best: OwnWords | undefined;
+  for (const o of chat.said) {
+    if ((o.thread !== null && !threads.includes(o.thread)) || o.at < t - ROW_EARLY_MS || !o.words.includes(words)) continue;
+    if (!best || away(o) <= away(best)) best = o;
+  }
+  return best;
 }
 
 /**
- * Whether another card of the chat, of any thread, stands between the card written at `rowAt` and what he said at `at`
- * (`above`: another card stands under it in its own row). His words are then nowhere near the card he wrote them on, so the
- * card says them too (2026-12-26: he replied on an older card, it said "Replied", and his sentence was at the far end of the
- * chat). Right under the card, the chat's own row says them once (2026-12-23). Read from times alone, so his press and a
- * reload read the same. Pure.
+ * Whether the chat's own row right under the card in row `card` says `text`: then the card does not say it too. With another card
+ * between, of any thread, or no row of it, the card says his words (2026-12-26: he replied on an older card, it said "Replied",
+ * and his sentence was at the far end of the chat). THE one rule for words on their way, stored, and after a reload. Pure.
  */
-export function cardBetween(times: ReadonlyMap<string, readonly number[]> | null, rowAt: string, at: number, above = false): boolean {
-  if (above) return true;
-  const from = ms(rowAt);
-  return !!times?.get(ANY_CARD)?.some((x) => x > from && x < at);
+export function saidUnder(chat: ChatSaid | null, card: string, threads: readonly (string | undefined)[], text: string, at: string): boolean {
+  const row = rowSaying(chat, threads, text, at);
+  return !!row && (row.under === null || row.under === card);
+}
+
+/** Whether a card stands below the card in row `card`: his next send, the chat's last row, is then not right under it. Pure. */
+export function cardBelow(chat: ChatSaid | null, card: string): boolean {
+  return !!chat && chat.last !== null && chat.last !== card;
 }
 
 /** The time of the first row after `rowAt` with a card of any of `ids` (the thread now, the thread the part named); undefined: none. Pure. */

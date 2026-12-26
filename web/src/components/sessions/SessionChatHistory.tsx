@@ -131,7 +131,7 @@ import { WrittenRepliesProvider, useWrittenReplies } from './written-replies';
 import { noteGrowthDrawn, noteGrowthStep, noteSessionRowsSettled } from '@/utils/session-open-latency';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { ChatCardHoldContext, ChatCardTimesContext, ChatOwnWordsContext } from './chat-card-reply';
-import { cardTimesKept, ownWordsKept, type OwnWords } from './chat-card-reply-model';
+import { cardTimesKept, chatSaidKept, chatSaidOf, type ChatSaid } from './chat-card-reply-model';
 import { DrawnCardsContext, TurnRunningContext, drawnCardsStore } from './chat-card-fold';
 import { useChatCardsOn } from './chat-cards-mode';
 import { rowTimes, useCardRows } from './card-rows';
@@ -4098,8 +4098,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   }, [sessionId, windowBoundOn]);
   // The live end (the running turn, bubbles on their way) goes after the last row: not drawn while
   // the window holds rows below the ones drawn, which would put it under an old row.
-  const timeline = rowsBelow > 0 ? NO_TIMELINE
-    : buildTimeline(blocks, liveBubbles, blockIndexMap.current, isStreaming, isResuming, shownHiddenBlocks, takenLines);
+  const liveEnd = buildTimeline(blocks, liveBubbles, blockIndexMap.current, isStreaming, isResuming, shownHiddenBlocks, takenLines);
+  const timeline = rowsBelow > 0 ? NO_TIMELINE : liveEnd;
   // A turn running at the live end: while rows below are held, the drawn rows end in an old turn,
   // which is never the running one (no live fold, no working lead under it).
   const liveHere = isStreaming && rowsBelow === 0;
@@ -7070,9 +7070,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // The same map while the times are the same (cardTimesKept): every card reads it, so a new one would draw every card again.
   const cardTimesRef = useRef<ReadonlyMap<string, readonly number[]> | null>(null);
   const cardTimes = useMemo(() => (cardTimesRef.current = cardTimesKept(cardTimesRef.current, messages)), [messages]);
-  // His words in rows of this chat, kept the same way: a card's Reply is said here once.
-  const ownWordsRef = useRef<readonly OwnWords[] | null>(null);
-  const ownWords = useMemo(() => (ownWordsRef.current = ownWordsKept(ownWordsRef.current, messages, optimisticMessages)), [messages, optimisticMessages]);
+  // His words in rows of this chat, each with the card it stands under, kept the same way: a card's Reply is said here once. Read
+  // in the chat's order, its live end too (drawn or not), so his send stands where the chat places it.
+  const savedSaid = useMemo(() => chatSaidOf(messages), [messages]);
+  const ownWordsRef = useRef<ChatSaid | null>(null);
+  const ownWords = ownWordsRef.current = chatSaidKept(ownWordsRef.current, savedSaid, liveEnd);
   // The cards this chat draws, one store per chat: an older card folds under its thread's newer one (chat-card-fold.ts).
   const drawnCards = useMemo(() => drawnCardsStore(), [sessionId]);
   // While a turn runs, the newest saved turn's rows: a card there whose part no turn's end filed yet is still being answered (chat-thread-card.tsx `inTurn`).

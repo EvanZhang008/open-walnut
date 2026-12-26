@@ -40,4 +40,12 @@ describe('the chat\'s card times given to every card', () => {
     expect(src).toMatch(/const cardTimes = useMemo\(\(\) => \(cardTimesRef\.current = cardTimesKept\(cardTimesRef\.current, messages\)\), \[messages\]\);/)
     expect(src).not.toMatch(/cardTimesOf\(/)
   })
+
+  it('and where his words stand among them: the kept value, read in the chat\'s own order, its live end too', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../../web/src/components/sessions/SessionChatHistory.tsx'), 'utf8')
+    expect(src).toMatch(/<ChatOwnWordsContext\.Provider value=\{ownWords\}>/)
+    expect(src).toMatch(/const savedSaid = useMemo\(\(\) => chatSaidOf\(messages\), \[messages\]\);/)
+    expect(src).toMatch(/const ownWords = ownWordsRef\.current = chatSaidKept\(ownWordsRef\.current, savedSaid, liveEnd\);/)
+    expect(src).toMatch(/const liveEnd = buildTimeline\(/)
+  })
 })

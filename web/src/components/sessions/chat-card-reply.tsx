@@ -8,7 +8,7 @@
  * it, so what he types, says or pastes next opens it again; the send settling later moves nothing (another field he
  * went on to, a row he opened again). After his answer in the field of the decision the card asks, the row stands ready the
  * same way: the card's one field for what he types on with. Then his words stand
- * in the chat as a row of its own (hooks/chat-row-sends.ts), on the card too once another card stands between (cardBetween), and the card says "Waiting for an answer" until the thread holds an answer to them (`sent`:
+ * in the chat as a row of its own (hooks/chat-row-sends.ts), on the card too once another card stands between (saidUnder), and the card says "Waiting for an answer" until the thread holds an answer to them (`sent`:
  * SentReplies, read from the stored threads, so the same after a reload and in a second window), then
  * "Got an answer" in the same line's room (ANSWERED_WORDS), drawn
  * between the card's words and its foot, as a conversation reads: the foot stays the card's last line.
@@ -30,21 +30,21 @@ import { MESSAGE_KEYS } from '@/components/org/message-keys';
 import { Bubble } from '@/components/org/thread-bubble';
 import { deliveryNote } from '@/components/org/ThreadSentWords';
 import { SENDING_WORD } from '@/components/org/stay-words-sent';
-import { ANSWERED_WORDS, REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, cardBetween, chatReplies, nextCardAtOf, pendingShown, saidInChat, sentRepliesOf, type ChatCardReplyFieldProps, type OwnWords, type PendingReply, type ReplyTarget, type SentReply } from './chat-card-reply-model';
+import { ANSWERED_WORDS, REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, cardBelow, cardRowOf, chatReplies, nextCardAtOf, pendingShown, saidUnder, sentRepliesOf, type ChatCardReplyFieldProps, type ChatSaid, type PendingReply, type ReplyTarget, type SentReply } from './chat-card-reply-model';
 import { boxUnread } from '@/components/org/box-reply-ref';
 import { repliedOn } from './chat-thread-card-grey';
 
 /** Each thread's card rows in the chat, oldest first (cardTimesOf), given by the chat history: a card's Reply span ends at its thread's next card. */
 export const ChatCardTimesContext = createContext<ReadonlyMap<string, readonly number[]> | null>(null);
-/** What he said on a thread in this chat's own rows (chat-card-reply-model.ts ownWordsKept), given by the chat history. */
-export const ChatOwnWordsContext = createContext<readonly OwnWords[] | null>(null);
+/** What he said in this chat's own rows, and under which card each stands (chat-card-reply-model.ts chatSaidKept), given by the chat history. */
+export const ChatOwnWordsContext = createContext<ChatSaid | null>(null);
 /** The chat history's hold on following its end while he acts on a card (SessionChatHistory holdAtCard): the row opens under the card and never moves it. */
 export const ChatCardHoldContext = createContext<(() => () => void) | null>(null);
 
 const ROW = '[data-testid="chat-thread-card-reply-row"]';
 
 /** The card's Reply: its key (for the foot), his words sent from it the chat has no row of (`sent`, above the foot), how they stand (`standing`, in the row of the keys), the row while open (`row`, under the foot), whether his words from it count (`replied`), whether the last of them still waits for an answer (`waits`) and his Enter's time while they are on their way (`goingAt`: chat-card-fold.ts useReplyStay). */
-export function useCardReply({ card, t, threads, chat, field, target, rowAt, turnAt, box, replyRefs, cardKey, partThread, above = false, chose = false }: {
+export function useCardReply({ card, t, threads, chat, field, target, rowAt, rowId, turnAt, box, replyRefs, cardKey, partThread, above = false, chose = false }: {
   /** The card itself: it draws no Reply key yet as his answer leaves. */
   card: RefObject<HTMLElement | null>;
   /** The thread the card is of now (undefined: one the chat cannot read here, no Reply). */
@@ -54,6 +54,8 @@ export function useCardReply({ card, t, threads, chat, field, target, rowAt, tur
   /** The host's Reply field (none: no Reply). */
   field: ComponentType<ChatCardReplyFieldProps> | undefined;
   target: ReplyTarget | null; rowAt: string;
+  /** The row's reply id: which of the chat's rows the card is in (cardRowOf). */
+  rowId?: string | undefined;
   /** When the row's turn filed this part, when later than the row (ReplyThread.turnAt). */
   turnAt?: string | undefined;
   /** The box of the thread's card this part is (null: in none). */
@@ -129,7 +131,7 @@ export function useCardReply({ card, t, threads, chat, field, target, rowAt, tur
   if (!t || !chat || !field || !target) return { key: null, sent: null, standing: null, row: null, replied: false, waits: false, goingAt: null };
   const last = replies[replies.length - 1];
   const drawn = chose ? replies.filter((r) => fromHere.has(r.m.id) || beforeChoice.current.has(r.m.id)) : replies;
-  const sent = <SentReplies t={t} replies={drawn} going={going} far={(at) => cardBetween(times, rowAt, at, above)} />;
+  const sent = <SentReplies t={t} replies={drawn} going={going} row={cardRowOf(rowId, rowAt)} above={above} />;
   const Field = field;
   // After his answer his words name a message, the thread's summary where it has no other: with none named the server could take them for the answer to a question asked since.
   const files = chose && !target.box && !t.closed ? { ...target, box: boxUnread('description') } : target;
@@ -159,16 +161,17 @@ function useSentReplies(t: OrgThread | undefined, threads: readonly OrgThread[] 
 
 /**
  * His words sent from this card, in the list's own bubble. They are a row of the chat too (chat-row-sends.ts), so the card
- * repeats none that stands right under it (`own`): it draws those with another card between (`far`, chat-card-reply-model.ts
- * cardBetween), from his Enter on, those the chat has no row of (sent into another session), and those that never got there
- * (undelivered, with why).
+ * repeats none that stands right under it (chat-card-reply-model.ts saidUnder): it draws those with another card between, from
+ * his Enter on, those the chat has no row of (sent into another session), and those that never got there (undelivered, with why).
+ * `row`: the chat's row the card is in; `above`: another card stands under it in that row.
  */
-function SentReplies({ t, replies, going, far }: { t: OrgThread; replies: readonly SentReply[]; going: PendingReply | null; far: (at: number) => boolean }) {
-  const own = useContext(ChatOwnWordsContext);
-  const out = replies.filter((r) => r.undelivered || far(Date.parse(r.m.at)) || !saidInChat(own, [t.id, r.t.id, r.m.mergedFrom], r.m.text, r.m.at));
-  // A chat that shows an older session of the task has no row of it: his words are never nowhere (2026-12-13).
-  // On its way, his row is the chat's last.
-  const alone = !!going?.text.trim() && (far(Number.POSITIVE_INFINITY) || (!!going.left && !saidInChat(own, [t.id], going.text, going.at)));
+function SentReplies({ t, replies, going, row, above }: { t: OrgThread; replies: readonly SentReply[]; going: PendingReply | null; row: string; above: boolean }) {
+  const chat = useContext(ChatOwnWordsContext);
+  const near = (threads: readonly (string | undefined)[], text: string, at: string) => !above && saidUnder(chat, row, threads, text, at);
+  const out = replies.filter((r) => r.undelivered || !near([t.id, r.t.id, r.m.mergedFrom], r.m.text, r.m.at));
+  // Its row comes as the chat's last, so under the newest card nothing is said until the chat has drawn it. A chat that shows an
+  // older session of the task draws none: his words are never nowhere (2026-12-13).
+  const alone = !!going?.text.trim() && !near([t.id], going.text, going.at) && (above || cardBelow(chat, row) || !!going.left);
   const last = replies[replies.length - 1];
   const lost = !going && last?.undelivered ? last : null;
   if (!out.length && !alone) return null;
