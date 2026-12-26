@@ -107,7 +107,6 @@ final class CredentialTextTests: XCTestCase {
             assertClean(OrgThreadModel.quote(exchange), "thread quote")
             assertClean(SavedMessagesStrip.oneLine(text), "saved message row")
             assertClean(SavedMessagesStrip.snippet(text), "saved message undo line")
-            assertClean(ReplyBox.clip(text), "sent receipt")
             assertClean(TalkSession.preview(text), "Live Activity words")
             assertClean(SessionQueuedMessage(id: "qm-1", message: text, status: "pending", enqueuedAt: nil).rowText, "queued row") // fake, invented
             assertClean(DemoServer.titleFrom(text), "demo session title")
@@ -132,7 +131,6 @@ final class CredentialTextTests: XCTestCase {
     func testOrdinaryWordsStayAsWritten() {
         let plain = "Reset the password reset flow\nexit code 137 on the runner"
         XCTAssertEqual(SavedMessagesStrip.oneLine(plain), "Reset the password reset flow exit code 137 on the runner")
-        XCTAssertEqual(ReplyBox.clip("Approve"), "Approve")
         XCTAssertEqual(TalkSession.preview("ship the 2026 plan"), "ship the 2026 plan") // fake, invented
     }
 

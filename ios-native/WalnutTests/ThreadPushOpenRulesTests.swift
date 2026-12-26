@@ -12,8 +12,8 @@ import XCTest
 ///     (`ThreadDeepLink.expectsTap`).
 ///  4. An offline open says so in its own words, and says what the page shows: the phone's copy
 ///     of the threads, or only the notification.
-///  5. One draft per thread for an unsent Follow up (`OrgThreadFollowUpDraft`), which a late
-///     receipt never clears once he wrote more (`ReplyBox.afterReceipt`).
+///  5. One draft per thread for an unsent Follow up (`OrgThreadFollowUpDraft`), which a Send empties
+///     at once and a refusal fills again (`ComposerDrafts.sendOff`).
 ///  6. What a navigation does with what is presented over the app (`PresentationLowering.plan`),
 ///     and what a sheet holding it says.
 @MainActor
@@ -136,18 +136,36 @@ final class ThreadPushOpenRulesTests: XCTestCase {
         XCTAssertEqual(drafts.draft(a), "", "sent: gone")
     }
 
-    func testALateReceiptKeepsNewerWords() {
-        let pic = UUID(), added = UUID()
-        let same = ReplyBox.afterReceipt(sent: "Yes", sentPictures: [pic], draft: "Yes", draftPictures: [pic])
-        XCTAssertEqual(same.words, "")
-        XCTAssertEqual(same.pictures, [], "what was sent leaves")
-        let more = ReplyBox.afterReceipt(sent: "Yes", sentPictures: [], draft: "Yes, and also", draftPictures: [])
-        XCTAssertEqual(more.words, ", and also", "he wrote more while it was on its way: only that stays")
-        XCTAssertTrue(more.remainder)
-        let newer = ReplyBox.afterReceipt(sent: "Yes", sentPictures: [pic], draft: "Something else", draftPictures: [pic, added])
-        XCTAssertEqual(newer.words, "Something else", "newer words of his stay whole")
-        XCTAssertFalse(newer.remainder)
-        XCTAssertEqual(newer.pictures, [added], "a picture added since stays")
+    /// 2026-12-25: one second after Send his words stood on the card and still in the field.
+    func testASendEmptiesItsBoxAndARefusalPutsTheWordsBackBeforeNewerOnes() {
+        let key = "\(OrgThreadFollowUpDraft.prefix)vp/th-send-\(UUID().uuidString)", drafts = ComposerDrafts.shared
+        defer { drafts.answered(key); drafts.clear(key) }
+        drafts.setDraft("Three then", key: key)
+        drafts.sendOff("Three then", key: key, rest: "", pictures: [])
+        XCTAssertEqual(drafts.draft(key), "", "the box is his to type in at once")
+        XCTAssertEqual(drafts.onWay(key), "Three then", "kept until it is answered")
+        drafts.setDraft("And screws", key: key)
+        drafts.answered(key)
+        ComposerBar.restoreRefusedDraft("Three then", [], draftKey: key, drafts: drafts)
+        XCTAssertEqual(drafts.draft(key), "Three then And screws", "not sent: back, and what he typed since stays")
+        XCTAssertNil(drafts.onWay(key))
+        XCTAssertEqual(ComposerDrafts.returned("", before: "newer"), "newer", "a picture alone went")
+    }
+
+    func testABoxKeepsOnlyWhatHeWroteAfterTheWordsThatGo() {
+        XCTAssertEqual(ReplyBox.afterSend(sent: "Yes", draft: "Yes"), "")
+        XCTAssertEqual(ReplyBox.afterSend(sent: "Yes", draft: "Yes and also"), "and also", "added while a dictation was read")
+        XCTAssertEqual(ReplyBox.afterSend(sent: "Yes", draft: "Something else"), "Something else", "newer words of his stay whole")
+        XCTAssertEqual(ReplyBox.afterSend(sent: "", draft: "Something"), "Something")
+    }
+
+    /// The green line stands in for his words, so it goes once they are on the card.
+    func testFollowUpSentIsSaidOnlyWhileItsWordsAreNotOnTheCard() {
+        let at = Date()
+        XCTAssertEqual(OrgThreadsStore.sentToSay(at, messages: ["tm-1"], before: ["tm-1"], drawsHis: true), at)
+        XCTAssertNil(OrgThreadsStore.sentToSay(at, messages: ["tm-1", "tm-2"], before: ["tm-1"], drawsHis: true))
+        XCTAssertEqual(OrgThreadsStore.sentToSay(at, messages: ["tm-1", "tm-2"], before: ["tm-1"], drawsHis: false), at, "a card that draws no message of his")
+        XCTAssertNil(OrgThreadsStore.sentToSay(nil, messages: ["tm-1"], before: [], drawsHis: false))
     }
 
     // MARK: - 6. What is over the app

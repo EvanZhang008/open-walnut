@@ -2157,7 +2157,7 @@ struct ComposerBar: View {
         _ text: String, _ images: [SelectedImage], draftKey: String, drafts: ComposerDrafts
     ) {
         let current = drafts.draft(draftKey)
-        let merged = current.isEmpty ? text : text + " " + current
+        let merged = ComposerDrafts.returned(text, before: current)
         drafts.setDraft(merged, key: draftKey)
         FreezeContext.shared.setDraftChars(merged.utf8.count)
         if !images.isEmpty {

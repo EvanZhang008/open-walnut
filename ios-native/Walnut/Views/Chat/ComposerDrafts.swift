@@ -61,7 +61,15 @@ final class ComposerDrafts {
         for (key, slot) in slots where old[key].map(identity) != new[key].map(identity) { slot.changes &+= 1 }
     }
 
+    /// The words of a box that left with a Send nobody has answered yet: the box is empty and his to type in,
+    /// and these are still unsent. Kept on disk as the drafts are; Walnut closed before the answer puts them
+    /// back into their box.
+    @ObservationIgnored private var onWay: [String: String] = [:] {
+        didSet { changed(oldValue, onWay) { $0 } }
+    }
+
     private static let storageKey = "walnut.composerDrafts"
+    private static let onWayStorageKey = "walnut.composerDraftsOnWay"
     private static let refsStorageKey = "walnut.composerDraftRefs"
     /// Cap the persisted set so a long-lived install can't grow it without
     /// bound (one entry per conversation the user ever typed in).
@@ -77,10 +85,12 @@ final class ComposerDrafts {
         if let saved = AppPrefs.defaults.dictionary(forKey: Self.refsStorageKey) as? [String: [String: String]] {
             refs = saved
         }
+        onWay = AppPrefs.defaults.dictionary(forKey: Self.onWayStorageKey) as? [String: String] ?? [:]
         #if DEBUG
         // UI tests reuse one simulator and the same thread ids: each launch starts with no
         // unsent Follow up, so one run's words never land in the next run's composer.
         if UserDefaults.standard.bool(forKey: Self.resetThreadFollowUpsArgument) {
+            onWay = onWay.filter { !$0.key.hasPrefix(OrgThreadFollowUpDraft.prefix) }
             let kept = text.filter { !$0.key.hasPrefix(OrgThreadFollowUpDraft.prefix) }
             if kept.count != text.count {
                 text = kept
@@ -93,6 +103,7 @@ final class ComposerDrafts {
             }
         }
         #endif
+        putBackOnWay()
         // Durability edge for the debounced persist: iOS only kills the app
         // AFTER backgrounding, so flushing here keeps the "survives a
         // background kill" guarantee intact (a hard crash can lose at most
@@ -178,6 +189,44 @@ final class ComposerDrafts {
         persistNow()
     }
 
+    // MARK: - A send on its way
+
+    /// The words that left box `key` with a Send not answered yet; nil: none.
+    func onWay(_ key: String) -> String? { observe(key); return onWay[key] }
+
+    /// His Send took `words` out of box `key`; `rest`: what the box keeps, words and pictures he added after them.
+    func sendOff(_ words: String, key: String, rest: String, pictures: [SelectedImage]) {
+        onWay[key] = words
+        persistOnWay()
+        clear(key)
+        setDraft(rest, key: key)
+        setImages(pictures, key: key)
+    }
+
+    /// That Send was answered (taken, or its words put back by the caller).
+    func answered(_ key: String) {
+        guard onWay[key] != nil else { return }
+        onWay[key] = nil
+        persistOnWay()
+    }
+
+    /// Walnut was closed before the answer: the words stand in their box again, before what he typed since.
+    private func putBackOnWay() {
+        guard !onWay.isEmpty else { return }
+        for (key, words) in onWay where !words.isEmpty { text[key] = Self.returned(words, before: text[key] ?? "") }
+        onWay = [:]
+        persistNow()
+        persistOnWay()
+    }
+
+    /// Unsent words back in a box that may hold newer ones: they were typed first, so they stand first, and
+    /// nothing of either is written over. Pure.
+    nonisolated static func returned(_ words: String, before newer: String) -> String {
+        newer.isEmpty || words.isEmpty ? words + newer : words + " " + newer
+    }
+
+    private func persistOnWay() { AppPrefs.defaults.set(onWay, forKey: Self.onWayStorageKey) }
+
     // MARK: - Debounced persistence (audit MAIN-9)
     //
     // persist() serializes the WHOLE drafts dictionary (40 entries, each
@@ -256,8 +305,10 @@ extension ComposerDrafts {
         images = [:]
         files = [:]
         refs = [:]
+        onWay = [:]
         ComposerFileStore.removeAll()
         AppPrefs.defaults.removeObject(forKey: Self.storageKey)
         AppPrefs.defaults.removeObject(forKey: Self.refsStorageKey)
+        AppPrefs.defaults.removeObject(forKey: Self.onWayStorageKey)
     }
 }
