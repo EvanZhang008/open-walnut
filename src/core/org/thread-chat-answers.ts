@@ -7,11 +7,12 @@
  *
  * It is filed as a reply of that time, read: he read it in the chat and went on. One answer is stored once, as a write of
  * the node stores it: under the newest of the messages it answers, naming the requests of the others (`for`); words that
- * stand on the card already are only linked to his message. Each message holds it as its answer too, so the card can close.
+ * stand on the card already are only linked to his message. The same answer is the same words of the same time: "Yes." to
+ * another question is another answer, and stays as it is. Each message holds it as its answer too, so the card can close.
  * Nobody is told, and no word, act, read mark or time of anything else is written.
  *
  * Refused, and named with why: a message that is not on the thread, one with no number or with an answer already, one of
- * another node's numbering than the reply that would answer it, one the node took that answer off, one of no
+ * another node's numbering than the reply that would answer it, one the node took that answer off, one that would wait on (the words stand there as news of the work), one of no
  * known session, a time that is none or is before the message, a chat that cannot be read, and a time at which the chat
  * holds no words of the agent, two messages of it, or one whose lines name another card: some of its words are that card's.
  */
@@ -32,7 +33,7 @@ import { newReplyId, type ThreadAnswer, type ThreadMessage } from './threads-mod
 
 /** `at`: the time of the agent's chat message that answered `message`. */
 export interface ChatAnswerItem { thread: string; message: string; at: string }
-export const NOT_FILED = ['message_not_found', 'no_number', 'has_answer', 'another_node', 'taken_off', 'no_session', 'bad_time', 'before_message', 'chat_not_read', 'no_words_then', 'two_then', 'names_another_card'] as const;
+export const NOT_FILED = ['message_not_found', 'no_number', 'has_answer', 'another_node', 'taken_off', 'still_waits', 'no_session', 'bad_time', 'before_message', 'chat_not_read', 'no_words_then', 'two_then', 'names_another_card'] as const;
 type Why = (typeof NOT_FILED)[number];
 /** What the dry run found of one item, kept for the write: the words with their source, or why there are none. */
 export interface ChatAnswerFound { message: string; at: string; text?: string; sid?: string; host?: string; why?: Why }
@@ -46,6 +47,8 @@ export interface ChatAnswers {
 }
 
 const SECOND = 1000;
+/** A reply is filed at its turn's end: this near the chat message's time it is that message's. */
+const SAME_TURN_MS = 60 * SECOND;
 const messageOf = (t: Raw, id: string): Raw | undefined => (Array.isArray(t.messages) ? t.messages as unknown[] : []).filter(isRaw).find((m) => m.id === id);
 const nodeOf = (h: Raw): string => (typeof h.reqNode === 'string' ? h.reqNode : '');
 const headsOf = (t: Raw): Raw[] => { const out: Raw[] = []; withHeads(t, (h) => { out.push(h); return h; }); return out; };
@@ -77,18 +80,21 @@ export function chatAnswers(kept: Raw, found: readonly ChatAnswerFound[], read: 
   // His read mark on the message; not where one old mark of the card reads all its answers: the first of these would end that one (thread-answer-ack.ts legacyReadMarks).
   const marks = !kept.known || !!kept.reactedAt || headsOf(kept).some((h) => h.readAt !== undefined);
   const refuse = (x: ChatAnswerFound, why: Why): void => { out.refused.push({ message: x.message, at: x.at, why }); };
+  // The replies that stood here before: one filed for another time of the list is another answer.
+  const before = new Set(headsOf(kept).flatMap((h) => repliesIn(h).map((r) => r.id)));
   const same = new Map<string, ChatAnswerFound[]>();
   for (const x of found) {
     const no = x.why ?? whyNot(kept, messageOf(kept, x.message));
     if (no || !x.text) refuse(x, no ?? 'no_words_then');
-    else if (!same.get(norm(x.text))?.some((y) => y.message === x.message)) same.set(norm(x.text), [...(same.get(norm(x.text)) ?? []), x]);
+    else if (!same.get(x.at)?.some((y) => y.message === x.message)) same.set(x.at, [...(same.get(x.at) ?? []), x]);
   }
   for (const its of same.values()) {
     const heads = headsOf(out.made), place = (x: ChatAnswerFound): number => heads.findIndex((h) => h.id === x.message);
     const newest = its.reduce((a, b) => (place(b) > place(a) ? b : a));
     // Where those words stand on the card already, they are the answer; else they are stored under the newest of the messages.
-    const has = heads.find((h) => h.req !== undefined && repliesIn(h).some((r) => r.kind !== 'ask' && norm(String(r.text)) === norm(newest.text!)));
-    const on = has ?? heads[place(newest)]!, stands = has && repliesIn(has).find((r) => r.kind !== 'ask' && norm(String(r.text)) === norm(newest.text!));
+    const asked = Math.max(...its.map((x) => Date.parse(String(messageOf(out.made, x.message)!.at))));
+    const isIt = (r: Raw): boolean => { const ms = Date.parse(String(r.at)); return r.kind !== 'ask' && before.has(r.id) && ms > asked && Math.abs(ms - Date.parse(newest.at)) < SAME_TURN_MS && norm(String(r.text)) === norm(newest.text!); };
+    const has = heads.find((h) => h.req !== undefined && repliesIn(h).some(isIt)), stands = has && repliesIn(has).find(isIt), on = has ?? heads[place(newest)]!;
     const reply = stands ?? newReply(out.made, on, newest);
     const answer = { text: String(reply.text), at: String(reply.at), ...(reply.sid ? { sid: reply.sid } : {}), ...(reply.host ? { host: reply.host } : {}), ...(reply.clipped ? { clipped: true } : {}) } as ThreadAnswer;
     // His message with that answer, by the one rule that files one (thread-answer-write.ts fileAnswer); the message itself where it may not.
@@ -97,12 +103,14 @@ export function chatAnswers(kept: Raw, found: readonly ChatAnswerFound[], read: 
     if (!mine.length || (!stands && !mine.includes(newest))) { for (const x of mine) refuse(x, 'taken_off'); continue; }
     const others = [...new Set([...(Array.isArray(reply.for) ? reply.for as number[] : []), ...mine.map((x) => messageOf(out.made, x.message)!.req as number).filter((no) => no !== on.req)])].sort((a, b) => a - b);
     const put: Raw = others.length ? { ...reply, for: others } : reply;
-    const read = marks && isRaw(put.acted) ? { readAt: put.acted.at } : {};
+    const mark = marks && isRaw(put.acted) ? { readAt: put.acted.at } : {};
     const made = withHeads(out.made, (h) => {
       const kids = Array.isArray(h.replies) ? h.replies as unknown[] : [];
       const under = h.id !== on.id || (h === out.made.opener) !== (on === out.made.opener) ? h : { ...h, replies: stands ? kids.map((r) => (r === stands ? put : r)) : [...kids, put] };
-      return h !== out.made.opener && mine.some((x) => x.message === h.id) ? { ...answeredBy(under), answerFiled: answerMark(answer), ...read } : under;
+      return h !== out.made.opener && mine.some((x) => x.message === h.id) ? { ...answeredBy(under), answerFiled: answerMark(answer), ...mark } : under;
     });
+    const left = waitsOn(made, read);
+    if (mine.some((x) => left.has(x.message))) { for (const x of mine) refuse(x, 'still_waits'); continue; }
     out.made = !stands && typeof made.nextN === 'number' ? { ...made, nextN: made.nextN + 1 } : made;
     if (!stands) out.stored++;
     out.characters += String(put.text).length * (mine.length + (stands ? 0 : 1));

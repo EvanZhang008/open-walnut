@@ -33,7 +33,7 @@ const ANSWER = 'Six hours of sun a day.\n\nSo the tomatoes go in **row four**.'
 type Raw = Record<string, any>
 const call = async (body: unknown): Promise<{ status: number; body: Raw }> => { const r = await fetch(`${chat.base}${SHAPE}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() as Raw } }
 const line = (id: string) => `<walnut-card thread="${id}" state="wip" latest="Row four"/>`
-let rows: Record<'his' | 'answer' | 'both' | 'work', string>
+let rows: Record<'his' | 'answer' | 'both' | 'work' | 'yes' | 'yesAgain', string>
 
 const card = async () => (await readThreads(chat.leadId)).threads.find((t) => t.id === CARD)! as unknown as Raw
 const message = (n: number, at: string, more: Raw = {}): Raw => ({ id: `tm-c1000000000${n}`, at, text: `Question ${n}?`, via: 'chat', sid: SID, readsNothing: true, req: n, round: 'A', n, ...more })
@@ -71,9 +71,13 @@ beforeAll(async () => {
   await writeChat([{ type: 'assistant', text: `${ANSWER}\n\n<walnut-card open="${CARD}"/>\n${line(CARD)}\n<walnut-about tasks="none"/>` }])
   await writeChat([{ type: 'user', text: 'And the posts?' }])
   await writeChat([{ type: 'assistant', text: `The sun is fine.\n\n<walnut-card open="${OTHER}"/>\nThe posts are in.\n${line(OTHER)}\n${line(CARD)}` }])
+  await writeChat([{ type: 'user', text: 'Is the hose long enough?' }])
+  await writeChat([{ type: 'assistant', text: 'Yes.' }])
+  await writeChat([{ type: 'user', text: 'And the ladder?' }])
+  await writeChat([{ type: 'assistant', text: 'Yes.' }])
   const file = path.join(CLAUDE_HOME, 'projects', encodeProjectPath(WALNUT_HOME), `${SID}.jsonl`)
-  const [his, work, answer, , both] = (await fs.readFile(file, 'utf8')).trim().split('\n').map((l) => (JSON.parse(l) as { timestamp: string }).timestamp)
-  rows = { his: his!, work: work!, answer: answer!, both: both! }
+  const [his, work, answer, , both, , yes, , yesAgain] = (await fs.readFile(file, 'utf8')).trim().split('\n').map((l) => (JSON.parse(l) as { timestamp: string }).timestamp)
+  rows = { his: his!, work: work!, answer: answer!, both: both!, yes: yes!, yesAgain: yesAgain! }
 }, 60_000)
 
 afterAll(async () => {
@@ -130,13 +134,36 @@ describe('the chat\'s own answer, filed under the message it answered', () => {
   }, 60_000)
 
   it('is only linked where its words stand on the card already, read or not as they are', async () => {
-    const { acted: _read, ...unread } = old({ text: ANSWER })
+    const end = new Date(Date.parse(rows.answer) + 2_000).toISOString(), { acted: _read, ...unread } = old({ text: ANSWER, at: end, filedAt: end })
     await lay([message(1, rows.his), settled(2, unread)])
     const was = await card(), { plan } = await file(item(rows.answer)), is = await card()
     expect([plan.chat_answers.filed, plan.after.messages - plan.before.messages, plan.after.unread - plan.before.unread]).toEqual([[expect.objectContaining({ message: MINE, reply: unread.id, characters: 0 })], 0, 0])
     expect([is.messages[0].replies, is.messages[1].replies, waits(is), is.nextN]).toEqual([undefined, [{ ...was.messages[1].replies[0], for: [1] }], [], was.nextN])
     await undo()
     expect((await card()).messages).toEqual(was.messages)
+  }, 60_000)
+
+  it('is not the same words of another time: an old "Yes." stays another question\'s, and two of them are two answers', async () => {
+    const THIRD = 'tm-c10000000003', yes = (t: Raw) => t.messages.map((m: Raw) => (m.replies ?? []).map((r: Raw) => [r.text, r.at, r.for]))
+    // One from before he asked, one after he asked but of another turn.
+    for (const at of [early(), new Date(Date.parse(rows.yes) + 120_000).toISOString()]) {
+      const other = old({ text: 'Yes.', at, filedAt: at })
+      await lay([settled(2, other), message(1, rows.his)])
+      await file(item(rows.yes))
+      expect(yes(await card()), at).toEqual([[['Yes.', at, undefined]], [['Yes.', rows.yes, undefined]]])
+      await undo()
+    }
+    await lay([message(1, rows.his), message(3, rows.his)])
+    await file(item(rows.yes), item(rows.yesAgain, { message: THIRD }))
+    const is = await card()
+    expect([yes(is), is.messages.map((m: Raw) => m.answer.at)]).toEqual([[[['Yes.', rows.yes, undefined]], [['Yes.', rows.yesAgain, undefined]]], [rows.yes, rows.yesAgain]])
+    await undo()
+  }, 60_000)
+
+  it('is refused where the words stand as news of the work, which answers nothing', async () => {
+    await lay([settled(2, old({ at: early(), filedAt: early() })), message(1, rows.his, { replies: [old({ id: 'rp-c10000000005', n: 5, kind: 'update', told: true, text: ANSWER, at: rows.answer, filedAt: rows.answer, acted: { at: rows.answer, how: 'told' } })] })])
+    const was = await card(), plan = await dry(item(rows.answer))
+    expect([plan.chat_answers, await card()]).toEqual([{ filed: [], refused: [expect.objectContaining({ message: MINE, why: 'still_waits' })] }, was])
   }, 60_000)
 
   it('is refused with why, where the words are not certain', async () => {

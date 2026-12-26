@@ -321,7 +321,8 @@ describe('every match of a thread message against a chat row goes through the on
   /** Every function of those files (but the matcher's) that reads a text: its lines that read one, and why none compares his row with his message. */
   const TEXT_READS: Record<string, [number, string]> = {
     'src/core/org/thread-chat-answers.ts chatAnswerFor': [1, 'the agent\'s own words of that row, filed as they are; his message is named by id'],
-    'src/core/org/thread-chat-answers.ts refuse': [5, 'chatAnswers: the agent\'s words against the replies on the card, so one answer is stored once; never his message'],
+    'src/core/org/thread-chat-answers.ts isIt': [2, 'the agent\'s words against a reply on the card, so one answer is stored once; never his message'],
+    'src/core/org/thread-chat-answers.ts refuse': [1, 'chatAnswers: whether the item has words at all'],
     'src/core/org/thread-chat-answers.ts answeredBy': [2, 'the stored reply\'s length, for the count'],
     'src/core/org/thread-answers.ts letterAnswerOf': [2, 'the reply in a letter\'s own turns, not a chat row'],
     'src/core/org/thread-answers.ts letterAnswers': [2, 'his letter message against the letter\'s own turns (the inbox store), not a chat row'],
