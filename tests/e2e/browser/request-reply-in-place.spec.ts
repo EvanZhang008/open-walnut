@@ -171,11 +171,11 @@ for (const s of SIZES) {
 
     // A short word on it is stored as an act on the Request, no question of his: his message there all the same.
     const thanks = 'ok, thanks'
+    const filed = async () => (((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string; reactsTo?: unknown }> }> }).threads.find((t) => t.id === threadId(s))?.messages.filter((m) => m.text === thanks).map((m) => !!m.reactsTo))
     await cardN(card, 2).locator('.org-thread-entry-meta').getByRole('button', { name: 'Reply', exact: true }).click()
     await page.keyboard.type(thanks)
     await page.keyboard.press('Enter')
     await expect(cardN(card, 2).locator('.org-request-said').filter({ hasText: thanks })).toHaveCount(1)
-    const filed = async () => (((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string; reactsTo?: unknown }> }> }).threads.find((t) => t.id === threadId(s))?.messages.filter((m) => m.text === thanks).map((m) => !!m.reactsTo))
     await expect.poll(filed, { timeout: 30_000 }).toEqual([true])
     await expect(cardN(card, 2).locator('.org-request-said').filter({ hasText: thanks })).toHaveCount(1)
     card = await openCard(page, s)
