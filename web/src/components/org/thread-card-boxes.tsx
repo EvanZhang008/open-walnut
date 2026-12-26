@@ -108,7 +108,7 @@ import { headOfBox, inAskedOrder, looseHead, requestHeads, runOfBox, runsOf, run
 import { useExperimental } from '@/hooks/useExperimental';
 import { useThreadCompact } from './useThreadCompact';
 import { ConversationWord, ConversationWordKept, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
-import { askingIn, STATUS_LOOK, boxSnoozeOf, boxSnoozeSoon, cardBoxStatus, doneBox, greyBox, onMessage, quietBox, restsBox } from './conversation-status';
+import { STATUS_LOOK, boxSnoozeOf, boxSnoozeSoon, cardBoxStatus, doneBox, greyBox, onMessage, quietBox, restsBox } from './conversation-status';
 import { besideDecided } from './beside-decided';
 import { asksOf, isPast, besidePictures, placeDecided, type Decided, type LastDrawn, type Placed } from './thread-decided';
 import { STAY_GREYED } from '@/utils/stay-live';
@@ -483,14 +483,13 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // The decision's box only by his own answer to it (`said`): a card greyed whole by another press leaves its decision standing.
   const stayGreys = useMemo(() => (stay && !placeOnly(stay) ? pressTook(stay) : null), [stay]);
   // `kept`: with no word left, the room of the one it had at his press (ConversationWordKept).
-  const wordOf = (b: Box, earlier = false, kept = !!stay && b.kind !== 'decision', asks = false): ReactNode => {
+  const wordOf = (b: Box, earlier = false, kept = !!stay && b.kind !== 'decision'): ReactNode => {
     // The picture of the decision he answered says that he did, whatever came beside it since (2026-12-25: the result's own "Needs you" stood at the foot of the choice he had made).
     // Words of his that settled nothing leave the question his to read or to decide, as the server says of it: then that word stands.
     const past = b.kind === 'decision' ? placed?.find((x) => x.b === b)?.decided : undefined;
     const did = !!past && asksOf(past).every((id) => (conv?.of?.status5.messages?.[id] ?? 'acknowledged') === 'acknowledged');
     const greys = did ? (k: { id: string; at: string }) => k.id === DECISION_BOX || !!stayGreys?.(k) : stayGreys;
-    const own = onMessage(conv && cardBoxStatus(conv, boxes, b, { earlier, below, ...(greys ? { greyed: greys } : {}) }));
-    const s = asks && own?.status === 'acknowledged' ? { status: 'decide' as const } : own;
+    const s = onMessage(conv && cardBoxStatus(conv, boxes, b, { earlier, below, ...(greys ? { greyed: greys } : {}) }));
     const said = s && (s.until || STATUS_LOOK[s.status].word !== headSays) ? s : null;
     if (below && (said || (conv && kept))) return <ConversationWordKept id={t.id} s={said} now={now} />;
     return said ? <ConversationWord {...said} now={now} /> : null;
@@ -515,11 +514,9 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // One his press greyed in this visit is drawn as at the press, key and all: he is done with it all the same, once no other
   // answer in it is his to read (2026-12-25: "Acknowledged" stood at the name of a Request with two unread).
   const pressed = (b: Box): boolean => inPlace && !!b.ack && !!stayGreys && acksOf(b).every(stayGreys) && !holdsUnread(t, b, stayGreys);
-  // The Request the decision was asked in is not done with while it waits (2026-12-25: it said "Acknowledged" over the open choices).
-  const asking = heads && conv && !stayGreys?.({ id: DECISION_BOX, at: '' }) ? askingIn(t, conv) : null;
-  const asksIn = (run: Line[]): boolean => !!asking?.size && run.some((x) => x.b.messages.some((m) => asking.has(m.id)));
-  // One of a Request that asks him is none: his answer to it folds nothing under his eyes.
-  const quiet = (b: Box, earlier: boolean): boolean => !asksIn([{ b, earlier }]) && (conv ? quietBox(conv, boxes, b, earlier) || pressed(b) || (inPlace && restsBox(conv, boxes, b, earlier)) : earlier);
+  // By its own messages alone: a decision asked in the Request has a box of its own, which says it needs him, and the Request he is
+  // through with folds beside it as any other (2026-12-26: it said "Needs you" over nothing but handled messages, all of them open).
+  const quiet = (b: Box, earlier: boolean): boolean => (conv ? quietBox(conv, boxes, b, earlier) || pressed(b) || (inPlace && restsBox(conv, boxes, b, earlier)) : earlier);
   const drawnQuiet = (b: Box): boolean => !!first?.lines.has(b.key);
   const throughWith = ({ b, earlier }: Line): boolean => (conv ? doneBox(conv, boxes, b, earlier) : earlier);
   const greyOf = (b: Box, earlier: boolean): boolean => {
@@ -546,14 +543,14 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const mates = (b: Box): Line[] => runs.get(runKey(b)) ?? [];
   const request = (run: Line[]) => {
     const { b, earlier } = [...run].reverse().find((x) => !x.earlier && !!x.b.ack) ?? run[run.length - 1]!;
-    const asks = asksIn(run), status = wordOf(b, earlier, undefined, asks);
-    const done = inPlace && !asks && run.every((x) => quiet(x.b, x.earlier)), rests = done && run.every((x) => drawnQuiet(x.b));
+    const status = wordOf(b, earlier);
+    const done = inPlace && run.every((x) => quiet(x.b, x.earlier)), rests = done && run.every((x) => drawnQuiet(x.b));
     // One card, so grey only when he has done his part on every message in it (greyBox).
-    const grey = !asks && run.every((x) => greyOf(x.b, x.earlier));
+    const grey = run.every((x) => greyOf(x.b, x.earlier));
     // Its answer stands in another card and is read there: this one greys with that card's press.
     const readWith = run.some((x) => x.b.ack) ? null : run.map((x) => readsWith(x.b)).find(Boolean) ?? null;
     // Done with by no press of his while it stood open: a line once he does not see it (useFoldAway).
-    const ended = inPlace && !stay && !rests && !asks && run.every((x) => throughWith(x) && !x.b.live) ? run.map((x) => x.b.key).join('\n') : '';
+    const ended = inPlace && !stay && !rests && run.every((x) => throughWith(x) && !x.b.live) ? run.map((x) => x.b.key).join('\n') : '';
     if (ended) late.push(ended);
     const made = [boxes, conv, chatSid, run.map((x) => (x.b.chose && !choseOf(x.b) ? 'pictured' : '')).join()];
     return <KeptRequestRow made={made} key={runKey(b)} id={runKey(b)} fromFoot={sent} rests={rests} done={done} run={run} heads={heads!} h={headOfBox(heads, run[0]!.b) ?? looseHead(run[0]!.b)} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} {...(ended ? { late: ended } : {})} />;
@@ -562,7 +559,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // Everything but a decision, and the updates put together in one box, is drawn as a Request, in one or not.
   const isRequest = ([{ b, earlier }]: Line[]): boolean => !!heads && b!.kind !== 'decision' && !(fold && !earlier && !b!.part && b!.key === fold.key);
   // He is through with all of it, as the card was drawn, and wrote nothing in it he did not send: one with others like it.
-  const rested = (run: Line[]): boolean => inPlace && isRequest(run) && !asksIn(run) && run.every((x) => drawnQuiet(x.b) && (throughWith(x) || pressed(x.b))) && !repliesIn(t, run.map((x) => x.b)).length && !footIn(run, sent);
+  const rested = (run: Line[]): boolean =>  inPlace && isRequest(run) && run.every((x) => drawnQuiet(x.b) && (throughWith(x) || pressed(x.b))) && !repliesIn(t, run.map((x) => x.b)).length && !footIn(run, sent);
   const rows = (line: Line[], merges: readonly MergedIn[] = []): ReactNode[] => {
     const out: ReactNode[] = [], runs = runsIn(line);
     let next = 0;

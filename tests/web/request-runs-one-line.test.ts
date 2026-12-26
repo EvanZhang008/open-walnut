@@ -195,25 +195,29 @@ it('one he reads stays open as another beside it, done with elsewhere, leaves hi
   end()
 })
 
-it('the Request his open decision was asked in is in no line and never says Acknowledged', async () => {
-  const t = row(3) as never as { messages: Array<{ replies: object[] }> } & Record<string, unknown>
+it('a Request with nothing left for him but its open decision folds as any other, and the decision\'s own box says it needs him', async () => {
   const ASK = 'Which bed gets the beans?'
-  t.messages[2]!.replies = [{ ...reply('3', 20, ASK), kind: 'ask', from: 'ask', ask: ASK, askId: 'ask-1', options: ['East', 'West'] }]
-  Object.assign(t, { state: 'needs', ask: ASK, askId: 'ask-1', needsAt: at(20), options: [{ id: 'o1', label: 'East' }, { id: 'o2', label: 'West' }] })
-  delete t.status5
-  t.status5 = status5Of(t as never, NOW)
-  await draw(t)
-  expect(lines()).toEqual(['Requests 1 to 2Acknowledged'])
-  expect(card(3).textContent).not.toContain('Acknowledged')
-  expect(card(3).hasAttribute('data-folded')).toBe(false)
-  // Answered while the card is open: it stays whole in front of him.
-  const done = structuredClone(t) as unknown as typeof t
-  done.messages[2]!.replies = [{ ...done.messages[2]!.replies[0]!, acted: { how: 'choice', at: at(1) } }]
-  Object.assign(done, { state: 'working', askId: undefined, ask: undefined, options: undefined })
-  delete done.status5
-  done.status5 = status5Of(done as never, NOW)
-  await draw(done)
-  expect(card(3)?.hasAttribute('data-folded'), lines().join()).toBe(false)
+  for (const before of [[], [reply('4', 30, 'Both beds are dug.', ACK(25))]]) {
+    const t = row(3) as never as { messages: Array<{ replies: object[] }> } & Record<string, unknown>
+    t.messages[2]!.replies = [...before, { ...reply('3', 20, ASK), kind: 'ask', from: 'ask', ask: ASK, askId: 'ask-1', options: ['East', 'West'] }]
+    Object.assign(t, { id: `th-0a1b2c3d4f5${before.length}`, state: 'needs', ask: ASK, askId: 'ask-1', needsAt: at(20), options: [{ id: 'o1', label: 'East' }, { id: 'o2', label: 'West' }] })
+    delete t.status5
+    t.status5 = status5Of(t as never, NOW)
+    await draw(t)
+    expect(lines(), String(before.length)).toEqual(['Requests 1 to 3Acknowledged'])
+    const decision = host.querySelector('.is-decision')!
+    expect(decision.textContent).toContain(ASK)
+    expect(host.querySelector('.org-thread-head')!.textContent! + decision.textContent, 'said once at least, where he decides').toContain('Needs you')
+    // One he has not read in it: the Request stands open for that one, and says so.
+    const news = structuredClone(t) as unknown as typeof t
+    news.messages[2]!.replies = [reply('5', 28, 'The seeds are here.'), ...news.messages[2]!.replies]
+    Object.assign(news, { id: `th-0a1b2c3d4f6${before.length}` })
+    delete news.status5
+    news.status5 = status5Of(news as never, NOW)
+    await draw(news)
+    expect(host.textContent).toContain('The seeds are here.')
+    expect(host.querySelectorAll('[data-needs-him]').length).toBe(1)
+  }
 })
 
 it('an answer he has not read stands over the decision it was given before, outside what his choice greys', async () => {
