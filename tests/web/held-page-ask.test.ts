@@ -10,7 +10,7 @@ import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
-type Opts = { since?: number; source?: string; heldOk?: boolean; fromHost?: boolean; reviseIds?: string[] }
+type Opts = { since?: number; source?: string; heldOk?: boolean; fromHost?: boolean; ahead?: string; reviseIds?: string[] }
 const fake = vi.hoisted(() => ({
   asks: [] as Array<{ sid: string } & Opts>,
   open: { messages: [] as unknown[], held: false },
@@ -30,7 +30,7 @@ vi.mock('@/api/sessions', () => ({
     if (opts.since !== undefined) return (fake.news.shift() ?? (() => ({ messages: [], cursor: opts.since, delta: true })))()
     if (fake.wholeMs) await new Promise((r) => setTimeout(r, fake.wholeMs))
     if (fake.down) return { messages: fake.open.messages, stale: true, staleReason: 'away' }
-    return { messages: fake.open.messages, cursor: fake.open.messages.length, total: fake.open.messages.length, delta: false, ...(fake.open.held && opts.heldOk ? { held: true, heldFrom: 'the greenhouse' } : {}) }
+    return { messages: fake.open.messages, cursor: fake.open.messages.length, total: fake.open.messages.length, delta: false, ...(fake.open.held && opts.heldOk ? { held: true, heldFrom: 'the greenhouse', heldAsk: `mark-${fake.asks.length}` } : {}) }
   },
   fetchSessionHistoryBefore: async () => ({ messages: [], reachedStart: true }),
 }))
@@ -95,7 +95,8 @@ describe('an open answered from a held page', () => {
     await open()
     expect(fake.asks.filter((a) => !a.source && a.since === undefined).map((a) => a.heldOk)).toEqual([true])
     expect(shown).toEqual(['u-1', 'a-1'])
-    expect(deltas().map((a) => [a.since, a.fromHost])).toEqual([[2, true]])
+    // With the mark of this very answer: the server may have asked the host already.
+    expect(deltas().map((a) => [a.since, a.fromHost, a.ahead])).toEqual([[2, true, `mark-${1 + fake.asks.findIndex((a) => a.heldOk)}`]])
     const before = draws
     await wait(2_000)
     expect(deltas()).toHaveLength(1)
@@ -130,7 +131,7 @@ describe('an open answered from a held page', () => {
     // A turn's end after it reads on from there, as ever.
     await act(async () => { root.render(createElement(Chat, { sid: 's-1', version: 1 })) })
     await wait(100)
-    expect(deltas().map((a) => [a.since, a.fromHost])).toEqual([[2, true], [4, undefined]])
+    expect(deltas().map((a) => [a.since, a.fromHost, typeof a.ahead])).toEqual([[2, true, 'string'], [4, undefined, 'undefined']])
   })
 
   it('rows it lacked come with the whole chat when the host cannot answer by the rows held', async () => {

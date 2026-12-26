@@ -750,9 +750,10 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     /**
      * A whole answer the server held from before the click (`held`) was proven to be the host's still, by
      * what the server heard and a look at the file moments before. What came since is asked of the host at
-     * once, from the rows just handed over. Nothing new: nothing on the page moves. Else the answer itself is
-     * laid on them, as a turn end's is: what a held page lacked comes one trip to the host after the click, as
-     * without one. Unanswered for `quietMs`, the page says its host is still being read.
+     * once, from the rows just handed over (the server asked it ahead, under the mark `heldAsk`). Nothing
+     * new: nothing on the page moves. Else the answer itself is laid on them, as a turn end's is: what a
+     * held page lacked comes one trip to the host after the click, as without one. Unanswered for
+     * `quietMs`, the page says its host is still being read.
      * The open's line is written once the host said it, and says a page that was short.
      */
     const landed = (current: OpenCurrentRecorder, result: SessionHistoryResult, before: readonly SessionHistoryMessage[], folded: { messages: SessionHistoryMessage[]; cursor: number }, quietMs: number) => {
@@ -766,7 +767,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       const anchor = computeHistoryAnchor(rows);
       fetchSessionHistory(sessionId, {
         since: folded.cursor, anchorMsgId: anchor.anchorMsgId, anchorTail: anchor.anchorTail,
-        reviseIds: collectUnsettledIds(rows), tail: refreshTail(rows.length), signal: controller.signal, fromHost: true,
+        reviseIds: collectUnsettledIds(rows), tail: refreshTail(rows.length), signal: controller.signal, fromHost: true, ahead: result.heldAsk,
       }).finally(() => { clearTimeout(quiet); if (said && !cancelled) setLoadingFrom(null); }).then((now) => {
         if (cancelled) return;
         if (!now.stale) {

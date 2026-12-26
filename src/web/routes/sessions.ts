@@ -932,7 +932,8 @@ import { historyNotWrittenYet, transcriptNotWrittenYet } from '../../core/sessio
 import { historyChangeSeq } from '../../core/sessions/host-history-inflight.js'
 import { hostDisplayNameFor } from '../../core/hosts/host-display-name.js'
 import { HOST_RECONNECTING, HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, hostAwayAnswer, hostReadFailureLevel, isRemoteHost } from '../../core/hosts/remote-read-bound.js'
-import { runAsHeldOpen, runAsHostAsk } from '../../core/sessions/history-held-proof.js'
+import { runAsHeldOpen } from '../../core/sessions/history-held-proof.js'
+import { answerQuestion, askAhead } from '../../core/sessions/history-held-question.js'
 import { noteHeldOpened } from '../../core/sessions/history-held-before-click.js'
 import { openReadBounds, readOpenHistory } from '../../core/sessions/open-history-read.js'
 import { copyHeldWait, requestReadWait } from '../../core/hosts/polled-read-wait.js'
@@ -2054,6 +2055,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     const finishedAgentIdSet = new Set<string>()
     let fromRemote: { L: typeof import('../../core/history-remote/loading.js'); remote: boolean } | null = null
     let copyHeld = false
+    /** The mark of the ask made ahead for the page's question, given with a held answer. */
+    let heldAsk: string | undefined
     // The copy `copyHeld` found (history-copy-first.ts): what a cut read answers, and nothing else.
     let shownCopy: SessionHistoryMessage[] | undefined
     // The arguments of the read below; the copy shown first is the kept answer of the same.
@@ -2073,8 +2076,9 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         // The older turns of a windowed answer come with a whole read only (`turns` 0 for a delta).
         () => {
           const read = () => readOpenHistory(sessionId, record, { tailed: !!coldRead, turns: req.query.since === undefined ? turnCount : 0 })
-          // The page's question after a held answer (`fromHost`): its host says it, whatever this side heard moments ago.
-          if (req.query.since !== undefined && req.query.fromHost === '1') return runAsHostAsk(sessionId, read)
+          // The page's question after a held answer (`fromHost`): its host says it, whatever this side heard moments
+          // ago, by the ask made as that answer was given (`ahead`, its mark) or by one of its own.
+          if (req.query.since !== undefined && req.query.fromHost === '1') return answerQuestion(req.query.ahead, sessionId, record?.host, read)
           if (!steps || !record?.host || !isRemoteHost(record.host)) return read()
           // Background reads of this host wait while its open runs, and a moment after (host-open-hold.ts).
           const release = holdHostForOpen(record.host)
@@ -2121,6 +2125,12 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       const history = req.query.since === undefined
         ? await (steps ? steps.read(wholeRead, () => ownRead) : wholeRead())
         : await boundHostRead(record?.host, readHistory, ceiling())
+      // Answered from what this side holds: its host is asked now what the page asks it next (history-held-question.ts).
+      if (record?.host && steps?.fromHeld() && !res.destroyed) {
+        const { mark, ended } = askAhead(sessionId, record.host, Date.now() + requestReadWait(Date.now()).answerByMs, () => readOpenHistory(sessionId, record, { tailed: !!coldRead, turns: 0 }))
+        steps.askedAhead(ended)
+        heldAsk = mark
+      }
       messages = history.messages
       historySourceAvailable = history.sourceAvailable
       historyWindowed = history.windowed
@@ -2607,7 +2617,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // windowed cache and does the real read).
       ...(historyWindowed ? { windowed: true } : {}),
       // Answered with no ask of its host: the page asks for what is new at once, and names the host while that takes long.
-      ...(heldFrom !== undefined ? { held: true, heldFrom } : {}),
+      ...(heldFrom !== undefined ? { held: true, heldFrom, heldAsk } : {}),
       ...(forkedFromSessionId ? { forkedFromSessionId } : {}),
       ...(adjustedForkBoundary != null ? { forkBoundaryIndex: adjustedForkBoundary } : {}),
       ...(earlierInSource !== undefined ? { earlierInSource } : {}),

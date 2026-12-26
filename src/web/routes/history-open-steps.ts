@@ -33,6 +33,11 @@
  *               `asides` held without the hidden parts now asked for, `no-copy` its rows were let go,
  *               `slow-disk` its rows were not in from this side's disk in time, `part` the newest rows
  *               were held and a read of older ones asked the host
+ *   question    a held open: its host was asked ahead for the page's question of what is new
+ *               (sessions/history-held-question.ts), and what became of that: `joined` the question was
+ *               given it (questionWaitMs: what it still waited), `changed` or `failed` it asked the host
+ *               itself, `unused` no question came for it in time (the page left, or asked too late). The
+ *               line of such an open is written once that is known; its times are of the answer all the same
  *   host...     what the host said it spent reading and encoding; absent when it said nothing. The rest
  *               of askMs is the link, the host's wait before it read, and this side's check of a delta;
  *               only on a line with no `joins`: a read joined under way may have begun long before, and
@@ -46,6 +51,7 @@ import type { Request, Response } from 'express'
 import { ReadMarks } from '../../core/history-read-marks.js'
 import { newPageTally, runWithPageTally, type PageTally } from '../../core/hosts/read-progress.js'
 import { readLoopCpuUs } from '../../core/stall-recorder-hold.js'
+import type { AskAheadEnd } from '../../core/sessions/history-held-question.js'
 import { log } from '../../logging/index.js'
 
 /** A window at least this long is a chat's; a card's or a drawer's few rows are not an open. */
@@ -72,6 +78,8 @@ export interface OpenSteps {
   read<T extends object>(run: () => Promise<T>, own: () => CountedRead | undefined): Promise<T>
   /** Whether the read was answered from what this side held of a host's chat. */
   fromHeld(): boolean
+  /** Its host was asked ahead for the page's question; `ended` says what became of it. */
+  askedAhead(ended: Promise<AskAheadEnd>): void
 }
 
 /** The steps of this request, when it is a page's whole read of a chat. Before anything else wraps `res.json`. */
@@ -85,6 +93,7 @@ export function openStepsOf(req: Request, res: Response, sessionId: string): Ope
   let counted: CountedRead | undefined
   let joinedRead = false
   let logged = false
+  let ahead: Promise<AskAheadEnd> | undefined
   let body: { messages?: unknown[]; windowed?: boolean; stale?: boolean; loading?: unknown } = {}
   const json = res.json.bind(res)
   res.json = ((b: typeof body) => {
@@ -102,7 +111,7 @@ export function openStepsOf(req: Request, res: Response, sessionId: string): Ope
     const ms = marks.since()
     const tally = counted?.tally
     const bytes = Number(res.getHeader('content-length'))
-    log.web.info('history open steps', {
+    const fields = {
       sessionId, reqId: req.reqId, status: res.statusCode, ms, marks: at, largestGap, largestGapMs,
       loopCpuMs: Math.round((readLoopCpuUs() - cpu) / 1000),
       rows: body.messages?.length ?? 0, ...(bytes > 0 ? { bytes } : {}), ...(aborted ? { aborted } : {}),
@@ -116,13 +125,19 @@ export function openStepsOf(req: Request, res: Response, sessionId: string): Ope
       ...(tally?.held ? { held: tally.held === 'used' && (tally.asks > 0 || tally.joins > 0) ? 'part' : tally.held } : {}),
       ...(tally?.hostReadMs !== undefined ? { hostReadMs: tally.hostReadMs, hostEncodeMs: tally.hostEncodeMs } : {}),
       upS: Math.round(process.uptime()),
+    }
+    const write = (end?: AskAheadEnd): void => log.web.info('history open steps', {
+      ...fields, ...(end ? { question: end.question } : {}), ...(end?.waitedMs !== undefined ? { questionWaitMs: end.waitedMs } : {}),
     })
+    if (ahead) void ahead.then(write)
+    else write()
   }
   res.once('finish', () => line(false))
   res.once('close', () => line(true))
   return {
     mark: (step) => marks.mark(step),
     fromHeld: () => counted?.tally.held === 'used',
+    askedAhead: (ended) => { ahead = ended },
     read: async (run, own) => {
       let from: CountedRead | undefined
       try {

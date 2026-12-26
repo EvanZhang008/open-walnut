@@ -273,6 +273,8 @@ export interface SessionHistoryResult {
   held?: boolean;
   /** With `held`: the host's name, for the line that says it is still being read. */
   heldFrom?: string;
+  /** With `held`: the mark of the ask the server made of that host for the question that follows; sent back with it. */
+  heldAsk?: string;
   /** The session's TRUE first user message (server computes it from the full
    *  parse before tail-slicing). The pinned "Initial Prompt" bubble must use
    *  this, never the head of the tail-sliced window. Absent on deltas and on
@@ -368,6 +370,8 @@ export async function fetchSessionHistory(
     heldOk?: boolean;
     /** That question (`since`): the host itself answers it, not what the server heard of it moments ago. */
     fromHost?: boolean;
+    /** With `fromHost`: the held answer's `heldAsk`. */
+    ahead?: string;
   },
 ): Promise<SessionHistoryResult> {
   // A full read still arriving answers `loading` within a few seconds (the server's request
@@ -433,7 +437,7 @@ async function fetchSessionHistoryOnce(
   if (!opts?.source) params.olderFromOk = '1';
   if (opts?.copyOk && !opts.source && opts.since === undefined) params.copyOk = '1';
   if (opts?.heldOk && !opts.source && opts.since === undefined) params.heldOk = '1';
-  if (opts?.fromHost && opts.since !== undefined) params.fromHost = '1';
+  if (opts?.fromHost && opts.since !== undefined) { params.fromHost = '1'; if (opts.ahead) params.ahead = opts.ahead; }
 
   const epoch = `${historyEpochAll}.${historyEpochs.get(sessionId) ?? 0}`;
   const key = `${sessionId}#${epoch}?${new URLSearchParams(params).toString()}`;
@@ -496,6 +500,7 @@ async function fetchSessionHistoryRaw(
     windowed?: boolean;
     held?: boolean;
     heldFrom?: string;
+    heldAsk?: string;
     initialUserText?: string;
     total?: number;
   }>(
@@ -539,7 +544,7 @@ async function fetchSessionHistoryRaw(
     staleReason: res.staleReason,
     ...(typeof res.loading?.from === 'string' ? { loading: { from: res.loading.from } } : {}),
     windowed: res.windowed,
-    ...(res.held ? { held: true, heldFrom: res.heldFrom } : {}),
+    ...(res.held ? { held: true, heldFrom: res.heldFrom, heldAsk: res.heldAsk } : {}),
     firstPaintSource: res.firstPaintSource,
     snapshot: res.snapshot,
     initialUserText: res.initialUserText,

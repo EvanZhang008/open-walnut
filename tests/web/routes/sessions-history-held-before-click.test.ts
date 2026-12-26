@@ -28,6 +28,12 @@ vi.mock('../../../src/core/session-tracker.js', async (orig) => {
     },
   }
 })
+/** The host's question a held open asks ahead goes over a link of its own (`ahead`): `link` has what the open, or the page's own question, asked. */
+const askingAhead = vi.hoisted(() => new (require('node:async_hooks') as typeof import('node:async_hooks')).AsyncLocalStorage<true>())
+vi.mock('../../../src/core/sessions/history-held-question.js', async (orig) => {
+  const real = await orig<typeof import('../../../src/core/sessions/history-held-question.js')>()
+  return { ...real, askAhead: ((sid, host, by, read) => askingAhead.run(true, () => real.askAhead(sid, host, by, read))) as typeof real.askAhead }
+})
 /** A slow disk: the kept copies' load takes this long. */
 const disk = vi.hoisted(() => ({ ms: 0 }))
 vi.mock('../../../src/core/sessions/host-history-kept-disk.js', async (orig) => {
@@ -57,12 +63,14 @@ import { _resetHostHistoryReadsForTesting, noteHostReadsHistory, setHostHistoryC
 import { flushKeptAnswers } from '../../../src/core/sessions/host-history-kept-disk.js'
 import { DISK_LOAD_MS, heldFromDisk, kept } from '../../../src/core/sessions/host-history-kept.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
+import { ReadProgress, creditCurrentRead, currentReadAsk, runWithReadAsk, runWithReadProgress } from '../../../src/core/hosts/read-progress.js'
 import { resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js'
 import { _resetHistoryViewsForTesting, readHistoryViewMeta } from '../../../src/core/history-view-snapshot.js'
 import { _resetProbeKeepsForTesting } from '../../../src/core/sessions/host-history-probe-keep.js'
 import { _setFreshAnswerMsForTesting, FRESH_ANSWER_MS, noteSessionHistoryRewound } from '../../../src/core/sessions/host-history-inflight.js'
 import { HELD_STANDS_MS, _resetHeldProofsForTesting, confirmHeldProof, gatherHeld, heldProofOf, isHeldResident, judgeHeld, runAsHeldOpen, setHeldProof } from '../../../src/core/sessions/history-held-proof.js'
 import { HELD_CHECK_EVERY_MS, HELD_RESIDENT_CHATS, HELD_RESIDENT_MAX_CHARS, startHeldBeforeClick, type HeldBeforeClick, type HeldDeps } from '../../../src/core/sessions/history-held-before-click.js'
+import { ASK_AHEAD_KEEP_MS, ASK_AHEAD_MAX, answerQuestion, askAhead, dropAsksAhead, _asksAheadForTesting } from '../../../src/core/sessions/history-held-question.js'
 import { createHistoryReady, inThreadReadyExecutor, readyRequestFromWire } from '../../../src/providers/history-ready-core.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
@@ -74,10 +82,11 @@ import { hostHistoryLink } from '../../helpers/host-history-link.js'
 const HOST = 'devbox'
 const CWD = '/tmp/history-held-before-click-project'
 const link = hostHistoryLink({ onHost, linkMs: 5, name: 'history-held-before-click' })
+const ahead = hostHistoryLink({ onHost, linkMs: 5, name: 'history-held-before-click-ahead' })
 const OPEN = { tail: '400', turns: '10', loadingOk: '1', copyOk: '1', heldOk: '1' }
 const WINDOW = 4 * 1024 * 1024
 type Row = { msgId?: string; text?: string }
-type Body = { messages: Row[]; held?: boolean; cursor?: number; delta?: boolean; stale?: boolean }
+type Body = { messages: Row[]; held?: boolean; heldAsk?: string; cursor?: number; delta?: boolean; stale?: boolean }
 
 let seq = 0
 const file = (sid: string) => path.join(CLAUDE_HOME as string, 'projects', encodeProjectPath(CWD), `${sid}.jsonl`)
@@ -125,13 +134,15 @@ const start = async (deps: Partial<HeldDeps> = {}) => {
 }
 
 let app: express.Express
-/** One request, and what its line says of the held page. */
-async function get(sid: string, query: Record<string, string> = OPEN): Promise<{ body: Body; texts: Array<string | undefined>; line?: Record<string, unknown> }> {
+/** One request, and what its line says of the held page (`left`: no question comes for it, so the line is written now). */
+async function get(sid: string, query: Record<string, string> = OPEN, left = true): Promise<{ body: Body; texts: Array<string | undefined>; line?: Record<string, unknown> }> {
   const spy = vi.spyOn(log.web, 'info')
   try {
     let r = await request(app).get(`/api/sessions/${sid}/history`).query(query)
     expect(r.status).toBe(200)
     for (let i = 0; r.body.loading && i < 20; i++) { await sleep(50); r = await request(app).get(`/api/sessions/${sid}/history`).query(query) }
+    if (left) dropAsksAhead()
+    await sleep(0)
     const lines = spy.mock.calls.filter(([m, d]) => m === 'history open steps' && (d as { sessionId?: string }).sessionId === sid).map(([, d]) => d as Record<string, unknown>)
     return { body: r.body as Body, texts: (r.body as Body).messages.map((m) => m.text), line: lines.at(-1) }
   } finally { spy.mockRestore() }
@@ -159,11 +170,14 @@ const ofHost = async (sid: string) => (await get(sid, { tail: '400', turns: '10'
 
 function connect(): void {
   noteHostReadsHistory(HOST, 'answers')
-  setHostHistoryCaller((h, b) => link.call(h, b))
+  setHostHistoryCaller((h, b) => (askingAhead.getStore() ? ahead : link).call(h, b))
 }
 /** The server stops and starts again: its memory is gone, its disk stays. */
 async function restart(meanwhile?: () => Promise<void>): Promise<void> {
   await held.stop()
+  // What it had asked its host goes with it: here, in one process, it ends first.
+  await until(() => ahead.asks().every((s) => s.answeredAt !== undefined), 'what was asked ahead is answered')
+  await sleep(20)
   await flushKeptAnswers()
   setHostHistoryCaller(null)
   await _resetHostHistoryReadsForTesting({ restartOnly: true })
@@ -190,6 +204,7 @@ beforeEach(async () => {
   // A read a moment after another asks its host here, as one seconds after it does.
   _setFreshAnswerMsForTesting(0)
   link.reset()
+  ahead.reset()
   daemon.up = true
   daemon.before = undefined
   connect()
@@ -340,6 +355,248 @@ describe('the open of a chat whose page is held', () => {
     expect(part.body.held).toBe(true)
     vi.unstubAllEnvs()
   }, 60_000)
+})
+
+describe('the page\'s question asked ahead, as the held page is handed over', () => {
+  /** What the page asks, with the mark its held answer gave it (or another). */
+  const question = (sid: string, shown: Body, mark: string | undefined = shown.heldAsk) => get(sid, { tail: '400', since: String(shown.cursor), anchorMsgId: shown.messages.at(-1)!.msgId!, anchorTail: '0', loadingOk: '1', staleOk: '1', fromHost: '1', ...(mark ? { ahead: mark } : {}) }, false)
+  const click = (sid: string) => get(sid, OPEN, false)
+  /** The lines of `sid`'s opens written while `run` runs. */
+  async function lines(sid: string, run: () => Promise<void>): Promise<Array<Record<string, unknown>>> {
+    const said: Array<Record<string, unknown>> = []
+    const info = log.web.info
+    log.web.info = ((m: string, d?: Record<string, unknown>) => { if (m === 'history open steps' && d?.sessionId === sid) said.push(d); info.call(log.web, m, d) }) as typeof info
+    try {
+      await run()
+      await sleep(0)
+      return said
+    } finally { log.web.info = info }
+  }
+  /** A held chat with a line written since that nothing told of, and that open. */
+  async function short(sid?: string): Promise<{ sid: string; shown: Body }> {
+    sid ??= await opened(await chat())
+    await write(sid, 5)
+    ahead.reset()
+    const shown = (await click(sid)).body
+    expect(shown.held).toBe(true)
+    return { sid, shown }
+  }
+  const lacked = (sid: string) => [`question 5 of ${sid}`, `answer 5 of ${sid}`]
+
+  it('the host is asked before the question comes, once, and the question is given that answer', async () => {
+    const sid = await opened(await chat())
+    await write(sid, 5)
+    ahead.reset()
+    const got = await lines(sid, async () => {
+      const shown = (await click(sid)).body
+      await ahead.untilAsked(1)
+      expect((await question(sid, shown)).texts).toEqual(lacked(sid))
+    })
+    expect(link.asks()).toEqual([])
+    expect(ahead.asks()).toHaveLength(1)
+    // One line of the open, with what it had as ever: the ask ahead is no part of its own reads.
+    expect(got).toHaveLength(1)
+    expect(got[0]).toMatchObject({ held: 'used', question: 'joined', questionWaitMs: expect.any(Number) })
+    expect(got[0]).not.toHaveProperty('asks')
+  })
+
+  it('nothing new is still an empty answer', async () => {
+    const sid = await opened(await chat())
+    ahead.reset()
+    const shown = (await click(sid)).body
+    expect((await question(sid, shown)).body).toMatchObject({ delta: true, messages: [] })
+    expect([link.asks().length, ahead.asks().length]).toEqual([0, 1])
+  })
+
+  it('the host itself is asked, as served (an answer stands two seconds for the next read)', async () => {
+    _setFreshAnswerMsForTesting(FRESH_ANSWER_MS)
+    const sid = await opened(await chat())
+    await write(sid, 5)
+    ahead.reset()
+    const shown = (await click(sid)).body
+    expect(shown.held).toBe(true)
+    expect((await question(sid, shown)).texts).toEqual(lacked(sid))
+    expect([link.asks().length, ahead.asks().length]).toEqual([0, 1])
+  })
+
+  it('it waits as the question\'s own ask does, and the question is judged by the bytes that reach it', async () => {
+    let done!: (v: string) => void
+    let bytes = 10
+    let within: unknown
+    const { mark } = askAhead('s-slow', HOST, 1234, () => {
+      within = currentReadAsk()
+      creditCurrentRead(() => bytes)
+      return new Promise((r) => { done = r })
+    })
+    expect(within).toEqual({ answerByAt: 1234, preferCopy: true })
+    const progress = new ReadProgress()
+    const asked = runWithReadProgress(progress, () => answerQuestion(mark, 's-slow', HOST, async () => 'own'))
+    expect(progress.bytes()).toBe(10)
+    bytes = 70
+    expect(progress.bytes()).toBe(70)
+    done('ahead')
+    expect(await asked).toBe('ahead')
+  })
+
+  it('one that fails after the question was answered "still loading" brings no other ask', async () => {
+    let own = 0
+    const after = async (answerByAt: number) => {
+      const { mark } = askAhead('s-late', HOST, Infinity, async () => { throw new Error('no link') })
+      return runWithReadAsk({ answerByAt, preferCopy: true }, () => answerQuestion(mark, 's-late', HOST, async () => { own++; return 'own' })).catch((err: Error) => err.message)
+    }
+    expect([await after(Date.now() - 1), own]).toEqual(['no link', 0])
+    expect([await after(Date.now() + 60_000), own]).toEqual(['own', 1])
+  })
+
+  it('the question waits for an ask still on its way, and the open waits for none', async () => {
+    const sid = await opened(await chat())
+    await write(sid, 5)
+    const release = ahead.holdAnswers()
+    const shown = (await click(sid)).body
+    expect(shown.held).toBe(true)
+    let answered = false
+    const asked = question(sid, shown).then((r) => { answered = true; return r })
+    await sleep(100)
+    expect(answered).toBe(false)
+    release()
+    expect((await asked).texts).toEqual(lacked(sid))
+    expect(link.asks()).toEqual([])
+  })
+
+  it('is of one open: another open of the same chat has its own, and each is taken once', async () => {
+    const { sid, shown } = await short()
+    const other = (await click(sid)).body
+    expect(other.heldAsk).not.toBe(shown.heldAsk)
+    expect(_asksAheadForTesting()).toBe(2)
+    expect((await question(sid, shown)).texts).toEqual(lacked(sid))
+    expect(_asksAheadForTesting()).toBe(1)
+    expect(link.asks()).toEqual([])
+    // The same mark again: the host is asked anew.
+    await write(sid, 6)
+    expect((await question(sid, shown)).texts).toEqual([...lacked(sid), `question 6 of ${sid}`, `answer 6 of ${sid}`])
+    expect(link.asks()).toHaveLength(1)
+    expect(_asksAheadForTesting()).toBe(1)
+  })
+
+  it.each([['none', ''], ['one never given', 'nobody-gave-this']])('a question with %s asks the host itself', async (_what, mark) => {
+    const { sid, shown } = await short()
+    await ahead.untilAsked(1)
+    expect((await question(sid, shown, mark)).texts).toEqual(lacked(sid))
+    expect(link.asks()).toHaveLength(1)
+    expect(_asksAheadForTesting()).toBe(1)
+  })
+
+  it('the mark of another chat is of no use, and stays that chat\'s', async () => {
+    const both = [await opened(await chat()), await opened(await chat())]
+    const a = await short(both[0])
+    const b = await short(both[1])
+    expect((await question(b.sid, b.shown, a.shown.heldAsk)).texts).toEqual(lacked(b.sid))
+    expect(link.asks().map((s) => s.sid)).toEqual([b.sid])
+    expect((await question(a.sid, a.shown)).texts).toEqual(lacked(a.sid))
+    expect(link.asks()).toHaveLength(1)
+  })
+
+  it('a chat heard to change after the ask: the question asks the host itself', async () => {
+    const { sid, shown } = await short()
+    await until(() => ahead.asks()[0]?.answeredAt !== undefined, 'the ask ahead is answered')
+    await write(sid, 6)
+    const got = await lines(sid, async () => {
+      result(sid)
+      expect((await question(sid, shown)).texts).toEqual([...lacked(sid), `question 6 of ${sid}`, `answer 6 of ${sid}`])
+    })
+    expect(got[0]).toMatchObject({ held: 'used', question: 'changed' })
+  })
+
+  it('an ask that failed: the question asks the host itself, and says what that says', async () => {
+    const sid = await opened(await chat())
+    await write(sid, 5)
+    ahead.failNext(1)
+    const got = await lines(sid, async () => {
+      const shown = (await click(sid)).body
+      expect((await question(sid, shown)).texts).toEqual(lacked(sid))
+    })
+    expect(link.asks()).toHaveLength(1)
+    expect(got[0]).toMatchObject({ held: 'used', question: 'failed' })
+  })
+
+  it('a host that fails every read: the question is told the same as with an ask of its own', async () => {
+    const sid = await opened(await chat())
+    ahead.failNext(50)
+    const shown = (await click(sid)).body
+    expect(shown.held).toBe(true)
+    link.failNext(50)
+    const ask = (mark?: string) => request(app).get(`/api/sessions/${sid}/history`).query({ tail: '400', since: String(shown.cursor), loadingOk: '1', staleOk: '1', fromHost: '1', ...(mark ? { ahead: mark } : {}) })
+    const given = await ask(shown.heldAsk)
+    const own = await ask()
+    expect(given.status).not.toBe(200)
+    expect([given.status, given.body]).toEqual([own.status, own.body])
+  })
+
+  it('a host that does not answer: the question is told it is still loading, as with an ask of its own', async () => {
+    const { sid, shown } = await (async () => {
+      const id = await opened(await chat())
+      ahead.holdAnswers()
+      return { sid: id, shown: (await click(id)).body }
+    })()
+    link.holdAnswers()
+    const ask = (mark?: string) => request(app).get(`/api/sessions/${sid}/history`).query({ tail: '400', since: String(shown.cursor), loadingOk: '1', staleOk: '1', fromHost: '1', ...(mark ? { ahead: mark } : {}) })
+    const [joined, own] = await Promise.all([ask(shown.heldAsk), ask()])
+    expect(joined.body).toMatchObject({ loading: { from: HOST } })
+    expect([joined.status, joined.body]).toEqual([own.status, own.body])
+    expect(link.asks()).toHaveLength(1)
+    ahead.reset()
+    link.reset()
+  }, 20_000)
+
+  it('is asked only after a held page: an open its host answered, an older page of this app, and a chat of this machine have none', async () => {
+    const sid = await chat()
+    const { heldOk: _none, ...older } = OPEN
+    for (const q of [OPEN, older]) {
+      const got = await lines(sid, async () => { expect((await get(sid, q, false)).body).not.toHaveProperty('heldAsk') })
+      expect(got.at(-1)).not.toHaveProperty('question')
+    }
+    const here = await chat()
+    await updateSessionRecord(here, { host: undefined } as never)
+    rowSays.set(here, { host: undefined })
+    for (let i = 0; i < 2; i++) expect((await get(here, OPEN, false)).body).not.toHaveProperty('heldAsk')
+    expect(_asksAheadForTesting()).toBe(0)
+    expect(ahead.asks()).toEqual([])
+  })
+
+  describe('what nobody comes for', () => {
+    afterEach(() => { vi.useRealTimers() })
+    const never = () => new Promise<never>(() => {})
+
+    it('goes after a moment, and the open\'s line says so', async () => {
+      vi.useFakeTimers()
+      const { mark, ended } = askAhead('s-left', HOST, Infinity, async () => ({ of: 'then' }))
+      await vi.advanceTimersByTimeAsync(ASK_AHEAD_KEEP_MS - 1)
+      expect(_asksAheadForTesting()).toBe(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(_asksAheadForTesting()).toBe(0)
+      expect(await ended).toEqual({ question: 'unused' })
+      expect(await answerQuestion(mark, 's-left', HOST, async () => ({ of: 'now' }))).toEqual({ of: 'now' })
+    })
+
+    it('is never more than a few: the oldest goes', async () => {
+      const made = Array.from({ length: ASK_AHEAD_MAX + 2 }, (_, i) => askAhead(`s-${i}`, HOST, Infinity, async () => i))
+      expect(_asksAheadForTesting()).toBe(ASK_AHEAD_MAX)
+      expect(await Promise.all(made.slice(0, 2).map((m) => m.ended))).toEqual([{ question: 'unused' }, { question: 'unused' }])
+      expect(await answerQuestion(made[1]!.mark, 's-1', HOST, async () => 'own')).toBe('own')
+      expect(await answerQuestion(made[2]!.mark, 's-2', HOST, async () => 'own')).toBe(2)
+    })
+
+    it('leaves nothing when the server stops: no ask kept, no timer', async () => {
+      vi.useFakeTimers()
+      const asked = [askAhead('s-a', HOST, Infinity, never), askAhead('s-b', HOST, Infinity, async () => { throw new Error('no link') })]
+      expect(vi.getTimerCount()).toBeGreaterThanOrEqual(2)
+      const before = vi.getTimerCount()
+      await held.stop()
+      expect(_asksAheadForTesting()).toBe(0)
+      expect(before - vi.getTimerCount()).toBeGreaterThanOrEqual(2)
+      expect(await Promise.all(asked.map((a) => a.ended))).toEqual([{ question: 'unused' }, { question: 'unused' }])
+    })
+  })
 })
 
 describe('a held page stands only while both proofs do', () => {

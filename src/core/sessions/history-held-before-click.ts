@@ -47,6 +47,7 @@ import { kept } from './host-history-kept.js'
 import { hostsAnsweringReads, onHostAnswersReads, readGoesToHost } from './host-history-reads.js'
 import { confirmHeldProof, dropHeldProof, gatherHeld, heldProofOf, setHeldProof, setHeldResident, type HeldProof, type HeldRead } from './history-held-proof.js'
 import { providerHistoryOptions } from './history-copy-first.js'
+import { dropAsksAhead } from './history-held-question.js'
 import { openReadBounds, readOpenHistory } from './open-history-read.js'
 
 /** The setting, in config.yaml by hand. Its type is here, not with Config: types.ts is built into every host's daemon. */
@@ -175,6 +176,7 @@ export class HeldBeforeClick {
     for (const sid of this.chats.keys()) dropHeldProof(sid)
     this.chats.clear()
     setHeldResident(new Set())
+    dropAsksAhead()
   }
 
   /** A page opened this chat (the history route's whole read ended): its rows are in memory now, and counted. */

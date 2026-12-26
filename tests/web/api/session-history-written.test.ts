@@ -29,6 +29,7 @@ const READS: Array<{ what: string; open?: true; ask: () => Promise<unknown>; que
   { what: "an open's whole read", open: true, ask: () => fetchSessionHistory(SID, { tail: 400, copyOk: true }), query: 'tail=400&turns=10&loadingOk=1&olderFromOk=1&copyOk=1' },
   { what: 'the whole read of a chat that holds more rows', open: true, ask: () => fetchSessionHistory(SID, { tail: 900 }), query: 'tail=900&turns=10&loadingOk=1&olderFromOk=1' },
   { what: 'a delta', ask: () => fetchSessionHistory(SID, { since: 5, tail: 400 }), query: 'tail=400&since=5&staleOk=1&loadingDeltaOk=1&loadingOk=1&olderFromOk=1' },
+  { what: 'the question after a held page, with the mark that came with it', ask: () => fetchSessionHistory(SID, { since: 5, tail: 400, fromHost: true, ahead: 'mark-1' }), query: 'tail=400&since=5&staleOk=1&loadingDeltaOk=1&loadingOk=1&olderFromOk=1&fromHost=1&ahead=mark-1' },
   { what: 'a few rows for a card', ask: () => fetchSessionHistory(SID, { tail: 12 }), query: 'tail=12&turns=10&loadingOk=1&olderFromOk=1' },
   { what: 'every row', ask: () => fetchSessionHistory(SID), query: 'loadingOk=1&olderFromOk=1' },
   { what: "the reader's own read", ask: () => fetchSessionHistory(SID, { tail: 600, turns: 0, raw: true }), query: 'tail=600&turns=0&raw=1&loadingOk=1&olderFromOk=1' },
@@ -69,6 +70,11 @@ describe('which reads ask for the replies as written', () => {
     if (open) q.delete('raw')
     expect(q.toString(), 'nothing else of it changed').toBe(query)
   })
+})
+
+it('a page held before the click hands on its host and the mark its question goes back with', async () => {
+  mocks.apiGet.mockImplementation(async () => ({ messages: structuredClone(PLAIN), cursor: 2, held: true, heldFrom: 'shed', heldAsk: 'mark-1' }))
+  expect(await fetchSessionHistory(SID, { tail: 400, heldOk: true })).toMatchObject({ held: true, heldFrom: 'shed', heldAsk: 'mark-1' })
 })
 
 describe('a chat found to be drawn plain while its whole read is out', () => {
