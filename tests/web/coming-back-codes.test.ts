@@ -13,6 +13,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { HOST_AWAY_CODES } from '../../src/web/middleware/host-unreachable-answer.js'
+import { NOTES_INDEX_BUILDING } from '../../src/core/notes-index-errors.js'
 import { COMING_BACK_CODES, isComingBackAnswer } from '../../web/src/api/coming-back-codes'
 
 const ROOT = path.resolve(__dirname, '../..')
@@ -22,12 +23,12 @@ describe('the coming-back codes', () => {
     for (const code of HOST_AWAY_CODES) expect(COMING_BACK_CODES.has(code), code).toBe(true)
   })
 
-  it('hold the plugin dispatcher\'s starting code and Walnut\'s own unreachable code, and nothing else', () => {
+  it('hold the plugin dispatcher\'s starting code, Walnut\'s own unreachable code and the notes index\'s building code, and nothing else', () => {
     const dispatcher = fs.readFileSync(path.join(ROOT, 'src/web/plugin-route-dispatcher.ts'), 'utf8')
     expect(dispatcher).toContain("'plugin_starting'")
     const files = fs.readFileSync(path.join(ROOT, 'web/src/api/files.ts'), 'utf8')
     expect(files).toContain("WALNUT_UNREACHABLE_CODE = 'walnut_unreachable'")
-    expect([...COMING_BACK_CODES].sort()).toEqual([...HOST_AWAY_CODES, 'plugin_starting', 'walnut_unreachable'].sort())
+    expect([...COMING_BACK_CODES].sort()).toEqual([...HOST_AWAY_CODES, 'plugin_starting', 'walnut_unreachable', NOTES_INDEX_BUILDING].sort())
   })
 
   it('reads both body shapes, and only a 503', () => {

@@ -44,7 +44,7 @@ vi.mock('../../../src/core/search/wiring.js', () => ({
 
 import express from 'express';
 import request from 'supertest';
-import { notesV2Router, settleIndexBootstrap } from '../../../src/web/routes/notes-v2.js';
+import { notesIndexReady, notesV2Router, settleIndexBootstrap } from '../../../src/web/routes/notes-v2.js';
 import { errorHandler } from '../../../src/web/middleware/error-handler.js';
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { getNoteIdByPath } from '../../../src/core/notes-index.js';
@@ -600,6 +600,7 @@ describe('search: extracted attachment text', () => {
       size: 999,
     });
 
+    await notesIndexReady(Infinity); // a vault with no note is built again at each start
     const app = createApp();
     const res = await request(app).get('/api/notes-v2/search?q=%E8%BA%AB%E4%BB%BD%E8%AF%81&mode=string'); // 身份证
 

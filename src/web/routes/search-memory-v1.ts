@@ -167,12 +167,13 @@ searchMemoryV1Router.get('/search', async (req: Request, res: Response, next: Ne
 searchMemoryV1Router.get('/notes/search', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const q = typeof req.query.q === 'string' ? req.query.q : ''
-    const { performNotesSearch } = await import('./notes-v2.js')
+    const { performNotesSearch, indexWaitOf } = await import('./notes-v2.js')
     const payload = await performNotesSearch({
       q,
       limit: Number(req.query.limit) || 30,
       mode: ((typeof req.query.mode === 'string' && req.query.mode) || 'hybrid') as 'hybrid' | 'string' | 'semantic',
       includeAll: req.query.all === '1' || req.query.all === 'true',
+      waitUntil: indexWaitOf(req),
     })
     res.json(payload)
   } catch (err) {

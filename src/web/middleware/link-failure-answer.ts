@@ -29,6 +29,8 @@ import { linkFailureKind, type LinkFailureKind } from '../../providers/link-fail
 import { saysHostAway } from '../../core/hosts/remote-read-error.js'
 import { linkFailureAnswerOf, type LinkFailureAnswer } from '../../core/hosts/link-answer.js'
 import { isNeedsLeaderError } from '../../core/replication/needs-leader.js'
+import { NotesIndexNotReadyError } from '../../core/notes-index-errors.js'
+import { ServerStoppingError } from '../../core/server-stopping.js'
 import { codedRefusalOf } from '../../lib/coded-refusal.js'
 import { log } from '../../logging/index.js'
 import { routeLogMessage } from '../../core/notifications/route-condition.js'
@@ -55,10 +57,18 @@ export function linkFailureAnswer(err: unknown, method = 'GET'): LinkFailureAnsw
 /**
  * True for an error a router's own funnel passes on (`next(err)`) for the app error handler to
  * answer: a needs-leader refusal, a host link failure, and a refusal with its own status and code
- * (coded-refusal-answer.ts), which is never the funnel's 500.
+ * (coded-refusal-answer.ts), which is never the funnel's 500; and this server's own "not now" (notReadyNow).
  */
 export function handsToAppErrorHandler(err: unknown): boolean {
-  return isNeedsLeaderError(err) || hostAwayKind(err) !== null || codedRefusalOf(err) !== null
+  return isNeedsLeaderError(err) || hostAwayKind(err) !== null || codedRefusalOf(err) !== null || notReadyNow(err)
+}
+
+/**
+ * This server's own designed 503s, each with its code: the notes index is being built or could not be,
+ * and work this server's stop cut short. What went wrong is logged where it did.
+ */
+export function notReadyNow(err: unknown): err is NotesIndexNotReadyError | ServerStoppingError {
+  return err instanceof NotesIndexNotReadyError || err instanceof ServerStoppingError
 }
 
 /** Answer a host link failure (true), or leave `err` to the caller (false). */

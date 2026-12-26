@@ -8,7 +8,7 @@ import { routeLogMessage, routeRecoveryKey } from '../../core/notifications/rout
 import { NEEDS_LEADER_HEADERS, isNeedsLeaderError, needsLeaderBody, shouldLogNeedsLeader } from '../../core/replication/needs-leader.js'
 import { isTaskSyncError } from '../../core/task-sync-error.js'
 import { markHandledFailure } from './handled-failure.js'
-import { sendLinkFailure } from './link-failure-answer.js'
+import { notReadyNow, sendLinkFailure } from './link-failure-answer.js'
 import { HOST_RECONNECTING, HostReconnectingError } from '../../core/hosts/remote-read-bound.js'
 import { sendCodedRefusal } from './coded-refusal-answer.js'
 import { idRefErrorStatus } from '../../lib/id-ref.js'
@@ -46,6 +46,14 @@ export function errorHandler(err: Error, req: Request, res: Response, _next: Nex
   if (err instanceof HostReconnectingError && !req.originalUrl.startsWith('/api/v1/')) {
     if (res.headersSent) { res.end(); return }
     markHandledFailure(res).status(503).json({ error: err.message, code: HOST_RECONNECTING })
+    return
+  }
+  // The notes index is being built, or this server stops: a designed 503 under its own code.
+  if (notReadyNow(err)) {
+    if (res.headersSent) { res.end(); return }
+    markHandledFailure(res).status(err.status).json(req.originalUrl.startsWith('/api/v1/')
+      ? { error: { code: err.code, message: err.message } }
+      : { error: err.message, code: err.code })
     return
   }
   // A refusal with its own status and code (a plugin's content rule, a state that refuses the

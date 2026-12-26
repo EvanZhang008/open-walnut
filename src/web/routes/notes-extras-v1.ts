@@ -101,23 +101,23 @@ notesExtrasV1Router.put('/notes/global', async (req: Request, res: Response, nex
 // GET /api/v1/notes/backlinks/*path — inbound links (id-keyed; includes
 // ambiguous edges with their candidate targets).
 notesExtrasV1Router.get('/notes/backlinks/*path', async (req: Request, res: Response, next: NextFunction) => {
-  const { getNoteBacklinks } = await import('./notes-v2.js')
-  await runNotesOp(res, next, () => getNoteBacklinks(wildcardPath(req)))
+  const { getNoteBacklinks, indexWaitOf } = await import('./notes-v2.js')
+  await runNotesOp(res, next, () => getNoteBacklinks(wildcardPath(req), indexWaitOf(req)))
 })
 
 // GET /api/v1/notes/links/*path — outbound (forward) links of a note.
 notesExtrasV1Router.get('/notes/links/*path', async (req: Request, res: Response, next: NextFunction) => {
-  const { getNoteForwardLinks } = await import('./notes-v2.js')
-  await runNotesOp(res, next, () => getNoteForwardLinks(wildcardPath(req)))
+  const { getNoteForwardLinks, indexWaitOf } = await import('./notes-v2.js')
+  await runNotesOp(res, next, () => getNoteForwardLinks(wildcardPath(req), indexWaitOf(req)))
 })
 
 // ── Tags ─────────────────────────────────────────────────────────────────────
 
 // GET /api/v1/notes/tags — all tags, frequency-ranked.
-notesExtrasV1Router.get('/notes/tags', async (_req: Request, res: Response, next: NextFunction) => {
+notesExtrasV1Router.get('/notes/tags', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { notesIndexReady } = await import('./notes-v2.js')
-    await notesIndexReady()
+    const { notesIndexReady, indexWaitOf } = await import('./notes-v2.js')
+    await notesIndexReady(indexWaitOf(req))
     const { tagCounts } = await import('../../core/notes-index.js')
     res.json({ tags: tagCounts() })
   } catch (err) {
@@ -134,8 +134,8 @@ notesExtrasV1Router.get('/notes/tags/:tag/notes', async (req: Request, res: Resp
       sendError(res, 400, 'bad_request', 'tag required')
       return
     }
-    const { notesIndexReady } = await import('./notes-v2.js')
-    await notesIndexReady()
+    const { notesIndexReady, indexWaitOf } = await import('./notes-v2.js')
+    await notesIndexReady(indexWaitOf(req))
     const { notesForTag } = await import('../../core/notes-index.js')
     const notes = notesForTag(tag).map((r) => ({
       id: r.id,
@@ -161,9 +161,9 @@ notesExtrasV1Router.get('/notes/list', async (_req: Request, res: Response, next
 // path, or title) → its path. note_search answers with `id` first, so this is
 // what lets an agent hand that id straight back to note_read / note_edit.
 notesExtrasV1Router.get('/notes/resolve', async (req: Request, res: Response, next: NextFunction) => {
-  const { resolveNoteRef } = await import('./notes-v2.js')
+  const { resolveNoteRef, indexWaitOf } = await import('./notes-v2.js')
   const ref = req.query.ref ?? req.query.id ?? req.query.path
-  await runNotesOp(res, next, () => resolveNoteRef(ref))
+  await runNotesOp(res, next, () => resolveNoteRef(ref, indexWaitOf(req)))
 })
 
 // POST /api/v1/notes/tags/rename { from, to } (Wave 3) — rename a tag across

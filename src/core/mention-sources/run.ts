@@ -17,12 +17,16 @@
 
 import { log } from '../../logging/index.js'
 import { getMentionSource, listMentionSources, type MentionSourceItem, type RegisteredMentionSource } from './registry.js'
+import { isNotesIndexBuilding } from '../notes-index-errors.js'
 import { ensureCoreMentionSources } from './notes-source.js'
 
 export interface MentionSearchAnswer {
   items: MentionSourceItem[]
-  /** The source did not answer in time, or failed; `items` is then empty. */
-  error?: 'timeout' | 'failed' | 'unknown_source'
+  /**
+   * The source did not answer in time, or failed, or its notes are still being indexed (the picker asks
+   * again until they are); `items` is then empty.
+   */
+  error?: 'timeout' | 'failed' | 'indexing' | 'unknown_source'
   message?: string
   cached?: boolean
   tookMs: number
@@ -79,19 +83,19 @@ function cleanItems(raw: unknown, limit: number): MentionSourceItem[] {
   return out
 }
 
-function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; timeout: boolean; message: string }> {
+function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: 'timeout' | 'failed' | 'indexing'; message: string }> {
   const controller = new AbortController()
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       controller.abort()
-      resolve({ ok: false, timeout: true, message: `no answer in ${ms} ms` })
+      resolve({ ok: false, error: 'timeout', message: `no answer in ${ms} ms` })
     }, ms)
     Promise.resolve()
       .then(() => run(controller.signal))
       .then((value) => { clearTimeout(timer); resolve({ ok: true, value }) })
       .catch((err) => {
         clearTimeout(timer)
-        resolve({ ok: false, timeout: false, message: err instanceof Error ? err.message : String(err) })
+        resolve({ ok: false, error: isNotesIndexBuilding(err) ? 'indexing' : 'failed', message: err instanceof Error ? err.message : String(err) })
       })
   })
 }
@@ -120,8 +124,8 @@ export async function searchMentionSource(sourceId: string, rawQ: string, rawLim
     const answer = await withDeadline(source.timeoutMs, (signal) => source.spec.search(q, { limit, signal }))
     const tookMs = Date.now() - started
     if (!answer.ok) {
-      log.web.debug('mention source search failed', { sourceId, timeout: answer.timeout, error: answer.message, tookMs })
-      return { items: [], error: answer.timeout ? 'timeout' : 'failed', message: answer.message.slice(0, 200), tookMs }
+      log.web.debug('mention source search failed', { sourceId, why: answer.error, error: answer.message, tookMs })
+      return { items: [], error: answer.error, message: answer.message.slice(0, 200), tookMs }
     }
     const items = cleanItems(answer.value, limit)
     remember(searchCache, SEARCH_CACHE_CAP, key, { at: Date.now(), items })
@@ -168,7 +172,7 @@ export async function resolveSourceRefs(ids: string[], deadlineMs = 2500): Promi
     if (!source) return
     const answer = await withDeadline(deadlineMs, (signal) => source.spec.resolve(ref, { signal }))
     if (!answer.ok) {
-      log.web.debug('mention source resolve failed', { sourceId, ref, timeout: answer.timeout, error: answer.message })
+      log.web.debug('mention source resolve failed', { sourceId, ref, why: answer.error, error: answer.message })
       return
     }
     if (typeof answer.value !== 'string' || !answer.value.trim()) return

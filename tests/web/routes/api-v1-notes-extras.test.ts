@@ -29,6 +29,12 @@ function createApp() {
   return app
 }
 
+/** The start's index build has ended: until then a read is answered 503 (notes-index-not-ready.test.ts). */
+async function indexBuilt(): Promise<void> {
+  const { notesIndexReady } = await import('../../../src/web/routes/notes-v2.js')
+  await notesIndexReady(Infinity)
+}
+
 beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(NOTES_DIR, { recursive: true })
@@ -128,6 +134,7 @@ describe('note reference resolution (GET /notes/resolve)', () => {
     const app = createApp()
     const missing = await request(app).get('/api/v1/notes/resolve')
     expect(missing.status).toBe(400)
+    await indexBuilt()
 
     const unknownId = await request(app).get('/api/v1/notes/resolve?ref=n_nothinghere')
     expect(unknownId.status).toBe(404)
@@ -153,6 +160,7 @@ describe('tags', () => {
     await fs.writeFile(path.join(NOTES_DIR, 'tagged.md'), '# Tagged\n#wave2demo content\n')
     const { reconcileNoteNow } = await import('../../../src/core/notes-indexer.js')
     await reconcileNoteNow('tagged.md')
+    await indexBuilt()
 
     const app = createApp()
     const tags = await request(app).get('/api/v1/notes/tags')

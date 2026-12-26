@@ -83,6 +83,8 @@ import {
   closeNotesIndexDb,
   type LinkStatus,
 } from '../../core/notes-index.js'
+import { ANSWER_BY_HEADER, parseAnswerBy } from '../../lib/answer-by.js'
+import { isNotesIndexBuilding, notesIndexFailedError } from '../../core/notes-index-errors.js'
 import { nameAnswersHere } from '../middleware/answer-name.js'
 import { LockedNoteError, assertNotLocked, hasHiddenMark, looksProtectedNoteText, noteForReader, noteProtection } from '../../core/notes/locked-note.js'
 import { isPersonInOwnWindow } from './person-caller.js'
@@ -162,18 +164,36 @@ export function ensureIndexBootstrap(): void {
 }
 
 /**
- * The index started, open and holding every note. Everything that answers from the index waits here
- * first: its first use after a start that found it empty starts the build, and a rebuild clears it,
- * so a read that did not wait gave "no notes" with a 200 (2026-12-25, the "@" picker's Notes, which
- * then kept that answer for a minute). Throws when the index could not be opened or built; a later
- * read tries again.
+ * Everything that answers from the index asks here first: it returns once the index is open and holds
+ * every note, and throws while it does not. Its first use after a start that found it empty starts the
+ * build, and a rebuild clears it, so a read that did not ask gave "no notes" with a 200 (2026-12-25, the
+ * "@" picker's Notes, which then kept that answer for a minute).
+ *
+ * A build is said at once (NotesIndexNotReadyError), and the page asks again: a read that held for it
+ * kept one of the page's few requests for as long as the build took, and the next note's text waited
+ * behind it. `waitUntil` (epoch ms) holds instead: for a caller that says how long it waits
+ * (indexWaitOf), and for a write over every note, which takes Infinity. The open is waited for either way.
+ * An index that could not be opened or built is an error too; a later read tries it again.
  */
-export async function notesIndexReady(): Promise<void> {
+export async function notesIndexReady(waitUntil?: number): Promise<void> {
   ensureIndexBootstrap()
   if (bootstrapFailure && Date.now() - bootstrapFailure.at >= BOOTSTRAP_RETRY_MS) startIndex()
   await bootstrapWork
-  if (bootstrapFailure) throw bootstrapFailure.error
-  await notesIndexBuilt()
+  if (bootstrapFailure) throw notesIndexFailedError(bootstrapFailure.error)
+  await notesIndexBuilt(waitUntil)
+}
+
+/** Left of a caller's wait for the answer to get back to it. */
+const INDEX_WAIT_MARGIN_MS = 2_000
+
+/**
+ * Until when this request may hold for a build: a caller that says when it stops waiting (every op
+ * call does, lib/answer-by.ts) is held almost that long, so an agent's search gets its rows. A page or
+ * a phone says nothing and is answered at once.
+ */
+export function indexWaitOf(req: Pick<Request, 'headers'>): number | undefined {
+  const by = parseAnswerBy(req.headers[ANSWER_BY_HEADER])
+  return by === undefined ? undefined : by - INDEX_WAIT_MARGIN_MS
 }
 
 /** Tests: the index bootstrap's work (the open and the start's checks, initNotesIndex), once ensureIndexBootstrap started it. */
@@ -1369,6 +1389,8 @@ export async function performNotesSearch(opts: {
   limit?: number
   mode?: 'hybrid' | 'string' | 'semantic'
   includeAll?: boolean
+  /** Hold for a running build until then (notesIndexReady); a search without it is told of one at once. */
+  waitUntil?: number
 }): Promise<NotesSearchPayload> {
   // Metric per mode: `string` must stay double-digit ms (keystroke path);
   // `hybrid` is the two-stage upgrade. A regression shows as a p90 split.
@@ -1380,6 +1402,8 @@ async function performNotesSearchInner(opts: {
   limit?: number
   mode?: 'hybrid' | 'string' | 'semantic'
   includeAll?: boolean
+  /** Hold for a running build until then (notesIndexReady); a search without it is told of one at once. */
+  waitUntil?: number
 }): Promise<NotesSearchPayload> {
   const q = opts.q.trim()
   if (!q) return { results: [] }
@@ -1437,11 +1461,11 @@ async function performNotesSearchInner(opts: {
       }))
     }
 
-    // Only this leg answers from the notes index, so only it waits for the index and fails with it.
+    // Only this leg answers from the notes index, so only it asks for the index and fails with it.
     // The semantic leg has an index of its own (search.sqlite); it looks a hit's id up in the notes
     // index and takes the hit's path while that does not know the note.
     const stringLeg = async () => {
-      await notesIndexReady()
+      await notesIndexReady(opts.waitUntil)
       return stringSearch(q, limit * 2, { excludeFolders })
     }
 
@@ -1459,6 +1483,11 @@ async function performNotesSearchInner(opts: {
     // holds none, an older one may), and the answer says some notes are only on the Mac. A
     // note over the size cap is in the search copy: its semantic hit shows, no partial.
     const copyPartial = companionNotesExcluded()
+
+    // A build is said before the semantic leg spends its seconds on an answer nobody gets.
+    if (wantString && wantSemantic && !companionLeg) {
+      await notesIndexReady(opts.waitUntil).catch((err) => { if (isNotesIndexBuilding(err)) throw err })
+    }
 
     const [stringSettled, semanticSettled] = await Promise.allSettled([
       wantString && !companionLeg ? stringLeg() : Promise.resolve([]),
@@ -1562,8 +1591,9 @@ async function performNotesSearchInner(opts: {
     }
 
     // A string leg that failed leaves what the semantic leg found, and is an error when that is nothing.
+    // One that met a build is said as that: the whole answer comes when it ends.
     if (stringSettled.status === 'rejected') {
-      if (byId.size === 0) throw stringSettled.reason
+      if (byId.size === 0 || isNotesIndexBuilding(stringSettled.reason)) throw stringSettled.reason
       log.memory.warn('notes search: the word search failed; the answer holds the semantic hits only', {
         error: stringSettled.reason instanceof Error ? stringSettled.reason.message : String(stringSettled.reason),
       })
@@ -1695,6 +1725,7 @@ async function notesSearchHere(req: Request, res: Response, next: NextFunction):
       limit: Number(req.query.limit) || 30,
       mode: ((req.query.mode as string) || 'hybrid') as 'hybrid' | 'string' | 'semantic',
       includeAll: req.query.all === '1' || req.query.all === 'true',
+      waitUntil: indexWaitOf(req),
     })
     res.json(payload)
   } catch (err) {
@@ -1719,11 +1750,11 @@ interface BacklinkResult {
  * edges). Shared by this router's GET /backlinks/*path and
  * GET /api/v1/notes/backlinks/*path — throws NotesOpError for bad paths.
  */
-export async function getNoteBacklinks(notePath: unknown): Promise<{ backlinks: BacklinkResult[] }> {
+export async function getNoteBacklinks(notePath: unknown, waitUntil?: number): Promise<{ backlinks: BacklinkResult[] }> {
   if (typeof notePath !== 'string' || !notePath) throw new NotesOpError('path required', 400)
   const fullPath = resolveNotePath(notePath)
   if (!fullPath) throw new NotesOpError('invalid path', 400)
-  await notesIndexReady()
+  await notesIndexReady(waitUntil)
   const relPath = noteRelOf(fullPath.endsWith('.md') ? fullPath : fullPath + '.md')
 
   let dstId = getNoteIdByPath(relPath)
@@ -1767,13 +1798,13 @@ export async function getNoteBacklinks(notePath: unknown): Promise<{ backlinks: 
  * Forward links of a note. Shared by this router's GET /links/*path and
  * GET /api/v1/notes/links/*path — throws NotesOpError for bad paths.
  */
-export async function getNoteForwardLinks(notePath: unknown): Promise<{
+export async function getNoteForwardLinks(notePath: unknown, waitUntil?: number): Promise<{
   links: Array<{ dstId: string | null; dstName: string; status: LinkStatus; title?: string; path?: string }>
 }> {
   if (typeof notePath !== 'string' || !notePath) throw new NotesOpError('path required', 400)
   const fullPath = resolveNotePath(notePath)
   if (!fullPath) throw new NotesOpError('invalid path', 400)
-  await notesIndexReady()
+  await notesIndexReady(waitUntil)
   const relPath = noteRelOf(fullPath.endsWith('.md') ? fullPath : fullPath + '.md')
 
   const srcId = getNoteIdByPath(relPath)
@@ -1792,7 +1823,7 @@ export async function getNoteForwardLinks(notePath: unknown): Promise<{
 // GET /api/notes-v2/backlinks/*path — index-backed, id-keyed, returns status
 notesV2Router.get('/backlinks/*path', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    res.json(await getNoteBacklinks(getWildcardPath(req)))
+    res.json(await getNoteBacklinks(getWildcardPath(req), indexWaitOf(req)))
   } catch (err) {
     if (err instanceof NotesOpError) {
       res.status(err.statusCode).json({ error: err.message })
@@ -1805,7 +1836,7 @@ notesV2Router.get('/backlinks/*path', async (req: Request, res: Response, next: 
 // GET /api/notes-v2/links/*path — forward links of a note (optional)
 notesV2Router.get('/links/*path', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    res.json(await getNoteForwardLinks(getWildcardPath(req)))
+    res.json(await getNoteForwardLinks(getWildcardPath(req), indexWaitOf(req)))
   } catch (err) {
     if (err instanceof NotesOpError) {
       res.status(err.statusCode).json({ error: err.message })
@@ -1898,11 +1929,12 @@ export async function listNotesFlat(): Promise<{ notes: Array<{ id: string; titl
  */
 export async function resolveNoteRef(
   ref: unknown,
+  waitUntil?: number,
 ): Promise<{ id: string | null; path: string; title: string | null; matchedBy: 'id' | 'path' | 'name' }> {
   if (typeof ref !== 'string' || !ref.trim()) {
     throw new NotesOpError('ref (note id, path, or title) is required', 400)
   }
-  await notesIndexReady()
+  await notesIndexReady(waitUntil)
   const raw = ref.trim()
 
   // 1. Frontmatter id — the only form that cannot also be a path.
@@ -1950,9 +1982,9 @@ notesV2Router.get('/list', async (_req: Request, res: Response, next: NextFuncti
 // ─── Tags ──────────────────────────────────────────────────────────────────
 
 // GET /api/notes-v2/tags — all tags, frequency-ranked
-notesV2Router.get('/tags', async (_req: Request, res: Response, next: NextFunction) => {
+notesV2Router.get('/tags', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    await notesIndexReady()
+    await notesIndexReady(indexWaitOf(req))
     res.json({ tags: tagCounts() })
   } catch (err) {
     next(err)
@@ -1964,7 +1996,7 @@ notesV2Router.get('/tags/:tag/notes', async (req: Request, res: Response, next: 
   try {
     const tag = normalizeTag(String(req.params.tag || ''))
     if (!tag) { res.status(400).json({ error: 'tag required' }); return }
-    await notesIndexReady()
+    await notesIndexReady(indexWaitOf(req))
     const notes = notesForTag(tag).map((r) => ({
       id: r.id,
       title: r.title,
@@ -1990,8 +2022,8 @@ export async function renameNoteTag(rawFrom: unknown, rawTo: unknown): Promise<{
   if (from === to) return { ok: true, updated: 0 }
 
   // Targeted by the tag index — NOT a vault scan. A build that has not reached a carrying note
-  // yet would leave that note with the old tag and say it is done.
-  await notesIndexReady()
+  // yet would leave that note with the old tag and say it is done, so this one waits for its end.
+  await notesIndexReady(Infinity)
   const paths = notePathsForTag(from)
   let updated = 0
   const { renameTagInContent } = await import('../../core/note-tag-rename.js')
@@ -2108,7 +2140,7 @@ notesV2Router.post('/index/stamp-ids', async (_req: Request, res: Response, next
 // earliest-created winner. Awaits so the response carries the merge summary.
 notesV2Router.post('/index/merge-ids', async (_req: Request, res: Response, next: NextFunction) => {
   try {
-    await notesIndexReady()
+    await notesIndexReady(Infinity) // over every note, or it says it is done with some
     const { mergeDivergentIds } = await import('../../core/notes-identity.js')
     const result = await mergeDivergentIds()
     res.json({ ok: true, ...result })

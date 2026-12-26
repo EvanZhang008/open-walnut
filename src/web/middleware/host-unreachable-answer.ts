@@ -9,10 +9,12 @@
  */
 import type { Response } from 'express'
 import { HOST_RECONNECTING } from '../../core/hosts/remote-read-bound.js'
+import { NOTES_INDEX_BUILDING } from '../../core/notes-index-errors.js'
 
 const HOST_UNREACHABLE = Symbol('walnut.hostUnreachableAnswer')
 const SERVER_STOP = Symbol('walnut.serverStopAnswer')
-type Marked = Response & { [HOST_UNREACHABLE]?: true; [SERVER_STOP]?: true }
+const INDEX_BUILDING = Symbol('walnut.indexBuildingAnswer')
+type Marked = Response & { [HOST_UNREACHABLE]?: true; [SERVER_STOP]?: true; [INDEX_BUILDING]?: true }
 
 /**
  * The 503 code of work this server's own stop cut short (core/server-stopping.ts ServerStoppingError,
@@ -57,6 +59,7 @@ export function watchHostUnreachableAnswer(res: Response): void {
     const code = res.statusCode === 503 ? codeOf(body) : undefined
     if (code && HOST_AWAY_CODES.has(code)) (res as Marked)[HOST_UNREACHABLE] = true
     if (code === SERVER_STOP_CODE) (res as Marked)[SERVER_STOP] = true
+    if (code === NOTES_INDEX_BUILDING) (res as Marked)[INDEX_BUILDING] = true
     return json(body)
   }) as Response['json']
 }
@@ -69,4 +72,12 @@ export function isHostUnreachableAnswer(res: Response): boolean {
 /** True when this response was a 503 saying this server's own stop cut the work short. */
 export function isServerStopAnswer(res: Response): boolean {
   return res.statusCode === 503 && (res as Marked)[SERVER_STOP] === true
+}
+
+/**
+ * True when this response was a 503 saying that the notes are still being indexed. The page asks again
+ * every two seconds until they are, so each is one info line, and real use never counts it as an error.
+ */
+export function isIndexBuildingAnswer(res: Response): boolean {
+  return res.statusCode === 503 && (res as Marked)[INDEX_BUILDING] === true
 }

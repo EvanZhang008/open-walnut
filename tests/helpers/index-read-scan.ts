@@ -1,12 +1,12 @@
 /**
- * Finds the reads of the notes index (src/core/notes-index.ts) that do not wait for it, over the
+ * Finds the reads of the notes index (src/core/notes-index.ts) that do not ask first whether it is whole, over the
  * TypeScript AST. Used by tests/web/routes/notes-index-not-ready.test.ts.
  *
  * A read is any use of one of the index's read functions: a call, or the function handed on as a
  * value, under its own name, under the name an import gives it, or as a member (`index.tagCounts`).
  * A function of the module itself that reads the index for its caller counts as one when it is named
  * in `helpers`; others are not followed.
- * It waits when `await notesIndexReady()` stands before it as a statement of its own in a function it
+ * It asks first when `await notesIndexReady()` stands before it as a statement of its own in a function it
  * is written in, in no branch or loop; one in a `try` holds for that block alone. A read is named by the nearest named
  * function or route handler around it (`get /tags: tagCounts`).
  */
@@ -52,8 +52,8 @@ function heldBy(wait: ts.AwaitExpression): ts.Node | null {
   return null
 }
 
-/** Each read of `reads` in `source` with no wait before it, as `function: read`, in source order. */
-export function readsWithoutWait(source: string, reads: ReadonlySet<string>, helpers: ReadonlySet<string> = new Set()): string[] {
+/** Each read of `reads` in `source` with no such question before it, as `function: read`, in source order. */
+export function readsWithoutAsking(source: string, reads: ReadonlySet<string>, helpers: ReadonlySet<string> = new Set()): string[] {
   const file = parse(source)
   const local = new Map<string, string>()
   const waits: Array<{ held: ts.Node; at: number }> = []

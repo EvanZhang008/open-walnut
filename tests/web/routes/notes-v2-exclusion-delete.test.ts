@@ -35,7 +35,7 @@ vi.mock('../../../src/core/search/wiring.js', () => ({
 
 import express from 'express';
 import request from 'supertest';
-import { notesV2Router, settleIndexBootstrap } from '../../../src/web/routes/notes-v2.js';
+import { notesIndexReady, notesV2Router, settleIndexBootstrap } from '../../../src/web/routes/notes-v2.js';
 import { errorHandler } from '../../../src/web/middleware/error-handler.js';
 import { WALNUT_HOME, CONFIG_FILE } from '../../../src/constants.js';
 import { upsertAttachmentText, getAttachmentMeta } from '../../../src/core/notes-index.js';
@@ -229,6 +229,7 @@ describe('search: excluded_folders config', () => {
     seedAttachmentText('archive/_attachment/old-scan.png', 'quarterly waffle report scan');
     seedAttachmentText('records/_attachment/new-scan.png', 'quarterly waffle report scan');
     await writeExcludedFolders(['archive']);
+    await notesIndexReady(Infinity); // a vault with no note is built again at each start
     const app = createApp();
 
     const res = await request(app).get('/api/notes-v2/search?q=waffle&mode=string');

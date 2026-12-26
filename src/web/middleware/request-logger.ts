@@ -51,7 +51,7 @@ import { watchStream } from './stream-answer.js'
 import { answerName } from './answer-name.js'
 import { countedOnMac } from '../v1-forward/counted-on-mac.js'
 import { MCP_TOOL_HEADER, noteMcpToolRequest } from '../../core/sessions/loaded-tools.js'
-import { isHostUnreachableAnswer, isServerStopAnswer, watchHostUnreachableAnswer } from './host-unreachable-answer.js'
+import { isHostUnreachableAnswer, isIndexBuildingAnswer, isServerStopAnswer, watchHostUnreachableAnswer } from './host-unreachable-answer.js'
 import { noteSleepSinceLastLook, sleptBetween } from '../../lib/sleep-ledger.js'
 import { noteAppRequest } from '../../core/background-turns.js'
 import { callerMarkedNotPerson } from '../routes/person-caller.js'
@@ -406,7 +406,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
       // A streamed answer is timed to its first piece even when its caller left after it; a caller
       // that left before it is a hang-up, as one that left before any answer of an ordinary request.
       const noPiece = stream === 'answer' && firstPieceMs === null
-      recordRequestUse(req.method, { originalUrl: req.originalUrl, ...answerName(req, res) }, status, firstPieceMs ?? duration, { sleptMs: firstPieceMs !== null ? firstPieceSleptMs : sleptMs, waits: stream === 'feed' || isLongPoll(url, req.body) || (aborted && res.headersSent && stream !== 'answer'), hungUp: aborted && (!res.headersSent || noPiece), hostUnreachable: isHostUnreachableAnswer(res) })
+      recordRequestUse(req.method, { originalUrl: req.originalUrl, ...answerName(req, res) }, status, firstPieceMs ?? duration, { sleptMs: firstPieceMs !== null ? firstPieceSleptMs : sleptMs, waits: stream === 'feed' || isLongPoll(url, req.body) || (aborted && res.headersSent && stream !== 'answer'), hungUp: aborted && (!res.headersSent || noPiece), hostUnreachable: isHostUnreachableAnswer(res) || isIndexBuildingAnswer(res) })
     }
     // The body for the wire meter (core/observability/wire-text.ts): its content-length, else (a
     // compressed answer) what the socket wrote, which undercounts the text by the compression. A feed's
@@ -478,10 +478,11 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
       // A 4xx the route marked as the same answer again (a poll of a gone job) is info: one warn per cause.
       // So is a 503 saying its host is away that its route marked as a repeat (a poll through an outage).
       // A 503 for work this server's own stop cut short is info: the stop is logged once (`SERVER EXIT`).
+      // So is a 503 saying the notes are still being indexed, which the page asks again until they are.
       // So is a host-away answer (or a link failure's 504) repeated to the same caller by the same route.
       // So is an agent's 404 read past its first few on one route (a sweep of ids: lookup-miss.ts).
       // So is a rule's refusal of a write, past which the same caller refused the same way again warns (rule-refusal.ts).
-      if (status >= 400 && !quietRefusal && !((status < 500 || isHostUnreachableAnswer(res)) && isRepeatAnswer(res)) && !(awayRepeats && awayRepeats > 0) && !isQuietLookupMiss(misses) && !isServerStopAnswer(res)) log.web.warn(line, meta)
+      if (status >= 400 && !quietRefusal && !((status < 500 || isHostUnreachableAnswer(res)) && isRepeatAnswer(res)) && !(awayRepeats && awayRepeats > 0) && !isQuietLookupMiss(misses) && !isServerStopAnswer(res) && !isIndexBuildingAnswer(res)) log.web.warn(line, meta)
       else if (isQuietPath(req.path)) log.web.debug(line, meta)
       else log.web.info(line, meta)
       // Recovery edge: this endpoint answered. A 4xx (or a designed 501, or a
