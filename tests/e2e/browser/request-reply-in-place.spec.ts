@@ -416,9 +416,9 @@ for (const s of IN_A_ROW) {
       await still(page, `10-${s.view}-sent-${i + 1}`, s)
       if (i < SAID.length - 1) {
         await page.keyboard.type('.')
-        const now = await typing()
-        expect(Math.abs(now.top - was.top), `the field he types on in, after ${i + 1}`).toBeLessThan(1)
-        expect(now.bare, `nothing over it, after ${i + 1}`).toBe(true)
+        const field = await typing()
+        expect(Math.abs(field.top - was.top), `the field he types on in, after ${i + 1}`).toBeLessThan(1)
+        expect(field.bare, `nothing over it, after ${i + 1}`).toBe(true)
         expect(await inSight(), `he types on after ${i + 1}`).toEqual(SAID.slice(0, i + 1)); await page.waitForTimeout(i ? 1_500 : 200); expect(await inSight(), `and a moment later (${i + 1})`).toEqual(SAID.slice(0, i + 1)); await page.keyboard.press('Backspace')
       }
     }
