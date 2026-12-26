@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { OrgThread, OrgThreadMessage } from '../../web/src/api/org-threads'
-import { boxesBesideSent, sentNow } from '../../web/src/components/org/sent-in-place'
+import { boxesBesideSent, filedAs, pairSends, sendOf, sentNow, settle } from '../../web/src/components/org/sent-in-place'
 import type { CardBox, CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 
 type Box = CardBox<OrgThreadMessage>
@@ -15,7 +15,7 @@ const thread = { id: 'th-00000000000a', messages: [message('a', 'Water it.')] } 
 const old = box('a', 'Water it.')
 
 describe('the words he sent from a Reply', () => {
-  const s = sentNow(thread, ' Water it. ', 80, false)
+  const s = sentNow(thread, ' Water it. ', { from: 'reply', height: 80 })
   const cases: [string, Box[], string[], boolean][] = [
     ['not filed yet: the same words from before are another message', [old], ['a'], false],
     ['filed, nothing on them yet: their place says them', [old, box('b', 'Water it.')], ['a'], false],
@@ -35,7 +35,7 @@ describe('the words he sent from a Reply', () => {
   }
   // 2026-12-24: questions in a row wait in one box, and the second drew them both under the field that said them.
   describe('questions in a row, waiting in one box', () => {
-    const fern = sentNow(thread, 'And the fern.', 80, false)
+    const fern = sentNow(thread, 'And the fern.', { from: 'reply', height: 80 })
     const row = (more: Partial<Box> = {}) => box('b', 'Water it.', { messages: [message('b', 'Water it.'), message('c', 'And the fern.')], ...more })
     it('each said by its place: the box is left out', () => {
       const beside = boxesBesideSent(card(old, row()), [s, fern])
@@ -54,16 +54,48 @@ describe('the words he sent from a Reply', () => {
     })
   })
   it('pictures are drawn by their box as soon as it is there', () => {
-    const p = sentNow(thread, '', 80, true)
-    expect(boxesBesideSent(card(old, box('b', '')), [p]).said.has(p)).toBe(true)
+    const p = sentNow(thread, '', { from: 'reply', height: 80, pictures: true })
+    expect(boxesBesideSent(card(old, box('p', '')), [p]).said.has(p)).toBe(true)
   })
   it('words the server keeps clipped are still his', () => {
-    const long = 'Peg it at the corners. '.repeat(500), l = sentNow(thread, long, 80, false)
-    expect(boxesBesideSent(card(box('b', long.slice(0, 8000))), [l]).boxes.open).toEqual([])
+    const long = 'Peg it at the corners. '.repeat(500), l = sentNow(thread, long, { from: 'reply', height: 80 })
+    expect(boxesBesideSent(card(box('l', long.slice(0, 8000))), [l]).boxes.open).toEqual([])
   })
   it('the same boxes with nothing standing or nothing left out: nothing is drawn again', () => {
     const c = card(old)
     expect(boxesBesideSent(c, []).boxes).toBe(c)
     expect(boxesBesideSent(c, [s]).boxes).toBe(c)
+  })
+})
+
+// 2026-12-26: five readers each found his message again by its words, so the same words sent twice were one send to some of them.
+describe('one record per send: each is one stored message, and no message is two', () => {
+  let no = 0
+  const on = () => ({ id: `th-00000000010${no++}`, messages: [message('a', 'Water it.')] }) as unknown as OrgThread
+  const to = (id: string, text: string, re?: string) => ({ ...message(id, text), ...(re ? { re } : {}) }) as OrgThreadMessage
+  it('the same words sent as replies to two messages: each is the one filed under its own, whichever the server files first', () => {
+    const t = on(), one = sentNow(t, 'Do it', { from: 'reply', re: 'a' }), two = sentNow(t, 'Do it', { from: 'reply', re: 'b' })
+    pairSends(t.id, [to('m2', 'Do it', 'b'), to('m1', 'Do it', 'a')])
+    expect([one.filed, two.filed]).toEqual(['m1', 'm2'])
+  })
+  it('sent twice in a row to one message: the first filed is the first he sent, and the second waits for its own', () => {
+    const t = on(), one = sentNow(t, 'go', { from: 'foot', re: 'a' }), two = sentNow(t, 'go', { from: 'foot', re: 'a' })
+    expect(one.key, 'two of one millisecond are two').not.toBe(two.key)
+    pairSends(t.id, [to('m1', 'go', 'a')])
+    expect([one.filed, two.filed]).toEqual(['m1', undefined])
+    expect([filedAs(one, to('m1', 'go')), filedAs(two, to('m1', 'go'))]).toEqual([true, false])
+    pairSends(t.id, [to('m1', 'go', 'a'), to('m2', 'go', 'a')])
+    expect(two.filed).toBe('m2')
+  })
+  it('the list\'s own guess of his words is that send\'s, and so is the stored one after it', () => {
+    const t = on(), s = sentNow(t, 'go', { from: 'foot' })
+    expect([sendOf(t.id, to('local-x', 'go')), s.filed]).toEqual([s, undefined])
+    expect([sendOf(t.id, to('m1', 'go')), s.filed]).toEqual([s, 'm1'])
+  })
+  it('one that did not go is no message; one another task sent for him is not his', () => {
+    const t = on(), s = sentNow(t, 'go', { from: 'foot' })
+    expect(sendOf(t.id, { ...to('m0', 'go'), delivery: { state: 'pending', by: 'agent' } } as never)).toBeUndefined()
+    settle(s, 'failed')
+    expect(sendOf(t.id, to('m1', 'go'))).toBeUndefined()
   })
 })

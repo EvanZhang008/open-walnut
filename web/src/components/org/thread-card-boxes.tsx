@@ -118,7 +118,7 @@ import { keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump
 import '@/styles/thread-card-boxes.css';
 import '@/styles/thread-keys-below.css';
 import { BoxLast } from './box-last';
-import { tookFromFoot, type SentInPlace } from './sent-in-place';
+import { footIn, useSends, type SentInPlace } from './sent-in-place';
 
 type Box = CardBox<OrgThreadMessage>;
 /** A box as the card draws it: `earlier`, one he read. */
@@ -501,6 +501,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   };
   const folds = below && !compact && !unfolded;
   useDrawnOpen(folds ? t.id : '');
+  useSends(t.id);
   let first: FirstDrawn | null = null;
   // threads_request_response: what he is done with is one line in its place (request-folds.tsx), never behind Load earlier.
   const inPlace = folds && !!heads;
@@ -558,7 +559,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // Everything but a decision, and the updates put together in one box, is drawn as a Request, in one or not.
   const isRequest = ([{ b, earlier }]: Line[]): boolean => !!heads && b!.kind !== 'decision' && !(fold && !earlier && !b!.part && b!.key === fold.key);
   // He is through with all of it, as the card was drawn, and wrote nothing in it he did not send: one with others like it.
-  const rested = (run: Line[]): boolean => inPlace && isRequest(run) && !asksIn(run) && run.every((x) => drawnQuiet(x.b) && (throughWith(x) || pressed(x.b))) && !repliesIn(t, run.map((x) => x.b)).length && !tookFromFoot(run, sent);
+  const rested = (run: Line[]): boolean => inPlace && isRequest(run) && !asksIn(run) && run.every((x) => drawnQuiet(x.b) && (throughWith(x) || pressed(x.b))) && !repliesIn(t, run.map((x) => x.b)).length && !footIn(run, sent);
   const rows = (line: Line[], merges: readonly MergedIn[] = []): ReactNode[] => {
     const out: ReactNode[] = [], runs = runsIn(line);
     let next = 0;
@@ -612,6 +613,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const fieldSlot = useContext(CardFieldSlotContext);
   useKeysFoot(groundRef, useKeysBelow());
   if (fieldSlot) fieldSlot.drawn.current = compact ? null : held;
+  useLayoutEffect(() => { if (fieldSlot) fieldSlot.ground.current = groundRef.current; });
   // threads_keys_below: the status word says what hides, whatever the message is (doneLineOf). His decision and words he
   // is writing under a message stay in view (opened, they are in view anyway, and the control that folds them stays); so does what he has in front of him: it goes only as the card is drawn anew
   // (drawn-open.ts). An item shown alone (the Time view) hides nothing.

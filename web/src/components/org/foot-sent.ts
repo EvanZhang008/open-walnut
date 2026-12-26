@@ -11,33 +11,34 @@
  * pinned over a card that grew, and held by itself it let his sentence come in behind it. Nothing moves with the field
  * pinned over more of the card.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { ImageAttachment } from '@/api/chat';
-import type { OrgThread } from '@/api/org-threads';
+import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { endInList, keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
 import { coveredTop } from '@/utils/open-at-newest';
-import { drawnRun, sentInto } from './drawn-open';
-import { filedAs, sentNow, type SentInPlace } from './sent-in-place';
-import { askedOn, heardOn, localId } from './thread-drawn-now';
+import { drawnRun } from './drawn-open';
+import { filedAs, pairSends, sentNow, settle, unansweredYet, type SentInPlace } from './sent-in-place';
+import { askedOn, heardOn } from './thread-drawn-now';
 import { boxRefOf, type CardBox } from './thread-card-boxes-model';
 import { pinEnd, pinnedOf } from './keys-below';
 import type { useCardFieldSlot } from './card-field-slot';
-import type { OrgThreadMessage } from '@/api/org-threads';
 import { useCardStaying } from './useAckStay';
-import { sentText, type SentLine } from './thread-sending';
+import { sentLine, type SentLine } from './thread-sending';
 
-/** Those the thread held once: moved to another card or taken away later, they never come back from here. */
-const held = new WeakSet<SentInPlace>();
+/** The words of a send are this card's to pair (sent-in-place.ts sendOf): the same words the thread holds already are another send's. */
+const NOT_FILED = () => undefined;
 
-/** `t` with what he sent from the card's foot and it does not hold yet. `t` itself with none. Pure but for what it held once. */
+/** `t` with what he sent from the card's foot and it does not hold yet. `t` itself with none. */
 export function withFootSent(t: OrgThread, sent: readonly SentInPlace[]): OrgThread {
+  pairSends(t.id, t.messages);
   let out = t;
   for (const s of sent) {
-    if (!s.foot) continue;
-    if (t.messages.some((m) => filedAs(s, m))) held.add(s);
-    if (held.has(s)) continue;
+    if (s.from !== 'foot') continue;
+    const mine = t.messages.filter((m) => filedAs(s, m));
+    if (mine.some((m) => m.id === s.filed)) s.held = true;
+    if (s.held || mine.length) continue;
     const { heldAsk } = out;
-    out = heardOn(out, undefined, s.words, s.at, s.foot.re ? { re: s.foot.re, seen: null, ...(s.images ? { pictures: true as const } : {}) } : undefined);
+    out = heardOn(out, undefined, s.words, s.at, s.re ? { re: s.re, seen: null, ...(s.images ? { pictures: true as const } : {}) } : undefined, undefined, NOT_FILED);
     if (heldAsk) out = { ...out, heldAsk };
   }
   return out;
@@ -72,10 +73,6 @@ export function unreadInSight(list: HTMLElement): Element[] {
 export const roomOver = (list: HTMLElement, these: readonly Element[]): number =>
   Math.min(Infinity, ...these.filter((x) => x.isConnected).map((x) => Math.max(0, x.getBoundingClientRect().top - wordsTop(list, x))));
 
-const NONE_WENT: ReadonlySet<SentInPlace> = new Set();
-/** The card's own field, by its draft's key, and that card. */
-const fieldOf = (draft: string): Element | null => Array.from(document.querySelectorAll('textarea[data-draft-key]')).find((x) => x.getAttribute('data-draft-key') === draft) ?? null;
-const cardOf = (draft: string): HTMLElement | null => fieldOf(draft)?.closest<HTMLElement>('.org-thread') ?? null;
 /** About a line of his words, in px: that much of a message in sight is his words in sight. */
 const A_LINE = 20;
 /** Whether he sees the message drawn under one of `ids` in `card`: in what the list shows of it, between its pinned name and its own last rows. Drawn nowhere: no. */
@@ -91,54 +88,78 @@ export function seesMessage(card: HTMLElement, ids: readonly string[]): boolean 
 }
 
 /**
- * The foot's sends: `on`, the card draws them as messages. `tall`: the field keeps the height it had at the send, till the card's stay ends.
- * `far`: those whose message he does not see at his send (its Request is higher up, or the card goes on under what the list
- * shows), said in the line under the field till he comes to them: he sent, and nothing in sight said so (2026-12-25).
+ * The foot's sends: `on`, the card draws them as messages. `key`: the draft key of its field.
+ * `tall`: the field keeps the height it had at the send while it is on its way and while his press holds the card. Let go after
+ * that, the card's end stays where it is (2026-12-26: with two answers unread nothing held the card, so nothing ended it, and
+ * the field stood ten lines tall till a reload).
+ * `far`: those whose message he does not see (its Request is higher up, or the card goes on under what the list shows), said
+ * in the line under the field: he sent, and nothing in sight said so (2026-12-25). Over once he sees it, once it is answered
+ * and once the card has it no more.
  */
-export function useFootSends(t: OrgThread, slot: Pick<ReturnType<typeof useCardFieldSlot>, 'slot' | 'sent'>, draft: string, on: boolean) {
-  const stays = useRef<{ s: SentInPlace; el: Element | null; was: Place | null; unread: readonly Element[] } | null>(null);
+export function useFootSends(t: OrgThread, { slot, sent }: Pick<ReturnType<typeof useCardFieldSlot>, 'slot' | 'sent'>, key: string, on: boolean) {
+  const stays = useRef<{ s: SentInPlace | null; el: Element; was: Place | null; unread: readonly Element[] } | null>(null);
   const [far, setFar] = useState<readonly SentInPlace[]>([]);
-  const [went, setWent] = useState<ReadonlySet<SentInPlace>>(NONE_WENT);
+  // A send is changed in place as it settles (sent-in-place.ts): drawn again then.
+  const [, settled] = useReducer((n: number) => n + 1, 0);
   const messages = useRef(t.messages);
   messages.current = t.messages;
-  const unseen = (s: SentInPlace): boolean => { const card = cardOf(draft); return !!card && !seesMessage(card, [localId(s.at), ...messages.current.filter((m) => filedAs(s, m)).map((m) => m.id)]); };
+  // This card, never another copy of it on the page (2026-12-26: Home stays mounted behind a page, and its hidden field was read).
+  const cardNow = () => slot.ground.current?.closest<HTMLElement>('.org-thread') ?? null;
+  const unseen = (s: SentInPlace): boolean => {
+    const card = cardNow();
+    if (!card || !unansweredYet(s, messages.current) || (s.held && !messages.current.some((m) => filedAs(s, m)))) return false;
+    return !seesMessage(card, [...s.ids]);
+  };
+  const look = useRef(() => {});
+  look.current = () => setFar((all) => { const out = all.filter(unseen); return out.length < all.length ? out : all; });
   const [tall, setTall] = useState(false);
-  const staying = useCardStaying(t.id);
-  useEffect(() => { if (!staying) setTall(false); }, [staying]);
+  const staying = useCardStaying(t.id), waits = sent.some((s) => s.from === 'foot' && s.state === 'waiting');
+  useEffect(() => {
+    if (!tall || staying || waits) return;
+    const card = cardNow();
+    if (card) stays.current = { s: null, el: card, was: endInList(card), unread: [] };
+    setTall(false);
+  }, [tall, staying, waits]);
   useLayoutEffect(() => {
     const at = stays.current;
     stays.current = null;
-    if (at?.el?.isConnected) keepAt(at.el, at.was!, (list) => roomOver(list, at.unread));
-    if (at) setFar((all) => { const out = [...all, at.s].filter(unseen); return out.length || all.length ? out : all; });
-  }, [slot.sent]);
-  // He came to it: it says itself.
+    if (at?.was && at.el.isConnected) keepAt(at.el, at.was, (list) => roomOver(list, at.unread));
+    const s = at?.s;
+    if (s) setFar((all) => { const out = [...all, s].filter(unseen); return out.length || all.length ? out : all; });
+  }, [sent, tall]);
+  // Whatever brought it in sight: the card drawn anew, its height, his scroll.
+  useLayoutEffect(() => { if (far.length) look.current(); });
   useEffect(() => {
-    const list = far.length ? scrollerOf(cardOf(draft) ?? document.body) : null;
-    if (!list) return undefined;
+    const card = far.length ? cardNow() : null, list = card && scrollerOf(card);
+    if (!card) return undefined;
     let asked = 0;
-    const look = () => { asked = asked || requestAnimationFrame(() => { asked = 0; setFar((all) => { const out = all.filter(unseen); return out.length < all.length ? out : all; }); }); };
-    list.addEventListener('scroll', look, { passive: true });
-    return () => { list.removeEventListener('scroll', look); cancelAnimationFrame(asked); };
-  }, [far.length > 0, draft]); // eslint-disable-line react-hooks/exhaustive-deps -- `unseen` reads what is drawn at the call
+    const soon = () => { asked = asked || requestAnimationFrame(() => { asked = 0; look.current(); }); };
+    list?.addEventListener('scroll', soon, { passive: true });
+    const sized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(soon);
+    sized?.observe(card);
+    if (list) sized?.observe(list);
+    return () => { list?.removeEventListener('scroll', soon); sized?.disconnect(); cancelAnimationFrame(asked); };
+  }, [far.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps -- the card is one element for as long as it is drawn
   return {
     tall,
-    far: useMemo(() => far.map((s): SentLine => ({ text: sentText(s.words.trim(), s.images?.length ?? 0), mark: went.has(s) ? 'Sent' : 'Sending' })), [far, went]),
+    far: far.map((s): SentLine => sentLine(s)),
     /** He sends `words`, a reply to box `to` (none: to the card). Null: not drawn as a message. */
     send: (words: string, images: readonly ImageAttachment[] | undefined, to: CardBox<OrgThreadMessage> | null): SentInPlace | null => {
       if (!on || t.closed) return null;
       const re = to ? boxRefOf(to, t.messages).re : undefined;
-      const s: SentInPlace = { ...sentNow(t, words, 0, false, images), foot: re ? { re } : {} };
+      const s = sentNow(t, words, { from: 'foot', images, re });
       const asked = !!re && !!askedOn(t.messages, re).sameAs;
-      sentInto(t.id, (asked && drawnRun(t.id, to!.key)) || localId(s.at), s);
-      const el = fieldOf(draft), card = cardOf(draft), end = card && endInList(card), list = el && scrollerOf(el), unread = list ? unreadInSight(list) : [];
-      stays.current = card && end ? { s, el: card, was: end, unread } : { s, el, was: el && placeInList(el), unread };
+      s.run = (asked && drawnRun(t.id, to!.key)) || s.key;
+      const card = cardNow(), end = card && endInList(card);
+      const el = card && Array.from(card.querySelectorAll('textarea[data-draft-key]')).find((x) => x.getAttribute('data-draft-key') === key), list = el && scrollerOf(el), unread = list ? unreadInSight(list) : [];
+      if (card) stays.current = end || !el ? { s, el: card, was: end, unread } : { s, el, was: placeInList(el), unread };
       setTall(true);
-      slot.slot.sent(s, true);
+      slot.sent(s, true);
       return s;
     },
-    /** It did not go: his words are in the field again. */
-    failed: (s: SentInPlace | null) => { if (s) { slot.slot.sent(s, false); setFar((all) => all.filter((x) => x !== s)); } },
+    /** It did not go: his words are in the field again, which is as tall as they are. */
+    failed: (s: SentInPlace | null) => { if (!s) return; settle(s, 'failed'); slot.sent(s, false); setTall(false); setFar((all) => all.filter((x) => x !== s)); },
     /** The server took it. */
-    taken: (s: SentInPlace | null) => { if (s) setWent((all) => new Set(all).add(s)); },
+    taken: (s: SentInPlace | null) => { if (s) { settle(s, 'taken'); settled(); } },
   };
 }

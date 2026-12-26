@@ -21,9 +21,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useHidesHighlights } from '@/hooks/useHidesHighlights';
 import { flat } from '../../../../src/core/org/thread-card-boxes';
-import { optionAndWords } from './option-words';
 import { isLocalWords } from './thread-drawn-now';
-import { boxesBesideSent, withoutPlaced, type SentInPlace } from './sent-in-place';
+import { boxesBesideSent, filedAs, sentNow, settle, useSends, withoutPlaced, type SentInPlace } from './sent-in-place';
 import type { CardBoxes } from './thread-card-boxes-model';
 import type { useCardFieldSlot } from './card-field-slot';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
@@ -36,26 +35,26 @@ export type SendingMark = 'Sending' | 'Sent';
 export interface FieldNoteOf { text: string; hidden?: boolean; mark?: SendingMark; earlier?: readonly SentLine[] }
 export interface SentLine { text: string; mark: SendingMark }
 
-interface CardNews { updatedAt?: string; messages?: readonly { id: string; text: string }[] }
+interface CardNews { id?: string; updatedAt?: string; messages?: readonly { id: string; text: string }[] }
 /** What a card's thread says now, as far as his reply goes: when it changed, and its messages' words. */
 export const newsOf = (t: CardNews): string => `${t.updatedAt ?? ''}\n${(t.messages ?? []).map((m) => `${m.id}:${flat(m.text)}`).join('\n')}`;
 
-export interface Sending { text: string; before: ReadonlySet<string>; taken: string | null; place?: SentInPlace; pictures: number }
 /** What a line of his says: his words, and how many pictures went with them. Pure. */
 export const sentText = (words: string, pictures: number): string => [words, pictures ? picturesWord(pictures) : ''].filter(Boolean).join(' \u00b7 ');
 /** The one note that says `lines`, the newest last; none with none. Pure. */
 export const noteOf = (lines: readonly SentLine[]): FieldNoteOf | null => { const last = lines.at(-1); return last ? { ...last, earlier: lines.slice(0, -1) } : null; };
-const lineOf = (s: Sending): SentLine => ({ text: sentText(s.text, s.pictures), mark: s.taken !== null ? 'Sent' : 'Sending' });
+/** The line that says the send `s`. */
+export const sentLine = (s: SentInPlace): SentLine => ({ text: sentText(s.words.trim(), s.count), mark: s.state === 'taken' ? 'Sent' : 'Sending' });
 
-/** The thread as drawn holds the words of the send `s`: a message it did not have at his Send says them, alone or under the option he picked with them (option-words.ts). Pure. */
-export const holdsWords = (t: CardNews, s: Pick<Sending, 'text' | 'before'>): boolean =>
-  (t.messages ?? []).some((m) => !s.before.has(m.id) && [m.text, ...(s.text ? [optionAndWords(m.text).words] : [])].some((said) => flat(said) === flat(s.text)));
+/** The thread as drawn holds the message of the send `s`. */
+const holds = (t: CardNews, s: SentInPlace): boolean => (t.messages ?? []).some((m) => filedAs(s, m));
 
 /** The sends on their way from the card's field: `text` and `mark` the newest, `earlier` the ones before it. `t`: the card's thread as drawn; `staying`: the card holds its place (useCardStaying); `held`: his press holds the card or a part of it; `always`: whatever the one-card switch says. */
 export function useSending(t: CardNews, staying: boolean, held = staying, always = false) {
   const oneCard = useExperimental('threads_one_card');
   const on = oneCard || always;
-  const [sends, set] = useState<readonly Sending[]>([]);
+  useSends(t.id ?? '');
+  const [sends, set] = useState<readonly SentInPlace[]>([]);
   const news = newsOf(t);
   const now = useRef({ news, t });
   now.current = { news, t };
@@ -64,20 +63,20 @@ export function useSending(t: CardNews, staying: boolean, held = staying, always
   // on the card, till the card as drawn holds them or its stay ends (2026-12-24: his follow-up on a card he
   // had acknowledged was nowhere on it till his Clear all).
   useEffect(() => {
-    const over = (s: Sending) => s.taken !== null && news !== s.taken && ((!staying && !s.place) || holdsWords(t, s));
+    const over = (s: SentInPlace) => s.state === 'taken' && news !== s.news && ((!staying && s.from !== 'line') || holds(t, s));
     if (sends.some(over)) set((all) => all.filter((s) => !over(s)));
   }, [news, sends, staying]);
   // The card's stay ends: a line that is their place on the card goes with the last of it.
   const was = useRef({ staying, held });
   useEffect(() => {
-    if ((was.current.held && !held) || (was.current.staying && !staying)) set((all) => all.filter((s) => held && !!s.place));
+    if ((was.current.held && !held) || (was.current.staying && !staying)) set((all) => all.filter((s) => held && s.from === 'line'));
     was.current = { staying, held };
   }, [staying, held]);
   // Gone in the draw that draws the stored copy, never a frame after it.
   const stored = sends.length ? { messages: (t.messages ?? []).filter((m) => !isLocalWords(m)) } : t;
-  const earlier = sends.filter((s) => !holdsWords(stored, s)).map(lineOf);
+  const earlier = sends.filter((s) => !holds(stored, s)).map(sentLine);
   const line = earlier.pop();
-  const places = useMemo(() => sends.flatMap((s) => (s.place ? [s.place] : [])), [sends]);
+  const places = useMemo(() => sends.filter((s) => s.from === 'line'), [sends]);
   return {
     places,
     mark: line?.mark ?? null,
@@ -85,18 +84,21 @@ export function useSending(t: CardNews, staying: boolean, held = staying, always
     earlier: earlier as readonly SentLine[],
     /** All of them, the newest last. */
     lines: (line ? [...earlier, line] : earlier) as readonly SentLine[],
-    /** Its own send, which its settle names (`taken`, `failed`): the field is his while one is on its way, so two can be (null: none is drawn). `pictures`: how many went with them, said beside them (0: not said). */
-    begin: (text: string, place?: SentInPlace, pictures = 0): Sending | null => {
-      if (!on || (!text.trim() && !pictures)) return null;
-      const s: Sending = { text: text.trim(), before: new Set((now.current.t.messages ?? []).map((m) => m.id)), taken: null, pictures, ...(place ? { place } : {}) };
+    /** Its own send, which its settle names (`taken`, `failed`): the field is his while one is on its way, so two can be (null: none is drawn). `from`: 'line', this line is its place on the card. `pictures`: some went with it; `count`: how many, said beside the words. */
+    begin: (text: string, how: { from?: 'line' | 'answer'; pictures?: boolean; count?: number; re?: string | undefined } = {}): SentInPlace | null => {
+      if (!on || (!text.trim() && !how.count)) return null;
+      const s = sentNow(now.current.t, text, { from: 'answer', ...how });
       set((all) => [...all, s]);
       return s;
     },
-    taken: (s: Sending | null) => {
+    taken: (s: SentInPlace | null) => {
+      if (!s) return;
+      settle(s, 'taken');
+      s.news = now.current.news;
       // The thread holds his words already (the stored copy came before the answer): drawn there, no line.
-      set((all) => all.flatMap((x) => (x !== s ? [x] : holdsWords(now.current.t, x) ? [] : [{ ...x, taken: now.current.news }])));
+      set((all) => all.filter((x) => x !== s || !holds(now.current.t, x)));
     },
-    failed: (s: Sending | null) => { set((all) => all.filter((x) => x !== s)); },
+    failed: (s: SentInPlace | null) => { if (s) settle(s, 'failed'); set((all) => all.filter((x) => x !== s)); },
   };
 }
 

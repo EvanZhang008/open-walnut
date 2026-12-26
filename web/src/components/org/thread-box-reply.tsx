@@ -41,7 +41,6 @@ import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-f
 import type { WordsSend } from './answer-fields';
 import { CardFieldSlotContext } from './card-field-slot';
 import { decisionOf, firstWords, lockOf, parsedLock, sameLock } from './card-field-target';
-import { sentInto } from './drawn-open';
 import { Pictures } from '@/components/common/PictureStrip';
 import { boxReplyDraftKey, broughtTo, cardDraftKey, cardTargetKey, draftIn, endsIn, repliesIn } from './thread-box-draft';
 import { useKeysBelow } from './keys-below';
@@ -51,7 +50,7 @@ import { MESSAGE_KEYS } from './message-keys';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useAckStaysList, useAckStaysOf } from './ack-stay-store';
 import { decidedStands } from './thread-decided';
-import { filedAs, saidInPlace, sentNow, type SentInPlace } from './sent-in-place';
+import { filedAs, saidInPlace, sentNow, settle, type SentInPlace } from './sent-in-place';
 import { FollowUp } from './thread-card-answer';
 import { boxRefOf, replyBoxOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import type { ThreadBox } from './thread-follow-up-send';
@@ -260,22 +259,22 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const answersIt = () => { const was = begun(); return !was || sameLock(was, lockOf(decisionOf(t))); };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
     // Its exact height: a rounded one moved what is under it by a pixel (390 px wide).
-    const mine = (below || to.stays) && root.current ? sentNow(t, text, asMessage ? roomOf(root.current) : root.current.getBoundingClientRect().height, false, images) : null;
+    const mine = (below || to.stays) && root.current ? sentNow(t, text, { from: 'reply', height: asMessage ? roomOf(root.current) : root.current.getBoundingClientRect().height, images, re: boxReplyRef(t, asBegun(draft, at, !!wrote))?.re, ...(request === undefined ? {} : { run: request }) }) : null;
     if (mine) { makeRoom(); setSent(mine); }
-    if (mine && request !== undefined) sentInto(t.id, request, mine);
     // What he types on at once is a new Reply to this box: its field again, opened if it has closed since.
     parkAfterSend(keyRef.current, () => {
       flushSync(() => { makeRoom(mine); setOpen(true); });
       return fieldIn(root.current);
     });
     // Not taken: his words are in the field again, and so is the focus, unless he went on to type elsewhere.
-    const back = () => { flushSync(() => { leaves(mine); setBefore((all) => all.filter((s) => s !== mine)); }); if (!typingOutside(root.current)) fieldIn(root.current)?.focus({ preventScroll: true }); };
+    const back = () => { if (mine) settle(mine, 'failed'); flushSync(() => { leaves(mine); setBefore((all) => all.filter((s) => s !== mine)); }); if (!typingOutside(root.current)) fieldIn(root.current)?.focus({ preventScroll: true }); };
     const answer = decides ? slot?.decision()?.send ?? to.answer : undefined;
     // One answer on its way at a time: words he types on and sends before it is taken are a reply to this box.
     const answers = !!answer && !answering.has(t.id) && answersIt();
     if (answers) answering.add(t.id);
     onWay.current = true;
     const ok = await (answers ? answer(text, images, draft) : to.send(asBegun(draft, at, !!wrote), text, images)).catch((e: unknown) => { back(); throw e; }).finally(() => { onWay.current = false; if (answers) answering.delete(t.id); });
+    if (ok && mine) settle(mine, 'taken');
     if (ok) { forgetBegun(draft); noteBegun(draft, fieldIn(root.current)?.value ?? '', at, decides ? cardNow() : undefined); }
     // Words he typed on since were begun for the question he answered: they keep its name, so they never answer the next one.
     if (ok && !holds()) clearDraft(begunKey(draft));

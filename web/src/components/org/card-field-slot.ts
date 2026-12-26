@@ -46,6 +46,8 @@ export interface CardFieldSlot {
   decision: () => DecisionSend | null;
   /** What he sent from a Reply stands in its place (sent-in-place.ts). */
   sent: (s: SentInPlace, on: boolean) => void;
+  /** The card's boxes as they are on the page: what is this card's, where another copy of it is drawn too (foot-sent.ts). */
+  ground: { current: Element | null };
   /** The card draws each decision's own field too (a card of a task below): the send is registered, its field stays. */
   own?: true;
   /** The card's open boxes as drawn now (thread-card-boxes.tsx, after holdAbove): a send's reply goes under the box he sees. */
@@ -112,6 +114,7 @@ function makeSlot(entry: { current: Entry | null }, setSaid: (f: (p: Said) => Sa
     decision: () => entry.current?.get() ?? null,
     sent: (s, on) => setSent((p) => (on ? [...p, s] : p.filter((x) => x !== s))),
     drawn: { current: null },
+    ground: { current: null },
   };
 }
 

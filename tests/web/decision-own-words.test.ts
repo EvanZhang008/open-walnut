@@ -4,7 +4,7 @@ import { NO_STAYS, choiceWord, stayChose } from '../../web/src/components/org/ac
 import { hisActSince } from '../../web/src/components/org/ack-stay-draw'
 import { optionWithWords, pressSaid } from '../../web/src/components/org/option-words'
 import { ownWords, pickedOf, typedOf, withSent } from '../../web/src/components/org/stay-sent'
-import { holdsWords } from '../../web/src/components/org/thread-sending'
+import { filedAs, sentNow } from '../../web/src/components/org/sent-in-place'
 
 /** An option he presses takes the words he had typed for the decision with it: both are said on the card from his press on, once each. */
 const asked = { id: 'th-1', state: 'needs', askId: 'ask-1', ask: 'Which day?', needsAt: '2026-01-01T00:00:00Z', options: [{ id: 'd1', label: 'Sunday' }], messages: [] } as unknown as OrgThread
@@ -37,10 +37,10 @@ describe('an option with words of his own', () => {
 })
 describe('the line under the field that says his words on their way', () => {
   it('knows the stored message of an option with his words as those words, and another as none of them', () => {
-    const sent = { text: 'once it is dry', before: new Set(['tm-1']) }
-    expect(holdsWords(filed(BOTH), sent)).toBe(true)
-    expect(holdsWords(filed('once it is dry'), sent)).toBe(true)
-    expect(holdsWords(filed('Sunday'), sent)).toBe(false)
-    expect(holdsWords(filed(BOTH), { ...sent, before: new Set(['tm-9']) }), 'one it had at his Send').toBe(false)
+    const says = (words: string, had: string[] = ['tm-1']) => { const s = sentNow({ id: `th-${words}-${had}`, messages: had.map((id) => ({ id })) }, 'once it is dry', { from: 'answer' }); return filed(words).messages.some((m) => filedAs(s, m)) }
+    expect(says(BOTH)).toBe(true)
+    expect(says('once it is dry')).toBe(true)
+    expect(says('Sunday')).toBe(false)
+    expect(says(BOTH, ['tm-9']), 'one it had at his Send').toBe(false)
   })
 })

@@ -12,18 +12,18 @@
 import { useEffect } from 'react';
 import { releasedAt, releasedBoxAt } from './ack-stay-release';
 import { mergesWithLine, type MergedIn } from './thread-merged-in-model';
-import { filedAs, type SentInPlace } from './sent-in-place';
+import { sendOf } from './sent-in-place';
 
 /** A card's messages as first drawn: the ones that started as a line, those behind Load earlier, and the Request each stands in (request-runs.ts). */
 export interface FirstDrawn { lines: Set<string>; past: Set<string>; runs: Map<string, string>; /** The merges the card says on a line (thread-merged-in.tsx): one made later has its line the next time. */ merges?: readonly MergedIn[] }
-/** `folds`: the line each Request he is done with stands behind, by its key; `foldsOf`: the drawing they were made for (null: made anew with the next). `sent`: what he sent from a Request of the card while it is drawn, and that Request. */
-interface Drawn { cards: number; open: boolean; first: FirstDrawn | null; folds: Map<string, string>; foldsOf: FirstDrawn | null; sent: Array<{ s: SentInPlace; run: string }>; /** Requests in his view as those were asked to be made anew: each stays by itself. */ apart?: ReadonlySet<string> | undefined }
+/** `folds`: the line each Request he is done with stands behind, by its key; `foldsOf`: the drawing they were made for (null: made anew with the next). */
+interface Drawn { cards: number; open: boolean; first: FirstDrawn | null; folds: Map<string, string>; foldsOf: FirstDrawn | null; /** Requests in his view as those were asked to be made anew: each stays by itself. */ apart?: ReadonlySet<string> | undefined }
 
 /** Marks the run of a box that stands apart from its Request while he looks. */
 const APART = 'apart:';
 
 const drawn = new Map<string, Drawn>();
-const of = (id: string): Drawn => drawn.get(id) ?? drawn.set(id, { cards: 0, open: false, first: null, folds: new Map(), foldsOf: null, sent: [] }).get(id)!;
+const of = (id: string): Drawn => drawn.get(id) ?? drawn.set(id, { cards: 0, open: false, first: null, folds: new Map(), foldsOf: null }).get(id)!;
 
 /** Holds what is kept of `id` while a card of it is on the page (none for ''). */
 export function useDrawnOpen(id: string): void {
@@ -102,16 +102,11 @@ export function foldsOf(id: string, runs: readonly { key: string; rests: boolean
 /** The Request box `key` of card `id` stands in as it is drawn; none before the card was drawn. */
 export const drawnRun = (id: string, key: string): string | undefined => drawn.get(id)?.first?.runs.get(key);
 
-/** He sent `s` from the Request `run` of card `id`: whatever it is filed as is that Request's, from its first draw on. */
-export function sentInto(id: string, run: string, s: SentInPlace): void {
-  of(id).sent.push({ s, run });
-}
-
 /**
  * What each box of card `id` was as first drawn: `isQuiet` one with nothing for him, `past` the keys behind Load earlier
  * by the rule now (read once the boxes have their Requests), `runOf` the Request a box belongs to. A box that joins later,
  * or whose Request the agent says later, stays a card of its own where it stands: it goes into its Request the next time
- * the card is drawn anew. What he sent from a Request here is in it at once (sentInto): his own press put it there.
+ * the card is drawn anew. What he sent from a Request here is in it at once (sent-in-place.ts `run`): his own press put it there.
  */
 export function firstDrawn<B extends { key: string; ackId?: string; messages?: ReadonlyArray<{ id: string; text: string }> }>(id: string, { open, earlier }: { open: readonly B[]; earlier: readonly B[] }, isQuiet: (b: B, earlier: boolean) => boolean, past: () => readonly string[], runOf: (b: B) => string = (b) => b.key): FirstDrawn {
   const d = of(id);
@@ -122,7 +117,7 @@ export function firstDrawn<B extends { key: string; ackId?: string; messages?: R
     d.first.past = new Set(past());
   } else {
     const { runs } = d.first;
-    const sentIn = (b: B) => d.sent.find(({ s }) => b.messages?.some((m) => filedAs(s, m)))?.run;
+    const sentIn = (b: B) => b.messages?.map((m) => sendOf(id, m)?.run).find((run) => run !== undefined);
     for (const b of boxes) if (!runs.has(b.key)) runs.set(b.key, sentIn(b) ?? ([...runs.values()].includes(runOf(b)) ? `${APART}${b.key}` : runOf(b)));
     // One with something for him again is drawn whole, and stays so.
     for (const k of d.first.lines) if (!quiet.has(k)) { d.first.lines.delete(k); d.first.past.delete(k); }

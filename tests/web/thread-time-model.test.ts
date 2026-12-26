@@ -255,7 +255,7 @@ describe('what he sent from here', () => {
   const waits = { ...before, messages: [...before.messages, his] } as unknown as OrgThread;
   const answered = { ...before, messages: [...before.messages, said('m2', 1, 'Check it again', 'It is full now.')] } as unknown as OrgThread;
   const list = (t: OrgThread) => byConversation([t], NONE, NOW, FACTS);
-  const s = sentNow(before, 'Check it again', 40, false);
+  const s = sentNow(before, 'Check it again', { from: 'reply', height: 40 });
   const says = (l: readonly Conversation[]) => l.map((c) => c.b!.messages.map((m) => m.id).join());
 
   it('is no item while it stands where he wrote it, and one once its reply comes', () => {

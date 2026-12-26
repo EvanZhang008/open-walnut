@@ -30,12 +30,11 @@ import { replyBoxOf, type CardBoxes } from './thread-card-boxes-model';
 import { cardDraftKey, cardMovedKey, cardTargetKey, gatherCardDraft } from './thread-box-draft';
 import { decisionOf, filesUnderOf, lockOf, sendTargetOf, targetLineOf, type OpenDecision } from './card-field-target';
 import { useFieldLock } from './card-field-lock';
-import { replyFromBox, useDecisionWordsBack, useWordsAtEnd, type BoxReplyTo } from './thread-box-reply';
+import { boxReplyRef, replyFromBox, useDecisionWordsBack, useWordsAtEnd, type BoxReplyTo } from './thread-box-reply';
 import { useCardGreyed, useCardStaying, useChoiceHeld, useHoldsPresses } from './useAckStay';
 import { DECISION_FIELD } from './thread-decision-words';
 import { noteOf, useFieldSaid } from './thread-sending';
 import { useFootSends } from './foot-sent';
-import { sentNow } from './sent-in-place';
 import { useSeenAtPress } from './stay-seen';
 import { lineBoxOf } from './words-begun';
 
@@ -106,7 +105,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to,
   // The decision said its own "Not sent" (an ask's, a letter's, a Board choice's Failed line): none here too.
   const said = useRef(false);
   const target = sendTargetOf(lock, open, drawnOr());
-  const line = targetLineOf(words, lock, open, target);
+  const line = targetLineOf(words, lock, open, target), goneLine = target.to !== 'decision' && target.gone ? line : null;
   // The note's room is always there under the field, hidden while there is nothing to say: the line his
   // first word brings fills it in and moves nothing below (2026-12-23, the live page: the card below went
   // down about 20 px at the first word he dictated). The words it would show, so it is as tall as they are.
@@ -118,7 +117,8 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to,
       filesUnder={filesUnderOf(target)}
       quietFailure={() => said.current}
       answers={() => sendTargetOf(field.at(), openNow.current, drawnOr()).to === 'decision'}
-      note={noteOf([...foot.far, ...reply.lines]) ?? (line ? { text: line } : room)}
+      // Words he types for a question that is gone say so first, whatever else he sent.
+      note={(goneLine ? { text: goneLine } : null) ?? noteOf([...foot.far, ...reply.lines]) ?? (line ? { text: line } : room)}
       onWords={(value) => {
         // Any way words come (his keys, dictation, another window, the server's copy): review r3 finding 1.
         if (value.trim()) setKept(null);
@@ -132,7 +132,7 @@ export function CardField({ t, owner, leave, onFollowUp, boxes, slot, reply: to,
         said.current = !!d?.saysFailure;
         const box = d || to.to === 'decision' ? null : lineBoxOf(key, { ...drawnOr(), decision: boxes.decision }, !!asks);
         const asMessage = d ? null : foot.send(text, images, box);
-        const sent = !asMessage && (!d || holds) ? reply.begin(text, !d && holds ? sentNow(t, text, 0, !!images?.length) : undefined) : null;
+        const sent = !asMessage && (!d || holds) ? reply.begin(text, { from: !d && holds ? 'line' : 'answer', pictures: !!images?.length, re: box ? boxReplyRef(t, box)?.re : undefined }) : null;
         let ok = false;
         try {
           ok = await field.send(() => (d ? d.send(text, images, key)

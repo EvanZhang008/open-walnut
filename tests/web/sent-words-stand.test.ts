@@ -1,6 +1,6 @@
 /**
  * Words he sent stand where he sent them, from his press on, on every card (web/src/components/org/sent-in-place.ts, the one
- * rule; drawn-open.ts sentInto). 2026-12-25: a Reply with a picture, in the first Request of a long card, stood at the
+ * rule and the one record of each send). 2026-12-25: a Reply with a picture, in the first Request of a long card, stood at the
  * card's end as a Request of its own till a reload, and the Request he wrote in showed nothing of it.
  * Both kinds of card, mounted for real in a list that holds his presses; the composer and the send are played. Invented orchard data.
  */
@@ -17,9 +17,11 @@ vi.mock('../../web/src/components/common/AgentText', async (real) => ({ ...(awai
 vi.mock('../../web/src/utils/markdown', async (real) => ({ ...(await real<object>()), renderMarkdownWithRefs: (text: string) => text }))
 type Send = (text: string, images?: unknown[]) => Promise<boolean>
 /** Each field of the card as last drawn, by its test id. */
+/** Whether each holds the height it had at his send. */
+const tall = new Map<string, boolean>()
 const fields = new Map<string, { send: Send; typed: (v: string) => void }>()
 vi.mock('../../web/src/components/chat/ReplyComposer', () => ({
-  ReplyComposer: (p: { testId: string; onSend: Send; onValueChange?: (v: string) => void }) => { fields.set(p.testId, { send: p.onSend, typed: (v) => p.onValueChange?.(v) }); return h('div', { 'data-testid': p.testId }) },
+  ReplyComposer: (p: { testId: string; draftKey?: string; holdHeight?: boolean; onSend: Send; onValueChange?: (v: string) => void }) => { tall.set(p.testId, !!p.holdHeight); fields.set(p.testId, { send: p.onSend, typed: (v) => p.onValueChange?.(v) }); return h('textarea', { 'data-testid': p.testId, 'data-draft-key': p.draftKey, readOnly: true }) },
 }))
 interface Went { text: string; images?: unknown[]; askId?: string; box?: { re: string; at?: string } }
 const went: Went[] = []
@@ -197,7 +199,8 @@ describe.each(CARDS.flatMap((card) => [[card, 'List', false], [card, 'Time', tru
       await openReply(decision)
       stand(i + 1, 'as he types on')
     }
-    const mine = SAID.map((text, i) => ({ id: `tm-0c00000000b${i}`, at: iso(0), text, via: 'follow-up', re: WATERED, req: 3, round: 'A', readsNothing: true }))
+    // The ids the server answered his sends with.
+    const mine = SAID.map((text, i) => ({ id: `tm-0c00000000a${i + 1}`, at: iso(0), text, via: 'follow-up', re: WATERED, req: 3, round: 'A', readsNothing: true }))
     await draw({ ...t, state: 'working', updatedAt: iso(0), messages: [...t.messages, ...mine] } as Thread)
     stand(3, 'filed')
     const answered = { answer: { text: 'The net is up.', at: iso(1) }, replies: [{ id: 'rp-0c00000000b2', name: 'A1', at: iso(1), filedAt: iso(1), kind: 'answer', text: 'The net is up.', from: 'answer', placed: true }] }
@@ -376,5 +379,135 @@ describe.each(CARDS)('a line he began before a question came, on %s', (card) => 
     await draw(row({ ...ASKS, messages }))
     await say('And the ladder')
     expect(went[0]!.box?.re).toBeTruthy()
+  })
+})
+
+// 2026-12-26: his sentence was found again by its words in five places, and the same words sent twice were one send to some of them.
+describe.each(CARDS)('the same words, or none, sent twice are two sends, on %s', (card) => {
+  beforeEach(() => { which = card })
+  const rep = (id: string, re: string, text: string, min: number, more: object = {}) => ({ id, at: iso(min), text, via: 'follow-up', re, sameAs: re, req: re === PRUNED ? 3 : 4, round: 'A', readsNothing: true, ...more })
+  const said = (text: string, min: number) => ({ answer: { text, at: iso(min) }, replies: [{ id: `rp-0c000000${1000 + min * 10}`, name: 'A1', at: iso(min), filedAt: iso(min), kind: 'answer', text, from: 'answer' }] })
+  const pictures = () => [...host.querySelectorAll('.chat-image-preview img')].map((x) => x.getAttribute('src')!.slice(-4))
+  const never = () => { answer = () => new Promise(() => {}) }
+  const OTHER = { data: 'BBBB', mediaType: 'image/png', name: 'net.png' }
+  it('in two Requests: each answer comes in the Request he asked it in', async () => {
+    await draw(READ)
+    await (await replyIn(1))('Do it')
+    const a = rep('tm-0c0000000031', PRUNED, 'Do it', 0)
+    await draw(row({ state: 'working', updatedAt: iso(0), messages: [...MESSAGES, a] }))
+    await (await replyIn(2))('Do it')
+    const b = rep('tm-0c0000000032', WATERED, 'Do it', 1, said('The second is done.', 2))
+    await draw(row({ state: 'answered', updatedAt: iso(2), messages: [...MESSAGES, a, b] }))
+    expect([1, 2].map((n) => [times('Do it', request(n)), times('The second is done.', request(n))])).toEqual([[1, 0], [1, 1]])
+  })
+  it('two pictures alone from the foot: each once, in order, the first filed while the second is on its way', async () => {
+    await draw(READ)
+    never()
+    await say('', [PICTURE])
+    await say('', [OTHER])
+    expect(pictures()).toEqual(['AAAA', 'BBBB'])
+    await draw(row({ state: 'working', updatedAt: iso(0), messages: [...MESSAGES, rep('tm-0c0000000031', WATERED, '', 0, { images: ['/tmp/images/a.png'] })] }))
+    expect(pictures()).toEqual(['AAAA', 'BBBB'])
+  })
+  it('the same word twice from the foot, the first filed while the second is on its way: both stand', async () => {
+    await draw(READ)
+    never()
+    await say('Hurry')
+    await say('Hurry')
+    expect(times('Hurry', request(2))).toBe(2)
+    await draw(row({ state: 'working', updatedAt: iso(0), messages: [...MESSAGES, rep('tm-0c0000000031', WATERED, 'Hurry', 0)] }))
+    expect([times('Hurry', request(2)), times('Hurry')]).toEqual([2, 2])
+  })
+})
+
+describe.each(CARDS)('after a sentence from the foot of %s', (card) => {
+  beforeEach(() => { which = card })
+  const field = () => tall.get(card === CARDS[1] ? 'org-thread-popped-input' : 'org-thread-follow-input')
+  const mine = (text: string, more: object = {}) => ({ id: 'tm-0c0000000041', at: iso(0), text, via: 'follow-up', re: WATERED, sameAs: WATERED, req: 3, round: 'A', readsNothing: true, ...more })
+  const line = (el: Element = host) => el.querySelector('[data-testid="org-thread-sending"]')?.textContent ?? null
+  it('the card on the page twice: the one he typed in says it once, and nothing of the other is read', async () => {
+    await draw(READ)
+    const two = document.createElement('div'), other = createRoot(two)
+    document.body.appendChild(two)
+    await act(async () => { const { owner, ...own } = { ...READ, id: threadNow() } as Thread; other.render(h(List, { t: (card === CARDS[1] ? { ...own, owner } : own) as Thread })) })
+    const typed = foot()
+    await act(async () => { typed.typed('Take the ladder'); void typed.send('Take the ladder').catch(() => {}); typed.typed(''); await new Promise((done) => { setTimeout(done, 60) }) })
+    expect([times('Take the ladder', two), line(two)]).toEqual([1, null])
+    await act(async () => { other.unmount() })
+  })
+  it('its Request is his to fold once he is done with it', async () => {
+    const ack = (m: { replies?: object[] }) => ({ ...m, ackedAt: iso(3), readAt: iso(3), replies: m.replies?.map((r) => ({ ...r, acted: { how: 'ack', at: iso(3) } })) })
+    const read = MESSAGES.map((m) => ack(m as never))
+    await draw(row({ state: 'answered', messages: read as never }))
+    await say('One more')
+    const more = ack(mine('One more', { answer: { text: 'One more done.', at: iso(1) }, replies: [{ id: 'rp-0c0000000041', name: 'A1', at: iso(1), filedAt: iso(1), kind: 'answer', text: 'One more done.', from: 'answer' }] }) as never)
+    await draw(row({ state: 'answered', updatedAt: iso(4), messages: [...read, more] as never }))
+    expect(request(2).hasAttribute('data-folded'), 'open for his sentence').toBe(false)
+    await click(request(2).querySelector('[data-testid="org-thread-box-less"]')!)
+    expect(request(2).hasAttribute('data-folded')).toBe(true)
+  })
+  it('the field lets its height go once the send is taken with nothing holding the card, and at once when it did not go', async () => {
+    await draw(READ)
+    let take = () => {}
+    const was = answer
+    answer = (w) => new Promise((r) => { take = () => r(was(w)) })
+    await say('Ten lines of it')
+    expect(field(), 'on its way').toBe(true)
+    await act(async () => { take() })
+    await act(async () => {})
+    expect(field(), 'taken').toBe(false)
+    answer = async () => { throw new Error('Not sent') }
+    await say('Ten lines more').catch(() => {})
+    expect(field(), 'not sent').toBe(false)
+  })
+  describe('its Request out of his sight, so the line under the field says it', () => {
+    const was = globalThis.getComputedStyle
+    beforeEach(() => {
+      for (const [k, v] of [['scrollHeight', 900], ['clientHeight', 300]] as const) Object.defineProperty(host, k, { value: v, configurable: true })
+      ;(globalThis as unknown as Record<string, unknown>).getComputedStyle = (el: Element) => (el === host ? { overflowY: 'auto', scrollPaddingTop: '0px' } : {})
+    })
+    afterEach(() => { (globalThis as unknown as Record<string, unknown>).getComputedStyle = was })
+    it('over once it is answered', async () => {
+      await draw(READ)
+      await say('Take the ladder')
+      expect(line()).toContain('Take the ladder')
+      await draw(row({ state: 'working', updatedAt: iso(0), messages: [...MESSAGES, mine('Take the ladder')] as never }))
+      expect(line(), 'filed: still out of his sight').toContain('Sent')
+      await draw(row({ state: 'answered', updatedAt: iso(1), messages: [...MESSAGES, mine('Take the ladder', { answer: { text: 'Taken.', at: iso(1) }, replies: [{ id: 'rp-0c0000000041', name: 'A1', at: iso(1), filedAt: iso(1), kind: 'answer', text: 'Taken.', from: 'answer' }] })] as never }))
+      expect(line()).toBeNull()
+    })
+    it('over once the card has it no more: moved to another one', async () => {
+      await draw(READ)
+      await say('Take the ladder')
+      await draw(row({ state: 'working', updatedAt: iso(0), messages: [...MESSAGES, mine('Take the ladder')] as never }))
+      await draw(row({ state: 'working', updatedAt: iso(1) }))
+      expect(line()).toBeNull()
+    })
+    it('the question he types an answer to is gone: that is said, not what he sent before', async () => {
+      const chat = MESSAGES.map((m) => ({ ...m, via: 'chat' }))
+      const asks = (more: object) => row({ ...ASKS, messages: [...chat, mine('Take the ladder')] as never, ...more })
+      await draw(row({ state: 'answered', messages: chat as never }))
+      await say('Take the ladder')
+      await draw(asks({}))
+      await type('Net it, but')
+      expect(line()).toContain('Take the ladder')
+      await draw(asks({ updatedAt: iso(2), needsAt: iso(2), askId: 'ask-0c2', ask: 'Sell the pears at the gate?', options: [{ id: 'o-3', label: 'Sell them' }], reply: 'The crates are full.', replyAt: iso(2) }))
+      expect([times(GONE_LINE), line()]).toEqual([1, null])
+    })
+  })
+})
+describe('a sentence from the foot of a card of a task below that never reached it', () => {
+  it('the card says so, his words once, as he looks and after a reload', async () => {
+    which = CARDS[1]
+    const lost = () => row({ state: 'working', updatedAt: iso(1), messages: [...MESSAGES, { id: 'tm-0c0000000051', at: iso(0), text: 'Take the ladder', via: 'follow-up', re: WATERED, sameAs: WATERED, req: 3, round: 'A', readsNothing: true, delivery: { state: 'dropped', at: iso(1), by: 'human' } }] as never })
+    const says = () => [times('Take the ladder'), times('Not delivered')]
+    await draw(READ)
+    await say('Take the ladder')
+    await draw(lost())
+    expect(says()).toEqual([1, 1])
+    await act(async () => { root!.unmount() })
+    root = createRoot(host)
+    await draw(lost())
+    expect(says(), 'after a reload').toEqual([1, 1])
   })
 })

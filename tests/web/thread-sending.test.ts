@@ -25,7 +25,7 @@ vi.mock('../../web/src/hooks/useExperimental', async (orig) => ({
 }
 const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
 const { useSending } = await import('../../web/src/components/org/thread-sending')
-const { sentNow, withoutPlaced } = await import('../../web/src/components/org/sent-in-place')
+const { withoutPlaced } = await import('../../web/src/components/org/sent-in-place')
 
 type Api = ReturnType<typeof useSending>
 let api: Api
@@ -36,13 +36,17 @@ function Probe({ t, staying, held }: { t: { updatedAt?: string; messages: Array<
   api = useSending(t, staying, held)
   return null
 }
-const T0 = { updatedAt: '2026-12-20T10:00:00.000Z', messages: [{ id: 'tm-0c1d2e3f5a01', text: 'Is the heap warm?' }] }
+let T0 = { id: 'th-0c1d2e3f0000', updatedAt: '2026-12-20T10:00:00.000Z', messages: [{ id: 'tm-0c1d2e3f5a01', text: 'Is the heap warm?' }] }
 const WORDS = 'Shall I add a barrow of leaves too?'
-const stored = { ...T0, updatedAt: '2026-12-20T10:01:00.000Z', messages: [...T0.messages, { id: 'tm-0c1d2e3f5a02', text: WORDS }] }
+let stored = { ...T0, updatedAt: '2026-12-20T10:01:00.000Z', messages: [...T0.messages, { id: 'tm-0c1d2e3f5a02', text: WORDS }] }
+let no = 0
 const draw = async (t: typeof T0, staying = false, held?: boolean) => { await act(async () => { root!.render(createElement(Probe, { t, staying, ...(held === undefined ? {} : { held }) })) }) }
 const seen = () => ({ text: api.text, mark: api.mark })
 
 beforeEach(() => {
+  // Each case has a thread of its own: what he sent is kept by thread.
+  const id = `th-0c1d2e3f${String(++no).padStart(4, '0')}`
+  T0 = { ...T0, id }; stored = { ...stored, id }
   const host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -87,9 +91,9 @@ describe('the line of his reply on its way ends; it is never left standing', () 
   // at the first news with his words a new box: every card below went 117 px down.
   it('their one place on a card he greyed a part of: it stands while their box is left out, and ends as that box says more, or with the stay', async () => {
     const send = async () => {
-      const place = sentNow(T0 as never, WORDS, 0, false)
       await draw(T0, false, false)
-      await act(async () => { sent = api.begin(WORDS, place) })
+      await act(async () => { sent = api.begin(WORDS, { from: 'line' }) })
+      const place = sent!
       expect(api.places).toEqual([place])
       await draw(T0, false, true)
       await act(async () => { api.taken(sent) })
@@ -107,13 +111,14 @@ describe('the line of his reply on its way ends; it is never left standing', () 
     await draw({ ...stored, updatedAt: '2026-12-20T10:02:00.000Z' }, false, true)
     expect([seen().text, api.places]).toEqual([null, []])
     // His Clear all: the greyed part is let go, and the words are a box of the card.
+    for (const t of [T0, stored]) t.id += 'b'
     const { drawn } = await send()
     await draw(drawn, false, false)
     expect([seen().text, api.places]).toEqual([null, []])
   })
   it('a send that did not go leaves no place', async () => {
     await draw(T0, false, false)
-    await act(async () => { sent = api.begin(WORDS, sentNow(T0 as never, WORDS, 0, false)) })
+    await act(async () => { sent = api.begin(WORDS, { from: 'line' }) })
     await act(async () => { api.failed(sent) })
     expect(api.places).toEqual([])
   })
@@ -171,10 +176,10 @@ describe('the line of his reply on its way ends; it is never left standing', () 
     const src = fs.readFileSync('web/src/components/org/thread-sending.tsx', 'utf8')
     const ends = src.match(/set\(\[\]\)|set\(\(all\) => all\.(?:filter|flatMap)\(/g) ?? []
     expect(ends.length, 'a new end of the line: say where his words are drawn after it, then count it here').toBe(4)
-    expect(src).toMatch(/news !== s\.taken && \(\(!staying && !s\.place\) \|\| holdsWords\(t, s\)\);\s+if \(sends\.some\(over\)\) set\(\(all\) => all\.filter\(\(s\) => !over\(s\)\)\)/)
-    expect(src).toMatch(/if \(\(was\.current\.held && !held\) \|\| \(was\.current\.staying && !staying\)\) set\(\(all\) => all\.filter\(\(s\) => held && !!s\.place\)\)/)
-    expect(src).toMatch(/holdsWords\(now\.current\.t, x\) \? \[\] :/)
-    expect(src).toMatch(/failed: \(s: Sending \| null\) => \{ set\(\(all\) => all\.filter\(\(x\) => x !== s\)\); \}/)
+    expect(src).toMatch(/news !== s\.news && \(\(!staying && s\.from !== 'line'\) \|\| holds\(t, s\)\);\s+if \(sends\.some\(over\)\) set\(\(all\) => all\.filter\(\(s\) => !over\(s\)\)\)/)
+    expect(src).toMatch(/if \(\(was\.current\.held && !held\) \|\| \(was\.current\.staying && !staying\)\) set\(\(all\) => all\.filter\(\(s\) => held && s\.from === 'line'\)\)/)
+    expect(src).toMatch(/set\(\(all\) => all\.filter\(\(x\) => x !== s \|\| !holds\(now\.current\.t, x\)\)\)/)
+    expect(src).toMatch(/failed: \(s: SentInPlace \| null\) => \{ if \(s\) settle\(s, 'failed'\); set\(\(all\) => all\.filter\(\(x\) => x !== s\)\); \}/)
   })
   it('a failure takes it away at once', async () => {
     await draw(T0)
@@ -190,12 +195,12 @@ describe('the line of his reply on its way ends; it is never left standing', () 
   })
   it('the card field starts it for every send but one the card draws as a message (foot-sent.ts) and a decision\'s answer in a list that keeps no greyed card, and ends it on every way the send ends', () => {
     const src = fs.readFileSync('web/src/components/org/thread-card-field.tsx', 'utf8')
-    expect(src).toMatch(/const d = to\.to === 'decision' \? slot\.decision\(\) : null;[\s\S]*?const sent = !asMessage && \(!d \|\| holds\) \? reply\.begin\(text, !d && holds \? sentNow\(t, text, 0, !!images\?\.length\) : undefined\) : null;/)
+    expect(src).toMatch(/const d = to\.to === 'decision' \? slot\.decision\(\) : null;[\s\S]*?const sent = !asMessage && \(!d \|\| holds\) \? reply\.begin\(text, \{ from: !d && holds \? 'line' : 'answer', /)
     expect(src).toMatch(/if \(ok\) reply\.taken\(sent\); else reply\.failed\(sent\);/)
     expect(src).toMatch(/catch \(e\) \{ foot\.failed\(asMessage\); reply\.failed\(sent\); throw e; \}/)
     // In the note's one slot, never a row of its own above the field.
     // His reply first while the field is empty (it still counts his words as his until the send settles), then where new words go.
-    expect(src).toMatch(/note=\{noteOf\(\[\.\.\.foot\.far, \.\.\.reply\.lines\]\) \?\? \(line \? \{ text: line \} : room\)\}/)
+    expect(src).toMatch(/note=\{\(goneLine \? \{ text: goneLine \} : null\) \?\? noteOf\(\[\.\.\.foot\.far, \.\.\.reply\.lines\]\) \?\? \(line \? \{ text: line \} : room\)\}/)
     // Nothing to say: the slot's room, hidden, never no slot (the first word moves nothing below).
     expect(src).toMatch(/const room = \{ text: [^\n]*hidden: true \};/)
     expect(fs.readFileSync('web/src/components/org/thread-card-answer.tsx', 'utf8')).not.toMatch(/SendingLine|useSending/)

@@ -66,17 +66,21 @@ function SentPictures({ paths }: { paths: readonly string[] }) {
   );
 }
 
+const NOWHERE = () => false;
+
 /** What the card just sent, `sending` until the server has it. */
 export type SentMessage = OrgThreadMessage & { sending?: true };
 
-export function ThreadSentWords({ t, owner, justSent }: { t: OrgThread; owner: string; justSent?: readonly SentMessage[] }) {
-  const words = wordsNotAnswered(t, justSent);
+/** `said`: the card draws that message of his in its place, so its words stand there alone; what it never says is that one did not reach the task (2026-12-26: a sentence from the foot, dropped, and the card said nothing). */
+export function ThreadSentWords({ t, owner, justSent, said = NOWHERE }: { t: OrgThread; owner: string; justSent?: readonly SentMessage[]; said?: (m: OrgThreadMessage) => boolean }) {
+  const elsewhere = t.messages.filter((m) => said(m) && m.delivery?.state !== 'dropped');
+  const words = wordsNotAnswered(elsewhere.length ? { ...t, messages: t.messages.filter((m) => !elsewhere.includes(m)) } : t, justSent);
   if (!words.length) return null;
   return (<>
     {words.map((m) => (
       <div key={m.id} className="org-thread-sent" data-testid="org-thread-popped-sent" data-message-id={m.id} data-delivery={m.delivery?.state ?? 'none'} data-by={m.delivery?.by && m.delivery.by !== 'human' ? 'agent' : 'him'}>
-        {m.text && <p className="org-thread-sent-words" data-testid="org-thread-popped-sent-words">{hisWords(m, t)}</p>}
-        {!!m.images?.length && <SentPictures paths={m.images} />}
+        {m.text && !said(m) && <p className="org-thread-sent-words" data-testid="org-thread-popped-sent-words">{hisWords(m, t)}</p>}
+        {!!m.images?.length && !said(m) && <SentPictures paths={m.images} />}
         <p className="org-thread-stand-in-note" data-testid="org-thread-unread-by-task">{(m as SentMessage).sending ? SENDING_WORD : note(m, owner)}</p>
       </div>
     ))}

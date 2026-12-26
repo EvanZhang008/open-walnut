@@ -62,9 +62,10 @@ const inRequest = (messages: OrgThread['messages'], re: string) => { const { joi
  * that box read and the node's turn only once no unread box is left, the server's own rule
  * (core/org/thread-box-follow-up.ts boxFollowUpOn; `shared`: the node's answers shared between
  * threads). `at`: his press; a row that already holds the message filed for it (filedFor: a read
- * came first, or the server's answer is laid under a mark drawn by this) gets no guess. Pure.
+ * came first, or the server's answer is laid under a mark drawn by this) gets no guess (`filed`: a card that knows
+ * which message its send is asks that instead: the same words sent twice are two, foot-sent.ts). Pure.
  */
-export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: string = new Date().toISOString(), box?: HeardBox, shared: ReadonlySet<string> = new Set()): OrgThread {
+export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: string = new Date().toISOString(), box?: HeardBox, shared: ReadonlySet<string> = new Set(), filed: typeof filedFor = filedFor): OrgThread {
   if (t.closed) return saved ? withRecord(t, saved) : t;
   const { heldAsk: _h, ...rest } = t;
   // His words from one box read nothing else on the card (reads-nothing.ts typedOnItsCard).
@@ -75,7 +76,7 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
   const local = { id: localId(at), at, text: words ?? '', via: 'follow-up' as const, ...(box ? { re: box.re, readsNothing: true as const, ...inRequest(rest.messages, box.re) } : pick ? { chose: true as const, notLive: true as const, readsNothing: true as const } : {}) };
   // The record the server answered with is the owner's own: what the list adds (its owner, can_answer_now) stays (thread-row-merge.ts).
   const merged = saved ? withRecord(rest, saved)
-    : (words?.trim() || box?.pictures) && !filedFor(rest.messages, words ?? '', at) ? { ...rest, messages: [...rest.messages, local] } : rest;
+    : (words?.trim() || box?.pictures) && !filed(rest.messages, words ?? '', at) ? { ...rest, messages: [...rest.messages, local] } : rest;
   if (box) return saved ? merged : boxFollowUpOn(merged, box.seen, at, shared);
   return merged.state === 'needs' || merged.state === 'answered' || merged.state === 'pending' || merged.state === 'new' ? { ...merged, state: 'working' } : merged;
 }

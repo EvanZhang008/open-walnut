@@ -8,7 +8,7 @@
  * Which boxes it holds is request-runs.ts; each is still a box of the card, its words drawn by the boxes' own renderer
  * (`words`). While he looks nothing joins a card or leaves it (drawn-open.ts firstDrawn).
  */
-import { useContext, useRef, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -30,7 +30,7 @@ import { AtPressRoot, BoxAloneContext, useBoxStay } from './stay-label';
 import { Bubble } from './thread-bubble';
 import { repliesIn } from './thread-box-draft';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
-import { filedAs, saidInPlace, tookFromFoot, unansweredYet, type SentInPlace } from './sent-in-place';
+import { filedAs, footIn, saidInPlace, unansweredYet, type SentInPlace } from './sent-in-place';
 import { Pictures } from '@/components/common/PictureStrip';
 import { useBoxSeen } from './thread-box-seen';
 import { ackAnswersPatch } from './thread-card-ack';
@@ -119,8 +119,11 @@ interface RequestRowProps extends Omit<RequestCardProps, 'fold'> {
 export function RequestRow({ rests, done, ...card }: RequestRowProps) {
   const { id, run, h, t, status } = card;
   const [open, setOpen] = useLine(requestLine(t.id, id), done, rests);
-  // Words he began in it, or a sentence from the card's foot that is a message of it: folded, it would hide them.
-  const wrote = repliesIn(t, run.map(({ b }) => b)).length > 0 || tookFromFoot(run, card.fromFoot);
+  // A sentence from the card's foot that is a message of it opens it, once: from then on it folds as he likes (2026-12-26: it never did again).
+  const took = footIn(run, card.fromFoot), opens = !!took && !took.opened;
+  useLayoutEffect(() => { if (took && !took.opened) { took.opened = true; setOpen(true); } });
+  // Words he began in it: folded, it would hide them.
+  const wrote = repliesIn(t, run.map(({ b }) => b)).length > 0 || opens;
   if (!done || open || wrote) return <RequestCard {...card} fold={done ? setOpen : null} />;
   const last = run[run.length - 1]!.b;
   // Folded, it says what it says whole: a question nobody answered, never "Acknowledged" over it. One he put aside says until when.
@@ -162,7 +165,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const at = [...run].reverse().find(({ b }) => filed(b))?.b;
   const reply = useBoxReply(t, at ?? last, at ? to : null, run.map(({ b }) => b), id);
   // What he sent from here is a message of his here: where the message it is filed as stands once the card draws that one, last till then.
-  const sentAs = (m: OrgThreadMessage) => reply.sent.find((s) => filedAs(s, m)) ?? fromFoot.find((s) => !!s.images && filedAs(s, m));
+  const sentAs = (m: OrgThreadMessage) => reply.sent.find((s) => filedAs(s, m)) ?? fromFoot.find((s) => s.from === 'foot' && !!s.images && filedAs(s, m));
   const saidThere = (m: OrgThreadMessage) => !sentAs(m) && saidInPlace(to?.standing, m);
   const said = { room: reply.room, heads, t, now };
   const notYet = reply.sent.filter((s) => !run.some(({ b }) => b.messages.some((m) => filedAs(s, m))));
