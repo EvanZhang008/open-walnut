@@ -1457,19 +1457,26 @@ function withAncestors(ids: ReadonlySet<string>, tasks: readonly Task[]): Set<st
   return out;
 }
 
-/** Children before parents, once each, even when imported data contains a cycle. */
+/**
+ * Children before parents, once each, even when imported data contains a cycle: the tasks with no child
+ * here first, then those whose children all came, level by level. A leader waits for its workers'
+ * writes (derivePass), so with a level together the pass stops for them once a level, not once a leader.
+ */
 function childrenFirst(tasks: readonly Task[], children: ChildrenOf): Task[] {
   const wanted = new Set(tasks.map((t) => t.id));
-  const seen = new Set<string>();
-  const out: Task[] = [];
-  const visit = (t: Task) => {
-    if (seen.has(t.id)) return;
-    seen.add(t.id);
-    for (const c of children.get(t.id) ?? []) if (wanted.has(c.id)) visit(c);
-    out.push(t);
+  const level = new Map<string, number>();
+  const visit = (t: Task): number => {
+    const known = level.get(t.id);
+    if (known !== undefined) return known;
+    level.set(t.id, 0); // Met again below itself: a cycle ends here.
+    let at = 0;
+    for (const c of children.get(t.id) ?? []) if (wanted.has(c.id)) at = Math.max(at, visit(c) + 1);
+    level.set(t.id, at);
+    return at;
   };
   for (const t of tasks) visit(t);
-  return out;
+  const placed = new Set<string>();
+  return tasks.filter((t) => !placed.has(t.id) && placed.add(t.id)).sort((a, b) => level.get(a.id)! - level.get(b.id)!);
 }
 
 /**
@@ -1650,6 +1657,9 @@ const DERIVE_TURN_MS = 8;
 let deriveNow = (): number => performance.now();
 let deriveYield = (): Promise<void> => new Promise<void>((resolve) => setImmediate(resolve));
 
+/** Its ask is on it, or folded under another's: what the other tasks' folds read of a status (same-ask.ts). */
+const carriesAsk = (s: UserStatus | undefined): boolean => !!s && (s.state === 'needs' || !!s.ask || !!s.sameAsk);
+
 async function derivePass(
   pass: number, ids: ReadonlySet<string> | null, nowMs: number, follow: (id: string) => void,
   /** The later passes this one left a task to. */
@@ -1706,7 +1716,13 @@ async function derivePass(
       log.task.info('user-status: now needs you', { taskId: task.id, source: next.source });
     }
   };
-  /** One status written alone (updateTaskRaw), as the experiment's pass and a chunk that failed write them. */
+  /** A status was stored: with the experiment on, the tasks above it read it from the pass's own copy. Returns the one before. */
+  const landed = (task: Task, next: UserStatus): UserStatus | undefined => {
+    const prior = task.user_status;
+    if (facts.followWorkers) { task.user_status = next; followers.moved(task.id, next); }
+    return prior;
+  };
+  /** One status written alone (updateTaskRaw), as a chunk that failed writes them. */
   const writeOne = async (task: Task, next: UserStatus): Promise<'written' | 'refused' | 'failed'> => {
     let result: 'written' | 'refused' | 'failed';
     try {
@@ -1723,8 +1739,9 @@ async function derivePass(
    * What a task's derivation decides: the status it stores now, or null (unchanged, held, left to a
    * later pass), and the routine run close it found, taken only once the whole derivation succeeded.
    */
-  const decide = (task: Task): { next: UserStatus | null; close?: { task: Task; status: UserStatus } } => {
+  const decide = (task: Task): { next: UserStatus | null; asks: boolean; close?: { task: Task; status: UserStatus } } => {
     const { input, status: next, own } = statusOf(task, facts, childrenOf, nowMs);
+    const asks = carriesAsk(next);
     const settlesAt = handBackSettlesAt(task, next, nowMs, !!input.hasSession);
     // A routine run that ended with nothing for the user closes itself (routines/run-close.ts).
     // A candidate here (a triage run's `turn` too); closeRoutineRun decides with the triage check.
@@ -1733,88 +1750,107 @@ async function derivePass(
     // A pass that began later has derived it from newer facts (the fast lane beside a whole
     // pass): this one's answer is the older, and writing it would put a stale status back.
     const later = derivedBy.get(task.id) ?? 0;
-    if (later > pass) { leftTo.add(later); return { next: null, close }; }
+    if (later > pass) { leftTo.add(later); return { next: null, asks, close }; }
     derivedBy.set(task.id, pass);
     noteIfNothingWakes(task, input, facts, nowMs);
-    if (sameStatus(task.user_status, next)) return { next: null, close };
+    if (sameStatus(task.user_status, next)) return { next: null, asks, close };
     if (settlesAt !== null) {
       if (!settleTimers.has(task.id)) log.task.info('user-status: hand-back held', { taskId: task.id, untilMs: settlesAt });
       recheckAt(task.id, settlesAt);
-      return { next: null, close };
+      return { next: null, asks, close };
     }
-    return { next, close };
+    return { next, asks, close };
   };
-  /** The statuses to write once the whole pass is derived (the experiment off: no task of it reads another's write). */
-  const toWrite: { task: Task; next: UserStatus }[] = [];
   /** Tasks whose derivation threw: each skipped alone, the rest of the pass derived and written. */
   const notDerived: { taskId: string; error: unknown }[] = [];
-  let turnBegan = deriveNow();
-  for (const [n, task] of ordered.entries()) {
-    if (n > 0 && deriveNow() - turnBegan >= DERIVE_TURN_MS) { await deriveYield(); turnBegan = deriveNow(); }
-    let decided: ReturnType<typeof decide>;
-    try { decided = decide(task); } catch (error) { notDerived.push({ taskId: task.id, error }); continue; }
-    if (decided.close) toClose.push(decided.close);
-    const next = decided.next;
-    if (!next) continue;
-    if (!facts.followWorkers) { toWrite.push({ task, next }); continue; }
-    // With the experiment on, a parent later in this pass reads the status its worker was given: each
-    // write is accepted or refused before the next task is derived, one row at a time.
-    if (holdWrite) await holdWrite(task.id, pass);
-    const wrote = await writeOne(task, next);
-    // The wait for the lock and the write are not derivation: the next task's turn starts now.
-    turnBegan = deriveNow();
-    if (wrote === 'written') {
-      const prior = task.user_status;
-      task.user_status = next;
-      followers.moved(task.id, next);
-      changed += 1;
-      followUp(task, prior, next);
+  /** Null: its derivation threw, noted. */
+  const tryDecide = (task: Task): ReturnType<typeof decide> | null => {
+    try { return decide(task); } catch (error) { notDerived.push({ taskId: task.id, error }); return null; }
+  };
+  /** The derived statuses still to write, in the pass's order. */
+  let toWrite: { task: Task; next: UserStatus }[] = [];
+  /** With the experiment on, every task above one of `toWrite`: derived only once those rows are written or refused. */
+  const above = new Set<string>();
+  /** The store's lock did not come in time: this pass writes nothing more. */
+  let lockLost = false;
+  /**
+   * Write what waits in `toWrite`, in chunks of one write lock and one transaction each (task-manager.ts
+   * updateTasksRaw), in the pass's order, each written row's follow-ups after the chunk's events.
+   */
+  const writeWaiting = async (): Promise<void> => {
+    const rows = toWrite;
+    toWrite = [];
+    above.clear();
+    if (lockLost) { for (const { task } of rows) { leftIfClaimed(task.id); follow(task.id); } return; }
+    for (let i = 0; i < rows.length; i += STATUS_WRITE_CHUNK) {
+      const chunk = rows.slice(i, i + STATUS_WRITE_CHUNK);
+      if (holdWrite) for (const { task } of chunk) await holdWrite(task.id, pass);
+      let outcomes: Awaited<ReturnType<typeof updateTasksRaw>>;
+      try {
+        outcomes = await updateTasksRaw(
+          chunk.map(({ task, next }) => ({ id: task.id, patch: { user_status: next }, shouldUpdate: shouldUpdate(task.id) })),
+          { emitEvent: true, source: OWN_SOURCE },
+          (_row, at) => { const { task, next } = chunk[at]!; followUp(task, landed(task, next), next); },
+        );
+      } catch (err) {
+        // Another process held the cross-process lock past its wait (file-lock.ts): nothing of the chunk
+        // ran, and each chunk after it, or a row at a time, would wait that long again. This chunk's
+        // rows and every row still to write go to the next pass.
+        if (err instanceof FileLockTimeoutError) {
+          lockLost = true;
+          const left = rows.slice(i);
+          for (const { task } of left) { skipped(task.id, err); leftIfClaimed(task.id); follow(task.id); }
+          log.task.warn('user-status: a chunk could not take the task store\'s lock in time, the pass\'s rows left to the next pass', { rows: left.length, error: errText(err) });
+          return;
+        }
+        // Rolled back whole (a statement, the store): its rows written one at a time, as before chunks,
+        // so a row that cannot be written loses only its own status.
+        let failed = 0;
+        for (const { task, next } of chunk) {
+          const result = await writeOne(task, next);
+          if (result === 'written') { changed += 1; followUp(task, landed(task, next), next); } else if (result === 'failed') failed += 1;
+        }
+        log.task.warn('user-status: a chunk write failed, its rows written one at a time', { rows: chunk.length, failed, error: errText(err) });
+        continue;
+      }
+      for (const [at, { task, next }] of chunk.entries()) {
+        const outcome = outcomes[at]!;
+        if (outcome.changed) { changed += 1; if (!outcome.followedUp) { landed(task, next); followUpsLeft += 1; } }
+        else if (outcome.error !== undefined) skipped(task.id, outcome.error);
+        leftIfClaimed(task.id);
+      }
     }
+  };
+  let turnBegan = deriveNow();
+  // The wait for the lock and the write are not derivation: the next task's turn starts after them.
+  const writeNow = async (): Promise<void> => { await writeWaiting(); turnBegan = deriveNow(); };
+  for (const [n, task] of ordered.entries()) {
+    // With the experiment on, a task reads the statuses its workers were given: each of those writes is
+    // accepted or refused before it is derived. Off, no task of the pass reads another's write.
+    // A task that asks him also reads which teammates ask (same-ask.ts: one question, one asker), so when one
+    // of the rows still to write held an ask, they are written first and it is derived once more: else it
+    // would stay folded under a question its teammate no longer asks.
+    if (above.has(task.id)) await writeNow();
+    else if (n > 0 && deriveNow() - turnBegan >= DERIVE_TURN_MS) { await deriveYield(); turnBegan = deriveNow(); }
+    let decided = tryDecide(task);
+    if (decided?.asks && facts.followWorkers && toWrite.some((w) => carriesAsk(w.task.user_status))) {
+      await writeNow();
+      decided = tryDecide(task);
+    }
+    if (!decided) continue;
+    if (decided.close) toClose.push(decided.close);
+    if (!decided.next) continue;
+    toWrite.push({ task, next: decided.next });
+    if (!facts.followWorkers) continue;
+    for (let up = task.parent_task_id; up && !above.has(up); up = facts.tasksById?.get(up)?.parent_task_id) above.add(up);
+    if (toWrite.length >= STATUS_WRITE_CHUNK) await writeNow();
   }
   if (notDerived.length) {
     log.task.warn('user-status: tasks whose status could not be derived were skipped', {
       count: notDerived.length, firstTaskId: notDerived[0]!.taskId, error: errText(notDerived[0]!.error),
     });
   }
-  // The experiment off: in chunks, one write lock and one transaction each (task-manager.ts updateTasksRaw),
-  // in the pass's order, each written row's follow-ups after the chunk's events.
-  for (let i = 0; i < toWrite.length; i += STATUS_WRITE_CHUNK) {
-    const chunk = toWrite.slice(i, i + STATUS_WRITE_CHUNK);
-    if (holdWrite) for (const { task } of chunk) await holdWrite(task.id, pass);
-    let outcomes: Awaited<ReturnType<typeof updateTasksRaw>>;
-    try {
-      outcomes = await updateTasksRaw(
-        chunk.map(({ task, next }) => ({ id: task.id, patch: { user_status: next }, shouldUpdate: shouldUpdate(task.id) })),
-        { emitEvent: true, source: OWN_SOURCE },
-        (_row, at) => followUp(chunk[at]!.task, chunk[at]!.task.user_status, chunk[at]!.next),
-      );
-    } catch (err) {
-      // Another process held the cross-process lock past its wait (file-lock.ts): nothing of the chunk
-      // ran, and each chunk after it, or a row at a time, would wait that long again. This chunk's
-      // rows and every row still to write go to the next pass.
-      if (err instanceof FileLockTimeoutError) {
-        const left = toWrite.slice(i);
-        for (const { task } of left) { skipped(task.id, err); leftIfClaimed(task.id); follow(task.id); }
-        log.task.warn('user-status: a chunk could not take the task store\'s lock in time, the pass\'s rows left to the next pass', { rows: left.length, error: errText(err) });
-        break;
-      }
-      // Rolled back whole (a statement, the store): its rows written one at a time, as before chunks,
-      // so a row that cannot be written loses only its own status.
-      let failed = 0;
-      for (const { task, next } of chunk) {
-        const result = await writeOne(task, next);
-        if (result === 'written') { changed += 1; followUp(task, task.user_status, next); } else if (result === 'failed') failed += 1;
-      }
-      log.task.warn('user-status: a chunk write failed, its rows written one at a time', { rows: chunk.length, failed, error: errText(err) });
-      continue;
-    }
-    for (const [at, { task }] of chunk.entries()) {
-      const outcome = outcomes[at]!;
-      if (outcome.changed) { changed += 1; if (!outcome.followedUp) followUpsLeft += 1; }
-      else if (outcome.error !== undefined) skipped(task.id, outcome.error);
-      leftIfClaimed(task.id);
-    }
-  }
+  await writeWaiting();
   if (followUpsLeft) log.task.debug('user-status: follow-ups left to a newer write of the row', { count: followUpsLeft });
   // After the pass, never inside it: a close is a phase write that marks the task again.
   if (toClose.length) {

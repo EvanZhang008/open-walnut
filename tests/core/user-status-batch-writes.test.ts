@@ -8,7 +8,7 @@
  * neither written nor announced; a row's events go out before any other writer can commit, and a
  * row's follow-ups run only while the row still holds what was written; one row that cannot be
  * written, or derived, loses only its own status; with leader_status_follows_workers on, a leader
- * reads only the status its worker was given, so that experiment keeps writing one row at a time;
+ * reads only the status its worker was given, so its workers' rows are written before it is derived;
  * and each row is written and announced exactly as updateTaskRaw writes and announces it
  * (tests/core/task-raw-writes.test.ts).
  */
@@ -495,7 +495,7 @@ describe('the tasks a written status makes read it again (same-ask followers)', 
   })
 })
 
-describe('with leader_status_follows_workers on, a pass writes one row at a time, as before', () => {
+describe('with leader_status_follows_workers on, a leader is derived only once its workers\' statuses are written', () => {
   async function team() {
     const p = (await addTask({ title: 'Leader' })).task
     const m = (await addTask({ title: 'Nested leader', parent_task_id: p.id })).task
@@ -509,7 +509,133 @@ describe('with leader_status_follows_workers on, a pass writes one row at a time
     return { p, m, w }
   }
 
-  it('each written status is its own write, and the leaders above read it in the same pass', async () => {
+  /** `leaders` tasks with `workers` running workers each, none with a status yet. */
+  async function teams(leaders: number, workers: number) {
+    const out: { leader: Task; workers: Task[] }[] = []
+    for (let l = 0; l < leaders; l++) {
+      const leader = (await addTask({ title: `Leader ${l}` })).task
+      const own: Task[] = []
+      for (let i = 0; i < workers; i++) own.push((await addTask({ title: `Worker ${l}.${i}`, parent_task_id: leader.id })).task)
+      out.push({ leader, workers: own })
+    }
+    for (const { leader, workers: own } of out) {
+      for (const t of [leader, ...own]) {
+        const sid = `session-${t.id}`
+        await createSessionRecord(sid, t.id)
+        await updateTaskRaw(t.id, { phase: 'IN_PROGRESS', session_id: sid }, { emitEvent: false, push: false })
+        await updateSessionRecord(sid, { process_status: t.id === leader.id ? 'idle' : 'running' })
+      }
+    }
+    await updateConfig({ experimental: { leader_status_follows_workers: true } })
+    return out
+  }
+
+  it('the workers of a leader are written in chunks, and the leader reads them in the same pass', async () => {
+    const [{ leader, workers }] = await teams(1, 12)
+    const emit = vi.spyOn(bus, 'emit')
+    expect(await countedPass()).toBe(13)
+    // 10 workers, the other 2, then the leader: never one write a task.
+    expect(probe.locks).toBe(3)
+    expect(probe.transactions).toBe(3)
+    expect(statusAnnouncements(emit)).toEqual([...workers.map((t) => t.id), leader.id])
+    expect((await getTask(leader.id)).user_status?.state).toBe('working')
+  })
+
+  it('several teams share their writes: every worker first, then every leader', async () => {
+    const all = await teams(3, 3)
+    const emit = vi.spyOn(bus, 'emit')
+    expect(await countedPass()).toBe(12)
+    expect(probe.locks).toBe(2)
+    expect(statusAnnouncements(emit)).toEqual([...all.flatMap((t) => t.workers.map((w) => w.id)), ...all.map((t) => t.leader.id)])
+    for (const { leader } of all) expect((await getTask(leader.id)).user_status?.state).toBe('working')
+  })
+
+  it('a chunk that cannot take the lock in time ends the pass\'s writes: every row, the leader\'s too, goes to the next pass', async () => {
+    const [{ leader, workers }] = await teams(1, 12)
+    vi.spyOn(log.task, 'warn').mockImplementation(() => {})
+    const marked = new Set<string>()
+    probe.lockTimeouts = 1
+    probe.counting = true
+    expect(await syncUserStatuses(null, Date.now(), (id) => marked.add(id))).toBe(0)
+    probe.counting = false
+    // One wait for the lock, never one a chunk, and nothing written from what the leader read meanwhile.
+    expect(probe.locks).toBe(1)
+    for (const t of [leader, ...workers]) expect((await getTask(t.id)).user_status).toBeUndefined()
+    for (const t of workers) expect(marked).toContain(t.id)
+    expect(await countedPass()).toBe(13)
+    expect((await getTask(leader.id)).user_status?.state).toBe('working')
+  })
+
+  /** Two teammates and the question each may ask: `holder` is the older, so it shows a question both ask. */
+  async function teammates() {
+    const [{ workers: [holder, mate] }] = await teams(1, 2) as [{ workers: [Task, Task] }]
+    for (const t of [holder, mate]) {
+      await updateSessionRecord(`session-${t.id}`, { process_status: 'idle' })
+      await updateTaskRaw(t.id, { phase: 'NEED_ACTION' }, { emitEvent: false, push: false })
+    }
+    await syncUserStatuses(null)
+    const asks = async (t: Task) => updateTaskRaw(t.id, { status_report: {
+      state: 'needs', ask: 'Should the orchard fence be two metres tall or three?', ask_own: { kind: 'user_own', why: 'They decide the fence' }, at: new Date().toISOString(), rule: 2,
+    } } as never, { emitEvent: false, push: false })
+    const works = async (t: Task) => {
+      await updateTaskRaw(t.id, { phase: 'IN_PROGRESS', status_report: null } as never, { emitEvent: false, push: false })
+      await updateSessionRecord(`session-${t.id}`, { process_status: 'running' })
+    }
+    const status = async (t: Task) => (await getTask(t.id)).user_status
+    return { holder, mate, asks, works, status }
+  }
+
+  it('a question a teammate just stopped asking hides nobody\'s: the one that asks it now needs the user in the same pass', async () => {
+    const { holder, mate, asks, works, status } = await teammates()
+    await asks(holder)
+    await syncUserStatuses(null)
+    expect((await status(holder))?.state).toBe('needs')
+    await works(holder)
+    await asks(mate)
+    await syncUserStatuses(null)
+    expect((await status(holder))?.state).toBe('working')
+    expect(await status(mate)).toMatchObject({ state: 'needs' })
+    expect((await status(mate))?.sameAsk).toBeUndefined()
+  })
+
+  it('a chunk written again row by row: the leader reads the rows that were stored', async () => {
+    const [{ leader, workers: [one, bad] }] = await teams(1, 2) as [{ leader: Task; workers: [Task, Task] }]
+    await updateTasksBulk([leader, one, bad].map((t) => ({ id: t.id, patch: { user_status: STALE } })))
+    vi.spyOn(log.task, 'warn').mockImplementation(() => {})
+    const db = getDb()!
+    db.exec(`CREATE TEMP TRIGGER fail_one BEFORE UPDATE ON main.tasks WHEN NEW.id = '${bad.id}' BEGIN SELECT RAISE(ABORT, 'injected failure'); END`)
+    try {
+      expect(await syncUserStatuses(null)).toBe(2)
+    } finally {
+      db.exec('DROP TRIGGER IF EXISTS temp.fail_one')
+    }
+    expect((await getTask(bad.id)).user_status).toEqual(STALE)
+    for (const t of [one, leader]) expect((await getTask(t.id)).user_status?.state).toBe('working')
+  })
+
+  it('a worker written again by another writer before its follow-up: the leader still reads what the pass stored', async () => {
+    const [{ leader, workers: [first, worker] }] = await teams(1, 2) as [{ leader: Task; workers: [Task, Task] }]
+    // Only the second worker works, so the leader works through it alone.
+    await updateSessionRecord(`session-${first.id}`, { process_status: 'idle' })
+    await updateTasksBulk([leader, first, worker].map((t) => ({ id: t.id, patch: { user_status: STALE } })))
+    probe.quickLock = true
+    const debug = vi.spyOn(log.task, 'debug')
+    let reacted: Promise<unknown> | null = null
+    bus.subscribe('batch-writes-rewriter', (e) => {
+      if (reacted || e.name !== EventNames.TASK_UPDATED || e.source !== 'user-status') return
+      reacted = updateTaskRaw(worker.id, { user_status: { state: 'working', text: 'newer' } } as never, { emitEvent: false, push: false })
+    }, { global: true })
+    try {
+      await syncUserStatuses(null)
+      await reacted
+    } finally {
+      bus.unsubscribe('batch-writes-rewriter')
+    }
+    expect(debug.mock.calls.filter((c) => c[0] === 'user-status: follow-ups left to a newer write of the row')).toHaveLength(1)
+    expect((await getTask(leader.id)).user_status?.state).toBe('working')
+  })
+
+  it('each level of a chain is its own write, and the leaders above read it in the same pass', async () => {
     const { p, m, w } = await team()
     await updateConfig({ experimental: { leader_status_follows_workers: true } })
     const changed = await countedPass()
