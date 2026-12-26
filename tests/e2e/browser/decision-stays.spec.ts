@@ -110,6 +110,8 @@ for (const w of WIDTHS) {
     await expect.poll(() => says(request, w, 'pick'), { timeout: 30_000 }).not.toBe('decide')
     await expect(pressable(c)).toHaveCount(0)
     await shot('5-picked')
+    // His pick answered: over one with no answer yet the same question goes on no other card, and the next test asks it on three.
+    await agentWrites(request, w, 'pick', { state: 'answered', reply: 'The bulbs go in on the day you picked.' })
   })
 
   test(`${w}: the agent ends one by saying it is void and why, or by another question in its place`, async ({ page, request }) => {
