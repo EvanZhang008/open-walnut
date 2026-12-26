@@ -6,16 +6,16 @@
  * update's box named the time it drew, and the server refused it three times as changed (409), so none
  * of his presses counted and nothing told him why.
  *
- *   1. his press on the box of the older description is taken (200): what he saw is gone, so nothing
- *      is read, and the newer description stays unread, its own box; his question's box is untouched;
- *      the card stays open, in To review;
+ *   1. his press on the box of the older description is taken (200): the words he saw stand as a reply
+ *      of their own since the rewrite, so they are read, and the newer description stays unread, its
+ *      own box; his question's box is untouched; the card stays open, in To review;
  *   2. the same for the box of an answer filed anew since he saw it: taken, the new answer unread;
  *   3. the whole card's "Acknowledge all" (several entries named) whose every entry changed is still
  *      refused as changed (409): the guard holds where it protects him, a press that would read
  *      words he never saw;
  *   4. a card with ONE box (its answers read, only the node's update unread), the update rewritten
- *      since: his box press is taken, reads nothing, writes nothing (no `updatedAt`), and the answer
- *      names it in `skipped`; the card stays answered, the newer update its own unread box
+ *      since: his box press reads the words he saw and nothing else; the card stays answered, the newer
+ *      update its own unread box. The same press once more reads nothing and writes nothing
  *      (2026-12-08 review R1: the page greyed the whole card and then put it back with no word);
  *   5. only his own box press from a page that reads `skipped` is taken so (`ack_skip_stale`): the
  *      same press without it (an installed older phone app), with the older `ack_answer` field, or
@@ -62,6 +62,8 @@ async function switches(on: boolean): Promise<void> {
 
 const read = async (id: string): Promise<OrgThread> => ((await (await fetch(`${base}/api/v1/tasks/${leadId}/threads/${id}`)).json()) as { thread: OrgThread }).thread
 const entries = (t: OrgThread) => (cardView(t, new Set(), { reply: true }).entries ?? []).map((e) => `${e.ackId ?? e.kind}@${e.at}`)
+/** What the thread's replies say of these words: read by him, or not yet. */
+const readIs = (t: OrgThread, words: string) => t.messages.flatMap((m) => m.replies ?? []).filter((r) => r.text === words).map((r) => !!r.acted)
 const press = (id: string, body: object) => fetch(`${base}/api/v1/tasks/${leadId}/threads/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
 beforeAll(async () => {
@@ -79,7 +81,7 @@ beforeAll(async () => {
 afterAll(async () => { await switches(false).catch(() => {}); await stopServer() })
 
 describe('a box\'s Acknowledge is about that box only', () => {
-  it('his press on the box of a description the node rewrote since is taken: nothing read, the newer one stays unread as its own box', async () => {
+  it('his press on the box of a description the node rewrote since is taken: what he saw is read, the newer one stays unread as its own box', async () => {
     const before = await read(BEDS)
     const drawn = before.replyAt!
     expect(entries(before)).toEqual([`${ASK}@${at(6)}`, `description@${drawn}`])
@@ -90,13 +92,15 @@ describe('a box\'s Acknowledge is about that box only', () => {
     // What his page sends for that box: its own press, from a page that reads what was skipped.
     const res = await press(BEDS, { ack_answers: [{ id: 'description', at: drawn }], ack_skip_stale: true })
     expect(res.status).toBe(200)
-    expect(((await res.json()) as { skipped?: unknown }).skipped).toEqual([{ id: 'description', code: 'thread_changed' }])
+    expect(((await res.json()) as { skipped?: unknown }).skipped).toBeUndefined()
     const after = await read(BEDS)
     expect(after.closed).toBeUndefined()
     expect(after.state).toBe('answered')
     // The newer description is unread, its own box; his question's box untouched.
     expect(entries(after)).toEqual([`${ASK}@${at(6)}`, `description@${rewritten.replyAt}`])
     expect(after.messages[0]!.readAt).toBeUndefined()
+    expect(readIs(after, before.reply!)).toEqual([true])
+    expect(readIs(after, rewritten.reply!)).toEqual([false])
   })
 
   it('his press on the box of an answer filed anew since he saw it is taken: the new answer stays unread', async () => {
@@ -121,24 +125,24 @@ describe('a box\'s Acknowledge is about that box only', () => {
     expect(entries(after)).toEqual(entries(now))
   })
 
-  it('a card with one box, its update rewritten since: taken, nothing read, nothing written, the skipped entry named', async () => {
+  it('a card with one box, its update rewritten since: what he saw is read, the newer update stays his to read; pressed again it reads and writes nothing', async () => {
     const before = await read(ONE)
     const drawn = before.replyAt!
     expect(entries(before)).toEqual([`description@${drawn}`])
     await store.patchThread(leadId, ONE, { reply: 'The compost bins are turned; the left one also needs a lid.' }, `task:${leadId}`)
     const rewritten = await read(ONE)
-    const file = await fs.readFile(path.join(WALNUT_HOME, 'org', 'threads', `${leadId}.json`), 'utf8')
     const res = await press(ONE, { ack_answers: [{ id: 'description', at: drawn }], ack_skip_stale: true })
     expect(res.status).toBe(200)
-    const body = (await res.json()) as { thread: OrgThread; skipped?: unknown }
-    expect(body.skipped).toEqual([{ id: 'description', code: 'thread_changed' }])
-    expect(body.thread.state).toBe('answered')
-    // A press that read nothing writes nothing: the same file, the same updatedAt.
-    expect(await fs.readFile(path.join(WALNUT_HOME, 'org', 'threads', `${leadId}.json`), 'utf8')).toBe(file)
+    expect(((await res.json()) as { thread: OrgThread }).thread.state).toBe('answered')
     const after = await read(ONE)
-    expect(after.updatedAt).toBe(rewritten.updatedAt)
     expect(after.closed).toBeUndefined()
     expect(entries(after)).toEqual([`description@${rewritten.replyAt}`])
+    expect([readIs(after, before.reply!), readIs(after, rewritten.reply!)]).toEqual([[true], [false]])
+    const file = await fs.readFile(path.join(WALNUT_HOME, 'org', 'threads', `${leadId}.json`), 'utf8')
+    const again = await press(ONE, { ack_answers: [{ id: 'description', at: drawn }], ack_skip_stale: true })
+    expect(again.status).toBe(200)
+    expect(((await again.json()) as { skipped?: Array<{ id: string }> }).skipped?.map((x) => x.id)).toEqual(['description'])
+    expect(await fs.readFile(path.join(WALNUT_HOME, 'org', 'threads', `${leadId}.json`), 'utf8')).toBe(file)
   })
 
   it('the same stale press from an older phone app, with the older field, or from a node: refused as changed, as before', async () => {

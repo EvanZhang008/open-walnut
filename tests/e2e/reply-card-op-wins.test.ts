@@ -1,8 +1,9 @@
 /**
  * A card line beside a thread_update of the same turn loses neither (src/core/org/reply-card.ts cardLines,
  * opWroteThisTurn). 2026-11-30, his standing ask: the op is the node's fuller word, so its text is
- * never replaced. The reply above the line is what he read in the chat, so it is the card's newest
- * words, and the op's text stands whole under it; the next turn's line writes the card anew.
+ * never lost. The reply above the line is what he read in the chat, so it is the card's newest
+ * words, and the op's text stands whole beside it, a reply of its own (each message is its own card);
+ * the next turn's line writes the card anew.
  *
  * Nothing is called by hand but the op itself, which the session calls through the real route with
  * its own session id, as a CLI's walnut tool does: he types through the phone's send route, the CLI
@@ -32,6 +33,8 @@ beforeAll(async () => {
 afterAll(stopFlow)
 
 const fenceNow = async (id: string) => of((await readThreads(flow.taskId)).threads, id)!
+/** Every reply the thread holds, in his order: its words, and whether he still has it to read. */
+const repliesOf = (t: Awaited<ReturnType<typeof fenceNow>>) => t.messages.flatMap((m) => m.replies ?? []).map((x) => ({ text: x.text, unread: !x.acted }))
 
 describe('a card line beside the same turn\'s thread_update keeps both texts on the card', () => {
   let fence = ''
@@ -44,7 +47,7 @@ describe('a card line beside the same turn\'s thread_update keeps both texts on 
     expect(await fenceNow(fence)).toMatchObject({ state: 'answered', reply: 'Two metres.' })
   }, 40_000)
 
-  it('the session\'s thread_update in the turn, then its line: the reply stands first, the op\'s text whole under it, and the question asks nothing of it', async () => {
+  it('the session\'s thread_update in the turn, then its line: the reply is the card\'s newest words, the op\'s text whole beside it, unread, and the question asks nothing of it', async () => {
     await say('When do the posts go in?', fence)
     const rows = await cliTakes()
     // The session calls the op while its turn runs, as itself.
@@ -55,8 +58,9 @@ describe('a card line beside the same turn\'s thread_update keeps both texts on 
     const q = await questionAfter(await turnEnds(rows, `The posts go in on Monday.\n\n<walnut-card thread="${fence}" state="working"/>`))
     const now = await fenceNow(fence)
     expect(now.state).toBe('answered')
-    expect(now.reply!.startsWith('The posts go in on Monday.')).toBe(true)
-    expect(now.reply).toContain(LONG)
+    expect(now.reply).toBe('The posts go in on Monday.')
+    // A line that says the work goes on is only told, never his to read; what the op answered is.
+    expect(repliesOf(now)).toEqual(expect.arrayContaining([{ text: LONG, unread: true }, { text: 'The posts go in on Monday.', unread: false }]))
     expect(listed(q.prompt)).not.toContain('Orchard fence')
   }, 40_000)
 
@@ -68,8 +72,9 @@ describe('a card line beside the same turn\'s thread_update keeps both texts on 
     await questionAfter(await turnEnds(rows, `Gate is up, photo at /tmp/gate.png.\n\n<walnut-card thread="${fence}" state="answered"/>`))
     const now = await fenceNow(fence)
     expect(now.state).toBe('answered')
-    expect(now.reply!.startsWith('Gate is up, photo at /tmp/gate.png.')).toBe(true)
-    expect(now.reply).toContain('Started on the gate.')
+    expect(now.reply).toBe('Gate is up, photo at /tmp/gate.png.')
+    expect(repliesOf(now)).toContainEqual({ text: 'Gate is up, photo at /tmp/gate.png.', unread: true })
+    expect(repliesOf(now).map((x) => x.text)).toContain('Started on the gate.')
   }, 60_000)
 
   it('the next turn\'s line writes as before', async () => {
