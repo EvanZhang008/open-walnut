@@ -70,7 +70,7 @@ const CARRIED: Record<string, string> = {
 const CANNOT_EXPLAIN = new Set([
   // `t.reportAsk`: when a task's own decision was asked (ThreadDecisionOnly.tsx compares the times), never words; a task's own ask reaches the face through askFaceIn.
   't.reportAsk',
-  't.id', 't.closed', 't.owner', 't.watched', 't.updatedAt', 't.state', 't.status5', 't.snoozed', 't.ackedAt',
+  't.id', 't.closed', 't.owner', 't.watched', 't.updatedAt', 't.state', 't.status5', 't.snoozed', 't.ackedAt', 't.openedAgain',
   // A merged record is drawn as one quiet line, never as a card (and never read: a read needs it open).
   't.mergedInto',
   // Where a thread hangs is said by its parent line (line.title); what can be undone is a fixed label with who did it and a thread by its title.

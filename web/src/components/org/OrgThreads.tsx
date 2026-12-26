@@ -98,6 +98,8 @@ import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fo
 import { useTurnGroups } from './turn-groups';
 import type { FoldPlace } from './thread-fold-default';
 import { closedReason, type Writers } from './closed-reason';
+import type { ServedStatus5 } from './conversation-status';
+import { needsHim5 } from '../../../../src/core/org/thread-status5';
 import { ThreadOrganize } from './ThreadOrganize';
 import { ThreadOutdated } from './ThreadOutdated';
 import { MergedThreadRow } from './MergedThreadRow';
@@ -340,7 +342,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const replyAfterAck = knownHere(t) && hasUnreadReply(t, {}, now);
   const known = knownHere(t) && !replyAfterAck;
   const ackSays = !asked && !t.owner && !replyAfterAck ? ackCardLine(t) : null;
-  const back = backFromKnown(t);
+  // Why it is in his list again, until he has read what brought it: news since he acknowledged, or since it was closed (core/org/news-opens-card.ts).
+  const back = backFromKnown(t) ? { from: 'known', word: 'New since you acknowledged', why: 'You acknowledged it while its work ran; it came back with something new' }
+    : t.openedAgain && !t.closed && (needsHim5((t as ServedStatus5).status5?.thread) || t.state === 'needs' || hasUnreadReply(t, {}, now)) ? { from: 'closed', word: 'New since it was closed', why: `${closedReason({ closed: t.openedAgain.was, title: t.title }, { name, node: owner?.id, backing: backingNode(owner), tasks }).replace(/[.\s]+$/, '')}. It opened again with something new for you.` } : null;
   // Its word and dot are its group's (core/org/thread-groups.ts, thread-badge.ts); while a reply is written, the live state's (liveHeadOf).
   // With threads_conversation_status on, its word and dot are the thread's status from its conversations, its group and all it drives the list's;
   // while a reply is written the live word wins (the stored conversations say where it stood before). Off: the list's badge itself.
@@ -549,7 +553,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           </>)}
           {/* Where it came from, on every card: this task's own (his message, or its agent opened it), or a task below (thread-origin.ts). */}
           {!movedLine && <><span className="org-thread-from" data-testid="org-thread-from" data-origin={origin.from} title={origin.hover}>{origin.words}</span>{META_DOT}</>}
-          {back && <span className="org-thread-back" data-testid="org-thread-back-from-known" title="You acknowledged it while its work ran; it came back with something new">New since you acknowledged{META_DOT}</span>}
+          {back && <span className="org-thread-back" data-testid="org-thread-back" data-from={back.from} title={back.why}>{back.word}{META_DOT}</span>}
           {writer && <span className="org-thread-writer" data-testid="org-thread-writer" title={`${writer} wrote on this thread last`}><span className="org-thread-writer-lead">Updated </span>by {writer}</span>}{writer && META_DOT}
           {known && !inTimeView
             ? <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(t.ackedAt)}>You acknowledged {'\u00b7'} {timeAgo(t.ackedAt!, { now })}</span>

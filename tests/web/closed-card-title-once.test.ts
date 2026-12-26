@@ -43,6 +43,7 @@ const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { sameWords } = await import('../../web/src/components/org/thread-tldr')
 const { Bubble } = await import('../../web/src/components/org/thread-bubble')
+const { setThreadsRequests } = await import('../../src/core/org/thread-requests-switch')
 const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
 
 const NOW = Date.parse('2026-12-14T12:00:00.000Z')
@@ -144,6 +145,24 @@ describe('every closed card kind draws its title once', () => {
     expect(host.querySelectorAll('[data-testid="org-thread-bubble"]').length).toBe(1)
     expect(leaves().some((x) => x.startsWith('Closed by Walnut: Bark mulch is down.'))).toBe(true)
   })
+})
+
+// 2026-12-26: a card an agent or Walnut closed opens again on news (core/org/news-opens-card.ts), and its head says why it is back.
+it('a card news opened again says it is new since it was closed, and who closed it, until he has read it', async () => {
+  const opened = (acted: boolean) => ({
+    ...base('th-0000000000e1', { reply: 'The mulch settled; one more bag is needed.', replyAt: at(1), updatedAt: at(1), openedAgain: { at: at(1), was: { how: 'acked', at: at(20), by: 'task:task-garden-lead', why: 'Bark mulch is down.' } } }),
+    messages: [{ id: 'tm-00000000e001', at: at(30), text: 'Mulch the rose beds?', via: 'chat', req: 1, round: 'A',
+      replies: [{ name: 'A1', id: 'rp-00000000e001', at: at(1), filedAt: at(1), kind: 'answer', text: 'The mulch settled; one more bag is needed.', from: 'summary', placed: true, ...(acted ? { acted: { at: at(0.5), how: 'ack', by: 'human' } } : {}) }] }],
+  })
+  setThreadsRequests(true)
+  try {
+    await draw(opened(false) as never, ON as never, false)
+    const back = host.querySelector('[data-testid="org-thread-back"]')
+    expect(words(back)).toContain('New since it was closed')
+    expect(back!.getAttribute('title')).toBe('Closed by Garden lead: Bark mulch is down. It opened again with something new for you.')
+    await draw(opened(true) as never, ON as never, false)
+    expect(host.querySelector('[data-testid="org-thread-back"]')).toBeNull()
+  } finally { setThreadsRequests(false) }
 })
 
 describe('a title-once rule never hides words that are more than the title (review r1 of 2026-12-19)', () => {

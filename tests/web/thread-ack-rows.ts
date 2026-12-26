@@ -61,7 +61,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-close': card('the card\'s x that folds it'),
     KeepReading: card('draws nothing: it keeps the box he reads in place as another task\'s write changes what is above it (keep-reading.tsx), never by his own press'),
     FoldStayHead: card('where the x was while his x greys the card (stay-label.tsx): drawn by his x, out of the flow, never by an acknowledge'),
-    'org-thread-back-from-known': card('in the head: news since he acknowledged'),
+    'org-thread-back': card('in the head: news since he acknowledged, or since the card was closed'),
     'org-thread-time': card('in the head: when, or when he acknowledged'),
     'org-thread-writer': card('in the head: the other task that wrote last'),
     ThreadLatest: card('in the head: the latest line'),
