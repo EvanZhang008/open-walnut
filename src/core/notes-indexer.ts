@@ -56,6 +56,7 @@ import {
   stampId,
 } from './parse-frontmatter.js'
 import { computeContentHash } from '../utils/file-ops.js'
+import { trackInFlight } from '../utils/in-flight.js'
 import { bus, EventNames } from './event-bus.js'
 import { log } from '../logging/index.js'
 import { sortedByName } from '../lib/dir-order.js'
@@ -421,8 +422,7 @@ const taking = new Set<Promise<void>>()
 function takeChanged(relPath: string): Promise<string | null> {
   let rowDone = () => {}
   const row = new Promise<void>((resolve) => { rowDone = resolve })
-  taking.add(row)
-  void row.then(() => taking.delete(row))
+  trackInFlight(taking, row)
   return reconcileNoteInternal(relPath, { rowDone }).finally(rowDone)
 }
 
