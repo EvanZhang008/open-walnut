@@ -136,6 +136,16 @@ it('one he asked again in and got no answer stands on its own line, which says s
   expect(entries().map((x) => x.textContent!.replace(/\s+/g, ' '))).toEqual([expect.stringMatching(/^Request 3 Bed 3 planted.*No reply yet/)])
 })
 
+it('his "ok, thanks" after the answer to what he asked again asks nothing: the Request is in the line of the handled ones', async () => {
+  const t = row(4) as unknown as { messages: Array<Record<string, unknown>> }
+  // The answer to his second question stands under his first one; his thanks came last.
+  t.messages = t.messages.map((m, i) => ({ ...m, readAt: at(1), replies: [reply(String(i + 1), 100 - i * 5 - 1, `Bed ${i + 1} is planted.`, ACK(3)), ...(i === 2 ? [reply('9', 6, 'The neighbour waters it.', ACK(5))] : [])] }))
+  t.messages.push({ id: 'tm-0a1b2c3d4fff', at: at(8), text: 'And who waters bed 3?', asks: 'Bed 3 planted', sameAs: 'tm-0a1b2c3d4f02', req: 3, round: 'A', via: 'chat', by: 'human' })
+  t.messages.push({ id: 'tm-0a1b2c3d4ffe', at: at(4), text: 'ok, thanks', reactsTo: { req: 3 }, via: 'chat', by: 'human' })
+  await draw({ ...t, state: 'answered', status5: status5Of({ ...t, state: 'answered' } as never, NOW) })
+  expect(lines()).toEqual(['4 requestsAcknowledged'])
+})
+
 it('a message in no Request is in that line too, and drawn as the others are', async () => {
   await draw(row(4, { loose: true }))
   expect(lines()).toEqual(['Requests 1 to 3 and 1 updateAcknowledged'])

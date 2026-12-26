@@ -23,6 +23,7 @@ import { earlierHeadFor, notesIn, splitEarlier } from '../../../../src/core/org/
 import { hisOwnAct, isAnswerToHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
 import { asksNow } from './decision-ended';
+import { isWord } from './request-reactions';
 import { ownPart, storedOwn } from './request-runs';
 import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
@@ -134,7 +135,8 @@ export const moreBox = <M extends ViewMessage>(b: Pick<CardBox<M>, 'key' | 'ackI
 
 /** The last thing he asked in these boxes of one Request has no answer yet: the Request says "No reply yet" (RequestCard.tsx), so it is none he is through with. Pure. */
 export function owedIn(run: readonly Box[]): boolean {
-  const asked = run.flatMap((b) => b.messages.map((m) => m.at)).sort().pop() ?? '';
+  // His short word on an answer asks nothing (RequestCard.tsx inTime reads the same).
+  const asked = run.flatMap((b) => b.messages.filter((m) => !isWord(m)).map((m) => m.at)).sort().pop() ?? '';
   const answered = run.some((b) => { const { before, after } = besideOwn(b); return [...before, ownWords(b), ...after].some((x) => !!x.live || (!!x.text?.trim() && x.at > asked)); });
   return !answered && run.some((b) => !b.text && !b.live && !b.handedTo && b.waits !== false);
 }
