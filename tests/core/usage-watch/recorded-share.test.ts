@@ -130,13 +130,15 @@ describe('a watch reads Unknown only for time the server was awake and not recor
     expect(rejudgeEnded({ ...watch(), state: 'unknown', checkedAt: END + MIN })).toBeNull()
   })
 
-  it('the server judges them again once a start, the last week only, on a row of their own, and a lead told the Unknown hears it', async () => {
+  it.each([
+    ['a lead told the Unknown hears it', false], ['a lead that completed since is not woken', true],
+  ])('the server judges them again once a start, the last week only, on a row of their own, and %s', async (_who, leadDone) => {
     liveTheDay()
     const told: Array<{ to: string; text: string; rowId: string }> = []
     const saved = { ...routeDeps }
     Object.assign(routeDeps, {
       enabled: async () => true,
-      taskInfo: async (id: string) => ({ id, title: 'shipped it', complete: true }),
+      taskInfo: async (id: string) => ({ id, title: 'shipped it', complete: id !== 'lead-1' || leadDone }),
       leadOf: async () => ({ id: 'lead-1', title: 'Walnut VP' }),
       deliver: async (to: string, text: string, rowId: string) => { told.push({ to, text, rowId }); return { ok: true } },
     })
@@ -146,9 +148,9 @@ describe('a watch reads Unknown only for time the server was awake and not recor
       const old = { ...watch(), state: 'unknown' as const, checkedAt: END - 8 * 24 * 60 * MIN }
       putWatch(old)
       await rejudgeEndedWatches(END + 2 * MIN)
-      expect(getWatch(recent.id)).toMatchObject({ state: 'passed', checkedAt: END + MIN, told: 'lead-1' })
+      expect(getWatch(recent.id)).toMatchObject({ state: 'passed', checkedAt: END + MIN, ...(leadDone ? {} : { told: 'lead-1' }) })
       expect(getWatch(old.id)?.state).toBe('unknown')
-      expect(told).toEqual([{ to: 'lead-1', rowId: `${recent.id}-rejudged`, text: expect.stringContaining('Judged again (it had read Unknown') }])
+      expect(told).toEqual(leadDone ? [] : [{ to: 'lead-1', rowId: `${recent.id}-rejudged`, text: expect.stringContaining('Judged again (it had read Unknown') }])
       // Once a start: a second pass judges nothing.
       putWatch({ ...recent, state: 'unknown' })
       await rejudgeEndedWatches(END + 3 * MIN)

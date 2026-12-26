@@ -7,7 +7,7 @@ import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import { log } from '../../logging/index.js'
 import { OWN_FAULT_CLASSES, type UsageKind } from './agg.js'
 import { flushEvents, flushUsage, setWatchedOps, startUsageRecorder, stopUsageRecorder } from './record.js'
-import { eventsLine, routeUsageAlarm, sendDueNotes, type RouteDeps } from './route.js'
+import { eventsLine, leadFor, routeUsageAlarm, sendDueNotes, type RouteDeps } from './route.js'
 import { usageTargetOf } from '../health-monitor/usage-alarms.js'
 import type { RouteAlarmInput, RouteAlarmResult } from '../health-monitor/types.js'
 import { REJUDGE_UNKNOWN_MS, judgeWatch, listWatches, passedOnNoUse, putWatch, rejudgeEnded, type JudgeInputs, type Watch } from './watches.js'
@@ -41,7 +41,7 @@ export const routeDeps: RouteDeps = {
   deliver: async (taskId, text, rowId) => {
     const { listTasksByIds } = await import('../task-manager.js')
     const [task] = await listTasksByIds([taskId])
-    if (!task) return { ok: false, detail: 'the task is gone' }
+    if (!task) return { ok: false, detail: 'the task is gone', gone: true }
     const { getSessionsForTask } = await import('../session-tracker.js')
     const { pickDeliverySession } = await import('../routines/session-target.js')
     const target = pickDeliverySession(await getSessionsForTask(task.id).catch(() => []))
@@ -56,6 +56,7 @@ export const routeDeps: RouteDeps = {
     }), { source: FIX_SEND_SOURCE, taskId: task.id, messageId: `qm-usage-${rowId}` })
     return { ok: true, detail: `told "${task.title}"` }
   },
+  fileTask: async (t) => (await (await import('../health-monitor/fix-task.js')).openFixTask({ mode: 'record', ...t })).taskId,
 }
 
 /**
@@ -214,12 +215,12 @@ async function tellVerdict(w: Watch, summary: string, again: { rowId: string; to
     return r.ok ? task.id : `not told: ${r.detail}`
   }
   const earlier = again?.toldBefore
-  if (w.state === 'passed' && earlier && earlier !== w.taskId && !/\s/.test(earlier)) {
+  if (w.state === 'passed' && earlier && earlier !== w.taskId && !/\s/.test(earlier) && !(await routeDeps.taskInfo(earlier))?.complete) {
     const r = await routeDeps.deliver(earlier, `${text}\n"${task?.title ?? w.taskId}" (${w.taskId}) set it and is complete: its earlier Unknown needs nothing.`, rowId)
     return r.ok ? earlier : `not told: ${r.detail}`
   }
   if (w.state === 'passed') return 'passed; its task is complete'
-  const lead = await routeDeps.leadOf(task?.project ?? 'Walnut')
+  const lead = await leadFor(task?.project, routeDeps)
   if (!lead) return 'not told: its task is complete and no lead'
   const r = await routeDeps.deliver(lead.id, `${text}\n"${task?.title ?? w.taskId}" (${w.taskId}) set it and is complete: ${w.state === 'too_little_use' ? 'reopen it (task_send force:true and a reason) only if the change still needs a verdict.' : 'reopen it with task_send force:true and a reason, or hand it on.'}`, rowId)
   return r.ok ? lead.id : `not told: ${r.detail}`

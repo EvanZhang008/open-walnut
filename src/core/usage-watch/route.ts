@@ -3,20 +3,20 @@
  *
  * Owner: the armed watch covering the alarm's target whose ship is the latest (production runs
  * the latest ship), or the open task its `who` names. A complete owner is never reopened by an
- * automated note: its project's lead hears it, named. No watch: the project's lead (Walnut's
- * own tools: the Walnut project's). No lead or the org off: Walnut Health's fix-task path.
+ * automated note: its project's lead hears it, named, or the Walnut project's when it has none. No
+ * watch: the Walnut project's lead. No lead or the org off: Walnut Health's fix-task path.
  *
  * Delivery: one note row per recipient and day sequence, written before it is sent. The first
  * of a day goes at once; later alarms that day join the next row, sent 4 hours after the one
  * before. A row is marked sent only after the session took it; a failed send is tried again
  * every 10 minutes, 6 times; rows survive a restart, and a resend uses the row's id, so a row
- * is never delivered twice. A row waits up to 4 hours, so its owner is read again as it is sent: one
- * that completed meanwhile hands its items to its project's lead (handOn).
+ * is never delivered twice. A row waits up to 4 hours, so its recipient is read again as it is sent:
+ * one that completed or was deleted meanwhile hands its items to who hears them now (handOn).
  */
 import { randomUUID } from 'node:crypto'
 import { log } from '../../logging/index.js'
 import { usageDb, readEvents } from './store.js'
-import { armedWatchesFor, type Watch } from './watches.js'
+import { armedWatchesFor, getWatch, type Watch } from './watches.js'
 import type { UsageKind } from './agg.js'
 
 const HOUR_MS = 3_600_000
@@ -48,7 +48,10 @@ export interface RouteDeps {
   enabled: () => Promise<boolean>
   taskInfo: (id: string) => Promise<{ id: string; title: string; project?: string; complete: boolean } | null>
   leadOf: (project: string) => Promise<{ id: string; title: string } | null>
-  deliver: (taskId: string, text: string, rowId: string) => Promise<{ ok: boolean; detail: string }>
+  /** `gone`: there is no such task any more (never said for a task that could not be read). */
+  deliver: (taskId: string, text: string, rowId: string) => Promise<{ ok: boolean; detail: string; gone?: boolean }>
+  /** Files a task holding a note nobody is there to hear (nothing runs); its id. */
+  fileTask: (t: { alarmId: string; title: string; brief: string }) => Promise<string>
   now?: () => number
 }
 
@@ -110,23 +113,36 @@ function enqueue(recipient: string, item: NoteItem, now: number): SendRow {
   return row
 }
 
-/** The recipient of an alarm on (kind, name), and the note item for it. */
-async function ownerOf(a: UsageAlarm, deps: RouteDeps, now: number): Promise<{ recipient: string; item: NoteItem } | null> {
-  const target = targetOf(a.kind, a.name)
-  const base: NoteItem = { key: `${a.alarmId}@${a.since}`, title: a.title, name: a.name, target, line: typeof a.line === 'string' ? a.line : a.line(), at: now }
-  const watches = armedWatchesFor(a.kind, a.name, now, a.alarmId)
-  const w: Watch | undefined = watches[0]
+/** The lead who hears what a project's finished task no longer can: the project's own, else the Walnut project's. */
+export async function leadFor(project: string | undefined, deps: Pick<RouteDeps, 'leadOf'>): Promise<{ id: string; title: string } | null> {
+  return (project ? await deps.leadOf(project) : null) ?? await deps.leadOf(TOOLS_PROJECT)
+}
+
+/**
+ * Who hears an alarm now, and its note item: the open task its watch names, else the open task that set
+ * the watch, else a lead (leadFor). Null: nobody does. Asked as it rings and again as its note is sent
+ * (handOn), so both say the same.
+ */
+async function hearerOf(w: Watch | null, base: NoteItem, deps: RouteDeps): Promise<{ recipient: string; item: NoteItem } | null> {
   if (w) {
     const named = w.who !== 'this task' ? await deps.taskInfo(w.who) : null
-    const ownerId = named && !named.complete ? named.id : w.taskId
     const owner = named && !named.complete ? named : await deps.taskInfo(w.taskId)
-    const item: NoteItem = { ...base, watch: w.id, ownerTask: ownerId, ...(owner ? { ownerTitle: owner.title, ownerComplete: owner.complete } : {}), ...(w.shipAt ? { shipped: new Date(w.shipAt).toISOString() } : {}) }
-    if (owner && !owner.complete) return { recipient: owner.id, item }
-    const lead = await deps.leadOf(owner?.project ?? TOOLS_PROJECT)
-    return lead ? { recipient: lead.id, item } : null
+    // A deleted owner is nobody's to reopen: its alarm reads as one no watch names.
+    if (owner) {
+      const item: NoteItem = { ...base, watch: w.id, ownerTask: owner.id, ownerTitle: owner.title, ownerComplete: owner.complete, ...(w.shipAt ? { shipped: new Date(w.shipAt).toISOString() } : {}) }
+      if (!owner.complete) return { recipient: owner.id, item }
+      const lead = await leadFor(owner.project, deps)
+      return lead ? { recipient: lead.id, item } : null
+    }
   }
-  const lead = await deps.leadOf(TOOLS_PROJECT)
+  const lead = await leadFor(undefined, deps)
   return lead ? { recipient: lead.id, item: base } : null
+}
+
+/** The recipient of an alarm on (kind, name), and the note item for it. */
+async function ownerOf(a: UsageAlarm, deps: RouteDeps, now: number): Promise<{ recipient: string; item: NoteItem } | null> {
+  const base: NoteItem = { key: `${a.alarmId}@${a.since}`, title: a.title, name: a.name, target: targetOf(a.kind, a.name), line: typeof a.line === 'string' ? a.line : a.line(), at: now }
+  return hearerOf(armedWatchesFor(a.kind, a.name, now, a.alarmId)[0] ?? null, base, deps)
 }
 
 /** Routes one alarm episode: delivers the day's first note at once, queues the rest. */
@@ -165,7 +181,9 @@ async function sendRow(listed: SendRow, deps: RouteDeps, now: number): Promise<b
     if (row.state !== 'pending') return row.state === 'sent'
     let r: { ok: boolean; detail: string }
     try {
-      r = await handOn(row, deps, now) ?? await deps.deliver(row.recipient, noteText(row.items), row.id)
+      const was = await deps.taskInfo(row.recipient)
+      const told = was?.complete ? null : await deps.deliver(row.recipient, noteText(row.items), row.id)
+      r = told && !told.gone ? told : await handOn(row, was, deps, now)
     } catch (err) {
       r = { ok: false, detail: err instanceof Error ? err.message : String(err) }
     }
@@ -185,16 +203,25 @@ async function sendRow(listed: SendRow, deps: RouteDeps, now: number): Promise<b
 }
 
 /**
- * A row whose recipient completed while it waited: its items join its project's lead's next note, as
- * an alarm that rings after the close does (ownerOf). Null: the recipient is open, deliver as usual.
+ * A row whose recipient completed, or was deleted, while it waited: each item joins the next note of
+ * whoever hears that alarm now (hearerOf). What nobody hears is filed as a task, since its alarm was
+ * taken when it rang and Walnut Health sends it no second time.
  */
-async function handOn(row: SendRow, deps: RouteDeps, now: number): Promise<{ ok: boolean; detail: string } | null> {
-  const owner = await deps.taskInfo(row.recipient)
-  if (!owner?.complete) return null
-  const lead = await deps.leadOf(owner.project ?? TOOLS_PROJECT)
-  if (!lead || lead.id === row.recipient) return { ok: false, detail: `"${owner.title}" is complete and has no lead to tell` }
-  for (const item of row.items) enqueue(lead.id, { ...item, ownerTask: item.ownerTask ?? owner.id, ownerTitle: item.ownerTitle ?? owner.title, ownerComplete: true }, now)
-  return { ok: true, detail: `"${owner.title}" is complete: handed to "${lead.title}"` }
+async function handOn(row: SendRow, was: { title: string } | null, deps: RouteDeps, now: number): Promise<{ ok: boolean; detail: string }> {
+  const why = was ? `"${was.title}" is complete` : 'its task is gone'
+  const to = new Set<string>()
+  const unheard: NoteItem[] = []
+  for (const old of row.items) {
+    const { watch, ownerTask: _t, ownerTitle: _n, ownerComplete: _c, shipped: _s, ...base } = old
+    const next = await hearerOf(watch ? getWatch(watch) : null, base, deps)
+    if (!next || next.recipient === row.recipient) { unheard.push(was && old.ownerTask ? { ...old, ownerComplete: true } : base); continue }
+    // Kept for certain before this row counts as sent: a store that could not write says so here, and it is tried again.
+    if (!readRow(enqueue(next.recipient, next.item, now).id)?.items.some((i) => i.key === next.item.key)) return { ok: false, detail: `${why}, and the note for ${next.recipient} could not be kept` }
+    to.add(next.recipient)
+  }
+  const [first] = unheard
+  if (first) to.add(await deps.fileTask({ alarmId: first.key.slice(0, first.key.lastIndexOf('@')), title: `Real use: ${first.title}: ${first.name}`, brief: noteText(unheard) }))
+  return { ok: true, detail: `${why}: handed to ${[...to].join(', ')}` }
 }
 
 /** Sends every row that is due (each minute). */

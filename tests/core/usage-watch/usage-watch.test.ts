@@ -14,7 +14,7 @@ import { usageReport } from '../../../src/core/usage-watch/report.js'
 import { _resetUsageRecorderForTesting, STALL_KIND, flushUsage, recordConfirmedCut, recordHttp, recordOpCall, recordPageError } from '../../../src/core/usage-watch/record.js'
 import { PAGE_REQUEST_HOWS, TemplateMatcher, agentCutChars, failureClass, pageErrorKind, pageKindIsPagesOwn, pageRequestOf, registeredTemplate, walnutOpOfToolCall, type PageRequestHow } from '../../../src/core/usage-watch/normalize.js'
 import { judgeWatch, newWatch, putWatch, listWatches, armedWatchesFor, targetCovers } from '../../../src/core/usage-watch/watches.js'
-import { BATCH_GAP_MS, _sendsForTesting, noteText, recentNotes, routeUsageAlarm, sendDueNotes, type RouteDeps } from '../../../src/core/usage-watch/route.js'
+import { BATCH_GAP_MS, _sendsForTesting, noteText, routeUsageAlarm, sendDueNotes, type RouteDeps } from '../../../src/core/usage-watch/route.js'
 import { recordShip, shipFailed, shipOfCommand } from '../../../src/core/usage-watch/ships.js'
 import { noteClosedUnwatched } from '../../../src/core/usage-watch/closed-unwatched.js'
 import { runUsageWatchAction, probeFiller } from '../../../src/core/usage-watch/actions.js'
@@ -455,6 +455,7 @@ describe('a watch', () => {
 
 function fakeDeps(over: Partial<RouteDeps> & { tasks?: Record<string, { title: string; project?: string; complete?: boolean }>; lead?: string | null; fail?: { n: number } } = {}) {
   const sent: Array<{ taskId: string; text: string; rowId: string }> = []
+  const filed: Array<{ alarmId: string; title: string; brief: string }> = []
   const clock = { now: T0 }
   const tasks = over.tasks ?? {}
   const deps: RouteDeps = {
@@ -463,12 +464,14 @@ function fakeDeps(over: Partial<RouteDeps> & { tasks?: Record<string, { title: s
     leadOf: async () => (over.lead === null ? null : { id: over.lead ?? 'vp', title: 'Walnut VP' }),
     deliver: async (taskId, text, rowId) => {
       if (over.fail && over.fail.n > 0) { over.fail.n--; return { ok: false, detail: 'no session' } }
+      if (taskId === 'own' && over.tasks && !tasks.own) return { ok: false, detail: 'the task is gone', gone: true }
       sent.push({ taskId, text, rowId }); return { ok: true, detail: 'told' }
     },
+    fileTask: async (t) => { filed.push(t); return `filed-${filed.length}` },
     now: () => clock.now,
     ...over,
   }
-  return { deps, sent, clock }
+  return { deps, sent, clock, filed }
 }
 
 const cutAlarm = (since = T0) => ({ alarmId: 'usage.cut{op=thread_update}', since, title: 'A tool\'s answers get cut', kind: 'op' as const, name: 'thread_update', line: '1 confirmed cuts in the last 1 h.' })
@@ -494,39 +497,94 @@ describe('where an alarm goes', () => {
     expect(sent[0]!.text).toContain('task_send force:true')
   })
 
-  it('an owner that completes while its note waits: the lead hears it, and the finished task is not woken', async () => {
-    putWatch(newWatch({ taskId: 'own', targets: ['op:thread_update', 'op:y'], checks: {}, who: 'this task', shipAt: T0 - H, checkAt: T0 + 20 * H, createdAt: T0 - H }))
-    const tasks: Record<string, { title: string; complete?: boolean }> = { own: { title: 'Threads: card summary' }, vp: { title: 'Walnut VP' } }
-    const { deps, sent, clock } = fakeDeps({ tasks })
-    await routeUsageAlarm(cutAlarm(), deps)
-    clock.now = T0 + 10 * 60_000
-    const queued = await routeUsageAlarm({ ...cutAlarm(clock.now), alarmId: 'usage.errors{op=y}', name: 'y', title: 'A tool keeps failing' }, deps)
-    expect(queued).toMatchObject({ handled: true, delivered: false, taskId: 'own' })
-    tasks.own!.complete = true
-    clock.now = T0 + 4 * H + 60_000
-    await sendDueNotes(deps)
-    await sendDueNotes(deps)
-    expect(sent.map((s) => s.taskId)).toEqual(['own', 'vp'])
-    expect(sent[1]!.text).toContain('A tool keeps failing: y')
-    expect(sent[1]!.text).toContain('"Threads: card summary" (own) shipped op:y and watches it, but is complete')
-    // Once: neither row is tried again.
-    clock.now += 5 * H
-    await sendDueNotes(deps)
-    expect(sent).toHaveLength(2)
+  describe('whose task ends while its note waits', () => {
+    type Tasks = Record<string, { title: string; project?: string; complete?: boolean }>
+    /** Rings a first alarm (told at once), then one on op:y that waits 4 hours; `end` runs in between, and both rows are sent. */
+    async function waits(tasks: Tasks, end: (tasks: Tasks) => void, over: Partial<RouteDeps> = {}, watch: { taskId: string; who?: string } | null = { taskId: 'own' }) {
+      if (watch) putWatch(newWatch({ taskId: watch.taskId, targets: ['op:thread_update', 'op:y'], checks: {}, who: watch.who ?? 'this task', shipAt: T0 - H, checkAt: T0 + 20 * H, createdAt: T0 - H }))
+      const f = fakeDeps({ tasks, ...over })
+      await routeUsageAlarm(cutAlarm(), f.deps)
+      f.clock.now = T0 + 10 * 60_000
+      expect(await routeUsageAlarm({ ...cutAlarm(f.clock.now), alarmId: 'usage.errors{op=y}', name: 'y', title: 'A tool keeps failing' }, f.deps)).toMatchObject({ handled: true, delivered: false })
+      expect(f.sent).toHaveLength(1)
+      end(tasks)
+      f.clock.now = T0 + 4 * H + 60_000
+      await sendDueNotes(f.deps)
+      await sendDueNotes(f.deps)
+      const after = f.sent.slice(1)
+      // Once: nothing is tried again.
+      f.clock.now += 5 * H
+      await sendDueNotes(f.deps)
+      expect(f.sent).toHaveLength(1 + after.length)
+      return { after, filed: f.filed }
+    }
+    const leads = (by: Record<string, string>) => async (project: string) => (by[project] ? { id: by[project]!, title: by[project]! } : null)
+    const OWN = (): Tasks => ({ own: { title: 'Threads: card summary', project: 'Garden' } })
+
+    it('completed: its project\'s lead hears it, named, and the finished task is not woken', async () => {
+      const { after, filed } = await waits(OWN(), (t) => { t.own!.complete = true }, { leadOf: leads({ Garden: 'garden-vp', Walnut: 'vp' }) })
+      expect(after.map((s) => s.taskId)).toEqual(['garden-vp'])
+      expect(after[0]!.text).toContain('A tool keeps failing: y')
+      expect(after[0]!.text).toContain('"Threads: card summary" (own) shipped op:y and watches it, but is complete')
+      expect(filed).toEqual([])
+    })
+
+    it('completed, its project with no lead: the Walnut project\'s lead', async () => {
+      const { after } = await waits(OWN(), (t) => { t.own!.complete = true }, { leadOf: leads({ Walnut: 'vp' }) })
+      expect(after.map((s) => s.taskId)).toEqual(['vp'])
+    })
+
+    it('deleted: the Walnut project\'s lead, as an alarm no watch names', async () => {
+      const { after } = await waits(OWN(), (t) => { delete t.own }, { leadOf: leads({ Garden: 'garden-vp', Walnut: 'vp' }) })
+      expect(after.map((s) => s.taskId)).toEqual(['vp'])
+      expect(after[0]!.text).toContain('No armed watch names op:y')
+      expect(after[0]!.text).not.toContain('your watch names')
+    })
+
+    it.each([['completed', (t: Tasks) => { t.own!.complete = true }], ['deleted', (t: Tasks) => { delete t.own }]] as const)('%s with no lead anywhere: it is filed as a task, never lost', async (_how, end) => {
+      const { after, filed } = await waits(OWN(), end, { leadOf: async () => null })
+      expect(after).toEqual([])
+      expect(filed).toHaveLength(1)
+      expect(filed[0]).toMatchObject({ alarmId: 'usage.errors{op=y}', title: 'Real use: A tool keeps failing: y', brief: expect.stringContaining('A tool keeps failing: y') })
+    })
+
+    it('the task a watch names completed, the one that shipped still open: that one hears it', async () => {
+      const tasks: Tasks = { ship: { title: 'Ship' }, keeper: { title: 'Keeper' } }
+      const { after } = await waits(tasks, (t) => { t.keeper!.complete = true }, {}, { taskId: 'ship', who: 'keeper' })
+      expect(after.map((s) => s.taskId)).toEqual(['ship'])
+    })
+
+    it('a lead that handed over, no watch: the next lead, told of no watch', async () => {
+      let lead = 'lead-1'
+      const tasks: Tasks = { 'lead-1': { title: 'Lead one' }, 'lead-2': { title: 'Lead two' } }
+      const { after } = await waits(tasks, (t) => { t['lead-1']!.complete = true; lead = 'lead-2' }, { leadOf: async () => ({ id: lead, title: lead }) }, null)
+      expect(after.map((s) => s.taskId)).toEqual(['lead-2'])
+      expect(after[0]!.text).toContain('No armed watch names op:y')
+      expect(after[0]!.text).not.toContain('is complete')
+    })
   })
 
-  it('an owner that completed with no lead to hear it is not woken either', async () => {
-    putWatch(newWatch({ taskId: 'own', targets: ['op:thread_update', 'op:y'], checks: {}, who: 'this task', shipAt: T0 - H, checkAt: T0 + 20 * H, createdAt: T0 - H }))
-    const tasks: Record<string, { title: string; complete?: boolean }> = { own: { title: 'Threads: card summary' } }
-    const { deps, sent, clock } = fakeDeps({ tasks, lead: null })
+  it('the task that keeps an unheard note is a plain one in the Walnut project: nothing runs', async () => {
+    const { routeDeps } = await import('../../../src/core/usage-watch/runtime.js')
+    const { listTasksByIds } = await import('../../../src/core/task-manager.js')
+    const id = await routeDeps.fileTask({ alarmId: 'usage.errors{op=y}', title: 'Real use: A tool keeps failing: y', brief: 'Real use: an alarm rang.' })
+    const [task] = await listTasksByIds([id])
+    expect(task).toMatchObject({ title: 'Real use: A tool keeps failing: y', project: 'Walnut', phase: 'TODO', description: 'Real use: an alarm rang.' })
+  })
+
+  it('a task that cannot be read is not taken for a deleted one: its note is tried again', async () => {
+    putWatch(newWatch({ taskId: 'own', targets: ['op:thread_update'], checks: {}, who: 'this task', shipAt: T0 - H, checkAt: T0 + 20 * H, createdAt: T0 - H }))
+    const tasks: Record<string, { title: string }> = { own: { title: 'Threads: card summary' } }
+    const { deps, sent, clock } = fakeDeps({ tasks, fail: { n: 1 } })
     await routeUsageAlarm(cutAlarm(), deps)
-    clock.now = T0 + 10 * 60_000
-    await routeUsageAlarm({ ...cutAlarm(clock.now), alarmId: 'usage.errors{op=y}', name: 'y', title: 'A tool keeps failing' }, deps)
-    tasks.own!.complete = true
-    clock.now = T0 + 4 * H + 60_000
+    const own = tasks.own!
+    delete tasks.own
+    clock.now = T0 + 11 * 60_000
+    await sendDueNotes({ ...deps, deliver: async () => { throw new Error('the task store is busy') } })
+    tasks.own = own
+    clock.now = T0 + 22 * 60_000
     await sendDueNotes(deps)
-    expect(sent).toHaveLength(1)
-    expect(recentNotes().find((n) => n.titles.includes('A tool keeps failing: y'))!.detail).toContain('no lead to tell')
+    expect(sent.map((s) => s.taskId)).toEqual(['own'])
   })
 
   it('no watch: the Walnut project lead; no lead: the fix-task way', async () => {
