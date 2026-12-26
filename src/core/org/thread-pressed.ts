@@ -23,7 +23,7 @@ const labelsOf = (options: readonly { label: string }[]): string[] => options.ma
 export function pressedOnThread(t: OrgThread, text: string, took?: ThreadMessage['took']): PressedButton | undefined {
   const frame = cardAnswerFit([t], text)?.card.words;
   const shown: PressedButton[] = [
-    { on: 'decision card', options: took?.options ?? t.options ?? [] },
+    { on: 'decision card', options: took?.options ?? t.options ?? [], ...((ask) => (ask && frame === undefined ? { ask } : {}))(took ? took.ask : t.ask) },
     { on: 'letter', options: (t.letter?.options ?? []).map((o) => ({ label: o.label, ...(o.description ? { detail: o.description } : {}) })) },
     { on: 'question', options: (t.reportAsk?.options ?? []).map((label) => ({ label })) },
   ];

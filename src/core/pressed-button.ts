@@ -33,6 +33,8 @@ export interface ButtonsSaid { picked: readonly string[]; more?: true }
 export interface PressedButton extends Partial<ButtonsSaid> {
   on: PressedOn;
   options: readonly PressedOption[];
+  /** The question that stood over them, where his message does not say it: what he read, which the card's newest words may not name. */
+  ask?: string;
   /** The button he had pressed there before: this press changes it (org/thread-repick.ts). */
   was?: string;
   /** He typed these words, and Walnut read them as the button in `picked`: no press. */
@@ -47,6 +49,8 @@ const PLACE: Record<PressedOn, string> = {
 export const PRESSED_MAX_BYTES = 700;
 const DETAIL_CUTS = [160, 110, 80, 50, 25, 0];
 const LABEL_MAX = 120;
+/** The question keeps this much of itself while the details give way, and half once the labels must too. */
+const ASK_MAX = 160, ASK_CUT = 80;
 const LABEL_CUTS = [80, 50, 30, 15];
 
 const bytes = (s: string): number => Buffer.byteLength(s, 'utf8');
@@ -108,16 +112,16 @@ export function pressedButtonLine(press: PressedButton, who = 'the user'): strin
     if (press.more) return `${Who}'s message opens with the button${s} ${names} of the ${PLACE[press.on]}; the words after ${it} are their own.`;
     return `${Who} pressed ${this_} button${s} on the ${PLACE[press.on]}; they did not type ${it}.`;
   };
-  const line = (labelMax: number, detailMax: number, shown = options.length): string => {
+  const line = (labelMax: number, detailMax: number, shown = options.length, askMax = ASK_CUT): string => {
     const buttons = options.slice(0, shown).map((o) => {
       const detail = detailMax && o.detail ? oneLine(o.detail, detailMax) : '';
       return `${quoted(o.label, labelMax)}${detail ? ` (${detail})` : ''}`;
     });
     if (shown < options.length) buttons.push(`and ${options.length - shown} more`);
-    return `${head(labelMax)} Its buttons: ${buttons.join('; ')}.`;
+    return `${head(labelMax)} Its buttons: ${buttons.join('; ')}.${press.ask?.trim() ? ` The question over them: ${quoted(press.ask, askMax)}` : ''}`;
   };
   const fits = (text: string): boolean => bytes(text) <= PRESSED_MAX_BYTES;
-  for (const max of DETAIL_CUTS) { const text = line(LABEL_MAX, max); if (fits(text)) return text; }
+  for (const max of DETAIL_CUTS) { const text = line(LABEL_MAX, max, options.length, ASK_MAX); if (fits(text)) return text; }
   for (const max of LABEL_CUTS) { const text = line(max, 0); if (fits(text)) return text; }
   // Only a Board choice can hold more buttons than that.
   for (let n = options.length - 1; n > 1; n--) { const text = line(LABEL_CUTS.at(-1)!, 0, n); if (fits(text)) return text; }

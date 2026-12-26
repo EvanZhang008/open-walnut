@@ -26,7 +26,7 @@ import { queuedLines, queuedUnread } from './reply-queued.js';
 import { asksHim } from './ask-alike.js';
 import { slotsAmong } from '../../lib/card-merge-line.js';
 import { saidLinesNow } from './reply-said.js';
-import { asksHimIn, namesNoQuestion } from '../../lib/card-question.js';
+import { asksHimIn, namesNoQuestion, withItsQuestion } from '../../lib/card-question.js';
 import { wordsThenAsk } from './thread-requests-replies.js';
 import { asksAboutDecision } from './thread-decision-words.js';
 import { validReplies, type ThreadReply } from './thread-requests.js';
@@ -191,7 +191,8 @@ export const saysTheDecision = (t: DecisionThread | undefined, line: Pick<CardTa
  * field the store's refusal of a return reads is carried here or named in
  * tests/core/org/reply-card-carries-guard.test.ts. Pure.
  */
-export function needsPatch(t: DecisionThread, c: CardTag, op?: TurnBound): ThreadPatch {
+export function needsPatch(t: DecisionThread, line: CardTag, op?: TurnBound): ThreadPatch {
+  const c = onItsThread(t, line);
   const ask = cut(c.ask ?? '', THREAD_ASK_MAX);
   // threads_reply_is_card: with no summary of its own, the reply's words above the line are the decision's description (reply-part.ts).
   const replyIsCard = replyIsCardNow();
@@ -240,6 +241,12 @@ const lineWords = (c: CardTag): string => c.summary?.trim() || replyPartText(c.p
 /** The line gave no ask= of its own: its question is one its words ask, or its latest line (lib/card-question.ts). */
 const asksNothingNew = (c: CardTag): boolean => c.decision !== 'new' && namesNoQuestion(c, lineWords(c));
 
+/** His messages on the thread, as he wrote them. */
+const hisWords = (t: DecisionThread): string[] => (t.messages ?? []).map((m) => m.text);
+
+/** The line read on its thread: a question of his that its words say again is none of its own (lib/card-question.ts). */
+const onItsThread = (t: DecisionThread, c: CardTag): CardTag => withItsQuestion(c, lineWords(c), hisWords(t));
+
 /** The line gives these choices, in any order. */
 const theseChoices = (labels: readonly string[], c: CardTag): boolean =>
   !!labels.length && JSON.stringify([...labels].sort()) === JSON.stringify([...(c.options ?? [])].sort());
@@ -252,7 +259,8 @@ const theseChoices = (labels: readonly string[], c: CardTag): boolean =>
  * stand under both. So is a line of a later turn a new asking, and one whose words name another order, review or link
  * (pointsElsewhere), or do not fit beside the ones that stand. A question a report asked keeps its own rule. Pure.
  */
-export function asksStanding(t: DecisionThread, c: CardTag, op?: TurnBound): boolean {
+export function asksStanding(t: DecisionThread, line: CardTag, op?: TurnBound): boolean {
+  const c = onItsThread(t, line);
   if (t.closed || t.state !== 'needs' || t.reportAsk || c.decision === 'new' || !theseChoices((t.options ?? []).map((o) => o.label), c)) return false;
   const said = descriptionNow(t) ?? '', words = lineWords(c);
   const same = sameAskAs(t, c) || (asksNothingNew(c) && ((!!words && standsIn(words, said))
@@ -286,7 +294,7 @@ const withDetails = (c: CardTag, stored: ReadonlyArray<{ label: string; detail?:
  * with them, and no button says it. Pure.
  */
 function askedAgainWhole(t: DecisionThread, c: CardTag): Pick<ThreadPatch, 'ask' | 'reply' | 'reply_is' | 'options'> | undefined {
-  const same = sameAskAs(t, c) || (asksNothingNew(c) && !asksHimIn(`${lineWords(c)}\n${c.latest ?? ''}`));
+  const same = sameAskAs(t, c) || (asksNothingNew(c) && !asksHimIn(`${lineWords(c)}\n${c.latest ?? ''}`, hisWords(t)));
   if (t.state === 'needs' || !(asksNothingNew(c) || same)) return undefined;
   const asked = [t.opener, ...(t.messages ?? [])].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter((r) => r.kind === 'ask').reduce<ThreadReply | undefined>((a, r) => (a && a.at > r.at ? a : r), undefined);
   // Any words of his end it there: it is not made while they ask about it (thread-decision-words.ts), and is once he pressed or said what he wants.

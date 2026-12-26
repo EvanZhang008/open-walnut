@@ -68,7 +68,7 @@ describe('the line', () => {
     ['a Board choice with thirty options', Array.from({ length: 30 }, (_, i) => ({ label: `${i}${wide(60)}` }))],
   ])('never passes the cap: %s', (_n, options) => {
     const labels = options.map((o) => o.label)
-    for (const how of [{}, { picked: [labels[0]!], more: true as const }, { picked: labels.slice(0, 5), more: true as const }, { picked: [labels[0]!], typed: labels[0]! }]) {
+    for (const how of [{}, { picked: [labels[0]!], more: true as const }, { picked: labels.slice(0, 5), more: true as const }, { picked: [labels[0]!], typed: labels[0]! }, { picked: labels.slice(0, 5), more: true as const, ask: wide(300) }]) {
       const line = pressedButtonLine({ on: 'Board choice', options, ...how })
       expect(size(line)).toBeLessThanOrEqual(PRESSED_MAX_BYTES)
       expect(line).not.toContain('\ufffd')

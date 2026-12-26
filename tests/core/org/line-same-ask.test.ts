@@ -28,6 +28,8 @@ import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+import { pressOf } from '../../../src/core/org/thread-pressed.js'
+import { pressedButtonLine } from '../../../src/core/pressed-button.js'
 import type { ThreadPatch } from '../../../src/core/org/thread-patch-types.js'
 
 let NODE = '', n = 0
@@ -161,6 +163,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     it.each([
       ['no question of its own', '', ANSWER],
       ['no question of its own, under his question said again', '', `You asked: ${HIS}\n\n${ANSWER}`],
+      ['his own question in bold, answered', '', `**${HIS}** ${ANSWER}`],
       ['the very same question', ` ask="${ASK}"`, ANSWER],
       ['the very same question in its words', '', `${ANSWER}\n\n**${ASK}**`],
       ['what its choices lead to in its words', '', `${ANSWER}\n\n${LEADS}`],
@@ -170,6 +173,18 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await ends(`${words}\n\n${line(id, more)}`, { prev: 4.5, ...turn })
       await whole(`${words}\n\n${WHOLE}`, [{ text: WHOLE, acted: 'legacy' }])
       expect((await read(id)).latest).toBe('Clay: how to break it up')
+    })
+    it.each([
+      ['', undefined], ['One evening each.', 'Two evenings.'],
+    ])('the answer raises another matter and asks nothing (its choices lead to: %s): his press says which question it stood under', async (yes, no) => {
+      const DOOR = 'Shall I paint the shed door green?'
+      await put({ ask: DOOR, reply: DOOR, options: [{ label: 'Yes', ...(yes ? { detail: yes } : {}) }, { label: 'No', ...(no ? { detail: no } : {}) }] })
+      await asksBack('Does it smell?')
+      await ends(`No smell. The shed roof leaks too: a new one costs 4,000 euros.\n\n${line(id, '', ['Yes', 'No']).replace('Clay: how to break it up', 'Order the new roof')}`, { prev: 4.5, ...turn })
+      expect((await read(id)).ask).toBe(DOOR)
+      vi.setSystemTime(NOW)
+      const { message, thread } = await store.fileThreadMessage(NODE, { text: 'Yes', via: 'follow-up', at: ago(0), threadId: id })
+      expect(pressedButtonLine(pressOf(thread, message)!)).toContain(`The question over them: "${DOOR}"`)
     })
     it.each([
       ['in bold: that is what the card asks', '**Shall I hire the digger for Friday?** It is free then.', 'Shall I hire the digger for Friday?'],
