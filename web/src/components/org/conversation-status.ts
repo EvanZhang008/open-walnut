@@ -22,7 +22,7 @@ import { withoutUnnamed } from './request-unnamed';
 import { asksInBox, endedOf, type Ended, type EndedMessages } from './decision-ended';
 import { decidesNow, DECISION_KEY, MESSAGE_STATUSES5, messageStatus, moreUrgent5, OPENER_KEY, statusItemsOf, STATUS5_WORDS, THREAD_STATUSES5, type MessageStatus5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
 import { isOpenerCopy, REPLY_ID_RE } from '../../../../src/core/org/thread-message-fields';
-import { hisOpener } from '@open-walnut/thread-view';
+import { hisOpener, switchesRead } from '@open-walnut/thread-view';
 import type { NoticeTone } from '@/components/common/NoticeCard';
 import type { OrgThread } from '@/api/org-threads';
 import { GROUP_DOT, type ThreadBadge } from './thread-badge';
@@ -85,11 +85,21 @@ export interface ThreadConversations { requests: ThreadRequestView[]; status: He
 /**
  * `t` with what each message of his says of its own answers alone: words that answer none of his are items of their own here
  * (request-unnamed.ts), and the server counts them in the box they are kept under, which is where the phone draws them. Which
- * boxes a reply stands in is the server's rule (statusItemsOf), and what it says is as served.
+ * boxes a reply stands in is the server's rule (statusItemsOf), and what it says is as served. Kept per thread: its card, its
+ * items and its count each ask, and it reads every message twice (2026-12-26: 55 ms for 150 such threads, 5 without them).
  */
-function ownWords5(t: OrgThread & { status5: Status5 }): OrgThread & { status5: Status5 } {
+function ownWords5(t: Served): Served {
   const own = withoutUnnamed(t);
   if (own === t) return t;
+  const switches = switchesRead(), was = keptWords.get(t);
+  if (was?.switches === switches) return was.out;
+  const out = ownWordsNow(t, own);
+  keptWords.set(t, { switches, out });
+  return out;
+}
+type Served = OrgThread & { status5: Status5 };
+const keptWords = new WeakMap<Served, { switches: string; out: Served }>();
+function ownWordsNow(t: Served, own: OrgThread): Served {
   const { messages, unanswered, boxes } = t.status5, kept = new Set<string>(), says = new Map<string, Set<string>>();
   for (const x of statusItemsOf(t as never)) if (x.reply?.r.noAnswer) for (const b of x.boxes ?? []) kept.add(b);
   for (const x of statusItemsOf(own as never)) {

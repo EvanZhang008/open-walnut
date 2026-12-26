@@ -17,8 +17,14 @@ type Box = CardBox<OrgThreadMessage>;
 
 const unnamedIn = (t: OrgThread): ThreadReply[] => (t.messages as readonly Msg[]).flatMap((m) => m.replies?.filter((r) => r.noAnswer) ?? []);
 
-/** `t` with only the answers its messages have; `t` itself where every reply is one. */
+/** `t` with only the answers its messages have; `t` itself where every reply is one. Made once for a thread: its card, its items and its statuses each ask. */
 export function withoutUnnamed(t: OrgThread): OrgThread {
+  let own = keptOwn.get(t);
+  if (!own) keptOwn.set(t, own = answersOnly(t));
+  return own;
+}
+const keptOwn = new WeakMap<OrgThread, OrgThread>();
+function answersOnly(t: OrgThread): OrgThread {
   if (!unnamedIn(t).length) return t;
   return { ...t, messages: (t.messages as readonly Msg[]).map((m) => (m.replies?.some((r) => r.noAnswer) ? { ...m, replies: m.replies.filter((r) => !r.noAnswer) } : m)) };
 }

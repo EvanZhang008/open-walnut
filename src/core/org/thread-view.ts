@@ -399,7 +399,8 @@ const keptExchanges = new WeakMap<object, { switches: string; out: ThreadExchang
 let exchangesWorked = 0;
 /** How many times exchangesOf worked a thread's exchanges out (the work-per-read guard). */
 export const exchangesWorkedOut = (): number => exchangesWorked;
-const switchesRead = (): string => `${switchEpoch()}|${keptSwitchesKey()}`;
+/** What every switch a reading can reach answers now: a reading kept past a call is of these. */
+export const switchesRead = (): string => `${switchEpoch()}|${keptSwitchesKey()}`;
 
 /** Group the messages by the answer that covers them, in order. Messages after the last answer wait together. */
 export function exchangesOf<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange<M>[] {

@@ -157,6 +157,15 @@ describe('words of the node that name none of his messages', () => {
 /** The same numbers every run. */
 function dice(seed: number): () => number { let s = seed; return () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648 } }
 
+it('what a thread with such words says of itself is worked out once: its card, its items and its count each ask (2026-12-26, 55 ms for 150)', () => {
+  const t = new Thread()
+  t.his('How deep is the bed?'); t.update('The lamp is on order.')
+  const page = t.page
+  expect(conversationsOf(page)!.of).not.toBe(page)
+  expect(conversationsOf(page)!.of).toBe(conversationsOf(page)!.of)
+  t.update('The lamp is here.')
+  expect(conversationsOf(t.page)!.of, 'a thread with more on it is another').not.toBe(conversationsOf(page)!.of)
+})
 it('a few hundred threads made at random: each message is drawn once in every view, a Reply in the Request it was typed in, and nothing that asks him is out of sight', () => {
   const roll = dice(26), pick = <X,>(xs: readonly X[]): X => xs[Math.floor(roll() * xs.length)]!
   const wrong = new Map<string, unknown>()
