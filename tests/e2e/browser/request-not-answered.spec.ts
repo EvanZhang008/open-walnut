@@ -2,7 +2,7 @@
  * What he asked and nobody answered says so until it is answered (2026-12-26, the user: he must never miss a sentence of his
  * that nobody answered, and an answer stands at the Request it answers). He asks one thing in each of two Requests; the
  * agent says words that name neither, answers one by its number, says that it is still at work, then asks him to decide.
- * After each step, and after the page is loaded again: the one nobody answered says "No reply yet" and never "Acknowledged";
+ * After each step, and after the page is loaded again: the sentence nobody answered says "No reply yet" beside its own time, once, and its Request never "Acknowledged";
  * the answered one shows its answer with a key of its own; the one whose decision waits says "Needs you".
  * A sentence the agent passed over and a new one in the same Request are two that wait: words that name none answer neither.
  * And in Time: a line of his in no box, then his Reply in an older Request, answered: the line waits on.
@@ -79,6 +79,12 @@ async function openPane(page: Page, s: Size, { sid }: Lead): Promise<Locator> {
 }
 interface Stored { status5: { unanswered?: string[] }; messages: Array<{ id: string; text: string; req?: number }> }
 const stored = async (request: APIRequestContext, task: string, id: string) => ((await (await request.get(`/api/v1/tasks/${task}/threads/${id}`)).json()) as { thread: Stored }).thread
+/** Each of `words`, sentences of his that wait, says so beside its own time, and nothing else in its Request does; folded to its line, the line says it once. */
+async function beside(box: Locator, words: readonly string[], when: string): Promise<void> {
+  const whole = (await box.getAttribute('data-folded')) === null
+  await expect(box.getByText('No reply yet'), when).toHaveCount(whole ? words.length : 1)
+  if (whole) for (const w of words) await expect(box.locator('.org-request-said').filter({ hasText: w }).locator('.org-request-when'), `${when}: ${w}`).toContainText('No reply yet')
+}
 /** What he typed last stands on the thread; its number there. */
 async function numberOf(request: APIRequestContext, task: string, id: string, words: string): Promise<number> {
   let no: number | undefined
@@ -101,7 +107,7 @@ for (const s of SIZES) test(`two Requests, one answered by its number: the other
     await expect(page.locator('textarea:focus')).toBeVisible()
     await page.keyboard.type(words)
     await page.keyboard.press('Enter')
-    await expect(box(n), 'at once').toContainText('No reply yet')
+    await beside(box(n), [words], 'at once')
     await numberOf(request, lead.task, id, words)
   }
   /** The page as it stands, and again once loaded anew. */
@@ -116,7 +122,7 @@ for (const s of SIZES) test(`two Requests, one answered by its number: the other
     await expect(box(n)).toBeVisible()
     // Loaded anew, one with nothing to read in it is a line that says it still waits; whole, his words stand in it.
     if ((await box(n).getAttribute('data-folded')) === null) await expect(box(n)).toContainText(words)
-    await expect(box(n).getByText('No reply yet'), `Request ${n} waits`).toHaveCount(1)
+    await beside(box(n), [words], `Request ${n} waits`)
     await expect(box(n), `Request ${n}`).not.toContainText('Acknowledged')
   }
   await look('1-asked', async () => { await waits(1, FAR); await waits(2, NEAR) })
@@ -177,7 +183,7 @@ for (const s of SIZES) test(`one passed over and a new one in its Request: words
   /** What the Request says, line by line, as he reads it. */
   const both = async (when: string) => {
     if ((await box(1).getAttribute('data-folded')) === null) for (const words of [FAR, AGAIN]) await expect(box(1), when).toContainText(words)
-    await expect(box(1).getByText('No reply yet').first(), when).toBeVisible()
+    await beside(box(1), [FAR, AGAIN], when)
     await expect(box(1), when).not.toContainText('Acknowledged')
     expect(await waiting(), when).toEqual([FAR, AGAIN])
   }
@@ -223,7 +229,7 @@ for (const s of SIZES) test(`what he sends with Reply beside messages still to r
   const whole = async (when: string) => {
     const his = box().locator('.org-thread-q').filter({ hasText: HIS })
     await expect(his, when).toBeVisible()
-    await expect(box().getByText('No reply yet'), when).toHaveCount(1)
+    await beside(box(), [HIS], when)
     expect(await his.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return el.getBoundingClientRect().height >= r.getBoundingClientRect().height && el.scrollHeight <= el.clientHeight }), `${when}: his words whole`).toBe(true)
   }
   await whole('at his press')

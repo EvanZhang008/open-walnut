@@ -2457,6 +2457,9 @@ node, By thread first; both are there so the user can feel which one works, and 
   them as an item of their own, "Update", once, in every view (`request-unnamed.ts`). `status5.boxes` counts them in the box they are
   kept under, which is where the phone draws them; the page takes them out again (`conversation-status.ts` ownWords5), so his
   sentence beside them still says "No reply yet" (`waitingAsServed`).
+- Each sentence of his that waits says "No reply yet" beside its own time, once, the same before his send is filed, after it, when other
+  words come and after a reload; a Request folded to one line says it on that line. One test decides it (`waits-on.ts` waitsOn), one
+  component draws it (`RequestCard.tsx` RequestAsked).
 - A Request's title is pinned in every view as one line, and leaves with the last line of its words
   (`pinned-line.ts`, `thread-requests.css` `--name-leaves`). A card his press holds keeps its head's height, whatever its line says then, until he comes back or his Clear all (`holdTall`); a table wider than its message fades at the edge with more past it (`table-edges.ts`).
 - A read conversation is one grey line. One he opened stays open for that visit and is a line again the

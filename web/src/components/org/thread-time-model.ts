@@ -16,7 +16,8 @@ import { cardView, changedForHimAt, snoozedNow } from '@open-walnut/thread-view'
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { questionAt } from '../../../../src/core/org/choice-reads';
 import { asksByStatus, conversationsOf } from './conversation-status';
-import { owedIn, nobodyAnswered, withMoreAnswers } from './request-more-answers';
+import { withMoreAnswers } from './request-more-answers';
+import { waitsIn } from './waits-on';
 import { withOlderWords } from './request-older-words';
 import { withAnsweredAt } from './request-answered-at';
 import { withAnswersInPlace } from './decision-answer';
@@ -112,7 +113,7 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
   // The decision's item says its own words alone: what was said on the way to it is an item of its own while he has it to read.
   const alone = <B extends CardBoxes<OrgThreadMessage>>(b: B): B => (b.decision?.more ? { ...b, decision: { ...b.decision, more: undefined } } : b);
   const boxes = facts.once ? withAnswersInPlace(withAnsweredAt(withOlderWords(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(alone(withQuestionAtHome(withDecidedQuestions(decisionApart(oneAnswerOnce(withMoreAnswers(each, kept), t)), t), t)), whole), t, conversationsOf(t))), t), t), t), heads) : each;
-  const conv = facts.status ? conversationsOf(t) : null, unanswered = nobodyAnswered(t);
+  const conv = facts.status ? conversationsOf(t) : null, unanswered = waitsIn(t);
   // A decision's item asks him, whatever stands beside it.
   const owed = (b: CardBox<OrgThreadMessage>): boolean => !!facts.once && b.kind !== 'decision' && unanswered(b);
   const of = (b: CardBox<OrgThreadMessage>, earlier: boolean): Conversation => {
@@ -121,7 +122,7 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
     const box = ack === b.ack ? b : { ...b, ack };
     const by = b.kind === 'decision' ? null : asksByStatus(conv, box);
     // A sentence of his nobody answered is never one he is done with: folded as read, it said nothing of that (2026-12-26), whatever words he read stand beside it: the list the card's own Requests ask. Nor his answer to a decision.
-    const read = by === 'asks' || owed(b) || (facts.once && !!b.inDecision && owedIn([b], t)) ? false : by === 'through' || (earlier ? !b.unread : facts.everyAck && NODE_WORDS.has(b.kind) && !ack && !b.live && !b.seen);
+    const read = by === 'asks' || owed(b) ? false : by === 'through' || (earlier ? !b.unread : facts.everyAck && NODE_WORDS.has(b.kind) && !ack && !b.live && !b.seen);
     // The answers that came after the first are its words too: a new one is as new here as one of its own.
     const news = latest(b.at, ...(b.more ?? []).map((r) => r.at));
     return {

@@ -1,0 +1,59 @@
+/**
+ * THE one test on the page of a sentence of his that waits (2026-12-26). The words "No reply yet" beside its time, the line its Request
+ * folds to and what he is through with all ask it, so they are the same before his send is filed, once it is, when other words come and
+ * after a reload. Before it, a second test read the words around the sentence: a line of the agent's that named none of his took
+ * "No reply yet" away until he loaded the page again. It waits when one of these holds:
+ *  - it is on the server's list of what nobody answered (thread-status5.ts Status5.unanswered), whatever was said after it. That list
+ *    reads replies alone, so one whose answer stands in the place answers had before replies is answered, as he sees it. A server that
+ *    serves no list: the same judge, asked here;
+ *  - he just sent it, it asks for an answer, and the server has not filed it (thread-drawn-now.ts isLocalWords);
+ *  - it is his answer to a decision, in words of his own, and nobody said anything on it yet: an act on that decision to the server,
+ *    so on no list. An option alone says nothing that waits.
+ * Pure.
+ */
+import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { choicesOf } from '../../../../src/core/org/thread-ask-choices';
+import { asksAnswer, hasOwnAnswer } from '../../../../src/core/org/thread-answer-facts';
+import { isTold, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { status5Of, type Status5Thread } from '../../../../src/core/org/thread-status5';
+import type { ServedStatus5 } from './conversation-status';
+import { answersIn } from './decision-answer';
+import { optionAndWords, pressSaid } from './option-words';
+import type { CardBox } from './thread-card-boxes-model';
+import { isLocalWords } from './thread-drawn-now';
+
+type Req = { req?: number; reqNode?: string };
+type Msg = OrgThreadMessage & Req & { replies?: ThreadReply[]; reactsTo?: Req };
+
+/** His answers to the decisions of `t` that nobody said anything on yet. */
+function answersOwed(t: OrgThread): string[] {
+  if (t.closed) return [];
+  const acts = t.messages as readonly Msg[], same = (a: Req | undefined, b: Req | undefined): boolean => a?.req !== undefined && a.req === b?.req && a.reqNode === b?.reqNode;
+  // Said on it: under it, or in the Request it is an act on, before his next act there, which has what comes then. The next question, and words that only tell how the work goes, answer nothing.
+  const met = (m: Msg): boolean => {
+    const on = m.req === undefined ? m.reactsTo : m, next = acts.filter((x) => x.at > m.at && same(x.reactsTo, on)).map((x) => x.at).sort()[0] ?? '9999';
+    return ([t.opener, ...acts] as ReadonlyArray<Msg | null | undefined>).some((h) => !!h && (h === m || same(h, on))
+      && !!h.replies?.some((r) => r.at > m.at && (h === m || r.at < next) && r.kind !== 'ask' && !r.noAnswer && !isTold(r)));
+  };
+  return [...answersIn(t)].flatMap(([r, said]) => {
+    const labels = new Set(choicesOf(r).map((c) => c.label.trim())), pickAlone = (text: string): boolean => { const { label, words } = optionAndWords(text.trim()); return !words.trim() && labels.has(label.trim()); };
+    return (said as readonly Msg[]).filter((m) => !pickAlone(m.text) && !met(m)).map((m) => m.id);
+  });
+}
+
+const KEPT = new WeakMap<OrgThread, (m: OrgThreadMessage) => boolean>();
+
+/** Whether a message of his on `t` waits. */
+export function waitsOn(t: OrgThread): (m: OrgThreadMessage) => boolean {
+  const kept = KEPT.get(t);
+  if (kept) return kept;
+  const served = (t as ServedStatus5).status5 ?? status5Of(t as unknown as Status5Thread, 0);
+  const listed = new Set(served.unanswered), answers = new Set(answersOwed(t));
+  const pickAlone = (text: string): boolean => { const x = pressSaid(t, 'answer', text); return !!x.pick && !x.words; };
+  const is = (m: OrgThreadMessage): boolean => (listed.has(m.id) || answers.has(m.id) ? !!(m as Msg).replies?.length || !hasOwnAnswer(m) : isLocalWords(m) && asksAnswer(m) && !pickAlone(m.text));
+  KEPT.set(t, is);
+  return is;
+}
+
+/** Whether a box holds a sentence of his that waits. */
+export const waitsIn = (t: OrgThread) => (b: Pick<CardBox<OrgThreadMessage>, 'messages'>): boolean => b.messages.some(waitsOn(t));

@@ -212,10 +212,22 @@ it.each([['nothing said to it', {}], ['words that only tell', { replies: [told(3
   const said = () => text(requestRow('tm-0a1b2c3d4f02')!.querySelector('.org-request-title')!)
   expect(said()).toMatch(/^Request 2 Drain.*No reply yet$/)
   expect(text(requestRow('tm-0a1b2c3d4f01')!)).toMatch(/Acknowledged$/)
-  // Opened, its name says the same.
+  // Opened, the sentence itself says it, once, beside its time, and its name says nothing in its place.
   await click(requestRow('tm-0a1b2c3d4f02')!.querySelector('[data-testid="org-thread-box-line"]')!)
-  expect(said()).toMatch(/No reply yet$/)
-  expect(said()).not.toContain('Acknowledged')
+  const row = requestRow('tm-0a1b2c3d4f02')!
+  expect(text(row).match(/No reply yet/g)).toHaveLength(1)
+  expect(text(row.querySelector('[data-message="tm-0a1b2c3d4f03"] .org-request-when')!)).toMatch(/No reply yet$/)
+  expect(said()).toMatch(/^Request 2 Drain$/)
+})
+
+it.each((['list', 'conversation'] as View[]).flatMap((view) => [1, 2, 3].map((n) => [view, n] as const)))('each sentence nobody answered says so beside its own time, once, and none has a row for it: %s, %i of them', async (view, n) => {
+  const later = [his(3, 70, 'and how deep is it', { sameAs: 'tm-0a1b2c3d4f01' }), his(4, 60, 'and how wide', { sameAs: 'tm-0a1b2c3d4f01', replies: [told(6, 55, 'The tape is out.')] }), his(5, 50, 'and who dug it', { sameAs: 'tm-0a1b2c3d4f01', replies: [reply(7, 45, 'Both beds were measured.', { noAnswer: true })] })].slice(0, n)
+  await draw(thread((view === 'list' ? 20 : 30) + n, [his(1, 90, 'Does the bed drain?', { asks: 'Drain', replies: [reply(1, 80, 'It drains by noon.')] }), ...later], { state: 'working' }), view)
+  const box = requestRow('tm-0a1b2c3d4f01')!, when = (id: string) => text(box.querySelector(`[data-message="${id}"] .org-request-when`)!)
+  expect(when('tm-0a1b2c3d4f01')).not.toContain('No reply yet')
+  for (const m of later) expect(when(m.id as string)).toMatch(/^\d.* No reply yet$/)
+  expect(text(host).match(/No reply yet/g)).toHaveLength(n)
+  expect(whole().filter((x) => /No reply/.test(x))).toEqual([])
 })
 
 it('answered by the list the server keeps, that Request is in the line of the others again', async () => {

@@ -11,7 +11,7 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 const ON = ['threads_ack_stays', 'threads_ack_clear', 'threads_keys_below', 'threads_request_response', 'threads_ack_every_card', 'threads_conversation_status', 'threads_requests', 'threads_one_card', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_card_boxes', 'threads_box_input', 'threads_choice_reads_box', 'threads_leave_at_once', 'threads_pop_up']
 const FLAGS = Object.fromEntries(ON.map((id) => [id, true]))
-vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => FLAGS, useExperimental: (id: string) => ON.includes(id), experimentalOn: (id: string) => ON.includes(id) }))
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => FLAGS, useExperimental: (id: string) => ON.includes(id), experimentalOn: (id: string) => ON.includes(id), experimentOnAt: () => undefined }))
 vi.mock('../../web/src/hooks/useStableNavigate', () => ({ useStableNavigate: () => () => {} }))
 vi.mock('../../web/src/components/common/AgentText', async (real) => ({ ...(await real<object>()), AgentText: (p: { text: string }) => h('span', null, p.text) }))
 vi.mock('../../web/src/utils/markdown', async (real) => ({ ...(await real<object>()), renderMarkdownWithRefs: (text: string) => text }))
@@ -243,11 +243,43 @@ describe.each([['List', false], ['Time', true]] as const)('a sentence he sends i
     await draw(served(row({ state: 'answered', updatedAt: iso(1), messages: [...all, answered] })))
     expect(times('No reply yet', request(1)), 'answered').toBe(0)
   })
-  it('says it once where his Reply read the last of it: the head says it then', async () => {
+  it('says it once, beside its time, where his Reply read the last of it', async () => {
     const t = row({ state: 'answered', messages: MESSAGES })
     await draw({ ...t, status5: status5Of({ ...t, id: threadNow() } as never, now) } as Thread)
     await (await openReply(() => request(1)))(WORDS)
     expect([times(WORDS, request(1)), times('No reply yet', request(1))], request(1).textContent!).toEqual([1, 1])
+    expect(request(1).querySelector('.org-request-sent-words .org-request-when')!.textContent).toMatch(/No reply yet$/)
+  })
+  // 2026-12-26, a tester: the agent said something that named none of his Requests, and "No reply yet" went from his sentence till he loaded the page again.
+  it('two he sends say it once each, beside their time, the same at his press, once filed, when words that name none come, and loaded again', async () => {
+    const served = (messages: object[], min: number) => { const x = row({ state: 'working', updatedAt: iso(min), messages }); return { ...x, status5: status5Of({ ...x, id: threadNow() } as never, now) } as Thread }
+    const none = (n: number, min: number, more: object = {}) => ({ id: `rp-0c000000002${n}`, name: `A${n}`, at: iso(min), filedAt: iso(min), kind: 'answer', text: `All rows were counted, part ${n}.`, from: 'answer', noAnswer: true, ...more })
+    const TWO = 'and how old is it', waits = [WORDS, TWO]
+    const his = () => [...request(1).querySelectorAll('.org-request-said')].map((x) => [x.querySelector('.org-thread-q')!.textContent, x.querySelector('.org-request-when')!.textContent!.includes('No reply yet')])
+    const says = (when: string, first = true, second = true) => {
+      expect(his().filter(([w]) => waits.includes(w as string)), when).toEqual([[WORDS, first], [TWO, second]])
+      expect(times('No reply yet', request(1)), `${when}: ${request(1).textContent}`).toBe(Number(first) + Number(second))
+    }
+    await draw(served(MESSAGES, -10))
+    await (await openReply(() => request(1)))(WORDS)
+    const one = filed({ id: 'tm-0c00000000a1', ownAnswer: true, images: undefined }), two = filed({ id: 'tm-0c00000000a2', req: 4, text: TWO, at: iso(1), ownAnswer: true, images: undefined })
+    await draw(served([...MESSAGES, one], 0))
+    await (await openReply(() => request(1)))(TWO)
+    says('at his press')
+    await draw(served([...MESSAGES, one, two], 1))
+    says('filed')
+    // What the agent says on the thread and names no Request is kept under his newest sentence, as words that answer none.
+    const said = [...MESSAGES, one, { ...two, replies: [none(1, 2)] }]
+    await draw(served(said, 2))
+    says('words that name none')
+    const again = async (t: Thread) => { await act(async () => { root!.unmount() }); await new Promise((r) => { setTimeout(r, 0) }); root = createRoot(host); await draw(t); const line = request(1).querySelector('[data-testid="org-thread-box-line"]'); if (line) { expect(times('No reply yet', request(1)), 'its one line').toBe(1); await click(line) } }
+    await again(served(said, 2))
+    says('loaded again')
+    const met = [...MESSAGES, { ...one, replies: [none(2, 3, { noAnswer: undefined, text: 'That one is pruned too.', placed: true })] }, said[3]!]
+    await draw(served(met, 3))
+    says('the first is answered', false)
+    await again(served(met, 3))
+    says('the first is answered, loaded again', false)
   })
 })
 
@@ -453,7 +485,7 @@ describe.each(CARDS)('a sentence from the foot of %s stands at once where a relo
     await say('And the rope')
     expect([times(SAID, request(2)), times('And the rope', request(2))]).toEqual([1, 1])
     // The server puts lines sent with no answer between them in one request: drawn as two, the list went up by a height that then left.
-    expect([request(2).querySelectorAll('.org-request-name').length, times('No reply yet', request(2))]).toEqual([1, 1])
+    expect([request(2).querySelectorAll('.org-request-name').length, times('No reply yet', request(2))], 'each says it once').toEqual([1, 2])
     expect(went.map((w) => w.box?.re)).toEqual([WATERED, WATERED])
   })
   it('one moved to another card later never comes back from here', async () => {

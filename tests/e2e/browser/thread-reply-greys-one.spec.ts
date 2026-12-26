@@ -102,7 +102,7 @@ async function seen(card: Locator) {
       // left at its key's place (a word given way to its check mark is 1 px wide). `each`: the statuses of the answers in it.
       words: Array.from(c.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]')).map((b) => ({
         id: b.dataset.ackId ?? b.dataset.entry ?? '',
-        said: Array.from(b.querySelectorAll<HTMLElement>('.org-request-says, .thread-ack-stay-said')).filter((e) => shown(e) && e.getBoundingClientRect().width > 2).map((e) => (e.innerText ?? '').replace(/\s+/g, ' ').trim()),
+        said: Array.from(b.querySelectorAll<HTMLElement>('.org-request-foot .org-request-says, .thread-ack-stay-said')).filter((e) => shown(e) && e.getBoundingClientRect().width > 2).map((e) => (e.innerText ?? '').replace(/\s+/g, ' ').trim()),
         each: Array.from(b.querySelectorAll<HTMLElement>('[data-testid="org-request-response"]')).flatMap((e) => (e.dataset.each ? [e.dataset.each] : [])),
         stay: b.hasAttribute('data-ack-stay-box'), grey: b.hasAttribute('data-grey'),
       })),
