@@ -125,6 +125,10 @@ describe('what a send from the card\'s field names for its box', () => {
     const next = { name: 'A4', id: 'rp-aaaaaaaaaa04', kind: 'update', text: 'It is off again.', at: iso(-5) }
     const two = { ...on({}), messages: [{ ...his, req: 4, replies: [reply, next] }] } as unknown as OrgThread
     expect(boxReplyRef(two, { ...its('It is on.'), more: [{ text: next.text, at: next.at }] } as never)).toEqual({ re: his.id, at: next.at, reply: next.id })
+    // The second came while he typed: his words are on the first, and the second stays his to read. Begun on another box: on none here.
+    const both = (upTo: string | null) => ({ ...its('It is on.'), more: [{ text: next.text, at: next.at }], ack: null, upTo }) as never
+    expect(boxReplyRef(two, both(reply.at))).toEqual({ re: his.id, at: reply.at, reply: reply.id })
+    expect(boxReplyRef(two, both(null))).toEqual({ re: his.id })
   })
 })
 

@@ -13,6 +13,7 @@ import { besideOwn, ownWords } from './request-more-answers';
 import { boxRefOf, type CardBox } from './thread-card-boxes-model';
 import type { ReplyRef } from './drawn-keys';
 import type { ThreadBox } from './thread-follow-up-send';
+import type { AsBegun } from './words-begun';
 
 type Box = CardBox<OrgThreadMessage>;
 
@@ -29,12 +30,16 @@ const taken = (t: OrgThread, ref: ThreadBox): ThreadBox | undefined =>
  * no id of its own on the thread (a decision drawn apart) names the summary, so the words still go as a
  * box's, which the server never takes for the decision's answer. Typed under words of his, they are part of the
  * Request those are in (thread-requests-write.ts askedIn). The message over his Reply key, the last the box draws, by its id
- * with its own time: his words read it alone, whatever else the box holds. Pure.
+ * with its own time: his words read it alone, whatever else the box holds. One that came while he typed is not it: the last
+ * he had before him as he began is (`upTo`: words-begun.ts asBegun; 2026-12-26, his Enter read an answer that had just
+ * come in). Pure.
  */
-export function boxReplyRef(t: OrgThread, b: Box): ThreadBox | undefined {
+export function boxReplyRef(t: OrgThread, b: Box & AsBegun): ThreadBox | undefined {
   const ref: ThreadBox = boxRefOf(b, t.messages);
   if (!namesBoxOf(t, ref.re)) return taken(t, { re: 'description' });
-  const one = b.kind === 'decision' || b.live ? undefined : eachOf(t, b, besideOwn(b).after.at(-1) ?? ownWords(b)).reply;
+  const { before, after } = besideOwn(b), drawn = [...before, ownWords(b), ...after];
+  const over = b.upTo === undefined ? drawn.at(-1) : drawn.filter((x) => b.upTo !== null && x.at <= b.upTo!).at(-1);
+  const one = b.kind === 'decision' || b.live || !over ? undefined : eachOf(t, b, over).reply;
   return taken(t, one ? { ...ref, at: one.at, reply: one.id } : ref);
 }
 

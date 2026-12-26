@@ -4,8 +4,9 @@
  * Acknowledge (2026-12-24, the user: what he read is read, what he did not read is not). The box is named by
  * its key and the time its Acknowledge drew then (null: it had nothing to read); a send that goes to another
  * box than the one before him then reads nothing there. A draft with no record (kept by an older version)
- * reads the box as it is drawn. `card`: every entry the card drew then, for words that answer its decision,
- * which read the whole card (stay-seen.ts).
+ * reads the box as it is drawn. `newest`: the time of the last message the box drew then, so his reply names the
+ * message he had over it and not one that came while he typed (box-reply-ref.ts boxReplyRef). `card`: every entry
+ * the card drew then, for words that answer its decision, which read the whole card (stay-seen.ts).
  */
 import { clearDraft, readDraftJson, writeDraftJson } from '@/utils/drafts';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
@@ -14,25 +15,33 @@ import { replyBoxOf, type CardBox } from './thread-card-boxes-model';
 
 interface Ack { id: string; at: string }
 interface Seen { key: string; ack: Ack | null }
-type SeenBox = Pick<Seen, 'key' | 'ack'>;
+/** `at`, `more`: the times of the messages it draws, its own words' and those beside them. */
+type SeenBox = Pick<Seen, 'key' | 'ack'> & { at?: string; more?: ReadonlyArray<{ at: string }> };
+/** A box as his send from it names it. `upTo`: the last moment he had before him in it, null when that was none of it; left out, the box as it is drawn. */
+export interface AsBegun { upTo?: string | null }
+
+const newestOf = (b: SeenBox): string | undefined => [b.at, ...(b.more ?? []).map((x) => x.at)].filter((x): x is string => !!x).sort().at(-1);
 
 const seenKey = (draft: string): string => `${draft}:seen`;
 
 const isAck = (x: unknown): x is Ack => !!x && typeof (x as Ack).id === 'string' && typeof (x as Ack).at === 'string';
 
 /** What he had before him as he began the words of `draft`, as kept beside it. */
-export function begunWith(draft: string): { key: string; at: string | null; card?: Ack[] } | null {
+export function begunWith(draft: string): { key: string; at: string | null; newest?: string; card?: Ack[] } | null {
   const v = readDraftJson<unknown>(seenKey(draft));
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
   if (typeof o.key !== 'string' || !(o.at === null || typeof o.at === 'string')) return null;
-  return { key: o.key, at: o.at, ...(Array.isArray(o.card) ? { card: o.card.filter(isAck) } : {}) };
+  return { key: o.key, at: o.at, ...(typeof o.newest === 'string' ? { newest: o.newest } : {}), ...(Array.isArray(o.card) ? { card: o.card.filter(isAck) } : {}) };
 }
 
 /** The field shows `value` now: its first words fix what he had before him; emptied, it is free again. */
 export function noteBegun(draft: string, value: string, box: SeenBox | null, card?: readonly Ack[]): void {
   if (!value.trim()) forgetBegun(draft);
-  else if (!begunWith(draft)) writeDraftJson(seenKey(draft), { key: box?.key ?? '', at: box?.ack?.at ?? null, ...(card ? { card } : {}) });
+  else if (!begunWith(draft)) {
+    const newest = box ? newestOf(box) : undefined;
+    writeDraftJson(seenKey(draft), { key: box?.key ?? '', at: box?.ack?.at ?? null, ...(newest ? { newest } : {}), ...(card ? { card } : {}) });
+  }
 }
 
 /** The box he had before him when he began the words of `draft`, by its key; none: not kept. */
@@ -56,15 +65,16 @@ export function moveBegun(from: string, to: string): void {
 }
 
 /** Box `b` as he had it before him when he began: what his send from `draft` names and reads. `strict`: words he began on another card, which read nothing when what he had before him is not kept. */
-export function asBegun<B extends SeenBox & { ackId?: string; messages?: ReadonlyArray<{ id: string }> }>(draft: string, b: B, strict = false): B {
+export function asBegun<B extends SeenBox & { ackId?: string; messages?: ReadonlyArray<{ id: string }> }>(draft: string, b: B, strict = false): B & AsBegun {
   const was = begunWith(draft);
   if (!b.ack || (!was && !strict)) return b;
   // A box known by one reply's name would still name it, and the server reads what a send names: his message there instead.
-  const none = (): B => ({ ...b, ack: null, ...(b.ackId && replyOfBox(b.ackId) ? { ackId: b.messages?.at(-1)?.id ?? 'description' } : {}) });
+  const upTo = was?.key === b.key ? was.newest ?? was.at : null;
+  const none = (): B & AsBegun => ({ ...b, upTo, ack: null, ...(b.ackId && replyOfBox(b.ackId) ? { ackId: b.messages?.at(-1)?.id ?? 'description' } : {}) });
   if (!was || was.key !== b.key || was.at === null) return none();
-  if (was.at >= b.ack.at) return b;
+  if (was.at >= b.ack.at) return { ...b, upTo };
   // A key that names one reply reads that one, whatever time it is given: it came after he began.
-  return replyOfBox(b.ack.id) ? none() : { ...b, ack: { ...b.ack, at: was.at } };
+  return replyOfBox(b.ack.id) ? none() : { ...b, upTo, ack: { ...b.ack, at: was.at } };
 }
 
 /**

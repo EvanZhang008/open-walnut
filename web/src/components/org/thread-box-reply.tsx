@@ -55,7 +55,7 @@ import { boxRefOf, replyBoxOf, type CardBox, type CardBoxes } from './thread-car
 import type { ThreadBox } from './thread-follow-up-send';
 import { ThreadCardId, type CardLeave } from './useLeaveCard';
 import { useSeenAtPress } from './stay-seen';
-import { asBegun, forgetBegun, moveBegun, noteBegun } from './words-begun';
+import { asBegun, forgetBegun, moveBegun, noteBegun, type AsBegun } from './words-begun';
 
 type Box = CardBox<OrgThreadMessage>;
 
@@ -76,7 +76,7 @@ export interface BoxReplyTo {
 }
 
 /** His words from box `b`, through the card's one leave path; `send` gets what they name. */
-export function replyFromBox(leave: CardLeave, t: OrgThread, b: Box, text: string, send: (box?: ThreadBox) => Promise<boolean>): Promise<boolean> {
+export function replyFromBox(leave: CardLeave, t: OrgThread, b: Box & AsBegun, text: string, send: (box?: ThreadBox) => Promise<boolean>): Promise<boolean> {
   const ref = boxReplyRef(t, b);
   return ref
     ? leave.boxWords({ re: ref.re, seen: ref.at === undefined && !ref.replies?.length ? null : b.ack, key: b.key }, text, () => send(ref))

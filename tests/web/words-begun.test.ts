@@ -19,6 +19,17 @@ describe('a reply reads what he had before him at its first letter', () => {
     noteBegun(D, 'Which', box('2026-01-01T10:05'))
     expect(asBegun(D, box('2026-01-01T10:05')).ack).toEqual({ id: 'description', at: '2026-01-01T10:00' })
   })
+  it('the last message he had before him is the one his reply is on, whatever the box draws at his send', () => {
+    const drew = (at: string | null, own: string, ...more: string[]) => ({ ...box(at), at: own, more: more.map((x) => ({ at: x })) })
+    noteBegun(D, 'W', drew('2026-01-01T10:00', '2026-01-01T09:00', '2026-01-01T10:00'))
+    expect(asBegun(D, drew('2026-01-01T10:05', '2026-01-01T09:00', '2026-01-01T10:00', '2026-01-01T10:05')).upTo).toBe('2026-01-01T10:00')
+    forgetBegun(D)
+    noteBegun(D, 'W', drew(null, '2026-01-01T09:00'))
+    expect(asBegun(D, drew('2026-01-01T10:05', '2026-01-01T09:00', '2026-01-01T10:05')).upTo, 'one he had read already').toBe('2026-01-01T09:00')
+    expect(asBegun(D, { ...drew('2026-01-01T10:05', '2026-01-01T10:05'), key: 'k2' }).upTo, 'none of another box').toBeNull()
+    forgetBegun(D)
+    expect(asBegun(D, drew('2026-01-01T10:05', '2026-01-01T10:05')).upTo, 'no record: the box as it is drawn').toBeUndefined()
+  })
   it('nothing was unread as he began: words that came since stay unread', () => {
     noteBegun(D, 'W', box(null))
     expect(asBegun(D, box('2026-01-01T10:05')).ack).toBeNull()
