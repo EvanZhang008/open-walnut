@@ -31,6 +31,9 @@ import { splitEarlier } from '../../../../src/core/org/thread-reply-view';
 import { readsWithOf } from './thread-card-boxes-model';
 import type { CardBoxes } from '../../../../src/core/org/thread-card-boxes';
 
+/** Words of the node without the older ones at their end. */
+const ownOf = (text: string): string => splitEarlier(text).head || text.trim();
+
 /** How a status is drawn: its word (the retired request view's group word), its tone (NoticeStatus) and the head's dot (the old card's group dot). */
 export interface StatusLook { word: string; tone: NoticeTone; dot: string }
 
@@ -396,16 +399,16 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   // A question whose answer came with the decision under it (the server marks it answered past) is answered, not at work,
   // while the decision waits and once he picked and its work goes on (2026-12-24).
   const works = !t.closed && (mine.length ? b.waits !== false && mine.some((r) => r.status === 'working' || r.status === 'needs') : b.kind === 'opener' && !c.requests.some((r) => r.replies.length > 0));
-  const words = flat(b.text ?? '');
+  const words = flat(b.text ?? ''), own = flat(ownOf(b.text ?? ''));
   const from = (mine.length ? mine : c.requests).flatMap((r) => r.replies.filter((x) => !mine.length || !x.noAnswer).map((x) => read(x, r.replies)));
-  // A Request's box says a reply without the older words stored at its end (request-runs.ts ownPart).
-  const says = (text: string): boolean => flat(text) === words || ((!!b.filed || !!b.fromUpdate) && flat(splitEarlier(text).head) === words);
+  // A Request's box says a reply without the older words stored at its end (request-runs.ts ownPart), or with those that stand nowhere else (request-older-words.ts).
+  const says = (text: string): boolean => flat(text) === words || ((!!b.filed || !!b.fromUpdate || own !== words) && flat(splitEarlier(text).head) === own);
   const drawn = words ? from.filter((x) => says(x.r.text)) : [];
   // His own words, or his ask on "on it": no word of the node here is for him. The open decision filed under
   // his ask is said once, by its own box where the card draws one.
   const answers = (b.kind === 'opener' && hisOpener(opener) ? [] : drawn.length ? drawn : mine.length ? from : []).filter((x) => !(b.decisionApart && x.stands) && (!his || !isTold(x.r)));
   // What else the box says beside its words (`more`): a key for one of them says that one's status, never that of the words over it.
-  const beside = b.more?.length ? from.filter((x) => (x.status === 'read' || x.status === 'wait') && b.more!.some((m) => flat(m.text) === flat(splitEarlier(x.r.text).head || x.r.text))) : [];
+  const beside = b.more?.length ? from.filter((x) => (x.status === 'read' || x.status === 'wait') && b.more!.some((m) => flat(ownOf(m.text)) === flat(ownOf(x.r.text)))) : [];
   // The question he is asked, where it has no box of its own: it is this one's (request-decided.ts withQuestionAtHome).
   const asking = asksInBox(b) ? from.filter((x) => x.stands) : [];
   // Where this card draws it in one, the Request it is the reply in waits for him all the same: nothing in it but words he has not read goes before that,
@@ -421,7 +424,7 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
     // One answer filed under several of his messages is one message to him.
     const filed = b.also?.length ? c.requests.filter((r) => r.messageIds.some((id) => b.also!.some((a) => a.id === id))).flatMap((r) => r.replies.map((x) => read(x, r.replies))).filter((x) => (x.r.at === best.r.at || b.also!.some((a) => a.at === x.r.at)) && says(x.r.text)) : [];
     // One that asked him and waits no more says how it ended: his answer, before one that is only history. The question can stand beside the box's own words ("You answered: ...").
-    const asked = b.more?.length ? from.filter((x) => x.r.kind === 'ask' && b.more!.some((m) => flat(m.text) === flat(splitEarlier(x.r.text).head || x.r.text))) : [];
+    const asked = b.more?.length ? from.filter((x) => x.r.kind === 'ask' && b.more!.some((m) => flat(ownOf(m.text)) === flat(ownOf(x.r.text)))) : [];
     const ends = [...answers, ...asked].filter((x) => x.status === 'acknowledged').flatMap((x) => endedOf(t, x.id, x.r) ?? []);
     const says5 = said(best), ended = says5.status === 'acknowledged' ? ends.find((e) => e.how === 'replied') ?? ends[0] ?? post : undefined;
     return { ...says5, ...(ended ? { ended } : {}), ...(best.status !== 'acknowledged' ? itemsOf([...new Set([...answers, ...filed, ...asking])].filter((x) => x.status === best.status)) : {}) };

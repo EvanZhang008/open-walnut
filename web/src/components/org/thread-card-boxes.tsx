@@ -103,6 +103,7 @@ import { didIn, holdsUnread, MessagesOver, RequestAsked, type Heads } from './Re
 import { KeptRequestRow } from './request-row-kept';
 import { besideOwn, owedIn, ownWords } from './request-more-answers';
 import { acksOf, requestBoxes } from './request-one-answer';
+import { withOlderOf } from './request-older-words';
 import { isWord } from './request-reactions';
 import { RunLine, requestLine, requestsName, requestsSay, FoldLate, useFoldAway, useLines, usePinnedName, LinesProvider } from './request-folds';
 import { headOfBox, inAskedOrder, looseHead, requestHeads, runOfBox, runsOf, runAt } from './request-runs';
@@ -187,7 +188,7 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const decided = isPast(at) ? at?.decided : undefined;
   // The card's words for the decision (its held ask's description: the node's summary), else the box's own.
   const own = !parts.description?.trim();
-  const words = own ? b.text : parts.description;
+  const words = own ? b.text : heads ? withOlderOf(parts.description!, b.text) : parts.description;
   const source = own ? sourceOfBox(b, t) : threadSummarySource(t);
   // Its own words the answer being written (card-live-thread.ts): the stream's, through the one words component.
   const description = words || (own && b.live) ? <RowWords t={t} text={words ?? ''} source={source} live={own && !!b.live} /> : null;
