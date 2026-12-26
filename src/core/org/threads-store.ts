@@ -941,7 +941,7 @@ async function ackLastIsClose(taskId: string, id: string, rest: ThreadPatch, at:
   // Replies named, and nothing the old marks can read with them: the press still ends a card it left nothing on.
   const byName = (): AckPlan => {
     const card = cardView(cur, sharedAnswers(file.threads), { reply: true });
-    const closes = by === 'human' && !rest.close && cur.state === 'answered' && !cur.closed && !card.entries?.length && !owesHim(card) && !asksHim(cur) && !leavesUnread(cur, named!);
+    const closes = by === 'human' && !rest.close && cur.state === 'answered' && !cur.closed && !card.entries?.length && !owesHim(cur) && !asksHim(cur) && !leavesUnread(cur, named!);
     delete rest.ack_answer; delete rest.ack_answer_at; delete rest.ack_answers; delete rest.ack_skip_stale;
     if (closes) rest.close = 'acked';
     return { seen: [], fields: {}, closes, leaves: (t) => asksHim(t as OrgThread) || leavesUnread(t, named!) };

@@ -29,8 +29,7 @@ import { oneDecision } from '../ask-decision.js';
 import { isAskThread } from './ask-thread-mark.js';
 import { liveHeld } from './held-marks.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
-import { summaryAnswers } from './thread-owed.js';
-import { answeredUpTo, asksAnswer, heldOpen } from './thread-answer-facts.js';
+import { unansweredOf, type Status5Thread } from './thread-status5.js';
 import { reachedAt } from './thread-reply-standing.js';
 import { threadAskText } from './thread-view.js';
 
@@ -65,19 +64,14 @@ export function wroteSinceNeeds(t: Pick<OrgThread, 'messages' | 'needsAt' | 'let
 const liveButtons = (t: Pick<OrgThread, 'letter' | 'choice'>): boolean => liveHeld(t, 'letter') || liveHeld(t, 'choice');
 
 /**
- * His words on `t` since it last asked him (needsAt) that nothing answers yet. Stricter than
- * thread-owed.ts owedQuestions, where any newer summary clears a message with nothing filed under it:
- * here a summary answers only as summaryAnswers reads one (the thread is answered), and a part only
- * when its line did not hold the work (ThreadAnswer.interim: state working or waiting), so "still
- * checking" on a working thread is no answer. A message older than his
- * newest answered one is history, as there; an agent's message is not his. A choice he pressed is left
+ * His words on `t` since it last asked him (needsAt) that nothing answers yet, by the status rule
+ * (thread-status5.ts unansweredOf). An agent's message is not his. A choice he pressed is left
  * out: another decision may follow it at once (`picksToo` counts it, for the SAME question asked again). Pure.
  */
 export function owedSinceAsk(t: OrgThread, picksToo = false): OrgThread['messages'] {
   const since = t.needsAt ?? '';
-  const upTo = answeredUpTo(t);
-  return t.messages.filter((m) => reachedAt(m) > since && (!m.delivery?.by || m.delivery.by === 'human') && asksAnswer(m) && (picksToo || !pickedAlone(m))
-    && (m.answer ? !!m.answer.interim && heldOpen(t, m) : m.at > upTo) && !summaryAnswers(t, m));
+  const owed = unansweredOf(t as unknown as Status5Thread);
+  return t.messages.filter((m) => owed.includes(m.id) && reachedAt(m) > since && (!m.delivery?.by || m.delivery.by === 'human') && (picksToo || !pickedAlone(m)));
 }
 
 /** He pressed one of the decision's choices and wrote nothing beside it: that decided it, and asks for no answer before the next one. */

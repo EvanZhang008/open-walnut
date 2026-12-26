@@ -10,7 +10,7 @@
  * it to a file and read it with jq. Pure, no I/O: the ops' shapes and the tests call these.
  */
 import type { OrgThread, ThreadMessage } from '../core/org/threads-model.js'
-import { owedQuestions, type OwedThread } from '../core/org/thread-owed.js'
+import { unansweredCount, type OwedThread } from '../core/org/thread-owed.js'
 import { heldOpen } from '../core/org/thread-answer-facts.js'
 import { briefSectionsBlock } from '../core/sessions/brief-structure.js'
 import type { ThreadReply } from '../core/org/thread-requests.js'
@@ -179,7 +179,7 @@ export function threadRow(t: ThreadLike, opts: { bodies?: boolean; bodyMax?: num
     tldr: t.latest || null,
     ...(t.ask ? { ask: line(t.ask, 100) } : {}),
     // His questions with no answer on record: the rule every refusal of a close names (core/org/thread-owed.ts).
-    unanswered: owedQuestions({ ...t, messages } as OwedThread).length,
+    unanswered: unansweredCount({ ...t, messages } as OwedThread),
     ...(t.updatedAt ? { updated_at: t.updatedAt } : {}),
     ...(last ? { last: line(last.text, 100) } : {}),
     ...(t.reply ? { reply: line(t.reply, 140) } : {}),

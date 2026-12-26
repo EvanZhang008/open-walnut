@@ -151,7 +151,7 @@ describe('every sentence of the reminder has a row', () => {
 describe('the rule that decides whether an answered thread owes again reads only the record', () => {
   const src = blankComments(read('src/core/org/answered-since.ts'))
   /** The modules the rule reads: each holds facts of the thread's record, none a task's live state. */
-  const RECORD_MODULES = ['./thread-answer-facts.js', './thread-reply-standing.js', './thread-reply-view.js']
+  const RECORD_MODULES = ['./thread-answer-facts.js', './thread-reply-standing.js', './thread-reply-view.js', './thread-words-over.js']
 
   it('imports only modules of the thread record (a new import must be judged and listed here)', () => {
     const imports = [...src.matchAll(/^import[^;]*?from '([^']+)'/gm)].map((m) => m[1]!)

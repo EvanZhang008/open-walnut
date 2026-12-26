@@ -1,6 +1,6 @@
 /**
  * His question on holding words is owed only while nothing the node wrote after it answers it
- * (src/core/org/thread-owed.ts summaryAnswers). 2026-12-16: three answered cards, each summary
+ * (src/core/org/answered-since.ts summaryAnswers, asked by the status rule). 2026-12-16: three answered cards, each summary
  * rewritten after his message, read 1, 6 and 2 unanswered and refused the node's close with "only your
  * holding words", and the call the refusal asked for would have put a card he had read back in his
  * unread. A summary written after his message (the card does not mark it outdated by it), not itself
@@ -12,7 +12,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import * as model from '../../../src/core/org/threads-model.js'
 import { finishedCloseRefusal, forgetNodeCloses, setNodeCloses } from '../../../src/core/org/thread-node-close.js'
 import { threadRow } from '../../../src/ops/org-answer-shapes.js'
-import { owedQuestions, questionRefusal, summaryAnswers } from '../../../src/core/org/thread-owed.js'
+import { owedQuestions, questionRefusal } from '../../../src/core/org/thread-owed.js'
+import { summaryAnswers } from '../../../src/core/org/answered-since.js'
 
 const T0 = Date.UTC(2026, 11, 9, 9, 0, 0)
 const at = (sec: number) => new Date(T0 + sec * 1000).toISOString()
@@ -101,10 +102,13 @@ describe('what still protects him stays refused', () => {
     owedHolding(thread([heldQ('tm-0d0d0d000041', 0, 'Is the compost ready to spread?', 400)]))
   })
 
-  it('a reply\'s part that answered another message of his: this one stays owed', () => {
+  it('a reply\'s part that answered another message of his: its summary is no answer to this one; once handed back, that later answer stands for both, as his card says', () => {
     const t = thread([Q(), { ...plainQ('tm-0d0d0d000042', 100, 'And the leaf mould?'), answer: { at: at(300), text: RESULT, part: true } } as model.ThreadMessage], { replyIs: 'reply' })
     expect(summaryAnswers(t, t.messages[0]!)).toBe(false)
-    owedHolding(t)
+    expect(read(t)).toEqual({ unanswered: 0, refused: null })
+    owedHolding({ ...t, state: 'working' })
+    // An answer to a message he sent before this one stands for nothing here.
+    owedHolding(thread([{ ...plainQ('tm-0d0d0d000042', -100, 'And the leaf mould?'), answer: { at: at(300), text: RESULT, part: true } } as model.ThreadMessage, Q()], { replyIs: 'reply' }))
   })
 
   it('a working line\'s words above a result he has not read: the result is from before his question, so it stays owed', () => {
@@ -113,7 +117,9 @@ describe('what still protects him stays refused', () => {
     // overResult), written through the real writer with the mark it leaves.
     const f0 = file(thread([Q(), heldQ('tm-0d0d0d000043', 5, 'And the leaf mould?')], { replyAt: at(-60), lineReplyAt: undefined }))
     const words = 'Turning the heap: 2 of 3 bays done.'
-    const t = model.updateThread(f0, ID, { state: 'answered', reply: words, words_over: true }, by, at(400), undefined, { line: true }).file.threads[0]!
+    const wrote = model.updateThread(f0, ID, { state: 'answered', reply: words, words_over: true }, by, at(400), undefined, { line: true }).file.threads[0]!
+    // Both questions as they were: the writer files the words under the newest one.
+    const t = { ...wrote, messages: f0.threads[0]!.messages }
     expect(t.wordsOver).toEqual({ at: at(400), resultAt: at(-60) })
     expect(summaryAnswers(t, t.messages[0]!)).toBe(false)
     expect(owedQuestions(t).map((q) => q.id)).toContain('tm-0d0d0d000041')

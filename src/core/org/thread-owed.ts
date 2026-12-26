@@ -1,95 +1,41 @@
 /**
- * What a thread still owes him: the ONE rule its read and every refusal that names his question or
- * his decision ask (2026-12-16: a node told to close what is over was refused on six old cards,
- * five with "his question has no answer yet", one with "waits on his decision", while thread_get read
- * each as state answered and 0 unanswered; tests/core/org/thread-owed-guard.test.ts lists the doors).
+ * What a thread still owes him: every refusal of a close that names his question or his decision, and
+ * the count an agent reads (2026-12-16: a node told to close what is over was refused on six old cards
+ * that thread_get read as answered with 0 unanswered; tests/core/org/thread-owed-guard.test.ts lists the doors).
  *
- * Before it the read counted his messages after the node's newest reply, ANY answer included
- * (thread-reply-standing.ts messagesAwaitingReply: holding words, and an answer filed under an
- * earlier message, read as replies), while the finished close counted what the card drew (holding
- * words on an older question even after the node answered the thread past them, and a question he
- * sent while a turn ran whose answer went under the message before it), and a decision a task had
- * once asked (askOwner) on a thread no longer in needs. So each said the other was wrong.
- *
- * The rule, the record alone:
- *  - his decision waits: open, and in needs or with its choices (options), as the read's group reads
+ *  - His question: no judge here. thread-status5.ts unansweredOf decides, as it does for what the card
+ *    says (Status5.unanswered); this file only names the message and the call that answers it
+ *    (2026-12-26: a rule of its own over the old answer fields refused the close of a card whose status
+ *    said nobody waits).
+ *  - His decision waits: open, and in needs or with its choices (options), as the read's group reads
  *    it (thread-groups.ts: Needs you is state needs). A decision letter or Board choice waits on him
  *    only so (held-marks.ts holdsHeld: live and in needs); one that left needs, or ended, is its own
  *    conversation (held-thread-model.ts settleHeldThread), so a mark alone refuses nothing. A task
  *    that once asked it (askOwner) counts only while it is in needs, as the read's group reads it
  *    (thread-task-ask.ts threadAskedIn). The join's stricter rule (thread-one-matter.ts
- *    waitsOnHisDecision) answers another question:
- *    whether his words may go into the card, never whether it may close;
- *  - his question is owed only while nothing the node wrote after it answers it: a message of his
- *    that asks an answer (asksAnswer: never a plain "ok, thanks" or a letter's message) on holding
- *    words (heldOpen) the thread's summary does not answer (summaryAnswers: written after it,
- *    shown in answered or needs, past those holding words), or with no answer
- *    of its own, sent after his newest message that has one (thread-answer-facts.ts answeredUpTo: an
- *    older one is history) and outdating the node's summary (thread-reply-standing.ts
- *    outdatesSummary: a summary after it is its reply). His Acknowledge or Known mark is no answer:
- *    it read what was on the card, never an answer that was not there (threads-model.ts
- *    refuseOwedKnownClose). A message joined only for its timing counts too: a closed card must not hide it.
- * What the card DRAWS (a box that still says it waits) stays cardView's. Pure.
+ *    waitsOnHisDecision) answers another question: whether his words may go into the card, never
+ *    whether it may close.
+ * Pure.
  */
-import { answeredUpTo, asksAnswer, heldOpen, type HoldThread } from './thread-answer-facts.js';
-import { pastHeld, type AnsweredSinceThread } from './answered-since.js';
-import { outdatesSummary, reachedAt, type StandingThread } from './thread-reply-standing.js';
-import { wordsOverOrigin } from './thread-words-over.js';
 import { holdsHeld, liveHeld } from './held-marks.js';
+import { unansweredOf, type Status5, type Status5Thread } from './thread-status5.js';
 import type { OrgThread } from './threads-model.js';
 
 /** A thread as the rule reads it (threads-model.ts OrgThread, or a read of one). */
-export type OwedThread = AnsweredSinceThread & HoldThread & StandingThread & {
-  closed?: unknown;
-  state?: string;
-  messages: ReadonlyArray<AnsweredSinceThread['messages'][number] & StandingThread['messages'][number] & { id: string; text?: string; act?: unknown }>;
-};
+export type OwedThread = { state?: string; messages: ReadonlyArray<{ id: string; at: string; text?: string; answer?: unknown; replies?: readonly unknown[] }> };
 
-/** Why a question of his is owed: only holding words under it, or no answer at all. */
+/** Why a question of his is owed: only holding words under it, or nothing at all. */
 export type OwedWhy = 'holding' | 'none';
 export interface OwedQuestion { id: string; why: OwedWhy; text: string }
 
-/** The states whose summary is the node's word to him: the result is in, or it asks him back. */
-const SUMMARY_SHOWN: ReadonlySet<string> = new Set(['answered', 'needs']);
-
-/**
- * The thread's summary answers his question `m` that has only holding words under it (2026-12-16:
- * three answered cards, each summary rewritten after his message, read 1, 6 and 2 unanswered and
- * refused their close, and the call the refusal asked for would have put a card he had read back in
- * his unread). All of these, the record alone:
- *  - the card does not mark the summary outdated by `m` (thread-reply-standing.ts outdatesSummary,
- *    its stale mark for that one message): a summary he wrote, or one with no time (written before
- *    `replyAt` existed), never answers it;
- *  - the thread shows it as the node's word: answered or needs, never working or pending, where the
- *    summary says the work goes on and his question waits with it;
- *  - past the holding words under `m` (answered-since.ts pastHeld): filed at or before the summary, a
- *    reply's part that answered other messages of his never answers this one, and a hand-off settled
- *    after the summary is owed its result.
- * A line's words above a result he has not read (a valid `wordsOver` mark: a working line on an
- * answered card stays answered, sessions/status-thread-line.ts aboveResult) are no answer: the card's
- * answer is the result under them, read by its own time and words (thread-words-over.ts
- * wordsOverOrigin; no time on the mark answers nothing). A later message of his outdates the summary
- * only for itself: it is owed on its own. Pure.
- */
-export function summaryAnswers(t: OwedThread, m: OwedThread['messages'][number]): boolean {
-  if (!t.state || !SUMMARY_SHOWN.has(t.state) || outdatesSummary(t, m)) return false;
-  const kept = wordsOverOrigin(t);
-  const s = kept ? kept.at : t.replyAt!;
-  if (!s || s < reachedAt(m)) return false;
-  return pastHeld(t, m, s);
-}
-
-/** His questions on `t` with no answer on record, oldest first (the rule above). Pure. */
+/** His questions on `t` with no answer, oldest first: the status rule's list, with what stands under each. Pure. */
 export function owedQuestions(t: OwedThread): OwedQuestion[] {
-  const upTo = answeredUpTo(t);
-  const out: OwedQuestion[] = [];
-  for (const m of t.messages) {
-    if (!asksAnswer(m as Parameters<typeof asksAnswer>[0])) continue;
-    const why: OwedWhy | null = m.answer ? (heldOpen(t, m) && !summaryAnswers(t, m) ? 'holding' : null) : m.at > upTo && outdatesSummary(t, m) ? 'none' : null;
-    if (why) out.push({ id: m.id, why, text: m.text ?? '' });
-  }
-  return out;
+  const owed = unansweredOf(t as unknown as Status5Thread);
+  return owed.length ? t.messages.filter((m) => owed.includes(m.id)).map((m) => ({ id: m.id, why: m.answer || m.replies?.length ? 'holding' : 'none', text: m.text ?? '' })) : [];
 }
+
+/** How many there are on a thread an op was served: what its own status says, else (threads_conversation_status off) the same rule here. Pure. */
+export const unansweredCount = (t: OwedThread & { status5?: Pick<Status5, 'unanswered'> }): number => (t.status5 ? t.status5.unanswered?.length ?? 0 : owedQuestions(t).length);
 
 /** A refusal the rule makes, as threads-model.ts throws it (a ThreadError). */
 export interface OwedRefusal { code: 'no_answer' | 'not_reacted'; status: 409; message: string }

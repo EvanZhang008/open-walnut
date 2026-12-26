@@ -71,7 +71,7 @@ describe('the rule (pure)', () => {
     const v = view(card())
     expect(v.entries!.map((e) => e.ackId)).toEqual(['tm-f00001'])
     expect(v.asks!.flatMap((x) => x.messages.map((m) => m.id))).toEqual(['tm-f00002'])
-    expect(owesHim(v)).toBe(true)
+    expect(owesHim(card() as never)).toBe(true)
     expect(listedForHim([card()]).length).toBe(1)
   })
 
@@ -91,7 +91,7 @@ describe('the rule (pure)', () => {
 
   it('a plain reaction of his asks no answer: the press closes the card as before', () => {
     const t = card('thanks')
-    expect(owesHim(view(t))).toBe(false)
+    expect(owesHim(t as never)).toBe(false)
     const acked = ackAnswersOn(t, SEEN, at(10))
     expect(acked).toMatchObject({ ok: true, last: true })
     expect(ackClosesCard(t, acked)).toBe(true)
@@ -160,7 +160,7 @@ describe('every order of events: his questions wait by their own times (answered
     const t = on(his('tm-f00003', 0.5, 'Should the gate swing in?'))
     expect(t.messages.map((m) => m.id)).toEqual(['tm-f00001', 'tm-f00003'])
     expect(owed(t)).toEqual([])
-    expect(owesHim(view(t))).toBe(false)
+    expect(owesHim(t as never)).toBe(false)
     expect(hisWordOpen(t as never)).toBe(false)
     expect(press(t)).toEqual({ closes: true, owed: false })
   })

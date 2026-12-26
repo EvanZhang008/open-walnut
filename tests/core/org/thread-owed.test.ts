@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as model from '../../../src/core/org/threads-model.js';
 import { finishedCloseRefusal, forgetNodeCloses, setNodeCloses } from '../../../src/core/org/thread-node-close.js';
 import { threadRow } from '../../../src/ops/org-answer-shapes.js';
+import { status5Of } from '../../../src/core/org/thread-status5.js';
 import { owedQuestions, questionRefusal, decisionRefusal, OWED_REFUSAL_MAX_BYTES } from '../../../src/core/org/thread-owed.js';
 
 const T0 = Date.UTC(2026, 11, 9, 9, 0, 0);
@@ -58,6 +59,68 @@ describe('the shapes the read called answered and the close refused', () => {
     const r = questionRefusal(t, 'closed')!;
     expect(r.message).toContain('tm-0c0c0c000005');
     expect(r.message).toContain('thread_update {"id":"th-0c0c0c0c0c01","reply":"<its answer>","state":"done"}');
+  });
+});
+
+describe('a card whose status says nobody waits closes, whatever the old answer fields still say', () => {
+  // 2026-12-26: his message kept the first holding words in `answer`, its one reply record was the answer he had read, and the messages around it were answered after.
+  const DONE = 'The netting holds; the pegs are in every two metres.';
+  const read = (how: string) => ({ id: 'rp-0c0c0c000021', name: 'A1', at: at(40), filedAt: at(40), kind: 'answer', from: 'answer', text: DONE, acted: { at: at(90), how } });
+  const live = (replies: unknown[], state = 'answered') => thread([
+    { ...his('tm-0c0c0c000021', 0, 'Is the netting up?', { interim: true, part: true, text: 'Looking at the netting now.', at: at(10) }), req: 1, n: 1, round: 'A', ...(replies.length ? { replies } : {}) } as model.ThreadMessage,
+  ], { state, reply: DONE, replyAt: at(-60), tno: 1, nextN: 5 } as Partial<model.OrgThread>);
+
+  it.each(['done', 'legacy', 'ack'])('its reply record is an answer he has read (%s): 0 unanswered, and it closes', (how) => {
+    for (const state of ['answered', 'working', 'pending']) {
+      const t = live([read(how)], state);
+      expect(status5Of(t as never, Date.parse(at(900))).unanswered, state).toBeUndefined();
+      expect([threadRow(t).unanswered, finishedCloseRefusal(t)], state).toEqual([0, null]);
+      setNodeCloses(true);
+      expect(model.updateThread(file(t), t.id, { close: 'acked', close_why: 'The netting is up.' }, by, at(900)).thread.closed, state).toMatchObject({ how: 'acked' });
+    }
+  });
+
+  it('the same with no reply record: his status says he waits, and the close is refused', () => {
+    const t = live([]);
+    expect(status5Of(t as never, Date.parse(at(900))).unanswered).toEqual(['tm-0c0c0c000021']);
+    expect(both(t)).toEqual({ read: { state: 'answered', unanswered: 1 }, refused: 'no_answer' });
+    setNodeCloses(true);
+    expect(() => model.updateThread(file(t), t.id, { close: 'acked', close_why: 'The netting is up.' }, by, at(900))).toThrow(/tm-0c0c0c000021 .*only your holding words/);
+  });
+});
+
+describe('a question handed to a task waits for that task\'s result, whatever was answered after it', () => {
+  // 2026-12-26: closed over it, the card left his list, and the result came to a card he no longer saw.
+  const reply = (n: number, sec: number, more: object = {}) => ({ id: `rp-0c0c0c00003${n}`, name: `${n === 1 ? 'A' : 'B'}1`, at: at(sec), filedAt: at(sec), kind: 'answer', from: 'answer', text: RESULT, ...more });
+  const handed = (hold: Partial<model.ThreadAnswer>, under: object = {}) => {
+    const words = { text: 'With the seed task, it is counting the packets.', at: at(20), part: true, interim: true, handedTo: ['task-seeds'], ...hold } as const;
+    return thread([
+      { ...his('tm-0c0c0c000031', 0, 'How many seeds are left?', words), req: 1, n: 1, round: 'A', replies: [reply(1, 20, { kind: 'update', text: words.text, told: true, acted: { at: at(20), how: 'told' }, ...under })] } as model.ThreadMessage,
+      { ...his('tm-0c0c0c000032', 60, 'And where is the netting?'), req: 2, n: 2, round: 'B', replies: [reply(2, 80, { acted: { at: at(90), how: 'ack' } })] } as model.ThreadMessage,
+    ], { tno: 1, nextN: 5, reply: RESULT, replyAt: at(80) } as Partial<model.OrgThread>);
+  };
+
+  it('no result yet: his status names it as with others, and the node\'s close is refused', () => {
+    // Also when he acknowledged those words: he has heard where it is, not what came of it.
+    for (const t of [handed({}), handed({ handedAsks: ['rq-0c0c0c000031'] }), handed({}, { acted: { at: at(95), how: 'ack' } })]) {
+      const s = status5Of(t as never, Date.parse(at(900)));
+      expect([s.unanswered, s.boxes['tm-0c0c0c000031']]).toEqual([['tm-0c0c0c000031'], 'wait']);
+      expect(both(t).refused).toBe('no_answer');
+      setNodeCloses(true);
+      expect(() => model.updateThread(file(t), t.id, { close: 'acked', close_why: 'All answered.' }, by, at(900))).toThrow(/tm-0c0c0c000031/);
+    }
+  });
+
+  it('an answer that came to it by another door ends the wait, though its old field still names the task', () => {
+    const t = handed({});
+    (t.messages[0] as { replies: unknown[] }).replies.push(reply(1, 100, { id: 'rp-0c0c0c000033', name: 'A2', acted: { at: at(110), how: 'ack' } }));
+    expect([status5Of(t as never, Date.parse(at(900))).unanswered, both(t).refused]).toEqual([undefined, null]);
+  });
+
+  it('the task is done: the node\'s answer after that stands for it, its answer from before does not', () => {
+    const owed = (settled: number) => status5Of(handed({ handedAsks: ['rq-0c0c0c000031'], handedSettledAt: at(settled) }) as never, Date.parse(at(900))).unanswered;
+    expect(owed(70)).toBeUndefined();
+    expect(owed(400)).toEqual(['tm-0c0c0c000031']);
   });
 });
 

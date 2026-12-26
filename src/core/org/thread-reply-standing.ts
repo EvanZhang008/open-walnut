@@ -79,7 +79,7 @@ const outdates = (s: string | undefined, reached: string): boolean => !s || s < 
 
 /**
  * His message `m` outdates the summary of `t`: the card's stale mark (summaryBehind) read for that one
- * message, so a summary written after it is its reply (thread-owed.ts reads his questions by it). Pure.
+ * message, so a summary written after it is its reply (answered-since.ts summaryAnswers). Pure.
  */
 export function outdatesSummary(t: Pick<StandingThread, 'reply' | 'replyAt' | 'reply_by'>, m: { at: string; arrivedAt?: string }): boolean {
   return outdates(summaryReplyAt(t), reachedAt(m));

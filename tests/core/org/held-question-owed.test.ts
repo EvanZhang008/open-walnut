@@ -169,13 +169,18 @@ describe('M3: a held question is owed whatever the card\'s state', () => {
   })
 
   it('his Acknowledge reads the answers drawn and leaves the card open', () => {
-    const { t } = caseS()
+    const { t: s } = caseS()
+    // The answer came after both questions: his card says nobody waits (thread-status5.ts unansweredOf), so his Acknowledge may close it.
+    expect(owedCardAck(s)).toBeNull()
+    // Held after that answer, the question is owed.
+    const [q1, q2] = s.messages
+    const t = { ...s, messages: [q2, { ...q1, at: at(11), readsNothing: true, answer: { ...q1.answer!, at: at(11.5), filedAt: at(11.5) } }] } as OrgThread
     const seen = owedCardAck(t)
-    expect(seen?.map((s) => s.id)).toEqual([t.messages[1].id])
+    expect(seen?.map((x) => x.id)).toEqual([q2.id])
     const acked = ackAnswersOn(t, seen!, at(12))
     expect(acked.ok && acked.last).toBe(false)
     expect(ackClosesCard(t, acked)).toBe(false)
     // Without a held question his Acknowledge goes on as before (owedCardAck answers null).
-    expect(owedCardAck({ ...t, messages: t.messages.slice(1) })).toBeNull()
+    expect(owedCardAck({ ...t, messages: t.messages.slice(0, 1) })).toBeNull()
   })
 })

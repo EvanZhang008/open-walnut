@@ -102,7 +102,7 @@ function sweepRead(t: SweepThread, now: number, shared: ReadonlySet<string>): { 
       if (x && isInterim(x) && !(holdingAckRead() && unreadReplyOf(x))) continue;
       out.push({ id: s.id, at, seen: x?.answer ? seenFrom(x.answer) : at });
     }
-    return { unseen: out, holding: card.waiting.some((x) => isInterim(x)), owes: owesHim(card) };
+    return { unseen: out, holding: card.waiting.some((x) => isInterim(x)), owes: owesHim(on) };
   });
 }
 

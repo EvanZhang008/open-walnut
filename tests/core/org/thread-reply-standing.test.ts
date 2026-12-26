@@ -42,7 +42,9 @@ describe('his last message answered by a summary written after it (the reported 
     expect(replyStanding(t)).toEqual({ hisAt: iso(0), repliedAt: iso(4 * HOUR), summaryRepliedAt: iso(4 * HOUR), summaryBehind: false, unanswered: false })
     expect(hisLastUnanswered(t)).toBe(false)
     expect(summaryBehindHim(t)).toBe(false)
-    expect(owedQuestions(t).length).toBe(0)
+    // The work goes on: the summary of a working card says so, and his questions wait with it (thread-status5.ts unansweredOf). Once it is answered they do not.
+    expect(owedQuestions(t).length).toBe(5)
+    expect(owedQuestions(reported({ state: 'answered' })).length).toBe(0)
   })
 
   it('is quiet: overdue without "no reply", not shown to him, and its card line says nothing new', () => {
@@ -64,7 +66,8 @@ describe('his last message with no reply', () => {
     // His last message at T0; the summary 10 minutes before it; a title write of the node's at T0+3h20m.
     const t = reported({ replyAt: iso(-10 * MIN), updatedAt: iso(3 * HOUR + 20 * MIN), title: 'Repot the seedlings (trays)' })
     expect(replyStanding(t)).toMatchObject({ hisAt: iso(0), unanswered: true, summaryBehind: true })
-    expect(owedQuestions(t).length).toBe(1)
+    expect(owedQuestions(t).length).toBe(5)
+    expect(owedQuestions({ ...t, state: 'answered' }).map((q) => q.id)).toEqual([t.messages[4]!.id])
     const now = T0 + 4 * HOUR
     const o = threadOverdue(t, now)!
     expect(o).toMatchObject({ unanswered: true, hisAt: iso(0), since: iso(3 * HOUR + 20 * MIN) })
@@ -89,7 +92,9 @@ describe('his last message with no reply', () => {
     const messages = [msg(1, -HOUR), msg(2, 0, { answer: { at: iso(2 * MIN), text: 'The trays are in.' } })]
     const t = reported({ messages, reply: undefined, replyAt: undefined, reply_by: undefined } as Partial<OrgThread>)
     expect(replyStanding(t)).toMatchObject({ unanswered: false, repliedAt: iso(2 * MIN), summaryBehind: true })
-    expect(owedQuestions(t).length).toBe(0)
+    // At work, the one before it still waits; handed back, that answer stands for both.
+    expect(owedQuestions(t).map((q) => q.id)).toEqual([messages[0]!.id])
+    expect(owedQuestions({ ...t, state: 'answered' }).length).toBe(0)
   })
 
   it('a node write that did not touch the summary after his message leaves it unanswered', () => {
@@ -130,7 +135,7 @@ describe('a message a merge brought under a summary written before it came (revi
     const t = merged(file({}))
     expect(t.messages.find((m) => m.id === 'tm-0b0b0b0b0b02')?.arrivedAt).toBe(iso(2 * HOUR))
     expect(replyStanding(t)).toMatchObject({ unanswered: true, summaryBehind: true, hisAt: iso(0) })
-    expect(owedQuestions(t).length).toBe(1)
+    expect(owedQuestions({ ...t, state: 'answered' }).map((q) => q.id)).toEqual(['tm-0b0b0b0b0b02'])
   })
 
   it('a message that carried its own filed answer in is unchanged', () => {

@@ -258,7 +258,8 @@ describe('one rule for every reader, on a card with no hand-off row (review roun
     expect(heldOpen(one(replaced()), one(replaced()).messages[0]!)).toBe(false)
     expect(code(() => updateThread(replaced(), 'th-0f0001', { close: 'dropped' }, BY, '2026-12-05T13:00:00.000Z'))).not.toBe('no_answer')
     expect(code(() => updateThread(replaced(), 'th-0f0001', { close: 'dropped' }, BY, '2026-12-05T13:00:00.000Z'))).not.toBe('bad_input')
-    expect(code(() => updateThread(owed(), 'th-0f0001', { close: 'dropped' }, BY, '2026-12-05T13:00:00.000Z'))).toBe('no_answer')
+    // Its later answer stands for both questions on the card, so it is refused only for what he has not reacted to.
+    expect(code(() => updateThread(owed(), 'th-0f0001', { close: 'dropped' }, BY, '2026-12-05T13:00:00.000Z'))).toBe('not_reacted')
   })
 
   it('the summary fill: new words of the node no longer fill replaced holding words; still-owed ones they fill', () => {

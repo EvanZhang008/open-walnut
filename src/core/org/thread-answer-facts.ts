@@ -100,6 +100,12 @@ export function recordedAsks(a: { handedAsks?: readonly string[]; handedAsksFoun
   return !!a?.handedAsks?.length && a.handedAsksFound !== true;
 }
 
+/** The words under his message `m` handed it to a task: when they came (`at`), and when that task was done (`settledAt`), if it is. Pure. */
+export function handOffOf(m: { answer?: HoldAnswer }): { at: string; settledAt?: string } | null {
+  const a = m.answer;
+  return a?.interim && a.handedTo !== undefined ? { at: a.at ?? '', ...(a.handedSettledAt ? { settledAt: a.handedSettledAt } : {}) } : null;
+}
+
 /**
  * The row's settle ends its hold: a recorded request's settle counts whenever it came after the
  * request was made (the task may answer inside the hand-off turn, before the row is written); for

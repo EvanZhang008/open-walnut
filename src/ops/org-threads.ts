@@ -20,7 +20,7 @@ import { LATEST_MAX } from '../lib/thread-latest.js'
 import { ACK_PLACES, PLACE_WHY_MAX } from '../core/org/thread-view.js'
 import { ACK_REPLIES_MAX } from '../core/org/thread-requests.js'
 import { type StandingThread } from '../core/org/thread-reply-standing.js'
-import { owedQuestions, type OwedThread } from '../core/org/thread-owed.js'
+import { unansweredCount, type OwedThread } from '../core/org/thread-owed.js'
 import { USER_KINDS, USER_KIND_WHY_MIN } from '../core/org/user-kind.js'
 import { OwnRefusalError, badInput } from './own-refusal.js'
 import { CLOSE_WHY_FIELD, closeWhyOf, nodeClosesOn } from '../core/org/thread-node-close.js'
@@ -260,7 +260,7 @@ defineOp({
       throw new OwnRefusalError('no_message', `No message ${args.message} in thread ${t.id}: thread_get {"id":"${t.id}"} lists its message ids.`, { status: 404 })
     }
     // His questions with no answer on record, by the rule a close's refusal names (core/org/thread-owed.ts).
-    const open = owedQuestions({ ...t, messages } as OwedThread).length
+    const open = unansweredCount({ ...t, messages } as OwedThread)
     return withOutcome(
       body,
       // A merged thread's id: what happened to it, then the thread it went into (core/org/thread-merged-record.ts).

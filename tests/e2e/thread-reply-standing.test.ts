@@ -3,6 +3,8 @@
  * (src/core/org/thread-reply-standing.ts; 2026-11-30: a working thread whose node answered his
  * follow-ups only by rewriting its summary, in turns he did not start, was reminded every 30 minutes
  * as "his last message has no reply", and thread_get counted every message as unanswered).
+ * Since 2026-12-26 the count is the card's own status (thread-status5.ts unansweredOf): on a thread at work such a summary
+ * tells how it goes, and he waits until the node says it is answered.
  * His follow-ups go through the store as the Follow up box files them; the node's answer is its
  * own thread_update op through the server's routes; the reminder pass runs by hand at a chosen time.
  */
@@ -54,7 +56,7 @@ beforeAll(async () => {
 afterAll(async () => { toldLog.stop(); _resetOrgEnabledForTesting(); await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
 
 describe('his follow-ups answered by the node\'s summary alone', () => {
-  it('no reminder is sent, the thread stays out of his sight, and thread_get counts none unanswered', async () => {
+  it('no reminder says he has no reply, and the thread stays out of his sight; once the node calls it answered thread_get counts none unanswered', async () => {
     const lead = await newLead();
     const id = (await fileThreadMessage(lead.id, { text: 'when do the tomato seedlings go out?', via: 'chat', at: ago(300) })).thread.id;
     for (const [i, min] of [[1, 280], [2, 260], [3, 250], [4, 240]] as const) {
@@ -71,14 +73,17 @@ describe('his follow-ups answered by the node\'s summary alone', () => {
     expect(t).toMatchObject({ state: 'working', replyAt: expect.any(String) });
 
     const after = await run(lead, 'thread_get', { id });
-    expect(after.outcome).toContain('5 message(s).');
-    expect(after.outcome).not.toContain('with no answer yet');
+    expect(after.outcome).toContain('5 message(s), 5 with no answer yet');
 
     // Past the reply clock: he has his answer, so no reminder wakes the node.
     const due = Date.parse(t.replyAt!) + 31 * 60_000;
     expect(await runThreadRecheck(due)).not.toContain(lead.id);
     expect(await notes(lead)).toEqual([]);
     expect(await shownOnRoute(lead, id)).toBe(false);
+
+    await run(lead, 'thread_update', { id, state: 'answered', reply: 'The seedlings are out since today; the basil waits a week more.' });
+    expect((await run(lead, 'thread_get', { id })).outcome).toContain('5 message(s).');
+    expect(await shownOnRoute(lead, id)).toBe(true);
   });
 
   it('a follow-up with no summary after it is still reminded as unanswered, aged from his message', async () => {
@@ -110,7 +115,7 @@ describe('his follow-ups answered by the node\'s summary alone', () => {
     expect(moved.at < t.replyAt!).toBe(true);
     expect(moved.arrivedAt).toBe(t.updatedAt);
     expect(hisLastUnanswered(t)).toBe(true);
-    expect((await run(lead, 'thread_get', { id: into })).outcome).toContain('1 with no answer yet');
+    expect((await run(lead, 'thread_get', { id: into })).outcome).toContain('2 with no answer yet');
     expect(await runThreadRecheck(Date.parse(t.updatedAt) + 31 * 60_000)).toContain(lead.id);
     const note = (await notes(lead))[0].message.split('<system-reminder>')[0];
     // His message was written about two and a half hours before this pass, not when the merge wrote the thread.

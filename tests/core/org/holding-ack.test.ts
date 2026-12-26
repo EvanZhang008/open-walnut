@@ -36,6 +36,9 @@ const NONE: ReadonlySet<string> = new Set()
 
 const LONG = 'The north bed gets the tomatoes and the beans; the soil there tested at pH 6.5 and drains well after rain. I have ordered the stakes and the twine, and I am still checking which compost the farm shop has in stock this week.'
 const HANDED = 'The pond pump question went to the pump task with your words: it will say whether the filter or the impeller is worn, and order the part that is.'
+/** The same in few words: they only tell how it goes, so the question under them still waits for its answer (thread-status5.ts unansweredOf). Longer ones say something: read, nothing waits. */
+const TELLS = 'The tomatoes likely go in the north bed; checking the compost now.'
+const HANDED_ON = 'Your pond pump question went to the pump task; it reports back today.'
 const BARE = 'On it, back with the compost shortly.'
 const RESULT = 'The farm shop has peat-free compost in 50 litre bags; two are set aside for Friday.'
 
@@ -91,7 +94,7 @@ describe('H1: holding words he can read are read like an answer', () => {
   })
 
   it('the ack route takes it: read as of their own time, the question still owed', () => {
-    const t = card([{ ...q1, answer: held(HANDED, { handedTo: ['task-pump'] }) }])
+    const t = card([{ ...q1, answer: held(HANDED_ON, { handedTo: ['task-pump'] }) }])
     const r = ackAnswerOn(t, q1.id, '2026-12-09T09:30:00.000Z', NONE, '2026-12-09T09:01:00.000Z')
     expect(r.ok).toBe(true)
     if (r.ok) { expect(r.messages[0]!.readAt).toBe('2026-12-09T09:01:00.000Z'); expect(r.last).toBe(false) }
@@ -100,7 +103,7 @@ describe('H1: holding words he can read are read like an answer', () => {
 
 describe('H2: his Acknowledge reads the words; the question is still owed', () => {
   it('on a card the node called answered: back to Working, never closed; the box keeps "Still working", no Acknowledge', () => {
-    const t = card([{ ...q1, answer: held(LONG) }], 'answered')
+    const t = card([{ ...q1, answer: held(TELLS) }], 'answered')
     const seen = [{ id: q1.id, at: t.messages[0]!.answer!.at }]
     const plan = { seen, fields: { ack_answers: seen }, closes: false }
     const { patch, closes } = ackPatchNow(t, NONE, { ack_answers: seen } as { ack_answers: typeof seen; state?: string; close?: string }, plan, '2026-12-09T09:30:00.000Z', true)
@@ -129,7 +132,7 @@ describe('H2: his Acknowledge reads the words; the question is still owed', () =
 
   it('a hand-off\'s words (its result still owed): Waiting, whatever the state, never closed; the web draws the same', () => {
     for (const state of ['answered', 'working', 'pending']) {
-      const t = card([{ ...q1, answer: held(HANDED, { handedTo: ['task-pump'] }) }], state, { tasks: ['task-pump'] } as Partial<T>)
+      const t = card([{ ...q1, answer: held(HANDED_ON, { handedTo: ['task-pump'] }) }], state, { tasks: ['task-pump'] } as Partial<T>)
       expect(groupOf(t), state).toBe('read')
       expect(press(t), state).toEqual({ state: 'pending', closes: false, group: 'waiting', web: 'pending', webClosed: false })
     }
@@ -137,14 +140,14 @@ describe('H2: his Acknowledge reads the words; the question is still owed', () =
 
   it('a working line with no hand-off: Working, from answered or working; the web draws the same', () => {
     for (const state of ['answered', 'working']) {
-      const t = card([{ ...q1, answer: held(LONG) }], state)
+      const t = card([{ ...q1, answer: held(TELLS) }], state)
       expect(press(t), state).toEqual({ state: 'working', closes: false, group: 'working', web: 'working', webClosed: false })
     }
   })
 
   it('a hand-off and a working line both owed: the node is on one, so Working', () => {
-    const a = held(HANDED, { handedTo: ['task-pump'] })
-    const t = card([{ ...q1, answer: a }, { ...q2, answer: { ...held(LONG), at: '2026-12-09T09:01:30.000Z' }, readAt: '2026-12-09T09:01:30.000Z' }], 'answered', { tasks: ['task-pump'] } as Partial<T>)
+    const a = held(HANDED_ON, { handedTo: ['task-pump'] })
+    const t = card([{ ...q1, answer: a }, { ...q2, answer: { ...held(TELLS), at: '2026-12-09T09:01:30.000Z' }, readAt: '2026-12-09T09:01:30.000Z' }], 'answered', { tasks: ['task-pump'] } as Partial<T>)
     expect(press(t)).toMatchObject({ state: 'working', closes: false, web: 'working' })
   })
 
@@ -362,7 +365,7 @@ describe('H7: the switch off reads as today', () => {
     const old = { ...held(LONG), at: '2026-12-07T23:59:00.000Z' }
     expect(unreadReplyOf(exchangesOf(card([{ ...q1, at: '2026-12-07T23:58:00.000Z', answer: old }]))[0]!)).toBe(true)
     // A hand-off's words, acknowledged with it off, are never read (no Acknowledge): the state moves as before.
-    const t2 = card([{ ...q1, answer: { text: RESULT, at: '2026-12-09T09:01:00.000Z', part: true } }, { ...q2, answer: held(HANDED, { handedTo: ['task-pump'] }) }], 'answered')
+    const t2 = card([{ ...q1, answer: { text: RESULT, at: '2026-12-09T09:01:00.000Z', part: true } }, { ...q2, answer: held(HANDED_ON, { handedTo: ['task-pump'] }) }], 'answered')
     const seen = [{ id: q1.id, at: '2026-12-09T09:01:00.000Z' }]
     const { patch } = ackPatchNow(t2, NONE, { ack_answers: seen } as { ack_answers: typeof seen; state?: string }, { seen, fields: { ack_answers: seen }, closes: false }, '2026-12-09T09:30:00.000Z', true)
     expect(patch.state).toBe('working')

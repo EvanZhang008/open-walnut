@@ -255,7 +255,7 @@ describe.each(SWITCHES)('the sweep, the card and the server read one rule (gener
     const card = cardView(t, NO_SHARED, { reply: true })
     const gates = { ...GATES, needs: c.group === 'needs' }
     const words = { title: t.title, description: formal ? (t as { reply?: string }).reply ?? null : null, hisOpener: hisOpener(t.opener) }
-    const patch = cardAckPatch(card, gates)
+    const patch = cardAckPatch(t, card, gates)
     // The card's own Acknowledge, were no row to keep a key (OrgThreads.tsx ownKey).
     const ownKey = cardAckDrawn(t, gates, patch) && saysToHim(c.boxes, words)
     const page = messageRowsOf(c.boxes, words, ownKey)
@@ -383,10 +383,10 @@ describe.each(SWITCHES)('the sweep, the card and the server read one rule (gener
     for (const { name, t } of [...all, ...openers()]) {
       const card = cardView(t, NO_SHARED, { reply: true })
       // A card that waits on his decision is drawn in Needs you: its decision's words are answered, never unseen.
-      if (t.state === 'needs' || !owesHim(card) || unseenOf(t).length) continue
+      if (t.state === 'needs' || !owesHim(t) || unseenOf(t).length) continue
       owed++
       // The page's own rule: no patch, so no Acknowledge of the card's own (thread-card-ack.ts cardAckPatch).
-      expect(cardAckPatch(card, GATES), name).toBeNull()
+      expect(cardAckPatch(t, card, GATES), name).toBeNull()
       expect(sweepCount([{ t: sweepT(t), group: 'read', shown: true }], undefined, NOW).recent, name).toEqual([])
     }
     expect(owed).toBeGreaterThan(20)

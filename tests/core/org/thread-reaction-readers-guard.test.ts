@@ -103,7 +103,7 @@ const NODE_WIDE: Record<string, Record<string, string>> = {
   },
   reactedSince: {
     'src/core/sessions/status-threads.ts > answersHeWroteAfter': 'answers he could have read: a receipt',
-    'src/core/org/threads-model.ts > checkClose': 'a node closes on his reaction since: a receipt',
+    'src/core/org/threads-model.ts > checkReacted': 'a node closes on his reaction since: a receipt',
     'src/core/org/threads-model.ts > knownThrough': 'a node marks known what he reacted to since: a receipt',
     'src/core/org/threads-model.ts > updateThread': 'a node acknowledges an answer he reacted to since: a receipt',
     'src/core/org/threads-store.ts > barredFor': 'a session acknowledges a reply to him he reacted to since it stood on his card: a receipt',

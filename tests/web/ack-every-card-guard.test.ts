@@ -94,7 +94,7 @@ function unboxed(t: T) {
   const g = gatesOf(t)
   const drawn = cardDrawn(card, g)
   const ackEach = entryAcks(t, { entries: drawn.entries.length, holding: drawn.holding.length, needs: g.needs })
-  const own = cardAckPatch(card, g)
+  const own = cardAckPatch(t, card, g)
   const cardAck = cardAckDrawn(t, g, own) && showsAcknowledge(t) && !!own
   const every = everyCardAckSeen(t, drawn, { ackEach, decision: g.needs, cardAck })
   return { card, g, drawn, ackEach, cardAck, every }

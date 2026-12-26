@@ -58,9 +58,9 @@ export function cardDrawn<M extends ViewMessage>(card: CardView<M>, g: Pick<Card
  * owes him one, owesHim), every entry drawn, so the card stays as the server keeps it (never drawn
  * closed and back); else every entry when there are several, or the close. Null: nothing to send.
  */
-export function cardAckPatch<M extends ViewMessage>(card: CardView<M>, g: Pick<CardAckGates, 'replyCard' | 'asked' | 'held' | 'known'>): OrgThreadPatch | null {
+export function cardAckPatch<M extends ViewMessage>(t: { messages: readonly ViewMessage[] }, card: CardView<M>, g: Pick<CardAckGates, 'replyCard' | 'asked' | 'held' | 'known'>): OrgThreadPatch | null {
   const { entries, holding } = cardDrawn(card, g);
-  const owes = g.replyCard && !g.asked && !g.held && !g.known && owesHim(card);
+  const owes = g.replyCard && !g.asked && !g.held && !g.known && owesHim(t);
   if (holding.length) return entries.some((e) => e.ackId) ? ackAnswersPatch(entries.map(ackSeenOfEntry)) : null;
   if (owes) return entries.length ? ackAnswersPatch(entries.map(ackSeenOfEntry)) : null;
   return entries.length > 1 ? ackAnswersPatch(entries.map(ackSeenOfEntry)) : { close: 'acked' };
@@ -219,9 +219,9 @@ function unboxedOffer<M extends ViewMessage>(t: { closed?: unknown }, card: Card
  * (poppedCardAck). `rows`: a card drawn without boxes, whether each row says it (`ackEach`) and whether it
  * waits on his decision. Pure.
  */
-export function ackOffer<M extends ViewMessage>(t: { closed?: unknown; state: string; carries?: unknown }, card: CardView<M>, boxes: CardBoxes<M> | null, g: CardAckGates, opts: { popped?: { group: ThreadGroup; stands?: string }; rows?: { ackEach: boolean; decision: boolean } } = {}): 'box' | 'card' | 'row' | null {
+export function ackOffer<M extends ViewMessage>(t: { closed?: unknown; state: string; carries?: unknown; messages: readonly M[] }, card: CardView<M>, boxes: CardBoxes<M> | null, g: CardAckGates, opts: { popped?: { group: ThreadGroup; stands?: string }; rows?: { ackEach: boolean; decision: boolean } } = {}): 'box' | 'card' | 'row' | null {
   if (boxes && hasBoxAck(boxes)) return 'box';
-  const own = opts.popped ? poppedCardAck(t, opts.popped.group, opts.popped.stands) && (!boxes || cardAckKept(true, boxes)) : cardAckDrawn(t, g, cardAckPatch(card, g));
+  const own = opts.popped ? poppedCardAck(t, opts.popped.group, opts.popped.stands) && (!boxes || cardAckKept(true, boxes)) : cardAckDrawn(t, g, cardAckPatch(t, card, g));
   if (boxes) return own ? 'card' : null;
   return unboxedOffer(t, card, own, opts.rows ?? { ackEach: false, decision: false });
 }

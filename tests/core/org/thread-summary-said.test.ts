@@ -15,7 +15,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { splitBack } from '../../../src/core/org/thread-merge-back.js'
 import { runOneShape, takeOneShapeBack } from '../../../src/core/org/thread-one-shape-run.js'
-import { summaryUnsaid, statusItemsOf } from '../../../src/core/org/thread-status5.js'
+import { status5Of, summaryUnsaid, statusItemsOf, unansweredOf } from '../../../src/core/org/thread-status5.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { mergeThread, patchThread, readThreads, setThreadAnswers, storedThreads } from '../../../src/core/org/threads-store.js'
@@ -107,7 +107,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   describe.each([true, false])('with threads_request_response %s', (on) => {
     it.each(['description', 'its id'])('beside his one question with no answer: his Acknowledge of %s reads the message, answers nothing and closes nothing; the answer that comes later does', async (name) => {
       await live({ threads_request_response: on })
-      await put(card('a', [msg(1, 10)]))
+      // At work the summary tells how it goes and answers nothing; on a card the node called answered it would answer the question (thread-status5.ts).
+      await put(card('a', [msg(1, 10)], { state: 'working' }))
       expect([await owed(), await unread()]).toEqual([1, ['description']])
       await run()
       expect([await owed(), (await unread()).length]).toEqual([1, 1])
@@ -137,6 +138,40 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       expect(said(await stored())[0]!.r.acted).toMatchObject({ how: 'ack' })
       expect(await unread()).toEqual([])
     })
+  })
+
+  it('on random cards the step changes no word of a card: its status, each box and what he still waits for stay, but for the message it files', async () => {
+    let seed = 20261226
+    const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n) }
+    const pick = <T,>(...of: T[]): T => of[rnd(of.length)]!
+    const HOLD = { text: 'On it.', part: true, interim: true }
+    const cards = Array.from({ length: 120 }, (_x, i) => {
+      const messages = Array.from({ length: 1 + rnd(4) }, (_y, k) => {
+        const n = i * 10 + k + 1, asked = 2 + k * 10 + rnd(8), told = asked + 1 + rnd(25), t = { at: at(told), filedAt: at(told) }
+        const under = pick<Raw>({}, {}, { replies: [reply(n, 'The wire is measured.', { ...t, ...pick({}, read) })] }, { replies: [reply(n, HOLD.text, { ...t, kind: 'update', told: true, acted: { at: at(told), how: 'told' } })], answer: { ...HOLD, at: at(told) } },
+          { replies: [reply(n, HOLD.text, { ...t, kind: 'update', told: true, acted: { at: at(told), how: 'told' } })], answer: { ...HOLD, at: at(told), handedTo: ['task-posts'], ...pick({}, { handedAsks: ['rq-0000000000f1'], handedSettledAt: at(told + rnd(20)) }) } })
+        return { ...msg(k + 1, asked), id: `tm-${String(n).padStart(12, '0')}`, round: String.fromCharCode(65 + k), ...under }
+      })
+      return { ...card('a', messages, { state: pick('answered', 'answered', 'pending', 'working'), replyAt: at(5 + rnd(50)), ...pick<Raw>({}, {}, { entriesRead: { description: at(90) } }) }), id: `th-${String(i + 1).padStart(12, '0')}`, tno: i + 1 }
+    })
+    await put(...cards)
+    const NOW = Date.parse(at(600))
+    const words = async () => Object.fromEntries((await readThreads(N)).threads.map((t) => { const { messages, boxes, ...rest } = status5Of(t as never, NOW); const { description: _d, ...drawn } = boxes; const { unanswered: _u, ...status } = rest; return [t.id, { status, drawn, messages, waits: unansweredOf(t as never) }] }))
+    const before = await words(), { wrote } = await run(), after = await words()
+    expect([wrote.summaries!.put.count > 60, wrote.summaries!.left.count]).toEqual([true, 0])
+    expect(Object.values(before).filter((x) => x.waits.length).length).toBeGreaterThan(20)
+    for (const t of cards) {
+      const [was, is] = [before[t.id]!, after[t.id]!]
+      const mine = Object.keys(is.messages).filter((k) => !(k in was.messages))
+      expect(mine.length, t.id).toBeLessThanOrEqual(1)
+      expect([is.status, is.waits], t.id).toEqual([was.status, was.waits])
+      // The box the message is drawn in says it is his to read, while it is; before, the summary's own box did.
+      const boxes = Object.keys(is.drawn).filter((b) => is.drawn[b] !== was.drawn[b])
+      expect(boxes.map((b) => is.drawn[b]), t.id).toEqual(boxes.map(() => 'read'))
+      if (boxes.length) expect(is.messages[mine[0]!], t.id).toBe('read')
+      expect(Object.keys(was.drawn).filter((b) => !(b in is.drawn)), t.id).toEqual([])
+      expect(is.messages, t.id).toMatchObject(was.messages)
+    }
   })
 
   it('taken back once the card says something newer: the message stays, for nothing else says its words', async () => {

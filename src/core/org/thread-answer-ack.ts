@@ -18,6 +18,7 @@
  */
 import { joinedCardAt } from './choice-card-at.js';
 import { answerForHim, cardView, exchangesOf, heldForHisAct, hisOpener, holdingAckRead, isInterim, seenFrom, summaryAt, unreadReplyOf, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
+import { unansweredOf, type Status5Thread } from './thread-status5.js';
 
 export type AnswerAck<M extends ViewMessage> =
   | { ok: true; messages: M[]; answer: { text: string; at: string }; last: boolean }
@@ -39,17 +40,16 @@ export const ACK_ANSWERS_MAX = 50;
 const NONE: ReadonlySet<string> = new Set();
 
 /**
- * The card still owes him an answer: a question of his there holds only holding words, or has no
- * answer at all and asks one (CardView.asks, the boxes the card draws as "No answer yet": never a
- * plain reaction, "ok, thanks", nor a letter's message). `card` is read with the reply option. The
- * ONE reading of it for every way his press closes a card (tests/core/org/ack-owes-guard.test.ts):
+ * The card still owes him an answer: a message of his nobody answered (thread-status5.ts unansweredOf, what the card says).
+ * The ONE reading of it for every way his press closes a card (tests/core/org/ack-owes-guard.test.ts):
  * while it holds, the press reads what he named and the card stays, owed (ackLeavesOwed). Answers are
  * read from the chat after the state moved, so a card the node called answered may still owe one
  * (2026-12-06: his Acknowledge of the other box closed a card with his newest question on it).
  * `which`: only the owed questions it takes (ackOwedState: one the node itself is on). Pure.
  */
-export function owesHim(card: Pick<CardView<ViewMessage>, 'asks' | 'waiting'>, which: (x: CardView<ViewMessage>['waiting'][number]) => boolean = () => true): boolean {
-  return (card.asks ?? card.waiting).some(which);
+export function owesHim(t: { messages: readonly ViewMessage[] }, which: (m: ViewMessage) => boolean = () => true): boolean {
+  const owed = unansweredOf(t as unknown as Status5Thread);
+  return owed.length > 0 && t.messages.some((m) => owed.includes(m.id) && which(m));
 }
 
 /**
@@ -71,9 +71,9 @@ export function ackAnswerOn<M extends ViewMessage>(t: ViewThread<M> & { id?: str
   // time (when he could first see them, seenFrom), so a result filed after his click with an earlier time (the turn's end) is unread again.
   const markAt = isInterim(x) ? seenFrom(x.answer) : at;
   const messages = legacyReadMarks(t).map((m) => (own.has(m.id) && !(m.readAt && m.readAt >= markAt) ? { ...m, readAt: markAt } : m));
-  const after = cardView({ ...t, messages }, shared, { reply: true });
+  const read = { ...t, messages };
   // Last only with nothing left for him on it: no entry, and no answer still owed him (owesHim).
-  return { ok: true, messages, answer: { text: x.answer.text, at: x.answer.at }, last: !after.entries?.length && !owesHim(after) };
+  return { ok: true, messages, answer: { text: x.answer.text, at: x.answer.at }, last: !cardView(read, shared, { reply: true }).entries?.length && !owesHim(read) };
 }
 
 /** The answers a patch acknowledges: `ack_answer` (with `ack_answer_at`, what he saw) and `ack_answers`; none when it names none. */
@@ -214,7 +214,7 @@ function answersRead<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, 
   const after = cardView(cur, shared, { reply: true });
   const left = after.entries ?? [];
   const readAll = left.every((e) => nodeSeen.some((s) => s.id === e.kind && s.at === e.at));
-  const owes = owesHim(after);
+  const owes = owesHim(cur);
   const last = !owes && readAll;
   // Nothing left on it for him and his press named only what he read already (a client that still
   // drew it): his Acknowledge of the card (2026-12-05, the user, of a card that stayed after he
@@ -257,7 +257,7 @@ function nodeEntriesAck<M extends ViewMessage>(t: ViewThread<M> & { id?: string 
   const first = refused[0];
   if (!Object.keys(read).length) {
     const now = cardView(t, shared, { reply: true });
-    if (t.state === 'answered' && !t.closed && nothingLeft(now.entries ?? [], owesHim(now), refused)) return { ok: true, messages: t.messages, answers: [], last: true, skipped: refused.map(({ id, code }) => ({ id, code })) };
+    if (t.state === 'answered' && !t.closed && nothingLeft(now.entries ?? [], owesHim(t), refused)) return { ok: true, messages: t.messages, answers: [], last: true, skipped: refused.map(({ id, code }) => ({ id, code })) };
   }
   // His own first post is read from the start (thread-view.ts hisOpener). An app that predates that rule
   // (the phone, an older page) still draws its Acknowledge: his press there is taken as done, nothing
@@ -266,7 +266,7 @@ function nodeEntriesAck<M extends ViewMessage>(t: ViewThread<M> & { id?: string 
   if (!Object.keys(read).length) return first ? { ok: false, code: first.code, status: 409, message: first.message } : { ok: false, code: 'no_message', status: 404, message: 'ack_answers names no entry he can read now.' };
   const entriesRead = { ...t.entriesRead, ...read };
   const after = cardView({ ...t, entriesRead }, shared, { reply: true });
-  const owes = owesHim(after);
+  const owes = owesHim(t);
   const readAll = !(after.entries?.length);
   return { ok: true, messages: t.messages, answers: [], last: readAll && !owes, ...(readAll && owes ? { owed: true } : {}), skipped: refused.map(({ id, code }) => ({ id, code })), entriesRead };
 }
@@ -341,9 +341,9 @@ export function ackOwedState(t: ViewThread & { state?: string; closed?: unknown 
   // Before threads_holding_ack a hand-off's words are never read by a press: the state moves as before.
   if (!holdingAckRead()) return ackLeavesOwed(t, acked) ? 'working' : undefined;
   if (t.state !== 'answered' && t.state !== 'working') return undefined;
-  const card = cardView({ ...t, messages: acked.messages, ...(acked.entriesRead ? { entriesRead: acked.entriesRead } : {}) }, shared, { reply: true });
-  const handedOn = (x: CardView<ViewMessage>['waiting'][number]): boolean => isInterim(x) && !!x.answer?.handedTo?.length;
-  if (owesHim(card) && !owesHim(card, (x) => !handedOn(x))) return 'pending';
+  const read = { ...t, messages: acked.messages };
+  const handedOn = (m: ViewMessage): boolean => isInterim(m) && !!m.answer?.handedTo?.length;
+  if (owesHim(read) && !owesHim(read, (m) => !handedOn(m))) return 'pending';
   return t.state === 'answered' ? 'working' : undefined;
 }
 
@@ -355,8 +355,7 @@ export function ackOwedState(t: ViewThread & { state?: string; closed?: unknown 
  * (the close goes on as before); empty when the card draws no answer of his to read. Pure.
  */
 export function owedCardAck<M extends ViewMessage>(t: ViewThread<M>, shared: ReadonlySet<string> = NONE): AckSeen[] | null {
-  const card = cardView(t, shared, { reply: true });
-  return owesHim(card) ? cardSeenOf(card) : null;
+  return owesHim(t) ? cardSeenOf(cardView(t, shared, { reply: true })) : null;
 }
 
 /**
@@ -368,7 +367,7 @@ export function owedCardAck<M extends ViewMessage>(t: ViewThread<M>, shared: Rea
  * closes as before. `closes`: the press is still the card's close. Pure.
  */
 export function cardCloseNow<P extends AckFields & { close?: string; state?: string }>(t: (ViewThread & { state?: string; closed?: unknown }) | undefined, shared: ReadonlySet<string>, rest: P, seen: readonly AckSeen[], at: string): { patch: P; closes: boolean } {
-  if (!t || t.closed || !owesHim(cardView(t, shared, { reply: true }))) return { patch: rest, closes: true };
+  if (!t || t.closed || !owesHim(t)) return { patch: rest, closes: true };
   const { close: _c, ...open } = rest;
   if (!seen.length) return { patch: { ...open, ...(t.state === 'answered' && rest.state === undefined ? { state: 'working' } : {}) } as P, closes: false };
   const fields = { ack_answers: [...(rest.ack_answers ?? []), ...seen] };

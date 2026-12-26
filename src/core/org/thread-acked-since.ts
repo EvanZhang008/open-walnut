@@ -25,7 +25,7 @@ export function ackedSince(t: OrgThread, since: string, shared: ReadonlySet<stri
   const press = acts.filter((a) => a.acted.how === 'ack' || a.acted.how === 'close').pop();
   if (!press || next.state !== 'answered' || next.closed) return next;
   const card = cardView(next, shared, { reply: true });
-  if (card.entries?.length || owesHim(card) || leavesUnread(next, [])) return next;
+  if (card.entries?.length || owesHim(next) || leavesUnread(next, [])) return next;
   const { snoozed: _s, ...rest } = next;
   return { ...rest, closed: { how: 'acked', at, by: 'human' } };
 }

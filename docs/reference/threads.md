@@ -156,23 +156,24 @@ task once asked (`askOwner`) on a thread no longer in needs. Now both ask
   needs); one that ended or left needs refuses nothing. A task's old ask (`askOwner`) counts only in
   needs too; the task keeps asking him on its own report. The join's stricter rule
   (`thread-one-matter.ts` `waitsOnHisDecision`) decides only whether his words may go into the card.
-- **His question is owed** only while nothing the node wrote after it answers it: a message of his
-  that asks something (never a plain "ok, thanks" or a letter's message) with no answer of its own,
-  sent after his newest answered message and reaching the thread after the node's summary; or on
-  holding words the summary does not answer (`summaryAnswers`). The summary answers held words when
-  the card does not mark it outdated by that message (`thread-reply-standing.ts` `outdatesSummary`,
-  the stale mark read per message),
-  the thread is in answered or needs (never working or pending, where the work goes on), and it is
-  past those holding words (`answered-since.ts` `pastHeld`: filed at or before it, a reply's part
-  that answered other messages of his never answers this one, a hand-off settled after it is owed its
-  result). A status line's words written above a result he has not read (a `wordsOver` mark: a
-  working line leaves the card answered) are no answer: the result under them is, by its own time and
-  words, and a mark with no time answers nothing. His Acknowledge or Known mark is no answer. The
-  overdue reminder and the Stop hook still read the stricter `answered-since.ts` rule (no status
+- **His question is owed** while the card's own status says so: `thread-status5.ts` `unansweredOf`,
+  the list served as `status5.unanswered`, and nothing beside it (2026-12-26: a second rule over the
+  old answer fields refused the close of a card whose status said nobody waits). His own Acknowledge
+  asks it too (`thread-answer-ack.ts` `owesHim`), and so does the check that his words since a
+  decision have their answer before the node asks again (`thread-return.ts` `owedSinceAsk`). In that
+  rule a message of his stops waiting when a reply says more than "on it"; when he acted on the newest
+  words under it; when the node handed the thread back and a full answer came later under a message he
+  sent no earlier; when the words that held it were replaced by the result of their hand-off
+  (`holdReplaced`); or when the thread's summary, one no reply records, was written after it on a
+  thread in answered or needs (`answered-since.ts` `summaryAnswers`).
+  None of that holds for one handed to a task whose result has not come (`handOffOf`, not settled): its
+  box says it is with others, it stays in the list whatever he pressed or was answered after it, and the
+  close is refused, until that task is done or an answer comes to it (2026-12-26: closed over it, the
+  card left his list and the result came to a card he no longer saw).
+  The overdue reminder and the Stop hook still read the stricter `answered-since.ts` rule (no status
   line's summary, no later message of his anywhere), so on such a card they may name a question
-  this rule counts answered; the close goes through and ends the reminder. A summary with no `replyAt` (written before
-  2026-11-07) has no time after his question and answers nothing; one with no `reply_by` reads as the
-  node's, as the card reads it. `thread_get`'s "N with no answer yet" and `thread_list`'s
+  this rule counts answered; the close goes through and ends the reminder.
+  `thread_get`'s "N with no answer yet" and `thread_list`'s
   `unanswered` count exactly these (2026-12-16: three answered cards whose summaries were rewritten
   after his message read 1, 6 and 2 unanswered and refused their close).
 - **`close_why`** (experiment `threads_node_closes_finished`) closes a thread of the node's own

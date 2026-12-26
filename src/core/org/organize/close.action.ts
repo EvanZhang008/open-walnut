@@ -112,7 +112,7 @@ export function closeStay(t: OrgThread, file: Pick<ThreadsFile, 'taskId' | 'thre
   if (decisionHold(t, file, ctx)) return 'decision';
   const waits = waitsOnHim(t, file as ThreadsFile, { now: ctx.now, ...(ctx.tasks ? { tasks: ctx.tasks } : {}), ...(ctx.extras ? { extras: ctx.extras } : {}) });
   if (waits) return waits === 'unread' ? 'unseen' : 'waits';
-  if (owesHim(cardView(t, shared, { reply: true }))) return 'owed';
+  if (owesHim(t)) return 'owed';
   // A finished thread (thread-done-kind.ts) stands answered too: the state is the one check.
   if (t.state !== 'answered' && !doneKind(t)) return 'state';
   return null;

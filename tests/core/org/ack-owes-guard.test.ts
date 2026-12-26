@@ -136,8 +136,9 @@ describe('his press never closes a card that still owes him an answer: one rule,
     }
   })
 
-  it('the condition is written once: only owesHim reads the card\'s waiting in the ack rule', () => {
+  it('the condition is written once: owesHim asks the status rule, and nothing else in the ack rule reads the card\'s waiting for it', () => {
     const readers = [...ALL].filter(([k, body]) => (k.startsWith(`${RULE_FILE} > `) || k.startsWith('web/src/components/org/thread-left.ts > ')) && /\.waiting\.(?:some|every|filter|length)\b|\.asks\b/.test(body)).map(([k]) => k)
-    expect(readers).toEqual([`${RULE_FILE} > owesHim`, `${RULE_FILE} > cardSeenOf`])
+    expect(readers).toEqual([`${RULE_FILE} > cardSeenOf`])
+    expect(ALL.get(`${RULE_FILE} > owesHim`)).toMatch(/\bunansweredOf\(/)
   })
 })

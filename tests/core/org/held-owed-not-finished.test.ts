@@ -30,12 +30,12 @@ const T0 = Date.now() - 60 * 60_000
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const ID = 'th-000000b00001'
 const HOLD = 'Checking the farm shop now; back with it shortly.'
-/** Case S: q1 held by a working part, q2 answered by an answered part, the thread answered. */
+/** Case S: q2 answered by an answered part, then q1 asked and held by a working part, the thread answered. (A held question from before an answer the node gave is answered by it: thread-status5.ts coveredIn.) */
 const caseS = (state = 'answered') => ({
-  id: ID, title: 'Hinge pins', titled: true, createdAt: at(0), updatedAt: at(12), state, reply: 'The farm shop has them.', replyAt: at(12), replyIs: 'reply',
+  id: ID, title: 'Hinge pins', titled: true, createdAt: at(0), updatedAt: at(12), state, reply: 'The farm shop has them.', replyAt: at(3), replyIs: 'reply',
   messages: [
-    { id: 'tm-b00001', at: at(1), text: 'How long are the hinge pins?', via: 'chat', answer: { text: HOLD, at: at(3), part: true, interim: true } },
-    { id: 'tm-b00002', at: at(10), text: 'Where do we get them?', via: 'chat', answer: { text: 'The farm shop has them.', at: at(12), part: true } },
+    { id: 'tm-b00002', at: at(1), text: 'Where do we get them?', via: 'chat', answer: { text: 'The farm shop has them.', at: at(3), part: true } },
+    { id: 'tm-b00001', at: at(10), text: 'How long are the hinge pins?', via: 'chat', readsNothing: true, answer: { text: HOLD, at: at(12), part: true, interim: true } },
   ],
 })
 const PLAIN = () => ({ ...caseS(), messages: caseS().messages.map((m) => ({ ...m, answer: { text: m.answer.text, at: m.answer.at } })) })
@@ -65,14 +65,14 @@ describe('his Acknowledge leaves only the owed question: the card is worked on a
     const t = await store.patchThread(NODE, ID, { close: 'acked' }, 'human')
     expect(t.closed).toBeUndefined()
     expect(t.state).toBe('working')
-    expect(t.messages.map((m) => !!m.readAt)).toEqual([false, true])
-    expect(t.messages[0]!.answer).toMatchObject({ text: HOLD, interim: true })
+    expect(t.messages.map((m) => !!m.readAt)).toEqual([true, false])
+    expect(t.messages[1]!.answer).toMatchObject({ text: HOLD, interim: true })
   })
 
   it('Acknowledge all (ack_answers): the same write sets working', async () => {
     inForce(true)
     await seed([caseS()])
-    const t = await store.patchThread(NODE, ID, { ack_answers: [{ id: 'tm-b00002', at: at(12) }] }, 'human')
+    const t = await store.patchThread(NODE, ID, { ack_answers: [{ id: 'tm-b00002', at: at(3) }] }, 'human')
     expect(t.state).toBe('working')
     expect(t.closed).toBeUndefined()
   })
@@ -88,15 +88,16 @@ describe('his Acknowledge leaves only the owed question: the card is worked on a
   it('an answer still unread on it keeps the state', async () => {
     inForce(true)
     const three = caseS()
-    three.messages.push({ id: 'tm-b00003', at: at(11), text: 'And the washers?', via: 'chat', answer: { text: 'Those too.', at: at(12), part: true } } as never)
+    three.messages.push({ id: 'tm-b00003', at: at(2), text: 'And the washers?', via: 'chat', answer: { text: 'Those too.', at: at(4), part: true } } as never)
     await seed([three])
-    const t = await store.patchThread(NODE, ID, { ack_answers: [{ id: 'tm-b00002', at: at(12) }] }, 'human')
+    const t = await store.patchThread(NODE, ID, { ack_answers: [{ id: 'tm-b00002', at: at(3) }] }, 'human')
     expect(t.state).toBe('answered')
   })
 
   it('the rule (pure): owed only when everything else is read and a question is held', () => {
+    inForce(true)
     const t = caseS() as never
-    const acked = ackAnswersOn(t, [{ id: 'tm-b00002', at: at(12) }], at(20))
+    const acked = ackAnswersOn(t, [{ id: 'tm-b00002', at: at(3) }], at(20))
     expect(acked.ok && acked.last).toBe(false)
     expect(ackLeavesOwed(caseS(), acked as never)).toBe(true)
     expect(ackLeavesOwed(caseS('needs'), acked as never)).toBe(false)
@@ -106,9 +107,9 @@ describe('his Acknowledge leaves only the owed question: the card is worked on a
     inForce(true)
     await seed([caseS()])
     const t = await store.patchThread(NODE, ID, { close: 'acked' }, 'human')
-    const now = Date.parse(at(1)) + REPLY_DUE_MS + 60_000
+    const now = Date.parse(at(10)) + REPLY_DUE_MS + 60_000
     const o = threadOverdue(t, now)
-    expect(o).toMatchObject({ why: 'reply', since: at(1), holding: true })
+    expect(o).toMatchObject({ why: 'reply', since: at(10), holding: true })
     const due = threadsDueRecheck([t], now)
     expect(due.map((d) => d.thread.id)).toEqual([ID])
     expect(threadRecheckBody(due, now)).toContain('his question "How long are the hinge pins?" has only your holding words')
@@ -125,7 +126,7 @@ describe('with the switch off nothing changes', () => {
 
   it('ack_answers of the last answer closes it as before, the state as it was', async () => {
     await seed([PLAIN()])
-    const t = await store.patchThread(NODE, ID, { ack_answers: [{ id: 'tm-b00002', at: at(12) }] }, 'human')
+    const t = await store.patchThread(NODE, ID, { ack_answers: [{ id: 'tm-b00001', at: at(12) }] }, 'human')
     expect(t.closed?.how).toBe('acked')
     expect(t.state).toBe('answered')
   })

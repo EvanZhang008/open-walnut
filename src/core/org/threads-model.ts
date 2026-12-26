@@ -1392,12 +1392,19 @@ function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: s
   if (by === 'human') return;
   // His quoted words close it.
   if (closeAskOf(t, words)) return;
-  // threads_reply_is_card: a question of his on holding words is owed whatever the state (review round 3, M3),
-  // until the node answered the thread past it and past his last message (answered-since.ts heldOwed).
-  // The record's reading, never stillWaits: whether the node may close moves a card to Done.
-  // The read's own rule (thread-owed.ts): the refusal names the message and the call that answers it.
-  const held = questionRefusal(t, 'closed', 'holding');
-  if (held) throw new ThreadError(held.code, held.status, held.message);
+  // What he still waits for an answer to, by what his card says (thread-owed.ts): the refusal names the message and the
+  // call that answers it. One with nothing under it is refused after his reaction is read, which says more of the last one.
+  const owed = (only?: 'holding'): void => {
+    const q = questionRefusal(t, 'closed', only);
+    if (q) throw new ThreadError(q.code, q.status, q.message);
+  };
+  owed('holding');
+  checkReacted(file, t, words, marked);
+  owed();
+}
+
+/** The rest of checkClose: he reacted to the last thing the node said on `t`, and left nothing of it unread. */
+function checkReacted(file: ThreadsFile, t: OrgThread, words: string | undefined, marked: OrgThread): void {
   const lastIdx = t.messages.length - 1;
   const last = t.messages[lastIdx];
   // His Acknowledge kept it pending while its work ran (thread-ack.ts): his reaction to all said before it, until either wrote again.

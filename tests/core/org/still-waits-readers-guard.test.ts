@@ -85,11 +85,10 @@ const RECORD: Record<string, string> = {
   'src/core/org/thread-done-kind.ts': 'the finished group: a group move the fact must not make',
   'src/core/org/thread-home.ts': 'a writer: a thread an Undo gives a waiting message back to is working again, not answered (putBack)',
   'src/core/org/thread-kept-fields.ts': 'a writer: whether the state an Undo gives back still holds, a message brought later waiting (takeStepOff)',
+  'src/core/org/thread-status5.ts': 'the status rule: holding words the result of their hand-off replaced wait for nothing (holdReplaced), read once for the page, the count and every close',
   'src/core/org/thread-ended.ts': 'the sweep that settles an ended thread: a state move',
   'src/core/org/thread-handed-on.ts': 'a writer: which messages a hand-off row is filed under',
   'src/core/org/thread-handed-result.ts': 'a writer: which hand-off rows a result settles',
-  'src/core/org/thread-return.ts': 'a write check: whether his words since a decision have their answer, before the node may ask there again (owedSinceAsk)',
-  'src/core/org/thread-owed.ts': 'what a thread owes him (the read\'s count and every close\'s refusal): whether a node may close a card moves it to Done, so a question the record still holds refuses it',
   'src/core/org/thread-unmerge.ts': 'a writer: the state a thread comes back in when its merge is taken back (settledSince)',
   'src/core/org/thread-question.ts': 'a writer: the state a card takes when another joins it (mergedState)',
   'src/core/org/thread-recheck.ts': 'the node\'s reminder: it makes the node do what the record still owes, a question held while another was answered too (review round 3, M3), never a thread it answered after his last message (heldOwed, owesNothingSince)',
@@ -125,7 +124,7 @@ describe('what he is told asks the one fact', () => {
   /** Files whose words say a message still waits by the record, each with why. */
   const SAYS_BY_RECORD: Record<string, string> = {
     'src/core/org/thread-recheck.ts': 'the node\'s reminder names the questions the record still owes it (heldOpen): work for the node, never a line he reads',
-    'src/core/org/thread-owed.ts': 'the close refusal (questionRefusal, for checkClose and the finished close): whether the node may close moves a card to Done, so it names the record\'s hold',
+    'src/core/org/thread-owed.ts': 'the close refusal (questionRefusal, for checkClose and the finished close): the question its status reads as unanswered (thread-status5.ts unansweredOf), named to the node with what stands under it',
     'src/core/org/thread-dup-words.ts': 'why a pair was kept apart (his_question, read on older audit rows only; thread-audit-merge.ts wrote it): the merge\'s own reading, the record',
   }
   it('a line that says a message still waits sits in a file that asks the fact', () => {

@@ -155,7 +155,7 @@ describe('the readers of the description are listed, and no answer carries the w
     // The agent's reads (thread_get, thread_list) build their rows field by field: no thread is spread into them.
     for (const f of ['src/ops/org-answer-shapes.ts', 'src/ops/org-threads.ts']) {
       const spreads = [...code(f).matchAll(/(\w+\()?\{\s*\.\.\.t\b/g)].map((m) => m[1] ?? '')
-      expect(spreads.filter((p) => p !== 'owedQuestions('), f).toEqual([])
+      expect(spreads.filter((p) => p !== 'unansweredCount('), f).toEqual([])
     }
   })
 })

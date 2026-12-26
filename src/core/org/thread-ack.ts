@@ -273,8 +273,8 @@ type Settle = { step: 'rewait' | 'tell' | 'show' | 'close' } | { step: 'place'; 
  * 2026-12-06). Off, as before. The switch is read as the rest of the owes rule reads it
  * (replyIsCardNow: threads-store.ts, threads-model.ts refuseOwedKnownClose). Pure.
  */
-function owedNow(t: OrgThread, shared: ReadonlySet<string>): boolean {
-  return replyIsCardNow() && owesHim(cardView(t, shared, { reply: true }));
+function owedNow(t: OrgThread): boolean {
+  return replyIsCardNow() && owesHim(t);
 }
 
 /** Who did it, as his card says it: "you" is for what he pressed himself. */
@@ -289,7 +289,7 @@ function snoozeSaid(s: ThreadSnoozed): string {
 /** What `step` writes on `t` now, given the open tasks; null for none and wait. Pure. */
 function settleOf(t: OrgThread, step: ReturnType<typeof knownStep>, openTasks: ReadonlyMap<string, AckTask>, now: number, shared: ReadonlySet<string>): Settle | null {
   if (step === 'none' || step === 'wait') return null;
-  const owed = (): boolean => owedNow(t, shared);
+  const owed = (): boolean => owedNow(t);
   // Something new, or any message on it that still waits on him by its own status: no close goes over it (thread-settle.ts waitsOnHim).
   const news = (): boolean => hasThreadNews(t, shared) || holdsForHim(t as unknown as Status5Thread, now);
   if (step === 'close' || step === 'tell') return owed() ? null : { step: step === 'close' && news() ? 'show' : step };
@@ -370,7 +370,7 @@ function dueAt(t: OrgThread, want: Settle | null, now: number, shared: ReadonlyS
   if (want || !isKnown(t)) return NaN;
   const placed = placedSinceAck(t);
   if (!placed) return Date.parse(t.ackedAt!) + KNOWN_CLOSE_MS;
-  if (placed.by !== 'walnut' || !t.ackDone || owedNow(t, shared)) return NaN;
+  if (placed.by !== 'walnut' || !t.ackDone || owedNow(t)) return NaN;
   // He watches it: it waits on his unwatch (a change event), never on a clock; snoozed, on its date too.
   if (watchedNow(t)) return NaN;
   const due = Date.parse(t.ackDone) + KNOWN_CLOSE_MS;

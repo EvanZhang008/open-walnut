@@ -2,7 +2,7 @@
  * The class of 2026-12-16 (a close refused "his question has no answer yet" or "waits on his
  * decision" on a thread thread_get read as answered with 0 unanswered): every refusal that says his
  * question has no answer, or that the thread waits on his decision, decides it by the one rule its
- * read uses (src/core/org/thread-owed.ts, and thread-one-matter.ts waitsOnHisDecision under it).
+ * read uses (src/core/org/thread-owed.ts, which asks thread-status5.ts unansweredOf, and thread-one-matter.ts waitsOnHisDecision under it).
  *
  * Enumerated from the source: a new file that builds such a refusal by hand fails here until it goes
  * through the rule, or is listed with the other question it answers.
@@ -86,7 +86,7 @@ describe('one rule for "his question has no answer" and "waits on his decision"'
   })
 
   it('the reads count with the rule', () => {
-    for (const f of ['src/ops/org-threads.ts', 'src/ops/org-answer-shapes.ts']) expect(code(read(f)), f).toMatch(/\bowedQuestions\(/)
+    for (const f of ['src/ops/org-threads.ts', 'src/ops/org-answer-shapes.ts']) expect(code(read(f)), f).toMatch(/\bunansweredCount\(/)
   })
 })
 
@@ -107,19 +107,31 @@ const NOT_A_COUNT: Record<string, string> = {
 const COUNTERS = [...new Set([...['src/ops', 'src/core/org', 'src/web/routes'].flatMap(srcFiles).filter((f) => f !== RULE && COUNT_WORDS.test(code(read(f)))), ...Object.keys(NOT_A_COUNT)])].sort()
 
 describe('a count of his questions with no answer is the rule\'s', () => {
-  it.each(COUNTERS)('%s counts with owedQuestions, or is listed with what else it says', (f) => {
+  it.each(COUNTERS)('%s counts with unansweredCount, or is listed with what else it says', (f) => {
     expect(COUNT_WORDS.test(code(read(f))), `${f} is listed but says no such words any more: take it off NOT_A_COUNT`).toBe(true)
     if (NOT_A_COUNT[f]) return
-    expect(code(read(f)), `${f} counts his unanswered messages by hand: count them with thread-owed.ts owedQuestions`).toMatch(/\bowedQuestions\(/)
+    expect(code(read(f)), `${f} counts his unanswered messages by hand: count them with thread-owed.ts unansweredCount`).toMatch(/\bunansweredCount\(/)
   })
 
-  it.each([
-    ['the summary is read by the card\'s stale mark for that message', /\boutdatesSummary\(/, true],
-    ['past his holding words by the one rule answered-since keeps', /\bpastHeld\(/, true],
-    ['never the reminder\'s whole-thread reading', /\b(?:heldOwed|answeredSince|owesNothingSince)\(/, false],
-    ['never the summary time compared by hand', /\bsummaryRepliedAt\b|\breplyStanding\(/, false],
-  ] as Array<[string, RegExp, boolean]>)('the rule: %s', (_what, re, has) => {
-    expect(re.test(code(read(RULE)))).toBe(has)
+  /** The one judge, and who asks it (2026-12-26: a card that said nobody waits was refused its close by a second one, which read the old answer fields). */
+  const JUDGE = 'src/core/org/thread-status5.ts'
+  const ASKS_IT: Record<string, string> = {
+    'src/core/org/thread-owed.ts': 'the refusals of a node\'s close and an agent\'s count',
+    'src/core/org/thread-answer-ack.ts': 'owesHim: whether his own press closes the card',
+    'src/core/sessions/dir-listing.ts': 'another thing by the same name: folders whose listing got no answer',
+    'src/core/org/thread-return.ts': 'owedSinceAsk: his words since a decision have their answer before the node asks again',
+  }
+
+  it('the refusals and the counts keep no judgement of their own: they ask the status rule', () => {
+    expect(FILES.filter((f) => f !== JUDGE && /\bunansweredOf\(/.test(code(read(f)))).sort()).toEqual(Object.keys(ASKS_IT).sort())
+    for (const f of [RULE, 'src/core/org/thread-return.ts']) {
+      expect(code(read(f)), f).not.toMatch(/\b(?:heldOpen|heldOwed|waitsForAnswer|answeredUpTo|answeredSince|summaryAnswers|pastHeld|outdatesSummary|replyStanding|hisLastUnanswered|stillWaits)\(/)
+    }
+    expect(body('src/core/org/thread-answer-ack.ts', 'owesHim')).not.toMatch(/\b(?:asks|waiting|heldOpen|cardView)\b/)
+  })
+
+  it('a summary no reply records is read by the status rule alone', () => {
+    expect(FILES.filter((f) => /(?<!function )\bsummaryAnswers\(/.test(code(read(f))))).toEqual([JUDGE])
   })
 
   it('the stale mark and the per-message reading are one test', () => {

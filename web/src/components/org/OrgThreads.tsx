@@ -373,7 +373,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const { entries, holding } = useMemo(() => { const d = cardDrawn(rowCard, ackGates); return { entries: liveRows(d.entries), holding: liveRows(d.holding) }; }, [rowCard, replyCard, asked, held, known]); // eslint-disable-line react-hooks/exhaustive-deps -- the gates it reads
   const headLatest = replyCard ? openCardLatest(head, desc) : null;
   const drawn = entries.length > 0 || holding.length > 0;
-  const ackPatch: OrgThreadPatch | null = cardAckPatch(card, ackGates);
+  const ackPatch: OrgThreadPatch | null = cardAckPatch(t, card, ackGates);
   // The card's own Acknowledge is drawn (the actions row below): an entry's key is then the quiet one.
   const cardAck = cardAckDrawn(t, ackGates, ackPatch);
   // Boxed (threads_card_boxes): its follow-ups as boxes; an acknowledged card keeps its acknowledgement, its words behind Earlier. Worked out once: the footer asks them too.

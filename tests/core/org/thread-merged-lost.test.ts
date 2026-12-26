@@ -163,7 +163,7 @@ it('what the thread waits for stays: a decision still asks, a message with no an
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(WALNUT_HOME, { recursive: true })
     const { wrote } = await merged([opened(GONE, [reply(2, ONE)]), kept([])], [JSON.parse(JSON.stringify(is)), record(GONE)])
     const now = (await stored())[0]!, r = said(now).find((x) => x.text === ONE)!
-    expect([wrote.not_adding_up.count, wrote.after.decisions, wrote.after.unanswered, wrote.after.unread - wrote.before.unread, now.closed, r.kind, r.acted], String(i)).toEqual([0, wrote.before.decisions, wrote.before.unanswered, i === 2 ? 0 : 1, is.closed, i === 1 ? 'answer' : 'update', undefined])
+    expect([wrote.not_adding_up.count, wrote.after.decisions, wrote.after.unanswered, wrote.after.unread - wrote.before.unread, now.closed, r.kind, r.acted], String(i)).toEqual([0, wrote.before.decisions, wrote.before.unanswered, i === 2 ? 0 : 1, is.closed, i === 0 ? 'update' : 'answer', undefined])
   }
 })
 

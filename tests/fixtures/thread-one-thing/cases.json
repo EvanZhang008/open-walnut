@@ -1290,7 +1290,7 @@
      }
     ],
     "reply": "Cedar posts, untreated, two metres apart.",
-    "replyAt": "2026-12-05T20:03:00.000Z",
+    "replyAt": "2026-12-05T20:06:00.000Z",
     "replyIs": "reply"
    },
    "expected": {
@@ -1333,7 +1333,7 @@
       },
       {
        "id": "description",
-       "at": "2026-12-05T20:03:00.000Z"
+       "at": "2026-12-05T20:06:00.000Z"
       }
      ],
      "now": "2026-12-05T20:10:00.000Z",

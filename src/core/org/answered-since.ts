@@ -24,7 +24,8 @@
  * says it waits) keeps the record's reading. Pure.
  */
 import { asksAnswer, heldOpen, recordedAsks, waitsForAnswer, type HoldThread } from './thread-answer-facts.js';
-import { reachedAt } from './thread-reply-standing.js';
+import { outdatesSummary, reachedAt, type StandingThread } from './thread-reply-standing.js';
+import { wordsOverOrigin } from './thread-words-over.js';
 import { HOST_MS, type Described } from './thread-reply-view.js';
 
 /** The states that are the node's own word that the result is in (working, pending, needs and new are not). */
@@ -118,8 +119,7 @@ export function answeredSince(t: AnsweredSinceThread, held?: SinceMessage): bool
 /**
  * The summary written at `s` answers past the holding words under `held`: it answers that message
  * (summaryScope), its holding words were filed at or before it or by the same write, and no hand-off
- * they are a row of was settled after it (finishedAfter). Asked by answeredSince and by the read's
- * rule (thread-owed.ts summaryAnswers). Pure.
+ * they are a row of was settled after it (finishedAfter). Asked by answeredSince and by summaryAnswers. Pure.
  */
 export function pastHeld(t: AnsweredSinceThread, held: SinceMessage, s: string): boolean {
   const scope = summaryScope(t, s);
@@ -152,4 +152,23 @@ export function owesNothingSince(t: AnsweredSinceThread & HoldThread & { message
  */
 export function owedAnswer(t: AnsweredSinceThread & HoldThread, m: AnsweredSinceThread['messages'][number] & { answer?: { interim?: boolean; part?: boolean; at?: string } }): boolean {
   return waitsForAnswer(t, m) && !answeredSince(t, m);
+}
+
+/** The states whose summary is the node's word to him: the result is in, or it asks him back. */
+const SUMMARY_SHOWN: ReadonlySet<string> = new Set(['answered', 'needs']);
+
+/**
+ * The thread's summary answers his message `m` (2026-12-16: three answered cards, each summary rewritten after his
+ * message, were refused their close for "no answer yet"). Asked by the status rule alone, for a summary no reply
+ * records (thread-status5.ts coveredIn). All of these, the record alone:
+ *  - `m` does not outdate it (thread-reply-standing.ts outdatesSummary): one he wrote, or with no time, answers nothing;
+ *  - the thread shows it as the node's word: answered or needs, never working or pending;
+ *  - it is past the holding words under `m` (pastHeld).
+ * A line's words above a result he has not read are no answer: that result is, by its own time (wordsOverOrigin). Pure.
+ */
+export function summaryAnswers(t: AnsweredSinceThread & StandingThread & Parameters<typeof wordsOverOrigin>[0], m: SinceMessage & { at: string }): boolean {
+  if (!t.state || !SUMMARY_SHOWN.has(t.state) || outdatesSummary(t, m)) return false;
+  const kept = wordsOverOrigin(t);
+  const s = kept ? kept.at : t.replyAt!;
+  return !!s && s >= reachedAt(m) && pastHeld(t, m, s);
 }

@@ -81,10 +81,11 @@ describe('the reported card: acknowledged everything, and it stayed in For your 
     let t = reported('2026-12-05T20:35:10.000Z')
     t = apply(t, ackAnswersOn(t, [{ id: 'tm-333333333333', at: '2026-12-05T00:01:42.855Z' }], '2026-12-05T20:36:55.553Z'), '2026-12-05T20:36:55.553Z')
     const second = ackAnswersOn(t, [{ id: 'tm-555555555555', at: '2026-12-04T23:46:47.725Z' }], '2026-12-05T20:36:57.261Z')
-    // The held question is still owed at this point (M3): the card goes back to work, out of his sight.
-    expect(second.ok && second.last).toBe(false)
-    t = apply(t, second, '2026-12-05T20:36:57.261Z')
-    expect(t.state).toBe('working')
+    // The answer came after the question on holding words: nobody waits (thread-status5.ts unansweredOf), so this press is the last and closes the card.
+    expect(second.ok && second.last).toBe(true)
+    expect(ackClosesCard(t, second)).toBe(true)
+    // As cards of before were left: put back to work by that press.
+    t = { ...apply(t, second, '2026-12-05T20:36:57.261Z'), state: 'working', closed: undefined }
     // Back at work: listed only as the reminder of the held question (its overdue line), with nothing to acknowledge.
     expect(cardView(t, new Set(), { reply: true }).entries).toEqual([])
     expect(threadOverdue(t, NOW)?.holding).toBe(true)
