@@ -1,7 +1,8 @@
 /**
  * Which messages of his on a thread are one Request (experiment threads_request_response): the ONE grouping, asked by the
  * card that draws them (web request-runs.ts requestHeads) and by every write that titles or joins them (request-titles.ts,
- * request-words-write.ts), so a title never lands on another set of messages than the one he sees.
+ * request-words-write.ts), so a title never lands on another set of messages than the one he sees; and by the rule of what is
+ * answered (thread-status5.ts coveredIn): an answer in one Request never ends the wait of a question in another.
  *
  *   - messages that share a number are one, and so are those an agent said ask one question (same-question.ts headsOf);
  *   - he often says one thing in a few lines before anything comes back: a line with no reply of its own, which no agent

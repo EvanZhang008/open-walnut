@@ -40,16 +40,24 @@ export interface Each {
 export const eachWord = (s: MessageStatus5, ended?: Ended, replied = false): string =>
   (s !== 'acknowledged' ? STATUS5_WORDS[s] : ended ? endedWord(ended) : replied ? REPLIED_WORD : STATUS5_WORDS[s]);
 
-/** What keeps the thread's replies: each message of his and the first post; of one with no number yet, those its stored words read as (thread-requests.ts requestsOf). */
+/**
+ * What keeps the thread's replies: each message of his and the first post, with those its stored words read as where it has
+ * no number yet. `readAs`: each as the server judges it (thread-requests.ts requestsOf), where that is not as it is stored.
+ */
 const HOLDERS = {
-  of: (t: OrgThread): readonly Holds[] => {
-    const read = new Map(requestsOf(t as unknown as RequestThread).filter((v) => v.derived).map((v) => [v.messageIds[v.messageIds.length - 1] ?? POST, v.replies] as const));
-    return [...(t.messages as readonly Holds[]), ...(t.opener ? [{ ...(t.opener as object), id: POST } as Holds] : [])]
-      .map((m) => (m.req === undefined && !m.replies?.length && read.has(m.id) ? { ...m, replies: read.get(m.id)! } : m));
+  of: (t: OrgThread): { holders: readonly Holds[]; readAs: ReadonlyMap<ThreadReply, ThreadReply> } => {
+    const views = requestsOf(t as unknown as RequestThread), readAs = new Map<ThreadReply, ThreadReply>();
+    const holders = [...(t.messages as readonly Holds[]), ...(t.opener ? [{ ...(t.opener as object), id: POST } as Holds] : [])].map((m) => {
+      const v = views.find((x) => (m.id === POST ? !x.messageIds.length : x.messageIds.includes(m.id)));
+      if (m.req === undefined && !m.replies?.length && v?.derived && (m.id === POST || v.messageIds[v.messageIds.length - 1] === m.id)) return { ...m, replies: v.replies };
+      for (const r of m.replies ?? []) { const as = v?.replies.find((x) => x.name === r.name && x.at === r.at); if (as && as !== r) readAs.set(r, as); }
+      return m;
+    });
+    return { holders, readAs };
   },
-  kept: new WeakMap<object, readonly Holds[]>(),
+  kept: new WeakMap<object, ReturnType<typeof HOLDERS.of>>(),
 };
-const holdersOf = (t: OrgThread): readonly Holds[] => HOLDERS.kept.get(t) ?? HOLDERS.kept.set(t, HOLDERS.of(t)).get(t)!;
+const heldBy = (t: OrgThread): ReturnType<typeof HOLDERS.of> => HOLDERS.kept.get(t) ?? HOLDERS.kept.set(t, HOLDERS.of(t)).get(t)!;
 
 /** The piece `p` of box `b` (its own words, or one beside them) as the thread's replies have it. */
 export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'at' | 'live'>): Each {
@@ -57,7 +65,7 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   if (!served || p.live || !p.text?.trim()) return { acks: [] };
   const words = ownPart(p.text);
   const mine = new Set(b.messages.map((m) => m.id));
-  const holders = holdersOf(t);
+  const { holders, readAs } = heldBy(t);
   // Every message has a status (2026-12-25, the user: "should every message not have a status?"). Not the question that
   // stands, which its own box asks.
   const of = holders.flatMap((m) => (m.replies ?? []).filter((r) => r.name && !asksNow(r, m.replies!, t)).map((r) => ({ m, r })));
@@ -71,7 +79,7 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const base = here.length ? here : of.filter(({ r }) => says(r) && sameEnd(r.at, p.at));
   // Its copies under other questions, and an older one its words hold whole: drawn nowhere else, so read with it.
   const all = of.filter((x) => base.includes(x) || (base.some((y) => sameEnd(y.r.at, x.r.at)) && says(x.r)) || (mine.has(x.m.id) && x.r.at < p.at && within(p.text!, ownPart(x.r.text))));
-  const statusOf = (r: ThreadReply) => replyStatusOf(t as Parameters<typeof replyStatusOf>[0], r, false);
+  const statusOf = (r: ThreadReply) => replyStatusOf(t as Parameters<typeof replyStatusOf>[0], readAs.get(r) ?? r, false);
   const unread = all.filter(({ r }) => statusOf(r) === 'read');
   // One no reply records (written before replies had ids) goes by what the server says of the message it is under, once that
   // is over. Never the question he is asked now, nor an answer he has not read.

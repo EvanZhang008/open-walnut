@@ -30,6 +30,8 @@ import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import { statusReads } from './reads-nothing.js';
 import { fillsRoom } from './thread-answer-max.js';
+import { eachMessageRead, statusReads } from './reads-nothing.js';
+import { requestGroups } from './request-groups.js';
 import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { standsIn } from './thread-text-stands.js';
 import { hisOpener, keptReading, setHisByActs, snoozedNow, summaryUnread } from './thread-view.js';
@@ -176,7 +178,9 @@ interface Covered { also: ReadonlyMap<ThreadReply, readonly string[]>; heard: Re
  * - the node handed the thread back (answered, or pending since) and its first full answer after those words, to a
  *   message he sent no earlier, stands for this one too. A question it asks him hands it back too (2026-12-25: six
  *   messages it had gone on from read as open for days beside its question); the question that waits on him is itself no
- *   such answer: it stands for no older message. While it is still at work one "on it" answers nothing.
+ *   such answer: it stands for no older message. While it is still at work one "on it" answers nothing. Where the card
+ *   draws his questions as Requests (threads_request_response), only an answer in the same Request stands for it
+ *   (request-groups.ts; 2026-12-26: a question lost its "No reply yet" by an answer in another Request, and nobody had answered it).
  * - the words that held it were replaced by the result of the hand-off they came from (holdReplaced), or the thread's summary
  *   answers it and no reply records that summary (an older writer's: summaryAnswers).
  * None of it holds for one handed to a task whose result has not come: it waits, whatever he pressed or was answered
@@ -197,10 +201,17 @@ function coveredIn(t: Status5Thread, requests: readonly RequestView[], onItsWay:
   const back = t.state === 'answered' || t.state === 'pending' || t.state === 'needs';
   // Every reply under a message of his, with when that message was sent. A request read from a thread before numbers has its replies on no message.
   const replied = back ? [
-    ...t.messages.flatMap((m) => validReplies((m as { replies?: unknown }).replies).map((r) => ({ r, asked: m.at }))),
-    ...requests.filter((v) => v.derived && v.messageIds.length).flatMap((v) => { const last = v.messageIds[v.messageIds.length - 1], asked = t.messages.find((m) => m.id === last)?.at ?? v.at; return v.replies.map((r) => ({ r, asked })); }),
+    ...t.messages.flatMap((m) => validReplies((m as { replies?: unknown }).replies).map((r) => ({ r, asked: m.at, under: m.id }))),
+    ...requests.filter((v) => v.derived && v.messageIds.length).flatMap((v) => { const last = v.messageIds[v.messageIds.length - 1]!, asked = t.messages.find((m) => m.id === last)?.at ?? v.at; return v.replies.map((r) => ({ r, asked, under: last })); }),
   ] : [];
   const fullAnswers = replied.filter(({ r }) => !r.noAnswer && (r.kind === 'answer' || (carriesWords(r) && (t.state !== 'needs' || !!r.acted)))).sort((a, b) => a.r.at.localeCompare(b.r.at));
+  // Asked only where an answer elsewhere may stand for a message: most threads have none.
+  let groups: Map<string, number> | undefined;
+  const inOne = (a: string, b: string): boolean => {
+    if (!eachMessageRead()) return true;
+    groups ??= new Map(requestGroups(t).flatMap((g, i) => g.ids.map((id) => [id, i] as const)));
+    return groups.get(a) === groups.get(b);
+  };
   const under = (r: ThreadReply, id: string) => also.set(r, [...(also.get(r) ?? []), id]);
   let unrecorded: boolean | undefined;
   const alone = () => (unrecorded ??= summaryUnsaid(t, requests, true));
@@ -219,7 +230,7 @@ function coveredIn(t: Status5Thread, requests: readonly RequestView[], onItsWay:
       const last = said.reduce((a, r) => (r.at > a ? r.at : a), '');
       if (said.some((r) => hisOwnAct(r.acted?.how) && r.acted!.at >= last)) { heard.add(id); return; }
       const since = [last || reachedAt(m as { at: string; arrivedAt?: string }), hand?.settledAt ?? ''].sort().pop()!;
-      const answer = fullAnswers.find((x) => x.asked >= m.at && x.r.at > since);
+      const answer = fullAnswers.find((x) => x.asked >= m.at && x.r.at > since && inOne(x.under, id));
       if (answer) under(answer.r, id);
       else if (holdReplaced(t as never, m as never) || (alone() && summaryAnswers(t as never, m as never))) heard.add(id);
     });

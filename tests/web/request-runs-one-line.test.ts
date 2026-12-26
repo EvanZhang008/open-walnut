@@ -379,3 +379,31 @@ it('the times of a line of messages say a day they share once', () => {
   expect(spanOf('yesterday 1:32 PM', '9:05 AM')).toBe('yesterday 1:32 PM to 9:05 AM')
   expect(spanOf('9:05 AM', '9:05 AM')).toBe('9:05 AM')
 })
+
+it('a question asked later in one Request says No reply yet until it is answered, whatever is answered in another Request', async () => {
+  const say = (n: string, minAgo: number, text: string, acted?: object) => ({ ...reply(n, minAgo, text, acted), kind: 'answer', from: 'answer' })
+  const his = (n: number, minAgo: number, text: string, more: object) => ({ id: `tm-0a1b2c3d4f${String(n).padStart(2, '0')}`, at: at(minAgo), text, via: 'chat', by: 'human', req: n, round: 'A', ...more })
+  const [alarm, roses] = ['tm-0a1b2c3d4f01', 'tm-0a1b2c3d4f02']
+  const thread = (last: object | undefined, over: object = {}) => {
+    const t = { id: 'th-0a1b2c3d4f66', title: 'The old alarm', titled: true, state: last ? 'answered' : 'working', createdAt: at(110), updatedAt: at(2), messages: [
+      his(1, 100, 'Can the old alarm go off?', { asks: 'Can the old alarm go off?', replies: [say('1', 90, 'Not yet, wait for one more night.', ACK(60))] }),
+      his(2, 80, 'Did the roses freeze?', { asks: 'Did the roses freeze?', replies: [say('2', 70, 'No, they are fine.', ACK(60))] }),
+      his(3, 40, 'and who hears the bell', { sameAs: alarm }),
+      his(4, 30, 'and the tulips', { sameAs: roses, ...(last ? { replies: [last] } : {}) }),
+    ], ...over }
+    return { ...t, status5: status5Of(t as never, NOW) } as never as { id: string }
+  }
+  const alarmSays = () => host.querySelector(`[data-request="${alarm}"]`)!.textContent!
+  await draw(thread(undefined))
+  expect(alarmSays()).toContain('No reply yet')
+  for (const acted of [undefined, ACK(1)]) {
+    const t = thread(say('4', 5, 'The tulips are fine too.', acted))
+    expect((t as never as { status5: { unanswered?: string[] } }).status5.unanswered).toEqual(['tm-0a1b2c3d4f03'])
+    await draw(t)
+    expect(alarmSays(), acted ? 'the other answer read' : 'the other answer to read').toContain('No reply yet')
+  }
+  // Answered in its own Request, by the words under the message after it: it waits no more.
+  const own = thread(say('4', 5, 'The tulips are fine too.', ACK(1))) as never as { messages: object[] }
+  await draw({ ...own, status5: status5Of({ ...own, messages: [...own.messages, his(5, 4, 'the bell I mean', { sameAs: alarm, replies: [say('5', 3, 'Your neighbour hears it.')] })] } as never, NOW), messages: [...own.messages, his(5, 4, 'the bell I mean', { sameAs: alarm, replies: [say('5', 3, 'Your neighbour hears it.')] })] } as never)
+  expect(alarmSays()).not.toContain('No reply yet')
+})
