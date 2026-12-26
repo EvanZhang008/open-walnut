@@ -49,6 +49,10 @@
  *     { step: "chat_answers", dry_run: true, chat: [{ thread, message, at }] }   his messages whose answer is in the chat
  *                                                alone, by id, each with the time of the agent's chat message that answered it,
  *                                                read there by the server; then with dry_run_at filed under it, read, told to nobody
+ *     { step: "placed", dry_run: true, place: [{ thread, reply, message }] }   replies under the wrong Request of his, by id,
+ *                                                each with the message it answers; then with dry_run_at put under that one,
+ *                                                the same id, words, times and act. `waits_again` names his messages that read
+ *                                                as unanswered by it
  *     200 the report, or 202 { running: true } when it is not done within the wait; 409 running beside another
  *   GET  /api/v1/org/threads-one-shape           { running, report } of the last one
  *
@@ -66,6 +70,7 @@ import { oneShapeState, runOneShape, ShapeRefused, takeOneShapeBack, type BackRe
 import type { AnsweredItem } from '../../core/org/thread-answered-list.js'
 import { REWORD_MAX, type RewordItem } from '../../core/org/thread-reworded-list.js'
 import type { PairItem } from '../../core/org/thread-one-of-two.js'
+import type { PlaceItem } from '../../core/org/thread-placed-list.js'
 import type { ChatAnswerItem } from '../../core/org/thread-chat-answers.js'
 import type { SettleItem } from '../../core/org/thread-settled-list.js'
 import { callerOf } from './org-threads-v1.js'
@@ -99,6 +104,7 @@ function badList(b: Record<string, unknown>): string | null {
   if ((b.reword !== undefined || dryOf('reword')) && !(dryOf('reword') && named(b.reword, ['thread', 'reply', 'from', 'to']) && (b.reword as unknown[]).length <= REWORD_MAX)) return 'reword'
   if ((b.pairs !== undefined || dryOf('one_of_two')) && !(dryOf('one_of_two') && named(b.pairs, ['thread', 'reply', 'other']))) return 'pairs'
   if ((b.chat !== undefined || dryOf('chat_answers')) && !(dryOf('chat_answers') && named(b.chat, ['thread', 'message', 'at']))) return 'chat'
+  if ((b.place !== undefined || dryOf('placed')) && !(dryOf('placed') && named(b.place, ['thread', 'reply', 'message']))) return 'place'
   if (b.answers === undefined && b.no_answer === undefined) return dryOf('answered_by') ? 'answers' : null
   if (b.answers !== undefined && !(dryOf('answered_by') && named(b.answers, ['thread', 'message', 'reply']))) return 'answers'
   return b.no_answer !== undefined && !(dryOf('answered_by') && named(b.no_answer, ['thread', 'message'])) ? 'no_answer' : null
@@ -113,7 +119,7 @@ threadOneShapeV1Router.post('/org/threads-one-shape', async (req: Request, res: 
   try {
     if (isFollower()) { primaryOnly(res); return }
     const b = (req.body ?? {}) as Record<string, unknown>
-    const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore', 'written', 'step', 'history', 'settle', 'answers', 'no_answer', 'reword', 'pairs', 'chat'].includes(k))
+    const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore', 'written', 'step', 'history', 'settle', 'answers', 'no_answer', 'reword', 'pairs', 'chat', 'place'].includes(k))
       ?? (b.dry_run !== undefined && typeof b.dry_run !== 'boolean' ? 'dry_run' : b.dry_run_at !== undefined && typeof b.dry_run_at !== 'string' ? 'dry_run_at'
         : b.nodes !== undefined && !ids(b.nodes) ? 'nodes' : b.restore !== undefined && b.restore !== 'all' && !ids(b.restore) ? 'restore'
           : b.written !== undefined && (typeof b.written !== 'string' || !b.written || b.restore === undefined || b.step === undefined) ? 'written'
@@ -124,7 +130,7 @@ threadOneShapeV1Router.post('/org/threads-one-shape', async (req: Request, res: 
     const o = { dryRun: b.dry_run === true, dryRunAt: b.dry_run_at as string | undefined, by: String((await callerOf(req)).by) }
     const history = b.history === undefined ? undefined : await keptHistory(b.history as string)
     if (history === null) { sendV1Error(res, 400, 'bad_input', 'history: name a folder inside the data folder or a Walnut task directory.'); return }
-    const run: Promise<ShapeReport | BackReport> = b.restore !== undefined ? takeOneShapeBack(b.restore as 'all' | string[], { ...o, step: b.step as ShapeStep | undefined, written: b.written as string | undefined }) : runOneShape({ ...o, nodes: b.nodes as string[] | undefined, step: b.step as ShapeStep | undefined, ...(history ? { history } : {}), ...(b.settle ? { settle: b.settle as SettleItem[] } : {}), ...(b.pairs ? { pairs: b.pairs as PairItem[] } : {}), ...(b.reword ? { reword: b.reword as RewordItem[] } : {}), ...(b.chat ? { chat: b.chat as ChatAnswerItem[] } : {}), ...(b.answers || b.no_answer ? { answered: [...(b.answers ?? []) as AnsweredItem[], ...(b.no_answer ?? []) as AnsweredItem[]] } : {}) })
+    const run: Promise<ShapeReport | BackReport> = b.restore !== undefined ? takeOneShapeBack(b.restore as 'all' | string[], { ...o, step: b.step as ShapeStep | undefined, written: b.written as string | undefined }) : runOneShape({ ...o, nodes: b.nodes as string[] | undefined, step: b.step as ShapeStep | undefined, ...(history ? { history } : {}), ...(b.settle ? { settle: b.settle as SettleItem[] } : {}), ...(b.pairs ? { pairs: b.pairs as PairItem[] } : {}), ...(b.reword ? { reword: b.reword as RewordItem[] } : {}), ...(b.chat ? { chat: b.chat as ChatAnswerItem[] } : {}), ...(b.place ? { place: b.place as PlaceItem[] } : {}), ...(b.answers || b.no_answer ? { answered: [...(b.answers ?? []) as AnsweredItem[], ...(b.no_answer ?? []) as AnsweredItem[]] } : {}) })
     const report = await within(run, runHoldMs(req))
     if (report === TIMED_OUT) { run.catch(() => undefined); res.status(202).json({ running: true }); return }
     res.json(report)

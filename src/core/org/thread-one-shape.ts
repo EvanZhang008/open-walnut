@@ -139,12 +139,14 @@ export function takenBack(t: Raw, was: Raw, made: Raw, joined: readonly Joined[]
   if (own === t && fieldsMoved(was, made).length) kept++;
   const thread = withHeads(own, (now) => {
     const h = fields(now, oldHeads.get(now.id ?? null), leftHeads.get(now.id ?? null));
-    if (!Array.isArray(h.replies)) return h;
-    const replies: unknown[] = h.replies.flatMap((r: unknown): unknown[] => {
+    // The only reply of a message may have gone to another: that message has none left, and gets it back.
+    if (!Array.isArray(h.replies) && !free.some((j) => j.from === h.id)) return h;
+    const replies: unknown[] = (Array.isArray(h.replies) ? h.replies : []).flatMap((r: unknown): unknown[] => {
       if (!isRaw(r)) return [r];
       const [o, m] = [old, left].map((x) => x.get(placeOf(h.id, r)));
       // A summary's words go only while the summary still says them: once a newer one stands there, this message is all that does.
-      const alone = (): boolean => r.from === 'summary' && r.at === made.replyAt && !same(t.reply, made.reply);
+      // One only moved here goes back whatever the summary says now: its words come back where they stood.
+      const alone = (): boolean => !free.some((j) => j.head === h.id && j.into === j.gone && j.into === refOf(r)) && r.from === 'summary' && r.at === made.replyAt && !same(t.reply, made.reply);
       if (m && !o) { if (same(r, m) && !alone()) { back++; return []; } kept++; return [r]; }
       if (!o || !m || same(o, m)) return [r];
       if (same(r, m)) { back++; return [o]; }

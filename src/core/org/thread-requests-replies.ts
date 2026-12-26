@@ -51,7 +51,7 @@ import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carrie
 import { keepAsWaited, stillWaiting, toldAt, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
 import { recordsInto } from './thread-merged-record.js';
 import { UNDO_SHOWN_MS } from './thread-undoable.js';
-import type { Edit, HeadRef, Msg } from './thread-requests-edit.js';
+import { Edit, type HeadRef, type Msg } from './thread-requests-edit.js';
 import { TELLS, type SaidLine } from './reply-said.js';
 import type { SaidPlace } from './thread-requests-said.js';
 import { numbersKept } from './thread-readable.js';
@@ -450,6 +450,23 @@ function moveReply(e: Edit, was: { key: string; r: ThreadReply }, key: string, r
   const to = e.head(key)!;
   const { name } = fileCarried(to, e.round(key, FIRST_ROUND), moved);
   if (at !== undefined) to.set({ replies: to.replies() }, new Map([[name, at]]));
+}
+
+/**
+ * `t` with its reply `id` under message `on` of his, of request `to`, moved as any write moves one (thread-placed-list.ts, by
+ * hand): it answers that message, and the answer slot that held its words goes with it, where that message has none.
+ */
+export function placedUnder(t: OrgThread, from: string, to: string, id: string, on: string): OrgThread {
+  const e = new Edit(t), r = e.head(from)!.replies().find((x) => x.id === id)!, i = e.msgs.findIndex((m) => m.id === on);
+  const { noAnswer: _none, othersWaited: _told, ...said } = r;
+  moveReply(e, { key: from, r }, to, { ...said, for: r.for?.filter((n) => requestKey(n, splitRequestKey(to).node || undefined) !== to) }, i);
+  const slot = e.msgs.find((m) => m.req !== undefined && requestKey(m.req, m.reqNode) === from && m.answer && says(m.answer.text, r.text));
+  if (slot && !e.msgs[i]!.answer) {
+    const read = slot.readAt && !e.msgs[i]!.readAt ? { readAt: slot.readAt } : {};
+    e.setMessage(i, { answer: slot.answer, answerFiled: slot.answerFiled ?? answerMark(slot.answer!), ...read });
+  }
+  takeOff(e, from, r.text);
+  return e.t;
 }
 
 /**

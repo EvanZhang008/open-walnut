@@ -117,10 +117,32 @@ it('counts, writes only what was counted, and takes it back', async () => {
   }
   const apart = await call('POST', SHAPE, { dry_run: true, step: 'one_of_two', pairs: [pair] })
   expect([apart.status, apart.body.one_of_two]).toEqual([200, { made_one: [], refused: [{ ...pair, why: 'no_thread' }] }])
+  // A reply under the wrong Request, put under the message it answers: each named in full, for its own dry run alone.
+  const item = { thread: 'th-1', reply: 'rp-1', message: 'tm-1' }
+  for (const o of [{}, { place: [] }, { place: [{ thread: 'th-1', reply: 'rp-1' }] }, { place: [{ ...item, to: 2 }] }, { dry_run: false, place: [item] }, { step: 'said_once', place: [item] }]) {
+    const r = await call('POST', SHAPE, { dry_run: true, step: 'placed', ...o })
+    expect([r.status, r.body.error.code], JSON.stringify(o)).toEqual([400, 'bad_input'])
+  }
+  const fig = (await fileThreadMessage(task, { text: 'Is the fig pruned?', via: 'chat', at: new Date().toISOString(), threadId: id })).message
+  await patchThread(task, id, { state: 'answered', reply: 'I look at it at noon.' }, `task:${task}`)
+  await fileThreadMessage(task, { text: 'Is the hedge cut?', via: 'chat', at: new Date().toISOString(), threadId: id })
+  await patchThread(task, id, { state: 'answered', reply: 'The fig was pruned on Monday.' }, `task:${task}`)
+  const over = async () => { const m = (await thread(id)).messages.find((x: any) => (x.replies ?? []).some((r: any) => r.text === 'The fig was pruned on Monday.')); return [m.text, m.replies.find((r: any) => r.text.startsWith('The fig')).id] }
+  const [wrong, moved] = await over()
+  expect(wrong).toBe('Is the hedge cut?')
+  const where = await call('POST', SHAPE, { dry_run: true, step: 'placed', place: [item, { thread: id, reply: moved, message: fig.id }] })
+  expect([where.status, where.body.not_adding_up.count, where.body.placed.moved, where.body.placed.refused]).toEqual([200, 0, [{ node: task, thread: id, reply: moved, message: fig.id, from: expect.any(Number), to: expect.any(Number) }], [{ ...item, why: 'no_thread' }]])
+  expect(await over()).toEqual([wrong, moved])
+  const placed = await call('POST', SHAPE, { dry_run_at: where.body.at, step: 'placed' })
+  expect([placed.status, placed.body.placed]).toEqual([200, { ...where.body.placed, refused: [] }])
+  expect(await over()).toEqual(['Is the fig pruned?', moved])
+  const home = { restore: 'all', step: 'placed', written: placed.body.at }
+  expect((await call('POST', SHAPE, { ...home, dry_run_at: (await call('POST', SHAPE, { ...home, dry_run: true })).body.at })).status).toBe(200)
+  expect(await over()).toEqual([wrong, moved])
   for (const history of ['/', 'aside', path.dirname(WALNUT_HOME)]) expect((await call('POST', SHAPE, { dry_run: true, step: 'merged_replies', history })).body.error.code).toBe('bad_input')
   expect((await call('POST', SHAPE, { dry_run: true, history: WALNUT_HOME })).body.error.code).toBe('bad_input')
   expect((await call('POST', SHAPE, { dry_run: true, step: 'questions', history: '/' })).body.error.code).toBe('bad_input')
   const gone = await call('POST', SHAPE, { dry_run: true, step: 'questions', history: WALNUT_HOME })
   expect([gone.status, gone.body.questions_lost.picks.no_source.count, gone.body.questions]).toMatchObject([200, 0, { asked: 0, choices: 0 }])
-  for (const r of [dry, wrote, back]) expect(r.text).not.toMatch(/pear|plum|ladder/i)
+  for (const r of [dry, wrote, back, where, placed]) expect(r.text).not.toMatch(/pear|plum|ladder|fig|hedge/i)
 })
