@@ -74,6 +74,8 @@ function wordsSet(): string[] {
  */
 const DESCRIPTIONS: Record<string, string> = {
   'src/core/org/reply-card-decision.ts needsPatch': 'a decision line: an older-rule line\'s summary, else its part marked as the reply (the part from partWords\' caller, or the turn\'s words: reply-card-earlier.ts), else the decisions',
+  'src/core/org/reply-card-decision.ts standingNews': 'a line that asks the decision standing there again: that decision\'s own description, with the line\'s part (or its older-rule summary) after it, marked as the reply',
+  'src/core/org/reply-card-decision.ts askedAgainWhole': 'a decision he wrote on, asked again: the line\'s part, with that decision\'s own description after it, marked as the reply',
   'src/core/org/reply-card-decision.ts closeReply': 'a close on his words: an older-rule line\'s own summary, or, on a line that also held an answer of the reply (CardTag close files), its part marked as the reply; the words above a close alone are the chat about it, never its description',
   'src/core/org/reply-card-decision.ts openNewDecision': 'the new decision takes the patch needsPatch made; the one it leaves takes since="..." (what you did about his message), the line\'s own words for it',
   'src/core/sessions/status-thread-line.ts closes': 'a done line\'s words on the card it closes: written as given',
