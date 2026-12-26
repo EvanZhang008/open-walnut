@@ -77,7 +77,7 @@ beforeAll(() => {
   proto.getClientRects = function () { return [{}] as unknown as DOMRectList }
   Object.defineProperty(proto, 'tabIndex', { configurable: true, get(this: HTMLElement) {
     const own = this.getAttribute('tabindex')
-    return own !== null ? Number(own) : /^(?:BUTTON|INPUT)$/.test(this.tagName) ? 0 : -1
+    return own !== null ? Number(own) : /^(?:BUTTON|INPUT|TEXTAREA)$/.test(this.tagName) ? 0 : -1
   } })
   // Linkedom orders a node against a later one at another depth wrongly (a key's icon reads as
   // after the key that follows it): the page's own order here, as a browser has it.
@@ -397,6 +397,91 @@ describe('Tab stays in the dialog', () => {
       expect(document.activeElement).toBe(el('[data-scroller="a"]'))
       expect(el('[data-pre="a"]').hasAttribute('tabindex')).toBe(false)
     } finally { delete (globalThis as { getComputedStyle?: unknown }).getComputedStyle }
+  })
+
+  describe('a press in a body that scrolls, where the click\'s focus would go to something around the body', () => {
+    /** Marks `nodes` as taller than their box, and every element as one that scrolls when it is. */
+    const scrolling = (...nodes: HTMLElement[]) => {
+      for (const node of nodes) {
+        Object.defineProperty(node, 'scrollHeight', { configurable: true, value: 500 })
+        Object.defineProperty(node, 'clientHeight', { configurable: true, value: 40 })
+      }
+      Object.assign(globalThis, { getComputedStyle: () => ({ overflowY: 'auto', overflowX: 'visible' }) })
+    }
+    const press = async (node: HTMLElement) => act(async () => { node.dispatchEvent(new window.Event('mousedown', { bubbles: true, cancelable: true })) })
+    /** `html` in a new box at the end of `parent`. */
+    const add = (parent: HTMLElement, html: string, attrs: Record<string, string> = {}) => {
+      const box = document.createElement('div'); box.innerHTML = html
+      for (const [k, v] of Object.entries(attrs)) box.setAttribute(k, v)
+      parent.append(box)
+      return box
+    }
+    afterEach(() => { delete (globalThis as { getComputedStyle?: unknown }).getComputedStyle })
+
+    it('in a panel that keeps its own tabindex the body can take the focus, and Tab goes on from the press, never onto the body', async () => {
+      await open(['panel'])
+      const panel = el('[data-dialog="panel"]')
+      const body = add(panel, '<p data-words>words</p><button data-in-body></button>')
+      scrolling(body)
+      await press(el('[data-words]'))
+      expect(body.getAttribute('tabindex')).toBe('-1')
+      expect(body.hasAttribute('data-modal-focus')).toBe(true)
+      // The click's focus, as the browser gives it to the nearest element that can take one.
+      body.focus()
+      expect(await tab(body)).toBe(true)
+      expect(document.activeElement).toBe(el('[data-in-body]'))
+      await press(el('[data-words]')); body.focus()
+      expect(await tab(body, true)).toBe(true)
+      expect(document.activeElement).toBe(el('[data-key="panel"]'))
+      expect(body.getAttribute('tabindex')).toBe('-1')
+    })
+
+    it('a long text box, a field, a row with a tabindex and an editor keep the focus the press gives them: nothing is written', async () => {
+      await open(['panel'])
+      const panel = el('[data-dialog="panel"]')
+      const body = add(panel, '<textarea data-box></textarea><input data-field-in><div tabindex="0" data-row><span data-row-words>row</span></div>')
+      const edit = add(panel, '<p data-edit-words>words</p><pre data-edit-pre>a long block</pre>', { contenteditable: 'true' })
+      scrolling(body, el('[data-box]'), edit, el('[data-edit-pre]'))
+      for (const sel of ['[data-box]', '[data-field-in]', '[data-row-words]', '[data-edit-words]', '[data-edit-pre]']) await press(el(sel))
+      for (const node of [body, el('[data-box]'), edit, el('[data-edit-pre]')]) expect(node.hasAttribute('tabindex')).toBe(false)
+      // The text box is still a stop.
+      el('[data-key="panel"]').focus()
+      expect(await tab(el('[data-key="panel"]'))).toBe(true)
+      expect(document.activeElement).toBe(el('[data-box]'))
+    })
+
+    it('a dialog whose press focuses nothing gets nothing written; a box around the body that takes the focus does', async () => {
+      await open(['a'])
+      put('a', '<div data-body-a><p data-words-a>words</p></div><div tabindex="-1" data-box-a><div data-body-b><p data-words-b>words</p></div></div>')
+      scrolling(el('[data-body-a]'), el('[data-body-b]'))
+      await press(el('[data-words-a]'))
+      expect(el('[data-dialog="a"]').hasAttribute('tabindex')).toBe(false)
+      expect(el('[data-body-a]').hasAttribute('tabindex')).toBe(false)
+      await press(el('[data-words-b]'))
+      expect(el('[data-body-b]').getAttribute('tabindex')).toBe('-1')
+    })
+
+    it('a body with nothing to focus in it still becomes a stop at a Tab after a press on its words, with a stop\'s ring', async () => {
+      await open(['a'])
+      const panel = el('[data-dialog="a"]')
+      // The first press takes back the tabindex the hook wrote; the one set here is the panel's own.
+      await press(el('[data-key="a"]'))
+      panel.setAttribute('tabindex', '-1')
+      put('a', '<div data-body-a><p data-words-a>words</p></div>')
+      const body = el('[data-body-a]')
+      scrolling(body)
+      await press(el('[data-words-a]'))
+      expect(body.getAttribute('tabindex')).toBe('-1')
+      body.focus()
+      // Tab goes on from the press, past the body the person is in; the next round reaches the body.
+      expect(await tab(body)).toBe(true)
+      expect(document.activeElement).toBe(el('[data-end="a"]'))
+      expect(body.getAttribute('tabindex')).toBe('0')
+      expect(body.hasAttribute('data-modal-focus')).toBe(false)
+      expect(await tab(el('[data-end="a"]'))).toBe(true)
+      expect(await tab(el('[data-key="a"]'))).toBe(true)
+      expect(document.activeElement).toBe(body)
+    })
   })
 
   it('a dialog over a panel of the older hook owns Tab, also from nothing', async () => {

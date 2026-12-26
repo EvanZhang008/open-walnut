@@ -39,7 +39,8 @@ function inClosedFold(el: HTMLElement): boolean {
  * (contenteditable) and a player with controls. Left out, Tab could not reach a dialog's editor
  * (2026-12-25 review: the Scratchpad's raw view, the player of a voice recording).
  */
-const ORDERED_WITHOUT_TABINDEX = '[contenteditable]:not([contenteditable="false"]), audio[controls], video[controls]';
+const EDITOR = '[contenteditable]:not([contenteditable="false"])';
+const ORDERED_WITHOUT_TABINDEX = `${EDITOR}, audio[controls], video[controls]`;
 
 function inTabOrder(el: HTMLElement): boolean {
   return el.tabIndex >= 0 || (!el.hasAttribute('tabindex') && el.matches(ORDERED_WITHOUT_TABINDEX));
@@ -90,6 +91,9 @@ export function isTabKey(e: KeyboardEvent): boolean {
   return e.key === 'Tab' && !e.ctrlKey && !e.metaKey;
 }
 
+/** Bodies notePress gave a tabindex of -1, so a click could focus them: one can still become a stop. */
+const pressFocusable = new WeakSet<HTMLElement>();
+
 /**
  * A scrolling body with nothing to focus in it gets a stop of its own (tabindex 0), so the keyboard
  * can reach it and scroll it. Chromium makes such a scroller a stop by itself; a walk that lists
@@ -101,7 +105,7 @@ function markScrollStops(panel: HTMLElement): void {
   const found: HTMLElement[] = [];
   for (const el of Array.from(panel.querySelectorAll<HTMLElement>('*'))) {
     // Not in an editor: an attribute written into its content is an edit to it.
-    if (el.hasAttribute('tabindex') || el.closest('[contenteditable]:not([contenteditable="false"])')) continue;
+    if ((el.hasAttribute('tabindex') && !pressFocusable.has(el)) || el.closest(EDITOR)) continue;
     const tall = el.scrollHeight > el.clientHeight + 1;
     const wide = el.scrollWidth > el.clientWidth + 1;
     if (!tall && !wide) continue;
@@ -111,7 +115,11 @@ function markScrollStops(panel: HTMLElement): void {
   }
   // Written after the last read: a write between two reads lays a long transcript out once more
   // for every scrolling block in it.
-  for (const el of found) el.setAttribute('tabindex', '0');
+  for (const el of found) {
+    el.setAttribute('tabindex', '0');
+    // A body a press made focusable is a stop like any other from here on, with a stop's ring.
+    if (pressFocusable.delete(el)) el.removeAttribute('data-modal-focus');
+  }
 }
 
 /** Panels whose tabindex was written here, so the script could focus them (not the component's own). */
@@ -137,6 +145,21 @@ export function releasePanelFocus(panel: HTMLElement): void {
   if (scriptFocusable.delete(panel)) panel.removeAttribute('tabindex');
 }
 
+/** The body around `at` that scrolls up and down, inside the panel; null when none does. */
+function scrollerAround(at: Element, panel: HTMLElement): HTMLElement | null {
+  if (typeof getComputedStyle !== 'function') return null;
+  for (let el = at as HTMLElement | null; el && el !== panel; el = el.parentElement) {
+    if (el.scrollHeight > el.clientHeight + 1 && /^(?:auto|scroll)$/.test(getComputedStyle(el).overflowY)) return el;
+  }
+  return null;
+}
+
+/**
+ * What a press gives the focus to: a field, or anything with a tabindex. A key or a link is left
+ * out: WebKit on the Mac passes them over and gives the focus to what is around them.
+ */
+const TAKES_PRESS = `[tabindex], input, textarea, select, ${EDITOR}`;
+
 /**
  * The node last pressed inside a dialog, until a Tab starts from it. Held weakly: a closed dialog's
  * page (a long transcript) is not kept in memory by the press that was in it.
@@ -156,6 +179,20 @@ export function notePress(panel: HTMLElement, target: EventTarget | null): void 
   if (!at || typeof at.nodeType !== 'number' || !panel.contains(at)) return;
   releasePanelFocus(panel);
   lastPress = typeof WeakRef === 'function' ? new WeakRef(at) : null;
+  // The press is about to focus something around the body it is in (a panel that keeps a tabindex
+  // of its own, as the older hook's panels do, or a box around the body), and the scroll keys would
+  // then start outside the body that scrolls: 2026-12-25, measured in What it reads, Chromium and
+  // WebKit, scrollTop stayed 0 after five keys. The body takes that focus instead: a click can
+  // focus it, Tab does not stop on it, and it draws no ring (overlay-family.css). Nothing is
+  // written when the press focuses nothing (the engine scrolls the body pressed in) or something in
+  // the body, the body itself included (a long text box scrolls and is its own body: a tabindex
+  // of -1 on it took it out of the Tab order), nor into an editor, whose content is the person's.
+  const body = scrollerAround(at, panel);
+  const taker = body && typeof at.closest === 'function' ? at.closest(TAKES_PRESS) : null;
+  if (!body || !taker || body.contains(taker) || body.closest(EDITOR)) return;
+  body.setAttribute('tabindex', '-1');
+  body.setAttribute('data-modal-focus', '');
+  pressFocusable.add(body);
 }
 
 /** A field whose parts Tab steps through (hour, minute, day): the step inside it is the browser's. */
