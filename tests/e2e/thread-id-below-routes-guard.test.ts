@@ -38,6 +38,7 @@ import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
 import { followUpOwnerFor } from '../../src/core/org/thread-follow-up-intent.js'
 import { prepareThreadCapture } from '../../src/core/org/thread-capture.js'
 import { getTask } from '../../src/core/task-manager.js'
+import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { orgThreadsV1Router } from '../../src/web/routes/org-threads-v1.js'
 import { orgThreadsCompactV1Router } from '../../src/web/routes/org-threads-compact-v1.js'
 import { threadItemsV1Router } from '../../src/web/routes/thread-items-v1.js'
@@ -48,11 +49,13 @@ import type { OrgThread, ThreadMessage } from '../../src/core/org/threads-model.
 let server: Server
 let port: number
 const ids = { vp: '', trays: '', other: '' }
+/** A session of each node, for a call that counts only as the node's own. */
+const SIDS = { vp: '5e55104a-0000-4000-8000-0000000be101', trays: '5e55104a-0000-4000-8000-0000000be102' }
 let n = 0
 
-async function api<T = Record<string, unknown>>(method: string, p: string, body?: unknown): Promise<{ status: number; json: T }> {
+async function api<T = Record<string, unknown>>(method: string, p: string, body?: unknown, sid?: string): Promise<{ status: number; json: T }> {
   const res = await fetch(`http://127.0.0.1:${port}/api/v1${p}`, {
-    method, headers: { 'content-type': 'application/json' }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    method, headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   })
   return { status: res.status, json: await res.json().catch(() => ({})) as T }
 }
@@ -372,6 +375,29 @@ const CASES: Record<string, () => Promise<void>> = {
     expect(r.status, JSON.stringify(r.json)).toBe(200)
     expect(r.json.thread.id).toBe(gone.y)
   },
+  'POST /tasks/:id/threads/:thread/shown': async () => {
+    // Every message of his is still on its way, on each record that holds it: only a node's own record takes the mark.
+    const onItsWay = async () => { for (const node of [ids.vp, ids.trays]) await writeThreadsFor(node, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, delivery: { state: 'pending' as const, at: iso(20_000) } })) })) }, out: undefined })) }
+    const seenOn = async (node: string, x: string) => (await threadOn(node, x))?.messages.map((m) => !!m.delivery?.seen)
+    const shown = async (node: string, x: string, id: string, sid?: string) => (await api<{ seen: number }>('POST', `/tasks/${node}/threads/${x}/shown`, { messages: [id] }, sid)).json.seen
+    const f = await fixture()
+    await onItsWay()
+    // The lead was shown X, which lives below: it is not its own to mark, and its merge record's Y is not marked in its place.
+    await yUntouched(f, async () => expect(await shown(ids.vp, f.x, f.messages[0]!.id, SIDS.vp)).toBe(0))
+    expect(await seenOn(ids.trays, f.x)).toEqual([false, false])
+    await yUntouched(f, async () => expect(await shown(ids.trays, f.x, f.messages[0]!.id, SIDS.trays)).toBe(1))
+    expect(await seenOn(ids.trays, f.x)).toEqual([true, false])
+    // Open here and below: the lead's own record alone.
+    const two = await twoOpen()
+    await onItsWay()
+    await belowUntouched(two.x, async () => expect(await shown(ids.vp, two.x, two.messages[0]!.id, SIDS.vp)).toBe(1))
+    expect(await seenOn(ids.vp, two.x)).toEqual([true, false])
+    // The merge's own case, no live X below: the id reaches Y.
+    const gone = await fixture(false)
+    await onItsWay()
+    expect(await shown(ids.vp, gone.x, gone.messages[1]!.id, SIDS.vp)).toBe(1)
+    expect((await threadOn(ids.vp, gone.y))?.messages.filter((m) => m.delivery?.seen).map((m) => m.id)).toEqual([gone.messages[1]!.id])
+  },
   'POST /tasks/:id/threads/:thread/question-lines': async () => {
     await requestResponseOn(async () => {
       const f = await fixture()
@@ -406,6 +432,7 @@ beforeAll(async () => {
   ids.vp = (await ensureProjectLead('Orchard')).id
   ids.trays = (await addTask({ title: 'Order the seed trays', project: 'Orchard', parent_task_id: ids.vp })).task.id
   await updateTaskRaw(ids.trays, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
+  for (const node of ['vp', 'trays'] as const) await createSessionRecord(SIDS[node], ids[node], 'Orchard', WALNUT_HOME, { engine: 'claude' } as never)
   // A node of another project: its threads are not the VP's to write.
   ids.other = (await ensureProjectLead('Garden')).id
 }, 120_000)
