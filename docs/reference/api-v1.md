@@ -1603,6 +1603,10 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `from` becomes `to` in that message and in every place the thread keeps that same message (its request's `answer`, the summary, a `tldr`, `latest`, the first post, the `description`); no time, act, read mark,
   status or order moves. The report adds `reword`: `changed` (`places`, and `still`: the lines beside it, `tldr`, `latest`, `title`, `description` or `earlier note`, that say `from` in words of their own and are
   left) and `refused` with `why`: `no_thread`, `reply_not_found`, `his_words`, `decision` (the words of a question), `not_there`, `more_than_once`, `same_words`, `no_room` (a place would pass its cap).
+  `step: "one_of_two"` (2026-12-26) makes one message of an answer stored twice, under two requests of his (`core/org/thread-one-of-two.ts`): its dry run is given `pairs: [{ thread, reply, other }]`, the ids of the two in
+  any order. The one under the newest request stays, with its id, time and words, and names the others in `for`; it reads as handled when he pressed on either, else as his to read when either was. The report adds `one_of_two`:
+  `made_one` (`stays`, `gone`, `answers`: the numbers of his requests, `read`) and `refused` with `why`: `no_thread`, `not_found`, `not_the_same_words`, `a_decision`, `first_post`, `same_request` (that is `said_once`),
+  `another_node`, `no_number`, `named` (another message names the one that would go), `holds_more`, `would_change_more`.
 - Thread reminder count (additive, 2026-12-17): `GET /api/v1/thread-note-count[?every=1][&totals=1][&at=<ISO time>]` answers
   `{ at, reasons, nodes: [{ node, overdue, due, named: { overdue, lines }, held, leftOver, target, wakes, unsettled }],
   totals: { nodesWithThreads, nodesDue, nodesWoken, nodesHeld, nodesUnsettled, overdue, due, lines, held, leftOver } }`:

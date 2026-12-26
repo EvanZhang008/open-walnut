@@ -1,0 +1,119 @@
+/**
+ * One answer stored twice, under two requests of his, made one message (src/core/org/thread-one-of-two.ts, the step
+ * `one_of_two` of thread-one-shape-run.ts): under the newest of the two, naming the other, read as the two were, no word
+ * lost, counted first and taken back whole. On both stores. A temp home; invented garden data.
+ */
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-one-of-two'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+import { answerMark } from '../../../src/core/org/answer-mark.js'
+import { runOneShape, takeOneShapeBack } from '../../../src/core/org/thread-one-shape-run.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
+import { exchangesOf } from '../../../src/core/org/thread-view.js'
+import { unreadReplyOf } from '../../../src/core/org/thread-answer-facts.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
+import { patchThread, readThreads, storedThreads } from '../../../src/core/org/threads-store.js'
+import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
+import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+
+type Raw = Record<string, any>
+const N = 'bed-b', BY = `task:${N}` as const, T = 'th-00000000000c'
+const T0 = Date.parse('2026-12-01T08:00:00.000Z'), at = (min: number) => new Date(T0 + min * 60_000).toISOString()
+const dir = path.join(WALNUT_HOME, 'org', 'threads')
+const tm = (n: number) => `tm-${String(n).padStart(12, '0')}`, rp = (n: number) => `rp-${String(n).padStart(12, '0')}`
+const SAID = 'The beans go in after the last frost, two to a pole, and the poles stand eight feet apart.'
+const PRESSED = { at: at(50), how: 'ack', by: 'human' }
+
+const reply = (n: number, min: number, text: string, more: Raw = {}): Raw => ({ name: 'A1', id: rp(n), n: n + 50, from: 'answer', at: at(min), filedAt: at(min), text, kind: 'answer', by: BY, ...more })
+const his = (n: number, replies: Raw[] = [], more: Raw = {}): Raw => ({ id: tm(n), at: at(n), text: `Question ${n}?`, via: 'chat', req: n, round: 'A', n, ...(replies.length ? { replies, answer: { text: replies[0]!.text, at: replies[0]!.at }, answerFiled: answerMark(replies[0] as never) } : {}), ...more })
+/** The answer under request 1 and again under request 2, with another answer beside each. */
+const beans = (one: Raw = {}, two: Raw = {}, more: Raw = {}): Raw => ({
+  id: T, title: 'Beans', titled: true, state: 'answered', by: BY, tno: 1, nextN: 90, createdAt: at(0), updatedAt: at(60),
+  messages: [his(1, [reply(1, 20, SAID, one)]), his(2, [reply(2, 20, SAID, two)]), his(3, [reply(3, 30, 'The compost is in.')])], ...more })
+const PAIR = { thread: T, reply: rp(1), other: rp(2) }
+
+const stored = async (): Promise<Raw> => structuredClone(((await storedThreads(N)).stored as Raw).threads[0])
+const dry = (...pairs: Array<Partial<typeof PAIR>>) => runOneShape({ dryRun: true, step: 'one_of_two', pairs: pairs.map((x) => ({ ...PAIR, ...x })) })
+const step = async (...pairs: Array<Partial<typeof PAIR>>) => { const plan = await dry(...pairs); return { plan, wrote: await runOneShape({ dryRunAt: plan.at, step: 'one_of_two' }) } }
+const undo = async () => takeOneShapeBack('all', { step: 'one_of_two', dryRunAt: (await takeOneShapeBack('all', { step: 'one_of_two', dryRun: true })).at })
+const says = (t: Raw) => t.messages.flatMap((m: Raw) => (m.replies ?? []).filter((r: Raw) => r.text === SAID).map((r: Raw) => ({ under: m.req, id: r.id, for: r.for })))
+const read = async () => { const t = (await readThreads(N)).threads[0]!, s = status5Of(t as never, Date.now()); return { status: s.messages, waits: s.unanswered ?? [], older: exchangesOf(t as never).filter((x) => unreadReplyOf(x)).map((x) => x.messages.at(-1)!.id) } }
+
+afterAll(async () => { closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
+
+describe.each([['files', false], ['the database', true]] as const)('on %s', (_name, onDb) => {
+  beforeEach(async () => {
+    closeThreadsDb(); _resetThreadsBackendForTesting(false)
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(dir, { recursive: true })
+    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs()
+  })
+  const put = async (t: Raw) => { await fsp.writeFile(path.join(dir, `${N}.json`), JSON.stringify({ version: 1, taskId: N, threads: [t] })); if (onDb) { _resetThreadsBackendForTesting(true); await readThreads(N) } }
+
+  it.each([['the older first', {}], ['the newer first', { reply: rp(2), other: rp(1) }]])('named %s: one message under the newest, naming the other; nothing else moves, and it goes back', async (_what, pair) => {
+    await put(beans())
+    const was = await stored(), before = await read(), plan = await dry(pair)
+    expect(await stored(), 'a dry run writes nothing').toEqual(was)
+    expect(plan.one_of_two).toEqual({ made_one: [{ node: N, thread: T, stays: rp(2), gone: rp(1), answers: [1, 2], read: 'unread' }], refused: [] })
+    expect([plan.not_adding_up.count, plan.nodes.to_write, plan.after]).toEqual([0, 1, { ...plan.before, messages: plan.before.messages - 1, unread: plan.before.unread - 1, characters: plan.before.characters - SAID.length, requests_wip: plan.after.requests_wip }])
+    expect(JSON.stringify(plan)).not.toMatch(/beans|frost|compost/i)
+    const wrote = await runOneShape({ dryRunAt: plan.at, step: 'one_of_two' })
+    expect([wrote.after, wrote.one_of_two, wrote.not_adding_up.count]).toEqual([plan.after, plan.one_of_two, 0])
+    const want = structuredClone(was)
+    want.messages[0].replies = []
+    want.messages[1].replies[0].for = [1]
+    const is = await stored()
+    if (!is.messages[0].replies) delete want.messages[0].replies
+    expect(is).toEqual(want)
+    const now = await read()
+    expect([now.waits, now.status[rp(2)], now.status[rp(3)]]).toEqual([before.waits, 'read', before.status[rp(3)]])
+    expect((await undo()).after).toEqual(plan.before)
+    expect(await stored()).toEqual(was)
+  })
+
+  it.each([
+    ['he pressed on the older', { acted: PRESSED }, {}, 'handled'], ['he pressed on the newer', {}, { acted: PRESSED }, 'handled'], ['he pressed on both', { acted: PRESSED }, { acted: PRESSED }, 'handled'],
+    ['the older is his to read, the newer handled by the node', {}, { acted: { at: at(40), how: 'done' } }, 'unread'], ['the older handled by the node, the newer his to read', { acted: { at: at(40), how: 'done' } }, {}, 'unread'],
+  ] as const)('%s: it reads as the two did', async (_what, one, two, as) => {
+    await put(beans(one, two))
+    const { plan, wrote } = await step({}), t = await stored(), r = t.messages[1].replies[0], now = await read()
+    expect([plan.one_of_two!.made_one[0]?.read, wrote.not_adding_up.count, says(t)]).toEqual([as, 0, [{ under: 2, id: rp(2), for: [1] }]])
+    expect(now.status[rp(2)] === 'read').toBe(as === 'unread')
+    if (as === 'handled') { expect(r.acted).toEqual(PRESSED); expect(now.older).not.toContain(tm(2)) }
+    expect(now.waits).toEqual([])
+    await undo()
+    expect((await stored()).messages[0].replies[0].id).toBe(rp(1))
+  })
+
+  it('the next writes file nothing of it again, also from a slot no mark says was filed', async () => {
+    const t = beans(); delete t.messages[0].answerFiled
+    await put(t); await step({})
+    await patchThread(N, T, { title: 'The beans' }, BY)
+    await patchThread(N, T, { latest: 'In the ground.' } as never, BY)
+    expect(says(await stored())).toEqual([{ under: 2, id: rp(2), for: [1] }])
+  })
+
+  it('one that answers none of his gives way, and its request is not named', async () => {
+    await put(beans({}, { from: 'summary', kind: 'update', noAnswer: true }))
+    await step({})
+    expect(says(await stored())).toEqual([{ under: 1, id: rp(1), for: undefined }])
+  })
+
+  it('refuses with why, by id, and does the rest', async () => {
+    const more = beans({}, {}, { messages: [
+      his(1, [reply(1, 20, SAID), reply(4, 21, 'The poles are ash.', { name: 'A2' }), reply(5, 22, SAID, { name: 'A3' })]), his(2, [reply(2, 20, SAID)]),
+      his(3, [reply(6, 30, SAID, { kind: 'ask', ask: 'Two or three?', options: ['Two', 'Three'] })]), his(4, [reply(7, 40, SAID)], { reqNode: 'bed-z' }), his(5, [reply(8, 41, SAID)], { replyTo: undefined }), his(6, [], { replyTo: { id: rp(8) } }),
+    ] })
+    await put(more)
+    const { plan } = await step({ thread: 'th-0000000000ff' }, { other: rp(99) }, { other: rp(1) }, { other: rp(4) }, { other: rp(5) }, { other: rp(6) }, { other: rp(7) })
+    expect(plan.one_of_two!.refused.map((x) => x.why)).toEqual(['no_thread', 'not_found', 'not_found', 'not_the_same_words', 'same_request', 'a_decision', 'another_node'])
+    expect(plan.one_of_two!.made_one).toEqual([])
+    expect(plan.nodes.to_write).toBe(0)
+  })
+})

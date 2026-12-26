@@ -26,7 +26,7 @@ export interface WordsJoined { made: Raw; joined: Joined[]; two: Array<{ reply: 
 const isStr = (x: unknown): x is string => typeof x === 'string';
 type Said = Raw & ThreadReply;
 /** A message of the node, and the message of his (or first post) it stands under. */
-interface Placed { head: Raw; r: Said }
+export interface Placed { head: Raw; r: Said }
 /** A message of the node as a reader takes it. */
 const isSaid = (r: Raw): r is Said => isStr(r.text) && isStr(r.at) && isStr(r.name) && isStr(r.kind);
 /** Every id a message of the node names as what it replies to. */
@@ -38,7 +38,7 @@ export function namedOn(threads: readonly unknown[]): Set<string> {
 }
 
 /** Another message names `r` and not `stays`: by its name under one Request, by its id anywhere on the node (`named`), or by its time. */
-const namesIt = ({ head, r }: Placed, stays: Placed, all: readonly Placed[], heads: readonly Raw[], named: ReadonlySet<string>): boolean =>
+export const namesIt = ({ head, r }: Placed, stays: Placed, all: readonly Placed[], heads: readonly Raw[], named: ReadonlySet<string>): boolean =>
   heads.some((h) => Array.isArray(h.reReplies) && h.reReplies.includes(r.name) && !h.reReplies.includes(stays.r.name))
   || all.some((x) => x.r !== stays.r && x.r !== r && ((x.r.replaces === r.name && requestOf(x.head) === requestOf(head)) || (x.r.acted?.in === r.at && stays.r.at !== r.at)))
   || (isStr(r.id) && named.has(r.id));
@@ -50,16 +50,16 @@ type Why = (typeof SAID_TWICE)[number];
 
 /** What a copy may take with it: how it was stored, and how he read it. Any other field stays unless the message that stays has the same. */
 const ITS_OWN: ReadonlySet<string> = new Set(['name', 'id', 'n', 'at', 'filedAt', 'kind', 'told', 'text', 'from', 'sid', 'host', 'msgId', 'write', 'said', 'placed', 'acted', 'was', 'keptOpen']);
-const more = (r: Raw): string[] => Object.keys(r).filter((k) => !ITS_OWN.has(k) && r[k] !== undefined);
+export const moreThan = (r: Raw): string[] => Object.keys(r).filter((k) => !ITS_OWN.has(k) && r[k] !== undefined);
 /** What a question holds beside its words: compared by `holdsAsk`, its id by who names it. */
 const OF_ASK: ReadonlySet<string> = new Set(['ask', 'options', 'askId']);
 type Listed = Placed & { flat: string; on: number };
-const unread = (r: ThreadReply): boolean => !r.acted && !isTold(r);
+export const unread = (r: ThreadReply): boolean => !r.acted && !isTold(r);
 const his = (r: ThreadReply): boolean => hisOwnAct(r.acted?.how);
 /** His own press, marked as such, before an act stored without who did it, before none. */
-const pressed = (r: ThreadReply): number => (his(r) ? (r.acted?.by === 'human' ? 2 : 1) : 0);
+export const pressed = (r: ThreadReply): number => (his(r) ? (r.acted?.by === 'human' ? 2 : 1) : 0);
 /** Of the same words twice, the one that stays: what he acted on, then what he has to read, then the one that holds more. */
-const rank = (r: Raw & ThreadReply): number => (his(r) ? 200 * pressed(r) : unread(r) ? 100 : 0) + more(r).length;
+const rank = (r: Raw & ThreadReply): number => (his(r) ? 200 * pressed(r) : unread(r) ? 100 : 0) + moreThan(r).length;
 const isAsk = (r: ThreadReply): boolean => r.kind === 'ask';
 /** The first of the list stay. Fullest first: one that stays for another is never taken out after it. Of the same text: `rank`, a question by his act and then the one filed last. */
 const order = (a: Listed, b: Listed): number => Number(isAsk(b.r)) - Number(isAsk(a.r)) || b.flat.length - a.flat.length
@@ -100,7 +100,7 @@ export function saidOnce(kept: Raw, read: ReadBy, now: number, named: ReadonlySe
       const asks = isAsk(copy.r), itsId = copy.r.askId;
       // The id his answer goes by: a question the thread, or a message of his, still names is no copy.
       if (asks && itsId && itsId !== x.r.askId && JSON.stringify(without(copy.r)).includes(JSON.stringify(itsId))) return 'another message names the copy';
-      if ((asks && !holdsAsk(copy.r, x.r)) || more(copy.r).some((k) => !(asks && (OF_ASK.has(k) || (k === 'replaces' && tookItself(copy)))) && !same(copy.r[k], x.r[k]))) return 'the copy holds more than its words';
+      if ((asks && !holdsAsk(copy.r, x.r)) || moreThan(copy.r).some((k) => !(asks && (OF_ASK.has(k) || (k === 'replaces' && tookItself(copy)))) && !same(copy.r[k], x.r[k]))) return 'the copy holds more than its words';
       // What he has to read stays to read, unless he handled the fuller one. A decision keeps his answer to it.
       const lost = unread(copy.r) && (unread(x.r) ? !!x.r.snoozed && !copy.r.snoozed : !his(x.r));
       return lost || (asks && his(copy.r) && copy.r.acted!.how !== x.r.acted?.how) ? 'it would change what he has to do' : null;

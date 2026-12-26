@@ -100,6 +100,14 @@ it('counts, writes only what was counted, and takes it back', async () => {
   const undo = await call('POST', SHAPE, { restore: 'all', dry_run: true, step: 'reword' })
   expect((await call('POST', SHAPE, { restore: 'all', dry_run_at: undo.body.at, step: 'reword' })).status).toBe(200)
   expect(await served()).toEqual(net)
+  // Pairs of one answer stored under two requests: each named in full, for its own dry run alone.
+  const pair = { thread: 'th-1', reply: 'rp-1', other: 'rp-2' }
+  for (const o of [{}, { pairs: [] }, { pairs: [{ thread: 'th-1', reply: 'rp-1' }] }, { pairs: [{ ...pair, in: 'rp-3' }] }, { dry_run: false, pairs: [pair] }, { step: 'said_once', pairs: [pair] }]) {
+    const r = await call('POST', SHAPE, { dry_run: true, step: 'one_of_two', ...o })
+    expect([r.status, r.body.error.code], JSON.stringify(o)).toEqual([400, 'bad_input'])
+  }
+  const apart = await call('POST', SHAPE, { dry_run: true, step: 'one_of_two', pairs: [pair] })
+  expect([apart.status, apart.body.one_of_two]).toEqual([200, { made_one: [], refused: [{ ...pair, why: 'no_thread' }] }])
   for (const history of ['/', 'aside', path.dirname(WALNUT_HOME)]) expect((await call('POST', SHAPE, { dry_run: true, step: 'merged_replies', history })).body.error.code).toBe('bad_input')
   expect((await call('POST', SHAPE, { dry_run: true, history: WALNUT_HOME })).body.error.code).toBe('bad_input')
   expect((await call('POST', SHAPE, { dry_run: true, step: 'questions', history: '/' })).body.error.code).toBe('bad_input')
