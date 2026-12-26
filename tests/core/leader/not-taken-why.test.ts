@@ -19,13 +19,13 @@ const LIVE = 'bbbbbbbb-0000-4000-8000-000000000001'
 afterEach(() => vi.restoreAllMocks())
 
 /** One call from a session on devbox: what the daemon is sent back, and the companion's own line. */
-async function ask(payload: Record<string, unknown>, o: { leads?: Record<string, number>; deps?: Partial<BackupGatewayDeps>; frame?: Partial<GatewayRequestFrame> } = {}) {
+async function ask(payload: Record<string, unknown>, o: { leads?: Record<string, number>; deps?: Partial<BackupGatewayDeps>; frame?: Partial<GatewayRequestFrame>; linkFails?: boolean } = {}) {
   const leads = o.leads ?? { devbox: 2, oldbox: 2 }
   const answers: Array<Record<string, any>> = []
   const infos = vi.spyOn(log.leader, 'info')
   const gw = createBackupGateway({
     leader: { leadFor: (h: string) => (leads[h] ? { walnutId: W, epoch: leads[h] } : null), lostHost: () => {} } as unknown as BackupLeader,
-    request: async (_host, cmd, params) => { if (cmd === 'gateway-result') answers.push(params); return { ok: true, result: {} } },
+    request: async (_host, cmd, params) => { if (cmd === 'gateway-result') answers.push(params); else if (o.linkFails) throw new Error('the link failed'); return { ok: true, result: {} } },
     sessions: async () => [
       { id: LIVE, host: 'oldbox', task_id: 'mtasklive-0002', title: 'Runs', process_status: 'idle' },
       { id: 'bbbbbbbb-0000-4000-8000-000000000002', host: 'oldbox', task_id: 'mtaskstop-0003', title: 'Stopped', process_status: 'stopped' },
@@ -46,7 +46,7 @@ describe('the companion says why it took nothing of a send', () => {
     ['an answer to a request nobody here holds', send({ in_reply_to: 'rq-0a0a0a0a0a0a' }), {}, { why: 'answer_not_held' }],
     ['fields only the Mac takes, by name', send({ to: 'mtasklive-0002', evidence: 'the tray ledger', score: { useful: 9 } }), {}, { why: 'primary_fields', fields: ['evidence', 'score'] }],
     ['a target with no running session', send({ to: 'mtaskstop-0003' }), {}, { why: 'no_running_session' }],
-    ['a target whose host is not linked', send({ to: 'mtasklive-0002' }), { leads: { devbox: 2 } }, { why: 'target_host_unreachable' }],
+    ['a target whose host is not linked', send({ to: 'mtasklive-0002' }), { leads: { devbox: 2 } }, { why: 'target_host_unreachable', targetHost: 'oldbox' }],
     ['a host it does not lead', send({ to: 'mtasklive-0002' }), { frame: { epoch: 9 } }, { why: 'not_leading' }],
   ] as const)('%s', async (_what, payload, o, why) => {
     const { answer, said } = await ask(payload, o as never)
@@ -54,6 +54,12 @@ describe('the companion says why it took nothing of a send', () => {
     expect(said).toMatchObject({ op: 'task_send', ok: false, code: 'hub_unreachable', ...why })
     // Codes and argument names only: no words, title or value of the call.
     expect(JSON.stringify(said)).not.toMatch(/tray|useful/)
+  })
+
+  it('a host whose link failed is named too', async () => {
+    const { answer, said } = await ask(send({ to: 'mtasklive-0002' }), { linkFails: true })
+    expect(answer).toMatchObject({ errorCode: 'hub_unreachable', detail: { why: 'target_host_unreachable', targetHost: 'oldbox' } })
+    expect(said).toMatchObject({ why: 'target_host_unreachable', targetHost: 'oldbox' })
   })
 
   it('a call it answers carries none, and other refusals keep their own code', async () => {

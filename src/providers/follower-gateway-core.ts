@@ -102,22 +102,23 @@ export function saysAskAgain(r: { ok: boolean; error?: { code: string; detail?: 
 export type HoldAbout = 'kept_local' | 'nobody_leads'
 
 /** Why the companion took nothing of a call, for the daemon's own log line (takenNotOf). */
-export interface TakenNot { takenNot: string; takenNotFields?: string[] }
+export interface TakenNot { takenNot: string; takenNotFields?: string[]; takenNotHost?: string }
 
 /**
  * The companion's reason for taking nothing (`detail.why`, core/leader/not-taken-why.ts), as a log
- * line may carry it: codes and argument names alone, so any other text is left out. An older
+ * line may carry it: codes, argument names and a host's name alone, so any other text is left out. An older
  * companion gives none, and the line says that (`not_said`). A call its API refused for want of the
  * Mac says so by the API's own code (`api_needs_leader`).
  */
 export function takenNotOf(r: { error?: { code?: string; detail?: unknown; api?: unknown } }): TakenNot {
-  const detail = r.error?.detail && typeof r.error.detail === 'object' ? r.error.detail as { why?: unknown; fields?: unknown } : {}
+  const detail = r.error?.detail && typeof r.error.detail === 'object' ? r.error.detail as { why?: unknown; fields?: unknown; targetHost?: unknown } : {}
   const isCode = (v: unknown): v is string => typeof v === 'string' && /^[a-z][a-z_]{1,39}$/.test(v)
   const fields = Array.isArray(detail.fields) ? detail.fields.filter(isCode).slice(0, 20) : []
   const api = r.error?.api && typeof r.error.api === 'object' ? (r.error.api as { code?: unknown }).code : undefined
   return {
     takenNot: isCode(detail.why) ? detail.why : api === 'needs_leader' ? 'api_needs_leader' : 'not_said',
     ...(fields.length ? { takenNotFields: fields } : {}),
+    ...(typeof detail.targetHost === 'string' && /^[\w.@-]{1,64}$/.test(detail.targetHost) ? { takenNotHost: detail.targetHost } : {}),
   }
 }
 

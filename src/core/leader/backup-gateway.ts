@@ -216,9 +216,9 @@ export function bridgeAliasOf(host: string): string {
   return !host || host === 'local' ? '__local__' : host
 }
 
-/** Nothing of the call was taken (`hub_unreachable`), and the listed code for why. */
-function notTaken(why: NotTakenWhy, message: string, fields?: readonly string[]): Outcome {
-  return { ok: false, code: 'hub_unreachable', message, detail: { why, ...(fields ? { fields: [...fields] } : {}) } }
+/** Nothing of the call was taken (`hub_unreachable`), the listed code for why, and the target's host when that is the cause. */
+function notTaken(why: NotTakenWhy, message: string, fields?: readonly string[], targetHost?: string): Outcome {
+  return { ok: false, code: 'hub_unreachable', message, detail: { why, ...(fields ? { fields: [...fields] } : {}), ...(targetHost ? { targetHost } : {}) } }
 }
 
 /** `fields`: the names of the arguments that need the primary, never a value. */
@@ -247,7 +247,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
   async function deliver(targetAlias: string, delivery: Record<string, unknown>): Promise<Outcome> {
     const lead = deps.leader.leadFor(targetAlias)
     if (!lead) {
-      return notTaken('target_host_unreachable', `the host ${targetAlias === '__local__' ? 'of the Walnut server' : targetAlias} is not reachable while the Walnut server is away`)
+      return notTaken('target_host_unreachable', `the host ${targetAlias === '__local__' ? 'of the Walnut server' : targetAlias} is not reachable while the Walnut server is away`, undefined, targetAlias)
     }
     // A session its host judges takes its messages through that host, never leader.deliver behind it
     // (session-channel/host-judged-direct.ts): the sender is told to retry, nothing is lost.
@@ -266,7 +266,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
         log.leader.warn('backup leader: a delivery got no answer; it may have been written', { host: targetAlias, error: err.message })
         return { ok: false, code: 'hub_timeout', message: deliverMayHaveRunWords(targetAlias) }
       }
-      return notTaken('target_host_unreachable', `could not reach ${targetAlias}: ${err instanceof Error ? err.message : String(err)}`)
+      return notTaken('target_host_unreachable', `could not reach ${targetAlias}: ${err instanceof Error ? err.message : String(err)}`, undefined, targetAlias)
     }
     if (reply.ok === true) return { ok: true, result: asRecord(reply.result) }
     const kind = String(reply.errorKind ?? 'internal')

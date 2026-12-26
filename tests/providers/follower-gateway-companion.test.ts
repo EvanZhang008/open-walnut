@@ -247,6 +247,11 @@ describe('follower gateway: the line about a call the companion took nothing of 
     expect(line(held.s, HELD)).toEqual({ relayId: 101, op: 'task_send', why: 'not_taken', takenNot: 'primary_fields', takenNotFields: ['evidence', 'score'] })
   })
 
+  it('the target\'s host by name, when it could not be reached', () => {
+    expect(takenNotOf(took({ detail: { why: 'target_host_unreachable', targetHost: 'oldbox' } }))).toEqual({ takenNot: 'target_host_unreachable', takenNotHost: 'oldbox' })
+    expect(takenNotOf(took({ detail: { why: 'target_host_unreachable', targetHost: 'the box in shed two' } }))).toEqual({ takenNot: 'target_host_unreachable' })
+  })
+
   it('an older companion says none: the line says that, and nothing else is made up', () => {
     const { s } = refusedWhileCompanionLeads()
     s.relayed[0]!.answer(took({}))

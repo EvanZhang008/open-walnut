@@ -7,7 +7,8 @@
  *
  * A closed list: every needsPrimary() and every other "took nothing" answer names one
  * (tests/core/leader/not-taken-why.test.ts). A code says the kind of cause, never whose call it was or
- * what it said; `detail.fields` holds argument NAMES (SEND_FIELDS_FOR_PRIMARY), never their values.
+ * what it said; `detail.fields` holds argument NAMES (SEND_FIELDS_FOR_PRIMARY), never their values, and
+ * `detail.targetHost` the name of the host that could not be reached.
  * Only for people reading logs: nothing decides by it, so a new code needs no capability.
  */
 export const NOT_TAKEN_WHY = {
@@ -33,9 +34,9 @@ export function isNotTakenWhy(v: unknown): v is NotTakenWhy {
   return typeof v === 'string' && Object.hasOwn(NOT_TAKEN_WHY, v)
 }
 
-/** What the companion's own log line says of a refusal: the listed code and field names, or nothing. */
-export function notTakenForLog(detail: unknown): { why?: NotTakenWhy; fields?: string[] } {
-  const d = detail && typeof detail === 'object' ? detail as { why?: unknown; fields?: unknown } : {}
+/** What the companion's own log line says of a refusal: the listed code, field names and the target's host, or nothing. */
+export function notTakenForLog(detail: unknown): { why?: NotTakenWhy; fields?: string[]; targetHost?: string } {
+  const d = detail && typeof detail === 'object' ? detail as { why?: unknown; fields?: unknown; targetHost?: unknown } : {}
   if (!isNotTakenWhy(d.why)) return {}
-  return { why: d.why, ...(Array.isArray(d.fields) ? { fields: d.fields.map(String) } : {}) }
+  return { why: d.why, ...(Array.isArray(d.fields) ? { fields: d.fields.map(String) } : {}), ...(typeof d.targetHost === 'string' ? { targetHost: d.targetHost } : {}) }
 }
