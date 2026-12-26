@@ -8,9 +8,8 @@
  * its own, and the turn's Stop check named it; the turn's second message answered it, above a line
  * for the first thread and a merge line that took the second thread in. Walnut read the last message
  * only: the first message's answer was never filed, and the second message's words went under both
- * questions. Here the same order with invented garden data. Since 2026-12-06 the card itself holds
- * both messages' words for the thread, in order (lib/card-turn.ts joinTurnWords), while each question
- * keeps the answer of the message that answered it.
+ * questions. Here the same order with invented garden data. Each question
+ * keeps the answer of the message that answered it, and the card holds each answer as one message.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -21,8 +20,8 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { descriptionOf } from '../../src/core/org/thread-reply-view.js'
 import { cardOf, cliTakes, flow, mergesThread, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
+import { messagesOn } from '../helpers/numbered-threads.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0125'
 const BED = 'The raised bed takes 40 cm of soil: two parts topsoil, one part compost, over a layer of cardboard so the grass underneath dies back.'
@@ -69,9 +68,10 @@ describe('one turn, two messages for one thread: each question gets the message 
     }, { timeout: 10_000, interval: 200 })
     const t = of((await readThreads(flow.taskId)).threads, bed)!
     expect(t.messages[1].mergedFrom).toBe(hose)
-    // The card shows what the turn said on each thread, the merged one's words carried below its own
-    // (thread-merge-carry.ts); each question above keeps its own message's answer.
-    expect(descriptionOf(t)).toContain(BED)
-    expect(descriptionOf(t)).toContain(HOSE)
+    // The kept card's summary stays its own words, and each answer is a message of the card, once:
+    // a merge copies none into the other (thread-merge-keeps.ts).
+    expect(t.reply).toBe(BED)
+    const said = messagesOn(t, new Date().toISOString()).map(([words]) => words)
+    for (const words of [BED, HOSE]) expect(said.filter((x) => x === words)).toEqual([words])
   }, 90_000)
 })
