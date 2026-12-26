@@ -27,7 +27,8 @@ describe('a held reply field keeps its height from his send', () => {
   const held = srcFiles('web/src').flatMap((f) => composers(fs.readFileSync(path.join(ROOT, f), 'utf8')).filter((p) => /\bholdHeight=/.test(p)).map((p) => ({ f, p })))
 
   it('finds the held fields', () => {
-    expect(held.length).toBeGreaterThanOrEqual(4)
+    // Named, so a field that stops holding is seen here (a popped card's two fields are one since 2026-12-26).
+    expect(held.map(({ f }) => path.basename(f))).toEqual(expect.arrayContaining(['OrgInlineAnswer.tsx', 'PoppedThreadCard.tsx', 'thread-card-answer.tsx']))
   })
 
   it('every field that passes holdHeight passes holdOnSend too', () => {

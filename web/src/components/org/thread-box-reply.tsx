@@ -45,6 +45,7 @@ import { Pictures } from '@/components/common/PictureStrip';
 import { boxReplyDraftKey, broughtTo, cardDraftKey, cardTargetKey, draftIn, endsIn, repliesIn } from './thread-box-draft';
 import { useKeysBelow } from './keys-below';
 import { MESSAGE_KEYS } from './message-keys';
+import { useHeldState } from '@/hooks/held-state';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useAckStaysList, useAckStaysOf } from './ack-stay-store';
 import { decidedStands } from './thread-decided';
@@ -191,14 +192,14 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   // threads_keys_below: what he sent stays greyed where he wrote it, at the field's height, so nothing under it moves
   // (2026-12-23, the user: "keep whatever it is, just gray out"; the field closing moved the card 77 px).
   const below = useKeysBelow();
-  const [sent, setSent] = useState<SentInPlace | null>(null);
+  const [sent, sentRef, setSent] = useHeldState<SentInPlace | null>(null);
   const asMessage = request !== undefined;
   // What he sent from here before the one in the field's room, in order: it stands here for as long as he is on the card, a message in a Request, else in a line over the field.
   const [before, setBefore] = useState<readonly SentInPlace[]>([]);
   // The field is his again: what stood in its room stands with those before it (2026-12-26: on a decision he answered it was dropped
   // for its own message, which a card his press holds does not draw, and only his last words were left). One a box of its own says is left to it.
   // Each keeps its place in the order: the server may take the first only after the next went, which then holds the room.
-  const leaves = (s: SentInPlace | null) => setSent((now) => (now === s ? null : now));
+  const leaves = (s: SentInPlace | null) => { if (sentRef.current === s) setSent(null); };
   const makeRoom = (s = sent) => { leaves(s); if (s) setBefore((all) => (all.includes(s) ? all : [...all, s]).filter((x) => asMessage || !saidBelow(x))); };
   // The card is told what stands here, and says whether a box of its own says the words now (sent-in-place.ts).
   const saidBelow = (s: SentInPlace) => !to?.stays && (to?.said ? to.said.has(s) : t.messages.some((m) => filedAs(s, m)));

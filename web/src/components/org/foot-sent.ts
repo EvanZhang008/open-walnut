@@ -14,6 +14,7 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { ImageAttachment } from '@/api/chat';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { useHeldState } from '@/hooks/held-state';
 import { endInList, keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
 import { coveredTop } from '@/utils/open-at-newest';
 import { drawnRun } from './drawn-open';
@@ -98,7 +99,7 @@ export function seesMessage(card: HTMLElement, ids: readonly string[]): boolean 
  */
 export function useFootSends(t: OrgThread, { slot, sent }: Pick<ReturnType<typeof useCardFieldSlot>, 'slot' | 'sent'>, key: string, on: boolean) {
   const stays = useRef<{ s: SentInPlace | null; el: Element; was: Place | null; unread: readonly Element[] } | null>(null);
-  const [far, setFar] = useState<readonly SentInPlace[]>([]);
+  const [far, farNow, setFar] = useHeldState<readonly SentInPlace[]>([]);
   // A send is changed in place as it settles (sent-in-place.ts): drawn again then.
   const [, settled] = useReducer((n: number) => n + 1, 0);
   const messages = useRef(t.messages);
@@ -111,7 +112,7 @@ export function useFootSends(t: OrgThread, { slot, sent }: Pick<ReturnType<typeo
     return !seesMessage(card, [...s.ids]);
   };
   const look = useRef(() => {});
-  look.current = () => setFar((all) => { const out = all.filter(unseen); return out.length < all.length ? out : all; });
+  look.current = () => { const all = farNow.current, out = all.filter(unseen); if (out.length < all.length) setFar(out); };
   const [tall, setTall] = useState(false);
   const staying = useCardStaying(t.id), waits = sent.some((s) => s.from === 'foot' && s.state === 'waiting');
   useEffect(() => {
@@ -125,7 +126,7 @@ export function useFootSends(t: OrgThread, { slot, sent }: Pick<ReturnType<typeo
     stays.current = null;
     if (at?.was && at.el.isConnected) keepAt(at.el, at.was, (list) => roomOver(list, at.unread));
     const s = at?.s;
-    if (s) setFar((all) => { const out = [...all, s].filter(unseen); return out.length || all.length ? out : all; });
+    if (s) { const all = farNow.current, out = [...all, s].filter(unseen); if (out.length || all.length) setFar(out); }
   }, [sent, tall]);
   // Whatever brought it in sight: the card drawn anew, its height, his scroll.
   useLayoutEffect(() => { if (far.length) look.current(); });
@@ -158,7 +159,7 @@ export function useFootSends(t: OrgThread, { slot, sent }: Pick<ReturnType<typeo
       return s;
     },
     /** It did not go: his words are in the field again, which is as tall as they are. */
-    failed: (s: SentInPlace | null) => { if (!s) return; settle(s, 'failed'); slot.sent(s, false); setTall(false); setFar((all) => all.filter((x) => x !== s)); },
+    failed: (s: SentInPlace | null) => { if (!s) return; settle(s, 'failed'); slot.sent(s, false); setTall(false); setFar(farNow.current.filter((x) => x !== s)); },
     /** The server took it. */
     taken: (s: SentInPlace | null) => { if (s) { settle(s, 'taken'); settled(); } },
   };
