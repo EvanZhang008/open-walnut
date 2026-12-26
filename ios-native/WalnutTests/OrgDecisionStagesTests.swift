@@ -37,6 +37,22 @@ final class OrgDecisionStagesTests: XCTestCase {
         }
     }
 
+    /// The question stands over its own words also once it is answered, and while another one has the card's choices.
+    func testAQuestionKeepsItsTitle() throws {
+        for (name, stage, asked) in [("1a", "asked", ["Larch or oak for the raised bed?"]), ("1a", "after-his-pick", ["Larch or oak for the raised bed?"]),
+                                     ("1a", "after-his-acknowledge", ["Larch or oak for the raised bed?"]),
+                                     ("3", "asked", ["Cut the hedge before spring?", "Move the path to the south side?"]),
+                                     ("3", "after-the-second-pick", ["Cut the hedge before spring?", "Move the path to the south side?"])] {
+            let t = try row(name, "asks", stage)
+            let b = try XCTUnwrap(OrgThreadItems.boxes(t, decides: t.state == "needs"))
+            let all = [b.decision].compactMap { $0 } + b.open + b.earlier
+            XCTAssertEqual(all.compactMap { $0.asks(on: t) }.sorted(), asked, "\(name), \(stage)")
+        }
+        // A question with none beside its words has them alone.
+        let t = try row("4", "asks", "after-the-answer")
+        XCTAssertNil(try XCTUnwrap(OrgThreadItems.boxes(t, decides: true)?.decision).asks(on: t))
+    }
+
     /// The card `name` of a case as the phone reads it at `stage`.
     private func row(_ caseName: String, _ name: String, _ stage: String) throws -> OrgThread {
         let cases = try ThreadDecisionStages.json.split(separator: "\n").map {

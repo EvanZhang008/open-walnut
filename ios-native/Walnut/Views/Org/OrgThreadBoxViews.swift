@@ -615,7 +615,7 @@ struct OrgThreadBoxRow: View {
 
     /// Its first words and its status on one line.
     private func lineBody(_ k: OrgBoxBelow) -> some View {
-        let words = OrgKeysBelow.firstWords(titled.title ?? box.messages.first?.text ?? box.text ?? "", 40)
+        let words = OrgKeysBelow.firstWords(titled.title ?? box.messages.first?.text ?? question ?? box.text ?? "", 40)
         return OrgFoldedConversation(words: words.isEmpty ? label ?? "A picture" : words) {
             show(true)
         } status: {
@@ -780,10 +780,7 @@ struct OrgThreadBoxRow: View {
         }
     }
 
-    /// What he is to decide, where neither the card's title nor the decision's own words say it.
-    private var question: String? {
-        box.kind == .decision && thread.state == "needs" ? OrgThreadBoxes.ownQuestion(thread.ask, title: thread.title, words: box.text) : nil
-    }
+    private var question: String? { box.asks(on: thread) }
 
     /// When he asked, for the line of his words.
     private var asked: String { orgBoxClock(box.asked ?? box.at, now: now) }

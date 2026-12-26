@@ -141,7 +141,8 @@ struct OrgThreadReply: Codable, Equatable {
     var handedTo: [String]? = nil
     /// He acted on it: it is read.
     var acted: Acted? = nil
-    /// A decision's choices, by their labels.
+    /// A decision's question, where it has one beside its words, and its choices by their labels.
+    var ask: String? = nil
     var options: [String]? = nil
     /// Put aside until a time.
     var snoozed: OrgThread.Snoozed? = nil
@@ -149,7 +150,7 @@ struct OrgThreadReply: Codable, Equatable {
     var told: Bool? = nil
     var onlyTells: Bool { told == true || kind == "working" }
 
-    private enum CodingKeys: String, CodingKey { case id, name, at, text, kind, from, sid, host, answers = "for", handedTo, acted, options, snoozed, told }
+    private enum CodingKeys: String, CodingKey { case id, name, at, text, kind, from, sid, host, answers = "for", handedTo, acted, ask, options, snoozed, told }
 }
 
 /// One question of his on a thread: his messages (`tm-`) that ask it, in order, what the agent calls it,

@@ -172,6 +172,7 @@ enum OrgThreadItems {
             let unread = !closed && (x.status == "read" || x.status == "wait")
             var b = OrgThreadBoxes.Box(key: lines.first?.id ?? x.id, kind: kind(x.reply), messages: lines,
                                        text: x.reply?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? question, at: x.at, asked: lines.first?.at)
+            b.question = x.reply?.kind == "ask" ? x.reply?.ask : nil
             b.picked = picks.intersection(lines.map(\.id))
             b.status = closed ? "acknowledged" : x.status
             if b.status == "acknowledged" { b.did = did(x.reply, in: t) }
@@ -421,6 +422,11 @@ extension OrgThreadBoxes.Box {
     /// Nothing of it is left to draw till its answer comes; it still counts as his words waiting.
     var onlyPicked: Bool { kind == .waiting && !messages.isEmpty && drawn.messages.isEmpty }
 
+    /// What it asks him, where neither the card's title nor its own words say it: the card's question on the decision
+    /// it waits on, else the one its message put to him.
+    func asks(on t: OrgThread) -> String? {
+        OrgThreadBoxes.ownQuestion(kind == .decision && t.state == "needs" ? t.ask : question, title: t.title, words: text)
+    }
     /// A decision drawn as its words, its choices elsewhere.
     fileprivate var asUpdate: Self { var b = self; b.kind = .update; return b }
     /// His lines, or holding words, with the answer still to come.

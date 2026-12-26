@@ -46,6 +46,8 @@ enum OrgThreadBoxes {
         var picked: Set<String> = []
         /// The answer (or the node's words), whole; nil while no answer came.
         var text: String?
+        /// The question those words are of, by the message's own record: it stands also once he answered it.
+        var question: String?
         /// When those words were written; his message's time on a box with no answer.
         let at: String
         /// When he asked (his first message's time); nil on a node box.
@@ -87,7 +89,7 @@ enum OrgThreadBoxes {
         var drawnId: String { messages.first?.drawnAs ?? key }
 
         static func == (a: Box, b: Box) -> Bool {
-            a.key == b.key && a.kind == b.kind && a.messages == b.messages && a.text == b.text && a.at == b.at
+            a.key == b.key && a.kind == b.kind && a.messages == b.messages && a.text == b.text && a.question == b.question && a.at == b.at
                 && a.asked == b.asked && a.ack == b.ack && a.seen == b.seen && a.handedTo == b.handedTo
                 && a.history == b.history && a.before == b.before && a.unread == b.unread
                 && a.shared == b.shared && a.answer == b.answer && a.cut == b.cut && a.waits == b.waits
