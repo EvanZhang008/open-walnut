@@ -310,9 +310,11 @@ final class ThreadKeysBelowUITests: XCTestCase {
         let first = reply(app, Self.hose, to: "How long a hose")
         XCTAssertTrue(bringIntoSight(app, first), "the first conversation's Reply is not in sight")
         let ack = element(app, "org.thread.\(Self.hose)").buttons.matching(identifier: "org.thread.box.ack").firstMatch
+        let at = first.frame.minX
         ack.tap()
         XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.acked") == ["Acknowledged"] }, "the first did not grey in place")
         XCTAssertTrue(bringIntoSight(app, first), "a greyed conversation has no Reply")
+        XCTAssertEqual(first.frame.minX, at, accuracy: 2, "Reply slid to where he pressed")
         shot(app, "1-greyed-with-reply")
         first.tap()
         let sent = try send(app, "And for the front bed?", in: "org.thread.boxReply.\(Self.hose).tm-f10101", shot: "2-reply-under-a-greyed-one")

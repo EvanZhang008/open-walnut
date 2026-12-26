@@ -244,17 +244,6 @@ struct OrgAckKeySlot<Content: View>: View {
     }
 }
 
-/// The Acknowledge a conversation drew last, for its room. A reference: keeping it draws nothing again.
-@MainActor
-final class OrgAckRoom {
-    private var last: OrgThreadAckSeen?
-    nonisolated init() {}
-    func keep(_ now: OrgThreadAckSeen?) -> OrgThreadAckSeen? {
-        if let now { last = now }
-        return last
-    }
-}
-
 /// A control of a greyed card: hidden with its room kept, out of reach of a touch and of VoiceOver.
 /// Drawn hidden (`.hidden()`), not hidden by flags: with the flags (opacity 0, no hit testing,
 /// accessibility hidden) the controls of a greyed card still stood in the accessibility tree, as
