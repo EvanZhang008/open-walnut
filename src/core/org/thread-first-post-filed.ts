@@ -41,8 +41,10 @@ export const filedOf = (post: FirstPost): FiledReply[] => [
 /**
  * Whether `r` is `filed` (one of filedOf) still as the merge filed it on the kept thread: its door, time and words.
  * By its words, never by its id alone: the write layer may put new words into that reply and keep
- * its id (thread-requests-replies.ts fileOne), and then it is a reply of the kept thread, which stays.
+ * its id (thread-requests-replies.ts fileOne), and then it is a reply of the kept thread, which stays. Never by its words alone either:
+ * the answer the store keeps under his question and not with the post (postInReply) says the same at the same time, and a split back took
+ * it off him unread.
  */
 export function isFiled(r: FiledReply, filed: FiledReply): boolean {
-  return r.from === filed.from && r.at === filed.at && r.text === filed.text;
+  return r.from === filed.from && r.at === filed.at && r.text === filed.text && (!r.id || !filed.id || r.id === filed.id);
 }

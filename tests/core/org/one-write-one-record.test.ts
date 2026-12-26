@@ -26,6 +26,8 @@ import { writtenByTurn } from '../../../src/core/org/turn-wrote.js'
 import type { SaidLine } from '../../../src/core/org/reply-said.js'
 import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import type { ThreadReply } from '../../../src/core/org/thread-requests.js'
+import { splitBack } from '../../../src/core/org/thread-merge-back.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { withRequests } from '../../../src/core/org/thread-requests-write.js'
 import { exchangesOf } from '../../../src/core/org/thread-view.js'
 
@@ -112,7 +114,23 @@ describe.each([['files', false], ['the database', true]] as const)('one write, o
     expect(saying(await threadOf(id)).map(([on]) => on)).toEqual(['opener', NEXT])
   })
 
-  it('merged into another card and taken back out, the words stay once', async () => {
+  it.each([['the line that names his question', false], ['that line, then the turn\'s end', true]] as const)('taken back out of the card it was merged into, an answer he has not read stands under what he asked, still his to read: filed by %s', async (_w, atEnd) => {
+    const { id } = await open()
+    await join(id)
+    await summary(id, { thread: id, kind: 'answer', reqs: [((await threadOf(id)).messages[0] as Holds).req!] })
+    if (atEnd) await end()
+    const before = await threadOf(id)
+    expect(saying(before)).toEqual([[HIS, 'summary', undefined]])
+    expect(status5Of(before as never, Date.now()).thread).toBe('read')
+    const other = await turn(() => store.openNodeThread(NODE, { title: 'Pots', text: 'The pots are out in the yard.', from: 'node', state: 'answered' } as never, BY, { sid: SID }))
+    await store.mergeThread(NODE, id, other.id, 'human')
+    await splitBack(NODE, other.id, id, 'human')
+    const after = await threadOf(id)
+    expect(saying(after)).toEqual(saying(before))
+    expect(status5Of(after as never, Date.now()).thread).toBe('read')
+  })
+
+  it('merged into another card, the words stay once', async () => {
     const { id } = await open({ reply: ANSWER })
     await join(id)
     await end()

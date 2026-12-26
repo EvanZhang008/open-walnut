@@ -227,7 +227,8 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
     const inAsk = its ? postInAsk(first as Parameters<typeof postInAsk>[0]) : undefined;
     const said = postInReply(first as Parameters<typeof postInReply>[0], was!.messages);
     const copy = (first.replies ?? []).find((r) => isOpenerCopy(r) || oneMessage(first, r));
-    const read = copy && actedOn(copy), waits = kept.t.reportAsk && kept.t.state !== 'needs' ? { ...kept.t, state: 'needs' as const, askId: kept.t.reportAsk.id } : kept.t, stands = standingAsk(head.replies(), waits);
+    // With its copy moved under what it answered (storedOnce), the post says itself that it is read.
+    const read = copy ? actedOn(copy) : was!.entriesRead?.opener === first.at ? { at: o.at, how: 'legacy' as const } : undefined, waits = kept.t.reportAsk && kept.t.state !== 'needs' ? { ...kept.t, state: 'needs' as const, askId: kept.t.reportAsk.id } : kept.t, stands = standingAsk(head.replies(), waits);
     // The first post's question as it reads here: still asked, or over.
     // One he has not decided waits on here, whatever this card asks (undecided.ts).
     const waiting = postQuestion(was as never, under, kept.t as never, o.at), waitsOn = (r: { id?: string; name?: string; at?: string }): boolean => !!waiting && (r.id && waiting.id ? r.id === waiting.id : r.name === waiting.name && r.at === waiting.at);
