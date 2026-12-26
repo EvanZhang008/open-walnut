@@ -256,6 +256,17 @@ describe('what he types on with under a decision he answered', () => {
     try { await walk() } finally { stop(); vi.unstubAllGlobals() }
   }
 
+  it('answered in his words, and the next one too: each says its own answer, once', () => keeping(async () => {
+    await draw(asking(BARK))
+    await type(answer()!, 'The coarse one'); await send(answer()!)
+    await draw(next()); await later()
+    const field = asksNow().querySelector('textarea')!
+    await type(field, 'The south one'); await send(field)
+    const said = [...host.querySelectorAll('[data-decision-box]')].map((b) => [b.textContent!.includes(BARK.ask) ? 'bark' : 'bed', b.querySelector('[data-testid="thread-stay-said-words"]')?.textContent])
+    expect(said.sort()).toEqual([['bark', 'The coarse one'], ['bed', 'The south one']])
+    expect(host.textContent!.split('The coarse one').length - 1, 'the first is on the card once').toBe(1)
+  }))
+
   it('stays whole in its field as the next question comes, and goes from there', () => keeping(async () => {
     const at = await answered('And wat')
     await draw(next()); await later()

@@ -57,7 +57,9 @@ export function withMoreAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread
   const stands = (b: Box, r: ThreadReply, text: string): boolean => {
     const k = flat(text), here = (d: (typeof said)[number]): boolean => !another(d, b, r, k);
     // The very words first: the look inside longer ones is the slow part.
-    return !!byWords.get(k)?.some(here) || said.some((d) => d.words !== k && here(d) && within(d.text, text));
+    // What was said to the same message before it is not it, though it says these words with more (2026-12-26: an unread "Done." after "The path is dug. Done." on the way).
+    const before = (d: (typeof said)[number]): boolean => d.b === b && !!d.at && d.at < r.at && !sameEnd(d.at, r.at);
+    return !!byWords.get(k)?.some(here) || said.some((d) => d.words !== k && here(d) && !before(d) && within(d.text, text));
   };
   const now = new Map<Box, Box>();
   // Of one answer kept under two messages, the one asked last has it, as everywhere (request-one-answer.ts).
@@ -102,8 +104,8 @@ export function withMoreAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread
         if (!text || stands(b, r, text)) continue;
         drawn.push(text);
         nowSaid(b, text, r.at);
-        // A copy that holds the box's own words is drawn in their place; the box keeps its words, which its Acknowledge and status go by.
-        const holds = (x: Box): boolean => x.kind !== 'decision' && !x.live && !!x.text?.trim() && !mores.get(x)?.some((y) => y.whole) && within(text, x.text);
+        // A later copy that holds the box's own words is drawn in their place (one said before them is no copy of them: its key is not theirs); the box keeps its words, which its Acknowledge and status go by.
+        const holds = (x: Box): boolean => x.kind !== 'decision' && !x.live && !!x.text?.trim() && !mores.get(x)?.some((y) => y.whole) && (r.at >= x.at || sameEnd(r.at, x.at)) && within(text, x.text);
         put(b, r, text, holds(b) ? { whole: true } : {});
       }
     }

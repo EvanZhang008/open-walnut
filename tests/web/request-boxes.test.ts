@@ -159,9 +159,11 @@ describe('the boxes of a card drawn as Requests', () => {
     const all = (b: unknown) => { const c = b as { open: M[]; earlier: M[] }; return [...c.earlier, ...c.open] }
 
     it('words a box draws already, or that its answer holds, are not said again; a later copy that holds the whole of it is drawn in its place, read or not', () => {
-      const t = thread(msg('m1', 1, [reply('Dug.\n\nPlanted.', 2), reply('Planted.', 3)]), msg('m2', 4, [reply('Dug.\n\nPlanted.', 2), reply('Wet.', 5)]))
-      const out = requestBoxes(boxes([], [read('m1', 1, 'Dug.\n\nPlanted.', 2), read('m2', 4, 'Wet.', 5)]), t)
+      const t = thread(msg('m1', 1, [reply('Planted.', 2), reply('Dug.\n\nPlanted.', 3)]), msg('m2', 4, [reply('Dug.\n\nPlanted.', 3), reply('Wet.', 5)]))
+      const out = requestBoxes(boxes([], [read('m1', 1, 'Dug.\n\nPlanted.', 3), read('m2', 4, 'Wet.', 5)]), t)
       expect(rows(out)).toEqual([['m1', 'Dug.\n\nPlanted.', []], ['m2', 'Wet.', []]])
+      // One said after it is another message, with a key of its own (2026-12-26: an unread "Done." after "The path is dug. Done." was drawn nowhere).
+      expect(rows(requestBoxes(boxes([], [read('m1', 1, 'Dug.\n\nPlanted.', 2)]), thread(msg('m1', 1, [reply('Dug.\n\nPlanted.', 2), reply('Planted.', 3)]))))).toEqual([['m1', 'Dug.\n\nPlanted.', ['Planted.']]])
       const grew = thread(msg('m1', 1, [reply('Dug.', 2), reply('Dug.\n\nPlanted.', 3)]))
       for (const card of [boxes([], [read('m1', 1, 'Dug.', 2)]), boxes([box('m1', at(1), 'Dug.', at(2))])]) {
         const [b] = all(requestBoxes(card, grew))

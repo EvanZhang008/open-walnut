@@ -210,6 +210,12 @@ describe.each(Object.keys(VIEWS))('words stored as a reply, in %s', (view) => {
     expect(of(post(`The shelves are up.\n\n${TRAYS}`, at(200)))).toEqual([['', `The shelves are up.\n\n${TRAYS}`, false, true], ['123', TRAYS, true, true]])
   })
 
+  it('an unread reply is drawn though what he was told on the way to it says its words with more', () => {
+    const TOLD = 'The path is dug.\n\nDone.'
+    const raw = thread({ reply: TOLD, replyAt: at(90), messages: [his(1, 500, { replies: [told('A1', at(480), TOLD), reply('A2', at(400), 'Done.')] })] })
+    expect(VIEWS[view]!(raw).pieces.filter((p) => p.acks.some((a) => a.id === '#1 A2')).map((p) => [p.req, p.text.endsWith('Done.'), p.open])).toEqual([[[1], true, true]])
+  })
+
   it('an answer he read stays under its own message, whatever the next one was told later in the same words', () => {
     const raw = thread({ messages: [his(1, 500, { replies: [reply('A1', at(480), TRAYS, { acted: { how: 'ack', at: at(400) } })] }), his(2, 350, { replies: [told('B1', at(300), TRAYS)] })] })
     expect(says(raw, view).map(([req, text]) => [req, text]).sort()).toEqual([['1', TRAYS], ['2', TRAYS]])

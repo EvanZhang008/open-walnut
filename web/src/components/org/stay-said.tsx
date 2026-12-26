@@ -100,8 +100,9 @@ export function HeldField({ t, field, kept }: { /** The thread as the decision i
   const typed = cardGreyed(m, threadId) || boxGreyed(m, threadId, DECISION_BOX) ? typedOf(m, threadId) : undefined;
   // They stay where he wrote them once the thread is past the question too, and the field stays greyed.
   const alone = useContext(DecisionAloneContext), decided = useContext(DecidedTyped);
-  const words = (kept ? kept.words : typed ?? decided) ?? null;
-  const past = !!useContext(DecidedPick)?.past;
+  const pick = useContext(DecidedPick), past = !!pick?.past;
+  // An earlier question says what he answered it, never his answer to the one after it (2026-12-26: he answered two on one card, and the older one showed the newer answer).
+  const words = (kept ? kept.words : past ? decided ?? (pick?.pick ? undefined : typed) : typed ?? decided) ?? null;
   const held = kept ? kept.held : choiceHeld || past;
   // The card is told his words stand here, so no other box of it says them again (sent-in-place.ts).
   const slot = useContext(CardFieldSlotContext), told = held && words ? ownWords(words) : '', had = words?.pictures ?? 0;
