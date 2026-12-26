@@ -252,7 +252,7 @@ export function nearTitle(line: string | null | undefined, title: string): boole
  * of the thread it went into (core/org/thread-went-words.ts).
  */
 export type HeadThread = Described & {
-  title: string; ask?: string; state?: string; latest?: string; latest_at?: string; replyIs?: string; description?: string;
+  title: string; ask?: string; state?: string; latest?: string; latest_at?: string; latestSaid?: string; replyIs?: string; description?: string;
   opener?: { text?: string }; messages?: readonly { text?: string; answer?: { text?: string } }[];
   went?: WentWords;
 };

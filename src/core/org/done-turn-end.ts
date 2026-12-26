@@ -16,7 +16,7 @@ import { replyIsCardNow } from './reply-is-card-switch.js';
 import { doneLineKey, doneReadKind, type LineLike, type ThreadLike } from './done-has-result.js';
 
 /** The fields of a card a state line writes: its description, who wrote it and when, its state, and what setReply cleared with new words (the latest line, words over). */
-const UNDO_FIELDS = ['state', 'reply', 'replyAt', 'reply_by', 'reply_sid', 'reply_host', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'lineState', 'lineReplyAt', 'doneAt', 'latest', 'latest_at', 'wordsOver'] as const;
+const UNDO_FIELDS = ['state', 'reply', 'replyAt', 'reply_by', 'reply_sid', 'reply_host', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'lineState', 'lineReplyAt', 'doneAt', 'latest', 'latest_at', 'latestSaid', 'wordsOver'] as const;
 type UndoField = (typeof UNDO_FIELDS)[number];
 type Fields = Partial<Record<UndoField, unknown>>;
 

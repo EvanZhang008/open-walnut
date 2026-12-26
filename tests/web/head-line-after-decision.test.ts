@@ -5,9 +5,14 @@
  */
 import { describe, expect, it } from 'vitest'
 import { updateThread, type OrgThread } from '../../src/core/org/threads-model'
+import { setOneMatter } from '../../src/core/org/thread-one-matter'
+import { setReplyTag } from '../../src/core/org/reply-card-switch'
+import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
+import { setThreadsKept } from '../../src/core/org/threads-kept'
+import { planThreadWrites } from '../../src/core/sessions/status-threads'
 import { headTldrOf, type CardDrawn, type HeadThread } from '../../web/src/components/org/thread-tldr'
 
-const at = (h: number) => `2026-12-20T${String(h).padStart(2, '0')}:00:00.000Z`
+const at = (h: number) => new Date(Date.UTC(2026, 11, 20, 0, h * 60)).toISOString()
 const NOTHING = [] as unknown as CardDrawn
 const ABOUT = 'Order the plants in as few trips as we can.'
 const thread = (acted: object | null, more: object = {}): HeadThread => ({
@@ -42,13 +47,52 @@ describe('the line under a card\'s title', () => {
   })
 })
 
-describe('the node\'s next words, with no line of their own', () => {
-  const after = (acted: object | null, latest_at = at(8)) => updateThread({ version: 1, taskId: 'node', threads: [{ ...thread(acted), createdAt: at(6), latest_at }] } as never, 'th-van', { reply: 'The van is booked for Monday at nine.', state: 'answered' } as never, 'agent', at(10)).file.threads[0] as OrgThread
-  const chose = { how: 'choice', at: at(9), pick: { label: 'On Monday' } }
-  it('take the line that asks what he has decided off the card for good', () => expect(after(chose).latest).toBeUndefined())
-  it('leave one written after his decision', () => expect(after(chose, '2026-12-20T09:30:00.000Z').latest).toBe('Pick a day for the van'))
-  it('leave one of a thread with nothing decided', () => {
-    const open = updateThread({ version: 1, taskId: 'node', threads: [{ ...thread(null), createdAt: at(6), state: 'answered', ask: undefined, messages: [{ id: 'm1', at: at(7), text: 'order the plants' }] }] } as never, 'th-van', { reply: 'All of it fits in one van.', state: 'answered' } as never, 'agent', at(10)).file.threads[0] as OrgThread
-    expect(open.latest).toBe('Pick a day for the van')
+/** The node writes `patch` on `t` at hour `h`, through the store's own write. */
+const write = (t: unknown, patch: object, h: number) => updateThread({ version: 1, taskId: 'node', threads: [{ createdAt: at(6), ...(t as object) }] } as never, 'th-van', patch as never, 'task:node', at(h)).file.threads[0] as OrgThread
+const stored = (t: OrgThread) => line({ ...t } as never)
+const CHOSE = { how: 'choice', at: at(9), pick: { label: 'On Monday' } }
+const WORDS = { reply: 'The van is booked for Monday at nine.', state: 'answered' }
+
+describe('what the node wrote stays in the store, and the page alone judges it', () => {
+  it('its next words take no line off, and the card still says what he chose, not what he has decided', () => {
+    const t = write(thread(CHOSE), WORDS, 10)
+    expect(t.latest).toBe('Pick a day for the van')
+    expect(stored(t)).toBe('Chose On Monday')
+    expect(stored(write(t, { reply: 'The van is on its way.', state: 'answered' }, 11)), 'nor after more of them').toBe('Chose On Monday')
+  })
+  it('a line from before the question was asked says what the thread is, and stands', () => {
+    const about = { latest: 'Two vans, 40 plants, all paid', latest_at: at(7) }
+    expect(line(thread(CHOSE, about))).toBe(about.latest)
+    const t = write(thread(CHOSE, about), WORDS, 10)
+    expect([t.latest, stored(t)]).toEqual([about.latest, about.latest])
+  })
+  it('the same line said again after his decision is of now', () => {
+    const again = write(thread(CHOSE), { latest: 'Pick a day for the van' }, 10)
+    expect([again.latest_at, stored(again)]).toEqual([at(10), 'Pick a day for the van'])
+    expect(again.updatedAt, 'and is no news: his list does not re-sort').toBe((thread(CHOSE) as { updatedAt?: string }).updatedAt)
+    const spoke = write(again, WORDS, 11)
+    expect([spoke.latest, stored(spoke)]).toEqual(['Pick a day for the van', 'Pick a day for the van'])
+    expect(stored(write(thread(CHOSE), { ...WORDS, latest: 'Pick a day for the van' }, 10)), 'with its new words in one write').toBe('Pick a day for the van')
+    expect(write(thread(null), { latest: 'Pick a day for the van' }, 10).latest_at, 'said again while the question waits, it keeps its time').toBe(at(8))
+  })
+  it('a card line that says it again carries it, with new words or alone', () => {
+    const say = (t: unknown, progress?: string) => {
+      setThreadsKept(true); setReplyIsCard(true); setReplyTag(true); setOneMatter(true)
+      const f = { version: 1, taskId: 'node', threads: [{ createdAt: at(6), ...(t as object) }] } as never
+      try { return planThreadWrites(f, [{ id: 'th-van', state: 'answered', latest: 'Pick a day for the van', ...(progress ? { progress } : {}) }] as never, [], {}).writes.map((w) => (w.patch as { latest?: string }).latest) } finally { setThreadsKept(false); setReplyIsCard(false); setReplyTag(false); setOneMatter(false) }
+    }
+    expect(say(thread(CHOSE), WORDS.reply)).toEqual(['Pick a day for the van'])
+    expect(say(thread(CHOSE, { reply: WORDS.reply, replyAt: at(9), reply_by: 'task:node' }))).toEqual(['Pick a day for the van'])
+    expect(say(thread(CHOSE, { latest_at: at(10) }), WORDS.reply), 'one of now is not written again').toEqual([undefined])
+  })
+  it('an update while the question waits takes the time off the line, not the answer to when it was said', () => {
+    const waits = write(thread(null), { reply: 'Both days are still free.', state: 'needs', ask: 'Which day does the van come?' }, 8.5)
+    expect([waits.latest_at, waits.latest]).toEqual([undefined, 'Pick a day for the van'])
+    const decided = { ...waits, state: 'answered', ask: undefined, messages: (thread(CHOSE) as { messages: unknown }).messages }
+    expect(line(decided as never)).toBe('Chose On Monday')
+  })
+  it('one of a thread with nothing decided stands', () => {
+    const t = write({ ...thread(null), state: 'answered', ask: undefined, messages: [{ id: 'm1', at: at(7), text: 'order the plants' }] }, WORDS, 10)
+    expect([t.latest, stored(t)]).toEqual(['Pick a day for the van', 'Pick a day for the van'])
   })
 })

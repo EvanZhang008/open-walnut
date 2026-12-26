@@ -35,6 +35,7 @@ import { descriptionNow, replyIsCardNow } from '../org/reply-is-card-switch.js';
 import { endsMatter, statusLineWords } from '../org/reply-part.js';
 import { asksAnswer, waitsForAnswer } from '../org/thread-answer-facts.js';
 import { cutToWidth } from '../../lib/thread-latest.js';
+import { lineOver } from '../org/thread-line-over.js';
 import { answeredReadable, readableOn } from '../org/thread-answered-readable.js';
 import type { Described } from '../org/thread-reply-view.js';
 import type { ThreadLineState, StatusThreadLine, StatusThreadNew, ThreadMark } from './status-thread-types.js';
@@ -263,10 +264,10 @@ const LATEST_ALONE: ReadonlySet<LineReason> = new Set<LineReason>(['same', 'kept
 /**
  * A line's plan with the switch on: its words marked as the chat reply itself when they are
  * (`reply_is`, so the store keeps them whole), and its latest line on the write, or alone when the
- * line writes nothing else and the latest line is new. Pure.
+ * line writes nothing else and the latest line is new: another one, or the same said again after a decision of his (lineOver). Pure.
  */
 function withReplyMarks(t: OrgThread, line: StatusThreadLine, plan: LinePlan): LinePlan {
-  const latest = line.latest?.trim() && cutToWidth(line.latest) !== (t.latest ?? '') ? { latest: line.latest } : {};
+  const latest = line.latest?.trim() && (cutToWidth(line.latest) !== (t.latest ?? '') || lineOver(t)) ? { latest: line.latest } : {};
   if (plan.patch) return { ...plan, patch: { ...plan.patch, ...(line.part && plan.patch.reply ? { reply_is: 'reply' as const } : {}), ...latest } };
   if (!latest.latest || !LATEST_ALONE.has(plan.why)) return plan;
   // The one line went on, its new words did not: their reason stands, so the session is told (2026-12-25: a result he never got read as written).

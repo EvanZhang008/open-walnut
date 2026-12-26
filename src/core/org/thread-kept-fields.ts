@@ -35,7 +35,7 @@ const OWN_RULE: ReadonlySet<string> = new Set(['id', 'messages', 'updatedAt', 'b
 /** The fields that are one summary: its words, their time and writer, its parts, its note, its latest line. They go back together or not at all. */
 const SUMMARY_FIELDS: ReadonlySet<string> = new Set([
   'reply', 'replyAt', 'reply_by', 'reply_sid', 'reply_host', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'seenNote', 'replyJoined',
-  'latest', 'latest_at', 'latestCut', 'wordsOver', 'lineReplyAt', 'compact',
+  'latest', 'latest_at', 'latestSaid', 'latestCut', 'wordsOver', 'lineReplyAt', 'compact',
 ]);
 
 /** The summary's writer: the store keeps no session without its writer, nor a host without its session, so they stay with one step. */

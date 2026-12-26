@@ -25,17 +25,17 @@ import { lineOver } from '../../../../src/core/org/thread-line-over';
 type Asked = Parameters<typeof lineOver>[0];
 
 /**
- * The thread's own `latest` while it is not older than the description (it was written for this one) nor than a decision he
- * made since (lineOver), else null. The one rule every reader of the line asks: the folded row, the open card's grey line and the
+ * The thread's own `latest` while it is not older than the description (it was written for this one) nor one that asks what he
+ * has decided since (lineOver), else null. The one rule every reader of the line asks: the folded row, the open card's grey line and the
  * card head's TLDR (thread-tldr.ts headTldrOf) say the same. Pure.
  */
-export function freshLatest(t: Asked & { latest?: string; latest_at?: string }, d: { at?: string } | null | undefined): string | null {
+export function freshLatest(t: Asked & { latest?: string; latest_at?: string; latestSaid?: string }, d: { at?: string } | null | undefined): string | null {
   const own = t.latest?.trim();
   return own && (!t.latest_at || !d?.at || t.latest_at >= d.at) && !lineOver(t) ? own : null;
 }
 
 /** The grey line under the subject: `latest` while it is not older than the description (freshLatest), else the description's first sentence. */
-export function latestLine(t: Asked & { latest?: string; latest_at?: string }, d: { text: string; at?: string } | null): { text: string; from: 'latest' | 'description' } | null {
+export function latestLine(t: Asked & { latest?: string; latest_at?: string; latestSaid?: string }, d: { text: string; at?: string } | null): { text: string; from: 'latest' | 'description' } | null {
   const own = freshLatest(t, d);
   if (own) return { text: own, from: 'latest' };
   const head = d ? firstSentenceLatest(d.text) : '';
@@ -43,7 +43,7 @@ export function latestLine(t: Asked & { latest?: string; latest_at?: string }, d
 }
 
 /** The grey line on the open card: only a latest line of its own (the description under it starts with its first sentence). */
-export function openCardLatest(t: Asked & { latest?: string; latest_at?: string }, d: { text: string; at?: string } | null): { text: string; from: 'latest' } | null {
+export function openCardLatest(t: Asked & { latest?: string; latest_at?: string; latestSaid?: string }, d: { text: string; at?: string } | null): { text: string; from: 'latest' } | null {
   const line = latestLine(t, d);
   return line?.from === 'latest' ? { text: line.text, from: 'latest' } : null;
 }

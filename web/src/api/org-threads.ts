@@ -115,6 +115,8 @@ export interface OrgThread {
   /** One line under the subject of what is newest, and when it was written (threads_reply_is_card; components/org/thread-reply-card-model.ts). */
   latest?: string;
   latest_at?: string;
+  /** When it was written, once new words took `latest_at` off (src/core/org/thread-reply-fields.ts). */
+  latestSaid?: string;
   /** With replyIs: the part whole when `reply` holds only its head, the result it replaced while he had
    *  not seen it, and the digest of the `reply` both were written beside (read through the shared view's cardView). */
   replyWhole?: string;

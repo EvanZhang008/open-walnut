@@ -52,7 +52,6 @@
  * Pure: every function takes the file and returns the next one, or throws ThreadError. The
  * store (threads-store.ts) runs them under the file lock.
  */
-import { lineOver } from './thread-line-over.js';
 import { LEFT_OPEN_ARG } from './thread-agent-files-switch.js';
 import type { ThreadVia } from './thread-row-words.js';
 import { mergedTurnWrites, normalizeTurnWrites } from './turn-write-mark.js';
@@ -426,12 +425,11 @@ export function setReply(next: OrgThread, text: string | undefined, by: ThreadWr
   delete next.replyWhole;
   delete next.replyEarlier;
   delete next.replyKey;
-  // New words: the latest line over the old ones goes, unless the same write gives one (thread-latest-write.ts applyLatest).
   // `latest` is the thread's TL;DR, what it is and where it stands, written at its open and kept current
   // by the node: new words never take it off, and it keeps no time older than theirs, so the card's head
-  // goes on showing it (QA 2026-12-18: the reply wiped it, the card showed a title alone). One that asks what he has decided
-  // since goes (thread-line-over.ts): with no time left on it, nothing could tell it from a line of now.
-  if (lineOver(next)) delete next.latest;
+  // goes on showing it (QA 2026-12-18: the reply wiped it, the card showed a title alone). When it was
+  // written is kept apart (`latestSaid`): the page still tells one from before his decision by it (thread-line-over.ts).
+  if (next.latest && next.latest_at) next.latestSaid = next.latest_at;
   delete next.latest_at;
   delete next.reply_by;
   delete next.reply_sid;
@@ -1983,7 +1981,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (!patch.close && next.closed?.reacted && next.state === 'needs') delete next.closed;
   if (next.closed) delete next.options;
   // A line given with a move of the state is that state's line: its time moves with it (review round 1, S3).
-  if (patch.latest !== undefined && next.latest && next.state !== cur.state) next.latest_at = at;
+  if (patch.latest !== undefined && next.latest && next.state !== cur.state) { next.latest_at = at; delete next.latestSaid; }
   applyWatch(next, cur, patch, by, at);
   // Only its ask in other words: the thread is the decision, so nothing moved (no news, no new
   // change time, no overdue clock reset; 2026-11-09, ask-decision.ts).
@@ -2260,6 +2258,7 @@ function arrived(from: OrgThread, into: OrgThread, at: string, turn: ReplyTurn |
 function lineFrom(next: OrgThread, card: OrgThread): void {
   if (card.latest) next.latest = card.latest; else { delete next.latest; delete next.latest_at; }
   if (card.latest_at) next.latest_at = card.latest_at;
+  if (card.latestSaid) next.latestSaid = card.latestSaid; else delete next.latestSaid;
   if (card.latestCut !== undefined) next.latestCut = card.latestCut; else delete next.latestCut;
 }
 

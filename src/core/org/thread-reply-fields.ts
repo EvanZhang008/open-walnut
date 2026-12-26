@@ -51,6 +51,8 @@ export interface ReplyCardThreadFields {
    */
   latest?: string;
   latest_at?: string;
+  /** When `latest` was written, once new words took `latest_at` off (threads-model.ts setReply): what tells one from before a decision of his (thread-line-over.ts). An older version keeps it unread. */
+  latestSaid?: string;
   /**
    * threads_explicit_open: whether Walnut cut `latest` to fit his card when it was written (thread-latest-write.ts
    * applyLatest), so a cut line is told by what happened, never by its last characters (thread-label-check.ts

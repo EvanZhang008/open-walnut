@@ -5,8 +5,8 @@
  *  - `latest`, the one line of what is newest, is written cut to LATEST_MAX width units (a card
  *    line's own over-long one is told so after the turn: reply-card-told.ts `latest`), with its time; a
  *    write that only moves it is no news (its change time and its writer stay, so his list does not
- *    re-sort each turn); a write that changes the description and gives none removes it (threads-model.ts
- *    setReply), so the card falls back on the new description's first sentence, never an old line over new words;
+ *    re-sort each turn); a write that changes the description and gives none keeps it and takes off only its time
+ *    (threads-model.ts setReply), and no write removes one but the node's own empty line;
  *  - the subject (`title`) is any writer's to change, as often as it likes (2026-12-21: freedom first).
  * Off: nothing here writes, and every title goes on as before. Pure but for the switch.
  */
@@ -14,6 +14,7 @@ import { cutToWidth, LATEST_MAX, oneLineOf } from '../../lib/thread-latest.js';
 import { cutEnd, headOutOfMarkup } from '../text-cut.js';
 import { THREAD_DESCRIPTION_MAX } from './threads-model-facts.js';
 import { clipTo } from './thread-answer-max.js';
+import { lineOver } from './thread-line-over.js';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 
 /** The latest line a write gives, cut to the cap; '' clears it. Nothing changes when it says what it says already. Pure. */
@@ -22,11 +23,16 @@ export function applyLatest(next: OrgThread, cur: OrgThread, latest: string | un
   const line = latest.trim() ? cutToWidth(latest, LATEST_MAX) : '';
   // The same line again: it stays. Over new words (a new description took it off: setReply) it is said
   // of them, so it takes this write's time, or the card reads it as older than they are and drops it
-  // (thread-reply-card-model.ts latestLine; 2026-12-10 live slot review, M3b); else it keeps its own.
+  // (thread-reply-card-model.ts latestLine; 2026-12-10 live slot review, M3b). Nor is one said again after a decision
+  // of his the line from before it (lineOver): the node means it now. Else it keeps its own time.
   if (line === (cur.latest ?? '')) {
-    if (line) { next.latest = line; const over = next.replyAt !== cur.replyAt; if (over) next.latest_at = at; else if (cur.latest_at) next.latest_at = cur.latest_at; }
+    if (!line) return;
+    next.latest = line;
+    const anew = next.replyAt !== cur.replyAt || lineOver(cur);
+    if (anew || cur.latest_at) { next.latest_at = anew ? at : cur.latest_at!; delete next.latestSaid; }
     return;
   }
+  delete next.latestSaid;
   if (line) { next.latest = line; next.latest_at = at; } else { delete next.latest; delete next.latest_at; }
   // Whether this write cut it, kept beside it (thread-label-check.ts tldrCut).
   if (line) next.latestCut = line !== oneLineOf(latest); else delete next.latestCut;
@@ -93,7 +99,7 @@ export function replyHead(text: string, max: number): string {
   return `${room.slice(0, end).trimEnd()}\u2026`;
 }
 
-const LATEST_KEYS = ['latest', 'latest_at', 'latestCut'];
+const LATEST_KEYS = ['latest', 'latest_at', 'latestSaid', 'latestCut'];
 const WORDS_KEYS = ['title', 'titled', 'titleHeld', 'description', 'descriptionBy'];
 
 /** Whether `next` differs from `cur` in some of `keys` and in nothing else (but who wrote last, and when). Pure. */
@@ -104,8 +110,8 @@ function onlyThese(cur: OrgThread, next: OrgThread, keys: readonly string[]): bo
   return moved.length > 0 && moved.every((k) => keys.includes(k));
 }
 
-/** Whether `next` differs from `cur` only in its latest line (and who wrote last). Pure. */
-export const onlyLatestMoved = (cur: OrgThread, next: OrgThread): boolean => (cur.latest ?? '') !== (next.latest ?? '') && onlyThese(cur, next, LATEST_KEYS);
+/** Whether `next` differs from `cur` only in its latest line, or in when it was said (and who wrote last). Pure. */
+export const onlyLatestMoved = (cur: OrgThread, next: OrgThread): boolean => ((cur.latest ?? '') !== (next.latest ?? '') || cur.latest_at !== next.latest_at) && onlyThese(cur, next, LATEST_KEYS);
 
 /** Whether `next` is `cur` with only its title or description in his words, or only its description in a node's: the card is tidied, nothing on it is news. Pure. */
 export const onlyWordsMoved = (cur: OrgThread, next: OrgThread, by: ThreadWriter): boolean => onlyThese(cur, next, by === 'human' ? WORDS_KEYS : ['description']);
