@@ -433,7 +433,7 @@ computes itself. `"host-exec-pinned-v1"` (2026-11-04): this server serves
 `POST /api/v1/host-exec/grants/:grantId/exec`, a command run under one named grant
 (see "Commands on another host"); a REPLICA answers it `404 leader_only`.
 `"thread-ack-by-name"` (2026-12-25): a thread's `PATCH` takes `ack_replies`, and reads the
-named replies alone.
+named replies alone. `"thread-ack-by-reply"` (2026-12-26): the same with the reply named by its id in `ack_answers`, which phone builds up to 357 ask for.
 
 ### GET /api/v1/agents
 

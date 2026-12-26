@@ -86,6 +86,30 @@ describe.each([true, false])('threads_request_response %s', (on) => {
     }
   })
 
+  // Phone builds up to 357 ask for `thread-ack-by-reply` and name the reply by its id, with the time it was said.
+  it('the older phone: each reply of the list has an id and a key, a press on one reads that one alone, its Undo gives it back', async () => {
+    const status = (await (await fetch(`${base}/api/v1/status`)).json()) as { capabilities: string[] }
+    expect(status.capabilities).toContain('thread-ack-by-reply')
+    for (const k of SAID.keys()) {
+      const { id, t } = await thread()
+      expect(replies(t).every((r) => r.id.startsWith('rp-')), 'one reply with no id and that phone draws the old boxes').toBe(true)
+      const r = replies(t).find((x) => x.text === SAID[k])!
+      expect((await press(id, { ack_answers: [{ id: r.id, at: r.at }] })).status).toBe(200)
+      const after = await read(id)
+      expect(unread(after), `pressed ${r.name}`).toEqual(SAID.filter((_, i) => i !== k))
+      const record = after.ackUndo!.at(-1)!
+      expect(record.boxes, 'the id that phone knows its box by').toEqual([r.id])
+      expect((await press(id, { unack: record })).status).toBe(200)
+      expect(unread(await read(id))).toEqual(SAID)
+    }
+  })
+
+  it('the older phone: Acknowledge all names every reply it draws and leaves none unread', async () => {
+    const { id, t } = await thread()
+    expect((await press(id, { ack_answers: replies(t).map((r) => ({ id: r.id, at: r.at })) })).status).toBe(200)
+    expect(unread(await read(id))).toEqual([])
+  })
+
   it('one reply filed under two of his messages: a press naming both, its Undo, and his words on it read both', async () => {
     const id = TWICE[`${on}`], t = await read(id), both = replies(t)
     expect(unread(t), JSON.stringify(t)).toEqual(['Both are dry.', 'Both are dry.'])
