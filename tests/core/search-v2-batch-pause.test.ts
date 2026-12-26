@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { batchPauseMs } from '../../src/core/search/backfill-pacing.js'
 import { BACKFILL_QUERY_QUIET_MS } from '../../src/lib/hybrid-search/index.js'
+import { callsOf } from '../helpers/source-calls.js'
 
 describe('the pause between two backfill batches', () => {
   it('is short on a Mac however little memory reads free, and however busy the CPU is', () => {
@@ -37,6 +38,11 @@ describe('the pause between two backfill batches', () => {
   it('is the one rule: the walk reads free memory only to hand it on, after the kernel\'s own pressure stopped it', () => {
     const src = readFileSync(path.join(import.meta.dirname, '../../src/core/search/wiring.ts'), 'utf8')
     expect(src.match(/os\.freemem\(\)/g)).toHaveLength(1)
-    expect(src).toMatch(/if \(memoryPressureShedding\(\)\) return 60_000;[\s\S]{0,400}return batchPauseMs\(\{\s*busy: cpuBusyFraction\(\), free: os\.freemem\(\) \/ os\.totalmem\(\), cores: os\.cpus\(\)\.length, platform: process\.platform, forQuery: last\?\.yielded === 'query',\s*\}\);/)
+    expect(callsOf(src, 'batchPauseMs').map((c) => c.replace(/\s+/g, ' '))).toEqual([
+      "batchPauseMs({ busy: cpuBusyFraction(), free: os.freemem() / os.totalmem(), cores: os.cpus().length, platform: process.platform, forQuery: last?.yielded === 'query', })",
+    ])
+    const pressure = src.indexOf('if (memoryPressureShedding()) return 60_000;')
+    expect(pressure).toBeGreaterThan(-1)
+    expect(pressure).toBeLessThan(src.indexOf('return batchPauseMs('))
   })
 })
