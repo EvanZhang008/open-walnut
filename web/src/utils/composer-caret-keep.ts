@@ -186,8 +186,8 @@ function keepSent(): void {
   s.doneAt = undefined;
   const doc = s.box.ownerDocument;
   const active = doc.activeElement;
-  // A box taken from him (inert) keeps the focus till the page is next drawn: not his any more.
-  if (active === s.box && !s.box.closest('[inert]')) return;
+  // A box taken from him (inert, hidden) keeps the focus till the page is next drawn: not his any more.
+  if (active === s.box && !s.box.closest('[inert], [hidden]')) return;
   const waits = active === s.box || (!!s.standIn && active === s.standIn && s.standIn.value === s.had && !composing);
   if (!waits && !caretOnNothing(doc) && !onCardPart(active, s)) return;
   const box = boxNow(doc, s);

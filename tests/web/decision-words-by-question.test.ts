@@ -280,19 +280,38 @@ describe('a question the thread keeps open', () => {
     await type(older, 'The green one'); await send(older)
     expect(went).toEqual([{ text: 'The green one', box: { re: 'tm-0c0000000001', replies: ['A20'] } }])
   })
+
+  it.each([['taken', true], ['refused', false]])('beside another, his answer to the older %s: the focus is where his next words go, never in the other question', async (_name, ok) => {
+    vi.stubGlobal('MutationObserver', (dom.window as unknown as { MutationObserver: unknown }).MutationObserver)
+    const stop = initComposerCaretKeep({ doc: document })
+    try {
+      takes = ok
+      await draw(keeping(asked(1, 'Is the row netted?', NET), asked(2, 'And the shed?', SHED)))
+      const older = host.querySelector<HTMLTextAreaElement>('[data-testid="org-thread-kept-answer"] textarea')!, request = older.closest('[data-request]')!
+      await type(older, 'The green one')
+      expect([words(), gone()], 'in its own field alone, and nothing says it is asked no more').toEqual([['The green one', ''], 0])
+      await send(older)
+      const at = document.activeElement as HTMLTextAreaElement
+      if (!ok) { expect([at === older, older.value, !!request.querySelector('[data-ready]')]).toEqual([true, 'The green one', false]); return }
+      expect([request.contains(at), !!at.closest('[data-ready]'), at.value]).toEqual([true, true, ''])
+      await type(at, 'And tie it well'); await send(at)
+      expect(went.map((x) => [x.text, x.box?.re])).toEqual([['The green one', 'tm-0c0000000001'], ['And tie it well', 'tm-0c0000000001']])
+      expect(went[1]!.box!.replies ?? [], 'it names no open question').not.toContain('B10')
+    } finally { stop(); vi.unstubAllGlobals() }
+  })
 })
 
 it.each([['its own', {}], ['a task below', BELOW]])('a card of %s takes the keys he types on with after his answer', async (_name, more) => {
+  vi.stubGlobal('MutationObserver', (dom.window as unknown as { MutationObserver: unknown }).MutationObserver)
   const stop = initComposerCaretKeep({ doc: document })
-  const t = { ...asking(BARK), ...more }
-  saved = { ...t, state: 'working', ask: undefined, options: undefined, askId: undefined, needsAt: undefined }
-  await draw(t)
-  await type(answer()!, 'The coarse one'); await send(answer()!)
-  expect(went.map((x) => x.text)).toEqual(['The coarse one'])
-  focused = null
-  await act(async () => { document.body.dispatchEvent(event('keydown', { key: 'a' })) })
-  const at = document.activeElement!
-  expect(at.tagName).toBe('TEXTAREA')
-  expect(at.closest('[inert]')).toBeNull()
-  stop()
+  try {
+    const t = { ...asking(BARK), ...more }
+    saved = { ...t, state: 'working', ask: undefined, options: undefined, askId: undefined, needsAt: undefined }
+    await draw(t)
+    const his = answer()!
+    await type(his, 'The coarse one'); await send(his)
+    expect(went.map((x) => x.text)).toEqual(['The coarse one'])
+    const at = document.activeElement!
+    expect([at.tagName, at === his, !!at.closest('[inert]'), !!at.closest('[data-ready]')]).toEqual(['TEXTAREA', false, false, true])
+  } finally { stop(); vi.unstubAllGlobals() }
 })
