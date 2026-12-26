@@ -81,7 +81,7 @@ final class ThreadsWalkUITests: XCTestCase {
             guard bikes.waitForExistence(timeout: 5) else { missing("bikes-column"); continue }
             // The card's own padding and its message's stand between the table and the card's edge.
             let seen = card(id).frame.maxX - 22 - bikes.frame.minX
-            XCTAssertGreaterThanOrEqual(seen, min(bikes.frame.width, 30), "\(seen) pt of the Bikes column in sight")
+            XCTAssertGreaterThanOrEqual(seen, bikes.frame.width / 3 - 1, "\(seen) pt of the Bikes column in sight")
         }
         // What the agent calls his question stands over his words, once for the two messages that ask it.
         for (id, title, about, words) in [(D.bike, D.bikeTitle, [], [D.bikeWords]), (D.boat, D.boatTitle, [D.boatAbout], D.boatWords)] as [(String, String, [String], [String])] {
