@@ -13,9 +13,9 @@
  *     reads and what he decides are one group, Needs you (main 0d5251e080), so the card keeps its place
  *     and its group, live, its word "Needs you", the card above still; no greyed copy and no
  *     "Moved to" line;
- *  3. a whole card's "Acknowledge all" whose entries were both rewritten behind the page (no boxed
- *     card has one: drawn with threads_card_boxes off on the page) is refused for real (409): the
- *     sentence in the card's answer row, the new version after the read, the control ready;
+ *  3. a whole card's "Acknowledge all" after the node rewrote its update behind the page (no boxed
+ *     card has one: drawn with threads_card_boxes off on the page) reads the words he saw, which stand
+ *     as a reply of their own; the new words stay unread and are drawn live, no failure line;
  *  4. a Follow up whose send fails: his words stay in the box, with its "Not sent" line;
  *  5. the stay's end: he has the Clear all key (threads_ack_clear, on with every experiment), so no
  *     clock lets a greyed box go (main d5ae3ab7a9); at his Clear all what is greyed fades and goes;
@@ -43,7 +43,6 @@ import {
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PROJECT = `Compost row ${STAMP}`
-const CHANGED = 'This changed while you were reading. Here is the new version.'
 const lead = { task: '', sid: '' }
 const top = { task: '', sid: '' }
 const made: string[] = []
@@ -54,8 +53,8 @@ const VARIANTS: Array<[string, View]> = [['1440-light', W1440], ['1440-dark', { 
 const th = (n: number) => `th-${String(5100 + n).padStart(12, '0')}`
 const tm = (n: number) => `tm-${String(7100 + n).padStart(12, '0')}`
 /** The cards, by what they are for: the incident, the one above it, each walk's, and each still's. */
-const C = { above: th(1), incident: th(2), follow: th(3), small: th(4), smallFail: th(5), reload: th(6), refused: th(7), top: th(8), moved: th(9), oneBox: th(10), late: th(11) } as const
-const STILL = (v: string, k: 'boxes' | 'move' | 'follow' | 'refused') => th(20 + VARIANTS.findIndex(([n]) => n === v) * 4 + ['boxes', 'move', 'follow', 'refused'].indexOf(k))
+const C = { above: th(1), incident: th(2), follow: th(3), small: th(4), smallFail: th(5), reload: th(6), stale: th(7), top: th(8), moved: th(9), oneBox: th(10), late: th(11) } as const
+const STILL = (v: string, k: 'boxes' | 'move' | 'follow' | 'stale') => th(20 + VARIANTS.findIndex(([n]) => n === v) * 4 + ['boxes', 'move', 'follow', 'stale'].indexOf(k))
 const TOPICS = ['compost bins', 'leaf mould', 'worm bin', 'bean trench', 'nettle tea', 'comfrey patch', 'hot heap', 'bokashi bucket', 'mulch pile', 'wood chips']
 const desc = (n: number, again = false) => `The ${TOPICS[n % TOPICS.length]} are turned${again ? '; the left one also needs a lid before the rain' : ' and the brown layer is topped up'}.`
 const asked = (n: number) => `Is the ${TOPICS[n % TOPICS.length]} ready to spread?`
@@ -88,10 +87,10 @@ test.beforeAll(async ({ request }) => {
   })
   // The incident's card the oldest of Needs you, the card above it next: many cards above them, the top of the list out of view.
   const threads = [
-    twoBox(C.incident, 2, 300), twoBox(C.above, 1, 290), twoBox(C.follow, 3, 40), twoBox(C.small, 4, 41), twoBox(C.smallFail, 5, 42), twoBox(C.reload, 6, 43), twoBox(C.refused, 7, 44), twoBox(C.moved, 9, 45), twoBox(C.late, 11, 46),
+    twoBox(C.incident, 2, 300), twoBox(C.above, 1, 290), twoBox(C.follow, 3, 40), twoBox(C.small, 4, 41), twoBox(C.smallFail, 5, 42), twoBox(C.reload, 6, 43), twoBox(C.stale, 7, 44), twoBox(C.moved, 9, 45), twoBox(C.late, 11, 46),
     // One box: his question's answer read (47 min ago), only the node's later update unread (40 min ago; review R1).
     (({ messages, ...t }) => ({ ...t, replyAt: at(40), updatedAt: at(40), messages: messages.map(({ readsNothing: _r, ...m }) => ({ ...m, readAt: at(47) })) }))(twoBox(C.oneBox, 10, 46)),
-    ...VARIANTS.flatMap(([v], i) => (['boxes', 'move', 'follow', 'refused'] as const).map((k, j) => twoBox(STILL(v, k), 20 + i * 4 + j, 50 + i * 4 + j))),
+    ...VARIANTS.flatMap(([v], i) => (['boxes', 'move', 'follow', 'stale'] as const).map((k, j) => twoBox(STILL(v, k), 20 + i * 4 + j, 50 + i * 4 + j))),
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
@@ -121,7 +120,7 @@ test.afterAll(async ({ request }) => {
 /** The node writes on its thread (its session's caller id). */
 const asNode = (request: APIRequestContext, id: string, data: Record<string, unknown>) => call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${id}`, data, lead.sid)
 const toNeeds = (request: APIRequestContext, id: string) => asNode(request, id, { ...NEEDS, reply: NET_ASK })
-const stored = async (request: APIRequestContext, id: string) => ((await (await request.get(`/api/v1/tasks/${lead.task}/threads/${id}`)).json()) as { thread: { state: string; replyAt?: string; messages: Array<{ id: string; readAt?: string; answer?: { readAt?: string } }> } }).thread
+const stored = async (request: APIRequestContext, id: string) => ((await (await request.get(`/api/v1/tasks/${lead.task}/threads/${id}`)).json()) as { thread: { state: string; replyAt?: string; messages: Array<{ id: string; readAt?: string; answer?: { readAt?: string }; replies?: Array<{ text: string; acted?: unknown }> }> } }).thread
 const y = async (l: Locator) => Math.round((await l.boundingBox())!.y * 10) / 10
 const pause = (page: Page, video: boolean) => (video ? page.waitForTimeout(1_000) : Promise.resolve())
 
@@ -311,13 +310,16 @@ async function servedStale(page: Page, id: string): Promise<{ fresh: () => Promi
   return { fresh: async () => { stale = false; await page.unroute(match, handler) } }
 }
 
-/** Walk 3 (and its stills): "Acknowledge all" on a card both of whose entries changed since the page drew it. */
-async function refusedAll(page: Page, request: APIRequestContext, id: string, v: View, still?: string): Promise<void> {
+/**
+ * Walk 3 (and its stills): "Acknowledge all" on a card whose update the node rewrote since the page drew it. The words
+ * he saw stand as a reply of their own since the rewrite, so his press reads those; the new words stay his to read, drawn.
+ */
+async function ackAllStale(page: Page, request: APIRequestContext, id: string, v: View, still?: string): Promise<void> {
   const n = Number(id.slice(-4)) - 5100
   // The server holds the newer version of both entries; the page draws the older one.
   await asNode(request, id, { reply: desc(n, true), state: 'answered' })
-  const t = await stored(request, id)
-  expect(t.replyAt).toBeTruthy()
+  const readIs = async (words: string) => (await stored(request, id)).messages.flatMap((m) => m.replies ?? []).filter((r) => r.text === words).map((r) => !!r.acted)
+  expect([await readIs(desc(n)), await readIs(desc(n, true))], 'both unread before his press').toEqual([[false], [false]])
   await preparePage(page, v, PROD.filter((f) => f !== 'threads_card_boxes' && f !== 'threads_box_input'), ['threads_card_boxes', 'threads_box_input'])
   const stale = await servedStale(page, id)
   await openLead(page, PROJECT, id)
@@ -330,15 +332,15 @@ async function refusedAll(page: Page, request: APIRequestContext, id: string, v:
   await all.click()
   const res = await answered
   await stale.fresh()
-  expect(res.status(), 'refused as changed').toBe(409)
-  expect(JSON.stringify(await res.json().catch(() => ({})))).toContain('thread_changed')
-  const line = card.locator('.org-thread-actions [data-testid="org-thread-write-failed"]')
-  await expect(line).toHaveText(CHANGED)
-  // The page reads it again: the new version under the sentence, the control ready.
+  expect(res.status(), 'his press is taken').toBe(200)
+  expect([await readIs(desc(n)), await readIs(desc(n, true))], 'the words he saw are read, the new ones are not').toEqual([[true], [false]])
+  expect((await stored(request, id)).state, 'the card is still his to read').toBe('answered')
+  // The page draws the new words, live, with their Acknowledge; no failure line anywhere.
   await expect(card).toContainText(desc(n, true), { timeout: 15_000 })
   await expect(card).not.toHaveAttribute('data-ack-stay', '')
-  await expect(all).toBeVisible()
-  await expect(all).toBeEnabled()
+  await expect(card.getByTestId('org-thread-ack')).toBeVisible()
+  await expect(card.getByTestId('org-thread-ack')).toBeEnabled()
+  await expect(card.getByTestId('org-thread-write-failed')).toHaveCount(0)
   const s = await seen(page)
   expect(s.listError, 'no list-wide error').toBe(0)
   expect(s.fill).toBe(0)
@@ -347,9 +349,8 @@ async function refusedAll(page: Page, request: APIRequestContext, id: string, v:
 }
 const stillOf = (page: Page, card: Locator, name: string) => card.evaluate((el) => el.scrollIntoView({ block: 'center' })).then(() => still(page, card, name))
 
-test('walk 3: a whole card\'s Acknowledge all whose entries both changed is refused for real; the sentence on the card, the new version, the control ready', async ({ page, request }) => {
-  // His answer filed anew as well: served older to the page, as the node's rewrite of both would be.
-  await refusedAll(page, request, C.refused, W1440)
+test('walk 3: a whole card\'s Acknowledge all after the node rewrote its update reads what he saw; the new words stay unread, drawn live with their Acknowledge', async ({ page, request }) => {
+  await ackAllStale(page, request, C.stale, W1440)
 })
 
 /** A box's Follow up whose send the socket refuses (the box's send rides the page's socket). */
@@ -459,6 +460,7 @@ test('walk 7: at 800 x 600, walk 1 again and a refused box press: no part of a b
 
 // 2026-12-08 review R1, the incident's own shape on a card with ONE box: the page greyed the whole
 // card on a guess from its stale row, then put it back live with no word (the server read nothing).
+// Red on a page fault, 2026-12-26: at the server's answer the greyed box is gone, its new words drawn in its place (ack-stay-draw.ts settleStays reads them as news).
 test('walk 9: a card with one box, its update rewritten behind the page: his press greys that box only, the new words a live box, nothing put back', async ({ page, request }) => {
   await preparePage(page, W1440)
   await openLead(page, PROJECT, C.oneBox)
@@ -536,7 +538,7 @@ test('walk 8: a reload during a stay: nothing greyed, no error, the box read on 
 })
 
 for (const [name, v] of VARIANTS) {
-  test(`stills at ${name}: a box acknowledged, a card acknowledged whole, a node's ask, a failed Follow up, a refusal`, async ({ page, context, request }) => {
+  test(`stills at ${name}: a box acknowledged, a card acknowledged whole, a node's ask, a failed Follow up, an Acknowledge all after a rewrite`, async ({ page, context, request }) => {
     const sends = await failingSends(page)
     await preparePage(page, v)
     await openLead(page, PROJECT, STILL(name, 'boxes'))
@@ -557,7 +559,7 @@ for (const [name, v] of VARIANTS) {
     await stillOf(page, followed, `follow-up-failed-${name}`)
     expect((await seen(page)).fill).toBe(0)
     const second = await context.newPage()
-    await refusedAll(second, request, STILL(name, 'refused'), v, `refused-changed-${name}`)
+    await ackAllStale(second, request, STILL(name, 'stale'), v, `ack-all-stale-${name}`)
     await second.close()
   })
 }
