@@ -39,6 +39,7 @@ const KNOWN: KnownHide[] = [
   k('Views/Org/OrgThreadsView.swift', 'since minuteClock', 'how stale the list\'s minute clock is when the list comes back on screen: it moves the cards\' times on, takes nothing away'),
   k('Views/Org/OrgThreadFeedHold.swift', 'since at', 'which cards he acted on a moment ago, so the stable feed (threads_feed_stable) never holds them behind a dot: it lets a card be drawn, never takes one away'),
   k('Views/Org/OrgThreadFeedHold.swift', 'backUntil', 'for how long after he is back in the app the first news read draws the list in its true order (10 s), every card in it; it takes no card away'),
+  k('Views/Org/OrgListVisit.swift', 'since start', 'how long the list made anew may take to find where he left it; it is shown by then whatever it found, and nothing is taken off the screen'),
   k('Views/Org/OrgThreadsView.swift', 'since end', 'whether the list\'s timer ran out while the app was away: decides only that the greyed cards go without a motion half run; their hold is 180 s (LONG), shortened in a UI test by -walnut.debugAckStaySeconds'),
   k('Views/Org/OrgCardStreamLive.swift', 'self.readTask = nil', 'a live card\'s read throttle forgets its own task; nothing on screen goes'),
   // Waits whose work takes something away.

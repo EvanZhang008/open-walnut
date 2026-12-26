@@ -20,6 +20,8 @@ struct ThreadsOnlyView: View {
     let sessionId: String
     /// What the box sent and Walnut has not filed yet (the session page writes, this page drops).
     @Binding var sends: [ThreadsOnlySend]
+    /// What the page keeps of the list while its chat is shown.
+    let visit: OrgListVisit
     /// The thread a push or a link asked for, once per request.
     var focus: OrgThreadFocus? = nil
     /// The thread the page last brought forward, for the box's short remark rule.
@@ -42,8 +44,6 @@ struct ThreadsOnlyView: View {
     /// A read from the server came in on this visit: a merge before it (the copy on the phone
     /// against the first read) is not one he saw happen.
     @State private var live = false
-    /// The sends this page has taken in (each once).
-    @State private var launched: Set<UUID> = []
 
     /// An unfiled message's card goes after this long (the message itself is in the chat, Show Chat).
     private static let pendingMaxSeconds = 60.0
@@ -55,7 +55,7 @@ struct ThreadsOnlyView: View {
     var body: some View {
         OrgThreadsView(store: store, name: name, sessionId: sessionId, focus: pageFocus,
                        revealedAt: $revealedAt, cover: $cover, flightPlaces: places,
-                       pending: sends, foldMemoryKey: "threadsOnly.folds.\(store.taskId)", lit: lit, topAt: topAt)
+                       pending: sends, foldMemoryKey: "threadsOnly.folds.\(store.taskId)", lit: lit, topAt: topAt, visit: visit)
             // No card reads through the page's bar.
             .barPage(Color(uiColor: .systemBackground))
             .overlay { ThreadsOnlyFlightsLayer(flights: flights, places: places) }
@@ -109,9 +109,9 @@ struct ThreadsOnlyView: View {
     private func launch() {
         let live = Set(sends.map(\.id))
         flights.removeAll { f in f.sendId.map { !live.contains($0) } == true }
-        for s in sends where !launched.contains(s.id) {
+        for s in sends where !visit.launched.contains(s.id) {
             let id = s.id
-            launched.insert(id)
+            visit.launched.insert(id)
             topAt = Date()
             if !reduceMotion {
                 flights.append(ThreadsOnlyFlight(text: s.text, from: nil, sendId: id, mergedId: nil))

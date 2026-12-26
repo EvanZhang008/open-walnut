@@ -210,6 +210,8 @@ struct OrgNodePage: View {
     /// a request this page takes takes it down and the page underneath is what he sees.
     @State private var cover: OrgNodePageCover?
     @State private var threads: OrgThreadsStore
+    /// What its Threads keep while he looks at Tasks or the Brief.
+    @State private var visit = OrgListVisit()
     @State private var openNoted = false
     /// While Threads are off as a whole: how many tasks keep threads on disk (`ThreadsOffNote`).
     @State private var threadsKept: Int?
@@ -254,7 +256,7 @@ struct OrgNodePage: View {
                 case .threads:
                     OrgThreadsView(store: threads, name: route.name, sessionId: route.sessionId,
                                    focus: page.focus, revealedAt: $revealedAt, cover: $cover,
-                                   nodeShown: node?.userStatus?.threads?.shown)
+                                   nodeShown: node?.userStatus?.threads?.shown, visit: visit)
                 case .tasks:
                     OrgNodeTasksView(nodeId: route.nodeId, isMain: route.isMain) { cover = .task($0) }
                 case .brief:

@@ -58,8 +58,8 @@ struct OrgThreadBoxStack: View {
     @State private var earlierOpen = false
     @Environment(\.orgFeedHold) private var list
     @Environment(\.orgFeedRow) private var row
-    /// The lines of messages he is done with that he opened (`OrgBoxRow.run`), by their first one's key.
-    @State private var openRuns: Set<String> = []
+    /// The lines of messages he is done with that he opened (`OrgBoxRow.run`).
+    @OrgOpened private var his
     /// The box Acknowledge the reader's focus is on, by box key: after he greys one box alone it goes
     /// to the card's next box Acknowledge (its own is hidden, which would drop it to the page top).
     @AccessibilityFocusState private var keyFocus: String?
@@ -105,7 +105,7 @@ struct OrgThreadBoxStack: View {
         return placed(inPlace).flatMap { r -> [OrgThreadBoxes.Box] in
             switch r {
             case .one(let b, _): return [b]
-            case .run(let run): return openRuns.contains(run[0].key) ? run : []
+            case .run(let run): return his.isOpen(run.map(\.key)) ? run : []
             case .merged: return []
             }
         }
@@ -117,7 +117,7 @@ struct OrgThreadBoxStack: View {
         return OrgThreadHeadings.places(card: thread.title, line: OrgThreadEntries.latestLine(thread), rows.flatMap { r -> [OrgThreadBoxes.Box] in
             switch r {
             case .one(let b, _): return [b]
-            case .run(let run): return openRuns.contains(run[0].key) ? run : []
+            case .run(let run): return his.isOpen(run.map(\.key)) ? run : []
             case .merged: return []
             }
         }, in: requests)
@@ -266,7 +266,7 @@ struct OrgThreadBoxStack: View {
     /// The boxes whose words came with the merge of `thread`: a folded line that holds one opens, the first
     /// comes into view, and each is ringed a moment.
     private func showCame(_ thread: String, _ rows: [OrgBoxRow]) {
-        for case .run(let run) in rows where run.contains(where: { OrgThreadMergedIn.came($0, from: thread) }) { openRuns.insert(run[0].key) }
+        for case .run(let run) in rows where run.contains(where: { OrgThreadMergedIn.came($0, from: thread) }) { his.set(run.map(\.key), open: true) }
         came = (thread, (came?.ask ?? 0) + 1)
         cameFirst = openList.first { OrgThreadMergedIn.came($0, from: thread) }?.key
     }
@@ -274,10 +274,10 @@ struct OrgThreadBoxStack: View {
     /// Messages he is done with, side by side: "··· Acknowledged · 2", opened and folded where it stands.
     /// Words he left under one of them open it.
     private func runLine(_ run: [OrgThreadBoxes.Box]) -> some View {
-        let key = run[0].key, open = openRuns.contains(key)
+        let keys = run.map(\.key), open = his.isOpen(keys)
         return Button {
             list?.hold(card: row)
-            withAnimation(.snappy) { if open { openRuns.remove(key) } else { openRuns.insert(key) } }
+            withAnimation(.snappy) { his.set(keys, open: !open) }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: open ? "chevron.down" : "ellipsis").font(.footnote.weight(.semibold)).frame(width: 18)
@@ -294,7 +294,7 @@ struct OrgThreadBoxStack: View {
         .accessibilityIdentifier("org.thread.boxes.earlier")
         .background {
             if let below, !open {
-                ForEach(run) { b in OrgDraftWatch(keys: [below.draftKey(b)]) { if $0 { openRuns.insert(key) } } }
+                ForEach(run) { b in OrgDraftWatch(keys: [below.draftKey(b)]) { if $0 { his.set(keys, open: true) } } }
             }
         }
     }
@@ -317,7 +317,7 @@ struct OrgThreadBoxStack: View {
                     conversation(b, read: read, line: inPlace?.lines.contains(b.key) ?? true, slot: slot, place: places[b.key])
                 case .run(let run):
                     runLine(run)
-                    if openRuns.contains(run[0].key) {
+                    if his.isOpen(run.map(\.key)) {
                         ForEach(run) { conversation($0, read: true, line: false, slot: slot, place: places[$0.key]) }
                     }
                 }
@@ -357,7 +357,6 @@ struct OrgThreadBoxStack: View {
         // greyed after his Acknowledge (`OrgAckStay`) the card's own ground shows through.
         .background(stayed || below != nil ? Color.clear : Color(uiColor: .systemGroupedBackground),
                     in: RoundedRectangle(cornerRadius: Theme.Radius.md + 2, style: .continuous))
-        .onChange(of: drawnOpen.cleared) { openRuns = [] }
         .task(id: came?.ask) {
             guard came != nil else { return }
             try? await Task.sleep(for: .seconds(NoticeTiming.seconds(2)))
@@ -448,7 +447,8 @@ struct OrgThreadBoxRow: View {
     @State private var shownAt: Date?
     @State private var visible = false
     /// He opened its one line.
-    @State private var opened = false
+    @OrgOpened private var his
+    private var opened: Bool { his.isOpen([box.key]) }
     /// Its answer was written while he had it open: it stays as it came.
     @State private var sawLive = false
 
@@ -614,7 +614,7 @@ struct OrgThreadBoxRow: View {
 
     private func show(_ whole: Bool) {
         list?.hold(card: row)
-        withAnimation(.snappy) { opened = whole }
+        withAnimation(.snappy) { his.set([box.key], open: whole) }
     }
 
     /// Follows the words he left in its Reply.

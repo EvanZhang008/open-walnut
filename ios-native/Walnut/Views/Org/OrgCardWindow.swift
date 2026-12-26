@@ -53,6 +53,9 @@ final class OrgCardWindow {
     /// list's keeper holds the screen by whole cards, and this one may be all he sees.
     var grewAbove: (_ card: String, _ by: CGFloat) -> Void = { _, _ in }
 
+    /// The list leaves the screen: where he is in it can still be read (`place`).
+    var leaves: () -> Void = {}
+
     /// Built this many screens past what he sees: more while the list is still, so his next scroll meets
     /// what is there already, and only what he is about to reach while it moves. Taken away past
     /// `dropScreens`: the room between keeps what is at the edge from coming and going. Quick flings one
@@ -325,6 +328,28 @@ final class OrgCardWindow {
         }
     }
 
+    /// Where he is in the list, by the cards and conversations around it; nil before it was laid out.
+    var place: OrgListPlace? {
+        seen.map { seen in
+            OrgListPlace.of(slots.compactMap { key, s in
+                guard let f = s.frame, s.card.flatMap({ slots[$0]?.blank }) == nil else { return nil }
+                return .init(key: key, thread: s.thread, card: s.card == nil, frame: f)
+            }, seen: seen)
+        }
+    }
+    /// Moves the list to `place`. False: it stands there; nil: nothing of it is laid out yet.
+    func move(to place: OrgListPlace) -> Bool? {
+        guard let s = scroll, s.window != nil, let y = place.y({ key in
+            guard let slot = slots[key], slot.view != nil, slot.card.flatMap({ slots[$0]?.blank }) == nil else { return nil }
+            return slot.frame
+        }) else { return nil }
+        let inset = s.adjustedContentInset
+        let to = max(-inset.top, min(y - inset.top, s.contentSize.height + inset.bottom - s.bounds.height))
+        guard abs(to - s.contentOffset.y) > 0.5 else { return false }
+        s.contentOffset.y = to
+        return true
+    }
+
     /// The card of thread `id` was brought to him: built from now on, as one he touched.
     func keep(_ id: String) {
         guard touched.insert(id).inserted else { return }
@@ -420,6 +445,11 @@ struct OrgCardWindowProbe: UIViewRepresentable {
         @objc private func began(_ n: Notification) {
             guard let field = n.object as? UIView, let scroll = cards?.scroll, field.isDescendant(of: scroll) else { return }
             cards?.touch(at: field.convert(field.bounds, to: scroll).midY)
+        }
+
+        override func willMove(toWindow new: UIWindow?) {
+            super.willMove(toWindow: new)
+            if new == nil, window != nil { cards?.leaves() }
         }
 
         override func didMoveToWindow() {

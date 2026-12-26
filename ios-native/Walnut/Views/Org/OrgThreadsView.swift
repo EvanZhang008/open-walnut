@@ -32,6 +32,8 @@ struct OrgThreadsView: View {
     var lit: Set<String> = []
     /// Each new time (his send) opens Pending triage for the visit and brings it into view.
     var topAt: Date? = nil
+    /// What the page keeps of this list while he looks at something else on it (nil: nothing).
+    var visit: OrgListVisit? = nil
     /// Told which card he reads once its title is scrolled away, for the page's bar.
     var readingCard: OrgThreadReading? = nil
 
@@ -49,7 +51,12 @@ struct OrgThreadsView: View {
 
     /// The groups opened for this visit only, per node ("<node>/<group>"): a card brought into view
     /// (a push, an approval, a parent line, his send) opens its group without touching his choice.
-    @State private var openFolds: Set<String> = []
+    private var openFolds: Set<String> {
+        get { stay.folds }
+        nonmutating set { stay.folds = newValue }
+    }
+    private var stay: OrgListVisit { visit ?? ownVisit }
+    @State private var ownVisit = OrgListVisit()
     /// His own taps on group heads, kept per node (`OrgThreadGroupFolds`; 2026-12-06, every group
     /// folds, Needs you (and Done) open at first, and what he chose is kept).
     @State private var keptFolds = OrgThreadGroupFolds.Kept()
@@ -145,7 +152,8 @@ struct OrgThreadsView: View {
     @State private var feedTick = 0
     /// The list's first draw, a few cards a frame until it is whole (`OrgThreadsFirstDraw`).
     @State private var firstDraw = OrgThreadsFirstDraw()
-    /// The list went back to the card he left it at (`OrgThreadsStore.leftAt`), once per list made.
+    /// The list went back to where he left it (`OrgListVisit`; a page opened anew, to the card
+    /// `OrgThreadsStore.leftAt`), once per list made.
     @State private var cameBack = false
 
     private typealias Fold = OrgThreadRevealModel.Fold
@@ -253,6 +261,9 @@ struct OrgThreadsView: View {
         // Nothing waits on a draw he does not see (the cards hidden, the phone's copy before a read).
         let sections = feedOn ? arrangeFeed(byServer, now: now, live: !hides && store.lastRead != nil) : byServer
         let folded = approvalFolds(sections, all: all)
+        // Made again while he looked at the chat: seen once it stands where he left it.
+        let backTo = feedOn && !cameBack && !owesFocus ? stay.place(store.taskId) : nil
+        let comesBack = store.threads != nil && backTo?.rows.isEmpty == false
         let approvalGroups = OrgThreadApprovalsModel.groups(sections, all: all, approvals: ApprovalCenter.shared.pending, now: now) { id in
             tasks.taskRows.row(id)?.parentTaskId
         }
@@ -261,10 +272,11 @@ struct OrgThreadsView: View {
             guard feedOn else { return }
             if !firstDraw.whole { cardWindow.opens = true }
             cardWindow.isPaging = { [weak feed] in feed?.isPaging == true }
+            cardWindow.leaves = { [weak cardWindow, stay, node = store.taskId] in if let cardWindow { stay.leaves(node, cardWindow) } }
             feed.shifted = { [weak cardWindow] in cardWindow?.shifted(by: $0) }
             cardWindow.grewAbove = { [weak feed] in feed?.grewAbove(in: $0, by: $1) }
         }()
-        let first = firstDraw.draw(firstDraw.whole ? [] : firstDrawOrder(sections, now: now), focus: cameBack || owesFocus ? focusThreadId : store.leftAt ?? focusThreadId)
+        let first = firstDraw.draw(firstDraw.whole ? [] : firstDrawOrder(sections, now: now), focus: cameBack || owesFocus ? focusThreadId : backTo.map { $0.rows.first?.thread } ?? store.leftAt ?? focusThreadId)
         let fillKey = store.threads != nil && first.fills ? first : nil
         // Worked out once for every card of this draw: each card's own approvals (a card compares
         // only its own, never the whole list) and where the node's chat runs.
@@ -349,7 +361,7 @@ struct OrgThreadsView: View {
                 // Room under the last section, so a fold opened or a thread revealed near the end
                 // can come to the top, and nothing ends under the floating tab bar.
                 .padding(.bottom, 240)
-                .opacity(hides ? 0 : 1)
+                .opacity(hides || comesBack ? 0 : 1)
             }
             // Pulled down with the list, as in the letters; a scroll above it leaves it up while he types.
             .scrollDismissesKeyboard(.interactively)
@@ -399,10 +411,19 @@ struct OrgThreadsView: View {
                 if testMark != nil { testMark = nil }
                 #endif
             }
-            // Made again (he looked at Tasks or the chat): the card he left it at comes to the top. A
-            // thread asked for since wins; one shown before is where he left it (`reveal`).
+            // Made again (he looked at Tasks or the chat): back where he left it. On a page opened anew, the
+            // card he left it at comes to the top. A thread asked for since wins; one shown before is where he
+            // left it (`reveal`).
             .task(id: store.threads != nil) {
                 guard store.threads != nil, !cameBack else { return }
+                if let backTo {
+                    landing?.cancel()
+                    landing = Task { @MainActor in
+                        await stay.comeBack(to: backTo, cardWindow, feed) { if !cameBack { cameBack = true } }
+                        if !Task.isCancelled { landing = nil }
+                    }
+                    return
+                }
                 defer { cameBack = true }
                 guard feedOn, !owesFocus, let id = store.leftAt else { return }
                 // The group a push opened for its card is folded again on a list made anew.
@@ -460,7 +481,7 @@ struct OrgThreadsView: View {
         }
         .onChange(of: hides, initial: true) { _, hidden in
             if !hidden { cardsShown = true }
-            if hidden { ackStays.clear(); drawnOpen.startOver(); changesUndone = [:]; ackFading = []; ackFadingBoxes = [] }
+            if hidden { ackStays.clear(); drawnOpen.startOver(); stay.startOver(store.taskId); changesUndone = [:]; ackFading = []; ackFadingBoxes = [] }
         }
     }
 
@@ -471,6 +492,7 @@ struct OrgThreadsView: View {
         .environment(\.orgAckRestoreFocus, ackRestoreFocus)
         .environment(\.orgFeedHold, feedOn ? feed : nil)
         .environment(\.orgDrawnOpen, drawnOpen)
+        .environment(\.orgListVisit, stay)
         .environment(\.orgCardWindow, cardWindow)
         .environment(\.orgPinBand, feedOn && OrgPins.on ? feed.pins : nil)
         // His presses meet the list's reads: a press it shows greys its card; news on a greyed card
@@ -1224,7 +1246,7 @@ struct OrgThreadsView: View {
         let stands = ServerClientSettings.shared.isOn(OrgKeysBelow.experimentID) && !clears
         let go = {
             ackStays.release(ids)
-            if clears { drawnOpen.clear(ids) }
+            if clears { drawnOpen.clear(ids); stay.putAway(ids) }
             feed.letGo { clears ? !kept.contains($0) : ids.contains($0) }
             ackFading = []
             ackFadingBoxes = []
@@ -1540,8 +1562,16 @@ struct OrgThreadCard: View {
     @Environment(TasksStore.self) private var tasks
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var colorScheme
-    @State private var conversation = false
-    @State private var chipsOpen = false
+    /// What he opened in it.
+    @OrgOpened private var his
+    private var conversation: Bool {
+        get { his[.conversation] }
+        nonmutating set { his[.conversation] = newValue }
+    }
+    private var chipsOpen: Bool {
+        get { his[.chips] }
+        nonmutating set { his[.chips] = newValue }
+    }
     @Environment(\.orgThreadConversationOpened) private var conversationOpened
     /// The session's live cards, where the surface holds its chat (threads_card_stream, OrgCardStreamLive.swift).
     @Environment(\.orgCardStream) private var cardStream
@@ -1549,7 +1579,10 @@ struct OrgThreadCard: View {
     @Environment(\.orgFeedHold) private var list
     @Environment(\.orgFeedRow) private var row
     /// A card that folds (`folds`): opened by him, folded by him, or as it comes (nil).
-    @State private var opened: Bool?
+    private var opened: Bool? {
+        get { his.opened }
+        nonmutating set { his.opened = newValue }
+    }
     @State private var holdsWords = false
     /// Its boxes and entries, worked out once per thread as drawn (`OrgThreadCardMemo`).
     @State private var memo = OrgThreadCardMemo()
@@ -1665,7 +1698,6 @@ struct OrgThreadCard: View {
         .onChange(of: opensAt) { _, at in if at != nil { opened = nil } }
         // It asks him again: his fold was of what it said before, and his next press folds nothing.
         .onChange(of: folds(status)) { _, folds in if !folds, opened == false { opened = nil } }
-        .onChange(of: drawnOpen.cleared) { if drawnOpen.putAway.contains(t.id) { opened = nil } }
         // The card before it greyed whole after his Acknowledge: the reader's focus comes here.
         .onChange(of: focusCard) { _, key in if let key, key.hasPrefix("\(thread.id)#") { titleFocus = true } }
     }

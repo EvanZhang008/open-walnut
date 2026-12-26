@@ -17,7 +17,11 @@ struct OrgThreadDescriptionRow: View {
     /// Answers whether the server took them.
     let onSave: (String) async -> Bool
 
-    @State private var open = false
+    @OrgOpened private var his
+    private var open: Bool {
+        get { his[.description] }
+        nonmutating set { his[.description] = newValue }
+    }
     @State private var writing = false
     /// His words are on their way: the field takes no more until the answer.
     @State private var saving = false

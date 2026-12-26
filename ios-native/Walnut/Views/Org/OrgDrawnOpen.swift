@@ -14,8 +14,6 @@ final class OrgDrawnOpen {
 
     /// Moves when what was drawn is let go, so the cards kept from an earlier draw are drawn again.
     private(set) var cleared = 0
-    /// The cards his last Clear all put away: his own Show of one ends with it.
-    @ObservationIgnored private(set) var putAway: Set<String> = []
     @ObservationIgnored private var open: Set<String> = []
     @ObservationIgnored private var boxes: [String: Boxes] = [:]
     @ObservationIgnored private var merges: [String: [OrgThreadMergedIn]] = [:]
@@ -53,7 +51,6 @@ final class OrgDrawnOpen {
 
     /// His Clear all put `ids` away.
     func clear(_ ids: Set<String>) {
-        putAway = ids
         open.subtract(ids)
         for id in ids { boxes[id] = nil; merges[id] = nil }
         cleared += 1
@@ -62,7 +59,6 @@ final class OrgDrawnOpen {
     /// The page is drawn anew, but for the cards he acts on now (`keeping`).
     func startOver(keeping: Set<String> = []) {
         guard !open.isSubset(of: keeping) || !boxes.keys.allSatisfy(keeping.contains) || !merges.keys.allSatisfy(keeping.contains) else { return }
-        putAway = []
         open.formIntersection(keeping)
         boxes = boxes.filter { keeping.contains($0.key) }
         merges = merges.filter { keeping.contains($0.key) }

@@ -72,6 +72,7 @@ struct SessionConversationView: View {
     /// place (the ⋮ menu's Show Chat), the thread a push asked for, and a mode on its way.
     @State private var onlySends: [ThreadsOnlySend] = []
     @State private var onlyChatShown = false
+    @State private var onlyVisit = OrgListVisit()
     @State private var onlyFocus: OrgThreadFocus?
     @State private var modeSaving = false
     // Wave-2 extras — presented from the session menu.
@@ -712,7 +713,7 @@ struct SessionConversationView: View {
             } else {
                 ThreadsOnlyView(
                     store: OrgThreadsStore.forNode(taskId), name: modeTask?.title ?? session.taskTitle ?? "Task",
-                    sessionId: session.id, sends: $onlySends, focus: onlyFocus,
+                    sessionId: session.id, sends: $onlySends, visit: onlyVisit, focus: onlyFocus,
                     // Taken once: a page rebuilt (Show Chat and back, a mode switch) does not replay it.
                     onFocusTaken: { onlyFocus = nil })
                 .modifier(OrgCardStreamHost(live: store.cardStream, threads: OrgThreadsStore.forNode(taskId)))

@@ -161,7 +161,6 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(d.draw("th-3", open: ["y"], quiet: []).shown, ["y"])
 
         d.clear(["th-1"])
-        XCTAssertEqual(d.putAway, ["th-1"])
         XCTAssertTrue(d.isLine("th-1", folds: true, own: nil), "his Clear all folds it")
         XCTAssertEqual(d.draw("th-1", open: ["c"], quiet: []).shown, ["c"])
         XCTAssertEqual(d.draw("th-3", open: ["z"], quiet: []).shown, ["y", "z"], "no other card's")

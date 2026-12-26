@@ -80,7 +80,8 @@ describe('every Threads group has its place: open or folded', () => {
   it('the phone folds each folded group in view state, never @AppStorage, with no jump bar', () => {
     const ios = read(IOS_VIEW)
     expect(ios).not.toMatch(/@AppStorage\([^)]*[Ff]old/)
-    expect(ios).toMatch(/@State private var openFolds: Set<String> = \[\]/)
+    // Kept by the page that hosts the list, for as long as he is on it (`OrgListVisit`).
+    expect(ios).toMatch(/private var openFolds: Set<String> \{\s*get \{ stay\.folds \}/)
     // Its open groups, then one fold per folded group, in the server's order (Closed is `closed`
     // there, the group id `done`).
     const model = read(IOS_MODEL)

@@ -22,6 +22,8 @@ final class ThreadsWalkUITests: XCTestCase {
     /// Where the list can be seen, measured once (each measure is several slow reads); again when the
     /// keyboard comes or goes.
     private var band: ClosedRange<CGFloat> = 100...700
+    /// What he had in front of him as he left the list for the chat.
+    private var left: [(words: String, y: CGFloat)] = []
 
     override func setUpWithError() throws {
         try super.setUpWithError()
@@ -258,6 +260,8 @@ final class ThreadsWalkUITests: XCTestCase {
     private func toChat(_ what: String) -> Bool {
         let menu = element("session.menu")
         guard menu.waitForExistence(timeout: 5), menu.isHittable else { missing("page-menu"); return false }
+        measure()
+        left = reads()
         menu.tap()
         let chat = app.buttons["session.onlyChat"].firstMatch
         guard chat.waitForExistence(timeout: 8) else { missing("show-chat"); return false }
@@ -276,6 +280,22 @@ final class ThreadsWalkUITests: XCTestCase {
         rest(1)
         shot(what)
         measure()
+        // The first words he had in front of him and still has stand where they stood.
+        let now = reads()
+        guard let kept = left.first(where: { was in now.contains { $0.words == was.words } }),
+              let here = now.first(where: { $0.words == kept.words }) else {
+            return XCTFail("nothing he was reading is on the page after \(what): \(left.map(\.words)) then \(now.map(\.words))")
+        }
+        XCTAssertEqual(here.y, kept.y, accuracy: 40, "\(what): \"\(kept.words)\" moved")
+    }
+
+    /// The messages' words in sight, top down, each said once.
+    private func reads() -> [(words: String, y: CGFloat)] {
+        let nodes = ((try? app.snapshot())?.allNodes ?? []).filter {
+            $0.elementType == .staticText && $0.label.count > 12 && $0.frame.minY > band.lowerBound && $0.frame.minY < band.upperBound
+        }
+        let times = Dictionary(grouping: nodes, by: \.label)
+        return nodes.filter { times[$0.label]?.count == 1 }.map { ($0.label, $0.frame.minY) }.sorted { $0.1 < $1.1 }
     }
 
     /// The server says the threads changed, again every few seconds, until the card draws `words`.

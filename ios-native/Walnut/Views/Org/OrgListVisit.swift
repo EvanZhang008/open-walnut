@@ -1,0 +1,137 @@
+import SwiftUI
+import UIKit
+
+/// What a page keeps of its Threads list while he looks at the chat (or Tasks) beside it and comes back:
+/// the list is made anew then, and he finds it where he left it (2026-12-25: it stood at its top, and the
+/// messages he had opened were folded). Held by the page that hosts the list, so one opened fresh starts anew.
+@MainActor @Observable
+final class OrgListVisit {
+    /// What he opened himself in one card.
+    @MainActor @Observable
+    final class Card {
+        /// The card itself: opened by him, folded by him, or as it comes (nil).
+        var opened: Bool?
+        /// Its messages (by box key) and its other folds (`Fold`).
+        var open: Set<String> = []
+        nonisolated init() {}
+
+        subscript(_ fold: Fold) -> Bool {
+            get { open.contains(fold.rawValue) }
+            set { if newValue { open.insert(fold.rawValue) } else { open.remove(fold.rawValue) } }
+        }
+        /// A line of messages is open when he opened it or any message now in it.
+        func isOpen(_ run: [String]) -> Bool { !open.isDisjoint(with: run) }
+        func set(_ run: [String], open on: Bool) { if on { open.formUnion(run) } else { open.subtract(run) } }
+    }
+    /// No box has these keys.
+    enum Fold: String { case conversation = "\nconversation", chips = "\nchips", description = "\ndescription" }
+
+    /// The groups opened for this visit only ("<node>/<group>").
+    var folds: Set<String> = []
+    /// His sends the page has taken in, each once (`ThreadsOnlyView`).
+    @ObservationIgnored var launched: Set<UUID> = []
+    @ObservationIgnored private var cards: [String: Card] = [:]
+    /// Where he left the list of each node.
+    @ObservationIgnored private var places: [String: OrgListPlace] = [:]
+    @ObservationIgnored private var returning = false
+
+    nonisolated init() {}
+
+    /// The card drawn in row `key` (its thread id; a copy, "<group>|<thread id>").
+    func card(_ key: String) -> Card {
+        if let c = cards[key] { return c }
+        let c = Card()
+        cards[key] = c
+        return c
+    }
+
+    /// His Clear all put these threads away.
+    func putAway(_ ids: Set<String>) {
+        for (key, c) in cards where ids.contains(key.split(separator: "|").last.map(String.init) ?? key) { c.opened = nil; c.open = [] }
+    }
+    /// The page is drawn for a thread asked for.
+    func startOver(_ node: String) {
+        for c in cards.values where c.opened != nil || !c.open.isEmpty { c.opened = nil; c.open = [] }
+        places[node] = nil
+    }
+
+    func place(_ node: String) -> OrgListPlace? { places[node] }
+    /// The list goes. One still on its way back keeps the place it was going to.
+    func leaves(_ node: String, _ window: OrgCardWindow) {
+        guard !returning, let p = window.place else { return }
+        places[node] = p
+    }
+
+    /// The list made anew goes back to `place`, and holds it while its cards take their heights; `shown` once
+    /// it stands there. His own scroll cancels it.
+    func comeBack(to place: OrgListPlace, _ window: OrgCardWindow, _ feed: OrgThreadFeedHold, shown: () -> Void) async {
+        returning = true
+        defer { returning = false }
+        let start = Date()
+        var still = 0
+        while !place.rows.isEmpty, !Task.isCancelled, still < 10, Date().timeIntervalSince(start) < 2 {
+            feed.pageScrolls(0.15)
+            still = window.move(to: place) == false && !window.showsHole ? still + 1 : 0
+            if still >= 2 || Date().timeIntervalSince(start) > 0.7 { shown() }
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        if !Task.isCancelled { shown() }
+    }
+}
+
+/// Where he left a list: the messages and cards by how well each says it, each with how far under the top
+/// of what he saw it stood. The first still there holds him: what was above may be one line by then.
+struct OrgListPlace: Equatable {
+    struct Row: Equatable { let key: String; let thread: String; let top: CGFloat }
+    /// A card or a message as laid out, in the content's space.
+    struct Laid { let key: String; let thread: String; let card: Bool; let frame: CGRect }
+    /// Empty: he was at the list's very top.
+    let rows: [Row]
+
+    /// A message folded to its line.
+    static let line: CGFloat = 44
+
+    static func of(_ laid: [Laid], seen: ClosedRange<CGFloat>) -> OrgListPlace {
+        let top = seen.lowerBound
+        guard top > 1 else { return .init(rows: []) }
+        let all = laid.filter { $0.frame.height > 0 }.sorted { ($0.frame.minY, $0.card ? 0 : 1) < ($1.frame.minY, $1.card ? 0 : 1) }
+        // Those that start in sight, then the one the top edge cuts: it may come back shorter.
+        let started = all.filter { $0.frame.minY >= top - 1 && $0.frame.minY < seen.upperBound - line }
+        let cut = all.filter { $0.frame.minY < top - 1 && $0.frame.maxY > top + 1 }
+        let below = all.filter { $0.frame.minY >= seen.upperBound - line }.prefix(6)
+        let above = all.filter { $0.frame.maxY <= top + 1 }.suffix(6).reversed()
+        var rows: [Row] = []
+        func add(_ list: some Sequence<Laid>, _ at: (Laid) -> CGFloat) { for l in list { rows.append(Row(key: l.key, thread: l.thread, top: at(l))) } }
+        add(started) { $0.frame.minY - top }
+        add(cut.filter { !$0.card }) { $0.frame.minY - top }
+        // Out of his sight: under the top edge, a line's room over it.
+        add(below) { _ in line }
+        add(cut.filter(\.card)) { _ in 0 }
+        add(above) { _ in line }
+        return .init(rows: rows)
+    }
+
+    /// The content that stands at the top of what he sees, for him to be where he was; nil: nothing of it is there.
+    func y(_ frame: (String) -> CGRect?) -> CGFloat? {
+        for r in rows {
+            // One he was deep in and that is shorter now: its end stays in sight.
+            if let f = frame(r.key), f.height > 0 { return f.minY - max(r.top, min(0, Self.line - f.height)) }
+        }
+        return nil
+    }
+}
+
+/// What he opened in the card this is drawn in: the page's (`OrgListVisit`), or this view's own outside a list.
+@propertyWrapper
+struct OrgOpened: DynamicProperty {
+    @Environment(\.orgListVisit) private var visit
+    @Environment(\.orgFeedRow) private var row
+    @State private var own = OrgListVisit.Card()
+
+    init() {}
+    @MainActor var wrappedValue: OrgListVisit.Card { row.flatMap { visit?.card($0) } ?? own }
+}
+
+extension EnvironmentValues {
+    @Entry var orgListVisit: OrgListVisit? = nil
+}
