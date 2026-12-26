@@ -23,12 +23,12 @@ type Msg = OrgThreadMessage & { replies?: ThreadReply[] };
 const bare = (b: Box): boolean => b.messages.length > 0 && b.kind !== 'decision' && !b.live
   && (!b.text?.trim() || b.kind === 'holding' || b.filed === 'work') && !b.more?.some((r) => !r.note && !r.none);
 
-/** The box among `all` that draws the reply `r`: said at its moment before the same words of another, whole before inside longer ones. */
+/** The box among `all` that draws the reply `r`: said at its moment (the same words of another moment are another answer), whole before inside longer ones. */
 function drawing(all: readonly Box[], r: ThreadReply): Box | undefined {
   const own = ownPart(r.text) || r.ask?.trim() || '', words = flat(own);
   const said = all.flatMap((b) => [{ b, text: b.text ?? '', at: b.at }, ...(b.more ?? [])].map((x) => ({ b, text: x.text, at: x.at }))).filter((x) => x.text.trim());
   const same = said.filter((x) => flat(ownPart(x.text)) === words);
-  return (same.find((x) => sameEnd(x.at, r.at)) ?? said.find((x) => sameEnd(x.at, r.at) && within(x.text, own)) ?? same[same.length - 1] ?? said.find((x) => within(x.text, own)))?.b;
+  return (same.find((x) => sameEnd(x.at, r.at)) ?? said.find((x) => sameEnd(x.at, r.at) && within(x.text, own)))?.b;
 }
 
 export function withAnsweredAt<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {

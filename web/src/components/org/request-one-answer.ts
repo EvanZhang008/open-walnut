@@ -47,11 +47,11 @@ function saidOnce(all: readonly Box[], t?: OrgThread): Box[][] {
       const one = g?.every((x) => x.at === b.at || (!!x.filed !== !!b.filed && sameEnd(x.at, b.at) && !his.some((at) => at > x.at && at <= b.at) && !(t && ofTwoTurns(t, x, b))));
       if (one) g!.push(b); else groups.push([b]);
     }
-    // Words stored under one message as said at work, and under the next as its answer, are that answer.
-    const work = (g: Box[]): boolean => g.every((b) => b.filed === 'work');
-    const answers = groups.filter((g) => !work(g));
-    for (const g of answers.length ? groups.filter(work) : []) (answers.find((a) => a.some((b) => b.at >= g[0]!.at)) ?? answers[0]!).push(...g);
-    return answers.length ? answers : groups;
+    // Words stored under one message as said at work, and at that moment or later under another as its answer, are that answer. One
+    // that came before them is another message's: it stays there (2026-12-26: his next message took it, and its own stood empty).
+    const work = (g: Box[]): boolean => g.every((b) => b.filed === 'work'), answers = groups.filter((g) => !work(g)), apart: Box[][] = [];
+    for (const g of groups.filter(work)) (answers.find((a) => a.some((b) => b.at >= g[0]!.at || sameEnd(b.at, g[0]!.at))) ?? (apart.push([]), apart[apart.length - 1]!)).push(...g);
+    return [...answers, ...apart];
   });
 }
 

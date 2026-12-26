@@ -179,6 +179,9 @@ describe.each(Object.keys(VIEWS))('words stored as a reply, in %s', (view) => {
       [TRAYS, { ...ASK, reply: TRAYS, replyAt: at(100), messages: [...two(TRAYS), his(5, 300, { replies: [asks('E1', at(100), TRAYS)] })] }],
       // The card's update carries it as an older note.
       [TRAYS, { reply: `The path is dug.\n\n${EARLIER_LABEL.en} ${TRAYS}`, replyAt: at(90), messages: two(TRAYS) }],
+      // The card's update says it later, as one of its own paragraphs, or in nothing but these words.
+      ['Done.', { reply: 'The path is dug.\n\nDone.', replyAt: at(90), messages: two('Done.') }],
+      [TRAYS, { reply: TRAYS, replyAt: at(90), messages: two(TRAYS) }],
     ]
     for (const [text, more] of threads) {
       const raw = thread(more), its = VIEWS[view]!(raw).pieces.filter((p) => p.acks.some((a) => a.id === '#1 A2'))
@@ -198,6 +201,11 @@ describe.each(Object.keys(VIEWS))('words stored as a reply, in %s', (view) => {
     expect(says({ ...ASK, reply: WHY, replyAt: at(100), messages: [his(10, 300, none), his(11, 250, { ...none, replies: [asks('D1', at(100), WHY)] })] }, 11)).toEqual([undefined, undefined])
     // One nobody answered says nothing of the kind.
     expect(says({ messages: [his(10, 300, { answer: old(TRAYS, at(200)), replies: [reply('C1', at(200), TRAYS)] }), his(11, 150)] }, 11)).toEqual([undefined, undefined])
+  })
+
+  it('an answer he read stays under its own message, whatever the next one was told later in the same words', () => {
+    const raw = thread({ messages: [his(1, 500, { replies: [reply('A1', at(480), TRAYS, { acted: { how: 'ack', at: at(400) } })] }), his(2, 350, { replies: [told('B1', at(300), TRAYS)] })] })
+    expect(says(raw, view).map(([req, text]) => [req, text]).sort()).toEqual([['1', TRAYS], ['2', TRAYS]])
   })
 
   it('an update is left to the reply that holds it whole only when the two came together', () => {
