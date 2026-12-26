@@ -3,7 +3,7 @@
  * error kind, its totals over the range, its size and time percentiles, its error codes and a
  * line per day. Read from the hourly rows only (no content is in them).
  */
-import { emptyAgg, mergeAgg, msPercentile, ownFaults, sizePercentile, type Agg, type UsageKind } from './agg.js'
+import { emptyAgg, mergeAgg, msPercentile, ownFaults, sessionCalls, sizePercentile, type Agg, type UsageKind } from './agg.js'
 import { readAlive, readEvents, readHours, type UsageEvent } from './store.js'
 import { recordedShare, targetCovers } from './watches.js'
 import { toolsCallingRoute } from './route-target.js'
@@ -22,6 +22,8 @@ export interface ReportRow {
   fails: number
   refused: number
   badArgs: number
+  /** Tools: what sessions made of the calls, bad arguments and refusals above; the rest came from no session (agg.ts sessionCalls). */
+  bySessions: { calls: number; badArgs: number; refused: number }
   errors: number
   timeouts: number
   unreachable: number
@@ -89,7 +91,7 @@ export function usageReport(range: ReportRange, opts: { now?: number; target?: s
     p.series[i]!.bad += badOf(r.kind, r.agg)
   }
   const rows: ReportRow[] = [...per.values()].map(({ kind, name, agg: a, series }) => ({
-    kind, name, calls: a.calls, fails: a.fails, refused: a.refused, badArgs: a.badArgs, errors: a.errors, timeouts: a.timeouts,
+    kind, name, calls: a.calls, fails: a.fails, refused: a.refused, badArgs: a.badArgs, bySessions: sessionCalls(a), errors: a.errors, timeouts: a.timeouts,
     unreachable: a.unreachable, cut: a.cut, overLimit: a.overLimit, spilled: a.spilled, over10k: a.over10k,
     sizeP50: kind === 'op' ? sizePercentile(a, 50) : null, sizeP95: kind === 'op' ? sizePercentile(a, 95) : null, largest: a.charsMax,
     slow: a.slow, serverErrors: a.serverErrors, codes: a.codes, series,

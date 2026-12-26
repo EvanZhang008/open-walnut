@@ -63,7 +63,7 @@ Hourly rows are kept 30 days, problem events 14 days (at most 5,000), with no se
 ## Alarms
 
 `health-monitor/usage-alarms.ts` adds rows to Walnut Health: answers cut, tool errors (fewer for
-a watched tool), bad arguments as a share of calls, slow reads, server errors per request, and
+a watched tool), bad arguments as a share of the calls sessions made, slow reads, server errors per request, and
 page failures. Their action is `route` (`usage-watch/route.ts`): the armed watch whose ship is the
 latest owns the target; a complete owner's project lead hears it instead (an automated note never
 reopens a task); with no watch, the Walnut project's lead; with no lead, the fix-task way. A
@@ -117,7 +117,12 @@ refusal by design: `same_ask`, `reply_language`, `user_kind`, a conflict, a stop
 reported apart: `caller_side` on each target and report row, a "not failures" line in the verdict,
 the report's `caller_side` list, and the bad-arguments alarm (`usage-watch/agg.ts` `ownFaults`,
 `callerSide`; 2026-11-25: a watch failed `task_report_set` at 21.7% on agents' wrong arguments
-alone). A host away (`unreachable`, `asleep`) is neither. A tool that fails because a sign-in ran
+alone). How agents use a tool is read from the calls sessions made: a call from no session (a script,
+a trigger's check, a plugin, a model run outside Walnut) stays in every count, is named beside it as
+`no_session`, and is in neither that alarm nor the `caller_side` list (`agg.ts` `sessionCalls`;
+2026-12-26: a practice run with no session made 49 of `thread_create`'s 57 calls, and the alarm said
+agents call it wrong). A practice run labels its calls (`WALNUT_TEST_RUN=<label>` in its environment)
+or has no way to the user's Walnut. A host away (`unreachable`, `asleep`) is neither. A tool that fails because a sign-in ran
 out says so where it throws (`authKind: 'sign-in-required'`; the words are never read) and answers
 `sign_in_required`: neither while an open letter asks the user for that machine's sign-in, since the
 letter is where it is told, and a fault under that code once no letter does, so a tool that still

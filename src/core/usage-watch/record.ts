@@ -10,7 +10,7 @@
  */
 import { count } from '../observability/metrics.js'
 import { reportGauge } from '../health-monitor/gauges.js'
-import { OWN_FAULT_CLASSES, addCall, emptyAgg, heldMax, mergeAgg, type Agg, type OutcomeClass, type UsageKind } from './agg.js'
+import { OWN_FAULT_CLASSES, addCall, emptyAgg, heldMax, mergeAgg, sessionCalls, type Agg, type OutcomeClass, type UsageKind } from './agg.js'
 import type { BudgetReport } from './client-budgets.js'
 import { addClientFailures, addEvents, addHours, addPageUses, addSlept, addToolErrors, clientFailureKnown, markAlive, pruneStore, readHours, readToolErrors, type ToolErrorRow, type UsageEvent } from './store.js'
 import { NO_ANSWER_CODES } from '../../lib/no-answer-report.js'
@@ -137,9 +137,14 @@ export interface OpCall {
    * limit, each one the compaction hook's readback (`hook: "compact"`), which is never cut.
    */
   uncapped?: boolean
+  /** No session made the call: a script, a trigger's check, a plugin (agg.ts sessionCalls). */
+  noSession?: boolean
   ms: number
   now?: number
 }
+
+/** An event's problem for bad arguments no session sent: listed apart, never read as an agent's (runtime.ts PROBLEMS_OF). */
+export const NO_SESSION_BAD_ARGS = 'bad_args_no_session'
 
 /** One gateway tool call. */
 export function recordOpCall(call: OpCall): void {
@@ -151,7 +156,7 @@ export function recordOpCall(call: OpCall): void {
   const c: OpCall = slept > 0 && slept * 2 >= call.ms ? { ...call, cls: 'unreachable', code: ASLEEP_CODE, ms: call.ms - slept } : call
   const agg = bucket('op', c.op, now)
   const overLimit = c.overLimit && !c.whole && !c.uncapped
-  addCall(agg, { cls: c.cls, ...(c.code ? { code: c.code } : {}), ...(c.whole && c.cls === 'ok' ? {} : { chars: c.size }), ...(c.uncapped && c.cls === 'ok' ? { uncapped: true } : {}), ms: c.ms })
+  addCall(agg, { cls: c.cls, ...(c.code ? { code: c.code } : {}), ...(c.whole && c.cls === 'ok' ? {} : { chars: c.size }), ...(c.uncapped && c.cls === 'ok' ? { uncapped: true } : {}), ...(c.noSession ? { noSession: true } : {}), ms: c.ms })
   if (overLimit) agg.overLimit++
   if (c.spilled) agg.spilled++
   const labels = { op: labelValue(c.op) }
@@ -163,7 +168,7 @@ export function recordOpCall(call: OpCall): void {
   if (c.cls === 'bad_args') count('usage.op.bad_args', 1, labels)
   if (overLimit) count('usage.op.over_limit', 1, labels)
   if (c.cls !== 'ok' || overLimit) {
-    event({ at: now, kind: 'op', name: c.op, problem: c.cls !== 'ok' ? c.cls : 'over_limit', ...(c.code ? { code: c.code } : {}), chars: c.size, ms: c.ms })
+    event({ at: now, kind: 'op', name: c.op, problem: c.cls === 'ok' ? 'over_limit' : c.noSession && c.cls === 'bad_args' ? NO_SESSION_BAD_ARGS : c.cls, ...(c.code ? { code: c.code } : {}), chars: c.size, ms: c.ms })
   }
 }
 
@@ -514,15 +519,16 @@ export function flushUsage(now = Date.now()): void {
   if (now - lastBadArgs >= BAD_ARGS_EVERY_MS) { lastBadArgs = now; reportBadArgShares(now) }
 }
 
-/** Bad-argument share per op over the last 24 hours, for ops with 10 or more: a gauge the bad-args alarm reads. */
+/** Bad-argument share per op of the calls sessions made (agg.ts sessionCalls) over the last 24 hours, for ops with 10 or more: a gauge the bad-args alarm reads. */
 const badArgGauges = new Set<string>()
 function reportBadArgShares(now: number): void {
   const since = hourOf(now) - 23 * HOUR_MS
   const per = new Map<string, { calls: number; bad: number }>()
   for (const r of readHours(since, { kind: 'op' })) {
     const p = per.get(r.name) ?? { calls: 0, bad: 0 }
-    p.calls += r.agg.calls
-    p.bad += r.agg.badArgs
+    const made = sessionCalls(r.agg)
+    p.calls += made.calls
+    p.bad += made.badArgs
     per.set(r.name, p)
   }
   const now24 = new Set<string>()

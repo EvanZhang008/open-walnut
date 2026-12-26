@@ -18,30 +18,32 @@ import { trackInFlight } from '../../utils/in-flight.js'
  * find its task. A call refused for its arguments is kept by them too (usage_watch errors), so a
  * bad-arguments alarm says who called (2026-12-08: a subagent's shell loop of 16 refused skill_read
  * calls rang the alarm, and errors by session or code found none: the session hook never read them).
+ * A caller with no session is counted apart from the agents (agg.ts sessionCalls).
  */
 export interface GatewayCaller { sid?: string; host: string; taskOf?: (sid: string) => Promise<string | undefined> }
 
 export { NO_SESSION_SID } from './record.js'
 
-export function recordGatewayCall(op: string, client: unknown, r: { ok: boolean; result?: unknown; message?: string; invalidArgs?: boolean; signIn?: string; unreachable?: boolean; away?: boolean; lost?: boolean; fault?: boolean; status?: number; code?: string }, ms: number, whole = false, uncapped = false, who?: GatewayCaller): void {
+export function recordGatewayCall(op: string, client: unknown, r: { ok: boolean; result?: unknown; message?: string; invalidArgs?: boolean; signIn?: string; unreachable?: boolean; away?: boolean; lost?: boolean; fault?: boolean; status?: number; code?: string }, ms: number, whole: boolean, uncapped: boolean, who: GatewayCaller): void {
   try {
     const c = isToolClient(client) ? client : 'unknown'
+    const from = who.sid ? {} : { noSession: true }
     if (r.ok) {
       // The gateway wraps a non-object answer as { value } (handleToolsCall): measure what the client gets.
       const shown = typeof r.result === 'object' && r.result !== null && !Array.isArray(r.result) ? r.result : { value: r.result }
       const { size, overLimit, spilled } = answerSize(shown, c)
-      recordOpCall({ op, client: c, cls: 'ok', size, overLimit, ...(spilled ? { spilled } : {}), ...(whole || c === PROGRAM_CLIENT ? { whole: true } : {}), ...(uncapped ? { uncapped: true } : {}), ms })
+      recordOpCall({ op, client: c, cls: 'ok', size, overLimit, ...(spilled ? { spilled } : {}), ...(whole || c === PROGRAM_CLIENT ? { whole: true } : {}), ...(uncapped ? { uncapped: true } : {}), ...from, ms })
       return
     }
     const size = (r.message?.length ?? 0) + (r.result === undefined ? 0 : (JSON.stringify(r.result)?.length ?? 0))
     if (r.signIn) {
       // Whose it is turns on the letters open now (sign-in-asked.ts), read before it is counted.
-      trackInFlight(keeping, keepSignIn({ op, client: c, size, overLimit: false, ms, now: Date.now() }, { ...r, signIn: r.signIn }))
+      trackInFlight(keeping, keepSignIn({ op, client: c, size, overLimit: false, ...from, ms, now: Date.now() }, { ...r, signIn: r.signIn }))
       return
     }
     const f = failureClass(r)
-    recordOpCall({ op, client: c, cls: f.cls, code: f.code, size, overLimit: false, ms })
-    if (f.cls === 'bad_args' && who) {
+    recordOpCall({ op, client: c, cls: f.cls, code: f.code, size, overLimit: false, ...from, ms })
+    if (f.cls === 'bad_args') {
       const kept = keepBadArgs(op, c, f.code === 'invalid_args' ? BAD_ARGS_CODE : f.code, who)
       trackInFlight(keeping, kept)
     }

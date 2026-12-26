@@ -10,6 +10,11 @@
  *
  * The invariant pinned here: the bad-argument calls the alarm counts (the op's hourly badArgs) are
  * as many as the rows `errors` lists for them, up to 100 a minute from the gateway.
+ *
+ * 2026-12-26, 16:25 UTC: a practice run of a prompt, its session taken out of its environment, called
+ * thread_create 49 times for a made-up task. 25 of those were refused for having no task of their
+ * own, and "Agents often call a tool wrong" rang at 43.9%, though sessions had made 8 calls, one of
+ * them refused. So the share is of the calls sessions made; the rest is counted apart.
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -18,6 +23,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { closeUsageWatchStore, readHours, readToolErrors, setUsageWatchFile } from '../../../src/core/usage-watch/store.js'
 import { BAD_ARGS_CODE, _resetUsageRecorderForTesting, flushUsage, recordToolError } from '../../../src/core/usage-watch/record.js'
 import { NO_SESSION_SID, badArgsKeptSettled, recordGatewayCall } from '../../../src/core/usage-watch/gateway-record.js'
+import { alarmLine } from '../../../src/core/usage-watch/runtime.js'
+import { runUsageWatchAction, type ActionContext } from '../../../src/core/usage-watch/actions.js'
+import { USAGE_ALARMS } from '../../../src/core/health-monitor/usage-alarms.js'
+import { setGaugeSink } from '../../../src/core/health-monitor/gauges.js'
 import { toolErrorsReport } from '../../../src/core/usage-watch/tool-errors.js'
 import { handleGatewayCapability, type CapabilityRouterDeps } from '../../../src/core/peers/capability-router.js'
 import { PeerThrottle } from '../../../src/core/peers/peer-throttle.js'
@@ -96,7 +105,7 @@ describe('a call refused for its arguments is kept by its caller', () => {
     expect(readToolErrors({ since: 0 }).map((r) => [r.op, r.code])).toEqual([['task_update', 'missing_field']])
   })
 
-  it('a flood from one script lists at most 100 a minute and leaves room for other failures; the alarm still counts them all', async () => {
+  it('a flood from one script lists at most 100 a minute and leaves room for other failures; the tool still counts them all', async () => {
     const who = { host: 'devbox' }
     for (let i = 0; i < 300; i++) recordGatewayCall('skill_read', 'cli', { ok: false, message: 'Invalid arguments for skill_read: x', invalidArgs: true }, 1, false, false, who)
     await settle()
@@ -106,5 +115,66 @@ describe('a call refused for its arguments is kept by its caller', () => {
     expect(rows.filter((r) => r.op === 'skill_read')).toHaveLength(100)
     expect(rows.some((r) => r.code === 'hub_timeout')).toBe(true)
     expect(readHours(0, { kind: 'op', name: 'skill_read' }).reduce((n, h) => n + h.agg.badArgs, 0)).toBe(300)
+  })
+})
+
+describe('how agents use a tool is read from the calls sessions made', () => {
+  const REFUSED = { ok: false, message: 'No task of your own: pass task.', status: 400, code: 'bad_input' }
+  const ALARM = USAGE_ALARMS.find((d) => d.id === 'usage.bad_args')!
+  const agent = { sid: SID, host: 'clouddev', taskOf: async () => TASK }
+  const calls = (n: number, r: Parameters<typeof recordGatewayCall>[2], who: Parameters<typeof recordGatewayCall>[6]) => {
+    for (let i = 0; i < n; i++) recordGatewayCall('thread_create', 'cli', r, 3, false, false, who)
+  }
+  /** The share the alarm reads for `op`: null when none is reported. */
+  const shareOf = (op: string): number | null => {
+    const seen = new Map<string, number | null>()
+    setGaugeSink((k, v) => { seen.set(k, v) })
+    try { flushUsage() } finally { setGaugeSink(null) }
+    return seen.get(`usage.op.bad_args_pct{op=${op}}`) ?? null
+  }
+  const report = async (target?: string) => await runUsageWatchAction({ action: 'report', range: '24h', ...(target ? { target } : {}) }, {} as ActionContext) as { rows: Array<Record<string, unknown>>; caller_side?: Array<Record<string, unknown>>; recent_problems?: Array<{ problem: string }> }
+
+  it('the day that rang: 25 of 49 calls with no session refused, 1 of 8 by sessions, reports no share', async () => {
+    calls(25, REFUSED, { host: 'clouddev' })
+    calls(24, { ok: false, message: 'Task not found', status: 404, code: 'not_found' }, { host: 'clouddev' })
+    calls(1, REFUSED, agent)
+    calls(1, { ok: false, message: 'which kind', status: 409, code: 'user_kind' }, agent)
+    calls(6, { ok: true, result: { id: 'th-1' } }, agent)
+    await settle()
+    expect(shareOf('thread_create')).toBeNull()
+    const [row] = (await report('op:thread_create')).rows
+    // Nothing is lost: every call is in the row, the ones with no session named beside it.
+    expect(row).toMatchObject({ calls: 57, bad_args: 26, no_session: { calls: 49, bad_args: 25, refused: 24 } })
+    expect((await report()).caller_side).toEqual([{ name: 'thread_create', calls: 8, bad_args: 1, refused: 1, pct: 25 }])
+    expect((await report('op:thread_create')).recent_problems!.filter((e) => e.problem === 'bad_args_no_session')).not.toHaveLength(0)
+  })
+
+  it('agents that do call it wrong still ring, at their own share, and the note names their codes alone', async () => {
+    calls(12, { ...REFUSED, code: 'missing_title' }, agent)
+    calls(8, { ok: true, result: { id: 'th-1' } }, agent)
+    calls(200, { ok: true, result: { id: 'th-1' } }, { host: 'clouddev' })
+    calls(30, REFUSED, { host: 'clouddev' })
+    await settle()
+    // Of all 250 calls it would read 16.8%, under the alarm's line: a busy script hid the agents.
+    expect(shareOf('thread_create')).toBe(60)
+    expect(ALARM.threshold).toBeLessThanOrEqual(60)
+    const line = alarmLine({ def: ALARM, inst: { id: 'usage.bad_args{x}', defId: 'usage.bad_args', value: 60 } as never }, { kind: 'op', name: 'thread_create' })
+    expect(line).toContain('missing_title')
+    expect(line).not.toContain('bad_input')
+  })
+
+  it.each([['', 'a bare walnut'], ['external', 'the gateway\'s own name for no session']])('through the gateway, sid %j (%s) is no session', async (sid) => {
+    for (let i = 0; i < 12; i++) await badCall(sid, 'clouddev')
+    await settle()
+    expect(shareOf('skill_read')).toBeNull()
+    const [row] = (await report('op:skill_read')).rows
+    expect(row).toMatchObject({ calls: 12, no_session: { calls: 12, bad_args: 12 } })
+  })
+
+  it('a session through the gateway is an agent', async () => {
+    for (let i = 0; i < 12; i++) await badCall(SID, 'clouddev')
+    await settle()
+    expect(shareOf('skill_read')).toBe(100)
+    expect((await report('op:skill_read')).rows[0]).not.toHaveProperty('no_session')
   })
 })

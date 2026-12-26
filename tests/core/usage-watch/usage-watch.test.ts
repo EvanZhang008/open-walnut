@@ -37,6 +37,9 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
+/** A session's own call, as the gateway names its caller. */
+const AGENT = { sid: '5f852e1b-0000-4ebb-b45f-05ed25fdefb9', host: 'devbox' }
+
 describe('what is kept', () => {
   it('reads Claude Code\'s own cut notes, MCP and Bash', () => {
     expect(agentCutChars('Error: result (27,446 characters across 178 lines) exceeds maximum allowed tokens. Output has been saved to /x')).toBe(27_446)
@@ -195,12 +198,12 @@ describe('the recorder', () => {
   it('a whole answer (a program\'s read, a call no session made, `_full`) is a call but in no size number and never over a limit', async () => {
     const { recordGatewayCall } = await import('../../../src/core/usage-watch/gateway-record.js')
     const big = { ok: true, result: { text: 'a'.repeat(300_000) } }
-    recordGatewayCall('task_history', 'cli', big, 5, true)
-    recordGatewayCall('task_history', 'mcp', big, 5, true)
-    recordGatewayCall('task_history', 'program', big, 5)
-    recordGatewayCall('task_history', 'cli', { ok: true, result: { text: 'a'.repeat(4_000) } }, 5)
+    recordGatewayCall('task_history', 'cli', big, 5, true, false, AGENT)
+    recordGatewayCall('task_history', 'mcp', big, 5, true, false, AGENT)
+    recordGatewayCall('task_history', 'program', big, 5, false, false, AGENT)
+    recordGatewayCall('task_history', 'cli', { ok: true, result: { text: 'a'.repeat(4_000) } }, 5, false, false, AGENT)
     // A failure of such a call still counts as one, with its small size.
-    recordGatewayCall('task_history', 'cli', { ok: false, message: 'Invalid arguments for task_history: x', invalidArgs: true }, 5, true)
+    recordGatewayCall('task_history', 'cli', { ok: false, message: 'Invalid arguments for task_history: x', invalidArgs: true }, 5, true, false, AGENT)
     flushUsage(T0 + 60_000)
     const op = readHours(0).filter((r) => r.kind === 'op' && r.name === 'task_history').map((r) => r.agg)
     const sum = (k: 'calls' | 'overLimit' | 'badArgs') => op.reduce((n, a) => n + a[k], 0)
@@ -210,7 +213,7 @@ describe('the recorder', () => {
     expect(Math.max(...op.map((a) => a.charsMax))).toBeLessThan(10_000)
     expect(readEvents({ since: 0, limit: 50 }).filter((e) => e.name === 'task_history' && e.problem === 'over_limit')).toEqual([])
     // The same answer held to an agent's surface still counts.
-    recordGatewayCall('task_history', 'cli', big, 5)
+    recordGatewayCall('task_history', 'cli', big, 5, false, false, AGENT)
     flushUsage(T0 + 120_000)
     expect(readHours(0).filter((r) => r.kind === 'op' && r.name === 'task_history').reduce((n, r) => n + r.agg.overLimit, 0)).toBe(1)
   })

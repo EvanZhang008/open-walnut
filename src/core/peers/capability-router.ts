@@ -470,6 +470,8 @@ async function answerToolsCall(
   if (!op) {
     return err('bad_request', `unknown op: ${name} — run \`walnut tools list\``);
   }
+  // Who real use keeps the call by: no session means a script, a trigger's check or a plugin, counted apart from the agents.
+  const madeBy = { ...(callerSid && !isExternalCallerSid(callerSid) ? { sid: callerSid } : {}), host, taskOf: taskOfCallerIn(deps) };
   const refusal = gatewayRefusal(op, host, getOpOwner(name));
   if (refusal) {
     // The op's own refusal (403 local_only), counted by real use as one; the code older CLIs read stays.
@@ -480,7 +482,7 @@ async function answerToolsCall(
     const label = parseTestRunLabel(payload.testRun);
     if (!(label && await testRunMarkingEnabled())) {
       const { recordGatewayCall } = await import('../usage-watch/gateway-record.js');
-      recordGatewayCall(name, payload.client, refused, 0);
+      recordGatewayCall(name, payload.client, refused, 0, false, false, madeBy);
     }
     return err('bad_request', refused.message, { api: { status: 403, code: LOCAL_ONLY_CODE } });
   }
@@ -585,10 +587,7 @@ callerSid, callerHost: host, origin: hostOrigin(host), ...(proofToken ? { caller
   // A test run's calls stay out of it.
   if (!testRun) {
     const { recordGatewayCall } = await import('../usage-watch/gateway-record.js');
-    recordGatewayCall(name, payload.client, r, Date.now() - startedAt, !forAgent || askedWhole, uncapped, {
-      ...(callerSid && !isExternalCallerSid(callerSid) ? { sid: callerSid } : {}), host,
-      taskOf: taskOfCallerIn(deps),
-    });
+    recordGatewayCall(name, payload.client, r, Date.now() - startedAt, !forAgent || askedWhole, uncapped, madeBy);
   }
   // The server's own call to its API went out and got no answer: the caller hears the answer
   // was lost (hub_timeout), so its client names the call id and the read, never a bare error.

@@ -89,7 +89,10 @@ function rowView(r: ReportRow): Record<string, unknown> {
   const base = { kind: r.kind, name: r.name, calls: r.calls }
   if (r.kind === 'op') {
     // failed: Walnut's own faults only; caller_side: bad arguments and designed refusals, never failures (agg.ts).
-    return { ...base, failed: ownFaults(r), caller_side: callerSide(r), refused: r.refused, bad_args: r.badArgs, errors: r.errors + r.timeouts, unreachable: r.unreachable, cut: r.cut, over_limit: r.overLimit, answer_p95: r.sizeP95, largest: r.largest, codes: r.codes }
+    // no_session: the part of calls, bad_args and refused that a script, a check or a plugin made (agg.ts sessionCalls).
+    const s = r.bySessions
+    const apart = r.calls > s.calls ? { no_session: { calls: r.calls - s.calls, bad_args: r.badArgs - s.badArgs, refused: r.refused - s.refused } } : {}
+    return { ...base, ...apart, failed: ownFaults(r), caller_side: callerSide(r), refused: r.refused, bad_args: r.badArgs, errors: r.errors + r.timeouts, unreachable: r.unreachable, cut: r.cut, over_limit: r.overLimit, answer_p95: r.sizeP95, largest: r.largest, codes: r.codes }
   }
   if (r.kind === 'http') return { ...base, slow: r.slow, server_errors: r.serverErrors, unreachable: r.unreachable, p95_ms: r.msP95, codes: r.codes }
   // A page's speed budget (client-budgets.ts): its samples, the ones over it, and their times.
@@ -97,9 +100,9 @@ function rowView(r: ReportRow): Record<string, unknown> {
   return base
 }
 
-/** The tools with the most calls on the caller's side (bad arguments, designed refusals), five at most. */
+/** The tools whose sessions' calls ended most on the caller's side (bad arguments, designed refusals), five at most. */
 function callerTop(rows: readonly ReportRow[]): Array<Record<string, unknown>> {
-  return rows.filter((r) => r.kind === 'op' && callerSide(r) > 0)
+  return rows.filter((r) => r.kind === 'op').map((r) => ({ name: r.name, ...r.bySessions })).filter((r) => callerSide(r) > 0)
     .sort((a, b) => callerSide(b) - callerSide(a) || b.calls - a.calls).slice(0, 5)
     .map((r) => ({ name: r.name, calls: r.calls, bad_args: r.badArgs, refused: r.refused, pct: Math.round((callerSide(r) / Math.max(1, r.calls)) * 1000) / 10 }))
 }

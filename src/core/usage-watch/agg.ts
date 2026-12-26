@@ -47,6 +47,23 @@ export function callerSide(a: Pick<Agg, 'badArgs' | 'refused'>): number {
   return (a.badArgs ?? 0) + (a.refused ?? 0)
 }
 
+/**
+ * The part of a tool's calls that sessions made. The rest came from no session: a script, a trigger's
+ * check, a plugin, a model run outside Walnut. They are in every count of the row, and what says how
+ * agents use a tool is read from this part alone. 2026-12-26: a practice run of a prompt, its session
+ * taken out of its environment, called thread_create 49 times for a made-up task; 25 were refused for
+ * having no task of their own, and the alarm said agents call the tool wrong, at 43.9%, when sessions
+ * had made 8 calls, one of them refused. Rows written before the counts were kept read as
+ * all made by sessions.
+ */
+export function sessionCalls(a: Pick<Agg, 'calls' | 'badArgs' | 'refused'> & Partial<Agg>): { calls: number; badArgs: number; refused: number } {
+  return {
+    calls: Math.max(0, a.calls - (a.noSessionCalls ?? 0)),
+    badArgs: Math.max(0, a.badArgs - (a.noSessionBadArgs ?? 0)),
+    refused: Math.max(0, a.refused - (a.noSessionRefused ?? 0)),
+  }
+}
+
 export interface Agg {
   calls: number
   fails: number
@@ -88,13 +105,17 @@ export interface Agg {
   callerCodes: Record<string, number>
   /** Requests: server errors (5xx). */
   serverErrors: number
+  /** Tools: the calls no session made, and those of them refused for their arguments or by a rule (sessionCalls). Older rows have none. */
+  noSessionCalls: number
+  noSessionBadArgs: number
+  noSessionRefused: number
 }
 
 export const BIG_CHARS = 10_000
 const RATIO = Math.log(1.25)
 
 export function emptyAgg(): Agg {
-  return { calls: 0, fails: 0, refused: 0, badArgs: 0, errors: 0, timeouts: 0, unreachable: 0, over10k: 0, overLimit: 0, cut: 0, spilled: 0, charsSum: 0, charsMax: 0, msSum: 0, msMax: 0, slow: 0, hist: {}, msHist: {}, codes: {}, ownCodes: {}, callerCodes: {}, serverErrors: 0 }
+  return { calls: 0, fails: 0, refused: 0, badArgs: 0, errors: 0, timeouts: 0, unreachable: 0, over10k: 0, overLimit: 0, cut: 0, spilled: 0, charsSum: 0, charsMax: 0, msSum: 0, msMax: 0, slow: 0, hist: {}, msHist: {}, codes: {}, ownCodes: {}, callerCodes: {}, serverErrors: 0, noSessionCalls: 0, noSessionBadArgs: 0, noSessionRefused: 0 }
 }
 
 export function bucketOf(chars: number): number {
@@ -113,7 +134,7 @@ export function heldMax(a: Pick<Agg, 'charsMax' | 'heldMax'>): number {
 
 export function mergeAgg(a: Agg, b: Agg): Agg {
   const out = emptyAgg()
-  for (const key of ['calls', 'fails', 'refused', 'badArgs', 'errors', 'timeouts', 'unreachable', 'over10k', 'overLimit', 'cut', 'spilled', 'charsSum', 'msSum', 'slow', 'serverErrors'] as const) {
+  for (const key of ['calls', 'fails', 'refused', 'badArgs', 'errors', 'timeouts', 'unreachable', 'over10k', 'overLimit', 'cut', 'spilled', 'charsSum', 'msSum', 'slow', 'serverErrors', 'noSessionCalls', 'noSessionBadArgs', 'noSessionRefused'] as const) {
     out[key] = (a[key] ?? 0) + (b[key] ?? 0)
   }
   out.charsMax = Math.max(a.charsMax ?? 0, b.charsMax ?? 0)
@@ -154,8 +175,13 @@ export function msPercentile(agg: Agg, p: number): number | null {
  * A call's outcome into an hour: one call, its class, size and time. No `chars`: the answer was
  * not an agent's read (a program took it, or the caller asked for it whole), so it is in no size number.
  */
-export function addCall(agg: Agg, c: { cls: OutcomeClass; code?: string; chars?: number; ms: number | null; uncapped?: boolean }): void {
+export function addCall(agg: Agg, c: { cls: OutcomeClass; code?: string; chars?: number; ms: number | null; uncapped?: boolean; noSession?: boolean }): void {
   agg.calls++
+  if (c.noSession) {
+    agg.noSessionCalls++
+    if (c.cls === 'bad_args') agg.noSessionBadArgs++
+    else if (c.cls === 'refused') agg.noSessionRefused++
+  }
   if (c.cls !== 'ok') {
     agg.fails++
     if (c.cls === 'refused') agg.refused++
