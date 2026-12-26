@@ -40,7 +40,6 @@
   "web/src/components/notes/NotesTreePanel.tsx": 3,
   "web/src/components/notes/slash-commands/SlashCommandMenu.tsx": 1,
   "web/src/components/org/OrgChartSheet.tsx": 1,
-  "web/src/components/org/card-field-slot.ts": 2,
   "web/src/components/org/thread-focus.ts": 1,
   "web/src/components/org/threads-found.tsx": 1,
   "web/src/components/org/top-onward.tsx": 3,

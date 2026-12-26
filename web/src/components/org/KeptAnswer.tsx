@@ -57,10 +57,11 @@ function KeptAnswer({ t, to, onGave }: { t: OrgThread; to: BoxReplyTo; onGave: (
   const { box } = keptQuestionOf(t)!, options = t.options ?? [], recommended = options.find((o) => o.recommended)?.id;
   const send = async (text: string, images?: ImageAttachment[], pick?: string, words = text): Promise<boolean> => {
     const typed = typedIn({ text: words, pictures: images?.length ?? 0 });
-    setGave({ past: false, typed, ...(pick ? { pick } : {}) });
+    const now = { past: false, typed, ...(pick ? { pick } : {}) };
+    setGave(now);
     onGave(true);
     let ok = false;
-    try { ok = await to.answer(box, text, images); return ok; } finally { if (ok) setGave((g) => g && { ...g, typed: typed && { ...typed, accepted: true } }); else { setGave(undefined); onGave(false); standReady?.(null); } }
+    try { ok = await to.answer(box, text, images); return ok; } finally { if (ok) setGave({ ...now, typed: typed && { ...typed, accepted: true } }); else { setGave(undefined); onGave(false); standReady?.(null); } }
   };
   const typed = withOption(fields, (text, images) => send(text, images));
   return (
