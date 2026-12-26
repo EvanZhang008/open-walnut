@@ -330,6 +330,19 @@ describe('a subtask\'s turn ends asking what a card of its plain parent asks him
     expect(`${toldOn(sub.sid).map((m) => m.text).join('\n')}\n${await nextNote(sub.sid)}`).not.toContain(`th-${no}`)
   })
 
+  it.each([
+    ['says nothing of the card', '7e4a0019', undefined],
+    ['says it cannot tell', '7e4a0020', 'not sure'],
+  ])('its second answer asks it still with its kind cut short, and %s: nobody read it as the same, so its ask is on him', async (_what, no, same) => {
+    const { sub } = await family(`th-${no}`, `ask-wall${no.slice(-4)}`)
+    const asked = answers(sub, asking(OWN_ASK), asking(OWN_ASK, same).replace('user_own: only', 'as said: only'))
+    expect(await askStatus(sub.id, sub.sid, Date.now())).toBe(true)
+    expect(asked).toHaveLength(2)
+    await asksHimItself(sub)
+    // Nor is it told that it left the ask out.
+    expect(`${toldOn(sub.sid).map((m) => m.text).join('\n')}\n${await nextNote(sub.sid)}`).not.toContain(`th-${no}`)
+  })
+
   it('he presses an option while the session names the card: it is asked once more with what he chose, and the question is not his again', async () => {
     const { parent, sub } = await family('th-7e4a0018', 'ask-wall0018')
     const ask = `${OWN_ASK.slice(0, -1)} from the wall?`

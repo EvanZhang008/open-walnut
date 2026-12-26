@@ -662,7 +662,9 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     const reread: R | null = pointed && !said?.ask ? { ...r, same_as: card } : said;
     const stillAsks = !!reread && reread.state === 'needs' && !!reread.ask?.trim();
     // The second answer leaves the ask out, keeps it, or asks it in words that say how it differs.
-    const adopted = apart ? null : reread;
+    const adopted = apart || unread ? null : reread;
+    // It asks it still, only its kind cannot be read, and says nothing of the card: nobody read the two as one, so the one it asked first stands too.
+    const unread = !pointed && !!said?.kindless_ask;
     log.session.info('ask-repeat: the status answer asks a decision he answered, asked once more', {
       taskId: opts.taskId, sessionId: opts.sessionId, node: found.answer.node, threadId: found.answer.threadId, level: found.level, standing, kept: pointed ? 'the card it points at' : adopted ? (stillAsks ? 'the ask' : 'no ask') : 'the first answer',
     });
