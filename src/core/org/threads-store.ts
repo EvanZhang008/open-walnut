@@ -756,6 +756,8 @@ export interface ThreadDoor {
   author?: boolean; told?: (skipped: AckSkipped) => void; gapOut?: string[];
   /** A card line at a turn's end whose reply part answers him in the same turn (threads-model.ts UpdateOpts.answered). */
   withAnswer?: boolean;
+  /** The cards the same reply answers him on (reply-card-decision.ts answeredHere): what he asked there holds this decision no more. */
+  answers?: readonly string[];
   /** The note under these words (threads-model.ts UpdateOpts.noteMade). */
   noteMade?: UpdateOpts['noteMade'];
   /** The write of his Unsnooze itself: what follows it is its caller's (unsnoozed). */
@@ -885,7 +887,7 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   if (dry) await refuseCitedWords(taskId, input);
   // The task's other asks it names as replaced (thread-supersede.ts).
   const { ownSuperseded, namedElsewhere, namedRefusal, refuseOverHisReply } = await import('./thread-supersede.js');
-  if (dry) await refuseOverHisReply(taskId, by, dry);
+  if (dry) await refuseOverHisReply(taskId, by, dry, opts.answers);
   // The card it makes, read by meaning: whatever it refers to must be on it (card-whole.ts).
   let judged: JudgedCard | undefined;
   if (dry) judged = opts.whole && opts.whole.sig === wholeSig(await askFaceFor(taskId, dry)) ? opts.whole : await readHandedCard(taskId, dry, opts, true, input);
@@ -1058,7 +1060,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       // word on his message): a dry run, before any model is asked.
       const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}), ...(door.noteMade ? { noteMade: door.noteMade } : {}) }).thread;
       await refuseCitedWords(taskId, rest);
-      await (await import('./thread-supersede.js')).refuseOverHisReply(taskId, by, dry);
+      await (await import('./thread-supersede.js')).refuseOverHisReply(taskId, by, dry, door.answers);
       // The card it makes, read by meaning (card-whole.ts), with the kind it names (card-kind-read.ts).
       judged = await readHandedCard(taskId, dry, door, false, rest);
       replaced = await (await import('./thread-supersede.js')).ownSuperseded(taskId, by, rest, id);

@@ -378,6 +378,19 @@ async function readAllSinceAsk(t: OrgThread, sessionId: string): Promise<boolean
 }
 
 /**
+ * The cards of `lines` whose words answer him in this reply (an answered or done line with words above it), every
+ * message of his there read by the session. A decision of the same reply is written first, so it is told of them.
+ */
+export async function answeredHere(threads: readonly OrgThread[], sessionId: string, lines: readonly CardTag[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const c of lines) {
+    const t = endsMatter(c.state) && replyPartText(c.part) ? threads.find((x) => x.id === c.thread) : undefined;
+    if (t && await readAllSinceAsk(t, sessionId)) out.push(t.id);
+  }
+  return out;
+}
+
+/**
  * Write one decision line the way thread_update does; a new decision opens its own thread. Throws
  * the store's own refusal (ThreadError). Answers the
  * thread Walnut opened, if any. `op`: the turn's bound (reply-card-op.ts): when the session's own
@@ -385,8 +398,9 @@ async function readAllSinceAsk(t: OrgThread, sessionId: string): Promise<boolean
  * of (`question`: giveLineQuestion) (2026-12-02: a
  * decision line of the same turn would replace the op's summary, and its choices with their detail
  * lines); the same decision again never reaches here (upAlready). Both callers pass it. `saidOut`: as applyCloseCard's.
+ * `answers`: the cards the same reply answers him on (answeredHere).
  */
-export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[]): Promise<{ opened?: string; yielded?: true; question?: string; gap?: string }> {
+export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[], answers: readonly string[] = []): Promise<{ opened?: string; yielded?: true; question?: string; gap?: string }> {
   // What the card leaves unsaid (card-whole.ts): the turn's end tells it, the line is written all the same.
   const gapOut: string[] = [];
   const store = await import('./threads-store.js');
@@ -415,12 +429,12 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   let target = card.thread;
   let opened: string | undefined;
   if (lack === 'new') {
-    opened = await openNewDecision(taskId, before, card, patch, source, gapOut, saidOut);
+    opened = await openNewDecision(taskId, before, card, patch, source, gapOut, saidOut, answers);
     target = opened;
   } else {
     // A line's write, never an op's for the next line (reply-card-op.ts noteLineWrote).
     const said = saidLinesNow([card]);
-    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, line: true, gapOut, ...(withAnswer ? { withAnswer: true } : {}), ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })]);
+    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, line: true, gapOut, ...(withAnswer ? { withAnswer: true } : {}), answers, ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })]);
   }
   // Written: a mark left by an earlier refusal of this thread's decision goes (status-thread-asked.ts).
   noteLineAsks(taskId, [], [card.thread, ...(opened ? [opened] : [])]);
@@ -441,7 +455,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
  * (threads-store.ts openNodeThread). A thread still waiting on him with nothing of his since is not
  * answered: `supersedes` steps it aside (thread-supersede.ts). Answers the new thread's id.
  */
-async function openNewDecision(taskId: string, before: OrgThread, card: CardTag, patch: ThreadPatch, source: Parameters<typeof import('./threads-store.js').patchThread>[4], gapOut: string[], saidOut?: SaidRefusal[]): Promise<string> {
+async function openNewDecision(taskId: string, before: OrgThread, card: CardTag, patch: ThreadPatch, source: Parameters<typeof import('./threads-store.js').patchThread>[4], gapOut: string[], saidOut?: SaidRefusal[], answers: readonly string[] = []): Promise<string> {
   const store = await import('./threads-store.js');
   const by = `task:${taskId}` as const;
   const input = {
@@ -454,7 +468,7 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   };
   // Every refusal of the new thread first: a refused decision leaves his message unanswered here,
   // never an answered card with no decision behind it (review 2026-11-25).
-  const first = await store.openNodeThreadChecks(taskId, input, by, source, { author: true, line: true });
+  const first = await store.openNodeThreadChecks(taskId, input, by, source, { author: true, line: true, answers });
   if (wroteSinceNeeds(before)) {
     const said = saidLinesNow([card]);
     // With no `since` words and no answer under his message the old card would read answered with
@@ -468,7 +482,7 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   }
   // The open reuses those reads, the matter's and the whole card's: the model is asked once for this
   // card (two waits each otherwise, and a second answer that could refuse what the first let through).
-  const opened = await store.openNodeThread(taskId, input, by, source, { author: true, line: true, gapOut, whole: first.judged });
+  const opened = await store.openNodeThread(taskId, input, by, source, { author: true, line: true, gapOut, whole: first.judged, answers });
   noteLineWrote([opened]);
   return opened.id;
 }

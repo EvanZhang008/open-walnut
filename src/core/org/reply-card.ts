@@ -34,7 +34,7 @@ import { readTurnBlocks } from '../../lib/card-turn-blocks.js'; import { turnJoi
 import { unpairedOf } from './turn-unpaired.js';
 import { cutEnd } from '../text-cut.js';
 import type { Task } from '../types.js';
-import { applyCloseCard, applyNeedsCard, asksStanding, cardsNow, cardsNowRead, closeKey, closesNow, droppedWhy, lineSlot, needsKey, notOpenReason, unclosed, upAlready, turnLinesNow } from './reply-card-decision.js';
+import { answeredHere, applyCloseCard, applyNeedsCard, asksStanding, cardsNow, cardsNowRead, closeKey, closesNow, droppedWhy, lineSlot, needsKey, notOpenReason, unclosed, upAlready, turnLinesNow } from './reply-card-decision.js';
 import type { StatusReport } from '../user-status.js';
 import {
   applyThreadLines, asksThreads, PROGRESS_MAX, wroteSinceAnswer,
@@ -347,6 +347,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
     // The turn's bound: a line yields to the session's own op of this turn (reply-card-op.ts), after a restart too.
     const bound = turnBound(sessionId, x.prevEndedAt);
     const yielded: string[] = [];
+    const answers = needs.length ? await answeredHere(current, sessionId, cards.filter((c) => !doneHeldLine(task.id, c.thread, replyPartText(c.part)))) : []; // words read as handed on answer nothing
     const saidByAsk = new Set(needs.filter((c) => current.some((t) => t.id === c.thread && asksStanding(t, c, bound))).map((c) => c.thread)); // that decision again: these words went into it
     for (const c of turnDecisions(mine, needs, current, (t, m) => sawMessage(t, m, x.saw), applied, refuse)) {
       if (mine.asked.has(needsKey(c)) || upAlready(current, c, bound)) {
@@ -356,7 +357,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
         continue;
       }
       try {
-        const r = await applyNeedsCard(task.id, sessionId, c, bound, saidOut);
+        const r = await applyNeedsCard(task.id, sessionId, c, bound, saidOut, answers);
         if (r.yielded) { refuse(refusal.yielded(c, !bound.since, r.question)); yielded.push(c.thread); continue; }
         applied.push(c.thread);
         if (r.gap) refuse(refusal.thin(r.opened ?? c.thread, r.gap)); // written; what it leaves unsaid is told once (card-whole.ts)

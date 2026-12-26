@@ -88,15 +88,16 @@ function otherItem(t: OrgThread, ref?: string): boolean {
 /**
  * Refuse a decision asked again on another card (`card`, as the write leaves it) while his pick or his words on the first
  * have no answer (409 other_open_asks): the new card reads to him as his words ignored, and nobody answers them on the old one.
+ * `answers`: the cards the same reply answers him on, whose words are filed after its decisions.
  */
-export async function refuseOverHisReply(nodeTaskId: string, by: ThreadWriter, card: OrgThread): Promise<void> {
+export async function refuseOverHisReply(nodeTaskId: string, by: ThreadWriter, card: OrgThread, answers: readonly string[] = []): Promise<void> {
   const taskId = writerTask(by);
   if (!taskId) return;
   const { readThreads } = await import('./threads-store.js');
   const file = await readThreads(nodeTaskId);
   // The open route takes no `ask`, so a new card's question is often its title or its summary.
   const asks = [threadWords(card).ask, card.title];
-  const held = file.threads.find((t) => t.id !== card.id && !t.closed && !t.movedTo && !otherItem(t, card.opener?.ref) && (t.opener?.by === by || taskId === file.taskId) && endedUnanswered(t, true)
+  const held = file.threads.find((t) => t.id !== card.id && !answers.includes(t.id) && !t.closed && !t.movedTo && !otherItem(t, card.opener?.ref) && (t.opener?.by === by || taskId === file.taskId) && endedUnanswered(t, true)
     && (asks.some((ask) => oneDecision({ ask: threadWords(t).ask ?? t.title }, { ask })) || oneDecision({ ask: t.reply }, { ask: card.reply })));
   if (held) throw new ThreadError('other_open_asks', 409, `Not handed to the user: on ${held.id} ("${held.title.slice(0, 80)}") ${answerFirstWords()} Answer him there; a decision still needed then goes on that card.`);
 }
