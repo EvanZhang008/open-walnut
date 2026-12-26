@@ -149,7 +149,7 @@ export function putBack(file: ThreadsFile, id: string, k: TakenFrom, messages: R
   }) };
 }
 
-type Filed = { id?: string; at?: string; filedAt?: string; text?: string; from?: string; acted?: unknown };
+type Filed = { id?: string; at?: string; filedAt?: string; text?: string; from?: string; acted?: unknown; carried?: unknown };
 const repliesOf = (m: ThreadMessage): Filed[] => (m as { replies?: Filed[] }).replies ?? [];
 const butReplies = (ms: readonly ThreadMessage[], off: (r: Filed) => boolean): ThreadMessage[] =>
   ms.map((m) => (repliesOf(m).some(off) ? { ...m, replies: repliesOf(m).filter((r) => !off(r)) } as ThreadMessage : m));
@@ -157,7 +157,8 @@ const butReplies = (ms: readonly ThreadMessage[], off: (r: Filed) => boolean): T
 /**
  * The replies of a thread that gets messages back (`left`: what it holds, `back`: what comes), each once.
  * The thread's own words (its summary, its question) hang under a message: with that one taken out, the next
- * write filed them again under another, so of two copies the one filed first stays, with his act on either, and the other goes. And the note of
+ * write filed them again under another, so of two copies the one filed first stays, with his act on either, and the other goes. One filed only
+ * because the words had lost their message (`carried`, dated as the summary: thread-requests-write.ts summariesSaid) is the copy whatever its time. And the note of
  * a merge taken back meanwhile (OrgThread `notesGone`) stays gone, though it hung under one of `back`. Pure.
  */
 export function repliesOnce(file: Pick<ThreadsFile, 'threads'>, left: readonly ThreadMessage[], back: readonly ThreadMessage[]): { left: ThreadMessage[]; back: ThreadMessage[] } {
@@ -165,7 +166,8 @@ export function repliesOnce(file: Pick<ThreadsFile, 'threads'>, left: readonly T
   const gone = new Set(notes.flatMap((x) => x.replies));
   const as = (m: ThreadMessage): ThreadMessage => notes.reduce((x, n) => (n.fields ? repliesAsBefore(x, n.fields) : x), m);
   // The one of `r` in the other half filed before it, or at the same time when that is `back`'s.
-  const first = (r: Filed, others: readonly Filed[], ties: boolean): boolean => others.some((h) => h.id !== r.id && sameThreadWord(h, r) && ((h.filedAt ?? '') < (r.filedAt ?? '') || (ties && (h.filedAt ?? '') === (r.filedAt ?? ''))));
+  const older = (h: Filed, r: Filed, ties: boolean): boolean => (!!h.carried !== !!r.carried ? !h.carried : (h.filedAt ?? '') < (r.filedAt ?? '') || (ties && (h.filedAt ?? '') === (r.filedAt ?? '')));
+  const first = (r: Filed, others: readonly Filed[], ties: boolean): boolean => others.some((h) => h.id !== r.id && sameThreadWord(h, r) && older(h, r, ties));
   const [here, home] = [left.flatMap(repliesOf), back.flatMap(repliesOf)];
   const read = [...here, ...home].filter((r) => r.acted);
   const acted = (m: ThreadMessage): ThreadMessage => {
