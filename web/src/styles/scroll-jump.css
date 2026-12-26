@@ -59,6 +59,13 @@ html .scroll-to-bottom-btn.wn-glass-frost {
   pointer-events: auto;
 }
 
+/* N30: it steps aside while it would cover a key of a thread's card, or on a phone an unanswered
+   prompt card (PhoneTimelinePills coversKey sets the attribute from the boxes). */
+.scroll-to-bottom-btn.visible[data-over-prompt] {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .scroll-to-bottom-btn:hover {
   color: var(--fg);
   border-color: var(--border-strong);
@@ -129,11 +136,5 @@ html .scroll-to-bottom-btn.wn-glass-frost {
   }
   .app-shell-navigation .session-history .scroll-to-bottom-btn {
     z-index: 11;
-  }
-  /* N30: it steps aside while it would cover an unanswered prompt card (PhoneTimelinePills sets
-     the attribute from the two boxes). */
-  .app-shell-navigation .scroll-to-bottom-btn[data-over-prompt] {
-    opacity: 0;
-    pointer-events: none;
   }
 }

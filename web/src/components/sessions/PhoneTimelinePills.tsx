@@ -23,6 +23,9 @@ import { anyOutOfView } from './own-sends';
 
 const ROW_SELECTOR = '[data-msg-role]';
 const PROMPT_SELECTOR = '[data-prompt-pending="true"]';
+const THREAD_CARD_SELECTOR = '[data-testid="chat-thread-card"]';
+/** What he presses or types in on a thread's card. */
+const CARD_KEYS = 'button, input, textarea';
 
 /** Observe the scroller's subtree and its scroll; `read` recomputes. */
 function useScrollerWatch(ref: RefObject<HTMLElement | null>, active: boolean, read: () => void): void {
@@ -51,7 +54,7 @@ function useScrollerWatch(ref: RefObject<HTMLElement | null>, active: boolean, r
 
 /**
  * The jump button's phone count: rows that arrived below the last one on screen when the button
- * appeared (`3 new`), and N30, stepping aside while it would sit on an unanswered prompt card.
+ * appeared (`3 new`), and N30, stepping aside while it would sit on what he presses (coversKey).
  */
 export function useJumpCount(containerRef: RefObject<HTMLElement | null>, buttonRef: RefObject<HTMLElement | null>, visible: boolean): number {
   const phone = usePhoneLayout();
@@ -70,17 +73,18 @@ export function useJumpCount(containerRef: RefObject<HTMLElement | null>, button
 
   const read = useCallback(() => {
     const el = containerRef.current;
-    // N30: the button steps aside while it would sit on an unanswered prompt card's
-    // buttons (the card is what needs the tap; the bottom is a few pixels away).
+    // N30: the button steps aside while it would sit on a key (that is what needs the tap; the
+    // bottom is a few pixels away).
     const btn = buttonRef.current;
     if (el && btn) {
-      const over = overlapsPrompt(btn, el);
+      const over = coversKey(btn, el, phone);
       if (over !== btn.hasAttribute('data-over-prompt')) {
         btn.toggleAttribute('data-over-prompt', over);
         // Stepped aside is hidden for the keyboard and screen readers too, not only the eye.
         setJumpHidden(btn, over);
       }
     }
+    // The count is a phone's: no other width remembers a row (`lastSeen`).
     const seen = lastSeen.current;
     if (!el || !seen || !seen.isConnected) { setCount(0); return; }
     let n = 0;
@@ -90,8 +94,8 @@ export function useJumpCount(containerRef: RefObject<HTMLElement | null>, button
       if (seen.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) n += 1;
     }
     setCount(n);
-  }, [containerRef, buttonRef]);
-  useScrollerWatch(containerRef, phone && visible, read);
+  }, [containerRef, buttonRef, phone]);
+  useScrollerWatch(containerRef, visible, read);
 
   useEffect(() => {
     if (visible) return;
@@ -101,15 +105,20 @@ export function useJumpCount(containerRef: RefObject<HTMLElement | null>, button
   return phone ? count : 0;
 }
 
-/** Whether the pill's box crosses an unanswered prompt card in the scroller. */
-export function overlapsPrompt(pill: Element, scroller: Element): boolean {
-  const p = pill.getBoundingClientRect();
+/**
+ * Whether the arrow's box crosses a key of a thread's card in the scroller, at any width (2026-12-26: in a narrow chat it lay
+ * over Reply and Undo, and a tap there took the chat to its end), or on a phone an unanswered prompt card. A thread's card is
+ * read, so its words may run under the arrow; its keys never.
+ */
+export function coversKey(arrow: Element, scroller: Element, phone: boolean): boolean {
+  const p = arrow.getBoundingClientRect();
   if (p.width === 0 || p.height === 0) return false;
-  for (const card of scroller.querySelectorAll(PROMPT_SELECTOR)) {
-    const r = card.getBoundingClientRect();
-    if (r.bottom > p.top && r.top < p.bottom && r.right > p.left && r.left < p.right) return true;
-  }
-  return false;
+  const crosses = (x: Element): boolean => {
+    const r = x.getBoundingClientRect();
+    return r.bottom > p.top && r.top < p.bottom && r.right > p.left && r.left < p.right;
+  };
+  return (phone && [...scroller.querySelectorAll(PROMPT_SELECTOR)].some(crosses))
+    || [...scroller.querySelectorAll(THREAD_CARD_SELECTOR)].some((card) => crosses(card) && [...card.querySelectorAll(CARD_KEYS)].some(crosses));
 }
 
 export function promptsWaitingLabel(n: number): string {
