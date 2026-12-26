@@ -3,6 +3,7 @@
  * asks that decision again: refused once, naming where to read (ask-repeat.ts refuseAfterEnd).
  */
 import type { Task } from '../types.js';
+import { readCard } from './card-end.js';
 import type { StandingAsk } from './task-record-types.js';
 import { flat, sameWords } from './standing-asks.js';
 
@@ -22,7 +23,7 @@ export function endedMarkFor(task: Pick<Task, 'standing_asks'>, texts: readonly 
 export function endedMarkLine(m: StandingAsk, title: string): string {
   const whose = m.quiet ? `the task ${m.node}` : `${flat(title, 40)} (${m.node})`;
   const where = m.threadId ? `on the card ${m.threadId} of ${whose}` : `in the task ${whose}`;
-  const read = m.threadId ? `thread_get ${m.threadId}` : `task_history ${m.node}`;
+  const read = m.threadId ? readCard(m.threadId, m.node!) : `task_history ${m.node}`;
   if (m.how === 'answered') {
     return `You left this decision to the ask ${where}, and the user answered it there${m.chose ? `: he chose "${m.chose}"` : ` (${read})`}. `
       + 'If yours is that decision, do not ask it again: act on his choice, only for what that place asked.';

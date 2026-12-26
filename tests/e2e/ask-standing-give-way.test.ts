@@ -395,6 +395,30 @@ describe('the place turned private since it was told', () => {
   }
 })
 
+describe('the title of the place it gave way to is judged each time its line is written', () => {
+  it('that place turned private after: its title is told no more to a task of another project, and is again once the mark is off', async () => {
+    const { keeper, follower } = await givenWay('th-5ced0003', 'Have the well rope renewed before the summer, or keep the old one until it frays?', 'Well rope')
+    const line = async () => { await settle(); return (await getTask(follower.id)).user_status }
+    expect((await line())?.waitingOn).toContain('Well rope keeper')
+    await updateTaskRaw(keeper.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(1) } } as never, { source: 'test' })
+    const hidden = await line()
+    expect(JSON.stringify(hidden)).not.toContain('Well rope keeper')
+    expect(hidden?.waitingOn).toContain(`the task ${keeper.id}`)
+    await updateTaskRaw(keeper.id, { sync_hold: undefined } as never, { source: 'test' })
+    expect((await line())?.waitingOn).toContain('Well rope keeper')
+  })
+
+  it('a pointer bound as one that may not be told, by a task of the very project: the title is told', async () => {
+    const { keeper, follower } = await givenWay('th-5ced0004', 'Have the cellar steps relaid in brick this year, or patch the two loose ones?', 'Cellar steps')
+    await updateTaskRaw(keeper.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(1) } } as never, { source: 'test' })
+    const report = (await getTask(follower.id)).status_report!
+    await updateTaskRaw(follower.id, { project: 'Orchard', status_report: { ...report, decision_owner: { ...report.decision_owner!, quiet: true } } } as never, { source: 'test' })
+    await settle()
+    await gaveWay(follower, keeper)
+    expect((await getTask(follower.id)).user_status?.waitingOn).toContain('Cellar steps keeper')
+  })
+})
+
 /** Told, and given way at its turn end. */
 async function givenWay(cardId: string, ask: string, title: string): Promise<{ keeper: Worker; follower: Worker }> {
   const pair = await told(cardId, ask, title)

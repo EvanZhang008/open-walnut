@@ -35,7 +35,7 @@ import { cardAsk, endedInstead, type DecisionPointer, type PointedAsk } from '..
 import { askKey, type SameAskFold } from '../same-ask.js';
 import type { Task } from '../types.js';
 import { sendPointerNote, sessionToTell } from './card-answered.js';
-import { mayBeToldIn, quoted } from './card-end.js';
+import { mayBeTold, mayBeToldIn, quoted, readCard } from './card-end.js';
 import { movePointer } from './report-set.js';
 import { standingPassKnownOff } from './standing-asks.js';
 import { passReader } from './standing-reads.js';
@@ -106,13 +106,13 @@ export function readableOf<A>(task: Task, asks: readonly A[], tasksOf: (a: A) =>
 /** What a task does first about words of his it was not told, at the place `id`. */
 const readThere = (id: string): string => `Read what he wrote there (task_history ${id}): if it settles your decision, act on it and take your ask off him`;
 
-/** The note that the owner asks him the decision no more. `at`: the task that asks (the owner, or the one it waits on itself), and `card`: the one of its cards, for an Org node, which has many; `ask`: its words, only where they may be told; `ended`: a newer card there that ended before a pass read it, by its id where that may be told ('' else). Pure. */
-export function apartNote(owner: Pick<Task, 'id' | 'title'>, o: { how: Apart; ask?: string; named: boolean; ended?: string; at?: Pick<Task, 'id' | 'title'>; card?: string }): { from: string; note: string; body: string } {
+/** The note that the owner asks him the decision no more. `at`: the task that asks (the owner, or the one it waits on itself), and `card`: the one of its cards, for an Org node, which has many; `ask`: its words, only where they may be told; `ended`: a newer card there that ended before a pass read it, and `read`: the call that reads it, for a task that may not be told it. Pure. */
+export function apartNote(owner: Pick<Task, 'id' | 'title'>, o: { how: Apart; ask?: string; named: boolean; ended?: { id: string; read?: string }; at?: Pick<Task, 'id' | 'title'>; card?: string }): { from: string; note: string; body: string } {
   const who = (t: Pick<Task, 'id' | 'title'>) => (o.named ? `"${quoted(t.title, 80)}" (${t.id})` : `task ${t.id}`);
   const at = o.at ?? owner;
   const via = at.id === owner.id ? '' : `, which waits on ${who(at)}`;
   const what = APART[o.how].note(o.ask ? `: "${quoted(o.ask, ASK_MAX)}"` : '');
-  const newer = o.ended === undefined ? '' : ` A newer card there${o.ended ? ` (${o.ended})` : ''} ended before Walnut read whether it was your decision.`;
+  const newer = !o.ended ? '' : ` A newer card there (${o.ended.id}${o.ended.read ? `: ${o.ended.read} reads it` : ''}) ended before Walnut read whether it was your decision.`;
   return {
     from: `Walnut: the task you left your decision to ${APART[o.how].from}`, note: 'your own ask is before him again',
     body: [
@@ -124,9 +124,9 @@ export function apartNote(owner: Pick<Task, 'id' | 'title'>, o: { how: Apart; as
   };
 }
 
-/** Why its own ask is on him, for a task whose pointer to another task holds no more and that was not told (card-end.ts pointerEndLine). Pure. */
-export function ownerEndLine(ref: DecisionPointer, owner: Pick<Task, 'id' | 'title' | 'user_status'> | undefined): string {
-  const who = owner ? `"${quoted(owner.title, 80)}" (${owner.id})` : `task ${ref.taskId}, which is gone`;
+/** Why its own ask is on him, for a task whose pointer to another task holds no more and that was not told (card-end.ts pointerEndLine). `named`: it may be told that task's title (mayBeTold); else its id, with the call that reads it. Pure. */
+export function ownerEndLine(ref: DecisionPointer, owner: Pick<Task, 'id' | 'title' | 'user_status'> | undefined, named: boolean): string {
+  const who = !owner ? `task ${ref.taskId}, which is gone` : named ? `"${quoted(owner.title, 80)}" (${owner.id})` : `task ${owner.id} (task_get ${owner.id} reads it)`;
   // Not followed while the pass is off (decision-owner.ts): it may well ask him the same in other words.
   const asks = ref.apart ? APART[ref.apart].line : owner?.user_status?.state === 'needs' ? 'asks him in other words, or something else, now' : 'asks him nothing now';
   return `You had left this decision to ${who}. That task ${asks}, so your own ask is before him again: keep it only if you still need it.`;
@@ -149,8 +149,9 @@ async function tellApart(task: Task, ref: DecisionPointer & { apart: Apart }, no
   // Beside what was read: he may have answered the decision on another card filed since, before a pass came to that.
   const ended = ref.apart === 'ended' ? [] : endedInstead(owner, await rowsOf(owner), ref).filter((t) => !asks.some((a) => a.card === t.id));
   const newer = ended.find((t) => mayBeToldIn(task, owner.id, t.tasks, now));
+  const card = newer ?? ended[0];
   const at = asks[0] ? now.byId.get(asks[0].id) : undefined;
-  const note = apartNote(owner, { how: ref.apart, named: may, ...(ended.length ? { ended: newer?.id ?? '' } : {}), ...(at ? { at } : {}), ...(at?.org_role && asks[0]!.card ? { card: asks[0]!.card } : {}), ...(may && asks[0] ? { ask: asks[0].ask } : {}) });
+  const note = apartNote(owner, { how: ref.apart, named: may, ...(card ? { ended: { id: card.id, ...(newer ? {} : { read: readCard(card.id, owner.id) }) } } : {}), ...(at ? { at } : {}), ...(at?.org_role && asks[0]!.card ? { card: asks[0]!.card } : {}), ...(may && asks[0] ? { ask: asks[0].ask } : {}) });
   if (await sendPointerNote(task, to.sid, note, { holder: owner.id, end: 'apart', how: ref.apart })) return true;
   await movePointer(task.id, told, ref);
   return false;
@@ -186,6 +187,13 @@ async function endedThere(owner: Task | undefined, fold: Pick<SameAskFold, 'id' 
   const rows = owner ? await rowsOf(owner) : [];
   const card = rows.find((t) => askKey(cardAsk(owner!, t).ask) === askKey(fold.ask));
   return card ? [{ ...fold, card: card.id, tasks: card.tasks }] : owner?.org_role ? [] : [fold];
+}
+
+/** Whether `task` may be told what it was folded behind (`fold`): that ask's words, who answered it and what. A fold is made by one team or one matter, so also between tasks that may not be told. */
+export async function foldMayBeTold(task: Task, fold: Pick<SameAskFold, 'id' | 'ask'>, all: readonly Task[]): Promise<boolean> {
+  const asks = await endedThere(all.find((t) => t.id === fold.id), fold);
+  const may = await Promise.all(asks.map((a) => mayBeTold(task, a.id, a.tasks, all)));
+  return may.length > 0 && may.every(Boolean);
 }
 
 /** What the pass does with one task whose owner's ask moved. True: it was told. */

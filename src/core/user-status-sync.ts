@@ -39,6 +39,7 @@ import { sameTaskArea } from './router/same-area.js';
 import { askMatter, matterNamedIn, sharedMatter, type MatterIndex } from './ask-matter.js';
 import { ownerChain, pointedLettersOf, resolveDecisionOwner } from './decision-owner.js';
 import { readPointedLetters, type LettersOf } from './sessions/letter-pointer.js';
+import { readToldPlaces } from './sessions/standing-pointer.js';
 import { isReportPending, onReportPendingChange } from './sessions/report-pending.js';
 import { noteNothingWakes } from './sessions/nothing-wakes.js';
 import { wakesTask, wakeWordsOf } from './routines/routine-wake-target.js';
@@ -223,6 +224,8 @@ export interface StatusFacts {
   holderThreads?: Map<string, HolderThreads>;
   /** The letters pointers name (sessions/letter-pointer.ts; readFoldEvidence). */
   pointedLetters?: LettersOf;
+  /** The tasks that may be told the title of the other team's place they point at (sessions/standing-pointer.ts readToldPlaces; readFoldEvidence). */
+  toldPlaces?: ReadonlySet<string>;
   /** ask_threads: task id -> the thread holding each of its asks now, by decision id (org/ask-threads.ts askPlacesOf). */
   askPlaces?: Map<string, Map<string, string>>;
 }
@@ -1150,6 +1153,7 @@ export async function readFoldEvidence(facts: StatusFacts, targets: readonly Tas
   const carded = new Set([...targets, ...holders].flatMap((t) => (t.status_report?.decision_owner?.thread ? [t.status_report.decision_owner.taskId] : [])));
   facts.holderThreads = await timedRead(took, 'holder-threads', () => holderThreadsOf(replyTagNow() ? holders : holders.filter((t) => carded.has(t.id)), nodeThreadRows, carded));
   facts.pointedLetters = await timedRead(took, 'pointed-letters', () => safely('pointed-letters', () => readPointedLetters(pointedLettersOf([...targets, ...holders])), undefined));
+  facts.toldPlaces = await timedRead(took, 'told-places', () => safely('told-places', () => readToldPlaces(targets, boardOf(facts)), undefined));
   if (!ids.size) return;
   await timedRead(took, 'fold-evidence', () => safely('fold-evidence', async () => {
     const { listSessionsForTasks } = await import('./session-tracker.js');
@@ -1376,7 +1380,7 @@ function explicitDecisionOwner(task: Task, facts: StatusFacts, follow = false): 
   const ref = task.status_report?.decision_owner;
   if (!reportIsCurrent({ report: task.status_report, phaseChangedAt: task.phase_changed_at })) return undefined;
   if (!ref || !facts.tasksById) return undefined;
-  return resolveDecisionOwner(task, ref.taskId, boardOf(facts), ref, (id) => facts.holderThreads?.get(id), follow ? task.status_report?.ask : undefined, facts.tasksById, facts.pointedLetters, follow);
+  return resolveDecisionOwner(task, ref.taskId, boardOf(facts), ref, (id) => facts.holderThreads?.get(id), follow ? task.status_report?.ask : undefined, facts.tasksById, facts.pointedLetters, follow, facts.toldPlaces);
 }
 
 /** The asks beside its own a task's may fold under: its teammates', and another team's about the same matter. */

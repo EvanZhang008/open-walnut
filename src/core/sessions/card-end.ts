@@ -24,8 +24,11 @@ import type { Task } from '../types.js';
 import { followedPlace } from './standing-follow.js';
 
 export type CardEnd =
-  /** Another card, or another task, has it now. `to`: that place by name, only where this task may be told it. `own`: it came to this very task. */
-  | { how: 'merged' | 'moved'; to?: string; own?: true }
+  /**
+   * Another card, or another task, has it now. `to`: that place, by name where this task may be told it, else by ids
+   * alone, and then `read`: the call that reads the card there. `own`: it came to this very task. `gone`: it left that place too.
+   */
+  | { how: 'merged' | 'moved'; to: string; read?: string; own?: true; gone?: true }
   | { how: 'closed'; byHim: boolean }
   /** changed: it asks him another decision. gone: not on its task's list, or no such task. */
   | { how: 'changed' | 'gone' }
@@ -47,11 +50,11 @@ export function cardEnd(card: OrgThread | undefined, holder: Pick<Task, 'phase' 
   return asksHim(card) || card.state === 'new' || card.state === 'working' ? null : { how: 'off' };
 }
 
-/** What happened to the card, after "The card ... " or "That card ". Pure. */
-export function endWords(e: CardEnd): string {
+/** What happened to the card, after "The card ... " or "That card ". `beside`: the other lines of that note, so a call one of them gives is not given twice. Pure. */
+export function endWords(e: CardEnd, beside = ''): string {
   switch (e.how) {
-    case 'merged': return `was merged into ${e.to ?? 'a card in another place'}`;
-    case 'moved': return `was moved to ${e.to ?? 'another place'}`;
+    case 'merged':
+    case 'moved': return `was ${e.how === 'merged' ? 'merged into' : 'moved to'} ${e.to}${e.gone ? ' and is no longer there' : e.read && !beside.includes(e.read) ? ` (${e.read} reads it)` : ''}`;
     case 'closed': return e.byHim ? 'was closed by him' : 'was closed';
     case 'changed': return 'went on to another question';
     case 'gone': return 'is no longer there';
@@ -163,11 +166,12 @@ export async function mayBeTold(task: Task, node: string, tasks: readonly string
   return mayBeToldIn(task, node, tasks, { byId: tasksByIdOf(all), projects: await (await import('../task-manager.js')).getStoreProjects() });
 }
 
-/** The place a card went to: by name, or nothing where `task` may not be told it (mayBeTold), and the note then says "another place". */
-async function placeFor(task: Task, node: string, now: OrgThread | undefined, merged: boolean, all: readonly Task[]): Promise<{ to?: string; own?: true }> {
-  if (node === task.id) return { to: merged && now ? `your own card ${now.id}` : 'your own Threads', own: true };
-  if (!(await mayBeTold(task, node, now?.tasks, all))) return {};
-  return { to: merged && now ? cardName(now, node, all) : taskName(node, all) };
+/** The place a card went to (CardEnd): the card `threadId` of `node`, `now` as it is there. `readIt`: the call that reads it. */
+async function placeFor(task: Task, node: string, threadId: string, now: OrgThread | undefined, merged: boolean, all: readonly Task[], readIt: string | undefined): Promise<{ to: string; read?: string; own?: true; gone?: true }> {
+  if (node === task.id) return { to: merged ? `your own card ${threadId}` : 'your own Threads', ...(now ? { own: true } : { gone: true }) };
+  const told = await mayBeTold(task, node, now?.tasks, all);
+  const to = merged ? cardFor(now ?? { id: threadId, title: '' }, node, all, told) : told ? taskName(node, all) : `the task ${node}`;
+  return { to, ...(!readIt ? { gone: true } : told ? {} : { read: readIt }) };
 }
 
 export type ThreadsOf = (node: string) => Promise<readonly OrgThread[] | undefined>;
@@ -205,7 +209,7 @@ export async function pointedCard(
   if (!merged && node === at.node) return { card: now ?? { id: at.threadId, title: '', messages: [] as OrgThread['messages'] } as OrgThread, end: cardEnd(now, holder, !!now && wentOn(now)), lost: [], lists: now?.tasks, readIt };
   const old = (await threadsOf(at.node)) ?? [];
   const left = old.find((t) => t.id === at.threadId);
-  const place = await placeFor(task, node, now, merged, all);
+  const place = await placeFor(task, node, there.threadId!, now, merged, all, readIt);
   // The copy a move left has them still.
   const copy = kept && left?.messages.length ? readCard(at.threadId, at.node) : undefined;
   return { ...asLeft(now, at.threadId, left, [...threads, ...old]), end: { how: merged ? 'merged' : 'moved', ...place }, readIt: readIt ?? copy };
@@ -225,8 +229,9 @@ export async function pointerEndLine(task: Task | null | undefined): Promise<str
   if (task.user_status?.sameAsk && !task.user_status.sameAsk.answered) return '';
   if (!ref.standing && (!ref.thread || ref.apart)) {
     if (task.user_status?.state !== 'needs') return '';
-    const owner = (await (await import('../task-manager.js')).taskStoreSnapshot()).find((t) => t.id === ref.taskId);
-    return (await import('./owner-reask.js')).ownerEndLine(ref, owner);
+    const all = await (await import('../task-manager.js')).taskStoreSnapshot();
+    const owner = all.find((t) => t.id === ref.taskId);
+    return (await import('./owner-reask.js')).ownerEndLine(ref, owner, await mayBeTold(task, ref.taskId, [], all));
   }
   if (!ref.thread) return '';
   const [{ taskStoreSnapshot }, { readThreads }, { goneOn }] = await Promise.all([import('../task-manager.js'), import('../org/threads-store.js'), import('../org/card-pointer.js')]);
@@ -241,7 +246,7 @@ export async function pointerEndLine(task: Task | null | undefined): Promise<str
   const other = !lost && repliedUnread(read.card, ref, ref.apart);
   const what = other ? `${end.how === 'changed' ? 'has asked him in other words since' : `${endWords(end)}. It had asked him in other words`}, he replied there, and nobody read whether that was to your decision`
     : `${endWords(end)}, and ${lost ? 'what he may have written there to it could not be read' : 'he wrote nothing there to it'}`;
-  const went = end.how === 'merged' || end.how === 'moved';
-  const first = !lost && !other ? '' : went ? (end.to ? 'read the card it went into first, ' : '') : read.readIt ? `read it first (${read.readIt}), ` : '';
+  const went = (end.how === 'merged' || end.how === 'moved') && !end.gone;
+  const first = !lost && !other ? '' : went ? 'read the card it went into first, ' : read.readIt ? `read it first (${read.readIt}), ` : '';
   return `You had left this decision to ${cardFor(read.card, ref.taskId, all, told)}. That card ${what}, so your own ask is before him again: ${first}keep it only if you still need it, and do not point at that card.`;
 }

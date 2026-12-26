@@ -125,6 +125,14 @@ async function settle(): Promise<void> {
   await new Promise((r) => setTimeout(r, 300))
 }
 const sentTo = (t: Worker) => sent.filter((m) => m.sid === t.sid).map((m) => m.text)
+/** The card the one call of `text` reads, run as it is written by the session of `t`. */
+async function runRead(text: string, t: Worker): Promise<OrgThread> {
+  const calls = [...text.matchAll(/thread_get (\{.*?\})/g)].map((m) => m[1]!)
+  expect(calls, text).toHaveLength(1)
+  const got = await executeOp('thread_get', JSON.parse(calls[0]!), { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: t.sid })
+  expect(got.ok, JSON.stringify(got)).toBe(true)
+  return (got.result as { thread: OrgThread }).thread
+}
 const pointerOf = async (t: Worker) => (await getTask(t.id)).status_report?.decision_owner
 /** One tick of the re-check clock, whole: the read, the ends, and the notes of cards. The tasks told. */
 const tick = async () => { const told = [...await runStandingAsks(), ...await runStandingEnded(), ...await runCardAnswers()]; await settle(); return told }
@@ -618,7 +626,7 @@ describe('a lead files its card again, and nothing links the new one to the old'
   })
 
   for (const [listsPrivate, hides] of [[false, false], [true, false], [true, true]] as const) {
-    it(`of two new cards he answers one before the pass, which reads the other: the note says that one ended unread${listsPrivate ? `, ${hides ? 'by no id to a task of another project' : 'by its id to one of the lead\'s own'} when it lists a private task` : ''}`, async () => {
+    it(`of two new cards he answers one before the pass, which reads the other: the note says that one ended unread${listsPrivate ? `, ${hides ? 'by ids and the call that reads it to a task of another project' : 'by its id to one of the lead\'s own'} when it lists a private task` : ''}`, async () => {
       const { th, follower } = await pair('Answered unread')
       const hidden = await privateTask()
       if (hides) await toAnotherProject(follower)
@@ -637,11 +645,11 @@ describe('a lead files its card again, and nothing links the new one to the old'
       expect(sentTo(follower)).toHaveLength(1)
       const [note] = sentTo(follower)
       expect(note).toContain(`It asks him another decision now: "${OTHER}".`)
-      expect(note).toContain(`A newer card there${hides ? '' : ` (${again})`} ended before Walnut read whether it was your decision.`)
+      expect(note).toContain(`A newer card there (${again}${hides ? `: thread_get {"id":"${again}","task":"${lead}"} reads it` : ''}) ended before Walnut read whether it was your decision.`)
       expect(note).toContain(`Read what he wrote there (task_history ${lead})`)
       expect(note).toContain(`same_as ${other} once more`)
       expect(note).not.toMatch(/Signed this morning|Both beds stand dry/)
-      if (hides) expect(note).not.toContain(again)
+      if (hides) expect(await runRead(note!, follower)).toMatchObject({ id: again, ask: AGAIN })
     })
   }
 
@@ -872,11 +880,8 @@ describe('the card was merged into another card of the lead', () => {
     expect(unbound).toEqual(['card_ended'])
     expect(await pointerOf(follower)).toBeUndefined()
     // The call the line names, made as it is written by the task that was refused: it answers, with that card.
-    const named = JSON.parse(/thread_get (\{.*?\})/.exec(refused.said)![1]!) as Record<string, unknown>
-    const got = await executeOp('thread_get', named, { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: follower.sid })
-    expect(got.ok, JSON.stringify(got)).toBe(true)
-    expect((got.result as { thread: OrgThread }).thread).toMatchObject({ id: into, ask: AGAIN })
-    expect((await fetch(`${base}/api/v1/tasks/${String(named.task)}/threads/${String(named.id)}`, { headers: { 'x-walnut-caller-sid': follower.sid } })).status).toBe(200)
+    expect(await runRead(refused.said, follower)).toMatchObject({ id: into, ask: AGAIN })
+    expect((await fetch(`${base}/api/v1/tasks/${lead}/threads/${into}`, { headers: { 'x-walnut-caller-sid': follower.sid } })).status).toBe(200)
     expect((await report(follower, into)).status).toBe(200)
     expect(await pointerOf(follower)).toMatchObject({ taskId: lead, thread: into })
   })
@@ -892,7 +897,7 @@ describe('the card was merged into another card of the lead', () => {
     for (const id of [closed, th]) expect(await report(follower, id)).toEqual({ status: 409, said: `${ENDED(id)} ${ASK_OWN}` })
   })
 
-  it('the card it went into lists a task under the private mark: the refusal names it to the lead\'s own team, and not to a task of another project', async () => {
+  it('the card it went into lists a task under the private mark: the refusal names it by its id with the call that reads it, to whoever asks, and a private lead by its id alone to a task of another project', async () => {
     const hidden = await privateTask()
     const th = cardId()
     await putCard(lead, card(lead, th, FIRST))
@@ -900,9 +905,23 @@ describe('the card was merged into another card of the lead', () => {
     await update(into, { reply: 'The office is open until six on Fridays, by the way.' }, 0)
     const [team, stranger] = [await worker('Names a private one'), await worker('Names it from another project')]
     await toAnotherProject(stranger)
-    expect(await report(stranger, th)).toEqual({ status: 409, said: `${ENDED(th)} ${ASK_OWN}` })
-    const { status, said } = await report(team, th)
-    expect({ status, said }).toEqual({ status: 409, said: expect.stringContaining(`It was merged into ${into}, which asks him now: read it (thread_get {"id":"${into}","task":"${lead}"})`) })
+    const INTO = `It was merged into ${into}, which asks him now: read it (thread_get {"id":"${into}","task":"${lead}"}), and if that is your decision, pass its id as same_as. Else ask`
+    for (const t of [team, stranger]) {
+      const { status, said } = await report(t, th)
+      expect({ status, said }).toEqual({ status: 409, said: expect.stringContaining(`${ENDED(th)} ${INTO}`) })
+      expect(await runRead(said, t)).toMatchObject({ id: into, ask: AGAIN })
+    }
+    const was = (await getTask(lead)).sync_hold
+    await updateTaskRaw(lead, { sync_hold: { target: 'local', state: 'private', by: 'user', at: at(-60) } } as never, { source: 'test' })
+    try {
+      expect((await report(team, th)).said).toContain(ENDED(th))
+      const { said } = await report(stranger, th)
+      expect(said).toContain(`Card ${th} of the task ${lead} is closed or no longer asks him: it is no pointer. ${INTO}`)
+      expect(said).not.toContain(`${PROJECT} VP`)
+      // And that id is a pointer for it all the same.
+      expect((await report(stranger, into)).status).toBe(200)
+      expect(await pointerOf(stranger)).toMatchObject({ taskId: lead, thread: into })
+    } finally { await updateTaskRaw(lead, { sync_hold: was } as never, { source: 'test' }) }
   })
 
   it('merged twice, settled in between: the first id is no pointer to what the last card asks', async () => {

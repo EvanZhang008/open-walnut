@@ -50,6 +50,7 @@ import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.j
 import { replyOnThread } from '../../src/core/org/thread-reply.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
+import { executeOp } from '../../src/ops/index.js'
 import { SessionHealthMonitor } from '../../src/core/session-health-monitor.js'
 import { asksOnceOn, openAsksNow } from '../../src/core/ask-repeat.js'
 import { meaningCheckOn, setMeaningJudgeOverride } from '../../src/core/same-ask-meaning.js'
@@ -762,6 +763,44 @@ describe('the new question of the owner ends', () => {
     expect(sentTo(follower)).toHaveLength(1)
     expect(sentTo(follower)[0]).toContain('The user answered it for the user: "Signed this morning".')
     expect(cameUp.slice(since)).not.toContain(follower.id)
+  })
+
+  /** A private keeper, and a follower of another project that left its decision to it: the one may not be told the other's words. */
+  async function strangers(name: string): Promise<{ keeper: Worker; follower: Worker }> {
+    const two = await pair(name)
+    await updateTaskRaw(two.keeper.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(5) } } as never, { source: 'test' })
+    await updateTaskRaw(two.follower.id, { project: 'Hedges' } as never, { source: 'test' })
+    await settle()
+    return two
+  }
+  /** The one task_get of `text`, run as it is written by the session of `t`. */
+  async function reads(text: string, t: Worker): Promise<string> {
+    const [, json, id] = /task_get (?:(\{.*?\})|([0-9a-z-]+))/.exec(text)!
+    const got = await executeOp('task_get', json ? JSON.parse(json) : { id }, { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: t.sid, forAgent: 'mcp' })
+    expect(got.ok, JSON.stringify(got)).toBe(true)
+    return JSON.stringify(got)
+  }
+
+  it('answered at a task it may not be told of: by its id, with the call that reads the answer, and no word of either', async () => {
+    const { keeper, follower } = await strangers('Unseen')
+    await answered(keeper, FIRST)
+    await clock()
+    expect(sentTo(follower)).toHaveLength(1)
+    const [note] = sentTo(follower)
+    expect(note).toContain(`Your ask of the user ("${MINE}") was the same as the one of the task ${keeper.id}, beside you in your team, and it was answered there.`)
+    expect(note).toContain(`The user answered it there: read the answer (task_get {"id":"${keeper.id}","fields":["ask_answered","asks_answered"]}).`)
+    for (const w of [keeper.title, FIRST, 'Signed this morning']) expect(note).not.toContain(w)
+    expect(await reads(note!, follower)).toContain('Signed this morning')
+  })
+
+  it('it asks nothing any more, and may not be told of: why its own ask is back says so by its id, with the call that reads it', async () => {
+    const { keeper, follower } = await strangers('Unseen end')
+    await asksNothing(keeper)
+    await onHim(follower)
+    const question = await sameAskQuestionFor(follower.id)
+    const why = question.split('\n').find((l) => l.startsWith('You had left this decision to')) ?? ''
+    expect(why).toBe(`You had left this decision to task ${keeper.id} (task_get ${keeper.id} reads it). That task asks him nothing now, so your own ask is before him again: keep it only if you still need it.`)
+    expect(await reads(why, follower)).toContain('digging the next bed')
   })
 
   it('the note that it ended unread did not go: the next pass sends it, once', async () => {

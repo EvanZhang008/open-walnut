@@ -3,7 +3,8 @@
  * (standing-asks.ts marks), the one place of another team it may name. decision-owner.ts binds and
  * resolves that pointer with every other; what is read of the mark is here. The mark alone ends it:
  * runStandingEnded wakes the task once, and nothing else of the pointer tells it anything. Not one
- * word of that place's question is copied onto the task, and its title only where it may be told.
+ * word of that place's question is copied onto the task, and its title only where it may be told as
+ * the line that names it is written (readToldPlaces), never as it was when the pointer was bound.
  */
 import { asksOnceOn } from '../ask-repeat.js';
 import { asksHim } from '../org/ask-alike.js';
@@ -19,6 +20,9 @@ import type { StandingAsk } from './task-record-types.js';
 /** A mark of the pass the task still follows, whose place `named` (lower case) says: its task or node id, or its card's. */
 const follows = (m: StandingAsk, named: string): boolean =>
   !!m.ask && !m.ended && !!m.node && (m.node.toLowerCase() === named || m.threadId?.toLowerCase() === named);
+
+/** The mark a standing pointer is held by, by its `with`: the newest. */
+const markOf = (task: Pick<Task, 'standing_asks'>, withPlace: string): StandingAsk | undefined => (task.standing_asks ?? []).filter((m) => m.ask && m.with === withPlace).at(-1);
 
 /** Whether `named` is a place the pass told `task` to leave its decision to, and it still follows. */
 export const namesFollowed = (task: Pick<Task, 'standing_asks'>, named: string): boolean =>
@@ -39,8 +43,27 @@ export interface StandingPlace {
   node: string;
   /** The mark's `with`: how the pointer finds its mark again. */
   with: string;
-  /** The place's title may not be told to this task (the privacy rule). */
+  /** The place's title may not be told to this task now. Kept on the pointer for an older Walnut, which reads it there; this one asks again (readToldPlaces). */
   quiet?: true;
+}
+
+const threadsAt = async (node: string): Promise<readonly OrgThread[] | undefined> => (await import('../org/threads-store.js')).readThreads(node).then((f) => f.threads, () => undefined);
+
+/** Whether `task` may be told the title of `node`, where the place of its mark `m` is now (`there`), its Threads being `threads`: a card that could not be read lists nobody knows whom. */
+const mayName = (task: Task, node: string, m: StandingAsk, there: StandingAsk, threads: readonly OrgThread[] | undefined, all: readonly Task[]): Promise<boolean> =>
+  mayBeTold(task, node, there.threadId && !threads ? null : [m.node!, ...(threads?.find((t) => t.id === there.threadId)?.tasks ?? [])], all);
+
+/** The tasks of `tasks` that point at a place the pass told them of and may be told its title now (decision-owner.ts standingPointed). */
+export async function readToldPlaces(tasks: Iterable<Task>, all: readonly Task[]): Promise<ReadonlySet<string>> {
+  const told = new Set<string>();
+  for (const task of tasks) {
+    const ref = task.status_report?.decision_owner;
+    const m = ref?.standing ? markOf(task, ref.standing) : undefined;
+    if (!ref || !m?.node) continue;
+    const { mark: there, threads } = await followedPlace(m, threadsAt);
+    if (await mayName(task, ref.taskId, m, there, threads, all)) told.add(task.id);
+  }
+  return told;
 }
 
 /**
@@ -56,19 +79,17 @@ export async function standingPlaceFor(task: Task, named: string, ask: string, a
   const held = prev?.standing ? marks.filter((m) => m.with === prev.standing).at(-1) : undefined;
   if (held && prev && (held.node!.toLowerCase() === named || held.threadId?.toLowerCase() === named || prev.taskId.toLowerCase() === named)
     && (!held.ended || (!!held.how && askKey(ask) === askKey(task.status_report?.ask)))) {
-    return { node: prev.taskId, with: held.with, ...(prev.quiet ? { quiet: true } : {}) };
+    const { mark: there, threads } = await followedPlace(held, threadsAt);
+    return { node: prev.taskId, with: held.with, ...(await mayName(task, prev.taskId, held, there, threads, all) ? {} : { quiet: true }) };
   }
   const byId = tasksByIdOf(all);
-  const threadsOf = async (node: string) => (await import('../org/threads-store.js')).readThreads(node).then((f) => f.threads, () => undefined);
   // The newest first: of two places of one node, the one it was told of last.
   for (const m of marks.filter((x) => follows(x, named)).reverse()) {
     // A card moved or merged since is read where it is now; one that came to this task itself is no place to wait on.
-    const { mark: there, threads } = await followedPlace(m, threadsOf);
+    const { mark: there, threads } = await followedPlace(m, threadsAt);
     const keeper = byId.get(there.node!);
     if (!keeper || keeper.id === task.id || !asksThere(there, keeper, threads)) continue;
-    const card = threads?.find((t) => t.id === there.threadId);
-    const told = await mayBeTold(task, keeper.id, [m.node!, ...(card?.tasks ?? [])], all);
-    return { node: keeper.id, with: m.with, ...(told ? {} : { quiet: true }) };
+    return { node: keeper.id, with: m.with, ...(await mayName(task, keeper.id, m, there, threads, all) ? {} : { quiet: true }) };
   }
   return null;
 }
@@ -79,7 +100,7 @@ export async function standingPlaceFor(task: Task, named: string, ask: string, a
  * telling off, so no end is ever told) not at all, and the task's own ask is on him again.
  */
 export function standingHeld(task: Pick<Task, 'standing_asks'>, withPlace: string): { answered?: true; spoke?: true } | null {
-  const m = (task.standing_asks ?? []).filter((k) => k.ask && k.with === withPlace).at(-1);
+  const m = markOf(task, withPlace);
   if (!m || standingPassKnownOff() || (m.ended ? !m.how : m.apart)) return null;
   return m.ended ? { answered: true, ...(m.how === 'spoke' ? { spoke: true as const } : {}) } : {};
 }

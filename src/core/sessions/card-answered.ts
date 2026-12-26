@@ -75,8 +75,8 @@ export function wordsOf(replies: readonly Pick<ThreadMessage, 'at' | 'text'>[]):
 /** What the task does about a card that ended with no new words of his it could be told. `readIt`: the call that reads the card, none for one that is gone. */
 function whatNow(end: CardEnd, unread: boolean, readIt: string | undefined): string {
   if ('own' in end) return 'It is yours now, and what he writes there reaches you: read it, act on what he wrote, and ask him there if you still need your decision.';
-  const first = end.how === 'merged' || end.how === 'moved' ? (end.to ? 'Read the card it went into first. ' : '') : readIt ? `Read it first (${readIt}). ` : '';
-  // A place it may not be told is never one to go and read: only the ask is left to it.
+  const first = (end.how === 'merged' || end.how === 'moved') && !end.gone ? 'Read the card it went into first. ' : readIt ? `Read it first (${readIt}). ` : '';
+  // Nothing is left to read: only the ask is left to it.
   const ask = unread && !first ? 'If you still need your decision, ask him yourself, as a new one'
     : `${unread ? first : ''}If that decides yours, act on it and do not ask him again. If it does not and you still need your decision, ask him yourself, as a new one`;
   // Still open: the task goes on following it (tellFollowed).
@@ -94,19 +94,22 @@ function noteOf(card: OrgThread, node: string, all: readonly Task[], { ref, read
     const wrote = !before?.length ? '' : told ? `: "${wordsOf(before).words}"` : readIt ? ` (${readIt} reads that card)` : '';
     const other = unread === 'other_words';
     const changed = end.how === 'changed';
+    const rest = [
+      other ? `${changed ? 'He' : 'It had asked him in other words, he'} replied there after you were told, and nobody read whether that was to your decision.`
+        : unread ? 'What he may have written there to your decision after what you were told could not be read: it cannot be told from the other words where that card went.'
+        : `He wrote nothing there to your decision after what you were told${wrote}.`,
+      whatNow(end, !!unread, readIt),
+    ].join('\n');
     return {
       from: 'Walnut: the card you pointed at has ended', note: other ? 'it asked him in other words, and he replied' : 'it no longer asks your decision',
-      body: [
-        `The ${place}, which you said asks your decision, ${other && changed ? 'has asked him in other words since' : endWords(end)}.`,
-        other ? `${changed ? 'He' : 'It had asked him in other words, he'} replied there after you were told, and nobody read whether that was to your decision.`
-          : unread ? 'What he may have written there to your decision after what you were told could not be read: it cannot be told from the other words where that card went.'
-          : `He wrote nothing there to your decision after what you were told${wrote}.`,
-        whatNow(end, !!unread, readIt),
-      ].join('\n'),
+      body: `The ${place}, which you said asks your decision, ${other && changed ? 'has asked him in other words since' : endWords(end, rest)}.\n${rest}`,
     };
   }
   const his = told ? replies : replies.filter((m) => repliesToPointed(ref, m));
   const { words, cut } = wordsOf(his);
+  const wrote = his.length
+    ? `${again ? 'Only his new words' : 'He wrote there'}: "${words}"${cut ? ` (the start is cut${readIt ? `: ${readIt} reads the whole` : ''})` : ''}${his.length === replies.length ? '' : readIt ? ` He wrote more there: read it (${readIt}).` : ' He wrote more there, and that card is no longer there to read.'}`
+    : `Read what he wrote there (${readIt}).`;
   // He changed his pick before the task heard of any: which of these words stands.
   const changed = his.find((m) => m.repick);
   const pick = changed && pickNow(card as unknown as RepickThread, decisionNamedIn(changed))?.label;
@@ -116,13 +119,11 @@ function noteOf(card: OrgThread, node: string, all: readonly Task[], { ref, read
     // None of his words may be quoted, and none can be read: nothing there to act on.
     body: !his.length && !readIt ? `${head}\nThat card is gone, so what he wrote there cannot be read. If you still need your decision, ask him yourself, as a new one.` : [
       head,
-      his.length
-        ? `${again ? 'Only his new words' : 'He wrote there'}: "${words}"${cut ? ` (the start is cut${readIt ? `: ${readIt} reads the whole` : ''})` : ''}${his.length === replies.length ? '' : readIt ? ` He wrote more there: read it (${readIt}).` : ' He wrote more there, and that card is no longer there to read.'}`
-        : `Read what he wrote there (${readIt}).`,
+      wrote,
       ...(pick ? [`His pick there is "${quoted(pick, 80)}" now.`] : []),
       // Why a new ask: any reply of his ends the decision a card asked (his words, 2026-12-23).
       end
-        ? `If ${again ? 'they decide yours, act on them' : 'it decides yours, act on it'} and do not ask him again. That card ${endWords(end)}: if you still need him, ask it as a new decision.`
+        ? `If ${again ? 'they decide yours, act on them' : 'it decides yours, act on it'} and do not ask him again. That card ${endWords(end, wrote)}: if you still need him, ask it as a new decision.`
         : again
           ? 'If they decide yours, act on them and do not ask him again.'
           : 'His reply ended that decision there. If it decides yours, act on it and do not ask him again; if you still need him after the card\'s task answered him, ask it as a new decision.',

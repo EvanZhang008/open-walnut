@@ -47,13 +47,21 @@ describe('how a card a task waits on ended', () => {
 
   it('another decision on the card is an end, and only an open card is followed on', () => {
     expect(cardEnd(card({}), open, true)).toEqual({ how: 'changed' })
-    const ends: CardEnd[] = [{ how: 'merged' }, { how: 'moved' }, { how: 'closed', byHim: true }, { how: 'changed' }, { how: 'gone' }, { how: 'off' }, { how: 'done' }]
+    const ends: CardEnd[] = [{ how: 'merged', to: 'card th-1a2b3c4d of the task t-2' }, { how: 'moved', to: 'the task t-2' }, { how: 'closed', byHim: true }, { how: 'changed' }, { how: 'gone' }, { how: 'off' }, { how: 'done' }]
     expect(ends.filter((e) => !endsForGood(e)).map((e) => e.how)).toEqual(['off', 'done'])
     expect(endsForGood(null)).toBe(false)
-    // Each has its own words; a place that may not be told is "another place", never a name.
-    expect(new Set(ends.map(endWords)).size).toBe(ends.length)
-    expect(endWords({ how: 'merged' })).toBe('was merged into a card in another place')
-    expect(endWords({ how: 'moved' })).toBe('was moved to another place')
+    // Each has its own words.
+    expect(new Set(ends.map((e) => endWords(e))).size).toBe(ends.length)
+  })
+
+  it('a card that went on: where it is by name or by ids, the call that reads it there once a note, and none for a place it left too', () => {
+    const read = 'thread_get {"id":"th-1a2b3c4d","task":"t-2"}'
+    const byIds: CardEnd = { how: 'merged', to: 'card th-1a2b3c4d of the task t-2', read }
+    expect(endWords(byIds)).toBe(`was merged into card th-1a2b3c4d of the task t-2 (${read} reads it)`)
+    expect(endWords({ ...byIds, how: 'moved', to: 'the task t-2' })).toBe(`was moved to the task t-2 (${read} reads it)`)
+    expect(endWords(byIds, `He wrote more there: read it (${read}).`)).toBe('was merged into card th-1a2b3c4d of the task t-2')
+    expect(endWords({ how: 'moved', to: '"Glass house" (t-2)' })).toBe('was moved to "Glass house" (t-2)')
+    expect(endWords({ how: 'moved', to: 'the task t-2', gone: true })).toBe('was moved to the task t-2 and is no longer there')
   })
 })
 

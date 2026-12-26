@@ -359,6 +359,27 @@ async function asAnswerError<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+const oneLine = (s: string, max: number): string => s.replace(/\s+/g, ' ').trim().slice(0, max);
+
+/**
+ * That the ask of `self` was answered at `holder` (undefined: gone from the store), which asked `fold.ask`.
+ * `told`: it may be told that ask's words, who answered and what (owner-reask.ts foldMayBeTold); else ids alone,
+ * with the call that reads the answer, and its own ask in its own words. Pure.
+ */
+export function foldAnsweredBody(self: Pick<Task, 'status_report'>, fold: Pick<SameAskFold, 'id' | 'title' | 'ask' | 'matter'>, holder: Pick<Task, 'ask_answered'> | undefined, told: boolean): string {
+  const answer = holder?.ask_answered?.key && holder.ask_answered.key === askKey(fold.ask) ? holder.ask_answered : null;
+  const mine = told ? fold.ask : self.status_report?.ask;
+  const read = answer ? `task_get {"id":"${fold.id}","fields":["ask_answered","asks_answered"]}` : `task_history ${fold.id}`;
+  return [
+    `Your ask of the user${mine?.trim() ? ` ("${oneLine(mine, 200)}")` : ''} was the same as the one of ${told ? `"${fold.title}" (${fold.id})` : `the task ${fold.id}`}, ${fold.matter ? 'in another team' : 'beside you in your team'}, and it was answered there.`,
+    ...(!holder ? ['That task is gone, so the answer cannot be read. If you still need it, ask the user yourself, as a new decision.'] : [
+      !told ? `${answer && answer.by !== 'human' ? 'Another task answered it for the user' : 'The user answered it there'}: read the answer (${read}).`
+        : answer ? `${answer.byTitle} answered it for the user: "${oneLine(answer.text, 400)}".` : 'The user answered it in that task: read its answer there (task_history, or task_send it).',
+      'Carry on with that answer, and do not ask the user again.',
+    ]),
+  ].join('\n');
+}
+
 /**
  * A teammate whose ask was folded under another task's, which the user (or a lead, VP or Main)
  * answered there, is told once (2026-11-04 review: it sat Waiting with nothing to wake it): which
@@ -369,22 +390,17 @@ export async function tellFoldAnswered(task: Pick<Task, 'id' | 'title'>, fold: S
   if (fold.elsewhere) return false;
   const { listTasks } = await import('../task-manager.js');
   const all = await listTasks();
-  const holder = all.find((t) => t.id === fold.id);
-  const answer = holder?.ask_answered?.key && holder.ask_answered.key === askKey(fold.ask) ? holder.ask_answered : null;
   const self = all.find((t) => t.id === task.id);
   if (!self) return false;
-  const body = [
-    `Your ask of the user ("${fold.ask.replace(/\s+/g, ' ').slice(0, 200)}") was the same as the one of "${fold.title}" (${fold.id}), beside you in your team, and it was answered there.`,
-    answer ? `${answer.byTitle} answered it for the user: "${answer.text.replace(/\s+/g, ' ').slice(0, 400)}".` : 'The user answered it in that task: read its answer there (task_history, or task_send it).',
-    'Carry on with that answer, and do not ask the user again.',
-  ].join('\n');
+  const { foldMayBeTold, tellOwnerAnswered } = await import('./owner-reask.js');
+  const body = foldAnsweredBody(self, fold, all.find((t) => t.id === fold.id), await foldMayBeTold(self, fold, all));
   // It left the decision there itself, so it waits for this: told stopped or not, and tried again (owner-reask.ts).
   const ref = self.status_report?.decision_owner;
   // He may change that pick while its agent has not acted on it.
   const { followPick } = await import('./pick-follow.js');
   const follows = () => followPick(self.id, { node: fold.id, ...(fold.decision ?? ref?.decisionId ? { decision: fold.decision ?? ref?.decisionId } : {}), ask: askKey(fold.ask) });
   if ((await import('../decision-owner.js')).isTaskPointer(ref)) {
-    const told = await (await import('./owner-reask.js')).tellOwnerAnswered(self, ref!, all, body);
+    const told = await tellOwnerAnswered(self, ref!, all, body);
     if (told) await follows();
     return told;
   }

@@ -714,6 +714,24 @@ describe('what the review of 2026-12-23 found: the mark outlives the first note,
     expect((await asksItself(w, ASK)).status).toBe(200)
   })
 
+  it('he typed his answer on the card, and the follower asks it again: refused once, with a call that reads his words from the follower\'s own session', async () => {
+    const k = await taskWithSession('Bean poles', 'Orchard', orchardLead)
+    const ASK = 'Cut the bean poles from the hazel hedge this winter, or buy bamboo canes in the spring?'
+    await putCard(k.id, needsCard(k.id, 'th-e0060001', 'ak-bean0001', ASK))
+    const w = await refusedWriter('Bean rows', ASK, 'th-e0060001')
+    const typed = await call('POST', `/api/v1/tasks/${k.id}/threads`, { text: 'Cut them from the hedge.', thread: 'th-e0060001' })
+    expect(typed.status, typed.text).toBeLessThan(300)
+    await changeCard(k.id, 'th-e0060001', { state: 'answered', options: undefined, reply: 'The hedge is cut on Monday.' })
+    expect(await pass()).toEqual([w.id])
+    const again = await asksItself(w, ASK)
+    expect(again.status, again.text).toBe(409)
+    const { message } = (JSON.parse(again.text) as { error: { message: string } }).error
+    expect(message).toContain(`Read what he wrote first (thread_get {"id":"th-e0060001","task":"${k.id}"})`)
+    const read = await runRead(message, w.sid)
+    expect(read).toMatchObject({ ok: true, id: 'th-e0060001' })
+    expect(read.text).toContain('Cut them from the hedge.')
+  })
+
   it('the followed task became private since: neither its title of now nor its words are told', async () => {
     const k = await taskWithSession('Pear trees', 'Orchard', orchardLead)
     const ASK = 'Prune the pear trees before the frost with the tall ladder, or leave them until March?'
