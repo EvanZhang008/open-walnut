@@ -164,9 +164,16 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
   asksNothing?: true;
   /**
    * Only an answer in its own Request stands for it (request-groups.ts answerStands): written on every message of his filed
-   * while threads_request_response is on, so one stored before that rule reads as it did. An older release keeps it unread.
+   * while threads_request_response is on, so one stored before that rule reads as it did, until an answer comes while it still
+   * waits: that write gives it the mark (unnamed-answer.ts keepAsWaited). An older release keeps it unread.
    */
   ownAnswer?: true;
+  /**
+   * When the node first said something here that left this one unanswered (unnamed-answer.ts asItWaits), kept by the next answer
+   * that finds it waiting: what he asked in the same Request after that is another question beside it, and an answer to the one is
+   * none to the other. Those passed over at one time are still one saying. Additive: absent, it is one with its Request, and an older release keeps it unread.
+   */
+  passedAt?: string;
 }
 
 /**

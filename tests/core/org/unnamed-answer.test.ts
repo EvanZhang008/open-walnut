@@ -86,6 +86,80 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(await stands()).toEqual([[night.id, false]])
   })
 
+  /** His questions as a version before the rule stored them. */
+  const asBefore = async () => {
+    const { threads } = await readThreads(N) as Raw
+    closeThreadsDb(); _resetThreadsBackendForTesting(false)
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(dir, { recursive: true })
+    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never)
+    const stored = threads.map(({ status5: _s, ...t }: Raw) => ({ ...t, messages: t.messages.map(({ ownAnswer: _o, passedAt: _p, ...m }: Raw) => m) }))
+    await fsp.writeFile(path.join(dir, `${N}.json`), JSON.stringify({ version: 1, taskId: N, threads: stored }))
+    if (onDb) { _resetThreadsBackendForTesting(true); await readThreads(N) }
+  }
+
+  it.each(['none', 'the other Request'])('two questions stored before the rule wait: an answer that names %s leaves the other its "No reply yet"', async (names) => {
+    const bell = await ask('and who hears the bell', 1), tulips = await ask('and the tulips', 2)
+    await asBefore()
+    expect((await thread()).messages.some((m: Raw) => m.ownAnswer)).toBe(false)
+    expect(await waits()).toEqual([bell.id, tulips.id])
+    if (names === 'none') await update({ reply: WORDS, state: 'answered', done: true })
+    else await turnEnd(new Date().toISOString(), [(await thread()).messages.at(-1).req])
+    expect(await waits()).toEqual(names === 'none' ? [bell.id, tulips.id] : [bell.id])
+    expect(await stands()).toEqual([[tulips.id, names === 'none']])
+    // One is left, or was named: words that name none are the last one's.
+    if (names === 'none') await line([(await thread()).messages.at(-1).req], 'The tulips are up.')
+    expect(await waits()).toEqual([bell.id])
+    await update({ reply: 'The house at the corner hears it.', state: 'answered', done: true })
+    expect(await waits()).toEqual([])
+  })
+
+  it('a question stored before the rule that an answer elsewhere was taken for stays so: no finished card comes back', async () => {
+    const bell = await ask('and who hears the bell', 1), tulips = await ask('and the tulips', 2)
+    await setThreadAnswers(N, new Map([[tulips.id, { text: 'The tulips are fine too.', at: new Date().toISOString(), sid: SID }]]) as never)
+    await patchThread(N, ID, { state: 'answered' } as never, BY)
+    await asBefore()
+    expect(await waits()).toEqual([])
+    // Work goes on again, and the old one reads as waiting only while it does.
+    await update({ state: 'working' })
+    expect(await waits()).toEqual([bell.id])
+    const lilies = await ask('and the lilies', 2)
+    await turnEnd(new Date().toISOString(), [(await thread()).messages.at(-1).req])
+    expect(await waits()).toEqual([])
+    expect(await stands()).toEqual([[lilies.id, false]])
+  })
+
+  /** He asks in Request 1 (nobody answers it) and in Request 2 (answered), then again in Request 1. */
+  const passed = async (): Promise<{ bell: string; night: string; b: number; n: number }> => {
+    const q = await two()
+    await turnEnd(q.t, [q.u], 'The tulips froze on the first night.')
+    await later()
+    const night = await ask('and who hears it at night', 1)
+    expect(await waits()).toEqual([q.bell, night.id])
+    return { bell: q.bell, night: night.id, b: q.b, n: (await thread()).messages.at(-1).req }
+  }
+
+  it.each(['thread_update', 'a line of a later turn'])('a sentence passed over and a new one in its Request are two that wait: %s that names none answers neither', async (how) => {
+    const q = await passed()
+    await later()
+    const told = how === 'thread_update' ? await update({ reply: WORDS, state: 'answered', done: true }) : await line([])
+    expect(told).toEqual([expect.stringContaining(`#${q.b}, #${q.n} wait for an answer; these words name none`)])
+    expect([await waits(), await stands()]).toEqual([[q.bell, q.night], [[q.night, true]]])
+    // Named, both are answered by those very words, still one message.
+    await later()
+    expect(await turnEnd(new Date().toISOString(), [q.b, q.n])).toEqual([])
+    expect([await waits(), await stands()]).toEqual([[], [[q.night, false]]])
+  })
+
+  it('in the new one\'s own turn a plain line is its answer alone, and the one passed over waits on', async () => {
+    const q = await passed(), before = (await thread()).messages.at(-2).at
+    await later()
+    // It was told of the older one when it passed it over: once.
+    expect(await turnEnd(before)).toEqual([])
+    expect([await waits(), await stands()]).toEqual([[q.bell], [[q.night, false]]])
+    expect(await update({ reply: 'The bell is heard first next door.', state: 'answered', done: true })).toEqual([])
+    expect(await waits()).toEqual([])
+  })
+
   it('a line whose turn answered none of his and names none goes by the same rule', async () => {
     const bell = await ask('and who hears the bell', 1), tulips = await ask('and the tulips', 2)
     expect(await line([])).toEqual([expect.stringContaining('they answer none')])

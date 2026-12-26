@@ -36,7 +36,7 @@ import { answeredUpTo, asksAnswer, bareHold, isInterim, mayFillHeld, waitsForAns
 import { asksOwnAnswer, lastFullAt, owedPlain } from './thread-answer-earlier.js';
 import type { StatusThreadLine } from '../sessions/status-thread-types.js';
 import { answerStands } from './request-groups.js';
-import { unnamedAnswer } from './unnamed-answer.js';
+import { asItWaits, unnamedAnswer } from './unnamed-answer.js';
 import { isTold, type RequestThread } from './thread-requests.js';
 
 /** The most of a reply one description holds: the cap an answer under his message has. */
@@ -193,7 +193,7 @@ export function itsRequestOnly(t: Pick<OrgThread, 'messages'>, ids: readonly str
   const its = newest.find((id) => named(id)) ?? newest.find((id) => own(id)) ?? newest.find((id) => also(id)), none = its ? null : unnamedAnswer(t as unknown as RequestThread);
   // Several wait and it names none: it is the answer of no question that needs one of its own ('' is in no Request).
   const at = its ?? (none?.which.length ? '' : none?.to.at(-1)) ?? newest[0]!;
-  const stands = answerStands(t as unknown as RequestThread);
+  const stands = answerStands(asItWaits(t as unknown as RequestThread));
   return ids.filter((id) => !asks.has(id) || named(id) || also(id) || stands(at, id));
 }
 

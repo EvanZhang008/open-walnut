@@ -4,6 +4,7 @@
  * agent says words that name neither, answers one by its number, says that it is still at work, then asks him to decide.
  * After each step, and after the page is loaded again: the one nobody answered says "No reply yet" and never "Acknowledged";
  * the answered one shows its answer with a key of its own; the one whose decision waits says "Needs you".
+ * A sentence the agent passed over and a new one in the same Request are two that wait: words that name none answer neither.
  * And in Time: a line of his in no box, then his Reply in an older Request, answered: the line waits on.
  * Real server and real clicks; the CLI is the mock. Invented garden threads.
  */
@@ -24,7 +25,7 @@ const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', '
 const SERVER_ON = { ...TIME_SERVER_ON, ...Object.fromEntries(['threads_request_response', 'threads_reply_is_card', 'threads_reply_tag', 'threads_box_input', 'threads_answer_before_ask', 'threads_choice_reads_box'].map((k) => [k, true])) }
 const SIZES = [{ w: 1568, h: 995 }, { w: 390, h: 844 }] as const
 type Size = (typeof SIZES)[number]
-const WALKS = ['ask', 'line', 'reply'] as const
+const WALKS = ['ask', 'line', 'reply', 'passed'] as const
 type Walk = (typeof WALKS)[number]
 
 const now = Date.now(), at = (m: number) => new Date(now - m * 60_000).toISOString()
@@ -33,7 +34,7 @@ const threadOf = (s: Size, walk: Walk) => `th-${keyOf(s, walk)}0`
 const asked = (key: string, k: number, m: number, asks: string, text: string, more: readonly string[] = []) => ({ id: `tm-${key}${k}`, at: at(m + 3), text: asks.toLowerCase(), asks, via: 'chat', req: k, round: 'A', readsNothing: true, answer: { text, at: at(m) }, replies: [{ name: 'A1', id: `rp-${key}${k}0`, at: at(m), filedAt: at(m), from: 'answer', placed: true, kind: 'answer', text }, ...more.map((said, i) => ({ name: `A${i + 2}`, id: `rp-${key}${k}${i + 1}`, at: at(m - i - 1), filedAt: at(m - i - 1), from: 'answer', placed: true, kind: 'answer', text: said }))] })
 const beds = (s: Size, walk: Walk) => ({
   id: threadOf(s, walk), title: `Two beds ${STAMP}`, titled: true, state: 'answered', createdAt: at(90), updatedAt: at(40), latest: 'Both beds are dug',
-  messages: [asked(keyOf(s, walk), 1, 60, 'Does the far bed get sun?', 'The far bed gets sun until three.', walk === 'reply' ? ['The far end is in shade by noon.', 'The gate is oiled.'] : []), ...(walk === 'ask' ? [asked(keyOf(s, walk), 2, 40, 'Does the near bed drain?', 'The near bed drains well.')] : [])],
+  messages: [asked(keyOf(s, walk), 1, 60, 'Does the far bed get sun?', 'The far bed gets sun until three.', walk === 'reply' ? ['The far end is in shade by noon.', 'The gate is oiled.'] : []), ...(walk === 'ask' || walk === 'passed' ? [asked(keyOf(s, walk), 2, 40, 'Does the near bed drain?', 'The near bed drains well.')] : [])],
 })
 
 type Lead = { task: string; sid: string }
@@ -149,6 +150,65 @@ for (const s of SIZES) test(`two Requests, one answered by its number: the other
     await expect(box(2)).not.toHaveAttribute('data-folded')
     await expect(box(2).locator('.org-request-title')).not.toContainText('Acknowledged')
   })
+})
+
+for (const s of SIZES) test(`one passed over and a new one in its Request: words that name none answer neither, live and loaded again, ${s.w}`, async ({ page, request }) => {
+  const lead = leads.get(`passed${s.w}`)!, id = threadOf(s, 'passed')
+  let pane = await openPane(page, s, lead)
+  await pane.getByTestId('org-threads-view-list').first().click()
+  const card = () => pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first()
+  const box = (n: number) => card().locator(`[data-request][data-n="${n}"]`)
+  const FAR = 'and how wide is it', NEAR = 'and how deep is it', AGAIN = 'and how long is it'
+  const reply = async (n: number, words: string): Promise<number> => {
+    await box(n).getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).last().click()
+    await expect(page.locator('textarea:focus')).toBeVisible()
+    await page.keyboard.type(words)
+    await page.keyboard.press('Enter')
+    await expect(box(n), 'at once').toContainText(words)
+    return numberOf(request, lead.task, id, words)
+  }
+  const waiting = async () => { const t = await stored(request, lead.task, id); return (t.status5.unanswered ?? []).map((x) => t.messages.find((m) => m.id === x)?.text) }
+  const far = await reply(1, FAR), near = await reply(2, NEAR), DEEP = 'The near bed is a foot deep at the wall.'
+  await agentLine(request, lead.sid, `${DEEP}\n\n<walnut-card thread="${id}" state="answered" continues="#${near}"/>`)
+  await expect(box(2)).toContainText(DEEP, { timeout: 60_000 })
+  await expect(box(2).getByText('No reply yet')).toHaveCount(0)
+  const again = await reply(1, AGAIN)
+
+  /** What the Request says, line by line, as he reads it. */
+  const both = async (when: string) => {
+    if ((await box(1).getAttribute('data-folded')) === null) for (const words of [FAR, AGAIN]) await expect(box(1), when).toContainText(words)
+    await expect(box(1).getByText('No reply yet').first(), when).toBeVisible()
+    await expect(box(1), when).not.toContainText('Acknowledged')
+    expect(await waiting(), when).toEqual([FAR, AGAIN])
+  }
+  await both('asked')
+  await shot(page, card(), `7-asked-again-${s.w}`)
+  const NONE = 'Both beds were measured this morning, with the long tape.'
+  await nodeSays(request, lead.task, id, { reply: NONE, state: 'answered' })
+  await expect(card()).toContainText(NONE)
+  for (const when of ['7-words-that-name-none', '7-words-that-name-none-loaded']) {
+    await both(when)
+    // An item of its own, once, in neither of his Requests.
+    await expect(card().getByText(NONE).filter({ visible: true }), when).toHaveCount(1)
+    await expect(box(1), when).not.toContainText(NONE)
+    await expect(box(2), when).not.toContainText(NONE)
+    await shot(page, card(), `${when}-${s.w}`)
+    if (!when.endsWith('loaded')) pane = await openPane(page, s, lead)
+  }
+  // Loaded anew it is a line that says it waits; opened, both his sentences stand in it.
+  await expect(box(1)).toHaveAttribute('data-folded')
+  await box(1).scrollIntoViewIfNeeded()
+  await shot(page, card(), `7-loaded-line-${s.w}`)
+  await box(1).locator('.org-request-title').click()
+  await expect(box(1)).not.toHaveAttribute('data-folded')
+  await both('opened')
+  await box(1).scrollIntoViewIfNeeded()
+  await shot(page, card(), `7-loaded-opened-${s.w}`)
+  const SIZE = 'The far bed is four feet wide and nine long.'
+  await agentLine(request, lead.sid, `${SIZE}\n\n<walnut-card thread="${id}" state="answered" continues="#${far} #${again}"/>`)
+  await expect(box(1)).toContainText(SIZE, { timeout: 60_000 })
+  await expect(box(1).getByText('No reply yet')).toHaveCount(0)
+  await shot(page, card(), `7-both-named-${s.w}`)
 })
 
 // 2026-12-26: "No reply yet" stood in the room his field had, beside his words, and pressed them to a grey line till he loaded the page again.

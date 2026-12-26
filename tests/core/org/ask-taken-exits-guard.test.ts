@@ -167,6 +167,8 @@ const WRITERS: Record<string, string[]> = {
   // His answer to the same decision on another card, or in the task it points at: the card waits on him no more.
   'src/core/org/undecided-write.ts': ['state:working'],
   'src/core/org/turn-words.ts': ['state:answered'], // a card line of a turn that gave him news first, written by the state lines' own rule
+  // It asks which of his questions would wait once the thread is handed back (asItWaits), and stores no state: no exit.
+  'src/core/org/unnamed-answer.ts': ['state:answered'],
   'src/core/sessions/status-thread-line.ts': ['state:answered', 'state:working'],
   'src/core/sessions/status-threads.ts': ['state:working'],
 }

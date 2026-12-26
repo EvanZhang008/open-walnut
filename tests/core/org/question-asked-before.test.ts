@@ -1,6 +1,7 @@
 /**
  * A question of his says "No reply yet" until its own Request is answered, from the update that brought that rule on: what was
- * stored before it reads exactly as it did, status, box and count, for nobody read his threads to look for more
+ * stored before it reads exactly as it did, status, box and count, for nobody read his threads to look for more,
+ * until an answer comes while one still says so: from then on it is like the others (unnamed-answer.ts asItWaits)
  * (request-groups.ts answerStands, ThreadMessage.ownAnswer). Random threads of the old shape, and the store on both backends.
  * Invented garden data in a temp home.
  */
@@ -85,14 +86,15 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   const waits = async () => status5Of(await thread() as never, Date.now()).unanswered ?? []
   const ask = async (text: string, re: string, on: number) => (await fileThreadMessage(N, { text, at: new Date().toISOString(), via: 'follow-up', threadId: 'th-00000000000a', re, reReply: `rp-${String(on).padStart(12, '0')}` } as never)).message.id
 
-  it('a question he asks from the update on carries the mark; one stored before it takes any answer, as it did', async () => {
+  it('a question he asks from the update on carries the mark; one stored before it that still waits gets it with the next answer', async () => {
     await put({ id: tm(3), at: at(10), text: 'and who hears the bell', via: 'chat', readsNothing: true, sameAs: ALARM, req: 3, round: 'C' })
     expect(await waits()).toEqual([tm(3)])
     const tulips = await ask('and the tulips', ROSES, 2)
     expect(((await storedThreads(N)).stored as Raw).threads[0].messages.map((m: Raw) => !!m.ownAnswer)).toEqual([false, false, false, true])
     expect(await waits()).toEqual([tm(3), tulips])
     await patchThread(N, 'th-00000000000a', { state: 'answered', reply: 'They all stand, and the bell is new.' } as never, BY)
-    expect(await waits()).toEqual([])
+    expect(await waits()).toEqual([tm(3), tulips])
+    expect(((await storedThreads(N)).stored as Raw).threads[0].messages.map((m: Raw) => !!m.ownAnswer)).toEqual([false, false, true, true])
   })
   it('two he asks in two Requests: an answer under the one leaves the other waiting', async () => {
     await put()

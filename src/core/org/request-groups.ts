@@ -67,17 +67,27 @@ export function requestGroups(t: RequestThread, filed: RequestThread = t): Reque
 }
 
 /**
- * Whether an answer filed for his message `under` stands for his question `id` too: only in one Request, for a question that
- * says so (ThreadMessage.ownAnswer). One stored before that rule, or with threads_request_response off, takes any, as it did,
+ * Which of his messages one answer is for: those of one Request, but for a question the node passed over (ThreadMessage.passedAt)
+ * and what he asked there after it, which are two (2026-12-26: his new sentence was answered, and the older one nobody had
+ * answered lost its "No reply yet"). By message, one key for each that go together. Pure.
+ */
+export function askedTogether(t: RequestThread): Map<string, string> {
+  const passed = new Map(t.messages.map((m) => [m.id, (m as { passedAt?: string }).passedAt ?? '']));
+  return new Map(requestGroups(t).flatMap((g, i) => g.ids.map((id) => [id, `${i} ${passed.get(id) ?? ''}`] as const)));
+}
+
+/**
+ * Whether an answer filed for his message `under` stands for his question `id` too: only one asked together with it
+ * (askedTogether), for a question that says so (ThreadMessage.ownAnswer). One stored before that rule, or with threads_request_response off, takes any, as it did,
  * so no thread he has finished waits for him again. `own`: question `id` is one that says so. The grouping is read when first asked: most threads never ask. Pure but
  * for the switch.
  */
 export function answerStands(t: RequestThread): ((under: string, id: string) => boolean) & { own: (id: string) => boolean } {
-  let marked: Set<string> | undefined, of: Map<string, number> | undefined;
+  let marked: Set<string> | undefined, of: Map<string, string> | undefined;
   const own = (id: string): boolean => eachMessageRead() && (marked ??= new Set(t.messages.filter((m) => (m as { ownAnswer?: true }).ownAnswer).map((m) => m.id))).has(id);
   return Object.assign((under: string, id: string) => {
     if (under === id || !own(id)) return true;
-    of ??= new Map(requestGroups(t).flatMap((g, i) => g.ids.map((x) => [x, i] as const)));
+    of ??= askedTogether(t);
     return of.get(under) === of.get(id);
   }, { own });
 }
