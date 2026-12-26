@@ -3,9 +3,9 @@
  * (thread-card-answer.tsx FollowUp, the chat's composer: Enter sends, Shift+Enter a new line, its
  * "Not sent" line on a failed send with his words kept) and Cancel. Escape or Cancel closes it, its
  * draft kept for that card (chatCardDraftKey). It sends through the box field's own send
- * (thread-follow-up-send.ts threadFollowUp) where chat-card-reply-model.ts replyTargetOf says. With a
- * box named it carries no time and no `seen`, so it reads nothing: replying never acknowledges. With
- * none (threads_box_input off, a closed card) it is the card's one field's send, filed and read as
+ * (thread-follow-up-send.ts threadFollowUp) where chat-card-reply-model.ts replyTargetOf says. His
+ * words read the answer this card is, and no other (org/box-reply-ref.ts). With
+ * none named (threads_box_input off, a closed card whose answer the thread does not hold) it is the card's one field's send, filed and read as
  * the Threads list's own Follow up is.
  *
  * Given to the chat by the panel that hosts it (ReplyThreadHost.replyField: SessionPanel, the Org
@@ -44,7 +44,7 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, open, opened
   const send = useLeanCallback<typeof sendIt>((sid, text, images, opts) => sendIt(sid, text, images, { ...opts, chatRow: () => { requestAnimationFrame(() => requestAnimationFrame(() => chatReplies.left(cardKey))); } }), [sendIt, cardKey]);
   // threads_box_input off: the card's one field's send, naming no box (the server files it on the thread).
   const boxInput = useExperimental('threads_box_input');
-  const re = boxInput ? target.re : null;
+  const box = boxInput ? target.box : undefined;
   // The focus goes to the field at each press of the key that opens it (the composer never takes it by
   // itself), and after a refusal while he had not moved on.
   useEffect(() => { fieldIn(ref.current)?.focus({ preventScroll: true }); }, [opened, refocus]);
@@ -61,8 +61,7 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, open, opened
   };
   const onSend = useLeanCallback(async (text: string, images?: ImageAttachment[]) => {
     if (!sessionId) return false;
-    log.info('chat-thread-card', 'reply sent from the chat card', { taskId: chat, sessionId, threadId: target.threadId, boxId: re ?? '' });
-    // From a box: the one reply this card is, so the server reads that one; none recorded, no `at` and no `seen`, and it reads nothing.
+    log.info('chat-thread-card', 'reply sent from the chat card', { taskId: chat, sessionId, threadId: target.threadId, boxId: box?.re ?? '', reply: box?.reply ?? '' });
     // The field empties at his Enter: the card draws his words on their way until the answer (chatReplies.sending).
     // One Reply on its way per card: a second Enter before the server took the first sends nothing and
     // keeps its words in the field (FollowUp's "Not sent" line says why), so no second entry takes the first one's id.
@@ -77,18 +76,18 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, open, opened
       if (!typingOutside(ref.current)) setRefocus((n) => n + 1);
       onSettled(false);
     };
-    const ok = await threadFollowUp(send, sessionId)(target.threadId, text, images, re ? { re, ...(target.reply ? { at: target.reply.at, reply: target.reply.id } : {}) } : undefined, (id) => chatReplies.add(cardKey, id, at))
+    const ok = await threadFollowUp(send, sessionId)(target.threadId, text, images, box, (id) => chatReplies.add(cardKey, id, at))
       .catch((e: unknown) => { back(); throw e; });
     // Taken: this send settles, and only it (a row he opened again stays, with his focus and his words).
     if (ok) { chatReplies.went(cardKey, at); onSettled(true); }
     else back();
     if (!ok) log.warn('chat-thread-card', 'reply from the chat card not sent', { taskId: chat, sessionId, threadId: target.threadId });
     return ok;
-  }, [sessionId, send, target.threadId, target.reply, re, cardKey, chat, onReopen, onSending, onSettled]);
+  }, [sessionId, send, target.threadId, box, cardKey, chat, onReopen, onSending, onSettled]);
   return (
     <div ref={ref} className="chat-thread-card-reply-row" data-testid="chat-thread-card-reply-row" data-stay-live="" hidden={!open}
       onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
-      <FollowUp threadId={target.threadId} title={t.title} owner={owner} cardOwner={t.owner} placeholder={`${REPLY_WORDS}\u2026`} box={{ key: re ?? 'card', name: t.title }}
+      <FollowUp threadId={target.threadId} title={t.title} owner={owner} cardOwner={t.owner} placeholder={`${REPLY_WORDS}\u2026`} box={{ key: box?.re ?? 'card', name: t.title }}
         draft={chatCardDraftKey(target.threadId, rowAt)} onSend={onSend} />
       <button type="button" className="btn btn-sm" data-testid="chat-thread-card-reply-cancel" onClick={(e) => { e.stopPropagation(); onClose(); }}>Cancel</button>
     </div>

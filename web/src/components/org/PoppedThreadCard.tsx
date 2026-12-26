@@ -94,7 +94,8 @@ import { CardWriteFailure } from './thread-write-failure';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { messageRowsOf, saysToHim, useRowWords } from './card-id-words';
 import { FollowUpRefused, replyBelow, type ThreadBox } from './thread-follow-up-send';
-import { boxReplyRef, replyFromBox, useDecisionWordsBack, type BoxReplyTo } from './thread-box-reply';
+import { boxReplyRef } from './box-reply-ref';
+import { replyFromBox, useDecisionWordsBack, type BoxReplyTo } from './thread-box-reply';
 import { AnswerFieldsContext, useAnswerFields, withOption, type WordsSend } from './answer-fields';
 import { optionWithWords } from './option-words';
 import { CardFieldSlotContext, useCardFieldSlot } from './card-field-slot';
@@ -299,7 +300,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     ...(letter || choiceHeld ? {} : { answer: decisionSend }),
   } : null;
   /** The box his words there follow up. None takes them, or the thread is closed: a plain Follow up, which opens it again. */
-  const followBox = () => { const to = boxReply && lineBoxOf(words.key, { ...drawnBoxes(), decision: boxes.decision }, !!openAsk.current); return to && boxReplyRef(t, to) ? to : null; };
+  const followBox = () => { const to = boxReply && lineBoxOf(words.key, { ...drawnBoxes(), decision: boxes.decision }, !!openAsk.current); return to && !t.closed && boxReplyRef(t, to) ? to : null; };
   const followSend = async (text: string, images: ImageAttachment[] | undefined, box: ReturnType<typeof followBox>, said: boolean): Promise<boolean> => {
     if (!box) return reply('follow-up', text, images);
     setFailed(null);

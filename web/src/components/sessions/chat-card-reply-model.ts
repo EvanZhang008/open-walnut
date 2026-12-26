@@ -4,15 +4,14 @@
  *
  * Filed as a Follow up from one box of the thread's card, through the box field's own send
  * (thread-follow-up-send.ts threadFollowUp), on the thread the card is of now (a merged thread's card
- * sends to the thread it was merged into: the card passes the thread threadNow found). It names the
- * box this part is (`re`, its ack id), else the card's newest open box, and the one reply this part is
- * (`reply`), so the server reads that one alone (2026-12-25: naming the box only, the two cards he had
- * replied on asked him again after a reload, and the newest, which he never touched, said Replied).
- * A part no reply records names no reply and never the time a box drew: the server reads nothing with it. A card the server takes no box on (closed: takesBoxInput) sends as the card's one
- * field does, naming none: the server files it as it files any Follow up on a closed thread
- * (threads-model.ts fileMessage), on that thread, opened again, when he closed it minutes ago, else
- * as a new thread that follows it (a new ask about a closed subject), and the closed card stays as
- * he left it.
+ * sends to the thread it was merged into: the card passes the thread threadNow found). It names what
+ * the Threads page names for the same press (org/box-reply-ref.ts): the one reply this part is, whether a
+ * box of the thread still holds it or a newer one took its place, so the server reads that one alone
+ * (2026-12-25: naming the box only, the two cards he had replied on asked him again after a reload, and
+ * the newest, which he never touched, said Replied; 2026-12-26: an answer a newer one had replaced named
+ * the newest box, and stayed unread). Words the thread does not hold name its newest open box, with no
+ * time: the server reads nothing with it. On a closed thread his words on such an answer open it again
+ * and stand under it; naming none, they are filed as any Follow up there (threads-model.ts fileMessage).
  *
  * After the send, the card shows his words under it: those that name its reply (`replyTo`), and, naming
  * none, by their time, read from the threads as stored (so the same
@@ -31,6 +30,8 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { boxesOfCard } from '@/components/org/thread-card-boxes-model';
 import { isLocalWords } from '@/components/org/thread-drawn-now';
 import type { ReplyRef } from '@/components/org/drawn-keys';
+import { boxReplyRef, replyRefBox } from '@/components/org/box-reply-ref';
+import type { ThreadBox } from '@/components/org/thread-follow-up-send';
 import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { toldWaits } from '../../../../src/core/org/still-waits';
 
@@ -50,19 +51,18 @@ export const STILL_SENDING = 'Not sent: your last Reply from this card is still 
 /** Who his undelivered Reply was on its way to, in the Threads list's words for it (ThreadSentWords deliveryNote): the card names no task. */
 export const UNDELIVERED_OWNER = 'its task';
 
-/** Where a card's Reply is filed: the thread, the box of its card it names (null: none), and the one reply this part is, when the thread records it. */
-export interface ReplyTarget { threadId: string; re: string | null; reply?: ReplyRef }
+/** Where a card's Reply is filed: the thread, and what it names there (none: a plain Follow up of the thread). */
+export interface ReplyTarget { threadId: string; box?: ThreadBox }
 
-/** Where the Reply of the card whose part is box `box` of `t` (null: in no box) is filed; `replies`: the replies its words are (PartAnswer.replies). Pure. */
+/** Where the Reply of the card whose part is box `box` of `t` (null: in no box) is filed; `replies`: the replies its words are (PartStanding.replies). Pure. */
 export function replyTargetOf(t: OrgThread, shared: ReadonlySet<string>, now: number, box: string | null, replies: readonly ReplyRef[] = []): ReplyTarget {
-  if (!takesBoxInput(t)) return { threadId: t.id, re: null };
   const boxes = boxesOfCard(t, cardView(t, shared, { reply: true }), shared, false, now);
   // Only a box the server finds on this thread (its message, its first post, its summary).
   const named = (b: { ackId: string }) => namesBoxOf(t, b.ackId);
   const own = box ? [...boxes.open, ...boxes.earlier].find((b) => b.key === box && named(b)) : undefined;
-  const newest = [...boxes.open].reverse().find(named);
-  const b = own ?? newest;
-  return { threadId: t.id, re: b ? b.ackId : null, ...(own && replies[0] ? { reply: replies[0] } : {}) };
+  const newest = takesBoxInput(t) ? [...boxes.open].reverse().find(named) : undefined;
+  const ref = own ? boxReplyRef(t, own) : (replies[0] && replyRefBox(t, replies[0])) || (newest && { re: newest.ackId });
+  return { threadId: t.id, ...(ref ? { box: ref } : {}) };
 }
 
 /** What the host's Reply field (ReplyThreadHost.replyField) is given: the card's thread now, where it files, its row, and the close. */

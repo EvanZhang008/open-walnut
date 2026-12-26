@@ -196,6 +196,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const marks = useSyncExternalStore(chatPresses.subscribe, () => chatPresses.get(key));
   const press = marks?.press;
   const failed = marks?.failed;
+  const replies = answer?.replies ?? standing?.replies;
   const ack = answer?.ack ?? null;
   const title = t?.title || where.title || piece.tag?.title || (at.gone ? GONE_TITLE : UNKNOWN_TITLE);
   // Its words as drawn under the title, never saying the title again (thread-tldr.ts bodyWithoutTitle).
@@ -327,7 +328,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const elsewhere = elsewhereWord(at);
   // Every finished card of a thread the chat reads here takes a Reply (chat-card-reply.tsx), greyed or not.
   // One of another task has its keys only: words to it go from its own card, which the title opens.
-  const target = useMemo(() => (here && t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null, answer?.replies) : null), [here, t, standing?.foot, shared, now, answer?.box, answer?.replies]);
+  const target = useMemo(() => (here && t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null, replies) : null), [here, t, standing?.foot, shared, now, answer?.box, replies]);
   // Its decision's box says these words, as they were written again since.
   // What he chose, while that stands there: the head says it too, never still "Needs you".
   const [{ says: boxSays, chose }, setBox] = useState<BoxSays>({ says: false });
@@ -336,7 +337,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const undelivered = useContext(ChatUndelivered);
   const lostNow = t && chose !== undefined ? lostChoiceOf(t, piece.tag?.ask, newerAt, undelivered) : null;
   const lost = useLostChoice(lostNow, chose !== undefined);
-  const reply = useCardReply({ t: here, threads: chatThreads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, replyRefs: answer?.replies ?? (byReply ? NO_REPLIES : undefined), cardKey: key, partThread: piece.thread, chose: chose !== undefined });
+  const reply = useCardReply({ t: here, threads: chatThreads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, replyRefs: replies ?? (byReply ? NO_REPLIES : undefined), cardKey: key, partThread: piece.thread, chose: chose !== undefined });
   // Folded under a newer card of its thread drawn below that says the same again (chat-card-fold.ts):
   // never while his Reply row is open on it, nor while his Acknowledge on it can still be undone, nor while his Reply's stay on it runs.
   const cardRef = useRef<HTMLElement>(null);

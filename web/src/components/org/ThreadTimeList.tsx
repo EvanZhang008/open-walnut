@@ -91,7 +91,7 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp, tasks, now, toC
   const b = c.b!;
   const leave = useLeaveCard(state, t.id);
   const inputOn = useExperimental('threads_box_input') && !!onFollowUp;
-  // On a closed thread too: his words there open it again (thread-box-reply.tsx boxReplyRef names no box then).
+  // On a closed thread too: his words there open it again and read the message he wrote them on (box-reply-ref.ts).
   const reply: BoxReplyTo | null = inputOn ? { owner, stays: true, stood: (s, on) => onStood(t.id, s, on), send: (box, text, images) => replyFromBox(leave, t, box, text, (ref) => onFollowUp!(t.id, text, images, ref)) } : null;
   // A read one waits for nothing: its time alone at its foot.
   const boxes = useMemo(() => ({ decision: null, open: [c.read ? { ...b, waits: false as const } : b], earlier: [] }), [b, c.read]);

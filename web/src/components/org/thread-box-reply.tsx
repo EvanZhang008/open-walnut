@@ -10,8 +10,8 @@
  * card's field at its end). The words go as a Follow up of that box by the path that exists
  * (core/org/thread-box-follow-up.ts): they name it, read only it, and never answer or close the open
  * decision. Under the decision itself they are its answer, by the decision's own send, while the question he
- * began them for is the one asked; once it is not, they are a Follow up, and the box says so. A closed card
- * takes no box, so there they are filed as its Follow up always was.
+ * began them for is the one asked; once it is not, they are a Follow up, and the box says so. What they name is one
+ * rule for this page and the chat's cards (box-reply-ref.ts), on a closed card too.
  *
  * The card's own field stands at its end all the while, open Replies or not (2026-12-24, the user: he can always
  * reply to the whole thread). A Reply he had opened, emptied and scrolled past took it away, and the card seemed
@@ -37,7 +37,7 @@ import { parkAfterSend } from '@/utils/composer-caret-keep';
 import { typingOutside } from '@/utils/focus-unless-typing';
 import { insideAwayHome } from '@/utils/home-away';
 import { STAY_LIVE } from '@/utils/stay-live';
-import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
+import { boxReplyRef } from './box-reply-ref';
 import type { WordsSend } from './answer-fields';
 import { CardFieldSlotContext } from './card-field-slot';
 import { decisionOf, firstWords, lockOf, parsedLock, sameLock } from './card-field-target';
@@ -74,21 +74,6 @@ export interface BoxReplyTo {
   standing?: readonly SentInPlace[];
   /** Told as what he sent stands in the box, and as it no longer does: a list that draws his words as an item of their own (the Time view). */
   stood?: (s: SentInPlace, on: boolean) => void;
-}
-
-/**
- * What a reply from box `b` names: the box, and the time its Acknowledge drew when it has one. A box with
- * no id of its own on the thread (a decision drawn apart) names the summary, so the words still go as a
- * box's, which the server never takes for the decision's answer. Typed under words of his, they are part of the
- * Request those are in (thread-requests-write.ts askedIn). The message over his Reply key, the last the box draws, by its id
- * with its own time: his words read it alone, whatever else the box holds. None on a closed thread. Pure.
- */
-export function boxReplyRef(t: OrgThread, b: Box): ThreadBox | undefined {
-  if (!takesBoxInput(t)) return undefined;
-  const ref: ThreadBox = boxRefOf(b, t.messages);
-  if (!namesBoxOf(t, ref.re)) return { re: 'description' };
-  const one = b.kind === 'decision' || b.live ? undefined : eachOf(t, b, besideOwn(b).after.at(-1) ?? ownWords(b)).reply;
-  return one ? { ...ref, at: one.at, reply: one.id } : ref;
 }
 
 /** His words from box `b`, through the card's one leave path; `send` gets what they name. */

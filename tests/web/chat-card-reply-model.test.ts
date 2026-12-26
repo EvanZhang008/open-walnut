@@ -1,7 +1,7 @@
 /**
  * A chat thread card's Reply (experiment threads_chat_cards; web/src/components/sessions/chat-card-reply-model.ts):
- * where his words are filed (the thread the card is of now, the box this part is, never a time, so it
- * reads nothing), and what the card shows after: his words and whether they still wait, read from the
+ * where his words are filed (the thread the card is of now, and the answer this part is, as the Threads
+ * page names it), and what the card shows after: his words and whether they still wait, read from the
  * threads as stored, so the same after a reload; a failed send shows nothing sent. A Reply on a card he
  * acknowledged goes through the server's own filing (threads-model.ts fileMessage) here, so the card is
  * checked against where his words really land. Invented garden data.
@@ -32,21 +32,21 @@ function thread(id: string, messages: Msg[], extra: Record<string, unknown> = {}
 const ASKED: Msg = { id: 'tm-00000000dd11', at: at(21), text: 'Is the drip line fixed?', answer: { at: ROW_AT, text: ANSWER } }
 
 describe('where a chat card\'s Reply is filed', () => {
-  it('the box this part is, by its ack id, and no time: the server reads nothing with it', () => {
+  it('the box this part is, as the Threads page names it: its ack id and the time its Acknowledge drew', () => {
     const t = thread('th-00000000dd01', [ASKED])
     const box = partStandingOf(t, EMPTY, NOW, { at: ROW_AT, streaming: false }, { words: ANSWER, closed: true }).answer?.box ?? null
     expect(box).toBe('tm-00000000dd11')
-    expect(replyTargetOf(t, EMPTY, NOW, box)).toEqual({ threadId: 'th-00000000dd01', re: 'tm-00000000dd11' })
+    expect(replyTargetOf(t, EMPTY, NOW, box)).toEqual({ threadId: 'th-00000000dd01', box: { re: 'tm-00000000dd11', at: ROW_AT } })
   })
 
-  it('a part in no box (updated, missing): the card\'s newest open box', () => {
+  it('words the thread does not hold: the card\'s newest open box, with no time, so the server reads nothing with it', () => {
     const t = thread('th-00000000dd01', [ASKED], { reply: 'The pump is primed again.', replyAt: at(5), by: 'agent' })
-    expect(replyTargetOf(t, EMPTY, NOW, null)).toEqual({ threadId: 'th-00000000dd01', re: 'description' })
+    expect(replyTargetOf(t, EMPTY, NOW, null)).toEqual({ threadId: 'th-00000000dd01', box: { re: 'description' } })
   })
 
-  it('a closed card takes no box: his Reply names the thread alone, as the list\'s Follow up on a closed thread does', () => {
+  it('a closed thread that holds no reply by its id: his Reply names the thread alone, as the list\'s Follow up there does', () => {
     const t = thread('th-00000000dd01', [ASKED], { closed: { how: 'acked', at: at(2), by: 'agent' } })
-    expect(replyTargetOf(t, EMPTY, NOW, 'tm-00000000dd11')).toEqual({ threadId: 'th-00000000dd01', re: null })
+    expect(replyTargetOf(t, EMPTY, NOW, 'tm-00000000dd11')).toEqual({ threadId: 'th-00000000dd01' })
   })
 
   it('a merged thread\'s card files on the thread it was merged into', () => {
@@ -119,7 +119,7 @@ describe('what the card shows after his Reply', () => {
     expect(shown(t, older).map(([id]) => id)).toEqual(['tm-00000000dd12'])
     expect(shown(t, newest)).toEqual([])
     // What the card's part is on the thread says that reply, and his next Reply names it.
-    expect(replyTargetOf(t, EMPTY, NOW, 'tm-00000000dd11', older.replies)).toEqual({ threadId: T_ID, re: 'tm-00000000dd11', reply: older.replies[0] })
+    expect(replyTargetOf(t, EMPTY, NOW, null, older.replies)).toEqual({ threadId: T_ID, box: { re: 'tm-00000000dd11', at: ROW_AT, reply: 'rp-drip' } })
   })
 
   it('words he typed in the chat itself: the chat draws them as his own row, never under a card; nor his pick on a decision', () => {
@@ -187,7 +187,7 @@ describe('a Reply on a card he acknowledged, filed by the server\'s own rule', (
   it('an hour later: the server opens the same thread again; his words sit under the card he replied on, waiting', () => {
     const { id, file } = acknowledged()
     const target = replyTargetOf(web(file.threads).find((x) => x.id === id)!, EMPTY, START + 60 * 60_000, 'description')
-    expect(target).toEqual({ threadId: id, re: null })
+    expect(target).toEqual({ threadId: id })
     const r = fileMessage(file, { text: 'Can it wait until the weekend?', via: 'follow-up', threadId: target.threadId, key: 'send-9', at: min(60) })
     expect([r.created, r.thread.id, r.thread.follows, !!r.thread.closed]).toEqual([false, id, undefined, false])
     const threads = web(r.file.threads)
@@ -248,8 +248,8 @@ describe('a Reply naming his message\'s box, its card\'s turn also writing the s
     const { id, mid, file } = answered()
     const at10 = START + 10 * 60_000
     const target = replyTargetOf(web(file.threads).find((x) => x.id === id)!, EMPTY, at10, mid)
-    expect(target).toEqual({ threadId: id, re: mid })
-    const r = fileMessage(file, { text: 'Should the tray go outside?', via: 'follow-up', threadId: id, re: target.re!, key: 'send-7', at: min(10), sid: SID })
+    expect(target).toEqual({ threadId: id, box: { re: mid, at: ROW_AT } })
+    const r = fileMessage(file, { text: 'Should the tray go outside?', via: 'follow-up', threadId: id, re: target.box!.re, reAt: target.box!.at!, key: 'send-7', at: min(10), sid: SID })
     expect(r.message.re).toBe(mid)
     // Before any answer (a reload, a second window).
     const before = under(web(r.file.threads), id, at10)
