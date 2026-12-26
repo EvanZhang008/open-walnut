@@ -206,6 +206,7 @@ const DOORS: Record<string, string> = {
   'src/core/org/reply-part-answers.ts': 'the part door (cases above)',
   'src/core/org/thread-answers.ts': 'the chat\'s read, through answerOfRow (cases above)',
   'src/core/org/thread-handed-settle.ts': 'a hand-off\'s result fills holding words on the same thread, never words of another thread',
+  'src/core/org/thread-chat-answers.ts': 'the step chat_answers, by hand: a chat message whose lines name another card is refused (tests/e2e/thread-chat-answers.test.ts)',
 }
 
 describe('every door that files an answer is listed', () => {
