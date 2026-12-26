@@ -209,7 +209,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   useLayoutEffect(() => {
     if (!stays) return;
     keepField(stays);
-    // Held lower by a message he has not read at the list's top: never under a pinned row.
+    // Held lower by a message he has not read at the list's top: never under a pinned row, nor off the list's end.
     const field = typingOutside(root.current) ? null : fieldIn(root.current);
     if (field) jumpTo(field, { block: 'nearest' });
   }, [stays]);
