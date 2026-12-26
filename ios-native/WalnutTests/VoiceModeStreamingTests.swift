@@ -139,6 +139,9 @@ final class VoiceModeStreamingTests: XCTestCase {
     private func say(_ rig: Rig) async {
         rig.mic.level = -20
         try? await Task.sleep(for: .milliseconds(500))
+        // A stall of the main thread can leave the half second too few readings to be speech, and
+        // a take nothing was heard in is never sent: loud until the take heard it.
+        await waitUntil("speech heard") { rig.voice.takeHeardSpeech }
         rig.mic.level = -70
     }
 
