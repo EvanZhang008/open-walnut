@@ -8,9 +8,10 @@
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { sameEnd } from '../../../../src/core/org/one-reply';
-import { replyBox, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { replyBox, requestsOf, type RequestThread, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
-import { STATUS5_WORDS, type MessageStatus5, type Status5 } from '../../../../src/core/org/thread-status5';
+import { saysSummary, STATUS5_WORDS, type MessageStatus5, type Status5, type Status5Thread } from '../../../../src/core/org/thread-status5';
+import { replyStatusOf } from './conversation-status';
 import { asksNow, endedOf, endedWord, type Ended } from './decision-ended';
 import { within } from './request-more-answers';
 import { ownPart } from './request-runs';
@@ -19,6 +20,7 @@ import { flat, type CardBox } from './thread-card-boxes-model';
 
 type Box = CardBox<OrgThreadMessage>;
 type Holds = { id: string; req?: number; reqNode?: string; replies?: ThreadReply[] };
+const POST = 'opener', SUMMARY = 'description';
 
 export interface Each {
   /** What it says of itself; none: the thread keeps no such reply, or serves no status. */
@@ -38,19 +40,29 @@ export interface Each {
 export const eachWord = (s: MessageStatus5, ended?: Ended, replied = false): string =>
   (s !== 'acknowledged' ? STATUS5_WORDS[s] : ended ? endedWord(ended) : replied ? REPLIED_WORD : STATUS5_WORDS[s]);
 
+/** What keeps the thread's replies: each message of his and the first post; of one with no number yet, those its stored words read as (thread-requests.ts requestsOf). */
+const HOLDERS = {
+  of: (t: OrgThread): readonly Holds[] => {
+    const read = new Map(requestsOf(t as unknown as RequestThread).filter((v) => v.derived).map((v) => [v.messageIds[v.messageIds.length - 1] ?? POST, v.replies] as const));
+    return [...(t.messages as readonly Holds[]), ...(t.opener ? [{ ...(t.opener as object), id: POST } as Holds] : [])]
+      .map((m) => (m.req === undefined && !m.replies?.length && read.has(m.id) ? { ...m, replies: read.get(m.id)! } : m));
+  },
+  kept: new WeakMap<object, readonly Holds[]>(),
+};
+const holdersOf = (t: OrgThread): readonly Holds[] => HOLDERS.kept.get(t) ?? HOLDERS.kept.set(t, HOLDERS.of(t)).get(t)!;
+
 /** The piece `p` of box `b` (its own words, or one beside them) as the thread's replies have it. */
 export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'at' | 'live'>): Each {
   const served = (t as { status5?: Status5 }).status5?.messages;
   if (!served || p.live || !p.text?.trim()) return { acks: [] };
   const words = ownPart(p.text);
   const mine = new Set(b.messages.map((m) => m.id));
-  const holders: Holds[] = [...(t.messages as readonly Holds[]), ...(t.opener ? [{ ...(t.opener as object), id: 'opener' } as Holds] : [])];
+  const holders = holdersOf(t);
   // Every message has a status (2026-12-25, the user: "should every message not have a status?"). Not the question that
-  // stands, which its own box asks; the first post's copy keeps its id on the post.
-  const idOf = (r: ThreadReply): string | undefined => r.id ?? (isOpenerCopy(r) ? (t.opener as { id?: string } | undefined)?.id : undefined);
-  const of = holders.flatMap((m) => (m.replies ?? []).filter((r) => idOf(r) && r.name && !asksNow(r, m.replies!, t)).map((r) => ({ m, r })));
+  // stands, which its own box asks.
+  const of = holders.flatMap((m) => (m.replies ?? []).filter((r) => r.name && !asksNow(r, m.replies!, t)).map((r) => ({ m, r })));
   const says = (r: ThreadReply): boolean => flat(ownPart(r.text)) === flat(words);
-  const under = of.filter(({ m }) => mine.has(m.id) || (!mine.size && m.id === 'opener'));
+  const under = of.filter(({ m }) => mine.has(m.id) || (!mine.size && m.id === POST));
   // By its words first: two answers written at one moment are two messages, and a press on one never reads the other. By the time only where no reply says these words as they stand (cut or rewritten since).
   const said = under.filter(({ r }) => says(r));
   const timed = said.length ? [] : under.filter(({ r }) => r.at === p.at);
@@ -59,19 +71,27 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const base = here.length ? here : of.filter(({ r }) => says(r) && sameEnd(r.at, p.at));
   // Its copies under other questions, and an older one its words hold whole: drawn nowhere else, so read with it.
   const all = of.filter((x) => base.includes(x) || (base.some((y) => sameEnd(y.r.at, x.r.at)) && says(x.r)) || (mine.has(x.m.id) && x.r.at < p.at && within(p.text!, ownPart(x.r.text))));
-  const statuses = base.flatMap(({ r }) => { const s = served[idOf(r)!]; return s && (r.id || s === 'acknowledged') ? [s] : []; });
-  const unread = all.filter(({ m, r }) => m.req !== undefined && !!r.id && served[r.id] === 'read');
+  const statusOf = (r: ThreadReply) => replyStatusOf(t as Parameters<typeof replyStatusOf>[0], r, false);
+  const unread = all.filter(({ r }) => statusOf(r) === 'read');
   // One no reply records (written before replies had ids) goes by what the server says of the message it is under, once that
   // is over. Never the question he is asked now, nor an answer he has not read.
   const unrecorded = !base.length && !holders.some((m) => m.replies?.some((r) => r.kind === 'ask' && says(r) && asksNow(r, m.replies!, t)))
     && !b.messages.some((m) => { const { answer, readAt } = m as OrgThreadMessage & { readAt?: string }; return !!answer && !readAt && flat(ownPart(answer.text)) === flat(words); });
-  const over = unrecorded && (mine.size ? [...mine] : ['opener']).every((id) => (t as { status5?: Status5 }).status5?.boxes?.[id] === 'acknowledged');
-  const status = unread.length ? 'read' : statuses[0] ?? (over ? 'acknowledged' as const : undefined);
-  const name = ({ m, r }: (typeof of)[number]) => ({ id: replyBox({ req: m.req!, ...(m.reqNode ? { node: m.reqNode } : {}), name: r.name }), at: r.at, words: r.text });
+  const boxes = (t as { status5?: Status5 }).status5?.boxes;
+  // The summary no reply records is a message too, and the server's word for it is its box's (thread-status5.ts unreadUnrecorded).
+  if (unrecorded && boxes?.[SUMMARY] === 'read' && saysSummary(t as unknown as Status5Thread, p.text)) {
+    const summary = { id: SUMMARY, at: p.at, words: p.text };
+    return { status: 'read', acks: [summary], own: summary };
+  }
+  const over = unrecorded && (mine.size ? [...mine] : [POST]).every((id) => boxes?.[id] === 'acknowledged');
+  const status = unread.length ? 'read' : base[0] ? statusOf(base[0].r) : over ? 'acknowledged' as const : undefined;
+  // By its request's number and its name; the first post, and one of a thread with no numbers, by the box the store reads it by.
+  const name = ({ m, r }: (typeof of)[number]) => (m.req !== undefined && !isOpenerCopy(r)
+    ? { id: replyBox({ req: m.req, ...(m.reqNode ? { node: m.reqNode } : {}), name: r.name }), at: r.at, words: r.text } : { id: m.id, at: r.at, words: r.text });
   // Named by itself first, then by its copies.
-  const own = base.find(({ m }) => m.req !== undefined);
+  const own = base[0];
   const acks = [...unread.filter((x) => x === own), ...unread.filter((x) => x !== own)].map(name);
-  const ends = status === 'acknowledged' ? base.flatMap(({ r }) => (r.kind === 'ask' ? endedOf(t, idOf(r), r) ?? [] : [])) : [];
+  const ends = status === 'acknowledged' ? base.flatMap(({ r }) => (r.kind === 'ask' ? endedOf(t, r.id ?? (isOpenerCopy(r) ? (t.opener as { id?: string } | undefined)?.id : undefined), r) ?? [] : [])) : [];
   const ended = ends.find((e) => e.how === 'replied') ?? ends[0];
   const replied = status === 'acknowledged' && base.length > 0 && base.every(({ r }) => r.acted?.how === 'reply' || r.acted?.how === 'reaction');
   return { ...(status ? { status } : {}), ...(ended ? { ended } : {}), acks, ...(own ? { own: name(own) } : {}), ...(own?.r.id && own.r.kind !== 'ask' ? { reply: { id: own.r.id, at: own.r.at } } : {}), ...(replied ? { replied } : {}) };

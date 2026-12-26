@@ -20,7 +20,7 @@
 import { isTold, REQUEST_STATUSES, standingAsk, type RequestStatus, type ThreadReply, type ThreadRequestView } from '../../../../src/core/org/thread-requests';
 import { endedOf, type Ended, type EndedMessages } from './decision-ended';
 import { decidesNow, DECISION_KEY, MESSAGE_STATUSES5, messageStatus, moreUrgent5, OPENER_KEY, STATUS5_WORDS, THREAD_STATUSES5, type MessageStatus5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
-import { REPLY_ID_RE } from '../../../../src/core/org/thread-message-fields';
+import { isOpenerCopy, REPLY_ID_RE } from '../../../../src/core/org/thread-message-fields';
 import { hisOpener } from '@open-walnut/thread-view';
 import type { NoticeTone } from '@/components/common/NoticeCard';
 import type { OrgThread } from '@/api/org-threads';
@@ -324,6 +324,18 @@ export function heldHeadStatus(was: HeadStatus | null, now: HeadStatus | null, l
 }
 
 /**
+ * What the reply `r` says of itself, `stands`: it is the question he is asked now. THE one reading of the served statuses for
+ * a stored reply: by its id (the first post's copy keeps its id on the post), and for one the server knows by no id (written
+ * before replies had them), by the rule the server judged the thread with, for nothing but his act can be stored on it
+ * (2026-12-26: an update from before ids showed its time alone, with no word and no key, while the card counted it). Pure.
+ */
+export function replyStatusOf(t: Pick<OrgThread, 'opener'> & { status5?: Status5 } & Parameters<typeof decidesNow>[1], r: ThreadReply, stands: boolean): MessageStatus5 {
+  const post = isOpenerCopy(r) ? t.opener as { id?: string; from?: string } | undefined : undefined;
+  return t.status5?.messages?.[r.id ?? post?.id ?? '']
+    ?? messageStatus({ author: post && hisOpener(post as Parameters<typeof hisOpener>[0]) ? 'him' : 'node', kind: r.kind, decision: decidesNow(r, t, stands), acted: !!r.acted || (r.kind === 'ask' && !stands) }, 0);
+}
+
+/**
  * The served status of the message a box draws: the reply with its words, else the most urgent of its
  * request's. His ask with no answer yet (none, or only "on it") is WIP while its request still works. A
  * box with an Acknowledge asks him to read it, whatever its words were filed as. A reply written before
@@ -339,7 +351,7 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
     const post = r.from === 'opener' ? opener : undefined;
     const stands = r.kind === 'ask' && standingAsk(all, t) === r;
     const id = r.id ?? post?.id;
-    const status = served[id ?? ''] ?? messageStatus({ author: 'node', kind: r.kind, decision: decidesNow(r, t, stands), acted: !!r.acted || (r.kind === 'ask' && !stands) }, 0);
+    const status = replyStatusOf(t, r, stands);
     const until = status === 'wait' ? (r.snoozed ?? post?.snoozed)?.until : undefined;
     return { r, id, status, stands, ...(until ? { until } : {}) };
   };
