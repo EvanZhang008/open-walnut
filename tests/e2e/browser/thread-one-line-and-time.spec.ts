@@ -184,11 +184,14 @@ for (const s of SIZES) for (const [g, way] of WAYS.entries()) test(`Time by ${wa
   await expect(item(0)).toContainText('Acknowledged')
   await item(2).getByTestId('org-answer-option').filter({ hasText: 'Slate' }).first().click()
   await pickStored(request, lead.task, id(2), 'Slate')
-  // No Clear all: the next visit of Time starts without what he handled.
-  await pane.getByTestId('org-threads-view-list').first().click()
-  await expect(pane.getByTestId('org-threads-view-list').first()).toHaveAttribute('aria-checked', 'true')
-  await pick()
-  await expect(items, 'nothing drawn').toHaveCount(0)
+  // No Clear all: the next visit of Time starts without what he handled. The card he typed in keeps its place for 2 s after his caret
+  // left it (thread-reply-held.ts), and the walk is back sooner than that: a visit after it.
+  await expect(async () => {
+    await pane.getByTestId('org-threads-view-list').first().click()
+    await expect(pane.getByTestId('org-threads-view-list').first()).toHaveAttribute('aria-checked', 'true')
+    await pick()
+    await expect(items, 'nothing drawn').toHaveCount(0, { timeout: 1_000 })
+  }).toPass({ timeout: 20_000 })
   await expect(pane.getByText('Nothing for you now')).toBeVisible()
   await expect(pane.getByRole('button', { name: /^\d+ WIP and Done$/ }).first()).toBeVisible()
 })
