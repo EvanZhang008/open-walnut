@@ -232,6 +232,7 @@ enum OrgKeysBelow {
         }
         if let to = drawn.lastIndex(where: { answers(m, $0, in: t) }) {
             if to == own || (to == own - 1 && !folded.contains(drawn[to].key)) { return nil }
+            if let id = m.replyTo?.id, let words = words(of: id, in: t) { return firstWords(words) }
             return firstWords(drawn[to].messages.first.map { $0.text.isEmpty ? "A picture" : $0.text } ?? drawn[to].text ?? "")
         }
         // Not on the card as a conversation: the words themselves.
@@ -240,6 +241,13 @@ enum OrgKeysBelow {
         // The node's update, while it is still the one he replied to.
         guard m.re == "description", let words = t.reply, let at = t.replyAt, at <= m.at else { return nil }
         return firstWords(words)
+    }
+
+    /// The words of the message `id`, his or the node's.
+    private static func words(of id: String, in t: OrgThread) -> String? {
+        if let his = t.messages.first(where: { $0.id == id }) { return his.text.isEmpty ? "A picture" : his.text }
+        if let post = t.opener, post.id == id { return post.text }
+        return ([t.opener?.replies] + t.messages.map(\.replies)).lazy.flatMap { $0?.list ?? [] }.first { $0.id == id }?.text
     }
 
     /// `b` is the conversation his message `m` answers: the one that draws the message it names, else (an
