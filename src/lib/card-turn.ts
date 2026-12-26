@@ -42,7 +42,7 @@ export const pieceOf = (c: Pick<CardTag, 'part'>): string => (c.part ?? '').trim
 export const closesNow = (c: Pick<CardTag, 'state' | 'words' | 'merge'>): boolean => c.state === 'done' && !!c.words && !c.merge;
 
 /** Whether a line names Requests for its words (continues, replaces), one of the thread's or not. Pure. */
-export const namesRequest = (c: Pick<CardTag, 'continues' | 'replaces'>): boolean => !!c.continues?.length || !!c.replaces;
+export const namesRequest = (c: Pick<CardTag, 'continues' | 'replaces' | 'byId'>): boolean => !!c.continues?.length || !!c.replaces || !!c.byId?.continues || !!c.byId?.replaces;
 /** A line whose words only tell how the work goes: they have no place of their own, and go with the words before them. Pure. */
 export const onlyTells = (c: Pick<CardTag, 'state' | 'update'>): boolean => (c.state === 'working' || c.state === 'waiting') && !c.update;
 

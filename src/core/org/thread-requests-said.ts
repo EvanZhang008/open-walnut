@@ -24,12 +24,12 @@
  * Pure.
  */
 import { movedAway, type OrgThread } from './threads-model.js';
-import { isPointerThread, isTold, requestKey, splitRequestKey, type ThreadReply } from './thread-requests.js';
+import { isPointerThread, isTold, requestKey, requestOn, splitRequestKey, type ThreadReply } from './thread-requests.js';
 import { Edit } from './thread-requests-edit.js';
 import type { SaidLine } from './reply-said.js';
 
 /** Why a line's place was not applied. */
-export type SaidRefusalCode = 'closed' | 'moved' | 'unknown' | 'elsewhere' | 'branched' | 'noreply' | 'decision' | 'opener' | 'nothing' | 'own' | 'apart' | 'which';
+export type SaidRefusalCode = 'closed' | 'moved' | 'unknown' | 'elsewhere' | 'branched' | 'noreply' | 'decision' | 'opener' | 'nothing' | 'own' | 'apart' | 'which' | 'meant';
 
 /**
  * One attribute of a line that was not applied, and the words the session is told at the turn's end
@@ -87,13 +87,28 @@ export function keyOf(e: Edit, n: number): string | null {
 }
 
 /**
- * The words that begin a refusal where `n` is also an item's number on this thread (thread_get's `n`: every message and
- * reply of it, counted from 1): the request that item is of. The two numbers look alike to an agent, so it is told, never guessed. Pure.
+ * The request a line means by `n`: the one of that number, else the one his message with that place on the card is in
+ * (`meant`). thread_get gave every message its place there as "#12" (2026-12-26: an answer named so went under his newest
+ * question, for no request had that number). A number that is both is the request's. A correction takes no such place while
+ * another card holds a request of that number (validateSaid). Pure.
  */
+export function requestAt(e: Edit, n: number): { key: string; meant?: true } | null {
+  const key = keyOf(e, n);
+  if (key) return { key };
+  const m = e.msgs.find((x) => x.n === n), on = m && requestOn(m), at = on && requestKey(on.req, on.reqNode);
+  return at && e.keys().includes(at) ? { key: at, meant: true } : null;
+}
+
+/** What `n` is where it is no request's number but a message's place on the card (requestAt `meant`). */
+const placeWords = (n: number, key: string): string => `${n} is no request's number there but the place of his message in ${label(key)}`;
+/** What a line that named such a place is told: where it was taken to, and the card that holds the request of that number (`home`), if one does. Pure. */
+export const meantWords = (thread: string, given: string, n: number, key: string, home?: string): string =>
+  `${thread}: its line's ${given} was read as ${label(key)}: ${placeWords(n, key)}${home ? `, and #${n} itself is on ${home}` : ''}. If you meant another, say it again with its number, or his message's id (tm-...).`;
+
+/** The words that begin a refusal where `n` is the place on this thread of a reply of the node's: the request that reply is of. The two numbers look alike to an agent. Pure. */
 function itemWords(e: Edit, n: number): string {
-  const m = e.msgs.find((x) => x.n === n) ?? (e.opener?.n === n ? e.opener : undefined);
-  const key = e.keys().find((k) => e.head(k)?.replies().some((x) => x.n === n)) ?? (m?.req !== undefined ? requestKey(m.req, m.reqNode) : undefined);
-  return key ? `${n} is thread_get's own number (n) of an item under ${label(key)} on this thread: name ${label(key)} if you meant that one; ` : '';
+  const key = e.keys().find((k) => e.head(k)?.replies().some((x) => x.n === n)) ?? (e.opener?.n === n && e.opener.req !== undefined ? requestKey(e.opener.req, e.opener.reqNode) : undefined);
+  return key ? `${n} is the place on this thread of an item under ${label(key)}: name ${label(key)} if you meant that one; ` : '';
 }
 
 /**
@@ -106,7 +121,7 @@ function itemWords(e: Edit, n: number): string {
 export function continuedMessageIds(t: OrgThread, reqs: readonly number[] | undefined): string[] {
   if (!reqs?.length || isPointerThread(t) || t.movedTo || t.closed) return [];
   const e = new Edit(t);
-  const keys = reqs.map((n) => keyOf(e, n));
+  const keys = reqs.map((n) => requestAt(e, n)?.key);
   if (keys.some((k) => !k)) return [];
   const named = new Set(keys as string[]);
   return t.messages.filter((m) => m.req !== undefined && named.has(requestKey(m.req, m.reqNode))).map((m) => m.id);
@@ -174,27 +189,38 @@ export function validateSaid(e: Edit, said: SaidLine, before: OrgThread | undefi
   if (!asks.length) return { place: null, refused: [] };
   if (e.t.movedTo) return { place: null, refused: asks.map((w) => refusalOf(said, w, 'moved', `${e.t.id} moved to ${e.t.movedTo!.task}: it takes no place of yours`)) };
   if (e.t.closed && before?.closed) return { place: null, refused: asks.map((w) => refusalOf(said, w, 'closed', `${e.t.id} is closed`)) };
-  const refused: Array<{ what: Place; code: SaidRefusalCode; why: string }> = [];
+  const refused: Array<{ what: Place; code: SaidRefusalCode; why: string }> = [], meant: Array<SaidRefusal & { is: string }> = [];
+  const at = (what: Place, n: number): string | null => {
+    const got = requestAt(e, n), home = got?.meant ? homes().get(n)?.id : undefined;
+    // A correction is never put on a guess: with a request of that number on another card, an answer here that was right would read as replaced.
+    if (home && what === 'replaces') return null;
+    if (got?.meant) meant.push({ thread: said.thread, what, code: 'meant', text: meantWords(said.thread, written(said, what), n, got.key, home), is: placeWords(n, got.key) });
+    return got?.key ?? null;
+  };
   // continues: every number on this thread, or the whole attribute is dropped.
   let cont: string[] | null = null;
   if (said.reqs?.length) {
-    const keys = said.reqs.map((n) => ({ n, key: keyOf(e, n) }));
+    const keys = said.reqs.map((n) => ({ n, key: at('continues', n) }));
     const miss = keys.find((x) => !x.key);
     if (miss) refused.push({ what: 'continues', ...notHere(e, miss.n, homes) }); else cont = keys.map((x) => x.key!);
   }
   let rep: { key: string; name: string } | null = null;
   if (said.replaces) {
-    const key = keyOf(e, said.replaces.req);
+    const key = at('replaces', said.replaces.req);
     if (!key) refused.push({ what: 'replaces', ...notHere(e, said.replaces.req, homes) }); else {
       const r = replacedOf(e, key, said.replaces.name);
       if ('name' in r) rep = { key, name: r.name }; else refused.push({ what: 'replaces', ...r });
     }
   }
-  if (!cont && !rep) return { place: null, refused: refused.map((r) => refusalOf(said, r.what, r.code, r.why)) };
+  // A place that did not hold is told as refused alone, with what the number was read as.
+  const told = (under: string | null): SaidRefusal[] => [
+    ...refused.map((r) => refusalOf(said, r.what, r.code, [...meant.filter((m) => m.what === r.what).map((m) => m.is), r.why].join('; '), under)),
+    ...meant.filter((m) => !refused.some((r) => r.what === m.what)).map(({ is: _is, ...m }) => m)];
+  if (!cont && !rep) return { place: null, refused: told(null) };
   // The newest named request, in the thread's order, unless a correction names its own.
   const order = e.keys();
   const key = rep?.key ?? cont!.reduce((a, b) => (order.indexOf(b) > order.indexOf(a) ? b : a));
   const node = splitRequestKey(key).node;
   const others = [...new Set((cont ?? []).filter((k) => k !== key && splitRequestKey(k).node === node).map((k) => splitRequestKey(k).req))].sort((a, b) => a - b);
-  return { place: { key, ...(others.length ? { for: others } : {}), ...(rep ? { replaces: rep.name } : {}) }, refused: refused.map((r) => refusalOf(said, r.what, r.code, r.why, key)) };
+  return { place: { key, ...(others.length ? { for: others } : {}), ...(rep ? { replaces: rep.name } : {}) }, refused: told(key) };
 }

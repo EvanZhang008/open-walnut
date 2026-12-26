@@ -351,7 +351,7 @@ yet. "Every experiment on" turns it on.
   of them (`noAnswer`, kept under his newest). One out with a task is left out while another waits. A decision goes by
   the same rule: the Request it answers says Needs you, no longer "No reply yet". A line's `continues` comes before the turn's own newest question.
   Whenever another of his Requests still waits after its write, the agent is told which, in the `to_fix` of the thread_update's
-  answer or at its turn's end (165 to 200 bytes): each waiting one once (`othersWaited` on the reply holds when), words that
+  answer or at its turn's end (190 to 225 bytes), by its number and his message's id: each waiting one once (`othersWaited` on the reply holds when), words that
   answered none each time. The way out is one for all cases: those words again on a line whose `continues` names each Request
   they answer. They then stand for exactly those (one reply, the others in its `for`), and one it leaves out waits again. The
   very words of a `thread_update` sent again are not filed, and it says so. The page asks the server's list too
@@ -480,7 +480,10 @@ yet. "Every experiment on" turns it on.
   press of his (withSnoozesOf); a snooze that ends by the page's clock is over with no reload (`waitsEnded`), a
   server a little behind included.
 - **A line's word on its reply** (in force with the reply as the card; graduated on 2026-12-25 from `threads_reply_said`): a card line may say
-  what its reply is (state `update`) and where it goes (`continues="#1 #3"`, `replaces="#1 A2"`).
+  what its reply is (state `update`) and where it goes (`continues="#1 #3"`, `replaces="#1 A2"`). Each number may be his message's own id instead (`continues="tm-..."`; `same`,
+  `follows`, `request` and thread_update's `request.in` too: `src/core/org/request-by-id.ts`), which no other message has. A number
+  that is no Request's there but the place of a message of his on the card is that message, and the agent is told (`requestAt`);
+  but `replaces` corrects nothing by such a place while another card holds a Request of that number: the words are a plain reply, and the agent is told which card.
   The server checks each place at every write (`thread-requests-said.ts` `validateSaid`); a place it
   refuses is dropped, the reply filed by the rule, and the session told once at the turn's end
   (one riding item per attribute). A refused place reaches the turn's end through each door's

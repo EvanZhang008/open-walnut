@@ -143,7 +143,7 @@ describe.each(WHOSE)('words that name none of two that wait, said again with the
     if (first !== undefined) await writes(c, his(6, ago(first), on(3)))
     // On another task's card a line answers his newest question, and the other is told of; once he wrote after, as on its own.
     const none = own || first !== undefined
-    expect(await end(c, [{ words, attrs: 'state="done"' }], ago(4), ago(6))).toContain(none ? '#4, #5 wait for an answer; these words name none, so they answer none' : 'these words went to #5; #4 waits for an answer')
+    expect(await end(c, [{ words, attrs: 'state="done"' }], ago(4), ago(6))).toContain(none ? '#4 (tm-his-4), #5 (tm-his-5) wait for an answer; these words name none, so they answer none' : 'these words went to #5; #4 (tm-his-4) waits for an answer')
     expect(await stands()).toEqual([[5, none]])
     if (second !== undefined) await writes(c, his(7, ago(second), on(3)))
     const told = await end(c, [{ words, attrs: 'state="done" continues="#4"' }], ago(1), ago(4))

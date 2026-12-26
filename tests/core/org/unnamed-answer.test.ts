@@ -44,6 +44,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     if (onDb) { _resetThreadsBackendForTesting(true); await readThreads(N) }
   })
   const thread = async (): Promise<Raw> => (await readThreads(N)).threads[0]!
+  /** A Request that waits, as the agent is told of it: its number, and his newest message of it by id. */
+  const named = async (req: number) => `#${req} (${(await thread()).messages.filter((m: Raw) => m.req === req).at(-1).id})`
   const waits = async () => status5Of(await thread() as never, Date.now()).unanswered ?? []
   /** Where each reply with these words stands: the message of his, and whether it answers none. */
   const stands = async (words = WORDS) => (await thread()).messages.flatMap((m: Raw) => (m.replies ?? []).filter((r: Raw) => r.text === words).map((r: Raw) => [m.id, !!r.noAnswer]))
@@ -68,8 +70,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(await waits()).toEqual([bell.id, tulips.id])
     expect(await stands()).toEqual([[tulips.id, true]])
     const [b, t] = (await thread()).messages.slice(-2).map((m: Raw) => m.req)
-    expect(told).toEqual([`${ID}: #${b}, #${t} wait for an answer; these words name none, so they answer none. If they answer any, say them on a card line that names each: continues="#N #M".`])
-    expect(Buffer.byteLength(told[0]!)).toBeLessThanOrEqual(180)
+    expect(told).toEqual([`${ID}: ${await named(b)}, ${await named(t)} wait for an answer; these words name none, so they answer none. If they answer any, say them on a card line with continues="<each one's id>".`])
+    expect(Buffer.byteLength(told[0]!)).toBeLessThanOrEqual(210)
     // The same again changes nothing.
     await update({ reply: WORDS, state: 'answered', done: true })
     expect([await waits(), await stands()]).toEqual([[bell.id, tulips.id], [[tulips.id, true]]])
@@ -154,7 +156,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const q = await passed()
     await later()
     const told = how === 'thread_update' ? await update({ reply: WORDS, state: 'answered', done: true }) : await line([])
-    expect(told).toEqual([expect.stringContaining(`#${q.b}, #${q.n} wait for an answer; these words name none`)])
+    expect(told).toEqual([expect.stringContaining(`${await named(q.b)}, ${await named(q.n)} wait for an answer; these words name none`)])
     expect([await waits(), await stands()]).toEqual([[q.bell, q.night], [[q.night, true]]])
     // Named, both are answered by those very words, still one message.
     await later()
@@ -241,7 +243,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const night = await ask('and who hears it at night', 1); await later()
     const [b, n] = [await req(bell.id), await req(night.id)]
     expect(n).not.toBe(b)
-    expect(await update({ reply: WORDS, state: 'answered', done: true })).toEqual([expect.stringContaining(`#${b}, #${n} wait for an answer`)])
+    expect(await update({ reply: WORDS, state: 'answered', done: true })).toEqual([expect.stringContaining(`${await named(b)}, ${await named(n)} wait for an answer`)])
     expect(await waits()).toEqual([bell.id, night.id])
   })
 
@@ -282,14 +284,14 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
 
   it('a line in the newer question\'s turn that names the older one answers that one alone, and is told the newer waits', async () => {
     const q = await two()
-    expect(await turnEnd(q.t, [q.b])).toEqual([expect.stringContaining(`these words went to #${q.b}; #${q.u} waits`)])
+    expect(await turnEnd(q.t, [q.b])).toEqual([expect.stringContaining(`these words went to #${q.b}; ${await named(q.u)} waits`)])
     expect([await waits(), await stands(), await slots()]).toEqual([[q.tulips], [[q.bell, false]], [WORDS, undefined]])
   })
 
   it('a plain line answers the newest of the turn, and is told once that the other waits', async () => {
     const q = await two()
     const told = await turnEnd(q.start)
-    expect(told).toEqual([`${ID}: these words went to #${q.u}; #${q.b} waits for an answer. If they answer it too, or instead, say them on a card line that names each: continues="#N #M".`])
+    expect(told).toEqual([`${ID}: these words went to #${q.u}; ${await named(q.b)} waits for an answer. If they answer it too, or instead, say them on a card line with continues="<each one's id>".`])
     expect(Buffer.byteLength(told[0]!)).toBeLessThanOrEqual(190)
     expect([await waits(), await stands()]).toEqual([[q.bell], [[q.tulips, false]]])
     // Another answer on it later says it no second time.
@@ -344,7 +346,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
 
   it.each([['a thread_update', () => update(ASKS)], ['a line of a later turn', () => askLine()]])('several wait: a decision asked by %s that names none answers none, is told so as any words are, and goes to those a line names', async (_how, put) => {
     const q = await two()
-    expect(await put()).toEqual([`${ID}: #${q.b}, #${q.u} wait for an answer; these words name none, so they answer none. If they answer any, say them on a card line that names each: continues="#N #M".`])
+    expect(await put()).toEqual([`${ID}: ${await named(q.b)}, ${await named(q.u)} wait for an answer; these words name none, so they answer none. If they answer any, say them on a card line with continues="<each one's id>".`])
     expect([await waits(), await asked(), await word()]).toEqual([[q.bell, q.tulips], [[q.tulips, true, []]], 'decide'])
     expect(await askLine([q.b])).toEqual([])
     expect([await waits(), await asked(), await word()]).toEqual([[q.tulips], [[q.bell, false, []]], 'decide'])
@@ -356,13 +358,13 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await ask('and the tulips', 2)
     await update(ASKS)
     const bell = await ask('and who hears the bell', 1), b = (await thread()).messages.at(-1).req
-    expect(await update(ASKS)).toEqual([expect.stringContaining(`were there already and are not filed again; #${b} waits`)])
+    expect(await update(ASKS)).toEqual([expect.stringContaining(`were there already and are not filed again; ${await named(b)} waits`)])
     expect([await waits(), (await asked()).length]).toEqual([[bell.id], 1])
   })
 
   it('a line that asks a decision and names the older question at once is that one\'s reply', async () => {
     const q = await two()
-    expect(await askLine([q.b])).toEqual([expect.stringContaining(`these words went to #${q.b}; #${q.u} waits`)])
+    expect(await askLine([q.b])).toEqual([expect.stringContaining(`these words went to #${q.b}; ${await named(q.u)} waits`)])
     expect([await waits(), await asked()]).toEqual([[q.tulips], [[q.bell, false, []]]])
   })
 
@@ -370,7 +372,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const tulips = await ask('and the tulips', 2)
     await update({ reply: WORDS, state: 'answered' })
     const bell = await ask('and who hears the bell', 1), b = (await thread()).messages.at(-1).req
-    expect(await update({ reply: WORDS, state: 'answered' })).toEqual([`${ID}: these words were there already and are not filed again; #${b} waits for an answer. If they answer it, say them on a card line that names each: continues="#N #M".`])
+    expect(await update({ reply: WORDS, state: 'answered' })).toEqual([`${ID}: these words were there already and are not filed again; ${await named(b)} waits for an answer. If they answer it, say them on a card line with continues="<each one's id>".`])
     expect([await waits(), await stands()]).toEqual([[bell.id], [[tulips.id, false]]])
     expect(await line([b])).toEqual([])
     expect([await waits(), await stands()]).toEqual([[], [[tulips.id, false], [bell.id, false]]])
@@ -387,7 +389,6 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   it('a card that cannot close for one of several says how to answer that one', async () => {
     const bell = await ask('and who hears the bell', 1); await ask('and the tulips', 2)
     await patchThread(N, ID, { state: 'answered' } as never, BY)
-    const no = (await thread()).messages.find((m: Raw) => m.id === bell.id).req
-    await expect(patchThread(N, ID, { close: 'acked', close_why: 'It is over.' } as never, BY, { sid: SID, host: '__local__' }, { author: true })).rejects.toThrow(`Answer it: on your card line, continues="#${no}"`)
+    await expect(patchThread(N, ID, { close: 'acked', close_why: 'It is over.' } as never, BY, { sid: SID, host: '__local__' }, { author: true })).rejects.toThrow(`Answer it: on your card line, continues="${bell.id}"`)
   })
 })

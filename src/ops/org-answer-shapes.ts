@@ -13,7 +13,7 @@ import type { OrgThread, ThreadMessage } from '../core/org/threads-model.js'
 import { unansweredCount, type OwedThread } from '../core/org/thread-owed.js'
 import { deliveryOpen, heldOpen } from '../core/org/thread-answer-facts.js'
 import { briefSectionsBlock } from '../core/sessions/brief-structure.js'
-import type { ThreadReply } from '../core/org/thread-requests.js'
+import { requestOn, type ThreadReply } from '../core/org/thread-requests.js'
 import { isOpenerCopy } from '../core/org/thread-message-fields.js'
 import { STATUS5_WORDS, type Status5 } from '../core/org/thread-status5.js'
 import { ANSWER_CEILING_CHARS, CONTENT_MAX_CHARS, cutMark, type OpAnswer } from './answer.js'
@@ -222,8 +222,10 @@ function messageView(m: ThreadMessage, all: readonly ThreadMessage[], i: number,
     ? earlier ? { same_as: earlier.id, at: m.answer.at }
       : { text: cut(m.answer.text, max), at: m.answer.at, ...(m.answer.text.length > max ? { chars: m.answer.text.length } : {}), ...(m.answer.clipped ? { clipped: STORED_CUT } : {}), ...(heldOpen(t, m) ? { interim: true, ...(m.answer.handedTo?.length ? { handed_to: m.answer.handedTo } : {}) } : {}) }
     : undefined
+  // The number every line's word and call on his message takes (continues, replaces, request, same, follows).
+  const of = requestOn(m as Parameters<typeof requestOn>[0])
   return {
-    ...itemNo(m), id: m.id, at: m.at, ...(m.via && m.via !== 'chat' ? { via: m.via } : {}),
+    ...(of ? { request: `#${of.req}`, ...(of.reqNode ? { node: of.reqNode } : {}) } : {}), ...itemPlace(m), id: m.id, at: m.at, ...(m.via && m.via !== 'chat' ? { via: m.via } : {}),
     text: cut(text, max), ...(text.length > max ? { chars: text.length } : {}), ...(m.clipped ? { clipped: deliveryOpen(m) ? COMING_WHOLE : STORED_CUT } : {}),
     ...(m.images?.length ? { images: m.images.length } : {}),
     ...(answer ? { answer } : {}),
@@ -233,24 +235,24 @@ function messageView(m: ThreadMessage, all: readonly ThreadMessage[], i: number,
 }
 
 /**
- * A message's number in its thread as an agent reads it ("#3"), where it was before a move, and what
- * it replies to (core/org/thread-message-numbers.ts): his message and the node's reply alike.
+ * Where a message was before a move, and what it replies to: his message and the node's reply alike. Its place on the card
+ * (`n`, core/org/thread-message-numbers.ts) is never shown to an agent: written "#12" it was read as the number of a
+ * Request, which is the one number a line and a call take (2026-12-26).
  */
-function itemNo(x: { n?: number; was?: { thread: string; n: number }; replyTo?: { thread: string; id: string } }): Obj {
+function itemPlace(x: { was?: { thread: string; n: number }; replyTo?: { thread: string; id: string } }): Obj {
   return {
-    ...(x.n ? { n: `#${x.n}` } : {}),
-    ...(x.was ? { was: `${x.was.thread} #${x.was.n}` } : {}),
+    ...(x.was ? { was: x.was.thread } : {}),
     ...(x.replyTo ? { reply_to: x.replyTo } : {}),
   }
 }
 
 /**
  * One reply of the node under a message or its first post, without its words (the answer or the
- * summary carries them): its number, id, kind and line, and its request's number and name as
+ * summary carries them): its id, kind and line, and its request's number and name as
  * thread_update `ack_replies` names it ({ req, node?, name }).
  */
 const replyRow = (r: ThreadReply, head: { req?: number; reqNode?: string }, s5?: Status5): Obj => ({
-  ...itemNo(r), ...(r.id ? { id: r.id } : {}), name: r.name, ...(head.req !== undefined ? { req: head.req } : {}), ...(head.reqNode ? { node: head.reqNode } : {}),
+  ...itemPlace(r), ...(r.id ? { id: r.id } : {}), name: r.name, ...(head.req !== undefined ? { req: head.req } : {}), ...(head.reqNode ? { node: head.reqNode } : {}),
   kind: r.kind, at: r.at, ...(r.tldr ? { tldr: r.tldr } : {}), ...(r.snoozed ? { snoozed_until: r.snoozed.until } : {}),
   // His messages are acknowledged from the start: only the node's say their status.
   ...(r.id && s5?.messages[r.id] ? { status5: STATUS5_WORDS[s5.messages[r.id]!] } : {}),
@@ -294,8 +296,8 @@ export function threadRead(t: ThreadLike, opts: { limit?: number; bodyMax?: numb
     ...(t.known ? { known_through: t.known.through } : {}),
     ...(t.follows ? { follows: t.follows } : {}),
     ...(t.movedFrom ? { moved_from: t.movedFrom.task } : {}),
-    // The first post is a message like his (#1, its id); its later replies under it, never its own copy (thread-message-fields.ts isOpenerCopy).
-    ...(t.opener ? { opener: { ...itemNo(t.opener), ...(t.opener.id ? { id: t.opener.id } : {}), from: t.opener.from, ...(t.opener.ref ? { ref: t.opener.ref } : {}), at: t.opener.at, text: cut(t.opener.text, max), ...(t.opener.id && t.status5?.messages[t.opener.id] ? { status5: t.status5.messages[t.opener.id] } : {}), ...(t.opener.replies?.some((r) => r.n && !isOpenerCopy(r)) ? { replies: t.opener.replies.filter((r) => !isOpenerCopy(r)).map((r) => replyRow(r, t.opener!, t.status5)) } : {}) } } : {}),
+    // The first post is a message like his (its Request's number, its id); its later replies under it, never its own copy (thread-message-fields.ts isOpenerCopy).
+    ...(t.opener ? { opener: { ...itemPlace(t.opener), ...(t.opener.req !== undefined ? { request: `#${t.opener.req}` } : {}), ...(t.opener.id ? { id: t.opener.id } : {}), from: t.opener.from, ...(t.opener.ref ? { ref: t.opener.ref } : {}), at: t.opener.at, text: cut(t.opener.text, max), ...(t.opener.id && t.status5?.messages[t.opener.id] ? { status5: t.status5.messages[t.opener.id] } : {}), ...(t.opener.replies?.some((r) => r.n && !isOpenerCopy(r)) ? { replies: t.opener.replies.filter((r) => !isOpenerCopy(r)).map((r) => replyRow(r, t.opener!, t.status5)) } : {}) } } : {}),
     ...(t.artifacts?.length ? { artifacts: t.artifacts } : {}),
     ...(t.owner ? { owner: t.owner } : {}),
     ...(t.createdAt ? { created_at: t.createdAt } : {}),

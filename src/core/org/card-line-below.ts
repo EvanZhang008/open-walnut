@@ -22,6 +22,7 @@ import { replyPartText } from './reply-part.js';
 import { saidLinesNow, withStored, type SaidLine } from './reply-said.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { type SaidRefusal } from './thread-requests-said.js';
+import { idsLeft } from './request-by-id.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import { saysOfHis, writeRequestWords } from './request-words-write.js';
 import type { CardTag } from '../../lib/card-tag.js';
@@ -144,6 +145,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
     taken.add(given);
     const { node, thread: t } = hit;
     let c = placedOn(t, given, mark.at);
+    refuse(...idsLeft(t, c).map(refusal.said)); // before the line is written, whatever it comes to
     if (opts.outrun) { refuse(refusal.gone(c, `${c.thread} is on the Threads of ${node}, and this turn's end was read after a newer one: its line was not written there; give it again in your next reply if it still stands`, false)); continue; }
     const no = belowRefusal(t, c);
     if (no) { refuse(refusal.gone(c, no.why, true, no.standing)); continue; }

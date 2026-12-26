@@ -274,7 +274,7 @@ function replyKeys(parts: readonly CardPiece[]): Map<CardPiece, string> {
     // A part whose line is still being written, below an answer that names its Request, is most likely one more of those.
     const key = ended || (named && (ends || !tag)) ? own
       : !named || !tag ? ''
-        : namesRequest(tag) ? JSON.stringify([[...(tag.continues ?? [])].sort((a, b) => a - b), tag.replaces ?? null])
+        : namesRequest(tag) ? JSON.stringify([[...(tag.continues ?? [])].sort((a, b) => a - b), tag.replaces ?? null, tag.byId?.continues ?? null, tag.byId?.replaces ?? null])
           : onlyTells(tag) ? last ?? '' : '';
     keys.set(p, key);
     last = key; ended ||= ends && !named;

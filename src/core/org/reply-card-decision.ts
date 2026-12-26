@@ -11,6 +11,7 @@
  *    through thread_create's own path (threads-store.ts openNodeThread, `supersedes` naming the old
  *    one), so no tool call is asked of a session whose one send-back a turn is a card line.
  */
+import { withNumbers } from './request-by-id.js';
 import { pointsElsewhere } from '../ask-decision.js';
 import { cutEnd } from '../text-cut.js';
 import type { CardRead, CardTag } from '../../lib/card-tag.js';
@@ -68,7 +69,7 @@ export function cardsNowRead(file: ThreadsFile, cards: readonly CardTag[]): { ca
   // A line that reached its thread through a merge keeps the id it named (`named`): it never writes that thread's title, and one kept apart nothing (reply-card-named.ts).
   const kinds = [open.filter((x) => stateKind.has(x)), open.filter((x) => !stateKind.has(x))].map((k) => linesNow(file, k, (x) => x.c.thread, (x, thread) => ({ c: { ...x.c, thread, ...(thread !== x.c.thread ? { named: x.c.thread } : {}) }, i: x.i }), (x) => (x.c.state === 'needs' ? 1 : 0)));
   // Each kind deduped on its own, the lines kept in the order they were written.
-  const lines = kinds.flatMap((k) => k.lines).sort((a, b) => a.i - b.i).map((x) => x.c);
+  const lines = kinds.flatMap((k) => k.lines).sort((a, b) => a.i - b.i).map((x) => (x.c.byId ? withNumbers(file.threads.find((t) => t.id === x.c.thread), x.c) : x.c));
   const mergeOn = new Set(kinds[0]!.lines.filter((x) => x.c.merge).map((x) => x.c.thread));
   const dropped = kinds.flatMap((k) => k.dropped).map((d) => ({ thread: d.line.c.thread, under: d.under, ...(d.line.c.merge || mergeOn.has(d.under) ? { crossed: true as const } : {}) }));
   return { cards: lines, dropped };

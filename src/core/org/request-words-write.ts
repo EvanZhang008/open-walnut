@@ -29,7 +29,7 @@ import { requestResponseNow } from './request-response-switch.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { askedKey, groupOf, titledNow, titleRequest, writeTitles } from './request-titles.js';
 import { isPointerThread, splitRequestKey } from './thread-requests.js';
-import { keyOf, notHere, requestHomes, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
+import { keyOf, meantWords, notHere, requestAt, requestHomes, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
 import { ThreadError, threadIdNow, type OrgThread, type ThreadMessage } from './threads-model.js';
 
 /** What a line says of his newest message there. */
@@ -83,7 +83,7 @@ export function withTitleWords(t: OrgThread, said: RequestWords, saw: Saw, homes
       return { code: 'own', why: `his newest there is in the Request ${JSON.stringify(has.asks)}, which has its title: request="#${splitRequestKey(key!).req}" titles that one again` };
     return titleRequest(e, g, w) ? e.t : { code: 'nothing', why: 'title="..." is what opens a Request' };
   }
-  const key = keyOf(e, said.request);
+  const key = requestAt(e, said.request)?.key;
   if (!key) return notHere(e, said.request, homes);
   const his = e.msgs.find((m) => askedKey(m) === key);
   if (!his) return { code: 'opener', why: `#${said.request} is the first post of ${t.id}, not a message of his` };
@@ -105,7 +105,7 @@ function withFollows(t: OrgThread, nos: readonly number[], saw: Saw, homes: Home
   if (!newest) return noneSeen(t);
   let followsTo: string | undefined;
   if (nos.length) {
-    const key = keyOf(e, nos[0]!);
+    const key = requestAt(e, nos[0]!)?.key;
     if (!key) return notHere(e, nos[0]!, homes);
     if (!e.msgs.some((m) => askedKey(m) === key)) return { code: 'opener', why: `#${nos[0]} is the first post of ${t.id}, not a message of his` };
     const own = askedKey(newest)!;
@@ -128,7 +128,7 @@ function withSameQuestion(t: OrgThread, same: readonly number[], saw: Saw, homes
   const own = askedKey(newest)!;
   const named: string[] = [];
   for (const n of same) {
-    const key = keyOf(e, n);
+    const key = requestAt(e, n)?.key;
     if (!key) return notHere(e, n, homes);
     if (!e.msgs.some((m) => askedKey(m) === key)) return { code: 'opener', why: `#${n} is the first post of ${t.id}, not a message of his` };
     // He took it out of that question himself: his word stands over the agent's (request-apart.ts).
@@ -207,6 +207,14 @@ const refusalOf = (thread: string, said: RequestWords, { what, code, why }: Why 
   const attr = `${what}="${said[what]!.map((n) => `#${n}`).join(' ')}"`;
   return { thread, what, code, text: `${thread}: its line's ${attr} was not applied (${why}), so his messages there stand as they were.` };
 };
+/** What a line that named a message of his by its place on the card is told, once its word was taken (requestAt). Pure. */
+function meantOf(t: OrgThread, said: RequestWords, whats: readonly Attr[], refused: ReadonlyArray<{ what: string }>): SaidRefusal[] {
+  const e = new Edit(t);
+  return whats.filter((what) => !refused.some((r) => r.what === what)).flatMap((what) => [said[what] ?? []].flat().flatMap((n): SaidRefusal[] => {
+    const at = typeof n === 'number' && n ? requestAt(e, n) : null;
+    return at?.meant ? [{ thread: t.id, what, code: 'meant', text: meantWords(t.id, `${what}="#${n}"`, n as number, at.key) }] : [];
+  }));
+}
 const noThread = (err: unknown): void => { if (!(err instanceof ThreadError && err.code === 'no_thread')) throw err; };
 const isWhy = (x: OrgThread | Why): x is Why => 'why' in x && 'code' in x;
 
@@ -225,7 +233,7 @@ export async function writeRequestWords(taskId: string, cards: readonly CardTag[
       // A line for a thread that is not here is refused as a whole line already (reply-card.ts cardLines).
       if (!t) return { file: cur, out: [] as SaidRefusal[] };
       const got = withRequestWords(t, { same: said.same, follows: said.follows }, saw, () => requestHomes(cur.threads), closing.has(thread));
-      const out = got.refused.map((r) => refusalOf(t.id, said, r));
+      const out = [...got.refused.map((r) => refusalOf(t.id, said, r)), ...meantOf(t, said, ['same', 'follows'], got.refused)];
       if (got.t === t) return { file: cur, out };
       return { file: { ...cur, threads: cur.threads.map((x) => (x === t ? got.t : x)) }, out, changed: { kind: 'updated' as const, threadId: t.id } };
     }));
@@ -234,7 +242,7 @@ export async function writeRequestWords(taskId: string, cards: readonly CardTag[
     let no: SaidRefusal[] = [];
     await writeTitles(taskId, thread, (home, read) => {
       const got = withTitleWords(home, said, saw, () => requestHomes(read.threads), closing.has(thread));
-      no = isWhy(got) ? [refusalOf(home.id, said, { what: 'request', ...got })] : [];
+      no = isWhy(got) ? [refusalOf(home.id, said, { what: 'request', ...got })] : meantOf(home, said, ['request'], []);
       return new Map(isWhy(got) || got === home ? [] : [[home, got]]);
     }).catch(noThread);
     refused.push(...no);

@@ -109,7 +109,7 @@ it('the question of the first Request waits on, when the turn on what he asked i
   expect(under(t, wide) ?? []).toEqual([])
   // The agent hears on its next message that the first one waits on, and how to say its words answer that one too.
   const no = (x: string) => t.messages.find((m) => m.id === x)!.req!
-  await vi.waitFor(() => expect(ridingKeys(sid).map((k) => ridingLine(sid, k) ?? '').join('\n')).toContain(`these words went to #${no(deep)}; #${no(wide)} waits for an answer`), { timeout: 10_000, interval: 100 })
+  await vi.waitFor(() => expect(ridingKeys(sid).map((k) => ridingLine(sid, k) ?? '').join('\n')).toContain(`these words went to #${no(deep)}; #${no(wide)} (${wide}) waits for an answer`), { timeout: 10_000, interval: 100 })
   // The one that waits alone is answered by a thread_update, which names none.
   expect((await says(id, 'The far bed is three feet wide.')).to_fix).toBeUndefined()
   const now = await read(id)
@@ -121,7 +121,7 @@ it('a thread_update that names none answers neither of the two that wait, and it
   const { to_fix: told } = await says(id, 'Both beds were measured this morning, with the long tape.')
   const t = await read(id), no = (x: string) => t.messages.find((m) => m.id === x)!.req!
   expect(t.status5.unanswered).toEqual([wide, deep])
-  expect(told).toBe(`${id}: #${no(wide)}, #${no(deep)} wait for an answer; these words name none, so they answer none. If they answer any, say them on a card line that names each: continues="#N #M".`)
+  expect(told).toBe(`${id}: #${no(wide)} (${wide}), #${no(deep)} (${deep}) wait for an answer; these words name none, so they answer none. If they answer any, say them on a card line with continues="<each one's id>".`)
 }, 90_000)
 
 it('two lines of his in one Request are answered by the one answer', async () => {
@@ -144,7 +144,7 @@ it('a decision a turn asks is the reply to what he asked in it, and the one ques
   const asks = (t: Shown, on: string) => (t.messages.find((m) => m.id === on)?.replies as Array<Reply & { kind: string; noAnswer?: true; acted?: unknown }> | undefined ?? []).filter((r) => r.kind === 'ask' && !r.acted && !r.noAnswer).length
   await vi.waitFor(async () => { const t = await read(id); expect([t.state, t.status5.unanswered, asks(t, deep), asks(t, wide)]).toEqual(['needs', [wide], 1, 0]) }, { timeout: 10_000, interval: 100 })
   const now = await read(id), no = (x: string) => now.messages.find((m) => m.id === x)!.req!
-  await vi.waitFor(() => expect(ridingKeys(sid).map((k) => ridingLine(sid, k) ?? '').join('\n')).toContain(`these words went to #${no(deep)}; #${no(wide)} waits for an answer`), { timeout: 10_000, interval: 100 })
+  await vi.waitFor(() => expect(ridingKeys(sid).map((k) => ridingLine(sid, k) ?? '').join('\n')).toContain(`these words went to #${no(deep)}; #${no(wide)} (${wide}) waits for an answer`), { timeout: 10_000, interval: 100 })
   await api('PATCH', `/api/v1/tasks/${leadId}/threads/${id}`, { reply: 'The far bed can be three or four feet wide.', state: 'needs', ask: 'Three feet or four?', options: ['Three', 'Four'], user_kind: 'user_own', user_kind_why: 'He asked to choose the boards himself.' }, sid)
   const t = await read(id)
   expect([t.status5.unanswered, asks(t, wide)]).toEqual([undefined, 1])

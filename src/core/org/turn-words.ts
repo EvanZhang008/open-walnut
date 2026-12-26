@@ -15,6 +15,7 @@ import { closesNow, joinTurnWords, namesRequest, onlyTells, takesTurnWords } fro
 import { plainStateLine } from '../../lib/card-merge-line.js';
 import { cardsNow, lineSlot, mergeDoneAlready, saysTheDecision } from './reply-card-decision.js';
 import { REPLY_PART_MAX, replyPartText } from './reply-part.js';
+import { withNumbers } from './request-by-id.js';
 import { mergeLineRefused } from './thread-agent-files-switch.js';
 import { Edit } from './thread-requests-edit.js';
 import { validateSaid } from './thread-requests-said.js';
@@ -154,7 +155,7 @@ function saysOfAll(into: CardTag, on: readonly TurnPiece[]): Partial<CardTag> {
  */
 function placeKey(c: CardTag, t: OrgThread | undefined, endedAt = ''): string {
   if (!namesRequest(c)) return '';
-  if (!t || t.movedTo) return JSON.stringify([[...(c.continues ?? [])].sort((a, b) => a - b), c.replaces ?? null]);
+  if (!t || t.movedTo) return JSON.stringify([[...(c.continues ?? [])].sort((a, b) => a - b), c.replaces ?? null, c.byId?.continues ?? null, c.byId?.replaces ?? null]);
   const had = <T extends object>(x: T): T => ({ ...x, replies: (x as { replies?: Array<{ at: string }> }).replies?.filter((r) => r.at < endedAt) });
   const then = c.replaces && endedAt ? { ...t, messages: t.messages.map(had), ...(t.opener ? { opener: had(t.opener) } : {}) } : t;
   const { place } = validateSaid(new Edit(then), { thread: t.id, kind: 'answer', ...(c.continues ? { reqs: c.continues } : {}), ...(c.replaces ? { replaces: c.replaces } : {}) }, undefined, () => new Map());
@@ -163,8 +164,9 @@ function placeKey(c: CardTag, t: OrgThread | undefined, endedAt = ''): string {
 /** What the lines say of the Requests, their words' and his newest message's, the last one's of each; every number a line continues, so one that is none is told. */
 function saidOfRequests(on: readonly TurnPiece[]): Partial<CardTag> {
   const continues = [...new Set(on.flatMap((p) => p.c.continues ?? []))];
+  const ids = [...new Set(on.flatMap((p) => p.c.byId?.continues ?? []))], byId = Object.assign({}, ...on.map((p) => p.c.byId), ids.length ? { continues: ids } : {}) as NonNullable<CardTag['byId']>;
   const all = on.map(({ c: { replaces, same, follows, asks, request, requestTitle, requestAbout } }) => Object.fromEntries(Object.entries({ replaces, same, follows, asks, request, requestTitle, requestAbout }).filter(([, v]) => v !== undefined)));
-  return Object.assign({}, ...all, continues.length ? { continues } : {});
+  return Object.assign({}, ...all, continues.length ? { continues } : {}, Object.keys(byId).length ? { byId } : {});
 }
 
 /**
@@ -205,8 +207,9 @@ function besideLine(on: readonly TurnPiece[]): CardTag {
 /** The line written on the thread, with the place its words (`on`) name and the turn's other answers there. What it says of his newest message itself comes first. */
 function withPlace(c: CardTag, on: readonly TurnPiece[], others: ReadonlyArray<readonly TurnPiece[]>): CardTag {
   const its = saidOfRequests(on), { continues, replaces } = namesRequest(its) ? its : c;
-  const { continues: _c, replaces: _r, ...rest } = c;
-  return { ...its, ...rest, ...(continues ? { continues } : {}), ...(replaces ? { replaces } : {}), ...(others.length ? { also: others.map(besideLine) } : {}) };
+  const { continues: _c, replaces: _r, byId: own, ...rest } = c;
+  const { continues: _i, replaces: _p, ...left } = own ?? {}, byId = { ...(namesRequest(its) ? left : own), ...its.byId };
+  return { ...its, ...rest, ...(Object.keys(byId).length ? { byId } : {}), ...(continues ? { continues } : {}), ...(replaces ? { replaces } : {}), ...(others.length ? { also: others.map(besideLine) } : {}) };
 }
 
 /** A close on his words with what the turn said there: an answer that names its Request stands under it, as beside any line, and the close files the words that name none. */
@@ -218,6 +221,7 @@ function closing(c: CardTag, groups: TurnPiece[][]): CardTag {
 
 /** `c`, a line for `t` that was read before `t` was known (another task holds it), with the turn's answers there by the Requests `t` has. Pure. */
 export function placedOn(t: OrgThread, c: CardTag, endedAt?: string): CardTag {
+  c = withNumbers(t, c);
   if (!c.also) return c;
   const { also, ...line } = c, own = replyPartText(c.part);
   const pieces = [...also, line].flatMap((x, at): TurnPiece[] => { const text = replyPartText(x.part); return text ? [{ c: { ...x, thread: t.id }, msg: 0, at, to: t.id, text }] : []; });

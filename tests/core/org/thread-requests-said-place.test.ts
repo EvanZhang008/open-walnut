@@ -247,9 +247,9 @@ describe('a line is always the thread\'s it names, whatever number stands in it'
     }
     expect(run(f, summary(DEPTH, 9), 9, [said('answer', { replaces: { req: 2 } })]).refused.map((r) => [r.thread, r.code])).toEqual([[T, 'elsewhere']])
   })
-  it('a number that is an item of this thread (thread_get\'s n) is told with the request that item is under', () => {
+  it('a number that is the place of his message on this thread is read as that message, and told', () => {
     const f = garden()
     const threads = f.threads.map((t) => t.id === T ? { ...t, messages: t.messages.map((m) => m.id === 'tm-f00011' ? { ...m, n: 105 } : m) } as OrgThread : t)
-    expect(run({ ...f, threads }, summary(DEPTH, 9), 9, [said('answer', { replaces: { req: 105 } })]).refused.map((r) => [r.thread, r.code, r.text.includes('(105 is thread_get')])).toEqual([[T, 'unknown', true]])
+    expect(run({ ...f, threads }, summary(DEPTH, 9), 9, [said('answer', { replaces: { req: 105 } })]).refused.map((r) => [r.thread, r.code, r.text.includes('105 is no request\'s number there but the place of his message in')])).toEqual([[T, 'nothing', true]])
   })
 })

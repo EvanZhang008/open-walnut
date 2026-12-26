@@ -4,7 +4,7 @@
  * session writing its reply with the thread's one line (thread_update's PATCH), and the thread read
  * back: his message #1, the reply #2 with its rp- id, its writer and its TL;DR; the fields a door
  * sets by id (POST /api/v1/org/thread-items: a snooze, a reply-to, the artifacts) stored and served;
- * thread_get's shape shows "#1" and "#2"; with the switch off that door writes nothing (409); a TL;DR
+ * thread_get's shape shows no such number, only the Request's and the ids; with the switch off that door writes nothing (409); a TL;DR
  * that is no line is refused (400) and the stored one stays; a thread that moved to another node
  * answers 409 naming where it went, never 200 for fields not stored (review r1, findings 1 and 2);
  * one id named twice in a call, or a reply-to naming a message the node does not hold, is refused
@@ -64,7 +64,7 @@ afterAll(async () => {
 })
 
 describe('a thread\'s messages are numbered per thread, each reply with its id', () => {
-  it('his message #1, the lead\'s reply #2 (id, writer, TL;DR); fields set by id are served; thread_get reads "#1", "#2"', async () => {
+  it('his message #1, the lead\'s reply #2 (id, writer, TL;DR); fields set by id are served; thread_get reads the Request\'s number and the ids, never the places', async () => {
     const posted = await api<{ thread: OrgThread; message: { id: string } }>('POST', `/api/v1/tasks/${lead}/threads`, { text: 'When do the tulip bulbs go in?' })
     expect(posted.status, JSON.stringify(posted.json)).toBe(201)
     const id = posted.json.thread.id
@@ -100,11 +100,12 @@ describe('a thread\'s messages are numbered per thread, each reply with its id',
     const missing = await api('POST', '/api/v1/org/thread-items', { node: lead, thread: id, replies: [{ id: 'rp-abcdef0000-9', tldr: 'x' }] }, asLead)
     expect(missing.status).toBe(404)
 
-    // What an agent reads (thread_get's shape): his message "#1", the reply "#2" with its id under it.
-    const read = threadRead(t as never) as { messages_shown: Array<{ n: string; reply_to?: unknown; replies?: Array<{ n: string; id: string; tldr?: string }> }>; artifacts?: unknown[] }
-    expect(read.messages_shown[0]!.n).toBe('#1')
+    // What an agent reads (thread_get's shape): his message by its Request's number and its id, the reply with its id under it, and no place.
+    const read = threadRead(t as never) as { messages_shown: Array<{ request: string; id: string; n?: string; reply_to?: unknown; replies?: Array<{ n?: string; req: number; id: string; tldr?: string }> }>; artifacts?: unknown[] }
+    expect(read.messages_shown[0]).toMatchObject({ request: `#${(t.messages[0] as { req?: number }).req}`, id: mid })
+    expect(JSON.stringify(read)).not.toContain('"n":')
     expect(read.messages_shown[0]!.reply_to).toEqual({ thread: id, id: r.id })
-    expect(read.messages_shown[0]!.replies).toEqual([expect.objectContaining({ n: '#2', id: r.id, tldr: 'Tulips: October, three bulbs deep' })])
+    expect(read.messages_shown[0]!.replies).toEqual([expect.objectContaining({ req: (t.messages[0] as { req?: number }).req, id: r.id, tldr: 'Tulips: October, three bulbs deep' })])
     // Each reply row names what thread_update ack_replies takes: its request's number and its name (review r1, finding 9).
     expect(read.messages_shown[0]!.replies![0]).toMatchObject({ req: t.messages[0]!.req, name: r.name })
     expect(typeof (read.messages_shown[0]!.replies![0] as { req?: unknown }).req).toBe('number')

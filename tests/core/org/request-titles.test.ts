@@ -150,7 +150,7 @@ describe('a call titles by the number of a message of his', () => {
   })
   it('with no title, or a number that is on nothing there, nothing is written and the refusal holds the call that works', () => {
     for (const bad of [{ in: '#3' }, { in: '#3', title: ' ' }, { in: '#3', about: 'The hose' }]) expect(refusal(() => requestCallOf(bad))).toMatch(/^request: #3 is given no title, so nothing was written: send \{"in":"#3","title":/)
-    for (const bad of [{ title: 'The hose' }, { in: 'new', title: 'The hose' }, 'x', { in: 0, title: 'x' }]) expect(refusal(() => requestCallOf(bad))).toMatch(/^request: in is the number of a message of his \("#18"\), not .*so nothing was written: send \{"in":"#18"/)
+    for (const bad of [{ title: 'The hose' }, { in: 'new', title: 'The hose' }, 'x', { in: 0, title: 'x' }]) expect(refusal(() => requestCallOf(bad))).toMatch(/^request: in is the number of a message of his \("#18"\) or its id \(tm-\.\.\.\), not .*so nothing was written: send \{"in":"#18"/)
     expect(refusal(() => requestCallOf([]))).toContain('not 1 to')
     const calls = requestCallOf([{ in: '#3', title: 'The hose' }, { in: '#9', title: 'Leaks' }])!
     expect(refusal(() => withRequestCalls(t, calls))).toBe('request: #9 is no message of his on th-00000000ab01 (his there: #1, #2, #3), so nothing was written: send thread_update {"id":"th-00000000ab01","request":{"in":"#3","title":"..."}}.')

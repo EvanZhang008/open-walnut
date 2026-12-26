@@ -47,7 +47,7 @@ import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js'
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import { saidLinesNow, withAnswered, withStored } from './reply-said.js';
-import type { SaidRefusal } from './thread-requests-said.js';
+import type { SaidRefusal } from './thread-requests-said.js'; import { idsLeft } from './request-by-id.js';
 import { cardReadNow } from './card-read-now.js';
 import { saysOfHis } from './request-words-write.js';
 import { earlierLines } from './reply-card-earlier.js';
@@ -270,8 +270,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
       // threads_reply_is_card: the mark is kept on the session's record too, for the turn after a restart (reply-turn-read.ts).
       if (moved && replyIsCardNow()) await keepReadMark(sessionId, moved);
     }
-    // Two lines of the reply named one thread, one of them by an id merged into it: one was written.
-    refuse(...saidNow.dropped.map((d) => refusal.unread(droppedWhy(d), d.thread)));
+    // Ids no message of his on the card has (request-by-id.ts); and two lines of the reply that named one thread, one of them by an id merged into it: one was written.
+    refuse(...cards.flatMap((c) => idsLeft({ id: c.thread }, c)).map(refusal.said), ...saidNow.dropped.map((d) => refusal.unread(droppedWhy(d), d.thread)));
     // The turn's own chat messages: an answer the Threads read filed from one of them is this turn's (thread-answer-write.ts earlierTurnAnswer).
     const own: TurnOwn = { ids: input.replyIds ?? [], texts: [...(input.replies ?? []), ...(input.reply ? [input.reply] : [])] };
     // reply_turn_threads: the threads these lines wrote are linked to the turn's reply (turn-wrote.ts), at the turn's end.

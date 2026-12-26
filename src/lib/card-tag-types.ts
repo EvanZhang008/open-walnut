@@ -33,6 +33,9 @@ export interface CardReadOptions {
   carry?: PairCarry; last?: boolean;
 }
 
+/** What a line names of his by a message's id (tm-...) where a number may stand: continues, replaces, same, follows, request. */
+export interface NamedById { continues?: string[]; replaces?: { id: string; name?: string }; same?: string[]; follows?: string[]; request?: string }
+
 /** One card line, read. `state` is absent only with `merge` (a merge line's state="answered" is read as the merge alone). */
 export interface CardTag {
   thread: string;
@@ -68,6 +71,8 @@ export interface CardTag {
   latest?: string;
   /** With CardReadOptions `said`: the line said state="update" (news for him, the work goes on); `state` is working. */
   update?: true;
+  /** His messages the line names by their own ids, by attribute, until the card is known (core/org/request-by-id.ts). */
+  byId?: NamedById;
   /** With CardReadOptions `said`: the numbers of his requests this reply is for, as written (the newest is its place). */
   continues?: number[];
   /** With CardReadOptions `said`: the request whose answer this reply corrects, and the reply it names there, if any. */

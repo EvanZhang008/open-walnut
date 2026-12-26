@@ -264,6 +264,9 @@ function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: Ca
   const request = requestPlaces(got.get('same'), got.get('follows'), got.get('asks'));
   const titled = opts.request ? requestTitled({ request: got.get('request'), title: got.get('title'), about: got.get('about') }) : {};
   const card: CardTag = { thread, state: state as CardState, ...(update ? { update: true as const } : {}), ...places.card, ...request, ...titled };
+  // Each of the three may name him by a message's id.
+  const byId = { ...places.card.byId, ...request.byId, ...titled.byId };
+  if (Object.keys(byId).length) card.byId = byId;
   for (const name of ['title', 'summary', 'ask', 'kind', 'why', 'since', 'words', 'apart', 'under', 'latest', 'until'] as const) {
     // A Request's title is not the thread's, but for a thread the line opens (apart): an untitled one takes it where it is written (threadTitleOf).
     if (name === 'title' && titled.request !== undefined && !got.has('apart')) continue;

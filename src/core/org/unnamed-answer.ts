@@ -24,8 +24,8 @@ import { reachedAt } from './thread-reply-standing.js';
 import { requestOn, validReplies, type RequestThread } from './thread-requests.js';
 
 type His = { id: string; at: string; arrivedAt?: string; req?: number; reqNode?: string; reactsTo?: { req: number; reqNode?: string }; ownAnswer?: true; passedAt?: string };
-/** A Request that waits: its newest waiting message's number, with the node that gave it when another. */
-export interface WaitingRequest { req?: number; node?: string }
+/** A Request that waits: its newest waiting message's number and id, with the node that gave the number when another. */
+export interface WaitingRequest { req?: number; id?: string; node?: string }
 
 export interface UnnamedAnswer {
   /** The messages of his it answers, oldest first; none: it answers nothing. */
@@ -34,7 +34,7 @@ export interface UnnamedAnswer {
   which: WaitingRequest[];
 }
 
-const asWaiting = (ms: readonly His[]): WaitingRequest => { const on = requestOn(ms[ms.length - 1]!); return { ...(on ? { req: on.req } : {}), ...(on?.reqNode ? { node: on.reqNode } : {}) }; };
+const asWaiting = (ms: readonly His[]): WaitingRequest => { const m = ms[ms.length - 1]!, on = requestOn(m); return { ...(on ? { req: on.req } : {}), id: m.id, ...(on?.reqNode ? { node: on.reqNode } : {}) }; };
 
 /** `t` once the agent hands it back: while work goes on, a question an answer stands for reads as waiting for a moment. */
 const handedBack = (t: Status5Thread): Status5Thread => (t.state === 'answered' || t.state === 'pending' ? t : { ...t, state: 'answered' });
@@ -114,18 +114,18 @@ export interface WaitingSaid { which: WaitingRequest[]; how: 'none' | 'again' | 
 
 /** The most Requests a line names; the rest are counted. */
 const NAMED_MAX = 3;
-/** How the agent names a Request, on the line above which its answer stands. */
-export const nameIt = (w: { req?: number }): string => `continues="#${w.req}"`;
-const all = (nos: ReadonlyArray<number | undefined>): string => nos.slice(0, NAMED_MAX).map((n) => `#${n}`).join(', ') + (nos.length > NAMED_MAX ? ` and ${nos.length - NAMED_MAX} more` : '');
+/** How the agent names a Request, on the line above which its answer stands: by his message's id, which is no other's (request-by-id.ts), else its number. */
+export const nameIt = (w: { req?: number; id?: string }): string => `continues="${w.id ?? `#${w.req}`}"`;
+const all = (nos: readonly WaitingRequest[]): string => nos.slice(0, NAMED_MAX).map((w) => (w.id ? `#${w.req} (${w.id})` : `#${w.req}`)).join(', ') + (nos.length > NAMED_MAX ? ` and ${nos.length - NAMED_MAX} more` : '');
 /**
  * What the write's answer says of the Requests that wait, and the way out, which holds for each and for both: a line's
- * continues with every number the words answer. It gives no number to copy: only the agent knows which. 165 to 200 bytes with a thread id, 20 more for each two Requests over two. Pure.
+ * continues with the id of every one the words answer. It gives no line to copy: only the agent knows which. 190 to 225 bytes with a thread id, 23 more for each Request over two. Pure.
  */
 export function whichText(thread: string, { which, how }: WaitingSaid): string {
-  const nos = which.map((w) => w.req), wait = `${all(nos)} ${which.length > 1 ? 'wait' : 'waits'}`;
-  const name = 'say them on a card line that names each: continues="#N #M".';
+  const wait = `${all(which)} ${which.length > 1 ? 'wait' : 'waits'}`;
+  const name = 'say them on a card line with continues="<each one\'s id>".';
   if (how === 'none') return `${thread}: ${wait} for an answer; these words name none, so they answer none. If they answer any, ${name}`;
-  return `${thread}: these words ${how === 'again' ? 'were there already and are not filed again' : `went to ${all(how.on)}`}; ${wait} for an answer. If they answer ${how === 'again' ? 'it' : 'it too, or instead'}, ${name}`;
+  return `${thread}: these words ${how === 'again' ? 'were there already and are not filed again' : `went to ${all(how.on.map((req) => ({ req })))}`}; ${wait} for an answer. If they answer ${how === 'again' ? 'it' : 'it too, or instead'}, ${name}`;
 }
 
 type Told = { thread: string; what: string };
