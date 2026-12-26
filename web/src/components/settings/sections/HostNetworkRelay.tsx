@@ -1,8 +1,8 @@
 /**
  * Settings > Remote Hosts, More settings > Relay: how machines on the host network reach each
  * other when they cannot connect directly (api/hosts-net.ts `setNetRelay`, server:
- * core/net/net-mac.ts `setRelay`). With a cloud companion its relay is used; without one, public
- * relays unless the user picks No relay, and your own relay is said once, as the link to the page
+ * core/net/net-mac.ts `setRelay`). With a cloud companion its relay is used; without one, no
+ * relay unless the user picks Public relays, and your own relay is said once, as the link to the page
  * that pairs one (Phones & Cloud). Each choice says in plain words what it shares; who runs the
  * public relays is one line further, on request (2026-11-05 reviews: the choice read as jargon).
  * The choices are a column of radios (each needs its line of words), one per row of the group.

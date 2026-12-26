@@ -36,6 +36,7 @@ import { OFF_PHASE_LABEL, hostWokeSentence } from './host-problem.js'
 import { thisMachineLabel } from '../own-machine.js'
 import { foundHostUnadopted } from './found-hosts.js'
 import { ownRowsOf } from './this-machine-row.js'
+import { NO_RELAY_WORDS } from '../net/net-relay.js'
 
 export type { HostWarmupState }
 
@@ -327,8 +328,11 @@ export function buildHostStatus(
     status.steps = status.steps.filter((s) => s.phase === 'tunnel' || s.phase === 'handshake')
     if (status.phase === 'tunnel') status.phaseLabel = `Reaching ${label} through the host network`
     const hint = `Is ${label} on, with Walnut running? On it, \`walnut net status\` says whether it is on the host network.`
-    if (status.hint) status.hint = hint
-    if (status.lastHint) status.lastHint = hint
+    // It was told of no relay either, so a pick here does not reach it: it joins again.
+    const behindRouters = ` If it is, the two may be behind different routers, which only a relay joins: pick Public relays in Settings > Remote Hosts > More settings, then add ${label} again with a new link.`
+    const hintFor = (why?: string) => (why?.includes(NO_RELAY_WORDS) ? hint + behindRouters : hint)
+    if (status.hint) status.hint = hintFor(status.error)
+    if (status.lastHint) status.lastHint = hintFor(status.lastError)
   }
   // A door host: Walnut dials nothing there, so no connect step is Walnut's to show; the frame says how it is
   // reached, and whether it is dialed in now (its door socket linked). `connected` stays the daemon link's, which it has none of.

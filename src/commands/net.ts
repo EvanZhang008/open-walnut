@@ -151,6 +151,14 @@ const JOIN_FAILS: Record<string, string> = {
   rate_limited: 'Too many tries with wrong links. Wait 10 minutes, then make a new link on your Mac.',
 }
 
+/** A link made with No relay (the ticket says so): why the Mac may not have answered, and where to turn one on. */
+const NO_ANSWER_NO_RELAY = 'If it is, the two may be behind different routers, which only a relay joins: on your Mac, pick Public relays in Settings > Remote Hosts > More settings, then make a new link.'
+
+/** Why a join by ticket failed, in words. */
+export function joinFailWords(why: string, relayMode: unknown): string {
+  return (JOIN_FAILS[why] ?? why) + (why === 'no_answer' && relayMode === 'none' ? ` ${NO_ANSWER_NO_RELAY}` : '')
+}
+
 function done(name: string): number {
   step(3, 'Join', `done: this machine is "${name}"`)
   process.stdout.write(`\nYour Mac lists "${name}" under Settings > Remote Hosts.\n`)
@@ -281,7 +289,7 @@ async function joinWithTicket(t: JoinTicket): Promise<number> {
     }, 90_000)
     if (res.ok === true && res.joined === true) return done(String(res.name || os.hostname().split('.')[0]))
     const why = res.ok === true ? String(res.error ?? 'refused') : errText(res)
-    step(3, 'Join', JOIN_FAILS[why] ?? why)
+    step(3, 'Join', joinFailWords(why, t.relayMode))
     return 1
   } catch (err) {
     step(3, 'Join', `${(err as Error).message}`)

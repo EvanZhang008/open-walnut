@@ -5,7 +5,7 @@
  * every test missed it because each joined with a daemon already running.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { installFailure, keepRunning, serviceInstall, type KeepRunningIo } from '../../../src/commands/net.js'
+import { installFailure, joinFailWords, keepRunning, serviceInstall, type KeepRunningIo } from '../../../src/commands/net.js'
 
 const FILE = '/Users/a/.local/share/open-walnut/versions/0.7.0/walnut'
 let out = ''
@@ -95,5 +95,17 @@ describe('step 2 on a joining machine', () => {
   it('serviceInstall: the compiled file, or the way to get it', () => {
     expect(serviceInstall(true, FILE)).toEqual({ yes: true, executable: FILE })
     expect('error' in serviceInstall(false, '/usr/local/bin/node')).toBe(true)
+  })
+})
+
+describe('a join by ticket that the Mac did not answer', () => {
+  it('says where to turn a relay on only when the link was made with none', () => {
+    const none = joinFailWords('no_answer', 'none')
+    expect(none).toMatch(/^Your Mac did not answer\./)
+    expect(none).toContain('behind different routers')
+    expect(none).toContain('pick Public relays in Settings > Remote Hosts > More settings, then make a new link')
+    expect(joinFailWords('no_answer', 'public')).not.toContain('Public relays')
+    expect(joinFailWords('invalid_code', 'none')).not.toContain('Public relays')
+    expect(joinFailWords('some other reason', 'none')).toBe('some other reason')
   })
 })

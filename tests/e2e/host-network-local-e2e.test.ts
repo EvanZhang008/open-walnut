@@ -7,7 +7,7 @@
  *   a new machine: `sh scripts/join.sh <ticket>` ── walnut net join ── its daemon ── walnut-net ─┘
  *
  * What it proves:
- *  1. with no companion the relay is public relays until the user picks; "No relay" is kept,
+ *  1. with no companion no relay is used until the user picks Public relays; the pick is kept,
  *     and "Your relay" cannot be picked;
  *  2. the invite is a ticket (this Mac's id, the code, where it listens), and a wrong code
  *     changes nothing on the machine;
@@ -197,12 +197,14 @@ suite(`host network with no companion: a ticket joins a machine (relay: ${RELAY}
     if (base.includes('walnut-host-net-local-e2e-')) await fsp.rm(base, { recursive: true, force: true })
   }, 120_000)
 
-  it('with no companion the relay is public relays until picked; a pick is kept; Your relay cannot be picked', async () => {
+  it('with no companion no relay is used until picked; a pick is kept; Your relay cannot be picked', async () => {
     const before = await (await api('/api/hosts/net')).json() as { companion: boolean; relay: string }
-    expect(before).toMatchObject({ companion: false, relay: 'public' })
+    expect(before).toMatchObject({ companion: false, relay: 'none' })
     const own = await api('/api/hosts/net/relay', { method: 'PUT', body: JSON.stringify({ relay: 'own' }) })
     expect(own.status).toBe(400)
     expect(((await own.json()) as { code: string }).code).toBe('no_companion')
+    // On none the join below runs on the default, as a new install does (the first invite writes it).
+    if (RELAY === 'none') { expect(config()).not.toMatch(/^ {2}relay:/m); return }
     const pick = await api('/api/hosts/net/relay', { method: 'PUT', body: JSON.stringify({ relay: RELAY }) })
     expect(pick.status).toBe(200)
     expect(((await pick.json()) as { relay: string }).relay).toBe(RELAY)
@@ -218,6 +220,7 @@ suite(`host network with no companion: a ticket joins a machine (relay: ${RELAY}
     const t = decodeTicket(ticket)!
     const ov = await (await api('/api/hosts/net')).json() as { macId: string }
     expect(t).toMatchObject({ mac: ov.macId, relayMode: RELAY })
+    expect(config()).toMatch(new RegExp(`\\nnet:\\n(?: {2}.*\\n)*? {2}relay: ${RELAY}\\n`))
     expect(t.addrs.length).toBeGreaterThan(0)
     if (RELAY === 'public') {
       // The Mac's home relay is one of n0's; the join goes through it alone.
@@ -463,6 +466,9 @@ suite(`host network with no companion: a ticket joins a machine (relay: ${RELAY}
     expect(text).not.toMatch(/ECONNRESET|session daemon/i)
     expect(row.kind ?? row.lastKind).toBe('unreachable')
     expect(row.hint ?? row.lastHint).toContain('walnut net status')
+    // With no relay in use the hint also says where to pick one.
+    if (RELAY === 'none') expect(row.hint ?? row.lastHint).toContain('pick Public relays in Settings > Remote Hosts > More settings')
+    else expect(row.hint ?? row.lastHint).not.toContain('Public relays')
     await startHostDaemon()
     await connected(machine)
     expect(await filesOnMachine(machine)).toContain('on-the-machine.txt')

@@ -2,9 +2,9 @@
  * The host network's relay choice and joining with no companion, the parts that need no
  * network (docs/reference/host-network.md):
  *
- *  - the relay in use: the companion's relay while one is paired, else the user's pick, else
- *    public relays (a machine behind a home router still connects); No relay is refused
- *    for a machine it would cut off;
+ *  - the relay in use: the companion's relay while one is paired, else the user's pick, else no
+ *    relay (public relays only when picked, or on a network an older Walnut turned on when they
+ *    were the default); No relay is refused for a machine it would cut off;
  *  - where each machine was last seen rides its dial, so one not moved yet is still found;
  *    its relay is only ever one of this Mac's own;
  *  - a relay change asks this Mac's walnut-net what it runs, and a silent one is not old;
@@ -36,14 +36,20 @@ const A = netKey('relay-a')
 const B = netKey('relay-b')
 
 describe('the relay in use', () => {
-  it('is the companion relay while one is paired, else the pick, else public relays', () => {
+  it('is the companion relay while one is paired, else the pick, else none', () => {
     // A companion: its relay, whatever was picked (machines that join through it come up on it).
-    for (const pick of [undefined, 'own', 'public', 'none', 'bogus']) expect(relayChoice(pick, true)).toBe('own')
-    expect(relayChoice(undefined, false)).toBe('public')
-    expect(relayChoice('none', false)).toBe('none')
-    expect(relayChoice('public', false)).toBe('public')
-    // Your relay needs the companion: without one it is public relays.
-    expect(relayChoice('own', false)).toBe('public')
+    for (const relay of [undefined, 'own', 'public', 'none', 'bogus']) {
+      for (const enabled of [undefined, true, false]) expect(relayChoice({ enabled, relay }, true)).toBe('own')
+    }
+    // Never turned on, nothing picked: no relay other people run.
+    expect(relayChoice(undefined, false)).toBe('none')
+    expect(relayChoice({}, false)).toBe('none')
+    expect(relayChoice({ enabled: true, relay: 'none' }, false)).toBe('none')
+    expect(relayChoice({ enabled: true, relay: 'public' }, false)).toBe('public')
+    // Your relay needs the companion; without one, public relays were still never picked.
+    expect(relayChoice({ enabled: true, relay: 'own' }, false)).toBe('none')
+    // Turned on by an older Walnut, whose default was public relays: it stays on them.
+    expect(relayChoice({ enabled: true }, false)).toBe('public')
   })
 
   it('reads the choice a running walnut-net is on', () => {

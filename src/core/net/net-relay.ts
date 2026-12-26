@@ -31,13 +31,21 @@ export function relaysOfChoice(choice: RelayChoice, companionRelays: readonly st
 /**
  * The relay in use. A paired companion always means its relay: the machines that join
  * through it come up on it, so another choice would leave each new one unreachable.
- * Without one, the user's pick, else public relays (a machine behind a home router
- * still connects).
+ * Without one, public relays only for someone who picked them (2026-12-26, the user: a
+ * service other people run is used only when explicitly turned on), else none.
+ *
+ * `enabled` with no pick is a network an older Walnut turned on, when public relays were the
+ * default: its machines are linked through them now, so it stays there. This version writes a
+ * pick with the switch (net-mac.ts setEnabled), so no new network reads that way.
  */
-export function relayChoice(pick: unknown, companion: boolean): RelayChoice {
+export function relayChoice(net: { enabled?: unknown; relay?: unknown } | null | undefined, companion: boolean): RelayChoice {
   if (companion) return 'own'
-  return pick === 'none' ? 'none' : 'public'
+  if (net?.relay === undefined) return net?.enabled === undefined ? 'none' : 'public'
+  return net.relay === 'public' ? 'public' : 'none'
 }
+
+/** In the error (hosts/net-link.ts) of a machine not reached while the host network uses no relay: its hint then says where to turn one on (hosts/host-status.ts). */
+export const NO_RELAY_WORDS = 'no relay is in use'
 
 /** The choice a running walnut-net is on, from its status (`relayMode`). */
 export function choiceOfMode(mode: unknown): RelayChoice | null {

@@ -45,7 +45,7 @@ export interface NetState {
   macId: string | null
   /** A cloud companion is paired (it keeps the list); else this Mac does. */
   companion: boolean
-  /** The relay in use: the user's pick (`net.relay`), else `own` with a companion, `public` without. */
+  /** The relay in use: `own` with a companion, else the user's pick (`net.relay`), else none (net-relay.ts relayChoice). */
   relay: RelayChoice
   relays: string[]
   relayRoots: string[]
@@ -54,7 +54,7 @@ export interface NetState {
   error: string | null
 }
 
-const state: NetState = { enabled: false, macId: null, companion: false, relay: 'public', relays: [], relayRoots: [], members: [], syncedAt: null, error: null }
+const state: NetState = { enabled: false, macId: null, companion: false, relay: 'none', relays: [], relayRoots: [], members: [], syncedAt: null, error: null }
 // The relay this Mac's walnut-net was last configured with: on a change the machines are
 // told first, while this Mac still reaches them the old way.
 let appliedRelay: RelayChoice | null = null
@@ -73,8 +73,8 @@ export async function companionPaired(): Promise<boolean> {
 /** The relay as config says now (not as of the last sync): what Settings shows. */
 export async function relayNow(): Promise<{ companion: boolean; relay: RelayChoice }> {
   const { getConfig } = await import('../config-manager.js')
-  const [cfg, companion] = await Promise.all([getConfig() as Promise<{ net?: { relay?: unknown } }>, companionPaired()])
-  return { companion, relay: relayChoice(cfg.net?.relay, companion) }
+  const [cfg, companion] = await Promise.all([getConfig() as Promise<{ net?: { enabled?: unknown; relay?: unknown } }>, companionPaired()])
+  return { companion, relay: relayChoice(cfg.net, companion) }
 }
 let syncing: Promise<NetState> | null = null
 let timer: ReturnType<typeof setInterval> | null = null
@@ -403,10 +403,10 @@ function runSync(opts: { enable?: boolean; adopt?: string[] }, report: SyncRepor
         if (!state.enabled) return { ...state }
         throw err
       }
-      state.relay = relayChoice(cfg.net?.relay, state.companion)
-      // A pick made before a companion was paired is void: unpaired later, the machines that
-      // joined through it are on its relay, and an old No relay would cut them off unchecked.
-      if (state.companion && cfg.net?.relay !== undefined) await clearPick()
+      state.relay = relayChoice(cfg.net, state.companion)
+      // On its own relay with no pick: said in config, so unpairing later is not read as an older
+      // Walnut's network on public relays. An older Walnut reads a pick beside a companion as void.
+      if (state.companion && cfg.net?.enabled !== undefined && cfg.net.relay === undefined) await recordOwnRelay()
       if (!state.enabled) return { ...state }
       // A test server holds a copy of the real config and pairing.
       if (!await netActive()) throw new NetError(409, 'test_server', await notOnThisServer())
@@ -533,12 +533,12 @@ async function takeLeftovers(local: Daemon): Promise<void> {
   leftoversTaken = true
 }
 
-async function clearPick(): Promise<void> {
+async function recordOwnRelay(): Promise<void> {
   const { modifyConfigDoc } = await import('../config-store.js')
   await modifyConfigDoc((doc) => {
     const net = doc.net && typeof doc.net === 'object' && !Array.isArray(doc.net) ? { ...(doc.net as Record<string, unknown>) } : null
-    if (!net || !('relay' in net)) return { write: false, result: undefined }
-    delete net.relay
+    if (!net || net.relay !== undefined) return { write: false, result: undefined }
+    net.relay = 'own'
     doc.net = net
     return { write: true, result: undefined }
   })
@@ -549,6 +549,8 @@ async function setEnabled(on: boolean): Promise<void> {
   await modifyConfigDoc((doc) => {
     const net = doc.net && typeof doc.net === 'object' && !Array.isArray(doc.net) ? { ...(doc.net as Record<string, unknown>) } : {}
     if (net.enabled === on) return { write: false, result: undefined }
+    // First turned on here, nothing picked: no relay, written with the switch (net-relay.ts relayChoice).
+    if (net.enabled === undefined && net.relay === undefined) net.relay = 'none'
     net.enabled = on
     doc.net = net
     return { write: true, result: undefined }
@@ -715,7 +717,7 @@ export function hostListNow(): Record<string, unknown> | null {
 /** Tests. */
 export function resetNetForTest(): void {
   stopNet()
-  Object.assign(state, { enabled: false, macId: null, companion: false, relay: 'public', relays: [], relayRoots: [], members: [], syncedAt: null, error: null })
+  Object.assign(state, { enabled: false, macId: null, companion: false, relay: 'none', relays: [], relayRoots: [], members: [], syncedAt: null, error: null })
   appliedRelay = null
   syncing = null
   leftoversTaken = false

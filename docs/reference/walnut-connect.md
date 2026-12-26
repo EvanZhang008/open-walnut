@@ -70,7 +70,8 @@ Mac: the connect door (src/web/connect-door.ts), the same Walnut server app
 ## Relays
 
 The phone uses the Mac's relay choice for the host network ([Host network, "Choosing the
-relay"](./host-network.md)). With no companion that is iroh's public relays: they forward
+relay"](./host-network.md)). With no companion that is no relay (the phone
+reaches the Mac only directly), or iroh's public relays once the user picks them: they forward
 encrypted packets they cannot read, and the two sides move to a direct path when a hole
 punch works. The route names the relay the Mac is on, so the phone needs no lookup to find
 it. With a companion that runs its own relay (relay mode `own`), the phone uses that relay

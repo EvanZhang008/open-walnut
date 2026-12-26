@@ -105,6 +105,12 @@ describe('explainNetDialFailure', () => {
     expect(classifyHostConnectError(RESET.message, '', ['home-pc']).kind).toBe('daemon')
   })
 
+  it('not reached while no relay is in use: the error says so, and stays the same kind', async () => {
+    const err = await explainNetDialFailure(RESET, ME, 'home-pc', async () => false, { noRelay: async () => true })
+    expect(err.message).toBe('home-pc is not online on the host network: this machine could not reach it, and no relay is in use')
+    expect(classifyHostConnectError(err.message, '', ['home-pc'], { net: true }).kind).toBe('unreachable')
+  })
+
   it('a live link and a reset on the same connection: its server did not take it (the daemon), never "is Walnut running"; a socket that ran out of time is a timeout', async () => {
     const err = await explainNetDialFailure(RESET, ME, 'home-pc', async () => true, { before: 4, connNow: async () => 4 })
     expect(err.message).toBe('Host network: home-pc is reachable, but its Walnut server did not take the connection (it may still be starting)')

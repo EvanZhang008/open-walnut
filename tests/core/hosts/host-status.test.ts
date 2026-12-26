@@ -134,6 +134,12 @@ describe('buildHostStatus — a dial of the reconnect loop keeps its last failur
     const s = buildHostStatus('home-pc', pc, state('tunnel', { lastError: 'home-pc is not online on the host network: this machine could not reach it', lastKind: 'unreachable', reconnectSince: AT - 60_000 }), undefined, AT);
     expect(s).toMatchObject({ connected: false, phase: 'tunnel', lastError: expect.stringContaining('not online'), lastKind: 'unreachable', reconnectSince: AT - 60_000 });
     expect(s.lastHint).toContain('walnut net status');
+    expect(s.lastHint).not.toContain('Public relays');
+    // With no relay in use, the hint says why it may not connect and where to turn one on.
+    const alone = buildHostStatus('home-pc', pc, state('failed', { error: 'home-pc is not online on the host network: this machine could not reach it, and no relay is in use' }), undefined, AT);
+    expect(alone.hint).toContain('walnut net status');
+    expect(alone.hint).toContain('behind different routers');
+    expect(alone.hint).toContain('pick Public relays in Settings > Remote Hosts > More settings');
     // A first connect's step with no failure behind it carries none.
     expect(buildHostStatus('home-pc', pc, state('tunnel'), undefined, AT).lastError).toBeUndefined();
   });

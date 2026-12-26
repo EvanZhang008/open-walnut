@@ -9,6 +9,7 @@ import { log } from '../../logging/index.js'
 import { link } from './link.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
 import { netLinkHasPath, netLinkUp } from '../net/net-link-up.js'
+import { NO_RELAY_WORDS } from '../net/net-relay.js'
 
 const FORWARD_TIMEOUT_MS = 30_000
 
@@ -152,6 +153,13 @@ async function netPeerLink(endpoint: string, timeoutMs: number): Promise<PeerLin
   } catch { return undefined }
 }
 
+async function netHasNoRelay(): Promise<boolean> {
+  try {
+    const s = (await import('../net/net-mac.js')).netState()
+    return s.enabled && s.relay === 'none'
+  } catch { return false }
+}
+
 /**
  * The words for a socket through the forward port that failed before the daemon's hello. All
  * the socket says is a reset on a 127.0.0.1 port (2026-11-04: an offline PC read "WebSocket
@@ -162,13 +170,13 @@ async function netPeerLink(endpoint: string, timeoutMs: number): Promise<PeerLin
  */
 export async function explainNetDialFailure(
   err: unknown, endpoint: string, host: string, linked = netPeerLinked,
-  o: { before?: number | null; connNow?: (endpoint: string) => Promise<number | null | undefined> } = {},
+  o: { before?: number | null; connNow?: (endpoint: string) => Promise<number | null | undefined>; noRelay?: () => Promise<boolean> } = {},
 ): Promise<Error> {
   const raw = err instanceof Error ? err : new Error(String(err))
   const up = await linked(endpoint)
   // The socket's own words go to the log; the sentence is what every surface shows.
   if (up !== null) log.session.info('net: a dial through the forward port failed', { host, linked: up, error: raw.message })
-  if (up === false) return new Error(`${host} is not online on the host network: this machine could not reach it`)
+  if (up === false) return new Error(`${host} is not online on the host network: this machine could not reach it${await (o.noRelay ?? netHasNoRelay)() ? `, and ${NO_RELAY_WORDS}` : ''}`)
   if (up !== true) return raw
   // A socket that ran out of time says only that nothing came back in time, never that no server
   // runs there (2026-12-11 17:47Z: a dial over a walnut-net connection that had died out of sight

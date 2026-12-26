@@ -295,8 +295,12 @@ they go through" one of three (`net.relay` in `config.yaml`, `PUT /api/hosts/net
 
 A paired companion always means Your relay: a machine that joins through it comes up on its
 relay, so with any other choice each new one would be unreachable (the other two rows say
-what they share but cannot be picked). Without one, public relays unless the user picks No
-relay, so a machine behind a home router still connects. A change goes to every machine
+what they share but cannot be picked). Without one, No relay unless the user picks Public
+relays (2026-12-26, the user: relays other people run are used only when explicitly turned
+on). A network an older Walnut turned on with no pick (`net.enabled` and no `net.relay`) is on
+public relays already and stays there; this version writes a pick with the switch. When a
+machine is not reached with no relay in use, the host's hint and the join say so, and where
+to pick Public relays. A change goes to every machine
 first, while the Mac still reaches it the old way, then to the Mac; a machine that is away
 keeps the old way until the Mac reaches it again, and the Mac still finds it there:
 
@@ -316,9 +320,10 @@ keeps the old way until the Mac reaches it again, and the Mac still finds it the
   decides no machine's membership, and an entry a Remove dropped is never written back.
   2026-11-04: a PC away while a companion was paired stayed on n0's relay, and the Mac,
   which had dropped that relay as one the PC merely named, never found it again.
-- Pairing a companion voids an earlier pick (`net.relay` is cleared), so unpairing later
-  goes back to public relays, never to an old No relay that would cut off the machines that
-  joined through the companion. A machine on public relays that is away when a companion is
+- With a companion paired and no pick, `net.relay` is kept as `own`, so unpairing later goes to
+  No relay, not to public relays nobody picked (a pick of Public relays made before is kept).
+  A machine that needs a relay is then cut off: pick Public relays and add it again with a new
+  link. An older Walnut reads `own` without a companion as public relays, so going back works. A machine on public relays that is away when a companion is
   paired is not dialled on the n0 relay it was last seen on (walnut-net 0.3.1 on; before it,
   for 14 days after it was last seen there, `relayAt`): it needs a new invite, or to come up
   on the companion's relay by itself.
