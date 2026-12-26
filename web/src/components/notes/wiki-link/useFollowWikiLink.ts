@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { NoteListItem, NotesList } from '@/api/notes-v2';
 import { resolveWikiLinkTarget } from './resolve-wiki-link';
 
@@ -21,19 +22,16 @@ export function useFollowWikiLink({ list, navigate, onAmbiguous, onUnknown }: {
   /** A link was followed that the list cannot answer for: ask for the list again. */
   onUnknown?: () => void;
 }): (target: string) => void {
-  const now = useRef({ list, navigate, onAmbiguous, onUnknown });
-  now.current = { list, navigate, onAmbiguous, onUnknown };
   const waiting = useRef<{ target: string; stop: () => void } | null>(null);
-  const drop = useCallback(() => { waiting.current?.stop(); waiting.current = null; }, []);
+  const drop = useLeanCallback(() => { waiting.current?.stop(); waiting.current = null; }, []);
 
-  const follow = useCallback((target: string) => {
+  const follow = useLeanCallback((target: string) => {
     drop();
-    const { list: notes, navigate: open, onAmbiguous: pick, onUnknown: ask } = now.current;
-    const res = resolveWikiLinkTarget(target, notes);
-    if (res.kind === 'resolved') open?.(res.note.path);
-    else if (res.kind === 'ambiguous') pick(target, res.candidates);
+    const res = resolveWikiLinkTarget(target, list);
+    if (res.kind === 'resolved') navigate?.(res.note.path);
+    else if (res.kind === 'ambiguous') onAmbiguous(target, res.candidates);
     // The backend assigns an id on the first save; an id is never in link text.
-    else if (res.kind === 'unresolved') open?.(`${target}.md`, { mayCreate: true });
+    else if (res.kind === 'unresolved') navigate?.(`${target}.md`, { mayCreate: true });
     else {
       document.addEventListener('pointerdown', drop, true);
       document.addEventListener('keydown', drop, true);
@@ -44,9 +42,10 @@ export function useFollowWikiLink({ list, navigate, onAmbiguous, onUnknown }: {
           document.removeEventListener('keydown', drop, true);
         },
       };
-      ask?.();
+      onUnknown?.();
     }
-  }, [drop]);
+  // Kept by the editor's plugin for its life: one function, which runs the last render's (useLeanCallback).
+  }, []);
 
   useEffect(() => {
     if (waiting.current && !list.unfinished) follow(waiting.current.target);
