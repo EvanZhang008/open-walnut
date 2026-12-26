@@ -890,7 +890,9 @@ around it.
 - A page has at most one New key, and it is the main key of the page. A pane head's own create
   (Notes' new note, Passwords' new item) is an icon key (`.btn.btn-icon`) beside the pane title.
 - No create key shows a typed "+": the plus is drawn (`ICON_PLUS`), and the words are sentence case
-  ("New agent", "Add host"), on a page, in a menu or in a dialog.
+  ("New agent", "Add host"), on a page, in a menu or in a dialog. They start with New or Add, never
+  the bare name of the thing (2026-12-26: the Tasks page's key said "Task";
+  `tests/web/create-key-words-guard.test.ts`).
 - A centred card that stands alone on an empty screen (a sign-in, an unlock, a first run) is not a
   page head and keeps its own heading.
 - On a phone the top bar names the page, every page (`pageNameOf`,

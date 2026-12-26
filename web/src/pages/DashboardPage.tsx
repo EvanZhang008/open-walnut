@@ -493,7 +493,7 @@ export function DashboardPage() {
             onClear={() => setSearch('')}
           />
           <button type="button" className="btn btn-sm btn-primary tp-newtask-btn" data-fit-button="2" data-fit-keep="" aria-label="New task" title="New task" onClick={() => setShowForm(true)}>
-            <span className="header-fit-icon" aria-hidden="true">{ICON_PLUS}</span><span data-fit-label="">Task</span>
+            <span className="header-fit-icon" aria-hidden="true">{ICON_PLUS}</span><span data-fit-label="">New task</span>
           </button>
         </div>
 
