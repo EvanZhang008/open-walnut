@@ -49,7 +49,7 @@ const now = Date.now()
 const iso = (min: number) => new Date(now + min * 60_000).toISOString()
 const PRUNED = 'tm-0c0000000001', WATERED = 'tm-0c0000000002', ID = 'th-0c0000000000'
 const asked = (id: string, no: number, min: number, text: string, said: string) => ({
-  id, at: iso(min - 1), text, via: 'follow-up', req: no, round: 'A', readsNothing: true, answer: { text: said, at: iso(min) },
+  id, at: iso(min - 1), text, asks: `Asked: ${text}`, via: 'follow-up', req: no, round: 'A', readsNothing: true, answer: { text: said, at: iso(min) },
   replies: [{ id: id.replace('tm-', 'rp-'), name: 'A1', at: iso(min), filedAt: iso(min), kind: 'answer', text: said, from: 'answer' }],
 })
 const MESSAGES = [asked(PRUNED, 1, -30, 'Is the row pruned?', 'Pruned, the cuttings are by the gate.'), asked(WATERED, 2, -20, 'And is it watered?', 'Watered, the butt is half empty.')]
@@ -255,15 +255,16 @@ describe.each(CARDS)('a sentence from the foot of %s stands at once where a relo
     stands('answered')
     expect(times('It is by the shed.', request(2))).toBe(1)
   })
-  it('with no message of his to reply to: a Request of its own, the same one once filed', async () => {
+  it('with no message of his to reply to: a box of its own with no Request number, the same one once filed', async () => {
+    const own = () => [...host.querySelectorAll('[data-request]:not([data-n])')].find((x) => x.textContent!.includes(SAID))!
     const news = { messages: [MESSAGES[0]], reply: 'The net came today.', replyIs: 'reply', replyAt: iso(-5) } as object
     await draw(row({ state: 'answered', ...news }))
     await say(SAID)
     expect(went[0]!.box?.re).toBe('description')
-    expect(times(SAID, request(2))).toBe(1)
-    const at = request(2)
+    expect(times(SAID, own())).toBe(1)
+    const at = own()
     await draw(row({ state: 'working', ...news, updatedAt: iso(1), messages: [MESSAGES[0], mine({ re: 'description', sameAs: undefined })] as never }))
-    expect(request(2), 'never drawn anew').toBe(at)
+    expect(own(), 'never drawn anew').toBe(at)
     expect([times(SAID, at), times(SAID)]).toEqual([1, 1])
   })
   // 2026-12-25: its Request was one line, "No reply yet", as he sent from the foot, and his sentence went in behind it.
