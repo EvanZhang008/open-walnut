@@ -72,6 +72,7 @@ import {
   ROW_TITLE, boxState, deliver, draws, keySummary, keyTimes, longTasks, oneBurst, only, openHeavyHome, ownRowOnScreen, quiet, statusWrite, typeKeys, widestKeyGap, type Counts, type KeySummary,
 } from './typing-hold-page'
 import { anchorSend, endWithoutConclusion, listenerNote, unconcluded } from './event-start'
+import { openListProject } from './todo-panel-helpers'
 import { MAX_BUDGET_SCALE, gapCause, roundUse, timeIsJudged, type GapCause, worstKey } from './typing-round-judge'
 
 test.use({ viewport: { width: 1312, height: 790 } })
@@ -471,7 +472,7 @@ for (const seed of SEEDS) {
 // What waited shows, read off a row and not off a count (review r2 R2-N2f): a build that lost what
 // waited and drew the list for another reason passes every count above. The row is the first of
 // the spec's own on screen, the same one every run on this fixture; when the list shows none, the
-// group of Project 1 is opened and its first row taken.
+// group of Project 1 is opened if folded, and its first row brought into sight and taken.
 test('a row on screen keeps its title while he types, and reads what the server wrote once he pauses', async ({ page }) => {
   const { tasks } = await openHeavyHome(page)
   // Plain tasks only: Main and the VPs show a title of their role's.
@@ -479,8 +480,13 @@ test('a row on screen keeps its title while he types, and reads what the server 
   let id = await ownRowOnScreen(page, own)
   if (!id) {
     const group = page.locator('.todo-group-project').filter({ has: page.locator('.todo-group-project-name', { hasText: /^Project 1$/ }) }).first()
-    await group.scrollIntoViewIfNeeded()
-    await group.locator('.todo-group-name-btn').first().click()
+    // Opened only when folded: a press on an open group, its rows out of sight, would fold it.
+    await openListProject(page, 'Project 1')
+    await expect.poll(async () => {
+      const mine = await group.locator('[data-task-id]').evaluateAll((els, ids) => els.findIndex((el) => ids.includes(el.getAttribute('data-task-id') ?? '')), own)
+      if (mine >= 0) await group.locator('[data-task-id]').nth(mine).scrollIntoViewIfNeeded()
+      return mine
+    }, { timeout: 30_000, message: 'Project 1 holds a row of the spec\'s own' }).toBeGreaterThanOrEqual(0)
     await expect.poll(() => ownRowOnScreen(page, own), { timeout: 30_000, message: 'a row of the spec\'s own on screen, Project 1 opened' }).not.toBeNull()
     id = await ownRowOnScreen(page, own)
   }
