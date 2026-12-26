@@ -153,10 +153,10 @@ const ASKS: ReadonlySet<string> = new Set<MessageStatus5>(['decide', 'wait']);
  * its words under the question, said to need him. The box goes by where the thread stands (thread-card-decision.tsx
  * decisionKindOf), the question by what is stored: he wrote on while it was open, the agent is at work on that, and the
  * question is kept open (thread-requests.ts askStands), so the head said "Needs you" with nothing on the card that did
- * (2026-12-26). One asked in another task is not his to answer here, and says so by no status of this one. `boxes` itself with none. Pure.
+ * (2026-12-26). One asked in another task (`askedIn`) is answered there, and the card says where. `boxes` itself with none. Pure.
  */
 export function withQuestionAtHome<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {
-  if (boxes.decision || t.closed) return boxes;
+  if (boxes.decision || t.closed || t.askedIn) return boxes;
   const open = [...(t.opener ? [{ ...(t.opener as Keeps), id: 'opener' }] : []), ...(t.messages as Keeps[])]
     .flatMap((m) => (m.replies ?? []).filter((r) => r.kind === 'ask' && asksNow(r, m.replies!, t) && ASKS.has(replyStatusOf(t as Parameters<typeof replyStatusOf>[0], r, true))).map((r) => ({ r, under: m.id! })));
   type Box = B['open'][number];

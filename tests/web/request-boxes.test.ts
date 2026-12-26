@@ -63,10 +63,11 @@ describe('the boxes of a card drawn as Requests', () => {
     // Said by the words themselves; and the same short words answering another question of his.
     expect(card(thread(msg('m1', 9, [ask(undefined, `Which bed first? ${why}`)])), box1(`Which bed first? ${why}`))).toEqual([[`Which bed first? ${why}`, null]])
     expect(card(thread(msg('m1', 9, [ask()]), msg('m2', 12, [reply(why, 13)])), box1(), box('m2', at(12), why, at(13), true)).map((x) => x[1]).filter(Boolean)).toHaveLength(1)
-    // One that still stands is asked where he answers it: in another task, or kept open while the thread moved on.
+    // One that still stands is asked where he answers it, in another task. With no decision box for it here (kept open while the
+    // thread moved on) it stands on these words, or it is asked nowhere (2026-12-26).
     const needs = { ...(thread(msg('m1', 9, [ask({})])) as object), state: 'needs', askId: 'ask-bed' }
-    expect(card(needs, box1())).toEqual([[why, null]])
-    expect(card(thread(msg('m1', 9, [ask({ keptOpen: at(11) })])), box1())).toEqual([[why, null]])
+    expect(card({ ...needs, askedIn: { task: 'task-other' } }, box1())).toEqual([[why, null]])
+    expect(card(thread(msg('m1', 9, [ask({ keptOpen: at(11) })])), box1())).toEqual([[why, 'Which bed first?']])
     // The node's own words, with no message of his: by when they were said.
     const opened = { ...(thread() as object), opener: { text: why, at: at(10), by: 'node', replies: [ask()] } }
     const node = (h: number) => ({ key: 'opener', ackId: 'opener', kind: 'opener', messages: [], text: why, at: at(h), ack: null })
