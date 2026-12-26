@@ -58,6 +58,7 @@ const WRITERS: Record<string, { asks: 'the rule' | 'asked before' | 'a stricter 
   'src/core/sessions/letter-answered.ts': { asks: 'a stricter one', why: 'a letter, which no task holds (letter-pointer.ts mayPointAt)' },
   'src/core/ask-repeat.ts': { asks: 'a stricter one', why: 'an answer or an open ask elsewhere is looked up only where privacyAllows (answersFor)' },
   'src/core/sessions/owed-note-lines.ts': { asks: 'none needed', why: 'a lead is told of the note of a task under it' },
+  'src/core/same-ask.ts': { asks: 'none needed', why: 'the refusal names the writer\'s own ask and the card of its own task he answered it on (ownAskMessage)' },
   'src/core/same-ask-tree.ts': { asks: 'nothing yet', why: 'the refusal quotes the open ask of the writer\'s own tree, or of another team on the same matter; and the question at a turn\'s end (sameAskQuestionFor) lists the open asks around the task and of other teams on its matter, with their titles and words' },
   'src/core/sessions/ask-withdraw.ts': { asks: 'the rule', why: 'of the ask whose answer was taken back, for a task folded under it (owner-reask.ts foldMayBeTold), as the note is written (noteOf)' },
   'src/core/sessions/matter-news.ts': { asks: 'nothing yet', why: 'what another team\'s task said on the same matter is quoted' },
