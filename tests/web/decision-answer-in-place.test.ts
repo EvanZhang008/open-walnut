@@ -175,10 +175,10 @@ describe.each([['the agent opened the thread with', true], ['asked under words o
     const x = new Thread(post).answers(OWN, 30).ask(20, 'Who opens the gate?', 'The gate is locked on Thursdays.')
     await draw(x)
     expect(count(OWN), host.textContent!).toBe(1)
-    x.answers('my brother has the key', 15).replies(NEWS, 10)
+    x.answers('the porter has the key', 15).replies(NEWS, 10)
     await draw(x)
     expect(count(OWN), host.textContent!).toBe(1)
-    together('Who opens the gate?', 'my brother has the key')
+    together('Who opens the gate?', 'the porter has the key')
   })
 })
 
@@ -205,4 +205,27 @@ it('a few made at random: each of his answers is on the card once, in one box wi
     await act(async () => { root!.unmount() })
     root = createRoot(host)
   }
+})
+
+// While he waits the card says so in sight, whatever folds (2026-12-26, a review: each of the three lost it).
+describe('he waits, and it is said in sight', () => {
+  const SECOND = 'Who opens the gate?', PORTER = 'the porter does it'
+  const waits = () => expect(count('No reply yet'), host.textContent!).toBe(1)
+  it('two decisions answered one after the other, the agent replied to neither: the newest stands whole with his answer', async () => {
+    await draw(new Thread(true).answers(OWN, 40).ask(30, SECOND, 'The gate is locked at six.').answers(PORTER, 20))
+    waits()
+    expect(count(PORTER), host.textContent!).toBe(1)
+  })
+  it.each([['the agent opened the thread with', true], ['asked under words of his', false]])('his Clear all folds no decision he waits on: one %s', async (_name, post) => {
+    const x = new Thread(post).answers(OWN, 30)
+    await draw(x)
+    noteCleared([x.id], [], [])
+    await draw(x)
+    waits()
+    expect(count(OWN), host.textContent!).toBe(1)
+  })
+  it('something he wrote, then an option with no words', async () => {
+    await draw(new Thread(false).says('also, water the figs', 32).answers(DAYS[0]!, 30))
+    waits()
+  })
 })

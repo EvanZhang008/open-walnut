@@ -30,7 +30,7 @@ type View = typeof VIEWS[number]
 const CARDS = ['reply', 'decide', 'short', 'post'] as const
 type Card = typeof CARDS[number]
 const LINES = (of: string) => Array.from({ length: 9 }, (_, i) => `${of} row ${i + 1} needs a new cover`)
-const SHORT = 'neither, ask the driver for Thursday', POST = 'let my brother fetch them himself'
+const SHORT = 'neither, ask the driver for Thursday', POST = 'let the porter fetch them himself'
 const ASK = 'Which day does the van come?', NEWS = 'It is arranged, and the gate stays open.'
 const idOf = (s: number, v: number, c: number) => `th-0000d4${s}${v}${c}0`
 const threadOf = (id: string, card: Card) => {
