@@ -83,6 +83,8 @@ let mouse = true;
 let pressedIn: WeakRef<Element> | null = null;
 /** Letters an input method still composes, in any box. */
 let composing = false;
+/** The focus left his box and may be on its way into a frame, which the page is told of only after the event (onFocusOut). */
+let leaving = false;
 
 /** What a box stands in, as a place to find it or its neighbour again: a thread's card (by conversation, one item of it), or the panel of a box on no thread. */
 const THREAD = 'data-thread-id', ITEM = 'data-group', PANEL = 'data-session-id';
@@ -180,12 +182,14 @@ function onCardPart(active: Element | null, s: Sent): boolean {
  */
 function keepSent(): void {
   const s = sent;
-  if (!s) return;
+  if (!s || leaving) return;
   // Another page shows, or his phone's own key put the keyboard away (the box is as it was, and nothing else took the focus).
   if (insideAwayHome(s.box) || (s.doneAt && canTakeCaret(s.doneAt) && caretOnNothing(s.box.ownerDocument))) { forgetSend(); return; }
   s.doneAt = undefined;
   const doc = s.box.ownerDocument;
   const active = doc.activeElement;
+  // He pressed in a frame (the Board's page): no press of it reaches this page, and the keys are the frame's own.
+  if (active?.tagName === 'IFRAME') { typed = null; forgetSend(); return; }
   // A box taken from him (inert, hidden) keeps the focus till the page is next drawn: not his any more.
   if (active === s.box && !s.box.closest('[inert], [hidden]')) return;
   const waits = active === s.box || (!!s.standIn && active === s.standIn && s.standIn.value === s.had && !composing);
@@ -389,6 +393,14 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
   const onFocusOut = (e: Event) => {
     if (!sent || (e.target !== sent.box && e.target !== sent.standIn)) return;
     if (!mouse) sent.doneAt = e.target as HTMLTextAreaElement;
+    // 2026-12-26: his press on the Board's page took the caret back into the reply box he had just sent from, and what he
+    // typed there next was lost: the keys went to the frame, which the page did not yet say has the focus.
+    // One drawn away under him is not his own move: its place takes the keys at once.
+    if (!(e as FocusEvent).relatedTarget && (e.target as Element).isConnected && doc.querySelector('iframe')) {
+      leaving = true;
+      setTimeout(() => { leaving = false; keepSent(); }, 0);
+      return;
+    }
     queueMicrotask(keepSent);
   };
   doc.addEventListener('focusout', onFocusOut, true);
@@ -417,6 +429,7 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
     mouse = true;
     pressedIn = null;
     composing = false;
+    leaving = false;
     installed = false;
     onRestore = null;
   };

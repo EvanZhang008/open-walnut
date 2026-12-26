@@ -78,6 +78,32 @@ describe('the focus after a send, before any key', () => {
     expect(where()).toBe(at)
   })
 
+  // 2026-12-26, the Board: its page is a frame, and a press in one is told to no listener of this page.
+  it('his press in a frame of the page: the frame keeps the keys, and the page drawn anew takes nothing back', async () => {
+    const box = page(), frame = doc.createElement('iframe')
+    doc.body.append(frame)
+    // As a browser does it: the box is told first, what is queued on that runs, and only then has the frame the focus.
+    box.blur()
+    doc.body.append(doc.createElement('i'))
+    await settled()
+    expect(where()).toBe('nowhere')
+    active = frame
+    await new Promise((r) => { setTimeout(r, 0) })
+    active = null
+    doc.body.append(doc.createElement('i'))
+    await settled()
+    expect(where()).toBe('nowhere')
+  })
+
+  it('the page let it fall, on a page with a frame: his box all the same', async () => {
+    const box = page()
+    doc.body.append(doc.createElement('iframe'))
+    box.blur()
+    await new Promise((r) => { setTimeout(r, 0) })
+    await settled()
+    expect(where()).toBe('reply:a')
+  })
+
   it('gone, then drawn in another place: the box itself; words written in the stand-in stay there', async () => {
     page()
     gone('#reply')
