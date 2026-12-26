@@ -41,7 +41,9 @@ enum OrgThreadBoxes {
         let key: String
         var kind: Kind
         /// His words, each drawn as the chat's own bubble; none on a box of the node's own words.
-        let messages: [OrgThreadMessage]
+        var messages: [OrgThreadMessage]
+        /// Those of them that are only the option he picked: kept for every status and count, not drawn (`drawn`).
+        var picked: Set<String> = []
         /// The answer (or the node's words), whole; nil while no answer came.
         var text: String?
         /// When those words were written; his message's time on a box with no answer.

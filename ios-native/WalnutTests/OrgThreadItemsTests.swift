@@ -134,15 +134,33 @@ final class OrgThreadItemsTests: XCTestCase {
         let t = try picked("Slate grey"), b = boxes(t)
         XCTAssertEqual(OrgThreadItems.picks(t), ["tm-eeee02"])
         let all = b.earlier + b.open
-        XCTAssertFalse(all.contains { $0.messages.contains { $0.id == "tm-eeee02" } })
+        XCTAssertFalse(all.contains { $0.drawn.messages.contains { $0.id == "tm-eeee02" } })
         XCTAssertEqual(all.first { $0.text == "Which colour?" }?.did, .chose("Slate grey"))
         let result = try XCTUnwrap(b.open.first { $0.text == "The paint is ordered." })
         XCTAssertEqual(result.ack?.id, "#1 A2", "the answer keeps its own Acknowledge")
         for own in ["Slate grey please", "Slate grey\\n\\nbut only the front", "slate grey"] {
             let t = try picked(own)
             XCTAssertTrue(OrgThreadItems.picks(t).isEmpty, own)
-            XCTAssertTrue((boxes(t).earlier + boxes(t).open).contains { $0.messages.contains { $0.id == "tm-eeee02" } }, own)
+            XCTAssertTrue((boxes(t).earlier + boxes(t).open).contains { $0.drawn.messages.contains { $0.id == "tm-eeee02" } }, own)
         }
+    }
+
+    /// The server files typed words that name an option as the same choice. Only his message right after the
+    /// decision is taken for a press, and either way it stays one of his words that wait for an answer.
+    func testWordsThatNameAnOptionLaterAreDrawnAndAPickStillWaits() throws {
+        func chose(_ more: String...) throws -> OrgThread {
+            let ask = #"{"id":"rp-000000000071","name":"A1","at":"2026-12-23T09:05:00.000Z","text":"Which colour?","kind":"ask","from":"ask","options":["Slate grey"],"acted":{"at":"2026-12-23T09:08:00.000Z","how":"choice"}}"#
+            return try thread("answered", "wip", served: ["rp-000000000071": "acknowledged"],
+                              ([his("eeee01", "09:00", "Paint the fence.", req: 1, ask)] + more).joined(separator: ","))
+        }
+        let pick = his("eeee03", "09:08", "Slate grey", req: 3)
+        let pressed = try chose(pick), b = boxes(pressed)
+        let waiting = try XCTUnwrap((b.earlier + b.open).first { $0.key == "tm-eeee03" }, "his pick is no more among his words")
+        XCTAssertEqual(waiting.messages.map(\.id), ["tm-eeee03"])
+        XCTAssertTrue(waiting.onlyPicked)
+        let typed = try chose(his("eeee02", "09:07", "How long does it last?", req: 2), pick)
+        XCTAssertTrue(OrgThreadItems.picks(typed).isEmpty, "another message of his stands between")
+        XCTAssertTrue((boxes(typed).earlier + boxes(typed).open).contains { $0.drawn.messages.contains { $0.id == "tm-eeee03" } })
     }
 
     func testNewsBeforeADecisionStaysInSightWithItsOwnKey() throws {

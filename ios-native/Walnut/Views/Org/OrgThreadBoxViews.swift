@@ -84,8 +84,9 @@ struct OrgThreadBoxStack: View {
     private func rows(_ slot: OrgCardStream.Slot?, _ inPlace: OrgDrawnOpen.Boxes?) -> [OrgBoxRow] {
         var out = placed(inPlace)
         if case .own(let key, let messages)? = slot {
-            let picks = OrgThreadItems.picks(thread)
-            out.append(.one(OrgThreadBoxes.Box(key: key, kind: .answer, messages: messages.filter { !picks.contains($0.id) }, text: nil, at: ""), read: false))
+            var own = OrgThreadBoxes.Box(key: key, kind: .answer, messages: messages, text: nil, at: "")
+            own.picked = OrgThreadItems.picks(thread).intersection(messages.map(\.id))
+            out.append(.one(own, read: false))
         }
         return out
     }
@@ -244,22 +245,24 @@ struct OrgThreadBoxStack: View {
     @ViewBuilder
     private func conversation(_ b: OrgThreadBoxes.Box, read: Bool, line: Bool, slot: OrgCardStream.Slot?, place: OrgThreadHeadings.Place?) -> some View {
         let live = liveIn(b, slot), replyTo = replyTo(b)
-        // Its views only while it is near his screen (`OrgCardWindow`).
-        OrgWindowed(window: cardWindow, key: "\(windowKey)\n\(b.key)", thread: thread.id, shows: Drawn(row: b, read: read, line: line, place: place, replyTo: replyTo),
-                    held: live != nil, identifier: "org.thread.box.\(b.kind.rawValue)", card: windowKey) {
-            OrgThreadBoxRow(thread: thread, box: b, name: name, now: now, busy: busy, earlier: read, taskOf: taskOf, onEdit: onEdit,
-                            live: live, focus: $keyFocus, field: fieldOf(b), below: below, choices: below == nil ? nil : choicesOf(b),
-                            choseWord: choseWord, carried: read ? carriedAck(b) : nil, asLine: line, place: place, replyTo: replyTo)
-                // The decision box greys under its own key (his choice), every other box under its Acknowledge's.
-                .modifier(OrgAckStayBoxLook(on: stayedBoxes.contains(OrgAckStay.stayKey(b)), fading: fadingBoxes.contains(OrgAckStay.stayKey(b)),
-                                            followed: followedBoxes.contains(OrgAckStay.stayKey(b))))
-        }
-        .overlay {
-            if let came, !came.from.isEmpty, OrgThreadMergedIn.came(b, from: came.from) {
-                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).strokeBorder(Theme.tint, lineWidth: 2).allowsHitTesting(false)
+        if live != nil || !b.onlyPicked {
+            // Its views only while it is near his screen (`OrgCardWindow`).
+            OrgWindowed(window: cardWindow, key: "\(windowKey)\n\(b.key)", thread: thread.id, shows: Drawn(row: b, read: read, line: line, place: place, replyTo: replyTo),
+                        held: live != nil, identifier: "org.thread.box.\(b.kind.rawValue)", card: windowKey) {
+                OrgThreadBoxRow(thread: thread, box: b.drawn, name: name, now: now, busy: busy, earlier: read, taskOf: taskOf, onEdit: onEdit,
+                                live: live, focus: $keyFocus, field: fieldOf(b), below: below, choices: below == nil ? nil : choicesOf(b),
+                                choseWord: choseWord, carried: read ? carriedAck(b) : nil, asLine: line, place: place, replyTo: replyTo)
+                    // The decision box greys under its own key (his choice), every other box under its Acknowledge's.
+                    .modifier(OrgAckStayBoxLook(on: stayedBoxes.contains(OrgAckStay.stayKey(b)), fading: fadingBoxes.contains(OrgAckStay.stayKey(b)),
+                                                followed: followedBoxes.contains(OrgAckStay.stayKey(b))))
             }
+            .overlay {
+                if let came, !came.from.isEmpty, OrgThreadMergedIn.came(b, from: came.from) {
+                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).strokeBorder(Theme.tint, lineWidth: 2).allowsHitTesting(false)
+                }
+            }
+            .background { if let came, cameFirst == b.key { OrgShowBox(ask: came.ask, hold: list) } }
         }
-        .background { if let came, cameFirst == b.key { OrgShowBox(ask: came.ask, hold: list) } }
         if below == nil, let c = choicesOf(b) { c }
     }
 
