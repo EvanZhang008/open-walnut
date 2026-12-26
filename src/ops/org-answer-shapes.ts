@@ -197,6 +197,16 @@ const STORED_CUT = 'cut when stored: the chat holds it whole (task_history)'
 const COMING_WHOLE = 'cut when stored: the whole one is on its way to you as his message'
 
 /**
+ * His replies still on their way that `answer`, the read of `t` as its caller gets it, shows whole: every word of the
+ * message, not cut to body_max, by the answer's cap or when it was stored. What marks them read by the node. Pure.
+ */
+export function repliesShownWhole(t: ThreadLike, answer: unknown): string[] {
+  const shown = objOf(objOf(answer).thread)
+  const rows = [shown.messages_shown, shown.messages].flatMap((x) => (Array.isArray(x) ? x as Obj[] : []))
+  return (t.messages ?? []).filter((m) => deliveryOpen(m) && !m.delivery?.seen && !m.clipped && rows.some((r) => r?.id === m.id && r.text === m.text)).map((m) => m.id)
+}
+
+/**
  * One message for a read: his words and the node's answer, each cut to `max`. An answer that is
  * the same text as an earlier message's (one reply under several of his messages) names that
  * message instead of being copied again. One that only held the work (a holding part,

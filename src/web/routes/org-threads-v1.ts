@@ -15,8 +15,8 @@
  *                                                          `shown` is his view's rule over all of them; 503 primary_only on every replica;
  *                                                          a merge's record or a move's pointer with no words of its own carries `went`,
  *                                                          additive: the few words of the thread it went into, for its head line, thread-went-words.ts)
- *   GET   /api/v1/tasks/:id/threads/:thread[?message=tm-…]  { task_id, thread }  (one thread whole, its `shown` as above; the node's own read
- *                                                          marks his replies on their way in it seen, only `message` when the read names one, none with part=answer)
+ *   GET   /api/v1/tasks/:id/threads/:thread                { task_id, thread }  (one thread whole, its `shown` as above; reading marks nothing)
+ *   POST  /api/v1/tasks/:id/threads/:thread/shown          { messages: [tm-…] } -> { seen }: the node was shown these replies of his whole (thread_get)
  *   POST  /api/v1/tasks/:id/threads                        { text, images?, imageRefs?, thread?, ask_id?, key? } -> file one of his messages
  *   PATCH /api/v1/tasks/:id/threads/:thread                { title?, ask?, state?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, ask_owner?, reply?, options?, tasks?, add_tasks?, known?, close?, user_words?, close_why?, reopen?, snooze?, watch?, watch_at?, merge_into?, branch_of?, branch_name? }
  *                                                          (request: { in: "#18", title, about? } or a list of them titles his Requests and moves nothing else, all or none:
@@ -83,7 +83,7 @@ import { resolveThreadCaller, type ThreadCaller } from '../../core/org/thread-ca
 import { heldAsChat } from '../../core/org/thread-agent-files-switch.js'
 import { beforeMerge, leftSaid, noteLeft } from '../../core/org/thread-merge-left.js'
 import type { LeftFrom } from '../../core/org/merged-from-line.js'
-import { movedAway, replyUnread, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
+import { movedAway, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
 import { boxRefOf } from '../../core/org/box-ref.js'
 import { mergedAway, mergedEnd, mergedWords } from '../../core/org/thread-merged-record.js'
 import { CHANGE_KINDS, type UndoableChange } from '../../core/org/thread-undoable.js'
@@ -280,24 +280,6 @@ export async function callerOf(req: Request): Promise<ThreadCaller> {
   return resolveThreadCaller(callerSidOrOutside(req))
 }
 
-
-/**
- * The node's own session read this thread whole (this route's answer holds every message uncut): his
- * replies on it still on their way are seen (core/org/thread-reply.ts repliesSeenByOwner), or only
- * `?message=` when the read names one (thread_get's one-message form). They still go as his message
- * after the turn. A read by him or another task marks nothing; a list read never does.
- */
-async function ownerSees(req: Request, taskId: string, thread: OrgThread): Promise<void> {
-  if (!header(req, 'x-walnut-caller-sid')) return
-  if ((await callerOf(req)).by !== `task:${taskId}`) return
-  const one = typeof req.query.message === 'string' ? req.query.message : undefined
-  // Only the answer under his message: none of his words.
-  if (one && req.query.part === 'answer') return
-  const ids = thread.messages.filter((m) => replyUnread(m) && (!one || m.id === one)).map((m) => m.id)
-  if (!ids.length) return
-  const { repliesSeenByOwner } = await import('../../core/org/thread-reply.js')
-  await repliesSeenByOwner(taskId, thread.id, ids).catch((err) => log.task.warn('org thread replies: owner read not recorded', { taskId, error: err instanceof Error ? err.message : String(err) }))
-}
 
 /**
  * The turn of the calling node session whose reply is under way (reply-card.ts replyTurnOf): a merge
@@ -738,9 +720,6 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', leaderOnly, route(async (re
   // Its `went` (a wordless record's words from where it went), read beside the rest.
   const wentP = wentRead(task.id, [thread])
   const shared = sharedAnswers(all)
-  // This answer holds every message of the thread uncut: his replies on their way in it are seen,
-  // before it goes, so the caller's next write already finds them so.
-  await ownerSees(req, task.id, thread)
   const layers = await layerFields(task.id, all, undefined, [thread.id])
   const now = Date.now()
   const groupOf = await threadGroupFields(task, now)
@@ -1282,6 +1261,22 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/move', leaderOnly, route(asy
   res.json({ task_id: task.id, thread: await inItsTree(out.to.task, out.thread), moved_to: out.to })
 }))
 
+/** The most messages one thread_get shows (its `limit`). */
+const SHOWN_MAX = 200
+/**
+ * The node's own session was shown these messages of his whole (thread_get, once its answer is cut to the caller's room:
+ * ops/org-threads.ts): those still on their way are seen (core/org/thread-reply.ts repliesSeenByOwner) and still go as his
+ * message. The one door that marks them: a read alone cannot know what its caller was shown (2026-12-26: every plain
+ * thread_get marked them, each cut to 600 characters). Anyone else's call marks nothing.
+ */
+orgThreadsV1Router.post('/tasks/:id/threads/:thread/shown', leaderOnly, route(async (req, res) => {
+  const task = await threadTask(req)
+  const { messages } = body(req)
+  if (!Array.isArray(messages) || !messages.length || messages.length > SHOWN_MAX || !messages.every((m) => typeof m === 'string' && THREAD_MESSAGE_ID_RE.test(m))) throw new RouteError(400, 'bad_request', `messages must be 1 to ${SHOWN_MAX} message ids (tm-...).`)
+  const own = !!header(req, 'x-walnut-caller-sid') && (await callerOf(req)).by === `task:${task.id}`
+  const { repliesSeenByOwner } = await import('../../core/org/thread-reply.js')
+  res.json({ task_id: task.id, seen: own ? await repliesSeenByOwner(task.id, await threadNowOf(req, task.id), messages as string[]) : 0 })
+}))
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/undo', leaderOnly, route(async (req, res) => {
   const task = await nodeTask(req)
   const b = body(req)

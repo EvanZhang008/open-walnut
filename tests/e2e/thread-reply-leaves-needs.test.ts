@@ -334,8 +334,11 @@ describe('a reply on its way is sent once, across a restart too', () => {
     expect((await api('GET', `/tasks/${trays.taskId}/threads?open=1`, undefined, trays.sid)).status).toBe(200)
     expect(await deliveryOf(message)).toMatchObject({ state: 'claimed', queued: qm })
     expect((await deliveryOf(message))?.seen).toBeUndefined()
-    // Its thread_get: the route's answer holds every message uncut, so his reply is seen and the
-    // update goes; the row still waits to go, and says it was read, so the task does not act on it
+    // The thread as the server holds it, read past thread_get: nothing says what was shown, so nothing is seen.
+    expect((await api('GET', `/tasks/${trays.taskId}/threads/${thread}`, undefined, trays.sid)).status).toBe(200)
+    expect((await deliveryOf(message))?.seen).toBeUndefined()
+    // Its thread_get shows his short reply whole, so it is seen and the
+    // update answers it; the row still waits to go, and says it was read, so the task does not act on it
     // twice (2026-12-01 review).
     await threadGetAs(trays.sid, { id: thread })
     expect(await deliveryOf(message)).toMatchObject({ state: 'claimed', queued: qm, seen: expect.any(String) })
@@ -349,8 +352,10 @@ describe('a reply on its way is sent once, across a restart too', () => {
     expect((await findQueuedMessage(qm))?.message.match(/Walnut \(thread-seen /g)).toHaveLength(1)
     // A read by anyone else (the user, another task) marks nothing.
     const other = await claimed('Mark the trays with chalk or tape?', 'Chalk', `qm-reply-${randomUUID()}`, 'Mark them with chalk', 'Mark them with tape')
-    expect((await api('GET', `/tasks/${trays.taskId}/threads/${other.thread}`)).status).toBe(200)
-    expect((await api('GET', `/tasks/${trays.taskId}/threads/${other.thread}`, undefined, plan.sid)).status).toBe(200)
+    for (const sid of [undefined, plan.sid]) {
+      const said = await api<{ seen: number }>('POST', `/tasks/${trays.taskId}/threads/${other.thread}/shown`, { messages: [other.message] }, sid)
+      expect(said.json.seen).toBe(0)
+    }
     expect(await deliveryOf(other.message)).toMatchObject({ state: 'claimed' })
     expect((await deliveryOf(other.message))?.seen).toBeUndefined()
     await deleteMessage(trays.sid, qm)

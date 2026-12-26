@@ -3,14 +3,14 @@
  * the user's own requests to Main, a VP or a lead, one thread per subject.
  */
 import { z } from 'zod'
-import { defineOp } from './registry.js'
+import { defineOp, getOp } from './registry.js'
 import { withOutcome } from './outcome.js'
 import {
-  THREAD_BODY_MAX, THREAD_GET_MAX, THREAD_GET_MESSAGES, THREAD_LIST_PAGE, fitPage, nextPageCall, objOf, pageBudget, pageWords, receiptBase,
+  THREAD_BODY_MAX, THREAD_GET_MAX, THREAD_GET_MESSAGES, THREAD_LIST_PAGE, fitPage, nextPageCall, objOf, pageBudget, pageWords, receiptBase, repliesShownWhole,
   threadRead, threadReceipt, type Page, type ThreadLike,
 } from './org-answer-shapes.js'
 import { LIST_STATES, PAGE_IDS_MAX, PAGE_THREADS_MAX, pageQuery, rowOf, threadsPage, type PageAsk } from './threads-page.js'
-import { CONTENT_MAX_CHARS } from './answer.js'
+import { CONTENT_MAX_CHARS, agentAnswer } from './answer.js'
 import type { OpCall } from './core.js'
 import { THREADS_OPTIONS_RULE, THREADS_MOVE_RULE } from '../core/org/thread-rules.js'
 import { ASK_OPTIONS_MAX } from '../core/user-status.js'
@@ -246,11 +246,9 @@ defineOp({
     part: z.enum(['text', 'answer']).optional().describe('With message: only his words, or only the answer'),
     task: TASK_ARG,
   },
-  handler: async (args, call) => {
+  handler: async (args, call, caller) => {
     const id = await ownTask(args, call)
-    // The one-message form names its message (and an answer-only read), so the read marks only what it shows of his seen (org-threads-v1.ts ownerSees).
-    const one = typeof args.message === 'string' ? `?message=${encodeURIComponent(args.message)}${args.part === 'answer' ? '&part=answer' : ''}` : ''
-    const body = await call('GET', `/tasks/${encodeURIComponent(id)}/threads/${encodeURIComponent(String(args.id))}${one}`) as { task_id?: string; thread: ThreadView; merged_from?: { words?: string } }
+    const body = await call('GET', `/tasks/${encodeURIComponent(id)}/threads/${encodeURIComponent(String(args.id))}`) as { task_id?: string; thread: ThreadView; merged_from?: { words?: string } }
     const t = body.thread
     const messages = (t.messages ?? []) as Array<{ id: string; at: string; answer?: { at: string } }>
     if (typeof args.message === 'string' && !messages.some((m) => m.id === args.message)) {
@@ -258,12 +256,16 @@ defineOp({
     }
     // His questions with no answer on record, by the rule a close's refusal names (core/org/thread-owed.ts).
     const open = unansweredCount({ ...t, messages } as OwedThread)
-    return withOutcome(
+    const result = withOutcome(
       body,
       // A merged thread's id: what happened to it, then the thread it went into (core/org/thread-merged-record.ts).
       `${body.merged_from?.words ? `${body.merged_from.words}; that thread is read here. ` : ''}Thread ${t.id} "${t.title}": ${t.closed ? `closed (${t.closed.how})` : t.state}, ${messages.length} message(s)${open ? `, ${open} with no answer yet` : ''}.`,
       'No further action is required.',
     )
+    // His replies on their way are read once they were shown whole: judged on the answer as the caller gets it, cut to its room.
+    const shown = caller?.kind === 'agent' ? repliesShownWhole(t as unknown as ThreadLike, caller.answer ? agentAnswer(getOp('thread_get')!, args, result, false, caller.answer.surface) : result) : []
+    if (shown.length) await call('POST', `/tasks/${encodeURIComponent(id)}/threads/${encodeURIComponent(t.id)}/shown`, { messages: shown }).catch(() => undefined)
+    return result
   },
   // Up to the ceiling so one whole message fits; a read of the newest messages fits itself to a page of the content cap.
   answer: { kind: 'content', max: THREAD_GET_MAX, whole: 'thread_get {"id":"<id>","message":"<tm-id>"}', shape: ({ result, args, max }) => threadGetAnswer(result, args, max) },

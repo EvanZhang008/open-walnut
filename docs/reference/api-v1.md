@@ -2409,6 +2409,10 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   the time its message was taken out of another thread; an older client reads it as an unknown field.
   Additive, 2026-12-03: a thread message may carry `mergedFrom`, the id of the thread a merge brought
   it from (server bookkeeping: a split that takes it back out stands alone); clients ignore it.
+- `POST /api/v1/tasks/:id/threads/:thread/shown { messages }` (1 to 200 `tm-` ids) → `200 { task_id, seen }`
+  (additive, 2026-12-26): the node's own session was shown these messages of his whole; those still on their
+  way to it are read, and `seen` counts them. thread_get sends it for what its answer showed uncut. The GET
+  above marks nothing any more, and anyone else's call here marks nothing.
 - `PUT /api/v1/tasks/:id/threads/:thread/follow-ups/:messageId` → `200 { task_id, thread_id,
   message_id }` (additive, 2026-11-10): the message the client is about to send into the node's
   chat with this `qm-…` id is the person's Follow up in this thread. The companion forwards it to

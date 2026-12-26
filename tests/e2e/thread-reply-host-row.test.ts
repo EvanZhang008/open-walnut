@@ -221,9 +221,9 @@ describe('a reply whose row waits on the host that runs the session is sent once
       // message under the new row (2026-11-30: a read that took the row back left one unread 9.5 h).
       hostDiscard.calls.length = 0
       expect((await api('GET', `/tasks/${trays.taskId}/threads?open=1`, undefined, trays.sid)).status).toBe(200)
-      // Its thread_get: the owner's read of the thread whole.
+      // Its thread_get: the owner is shown his reply whole.
       const thread = (await readThreads(trays.taskId)).threads.find((t) => t.messages.some((m) => m.id === message))!.id
-      expect((await api('GET', `/tasks/${trays.taskId}/threads/${thread}`, undefined, trays.sid)).status).toBe(200)
+      expect((await api<{ seen: number }>('POST', `/tasks/${trays.taskId}/threads/${thread}/shown`, { messages: [message] }, trays.sid)).json.seen).toBe(1)
       expect(await deliveryOf(message)).toMatchObject({ state: 'claimed', queued: d.queued, seen: expect.any(String) })
       expect(await findQueuedMessage(d.queued!)).not.toBeNull()
       expect(hostDiscard.calls).toEqual([])
