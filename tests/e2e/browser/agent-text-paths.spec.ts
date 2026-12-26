@@ -42,6 +42,21 @@ async function threads(page: Page) {
   await click(page, tab);
   await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'threads');
 }
+/**
+ * The card's two messages, each a row of its own: the first answer its node opened the thread with, and the
+ * update it wrote next. New words over a reply he has not read hold no copy of it and never take its place
+ * (docs/reference/threads.md), so both stand whole, and a file both name is linked in each of them, once.
+ */
+async function messagesOf(card: Locator): Promise<{ answer: Locator; update: Locator }> {
+  const rows = card.getByTestId('org-thread-entry');
+  await expect(rows).toHaveCount(2);
+  const answer = rows.filter({ hasText: 'Answer image:' }).getByTestId('org-thread-reply');
+  const update = rows.filter({ hasText: 'Design:' }).getByTestId('org-thread-reply');
+  await expect(answer).toHaveCount(1);
+  await expect(update).toHaveCount(1);
+  await expect(update).not.toContainText('Long answer.');
+  return { answer, update };
+}
 async function expectImage(page: Page) {
   const image = page.locator('.file-viewer-overlay img').first();
   await expect(image).toBeVisible({ timeout: 30_000 });
@@ -201,7 +216,7 @@ test('video asks to play after a pointer click; missing files recover without a 
 
 test('task, letter and external URL links activate through pointer and keyboard input', async ({ page, context }) => {
   await threads(page);
-  const summary = page.getByTestId('org-thread').filter({ hasText: 'Clickable agent output' }).getByTestId('org-thread-reply');
+  const { update: summary } = await messagesOf(page.getByTestId('org-thread').filter({ hasText: 'Clickable agent output' }));
   await click(page, summary.locator('a.letter-link'));
   await expect(page.locator('.hib-reader')).toContainText(project);
   // A letter a link opened closes the Notifications panel it opened with it: one press returns to the link.
@@ -241,7 +256,7 @@ test('task, letter and external URL links activate through pointer and keyboard 
   await expect(keyboardExternal.getByRole('heading', { name: 'External design' })).toBeVisible();
   await keyboardExternal.close();
   await threads(page);
-  const link = page.getByTestId('org-thread').filter({ hasText: 'Clickable agent output' }).getByTestId('org-thread-reply').locator(`a.file-link[data-file-path="${document}"]`);
+  const link = summary.locator(`a.file-link[data-file-path="${document}"]`);
   await click(page, link);
   await closeFile(page);
   // The node's own chat composer: the Threads side bar follows it in Tab order.
@@ -255,11 +270,8 @@ test('task, letter and external URL links activate through pointer and keyboard 
 test('long agent output keeps links after scrolling, window resizing and text selection', async ({ page }) => {
   await threads(page);
   const card = page.getByTestId('org-thread').filter({ hasText: 'Clickable agent output' });
-  await click(page, card.getByTestId('org-thread-history'));
   await page.setViewportSize({ width: 1024, height: 720 });
-  const answer = card.getByTestId('org-thread-answer-body').filter({ hasText: 'Long answer.' });
-  const unfold = card.getByTestId('org-thread-answer-body-more');
-  if (await unfold.isVisible() && await unfold.getAttribute('aria-expanded') !== 'true') await click(page, unfold);
+  const { answer } = await messagesOf(card);
   const caption = answer.locator(`a.inline-image-path[data-file-path="${picture}"]`);
   await click(page, caption);
   await expectImage(page);
@@ -474,7 +486,7 @@ test('thread summary paths and answer captions open without navigating; repeat, 
   page.on('pageerror', (e) => errors.push(e.message));
   await threads(page);
   const card = page.getByTestId('org-thread').filter({ hasText: 'Clickable agent output' });
-  const summary = card.getByTestId('org-thread-reply');
+  const { answer, update: summary } = await messagesOf(card);
   const link = summary.locator(`a.file-link[data-file-path="${picture}"]`);
   await expect(link).toBeVisible();
   // The summary draws its picture, as the chat does, and the path stays its caption's link
@@ -494,15 +506,14 @@ test('thread summary paths and answer captions open without navigating; repeat, 
   await click(page, fileLink);
   await expect(page.locator('.file-viewer-overlay .cm-content')).toContainText('Line two', { timeout: 30_000 });
   await closeFile(page);
-  await click(page, card.getByTestId('org-thread-history'));
-  const unfold = card.getByTestId('org-thread-answer-body-more');
-  if (await unfold.isVisible() && await unfold.getAttribute('aria-expanded') !== 'true') await click(page, unfold);
-  const caption = card.getByTestId('org-thread-answer-body').filter({ hasText: 'Long answer.' }).locator(`a.inline-image-path[data-file-path="${picture}"]`);
+  // The first answer, whole on the card with nothing to open: its own picture, its own two links.
+  await expect(answer.locator('img.inline-image[alt="agent-links.png"]')).toHaveCount(1);
+  await expect(answer.locator(`a.file-link[data-file-path="${document}"]`)).toHaveCount(2);
+  const caption = answer.locator(`a.inline-image-path[data-file-path="${picture}"]`);
   await expect(caption).toBeVisible();
   await click(page, caption);
   await expectImage(page);
   await closeFile(page);
-  await click(page, card.getByTestId('org-thread-history'));
   expect(new URL(page.url()).pathname).toBe('/org');
   expect(errors).toEqual([]);
 });
