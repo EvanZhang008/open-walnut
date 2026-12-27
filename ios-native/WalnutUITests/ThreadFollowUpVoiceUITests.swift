@@ -145,6 +145,48 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
         XCTAssertEqual(sent.count, 0, "recovered words need review before Send")
     }
 
+    /// The whole way of a take no engine could hear, over the network: it is uploaded, the server
+    /// says it was not transcribed, the page says so and offers Retry, the app is closed and opened
+    /// again with the take still there, and Retry sends the same recording and gets its words.
+    func testATakeTheServerCouldNotHearOutlivesTheAppAndIsHeardOnRetry() throws {
+        let server = TakeServer(words: spoken)
+        let others = fixture?.extraRoutes
+        fixture?.extraRoutes = { method, target, body in server.answer(method, target, body) ?? others?(method, target, body) }
+        func open() throws {
+            app = try launchPaired([
+                "-walnut.debugThreadPush", "\(vp) \(ids[0])", "-walnut.debug.dictationNoPrompt", "YES", "-walnut.debug.showTouches", "YES"
+            ])
+            XCTAssertTrue(el("org.node.page").waitForExistence(timeout: 60))
+            openFollowUp()
+        }
+        try open()
+        record()
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        box("voice.thread-follow-up.voiceStop").tap()
+        let retry = box("voice.thread-follow-up.voiceRetry")
+        XCTAssertTrue(retry.waitForExistence(timeout: 30), "a take that was not transcribed offers no Retry")
+        let said = box("voice.thread-follow-up.voiceError")
+        XCTAssertTrue(said.label.hasSuffix("Transcription is unavailable. Recording saved."), "it does not say the recording is saved: \(said.label)")
+        shot("server-could-not-hear-it")
+        let first = server.uploads
+        XCTAssertEqual(first.count, 1)
+        XCTAssertGreaterThan(first.first?.value.count ?? 0, 10_000, "no recording reached the server")
+
+        UITestLaunch.terminate()
+        server.forgetUploads()
+        try open()
+        XCTAssertTrue(retry.waitForExistence(timeout: 30), "the take is gone after the app was closed")
+        shot("still-there-after-a-relaunch")
+        server.hears = true
+        retry.tap()
+        let input = box(ThreadFollowUpID.of(ids[current], "input"))
+        XCTAssertTrue(poll(30) { input.value as? String == self.spoken }, "Retry gave no words")
+        XCTAssertTrue(retry.waitForNonExistence(timeout: 10), "Retry is still offered for a take that was heard")
+        XCTAssertEqual(server.uploads, first, "Retry sent another recording than the one he made")
+        XCTAssertEqual(sent.count, 0, "recovered words need review before Send")
+        shot("heard-on-retry")
+    }
+
     func testLateWordsStayWithTheThreadTheyWereSpokenInto() throws {
         try start(DictationHold.arguments)
         let input = box(ThreadFollowUpID.of(ids[current], "input"))
@@ -272,5 +314,55 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
         input.typeText("Typed without voice")
         XCTAssertTrue(waitForValue(input, "Typed without voice"), "the field does not read what was typed: \(input.value ?? "nil")")
         XCTAssertEqual(sent.count, 0)
+    }
+}
+
+/// The voice routes of a server whose engine is down until `hears`, with the recordings it was sent.
+private final class TakeServer: @unchecked Sendable {
+    private let words: String
+    private let lock = NSLock()
+    private var chunks: [String: [Int: Data]] = [:]
+    private var up = false
+
+    init(words: String) { self.words = words }
+
+    var hears: Bool {
+        get { lock.withLock { up } }
+        set { lock.withLock { up = newValue } }
+    }
+    /// Each recording's bytes, by its id.
+    var uploads: [String: Data] {
+        lock.withLock { chunks.mapValues { take in take.keys.sorted().reduce(into: Data()) { $0.append(take[$1]!) } } }
+    }
+    func forgetUploads() { lock.withLock { chunks = [:] } }
+
+    func answer(_ method: String, _ target: String, _ body: Data) -> (Int, Any)? {
+        let path = target.split(separator: "?").first.map(String.init) ?? target
+        let down: (Int, Any) = (503, ["error": [
+            "code": "stt_unavailable", "message": "Transcription is unavailable; your recording remains saved",
+        ]])
+        guard path.hasPrefix("/api/v1/stt/") else { return nil }
+        if path.hasSuffix("/draft") { return down }
+        let parts = path.split(separator: "/").map(String.init)
+        guard method == "POST", parts.count == 6, parts[3] == "recordings" else { return (200, ["ok": true, "recordings": [String]()]) }
+        let id = parts[4], json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+        lock.lock()
+        defer { lock.unlock() }
+        switch parts[5] {
+        case "chunks":
+            guard let index = json["index"] as? Int, let audio = (json["audio"] as? String).flatMap({ Data(base64Encoded: $0) }) else {
+                return (400, ["error": ["code": "bad_request", "message": "Audio chunk required"]])
+            }
+            chunks[id, default: [:]][index] = audio
+        case "commit": break
+        case "transcribe":
+            guard up else { return down }
+            return (200, ["text": words, "recordingId": id, "primarySaved": true, "storage": "primary"])
+        default: return (200, ["ok": true])
+        }
+        return (200, [
+            "id": id, "createdAt": "2026-12-26T00:00:00Z", "format": "caf", "primarySaved": true, "storage": "primary",
+            "audioSizeBytes": chunks[id]?.values.reduce(0) { $0 + $1.count } ?? 0, "state": "saved",
+        ])
     }
 }

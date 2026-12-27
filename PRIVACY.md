@@ -29,7 +29,7 @@ yourself, on your own computer or on a cloud machine in your own account.
 - **Voice recordings and completed transcripts**. Original audio stays on your phone
   when transcription succeeds, fails, or is interrupted. Completed text is saved before
   the app hands it to a message draft. Settings, Past Voice lets you review, play, copy
-  and export these records. They do not expire automatically. Canceling or discarding
+  and export these records. They do not expire automatically, and are left out of iCloud and computer backups. Canceling or discarding
   a recording explicitly removes that local recording.
 - **A diagnostic log** of what the app did (screens opened, sends, connection events,
   errors). It is kept on the phone (up to about 16 MB) until it has been uploaded to your

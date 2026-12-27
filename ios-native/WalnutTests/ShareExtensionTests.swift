@@ -230,6 +230,30 @@ final class ShareExtensionTests: XCTestCase {
         XCTAssertEqual(ShareStubProtocol.seen.last?.body["audio"] as? String, Data([1, 2]).base64EncodedString())
     }
 
+    /// The share sheet's mic keeps a take whose words did not come, and Retry sends that same take.
+    @MainActor
+    func testATakeWhoseWordsDidNotComeIsKeptForRetry() async throws {
+        let mic = ShareDictation(), c = client(["http://mac.local:3456"])
+        var added: [String] = []
+        func settled() async { for _ in 0..<200 where mic.state != .idle { try? await Task.sleep(for: .milliseconds(20)) } }
+        ShareStubProtocol.answers["mac.local:3456"] = [.status(503, ["error": ["code": "stt_unavailable", "message": "Not transcribed"]])]
+        mic.toggle(client: c) { added.append($0) }
+        for _ in 0..<200 where mic.state != .recording { try? await Task.sleep(for: .milliseconds(20)) }
+        mic.toggle(client: c) { added.append($0) }
+        await settled()
+        XCTAssertEqual(added, [])
+        XCTAssertNotNil(mic.note)
+        let take = try XCTUnwrap(mic.kept?.audio, "the take is gone")
+
+        ShareStubProtocol.answers["mac.local:3456"] = [.status(200, ["text": "add milk"])]
+        mic.retry(client: c) { added.append($0) }
+        await settled()
+        XCTAssertEqual(added, ["add milk"])
+        XCTAssertEqual(ShareStubProtocol.seen.last?.body["audio"] as? String, take.base64EncodedString(), "another take was sent")
+        XCTAssertNil(mic.kept)
+        XCTAssertNil(mic.note)
+    }
+
     // MARK: - Pairing copy
 
     func testExtensionOriginsLeaveOutWalnutConnectsOwnPort() {

@@ -69,8 +69,14 @@ extension VoiceRecorder {
         return words
     }
 
-    /// The take's words come from the test: nothing is heard, so no microphone is asked for.
-    var hasUITestWords: Bool { silentUITestWords != nil }
+    /// The take's words come from the test, or from the server the test runs (`dictationNoPrompt`,
+    /// with no words given: the silent file is really uploaded there): nothing is heard, so no
+    /// microphone is asked for.
+    var hasUITestWords: Bool {
+        silentUITestWords != nil || (ProcessInfo.processInfo.arguments.contains("-walnut.uiTestKeychain")
+            && UserDefaults.standard.bool(forKey: "walnut.silentAudio")
+            && UserDefaults.standard.bool(forKey: "walnut.debug.dictationNoPrompt"))
+    }
 
     /// A UI test's denied microphone, with no system alert to answer.
     var debugDictationDenied: Bool {

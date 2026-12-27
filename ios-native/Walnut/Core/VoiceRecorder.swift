@@ -1394,7 +1394,8 @@ extension APIError {
     /// explanation instead of a generic HTTP error.
     var voiceNotice: String {
         if case let .server(_, code, message, _, _) = self {
-            if code == "stt_unavailable" { return "Voice unavailable: \(message)" }
+            // The app says itself that the recording is saved.
+            if code == "stt_unavailable" { return "Voice unavailable: \(message.replacingOccurrences(of: "; your recording remains saved", with: ""))" }
             return message
         }
         if case .notConfigured = self { return "Not connected to a server" }

@@ -11,6 +11,21 @@ fileprivate struct DemoVoiceTake {
 enum DemoVoice {
     fileprivate static let takes = OSAllocatedUnfairLock(initialState: [String: DemoVoiceTake]())
     static func reset() { takes.withLock { $0.removeAll() } }
+
+    /// How many takes were refused, for a UI test of a voice engine that is down for the first
+    /// `-walnut.demoVoiceFailures` of them.
+    fileprivate static let refused = OSAllocatedUnfairLock(initialState: 0)
+    static var engineIsDown: Bool {
+        #if DEBUG
+        return refused.withLock { $0 } < UserDefaults.standard.integer(forKey: "walnut.demoVoiceFailures")
+        #else
+        return false
+        #endif
+    }
+    /// What the server answers then (voice-archive-transcribe.ts).
+    static var unavailable: DemoReply {
+        .error(503, "stt_unavailable", "Transcription is unavailable; your recording remains saved")
+    }
 }
 
 extension DemoServer {
@@ -64,6 +79,10 @@ extension DemoServer {
                 return .object(take.metadata)
             }
             if request.method == "POST", operation == "transcribe" {
+                if DemoVoice.engineIsDown {
+                    DemoVoice.refused.withLock { $0 += 1 }
+                    return DemoVoice.unavailable
+                }
                 let text = take.metadata["text"] as? String ?? DemoFixtures.transcriptionSentence(clockNow)
                 take.metadata["text"] = text
                 take.metadata["state"] = "transcribed"

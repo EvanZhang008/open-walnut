@@ -115,6 +115,19 @@ describe('one list of what may leave', () => {
   })
 })
 
+it('the phone reads aloud only with a voice of iOS itself, never one another app installed', () => {
+  const app = filesUnder('ios-native').filter((f) => !/Tests\//.test(f))
+  const picks = app.filter((f) => /\bAVSpeechSynthesisVoice\b/.test(code(f)))
+  expect(picks).toEqual(['ios-native/Walnut/Core/SpeechOutput.swift'])
+  expect(code(picks[0]!)).toMatch(/speechVoices\(\)\.filter \{\s*isSystemVoice\(\$0\.identifier\)/)
+  // An utterance with no voice set is spoken by the one iOS picks, any app's: none is made without one.
+  for (const file of app) {
+    const text = code(file)
+    const made = text.match(/\bAVSpeechUtterance\((?:string|attributedString|ssmlRepresentation):/g)?.length ?? 0
+    expect(text.match(/guard let voice = (?:SpeechOutput|Self)\.voice\(for: [^{]*else \{[\s\S]{0,400}?AVSpeechUtterance\([^\n]*\n\s*utterance\.voice = voice\n/g)?.length ?? 0, file).toBe(made)
+  }
+})
+
 it('the OpenAI engine is always made from the settings themselves, never from a choice made up in the code', () => {
   const makers = ['src', 'packages'].flatMap(filesUnder).flatMap((f) => [...code(f).matchAll(/(?<!function )\bcreateOpenAiEngine\(([^)]{0,30})/g)].map((m) => `${f}: ${m[1]!.replace(/\s/g, '')}`)).sort()
   expect(makers.map((m) => m.replace(/stt,.*/, 'stt'))).toEqual(['src/core/stt/index.ts: {stt', 'src/web/routes/stt-v1.ts: {stt'])

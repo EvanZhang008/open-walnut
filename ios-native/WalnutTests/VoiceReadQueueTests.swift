@@ -323,4 +323,16 @@ final class VoiceReadQueueTests: XCTestCase {
             XCTAssertFalse(got.contains { $0.text.trimmingCharacters(in: .whitespaces).isEmpty }, "seed \(seed): an empty piece")
         }
     }
+
+    /// What is read aloud goes to iOS's own voices only: a voice another app installed runs that
+    /// app's code on the words, and nobody chose it.
+    @MainActor
+    func testOnlyIOSsOwnVoicesReadAloud() {
+        XCTAssertTrue(SpeechOutput.isSystemVoice("com.apple.voice.compact.zh-CN.Tingting"))
+        XCTAssertFalse(SpeechOutput.isSystemVoice("com.example.reader.voice.en"))
+        for language in ["zh-CN", "en-US", "xx-XX"] {
+            let voice = SpeechOutput.voice(for: language)?.identifier
+            XCTAssertTrue(voice.map(SpeechOutput.isSystemVoice) ?? true, "\(language): \(voice ?? "none")")
+        }
+    }
 }

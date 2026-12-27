@@ -320,6 +320,7 @@ const uncovered = (sites: Site[]) => sites
  * through an API OPENERS does not name. Adding a file here means reading it first.
  */
 const AUDIO_IMPORTERS = [
+  'ios-native/Shared/Share/ShareDictation.swift',
   'ios-native/Walnut/Core/AudioSessionHandoff.swift',
   'ios-native/Walnut/Core/AudioSilence.swift',
   'ios-native/Walnut/Core/DuplexSpeaker.swift',
@@ -346,7 +347,6 @@ const AUDIO_IMPORTERS = [
   'ios-native/Walnut/Views/Sessions/SessionMediaView.swift',
   'ios-native/Walnut/Views/Settings/VoiceHistoryDetailView.swift',
   'ios-native/Walnut/Views/Shared/ReplyPictures.swift',
-  'ios-native/WalnutShare/ShareDictation.swift',
 ];
 const AUDIO_IMPORT = /^import\s+(?:AVFoundation|AVFAudio|AudioToolbox|AVKit|CoreHaptics|MediaPlayer|CoreAudio|Speech|AVRouting)\b/m;
 

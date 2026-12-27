@@ -181,8 +181,14 @@ final class DuplexSpeaker: VoiceSpeaker {
         }
         if let standIn { return standIn.synthesize(piece.text, each) }
         guard !AudioSilence.isOn else { return }
+        // With none set iOS picks one, any app's: the piece ends unsaid.
+        guard let voice = SpeechOutput.voice(for: piece.language) else {
+            AppLog.warn("voice-mode", "no voice of iOS's own", ["language": piece.language])
+            if let nothing = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1) { each(nothing) }
+            return
+        }
         let utterance = AVSpeechUtterance(string: piece.text)
-        utterance.voice = SpeechOutput.voice(for: piece.language)
+        utterance.voice = voice
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         synthesizer.write(utterance, toBufferCallback: each)
     }

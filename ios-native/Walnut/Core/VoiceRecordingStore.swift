@@ -217,8 +217,9 @@ struct VoiceRecordingStore {
     #endif
 
     /// `baseDir` injection is the test seam — unit tests run against a temp
-    /// directory, production uses Application Support (persistent, backed up,
-    /// never purged under storage pressure unlike tmp/ and Caches/).
+    /// directory, production uses Application Support (persistent, never purged
+    /// under storage pressure unlike tmp/ and Caches/), left out of iCloud and
+    /// computer backups: what he said goes to his own Walnut and nowhere else.
     init(baseDir: URL? = nil) {
         if let baseDir {
             dir = baseDir
@@ -228,6 +229,16 @@ struct VoiceRecordingStore {
             )[0]
             dir = support.appendingPathComponent("voice-recordings", isDirectory: true)
         }
+        // Recordings an older version kept, before the next take is made.
+        Self.io.async { [dir] in Self.leaveOutOfBackups(dir) }
+    }
+
+    /// Nothing to do while the folder is not there yet: the first take makes it.
+    private static func leaveOutOfBackups(_ dir: URL) {
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var folder = dir
+        try? folder.setResourceValues(values)
     }
 
     /// CAF is recoverable without an m4a finalization atom. Start must still
@@ -235,6 +246,7 @@ struct VoiceRecordingStore {
     func newRecordingURL(id: String = UUID().uuidString) -> URL {
         Self.io.sync {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            Self.leaveOutOfBackups(dir)
             return dir.appendingPathComponent("\(id).caf")
         }
     }

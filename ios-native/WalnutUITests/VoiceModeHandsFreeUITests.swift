@@ -66,6 +66,40 @@ final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
         attach(app, "hands-free-glass-composer")
         element(app, "voiceAsk.close").tap()
     }
+
+    /// No engine could hear what he said: voice mode says so and keeps the recording, nothing is
+    /// sent, and Retry sends the words of that same take.
+    @MainActor
+    func testWhatWasNotHeardIsKeptAndSentByRetry() throws {
+        let audio = try XCTUnwrap(Bundle(for: Self.self).path(forResource: "talk-en", ofType: "caf"))
+        let app = UITestLaunch.launch([
+            UITestLaunch.serverURLArgument, Self.demoURL,
+            "-walnut.deviceToken", Self.demoToken,
+            "-walnut.debug.demoExperiments", "voice_conversation,chat_glass_edges",
+            "-walnut.debug.talkReplayFile", audio,
+            "-walnut.demoVoiceFailures", "1",
+        ])
+        let chatTab = app.tab(.chat)
+        XCTAssertTrue(chatTab.waitForExistence(timeout: 60), "the demo never opened")
+        chatTab.tap()
+        let voiceButton = element(app, "chat.voiceMode")
+        XCTAssertTrue(voiceButton.waitForExistence(timeout: 20), "no voice mode button on an empty chat composer")
+        sleep(2)
+        voiceButton.tap()
+        let retry = element(app, "voiceMode.voiceRetry")
+        XCTAssertTrue(retry.waitForExistence(timeout: 60), "a take that was not transcribed offers no Retry")
+        let said = element(app, "voiceMode.voiceError")
+        XCTAssertTrue(said.label.hasSuffix("Transcription is unavailable. Recording saved."), "it does not say the recording is saved: \(said.label)")
+        XCTAssertTrue(element(app, "voiceAsk.page").exists, "something was sent although nothing was heard")
+        attach(app, "not-heard-kept-with-retry")
+        retry.tap()
+        XCTAssertTrue(element(app, "voiceAsk.page").waitForNonExistence(timeout: 40), "Retry did not send the take")
+        XCTAssertTrue(text(app, containing: "counter quotes").waitForExistence(timeout: 15), "the words of the take are not on the page")
+        XCTAssertNotNil(waitForLabel(element(app, "voiceMode.status"), containing: ["Reading the answer"], timeout: 90),
+                        "the conversation did not go on after Retry")
+        attach(app, "heard-on-retry-and-answered")
+    }
+
     /// Voice mode as the Claude app's (the user, 2026-12-20): the answer is read from its
     /// first sentence while the session still writes it, the screen shows the words being
     /// said, a tap of the mic cuts the reading and listens, the session hears where the

@@ -259,6 +259,9 @@ final class VoiceModeController {
         self.notifications = notifications
         self.awaitingAnswer = awaitingAnswer
         self.recorder.surface = "voice:\(sessionID)"
+        // Retry sends at once here, so it takes only what was said to this conversation; a take of
+        // another box (a letter's, another chat's) waits with Retry in that box and the chat's.
+        self.recorder.restrictRecoveryToSurface = true
         self.hearAhead.onWords = { [weak self] in self?.liveWords.show($0) }
         self.readingAtStart = self.speaker.reading?.id
         baseline = Set(rows.filter(Self.isAnswer).map(\.id))

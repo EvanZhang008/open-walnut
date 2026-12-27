@@ -20,6 +20,8 @@ final class ShareDictation {
     private(set) var elapsed: TimeInterval = 0
     /// The last take's trouble, said so the person knows what to do; nil when it went well.
     private(set) var note: String?
+    /// The last take whose words did not come: kept while the sheet is open, for Retry.
+    private(set) var kept: (audio: Data, format: String)?
 
     /// The longest take: a share's few words, and an upload Walnut's relay takes in one piece.
     static let maxTake: TimeInterval = 120
@@ -57,8 +59,16 @@ final class ShareDictation {
         }
     }
 
+    /// Asks for the kept take's words again.
+    func retry(client: ShareClient?, append: @escaping (String) -> Void) {
+        guard state == .idle, let kept else { return }
+        state = .transcribing
+        Task { await hear(kept.audio, format: kept.format, client: client, append: append) }
+    }
+
     /// The sheet closes: a take still running is dropped, never sent.
     func cancel() {
+        kept = nil
         ticker?.cancel()
         finishWith = nil
         recorder?.stop()
@@ -84,6 +94,8 @@ final class ShareDictation {
                 return
             }
         }
+        // A new take takes the place of the one kept.
+        kept = nil
         startedAt = Date()
         elapsed = 0
         state = .recording
@@ -136,22 +148,37 @@ final class ShareDictation {
             format = "caf"
             try? FileManager.default.removeItem(at: fileURL)
         }
-        guard let audio, !audio.isEmpty, let client else {
+        guard let audio, !audio.isEmpty else {
             state = .idle
-            note = client == nil ? "This iPhone is not connected to Walnut." : "Nothing was recorded. Try again."
+            note = "Nothing was recorded. Try again."
             return
         }
-        state = .transcribing
+        await hear(audio, format: format, client: client, append: append)
+    }
+
+    /// The take's words, or why they did not come, with the take kept for Retry.
+    private func hear(_ audio: Data, format: String, client: ShareClient?, append: (String) -> Void) async {
+        note = nil
+        kept = (audio, format)
+        defer { state = .idle }
+        guard let client else {
+            note = "This iPhone is not connected to Walnut."
+            return
+        }
         do {
             let words = try await client.transcribe(audio: audio, format: format)
-            if words.isEmpty { note = "No words were heard. Try again, closer to the phone." } else { append(words) }
+            if words.isEmpty {
+                note = "No words were heard. Your recording is kept while this is open."
+            } else {
+                kept = nil
+                append(words)
+            }
         } catch ShareClient.Failure.unreachable {
-            note = "Walnut could not be reached to turn this into words. Type them instead."
+            note = "Walnut could not be reached. Your recording is kept while this is open."
         } catch ShareClient.Failure.server(_, _, let message) {
             note = message
         } catch {
-            note = "The words did not come back. Try again."
+            note = "The words did not come back. Your recording is kept while this is open."
         }
-        state = .idle
     }
 }

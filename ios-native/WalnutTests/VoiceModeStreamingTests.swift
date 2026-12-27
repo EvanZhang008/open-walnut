@@ -319,6 +319,19 @@ final class VoiceModeStreamingTests: XCTestCase {
         XCTAssertEqual(r.sent, [], "nothing is sent on its own")
     }
 
+    /// Retry sends at once in voice mode, so it never picks up a take of another box.
+    func testRetryTakesOnlyWhatWasSaidToThisConversation() async throws {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        let url = store.newRecordingURL(id: "letter")
+        try Data([1, 2, 3]).write(to: url)
+        try store.preserveOrThrow(id: "letter", reason: "transcribe-failed", surface: "inbox.letter")
+        let words = await r.voice.recorder.retryPending()
+        XCTAssertNil(words, "a letter's dictation would go out as a message here")
+        XCTAssertEqual(r.transcriptions, 0)
+        XCTAssertEqual(store.pending().map(\.id), ["letter"])
+    }
+
     func testAQuietMinuteOfSilenceKeepsNothing() async {
         let r = rig()
         defer { r.voice.shutDown() }

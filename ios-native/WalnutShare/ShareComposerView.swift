@@ -70,7 +70,24 @@ struct ShareComposerView: View {
                 recipientRow
                 messageBox
                 if let failure = model.failure { note(failure, danger: true).accessibilityIdentifier("share.failure") }
-                if let words = model.dictation.note { note(words).accessibilityIdentifier("share.dictationNote") }
+                if let words = model.dictation.note {
+                    HStack(spacing: Theme.Space.md) {
+                        note(words).accessibilityIdentifier("share.dictationNote")
+                        if model.dictation.kept != nil {
+                            Spacer(minLength: 0)
+                            Button("Retry") {
+                                model.dictation.retry(client: model.client) { model.appendDictated($0) }
+                            }
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.tint)
+                            .frame(minWidth: Theme.Control.target, minHeight: Theme.Control.target)
+                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Retry the recording")
+                            .accessibilityIdentifier("share.dictationRetry")
+                        }
+                    }
+                }
             }
             .padding(Theme.Space.lg)
         }

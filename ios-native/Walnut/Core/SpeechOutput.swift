@@ -127,8 +127,14 @@ final class SpeechOutput: NSObject {
             speakSilently(trimmed, start: start, id: id, generation: mine)
             return
         }
+        // With none set iOS picks one, any app's: the words are then only shown as they pass.
+        guard let voice = Self.voice(for: language) else {
+            AppLog.warn("voice-mode", "no voice of iOS's own", ["language": language])
+            speakSilently(trimmed, start: start, id: id, generation: mine)
+            return
+        }
         let utterance = AVSpeechUtterance(string: trimmed)
-        utterance.voice = Self.voice(for: language)
+        utterance.voice = voice
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         utterance.postUtteranceDelay = 0.05
         AppLog.info("voice-mode", replacing ? "speaking" : "speaking on", [
@@ -276,22 +282,26 @@ final class SpeechOutput: NSObject {
         if sessionOn, !handoff, !AudioSilence.isOn { AudioSessionHandoff.deactivateOffMain() }
     }
 
-    /// The best installed voice for the language: Premium, then Enhanced, then the
-    /// system's default for it. Novelty and Personal Voice entries are skipped. Looked up
+    /// The best of iOS's own installed voices for the language: Premium, then Enhanced, then
+    /// the system's default for it. Novelty and Personal Voice entries are skipped, and a voice
+    /// another app installed is never picked: that app's code gets the words, may send them
+    /// anywhere, and nobody chose it for Walnut (`isSystemVoice`). Looked up
     /// once per language: the list of voices is long, and an answer is read piece by piece.
     static func voice(for language: String) -> AVSpeechSynthesisVoice? {
         if let known = voices[language] { return known }
         let found = findVoice(for: language)
-        voices[language] = found
+        // None found is asked again: the list of voices can come back empty once.
+        if let found { voices[language] = found }
         return found
     }
 
-    private static var voices: [String: AVSpeechSynthesisVoice?] = [:]
+    private static var voices: [String: AVSpeechSynthesisVoice] = [:]
 
     private static func findVoice(for language: String) -> AVSpeechSynthesisVoice? {
         let base = String(language.prefix(2))
         let usable = AVSpeechSynthesisVoice.speechVoices().filter {
-            !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.voiceTraits.contains(.isPersonalVoice)
+            isSystemVoice($0.identifier)
+                && !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.voiceTraits.contains(.isPersonalVoice)
         }
         let exact = usable.filter { $0.language == language }
         let pool = exact.isEmpty ? usable.filter { $0.language.hasPrefix(base) } : exact
@@ -299,7 +309,18 @@ final class SpeechOutput: NSObject {
            best.quality.rawValue > AVSpeechSynthesisVoiceQuality.default.rawValue {
             return best
         }
-        return AVSpeechSynthesisVoice(language: language) ?? pool.first
+        let preset = [AVSpeechSynthesisVoice(language: language), AVSpeechSynthesisVoice(language: nil)]
+            .map { $0.flatMap { isSystemVoice($0.identifier) ? $0 : nil } }
+        // Eloquence, the robotic one, only when the language has nothing else.
+        let natural = pool.first { !$0.identifier.hasPrefix("com.apple.eloquence.") }
+        return preset[0] ?? natural ?? pool.first ?? preset[1] ?? usable.first
+    }
+
+    /// One of iOS's own voices, by the name Apple gives them. A voice from an app's speech extension
+    /// carries the identifier that app gave it (`AVSpeechSynthesisProviderVoice`); iOS says no more
+    /// about where a voice comes from.
+    nonisolated static func isSystemVoice(_ identifier: String) -> Bool {
+        identifier.hasPrefix("com.apple.")
     }
 
     private func willSpeak(_ range: NSRange, of utterance: AVSpeechUtterance) {
