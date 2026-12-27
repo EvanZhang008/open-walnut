@@ -326,6 +326,41 @@ describe('the task above and the task below', () => {
     expect(await notesOn(shed, above)).toEqual([])
   })
 
+  it.each([
+    ['below', 'What is planted along the hedge?'],
+    ['above', 'What is planted along the ditch?'],
+  ] as const)('words of his own in the chat end the other places once the agent says they answer the decision, and their task is told what he wrote: written %s', async (place, ask) => {
+    const D: Decision = { ask, picks: ['Hazel', 'Currants'] }
+    const words = 'Neither one, leave the grass as it is'
+    const shed = await node('Shed'), hedge = await node('Hedge', shed.id)
+    const above = await asking(shed, 'The hedge', D), below = await asking(hedge, 'Planting', D)
+    // He writes in the chat of `said`, whose agent says so on its card `on`; `twin` is the card of the other task, `tw`.
+    const [said, on, tw, twin] = place === 'below' ? [hedge, below, shed, above] : [shed, above, hedge, below]
+    const beside = await asking(said, 'The hedge line', D)
+    await send(said, words)
+    await vi.waitFor(async () => expect((await readThreads(said.id)).threads.some((t) => t.messages.some((m) => m.text === words)), 'his chat words are kept').toBe(true), SOON)
+    await passed()
+    // Nobody said yet that these words answer it: every place asks on.
+    expect([await waits(said, on), await waits(tw, twin), await waits(said, beside)]).toEqual([true, true, true])
+    went(await call('PATCH', `/api/v1/tasks/${said.id}/threads/${on}`, { user_words: words, reply: 'The grass stays as it is.' }, said.sid))
+    expect(await waits(said, on)).toBe(false)
+    await ended(tw, twin)
+    await ended(said, beside)
+    const r = await question(tw, twin, D)
+    expect(r.acted).toMatchObject({ how: 'reply', there: { thread: on, task: said.id } })
+    expect(r.acted?.pick).toBeUndefined()
+    expect(r.voidWhy).toMatch(/^You answered this on "(Planting|The hedge)" of "(Hedge|Shed) \d+": Neither one, leave the grass as it is\.$/)
+    const notes = await vi.waitFor(async () => { const got = await notesOn(tw, twin); expect(got).toHaveLength(1); return got }, SOON)
+    expect(noteOf(notes[0]!)).toContain(`He wrote: "${words}"`)
+    expect(noteOf(notes[0]!)).not.toContain('He chose')
+    await needsHimNoMore(tw)
+    // The same word of the agent again changes nothing: one note, and nothing asks him.
+    went(await call('PATCH', `/api/v1/tasks/${said.id}/threads/${on}`, { user_words: words }, said.sid))
+    await passed()
+    expect(await notesOn(tw, twin)).toHaveLength(1)
+    expect([await waits(said, on), await waits(tw, twin), await waits(said, beside)]).toEqual([false, false, false])
+  })
+
   it('a card with words of his that nobody answered keeps waiting', async () => {
     const D: Decision = { ask: 'Which side of the pond gets the reeds?', picks: ['The north side', 'The south side'] }
     const shed = await node('Shed'), pond = await node('Pond', shed.id)

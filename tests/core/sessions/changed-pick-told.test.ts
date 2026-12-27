@@ -407,7 +407,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await answer('Neither, wait for the spring', ASK_ID)
     await owes()
     expect(await runCardAnswers()).toEqual([other.id])
-    expect(told()[0]).toContain('He chose: "Neither, wait for the spring".')
+    expect(told()[0]).toContain('He wrote: "Neither, wait for the spring".')
     await owes()
     await store.writeThreadsFor(roof.id, (cur) => ({ out: undefined, file: { ...cur, threads: [] } }))
     await runCardAnswers(); await runCardAnswers()

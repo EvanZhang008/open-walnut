@@ -147,7 +147,7 @@ async function tellOwed(task: Task, f: PickFollow, owed: NonNullable<PickFollow[
   const { cards } = owed, asks = cards.length ? `your card${cards.length > 1 ? 's' : ''} ${cards.join(', ')} asked him too` : 'you asked him too';
   const body = [
     `He answered on ${cardFor({ id: threadId, title: card?.title ?? '' }, node, all, told)} what ${asks}: "${owed.ask}".`,
-    his && told ? `He chose: "${quoted(hisChoice(his), WORDS_MAX)}". Act on it and do not ask him again.` : `Read his answer (${readCard(threadId, node)}), act on it, and do not ask him again.`,
+    his && told ? `He ${his.pick === undefined ? 'wrote' : 'chose'}: "${quoted(hisChoice(his), WORDS_MAX)}". Act on it and do not ask him again.` : `Read his answer (${readCard(threadId, node)}), act on it, and do not ask him again.`,
   ].join('\n');
   if (!(await sendPointerNote(task, to.sid, { from: 'Walnut: your decision was answered', note: 'he answered it on another card', body }, { holder: node, threadId, ended: cards.length || 1 }))) return false;
   await write(task.id, (cur) => ({ pick_follows: (cur.pick_follows ?? []).filter((x) => !owedOf(x, f.node, f.threadId, owed.at)) }));

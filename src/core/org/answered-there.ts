@@ -48,15 +48,19 @@ export const answerOn = (on: Pick<OrgThread, 'id' | 'title'>, ask: string | unde
 const sameQuestion = (a: AnsweredAsk, b: AnsweredAsk): boolean => a.at !== b.at && a.decision === b.decision && a.ask === b.ask;
 
 /**
- * The answers that stand on `t` and did not on `was`, the card before this write: one with words of his new there, and one that
- * took the place of another (`was`: that one's time), by another pick or by one he took back. None for an answer of his that ended it from another card.
+ * The answers that stand on `t` and did not on `was`, the card before this write: one with words of his new there (or that the
+ * agent says only now answer it), and one that took the place of another (`was`: that one's time), by another pick or by one he
+ * took back. None for an answer of his that ended it from another card.
  */
 export function givenOn(was: OrgThread | undefined, t: OrgThread): Array<Pick<AnswerThere, 'said' | 'was'>> {
-  // Only a choice of his ends another place: what else he writes there ("wait, let me think") is for the card he wrote it on.
-  const now = t === was ? [] : answeredAsksOn(t).flatMap((said) => { const m = said.pick === undefined ? undefined : t.messages.find((x) => x.at === said.at && hisOwnMessage(x)); return m ? [{ said, m }] : []; });
+  // Only a choice of his ends another place, or words of his the agent said answer the decision (`quoted`, asked-answer.ts):
+  // what else he writes there ("wait, let me think") is for the card he wrote it on, and Walnut reads nothing into it.
+  const now = t === was ? [] : answeredAsksOn(t).flatMap((said) => { const m = t.messages.find((x) => x.at === said.at && hisOwnMessage(x)); return m && (said.pick !== undefined || m.quoted) ? [{ said, m }] : []; });
   if (!now.length) return [];
-  const had = new Set(was?.messages.map((m) => m.id)), before = was ? answeredAsksOn(was) : [];
-  return now.flatMap(({ said, m }) => { const old = before.find((b) => sameQuestion(b, said)); return old ? [{ said, was: old.at }] : had.has(m.id) ? [] : [{ said }]; });
+  const had = new Map(was?.messages.map((m) => [m.id, m])), before = was ? answeredAsksOn(was) : [];
+  // New in this write: his message, or the agent's word on one that stood there already (his chat words, put on the card first).
+  const isNew = (m: OrgThread['messages'][number]): boolean => { const old = had.get(m.id); return !old || (!!m.quoted && !old.quoted); };
+  return now.flatMap(({ said, m }) => { const old = before.find((b) => sameQuestion(b, said)); return old ? [{ said, was: old.at }] : isNew(m) ? [{ said }] : []; });
 }
 
 /** The answers on `was` whose words he has taken back on `t`, the same card now, with no answer of his left to that question. */
@@ -74,7 +78,7 @@ const same = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim().to
 
 /** The question `r` as his answer at another place leaves it: his pick as `r` itself offers it, wherever it stands among its choices. */
 export function endedBy(r: ThreadReply, a: AnswerThere): ThreadReply {
-  const { pick } = a.said, words = pick === undefined || a.byIds ? undefined : hisChoice(a.said);
+  const { pick } = a.said, words = a.byIds ? undefined : hisChoice(a.said);
   const own = pick === undefined || a.byIds ? undefined : choicesOf(r).find((c) => same(c.label, pick)) ?? { label: pick };
   const { keptOpen: _open, undecided: _left, ...asked } = choseOn(r, a.said.at, own);
   return { ...asked, acted: { ...asked.acted!, there: { thread: a.thread, ...(a.task ? { task: a.task.id } : {}), ...(words && words !== pick ? { words: cutLines(words, WORDS_MAX) } : {}) } }, voidWhy: whyThere(a) };
