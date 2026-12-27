@@ -50,12 +50,14 @@ describe('where the guard stands (src/web/server.ts)', () => {
 
   it('is mounted on the guarded paths, after the test-run scope and before every speech router', () => {
     const scope = at("./middleware/test-run.js')).testRunMiddleware()")
-    const guard = at('app.use(STT_TEST_RUN_GUARDED, sttTestRunGuard)')
+    const guard = at("(await import('./middleware/stt-test-run.js')).sttTestRunGuard)")
     expect(scope).toBeGreaterThan(-1)
     expect(guard).toBeGreaterThan(scope)
     expect(mounts.map(({ l }) => SPEECH_ROUTER.exec(l)![1]).sort()).toEqual(['audioRouter', 'sttCompareRouter', 'sttMediaHoldRouter', 'sttRouter', 'sttTakesRouter', 'sttV1Router', 'voiceArchiveV1Router'])
     for (const { i } of mounts) expect(i).toBeGreaterThan(guard)
     expect(STT_TEST_RUN_GUARDED).toEqual(['/api/stt', '/api/v1/stt', '/api/audio'])
+    // The mount writes the same paths out (the tests that read server.ts's mounts read literals).
+    expect(lines[guard]).toContain(`app.use([${STT_TEST_RUN_GUARDED.map((g) => `'${g}'`).join(', ')}], `)
   })
 
   it('every router of the speech API is mounted under a guarded path, and so is every write of a frozen one', () => {

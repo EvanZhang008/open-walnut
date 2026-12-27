@@ -2691,7 +2691,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // readers (a replica's away routes answer before the routes further on).
   app.use('/api', await (await import('./middleware/test-run.js')).testRunMiddleware())
   // A test run does not use the person's speech engine (middleware/stt-test-run.ts): before every speech route.
-  { const { STT_TEST_RUN_GUARDED, sttTestRunGuard } = await import('./middleware/stt-test-run.js'); app.use(STT_TEST_RUN_GUARDED, sttTestRunGuard) }
+  // (Its paths are written out here, the same as its STT_TEST_RUN_GUARDED: the tests that read this file's mounts read literals.)
+  app.use(['/api/stt', '/api/v1/stt', '/api/audio'], (await import('./middleware/stt-test-run.js')).sttTestRunGuard)
   // The app a request came from, for a person's send to say (core/sessions/sent-from.ts).
   app.use('/api', (await import('./middleware/send-client.js')).sendClientMiddleware)
   // A person's own request is marked for the work it runs, until its response ends: on a revoked
