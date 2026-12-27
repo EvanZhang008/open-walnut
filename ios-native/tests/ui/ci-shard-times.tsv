@@ -405,6 +405,7 @@ ThreadPushR3ClaudeReviewUITests/testABNoticesLeaveTheBarButtonsUncovered	49.8	1
 ThreadPushUITests	99.0	2
 ThreadPushUITests/testAPushMissingItsThreadOnlyOpensTheApp	55.7	1
 ThreadPushUITests/testATappedThreadPushOpensTheChatOfTheTaskItNames	43.3	1
+ThreadReadKeyUITests	590.0	7
 ThreadsAckStayBoxesUITests	49.6	1
 ThreadsAckStayBoxesUITests/testABoxAcknowledgedAloneStaysGreyedInItsCardAndTheLastOneGreysTheCardWhole	49.6	1
 ThreadsAckStaysUITests	119.1	2
