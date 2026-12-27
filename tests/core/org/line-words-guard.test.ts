@@ -127,7 +127,7 @@ async function seed(task: string, f: ThreadsFile): Promise<void> {
   await fs.promises.mkdir(dir, { recursive: true })
   await fs.promises.writeFile(path.join(dir, `${task}.json`), JSON.stringify({ ...f, taskId: task }))
 }
-const LINE_STATES = ['working', 'waiting', 'answered', 'done'] as const
+const LINE_STATES = ['working', 'waiting', 'working, nothing for him', 'waiting, nothing for him', 'answered', 'done'] as const
 
 
 describe('(b) a line with new words is written, told, or quiet for a stated reason', () => {
@@ -143,7 +143,8 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
     const before = f.threads.find((x) => x.id === b.id)!
     // All he had not read on it: the result a line's words went above, or the whole summary.
     const unread = !before.closed && before.state === 'answered' && hasThreadNews(before) ? heldResult(before) ?? earlierInline(before.reply ?? '') : undefined
-    const tag: CardTag = { thread: b.id, state: line, summary: NEW }
+    const [says, quiet] = line.split(', ') as [NonNullable<CardTag['state']>, string?]
+    const tag: CardTag = { thread: b.id, state: says, summary: NEW, ...(quiet ? { nothing: true } : {}) }
     const read = cardLines(f, [tag], { queued: new Map(), endedAt: ENDED })
     const refused = read.refused.find((r) => r.thread === b.id)
     if (refused) { seen.add(`refused:${refused.kind}`); return }
@@ -165,7 +166,7 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
     // A card Walnut or an agent closed opens again for a line with news: its words end on it. Words that only tell are its latest line, the card closed.
     const shut = fact === 'closed' || fact === 'closed by Walnut as settled';
     if (shut && line !== 'done' && state !== 'needs') expect(o.why).toBe('written')
-    if (shut && (line === 'working' || line === 'waiting')) {
+    if (shut && quiet) {
       expect(flat(t.latest)).toBe(flat(NEW))
       expect([t.reply, !!t.closed]).toEqual([before.reply, true])
       return
@@ -174,7 +175,7 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
       if (shut) expect(t.closed).toBeUndefined()
       expect(flat(t.reply), 'the words end on the card').toContain(flat(NEW))
       // A progress line never takes off what he has not read.
-      if (unread && (line === 'working' || line === 'waiting')) {
+      if (unread && (says === 'working' || says === 'waiting')) {
         const replies = [t.opener, ...t.messages].flatMap((m) => (m as { replies?: Array<{ text: string; acted?: unknown }> } | undefined)?.replies ?? [])
         for (const was of [OLD, R1].filter((x) => unread.includes(x))) expect(replies.filter((r) => flat(r.text).includes(flat(was)) && !r.acted), 'the unread result stands as a reply of its own').toHaveLength(1)
         expect(flat(t.reply), 'and never under the new words').not.toContain(flat(OLD))

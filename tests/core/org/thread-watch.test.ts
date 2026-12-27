@@ -213,6 +213,8 @@ describe('thread write fields', () => {
   // ack_skip_stale: his box's own press from the page, read only for him (thread-answer-ack.ts ownBoxPress), never an agent's.
   // unack: his Undo of one press, named by the record his press left (thread-ack-undo.ts): sent by the page, the phone, or a
   // session acting for him through the same route (the api op); the op keeps it out so its loaded schema stays small.
+  // Said on the op by `needs` with the state wip or snoozed and a reply (tests/ops/thread-update-known-true.test.ts).
+  const SAID_BY_NEEDS = new Set(['news'])
   const CARD_ONLY = new Set(['ack_answer_at', 'ack_answers', 'ack_skip_stale', 'unack'])
   // Read from the body by its own route (org-organize-v1.ts POST /org/organize/outdated), which the op thread_update calls for it.
   const ORGANIZE_ROUTE = new Set(['outdated'])
@@ -235,7 +237,7 @@ describe('thread write fields', () => {
   it('the op offers every field', async () => {
     const { getOp } = await import('../../../src/ops/index.js')
     const input = getOp('thread_update')!.input as Record<string, unknown>
-    const missing = fields.filter((k) => !Object.hasOwn(input, k) && !UNDO_ONLY.has(k) && !CARD_ONLY.has(k))
+    const missing = fields.filter((k) => !Object.hasOwn(input, k) && !UNDO_ONLY.has(k) && !CARD_ONLY.has(k) && !SAID_BY_NEEDS.has(k))
     expect(missing).toEqual([])
   })
   it('the op takes the three words and every older one, and the route stores done as answered with its mark, from a node alone', async () => {

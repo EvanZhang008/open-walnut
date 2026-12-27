@@ -99,7 +99,7 @@ export { TELLS };
 export function saidOfPatch(thread: string, p: { state?: string; done?: true; news?: true }): SaidLine[] | undefined {
   if (p.done) return [{ thread, kind: 'answer', done: true, op: true }];
   if (p.state === undefined || !TELLS.has(p.state)) return undefined;
-  return [{ thread, ...(onlyTold({ state: 'working', ...(p.news ? {} : { nothing: true }) }) ? TOLD : { ...NEWS, op: true }) }];
+  return [{ thread, ...(p.news ? { ...NEWS, op: true } : TOLD) }];
 }
 
 /** The word one thread's line gave, of the words a write carries. Pure. */
