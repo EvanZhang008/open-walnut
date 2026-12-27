@@ -195,8 +195,7 @@ export function answerPredates(m: Pick<ThreadMessage, 'at' | 'via'>, a: Pick<Thr
  * The one rule that files an answer under one message (setAnswers, and updateThread for a summary
  * that answers a holding part): `m` with `a` as its answer, or `m` itself when it keeps its own. An
  * answer already kept stays, unless `replace` (the answered check). A letter note's answer from its
- * letter replaces one an older Walnut took from the chat. A reply's part (ThreadAnswer.part, phase 2
- * of threads_reply_is_card): a part takes the place of a whole reply filed first; a real part is
+ * letter replaces one an older Walnut took from the chat. A reply's part (ThreadAnswer.part): a part takes the place of a whole reply filed first; a real part is
  * never replaced, but by the same turn's own other words (`again`: the time an earlier end of that
  * turn filed it, org/reply-turn-read.ts turnAgain); a holding part (`interim`) gives way only to
  * words that may fill it (`fillsHeld`, thread-answer-facts.ts mayFillHeld) that are a part or a

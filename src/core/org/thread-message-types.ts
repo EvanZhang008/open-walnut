@@ -278,7 +278,7 @@ export interface ThreadAnswer {
    */
   judged?: true;
   /**
-   * threads_reply_is_card: the words of the reply above this thread's line (its part), filed under
+   * The words of the reply above this thread's line (its part), filed under
    * each message of his its turn answered (reply-part-answers.ts), so each thread reads its own words,
    * never the whole reply that spoke for several. A whole reply read from the chat never goes over it
    * (fileAnswer). An older build keeps the field (normalizeMessage spreads it) and reads the answer

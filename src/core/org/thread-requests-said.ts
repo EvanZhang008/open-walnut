@@ -1,6 +1,6 @@
 /**
- * The server's check of the place a card line names for its reply (
- * reply-said.ts SaidLine `reqs` from continues="#56 #57", `replaces` from replaces="#57 A2"), run by
+ * The server's check of the place a card line names for its reply
+ * (reply-said.ts SaidLine `reqs` from continues="#56 #57", `replaces` from replaces="#57 A2"), run by
  * the requests write layer (thread-requests-write.ts withRequests) on the thread as the write left it,
  * before its replies are filed (thread-requests-replies.ts fileReplies `place`). A brake, not only
  * words in a prompt: a number the agent invents, or one it cannot take, is refused here, and only that

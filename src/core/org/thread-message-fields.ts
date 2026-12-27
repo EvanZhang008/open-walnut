@@ -1,6 +1,6 @@
 /**
- * The fields stage 1 of his thread design adds to a thread's messages (experiment threads_requests;
- * numbered by thread-message-numbers.ts): their shapes, the check that keeps each well-formed, and
+ * The fields stage 1 of his thread design adds to a thread's messages
+ * (numbered by thread-message-numbers.ts): their shapes, the check that keeps each well-formed, and
  * what a door that sets them by id (routes/thread-items-v1.ts) is refused, read under the node's
  * lock on the file the write holds. Browser-safe and pure; additive fields only.
  */

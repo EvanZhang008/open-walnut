@@ -1,5 +1,5 @@
 /**
- * The two titles of a thread as the store writes them (experiment threads_reply_is_card; the reader
+ * The two titles of a thread as the store writes them (the reader
  * of the width is lib/thread-latest.ts). Called by threads-model.ts updateThread, so every door that
  * writes a thread (a card line, a status answer, the thread_update op) keeps one rule:
  *  - `latest`, the one line of what is newest, is written cut to LATEST_MAX width units (a card
@@ -85,7 +85,7 @@ export function writeClosedLabel(cur: OrgThread, patch: { latest?: string; descr
 const HEAD_END = /\n|[.!?](?=\s)|\u3002/g;
 
 /**
- * The head of a reply's part that `reply` holds (threads_reply_is_card): the part itself when it
+ * The head of a reply's part that `reply` holds: the part itself when it
  * fits `max`, else its opening (never half a character, a tag or a code fence: text-cut.ts) cut at
  * the last line or sentence end in reach, or a word's end when none is past half of it, with an
  * ellipsis; at most `max` UTF-16 units, as `reply` counts. Pure.

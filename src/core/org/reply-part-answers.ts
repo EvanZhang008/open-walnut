@@ -1,5 +1,5 @@
 /**
- * The reply is the card, phase 2 (threads_reply_is_card): every question of his keeps its own
+ * The reply is the card, phase 2: every question of his keeps its own
  * answer, and the words of a reply marked for a thread are both the chat's and that thread's. So at
  * the turn's end a line's part (the reply's words above it, or the words the turn gave a line with
  * none: reply-card-earlier.ts) is filed as the `answer` under each message of his in that thread

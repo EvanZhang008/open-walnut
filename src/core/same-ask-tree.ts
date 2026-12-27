@@ -48,7 +48,7 @@ const answeredAsk = (t: Task): boolean => !!t.user_status?.answeredFor?.ask;
 /**
  * The status sync's read of teammates: for each task, the asks beside it, the first made first:
  * the ones shown to the user now, and the ones a lead, VP or Main answered there. `onThreads`
- * (threads_reply_tag): the decisions a teammate waiting on him carries on needs threads of its own
+ *: the decisions a teammate waiting on him carries on needs threads of its own
  * (org/thread-held-decision.ts threadRelatives), read when asked. Pure.
  */
 export function relativeAsksIndex(everything: readonly Task[], onThreads?: (t: Task) => RelativeAsk[]): (task: Task) => RelativeAsk[] {

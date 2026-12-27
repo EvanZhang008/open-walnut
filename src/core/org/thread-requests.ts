@@ -1,5 +1,5 @@
 /**
- * Requests and replies (experiment threads_requests): the stored shape of a thread as he asked for
+ * Requests and replies: the stored shape of a thread as he asked for
  * it. A thread starts with a REQUEST (his message, or the node's first post for an agent, a cron job,
  * a trigger or a mail), and every reply of the node hangs under one request. Each request has a
  * number on its node that never changes (#57), each reply a name that never changes (A1, A2; the

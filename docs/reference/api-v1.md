@@ -1500,7 +1500,7 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   thread itself, changes no thread's state, never reads a word written at or after `since`, and
   leaves a decision his to decide (the decision's own box is never read). A
   card whose every answer is then seen may close at its node's next
-  turn end, as after his own Acknowledge. With `threads_requests` on, the
+  turn end, as after his own Acknowledge. The
   replies those words are read as acknowledged too. Called by a session, it leaves holding words
   that are his own to read. `cards` and `answers` count what it
   changed; `partial: true` when it stopped at its deadline with cards left. `409 sweep_off` with
@@ -2256,7 +2256,7 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   while a question of his has no answer or one he has not read; `user_words` quoting his ask for the close passes both. An older client
   ignores `why` and reads an ordinary close by the node. Any node may close any node's thread this way:
   a call naming a thread this node does not hold writes it where it lives.
-  Additive, 2026-12-02 (experiment `threads_reply_is_card`): a thread may carry `latest`, one line
+  Additive, 2026-12-02: a thread may carry `latest`, one line
   under its title saying what is newest on it (at most 60 width units: a CJK character counts 2),
   with `latest_at`, when it was written, and `replyIs: "reply"` when `reply` is the node's chat
   reply itself rather than a summary written apart. `reply` stays at most 2,000 characters: a
@@ -2357,8 +2357,8 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   those tasks, holding words until the result comes; a client says the result is with them (a
   stored value that is not a list of ids is dropped on read, the holding words kept). An
   older client reads all of these as unknown fields and shows the words as an answer.
-- `PATCH /api/v1/tasks/:id/threads/:thread` reads an answer (additive, 2026-12-03, experiment
-  `threads_reply_is_card`): `ack_answer: "tm-..."` (his message whose answer he read; its whole
+- `PATCH /api/v1/tasks/:id/threads/:thread` reads an answer (additive,
+  2026-12-03): `ack_answer: "tm-..."` (his message whose answer he read; its whole
   exchange leaves the card) with `ack_answer_at: "<iso>"`, the answer's time as the card drew it,
   required from him (`400 bad_request` without it; a node's own call may leave it out and is held
   to his reaction since, as `known` is, `409 not_reacted`); and `ack_answers: [{ "id": "tm-...",
@@ -2437,7 +2437,7 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   keys. A thread of a task below carries `owner: { task_id, title }` and a thread whose decision a task asks
   carries `askedIn: { task, title, ask, via, thread?, decision?, answered?, result? }` (both already in the
   answers, as the web reads them).
-- Additive, 2026-12-03, only while `threads_reply_is_card` is in force (with it off nothing changes): a
+- Additive, 2026-12-03: a
   reply to words he typed that he has not read keeps its thread for him whatever its state
   (`thread-view.ts` `hasUnreadReply`): `shown` and `counted` are true on a working or pending thread too,
   its `group` is `read`, and `stands` names the group its state keeps (`working` or `waiting`; none on

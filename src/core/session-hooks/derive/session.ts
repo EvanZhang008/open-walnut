@@ -127,7 +127,7 @@ function genOf(data: Record<string, unknown>): { turnGen?: number } {
 export const REPLIES_MAX = 12;
 /**
  * One message whole: a reply's part (org/reply-part.ts REPLY_PART_MAX, 16,000) and the card lines
- * under it (experiment threads_reply_is_card: a card with no words of its own takes its thread's
+ * under it (a card with no words of its own takes its thread's
  * part from these messages, org/reply-card-earlier.ts). A longer message keeps its head and loses
  * its tail, so its lines, and its card gets no part: the safe side. At most about 12 x 18,000
  * characters per session, only for the turn in flight (tests/core/session-hooks/turn-replies.test.ts).

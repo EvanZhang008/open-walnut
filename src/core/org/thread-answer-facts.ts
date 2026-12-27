@@ -1,5 +1,5 @@
 /**
- * What an answer under a message of his is, read the same everywhere (threads_reply_is_card): the
+ * What an answer under a message of his is, read the same everywhere: the
  * server's writer (thread-answer-write.ts), the view (thread-view.ts, thread-card-entries.ts), the
  * settle rule, the answered check, the ops and the web. Pure: the web bundles it.
  *
@@ -354,7 +354,7 @@ export function readableWords(a: Pick<AnswerWords, 'text' | 'interim'> | undefin
 }
 
 /**
- * The answer has words for him to read (threads_reply_is_card): a reply's part (only the switch
+ * The answer has words for him to read: a reply's part (only the switch
  * writes `part`, so an answer written before it never counts and no pile of old cards comes back),
  * holding words only when they say more than that someone is on it (BARE_HOLD_MAX), and a row that
  * says it was handed on only with threads_holding_ack in force and words of its own (readableWords).

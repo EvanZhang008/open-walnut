@@ -1,5 +1,5 @@
 /**
- * One turn, one thread, its words from several messages (threads_reply_is_card; 2026-12-06, real
+ * One turn, one thread, its words from several messages (2026-12-06, real
  * use: 24 of 976 turns with lines, a Stop hook that is not Walnut's sent the turn on and a second
  * message added a few sentences under the same thread's line; the card kept only those and the
  * answer was on no card). The card is what the conversation shows for that thread in that turn:

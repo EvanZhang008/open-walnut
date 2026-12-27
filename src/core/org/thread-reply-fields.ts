@@ -1,5 +1,5 @@
 /**
- * The fields threads_reply_is_card adds to a stored thread and to his message (threads-model.ts
+ * The fields the reply as the card adds to a stored thread and to his message (threads-model.ts
  * OrgThread and ThreadMessage extend these). Types only; every field is additive: an older file reads
  * the same and an older release keeps them unread.
  */
@@ -28,8 +28,8 @@ export interface ReplyCardThreadFields {
   /** The report's part of the description, kept apart from the card's own words. Written by report-said.ts alone; any other write of `reply` drops it (setReply). An older version keeps it unread. Added 2026-12-26. */
   reportSaid?: ReportSaid;
   /**
-   * `reply` is the node's chat reply itself, whole (its part above the card line, reply-part.ts;
-   * experiment threads_reply_is_card), not a summary written apart. Gone once anyone writes `reply`
+   * `reply` is the node's chat reply itself, whole (its part above the card line, reply-part.ts)
+   * , not a summary written apart. Gone once anyone writes `reply`
    * otherwise. An older version keeps it unread.
    */
   replyIs?: 'reply';
@@ -54,8 +54,8 @@ export interface ReplyCardThreadFields {
   replyKey?: string;
   /**
    * One line under the subject: what is newest on it (his newest question while it waits for an
-   * answer, else the result or what he must decide), at most LATEST_MAX width units (thread-latest.ts;
-   * experiment threads_reply_is_card). Its name is the API's (`latest`, `latest_at`), as `reply_by` is.
+   * answer, else the result or what he must decide), at most LATEST_MAX width units (thread-latest.ts)
+   * . Its name is the API's (`latest`, `latest_at`), as `reply_by` is.
    * An older version keeps them unread.
    */
   latest?: string;

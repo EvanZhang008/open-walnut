@@ -272,9 +272,9 @@ export interface StatusReport {
   threads_new?: StatusThreadNew[];
   /** The thread its ask is about (FOR_USER_ASK_THREAD, a thread id): the ask is placed there, never stored here. */
   ask_thread?: string;
-  /** Titles for its untitled threads (FOR_USER_THREAD_TITLE, threads_kept_by_walnut), each with its newest message when asked: written to them, never stored here. */
+  /** Titles for its untitled threads (FOR_USER_THREAD_TITLE), each with its newest message when asked: written to them, never stored here. */
   thread_titles?: ThreadMark[];
-  /** Its threads whose answer he reacted to (FOR_USER_THREAD_SEEN, threads_kept_by_walnut), likewise: marked known, never stored here. */
+  /** Its threads whose answer he reacted to (FOR_USER_THREAD_SEEN), likewise: marked known, never stored here. */
   threads_seen?: ThreadMark[];
   /** His messages it said are another subject than the thread they joined for coming right after (FOR_USER_THREAD_SPLIT): split out, never stored here. */
   threads_split?: StatusThreadSplit[];

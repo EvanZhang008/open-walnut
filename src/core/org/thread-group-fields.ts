@@ -19,7 +19,7 @@ import type { EntryInputs } from './thread-entered.js';
 import { threadWhy } from './thread-group-why.js';
 import { taskByIdIn } from '../task-tree-index.js';
 
-/** `stands`: drawn for him for a reply he has not read (threads_reply_is_card), the group whose word its card reads (thread-groups.ts GroupWhy). */
+/** `stands`: drawn for him for a reply he has not read, the group whose word its card reads (thread-groups.ts GroupWhy). */
 export interface ThreadGroupFields { group: ThreadGroup; atWork?: true; stands?: ThreadGroup; why: string; unread?: string[]; unreadTotal?: number }
 
 /** The tasks he reads as Working, one build per task-store snapshot (a frozen array per store version) for every reader of a request. */

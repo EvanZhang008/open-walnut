@@ -1266,8 +1266,9 @@ export const RETIRED_THREADS_EXPERIMENTS: readonly string[] = [
 ];
 
 /**
- * Parts of Threads that ended on, still read by id in code (2026-12-25): each reads as Threads do, whatever
- * its own old choice says. A session is told to answer with card lines wherever Threads are on, so an
+ * Parts of Threads that ended on (2026-12-25): each reads as Threads do, whatever its own old choice says.
+ * No server code reads one any more (it asks threadsOnNow, org/keeps-threads.ts); the page and the
+ * phone still read them by id, so each stays in what they are told. Why they ended on: a session is told to answer with card lines wherever Threads are on, so an
  * install with one of these off would drop a decision its agent asked for, and tell nobody. Numbered
  * requests (threads_requests) stood in no set, so Threads on without them kept a decision he had
  * answered in the chat under Needs you (org/opener-answered.ts reads numbered threads only).

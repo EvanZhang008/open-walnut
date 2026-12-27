@@ -8,7 +8,7 @@ import type { PairCarry } from './card-pairs.js';
 /**
  * How a reply's lines are read. `under`: threads_layers is on, so a line may hang its thread under
  * another (the server says; a page reading lines only to hide them says yes). `reply`:
- * threads_reply_is_card is on, so a line is read wherever it stands, carries its part of the reply,
+ * the reply is the card (Threads are on), so a line is read wherever it stands, carries its part of the reply,
  * and may give `latest`.
  */
 export interface CardReadOptions {
@@ -71,7 +71,7 @@ export interface CardTag {
   apart?: string;
   /** The open thread this one is a separate question of: it hangs under it (threads_layers, org/thread-under.ts). */
   under?: string;
-  /** One short line of what is newest on it (threads_reply_is_card, lib/thread-latest.ts). */
+  /** One short line of what is newest on it (lib/thread-latest.ts). */
   latest?: string;
   /** With CardReadOptions `said`: the line said state="update" (news for him, the work goes on); `state` is working. */
   update?: true;

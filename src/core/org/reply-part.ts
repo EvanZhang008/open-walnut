@@ -1,6 +1,6 @@
 /**
- * The reply is the card (experiment threads_reply_is_card, reply-is-card-switch.ts): what a line
- * writes on its thread when the session's chat reply is that thread's description.
+ * The reply is the card: what a line writes on its thread, whose description the session's chat
+ * reply is.
  *
  * A card line's part (lib/card-tag.ts CardTag `part`: the reply's text between the line before it and
  * it) is the description, whole, with its internal lines out (as the chat shows it:

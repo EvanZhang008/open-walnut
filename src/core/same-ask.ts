@@ -305,7 +305,7 @@ export interface SameAskFold {
   /** With `answered`: he wrote at the place it gave way to and named no decision. It is told to read
    *  that first, and to a task that waits on this one it is no answer. */
   spoke?: true;
-  /** threads_reply_tag: the id of the decision it folded under, which the holder may carry on a
+  /** The id of the decision it folded under, which the holder may carry on a
    *  needs thread of its own later (org/thread-held-decision.ts). Absent with the experiment off. */
   decision?: string;
 }
@@ -331,10 +331,10 @@ export interface FoldContext {
    *  is on the way, or it is snoozed with it, or a needs thread of its own carries the decision,
    *  `decision` the id the fold keeps): the fold stays as it is. */
   stillAsks?: (taskId: string, ask: string, decision?: string) => boolean;
-  /** threads_reply_tag: when the user last wrote on that task's thread that carries this decision
+  /** When the user last wrote on that task's thread that carries this decision
    *  (org/thread-held-decision.ts repliedOnThread): like a person's message to it, the evidence. */
   repliedThere?: (taskId: string, ask: string, decision?: string) => string | null | undefined;
-  /** threads_reply_tag: a fold keeps the id of the decision it folds under (SameAskFold.decision). */
+  /** A fold keeps the id of the decision it folds under (SameAskFold.decision). */
   foldsDecision?: boolean;
   /** Now (ISO), for a new fold's `at`. */
   nowIso?: string;

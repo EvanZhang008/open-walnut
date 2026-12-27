@@ -215,8 +215,8 @@ export function repliesShownWhole(t: ThreadLike, answer: unknown): string[] {
 /**
  * One message for a read: his words and the node's answer, each cut to `max`. An answer that is
  * the same text as an earlier message's (one reply under several of his messages) names that
- * message instead of being copied again. One that only held the work (a holding part,
- * threads_reply_is_card) says so (`interim`) while the thread still owes it (heldOpen, on the whole
+ * message instead of being copied again. One that only held the work (a holding part)
+ * says so (`interim`) while the thread still owes it (heldOpen, on the whole
  * thread `t`): the node's read is the record, as its reminder is (thread-recheck.ts), so a held
  * question the node answered past still reads to it as holding words only, the very question the
  * reminder names (review r1 of still-waits, M1); `handed_to`: the tasks a reply that handed it on gave it to.

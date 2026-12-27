@@ -1,5 +1,5 @@
 /**
- * The threads a reply's card lines spoke for (org/reply-card.ts; experiment threads_reply_tag): the
+ * The threads a reply's card lines spoke for (org/reply-card.ts): the
  * status question after that turn does not ask about them again, which is the model pass the line
  * saves (2026-11-25, the user: the reply is "both its reply to me and its reply to the thread").
  * Kept per task, in memory, as its last turn's end left it: the next turn's end replaces it, and a

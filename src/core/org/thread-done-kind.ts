@@ -37,7 +37,7 @@ type DoneShape = Pick<ViewThread, 'messages' | 'replyAt' | 'doneAt'> & { state: 
 export function doneKind(t: DoneShape): boolean {
   const at = t.doneAt;
   if (!at || t.closed || t.state !== 'answered') return false;
-  // A question of his on holding words is still owed (threads_reply_is_card, heldOpen): never finished.
+  // A question of his on holding words is still owed (heldOpen): never finished.
   return !t.messages.some((m) => m.at > at || heldOpen(t, m)) && !(t.replyAt && t.replyAt > at);
 }
 
@@ -50,7 +50,7 @@ export const doneForNothing = (t: DoneShape): boolean => !statusReads() && doneK
 
 /**
  * The card still owes him an answer: a question of his there holds only holding words
- * (threads_reply_is_card, which alone writes them). Such a card never reads finished: its Done word
+ * (which alone writes them). Such a card never reads finished: its Done word
  * is the to-review kind's (thread-badge.ts threadBadge). Pure.
  */
 export function owesAnswer(t: Parameters<typeof heldOpen>[0] & { messages: ReadonlyArray<{ answer?: { interim?: boolean } }> }): boolean {

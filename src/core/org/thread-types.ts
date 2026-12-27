@@ -301,8 +301,8 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
   /** The parent it had before this one, or before it was taken out (thread-undoable.ts): what an Undo puts back. */
   branchBefore?: BranchBefore;
   /**
-   * When Walnut opened it for his chat message and it is still unplaced (experiment
-   * threads_one_matter, thread-for-now.ts): the turn that answers it places it (joins it to the
+   * When Walnut opened it for his chat message and it is still unplaced
+   * (thread-for-now.ts): the turn that answers it places it (joins it to the
    * thread of its subject, or keeps it apart saying why), and every turn end clears it. An older
    * version reads and keeps it.
    */

@@ -12,7 +12,7 @@ import { isPointerThread, type RequestFields } from './thread-requests.js';
 
 export interface HeardWords {
   messageId: string; at: string; threadId: string; threadTitle: string; words: string;
-  /** The request the words joined (threads_requests), for its readable version (thread-readable-write.ts). */
+  /** The request the words joined, for its readable version (thread-readable-write.ts). */
   req?: number; reqNode?: string;
 }
 

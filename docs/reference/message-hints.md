@@ -263,22 +263,20 @@ choice say the same in their own delivery text (guard: `tests/core/pressed-butto
 Only a message that is exactly a label is called a press. A label with more words after it may be a press with
 words beside it or words he typed, so the line names the button and says the rest is his own; words Walnut
 read as a Board choice's option are told as typed, with the option they were read as.
-With the experiment `threads_reply_tag` on, for a session the status question asks about its
-threads, it ends with the card line for that thread, its id filled in (121 bytes;
+For a session that keeps Threads it ends with the card line for that thread, its id filled in (121 bytes;
 `docs/reference/threads.md`).
-With the reply as the card in force and numbered requests on, the line also says the number the
+The line also says the number the
 message takes, right after where it went ("filed there as #58", "filed as new thread th-x (#58)"),
 and names `update` among the
 states, so a reply for an earlier request can say `continues="#57"` or `replaces="#57"`: 15 bytes a
 message for a two-digit number (`thread-capture-said.ts`; the rule itself is one sentence of the
 prompt, `thread-rules.ts` `SAID_RULE`). The server checks every number a line names
-(`thread-requests-said.ts`). Off, the hint is today's to the byte
-(`tests/core/org/thread-capture-said.test.ts`).
+(`thread-requests-said.ts`,
+`tests/core/org/thread-capture-said.test.ts`).
 `threads-tidy` (Main and the leads only; every 3 messages, at session start and after a compaction,
 only when there is one): one line naming the open threads that need the node's decision and why
 (did he react to your answer? needs a title; answered, still new). Not sent while Walnut keeps the
-node's threads itself and can ask it: from the status answer (`threads_kept_by_walnut`), or from
-its reply's card lines (`threads_reply_tag`, a session that writes them).
+node's threads itself and can ask it, from the status answer or its reply's card lines.
 `threads-held` (Main, the leads and a task with Threads on; at session start, after a compaction,
 every 10 messages, on any message 4 hours after the last list, and when the set of its open threads
 changed through someone else): the ids and titles of the node's open threads, and of the tasks below

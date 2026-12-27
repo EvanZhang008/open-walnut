@@ -1,5 +1,5 @@
 /**
- * A thread card's second title (experiment threads_reply_is_card): one short line under the subject
+ * A thread card's second title: one short line under the subject
  * that says what is newest on it. The session writes it (a card line's `latest`); with none the card
  * shows the first sentence of its description, cut the same way. Width is counted as the card lays
  * text out: a wide character (CJK, kana, Hangul, a fullwidth form, an emoji) counts 2, every other

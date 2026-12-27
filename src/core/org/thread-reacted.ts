@@ -17,7 +17,7 @@ export function lastUserAt(file: ThreadsFile): string | null {
 /**
  * He wrote to the node after the node's `word` (a reply, an ok, a follow-up), late enough to have
  * read it (thread-view.ts readAfter): what was said before may be known. A message filed as reading
- * nothing (readsNothing, read only with threads_reply_is_card in force) is no receipt here either.
+ * nothing (readsNothing) is no receipt here either.
  */
 export function reactedSince(file: ThreadsFile, word: { at: string; text?: string }): boolean {
   return readAfter(word, lastReactionAt(file));

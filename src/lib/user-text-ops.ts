@@ -54,7 +54,7 @@ export const USER_TEXT_OPS: Record<string, UserTextSpec> = {
   task_note_write: { fields: ['content'], what: 'Your task note, a Progress line for the user (task_note_write)', userLines: 'user-progress' },
   thread_update: {
     // tldr and description (threads_explicit_open): the card's second line and its folded description, his to read.
-    // artifacts.title (threads_requests): the few words his card shows for a link, file or CR it produced.
+    // artifacts.title: the few words his card shows for a link, file or CR it produced.
     // request.title and request.about: the head of a Request on his card and the line under it.
     fields: ['reply', 'title', 'ask', 'since_you_wrote', 'tldr', 'description', 'options.label', 'options.detail', 'artifacts.title', 'request.title', 'request.about'],
     what: 'Your thread (thread_update)',

@@ -1,5 +1,5 @@
 /**
- * A turn's words, joined in ONE place (threads_reply_is_card; 2026-12-24). The card's words and his question's words
+ * A turn's words, joined in ONE place (2026-12-24). The card's words and his question's words
  * were joined by two rules (the lines a merge left behind, and the messages between two merges); wherever the two
  * came out different, both texts were stored and one answer stood in two replies. Now each line's words are one piece
  * with its place in the turn (turnLines), each piece lands on one thread (turnPieces), and every reader joins the

@@ -72,7 +72,7 @@ export const OPEN_WORD_MS = 60 * 60_000;
  * none waits. Pure.
  */
 export function beforeHisOpenWord(file: ThreadsFile, now: number): string | undefined {
-  // A message on holding words still waits for its answer too (threads_reply_is_card, heldOpen).
+  // A message on holding words still waits for its answer too (heldOpen).
   const waits = new Set(file.threads.flatMap((t) => t.messages.filter((m) => waitsForAnswer(t, m)).map((m) => m.id)));
   const first = hisChatMessages(file).find((m) => waits.has(m.id) && now - Date.parse(m.at) < OPEN_WORD_MS);
   return first ? new Date(Date.parse(first.at) - 1).toISOString() : undefined;
@@ -125,7 +125,7 @@ export function waitsOnHim(stored: OrgThread, file: ThreadsFile, opts: Pick<Sett
   if (held === 'watch') return 'watched';
   if (held === 'acknowledged') return 'acknowledged';
   if (held === 'letter' || held === 'ask' || held === 'choice' || x?.askedIn) return 'decision';
-  // A question of his on holding words is owed whatever the state (threads_reply_is_card, heldOpen): never settled.
+  // A question of his on holding words is owed whatever the state (heldOpen): never settled.
   // Holding words under his act (actMarked) owe him nothing (QA r31). His act with
   // no reply yet (still queued, or its turn running) holds the card out of every settle pass while that turn
   // may still run (OPEN_WORD_MS): its reply must not land on a card closed under it (review r31 r1, M2).

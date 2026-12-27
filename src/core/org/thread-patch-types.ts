@@ -81,8 +81,7 @@ export interface ThreadPatch {
   /** With state needs: the choices he picks from (thread-options.ts); [] clears them. */
   options?: unknown;
   /**
-   * `reply` is the node's chat reply itself (its part above a card line, reply-part.ts; experiment
-   * threads_reply_is_card): kept whole up to THREAD_ANSWER_MAX (`replyWhole` when longer than `reply`
+   * `reply` is the node's chat reply itself (its part above a card line, reply-part.ts): kept whole up to THREAD_ANSWER_MAX (`replyWhole` when longer than `reply`
    * holds, `reply` its head) and marked `replyIs`. Only Walnut's own
    * writes from a reply give it (never an op's or a route's input).
    */

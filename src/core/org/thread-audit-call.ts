@@ -3,7 +3,7 @@
  *   propose  which of a node's cards may be one matter told in other words (thread-audit-meaning.ts,
  *            read by the Organize key's merge action);
  *   join     at a turn end no Stop check read, whether a thread his message opened for now is the
- *            subject of an open one (thread-for-now.ts, experiment threads_one_matter);
+ *            subject of an open one (thread-for-now.ts);
  *   whole    whether a card that asks him carries everything it refers to (card-whole.ts): at a
  *            write it waits on, so it brings its own budget of a few seconds;
  *   confirm  the second read of a gap the whole read named under threads_card_full: does he need it

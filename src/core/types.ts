@@ -4622,7 +4622,7 @@ export interface SessionRecord {
    */
   turnEnds?: { last: string; prev?: string };
   /**
-   * threads_reply_is_card: when his newest message that this session's last ended turn read was
+   * When his newest message that this session's last ended turn read was
    * filed (org/reply-turn-read.ts), so after a restart the next turn starts at what that turn read,
    * never at when it ended. Written only by a turn's end with the switch in force, read only with it.
    * Additive: absent on older records (the start is unknown) and never read by an older release.

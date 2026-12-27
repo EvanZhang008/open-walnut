@@ -1558,7 +1558,7 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
     void persistTurnEnd(p.sessionId, boundAt, prevEnded);
     // The card lines in the turn's last words start being written here, before the question is
     // armed: the question waits for that write before it lists the threads (org/reply-card.ts
-    // turnEndedWith, experiment threads_reply_tag). Nothing is done for a task that keeps no Threads.
+    // turnEndedWith). Nothing is done for a task that keeps no Threads.
     // Its promise is the turn as its end saw it, handed to the question for the answered check (never looked up by time).
     // Dated at the end it noted (`boundAt`), as a late end is: the end's mark on a thread it wrote is never newer than the bound
     // the next turn's checks read as this end (review step 2b r2: stamped after its reads, it read as the next turn's write).

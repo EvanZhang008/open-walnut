@@ -3741,7 +3741,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // What the thread reminder's next pass would send, counted and never sent (core/org/thread-note-count.ts).
   app.use('/api/v1', (await import('./routes/thread-note-count-v1.js')).threadNoteCountV1Router)
   app.use('/api/v1', (await import('./routes/thread-unfinished-v1.js')).threadUnfinishedV1Router)
-  // A thread's message fields set by id: a reply's TL;DR, reply-to, snooze, the artifacts (experiment threads_requests, core/org/thread-message-numbers.ts).
+  // A thread's message fields set by id: a reply's TL;DR, reply-to, snooze, the artifacts (core/org/thread-message-numbers.ts).
   app.use('/api/v1', (await import('./routes/thread-items-v1.js')).threadItemsV1Router)
   // The plain line of a question asked before threads_request_response, added later (core/org/request-asks-fill.ts).
   app.use('/api/v1', (await import('./routes/thread-question-lines-v1.js')).threadQuestionLinesV1Router)

@@ -1,6 +1,6 @@
 /**
  * The card line: a session that keeps Threads says where a thread stands in its reply itself
- * (experiment threads_reply_tag; 2026-11-25, the user, translated: "it can do two things at once:
+ * (2026-11-25, the user, translated: "it can do two things at once:
  * in what it returns, it adds this tag. Then it is both its reply to me and its reply to the
  * thread"). The reply ends with one line of its own per thread,
  *
@@ -46,13 +46,13 @@
  *            reads them against what he wrote, as thread_update's user_words (2026-11-29, the user, on a
  *            turn that called thread_update to close one thread and wrote a line for another: why two
  *            ways when the line can update). A line carries them, so no call is needed for either.
- *   apart    why this thread his message opened is another subject than the open ones (threads_one_matter,
- *            org/thread-for-now.ts): it stays its own, and no duplicate check flags it with them
+ *   apart    why this thread his message opened is another subject than the open ones
+ *            (org/thread-for-now.ts): it stays its own, and no duplicate check flags it with them
  *   under    the open thread this one is a separate question of (threads_layers): it hangs under that
  *            thread as a row of its card, with its own state (org/thread-under.ts); the store's own
  *            layer rules write it. Read only when the caller says the switch is on (CardReadOptions):
  *            otherwise it is no attribute, refused in the words it was before the switch existed
- *   latest   one short line under the subject: what is newest on it (threads_reply_is_card, lib/thread-latest.ts).
+ *   latest   one short line under the subject: what is newest on it (lib/thread-latest.ts).
  *            Read only when the caller says the switch is on (CardReadOptions `reply`), as `under` is
  *   continues  the request(s) of his this reply is for, by number: "#57", or "#56 #57" (the newest named
  *            is its place, core/org/reply-said.ts). Read only with CardReadOptions `said`
@@ -65,7 +65,7 @@
  *            there; "#57", the one that message of his is in (core/org/request-titles.ts). Without it title= is the thread's.
  *            Read only with `request`
  *   asks     an older prompt's title for it: counts while that Request has none. Its `title` is the thread's. Read only with `request`
- * With threads_reply_is_card on (CardReadOptions `reply`) the reply itself is the card: a line is read
+ * With CardReadOptions `reply` the reply itself is the card: a line is read
  * wherever it stands (no tail rule), and each line carries its part of the reply (CardTag `part`): the
  * text between the line before it (or the reply's start) and it, so a reply for several threads puts
  * each line under its own part; lines with nothing between them share the part above the first of them.
@@ -400,7 +400,7 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   const isOpening = (n: number) => opening[n] !== null;
   const owner = new Array<number>(lines.length).fill(-1);
   spans.forEach((s, n) => { for (let i = s.start; i <= s.end; i++) owner[i] = n; });
-  // threads_reply_is_card: every line counts wherever it stands; else only the reply's last lines do.
+  // Every line counts wherever it stands; else only the reply's last lines do.
   const tail: number[] = opts.reply ? spans.flatMap((_s, n) => (isOpening(n) ? [] : [n])) : [];
   let others = 0;
   for (let i = lines.length - 1; i >= 0 && !opts.reply; i--) {

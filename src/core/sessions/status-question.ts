@@ -59,7 +59,7 @@ export function statusAskNeverLeft(sessionId: string): boolean {
 }
 
 /**
- * Whether Walnut keeps this session's threads from its status answer (org/threads-kept.ts): its
+ * Whether Walnut keeps this session's threads from its status answer: its
  * engine takes the question (a native Claude Code session always does) and its last one did not
  * fail. Else the `threads-tidy` hint and the Stop hook ask for the writes as before (review round 1).
  */

@@ -180,7 +180,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   // Answer slots not filed yet, grouped by the answer: one answer on several requests is one reply.
   const byAnswer = new Map<string, { keys: string[]; at: number[]; ev: Filing; placed?: true }>();
   e.uniqueNames();
-  // threads_reply_is_card: the reply this turn's line filed takes its own words and place first.
+  // The reply this turn's line filed takes its own words and place first.
   const written = e.msgs.filter((m) => m.req !== undefined && !!m.answer?.text?.trim() && wroteSlot(m));
   if (asked) placeCardReply(e, asked, written, place);
   else for (const m of written) if (m.answerFiled !== answerMark(m.answer!)) askToItsQuestion(e, requestKey(m.req!, m.reqNode), m.answer!.text, m.at, { at: m.answer!.at, msgId: m.answer!.msgId, write: wrote.write });

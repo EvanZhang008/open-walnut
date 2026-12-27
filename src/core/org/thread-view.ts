@@ -35,12 +35,12 @@ import { oneReplyOf } from './one-reply.js';
 import { openerAnswered } from './opener-answered.js';
 import { boxAskWaits, choiceReadsRead, readsNothingOnItsThread, replyCardRead, statusReads } from './reads-nothing.js';
 import { joinedCardAt, newestChoice, olderUnreadPossible, onCardAtChoice } from './choice-card-at.js';
-// The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
+// The card is the conversation (phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
 export { BARE_HOLD_MAX, HELD_READ_BY_HIM_KEY, actMarked, answerForHim, bareHold, handedResultIn, hasNodeWords, heldBeforeSwitch, heldForHisAct, heldOpen, heldReadMoment, setHeldReadRecorded, holdReplaced, holdingAckRead, isInterim, readableWords, setHoldingAckRead, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
 /** What he is told still waits, by the server's mark (`result_since`): the web's boxes and holding rows ask it. */
 export { toldWaits } from './still-waits.js';
-/** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
+/** Whether Threads are on, from the config's flags, so the reply is the card (the web asks this; the server asks keeps-threads.ts threadsOnNow). */
 export { replyIsCardIn, replyIsCardWith } from './thread-reply-view.js';
 export { LIVE_SEND_MS, boxAskWaits, readsNothing, readsNothingOnItsThread, sentLive, setChoiceReadsRead, setEachMessageRead, setReadsNothingRead, typedInBox, typedOnItsCard } from './reads-nothing.js';
 
@@ -99,7 +99,7 @@ export interface ViewMessage {
   at: string;
   text: string;
   /**
-   * `part`: a reply's part filed as the answer (threads_reply_is_card): this thread's own words, never
+   * `part`: a reply's part filed as the answer: this thread's own words, never
    * one reply shared with another thread (sharedAnswers), even when two threads got the same words.
    * `interim`: a part from a line in state working or waiting, holding words until the thread's next
    * part or its answering summary replaces it (isInterim); also a reply whose turn handed the request
@@ -169,7 +169,7 @@ export interface ViewThread<M extends ViewMessage = ViewMessage> {
   replyAt?: string;
   /** Who wrote the summary (threads-model.ts OrgThread.reply_by): one he wrote never answers him (thread-reply-standing.ts). */
   reply_by?: string;
-  /** `reply` is the node's chat reply itself (threads-model.ts OrgThread.replyIs; threads_reply_is_card). */
+  /** `reply` is the node's chat reply itself (threads-model.ts OrgThread.replyIs). */
   replyIs?: string;
   /** That reply whole, when `reply` holds only its head (OrgThread.replyWhole): read through descriptionOf. */
   replyWhole?: string;
@@ -330,7 +330,7 @@ export function readsAsReaction(m: Pick<ViewMessage, 'joined'>): boolean {
 /**
  * A message of his that says he read what came before it in its thread (the answers, the first post,
  * the summary): his word there (readsAsReaction), and not one that reads nothing there
- * (reads-nothing.ts readsNothingOnItsThread: with threads_reply_is_card in force, a message typed in
+ * (reads-nothing.ts readsNothingOnItsThread: a message typed in
  * the chat that is not a plain reaction, filed `readsNothing`; 2026-12-03, the user, paraphrased: q1,
  * q2, q3 show a1, a2, a3, each to acknowledge or act on). A Follow up he typed on this thread's card is
  * his receipt for what the card showed then, its stored mark too (2026-12-04): the time rule
@@ -575,7 +575,7 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
     // (2026-11-24, the threads inspection, item 10: such an answer reopened a card closed for his Acknowledge).
     const beforeAck = !!answer && !!t.ackedAt && t.ackedAt >= answer.at && t.ackedAt > joined;
     // Holding words, a hand-off row or an answer from before parts that the node's later result there
-    // replaced (thread-answer-facts.ts holdReplaced, threads_reply_is_card in force), or the reply this
+    // replaced (thread-answer-facts.ts holdReplaced), or the reply this
     // slot was filed as, which the node corrected since (a later reply's `replaces`, read only with
     // the reply as the card in force: thread-answer-replaced.ts): history, nothing for him to read or acknowledge.
     // The record's reading, never the told one: this marks words read, and the fact must change nothing unread.
@@ -646,18 +646,18 @@ export interface SummaryLine<M extends ViewMessage = ViewMessage> {
   stale?: boolean;
   /** The exchange a stand-in from an answer or the opener was cut from: the writer of its words is the line's writer. */
   exchange?: ThreadExchange<M>;
-  /** threads_reply_is_card (cardView's `reply` option): the text is the node's reply whole, its description (thread-reply-view.ts), written at `at`. */
+  /** With cardView's `reply` option: the text is the node's reply whole, its description (thread-reply-view.ts), written at `at`. */
   whole?: true;
   at?: string;
   /**
-   * threads_reply_is_card: the result the reply replaced while he had not seen it (reply-earlier.ts),
+   * The result the reply replaced while he had not seen it (reply-earlier.ts),
    * apart from `text`, which is the description alone: the client draws it as its own note under
    * the reply's box (EARLIER_LABEL, earlierHeadFor), never inside it (review round 1, S2).
    */
   earlier?: string;
 }
 
-/** How a card reads. `reply`: threads_reply_is_card is on, so the reply is the card (thread-reply-view.ts). */
+/** How a card reads. `reply`: the reply is the card (thread-reply-view.ts). */
 export interface CardViewOptions { reply?: boolean }
 
 /** How much of an answer Walnut's stand-in line keeps: its first sentence of at least STAND_IN_MIN characters, at most STAND_IN_MAX. */
@@ -681,7 +681,7 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
   const holds = (x: ThreadExchange<M>) => !!opts.reply && heldOpen(t, x);
   let lastSaid = -1;
   exchanges.forEach((x, i) => { if ((x.answer && !holds(x)) || x.opener) lastSaid = i; });
-  // threads_reply_is_card: the newer of the stored description and the newest answer, whole; the answer it is never shows twice.
+  // The newer of the stored description and the newest answer, whole; the answer it is never shows twice.
   const described = opts.reply ? replyDescription(t, exchanges, shared, summaryAt(t)) : undefined;
   // With the reply option a holding part is never an unread answer, open or not (isInterim).
   const unread = (described ? unreadOf(t, exchanges, shared, true).filter((x) => x !== described.exchange && !answerIsDescription(x.answer?.text, described.text, t.replyIs === 'reply')) : unreadOf(t, exchanges, shared)).filter((x) => !(opts.reply && isInterim(x)));
@@ -735,7 +735,7 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
 
 /** The node's words he has not reacted to that no summary superseded (the stand-in line not counted). */
 function unreadOf<M extends ViewMessage>(t: ViewThread<M>, exchanges: ThreadExchange<M>[], shared: ReadonlySet<string>, reply = false): ThreadExchange<M>[] {
-  // threads_reply_is_card: a later reply part never covers an answer he has not seen (reply-earlier.ts keeps no note of it: it is listed here).
+  // A later reply part never covers an answer he has not seen (reply-earlier.ts keeps no note of it: it is listed here).
   return exchanges.filter((x) => (x.answer || x.opener) && !x.known && !x.messages.some((m) => shared.has(m.id)) && (reply || !supersededBySummary(t, x)));
 }
 
@@ -926,7 +926,7 @@ export function shownToHim<M extends ViewMessage>(t: ViewThread<M> & { state: st
   if (byActs !== undefined) return byActs;
   if (t.state === 'needs') return true;
   // A reply to his own words he has not read keeps the card in his sight whatever its state, the
-  // work going on beside it (threads_reply_is_card, hasUnreadReply).
+  // work going on beside it (hasUnreadReply).
   if (hasUnreadReply(t, {}, now)) return true;
   // So does a box his card drew when he chose that he has not read since (threads_choice_reads_box).
   if (choiceLeftUnread(t, shared)) return true;
@@ -939,8 +939,8 @@ export function shownToHim<M extends ViewMessage>(t: ViewThread<M> & { state: st
 }
 
 /**
- * A reply to words he typed that he has not read is on the thread (threads_reply_is_card in force,
- * thread-answer-facts.ts unreadReplyOf): the card stays in his sight and counts, whatever its state
+ * A reply to words he typed that he has not read is on the thread
+ * (thread-answer-facts.ts unreadReplyOf): the card stays in his sight and counts, whatever its state
  * (2026-12-03, the user: each follow-up he sends shows its own reply on the card, to be read or acted
  * on; a lead answered him with substance under a waiting line and its card stayed hidden). `onCard`:
  * only one he typed on the card (a Follow up), what lists a thread of a task below above it. Off,
@@ -1137,7 +1137,7 @@ export interface ThreadOverdue {
   /** With `unanswered`: when he wrote that message (the notice's age is his message's, never the node's last write). */
   hisAt?: string;
   /**
-   * Not `unanswered`, but a message of his holds only a holding part (isInterim, threads_reply_is_card):
+   * Not `unanswered`, but a message of his holds only a holding part (isInterim):
    * his question still waits for its answer, and the reminder says so.
    */
   holding?: true;
@@ -1154,7 +1154,7 @@ export interface ThreadOverdue {
  * one check in the day before it. OVERDUE_SHOW_MS later the card uses the same rule.
  * Answered waits on his reaction,
  * pending is the node's call and a snoozed thread is put aside: none is ever overdue, unless a question
- * of his there holds only holding words (threads_reply_is_card, heldOpen: owed whatever the state,
+ * of his there holds only holding words (heldOpen: owed whatever the state,
  * review round 3, M3) and the node has not answered the thread past them and past his last message
  * since (answered-since.ts: then it owes nothing, and nothing reminds it). Null when not due yet. This is the record's schedule (what lists a card for him,
  * overdueShown, and the status line's picks): what is TOLD, the card's top line and the node's
@@ -1192,7 +1192,7 @@ function overdueBy(t: ViewThread & { state: string }, now: number, deadline: str
   // His message joined only for its timing keeps the card's state, so its clock is the reply one (review 2026-11-23).
   const tail = t.messages[t.messages.length - 1];
   const joinedWaits = !!tail && uncheckedJoin(tail, now) && !tail.answer && (t.state === 'answered' || t.state === 'pending') && !answeredSince(t);
-  // threads_reply_is_card: a question of his on holding words is owed whatever the card's state (heldOpen), so it keeps the reply clock,
+  // A question of his on holding words is owed whatever the card's state (heldOpen), so it keeps the reply clock,
   // until the node answered the thread past it and past his last message (answeredSince, in `held`).
   const heldWaits = t.state !== 'needs' && t.messages.some(held);
   // threads_box_input: a question he typed in one box waits on the node while the card stays answered for another box (reads-nothing.ts boxAskWaits).

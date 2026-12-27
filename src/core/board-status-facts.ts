@@ -33,7 +33,7 @@ export interface BoardFacts {
   projectLeads: ReadonlySet<string>;
   /** The org is on and has an open Main. */
   hasMain: boolean;
-  /** The teammates index of the same-ask fold, per whether threads_reply_tag widens it (same-ask-tree.ts relativeAsksTeammates). */
+  /** The teammates index of the same-ask fold, per whether Threads are on, which widens it (same-ask-tree.ts relativeAsksTeammates). */
   teammates: (withThreads: boolean) => (task: Task) => Task[];
   /** Task id -> the tasks whose stored status folds under it (`user_status.sameAsk.id`), in board order: they read its status again when it changes. */
   sameAskFollowers: ReadonlyMap<string, readonly string[]>;

@@ -1,6 +1,6 @@
 /**
  * A message of his that only reacts to what the node said ("looks good, thanks", "ok, got it"), read
- * by rule, never by a model (threads_reply_is_card, review round 3, S4). With the switch in force a
+ * by rule, never by a model (review round 3, S4). With the switch in force a
  * message that is not one is filed as reading nothing before it (threads-model.ts readsNothingNow),
  * and a holding answer is not owed past one (thread-answer-facts.ts mayFillHeld). The older, narrower
  * reading (thread-question.ts isPlainReaction) still decides everything the switch does not reach.

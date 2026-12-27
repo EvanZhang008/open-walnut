@@ -1,5 +1,5 @@
 /**
- * The numbers a node has given (experiment threads_requests, thread-requests-write.ts): for each node
+ * The numbers a node has given (thread-requests-write.ts): for each node
  * the next request number (#n) and the next thread number (T n), in one small file beside the threads
  * (`WALNUT_HOME/org/thread-numbers.json`), written under its file lock. A number is never given twice:
  * the write layer also reads the highest number the node's threads hold, so a lost or older file only

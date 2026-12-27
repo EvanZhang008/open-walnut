@@ -1,5 +1,5 @@
 /**
- * The card is the conversation (experiment threads_reply_is_card, phase 2): every question of his
+ * The card is the conversation (phase 2): every question of his
  * whose answer he has not reacted to is drawn with its own answer whole, oldest first, each to
  * acknowledge on its own, and nothing is drawn twice (2026-12-03, the user, on a card that showed a
  * two-sentence description over a conversation holding much more: the description must be the

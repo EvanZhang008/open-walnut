@@ -1,5 +1,5 @@
 /**
- * Per-thread message numbers and ids (experiment threads_requests; stage 1 of his thread design,
+ * Per-thread message numbers and ids (stage 1 of his thread design,
  * docs/reference/org-and-inbox.md "Message numbers"; the fields: thread-message-fields.ts). Every
  * message of a thread carries a number `n` from 1 that its thread gave it: his (ThreadMessage), the
  * node's first post (the opener, normally #1) and the node's replies. The first post's copy the

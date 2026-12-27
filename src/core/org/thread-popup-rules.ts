@@ -55,7 +55,7 @@ export function stampAskIds(before: ThreadsFile, after: ThreadsFile): ThreadsFil
   const threads = after.threads.map((t) => {
     if (t.closed || t.state !== 'needs') return t;
     const prev = was.get(t.id);
-    // The decision id of a report this write put on it (threads_reply_tag, thread-report-ask.ts
+    // The decision id of a report this write put on it (thread-report-ask.ts
     // markThreadDecision) is the decision it carries: kept.
     if (isDecisionId(t.askId) && t.askId !== prev?.askId) return t;
     // Its thread is back (a merge or a move taken back): the same decision, by the id his answer names.
@@ -71,7 +71,7 @@ export function stampAskIds(before: ThreadsFile, after: ThreadsFile): ThreadsFil
 }
 
 /**
- * threads_reply_tag: a report's decision id on a thread (OrgThread.askId, thread-report-ask.ts
+ * A report's decision id on a thread (OrgThread.askId, thread-report-ask.ts
  * markThreadDecision) names the decision it carries only while the thread asks that decision. Run
  * on every write of a threads file (threads-store.ts mutateThreads, the one place one is written),
  * so every writer is held to it: a thread_update, a card line, a status line, a merge, Walnut's own

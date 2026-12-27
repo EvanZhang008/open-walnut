@@ -151,7 +151,7 @@ export type ReadReason = keyof typeof READ_REASONS;
 
 /**
  * A thread's group, and what put it in Waiting or Working (the other groups need no reason). With an
- * unread reply for him (`why: 'unread_reply'`, threads_reply_is_card) it is drawn in Needs you, for him,
+ * unread reply for him (`why: 'unread_reply'`) it is drawn in Needs you, for him,
  * and `stands` is the group its state keeps: the word its card reads (Working, Waiting), since the
  * work goes on beside the words for him.
  */

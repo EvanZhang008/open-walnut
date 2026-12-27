@@ -1,5 +1,5 @@
 /**
- * A card's decision id that rests on likeness of words (2026-12-15). With threads_reply_tag on, a
+ * A card's decision id that rests on likeness of words (2026-12-15). A
  * card line asking a decision can be given the decision id of the question its task asks when their
  * words look alike (card-decision.ts cardDecision; until 2026-12-15 askNowOnThread too):
  * "Which day should the hedge be trimmed?" got the id of "Which day should the apple trees be

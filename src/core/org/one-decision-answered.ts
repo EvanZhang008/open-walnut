@@ -11,7 +11,7 @@
  * kind and the same key, never one given by likeness of words (ask-id-words.ts certainAskId). Settled:
  *  - a card that stores that needs reads the node's turn (working) with no buttons, as his answer on
  *    it would have left it (threads-model.ts fileMessage); this write leaves its decision id on it as it was,
- *    but with threads_reply_tag on a later write that puts the card in needs again drops that id
+ *    but a later write that puts the card in needs again drops that id
  *    (thread-popup-rules.ts keepThreadDecisions): it names no decision once the card asks none;
  *  - a card holding the task's own question of that id gives its place to the card he answered on, so
  *    the task's ask reads as answered there (repliedSinceAsk) and the place rule keeps it there
