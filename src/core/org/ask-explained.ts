@@ -20,7 +20,7 @@ import { askTakenOf, takenWords, type AskTaken } from './ask-taken-report.js';
 import { decisionOn, inNeeds } from './card-decision.js';
 import { questionAt } from './choice-reads.js';
 import { reportSaidOn } from './thread-reply-view.js';
-import { keepBehindOwn, saidUnder, sayUnderOpen, sayUnderQuestion } from './report-said.js';
+import { keepBehindOwn, keepWithAnswered, saidUnder, saysElse, sayUnderOpen, sayUnderQuestion } from './report-said.js';
 import { personsReply } from './thread-answer-facts.js';
 import { validReplies } from './thread-requests.js';
 import { standsIn } from './thread-text-stands.js';
@@ -36,18 +36,18 @@ const heAnswered = (t: OrgThread, askId: string | undefined, asked: string): boo
 
 /**
  * `file` with the explanation of `taken` on the card that asks it; the same file when he has it, or when the card asks that
- * question no more (his answer, a close). A card its agent wrote after the report asked says the newer thing: the report's
+ * question no more (a close). One he answered since the report asked keeps them with that question (keepWithAnswered). A card its agent wrote after the report asked says the newer thing: the report's
  * words are behind Earlier then, whoever wrote first in the store (2026-12-27: they were nowhere). Pure.
  */
 export function withTakenExplained(file: ThreadsFile, taken: AskTaken, at: string): ThreadsFile {
   const more = saidUnder(taken.ask.ask_more), t = file.threads.find((x) => x.id === taken.thread);
   const on = more && t ? decisionOn([t], takenWords(taken)) : null;
-  if (!more || !t || !on) return file;
-  const own = on.as === t, askId = on.as.askId, asked = taken.asked_at ?? taken.at;
-  // His words ended it and wait for their answer: the task's question never puts it back first (thread-return.ts).
-  if ((own && !inNeeds(t)) || heAnswered(t, askId, asked)) return file;
-  const later = (when: string | undefined): boolean => (when ?? '') > asked;
+  if (!more || !t) return file;
+  const own = on?.as === t, askId = on ? on.as.askId : taken.ask.ask_id, asked = taken.asked_at ?? taken.at;
   const put = (next: OrgThread): ThreadsFile => (next === t ? file : { ...file, threads: file.threads.map((x) => (x === t ? next : x)) });
+  // His words ended it and wait for their answer: the task's question never puts it back first (thread-return.ts).
+  if (!on || (own && !inNeeds(t)) || heAnswered(t, askId, asked)) return put(keepWithAnswered(t, askId, more, asked, at));
+  const later = (when: string | undefined): boolean => (when ?? '') > asked;
   if (own) {
     if (later(questionAt(t)) || later(t.replyAt)) return put(keepBehindOwn(t, askId, more, asked, at));
     return put(sayUnderQuestion(t, more, asked, at));
@@ -61,6 +61,31 @@ export function withTakenExplained(file: ThreadsFile, taken: AskTaken, at: strin
   return put(sayUnderOpen(t, askId, more, asked, at));
 }
 
+/** Writes `next` of the threads of `taskId`, a change of the card `threadId`; with `read`, the threads as a pass read them, only when it changes those. True when it wrote. */
+async function writeOn(taskId: string, threadId: string, next: (cur: ThreadsFile) => ThreadsFile, read: readonly OrgThread[] | null): Promise<boolean> {
+  if (read) {
+    const seen: ThreadsFile = { version: 1, taskId, threads: [...read] };
+    if (next(seen) === seen) return false;
+  }
+  return (await import('./threads-store.js')).writeThreadsFor(taskId, (cur) => {
+    const file = next(cur);
+    return { file, out: file !== cur, ...(file === cur ? {} : { changed: { kind: 'updated' as const, threadId } }) };
+  });
+}
+
+/**
+ * The same for the report's own question `ask`, whose place a card holds: he answered it after the report of `said` was stored
+ * and before a pass put its words on the place, so his status asks nothing now and no later pass does. Throws only what the write throws.
+ */
+export async function explainAnswered(taskId: string, ask: { id: string; explained?: string }, said: string, threads: readonly OrgThread[]): Promise<boolean> {
+  const on = ask.explained?.trim() ? threads.find((t) => t.reportAsk?.id === ask.id && saysElse(t, ask)) : undefined;
+  if (!on) return false;
+  return writeOn(taskId, on.id, (cur) => {
+    const t = cur.threads.find((x) => x.id === on.id), next = t && saysElse(t, ask) ? keepWithAnswered(t, ask.id, ask.explained!, said, new Date().toISOString()) : t;
+    return next === t ? cur : { ...cur, threads: cur.threads.map((x) => (x === t ? next! : x)) };
+  }, threads);
+}
+
 /**
  * The report of `taskId` as stored took its question to a card: what it says under it goes there too. `prev`: the report
  * before it, whose own words are told now if they were not. `threads`: the task's threads as a pass read them, to write
@@ -72,16 +97,8 @@ export async function explainOnCard(taskId: string, prev: StatusReport | null | 
     const taken = askTakenOf(report);
     // One carried from an older report was told when that one came, or at the report right after it.
     if (!report || !taken?.ask.ask_more?.trim() || ((taken.asked_at ?? '') !== report.at && taken.asked_at !== prev?.at)) return false;
-    const store = await import('./threads-store.js');
     const next = (cur: ThreadsFile): ThreadsFile => withTakenExplained(cur, taken, new Date().toISOString());
-    if (!prev) {
-      const read: ThreadsFile = { version: 1, taskId, threads: [...(o.threads ?? (await store.readThreads(taskId)).threads)] };
-      if (next(read) === read) return false;
-    }
-    const wrote = await store.writeThreadsFor(taskId, (cur) => {
-      const file = next(cur);
-      return { file, out: file !== cur, ...(file === cur ? {} : { changed: { kind: 'updated' as const, threadId: taken.thread } }) };
-    });
+    const wrote = await writeOn(taskId, taken.thread, next, prev ? null : o.threads ?? (await (await import('./threads-store.js')).readThreads(taskId)).threads);
     if (wrote) log.task.info('task ask: what the report says under a question its card asks went on that card', { taskId, threadId: taken.thread, decision: taken.ask.ask_id });
     return wrote;
   } catch (err) {

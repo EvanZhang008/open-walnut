@@ -319,15 +319,37 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(box(now).at, 'and stands where it stood').toBe(box(was).at)
   })
 
-  it('he answered after the report and before its words reached the card: nothing is written', async () => {
+  it('he answered after the report and before its words reached the card: they are with the question he answered, and his answer waits as it did', async () => {
     await card(); await later(); await report(NEW)
     const r = (await task()).status_report, taken = (at: string) => ({ ...r.ask_taken, asked_at: at, ask: { ...r.ask_taken.ask, ask_more: CODE } })
     await later()
     await replyOnThread({ viewer: id, node: id, threadId: T, text: 'Oak', by: 'human', at: new Date().toISOString() } as Any)
-    const before = JSON.stringify(await last())
+    const facts = (t: Any) => [t.state, t.reply, t.replyAt, t.updatedAt, unreadOf(t), t.messages.map((m: Any) => [m.text, m.answers, m.delivery]), replies(t).filter((x: Any) => x.text !== CODE)]
+    const before = await last()
     await updateTaskRaw(id, () => ({ status_report: { ...r, ask_taken: taken(r.at) } } as Any), { push: false })
-    expect(await explainOnCard(id, null)).toBe(false)
-    expect(JSON.stringify(await last())).toBe(before)
+    expect(await explainOnCard(id, null)).toBe(true)
+    const t = await last()
+    expect(facts(t)).toEqual(facts(before))
+    expect(replies(t).filter((x) => x.text === CODE)).toMatchObject([{ kind: 'update', at: r.at, stoodUnder: before.askId ?? r.ask_taken.ask.ask_id, noAnswer: true, acted: { how: 'legacy' } }])
+    expect(await explainOnCard(id, null), 'once').toBe(false)
+  })
+  const answers = async (T: string, askId?: string) => { await later(); await replyOnThread({ viewer: id, node: id, threadId: T, text: 'Oak', by: 'human', at: new Date().toISOString(), ...(askId ? { askId } : {}) } as Any) }
+  const behind = (t: Any) => replies(t).filter((r) => r.stoodUnder).map((r) => [r.text, r.acted?.how])
+  it.each([['the status pass', async () => { await derive() }], ['the next report, which asks nothing', async () => { await turnEnds('FOR_USER_STATE: working\nFOR_USER_NOW: measuring the posts') }]] as Array<[string, () => Promise<void>]>)('he answers before a report\'s words land, and %s finds them: they are on the card, once', async (_by, then) => {
+    await card(); await later(); await storedOnly(CODE); await answers(T)
+    await later(); await then(); await derive(); await derive()
+    expect(behind(await last())).toEqual([[CODE, 'legacy']])
+    expect(await asking(), 'and it is not asked again').toEqual([])
+  })
+  it.each(['the card opened for it', 'his own thread'])('he answers the report\'s own question before a pass puts its new words on %s: they are there with it, once', async (where) => {
+    if (where !== 'his own thread') await patchThread(id, T, { close: 'dropped' } as Any, 'human')
+    await report(FIRST); const [c] = await asking()
+    await later(); await setTaskReport(id, { state: 'needs', ask: ASK, ask_kind: 'single', ask_options: OPTIONS, ask_more: CODE, ...KIND } as Any, { taskId: id, title: 'Fence', sessionId: SID })
+    await answers(c.id, c.askId)
+    const pass = async () => { await updateTaskRaw(id, () => ({ user_status: { state: 'working', at: new Date().toISOString(), actions: [] } } as Any), { push: false }); await keepAskOnThread(await task()) }
+    await pass(); const one = (await stored()).find((t) => t.id === c.id)
+    expect(behind(one)).toEqual([[CODE, 'legacy']])
+    const before = JSON.stringify(await stored()); await pass(); expect(JSON.stringify(await stored())).toBe(before)
   })
 
   it.each([['the status pass', async () => { await derive() }], ['the next report, which asks nothing', async () => { await turnEnds('FOR_USER_STATE: working\nFOR_USER_NOW: measuring the posts') }]] as Array<[string, () => Promise<void>]>)('a write that was cut off is made good by %s', async (_by, then) => {
@@ -389,6 +411,65 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(drawn(t)).toMatchObject({ says: NEW, open: [] })
     expect(replies(t).filter((r) => r.text === FIRST).map((r) => !!r.acted)).toEqual([true])
   })
+  it('his own thread, the question put there by an older version that kept no words with it: they are filled in, so the next report has its time and the words before are kept', async () => {
+    const { writeThreadsFor } = await import('../../../src/core/org/threads-store.js')
+    await report(FIRST)
+    await writeThreadsFor(id, (f: Any) => ({ file: { ...f, threads: f.threads.map((t: Any) => { if (!t.reportAsk) return t; const { explained: _e, explainedAt: _a, ...reportAsk } = t.reportAsk; return { ...t, reportAsk } }) }, out: undefined }) as Any, { marksOnly: true })
+    const was = drawn((await asking())[0])
+    await derive()
+    expect((await last()).reportAsk.explained).toBe(FIRST)
+    expect(drawn((await asking())[0]), 'he sees nothing of it').toEqual(was)
+    const filled = JSON.stringify(await stored()); await derive(); expect(JSON.stringify(await stored()), 'once').toBe(filled)
+    for (const [words, kept] of [[NEW, [FIRST]], [CODE, [FIRST, NEW]]] as Array<[string, string[]]>) {
+      await later(); await report(words)
+      const [t] = await asking(), page = drawn(t)
+      expect(page.says).toBe(words)
+      expect(page.at, 'the time of the new words').toBe((await task()).status_report.at)
+      expect(behind(t)).toEqual(kept.map((w) => [w, 'legacy']))
+      expect(unreadOf(t)).toBe(0)
+    }
+  })
+  it('an older version put the question there with nothing under it: that is filled in too, and the first words come with their time', async () => {
+    const { writeThreadsFor } = await import('../../../src/core/org/threads-store.js')
+    await report('')
+    await writeThreadsFor(id, (f: Any) => ({ file: { ...f, threads: f.threads.map((t: Any) => { if (!t.reportAsk) return t; const { explained: _e, ...reportAsk } = t.reportAsk; return { ...t, reportAsk } }) }, out: undefined }) as Any, { marksOnly: true })
+    await derive(); await later(); await report(NEW)
+    const [t] = await asking()
+    expect([drawn(t).says, drawn(t).at, behind(t)]).toEqual([NEW, (await task()).status_report.at, []])
+  })
+
+  const START: Record<string, () => Promise<void>> = {
+    'the card Walnut opened': async () => { await patchThread(id, T, { close: 'dropped' } as Any, 'human'); await report(FIRST) },
+    'his own thread': async () => { await report(FIRST) },
+    'the agent\'s card': async () => { await card() },
+    'a question left open under later words': async () => { await card(); await later(); await update({ state: 'working', reply: 'I ask the yard for its price first.' }) },
+  }
+  it.each(Object.keys(START))('words that stand again are behind Earlier no more: %s', async (name) => {
+    await START[name]!()
+    for (const w of [NEW, CODE, NEW, CODE, NEW]) { await later(); await report(w) }
+    const all = (await stored()).filter((t) => !t.closed), copies = (w: string) => all.flatMap(replies).filter((r) => r.stoodUnder && r.text === w).length
+    expect([copies(NEW), copies(CODE)]).toEqual([0, 1])
+    expect(copies(FIRST), 'the first report\'s own, once').toBe(/opened|own thread/.test(name) ? 1 : 0)
+    // As the page draws it: in the decision alone, and in no other box.
+    const [t] = await asking()
+    if (t) { const page = drawn(t); expect([page.says.split(NEW).length - 1, [...page.open, ...page.earlier].filter((x) => x.includes(NEW))]).toEqual([1, []]) }
+  })
+  it('asked again by the agent after its report spoke under it left open: those words leave Earlier when the report says them again', async () => {
+    await START['a question left open under later words']!(); await later(); await report(NEW); await later(); await card(); await later(); await report(CODE)
+    expect(behind(await last()), 'read by no press of his').toEqual([[NEW, 'legacy']])
+    await later(); await report(NEW)
+    expect(behind(await last())).toEqual([[CODE, 'legacy']])
+  })
+  it('one behind Earlier that he replied to stays, though its words stand again', async () => {
+    await START['the card Walnut opened']!(); await later(); await report(NEW); const [c] = await asking()
+    const { writeThreadsFor } = await import('../../../src/core/org/threads-store.js'), old = replies(c).find((r) => r.stoodUnder)
+    expect(old.id).toBeTruthy()
+    await fileThreadMessage(id, { threadId: c.id, text: 'Which yard is this?', via: 'chat', at: new Date().toISOString() } as Any)
+    await writeThreadsFor(id, (f: Any) => ({ file: { ...f, threads: f.threads.map((t: Any) => (t.id !== c.id ? t : { ...t, messages: t.messages.map((m: Any, i: number) => (i ? m : { ...m, replyTo: { thread: c.id, id: old.id } })) })) }, out: undefined }) as Any, { marksOnly: true })
+    await later(); await report(FIRST)
+    expect((await stored()).flatMap(replies).filter((r) => r.id === old.id)).toHaveLength(1)
+  })
+
   it('the same question asked twice in the same words, no report between: one decision at its own time, as ever', async () => {
     await card(); const was = (await asking())[0]
     await later(); await update({ state: 'working' }); await later(); await card()

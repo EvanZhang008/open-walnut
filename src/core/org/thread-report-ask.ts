@@ -447,9 +447,9 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
   // The ask a card took off the report, asked again once that card stopped asking without his
   // answer (ask-taken.ts askAgainIfCardLeft). True: the report changed; its place follows at the next derive.
   if (askTakenOf(task.status_report)) {
-    if (await (await import('./ask-taken.js')).askAgainIfCardLeft(task, threads)) return true;
-    // What that report says under it, when the write that puts it on the card failed or was cut off.
+    // What that report says under it first, when the write that puts it on the card failed or was cut off: one he answered meanwhile leaves the report there.
     await (await import('./ask-explained.js')).explainOnCard(task.id, null, { ...(threads ? { threads } : {}) });
+    if (await (await import('./ask-taken.js')).askAgainIfCardLeft(task, threads)) return true;
   }
   const now = taskAskNow(task);
   const reported = reportAskOf(task.status_report);
@@ -475,7 +475,10 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     // holds the same rule for every door, on the task as it is at the write).
     const join = !!reported && !askNotHisNow(task, task.status_report);
     if (join && ownCardAsks(task.id, await read(), task.status_report) && await askNowOnThread(task.id, (t) => putUpByTask(t, task.id))) return true;
-    if (ask === undefined) { if (now) askNotPlaced(task.id, 'status_behind'); return false; }
+    if (ask === undefined) {
+      if (now) askNotPlaced(task.id, 'status_behind');
+      return now || !reported ? false : await (await import('./ask-explained.js')).explainAnswered(task.id, reported, task.status_report!.at, await read());
+    }
     // One a thread in needs already carries keeps no place (needsThreadOf): it clears like none.
     const carried = ask ? needsThreadOf(await read(), taskAskWords(ask)) : null;
     const placed = ask && !carried ? ask : null;

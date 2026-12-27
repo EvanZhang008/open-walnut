@@ -12,15 +12,16 @@
  *  - Any other write of the card's words is the agent's own and says the newer thing: the report's part leaves, behind
  *    Earlier too (settleReport, run by the one write layer, thread-requests-write.ts, so no door is missed).
  *  - Words of a report the agent wrote its card after are behind Earlier at once: never lost, never over the newer ones (keepBehindOwn).
+ *  - Words behind Earlier that stand again leave it (standAgain), and words that came once he had answered are kept with the question he answered (keepWithAnswered).
  *  - Under a question left open while the card says other words, one message holds them (ThreadReply.explains).
  *  - A card that holds the report's own question (OrgThread.reportAsk) has no words of its own under it: the message that asks,
  *    and the first post of a card Walnut opened for it, are the report's, and say what it says now (sayOnPlace, 2026-12-27:
  *    they kept the words of the first report, and the decision was drawn from them).
  * Pure; no store import.
  */
-import { decisionSettled, FIRST_ROUND, type ThreadReply } from './thread-requests.js';
+import { decisionSettled, FIRST_ROUND, hisOwnAct, type ThreadReply } from './thread-requests.js';
 import { Edit, type HeadRef } from './thread-requests-edit.js';
-import { fileCarried, wordsThenAsk } from './thread-requests-replies.js';
+import { fileCarried, repliedTo, wordsThenAsk } from './thread-requests-replies.js';
 import { replyHead } from './thread-latest-write.js';
 import { THREAD_REPLY_MAX } from './thread-answer-max.js';
 import { descriptionOf, joinedNote, ownWordsOf, redescribed, replyKeyOf, reportSaidOn, splitEarlier } from './thread-reply-view.js';
@@ -60,14 +61,27 @@ function keptBehind(e: Edit, head: HeadRef | null, askId: string | undefined, te
   fileCarried(to, e.round(to.key, FIRST_ROUND), { at: said, filedAt: at, kind: 'update', from: 'summary', text, noAnswer: true, placed: true, acted: { at, how: 'legacy' }, stoodUnder: askId ?? e.t.id });
 }
 
+/** `now` stands under the question `askId`: a copy behind Earlier of words it says leaves, so opened, no words stand twice (2026-12-27: A, B, A). One he replied to, acted on or marked unread stays. */
+function standAgain(e: Edit, askId: string | undefined, now: string): void {
+  const under = askId ?? e.t.id, named = repliedTo([e.t]);
+  const again = (r: ThreadReply): boolean => r.stoodUnder === under && r.acted?.how === 'legacy' && !r.unread && !(r.id && named.has(r.id)) && standsIn(r.text, now);
+  for (const k of e.keys()) {
+    const head = e.head(k)!;
+    if (head.replies().some(again)) head.set({ replies: head.replies().filter((r) => !again(r)) });
+  }
+}
+
 /** What the report said last under the question `id` that `t` holds or was opened for, as the card has it: its own message where Walnut opened the card for it, else the place's. */
 function saidOnPlace(t: OrgThread, id: string): { text: string; at: string } | undefined {
   const own = openedForAsk(t) === id ? headWith(new Edit(t), isAsk(id))?.replies().find(isAsk(id)) : undefined;
   const place = t.reportAsk?.id === id && t.reportAsk.explained !== undefined ? { text: t.reportAsk.explained, at: t.reportAsk.explainedAt ?? t.reportAsk.at } : undefined;
   return own ? { text: own.text, at: (place && t.reportAsk!.explainedAt) ?? own.at } : place;
 }
-/** The report says something else under the question `ask` than the card has: never nothing, and never words the card has cut short. */
+/** A version from before these words were kept put the question on `t`, a thread of his: its place says none, not even that there were none. */
+const placedBefore = (t: OrgThread, id: string): boolean => t.reportAsk?.id === id && t.reportAsk.explained === undefined && openedForAsk(t) !== id;
+/** The report says something else under the question `ask` than the card has: never nothing, and never words the card has cut short. Also when the card's place has none kept: they are filled in, so the next ones are told from them. */
 export function saysElse(t: OrgThread, ask: { id: string; explained?: string }): boolean {
+  if (ask.explained !== undefined && placedBefore(t, ask.id)) return true;
   const was = ask.explained ? saidOnPlace(t, ask.id) : undefined;
   return !!was && !says(ask.explained!, was.text) && !(t.reportAsk?.id === ask.id && norm(t.reportAsk.explained ?? '') === norm(ask.explained!));
 }
@@ -84,14 +98,30 @@ export function sayOnPlace(t: OrgThread, ask: { id: string; ask: string; explain
     if (head) replaceIn(head, asks, (r) => saying(r, text));
   }
   if (was?.text && norm(was.text) !== norm(ask.ask) && !standsIn(was.text, text)) keptBehind(e, head, ask.id, was.text, was.at, at);
+  standAgain(e, ask.id, text);
   return e.t;
 }
+
+/** Some words of the card `e` say `text`, read or not. */
+const saidOnCard = (e: Edit, text: string): boolean => standsIn(text, descriptionOf(e.t) ?? '') || e.keys().some((k) => e.head(k)!.replies().some((r) => standsIn(text, r.text)));
 
 /** `t` with `text`, what a report of `said` says under the question `askId`, whose card the agent wrote itself since: that is the newer word, so these are behind Earlier. `t` itself when the card says them, read or not. */
 export function keepBehindOwn(t: OrgThread, askId: string | undefined, text: string, said: string, at: string): OrgThread {
   const e = new Edit(t);
-  if (standsIn(text, descriptionOf(t) ?? '') || e.keys().some((k) => e.head(k)!.replies().some((r) => standsIn(text, r.text)))) return t;
+  if (saidOnCard(e, text)) return t;
   keptBehind(e, headWith(e, isAsk(askId)), askId, text, said, at);
+  return e.t;
+}
+
+/**
+ * `t` with `text`, what the report of `said` says under the question `askId`, which he answered before these words were on the
+ * card: behind Earlier, with the question he answered (2026-12-27: they were nowhere). His answer, and whose turn it is, stay.
+ * `t` itself when he answered before that report, or the card says them.
+ */
+export function keepWithAnswered(t: OrgThread, askId: string | undefined, text: string, said: string, at: string): OrgThread {
+  const e = new Edit(t), head = askId ? headWith(e, (r) => r.kind === 'ask' && r.askId === askId && hisOwnAct(r.acted?.how) && decisionSettled(r) && r.acted!.at >= said) : null;
+  if (!head || saidOnCard(e, text)) return t;
+  keptBehind(e, head, askId, text, said, at);
   return e.t;
 }
 
@@ -100,7 +130,7 @@ function endExplaining(e: Edit, askId: string | undefined, at: string): void {
   const its = (r: ThreadReply): boolean => !!r.explains && (r.explains === askId || !headWith(e, isAsk(r.explains)));
   for (const k of e.keys()) {
     const head = e.head(k)!;
-    if (head.replies().some(its)) replaceIn(head, its, ({ explains: _over, ...r }) => (r.acted ? r : { ...r, acted: { at, how: 'legacy' } }));
+    if (head.replies().some(its)) replaceIn(head, its, ({ explains, ...r }) => (r.acted ? r : { ...r, stoodUnder: askId ?? explains!, acted: { at, how: 'legacy' } }));
   }
 }
 
@@ -123,6 +153,7 @@ export function sayUnderQuestion(t: OrgThread, text: string, said: string, at: s
   if (head) replaceIn(head, asks, (r) => saying(r, norm(r.text) === norm(drawn) ? splitEarlier(now).head : withReport(withoutReport(r.text, was, t.ask), text, t.ask)));
   endExplaining(e, its, at);
   if (was && !standsIn(was.text, now)) keptBehind(e, head, its, was.text, was.at, at);
+  standAgain(e, its, now);
   return e.t;
 }
 
@@ -143,10 +174,12 @@ export function sayUnderOpen(t: OrgThread, askId: string, text: string, said: st
     if (was.at >= said || norm(was.text) === norm(text)) return t;
     replaceIn(host, its, (r) => ({ ...saying(r, text), at: said }));
     keptBehind(e, host, askId, was.text, was.at, at);
+    standAgain(e, askId, text);
     return e.t;
   }
   if (head.replies().some((r) => r.acted?.how !== 'legacy' && standsIn(text, r.text))) return t;
   fileCarried(head, e.round(head.key, FIRST_ROUND), { at: said, filedAt: at, kind: 'update', from: 'answer', text, placed: true, explains: askId });
+  standAgain(e, askId, text);
   return e.t;
 }
 
@@ -163,4 +196,5 @@ export function settleReport(e: Edit, before: OrgThread | undefined, at: string)
   // One made of the new parts already (sayUnderQuestion) stays as it is.
   if (head) replaceIn(head, asks, (r) => (now && norm(r.text) === norm(splitEarlier(words).head) ? r : saying(r, withoutReport(r.text, was, before.ask))));
   if (!standsIn(was.text, words)) keptBehind(e, head, askId, was.text, was.at, at);
+  standAgain(e, askId, words);
 }
