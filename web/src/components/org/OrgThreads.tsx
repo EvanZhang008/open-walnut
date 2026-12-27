@@ -520,7 +520,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
     folded, body: bodyWhole, latest: names || fold.latestHeld ? null : headLatest?.text, boxes: boxed ? boxes : null,
     decision: decisionKind ? { detail: heldWords?.detail, summary: desc?.text } : null,
     held: held && !boxed ? heldText : null, description: description?.text,
-    entries: !boxed && drawn ? entryWords(entries, holding) : null, earlierOpen,
+    entries: boxed ? null : [...(drawn ? entryWords(entries, holding) : []), held && heldWords?.boxReply], earlierOpen,
     question: boxQuestion && !(names && questionSaysTitle(boxQuestion, t.title)) ? boxQuestion : null,
   });
   // Folded, its row skips the same box sentences its open head does (thread-tldr.ts everyBoxText): one line both ways.

@@ -9,8 +9,11 @@
  * summary the task asked with) is left out, or when a follow-up's answer or an earlier update is
  * taken for the decision's words.
  */
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { heldDecisionOf, questionSaidByTitle } from '../../web/src/components/org/thread-decision-words'
+import { drawnOnNodeCard, headTldrOf, type Drawn } from '../../web/src/components/org/thread-tldr'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
 const NOW = Date.parse('2026-11-10T12:00:00.000Z')
@@ -77,6 +80,19 @@ describe('the description, once, above the choices: the node\'s reply', () => {
       messages: [{ id: 'tm-0000000000z1', at: at(30), text: 'Which beds first?', readsNothing: true, answer: { text: 'The tomato beds.', at: at(25), part: true } }],
     } as Partial<OrgThread>)
     expect(heldDecisionOf(t, REWORDED)).toMatchObject({ summaryHere: false, boxReply: REPLY, detail: MORE })
+  })
+  it('a one-line reply drawn beside the question (OrgThreads.tsx) is not the card\'s head line too', () => {
+    const line = 'The soil came today.'
+    const more = 'Oak lasts longer.', said = (n: number, minAgo: number, extra: object) => ({ name: `A${n}`, id: `rp-00000000000${n}`, at: at(minAgo), filedAt: at(minAgo), from: 'summary', ...extra })
+    const t = card({ title: 'Raised bed', titled: true, latest: line, reply: line, replyAt: at(5), askId: 'as-1', heldAsk: { id: 'as-1', ask: REWORDED, more, reply: line, was: 'answered' },
+      messages: [{ id: 'tm-0000000000w1', at: at(90), text: 'Look at the bed', via: 'chat', req: 1, round: 'A', replies: [said(1, 20, { kind: 'ask', text: more, ask: REWORDED, askId: 'as-1' }), said(2, 5, { kind: 'answer', text: line })] }] } as unknown as Partial<OrgThread>)
+    const words = heldDecisionOf(t, REWORDED)
+    expect(words.boxReply).toBe(line)
+    const head = (entries: Drawn[]) => headTldrOf(t, { drawn: drawnOnNodeCard({ held: `${REWORDED}\n\n${words.detail}`, entries }) })
+    expect(head([]), 'untold, the head says it again').toBe(line)
+    expect(head([words.boxReply])).not.toBe(line)
+    const source = fs.readFileSync(path.resolve(__dirname, '../../web/src/components/org/OrgThreads.tsx'), 'utf8')
+    expect(source, 'the card tells its head of it').toMatch(/entries: boxed \? null : \[[^\n]*heldWords\?\.boxReply/)
   })
 })
 

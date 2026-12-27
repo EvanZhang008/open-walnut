@@ -54,8 +54,9 @@
 }
 .thread-stay-said-pictures { display: block; font-size: var(--font-size-sm); }
 .thread-stay-foot:has(> .org-sent-whole) { flex-direction: column; align-items: flex-end; gap: 0; }
-/* In the room the keys had beside his words, never over them (2026-12-27: it lay on the ends of his lines, its chevron cut). */
-.thread-stay-foot > .org-sent-whole.org-sent-whole { margin: 0; padding-inline: 0; gap: 0; }
+/* In the room the keys had beside his words, never over them (2026-12-27: it lay on the ends of his lines, its chevron cut). A phone's
+   44 px keys leave room for the 12 px his words stand off the left edge; two 28 px keys leave none to spare. */
+.thread-stay-foot > .org-sent-whole.org-sent-whole { margin: 0; padding-inline: 0 max(0px, calc(var(--input-key, 28px) - 32px)); gap: 0; }
 .thread-stay-foot { display: flex; flex: none; align-items: center; gap: 8px; margin-bottom: var(--input-key-inset); }
 /* Laid in the textarea's own place (stay-said.tsx heldPlace): the foot goes to the box's end, where the keys were. */
 .thread-stay-said[data-placed] { box-sizing: border-box; }

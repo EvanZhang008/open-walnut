@@ -815,6 +815,37 @@ async function lineShot(card: Locator, name: string): Promise<void> {
   await card.page().getByTestId('org-rail').screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
+/** What is drawn at the end of his long words once they are sent: the key's label off the box's right edge, and his words off its left one. */
+const heldEnds = (card: Locator) => card.getByTestId('thread-stay-box').evaluate((box) => {
+  const words = (el: Element) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect() }
+  const b = box.getBoundingClientRect(), key = box.querySelector('[data-testid="org-sent-whole"]')!, label = words(key.querySelector('.wn-disclosure-label') ?? key)
+  return { left: words(box.querySelector('[data-testid="thread-stay-said-words"]')!).left - b.left, right: b.right - label.right, chevron: key.getBoundingClientRect().left - b.left, foot: key.parentElement!.getBoundingClientRect().left - b.left }
+})
+
+for (const { width, k } of [{ width: 390, k: 'b9' }, { width: 1280, k: 'ba' }] as const) test(`at ${width} px, a long reply just sent: Show all stands off the box's right edge${width === 390 ? ' as far as his words off its left' : ''}, and on none of his words`, async ({ page, request }) => {
+  const file = `${walnutHomeOfRun}/org/threads/${ids.below}.json`
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as { threads: unknown[] }
+  fs.writeFileSync(file, JSON.stringify({ ...doc, threads: [...doc.threads, decisionCard(k)] }))
+  await expect.poll(() => leadLists(request, tid(k)), { timeout: 30_000 }).toBe(true)
+  // A phone's Org page opens behind its Menu key: opened wide there, then narrowed.
+  const view: View = { width: Math.max(width, 800), height: 1000, theme: 'light' }
+  await preparePage(page, view, PAGE_FLAGS)
+  const card = await openCard(page, view, tid(k))
+  await page.setViewportSize({ width, height: view.height })
+  await resting(page, page.getByTestId('org-rail'))
+  await card.getByTestId('org-thread-follow-input').click()
+  await page.keyboard.type(TYPED, { delay: 2 })
+  await card.getByTestId('org-thread-follow-send').click()
+  await expect(card.getByTestId('org-sent-whole')).toBeVisible()
+  await framesDrawn(page, 4)
+  await card.getByTestId('thread-stay-box').screenshot({ path: `${SHOTS}/show-all-${width}.png` })
+  const ends = await heldEnds(card)
+  expect(await wordsCovered(card.getByTestId('thread-stay-said')), 'nothing lies over his words').toEqual([])
+  expect(ends.chevron, `its chevron whole (${JSON.stringify(ends)})`).toBeGreaterThanOrEqual(ends.foot - 0.5)
+  // A desktop field's two 28 px keys leave the key only their own room: there it stands inside the edge.
+  expect(ends.right, `off the right edge (${JSON.stringify(ends)})`).toBeGreaterThanOrEqual(width === 390 ? ends.left - 1 : 2)
+})
+
 for (const { width, k } of WIDTHS) {
   test(`at ${width} px, a card of a task with a long name: the line saying where his words go keeps its place, and the card its height, when his reply greys the card`, async ({ page, request }) => {
     const file = `${walnutHomeOfRun}/org/threads/${ids.below}.json`
