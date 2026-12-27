@@ -32,7 +32,7 @@ const SHELL = '.app-shell .sidebar-link'
 const SHOWN_MS = 60_000
 
 /** A file of the build by its name before the hash: `/assets/<name>-<hash><ext>`. */
-const asset = (name: string, ext: '.css' | '.js'): RegExp => new RegExp(`/assets/${name}-[A-Za-z0-9_-]{8}\\${ext}(\\?.*)?$`)
+const asset = (name: string, ext: '.css' | '.js'): RegExp => new RegExp(`/assets/${name}-[0-9a-f]{12}\\${ext}(\\?.*)?$`)
 
 /** Fails the first `times` requests for the file (Infinity: all of them, until `heal`). */
 async function loseFirst(page: Page, file: RegExp, times: number): Promise<{ asked: () => number; heal: () => void }> {
@@ -73,7 +73,7 @@ async function globalStylesApplied(page: Page): Promise<boolean> {
 /** The page's stylesheet links in document order, by their names before the hash. */
 async function stylesheetOrder(page: Page): Promise<string[]> {
   return page.evaluate(() => [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')]
-    .map((l) => /\/assets\/(.+)-[A-Za-z0-9_-]{8}\.css/.exec(l.href)?.[1] ?? l.href))
+    .map((l) => /\/assets\/(.+)-[0-9a-f]{12}\.css/.exec(l.href)?.[1] ?? l.href))
 }
 
 test('a start whose global and App stylesheets are lost twice asks again in place and comes up styled, in the same order, with no reload', async ({ page, browser, baseURL }) => {

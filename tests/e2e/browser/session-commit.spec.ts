@@ -12,12 +12,14 @@ import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectDialogInset } from './dialog-title'
 import { draftComposer, draftCwdPill, openDraft, REAL_PANEL } from './draft-helpers'
+import { watchServerFaults } from './server-faults'
 
 interface Fixture { port: number; root: string; project: string; remote: string }
 let fx: Fixture
 const port = Number(process.env.PW_TEST_PORT ?? 3514)
 const shots = process.env.PW_SCREENSHOT_DIR ?? '/tmp/session-commit'
 const problems = new WeakMap<Page, string[]>()
+const judged = new WeakMap<Page, () => Promise<void>>()
 
 function git(cwd: string, args: string[]): string {
   if (!path.resolve(cwd).startsWith(fx.root + path.sep)) throw new Error('git outside the fixture root: ' + cwd)
@@ -40,16 +42,13 @@ test.beforeEach(({ page }) => {
   const found: string[] = []
   problems.set(page, found)
   page.on('pageerror', (e) => found.push('pageerror: ' + e.message))
-  page.on('response', (r) => {
-    const p = new URL(r.url()).pathname
-    // The Changed tab's AI strips answer 503 here by design: this fixture runs no
-    // background AI (WALNUT_DISABLE_BACKGROUND_AI), and they are not under test.
-    if (/\/changes\/(triage|summary)$/.test(p)) return
-    if (r.status() >= 500) found.push(`${r.status()} ${p}`)
-  })
+  // The Changed tab's AI strips answer 503 here by design: this fixture runs no
+  // background AI (WALNUT_DISABLE_BACKGROUND_AI), and they are not under test.
+  judged.set(page, watchServerFaults(page, found, (_status, p) => /\/changes\/(triage|summary)$/.test(p)))
 })
 
-test.afterEach(({ page }) => {
+test.afterEach(async ({ page }) => {
+  await judged.get(page)!()
   expect(problems.get(page)).toEqual([])
 })
 

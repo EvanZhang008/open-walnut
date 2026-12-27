@@ -18,6 +18,7 @@ import path from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { REAL_PANEL, draftComposer, openDraftOnCwd } from './draft-helpers'
+import { watchServerFaults } from './server-faults'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const SHOTS = process.env.PW_SCREENSHOT_DIR ?? '/tmp/turn-snapshots'
@@ -29,20 +30,18 @@ test.describe.configure({ mode: 'serial' })
 test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 })
 
 const browserErrors = new WeakMap<Page, string[]>()
+const judged = new WeakMap<Page, () => Promise<void>>()
 test.beforeEach(async ({ page }) => {
   const errors: string[] = []
   browserErrors.set(page, errors)
   page.on('pageerror', (error) => errors.push(error.message))
-  page.on('response', (response) => {
-    const p = new URL(response.url()).pathname
-    // The Files view's AI summary and triage ask the session's CLI a side
-    // question; the mock CLI cannot answer one, and those routes say so with a
-    // documented 503. Not this feature's routes.
-    if (response.status() === 503 && /\/changes\/(summary|triage)$/.test(p)) return
-    if (response.status() >= 500) errors.push(`${response.status()} ${p}`)
-  })
+  // The Files view's AI summary and triage ask the session's CLI a side
+  // question; the mock CLI cannot answer one, and those routes say so with a
+  // documented 503. Not this feature's routes.
+  judged.set(page, watchServerFaults(page, errors, (status, p) => status === 503 && /\/changes\/(summary|triage)$/.test(p)))
 })
 test.afterEach(async ({ page }) => {
+  await judged.get(page)!()
   expect(browserErrors.get(page)).toEqual([])
 })
 

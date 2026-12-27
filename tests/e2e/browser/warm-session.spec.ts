@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { watchServerFaults } from './server-faults'
 import { openDraft, draftComposer, draftCwdPill, REAL_PANEL } from './draft-helpers'
 
 const enabled = Boolean(process.env.WARM_FIXTURE_MANIFEST)
@@ -9,6 +10,7 @@ let root = ''
 const port = Number(process.env.PW_TEST_PORT ?? 3457)
 const evidence = process.env.PW_SCREENSHOT_DIR ?? '/tmp/warm-session-fix'
 const errors = new WeakMap<Page, string[]>()
+const judged = new WeakMap<Page, () => Promise<void>>()
 
 test.beforeAll(() => {
   root = JSON.parse(fs.readFileSync(process.env.WARM_FIXTURE_MANIFEST!, 'utf8')).root
@@ -19,14 +21,13 @@ test.beforeEach(({ page }) => {
   const found: string[] = []
   errors.set(page, found)
   page.on('pageerror', error => found.push(error.message))
-  page.on('response', response => {
-    if (response.status() >= 500) found.push(`${response.status()} ${new URL(response.url()).pathname}`)
-  })
+  judged.set(page, watchServerFaults(page, found))
 })
-test.afterEach(({ page }) => {
+test.afterEach(async ({ page }) => {
   for (const file of fs.readdirSync(root)) {
     if (file.startsWith('received-')) release(file.slice('received-'.length, -'.json'.length))
   }
+  await judged.get(page)!()
   expect(errors.get(page)).toEqual([])
 })
 

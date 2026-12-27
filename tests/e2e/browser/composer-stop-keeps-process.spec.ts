@@ -4,6 +4,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { REAL_PANEL, draftComposer, openDraftOnCwd } from './draft-helpers'
 import { VIEW_MODE_DEFAULT_KEY, selectPassage, switchView } from './threads-helpers'
 import { dropFakes } from './route-teardown'
+import { watchServerFaults } from './server-faults'
 
 const SCREENSHOT_DIR = process.env.PW_SCREENSHOT_DIR ?? '/tmp/composer-stop-keeps-process'
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -12,18 +13,15 @@ const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PARTIAL_TEXT = 'Starting a long answer that will be cut short'
 const LONG_TURN = 'snapshot-long-turn:60000:text'
 const browserErrors = new WeakMap<Page, string[]>()
+const judged = new WeakMap<Page, () => Promise<void>>()
 
 test.beforeEach(async ({ page }) => {
   const errors: string[] = []
   browserErrors.set(page, errors)
   page.on('pageerror', (error) => errors.push(error.message))
-  page.on('response', (response) => {
-    const pathname = new URL(response.url()).pathname
-    // The fixture's daemon has no budget evidence, so the cost block's budget read
-    // answers 503 there (200 on a real host); every other 5xx still fails.
-    if (response.status() === 503 && /^\/api\/usage\/sessions\/[^/]+$/.test(pathname)) return
-    if (response.status() >= 500) errors.push(`${response.status()} ${pathname}`)
-  })
+  // The fixture's daemon has no budget evidence, so the cost block's budget read
+  // answers 503 there (200 on a real host); every other 5xx still fails.
+  judged.set(page, watchServerFaults(page, errors, (status, p) => status === 503 && /^\/api\/usage\/sessions\/[^/]+$/.test(p)))
 })
 
 let fixtureRoot = ''
@@ -38,6 +36,7 @@ test.beforeAll(async () => {
 
 test.afterEach(async ({ page }) => {
   await dropFakes(page, { wait: true })
+  await judged.get(page)!()
   expect(browserErrors.get(page)).toEqual([])
 })
 

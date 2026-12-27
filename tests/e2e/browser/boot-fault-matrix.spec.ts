@@ -91,14 +91,14 @@ const SHOTS = process.env.BOOT_MATRIX_SHOTS ? path.resolve(process.cwd(), proces
 const STORED = [{ name: 'walnut-todo-panel-design', value: 'project' }, ...RETURNING_VISITOR_FOLDS]
 
 const FILES = {
-  'global stylesheet': { re: /^\/assets\/global-styles-[\w-]{8}\.css$/, css: true },
-  'App stylesheet': { re: /^\/assets\/App-[\w-]{8}\.css$/, css: true },
-  'a stylesheet App imports': { re: /^\/assets\/SessionPanel-[\w-]{8}\.css$/, css: true },
-  'main stylesheet': { re: /^\/assets\/main-[\w-]{8}\.css$/, css: true },
-  'App code': { re: /^\/assets\/App-[\w-]{8}\.js$/, css: false },
-  'a chunk App imports': { re: /^\/assets\/SessionPanel-[\w-]{8}\.js$/, css: false },
-  'main code': { re: /^\/assets\/main-[\w-]{8}\.js$/, css: false },
-  'plugin loader code': { re: /^\/assets\/loader-[\w-]{8}\.js$/, css: false },
+  'global stylesheet': { re: /^\/assets\/global-styles-[0-9a-f]{12}\.css$/, css: true },
+  'App stylesheet': { re: /^\/assets\/App-[0-9a-f]{12}\.css$/, css: true },
+  'a stylesheet App imports': { re: /^\/assets\/SessionPanel-[0-9a-f]{12}\.css$/, css: true },
+  'main stylesheet': { re: /^\/assets\/main-[0-9a-f]{12}\.css$/, css: true },
+  'App code': { re: /^\/assets\/App-[0-9a-f]{12}\.js$/, css: false },
+  'a chunk App imports': { re: /^\/assets\/SessionPanel-[0-9a-f]{12}\.js$/, css: false },
+  'main code': { re: /^\/assets\/main-[0-9a-f]{12}\.js$/, css: false },
+  'plugin loader code': { re: /^\/assets\/loader-[0-9a-f]{12}\.js$/, css: false },
   'entry script': { re: null, css: false },
 } as const
 type FileName = keyof typeof FILES
@@ -130,7 +130,7 @@ async function watch(page: Page): Promise<Watch> {
   const pageErrors: string[] = []
   const playwrightErrors: string[] = []
   const preloadErrors: string[] = []
-  const nameless = (text: string): string => text.replace(/-[\w-]{8}\.(css|js)/g, '-<hash>.$1').slice(0, 300)
+  const nameless = (text: string): string => text.replace(/-[0-9a-f]{12}\.(css|js)/g, '-<hash>.$1').slice(0, 300)
   page.on('pageerror', (e) => { playwrightErrors.push(nameless(String(e.message))) })
   await page.exposeBinding('__pwPageError', (_source, text: string) => { pageErrors.push(nameless(text)) })
   await page.exposeBinding('__pwPreloadError', (_source, text: string) => { preloadErrors.push(nameless(text)) })
@@ -271,7 +271,7 @@ async function styles(page: Page): Promise<{ bg: string; missing: string[] }> {
     bg: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
     missing: Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'))
       .filter((l) => { try { return !l.sheet || l.sheet.cssRules.length === 0 } catch { return true } })
-      .map((l) => new URL(l.href).pathname.replace(/-[\w-]{8}\./, '-<hash>.')),
+      .map((l) => new URL(l.href).pathname.replace(/-[0-9a-f]{12}\./, '-<hash>.')),
   }))
 }
 
@@ -341,7 +341,7 @@ async function buildStylesheets(page: Page, front: Front): Promise<{ files: numb
       const sheet = new CSSStyleSheet()
       sheet.replaceSync(text)
       // A sheet made this way drops @import, which a link keeps as a rule.
-      if (sheet.cssRules.length === 0 && !/@import\b/.test(text)) empty.push(name.replace(/-[\w-]{8}\./, '-<hash>.'))
+      if (sheet.cssRules.length === 0 && !/@import\b/.test(text)) empty.push(name.replace(/-[0-9a-f]{12}\./, '-<hash>.'))
     }
     return empty
   }, { origin: front.origin, files: names })
@@ -360,7 +360,7 @@ test('nothing fails: the console comes up in one document, and the guard asks fo
     inHead: document.head.querySelectorAll('link[rel="stylesheet"]').length,
     askedAgain: document.querySelectorAll('link[data-walnut-retry]').length,
   }))
-  const pastCaches = front.hits.filter((h) => h.pastCaches).map((h) => pathOf(h).replace(/-[\w-]{8}\./, '-<hash>.'))
+  const pastCaches = front.hits.filter((h) => h.pastCaches).map((h) => pathOf(h).replace(/-[0-9a-f]{12}\./, '-<hash>.'))
   const crashes = await crashesCounted(page)
   record({ test: 'nothing fails', engine: browserName, ...end, loads: w.loads(), ever: [...w.ever], look, links, pastCaches, crashes, assetRequests: front.hits.length, build: OUT ? await buildStylesheets(page, front) : undefined, pageErrors: w.pageErrors, playwrightErrors: w.playwrightErrors, preloadErrors: w.preloadErrors, lines: w.lines })
   expect(end.state).toBe('console')
@@ -590,7 +590,7 @@ test("a pop-out's lazy screen whose code never comes: loading again stops, and t
     } catch { /* storage off */ }
   }, { key: COLUMNS_KEY, columns: COLUMNS })
   // The window's one screen is a lazy import under no boundary but the root's (popout/PopoutAppView.tsx).
-  const re = /^\/assets\/AppsPage-[\w-]{8}\.js$/
+  const re = /^\/assets\/AppsPage-[0-9a-f]{12}\.js$/
   front.fail(re, '404', () => true)
   await page.goto(`${front.origin}/popout?view=app&app=core:apps`)
   const first = await settled(page, w)

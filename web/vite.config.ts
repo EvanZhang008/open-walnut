@@ -12,6 +12,7 @@ import { ensureBuildHeap } from './build-heap';
 import { bootPreload } from './boot-preload';
 import { bootGuard } from './boot-guard';
 import { testInputs } from './test-inputs';
+import { hexAssetNames } from './asset-names';
 import { keyedSubjects, keyedSubjectsReach } from './css-subject-keys';
 
 // Before anything is read: a build on a small default heap reruns itself with room (see the module).
@@ -164,5 +165,8 @@ export default defineConfig({
   build: {
     outDir: '../dist/web/static',
     emptyOutDir: true,
+    // The hash in a built file's name can spell no word (see the module).
+    rollupOptions: hexAssetNames,
   },
+  worker: { rollupOptions: hexAssetNames },
 });

@@ -166,7 +166,7 @@ export async function instrument(page: Page): Promise<void> {
         const url = m[3]!.replace(/\?[^/]*$/, '')
         const src = url.indexOf('/src/')
         const asset = url.indexOf('/assets/')
-        const file = url.includes('/node_modules/') ? '' : src >= 0 ? url.slice(src + 5) : asset >= 0 ? url.slice(asset + 8).replace(/-[\w-]{8}\.js$/, '.js') : ''
+        const file = url.includes('/node_modules/') ? '' : src >= 0 ? url.slice(src + 5) : asset >= 0 ? url.slice(asset + 8).replace(/-[0-9a-f]{12}\.js$/, '.js') : ''
         return { fn: (m[1] ?? m[2] ?? '').replace(/^async\s+/, '').trim(), file }
       }).filter((f): f is { fn: string; file: string } => !!f)
       const first = parsed.find((f) => f.file)
