@@ -278,6 +278,21 @@ describe('another question in the same wait', () => {
     expect(await listed()).toBe(false)
   })
 
+  it('is no other one for its case, its end marks or its spaces, in the same wait and after a turn of its own', async () => {
+    nothingMoved(() => { reportLands(asks('Which soil goes in the bed?')); statusRead() })
+    expect(await listed()).toBe(true)
+    for (const same of ['which soil goes in the bed', 'Which soil  goes in the bed ?', 'Which soil goes in the BED...', 'Which soil goes in the bed\uff1f']) {
+      nothingMoved(() => { reportLands(asks(same)); statusRead() })
+      expect(await listed(), same).toBe(false)
+    }
+    await turn('routine-trigger')
+    endOnLead(asks('which soil goes in the bed'))
+    expect(await listed(), 'its own turn').toBe(false)
+    await settled()
+    nothingMoved(() => { reportLands(asks('Which soil goes in the box?')); statusRead() })
+    expect(await listed(), 'one word is another question').toBe(true)
+  })
+
   it('waits for the status read from its report: a note before that shows the old words and marks nothing told', async () => {
     reportLands(asks('Which soil goes in the bed?'))
     expect(await listed()).toBe(false)

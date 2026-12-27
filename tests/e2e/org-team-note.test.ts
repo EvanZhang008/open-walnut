@@ -275,6 +275,34 @@ describe('what reaches the lead without a message from anyone', () => {
     _setLeadWaitClocksForTesting()
   })
 
+  it('another question in the same wait wakes it again, in a message of its own; the same one does not', async () => {
+    _setLeadWaitClocksForTesting(10 * 60_000, 0)
+    const bed = (await addTask({ title: 'Fill the bed', project: 'Garden', parent_task_id: leadId })).task.id
+    await updateTask(bed, { phase: 'WAITING' }, { source: 'api' })
+    const began = (await getTask(bed)).phase_changed_at
+    let n = 0
+    const asks = async (waiting_on: string) => {
+      const at = new Date(Date.now() + ++n * 1_000).toISOString()
+      await updateTaskRaw(bed, { status_report: { state: 'waiting', waiting_kind: 'lead', waiting_on, now: 'The frame stands.', at } }, { emitEvent: true, source: 'status-report' })
+      await until('the status is read from that report', async () => { const s = (await getTask(bed)).user_status; return s?.kind === 'lead' && s.at === at })
+      expect((await getTask(bed)).phase_changed_at, 'the same wait').toBe(began)
+      _resetTeamNoteClaimsForTesting()
+      const woke = await tellLead(leadId)
+      // Read as it is sent: the lead's session takes it off the queue soon after.
+      return woke ? (await getQueue(LEAD_SID)).filter((m) => m.message.includes(`"Fill the bed" (just now): ${waiting_on}`)).map((m) => m.id) : null
+    }
+    const soil = await asks('Which soil goes in the bed?')
+    expect(soil).toHaveLength(1)
+    expect(await asks('which soil goes in the bed')).toBeNull()
+    const gravel = await asks('May I order the gravel?')
+    expect(gravel).toHaveLength(1)
+    // Its own id: under the first one's it would be merged into that message.
+    expect(gravel).not.toEqual(soil)
+    for (const m of await getQueue(LEAD_SID)) await deleteMessage(LEAD_SID, m.id)
+    await completeTask(bed)
+    _setLeadWaitClocksForTesting()
+  })
+
   // 2026-12-26, live for hours: a question to the user kept past its turn's report made the status Needs you, and no lead heard
   // that the task was done, waited on it, or had stopped. `at`: when the lead is due to be woken, minutes from now.
   it.each([

@@ -41,16 +41,18 @@ const onItsLead = (t: Row): boolean => {
  */
 function asksOf(t: Row): string {
   const r = workReportOf(t.status_report);
-  return [r?.state, r?.waiting_kind, leadWords(t) ?? ''].join('|');
+  return [r?.state, r?.waiting_kind, questionKey(leadWords(t))].join('|');
 }
 /**
- * The words its report of this turn asks its lead with, '' for none (a finished task, or no report yet): which question waits
- * (team-note.ts seenOf). undefined while the status is not read from that report yet, for a note then still shows the words before it.
+ * Which question its report of this turn asks its lead (questionKey), '' for none (a finished task, or no report yet), as the told mark
+ * keeps it (team-note.ts waitMark). undefined while the status is not read from that report yet, for a note then still shows the words before it.
  */
 export function leadQuestionOf(t: Pick<Row, 'phase_changed_at' | 'user_status' | 'status_report'>): string | undefined {
   if (!reportIsCurrent({ report: t.status_report, phaseChangedAt: t.phase_changed_at })) return '';
-  return t.user_status?.at === t.status_report?.at ? leadWords(t) ?? '' : undefined;
+  return t.user_status?.at === t.status_report?.at ? questionKey(leadWords(t)) : undefined;
 }
+/** A question as one is told from another: its case, its end marks and its spaces are no other question. */
+const questionKey = (words: string | undefined): string => (words ?? '').toLowerCase().replace(/\s+/g, ' ').replace(/[\p{P}\s]+$/u, '').trim();
 const leadWords = (t: Pick<Row, 'status_report'>): string | undefined => {
   const r = workReportOf(t.status_report);
   return (r?.waiting_kind === 'lead' && r.waiting_on?.replace(/\s+/g, ' ').trim()) || undefined;
