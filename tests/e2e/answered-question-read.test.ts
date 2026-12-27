@@ -123,7 +123,11 @@ describe('a question he answered at once', () => {
     const asks = [...cardOf(id)!.querySelectorAll('[data-testid="org-thread-entry"]')].filter((b) => b.querySelector('[data-testid="org-thread-entry-ack"]')).map(line)
     expect(asks.length, 'the answer alone asks him to read it').toBe(1)
     expect(asks[0]).toContain(ANSWER)
-    expect(asks[0]).not.toContain(QUESTION)
+    // The question is the line it folded to, his answer at its end, and nowhere whole.
+    const fold = [...cardOf(id)!.querySelectorAll('[data-testid="org-request-read"].is-answered')]
+    expect(fold.map((x) => [line(x).startsWith(QUESTION), x.getAttribute('aria-expanded')])).toEqual([[true, 'false']])
+    expect(asks[0]!.split(QUESTION)).toHaveLength(2)
+    expect(cardOf(id)!.querySelector('[data-testid="org-thread-decided-options"]')).toBeNull()
     await unmount()
   }, 90_000)
 })
