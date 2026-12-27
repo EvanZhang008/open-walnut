@@ -219,7 +219,7 @@ extension AgentTextLinksUITests {
         tap(app.tab(.chat), timeout: 40)
         tap(app.buttons["chat.menu"], timeout: 20)
         let picker = app.segmentedControls["chat.drawer.viewSwitch"]
-        if picker.waitForExistence(timeout: 5), !picker.buttons["Org"].isSelected { picker.buttons["Org"].tap() }
+        if picker.waitForExistence(timeout: 5) { app.pickDrawerView("Org") }
         tap(element(app, "chat.drawer.org.project:\(org.project.lowercased())"), timeout: 30)
         tap(element(app, "org.bar.tasks"), timeout: 40)
         XCTAssertTrue(element(app, "org.tasks.mode").waitForExistence(timeout: 20), "the lead's Tasks page did not open")
@@ -231,7 +231,7 @@ extension AgentTextLinksUITests {
         tap(app.tab(.chat), timeout: 40)
         tap(app.buttons["chat.menu"], timeout: 20)
         let picker = app.segmentedControls["chat.drawer.viewSwitch"]
-        if picker.waitForExistence(timeout: 5), !picker.buttons["Org"].isSelected { picker.buttons["Org"].tap() }
+        if picker.waitForExistence(timeout: 5) { app.pickDrawerView("Org") }
         tap(element(app, "chat.drawer.org.project:\(org.project.lowercased())"), timeout: 30)
         tap(element(app, "org.bar.threads"), timeout: 40)
         XCTAssertTrue(element(app, "org.node.page").waitForExistence(timeout: 20), "the lead's page did not open")

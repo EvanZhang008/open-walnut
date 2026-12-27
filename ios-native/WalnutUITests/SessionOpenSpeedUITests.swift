@@ -118,7 +118,7 @@ final class SessionOpenSpeedUITests: XCTestCase {
         menu.tap()
         let picker = app.segmentedControls["chat.drawer.viewSwitch"]
         XCTAssertTrue(picker.waitForExistence(timeout: 10), "the sidebar did not open")
-        if picker.buttons["Chats"].exists, !picker.buttons["Chats"].isSelected { picker.buttons["Chats"].tap() }
+        app.pickDrawerView("Chats")
         let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chat.drawer.ask.'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30), "the large session is not in the sidebar's asks")
         Thread.sleep(forTimeInterval: 0.5)

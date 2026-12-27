@@ -182,8 +182,7 @@ final class TaskAnchorTapUITests: XCTestCase {
 
     private func openDrawer(_ app: XCUIApplication, view: String) {
         showSidebar(app)
-        let segment = app.segmentedControls["chat.drawer.viewSwitch"].buttons[view]
-        if segment.exists, !segment.isSelected { segment.tap() }
+        app.pickDrawerView(view)
     }
 
     private func openMain(_ app: XCUIApplication, waitingFor title: String? = TaskAnchorTapUITests.rich.title) {

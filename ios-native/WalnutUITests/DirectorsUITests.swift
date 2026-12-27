@@ -59,7 +59,7 @@ final class DirectorsUITests: XCTestCase {
         menu.tap()
         let picker = app.segmentedControls["chat.drawer.viewSwitch"]
         XCTAssertTrue(picker.waitForExistence(timeout: 10), "the chat drawer did not open")
-        if picker.buttons["Org"].exists, !picker.buttons["Org"].isSelected { picker.buttons["Org"].tap() }
+        app.pickDrawerView("Org")
         XCTAssertTrue(app.buttons["chat.drawer.org.project:walnut"].waitForExistence(timeout: 20), "no Walnut VP row")
     }
 

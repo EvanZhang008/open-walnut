@@ -65,7 +65,7 @@ final class ThreadIdLinkUITests: XCTestCase {
         menu.tap()
         let picker = app.segmentedControls["chat.drawer.viewSwitch"]
         XCTAssertTrue(picker.waitForExistence(timeout: 10), "no drawer")
-        if picker.buttons["Chats"].exists, !picker.buttons["Chats"].isSelected { picker.buttons["Chats"].tap() }
+        app.pickDrawerView("Chats")
         let ask = app.buttons["chat.drawer.ask.\(ChatPlaceFixtureServer.askTaskID)"]
         XCTAssertTrue(ask.waitForExistence(timeout: 30), "no ask in the drawer")
         ask.tap()

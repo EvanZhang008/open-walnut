@@ -101,8 +101,7 @@ final class ChatPlaceUITests: XCTestCase {
             return picker.exists
         }, timeout: 10)
         XCTAssertTrue(opened, "the chat drawer did not open; at the tap: \(atTap); drawer minX at each look: \(looks.summary)")
-        let segment = picker.buttons[view]
-        if segment.exists, !segment.isSelected { segment.tap() }
+        app.pickDrawerView(view)
     }
 
     /// The drawer panel's left edge at each look while a drawer is awaited: shut it sits at its own
@@ -269,7 +268,7 @@ final class ChatPlaceUITests: XCTestCase {
         menu.tap()
         let picker = app.segmentedControls["chat.drawer.viewSwitch"]
         XCTAssertTrue(picker.waitForExistence(timeout: 10), "the sidebar did not open over the ask")
-        if !picker.buttons["Org"].isSelected { picker.buttons["Org"].tap() }
+        app.pickDrawerView("Org")
         let ceo = app.buttons["chat.drawer.org.ceo"]
         XCTAssertTrue(ceo.waitForExistence(timeout: 30), "no Main row in the drawer's Org view")
         ceo.tap()
@@ -289,7 +288,7 @@ final class ChatPlaceUITests: XCTestCase {
         XCTAssertFalse(app.navigationBars.buttons[askTitle].exists, "a Back to the ask is still there")
 
         // Its Chats list is the way to the chat itself.
-        if !picker.buttons["Chats"].isSelected { picker.buttons["Chats"].tap() }
+        app.pickDrawerView("Chats")
         let newChat = app.buttons["chat.drawer.newChat"]
         XCTAssertTrue(newChat.waitForExistence(timeout: 10))
         newChat.tap()

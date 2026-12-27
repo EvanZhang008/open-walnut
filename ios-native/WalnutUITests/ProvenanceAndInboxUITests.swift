@@ -478,8 +478,7 @@ final class ProvenanceAndInboxUITests: XCTestCase {
         menu.tap()
         // The drawer opens on the org view when the server has an org; the chats are the
         // other view.
-        let chats = app.buttons["Chats"]
-        if chats.waitForExistence(timeout: 3) { chats.tap() }
+        if app.segmentedControls["chat.drawer.viewSwitch"].waitForExistence(timeout: 3) { app.pickDrawerView("Chats") }
         let row = element(app, "chat.drawer.conversation.\(id)")
         XCTAssertTrue(row.waitForExistence(timeout: 20), "the conversation is not in the drawer")
         row.tap()

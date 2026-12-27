@@ -19,12 +19,27 @@ extension XCUIApplication {
         }
         let picker = segmentedControls["chat.drawer.viewSwitch"]
         XCTAssertTrue(picker.waitForExistence(timeout: 10), "the sidebar did not open", file: file, line: line)
-        if !picker.buttons["Chats"].isSelected { picker.buttons["Chats"].tap() }
+        pickDrawerView("Chats", file: file, line: line)
         let rows = buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chat.drawer.conversation.'"))
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30), "no conversation in the drawer", file: file, line: line)
         rows.firstMatch.tap()
         XCTAssertTrue(buttons["chat.menu"].waitForExistence(timeout: 20), "the sidebar did not return to the chat",
                       file: file, line: line)
+    }
+
+    /// Picks `view` ("Org" or "Chats") on the open drawer's switch, unless it is picked or the drawer has no switch.
+    ///
+    /// The switch is there as soon as the drawer starts to slide in, and a tap on it while it moves can be lost: the
+    /// drawer stayed on Org and the row of the Chats view never came (2026-12-27, CI run 52034450984,
+    /// ThreadCardsQuietUnderTaskFeedUITests). So it holds still first, one tap is sent, and the pick must show.
+    /// `tests/web/ios-ui-test-drawer-view-guard.test.ts` fails on a test that taps the switch itself.
+    func pickDrawerView(_ view: String, file: StaticString = #filePath, line: UInt = #line) {
+        let picker = segmentedControls["chat.drawer.viewSwitch"]
+        let segment = picker.buttons[view]
+        guard segment.exists, !segment.isSelected else { return }
+        waitStill(picker)
+        segment.tap()
+        XCTAssertTrue(waitToMatch(segment, "isSelected == true"), "the drawer did not turn to \(view)", file: file, line: line)
     }
 
     /// The row `identifier` of the chat drawer's Org view, tapped, from any chat (a chat opened over

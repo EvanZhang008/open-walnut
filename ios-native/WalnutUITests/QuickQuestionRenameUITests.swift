@@ -54,10 +54,7 @@ final class QuickQuestionRenameUITests: XCTestCase {
     private func openDrawer(_ app: XCUIApplication, view: String) {
         app.buttons["chat.menu"].tap()
         let picker = app.segmentedControls["chat.drawer.viewSwitch"]
-        if picker.waitForExistence(timeout: 5) {
-            let segment = picker.buttons[view]
-            if segment.exists, !segment.isSelected { segment.tap() }
-        }
+        if picker.waitForExistence(timeout: 5) { app.pickDrawerView(view) }
     }
 
     private var placeholderTaskID: String {
