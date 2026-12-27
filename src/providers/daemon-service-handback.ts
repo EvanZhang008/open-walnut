@@ -18,6 +18,7 @@
  *      loop starts it again: the host is never left without one for long.
  */
 import fs from 'node:fs/promises'
+import type { UpdateAnswer } from './service-launcher-control.js'
 import path from 'node:path'
 import type { LaunchdSpawn } from './daemon-service-launchd.js'
 import { STANDIN_PID_NAME } from './daemon-update-standin.js'
@@ -31,7 +32,7 @@ export interface HandbackDeps {
   ours(): Promise<boolean>
   spawns(): Promise<LaunchdSpawn>
   /** `service.update` to the running daemon, waiting until it exited (daemon-service-cli.ts requestDaemonServiceUpdate). */
-  prepareUpdate(): Promise<void | 'prepared' | 'unprepared'>
+  prepareUpdate(): Promise<UpdateAnswer>
   /** The service's job as `launchctl print` shows it: null when launchd has none loaded; `runs`, how often it started it. */
   job(): Promise<{ runs: number } | null>
   kickstart(): Promise<void>

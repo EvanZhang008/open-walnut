@@ -66,12 +66,12 @@ let env0: Record<string, string | undefined>
 beforeEach(() => {
   lines.length = 0
   followerFact.mockClear()
-  env0 = { a: process.env.WALNUT_HOST_SERVICE_OFFER, b: process.env.WALNUT_SERVICE_LAUNCHER }
+  env0 = { a: process.env.WALNUT_HOST_SERVICE_OFFER, b: process.env.WALNUT_SERVICE_LAUNCHER, c: process.env.WALNUT_HOST_UPDATE_HANDOVER }
 })
 afterEach(() => {
   for (const c of conns) { state(c)._connected = false; c.disconnect() }
   conns = []
-  for (const [k, v] of [['WALNUT_HOST_SERVICE_OFFER', env0.a], ['WALNUT_SERVICE_LAUNCHER', env0.b]] as const) {
+  for (const [k, v] of [['WALNUT_HOST_SERVICE_OFFER', env0.a], ['WALNUT_SERVICE_LAUNCHER', env0.b], ['WALNUT_HOST_UPDATE_HANDOVER', env0.c]] as const) {
     if (v === undefined) delete process.env[k]; else process.env[k] = v
   }
   resetInProcessDaemonWantedForTests()
@@ -150,6 +150,30 @@ describe('a leader switches a host to its one Walnut service, and back', () => {
     expect(d).toMatchObject({ kind: 'serve', home: WALNUT_HOME })
     // The version the launcher would put back runs as the daemon again: the file names this version only.
     expect(decideServiceEntry(launcherEnv, '/home/u/.local/share/open-walnut/daemon/versions/old/daemon').kind).toBe('daemon')
+  })
+
+  it('host_update_handover: on, the line says --handover and the version it starts opens its door; off, no word, and the next version opens none', async () => {
+    experiments(true)
+    const { stateDir, launcherEnv } = hostDirs(WALNUT_HOME)
+    process.env.WALNUT_HOST_UPDATE_HANDOVER = '1'
+    await priv(leaderOf({ serves: 'daemon', serviceHome: null })).recheckPostponedUpgrade()
+    expect(lines[0]).toMatch(/ --serve \S+ --handover( |$)/)
+    hostRuns(lines[0]!, stateDir, '/v/one/daemon')
+    expect(readServiceMode(stateDir)).toEqual({ mode: { v: 1, home: WALNUT_HOME, exe: '/v/one/daemon', handover: true } })
+    expect(decideServiceEntry(launcherEnv, '/v/one/daemon')).toMatchObject({ kind: 'serve', handover: true })
+    // No session of the service inherits the launcher's word that a start takes over.
+    const taking = decideServiceEntry({ ...launcherEnv, WALNUT_HANDOVER_FROM: '4242' }, '/v/one/daemon')
+    expect(taking).toMatchObject({ kind: 'serve', serverEnv: { WALNUT_HANDOVER_FROM: '4242' } })
+    expect((taking as { runtimeEnv: Record<string, string> }).runtimeEnv.WALNUT_HANDOVER_FROM).toBeUndefined()
+
+    process.env.WALNUT_HOST_UPDATE_HANDOVER = '0'
+    lines.length = 0
+    await priv(leaderOf({ serves: 'daemon', serviceHome: null }, 'devbox-two')).recheckPostponedUpgrade()
+    expect(lines[0]).toContain(' --serve ')
+    expect(lines[0]).not.toContain('--handover')
+    hostRuns(lines[0]!, stateDir, '/v/two/daemon')
+    expect(readServiceMode(stateDir)).toEqual({ mode: { v: 1, home: WALNUT_HOME, exe: '/v/two/daemon' } })
+    expect(decideServiceEntry(launcherEnv, '/v/two/daemon')).not.toHaveProperty('handover')
   })
 
   it('off: this Walnut\'s service goes back with --no-serve, the mode file goes, the start runs the daemon', async () => {

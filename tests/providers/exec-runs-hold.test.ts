@@ -264,14 +264,20 @@ describe('the daemon', () => {
     expect(src).toMatch(/execHolding: (typeof hostExec\.holdingForOlder === 'function' \? )?hostExec\.holdingForOlder\(\)/)
     expect(src).toMatch(/execHoldsUpdate: hostExec\.holding\(\)/)
     const handover = src.slice(src.search(/function cmdServiceHandover\(/))
-    const refusal = handover.search(/running host_exec jobs must finish first/)
+    const held = src.slice(src.search(/function swapHeldBy\(/))
+    const refusal = held.search(/running host_exec jobs must finish first/)
     expect(refusal).toBeGreaterThan(0)
-    // Before the drain pauses anything: a refusal changes nothing.
-    expect(refusal).toBeLessThan(handover.search(/daemonCommands\.pause\(/))
+    expect(refusal).toBeLessThan(held.search(/\n}\n/))
+    // Before the drain pauses anything: a refusal changes nothing (the handover, and the swap of a version started beside this one).
+    for (const asker of [handover, src.slice(src.search(/function prepareSwap\(/))]) {
+      const asks = asker.search(/swapHeldBy\(/)
+      expect(asks).toBeGreaterThan(0)
+      expect(asks).toBeLessThan(asker.search(/await pauseForSwap\(/))
+    }
     // The plain refusal counts the runs that hold (a resumable one does not). No run starts while
     // the pause drains (every command but a relay answer and a read of a resumable run is admitted,
     // and admission is closed), so no second look is needed after it.
-    const refusalLine = handover.slice(0, refusal).split('\n').at(-1)!
+    const refusalLine = held.slice(0, refusal).split('\n').at(-1)!
     expect(refusalLine).toMatch(/execHolds\(\)/)
     const holds = src.slice(src.search(/(const execHolds|function execHolds)/))
     expect(holds.slice(0, 400)).toMatch(/hostExec\.holding\(\)/)

@@ -16,6 +16,10 @@ import type { DaemonMemoryReading } from './daemon-memory.js'
  * (runDaemonProcess, at the end of daemon-standalone.ts) is the caller when the
  * daemon runs as a program of its own, as it always has.
  */
+/** What a runtime answers a handover (DaemonRuntime.prepareSwap): why not, or its last word: go through with it, or serve on. */
+/** `commit`: the stop has begun (never fails, never waits: from the caller's last look at the new version to it nothing may be awaited). */
+export type PreparedSwap = { refused: string } | { undo(): void; commit(): void }
+
 export interface DaemonRuntimeOptions {
   /**
    * The daemon's configuration (WALNUT_DAEMON_DIR, HOME, ...) and the env its children get. The
@@ -74,6 +78,12 @@ export interface DaemonRuntimeOptions {
    * server code included, which its hello says as `fileBuild` (one-service-file-build.ts). Absent: none.
    */
   fileBuild?: string
+  /**
+   * A host's one Walnut service: whether its server can hand over to a new version started beside it
+   * (web/handover/, its door is open). Then a `service.update` that says `handover` pauses nothing:
+   * the server calls `prepareSwap` once the new version asks. Absent: it never can.
+   */
+  handsOver?(): boolean
   /**
    * A leading service (src/binary/service-entry.ts runLeaderService): the Walnut this machine leads.
    * Its host-server supervisor never starts or adopts a follower of that Walnut here.
@@ -189,6 +199,12 @@ export interface DaemonRuntime {
   readonly instanceId: string
   /** Starts the daemon: lock, adopt sessions, listen. `existing`: another daemon already serves this dir. Once per runtime: a second call gets the first one's result. */
   start(): Promise<{ kind: 'started'; port: number } | { kind: 'existing'; port: string }>
+  /**
+   * The new version an update started beside this server asks it to let go (web/handover/door.ts): commands are
+   * refused from here on, as by a `service.update`, and those in flight answer. Work that holds a swap is
+   * waited for up to `busyMs`; a refusal leaves the runtime serving. Absent on a runtime built before it.
+   */
+  prepareSwap?(o: { busyMs: number; wanted(): boolean }): Promise<PreparedSwap>
   /** Stops it the way a SIGTERM always did (drain, save, release the lock) and ends its timers; the exit code a process would use. */
   stop(why?: string): Promise<number>
   /**

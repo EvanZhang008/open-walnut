@@ -47,6 +47,24 @@ describe('cron supervision durable store', () => {
     expect(restarted.get(sid)?.generation).toBe(26)
   })
 
+  it('reads many records beside each other, a few at a time, and keeps every one', async () => {
+    const sids = Array.from({ length: 100 }, (_, i) => `11111111-2222-4333-8444-${String(i).padStart(12, '0')}`)
+    await fs.chmod(directory, 0o700)
+    for (const s of sids) await fs.writeFile(path.join(directory, `${s}.json`), JSON.stringify({ version: 1, record: createCronSupervision(s, launch, 10) }), { mode: 0o600 })
+    const read = fs.readFile.bind(fs)
+    let open = 0, most = 0
+    vi.spyOn(fs, 'readFile').mockImplementation((async (...args: Parameters<typeof fs.readFile>) => {
+      most = Math.max(most, ++open)
+      try { return await read(...args) } finally { open-- }
+    }) as typeof fs.readFile)
+    const store = new CronSupervisionStore(directory)
+    await store.load()
+    // One after another gave the loop away for every record, and a start's door waited for all it ran meanwhile.
+    expect(most).toBeGreaterThan(8)
+    expect(most).toBeLessThanOrEqual(32)
+    expect(store.list().map((r) => r.sid).sort()).toEqual(sids)
+  })
+
   it('does not treat a corrupt or future record as an empty store', async () => {
     await fs.writeFile(path.join(directory, `${sid}.json`), '{"version":2,"record":{}}', { mode: 0o600 })
     const store = new CronSupervisionStore(directory)

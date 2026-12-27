@@ -303,19 +303,7 @@ export async function runWeb(options: {
     void shutdown('parent_gone')
   })
 
-  try {
-    await startServer({ port, dev: !!options.dev })
-  } catch (err) {
-    // A handover that could not happen (web/handover/takeover.ts): nothing of the home was touched, and the
-    // launcher reads this code as the handover's failure, not the version's (service-launcher-script.ts).
-    if (err instanceof Error && err.name === 'HandoverError') {
-      const { HANDOVER_FAILED_EXIT } = await import('../providers/service-launcher-script.js')
-      try { fs.appendFileSync(exitTraceFile(), `[${new Date().toISOString()}] SERVER EXIT: ${err.message} pid=${process.pid}\n`) } catch { /* best-effort */ }
-      console.error(err.message)
-      process.exit(HANDOVER_FAILED_EXIT)
-    }
-    throw err
-  }
+  await startServer({ port, dev: !!options.dev }).catch((err: unknown) => endFailedHandover(err, exitTraceFile))
   // The standby of a handed-over home shares its port with this machine's console replica and
   // stays while it does (core/leader/switch/handed-over.ts); it ends when its home leads again.
   const { standbyEnded } = await import('../web/server.js')
@@ -350,6 +338,19 @@ export async function runWeb(options: {
       })
     } catch { /* advisory only */ }
   }
+}
+
+/**
+ * A handover that could not happen (web/handover/takeover.ts): nothing of the home was touched, and the
+ * launcher reads this exit as the handover's failure, not the version's (service-launcher-script.ts). Any
+ * other failure of a start is thrown on.
+ */
+async function endFailedHandover(err: unknown, exitTraceFile: () => string): Promise<never> {
+  if (!(err instanceof Error && err.name === 'HandoverError')) throw err
+  const { HANDOVER_FAILED_EXIT } = await import('../providers/service-launcher-script.js')
+  try { fs.appendFileSync(exitTraceFile(), `[${new Date().toISOString()}] SERVER EXIT: ${err.message} pid=${process.pid}\n`) } catch { /* best-effort */ }
+  console.error(err.message)
+  process.exit(HANDOVER_FAILED_EXIT)
 }
 
 // ── Host replica (`walnut web --replica`) ────────────────────────────────
@@ -406,8 +407,10 @@ async function runHostReplica(options: { port?: string; dev?: boolean }): Promis
   // keeps three days of logs like every other Walnut.
   const { initLogging } = await import('../logging/index.js')
   initLogging()
-  const { startServer, stopServer, armGracefulSignalExit, shutdownStepSuffix, exitTraceFile } = await import('../web/server.js')
+  const { startServer, stopServer, armGracefulSignalExit, shutdownStepSuffix, exitTraceFile, onHandoverRequest, finishHandover } = await import('../web/server.js')
   let shuttingDown = false
+  // A handover's stop (web/handover/), as runWeb's: the new version hears `released` once the stop is done.
+  let handingOver = false
   const shutdown = async (signal?: unknown) => {
     if (shuttingDown) return
     shuttingDown = true
@@ -415,14 +418,27 @@ async function runHostReplica(options: { port?: string; dev?: boolean }): Promis
       try { fs.appendFileSync(exitTraceFile(), `[${new Date().toISOString()}] SERVER EXIT: shutdown bail after ${SHUTDOWN_BAIL_MS}ms pid=${process.pid}${shutdownStepSuffix()}\n`) } catch { /* best-effort */ }
       process.exit(1)
     }, SHUTDOWN_BAIL_MS)
-    try { await stopServer({ reason: typeof signal === 'string' ? signal : undefined, bailMs: SHUTDOWN_BAIL_MS, endsProcess: true }) } catch { /* a failed teardown must still terminate */ } finally { clearTimeout(bail) }
+    let stopFinished = false
+    try {
+      await stopServer({ reason: typeof signal === 'string' ? signal : undefined, bailMs: SHUTDOWN_BAIL_MS, endsProcess: true })
+      stopFinished = true
+    } catch { /* a failed teardown must still terminate */ }
+    clearTimeout(bail)
+    if (handingOver) await finishHandover({ stopFinished })
     process.exit(0)
   }
+  // A host's one Walnut service whose updates hand over: the next version, started beside this one, asked it to go.
+  onHandoverRequest(() => {
+    if (shuttingDown) return false
+    handingOver = true
+    void shutdown('handover')
+    return true
+  })
   process.on('SIGINT', shutdown)
   process.on('SIGTERM', shutdown)
   process.on('SIGHUP', shutdown)
   armGracefulSignalExit()
   // A long-running server, like runWeb's, its signals handled: the terminal copy of the log is queued (logging/terminal-sink.ts).
   ;(await import('../logging/terminal-sink.js')).useQueuedTerminalLogUnlessTty()
-  await startServer({ port, dev: !!options.dev })
+  await startServer({ port, dev: !!options.dev }).catch((err: unknown) => endFailedHandover(err, exitTraceFile))
 }

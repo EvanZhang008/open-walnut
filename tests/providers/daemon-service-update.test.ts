@@ -620,7 +620,7 @@ describe('the chunk dir line in a real shell', () => {
 })
 
 // Step 6 of the one-service plan: the leader's switch rides the update line (one-service-mode.ts),
-// in the words `walnut daemon update` reads (daemon-service-cli.ts SERVE_FLAG, NO_SERVE_FLAG).
+// in the words `walnut daemon update` reads (daemon-service-cli.ts SERVE_FLAG, NO_SERVE_FLAG, HANDOVER_FLAG).
 describe('the host\'s mode on the update line', () => {
   const home = '/Users/someone/Library/Application Support/Open Walnut/data'
   const quoted = `'${home}'`
@@ -629,8 +629,8 @@ describe('the host\'s mode on the update line', () => {
   afterEach(() => { if (launcherBefore === undefined) delete process.env.WALNUT_SERVICE_LAUNCHER; else process.env.WALNUT_SERVICE_LAUNCHER = launcherBefore })
 
   it('the CLI reads the same words the leader writes', async () => {
-    const { SERVE_FLAG, NO_SERVE_FLAG } = await import('../../src/providers/daemon-service-cli.js')
-    expect([SERVE_FLAG, NO_SERVE_FLAG]).toEqual(['--serve', '--no-serve'])
+    const { SERVE_FLAG, NO_SERVE_FLAG, HANDOVER_FLAG } = await import('../../src/providers/daemon-service-cli.js')
+    expect([SERVE_FLAG, NO_SERVE_FLAG, HANDOVER_FLAG]).toEqual(['--serve', '--no-serve', '--handover'])
   })
 
   it('under the launcher, --serve names this Walnut\'s data dir, quoted for the shell', async () => {

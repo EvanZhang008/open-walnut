@@ -16,7 +16,7 @@
 import type { Server as HttpServer } from 'node:http'
 import { bindFrontWhenFree, type PortFront } from './front.js'
 import { HANDOVER_FROM_ENV } from './protocol.js'
-import type { HandoverDoor, HandoverRequest } from './door.js'
+import type { HandoverDoor, HandoverDoorOptions, HandoverRequest } from './door.js'
 
 type Log = (level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>) => void
 
@@ -58,6 +58,9 @@ export async function handoverBeforeLock(o: { home: string; port: number; host?:
 
 export function handoverPeerPid(): number | null { return peerPid }
 
+/** This boot is a handover's and has asked the running server for nothing yet: what needs no ownership is loaded first. */
+export function handoverAhead(): boolean { return handoverFrom !== null && front === null }
+
 /** The front already holds the port (a handover): no port hold. */
 export function handoverHoldsPort(): boolean { return front !== null }
 
@@ -84,13 +87,15 @@ export async function listenThroughFront(o: { server: HttpServer; port: number; 
 export function servesThroughFront(): boolean { return front !== null }
 
 /** Once this server serves through its front: the door the next server's hello reaches. True when open. */
-export async function openHandoverDoorAfterListen(o: { home: string; accepting(): boolean; leavingMark(): void; log: Log }): Promise<boolean> {
+export async function openHandoverDoorAfterListen(o: { home: string; accepting(): boolean; leavingMark(): void; prepare?: HandoverDoorOptions['prepare']; log: Log }): Promise<boolean> {
   if (!front || door) return door !== null
   const { openHandoverDoor } = await import('./door.js')
   try {
     door = await openHandoverDoor({
       home: o.home,
-      accepting: o.accepting,
+      // With no way to stop this process (a test's in-process server) there is nothing to hand over.
+      accepting: () => o.accepting() && stopper !== null && !pending,
+      ...(o.prepare ? { prepare: o.prepare } : {}),
       log: o.log,
       // SO_REUSEPORT for the handover's window only (front.ts): from "ok" until the stop, or until the new one gave up.
       share: () => front ? front.share() : Promise.resolve(true),

@@ -18,6 +18,9 @@
  * second writer would interleave with it. tests/providers/daemon-update-busy-commands.test.ts names
  * every other command a pause waits for, with why, so a new command must be put on one side.
  */
+/** The event a host's Walnut server sends the servers linked to it as it goes for its update, before it closes anything: a link lost from here on is that swap (daemon-drain-resend.ts expectDaemonSwap). */
+export const SWAP_AHEAD_EVENT = 'swap-ahead'
+
 /** The reads, waits and polls: nothing of the host changes when one runs twice, or is ended halfway. */
 export const REPEATABLE_READS: Readonly<Record<string, string>> = {
   'fs.ls': 'read', 'fs.stat': 'read', 'fs.read': 'read', 'fs.readRange': 'read', 'fs.readBounded': 'read',
@@ -71,4 +74,16 @@ export function yieldsToUpdatePause(cmd: string): boolean {
 /** A command an update's pause does not wait for (daemon-command-drain.ts `passes`). */
 export function passesUpdatePause(cmd: string): boolean {
   return Object.hasOwn(REPEATABLE_READS, cmd)
+}
+
+/**
+ * A read that only waits for something to happen: a poll of a host_exec run its asker told to hold (`wait` in
+ * ms, `by`: daemon-drain-resend.ts HELD_FOR_FIELDS). It is open because there is nothing to answer yet, so a
+ * pause gives it no grace: the shutdown answers it at once and its caller asks the next Walnut server, with
+ * what is left of its wait. 2026-12-27: two such polls, 55 s each, made a dev host's update refuse every
+ * command for the whole 3 s of grace, with nothing else to wait for.
+ */
+export function waitsForNews(cmd: Record<string, unknown>): boolean {
+  if (cmd.cmd !== 'exec.read') return false
+  return [cmd.wait, cmd.by].some((v) => typeof v === 'number' && v > 0)
 }

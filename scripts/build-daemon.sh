@@ -101,6 +101,7 @@ SOURCES=(
   src/providers/gateway-core.ts
   src/providers/relay-link-core.ts
   src/providers/daemon-relay-hold.ts
+  src/providers/daemon-swap-gap.ts
   src/providers/wn-cli.ts
   src/lib/practice-run.ts
   src/providers/screen-gate.ts

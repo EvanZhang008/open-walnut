@@ -13,7 +13,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import type { DaemonRuntime, DaemonRuntimeOptions } from './daemon-runtime-types.js'
+import type { DaemonRuntime, DaemonRuntimeOptions, PreparedSwap } from './daemon-runtime-types.js'
 import { createHostRuntime } from './host-runtime-core.js'
 import { bootPathOf, type BootPath } from './boot-path-memory.js'
 import { spawn } from '../lib/spawn-off-thread.js'
@@ -58,11 +58,15 @@ export function inProcessDaemonWanted(): Promise<boolean> {
 /**
  * Does this runtime leave walnut-net running across its stop for the next one to take over
  * (net-adopt.ts)? WALNUT_NET_SURVIVES_RESTART=1 or 0 decides for one process; otherwise the
- * experiment net_survives_restart, read at each start of the runtime.
+ * experiment net_survives_restart, read at each start of the runtime. A host's service whose updates
+ * hand over (host_update_handover, its mode file's `handover`) always does: walnut-net carries the
+ * link its leader waits on, and one ended at each swap took 2.1 s to exit, and a dial that went out
+ * meanwhile hung for 20 s (2026-12-27).
  */
 export async function netSurvivesRestartWanted(): Promise<boolean> {
   const forced = process.env.WALNUT_NET_SURVIVES_RESTART
   if (forced === '1' || forced === '0') return forced === '1'
+  if (serviceRuntime()?.handover) return true
   try {
     const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../core/config-manager.js'), import('../core/experimental.js')])
     return experimentalEnabled((await getConfig()).experimental, 'net_survives_restart')
@@ -112,6 +116,25 @@ async function loadRuntimeModule(): Promise<{ module: RuntimeModule; script: str
   const found = candidates.find((file) => fs.existsSync(file))
   if (!found) throw new Error(`no process manager runtime to run in process (looked at ${candidates.join(', ')}); build it with \`bun run build:daemon\``)
   return { module: await import(pathToFileURL(found).href) as RuntimeModule, script: found }
+}
+
+/**
+ * The runtime's module, loaded and evaluated ahead of its start: a new version started beside the running one
+ * (web/handover/) does all that needs no ownership before it asks that one to let go. A failure is the start's to say.
+ */
+export async function preloadRuntimeModule(): Promise<void> {
+  await loadRuntimeModule().catch(() => {})
+}
+
+/** Whether the server this runtime runs in can hand over to a new version (its door is open, web/handover/server-glue.ts). */
+let swapDoorOpen: () => boolean = () => false
+export function setSwapDoor(open: () => boolean): void { swapDoorOpen = open }
+
+/** The running service's runtime, asked to let go for a new version (DaemonRuntime.prepareSwap). */
+export async function prepareServiceSwap(o: { busyMs: number; wanted(): boolean }): Promise<PreparedSwap> {
+  const runtime = held && !held.ended && held.service ? held.runtime : null
+  if (!runtime?.prepareSwap) return { refused: 'the process manager inside this server cannot hand over now' }
+  return runtime.prepareSwap(o)
 }
 
 /**
@@ -243,6 +266,7 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
       env: opts.env,
       mode: service ? 'service' : 'start',
       ...(service ? { pidFile: true, serves: 'walnut-serve' as const, selfHome: service.home, launcherFacts, ...await ownFileBuild() } : {}),
+      ...(service ? { handsOver: () => swapDoorOpen() } : {}),
       ...(service?.leads ? { leadsWalnut: service.leads } : {}),
       listen: false,
       bootPath: startPath.now,

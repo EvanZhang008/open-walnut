@@ -102,6 +102,8 @@ export interface ServiceRuntime {
   env: Record<string, string>
   /** A leading service (src/binary/service-entry.ts runLeaderService): the Walnut it leads, whose follower never runs here. */
   leads?: string
+  /** Its mode file says its updates hand over (service-mode.ts `handover`): it serves through a front with a door. */
+  handover?: true
 }
 let serviceRuntimeFact: ServiceRuntime | null = null
 export function holdServiceRuntime(fact: ServiceRuntime): void { serviceRuntimeFact = fact }

@@ -17,9 +17,10 @@
  *    after that, a second failure puts the previous good version back; past them, it is the good one.
  *    A trial that exits or is not ready in TRIAL_SECONDS (TRIAL_BUSY_MAX_SECONDS while it beats and says
  *    it is busy) is put back at once; any exit in the probation the service did not announce
- *    (`launcher/leaving`, a planned update exit) counts as a failure. A put-back ends the work
- *    the new version started that an older one cannot follow (`detached/stop-detached.sh`, written by
- *    that work's registry, src/providers/detached-registry.ts), refuses that version for a day, and
+ *    (`launcher/leaving`, a planned update exit) counts as a failure. A put-back ends the listed
+ *    work the version going back does not take over (`detached/stop-detached.sh`, written by that work's
+ *    registry, src/providers/detached-registry.ts; `launcher/adopts` keeps the kinds each version said
+ *    it takes over once it was ready, and one that said none follows none of it), refuses that version for a day, and
  *    leaves `launcher/rollback`, which the service reports to Walnut Health when it is up.
  *  - A trial cut off by a stop (SIGTERM) goes back to the old version and leaves its request for the
  *    next launcher, which tries it again. A trial found at start (the machine stopped mid-switch) is
@@ -198,7 +199,8 @@ l_bad() { # exe: refused when it failed here in the last day
   return 1
 }
 
-c_pid=; c_last=; c_own=0; c_at=0; c_adopt=0; c_exe=; c_code=; fails=0; next_start=0
+# c_adopt: a version was started and is not ready yet; 2: one found running when the launcher came up.
+c_pid=; c_last=; c_own=0; c_at=0; c_adopt=2; c_exe=; c_code=; fails=0; next_start=0
 # A handover (request mode=handover): the old version runs on beside the new one until it let go and ended
 # (c_prev; its pid in handover.prev for the deploy's listener checks). h_*: the state to go back to when the
 # new version ends before the old one let go. c_prev_q: when the old one was seen letting go (its leaving mark,
@@ -318,6 +320,38 @@ l_bounded() {
 }
 # The service went back to the good version: why, from which, to which. $2 = keep: not the version's
 # fault (a switch cut off by a power loss), so it is not refused for a day.
+# What a ready version takes over of the work in the registry (detached/adopts), kept for a put-back to it:
+# "<kinds>|<version>" lines in launcher/adopts, for the running version and the good one. $1: the running one's
+# kinds ("" when it said none: a version older than the registry, which follows none of it).
+l_note_adopts() {
+  { [ -n "$1" ] && printf '%s|%s\n' "$1" "$c_exe"
+    while IFS='|' read -r ln_k ln_e; do [ "$ln_e" = "$s_good" ] && [ "$ln_e" != "$c_exe" ] && printf '%s|%s\n' "$ln_k" "$ln_e"; done < "$L/adopts"
+  } > "$L/adopts.tmp" 2>/dev/null; mv -f "$L/adopts.tmp" "$L/adopts"
+}
+# The kinds in $STATE/detached/adopts, a space around each; only names a registry file can have.
+l_kinds_said() {
+  lk=' '; while read -r lk_1 || [ -n "$lk_1" ]; do case $lk_1 in ''|*[!a-z0-9-]*) ;; *) lk="$lk$lk_1 " ;; esac; done < "$STATE/detached/adopts"
+  printf '%s' "$lk"
+}
+# A put-back to $1: the listed work of the kinds it takes over goes on (whoever started it, it follows it once it
+# is up); the rest ends now. Nothing known of $1: all of it, as no version older than the registry follows any.
+l_end_unfollowed() {
+  [ -f "$STATE/detached/stop-detached.sh" ] || return 0
+  lu_keep=; [ -f "$L/adopts" ] && while IFS='|' read -r lu_k lu_e; do [ "$lu_e" = "$1" ] && lu_keep=$lu_k; done < "$L/adopts"
+  lu_end=
+  if [ -n "$lu_keep" ]; then
+    for lu_f in "$STATE"/detached/*.run; do
+      [ -f "$lu_f" ] || continue
+      lu_k=$(sed -n 's/^kind=//p' "$lu_f" | head -n 1)
+      case $lu_k in ''|*[!a-z0-9-]*) continue ;; esac
+      case "$lu_keep $lu_end " in *" $lu_k "*) ;; *) lu_end="$lu_end $lu_k" ;; esac
+    done
+    [ -n "$lu_end" ] || { l_log "the detached work goes on: $1 takes over every kind of it ($lu_keep)"; return 0; }
+  fi
+  l_log "ending the detached work $1 cannot follow:${"$"}{lu_end:- all of it, it never said what it takes over}"
+  # shellcheck disable=SC2086
+  l_bounded ${STOP_DETACHED_SECONDS} /bin/sh "$STATE/detached/stop-detached.sh" "$STATE/detached" $lu_end
+}
 l_rollback() {
   lr_bad=$s_cur; lr_why=$1; lr_keep=${"$"}{2:-}
   if l_can_handback; then l_stop "$K_STOP"; l_handback "$lr_why" "$lr_keep"; return 0; fi
@@ -329,10 +363,7 @@ l_rollback() {
   fi
   l_log "rolling back from $lr_bad to $s_good: $lr_why"
   l_stop "$K_STOP"
-  if [ -f "$STATE/detached/stop-detached.sh" ]; then
-    l_log "ending the work $lr_bad started that $s_good cannot follow"
-    l_bounded ${STOP_DETACHED_SECONDS} /bin/sh "$STATE/detached/stop-detached.sh" "$STATE/detached"
-  fi
+  l_end_unfollowed "$s_good"
   lr_n=$(l_now)
   [ -z "$lr_keep" ] && l_mark_bad "$lr_bad" "$s_build" "$lr_why"
   printf 'at=%s\nfrom=%s\nto=%s\nbuild=%s\nreason=%s\n' "$lr_n" "$lr_bad" "$s_good" "$s_build" "$lr_why" > "$L/rollback.tmp" && mv -f "$L/rollback.tmp" "$L/rollback"
@@ -420,7 +451,9 @@ l_request() {
     # The old one serves on until the new one is bound beside it and asks it to let go.
     c_prev=$c_pid; c_prev_own=$c_own; c_prev_at=$c_at; c_prev_q=0
     cp -f "$L/ready" "$L/handover.ready" 2>/dev/null
-    printf '%s\n' "$c_prev" > "$L/handover.prev.tmp" && mv -f "$L/handover.prev.tmp" "$L/handover.prev"
+    # With the state to go back to, for a launcher that comes up in the middle of it.
+    printf '%s\nstart=%s\nat=%s\ncur=%s\ngood=%s\nbuild=%s\ngbuild=%s\nphase=%s\nsince=%s\ncrash=%s\n' "$c_prev" "$(l_start_of "$c_prev")" "$c_prev_at" \
+      "$h_cur" "$h_good" "$h_build" "$h_gbuild" "$h_phase" "$h_since" "$h_crash" > "$L/handover.prev.tmp" && mv -f "$L/handover.prev.tmp" "$L/handover.prev"
     fails=0; l_spawn "$s_cur" "$c_prev"; s_since=$(l_now); l_write
     return 0
   fi
@@ -486,10 +519,24 @@ if [ -f "$L/service.pid" ]; then
     l_log "watching the service already running (pid $c_pid, $c_exe)"
   else rm -f "$L/service.pid"; fi
 fi
-# A handover's old version still ending when this launcher came up: watched until it ends (not its child).
+# A handover's old version still there when this launcher came up: watched until it ends (not its child). It is
+# KILLed only once it let go (l_watch_prev): the last launcher may have died while the new version still loaded.
 if [ -f "$L/handover.prev" ]; then
-  read -r hp_p < "$L/handover.prev"
-  if l_alive "$hp_p" && [ "$hp_p" != "$c_pid" ]; then c_prev=$hp_p; c_prev_own=0; c_prev_at=$(l_now); c_prev_q=$(l_now); l_log "watching the previous version of a handover (pid $c_prev) until it ends"
+  read -r hp_p < "$L/handover.prev"; hp_s=$(l_get "$L/handover.prev" start)
+  if l_alive "$hp_p" && [ "$hp_p" != "$c_pid" ] && { [ -z "$hp_s" ] || [ "$(l_start_of "$hp_p")" = "$hp_s" ]; }; then
+    c_prev=$hp_p; c_prev_own=0; c_prev_at=$(l_get "$L/handover.prev" at); l_num "$c_prev_at" || c_prev_at=$(l_now); c_prev_q=0
+    if [ "$s_phase" = trial ]; then
+      h_cur=$(l_get "$L/handover.prev" cur); h_good=$(l_get "$L/handover.prev" good); h_build=$(l_get "$L/handover.prev" build); h_gbuild=$(l_get "$L/handover.prev" gbuild)
+      h_phase=$(l_get "$L/handover.prev" phase); h_since=$(l_get "$L/handover.prev" since); h_crash=$(l_get "$L/handover.prev" crash)
+      # Written by a launcher from before that state was kept: the version its ready mark names (one still in
+      # probation is not the good one yet), else the good version.
+      if [ -z "$h_cur" ]; then
+        h_cur=$(l_get "$L/handover.ready" exe); h_good=$s_good; h_gbuild=$s_gbuild
+        if [ -z "$h_cur" ] || [ "$h_cur" = "$s_good" ]; then h_cur=$s_good; h_build=$s_gbuild; h_phase=committed; else h_build=; h_phase=probation; fi
+      fi
+      l_num "$h_since" || h_since=$(l_now); l_num "$h_crash" || h_crash=0
+    fi
+    l_log "watching the previous version of a handover (pid $c_prev) until it ends"
   else rm -f "$L/handover.prev" "$L/handover.ready"; fi
 fi
 if [ "$s_phase" = trial ]; then
@@ -497,9 +544,20 @@ if [ "$s_phase" = trial ]; then
   if [ -n "$c_pid" ] && [ "$c_exe" = "$s_cur" ] && [ "$r_p" = "$c_pid" ]; then
     s_phase=probation; s_since=$(l_now); l_write; [ -n "$s_req" ] && l_result "$s_req" committed "$s_cur" ""
     l_log "the trial of $s_cur was ready before the launcher stopped: committed"
+  elif l_can_handback; then l_stop "$K_STOP"; l_handback "was not confirmed when the launcher stopped," keep
   else
     l_rollback "the switch to $s_cur was not confirmed before the launcher or the machine stopped" keep
   fi
+fi
+if [ -n "$c_prev" ] && [ "$s_phase" != trial ] && [ "$(l_get "$L/leaving" pid)" != "$c_prev" ] && { [ -z "$c_pid" ] || [ "$(l_get "$L/ready" pid)" != "$c_pid" ]; }; then
+  # No trial any more (the script names another version), and the old one never let go: it is the service still
+  # running, kept or replaced below like any other, and the new one that was loading beside it ends.
+  l_stop "$K_STOP"
+  c_pid=$c_prev; c_own=0; c_exe=$(l_get "$L/handover.prev" cur); [ -n "$c_exe" ] || c_exe=$(l_get "$L/handover.ready" exe); c_at=$c_prev_at; c_prev=; c_prev_q=0
+  # Its ready mark back too: kept as current, it can hand over at its next update.
+  [ -f "$L/handover.ready" ] && mv -f "$L/handover.ready" "$L/ready"
+  rm -f "$L/handover.prev"
+  printf '%s\n%s\n%s\n' "$c_pid" "$c_exe" "$(l_start_of "$c_pid")" > "$L/service.pid.tmp" && mv -f "$L/service.pid.tmp" "$L/service.pid"
 fi
 if [ -n "$c_pid" ] && [ "$c_exe" != "$s_cur" ]; then l_log "pid $c_pid runs $c_exe, not $s_cur: replacing it"; l_stop "$K_STOP"; fi
 # A launcher just up cannot tell how long nobody looked (a re-run in place, a machine that slept
@@ -547,12 +605,16 @@ while :; do
     fi
     # Ready, and it did not say what it takes over: a version older than the registry, so the work the
     # registry holds has no one to follow it (it is ended, as at a put-back).
-    if [ "$c_adopt" = 1 ] && [ "$(l_get "$L/ready" pid)" = "$c_pid" ]; then
-      c_adopt=0
-      if [ ! -e "$STATE/detached/adopts" ] && [ -f "$STATE/detached/stop-detached.sh" ]; then
-        l_log "$c_exe takes over no detached work (no detached/adopts): ending the work in the registry"
-        l_bounded ${STOP_DETACHED_SECONDS} /bin/sh "$STATE/detached/stop-detached.sh" "$STATE/detached"
+    if [ "$c_adopt" != 0 ] && [ "$(l_get "$L/ready" pid)" = "$c_pid" ]; then
+      if [ -e "$STATE/detached/adopts" ]; then l_note_adopts "$(l_kinds_said)"
+      elif [ "$c_adopt" = 1 ]; then
+        l_note_adopts ""
+        if [ -f "$STATE/detached/stop-detached.sh" ]; then
+          l_log "$c_exe takes over no detached work (no detached/adopts): ending the work in the registry"
+          l_bounded ${STOP_DETACHED_SECONDS} /bin/sh "$STATE/detached/stop-detached.sh" "$STATE/detached"
+        fi
       fi
+      c_adopt=0
     fi
     # A put-back that came up ready checked the data once: its later starts (a crash, a kill) are plain ones.
     if [ -f "$L/putback" ] && [ "$(l_get "$L/ready" pid)" = "$c_pid" ]; then

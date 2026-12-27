@@ -14,7 +14,7 @@ import { log } from '../logging/index.js'
 import { DaemonUpdateStageError, MKTEMP_STAGING, STAGING } from './daemon-update-staging.js'
 import { DELTA_BLOCK_BYTES, deltaAssemblyLines, planDeltaAgainst } from './walnut-file-delta.js'
 import { remoteSha256Command } from './upload-resume.js'
-import { serviceLauncherWanted } from './service-launcher-flag.js'
+import { hostUpdateHandoverWanted, serviceLauncherWanted } from './service-launcher-flag.js'
 import { serviceSetWords, type SetAsk } from './service-set-leader.js'
 import { parseServiceSetLine } from './service-set.js'
 import { clearPiecesLine, joinPiecesLine, PIECE_LIST, pieceListBytes, sendPieces } from './daemon-update-pieces.js'
@@ -369,7 +369,7 @@ export async function updateRemoteDaemonService(
     if (opts.onStaged && !(await opts.onStaged())) return 'held'
     // An overdue update goes over the daemon's own work (daemon-update-behind.ts); the launcher when its experiment is on.
     const launcher = await serviceLauncherWanted()
-    const command = `${executable} walnut daemon update --yes --scope ${scope} --executable ${executable}${opts.overBusy ? ` ${OVER_BUSY_FLAG}` : ''}${launcher ? ' --launcher' : ''}${serveWords(opts.serve, launcher)}${serviceSetWords(opts.walnut)}`
+    const command = `${executable} walnut daemon update --yes --scope ${scope} --executable ${executable}${opts.overBusy ? ` ${OVER_BUSY_FLAG}` : ''}${launcher ? ' --launcher' : ''}${serveWords(opts.serve, launcher, await hostUpdateHandoverWanted())}${serviceSetWords(opts.walnut)}`
     const update = io.serviceUpdate ? io.serviceUpdate.bind(io) : (u: ServiceUpdateSpec) => updateOverSsh(io, u)
     const answer = await update({ command, directory, executable, scope, build: expectedVersion, ...(opts.set ? { set: opts.set } : {}) }).catch((error: unknown) => {
       keep = (error as { keepStaging?: unknown } | null)?.keepStaging === true
@@ -394,10 +394,10 @@ export async function updateRemoteDaemonService(
 }
 
 /** The mode's words on the update line (service-entry.ts): the service only under the launcher, which starts it. */
-function serveWords(serve: { home: string; on: boolean } | undefined, launcher: boolean): string {
+function serveWords(serve: { home: string; on: boolean } | undefined, launcher: boolean, handover: boolean): string {
   if (!serve || !serve.home.startsWith('/') || /[\u0000-\u001f]/.test(serve.home)) return ''
   if (serve.on && !launcher) return ''
-  return ` ${serve.on ? '--serve' : '--no-serve'} ${shq(serve.home)}`
+  return ` ${serve.on ? '--serve' : '--no-serve'} ${shq(serve.home)}${serve.on && handover ? ' --handover' : ''}`
 }
 
 /**
@@ -484,7 +484,7 @@ export async function runServiceInstall(
   }
   const named = (): { serviceSet?: string | null } => (words ? { serviceSet } : {})
   const launcher = await serviceLauncherWanted()
-  const install = `install --yes --executable ${executable}${launcher ? ' --launcher' : ''}${serveWords(serve, launcher)}`
+  const install = `install --yes --executable ${executable}${launcher ? ' --launcher' : ''}${serveWords(serve, launcher, await hostUpdateHandoverWanted())}`
   let reply = await cli(install, 600_000)
   // The old daemon may have exited after handing over: a second install finishes that handover.
   if (reply && reply.ok !== true && (reply.failure?.code === 'handoverPending' || /retry install/i.test(reply.failure?.rollback ?? ''))) {

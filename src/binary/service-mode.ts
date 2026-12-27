@@ -2,13 +2,14 @@
  * The host's service mode: `<install root>/service-mode.json`, the one file that says what the
  * launcher's `<exe> --service` starts (service-entry.ts decideServiceEntry).
  *
- *   { v: 1, home, exe, role?, walnutId? }
+ *   { v: 1, home, exe, role?, walnutId?, handover? }
  *
  * `role` is 'replica' (absent) or 'leader'. `home` means, by role:
  *   replica  the Walnut this service follows (its follower spec's `spec.home`, the leader's data dir);
  *   leader   this machine's own data dir that leads (the promoted home), absolute.
  * `exe` binds the mode to one version: a version the launcher puts back, and an older binary, never
  * read it as their own. `walnutId` names the Walnut the mode belongs to, written by setServiceRole.
+ * `handover`: the replica service lets its next version start beside it and take over (src/web/handover/).
  *
  * Writers: `walnut daemon install|update` (nextServiceMode, on the owner leader's `--serve` /
  * `--no-serve`, else carried over to the version it stages) and the leader switch (setServiceRole).
@@ -37,6 +38,8 @@ export interface ServiceMode {
   role?: ServiceRole
   /** The Walnut this mode belongs to (setServiceRole writes it). */
   walnutId?: string
+  /** The leader's experiment host_update_handover was on at this version's update (`--handover`). */
+  handover?: true
 }
 
 export interface ServiceRoleFallback { v: 1; role: ServiceRole; home: string; exe: string; at: number; why: string }
@@ -78,6 +81,7 @@ export function readServiceMode(stateDir: string, f: FsLike = fs): { mode: Servi
       v: 1, home: raw.home, exe: raw.exe,
       ...(raw.role === 'leader' ? { role: 'leader' as const } : {}),
       ...(typeof raw.walnutId === 'string' && raw.walnutId ? { walnutId: raw.walnutId } : {}),
+      ...(raw.handover === true ? { handover: true as const } : {}),
     },
   }
 }
@@ -103,14 +107,19 @@ export function writeServiceMode(stateDir: string, mode: ServiceMode | null, f: 
  * (setServiceRole); any other update (no flag, an older leader, another Walnut) carries the mode,
  * role and Walnut included, over to the new version. A note when refused.
  */
-export function nextServiceMode(current: ServiceMode | null, ask: { home: string; on: boolean } | undefined, exe: string): { mode: ServiceMode | null; note?: string } {
+export function nextServiceMode(current: ServiceMode | null, ask: { home: string; on: boolean; handover?: boolean } | undefined, exe: string): { mode: ServiceMode | null; note?: string } {
   if (current && ask && serviceRoleOf(current) === 'leader') {
     return { mode: { ...current, exe }, note: 'service_leads: only the leader switch changes a leading machine\'s role; the mode stays as it is' }
   }
   if (current && ask && ask.home !== current.home) {
     return { mode: { ...current, exe }, note: `not_service_owner: the service here follows ${current.home}; the mode stays as it is` }
   }
-  if (ask) return { mode: ask.on ? (current ? { ...current, exe } : { v: 1, home: ask.home, exe }) : null }
+  if (ask) {
+    if (!ask.on) return { mode: null }
+    // Its own leader's word decides `handover` each time: off there, the next version opens no door.
+    const { handover: _was, ...rest } = current ?? { v: 1 as const, home: ask.home, exe }
+    return { mode: { ...rest, exe, ...(ask.handover ? { handover: true as const } : {}) } }
+  }
   return { mode: current ? { ...current, exe } : null }
 }
 

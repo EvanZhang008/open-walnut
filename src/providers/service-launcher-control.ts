@@ -38,7 +38,8 @@ export interface LauncherControl {
   facts(): Promise<LauncherFacts | null>
   /** Ask for a switch to `exe`; `prepared` false holds it until prepared() (the old service still runs). */
   request(exe: string, prepared: boolean): Promise<string>
-  prepared(id: string): Promise<void>
+  /** `handover`: start the new version beside the running one, which hands over to it (web/handover/). */
+  prepared(id: string, o?: { handover?: boolean }): Promise<void>
   /** Take back a request not acted on (the old service refused to prepare). */
   withdraw(id: string): Promise<void>
   /** The launcher's answer to `id`, or null at the timeout. */
@@ -126,10 +127,10 @@ export function createLauncherControl(o: {
       await writeWhole(requestFile, body({ id, op: 'switch', exe, ...(build ? { build } : {}), prepared: prepared ? '1' : '0', at: String(Math.floor(Date.now() / 1000)) }))
       return id
     },
-    async prepared(id) {
+    async prepared(id, how) {
       const req = await readRequest()
       if (req.id !== id) return
-      await writeWhole(requestFile, body({ ...req, prepared: '1' }))
+      await writeWhole(requestFile, body({ ...req, prepared: '1', ...(how?.handover ? { mode: 'handover' } : {}) }))
     },
     async withdraw(id) {
       if ((await readRequest()).id === id) await fs.rm(requestFile, { force: true })
@@ -173,6 +174,37 @@ export function createLauncherControl(o: {
  */
 export async function launcherPutBack(L: Pick<LauncherControl, 'facts'>, before: string | null): Promise<string | null> {
   return (await L.facts().catch(() => null))?.current || before
+}
+
+/** What the running service answered an update (daemon-service-cli.ts requestDaemonServiceUpdate). 'handover': it serves on until the new version asks it to let go. */
+export type UpdateAnswer = void | 'prepared' | 'unprepared' | 'handover'
+
+/** The launcher's words for a handover that did not happen (service-launcher-script.ts l_handback): the old version serves as before. */
+const KEPT_SERVING = 'the old version kept serving'
+export function handoverKeptOld(answer: LauncherResult | null): boolean {
+  return answer?.outcome === 'failed' && answer.reason.includes(KEPT_SERVING)
+}
+
+/**
+ * An update that asks for a handover first: the new version starts beside the running service and takes over
+ * from it once loaded. `answer`: the launcher's word when the handover settled the switch, either way. Without
+ * it the switch goes the plain way, on `id`: the service drained at once after all (an older version, its door
+ * closed), or the new version could not take over (it exits HANDOVER_FAILED_EXIT, blamed for nothing) and the
+ * running one was asked again, plainly.
+ */
+export async function askForHandover(L: Pick<LauncherControl, 'prepared' | 'wait' | 'request' | 'withdraw'>, exe: string, id: string, ask: (o: { handover?: boolean }) => Promise<UpdateAnswer>, note: (text: string) => void): Promise<{ asked: UpdateAnswer; id: string; answer?: LauncherResult | null }> {
+  const asked = await ask({ handover: true })
+  if (asked !== 'handover') return { asked, id }
+  await L.prepared(id, { handover: true })
+  const answer = await L.wait(id)
+  // A version that crashed is refused for a day, and says so after these words: it would crash the plain way too.
+  if (!handoverKeptOld(answer) || !answer!.reason.endsWith(KEPT_SERVING)) return { asked, id, answer }
+  note(`the new version could not take over from the running one (${answer!.reason}); stopping the old one first instead`)
+  const again = await L.request(exe, false)
+  try { return { asked: await ask({}), id: again } } catch (error) {
+    await L.withdraw(again).catch(() => {})
+    throw error
+  }
 }
 
 /** Ask the launcher to put the good version back in place of `exe`, and say what it did, in words. */

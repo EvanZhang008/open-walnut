@@ -59,11 +59,19 @@ export interface CronRuntimeOptions {
   error(error: unknown): void
   /** How its probes (ps, sysctl, `claude --version`) start: the daemon runtime's own; default node's. */
   childProcess?: CronHostUse
+  /** The records, read already (openCronStore); else they are read here. */
+  store?: CronSupervisionStore
+}
+
+/** The supervision records of `stateDir`, read. Only the process that owns the state dir calls it: a record the last owner still writes would be missed. */
+export async function openCronStore(stateDir: string): Promise<CronSupervisionStore> {
+  const store = new CronSupervisionStore(path.join(stateDir, 'supervision'))
+  await store.load()
+  return store
 }
 
 export async function createDaemonCronRuntime(options: CronRuntimeOptions) {
-  const store = new CronSupervisionStore(path.join(options.stateDir, 'supervision'))
-  await store.load()
+  const store = options.store ?? await openCronStore(options.stateDir)
   const use = options.childProcess ?? {}
   const bootId = await readCronBootId(options.platform, AbortSignal.timeout(5000), use)
   if (!bootId) throw new Error('Host boot identity is unavailable')

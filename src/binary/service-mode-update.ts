@@ -15,7 +15,7 @@ const same = (a: ServiceMode | null, b: ServiceMode | null): boolean => JSON.str
 
 export interface StagedMode { before: ServiceMode | null; written: ServiceMode | null; note?: string }
 
-export function stageServiceMode(stateDir: string, ask: { home: string; on: boolean } | undefined, exe: string, o: { waitMs?: number } = {}): Promise<StagedMode> {
+export function stageServiceMode(stateDir: string, ask: { home: string; on: boolean; handover?: boolean } | undefined, exe: string, o: { waitMs?: number } = {}): Promise<StagedMode> {
   return withServiceModeLockWait(stateDir, () => {
     const before = modeIn(stateDir)
     const next = nextServiceMode(before, ask, exe)

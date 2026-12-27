@@ -9,12 +9,17 @@
  *
  *   new -> old  {"t":"hello","token":..,"pid":..,"build":..}
  *   old -> new  {"t":"ok","pid":<old server pid>}            or {"t":"refused","why":..}
+ *   a host's one Walnut service says `"prepares":true` with its ok, and before the port is opened:
+ *     new -> old  {"t":"prepare"}
+ *     old -> new  {"t":"preparing","ms":..}   it refuses new commands and waits for those in flight, at
+ *                 most this long, its port answered by itself alone; then {"t":"prepared"}, or
+ *                 {"t":"refused"}: it takes commands again and serves on
  *   new         binds the port beside the old (SO_REUSEPORT front, its gate closed)
  *   new -> old  {"t":"go","bound":true|false}
  *   old         closes its listener, its sockets (4003), stops as for a restart, fences its writes
  *   old -> new  {"t":"released","pid":..}                   then exits
  *
- * Until "go" the old changes nothing: a new server that dies or never says "go" leaves it serving.
+ * Until "go" the old changes nothing it does not take back: a new server that dies or never says "go" leaves it serving.
  */
 import crypto from 'node:crypto'
 import os from 'node:os'
@@ -34,6 +39,10 @@ export const HANDOVER_HEADER = 'x-walnut-handover'
 export const GO_WAIT_MS = 5_000
 /** How long the new waits for "ok" after it said hello (ms). */
 export const OK_WAIT_MS = 3_000
+/** A host's one Walnut service, asked to let go: how long work that holds it (a relay, a run on its pipes) is waited for (ms). */
+export const PREPARE_BUSY_MS = 20_000
+/** The longest its whole preparation takes (ms): that wait, then the drain's own 15 s. */
+export const PREPARE_MAX_MS = PREPARE_BUSY_MS + 16_000
 /** How long the new waits for "released" after "go" (ms): the old's stop has a 7 s bail. */
 export const RELEASED_WAIT_MS = 15_000
 /** After "released", how long the new waits for the old process to exit before it takes the home (ms). */
@@ -60,9 +69,12 @@ export function handoverSocketPath(home: string): string {
 
 export type HandoverMessage =
   | { t: 'hello'; token: string; pid: number; build?: string }
-  | { t: 'ok'; pid: number }
+  | { t: 'ok'; pid: number; /** It prepares first: ask with `prepare`, bind and say `go` after its `prepared`. */ prepares?: boolean }
+  | { t: 'prepare' }
   | { t: 'refused'; why: string }
   | { t: 'go'; bound: boolean }
+  | { t: 'preparing'; ms: number }
+  | { t: 'prepared' }
   | { t: 'released'; pid: number }
 
 export function encode(m: HandoverMessage): string {

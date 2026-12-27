@@ -228,7 +228,7 @@ import {
   type GatewayResponse,
 } from './gateway-core.js'
 import { linkTier, relayMovesOffSilentLink, type LinkTier } from './relay-link-core.js'
-import type { DaemonRuntimeOptions, DaemonFrame, DaemonClient, DaemonRuntime, FollowerSeat } from './daemon-runtime-types.js'
+import type { DaemonRuntimeOptions, DaemonFrame, DaemonClient, DaemonRuntime, FollowerSeat, PreparedSwap } from './daemon-runtime-types.js'
 import { daemonMemoryReading } from './daemon-memory.js'
 import { createRuntimeTimers } from './daemon-runtime-timers.js'
 import { sharedLoopBudget } from './loop-budget.js'
@@ -237,7 +237,7 @@ import { DAEMON_STAMP_NAME, openDaemonDoor, publishDoorFiles } from './daemon-do
 import { decodeWritePartFrame } from './write-part-frame.js'
 import { createSpawnPool } from './spawn-pool.js'
 import { createDaemonChildSpawn, type ChildProcessUse } from './daemon-child-spawn.js'
-import { DaemonSessionGate, createDaemonCronRuntime, persistCronHooks, processStartedAtMs, readCronCliConfig, cliOneShotTime, nextCliCronMinute, CRON_PROMPT_LIMIT } from './daemon-cron-runtime.js'
+import { DaemonSessionGate, createDaemonCronRuntime, openCronStore, persistCronHooks, processStartedAtMs, readCronCliConfig, cliOneShotTime, nextCliCronMinute, CRON_PROMPT_LIMIT } from './daemon-cron-runtime.js'
 import { createCronMetadataTracker } from './daemon-cron-metadata.js'
 import { readCronBootId } from './daemon-cron-host.js'
 import { askOwnPort, daemonServesCheck, startLauncherBeat, watchLauncherFacts, type LauncherBeat, type LauncherFacts } from './service-launcher-beat.js'
@@ -248,8 +248,9 @@ import { FOLD_PREWARM_REGISTRY_ENV, programRegistryFile, sessionRegistryFile } f
 import { DAEMON_SERVICE_UNIT_NAME, readDaemonServiceDir, serviceConfigRunsAs } from './daemon-service-config.js'
 import { writeBackDoorFiles } from './daemon-lost-files.js'
 import { STOP_LINE, STOP_WHY, createDaemonCommandDrain, stopOnSignals } from './daemon-command-drain.js'
-import { passesUpdatePause, yieldsToUpdatePause } from './daemon-repeatable-commands.js'
+import { SWAP_AHEAD_EVENT, passesUpdatePause, waitsForNews, yieldsToUpdatePause } from './daemon-repeatable-commands.js'
 import { busyOpenWords } from './daemon-busy-words.js'
+import { clearRefusedSince, noteRefusedSince, takeRefusedMs } from './daemon-swap-gap.js'
 import { goesWhilePaused, handoverRelayHold, relayStopAnswersAsRead, type OpenGatewayRelay } from './daemon-relay-hold.js'
 import { createDemoDaemonQuiesce } from './demo-daemon-quiesce-core.js'
 import { prepareDaemonServiceHandover, consumeDaemonServiceHandover } from './daemon-service-handover.js'
@@ -2081,7 +2082,7 @@ function admitCommand<T>(ws: ServerWebSocket<WsData>, cmd: Record<string, unknow
   const note = ws?.data?.noteStarted
   const work = note ? () => { try { note(cmd.id) } catch { /* timing only */ } return command() } : command
   // `cut`: how a read the update's pause stopped waiting for is answered (the drain's refusal; its later reply goes nowhere).
-  return free ? work() : daemonCommands.admit(work, typeof cmd.cmd === 'string' ? cmd.cmd : undefined, cut)
+  return free ? work() : daemonCommands.admit(work, typeof cmd.cmd === 'string' ? cmd.cmd : undefined, cut, waitsForNews(cmd))
 }
 
 /**
@@ -2444,6 +2445,152 @@ const RESUMABLE_RUN_ENDED = 'the Walnut server on this host stopped (an update o
 // The host_exec work a handover waits for: every run but a resumable one (it only waits, and its caller runs it again), and plugin scripts.
 const execHolds = (): number => hostExec.holding() + (hostExec.scripts?.() ?? 0)
 
+// An update whose asker's launcher starts the new version beside this one (service.update with
+// `handover`): what prepareSwap goes by once that version asks this server to let go.
+const ARMED_SWAP_MS = 15 * 60_000
+let armedSwap: { force: boolean; adopts: Set<string>; at: number } | null = null
+/** A committed swap's end of what the next version cannot adopt: the stop waits for it (stopDaemon). */
+let unadoptedEnding: Promise<void> | null = null
+
+/**
+ * This server goes for its update: every server linked here hears it before anything closes, so a
+ * link that drops a moment later is known for the swap it is (daemon-drain-resend.ts), though no
+ * command was refused. Once: the commit of a handover says it first, the stop says it for a plain one.
+ */
+let swapTold = false
+function tellSwapAhead(): void {
+  if (swapTold || !serviceUpdateRequested) return
+  swapTold = true
+  for (const client of wsClients) {
+    try { if (isServerClient(client)) sendEvent(client, SWAP_AHEAD_EVENT, {}) } catch { /* its link goes with this server */ }
+  }
+}
+
+/** The relays a stop would not answer safely (daemon-relay-hold.ts). */
+const relaysHolding = () => handoverRelayHold(openGatewayRelays(), {
+  stt: sttRelayPending.size, launch: launchRelayPending.size, control: controlRelayPending.size, message: messageRelayPending.size,
+}, Date.now(), gatewayWaitingCount())
+
+/**
+ * Why the work open here holds a swap (null: nothing does). A surviving ACP worker (acp-survive-v1) outlives
+ * this daemon: only one on pipes holds it. A host_exec run that shares this daemon's pipes ends with it (each
+ * ends by its own deadline). Each refusal says what it counted open (busyOpenWords): the asker's answer names it.
+ */
+function swapHeldBy(relays = relaysHolding()): string | null {
+  if (acp.holdingWorkers() || relays.count > 0) {
+    return 'service.handover: active ACP workers or relay requests must finish first' + busyOpenWords([[acp.holdingWorkers(), 'ACP worker'], [relays.count, 'relay request', relays.names]])
+  }
+  if (execHolds()) return 'service.handover: running host_exec jobs must finish first' + busyOpenWords([[hostExec.holding(), 'host_exec run'], [hostExec.scripts?.() ?? 0, 'plugin script']])
+  return null
+}
+
+/**
+ * Refuses every command from now on (the drain's words) and waits for those in flight, 15 s at most.
+ * Throws with everything as it was when one of them holds the pause or does not end in time.
+ * A Claude Code install in flight (up to 45 minutes) is not waited for: the shutdown
+ * after a committed handover stops it (stopDaemon), its download kept for the next
+ * Install, and a handover that fails leaves it running. A gcc install is waited for.
+ */
+async function pauseForSwap(updating: boolean, force: boolean, o: { quiet?: boolean } = {}): Promise<{ resume(): void }> {
+  // Pause before the first await so the handover RPC does not count itself in the wait set.
+  let pause: ReturnType<typeof daemonCommands.pause>
+  try {
+    pause = daemonCommands.pause(hostFix.cancellable ? hostFixWork : undefined, { force })
+  } catch (error) {
+    // Which commands held it: the refusal's words only count them (busyOpenWords).
+    const holding = daemonCommands.holdingCommands()
+    if (holding.length && !daemonCommands.closed && !o.quiet) logMsg('info', 'service.handover: refused while requests are open', { updating, holding })
+    throw error
+  }
+  // Paused, the gateway turns calls away as stopping: the mark tells them to wait for the next daemon.
+  noteRestarting()
+  let recovery: ReturnType<NonNullable<typeof cronRuntime>['pause']> | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const resume = () => {
+    // A stop of this server began meanwhile (a SIGTERM): its restart mark, its first refusal and the cron recovery it closed are its own.
+    if (daemonCommands.stopping) { pause.resume(); return }
+    recovery?.resume(); pause.resume(); clearRestartMark()
+  }
+  try {
+    recovery = updating ? cronRuntime?.pause() : undefined
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('Service preparation timed out; existing work is still running, retry after it finishes')), 15_000)
+    })
+    const drained = await Promise.race([Promise.allSettled([pause.drained, recovery?.drained]), deadline])
+    const failed = drained.find((result) => result.status === 'rejected')
+    if (failed?.status === 'rejected') throw failed.reason
+  } catch (error) {
+    resume()
+    throw error
+  } finally { clearTimeout(timer) }
+  return { resume }
+}
+
+/**
+ * Drained, the swap goes ahead: each run it ends says why in its own log (the resumable ones: stopDaemon).
+ * What runs detached is adopted by the next daemon, unless the one asking for this daemon's place
+ * cannot (an older version: a rollback, its request names no `adopts`): it ends, saying why, once
+ * this daemon is surely going (never on a prepare that fails and leaves it serving).
+ * Never throws: the reply and the shutdown after it always follow.
+ */
+async function endUnadoptedWork(adopts: ReadonlySet<string>): Promise<void> {
+  try {
+    if (!adopts.has('host-exec-detach-v1')) hostExec.endForRollback()
+    if (!adopts.has('acp-survive-v1')) await acp.endForRollback()
+  } catch (err) { logMsg('warn', 'rollback stop of detached work failed', { error: String(err) }) }
+}
+function endForcedOver(force: boolean): void {
+  if (force && (hostExec.running() || hostExec.scripts?.())) hostExec.endForUpdate?.('the Walnut server on this host is being replaced by an update that had waited hours for its work to end, and this run was stopped with it. Run it again if it is still needed.')
+}
+
+/**
+ * The new version is loaded beside this one and asks it to let go (web/handover/door.ts): the same drain
+ * `service.update` does, begun only now. Work that holds the pause is waited for as long as `busyMs`, with
+ * every command still taken; a drain that began and ran out of time refuses at once, since a second one
+ * would refuse commands for as long again. Every refusal leaves this runtime serving as before, and so
+ * does `undo` (the new version went away). `commit`: the stop has begun.
+ */
+async function prepareSwap(o: { busyMs: number; wanted(): boolean }): Promise<PreparedSwap> {
+  const armed = armedSwap
+  if (!armed || Date.now() - armed.at > ARMED_SWAP_MS) return { refused: 'no update asked this server to hand over' }
+  const until = Date.now() + o.busyMs
+  let pause: { resume(): void } | null = null
+  while (!pause) {
+    // The commands that refuse a pause before it begins; none, and a pause that throws had begun.
+    const holding = armed.force ? [] : daemonCommands.holdingCommands()
+    let why = armed.force ? null : swapHeldBy()
+    let began = false
+    if (!why) {
+      try { pause = await pauseForSwap(true, armed.force, { quiet: true }); break } catch (error) {
+        why = error instanceof Error ? error.message : String(error)
+        began = holding.length === 0
+      }
+    }
+    if (began || !o.wanted() || Date.now() >= until) {
+      logMsg('info', 'service.update: the new version beside this one was refused; this one serves on', { why, holding, wanted: o.wanted() })
+      return { refused: o.wanted() ? why : 'the new version went away' }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+  // Saved while it can still be taken back. One that fails, or a disk that does not answer, never holds the refusals up: the stop saves again (stopDaemon).
+  await Promise.race([
+    persistRegistryDurable(true).catch((error: unknown) => logMsg('error', 'service.update: saving the sessions before the handover failed; the stop saves again', { error: String(error) })),
+    new Promise<void>((resolve) => { setTimeout(resolve, 1_000) }),
+  ])
+  const paused = pause
+  return {
+    undo: () => { paused.resume() },
+    commit: () => {
+      armedSwap = null
+      serviceUpdateRequested = true
+      handoverPrepared = true
+      tellSwapAhead()
+      try { endForcedOver(armed.force) } catch (error) { logMsg('warn', 'service.update: ending the work it goes over failed', { error: String(error) }) }
+      unadoptedEnding = endUnadoptedWork(armed.adopts)
+    },
+  }
+}
+
 async function cmdServiceHandover(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   const updating = cmd.cmd === 'service.update'
   if (updating !== SERVICE_MODE || !requestDaemonShutdown || typeof cmd.stateDir !== 'string' || cmd.instanceId !== DAEMON_INSTANCE_ID) {
@@ -2457,13 +2604,10 @@ async function cmdServiceHandover(ws: ServerWebSocket<WsData>, id: number, cmd: 
   // restart does. Session commands and file writes are drained either way; live CLI sessions
   // are handed over.
   const force = updating && cmd.force === true
+  const adopts = new Set(Array.isArray(cmd.adopts) ? cmd.adopts.filter((c): c is string => typeof c === 'string') : [])
   // The relays a stop would not answer safely (daemon-relay-hold.ts): a read the CLI sends again, a
   // call still waiting for a server and one whose caller left do not hold a plain handover.
-  const relayHold = handoverRelayHold(openGatewayRelays(), {
-    stt: sttRelayPending.size, launch: launchRelayPending.size, control: controlRelayPending.size, message: messageRelayPending.size,
-  }, Date.now(), gatewayWaitingCount())
-  const relays = relayHold.count
-  const relaying = relays > 0
+  const relayHold = relaysHolding()
   const busyWith = [
     acp.workers.size ? `${acp.workers.size} ACP worker(s)` : '',
     // Forced, it goes over every relay and waiting call open, the reads among them too: each is named.
@@ -2473,57 +2617,19 @@ async function cmdServiceHandover(ws: ServerWebSocket<WsData>, id: number, cmd: 
   ].filter(Boolean)
   if (force && busyWith.length) logMsg('warn', 'service.update: forced, going over its own work', { busyWith })
   // A surviving ACP worker (acp-survive-v1) outlives this daemon: only one on pipes holds the swap.
-  // Each refusal says what it counted open (busyOpenWords): the asker's answer names it (daemonBusyWhy).
-  if (!force && (acp.holdingWorkers() || relaying)) {
-    return sendError(ws, id, 'service.handover: active ACP workers or relay requests must finish first' + busyOpenWords([[acp.holdingWorkers(), 'ACP worker'], [relays, 'relay request', relayHold.names]]))
-  }
-  // A host_exec run shares this daemon's pipes and ends with it (each ends by its own deadline).
-  if (!force && execHolds()) return sendError(ws, id, 'service.handover: running host_exec jobs must finish first' + busyOpenWords([[hostExec.holding(), 'host_exec run'], [hostExec.scripts?.() ?? 0, 'plugin script']]))
+  const heldBy = force ? null : swapHeldBy(relayHold)
+  if (heldBy) return sendError(ws, id, heldBy)
   if (process.platform !== 'linux' && process.platform !== 'darwin') return sendError(ws, id, 'service.handover: unsupported platform')
-  // Pause before the first await so the handover RPC does not count itself in the wait set.
-  // A Claude Code install in flight (up to 45 minutes) is not waited for: the shutdown
-  // after a committed handover stops it (stopDaemon), its download kept for the next
-  // Install, and a handover that fails leaves it running. A gcc install is waited for.
-  let pause: ReturnType<typeof daemonCommands.pause>
-  try {
-    pause = daemonCommands.pause(hostFix.cancellable ? hostFixWork : undefined, { force })
-  } catch (error) {
-    // Which commands held it: the refusal's words only count them (busyOpenWords).
-    const holding = daemonCommands.holdingCommands()
-    if (holding.length && !daemonCommands.closed) logMsg('info', 'service.handover: refused while requests are open', { updating, holding })
-    throw error
+  // The asker's launcher starts the new version beside this one (web/handover/): nothing is paused until
+  // that one asks this server to let go (prepareSwap), so it serves on while the new one loads.
+  if (updating && cmd.handover === true && options.handsOver?.() === true) {
+    armedSwap = { force, adopts, at: Date.now() }
+    logMsg('info', 'service.update: the new version starts beside this one, which serves until it asks', { force })
+    return sendOk(ws, id, { handover: true, instanceId: DAEMON_INSTANCE_ID })
   }
-  // Paused, the gateway turns calls away as stopping: the mark tells them to wait for the next daemon.
-  noteRestarting()
-  let recovery: ReturnType<NonNullable<typeof cronRuntime>['pause']> | undefined
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    recovery = updating ? cronRuntime?.pause() : undefined
-    const deadline = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('Service preparation timed out; existing work is still running, retry after it finishes')), 15_000)
-    })
-    const drained = await Promise.race([Promise.allSettled([pause.drained, recovery?.drained]), deadline])
-    const failed = drained.find((result) => result.status === 'rejected')
-    if (failed?.status === 'rejected') throw failed.reason
-  } catch (error) {
-    recovery?.resume()
-    pause.resume()
-    clearRestartMark()
-    throw error
-  } finally { clearTimeout(timer) }
-  // Drained, the swap goes ahead: each run it ends says why in its own log (the resumable ones: stopDaemon).
-  if (force && (hostExec.running() || hostExec.scripts?.())) hostExec.endForUpdate?.('the Walnut server on this host is being replaced by an update that had waited hours for its work to end, and this run was stopped with it. Run it again if it is still needed.')
-  // What runs detached is adopted by the next daemon, unless the one asking for this daemon's place
-  // cannot (an older version: a rollback, its request names no `adopts`): it ends, saying why, once
-  // this daemon is surely going (never on a prepare that fails and leaves it serving).
-  const adopts = new Set(Array.isArray(cmd.adopts) ? cmd.adopts.filter((c): c is string => typeof c === 'string') : [])
-  // Never throws: the reply and the shutdown after it always follow.
-  const endUnadopted = async () => {
-    try {
-      if (!adopts.has('host-exec-detach-v1')) hostExec.endForRollback()
-      if (!adopts.has('acp-survive-v1')) await acp.endForRollback()
-    } catch (err) { logMsg('warn', 'rollback stop of detached work failed', { error: String(err) }) }
-  }
+  const pause = await pauseForSwap(updating, force)
+  endForcedOver(force)
+  const endUnadopted = () => endUnadoptedWork(adopts)
   const location = { stateDir: cmd.stateDir, uid: os.userInfo().uid, instanceId: DAEMON_INSTANCE_ID }
   if (updating) serviceUpdateRequested = true
   try {
@@ -2546,7 +2652,7 @@ async function cmdServiceHandover(ws: ServerWebSocket<WsData>, id: number, cmd: 
       handoverPrepared = true
       await endUnadopted()
       requestDaemonShutdown(STOP_WHY.handover)
-    } else { pause.resume(); clearRestartMark() }
+    } else pause.resume()
     throw error
   }
   handoverPrepared = true
@@ -5243,6 +5349,7 @@ function stopsForSuccessor(): boolean {
 
 function noteRestarting(): void {
   if (!stopsForSuccessor()) return
+  noteRefusedSince(DAEMON_DIR, options.noteDiskWrite)
   try {
     fs.writeFileSync(RESTART_MARK_FILE, restartMarkText(Date.now()))
   } catch { /* a convenience: without it the calls fail at once, as before */ }
@@ -5250,6 +5357,7 @@ function noteRestarting(): void {
 
 /** A handover that did not happen: this daemon carries on, so nothing waits for another. */
 function clearRestartMark(): void {
+  clearRefusedSince(DAEMON_DIR)
   try { fs.unlinkSync(RESTART_MARK_FILE) } catch {}
 }
 
@@ -7927,6 +8035,10 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   // startEnded). A program runs them back to back, as it always did: it serves nothing until it
   // listens.
   bootStep('owner')
+  // The supervision records are read beside the adoption, so the door does not wait for them after it. Not
+  // before: until the last process is gone it may still write one. A failed read fails the start below.
+  const cronStore = SERVICE_MODE ? openCronStore(DAEMON_STATE_DIR!) : null
+  cronStore?.catch(() => {})
   if (!LISTEN) await sharedLoopBudget.yieldTurn()
   loadDaemonHooksAtBoot()
   // Armed triggers survive a daemon restart on their own: the next
@@ -8016,7 +8128,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   if (SERVICE_MODE) {
     cronRuntime = await createDaemonCronRuntime({
       stateDir: DAEMON_STATE_DIR!, home: HOME_DIR, platform: process.platform, env: daemonEnv,
-      childProcess: childUse,
+      childProcess: childUse, store: await cronStore!,
       gate: sessionStartGate,
       sessions: () => [...sessions].map(([sid, session]) => ({
         sid, pid: session.pid, startTime: session.startTime, bootId: session.bootId, cwd: session.cwd, args: session.args,
@@ -8176,9 +8288,12 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   hostVitals.start()
   if (LISTEN) options.onListening?.(port) // the process entry prints it for its parent
   bootStep('started')
+  const refusedMs = takeRefusedMs(DAEMON_DIR)
   logMsg('info', 'daemon started', {
     port,
     bootSteps,
+    // A swap's gap: how long commands were refused, from the server before this one's drain to here (daemon-swap-gap.ts).
+    ...(refusedMs !== null ? { refusedMs } : {}),
     pid: process.pid,
     startedAt: DAEMON_START_TS,
     // Where the user part of PATH came from: login-shell (clean env), rc
@@ -8363,6 +8478,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       // daemon with no deadline while its caller starts the next. End it, its log saying to run it
       // again. Every other run is left as before (it keeps running without this daemon).
       try { hostExec.endForUpdate(RESUMABLE_RUN_ENDED, 'resumable') } catch (error) { logMsg('warn', 'ending resumable host_exec runs failed', { error: String(error) }) }
+      tellSwapAhead()
       // Before any call is turned away: the mark is what tells it to wait for the successor.
       noteRestarting()
       releaseGatewayWaiters()
@@ -8376,7 +8492,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       // The standby watch ends with this runtime (a failure of its stop fails no stop): the next one starts it again on its own program.
       // walnut-net ends with it too, unless net_survives_restart is on and it runs on a lease: then it
       // keeps every host link up for the next runtime to take over (net-core.ts shutdown; off, it is stop()).
-      const settled = await Promise.race([Promise.allSettled([daemonCommands.close(), cronRuntime?.close(), netSupervisor.shutdown(), hostExec.untilEnded(3_000), standbyWatch.stop().catch(() => {})]), drainCap])
+      const settled = await Promise.race([Promise.allSettled([daemonCommands.close(), cronRuntime?.close(), netSupervisor.shutdown(), hostExec.untilEnded(3_000), standbyWatch.stop().catch(() => {}), unadoptedEnding]), drainCap])
       clearTimeout(drainTimer)
       // Where each session's cron tracker stands, for the registry write below: the successor reads
       // on from there (and reads again what a session writes between here and that write).
@@ -8577,6 +8693,7 @@ return {
     startRun = run.finally(() => { if (starting === run) starting = null; startHasEnded() })
     return startRun
   },
+  prepareSwap,
   stop: stopRuntime,
   saveNow: () => {
     try { saveCronCursors() } catch { /* the cursors kept so far are written */ }

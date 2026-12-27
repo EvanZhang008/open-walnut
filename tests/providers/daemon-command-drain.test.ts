@@ -23,6 +23,7 @@ import { compileExtracted as compile } from '../helpers/extracted-free-names.js'
 import { pathWithShim } from '../../src/providers/own-walnut-first.js'
 import { SESSION_ADDED_ENV, SESSION_PATH_DIRS, blankSessionIdentity, sessionAddedEnv } from '../../src/providers/session-env.js'
 import { busyOpenWords } from '../../src/providers/daemon-busy-words.js'
+import { waitsForNews } from '../../src/providers/daemon-repeatable-commands.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 import { fail, settleAnswer } from '../../src/providers/daemon-module-deps.js'
 import { handoverRelayHold } from '../../src/providers/daemon-relay-hold.js'
@@ -136,6 +137,7 @@ function compileHandle(source: string, environment: Record<string, unknown>): (w
     // Every command names its Walnut by its first home here (walnut-scope-core.ts): none is aliased in this run.
     adoptCommandHome: (_ws: unknown, cmd: unknown) => cmd,
     BRIDGE_ALLOWED_COMMANDS: new Set(), BRIDGE_SESSION_COMMANDS: new Set(), BRIDGE_READ_COMMANDS: new Set(), FOLLOWER_ALLOWED_COMMANDS: new Set(), LANE_ALLOWED_COMMANDS: new Set(),
+    waitsForNews,
     bridgeHearsSession: () => true, bridgeReadsSession: () => true, followerScope: () => false, safeSend: vi.fn(), sendError: vi.fn(), logMsg: vi.fn(),
     // host_exec runs: none here is resumable, so every read is admitted like other work.
     hostExec: { resumableJob: () => false },
@@ -422,7 +424,7 @@ describe('daemon command drain', () => {
       if (fault === 'prepare') throw new Error('snapshot refused')
       if (fault === 'published') throw Object.assign(new Error('snapshot sync failed'), { code: 'handover-published' })
     })
-    const handover = `let handoverPrepared = false; let serviceUpdateRequested = false; let hostFixWork; const execHolds = ${extract(source, 'execHolds')}; ${extract(source, 'cmdServiceHandover')};`
+    const handover = `let handoverPrepared = false; let serviceUpdateRequested = false; let hostFixWork; const execHolds = ${extract(source, 'execHolds')}; let armedSwap = null; const options = {}; const relaysHolding = ${extract(source, 'relaysHolding')}; ${['swapHeldBy', 'pauseForSwap', 'endForcedOver', 'endUnadoptedWork', 'cmdServiceHandover'].map((n) => extract(source, n)).join('\n')};`
     const result = compile<{ handle: (ws: unknown, id: number, cmd: unknown) => Promise<void>; prepared: () => boolean; dispatch: (ws: unknown, id: number, cmd: unknown) => unknown }>(
       `${handover}
       ${extract(source, 'dispatchCommand')}
@@ -683,7 +685,7 @@ describe('daemon command drain', () => {
       ...stopRunDefaults(), standbyWatch, launcherBeat,
       daemonCommands, hostFix, hostExec: idleHostExec(), RESUMABLE_RUN_ENDED: 'resumable run ended', releaseGatewayWaiters: vi.fn(),
       releaseGatewayRelays: () => { order.push('relays') },
-      noteRestarting: () => { order.push('mark') }, noteLeaderLinks: () => {},
+      noteRestarting: () => { order.push('mark') }, noteLeaderLinks: () => {}, tellSwapAhead: () => {}, unadoptedEnding: null,
       cronRuntime: { close: vi.fn(() => cron.promise) },
       netSupervisor: { stop: vi.fn(async () => {}), shutdown: vi.fn(async () => {}) },
       saveCronCursors: () => { order.push('cursors'); return true },
@@ -726,7 +728,7 @@ describe('daemon command drain', () => {
     const stop = compile<() => void>(stopDaemonSource(source), {
       ...stopRunDefaults(),
       daemonCommands, hostFix: { cancel: vi.fn(() => false) }, hostExec: idleHostExec(), RESUMABLE_RUN_ENDED: 'resumable run ended', releaseGatewayWaiters: vi.fn(),
-      releaseGatewayRelays: () => { order.push('relays') }, noteRestarting: () => { order.push('mark') }, noteLeaderLinks: () => {},
+      releaseGatewayRelays: () => { order.push('relays') }, noteRestarting: () => { order.push('mark') }, noteLeaderLinks: () => {}, tellSwapAhead: () => {}, unadoptedEnding: null,
       cronRuntime: { close: vi.fn(async () => {}) }, netSupervisor: { stop: vi.fn(async () => {}), shutdown: vi.fn(async () => {}) },
       // A wedged pool: an async write never settles.
       persistRegistryDurable: () => new Promise(() => {}), persistRegistryNow: () => { order.push('persist') },
@@ -758,7 +760,7 @@ describe('daemon command drain', () => {
     const stop = compile<() => void>(stopDaemonSource(source), {
       ...stopRunDefaults(),
       daemonCommands: createDrain(), hostFix: { cancel: vi.fn(() => false) }, hostExec: idleHostExec(), RESUMABLE_RUN_ENDED: 'resumable run ended', releaseGatewayWaiters: vi.fn(),
-      releaseGatewayRelays: vi.fn(), noteRestarting: vi.fn(), noteLeaderLinks: () => {},
+      releaseGatewayRelays: vi.fn(), noteRestarting: vi.fn(), noteLeaderLinks: () => {}, tellSwapAhead: () => {}, unadoptedEnding: null,
       cronRuntime: { close: vi.fn(async () => {}) }, netSupervisor: { stop: vi.fn(async () => {}), shutdown: vi.fn(async () => {}) },
       persistRegistryDurable: async () => { throw new Error('EIO: fsync') }, persistRegistryNow: vi.fn(),
       saveCronCursors: () => { order.push('cursors'); return true },
@@ -785,7 +787,7 @@ describe('daemon command drain', () => {
     const hostFix = throws ? { cancel: () => { throw new Error('cancel exploded') } } : claude.fix
     const stop = compile<() => void>(stopDaemonSource(source), {
       ...stopRunDefaults(),
-      daemonCommands, hostFix, hostExec: idleHostExec(), RESUMABLE_RUN_ENDED: 'resumable run ended', releaseGatewayWaiters: vi.fn(), noteRestarting: vi.fn(), noteLeaderLinks: () => {}, releaseGatewayRelays: vi.fn(),
+      daemonCommands, hostFix, hostExec: idleHostExec(), RESUMABLE_RUN_ENDED: 'resumable run ended', releaseGatewayWaiters: vi.fn(), noteRestarting: vi.fn(), noteLeaderLinks: () => {}, tellSwapAhead: () => {}, unadoptedEnding: null, releaseGatewayRelays: vi.fn(),
       cronRuntime: { close: async () => {} }, netSupervisor: { stop: async () => {}, shutdown: async () => {} },
       persistRegistryDurable: async () => {}, cleanup: () => {}, server: { stop: () => {} }, httpServer: { close: () => {} },
       daemonInstanceLock: { release: async () => {} },

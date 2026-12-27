@@ -13,7 +13,7 @@ import {
 import { performance } from 'node:perf_hooks'
 import { createLaunchAgentControl, LAUNCHD_NOT_SPAWNING, launchdLoadedFrom, parseLaunchdOverride, type LaunchdOverride, type LaunchdShortfall, type LaunchdSpawn } from './daemon-service-launchd.js'
 import { keepUnitActive } from './daemon-service-systemd.js'
-import { launcherRollbackWords, switchPutBack, type LauncherControl, type LauncherResult } from './service-launcher-control.js'
+import { askForHandover, handoverKeptOld, launcherRollbackWords, switchPutBack, type LauncherControl, type LauncherResult, type UpdateAnswer } from './service-launcher-control.js'
 import { LAUNCHER_SCRIPT_NAME } from './service-launcher-script.js'
 import { serviceSetNames, type ServiceSet } from './service-set.js'
 
@@ -92,8 +92,13 @@ export interface DaemonServiceDeps {
    */
   stay?(status: DaemonServiceStatus): Promise<string | null>
   handover?(): Promise<boolean>
-  /** 'unprepared': the daemon stayed busy; the restart that follows replaces it without its help (daemon-over-busy.ts). */
-  prepareUpdate?(): Promise<void | 'prepared' | 'unprepared'>
+  /**
+   * 'unprepared': the daemon stayed busy; the restart that follows replaces it without its help (daemon-over-busy.ts).
+   * With `handover`: 'handover' when it serves on until the new version, started beside it, asks it to let go.
+   */
+  prepareUpdate?(o?: { handover?: boolean }): Promise<UpdateAnswer>
+  /** This update's service hands over where it can (the mode this update wrote says so, service-mode.ts `handover`). */
+  handsOver?(): boolean
   /**
    * Start the new executable as a daemon in a throwaway dir before anything changes
    * (daemon-boot-proof.ts): null when it served, else why it did not.
@@ -166,6 +171,7 @@ export interface DaemonServiceManager {
 }
 
 export class DaemonServiceHandoverPendingError extends Error {}
+export const sayOnStderr = (text: string): void => { process.stderr.write(`Walnut server update: ${text}\n`) }
 export class DaemonServiceUpdateRefusedError extends Error {}
 
 const FOREGROUND_ARG = '--service'
@@ -860,7 +866,9 @@ export function createDaemonServiceManager(deps: DaemonServiceDeps): DaemonServi
     const unitChanged = undo.previous !== text
     const restarts = unitChanged || !before.active
     // A switch only when a daemon runs and it is another version; else the launcher starts its seed.
-    const id = before.active && running && running !== prepared.executable ? await L.request(prepared.executable, false) : null
+    let id = before.active && running && running !== prepared.executable ? await L.request(prepared.executable, false) : null
+    // A handover's switch the launcher settled already (service-launcher-control.ts askForHandover).
+    let settled: LauncherResult | null | undefined
     try {
       if ((await deps.readConfig(L.script)) !== scriptText) await deps.writeConfig(L.script, scriptText)
       await L.chmod()
@@ -877,9 +885,12 @@ export function createDaemonServiceManager(deps: DaemonServiceDeps): DaemonServi
         try {
           if (!deps.prepareUpdate) throw new DaemonServiceUpdateRefusedError('Service update preparation is unavailable')
           // 'unprepared': the launcher's stop (SIGTERM) does the preparing, as a restart would.
-          await deps.prepareUpdate()
-          undo.updateStarted = true
-          undo.prepared = true
+          if (id && !restarts && deps.handsOver?.()) {
+            const went = await askForHandover(L, prepared.executable, id, (o) => deps.prepareUpdate!(o), sayOnStderr)
+            id = went.id
+            settled = went.answer
+          } else await deps.prepareUpdate()
+          undo.updateStarted = undo.prepared = !handoverKeptOld(settled ?? null)
         } catch (error) {
           undo.updateStarted = !(error instanceof DaemonServiceUpdateRefusedError)
           throw error
@@ -887,7 +898,7 @@ export function createDaemonServiceManager(deps: DaemonServiceDeps): DaemonServi
       } else undo.handedOver = await deps.handover?.() ?? false
       // A unit that restarts next: the request stays unprepared until the new launcher runs, so the old
       // launcher never begins a switch the restart's SIGTERM would cut off (review 2026-11-21).
-      if (id && !restarts) await L.prepared(id)
+      if (id && !restarts && settled === undefined) await L.prepared(id)
     } catch (error) {
       if (id) await L.withdraw(id).catch(() => {})
       throw error
@@ -902,7 +913,7 @@ export function createDaemonServiceManager(deps: DaemonServiceDeps): DaemonServi
       if (id) await L.prepared(id)
     }
     if (id) {
-      const answer = await L.wait(id)
+      const answer = settled !== undefined ? settled : await L.wait(id)
       const failure = launcherSwitchFailure(answer, prepared.executable, await switchPutBack(L, answer, running))
       if (failure) return { ok: false, failure }
     }

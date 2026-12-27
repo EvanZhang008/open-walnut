@@ -4,6 +4,12 @@ import { randomUUID } from 'node:crypto'
 import type { CronSupervisionRecord } from './daemon-cron-supervision.js'
 
 const SID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/**
+ * How many records load reads at once. A host keeps one for every session it ever supervised, and one read
+ * after another gave the loop away four times a record: a dev host with 1,493 of them opened its door 1.45 s
+ * late at every start, everything else that start had begun running in between (2026-12-27).
+ */
+const LOAD_AT_ONCE = 32
 const STATES = new Set(['watching', 'restarting', 'checking', 'disabled', 'inactive', 'blocked'])
 
 function isRecord(value: unknown, sid: string): value is CronSupervisionRecord {
@@ -56,10 +62,9 @@ export class CronSupervisionStore {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       names = []
     }
-    for (const name of names) {
-      if (!name.endsWith('.json')) continue
-      const sid = name.slice(0, -5)
-      if (!SID.test(sid)) continue
+    const sids = names.filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -5)).filter((sid) => SID.test(sid))
+    const loadOne = async (sid: string): Promise<void> => {
+      const name = `${sid}.json`
       const target = path.join(this.directory, name)
       const stat = await fs.lstat(target)
       if (!stat.isFile() || stat.isSymbolicLink() || (stat.mode & 0o077)
@@ -70,8 +75,13 @@ export class CronSupervisionStore {
       }
       records.set(sid, parsed.record)
     }
+    let next = 0
+    await Promise.all(Array.from({ length: Math.min(LOAD_AT_ONCE, sids.length) }, async () => {
+      while (next < sids.length) await loadOne(sids[next++]!)
+    }))
     this.records.clear()
-    for (const [sid, record] of records) this.records.set(sid, record)
+    // In the directory's order, whichever read ended first.
+    for (const sid of sids) this.records.set(sid, records.get(sid)!)
     this.loaded = true
   }
 

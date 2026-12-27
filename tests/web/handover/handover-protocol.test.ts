@@ -13,6 +13,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { bindFront, type PortFront } from '../../../src/web/handover/front.js'
 import { openHandoverDoor, type HandoverDoor, type HandoverRequest } from '../../../src/web/handover/door.js'
+import type { PreparedSwap } from '../../../src/providers/daemon-runtime-types.js'
 import { HandoverError, takeOverFromPeer } from '../../../src/web/handover/takeover.js'
 import { encode, handoverSocketPath, handoverTokenFile, lineReader, type HandoverMessage } from '../../../src/web/handover/protocol.js'
 
@@ -91,6 +92,152 @@ async function oldServer(home: string, port: number, onGo: (req: HandoverRequest
   cleanup.push(() => front.closeListener())
   return { front, door }
 }
+
+describe('a server that drains first (a host\'s one Walnut service)', () => {
+  /** The old side with a `prepare`; `events` in order. `stop`: what its stop answers. */
+  async function draining(prepare: (wanted: () => boolean, events: string[]) => Promise<PreparedSwap>, stop: () => boolean = () => true) {
+    const home = tempHome(), port = await freePort(), events: string[] = []
+    const front = await bindFront({ port, host: '127.0.0.1', open: true })
+    front.attach(app('old'))
+    const door = (await openHandoverDoor({
+      home, accepting: () => true, log, share: () => front.share(), unshare: () => front.unshare(),
+      prepare: (wanted) => prepare(wanted, events),
+      onGo: (req) => {
+        if (!stop()) return false
+        events.push('stop')
+        void front.closeListener().then(() => req.released())
+        return true
+      },
+    }))!
+    cleanup.push(() => door.close())
+    cleanup.push(() => front.closeListener())
+    return { home, port, events, front }
+  }
+  /** A new version's end of the door, spoken by hand, up to `ok`. */
+  async function byHand(home: string) {
+    const s = net.connect(handoverSocketPath(home))
+    s.on('error', () => {})
+    const heard: HandoverMessage[] = []
+    s.on('data', lineReader((m) => heard.push(m)))
+    const hears = (t: HandoverMessage['t']) => until(() => heard.some((m) => m.t === t), t)
+    s.write(encode({ t: 'hello', token: fs.readFileSync(handoverTokenFile(home), 'utf8').trim(), pid: 4242 }))
+    await hears('ok')
+    return { s, heard, hears }
+  }
+  const ready = (events: string[]): PreparedSwap => ({ undo: () => { events.push('undo') }, commit: () => { events.push('commit') } })
+
+  it('drains, then stops; a drain longer than the wait for `released` is waited out', async () => {
+    const o = await draining(async (_w, events) => {
+      events.push('drain')
+      await new Promise((r) => setTimeout(r, 600))
+      return { undo: () => { events.push('undo') }, commit: () => { events.push('commit') } }
+    })
+    const t = await takeOverFromPeer({ home: o.home, port: o.port, host: '127.0.0.1', log, releasedWaitMs: 300, exitWaitMs: 0 })
+    cleanup.push(() => t.front.closeListener())
+    expect(o.events).toEqual(['drain', 'stop', 'commit'])
+  })
+
+  it('work that holds it refuses the new version, and it serves on: the next one may ask again', async () => {
+    let held = true
+    const o = await draining(async (_w, events) => held ? { refused: 'running host_exec jobs must finish first' } : { undo: () => {}, commit: () => { events.push('commit') } })
+    await expect(takeOverFromPeer({ home: o.home, port: o.port, host: '127.0.0.1', log })).rejects.toThrow(/running host_exec jobs/)
+    expect(o.events).toEqual([])
+    expect((await getAsClient(o.port, { n: 0 }))).toMatchObject({ body: 'old' })
+    held = false
+    const t = await takeOverFromPeer({ home: o.home, port: o.port, host: '127.0.0.1', log, exitWaitMs: 0 })
+    cleanup.push(() => t.front.closeListener())
+    expect(o.events).toEqual(['stop', 'commit'])
+  })
+
+  it('a new version that dies while it drains gets the drain taken back, and the port is its own again', async () => {
+    let drained: () => void = () => {}, wanted: () => boolean = () => true
+    const o = await draining(async (w, events) => {
+      wanted = w
+      events.push('drain')
+      await new Promise<void>((r) => { drained = r })
+      return { undo: () => { events.push('undo') }, commit: () => { events.push('commit') } }
+    })
+    const { s, hears } = await byHand(o.home)
+    s.write(encode({ t: 'prepare' }))
+    await hears('preparing')
+    await until(() => o.events.includes('drain'), 'the drain')
+    s.destroy()
+    await until(() => !wanted(), 'the old server to see it gone')
+    drained()
+    await until(() => o.events.includes('undo'), 'the drain taken back')
+    expect(o.events).toEqual(['drain', 'undo'])
+    // The port was never opened to another socket.
+    expect(o.front.swaps).toBe(0)
+    expect((await getAsClient(o.port, { n: 0 }))).toMatchObject({ body: 'old' })
+  })
+
+  it('answers its port itself for the whole drain: no connection waits at the new one\'s gate', async () => {
+    let drained: () => void = () => {}
+    const o = await draining(async (_w, events) => {
+      events.push('drain')
+      await new Promise<void>((r) => { drained = r })
+      return ready(events)
+    })
+    const taking = takeOverFromPeer({ home: o.home, port: o.port, host: '127.0.0.1', log, exitWaitMs: 0 })
+    await until(() => o.events.includes('drain'), 'the drain')
+    // Asked for by enough connections that a second listener on the port would get its share of them.
+    for (let i = 0; i < 40; i++) expect(await getAsClient(o.port, { n: 0 })).toMatchObject({ body: 'old' })
+    expect(o.front.shared).toBe(false)
+    drained()
+    const t = await taking
+    cleanup.push(() => t.front.closeListener())
+    expect(t.coBound).toBe(true)
+  })
+
+  it('a new version that dies after the drain, before it says go: nothing stops, the drain and the port are taken back', async () => {
+    const o = await draining(async (_w, events) => { events.push('drain'); return ready(events) })
+    const { s, hears } = await byHand(o.home)
+    s.write(encode({ t: 'prepare' }))
+    await hears('prepared')
+    expect(o.front.shared).toBe(true)
+    s.destroy()
+    await until(() => o.events.includes('undo'), 'the drain taken back')
+    await until(() => !o.front.shared, 'the port taken back')
+    expect(o.events).toEqual(['drain', 'undo'])
+    // And the next one takes over.
+    const t = await takeOverFromPeer({ home: o.home, port: o.port, host: '127.0.0.1', log, exitWaitMs: 0 })
+    cleanup.push(() => t.front.closeListener())
+    expect(o.events).toEqual(['drain', 'undo', 'drain', 'stop', 'commit'])
+  })
+
+  it('a stop that cannot start gives the drain back, and nothing of it was committed', async () => {
+    let how: 'refuses' | 'throws' = 'refuses'
+    const o = await draining(async (_w, events) => ready(events), () => { if (how === 'throws') throw new Error('no stop'); return false })
+    for (how of ['refuses', 'throws'] as const) {
+      await expect(takeOverFromPeer({ home: o.home, port: o.port, host: '127.0.0.1', log })).rejects.toThrow(/cannot hand over now/)
+      await until(() => !o.front.shared, 'the port taken back')
+      expect(o.events.splice(0)).toEqual(['undo'])
+      expect(await getAsClient(o.port, { n: 0 })).toMatchObject({ body: 'old' })
+    }
+  })
+
+  it('a commit that fails still ends in the stop, which has begun', async () => {
+    const o = await draining(async (_w, events) => ({ undo: () => { events.push('undo') }, commit: () => { throw new Error('a step of it failed') } }))
+    const t = await takeOverFromPeer({ home: o.home, port: o.port, host: '127.0.0.1', log, exitWaitMs: 0 })
+    cleanup.push(() => t.front.closeListener())
+    expect(o.events).toEqual(['stop'])
+  })
+
+  it('a new version that says go without asking for the drain is refused, and one at a time is drained for', async () => {
+    const o = await draining(async (w, events) => { events.push('drain'); await until(() => !w(), 'gone'); return ready(events) })
+    const first = await byHand(o.home)
+    first.s.write(encode({ t: 'go', bound: false }))
+    await first.hears('refused')
+    expect(o.events).toEqual([])
+    const second = await byHand(o.home)
+    second.s.write(encode({ t: 'prepare' }))
+    await second.hears('preparing')
+    await expect(takeOverFromPeer({ home: o.home, port: o.port, host: '127.0.0.1', log })).rejects.toThrow(/another new version/)
+    second.s.destroy()
+    await until(() => o.events.includes('undo'), 'the drain taken back')
+    expect(o.events).toEqual(['drain', 'undo'])
+  })
+})
 
 describe('a handover between two servers on one port', () => {
   it('nothing is refused: requests go to the old one, wait at the new one\'s gate, then the new one answers', async () => {

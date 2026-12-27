@@ -98,7 +98,7 @@ function buildDaemon(initial: Pending | null = pending(), owner = '') {
     adoptCommandHome: (_ws: unknown, cmd: unknown) => cmd,
     gatewayClientHomes: new WeakMap(),
     // host_exec runs: handleCommand asks whether an exec.read is a resumable run's; none here.
-    hostExec: { resumableJob: () => false },
+    hostExec: { resumableJob: () => false }, waitsForNews: () => false,
     // A shutdown's cut reads (cutReply, wasCut): none is cut in this run, so a cut here is a failure.
     wasCut: () => false,
     cutReply: () => { throw new Error('no read is cut in this run') },

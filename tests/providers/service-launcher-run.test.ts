@@ -13,6 +13,7 @@ import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_pr
 import { renderLauncherScript } from '../../src/providers/service-launcher-script.js'
 import { guardedPath } from '../setup/exec-guard.js'
 import { loadScaled } from '../helpers/load-timeout-scale.js'
+import { adoptsText, listedWork, registryOf, type ListedWork } from '../helpers/listed-work.js'
 
 const SHELLS = [['dash', '/bin/dash'], ['bash --posix', '/bin/bash']].filter(([, bin]) => fs.existsSync(bin!))
 /**
@@ -30,6 +31,7 @@ let state: string
 let home: string
 let L: string
 const children: ChildProcess[] = []
+let work: ListedWork | null = null
 
 /** A stub service: its mode file (good, noready, fail, crash:N, quit:N, leave:N, beat:S, hang, hangterm) is read on every loop. */
 function stub(name: string, mode = 'good'): string {
@@ -50,7 +52,7 @@ function stub(name: string, mode = 'good'): string {
     '  m=$(cat "$d/$n.mode"); now=$(date +%s); [ "$m" = hangterm ] && trap "" TERM',
     '  case $m in hang|hangterm) ;; *) b=$(cat "$d/$n.busy" 2>/dev/null || echo 0); echo "$now $b $$" > "$WALNUT_LAUNCHER_DIR/hb.$$" && mv -f "$WALNUT_LAUNCHER_DIR/hb.$$" "$WALNUT_LAUNCHER_DIR/heartbeat";; esac',
     // <name>.adopts: the version says what it takes over (detached/adopts) before it is ready.
-    '  if [ $r = 0 ] && [ "$m" != noready ]; then [ -f "$d/$n.adopts" ] && echo host-exec > "$WALNUT_LAUNCHER_DIR/../detached/adopts"; printf "pid=%s\\n" $$ > "$WALNUT_LAUNCHER_DIR/ready"; r=1; fi',
+    '  if [ $r = 0 ] && [ "$m" != noready ]; then [ -f "$d/$n.adopts" ] && cat "$d/$n.adopts" > "$WALNUT_LAUNCHER_DIR/../detached/adopts"; printf "pid=%s\\n" $$ > "$WALNUT_LAUNCHER_DIR/ready"; r=1; fi',
     // crash:N, quit:N and leave:N count from the launcher's commit (its state leaves trial), not from
     // ready: on a loaded host the launcher may see ready after more than N s, which made an exit meant
     // for the probation a trial's exit (2026-12-11, a land's guard run).
@@ -193,6 +195,8 @@ afterEach(() => {
   waitingFor = null
   waitEpoch++
   killAll()
+  work?.end()
+  work = null
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
@@ -544,12 +548,50 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     await until(() => live('v1').length === 1, 'v1 back')
   })
 
+  it('a put-back ends only the listed work of a kind the version going back does not take over', async () => {
+    // 2026-12-27: a version that died in its trial had started nothing, and the put-back stopped three
+    // host_exec runs the version going back had started itself and follows.
+    work = await listedWork(registryOf(state))
+    const v1 = stub('v1'); const v2 = stub('v2')
+    fs.writeFileSync(path.join(dir, 'v1.adopts'), adoptsText(['host-exec', 'host-script']))
+    fs.writeFileSync(path.join(dir, 'v2.adopts'), adoptsText(['host-exec', 'host-script', 'acp']))
+    launch(writeLauncher(v1))
+    await until(() => read(path.join(L, 'adopts')).endsWith(`|${v1}\n`), 'what v1 takes over is kept')
+    const mine = await work.start('host-exec', 'hx-of-v1')
+    // v2 commits, then dies twice in its probation: what it said it takes over is not v1's word.
+    fs.writeFileSync(path.join(dir, 'v2.mode'), 'crash:1\n')
+    request(v2)
+    await until(() => live('v2').length === 1 && read(path.join(L, 'adopts')).includes(`|${v2}\n`), 'v2 ready')
+    const newer = await work.start('host-exec', 'hx-of-v2')
+    const acp = await work.start('acp', 'worker-of-v2')
+    await until(() => fs.existsSync(path.join(L, 'rollback')) && live('v1').length === 1, 'v1 put back')
+    await until(() => kv(path.join(L, 'ready')).pid === String(live('v1')[0]?.pid), 'v1 ready again')
+    await until(() => !work!.runs(acp), 'the kind v1 does not take over ended')
+    // The launcher's last look at the listed work of a start: what v1 takes over is written again, v2 gone from it.
+    await until(() => !read(path.join(L, 'adopts')).includes(`|${v2}\n`), 'the launcher saw v1 ready')
+    expect(work.runs(mine)).toBe(true)
+    expect(work.runs(newer)).toBe(true)
+    expect(fs.readdirSync(registryOf(state)).filter((f) => f.endsWith('.run')).sort()).toEqual(['host-exec-hx-of-v1.run', 'host-exec-hx-of-v2.run'])
+  }, 60_000)
+
+  it('a put-back to a version that never said what it takes over ends all the listed work', async () => {
+    work = await listedWork(registryOf(state))
+    const v1 = stub('v1'); const v2 = stub('v2', 'noready')
+    launch(writeLauncher(v1))
+    await until(() => live('v1').length === 1 && fs.existsSync(path.join(L, 'ready')), 'v1 ready')
+    request(v2)
+    await until(() => live('v2').length === 1, 'v2 on trial')
+    const run = await work.start('host-exec', 'hx-of-v2')
+    await until(() => !work!.runs(run), 'the run ended')
+    expect(read(path.join(L, 'launcher.log'))).toMatch(/cannot follow: all of it/)
+  }, 60_000)
+
   it('a version that says nothing of what it takes over (no detached/adopts) gets the registry\'s work ended once it is ready', async () => {
     const reg = path.join(state, 'detached')
     fs.mkdirSync(reg)
     fs.writeFileSync(path.join(reg, 'stop-detached.sh'), `#!/bin/sh\necho "stop $1" >> '${dir}/stops'\n`, { mode: 0o700 })
     const v1 = stub('v1'); const v2 = stub('v2')
-    fs.writeFileSync(path.join(dir, 'v1.adopts'), '')
+    fs.writeFileSync(path.join(dir, 'v1.adopts'), adoptsText(['host-exec']))
     fs.writeFileSync(path.join(reg, 'adopts'), 'stale from an earlier version\n')
     launch(writeLauncher(v1))
     await until(() => live('v1').length === 1 && fs.existsSync(path.join(L, 'ready')), 'v1 ready')

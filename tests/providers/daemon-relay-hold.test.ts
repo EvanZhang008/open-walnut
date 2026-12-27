@@ -92,11 +92,15 @@ describe('the handover check and the stop read one rule (guard)', () => {
     return src.slice(at, src.indexOf('\n}\n', at))
   }
 
-  it('cmdServiceHandover counts relays only through handoverRelayHold, never by the size of a pending set', () => {
-    const handover = body('async function cmdServiceHandover(')
-    expect(handover).toContain('handoverRelayHold(openGatewayRelays()')
+  it('the handover and the swap count relays only through handoverRelayHold, never by the size of a pending set', () => {
+    expect(src).toMatch(/const relaysHolding = \(\) => handoverRelayHold\(openGatewayRelays\(\)/)
+    const heldBy = body('function swapHeldBy(')
+    expect(heldBy).toContain('relays = relaysHolding()')
+    const handover = body('async function cmdServiceHandover('), swap = body('async function prepareSwap(')
+    expect(handover).toMatch(/const relayHold = relaysHolding\(\)[^]*swapHeldBy\(relayHold\)/)
+    expect(swap).toContain('swapHeldBy()')
     // A raw count of the gateway's relays or waiting calls would hold the handover on a read again.
-    expect(handover).not.toMatch(/gatewayRelayPending|gatewayWaiting[.\],)]/)
+    for (const text of [heldBy, handover, swap]) expect(text).not.toMatch(/gatewayRelayPending|gatewayWaiting[.\],)]/)
   })
 
   it('once the daemon pauses for a handover, no caller\'s call leaves: a waiting call, a call on its way and a relay of one are answered `stopping`', () => {

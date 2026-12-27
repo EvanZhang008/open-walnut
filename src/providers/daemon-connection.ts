@@ -197,7 +197,8 @@ import { linkFailureFields, linkFailureKind, markLinkFailure, markLinkSilent } f
 import { DoorOnlyHostError } from '../core/hosts/host-transports.js'
 import { countLinkLost, judgeHeldLoss, type HeldLinkLoss } from './link-lost-metric.js'
 import { SocketBacklogs } from './link-backlog.js'
-import { DRAIN_SWAP_WINDOW_MS, daemonSwapExpected, isDaemonDrainRefusal, paramsAfter, resendThroughSwap, waitHostLink, wakeHostLink } from './daemon-drain-resend.js'
+import { SWAP_AHEAD_EVENT } from './daemon-repeatable-commands.js'
+import { DRAIN_SWAP_WINDOW_MS, daemonSwapExpected, expectDaemonSwap, isDaemonDrainRefusal, paramsAfter, resendThroughSwap, waitHostLink, wakeHostLink } from './daemon-drain-resend.js'
 import { parseServes, thisWalnutSharedVerdict, walnutKeyOf, REPLACE_BREAKER_MS, SERVES_FILE, type DaemonServes } from './daemon-shared.js'
 import { selfHostConnection } from '../replica/self-host.js'
 import { dispatchOneShotEvent } from './oneshot-client.js'
@@ -1635,6 +1636,8 @@ export class DaemonConnection {
   private _swapInFlight: Promise<void> | null = null
   /** When the daemon last refused a command because it is shutting down (0: none since the last connect). */
   private _drainSeenAt = 0
+  /** The first refusal of the swap under way, for the span said once the host takes commands again. */
+  private _refusedSince = 0
   /** The swap in flight was an overdue one (`--over-busy`): file changes wait for it. */
   private _swapOverBusy = false
   /** An overdue swap the host network updater runs (fenceFileChanges): file changes wait for it. */
@@ -2530,6 +2533,9 @@ export class DaemonConnection {
       if (changed && this._swapAttachable && this._swapInFlight && this._handoverArmed) this.holdHandoverWhileAttached()
       else if (changed) this.endHandover()
       // A daemon answers again: requests waiting out a swap go to it (daemon-drain-resend.ts).
+      // A refusal with no swap after it (a drain taken back) is no span.
+      if (changed && this._refusedSince && Date.now() - this._drainSeenAt < DRAIN_SWAP_WINDOW_MS) log.session.info('DaemonConnection: the host takes commands again after its Walnut server was replaced', { host: this.hostKey, refusedMs: Date.now() - this._refusedSince, downMs: this._disconnectedSince ? Date.now() - this._disconnectedSince : null })
+      if (changed) this._refusedSince = 0
       this._drainSeenAt = 0
       if (changed) wakeHostLink(`daemon:${this.hostKey}`)
       this._disconnectedSince = null
@@ -4109,6 +4115,8 @@ export class DaemonConnection {
   ): Promise<DaemonCommandResult> {
     const host = this.hostKey
     let sentOn: DaemonConnection | null = null
+    // Lost under a dial still in its own steps: this may be one of them, and the next dial starts only once it failed.
+    let ownStep = false
     return resendThroughSwap(cmd, {
       had: (capability) => sentOn?.hasCapability(capability) ?? false,
       once: (budget, spent) => {
@@ -4123,12 +4131,28 @@ export class DaemonConnection {
         if (cmd === 'start' && conn.capabilitiesKnown && !needCapability(conn, HOOK_FILES_CAPABILITY)) return Promise.reject(new Error(conn.startNeedsNewerServer()))
         return conn.sendOnce(cmd, params, budget)
       },
-      failure: (err) => { const kind = linkFailureKind(err); return kind === 'no-link' || kind === 'lost' ? kind : null },
+      failure: (err) => {
+        const kind = linkFailureKind(err)
+        const c = current()
+        if (kind === 'lost') ownStep = c._connecting || c._reconnectInFlight !== null || c._directDial !== null
+        return kind === 'no-link' || kind === 'lost' ? kind : null
+      },
       swapUnderway: () => current().swapUnderway,
-      noteRefusal: () => { current()._drainSeenAt = Date.now() },
+      redials: () => !ownStep && current().redialsItself,
+      noteRefusal: () => { const c = current(); c._drainSeenAt = Date.now(); c._refusedSince ||= c._drainSeenAt },
       waitLink: (ms, fresh) => waitHostLink(`daemon:${host}`, ms, fresh ? () => false : () => current().usable),
       onWait: (why) => log.session.info('DaemonConnection: a command waits out a daemon swap', { host, cmd, why, traceId: traced.traceId }),
     }, timeoutMs)
+  }
+
+  /** This link is up, or down with its own redial set or running: it comes back by itself. */
+  private get redialsItself(): boolean {
+    return !this._destroyed && (this.usable || this.redialling)
+  }
+
+  /** The reconnect waits on its timer or dials, or a dial straight to its URL runs. */
+  private get redialling(): boolean {
+    return this.reconnectTimer !== null || this._reconnectInFlight !== null || this._directDial !== null
   }
 
   /** A command can go out on this instance now. */
@@ -4167,8 +4191,7 @@ export class DaemonConnection {
    * with no redial of its own (one disconnect() left in the pool) is not, and is dialled afresh.
    */
   get comingBackFromSwap(): boolean {
-    return !this._connected && this.swapUnderway
-      && (this.reconnectTimer !== null || this._reconnectInFlight !== null || this._directDial !== null)
+    return !this._connected && this.swapUnderway && this.redialling
   }
 
   /** Dialled straight to its URL (no ssh target of its own): the pool never redials it by ssh. */
@@ -10282,6 +10305,12 @@ export class DaemonConnection {
         // null: the host has no launcher state any more. Anything else that does not hold together changes nothing.
         const facts = said === null ? null : launcherFactsFrom(said)
         if (facts || said === null) this.takeLauncher(facts)
+        return
+      }
+      // It goes for its update: from here on the host is updating, though it refused nothing yet (hostUpdating).
+      if (event.ev === SWAP_AHEAD_EVENT) {
+        log.session.info('DaemonConnection: the Walnut server there goes for its update', { host: this.hostKey })
+        expectDaemonSwap(`daemon:${this.hostKey}`)
         return
       }
       // A phone's or an agent's request relayed by the daemon: handled here, session-level eventHandlers never see it.

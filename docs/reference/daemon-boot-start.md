@@ -115,8 +115,10 @@ An update stages and proves the new daemon as before, writes the request, asks t
 prepare, and waits: the launcher writes the new version as a trial, stops the old daemon, starts the
 new one and commits it when `ready` comes. A trial that exits or is not ready in 90 s, or a second
 failure in its first 15 minutes, puts the good version back: the launcher first runs the registry's
-stop script (`detached/stop-detached.sh`, `src/providers/detached-registry.ts`) for the work the new
-version started that an older one cannot follow, refuses that version for a day (and writes
+stop script (`detached/stop-detached.sh`, `src/providers/detached-registry.ts`) for the listed work of
+the kinds the good version does not take over (`launcher/adopts` keeps what each version said when it
+was ready; one that never said gets all of it ended), whoever started it: a run the good version
+follows goes on. It refuses that version for a day (and writes
 `update-probation.failed`, which the update runner already reads), and the daemon's hello carries
 the put-back to Walnut Health and to the host's Session helper row in Settings. A trial found at
 start (the machine lost power mid-switch) is the old version again, without refusing the new one; a

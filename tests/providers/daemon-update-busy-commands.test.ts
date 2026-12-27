@@ -26,8 +26,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PASSING_GRACE_MS, createDaemonCommandDrain } from '../../src/providers/daemon-command-drain.js'
-import { REPEATABLE_COMMANDS, REPEATABLE_PUSHES, REPEATABLE_READS, SWEEP_YIELDS, passesUpdatePause } from '../../src/providers/daemon-repeatable-commands.js'
-import { RESEND_AFTER_LOST, isDaemonDrainRefusal } from '../../src/providers/daemon-drain-resend.js'
+import { REPEATABLE_COMMANDS, REPEATABLE_PUSHES, REPEATABLE_READS, SWEEP_YIELDS, passesUpdatePause, waitsForNews } from '../../src/providers/daemon-repeatable-commands.js'
+import { HELD_FOR_FIELDS, RESEND_AFTER_LOST, isDaemonDrainRefusal } from '../../src/providers/daemon-drain-resend.js'
 import { daemonCommandNames } from '../helpers/daemon-runtime-text.js'
 import { compileExtracted } from '../helpers/extracted-free-names.js'
 
@@ -168,6 +168,34 @@ describe('the drain an update pauses', () => {
     poll.resolve()
   })
 
+  it('a poll that only waits for news holds the pause for no time; the shutdown answers it', async () => {
+    const d = drain()
+    const poll = deferred()
+    const cut: string[] = []
+    const cmd = { cmd: 'exec.read', jobId: 'hx-1', wait: 55_000 }
+    d.admit(() => poll.promise, cmd.cmd, (e) => cut.push(e.message), waitsForNews(cmd))
+    // Nothing but the poll is open: the pause is over with no timer run, not after its grace.
+    vi.useFakeTimers()
+    let drained = false
+    void d.pause().drained.then(() => { drained = true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(drained).toBe(true)
+    expect(cut).toEqual([])
+    expect(d.cutReads()).toBe(1)
+    expect(cut).toHaveLength(1)
+    poll.resolve()
+  })
+
+  it('every read that may be told to wait is known as one, and a read that is not waits its grace', () => {
+    for (const [cmd, fields] of Object.entries(HELD_FOR_FIELDS)) for (const f of fields) {
+      // Only a read is passed by a pause: work that waits (an MCP call) still holds it.
+      expect(waitsForNews({ cmd, [f]: 1_000 }), `${cmd} ${f}`).toBe(passesUpdatePause(cmd))
+      expect(waitsForNews({ cmd, [f]: 0 })).toBe(false)
+    }
+    expect(waitsForNews({ cmd: 'exec.read', jobId: 'hx-1' })).toBe(false)
+    expect(waitsForNews({ cmd: 'read-history', wait: 1_000 })).toBe(false)
+  })
+
   it('reads that all end in the grace end it at once', async () => {
     const d = drain()
     const read = deferred()
@@ -209,7 +237,7 @@ describe('the Walnut server wires it', () => {
   it('its drain reads the table, and its command path names the command it admits', () => {
     expect(src).toMatch(/const daemonCommands = createDaemonCommandDrain\(\{ passes: passesUpdatePause, yields: yieldsToUpdatePause \}\)/)
     const admit = src.slice(src.indexOf('function admitCommand<T>('), src.indexOf('\n}\n', src.indexOf('function admitCommand<T>(')))
-    expect(admit).toMatch(/daemonCommands\.admit\(work, typeof cmd\.cmd === 'string' \? cmd\.cmd : undefined, cut\)/)
+    expect(admit).toMatch(/daemonCommands\.admit\(work, typeof cmd\.cmd === 'string' \? cmd\.cmd : undefined, cut, waitsForNews\(cmd\)\)/)
     // Both command paths hand it the way to answer a cut read: the socket's reply, the in-process client's.
     expect(src).toContain("admitCommand(ws, cmd, () => dispatchCommand(ws, id, cmd), typeof id === 'number' ? (refusal) => cutReply(ws, id, cmd, refusal) : undefined)")
     expect(src).toContain('(refusal) => resolve(answerFrame(ws, id, cutAnswer(cmd, refusal))))')
@@ -255,9 +283,10 @@ describe('the Walnut server wires it', () => {
   })
 
   it('a refused handover logs the commands that held it', () => {
-    const handover = src.slice(src.indexOf('async function cmdServiceHandover('))
+    const handover = src.slice(src.indexOf('async function pauseForSwap('))
     const body = handover.slice(0, handover.indexOf('\n}\n'))
     expect(body).toContain('const holding = daemonCommands.holdingCommands()')
-    expect(body).toMatch(/if \(holding\.length && !daemonCommands\.closed\) logMsg\('info', 'service\.handover: refused while requests are open', \{ updating, holding \}\)/)
+    expect(body).toMatch(/if \(holding\.length && !daemonCommands\.closed && !o\.quiet\) logMsg\('info', 'service\.handover: refused while requests are open', \{ updating, holding \}\)/)
+    // The swap polls (prepareSwap), so it logs what held it once, when it gives up: daemon-prepare-swap.test.ts.
   })
 })

@@ -94,6 +94,7 @@ if (first === '__selftest') {
   // its mode file says so (service-entry.ts reads it and the spec before anything else loads; the
   // start hooks run first, service-start-hooks.ts), else the daemon.
   const service = process.argv[2] === '--service' ? await (await import('./service-start-hooks.js')).prepareServiceStart(process.env, process.execPath) : null
+  if (process.argv[2] === '--service') await (await import('./service-entry.js')).endUnfitHandover(service?.kind ?? null)
   if (service?.kind === 'daemon' && !service.quiet) process.stderr.write(`walnut --service: running as the session daemon (${service.why})\n`)
   const loadRuntime = () => import('../providers/daemon-standalone.js')
   if (service?.kind === 'serve') await (await import('./service-entry.js')).runHostService(service, loadRuntime, runtimeRoot)

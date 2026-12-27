@@ -405,11 +405,13 @@ describe('every refusal a daemon gives a handover is classified', () => {
     const end = rest.search(/\n(async )?function /)
     return text.slice(from, end < 0 ? undefined : from + 1 + end)
   }
-  const literals = (code: string) => [...code.matchAll(/(?:sendError\(ws, id, |new Error\()'([^']+)'/g)].map((m) => m[1])
+  const literals = (code: string) => [...code.matchAll(/(?:sendError\(ws, id, |new Error\(|return )'([^']+)'/g)].map((m) => m[1])
   it.each([
     ['src/providers/daemon-standalone.ts', /async function cmdServiceHandover\(/],
+    ['src/providers/daemon-standalone.ts', /function swapHeldBy\(/],
+    ['src/providers/daemon-standalone.ts', /async function pauseForSwap\(/],
     ['src/providers/daemon-command-drain.ts', /export function createDaemonCommandDrain\(/],
-  ])('%s', (file, start) => {
+  ])('%s %s', (file, start) => {
     const found = literals(body(file, start))
     expect(found.length).toBeGreaterThan(0)
     for (const text of found) {

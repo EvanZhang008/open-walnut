@@ -292,7 +292,12 @@ describe('one rule in every reader: the TS CLI, the daemon and its user shim', (
     // 15 s before stopDaemon: the mark goes down with the pause (a refused pause logs what held it
     // and rethrows), and comes off when it resumes.
     expect(standalone).toMatch(/pause = daemonCommands\.pause\([^\n]*\n\s+\} catch \(error\) \{\n(\s+\/\/[^\n]*\n)?\s+const holding = daemonCommands\.holdingCommands\(\)\n\s+if \(holding\.length[^\n]*\n\s+throw error\n\s+\}\n\s+\/\/[^\n]*\n\s+noteRestarting\(\)/)
-    expect(standalone.match(/pause\.resume\(\);?\s*\n?\s*clearRestartMark\(\)/g)?.length).toBe(2)
+    // One pause for the update, the handover and the swap (pauseForSwap), and its one way back clears the mark:
+    // its own failure and every caller's resume are that function.
+    expect(standalone.match(/daemonCommands\.pause\(/g)?.length).toBe(1)
+    // A stop that began meanwhile keeps its mark: only then does the way back leave it (daemon-prepare-swap.test.ts).
+    expect(standalone).toMatch(/const resume = \(\) => \{\n(\s+\/\/[^\n]*\n)?\s+if \(daemonCommands\.stopping\) \{ pause\.resume\(\);? return;? \}\n\s+recovery\?\.resume\(\);? pause\.resume\(\);?\s*clearRestartMark\(\);?\n\s+\}/)
+    expect(standalone).toMatch(/\} catch \(error\) \{\n\s+resume\(\);?\n\s+throw error\n\s+\} finally \{ clearTimeout\(timer\);? \}\n\s+return \{ resume \}/)
     // Relays the server still has are answered after the drain (its answers still come), before the exit,
     // and so are the reads still open (cutReads).
     // The daemon (which can run inside the server's process) then reaps an isolated dir's CLIs

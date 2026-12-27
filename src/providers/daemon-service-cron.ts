@@ -43,10 +43,11 @@ import {
   type DaemonServiceResult,
   type DaemonServiceStatus,
   launcherSwitchFailure,
+  sayOnStderr,
 } from './daemon-service-manager.js'
 import { LAUNCHER_DIR_NAME, isLauncherScript } from './service-launcher-script.js'
 import { markLauncherLeaving } from './service-launcher-beat.js'
-import { launcherRollbackWords, switchPutBack } from './service-launcher-control.js'
+import { askForHandover, handoverKeptOld, launcherRollbackWords, switchPutBack, type LauncherResult, type UpdateAnswer } from './service-launcher-control.js'
 
 export interface CronServiceDeps extends Omit<DaemonServiceDeps, 'run' | 'platform'> {
   platform: 'linux' | 'darwin'
@@ -416,7 +417,7 @@ export function createCronDaemonServiceManager(deps: CronServiceDeps): DaemonSer
 
     if (updateOnly) {
       // The daemon prepares, exits non-zero, and the supervisor reads the new script 5 s later, as systemd restarts a unit.
-      let prepared_: void | 'prepared' | 'unprepared'
+      let prepared_: UpdateAnswer
       try {
         if (!deps.prepareUpdate) throw new DaemonServiceUpdateRefusedError('Service update preparation is unavailable')
         prepared_ = await deps.prepareUpdate()
@@ -472,8 +473,10 @@ export function createCronDaemonServiceManager(deps: CronServiceDeps): DaemonSer
       const latest = await probe()
       if (!latest.daemon || !latest.ourLines) return fail('serviceInactive', 'The service was stopped during staging; nothing was changed')
     }
-    const id = running && running !== prepared.executable ? await L.request(prepared.executable, false) : null
-    let prepared_: void | 'prepared' | 'unprepared' = undefined
+    let id = running && running !== prepared.executable ? await L.request(prepared.executable, false) : null
+    // A handover's switch the launcher settled already (service-launcher-control.ts askForHandover).
+    let settled: LauncherResult | null | undefined
+    let prepared_: UpdateAnswer = undefined
     try {
       if (undo.previous !== text) {
         try {
@@ -490,14 +493,19 @@ export function createCronDaemonServiceManager(deps: CronServiceDeps): DaemonSer
       if (updateOnly) {
         try {
           if (!deps.prepareUpdate) throw new DaemonServiceUpdateRefusedError('Service update preparation is unavailable')
-          prepared_ = await deps.prepareUpdate()
-          undo.updateStarted = true
+          if (id && wasLauncher && deps.handsOver?.()) {
+            const went = await askForHandover(L, prepared.executable, id, (o) => deps.prepareUpdate!(o), sayOnStderr)
+            prepared_ = went.asked
+            id = went.id
+            settled = went.answer
+          } else prepared_ = await deps.prepareUpdate()
+          undo.updateStarted = !handoverKeptOld(settled ?? null)
         } catch (error) {
           undo.updateStarted = !(error instanceof DaemonServiceUpdateRefusedError)
           throw error
         }
       } else undo.handedOver = await deps.handover?.() ?? false
-      if (id) await L.prepared(id)
+      if (id && settled === undefined) await L.prepared(id)
     } catch (error) {
       if (id) await L.withdraw(id).catch(() => {})
       throw error
@@ -510,7 +518,7 @@ export function createCronDaemonServiceManager(deps: CronServiceDeps): DaemonSer
     }
     if (!(await deps.supervisor())) await deps.spawnDetached('/bin/sh', [script])
     if (id) {
-      const answer = await L.wait(id)
+      const answer = settled !== undefined ? settled : await L.wait(id)
       const failure = launcherSwitchFailure(answer, prepared.executable, await switchPutBack(L, answer, running))
       if (failure) return { ok: false, failure }
     }

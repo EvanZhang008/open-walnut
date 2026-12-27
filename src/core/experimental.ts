@@ -1132,6 +1132,16 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'host_update_handover',
+    category: 'hosts',
+    name: 'Host updates without a gap',
+    summary: 'An update of another machine\'s Walnut server starts the new version first, then hands over, so commands there wait less.',
+    description: 'Each of your other machines updates its Walnut server by itself. With this on, the new version starts and loads beside the running one, which keeps taking commands until the new one is ready to take over; then it answers what is in flight, hands over its sessions and exits. Commands sent in between wait a moment and go on. A machine picks it up with its next update: that one still stops the old version first, the ones after it hand over. A machine whose service is not the full Walnut server, or whose update cannot hand over, updates as before. Off: the old version stops first, then the new one starts, and commands to that machine wait until it is up. "Every experiment on" does not turn this on: it changes how a Walnut server on another machine is replaced, so it keeps its own switch.',
+    default: false,
+    // It changes how a service on another machine is replaced: only its own switch turns it on.
+    ownSwitchOnly: true,
+  },
+  {
     id: 'net_survives_restart',
     category: 'hosts',
     name: 'Host links stay up through a restart',

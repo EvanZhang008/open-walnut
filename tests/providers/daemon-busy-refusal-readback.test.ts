@@ -27,6 +27,10 @@ function busyRefusals(): string[] {
   const found = new Set<string>()
   const re = /if \(!(?:opts\.)?force\b[^\n]*\)\s*(?:\{\s*)?(?:return sendError\(ws, id, |throw new Error\()'([^']+)'/g
   for (const file of SOURCES) for (const m of fs.readFileSync(file, 'utf8').matchAll(re)) found.add(m[1])
+  // The daemon's own, asked only of an update that is not forced (daemon-update-holds-ratchet.test.ts).
+  const text = fs.readFileSync(SOURCES[0]!, 'utf8')
+  const held = text.slice(text.indexOf('function swapHeldBy('))
+  for (const m of held.slice(0, held.indexOf('\n}\n')).matchAll(/return '([^']+)' \+ busyOpenWords/g)) found.add(m[1])
   return [...found]
 }
 

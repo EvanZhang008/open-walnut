@@ -20,6 +20,7 @@ import path from 'node:path'
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { HANDOVER_FAILED_EXIT, renderLauncherScript } from '../../src/providers/service-launcher-script.js'
 import { guardedPath } from '../setup/exec-guard.js'
+import { adoptsText, listedWork, registryOf, type ListedWork } from '../helpers/listed-work.js'
 import { loadScaled } from '../helpers/load-timeout-scale.js'
 
 const SHELLS = [['dash', '/bin/dash'], ['bash --posix', '/bin/bash']].filter(([, bin]) => fs.existsSync(bin!))
@@ -31,6 +32,7 @@ let state: string
 let home: string
 let L: string
 const children: ChildProcess[] = []
+let work: ListedWork | null = null
 const read = (file: string): string => { try { return fs.readFileSync(file, 'utf8') } catch { return '' } }
 function kv(file: string): Record<string, string> {
   const out: Record<string, string> = {}
@@ -43,7 +45,7 @@ function kv(file: string): Record<string, string> {
  * `plain`; once `$d/go.<pid>` appears it writes its leaving mark and exits 0 (`linger`: it stays, TERM
  * ignored). As a new one, by its mode: `good` asks the old one to let go, waits for it to end, then is
  * ready; `early` exits 1 before asking; `refused` exits HANDOVER_FAILED_EXIT before asking (its takeover
- * failed); `late` asks, waits for the old one to end, then exits 1;
+ * failed); `loading` beats and never asks; `late` asks, waits for the old one to end, then exits 1;
  * `goexit` asks and exits 1 once the old one wrote its leaving mark (it is still stopping).
  */
 function stub(name: string, mode = 'good'): string {
@@ -60,11 +62,13 @@ function stub(name: string, mode = 'good'): string {
     'if [ -n "$from" ]; then',
     '  [ "$m" = early ] && { /bin/sleep 0.3; exit 1; }',
     `  [ "$m" = refused ] && { /bin/sleep 0.3; exit ${HANDOVER_FAILED_EXIT}; }`,
+    '  while [ "$m" = loading ] && [ -d "$d" ]; do beat; /bin/sleep 0.2; done',
     '  : > "$d/go.$from"',
     '  [ "$m" = goexit ] && { while [ ! -f "$d/left.$from" ]; do /bin/sleep 0.05; done; exit 1; }',
     '  while kill -0 "$from" 2>/dev/null && [ -d "$d" ]; do case $(ps -o stat= -p "$from" 2>/dev/null) in *Z*) break;; esac; beat; /bin/sleep 0.1; done',
     '  [ "$m" = late ] && exit 1',
     'fi',
+    '[ -f "$d/$n.adopts" ] && cat "$d/$n.adopts" > "$WALNUT_LAUNCHER_DIR/../detached/adopts"',
     'h=; [ "$m" = plain ] || h="handover=1"',
     'printf "pid=%s\\n%s\\n" $$ "$h" > "$WALNUT_LAUNCHER_DIR/ready"',
     'while [ -d "$d" ]; do',
@@ -134,6 +138,8 @@ afterEach(() => {
   if (waitingFor !== null) console.error(`still waiting for ${waitingFor}; log:\n${log()}\nruns: ${read(path.join(dir, 'runs'))}`)
   waitingFor = null
   fs.writeFileSync(path.join(state, 'daemon-boot.stop'), 'stop\n')
+  work?.end()
+  work = null
   for (const child of children.splice(0)) {
     if (child.pid && child.pid > 1) { try { process.kill(-child.pid, 'SIGKILL') } catch { /* gone */ } }
   }
@@ -212,6 +218,79 @@ describe.each(SHELLS)('the service launcher\'s handover under %s', (_label, bin)
     expect(alive(old.pid)).toBe(true)
   }, 60_000)
 
+  /** The launcher dies (no signal it can answer) while v2 loads beside v1; both live on. */
+  async function launcherDiesMidHandover() {
+    const v1 = stub('v1'); const v2 = stub('v2', 'loading')
+    const script = writeLauncher(v1)
+    launch(script)
+    await until(() => kv(path.join(L, 'ready')).handover === '1', 'v1 ready')
+    const old = live('v1')[0]!
+    const id = request(v2)
+    await until(() => live('v2').length === 1 && read(path.join(L, 'service.pid')).includes(v2), 'v2 beside v1')
+    const launcher = children.pop()!
+    launcher.kill('SIGKILL')
+    await until(() => launcher.signalCode !== null, 'the launcher gone')
+    expect(alive(old.pid)).toBe(true)
+    return { v1, v2, script, old, id }
+  }
+  /** Longer than K_STOP, after which an old version that let go is KILLed. */
+  const pastTheKill = () => new Promise((r) => setTimeout(r, (CLOCKS.stopWait + 2) * 1000))
+
+  it.each([['with the state its own launcher kept', false], ['with only its pid, as an older launcher wrote it', true]])(
+    'a launcher that comes up in the middle leaves an old version that never let go serving, as current, %s', async (_what, older) => {
+      const { v1, script, old, id } = await launcherDiesMidHandover()
+      if (older) fs.writeFileSync(path.join(L, 'handover.prev'), `${old.pid}\n`)
+      launch(script)
+      await until(() => result().id === id, 'an answer')
+      expect(result()).toMatchObject({ outcome: 'failed' })
+      expect(result().reason).toMatch(/before the old one let go; the old version kept serving$/)
+      await pastTheKill()
+      expect(alive(old.pid)).toBe(true)
+      expect(live('v2')).toEqual([])
+      expect(runs('v1').length).toBe(1)
+      expect(launcherState()).toMatchObject({ current: v1, good: v1, phase: 'committed' })
+      expect(read(path.join(L, 'service.pid')).split('\n')[0]).toBe(String(old.pid))
+      expect(kv(path.join(L, 'ready'))).toMatchObject({ pid: String(old.pid), handover: '1' })
+      expect(log()).not.toMatch(/after it let go: KILL/)
+      expect(read(path.join(L, 'bad'))).toBe('')
+    }, 90_000)
+
+  it('a launcher that comes up in the middle names the version its ready mark says, when that one was still in probation', async () => {
+    const { v1, script, old, id } = await launcherDiesMidHandover()
+    const v0 = stub('v0')
+    fs.writeFileSync(path.join(L, 'handover.prev'), `${old.pid}\n`) // as an older launcher wrote it
+    fs.appendFileSync(path.join(L, 'handover.ready'), `exe=${v1}\n`)
+    fs.writeFileSync(path.join(L, 'state'), read(path.join(L, 'state')).replace(`good=${v1}`, `good=${v0}`))
+    launch(script)
+    await until(() => result().id === id, 'an answer')
+    expect(launcherState()).toMatchObject({ current: v1, good: v0, phase: 'probation' })
+    await pastTheKill()
+    expect(alive(old.pid)).toBe(true)
+    expect(live('v0')).toEqual([])
+    expect(kv(path.join(L, 'ready'))).toMatchObject({ pid: String(old.pid), handover: '1' })
+  }, 90_000)
+
+  it('a launcher that comes up in the middle for another version stops the old one as any service, never as one that let go', async () => {
+    const { old } = await launcherDiesMidHandover()
+    const v3 = stub('v3')
+    launch(writeLauncher(v3))
+    await until(() => live('v3').length === 1 && !alive(old.pid), 'v3 in its place')
+    expect(events()).toContain(`v1 ${old.pid} term`)
+    expect(live('v2')).toEqual([])
+    expect(log()).not.toMatch(/after it let go: KILL/)
+  }, 90_000)
+
+  it('a launcher that comes up in the middle still ends an old version that let go and hangs', async () => {
+    const { v1, script, old } = await launcherDiesMidHandover()
+    // It let go: it wrote its leaving mark, and neither ends nor hears a TERM.
+    fs.writeFileSync(path.join(L, 'leaving'), `pid=${old.pid}\nreason=handover\n`)
+    launch(script)
+    await until(() => !alive(old.pid), 'the old one ended')
+    expect(log()).toMatch(/after it let go: KILL/)
+    await until(() => live('v1').length === 1 && live('v1')[0]!.pid !== old.pid, 'the good version again')
+    expect(launcherState()).toMatchObject({ current: v1 })
+  }, 90_000)
+
   it('put-back: a new version that ends after the old one let go: the good version starts again', async () => {
     const v1 = stub('v1'); const v2 = stub('v2', 'late')
     launch(writeLauncher(v1))
@@ -223,6 +302,26 @@ describe.each(SHELLS)('the service launcher\'s handover under %s', (_label, bin)
     expect(alive(old.pid)).toBe(false)
     await until(() => { const l = live('v1'); return l.length === 1 && l[0]!.pid !== old.pid }, 'v1 started again')
     expect(launcherState()).toMatchObject({ current: v1, phase: 'committed' })
+  }, 60_000)
+
+  it('put-back after go: a run the good version started goes on, and it is listed for it to follow', async () => {
+    work = await listedWork(registryOf(state))
+    const v1 = stub('v1'); const v2 = stub('v2', 'late')
+    for (const v of ['v1', 'v2']) fs.writeFileSync(path.join(dir, `${v}.adopts`), adoptsText(['host-exec', 'host-script', 'acp']))
+    launch(writeLauncher(v1))
+    await until(() => read(path.join(L, 'adopts')).endsWith(`|${v1}\n`), 'what v1 takes over is kept')
+    const noted = () => fs.statSync(path.join(L, 'adopts'), { bigint: true }).mtimeNs
+    const before = noted()
+    const mine = await work.start('host-exec', 'hx-of-v1')
+    const id = request(v2)
+    await until(() => result().id === id, 'an answer')
+    expect(result()).toMatchObject({ outcome: 'rolledback' })
+    await until(() => runs('v1').length === 2 && kv(path.join(L, 'ready')).pid === String(runs('v1')[1]!.pid), 'v1 ready again')
+    // The launcher's last look at the listed work of a start: what v1 takes over is written again.
+    await until(() => noted() !== before, 'the launcher saw v1 ready')
+    expect(work.runs(mine)).toBe(true)
+    expect(fs.existsSync(path.join(registryOf(state), 'host-exec-hx-of-v1.run'))).toBe(true)
+    expect(log()).toMatch(/the detached work goes on/)
   }, 60_000)
 
   it('an old version whose ready mark says no handover: the switch stops it first, as before', async () => {

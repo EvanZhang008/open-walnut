@@ -47,6 +47,8 @@ export type ServiceEntryDecision =
     /** The follower spec it runs, and the pid file of the follower child an older daemon started from it. */
     specFile: string
     pidFile: string
+    /** Its mode file says its next version takes over beside it (service-mode.ts `handover`). */
+    handover?: true
   } & ServiceRun)
   | ({
     kind: 'lead'
@@ -64,6 +66,8 @@ export type ServiceEntryDecision =
 
 /** The launcher's env vars that belong to the daemon runtime only, never to the server. */
 const RUNTIME_ONLY = ['WALNUT_DAEMON_STATE_DIR', 'WALNUT_DAEMON_SUPERVISOR']
+/** The launcher's word that this version starts beside the running one and takes over from it: that one's pid (web/handover/protocol.ts). */
+const HANDOVER_FROM_ENV = 'WALNUT_HANDOVER_FROM'
 /** Another port for a leading service than the server's default (a second Walnut on the machine, a test). */
 export const LEAD_PORT_ENV = 'WALNUT_SERVICE_LEAD_PORT'
 /**
@@ -85,6 +89,8 @@ function launcherEnvs(env: NodeJS.ProcessEnv): { launcher: Record<string, string
   const runtimeEnv = { ...launcher }
   // serve-launcher-beat.ts writes them: no session inherits them.
   delete runtimeEnv.WALNUT_LAUNCHER_DIR
+  // The server takes it (web/handover/): no session inherits it either.
+  delete runtimeEnv[HANDOVER_FROM_ENV]
   return { launcher, runtimeEnv }
 }
 
@@ -135,6 +141,7 @@ export function decideServiceEntry(env: NodeJS.ProcessEnv, execPath: string, f: 
   for (const k of RUNTIME_ONLY) delete serverEnv[k]
   return {
     kind: 'serve', home: mode.home, specFile: file, pidFile: file.replace(/\.json$/, '.pid'),
+    ...(mode.handover ? { handover: true as const } : {}),
     serverEnv, runtimeEnv, runtimeDir, stateDir, cwd: spec.cwd,
   }
 }
@@ -156,6 +163,17 @@ function decideLead(env: NodeJS.ProcessEnv, mode: ServiceMode, runtimeDir: strin
   for (const k of [...RUNTIME_ONLY, ...FOLLOWER_ONLY]) delete serverEnv[k]
   const followerPidFiles = walnutId ? followerSpecsOfWalnut(stateDir, walnutId, f).map((s) => s.file.replace(/\.json$/, '.pid')) : []
   return { kind: 'lead', home, exe, ...(walnutId ? { walnutId } : {}), ...(Number.isInteger(port) && port > 0 && port < 65536 ? { port } : {}), followerPidFiles, serverEnv, runtimeEnv, runtimeDir, stateDir, cwd: home }
+}
+
+/**
+ * A start beside the running service (WALNUT_HANDOVER_FROM) that is not the follower's: only that role hands
+ * over, and any other would meet the running one's lock. It ends as a handover that could not happen, so the
+ * launcher keeps the running version and blames none, and the update goes the plain way (stop, then start).
+ */
+export async function endUnfitHandover(kind: ServiceEntryDecision['kind'] | null, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  if (!env[HANDOVER_FROM_ENV] || kind === 'serve') return
+  process.stderr.write(`walnut --service: this start is no follower service (${kind ?? 'no service'}), so it cannot take over from the running one\n`)
+  process.exit((await import('../providers/service-launcher-script.js')).HANDOVER_FAILED_EXIT)
 }
 
 type ServeDecision = Extract<ServiceEntryDecision, { kind: 'serve' }>
@@ -215,7 +233,9 @@ async function enterService(d: ServeDecision | LeadDecision, runtimeRoot: string
   // Whoever holds it: this account's daemon in another dir, which keeps this one for older releases
   // (daemon-older-release-door.ts), makes the runtime refuse just the same.
   const owner = uid >= 0 ? await readDaemonInstanceHolder({ runtimeDir: d.runtimeDir, uid }) : null
-  if (owner && owner.pid !== process.pid && !standInIs(d.runtimeDir, owner.pid)) {
+  // A handover's start: the running service holds it until this one, loaded, asks it to let go (web/handover/).
+  const from = Number(process.env[HANDOVER_FROM_ENV]) || 0
+  if (owner && owner.pid !== process.pid && owner.pid !== from && !standInIs(d.runtimeDir, owner.pid)) {
     // A second service is refused here as in-process-daemon.ts refuses one in its own process.
     const who = owner.service ? `Another Walnut service (pid ${owner.pid}) already serves ${d.runtimeDir}: one service per machine and data dir`
       : owner.daemonDir ? `this account's Walnut server (pid ${owner.pid}) runs from ${owner.daemonDir} and keeps ${d.runtimeDir} for older releases`
@@ -232,7 +252,7 @@ async function serveWithRuntime(d: ServeDecision | LeadDecision, loadRuntime: ()
   const [{ holdServiceRuntime }, { provideDaemonRuntime }] = await Promise.all([
     import('../core/server-role.js'), import('../providers/in-process-daemon.js'),
   ])
-  holdServiceRuntime({ dir: d.runtimeDir, home: d.home, env: d.runtimeEnv, ...(d.kind === 'lead' && d.walnutId ? { leads: d.walnutId } : {}) })
+  holdServiceRuntime({ dir: d.runtimeDir, home: d.home, env: d.runtimeEnv, ...(d.kind === 'lead' && d.walnutId ? { leads: d.walnutId } : {}), ...(d.kind === 'serve' && d.handover ? { handover: true as const } : {}) })
   provideDaemonRuntime(loadRuntime as Parameters<typeof provideDaemonRuntime>[0])
   const { runWeb } = await import('../commands/web.js')
   await runWeb(d.kind === 'serve' ? { replica: true } : { replica: false, ...(d.port ? { port: String(d.port) } : {}) })
@@ -286,7 +306,8 @@ async function watchServeRole(d: ServeDecision): Promise<boolean> {
  */
 export async function runHostService(d: ServeDecision, loadRuntime: () => Promise<unknown>, runtimeRoot?: string): Promise<void> {
   if (!(await enterService(d, runtimeRoot))) return
-  if (!(await stopOldFollowers([d.pidFile]))) { process.exitCode = 1; return }
+  // Beside the running service (a handover) there is none: that one ended it at its own start.
+  if (!process.env[HANDOVER_FROM_ENV] && !(await stopOldFollowers([d.pidFile]))) { process.exitCode = 1; return }
   if (serveWatchOn(d.serverEnv) && !(await watchServeRole(d))) return
   await serveWithRuntime(d, loadRuntime)
 }

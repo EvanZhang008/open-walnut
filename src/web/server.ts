@@ -1536,8 +1536,13 @@ export function standbyEnded(): Promise<string> | null {
   return handedOverServer?.ended ?? null
 }
 
-/** The experiment restart_handover, on a leader (never a host replica or a follower): it serves through a front. */
+/**
+ * The experiment restart_handover, on a leader (never a host replica or a follower): it serves through a front.
+ * A host's one Walnut service does as its mode file says (`handover`, written by the update of a leader with the
+ * experiment host_update_handover on: src/binary/service-mode.ts).
+ */
 async function restartHandoverWanted(): Promise<boolean> {
+  if (isHostReplica() && serviceRuntime()?.handover) return true
   if (isHostReplica() || isFollower()) return false
   const [{ experimentalEnabled }, { getConfig }] = await Promise.all([import('../core/experimental.js'), import('../core/config-manager.js')])
   return experimentalEnabled((await getConfig()).experimental, 'restart_handover')
@@ -1691,6 +1696,26 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // capabilityList() parses WALNUT_CAPABILITIES here, so a name that is not a
   // capability stops the companion's boot before any job or door starts.
   log.web.info('server role', { role: role(), placement: placement(), capabilities: capabilityList() })
+  const port = options.port ?? DEFAULT_PORT
+  const dev = options.dev ?? false
+  // Own-server URL for agent-facing skills/tools (e.g. the walnut-install-plugin skill curls
+  // the REST API). Sandbox/demo servers on other ports inherit the right value.
+  // Set again after listen, where port 0 resolves to a real number.
+  process.env.WALNUT_SERVER_URL = `http://${IS_DEMO ? '127.0.0.1' : 'localhost'}:${port}`
+
+  assertNotTestHomeOnProductionPort(port, dev)
+
+  // A handover's new server (experiment restart_handover, web/handover/): the port is bound beside
+  // the running server, its gate closed, and the running server lets go of everything it owns
+  // before this one takes the lock below. Nothing of the home was written up to here.
+  // A host's one Walnut service is asked to stop taking commands there: whatever of this one needs no
+  // ownership is loaded before (handover/preload.ts), so the gap is the old one's stop and this one's start.
+  if (handover.handoverAhead() && serviceRuntime()) await (await import('./handover/preload.js')).preloadForHandover()
+  await handover.handoverBeforeLock({
+    home: WALNUT_HOME, port, host: serverBindAddress({ replica: isHostReplica(), requested: options.bindAddress }),
+    log: (level, msg, data) => log.web[level](msg, data),
+  })
+
   // A host replica's leader door (replica/leader-door.ts: the second listener the
   // Mac's streams come in by) and its front (replica/front.ts: the follower link,
   // presence, the report loop, the dispatcher), started BEFORE the heavy init,
@@ -1787,23 +1812,6 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // Every browser socket here learns at once whether the Mac answers (WP7).
     ws.setConnectEvent(() => ({ name: 'replica:presence', data: front.presenceEvent() }))
   }
-
-  const port = options.port ?? DEFAULT_PORT
-  const dev = options.dev ?? false
-  // Own-server URL for agent-facing skills/tools (e.g. the walnut-install-plugin skill curls
-  // the REST API). Sandbox/demo servers on other ports inherit the right value.
-  // Set again after listen, where port 0 resolves to a real number.
-  process.env.WALNUT_SERVER_URL = `http://${IS_DEMO ? '127.0.0.1' : 'localhost'}:${port}`
-
-  assertNotTestHomeOnProductionPort(port, dev)
-
-  // A handover's new server (experiment restart_handover, web/handover/): the port is bound beside
-  // the running server, its gate closed, and the running server lets go of everything it owns
-  // before this one takes the lock below. Nothing of the home was written up to here.
-  await handover.handoverBeforeLock({
-    home: WALNUT_HOME, port, host: serverBindAddress({ replica: isHostReplica(), requested: options.bindAddress }),
-    log: (level, msg, data) => log.web[level](msg, data),
-  })
 
   // Single-instance lock on WALNUT_HOME: a second server on the SAME data dir
   // (even on a different port) silently corrupts task data — each process's
@@ -4315,7 +4323,11 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   const { serveLauncherLeaving } = await import('./serve-launcher-beat.js')
   await handover.openHandoverDoorAfterListen({
     home: WALNUT_HOME, accepting: () => !serverStopping, leavingMark: () => serveLauncherLeaving('handover'), log: (level, msg, data) => log.web[level](msg, data),
+    // A host's one Walnut service refuses new commands and answers those in flight first, while it can still say no.
+    // Not one that leads: its update arms no swap (daemon-service-cli.ts handsOver), and it hands over as any leader does.
+    ...(serviceRuntime() && isHostReplica() ? { prepare: async (wanted) => (await import('../providers/in-process-daemon.js')).prepareServiceSwap({ busyMs: (await import('./handover/protocol.js')).PREPARE_BUSY_MS, wanted }) } : {}),
   })
+  if (serviceRuntime() && isHostReplica()) (await import('../providers/in-process-daemon.js')).setSwapDoor(() => handover.handoverDoorOpen() && !serverStopping)
   // How much of this build's runtime tree came from an earlier build's without a write, whichever
   // process unpacked it (src/binary/runtime-tree.ts). `taken` 0 on a Mac with an earlier build's tree
   // beside it means the taking stopped working (a first install has none to take from).

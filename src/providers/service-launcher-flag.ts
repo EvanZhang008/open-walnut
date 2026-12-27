@@ -18,6 +18,23 @@ export async function serviceLauncherWanted(): Promise<boolean> {
 }
 
 /**
+ * Does a host's one Walnut service hand over to its next version, started beside it (the experiment
+ * `host_update_handover`; WALNUT_HOST_UPDATE_HANDOVER=1 or 0 decides for one process)? The update line says it
+ * (`--handover`, daemon-service-update.ts serveWords): it goes in the host's mode file, so the version that
+ * starts now opens its door, and this update hands over when the version it replaces opened one.
+ */
+export async function hostUpdateHandoverWanted(): Promise<boolean> {
+  const forced = process.env.WALNUT_HOST_UPDATE_HANDOVER
+  if (forced === '1' || forced === '0') return forced === '1'
+  try {
+    const { getConfig } = await import('../core/config-manager.js')
+    return experimentalEnabled((await getConfig()).experimental, 'host_update_handover')
+  } catch {
+    return false
+  }
+}
+
+/**
  * Does this leader offer this host its one Walnut service (one-service-mode.ts)? Every host is, by
  * default, unless the config keeps it on the old two-program path; `service_launcher` must be on too
  * (serviceModeWantNow asks it apart). The choice for one host, read in this one place

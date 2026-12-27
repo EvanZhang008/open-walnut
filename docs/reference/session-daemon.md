@@ -1048,7 +1048,10 @@ file per run. `stop-detached.sh <dir> [kind ...]` ends the listed runs whose pro
 the listed one did, and records why. Every service of this version writes `<dir>/adopts` (the kinds it
 adopts) before it tells the launcher it is ready, and ends listed runs of any kind it cannot adopt. The
 launcher removes `adopts` before it starts any version and runs the stop script when a ready version
-did not write it (a version older than this file adopts nothing). A handover from an older CLI names
+did not write it (a version older than this file adopts nothing). It keeps what a ready version wrote in
+`launcher/adopts`, for the running version and the good one, and a put-back ends only the kinds the
+version going back did not name there (2026-12-27: a build that died before it owned anything was put
+back, and three host_exec runs the good version had started itself were ended with it). A handover from an older CLI names
 no `adopts`, and the outgoing daemon ends that work itself. A server older than detached runs reads
 hello `execHolding`, which counts them, so it waits for them to end before it puts its own daemon in
 place; a newer server reads `execHoldsUpdate`, which does not.
@@ -1384,7 +1387,9 @@ uses machinery that already exists:
 experiment `restart_handover` is on): the launcher starts the new version beside the running one
 (`WALNUT_HANDOVER_FROM`), keeps the old one as its previous service (`launcher/handover.prev`, which the
 deploy's listener checks read as the launcher's), and lets it end by itself once it let go (its
-leaving mark); one still running `K_STOP` s after that is KILLed with its process group. The new
+leaving mark); one still running `K_STOP` s after that is KILLed with its process group, and one that
+never got that mark is not: `handover.prev` also holds the state to go back to, so a launcher that comes
+up in the middle ends the new version still loading and leaves the old one serving as current. The new
 version is a trial as before. When it ends, or is not ready in time, before the old one let go, the
 old one serves on as current (result `failed`, no refusal for a day); after, it is today's put-back.
 The in-process process manager hands over as on any restart: the old server's stop saves its registry
@@ -1800,12 +1805,48 @@ agent started (an MCP call, a git commit, a oneshot run); the leader's own reads
 `src/providers/daemon-repeatable-commands.ts`, the same table the leader's resend after a lost reply
 reads) get `PASSING_GRACE_MS` (3 s) to finish. One still open then is answered the drain's refusal
 before the socket closes, which every leader sends again to the next Walnut server, and the shutdown
-ends its work. A refusal logs the commands that held it (`service.handover: refused while requests are
+ends its work. A poll that only waits for news (`exec.read` with a `wait`: `waitsForNews`) gets no such
+time: 2026-12-27, two of them held a dev host's drained update for the whole 3 s, every command refused
+meanwhile. A refusal logs the commands that held it (`service.handover: refused while requests are
 open`). 2026-12-10: a dev host's update was refused as busy ("open: 1 to 5 requests") 14 times in one
 day of its log, and landed only when forced, because a busy pair always has one of the leader's reads
 open. `tests/providers/daemon-update-busy-commands.test.ts` puts every command on one side, and fails
 for a command named like a read that holds an update with no reason. Only a Walnut server with this
 change judges so: the update into it is judged by the one it replaces.
+
+**A host's update can hand over** (experiment `host_update_handover`, default off, a host that runs as
+one Walnut service). The leader's update line says `--serve <home> --handover`, and the update writes
+`handover` into the host's `service-mode.json`: the version it starts opens a handover door
+(`src/web/handover/`, as `restart_handover` does on the Mac), so the first update after the switch is
+still stop, then start, and the ones after it hand over. Then `service.update` with `handover` only
+notes the ask, the launcher starts the new version beside the old one, which loads what needs no
+ownership (`src/web/handover/preload.ts`) and asks it to prepare; only then does the old one drain as it
+always did (`prepareSwap` in `daemon-standalone.ts`), still the only one on the server's port, and answer
+`prepared`. Then the new one binds that port beside it and says `go`, and the old one stops and lets go of
+the locks, the stores and the door. Nothing the new one owns is read before that. Work that keeps the
+drain from beginning for 20 s (commands are still taken meanwhile), a drain that runs out of its 15 s, a
+new version that dies or cannot take over (exit 76), and any other failure before `go` leave the old one
+serving, its commands taken again, and the update goes on the plain way by itself. One that crashes while
+it loads is refused for a day, as after a plain update. A service that leads arms no such swap.
+Both ways say what they cost: the new one's `daemon started` line has `refusedMs` (the first
+refusal to the open door, `daemon-swap-gap.ts`) and `bootSteps`, the leader's log `the host takes
+commands again after its Walnut server was replaced`. After the locks a start reads the cron
+supervision records beside the adoption of the sessions, 32 at once (one after another, 1,493 of them
+kept a host's door shut 1.45 s, 2026-12-27); the adoption itself stays before the door, for a command
+about a session it had not taken yet would be answered `not_found`, which a leader reads as an ended
+process (`direct-host-send.ts`).
+
+Such a service keeps walnut-net through the swap as `net_survives_restart` does (`netSurvivesRestartWanted`
+in `in-process-daemon.ts`; [host network](./host-network.md)): the old one leaves it running on its lease
+and waits for none of its exit, the new one, or the version put back, takes it over. When nobody does
+within the 45 s lease it ends by itself, the host's links go with it, and the next server to start there
+starts a new one. The server that goes tells every server linked to it first (event `swap-ahead`), so its
+host reads as updating (`hostUpdating`) before anything was refused, and what is safe to repeat
+(`REPEATABLE_COMMANDS`) and lost from there on is asked again; an older leader ignores it. A read of a
+host_exec run (`RESEND_AFTER_ANY_LOSS` in `daemon-drain-resend.ts`) is asked again once the link is back,
+within the call's own time, whatever cut it: only that host has the answer. Any other read lost with no
+update known of fails at once, as it did, so that its caller goes on with this server's copy.
+`tests/e2e/host-update-handover-e2e.test.ts` runs both ways through the real launcher.
 
 **A task-dir sweep never holds an update, and never overlaps itself.** The sweeps (`taskdir.remove`,
 `prune`, `pruneBuilds`, `pruneRepos`, `pruneCaches`, and `workspace.pruneBuilds`: `SWEEP_YIELDS` in

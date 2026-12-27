@@ -13,15 +13,16 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('daemon-drain-resend', { CLOUD_MODE: true }))
 import {
-  RESEND_LOST_BY_ID, neverTaken, DRAIN_RESEND_EXEMPT, DRAIN_RESEND_MAX_MS, DRAIN_WAIT_SLICE_MS, daemonSwapExpected, expectDaemonSwap, isDaemonDrainRefusal, resendThroughSwap, resendsAfter, wakeHostLink, waitHostLink, type SwapLink,
+  RESEND_AFTER_ANY_LOSS, RESEND_LOST_BY_ID, neverTaken, DRAIN_RESEND_EXEMPT, DRAIN_RESEND_MAX_MS, DRAIN_WAIT_SLICE_MS, daemonSwapExpected, expectDaemonSwap, isDaemonDrainRefusal, resendThroughSwap, resendsAfter, wakeHostLink, waitHostLink, type SwapLink,
 } from '../../src/providers/daemon-drain-resend.js'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
+import { SWAP_AHEAD_EVENT } from '../../src/providers/daemon-repeatable-commands.js'
 import { attachBridge, bridgeRequest, closeAllBridges } from '../../src/web/ws/bridge-registry.js'
 
 const REFUSAL = (cmd: string) => ({ ok: false, error: `internal daemon error handling ${cmd}: Daemon is shutting down; retry after reconnecting` })
 
 /** A link that answers from a script: each entry is a reply, or an error to throw. */
-function scripted(steps: Array<Record<string, unknown> | Error>, opts: { swap?: boolean } = {}) {
+function scripted(steps: Array<Record<string, unknown> | Error>, opts: { swap?: boolean; redials?: boolean } = {}) {
   let refusedAt = 0
   const tries: number[] = []
   const link: SwapLink<Record<string, unknown>> = {
@@ -34,6 +35,7 @@ function scripted(steps: Array<Record<string, unknown> | Error>, opts: { swap?: 
     },
     failure: (err) => ((err as { kind?: string }).kind === 'no-link' ? 'no-link' : (err as { kind?: string }).kind === 'lost' ? 'lost' : null),
     swapUnderway: () => opts.swap === true || Date.now() - refusedAt < 60_000,
+    ...(opts.redials === undefined ? {} : { redials: () => opts.redials! }),
     noteRefusal: () => { refusedAt = Date.now() },
     waitLink: (ms) => waitHostLink('test-link', ms, () => false),
   }
@@ -85,6 +87,27 @@ describe('the resend loop', () => {
     const once = scripted([fail('lost'), { ok: true }], { swap: true })
     await expect(resendThroughSwap('send', once.link, 30_000)).rejects.toThrow('lost')
     expect(once.tries).toHaveLength(1)
+  })
+
+  it('a read lost with no swap known of waits for a link that comes back by itself, and for no other', async () => {
+    const wakes = setInterval(() => wakeHostLink('test-link'), 15)
+    try {
+      const back = scripted([fail('lost'), fail('no-link'), { ok: true, running: false }], { redials: true })
+      expect(await resendThroughSwap('exec.read', back.link, 30_000)).toEqual({ ok: true, running: false })
+      expect(back.tries).toHaveLength(3)
+      for (const redials of [false, undefined]) {
+        const gone = scripted([fail('lost'), { ok: true }], { redials })
+        await expect(resendThroughSwap('exec.read', gone.link, 30_000)).rejects.toThrow('lost')
+        expect(gone.tries).toHaveLength(1)
+      }
+      // What may have changed something stays lost; a read its caller has a copy for, or one that never went out, fails at once.
+      for (const cmd of Object.keys(RESEND_AFTER_ANY_LOSS)) expect(resendsAfter(cmd, 'lost'), cmd).toBe(true)
+      for (const [cmd, why] of [['send', 'lost'], ['exec.run', 'lost'], ['fs.read', 'lost'], ['exec.read', 'no-link']] as const) {
+        const once = scripted([fail(why), { ok: true }], { redials: true })
+        await expect(resendThroughSwap(cmd, { ...once.link, had: () => true }, 30_000)).rejects.toThrow(why)
+        expect(once.tries).toHaveLength(1)
+      }
+    } finally { clearInterval(wakes) }
   })
 
   it('a run lost in a swap goes to the next daemon only where the host keeps its runs by id', async () => {
@@ -197,17 +220,23 @@ async function freePort(): Promise<number> {
 }
 
 /** The commands these tests send; the connect's own (hello, the pushes) are answered and not counted. */
-const UNDER_TEST = new Set(['upload.part', 'fs.read', 'fs.stat'])
+const UNDER_TEST = new Set(['upload.part', 'fs.read', 'fs.stat', 'exec.read'])
 
-/** A daemon on `port`: `draining` refuses the commands under test the way the real drain does, then closes. */
-function daemon(port: number, mode: 'draining' | 'serving', seen: string[]): WebSocketServer {
+/**
+ * A daemon on `port`: `draining` refuses the commands under test the way the real drain does, then closes;
+ * `cut` closes under them with no word; `leaving` says it goes for its update and serves on.
+ */
+function daemon(port: number, mode: 'draining' | 'serving' | 'cut' | 'leaving', seen: string[], waits: number[] = []): WebSocketServer {
   const wss = new WebSocketServer({ port, host: '127.0.0.1' })
   wss.on('connection', (ws: WebSocket) => {
     ws.on('message', (raw) => {
-      const cmd = JSON.parse(raw.toString()) as { id?: number; cmd?: string; offset?: number }
+      const cmd = JSON.parse(raw.toString()) as { id?: number; cmd?: string; offset?: number; wait?: number }
       if (typeof cmd.id !== 'number') return
       if (!UNDER_TEST.has(String(cmd.cmd))) { ws.send(JSON.stringify({ id: cmd.id, ok: true, pong: true, version: 'test', capabilities: [] })); return }
       seen.push(`${mode}:${cmd.cmd}`)
+      if (cmd.wait) waits.push(cmd.wait)
+      if (mode === 'cut') { ws.close(); return }
+      if (mode === 'leaving') ws.send(JSON.stringify({ ev: SWAP_AHEAD_EVENT }))
       if (mode === 'draining') {
         ws.send(JSON.stringify({ id: cmd.id, ...REFUSAL(String(cmd.cmd)) }))
         setTimeout(() => ws.close(), 50)
@@ -273,6 +302,54 @@ describe('the server connection to a daemon through a swap', () => {
     expect(await gap).toMatchObject({ ok: true })
     // The link that came up ends the announcement: a later gap fails at once again.
     expect(daemonSwapExpected('daemon:swap-host-3')).toBe(false)
+  })
+
+  it('a wait on a run whose link closed with no word of a swap is asked again of the next server, for what is left of it', async () => {
+    const seen: string[] = [], waits: number[] = []
+    const [oldPort, newPort] = [await freePort(), await freePort()]
+    keep(daemon(oldPort, 'cut', seen, waits))
+    keep(daemon(newPort, 'serving', seen, waits))
+    const conn = new DaemonConnection('cut-host', { hostname: '127.0.0.1', user: undefined, port: undefined })
+    closers.push(async () => { conn.disconnect() })
+    await conn.connectDirect(`ws://127.0.0.1:${oldPort}`)
+    const read = conn.send('exec.read', { jobId: 'hx-1', wait: 20_000 }, 25_000)
+    await vi.waitFor(() => expect(conn.connected).toBe(false), { timeout: 5_000, interval: 5 })
+    expect(conn.swapUnderway).toBe(false)
+    await conn.connectDirect(`ws://127.0.0.1:${newPort}`)
+    expect(await read).toMatchObject({ ok: true })
+    expect(seen).toEqual(['cut:exec.read', 'serving:exec.read'])
+    expect(waits[1]).toBeLessThan(waits[0]!)
+  })
+
+  it('a read under a link this server closes for good fails at once', async () => {
+    const port = await freePort()
+    const wss = new WebSocketServer({ port, host: '127.0.0.1' })
+    keep(wss)
+    const asked: string[] = []
+    wss.on('connection', (ws: WebSocket) => ws.on('message', (raw) => {
+      const cmd = JSON.parse(raw.toString()) as { id?: number; cmd?: string }
+      if (cmd.cmd === 'exec.read') { asked.push(cmd.cmd); return }
+      if (typeof cmd.id === 'number') ws.send(JSON.stringify({ id: cmd.id, ok: true, pong: true, version: 'test', capabilities: [] }))
+    }))
+    const conn = new DaemonConnection('closed-host', { hostname: '127.0.0.1', user: undefined, port: undefined })
+    await conn.connectDirect(`ws://127.0.0.1:${port}`)
+    const read = conn.send('exec.read', { jobId: 'hx-1', wait: 60_000 }, 65_000)
+    const said = expect(read).rejects.toThrow(/connection closed/)
+    await vi.waitFor(() => expect(asked).toHaveLength(1), { timeout: 5_000, interval: 5 })
+    conn.disconnect()
+    await said
+  }, 10_000)
+
+  it('a server that says it goes for its update is updating from then on, though it refused nothing', async () => {
+    const seen: string[] = []
+    const port = await freePort()
+    keep(daemon(port, 'leaving', seen))
+    const conn = new DaemonConnection('leaving-host', { hostname: '127.0.0.1', user: undefined, port: undefined })
+    closers.push(async () => { conn.disconnect() })
+    await conn.connectDirect(`ws://127.0.0.1:${port}`)
+    expect(conn.hostUpdating).toBe(false)
+    expect(await conn.send('fs.stat', { path: '/a' }, 5_000)).toMatchObject({ ok: true })
+    expect(conn.hostUpdating).toBe(true)
   })
 
   it('with no swap a host that is not connected still fails at once', async () => {

@@ -28,6 +28,7 @@ import { OVER_BUSY_FLAG, OVER_BUSY_PLAIN_MS, OVER_BUSY_WAIT_MS } from './daemon-
 import { proofEnvFor, proveStagedBoot } from './daemon-boot-proof.js'
 import { launchdSpawnsJobs } from './daemon-service-launchd.js'
 import { DAEMON_BUSY_WORDS } from './daemon-busy-words.js'
+import type { UpdateAnswer } from './service-launcher-control.js'
 import { handBackStandIn } from './daemon-service-handback.js'
 import { daemonReady, daemonStays } from './daemon-service-ready.js'
 import { createLauncherControl } from './service-launcher-control.js'
@@ -52,7 +53,7 @@ export interface DaemonServiceCliOptions {
    * the host's one Walnut service (`--serve <home>`), or the session daemon again (`--no-serve <home>`).
    * Unset: the mode stays as it is, carried over to the new version.
    */
-  serve?: { home: string; on: boolean }
+  serve?: { home: string; on: boolean; /** That service hands over to its next version, started beside it (`--handover`, the experiment host_update_handover, src/web/handover/). */ handover?: true }
   /**
    * install, update, status, uninstall, restart, handback: the Walnut (its walnut id) the service is for,
    * which picks its service set on this host (service-set-choice.ts). Unset: the default set, as before.
@@ -146,7 +147,7 @@ export async function requestDaemonServiceHandover(
   for (;;) {
     const pending = await hasPending()
     try {
-      return await requestRunningDaemonHandover(runtimeDir, stateDir, pending)
+      return await requestRunningDaemonHandover(runtimeDir, stateDir, pending) !== false
     } catch (error) {
       if (pending || await hasPending()) throw new DaemonServiceHandoverPendingError(`Service handover is unresolved: ${String(error)}`)
       if (!handoverBusy(error) || performance.now() >= deadline) throw error
@@ -167,8 +168,8 @@ export async function requestDaemonServiceHandover(
  */
 export async function requestDaemonServiceUpdate(
   runtimeDir: string, stateDir: string,
-  wait: { busyMs?: number; pauseMs?: number; note?: (text: string) => void; force?: boolean; plainMs?: number } = {},
-): Promise<'prepared' | 'unprepared'> {
+  wait: { busyMs?: number; pauseMs?: number; note?: (text: string) => void; force?: boolean; plainMs?: number; handover?: boolean } = {},
+): Promise<Exclude<UpdateAnswer, void>> {
   const started = performance.now()
   const deadline = started + (wait.busyMs ?? UPDATE_BUSY_WAIT_MS)
   const say = wait.note ?? ((text: string) => process.stderr.write(`walnut daemon: ${text}\n`))
@@ -180,8 +181,7 @@ export async function requestDaemonServiceUpdate(
       const force = wait.force === true && performance.now() - started >= (wait.plainMs ?? OVER_BUSY_PLAIN_MS)
       // Overdue, an answer is waited for only until the deadline, not the plain 60 s.
       const replyMs = wait.force === true ? Math.max(5_000, deadline - performance.now()) : undefined
-      await requestRunningDaemonHandover(runtimeDir, stateDir, false, true, force, replyMs)
-      return 'prepared'
+      return await requestRunningDaemonHandover(runtimeDir, stateDir, false, true, force, replyMs, wait.handover) === 'handover' ? 'handover' : 'prepared'
     } catch (error) {
       // Overdue, a daemon that took the update and never answered, or prepared and never exited,
       // is restarted by its service too (daemon-over-busy.ts step 3); it may never come back otherwise.
@@ -224,7 +224,7 @@ export async function refuseInProcessOwner(runtimeDir: string, read = readDaemon
   }
 }
 
-export async function requestRunningDaemonHandover(runtimeDir: string, stateDir: string, pending: boolean, updating = false, force = false, replyMs = 60_000): Promise<boolean> {
+export async function requestRunningDaemonHandover(runtimeDir: string, stateDir: string, pending: boolean, updating = false, force = false, replyMs = 60_000, handover = false): Promise<boolean | 'handover'> {
   let connection: WebSocket | undefined
   let requested = false
   let refused = false
@@ -307,11 +307,13 @@ export async function requestRunningDaemonHandover(runtimeDir: string, stateDir:
     // `force` (an update only): the daemon goes over its own requests and runs instead of refusing as busy.
     // `adopts`: the detached work this (newer) program follows after the swap; a daemon asked by an
     // older one, which names none, ends its detached work first (a rollback, detached-registry.ts).
-    const result = await rpc({ cmd: updating ? 'service.update' : 'service.handover', instanceId, stateDir, adopts: [...ADOPTED_WORK_CAPABILITIES], ...(updating && force ? { force: true } : {}) }, replyMs)
+    const result = await rpc({ cmd: updating ? 'service.update' : 'service.handover', instanceId, stateDir, adopts: [...ADOPTED_WORK_CAPABILITIES], ...(updating && force ? { force: true } : {}), ...(updating && handover ? { handover: true } : {}) }, replyMs)
     if (result.ok !== true && !(updating && result.updateStarted === true)) {
       refused = true
       throw new Error(String(result.error ?? 'The running Walnut server refused service handover'))
     }
+    // It serves on, until the new version started beside it asks it to let go. An older one ignores the word and drains now.
+    if (handover && result.ok === true && result.handover === true && result.instanceId === instanceId) return 'handover'
     if (result.instanceId !== instanceId || (result.ok === true && result.prepared !== true)) throw new Error('Service handover was not confirmed')
     socket.close()
     const deadline = performance.now() + 30_000
@@ -359,6 +361,8 @@ export const LAUNCHER_FLAG = '--launcher'
 /** The leader of `<home>` switches this host to its one Walnut service, or back (service-mode.ts). */
 export const SERVE_FLAG = '--serve'
 export const NO_SERVE_FLAG = '--no-serve'
+/** After `--serve`: that service hands over to its next version (the leader's experiment host_update_handover, service-launcher-flag.ts). */
+export const HANDOVER_FLAG = '--handover'
 export { WALNUT_FLAG, WALNUT_HOME_FLAG } from './service-set-choice.js'
 
 
@@ -373,11 +377,13 @@ export async function runDaemonServiceArgs(args: string[]): Promise<number> {
 export function parseDaemonServiceArgs(args: string[]): { action: string; options: DaemonServiceCliOptions } {
   const action = args[0] ?? 'status'
   const options: DaemonServiceCliOptions = {}
+  let handover = false
   for (let i = 1; i < args.length; i++) {
     if (args[i] === '--yes') options.yes = true
     else if (args[i] === '--sudo') options.sudo = true
     else if (args[i] === OVER_BUSY_FLAG) options.overBusy = true
     else if (args[i] === LAUNCHER_FLAG) options.launcher = true
+    else if (args[i] === HANDOVER_FLAG) handover = true
     else if (args[i] === SERVE_FLAG || args[i] === NO_SERVE_FLAG) {
       const home = args[i + 1]
       if (!home || !path.isAbsolute(home)) throw new Error(`${args[i]} requires the absolute data dir of the Walnut it is for`)
@@ -397,6 +403,7 @@ export function parseDaemonServiceArgs(args: string[]): { action: string; option
     }
     else throw new Error(`Unknown \`walnut daemon\` option: ${args[i]}`)
   }
+  if (handover && options.serve?.on) options.serve.handover = true
   return { action, options }
 }
 
@@ -502,7 +509,9 @@ export async function runDaemonServiceCli(action: string, options: DaemonService
         if (!set.id && !(await runtimeDaemonAlive(runtimeDir))) await reportMoved(await moveDaemonState(unmanagedStateRoot(home), root), 'to the service')
         return handedOver
       },
-      prepareUpdate: () => requestDaemonServiceUpdate(runtimeDir, root, options.overBusy ? { busyMs: OVER_BUSY_WAIT_MS, force: true } : {}),
+      prepareUpdate: (o?: { handover?: boolean }) => requestDaemonServiceUpdate(runtimeDir, root, { ...(options.overBusy ? { busyMs: OVER_BUSY_WAIT_MS, force: true } : {}), ...(o?.handover ? { handover: true } : {}) }),
+      // Only a follower service hands over (service-entry.ts): the mode this update wrote says it is one, and may.
+      handsOver: () => options.serve?.handover === true && modeWritten?.handover === true && modeWritten.role !== 'leader',
       prepareExecutable: async () => {
         if (!options.executable) throw new Error('No standalone Walnut build supplied; build one before installing')
         const staged = await stageDaemonServiceArtifact({ sourceExecutable: options.executable, installRoot: root, clearQuarantine: quarantineClearer(execFile) })

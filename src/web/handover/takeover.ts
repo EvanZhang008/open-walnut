@@ -1,7 +1,9 @@
 /**
  * The new server's side of a handover (protocol.ts), run by startServer before it takes the
  * instance lock: hello, bind the port beside the old server (its gate closed), go, then wait for
- * `released`. Nothing of the home is written here. Every wait has a deadline; a handover that
+ * `released`. An old one that prepares first (a host's one Walnut service) is asked to before the port
+ * is bound: a connection that reached this gate meanwhile would wait there for its whole drain.
+ * Nothing of the home is written here. Every wait has a deadline; a handover that
  * cannot finish throws before this server took anything, so the old one keeps serving (or, once
  * it let go, the launcher puts the good version back).
  */
@@ -9,7 +11,7 @@ import fsp from 'node:fs/promises'
 import net from 'node:net'
 import { isProcessAlive } from '../../utils/process.js'
 import { bindFront, bindFrontWhenFree, type PortFront } from './front.js'
-import { encode, EXIT_AFTER_RELEASED_MS, handoverSocketPath, handoverTokenFile, lineReader, OK_WAIT_MS, RELEASED_WAIT_MS, type HandoverMessage } from './protocol.js'
+import { encode, EXIT_AFTER_RELEASED_MS, handoverSocketPath, handoverTokenFile, lineReader, OK_WAIT_MS, PREPARE_MAX_MS, RELEASED_WAIT_MS, type HandoverMessage } from './protocol.js'
 
 export class HandoverError extends Error {
   constructor(message: string) { super(message); this.name = 'HandoverError' }
@@ -75,6 +77,21 @@ export async function takeOverFromPeer(o: TakeoverOptions): Promise<Takeover> {
     throw new HandoverError(`handover: the old server did not accept (${ok?.t === 'refused' ? ok.why : 'no answer'})`)
   }
   const peerPid = ok.pid
+
+  if (ok.prepares) {
+    socket.write(encode({ t: 'prepare' }))
+    let until = Date.now() + OK_WAIT_MS
+    let said = await next(until)
+    if (said?.t === 'preparing') {
+      until += Math.min(Math.max(0, Number(said.ms) || 0), PREPARE_MAX_MS)
+      said = await next(until)
+    }
+    if (said?.t !== 'prepared') {
+      // Closing the connection is the word that this server goes: the old one takes commands again.
+      socket.destroy()
+      throw new HandoverError(`handover: the old server serves on (${said?.t === 'refused' ? said.why : 'it did not say it was prepared'})`)
+    }
+  }
 
   // Beside the old one: from here new connections wait at this gate instead of being refused.
   let front: PortFront | null = null

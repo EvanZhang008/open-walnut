@@ -5,7 +5,7 @@
  * the launcher's with the old daemon as its first version; with the experiment off a launcher's config
  * becomes the plain one again; and an older Walnut can still read and rewrite what this one wrote.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   createDaemonServiceManager, daemonServiceConfigPath, type DaemonServiceCommandResult, type DaemonServiceDeps,
 } from '../../src/providers/daemon-service-manager.js'
@@ -32,18 +32,19 @@ const config = (executable: string, platform: 'linux' | 'darwin' = 'linux'): Dae
 })
 
 /** A launcher double: records what it was asked, and answers a switch with `answer`. */
-function fakeLauncher(script: string, backend: 'systemd' | 'cron', o: { answer?: LauncherResult['outcome']; refuses?: string; current?: string } = {}) {
+function fakeLauncher(script: string, backend: 'systemd' | 'cron', o: { answer?: LauncherResult['outcome']; refuses?: string; current?: string; handoverAnswer?: Pick<LauncherResult, 'outcome' | 'reason'> } = {}) {
   const asked: string[] = []
   const files = new Map<string, string>()
+  let byHandover = false
   const control: LauncherControl = {
     script,
     render: (c, seed) => renderLauncherScript({ ...c, executable: seed }, { backend, self: script }),
     seed: async () => launcherSeed(files.get(script) ?? ''),
     facts: async () => (o.current ? { current: o.current, good: o.current, phase: 'committed', since: 1 } : null),
     request: async (exe, prepared) => { asked.push(`request ${exe} prepared=${prepared}`); return 'id1' },
-    prepared: async (id) => { asked.push(`prepared ${id}`) },
+    prepared: async (id, how) => { byHandover = how?.handover === true; asked.push(`prepared ${id}${byHandover ? ' handover' : ''}`) },
     withdraw: async (id) => { asked.push(`withdraw ${id}`) },
-    wait: async (id) => { asked.push(`wait ${id}`); return { id, outcome: o.answer ?? 'committed', exe: NEW, reason: o.answer === 'rolledback' ? 'the new version was not ready within 90 s' : '' } },
+    wait: async (id) => { asked.push(`wait ${id}`); return byHandover && o.handoverAnswer ? { id, exe: NEW, ...o.handoverAnswer } : { id, outcome: o.answer ?? 'committed', exe: NEW, reason: o.answer === 'rolledback' ? 'the new version was not ready within 90 s' : '' } },
     chmod: async () => { asked.push('chmod') },
     refuses: async () => o.refuses ?? null,
     rollback: async (exe) => { asked.push(`rollback ${exe}`); return { id: 'b1', outcome: 'rolledback', exe, reason: '' } },
@@ -52,7 +53,19 @@ function fakeLauncher(script: string, backend: 'systemd' | 'cron', o: { answer?:
   return { control, asked, files }
 }
 
-function systemdHarness(o: { unit: string | null; launcher?: ReturnType<typeof fakeLauncher>; prepared?: string }) {
+/** What the running service answers each ask of an update that may hand over; the asks are noted. */
+interface HandoverAsks { answers: Array<'handover' | 'prepared' | Error> }
+const asksOf = (events: string[], h: HandoverAsks | undefined): Pick<DaemonServiceDeps, 'prepareUpdate' | 'handsOver'> => h ? {
+  handsOver: () => true,
+  prepareUpdate: async (o) => {
+    events.push(o?.handover ? 'ask handover' : 'ask plain')
+    const a = h.answers.shift()
+    if (a instanceof Error) throw a
+    return a
+  },
+} : { prepareUpdate: async () => { events.push('prepareUpdate') } }
+
+function systemdHarness(o: { unit: string | null; launcher?: ReturnType<typeof fakeLauncher>; prepared?: string; handover?: HandoverAsks }) {
   const files = o.launcher?.files ?? new Map<string, string>()
   if (o.unit !== null) files.set(UNIT, o.unit)
   const commands: string[] = []
@@ -75,7 +88,7 @@ function systemdHarness(o: { unit: string | null; launcher?: ReturnType<typeof f
     prepareExecutable: async () => ({ executable: o.prepared ?? NEW, args: ['--service'] }),
     ready: async (_s, exe) => { events.push(`ready ${exe}`); return true },
     stay: async () => null,
-    prepareUpdate: async () => { events.push('prepareUpdate') },
+    ...asksOf(events, o.handover),
     proveBoot: async () => null,
     ...(o.launcher ? { launcher: o.launcher.control } : {}),
     sleep: async () => {},
@@ -200,7 +213,7 @@ describe('what an older Walnut reads in the launcher\'s configs', () => {
 })
 
 describe('the cron manager with the launcher', () => {
-  function cronHarness(o: { script: string; launcher?: ReturnType<typeof fakeLauncher>; crontab: string; stateDir?: string }) {
+  function cronHarness(o: { script: string; launcher?: ReturnType<typeof fakeLauncher>; crontab: string; stateDir?: string; handover?: HandoverAsks }) {
     const files = o.launcher?.files ?? new Map<string, string>()
     files.set(o.stateDir ? `${o.stateDir}/daemon-boot.sh` : BOOT, o.script)
     let crontab = o.crontab
@@ -220,7 +233,7 @@ describe('the cron manager with the launcher', () => {
       prepareExecutable: async () => ({ executable: NEW, args: ['--service'] }),
       ready: async () => { daemonExe = NEW; return true },
       stay: async () => null,
-      prepareUpdate: async () => { events.push('prepareUpdate') },
+      ...asksOf(events, o.handover),
       proveBoot: async () => null,
       spawnDetached: async () => { events.push('spawn') },
       serviceDaemon: async () => ({ pid: 4242, executable: daemonExe }),
@@ -232,6 +245,51 @@ describe('the cron manager with the launcher', () => {
     }
     return { manager: createCronDaemonServiceManager(deps), files, events, crontab: () => crontab }
   }
+
+  /** The same update under the systemd and the cron launcher: what each asks, in order. */
+  describe.each(['systemd', 'cron'] as const)('an update of a service that hands over (host_update_handover), %s', (backend) => {
+    async function update(answers: HandoverAsks['answers'], handoverAnswer?: Pick<LauncherResult, 'outcome' | 'reason'>) {
+      const script = backend === 'cron' ? BOOT : SCRIPT
+      const L = fakeLauncher(script, backend, { current: OLD, ...(handoverAnswer ? { handoverAnswer } : {}) })
+      const text = renderLauncherScript(config(OLD), { backend, self: script })
+      L.files.set(script, text)
+      const handover = { answers }
+      const h = backend === 'cron'
+        ? cronHarness({ script: text, launcher: L, crontab: `${daemonCronLine(BOOT)}\n${daemonCronMinuteLine(BOOT)}\n`, handover })
+        : systemdHarness({ unit: renderDaemonSystemdUnit(config(OLD), 'user', { launcher: SCRIPT }), launcher: L, handover })
+      const said = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+      const result = await h.manager.update({ scope: backend === 'cron' ? 'cron' : 'user' }).finally(() => said.mockRestore())
+      return { result, asked: L.asked.filter((a) => !/^(chmod|reset)$/.test(a)), asks: h.events.filter((e) => e.startsWith('ask')) }
+    }
+
+    it('starts the new version beside the running one, which is asked to stop nothing', async () => {
+      const r = await update(['handover'], { outcome: 'committed', reason: '' })
+      expect(r.result.ok).toBe(true)
+      expect(r.asks).toEqual(['ask handover'])
+      expect(r.asked).toEqual([`request ${NEW} prepared=false`, 'prepared id1 handover', 'wait id1'])
+    })
+
+    it('an older version that drains at once goes the plain way, with one ask', async () => {
+      const r = await update(['prepared'])
+      expect(r.result.ok).toBe(true)
+      expect(r.asks).toEqual(['ask handover'])
+      expect(r.asked).toEqual([`request ${NEW} prepared=false`, 'prepared id1', 'wait id1'])
+    })
+
+    it('a handover that could not happen leaves the old version serving, then the plain way', async () => {
+      const r = await update(['handover', 'prepared'], { outcome: 'failed', reason: 'the new version exited with 76 after 4 s, before it was ready before the old one let go; the old version kept serving' })
+      expect(r.result.ok).toBe(true)
+      expect(r.asks).toEqual(['ask handover', 'ask plain'])
+      expect(r.asked).toEqual([`request ${NEW} prepared=false`, 'prepared id1 handover', 'wait id1', `request ${NEW} prepared=false`, 'prepared id1', 'wait id1'])
+    })
+
+    it('a new version that crashed beside the old one is a failed build: it is not tried the plain way, and nothing was stopped', async () => {
+      const r = await update(['handover'], { outcome: 'failed', reason: 'the new version exited with 1 before the old one let go; the old version kept serving; the new version is refused for a day' })
+      expect(r.asks).toEqual(['ask handover'])
+      expect(r.result).toMatchObject({ ok: false, failure: { code: 'launcherRolledBack' } })
+      expect((r.result as { failure: { stopped?: boolean } }).failure.stopped).toBeUndefined()
+    })
+  })
 
   it('turns the plain boot script into the launcher, adds the minute line, and asks for the switch', async () => {
     const L = fakeLauncher(BOOT, 'cron')

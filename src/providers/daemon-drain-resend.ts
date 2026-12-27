@@ -11,9 +11,11 @@
  *    but the few that are about the old daemon itself (DRAIN_RESEND_EXEMPT). One more says those
  *    words after it began: a read still open when the daemon shuts down (`cutReads`), which is one
  *    of the same done twice (REPEATABLE_READS), so sending it again is safe too.
- *  - Lost (the link closed while the reply was on its way, during a swap): the command may have
- *    run, so only one that is the same done twice is sent again (RESEND_AFTER_LOST). A command
- *    that changes a session is drained before the old daemon stops, so its reply is not lost.
+ *  - Lost (the link closed while the reply was on its way): the command may have run, so only one
+ *    that is the same done twice is sent again (RESEND_AFTER_LOST). A command that changes a
+ *    session is drained before the old daemon stops, so its reply is not lost. With no swap known
+ *    of, a lost read fails at once, for its caller has another way (this server's copy); one that
+ *    has none (RESEND_AFTER_ANY_LOSS) waits for its link whatever cut it.
  *
  * Both stay inside the caller's own timeout (capped at DRAIN_RESEND_MAX_MS), counted from the first
  * try, then answer what the last try got: a caller that gives up at 20 s still hears at 20 s.
@@ -67,6 +69,16 @@ export const DRAIN_RESEND_EXEMPT: Readonly<Record<string, string>> = {
 export const RESEND_AFTER_LOST = REPEATABLE_COMMANDS
 
 /**
+ * Reads only the host can answer, each with why: sent again once the link is back, whatever closed it, where it
+ * redials by itself (SwapLink.redials). Every other one fails at once outside a swap, so that its caller goes on
+ * with what it has. 2026-12-27: a host's server stopped its own walnut-net first, so its link closed 7 ms after
+ * the stop began, before any refusal could say a swap was on, and each open wait on a run there was answered 503.
+ */
+export const RESEND_AFTER_ANY_LOSS: Readonly<Record<string, string>> = {
+  'exec.read': "a run's output and end are on its host alone, and the caller is there to wait for them",
+}
+
+/**
  * Commands that start work under an id the host keeps on disk, each with the capability of a host that
  * does: sent again when the link closed under them in a swap, for the next Walnut server there answers
  * the same id with the run its predecessor started (`job_exists`), never a second one. An older host
@@ -103,12 +115,17 @@ export interface SwapLink<R> {
   failure(err: unknown): 'no-link' | 'lost' | null
   /** The server the last try went to has this capability (a link that cannot tell leaves it out). */
   had?(capability: string): boolean
-  /** A swap of this host's daemon is under way: a refusal seen in the window, or a swap this server started. */
+  /** A swap of this host's daemon is under way: a refusal seen in the window, or a swap its daemon or this server announced. */
   swapUnderway(): boolean
   /** A drain refusal came back. */
   noteRefusal(): void
   /** Resolves once a link of this host is up (`fresh`: comes up anew), or after `ms`. */
   waitLink(ms: number, fresh?: boolean): Promise<void>
+  /**
+   * The link that closed under the last try is up again or on its way back by itself: a command of
+   * RESEND_AFTER_ANY_LOSS waits for it, no swap needed. A link left out, or one nobody redials, waits only in a swap.
+   */
+  redials?(): boolean
   /** The request starts to wait out a swap (once per request), for the log. */
   onWait?(why: 'refused' | 'no-link' | 'lost'): void
 }
@@ -152,7 +169,8 @@ export function paramsAfter<P extends Record<string, unknown>>(cmd: string, para
 /**
  * Send `cmd` through a daemon swap: a refusal is sent again on the next daemon (or on this one
  * once it stops draining), and so is a command whose link was gone or closed under it while
- * the swap runs, when `resendsAfter` allows it. All of it inside `timeoutMs` (capped at `maxMs`)
+ * the swap runs, when `resendsAfter` allows it. One of RESEND_AFTER_ANY_LOSS is sent again after
+ * any loss, once its link is back. All of it inside `timeoutMs` (capped at `maxMs`)
  * from the first try; each later try waits only for what is left of it.
  */
 export async function resendThroughSwap<R>(cmd: string, link: SwapLink<R>, timeoutMs: number, maxMs = DRAIN_RESEND_MAX_MS): Promise<R> {
@@ -161,6 +179,8 @@ export async function resendThroughSwap<R>(cmd: string, link: SwapLink<R>, timeo
   const deadline = t0 + Math.min(maxMs, timeoutMs)
   let told = false
   let mayHaveArrived = false
+  // Lost once, and only the host can answer it: it waits for its link whatever cut it.
+  let repeats = false
   const wait = async (why: 'refused' | 'no-link' | 'lost', ms: number, fresh: boolean) => {
     if (!told) { told = true; link.onWait?.(why) }
     const at = Date.now()
@@ -176,7 +196,8 @@ export async function resendThroughSwap<R>(cmd: string, link: SwapLink<R>, timeo
     } catch (err) {
       const left = deadline - Date.now()
       const kind = link.failure(err)
-      const again = left > MIN_GAP_MS && link.swapUnderway()
+      if (kind === 'lost' && Object.hasOwn(RESEND_AFTER_ANY_LOSS, cmd)) repeats = true
+      const again = left > MIN_GAP_MS && (link.swapUnderway() || (repeats && link.redials?.() === true))
         && (kind === 'no-link' || (kind === 'lost' && (resendsAfter(cmd, 'lost') || (Object.hasOwn(RESEND_LOST_BY_ID, cmd) && link.had?.(RESEND_LOST_BY_ID[cmd]!) === true))))
       if (kind !== 'no-link') mayHaveArrived = true
       if (!again) {
@@ -203,7 +224,8 @@ const linkWaiters = new Map<string, Set<() => void>>()
 const swapsExpected = new Map<string, number>()
 
 /**
- * The daemon behind link `key` is about to be replaced (a restart for its update): a gap in its
+ * The daemon behind link `key` is about to be replaced (a restart for its update; it said so
+ * itself with SWAP_AHEAD_EVENT, daemon-repeatable-commands.ts, or this server started it): a gap in its
  * link within `forMs` is the swap. Ends when a link of `key` comes up, or with `clearDaemonSwap`.
  */
 export function expectDaemonSwap(key: string, forMs = DRAIN_SWAP_WINDOW_MS): void { swapsExpected.set(key, Date.now() + forMs) }

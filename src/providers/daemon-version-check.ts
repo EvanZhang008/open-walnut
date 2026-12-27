@@ -105,6 +105,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/relay-link-core.ts',
   // Which open relays hold a plain handover, and the words naming them (cmdServiceHandover).
   'src/providers/daemon-relay-hold.ts',
+  // How long a swap refused commands, said in the start line.
+  'src/providers/daemon-swap-gap.ts',
   'src/providers/wn-cli.ts',
   // A practice session's calls label themselves a test run (wn-cli.ts runWalnutCli).
   'src/lib/practice-run.ts',

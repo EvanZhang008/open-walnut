@@ -236,12 +236,19 @@ describe('daemon update holds', () => {
   it('the daemon lets a forced update past every busy refusal', () => {
     const file = 'src/providers/daemon-standalone.ts'
     const text = read(file)
-    const at = text.indexOf('function cmdServiceHandover(')
-    expect(at, `${file}: cmdServiceHandover not found`).toBeGreaterThan(0)
-    const body = text.slice(at, text.indexOf('\n}\n', at))
+    const fn = (name: string) => {
+      const at = text.indexOf(`function ${name}(`)
+      expect(at, `${file}: ${name} not found`).toBeGreaterThan(0)
+      return text.slice(at, text.indexOf('\n}\n', at))
+    }
+    const body = fn('cmdServiceHandover')
     expect(body).toMatch(/const force = updating && cmd\.force === true/)
-    const refusals = body.split('\n').filter((l) => /must finish first/.test(l))
+    // The busy refusals are swapHeldBy's; the handover and the swap (prepareSwap) ask it only when not forced.
+    const refusals = fn('swapHeldBy').split('\n').filter((l) => /must finish first/.test(l))
     expect(refusals.length, `${file}: no busy refusal found`).toBeGreaterThanOrEqual(2)
+    const asks = text.split('\n').filter((l) => /swapHeldBy\(/.test(l) && !/function swapHeldBy/.test(l))
+    expect(asks.length).toBeGreaterThanOrEqual(2)
+    for (const l of asks) expect(l, `${file}: "${l.trim()}" refuses an update with no way past it`).toMatch(/\bforce \? null : swapHeldBy\(/)
     // Each refusal is its own guarded line, or the line right after a guard that reads `!force`.
     const lines = body.split('\n')
     lines.forEach((l, i) => {
@@ -249,7 +256,8 @@ describe('daemon update holds', () => {
       const guard = /!force/.test(l) || /!force/.test(lines[i - 1] ?? '')
       expect(guard, `${file}: "${l.trim()}" refuses an update with no way past it`).toBe(true)
     })
-    expect(body, `${file}: the command drain's pause must get the force`).toMatch(/daemonCommands\.pause\([^\n]*force/)
+    expect(fn('pauseForSwap'), `${file}: the command drain's pause must get the force`).toMatch(/daemonCommands\.pause\([^\n]*force/)
+    for (const l of text.split('\n').filter((x) => /await pauseForSwap\(/.test(x))) expect(l, `${file}: the pause must get the force`).toMatch(/pauseForSwap\([^)]*force/)
     const drain = read('src/providers/daemon-command-drain.ts')
     expect(drain).toMatch(/if \(!opts\.force && now\.holding\.length\) throw new Error\('The Walnut server here has active operations/)
   })

@@ -106,12 +106,15 @@ export function createDaemonCommandDrain(options: DaemonCommandDrainOptions = {}
   /** The command each admitted request runs, when its caller named it, and how to answer it cut. */
   const names = new WeakMap<Promise<unknown>, string>()
   const cuts = new WeakMap<Promise<unknown>, (refusal: Error) => void>()
-  const track = <T>(result: T, set: Set<Promise<unknown>>, cmd?: string, cut?: (refusal: Error) => void): T => {
+  /** The reads that only wait for news (daemon-repeatable-commands.ts waitsForNews): no grace is owed them. */
+  const waiting = new WeakSet<Promise<unknown>>()
+  const track = <T>(result: T, set: Set<Promise<unknown>>, cmd?: string, cut?: (refusal: Error) => void, waits?: boolean): T => {
     if (result && typeof (result as unknown as PromiseLike<unknown>).then === 'function') {
       const settled = Promise.resolve(result)
       set.add(settled)
       if (cmd) names.set(settled, cmd)
       if (cut) cuts.set(settled, cut)
+      if (waits && cut) waiting.add(settled)
       void settled.then(() => set.delete(settled), () => set.delete(settled))
     }
     return result
@@ -126,11 +129,12 @@ export function createDaemonCommandDrain(options: DaemonCommandDrainOptions = {}
   /**
    * `cmd`: the command `work` runs, so a pause can tell the leader's own reads from work. `cut`
    * answers it with the drain's refusal, for a read a pause no longer waits for: it is the same done
-   * twice, so its caller sending it again to the next Walnut server is safe.
+   * twice, so its caller sending it again to the next Walnut server is safe. `waits`: it is a read
+   * that only waits for news, so a pause does not wait for it at all (the shutdown cuts it).
    */
-  const admit = <T>(work: () => T, cmd?: string, cut?: (refusal: Error) => void): T => {
+  const admit = <T>(work: () => T, cmd?: string, cut?: (refusal: Error) => void, waits?: boolean): T => {
     check()
-    return track(work(), admitted, cmd, cut)
+    return track(work(), admitted, cmd, cut, waits)
   }
   const passes = (work: Promise<unknown>): boolean => {
     const cmd = names.get(work)
@@ -157,7 +161,8 @@ export function createDaemonCommandDrain(options: DaemonCommandDrainOptions = {}
      * `force` (an overdue update): requests still open (a read, a scan, an MCP call) do not refuse
      * it; the shutdown after it ends them. The commands that change a session are drained either way.
      * An open request whose command `passes` never refuses it: the pause gives it PASSING_GRACE_MS
-     * to finish, then the shutdown ends it and its caller asks the next Walnut server.
+     * to finish (none for one that only waits for news), then the shutdown ends it and its caller
+     * asks the next Walnut server.
      */
     pause(except?: unknown, opts: { force?: boolean } = {}) {
       check()
@@ -168,7 +173,7 @@ export function createDaemonCommandDrain(options: DaemonCommandDrainOptions = {}
       // A yielding command (a sweep) stops at its next checkpoint and answers what it did; the pause waits for it.
       const yielding = now.all.filter((work) => yields(work))
       askStop()
-      const passing = now.all.filter((work) => passes(work))
+      const passing = now.all.filter((work) => passes(work) && !waiting.has(work))
       let graceTimer: ReturnType<typeof setTimeout> | undefined
       const grace = passing.length === 0 ? Promise.resolve() : Promise.race([
         Promise.allSettled(passing).then(() => {}),

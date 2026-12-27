@@ -634,6 +634,9 @@ released 0.4.1 saw 51 changes, all 51 major; 0.4.2 saw 51 changes, none major.
 
 ## Across a server restart (experiment `net_survives_restart`, off by default)
 
+A host whose updates hand over (experiment `host_update_handover`) keeps its walnut-net this way at every
+restart of its server, whatever this experiment says.
+
 Today the server starts walnut-net with `--exit-on-stdin-eof` and stops it when it shuts down, so
 every restart of the server (a deploy) drops every host link for about 8 s (2026-12-11: 15 restarts,
 walnut-net "stopping SIGTERM" 0.1 to 0.2 s after each). 0.4.0 (control protocol 5,
