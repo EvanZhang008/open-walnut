@@ -394,10 +394,12 @@ export function registerVoiceConversationScenarios(): void {
     await answer(page, LONG_ANSWER)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
     await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
+    await column.screenshot({ path: 'test-results/voice-reading-live.png' })
     await column.getByTestId('voice-orb').click()
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
     const line = page.getByTestId('voice-reading')
     await expect(line).toHaveAttribute('data-stopped', 'true')
+    await column.screenshot({ path: 'test-results/voice-reading-stopped.png' })
     expect(LONG_ANSWER).toContain((await line.textContent())!.replace(/\s+/g, ' ').trim())
     expect(((await page.getByTestId('voice-reading-stopped-said').textContent()) ?? '').length).toBeGreaterThan(0)
     // What they say after the tap: the line stays through it.

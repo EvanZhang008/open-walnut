@@ -81,7 +81,7 @@ export function registerVoiceKeptWordsScenarios(): void {
       return route.fulfill({ json: { text: reads, durationMs: 300, audioMs: ALL_OF_IT } })
     })
     await page.route('**/api/stt/save', (route) => route.fulfill({ json: { recordingId: 'rec-aside', debugAudioPath: '' } }))
-    await openVoice(page)
+    const column = await openVoice(page)
     const bar = page.getByTestId('voice-bar')
     const lines = page.getByTestId('voice-aside')
     const softWordsThenAnAnswer = async (text: string) => {
@@ -105,6 +105,7 @@ export function registerVoiceKeptWordsScenarios(): void {
     await expect(lines).toHaveCount(2, { timeout: 20_000 })
     await expect(lines.first()).toContainText('Not sent: "And the second one?"')
     await expect(lines.nth(1)).toContainText('Not sent: "Then the third."')
+    await column.screenshot({ path: 'test-results/voice-aside-two-lines.png' })
     await lines.first().getByRole('button', { name: 'Dismiss' }).click()
     await expect(lines).toHaveCount(1)
     await expect(lines.first()).toContainText('Not sent: "Then the third."')
