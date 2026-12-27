@@ -15,6 +15,7 @@
  * WALNUT_TWIN_COMPANION_REPO: a checkout the companion runs from (the build production's companion is on).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { liveWallsAvailable } from '../helpers/live-isolation.js'
@@ -58,6 +59,21 @@ const post = async (route: string, body: Record<string, unknown>): Promise<Row> 
   expect(r.status, `${route}: ${r.text.slice(0, 400)}`).toBe(201)
   return r.json.task as Row
 }
+/**
+ * The checkout and commit each part really runs, read off its live process: the source file it was started
+ * with, or its working directory (a server's boot script sits in the temp base and imports from there).
+ */
+function whatRuns(): string[] {
+  const git = (repo: string, ...args: string[]): string => execFileSync('git', ['--no-optional-locks', '-C', repo, ...args], { encoding: 'utf8' }).trim()
+  return ([['companion', world.companion.server], ['Mac', world.primary.server], ['host', world.devbox.owned]] as const).map(([part, o]) => {
+    const argv = fs.readFileSync(`/proc/${o!.pid}/cmdline`, 'utf8').split('\0')
+    const source = argv.find((a) => a.includes('/src/providers/'))
+    const repo = source ? source.slice(0, source.indexOf('/src/providers/')) : fs.readlinkSync(`/proc/${o!.pid}/cwd`)
+    const edited = git(repo, 'status', '--porcelain', '--', 'src').split('\n').filter(Boolean).length
+    return `${part}: commit ${git(repo, 'rev-parse', '--short=12', 'HEAD')}, ${edited} edited files under src, pid ${o!.pid}, from ${repo}`
+  })
+}
+
 const onMac = async (id: string): Promise<Row | undefined> => (await api(world.primary, `/api/tasks/${id}`)).json.task
 
 describe.skipIf(!liveWallsAvailable())('a local-only task made on the companion while the Mac is away', () => {
@@ -74,6 +90,7 @@ describe.skipIf(!liveWallsAvailable())('a local-only task made on the companion 
 
   it.each<Way>(['asleep', 'offline'])('the Mac %s: each is still local on the Mac by its maker\'s choice, and none of it reached the outside service', async (way) => {
     if (way === 'asleep') { await macIsUp(); await linkBothAliases() }
+    for (const line of whatRuns()) process.stdout.write(`companion-local-only: ${way}: ${line}\n`)
     // The service is up and takes a task of this project made on the Mac itself.
     await api(world.primary, '/api/tasks', { method: 'POST', body: JSON.stringify({ title: `Made at the Mac ${way}`, project: PROJECT }) })
     await waitFor(() => reached(`Made at the Mac ${way}`).length > 0, 60_000, 'the outside service to take a task made on the Mac')
@@ -101,7 +118,14 @@ describe.skipIf(!liveWallsAvailable())('a local-only task made on the companion 
     await waitFor(async () => (await onMac(app.id))?.title === `Private mooring moved ${way}`, 60_000, 'the edit on the Mac')
 
     const all = ((await api(world.primary, '/api/tasks')).json.tasks as Row[]).filter((t) => t.title.startsWith('Private') && t.title.endsWith(way))
-    process.stdout.write(`companion-local-only: ${way}: ${JSON.stringify(all.map((t) => [t.title, t.source, t.sync_hold?.state, t.sync_hold?.asked]))}; ${mine.length} asked for, the service had ${before} calls and has ${calls().length}\n`)
+    // What the service got of each, by the call's name: said before any check, so a failing run says it too.
+    const got = (t: Row): string[] => [...new Set([...reached(t.id), ...reached(t.title)])].map((l) => (JSON.parse(l) as { name: string }).name)
+    const tell = (when: string): void => {
+      const leaked = all.filter((t) => got(t).length > 0)
+      process.stdout.write(`companion-local-only: ${way}: ${when}: ${leaked.length} of ${all.length} local-only tasks reached the service; ${calls().length} calls in all (${before} before the Mac was back)\n`)
+      for (const t of all) process.stdout.write(`companion-local-only: ${way}:   ${t.title}: source ${t.source}, hold ${t.sync_hold?.state ?? 'none'}, service got [${got(t).join(', ')}]\n`)
+    }
+    tell('after the Mac took them')
     expect(all.map((t) => t.id)).toEqual(expect.arrayContaining(mine))
     for (const t of all) {
       expect(t, t.title).toMatchObject({ source: 'local', sync_hold: { state: 'chosen', target: SERVICE } })
@@ -111,6 +135,7 @@ describe.skipIf(!liveWallsAvailable())('a local-only task made on the companion 
     for (const t of all) expect((await api(world.primary, `/api/tasks/${t.id}`, { method: 'PATCH', body: JSON.stringify({ description: 'Edited at the Mac' }) })).status).toBe(200)
     await api(world.primary, '/api/tasks', { method: 'POST', body: JSON.stringify({ title: `Later tide table ${way}`, project: PROJECT }) })
     await waitFor(() => reached(`Later tide table ${way}`).length > 0, 60_000, 'a later task to reach the outside service')
+    tell('after an edit of each on the Mac')
     expect(reached('Private')).toEqual([])
     for (const t of all) expect(reached(t.id)).toEqual([])
     expect(await onMac(plain.id)).toMatchObject({ source: SERVICE })
