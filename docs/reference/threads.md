@@ -85,7 +85,7 @@ Two more rules the user set and every part below serves:
   the one the card draws first; its words, choices, id and time go together. A task that points at one of two
   decisions of a card follows that one. `thread_get` keeps the stored `state` and `reply` and gives the kept
   question in `ask` and `options`, with `ask_id` and `asked_at` for such a card alone; a question that is over
-  is in neither read. `tests/core/org/waiting-decision.test.ts`, `tests/core/org/waiting-decision-readers-guard.test.ts`.
+  is in neither read, but for the one his words with no answer yet came on (`ask_replied` in `thread_get`). `tests/core/org/waiting-decision.test.ts`, `tests/core/org/waiting-decision-readers-guard.test.ts`.
 - **One decision is asked once, wherever it is asked** (2026-12-26): every write ends with one look
   (`endDecided`): his answer to a decision (the same id, for certain) ends it on every card that holds it, left
   open or not; a card that only points at a task's question (`askedIn`) never keeps it as its own; a merge or

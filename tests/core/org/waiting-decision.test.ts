@@ -143,6 +143,13 @@ describe('a pointer to one of two decisions', () => {
 })
 
 describe('a decision that is over', () => {
+  it('thread_get says which question his words with no answer yet came on, never as one that waits', () => {
+    const his = card([], { ask: Q })
+    his.messages = [{ ...his.messages[1]!, answer: undefined, replies: [] } as never]
+    expect(threadRead(his)).toMatchObject({ state: 'working', ask_replied: Q })
+    expect(threadRead(his)).not.toHaveProperty('ask')
+    expect(threadRow(his)).not.toHaveProperty('ask')
+  })
   const over = () => card([asked(10, 'A2', 'ask-pump01', WORDS, PICKS, { ask: Q, acted: { at: at(15), how: 'choice', pick: { label: 'Carry on' } } })], { ask: Q, state: 'answered' })
   it('is named by none of them', () => {
     expect(asksDecision(over())).toBe(false)
@@ -150,6 +157,7 @@ describe('a decision that is over', () => {
     expect(threadCounts([over()], Date.parse(at(40))).ask).toBeUndefined()
     expect(openOn(NODE, [over()])).toEqual([])
     expect(threadRead(over())).not.toHaveProperty('ask')
+    expect(threadRead(over())).not.toHaveProperty('ask_replied')
     expect(threadRow(over())).not.toHaveProperty('ask')
     expect(threadCardText(threadsFromRecords([over()])[0]!)).toBeNull()
     expect(threadItemText(over())).toBe('Answer the thread "Pump"')

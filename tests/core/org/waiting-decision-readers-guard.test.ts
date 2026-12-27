@@ -42,7 +42,7 @@ const LISTED: Readonly<Record<string, readonly [number, string]>> = {
   'src/core/org/threads-model.ts': [2, 'whether a write words the card anew'],
   'src/core/human-inbox/letter-to-thread.ts': [1, 'which card a letter is about'],
   'src/core/sessions/card-answered.ts': [1, 'a time alone'],
-  'src/ops/org-answer-shapes.ts': [2, 'the question asked in another task, and the card\'s own choices beside waitingDecision'],
+  'src/ops/org-answer-shapes.ts': [3, 'the question asked in another task, the one his unanswered words came on (ask_replied), and the card\'s own choices beside waitingDecision'],
 }
 
 it('only the listed files read a card\'s stored words as a question', () => {

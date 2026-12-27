@@ -296,6 +296,8 @@ export function threadRead(t: ThreadLike, opts: { limit?: number; bodyMax?: numb
     tldr: t.latest || null,
     ...(t.description ? { description: cut(t.description, max) } : {}),
     ...(asks ? { ask: cut(asks, max) } : {}),
+    // Nothing waits on him, and his words have no answer yet: the question they came on, so whoever reads them knows what they answer.
+    ...(!asks && t.ask && !t.closed && unansweredCount({ ...t, messages } as OwedThread) > 0 ? { ask_replied: cut(t.ask, max) } : {}),
     // The decision still waits under a newer reply: which one, since when, its choices.
     ...(waits?.kept ? { ...(waits.id ? { ask_id: waits.id } : {}), ...(waits.at ? { asked_at: waits.at } : {}) } : {}),
     ...(t.reply ? { reply: t.reply } : {}),
