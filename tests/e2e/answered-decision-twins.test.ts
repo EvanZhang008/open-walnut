@@ -38,6 +38,7 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
 import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
 import { runStandingAsks } from '../../src/core/sessions/standing-asks.js'
+import { syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { boxWire } from '../../src/core/org/box-ref.js'
 import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
@@ -753,6 +754,8 @@ describe('a report that asks what a card of the task above asks', () => {
   // its question had no card anywhere.
   /** As he does it, through the route: a raw write tells the status sync nothing, and only another change's pass would read it. */
   const outOfSight = async (w: Node, off = true): Promise<void> => went(await call('PATCH', `/api/v1/tasks/${w.id}`, { threads_on: !off }))
+  /** A turn of `w` runs, and its status is read: the record's write tells the status sync nothing. `sdk`: the server's repair resets one with no process of its own. */
+  const inTurn = async (w: Node): Promise<void> => { await updateSessionRecord(w.sid, { process_status: 'running', provider: 'sdk' } as never); await syncUserStatuses(new Set([w.id])) }
   /** `w` asks `d` in its report and waits behind the card of `holder`, which then goes out of his sight: the card of its own it gets. */
   async function ownCardBack(w: Node, holder: Node, above: string, d: Decision, asks: (w: Node, d: Decision) => Promise<void> = async () => went(await reportAsks(w, d))): Promise<string> {
     await asks(w, d)
@@ -788,7 +791,7 @@ describe('a report that asks what a card of the task above asks', () => {
     const D: Decision = { ask: 'Which cloche covers the lettuce?', picks: ['The glass cloche', 'The mesh cloche'] }
     const shed = await node('Shed'), bed = await node('Bed', shed.id)
     const above = await asking(shed, 'The lettuce', D), card = await ownCardBack(bed, shed, above, D)
-    await updateSessionRecord(bed.sid, { process_status: 'running' } as never)
+    await inTurn(bed)
     await vi.waitFor(async () => expect((await statusOf(bed))?.state).toBe('working'), SOON)
     await passed()
     expect((await stored(bed, card)).reportAsk?.id).toBe((await getTask(bed.id)).status_report?.ask_id)
@@ -847,18 +850,18 @@ describe('a report that asks what a card of the task above asks', () => {
     expect((await stored(ash, card)).closed?.why ?? 'You answered it on this card.').toBe('You answered it on this card.')
     expect(await waits(ash, card)).toBe(false)
   })
-  // 2026-12-27, a review: both cards asked him for up to a minute, until the sweep that reads every status again. Three times
-  // over, each way well within that minute; with a turn running above, the status of that task does not move at all.
+  // 2026-12-27, a review: both cards asked him for up to a minute, until the sweep that reads every status again. Twice over
+  // (a third time meets the brake on placing one question again and again, ask-place-brake.ts), each way well within that minute; with a turn running above, the status of that task does not move at all.
   it.each([['at rest', 'stopped'], ['in a turn', 'running']])('the card above goes out of his sight and comes back, its task %s: one place asks him within seconds', async (how, process) => {
     const D: Decision = { ask: `Which net covers the cherries, ${how}?`, picks: ['The fine net', 'The wide net'] }
     const shed = await node('Shed'), cherry = await node('Cherry', shed.id)
     const above = await asking(shed, 'The cherries', D)
     went(await reportAsks(cherry, D))
     await behind(cherry, shed, above)
-    await updateSessionRecord(shed.sid, { process_status: process } as never)
+    if (process === 'running') await inTurn(shed)
     await vi.waitFor(async () => expect((await statusOf(shed))?.state).toBe(process === 'running' ? 'working' : 'needs'), SOON)
     const took: number[] = [], soon = { timeout: 8_000, interval: 50 }
-    for (let i = 0; i < 3; i++) for (const off of [true, false]) {
+    for (let i = 0; i < 2; i++) for (const off of [true, false]) {
       const from = Date.now()
       await outOfSight(shed, off)
       await vi.waitFor(async () => expect((await statusOf(cherry))?.sameAsk?.id).toBe(off ? undefined : shed.id), soon)
