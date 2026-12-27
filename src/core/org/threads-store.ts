@@ -1110,6 +1110,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   // Only with the reply as the card: off, the answers job files the chat reply as before (review r1, M1).
   const readTo = by !== 'human' && source?.sid ? readBefore(source.sid) : undefined;
   const branchOpened: { parent: string | null } = { parent: null };
+  const saidMod = door.snoozeSaidAt ? await import('./snooze-said.js') : null;
   const coverMod = rest.covers !== undefined ? await import('./thread-keep-one.js') : null;
   const coveredMod = coverMod && await import('./thread-covered.js');
   // Sent alone it writes no words: only what he has to read changes, and the thread keeps its time.
@@ -1120,6 +1121,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     const before = cur.threads.find((t) => t.id === id);
     if (door.openOnly && (!before || before.closed || before.movedTo)) throw new ThreadError('thread_closed', 409, `Thread ${id} closed or moved before this write.`);
     if (door.reportOf !== undefined && before?.messages.some((m) => hisOwnMessage(m) && Date.parse(m.at) > door.reportOf!)) throw new ThreadError('thread_changed', 409, `He wrote on thread ${id} after the turn that asks.`);
+    if (saidMod && before) saidMod.checkSnoozeWords(before, door.snoozeSaidAt!, nodeShared(cur.threads), Date.now());
     if (coverMod) {
       if (coversAlone && before && (before.closed || before.movedTo || before.mergedInto)) throw new ThreadError('thread_closed', 409, `Thread ${id} is closed: nothing on it waits for him to read.`);
       // With no reply, the one that stands on the thread is the one that holds them.

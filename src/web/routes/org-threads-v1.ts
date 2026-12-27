@@ -1136,11 +1136,13 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   let unasked: string | undefined
   // With a snooze they say until when, and answer nothing: the snooze is then his own (core/org/snooze-said.ts).
   let snoozeSaidAt: string | undefined
-  if (by.startsWith('task:') && !mergeInto && patch.user_words && patch.snooze?.trim() && !WORDS_FOR_OTHER.some((k) => k !== 'covers' && patch[k] !== undefined)) {
+  if (by.startsWith('task:') && !mergeInto && patch.user_words && patch.snooze?.trim() && !WORDS_FOR_OTHER.some((k) => patch[k] !== undefined)) {
     const { user_words: when, decision: which } = patch
     if (which !== undefined && which !== 'same' && which !== 'new') throw new ThreadError('bad_input', 400, 'user_words with snooze say until when he waits, and answer no decision: leave decision out, or send his answer in a call of its own.')
+    // What this call would put on the card he has never seen: it stays with him, in a call of its own.
+    if (patch.reply !== undefined || patch.ask !== undefined || patch.options !== undefined || patch.state === 'needs') throw new ThreadError('bad_input', 400, 'Nothing written: user_words with snooze put aside only what he had seen when he wrote them, so no reply, question or options go in the same call. Send the snooze with user_words alone; new words for him stay in his sight.')
     delete patch.user_words
-    if (was) snoozeSaidAt = await snoozeSaid(was, when, [there?.node ?? task.id, task.id])
+    snoozeSaidAt = await snoozeSaid(when, [there?.node ?? task.id, task.id])
   }
   if (by.startsWith('task:') && !mergeInto && patch.user_words && !WORDS_FOR_OTHER.some((k) => patch[k] !== undefined)) {
     const { user_words: hisAnswer, decision: which } = patch
@@ -1162,7 +1164,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     if (titleOnly) thread = await writeRequestCalls(...titledAt)
     else if (snoozeOnly) thread = await itemsDoor!.writeItemStamps(there.node, snoozes!)
     else if (!thread) {
-      const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, gapOut: gaps, hisWords, ...(snoozeSaidAt ? { snoozeSaidAt } : {}), ...items })
+      const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, gapOut: gaps, hisWords, snoozeSaidAt, ...items })
       thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
       if (snoozes) itemsDoor!.heldOrRefused(thread, snoozes)
       await noteNodeHandOff(task.id, by, was, patch, thread)
@@ -1179,7 +1181,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   if (snoozeOnly) thread = await itemsDoor!.writeItemStamps(task.id, snoozes!)
   else if (Object.keys(patch).length) {
     // reply_turn_threads: the calling session's turn is linked to what it wrote (core/org/turn-wrote.ts).
-    const write = () => patchThread(task.id, id, patch, by, source, { author: true, told, gapOut: gaps, ...(snoozeSaidAt ? { snoozeSaidAt } : {}), ...items })
+    const write = () => patchThread(task.id, id, patch, by, source, { author: true, told, gapOut: gaps, snoozeSaidAt, ...items })
     thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
     if (snoozes) itemsDoor!.heldOrRefused(thread, snoozes)
     await noteNodeHandOff(task.id, by, was, patch, thread)

@@ -3054,7 +3054,8 @@ unread stayed under Waiting with nobody told.
 - **His words are his own snooze too** (`snooze-said.ts`, 2026-12-27): he wrote "wait for Monday to review it", and the agent's
   snooze left the card under Needs you. `thread_update` with `snooze` and `user_words` stores the snooze as his press does (`by`
   human, `wordsAt` when he wrote them), once Walnut has found the words in a message of his of the last 24 hours. They answer no
-  decision, and the same words put a card aside once. Without them the answer says that the card stays, and how it would go.
+  decision. They count as his press at the moment he wrote them (`checkSnoozeWords`, under the lock): over once he pressed Snooze, Unsnooze
+  or Undo there since (`snoozeHeardAt`) or once they were used, and never over a question or reply that came after them. Without them the answer says that the card stays, and how it would go.
 - **Once**: `snoozed.ended` is written on the snooze before the note goes (`pending` until it went, tried
   again after 10 minutes, with the same note and id: the queue takes an id once); a new snooze has none.
   Several due for one session are one note. It wakes a parked task for one turn: when that turn changed nothing on

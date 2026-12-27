@@ -388,7 +388,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a d
       await vi.waitFor(() => asksOn(id), { timeout: 20_000, interval: 250 })
       expect((await shown(id)).options ?? (await questions(id))[0]!.options, 'with its choices').toHaveLength(2)
       const again = await op('thread_update', { id, snooze: later(DAY), user_words: words })
-      expect([again.ok, told(again)]).toEqual([false, expect.stringContaining('he said nothing newer about it')])
+      expect([again.ok, told(again)]).toEqual([false, expect.stringContaining('put this card aside once already')])
       await asksOn(id)
     }, 240_000)
 
@@ -408,9 +408,20 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a d
       await asksOn(id)
       expect(await unread()).toEqual(before)
 
-      expect((await op('thread_update', { id, snooze: '1d', user_words: words })).ok).toBe(true)
+      // He took it back himself: the words from before that put it away no more, new ones do.
+      const no = await op('thread_update', { id, snooze: '1d', user_words: words })
+      expect([no.ok, told(no)]).toEqual([false, expect.stringContaining('he set its snooze himself')])
+      await asksOn(id)
+      const again = `all right, the barrel tomorrow then${N}`
+      await saysInChat(again)
+      expect((await op('thread_update', { id, snooze: '1d', user_words: again })).ok).toBe(true)
       await isAside(id)
       expect((await op('thread_update', { id, reply: `The plastic barrel is sold out${N}, so only the oak one is left to buy.` })).ok).toBe(true)
+      await asksOn(id)
+      // News he has not seen: neither the same words nor a call that brings its own question put it away.
+      expect((await op('thread_update', { id, snooze: '1d', user_words: again })).ok).toBe(false)
+      const both = await op('thread_update', { id, reply: 'Pay 400 for the oak one?', state: 'needs', options: [{ label: 'Pay' }, { label: 'Wait' }], user_kind: 'user_own', user_kind_why: 'He asked to decide this himself.', snooze: '1d', user_words: again })
+      expect([both.ok, told(both)]).toEqual([false, expect.stringContaining('only what he had seen')])
       await asksOn(id)
     }, 240_000)
 
@@ -441,7 +452,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a d
         [{ user_words: 'he will look on monday' }, 'no message of his says'], [{ user_words: old }, 'more than 24 hours ago'],
         [{ user_words: old, decision: (await questions(id))[0]!.askId }, 'answer no decision'],
       ] as const) {
-        const no = await op('thread_update', { id, snooze: '3d', reply: 'Waiting until then.', ...args })
+        const no = await op('thread_update', { id, snooze: '3d', ...args })
         expect([no.ok, told(no)], why).toEqual([false, expect.stringContaining(why)])
       }
       expect(await thread(id)).toEqual(before)

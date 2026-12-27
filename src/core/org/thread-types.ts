@@ -373,6 +373,8 @@ export interface OrgThread extends ReplyCardThreadFields, RequestThreadFields, C
   entriesRead?: { opener?: string; description?: string };
   /** Put aside until a time (thread-view.ts snoozedNow says whether it still is). */
   snoozed?: ThreadSnoozed;
+  /** His last say on the snooze: his press of Snooze, Unsnooze or Undo, or when he wrote the words that set one. Only newer words set another (snooze-said.ts). */
+  snoozeHeardAt?: string;
   /** In his Watching group (thread-view.ts watchingOf). */
   watched?: ThreadWatched;
   /** When its last move into needs buzzed his phone (push/thread-push.ts): one buzz per absence. */

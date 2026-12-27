@@ -1842,8 +1842,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // Real news takes a snooze off: the thread now waits on him (needs) or its result is in (answered).
   if (next.snoozed && next.state !== cur.state && (next.state === 'needs' || next.state === 'answered')) delete next.snoozed;
   // One he set and that still runs is his: only he moves it or ends it (news took it off above).
-  // On his words (`opts.snoozeSaidAt`, snooze-said.ts) it is his own, over one of his that is older than them, or that the same words set.
-  const saidAt = opts.snoozeSaidAt && (cur.snoozed?.by !== 'human' || (cur.snoozed.wordsAt ?? cur.snoozed.at) <= opts.snoozeSaidAt) ? opts.snoozeSaidAt : undefined, his = by === 'human' || !!saidAt;
+  // Set on his words (`opts.snoozeSaidAt`, checked by the store: snooze-said.ts) it is his own too.
+  const saidAt = opts.snoozeSaidAt, his = by === 'human' || !!saidAt;
+  if (his && (patch.snooze !== undefined || patch.snooze_undo !== undefined)) next.snoozeHeardAt = saidAt && saidAt > (cur.snoozeHeardAt ?? '') ? saidAt : saidAt ? cur.snoozeHeardAt : at;
   if (patch.snooze_undo !== undefined && by === 'human') undoneSnooze(next, at);
   else if (patch.snooze !== undefined && (his || !hisSnoozeRuns(next, at))) {
     if (!patch.snooze.trim()) delete next.snoozed;
@@ -2152,6 +2153,8 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   const snoozed = mergedSnooze(into, from, at);
   if (!inSight({ ...next, snoozed: undefined }, fromId)) { if (snoozed && HIDDEN_STATES.has(next.state)) next.snoozed = snoozed; }
   else if (inSight(from, intoId)) delete next.snoozed;
+  const heard = [into.snoozeHeardAt ?? '', from.snoozeHeardAt ?? ''].sort().pop();
+  if (heard) next.snoozeHeardAt = heard;
   // It stays as a closed record pointing at the thread it went into (thread-merged-record.ts).
   // Its branches hang under the thread it went into (thread-layers.ts).
   let threads = branchesAfterMerge(threadsAfterMerge(file.threads, from, next, by, at, opts.record !== false), from, intoId);
