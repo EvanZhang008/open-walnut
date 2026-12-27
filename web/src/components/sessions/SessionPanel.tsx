@@ -129,6 +129,7 @@ import { UsageLimitBanner, UsageLimitContinuedNote, useContinuingAfterLimit } fr
 import { EngineFallbackBanner, showsEngineFallback } from './EngineFallbackBanner';
 import { useFallbackModels } from '@/components/settings/sections/FallbackEngineRow';
 import { LaunchSourceNote } from './LaunchSourceNote';
+import { EngineMark } from './ModelPicker';
 import { engineName } from '@/components/settings/sections/DefaultEngineRow';
 import { launchSourceRows, sessionLaunchFrom } from '@/utils/launch-source';
 import { formatModelName } from '@/utils/model-name';
@@ -702,6 +703,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // hook instance here, which doubled stream-subscribe RPCs and produced two
   // parallel defensive-clear paths that could wipe live stream blocks.
   const [isStreaming, setIsStreaming] = useSetOnChange(false);
+  const [answered, setAnswered] = useSetOnChange(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   // Track latest sessionId so async callbacks can detect navigation
   const sessionIdRef = useRef(sessionId);
@@ -3012,7 +3014,10 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const continuingAfterLimit = useContinuingAfterLimit(session?.usageLimitContinued, ps, session?.errorMessage);
   // Each notice of this panel closes with its × until what it says changes (session-panel-closes.ts).
   // Only read for an ended session: a walk of the whole history on every render costs.
-  const returnedEmpty = (ps === 'stopped' || ps === 'error')
+  // This panel's own rows are read once, as it opens: a session opened at its start holds only its
+  // first line here for good, so the chat, which reads every turn's end, says whether an answer
+  // came (2026-12-27: finished Codex sessions read as "returned empty").
+  const returnedEmpty = (ps === 'stopped' || ps === 'error') && !answered
     && historyMessages.some(m => m.role === 'user')
     && !historyMessages.some(m => m.role === 'assistant')
     // A turn whose only output is an error row (a failed native command) is not
@@ -4006,6 +4011,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                   onCompleted={completedInColumn}
                 />
               )}
+              {/* Which engine runs it: the model picker's own mark, small. */}
+              {!loading && session && <EngineMark engine={engineUi.id} name={engineName(engineUi.displayName)} className="session-panel-engine-mark" />}
               {headerTitle
                 ? <EditableSessionTitle
                     sessionId={sessionId}
@@ -4225,7 +4232,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             onClose={closes.empty.dismiss}
             closeTestId="session-empty-close"
           >
-            <span className="session-error-banner-text panel-notice-prose">Session returned empty: Claude may have run into a problem.</span>
+            <span className="session-error-banner-text panel-notice-prose">Session returned empty: {engineName(engineUi.displayName)} may have run into a problem.</span>
           </PanelNotice>
         )}
         {session?.mode === 'auto' && session.autoPermissionDenial && !closes.denial.hidden && (
@@ -4694,6 +4701,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             onSessionClick={onSessionClick}
             onFileOpen={handleFileOpen}
             onStreamingChange={setIsStreaming}
+            onAnswerShown={setAnswered}
             // Same nonce that drives the prefill: asking about a selection must
             // also SHOW the end of the conversation, or the composer fills in
             // while the timeline still sits wherever the user last scrolled.

@@ -2787,6 +2787,10 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 /* The file's name never breaks: in a narrow column it moves whole under "Saves to". */
 .perm-saved-file { white-space: nowrap; }
 .permission-choice-label { flex: 0 0 auto; font-weight: 500; }
+/* A choice that carries a whole command in its name (Codex's "Allow Commands Starting With `...`"):
+   two lines of it; the card shows the command above, and the choice's title has the name whole. */
+.permission-choice-text > .permission-choice-label,
+.perm-option-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; } /* meta: the command is above, whole */
 .permission-choice-detail {
   min-width: 0;
   white-space: pre-line;

@@ -605,7 +605,7 @@ export function PermissionRequestCard({ sessionId, requestId, toolName, input, r
               data-choice={c.optionId ?? c.key}
               data-choice-index={i}
               aria-keyshortcuts={keysOn && keys[i] <= 9 ? String(keys[i]) : undefined}
-              title={noteText && !c.takesNote ? 'Clear the note to allow; a note goes with Deny' : c.detail}
+              title={noteText && !c.takesNote ? 'Clear the note to allow; a note goes with Deny' : c.detail ?? (label(c).length > 60 ? label(c) : undefined)}
               disabled={locked || (!!noteText && !c.takesNote)}
               onClick={() => {
                 // Kept in a settings file: the first click picks it (as its digit would), the second keeps the rule.

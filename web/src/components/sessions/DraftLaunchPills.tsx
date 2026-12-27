@@ -161,7 +161,9 @@ export function DraftProjectChip({ chip, menu, project, onPick }: {
           : viaMenu ? menuTriggerProps(menu!)
           : { onClick: () => setFlyoutOpen((o) => !o) })}
       >
-        <span className="draft-pill-key">{chip.key}</span>{' '}
+        <span className="draft-pill-key">
+          {chip.isNew ? <>New project<span className="draft-pill-key-more"> (auto-created)</span>:</> : chip.key}
+        </span>{' '}
         <span className="draft-pill-name btn-value">{chip.name}</span>
         <AiBadge on={chip.ai} />
         {chip.action !== 'none' && <MenuCaret />}

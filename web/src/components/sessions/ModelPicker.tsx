@@ -83,17 +83,17 @@ export function catalogRowLabel(m: SessionModelCatalogEntry): string {
 /** An engine id, as the rail and the picker's pane selector speak it. */
 export type ProviderId = SessionEngine;
 
-function ClaudeMark() {
+function ClaudeMark({ size = 20 }: { size?: number }) {
   return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="#d97757" aria-hidden>
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="#d97757" aria-hidden>
       <path d="M12 3l1.2 5.1L17 4.9l-2.2 4.7 5.2-.4-4.5 2.8 4.5 2.8-5.2-.4L17 19.1l-3.8-3.2L12 21l-1.2-5.1L7 19.1l2.2-4.7-5.2.4 4.5-2.8-4.5-2.8 5.2.4L7 4.9l3.8 3.2z" />
     </svg>
   );
 }
 
-function CodexMark() {
+function CodexMark({ size = 20 }: { size?: number }) {
   return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
       <circle cx="12" cy="12" r="7.5" />
       <path d="M12 4.5v15M4.9 8.2l14.2 7.6M4.9 15.8l14.2-7.6" />
     </svg>
@@ -101,18 +101,18 @@ function CodexMark() {
 }
 
 /** Four-point spark in the provider's blue — Gemini's signature shape. */
-function GeminiMark() {
+function GeminiMark({ size = 20 }: { size?: number }) {
   return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="#4E86F7" aria-hidden>
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="#4E86F7" aria-hidden>
       <path d="M12 2c.9 5.3 4.7 9.1 10 10-5.3.9-9.1 4.7-10 10-.9-5.3-4.7-9.1-10-10 5.3-.9 9.1-4.7 10-10z" />
     </svg>
   );
 }
 
 /** An arrow rising over an arc: a neutral mark for Antigravity (not Google's own logo). */
-function AntigravityMark() {
+function AntigravityMark({ size = 20 }: { size?: number }) {
   return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M4 19.5c2.2-2.6 4.9-3.9 8-3.9s5.8 1.3 8 3.9" />
       <path d="M12 13V4.5M8.6 7.9 12 4.5l3.4 3.4" />
     </svg>
@@ -120,9 +120,9 @@ function AntigravityMark() {
 }
 
 /** Terminal frame with a solid block cursor — OpenCode's block-cursor motif. */
-function OpenCodeMark() {
+function OpenCodeMark({ size = 20 }: { size?: number }) {
   return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
       <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
       <rect x="7" y="12" width="4.4" height="7.5" fill="currentColor" stroke="none" />
       <path d="M14.2 16h3.4" strokeLinecap="round" />
@@ -131,9 +131,9 @@ function OpenCodeMark() {
 }
 
 /** Long-necked bird silhouette — goose. */
-function GooseMark() {
+function GooseMark({ size = 20 }: { size?: number }) {
   return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M5 19.5c5.5-.8 8-3.4 8-8V8.2c0-1.5 1.1-2.7 2.6-2.7 1.1 0 2 .6 2.4 1.6l1.5.6-1.5.9v2.9c0 4.6-3.5 8-8.5 8H5z" />
       <circle cx="15.8" cy="7.4" r="0.4" fill="currentColor" stroke="none" />
     </svg>
@@ -141,9 +141,9 @@ function GooseMark() {
 }
 
 /** The Greek letter π — pi's wordmark. */
-function PiMark() {
+function PiMark({ size = 20 }: { size?: number }) {
   return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M4.5 8h15" />
       <path d="M8.5 8v10.5" />
       <path d="M15.5 8v8.2c0 1.4.8 2.3 2.1 2.3.7 0 1.3-.3 1.9-.8" />
@@ -152,9 +152,9 @@ function PiMark() {
 }
 
 /** Whale silhouette — DeepSeek's mark, drawn as a simple outline. */
-function DshMark() {
+function DshMark({ size = 20 }: { size?: number }) {
   return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#4D6BFE" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="#4D6BFE" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M3.5 12.5c1.2-3.6 4.4-5.8 8.3-5.8 3 0 5.5 1.3 7 3.4l2.2-1.6-.6 3.2.6 3.2-2.2-1.6c-1.5 2.1-4 3.4-7 3.4-3.9 0-7.1-2.2-8.3-5.8z" />
       <circle cx="9" cy="11.6" r="0.5" fill="#4D6BFE" stroke="none" />
     </svg>
@@ -162,9 +162,9 @@ function DshMark() {
 }
 
 /** Sliders — the operator-configured `custom` adapter. */
-function CustomEngineMark() {
+function CustomEngineMark({ size = 20 }: { size?: number }) {
   return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
       <path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9" />
       <circle cx="15" cy="7.5" r="2" />
       <circle cx="9" cy="16.5" r="2" />
@@ -173,9 +173,9 @@ function CustomEngineMark() {
 }
 
 /** Neutral CLI-agent glyph for engines with no bespoke mark of their own. */
-function GenericEngineMark() {
+function GenericEngineMark({ size = 20 }: { size?: number }) {
   return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <rect x="3.5" y="4.5" width="17" height="15" rx="3.5" />
       <path d="M8.5 10l2.4 2.4-2.4 2.4M13.4 14.8h2.6" />
     </svg>
@@ -183,7 +183,7 @@ function GenericEngineMark() {
 }
 
 /** Engines that ship a hand-drawn mark; everything else gets the generic glyph. */
-const PROVIDER_ICONS: Partial<Record<string, React.FC>> = {
+const PROVIDER_ICONS: Partial<Record<string, React.FC<{ size?: number }>>> = {
   claude: ClaudeMark,
   codex: CodexMark,
   antigravity: AntigravityMark,
@@ -194,6 +194,12 @@ const PROVIDER_ICONS: Partial<Record<string, React.FC>> = {
   dsh: DshMark,
   custom: CustomEngineMark,
 };
+
+/** An engine's mark on its own, its name as the tooltip (a session's title row). */
+export function EngineMark({ engine, name, className }: { engine: string; name: string; className?: string }) {
+  const Icon = PROVIDER_ICONS[engine] ?? GenericEngineMark;
+  return <span className={className} role="img" aria-label={name} title={name} data-engine={engine}><Icon size={14} /></span>;
+}
 
 export function ProviderRail({ active, onSwitch, lockReason, onClose, onLockedPick }: {
   active: ProviderId;

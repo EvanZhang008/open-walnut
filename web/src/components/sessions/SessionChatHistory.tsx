@@ -437,6 +437,8 @@ interface SessionChatHistoryProps {
   /** Whether the conversation has anything to show, said once its history has answered (content,
    *  or the empty, unavailable or error state), never while it still loads. */
   onHistoryShown?: (hasContent: boolean) => void;
+  /** Whether this chat shows any answer of the agent, in the history it read or live. */
+  onAnswerShown?: (shown: boolean) => void;
   /** Coding agent backing this session. Legacy records without one are Claude Code. */
   engine?: SessionEngine;
   phase?: string;
@@ -831,7 +833,7 @@ export const SessionChatHistory = memo(function SessionChatHistoryShell(props: S
   return <SessionChatHistoryView key={props.remountKey} {...props} kept={props.kept ?? own} />;
 });
 
-const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, onOpenEarlierSession, forkSourceId, publishTimeline, readTimeline, readerPane, workingText, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
+const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, onAnswerShown, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, onOpenEarlierSession, forkSourceId, publishTimeline, readTimeline, readerPane, workingText, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
   countRender('SessionChatHistory');
   // When this draw began, for a click's clickChatRender and clickChatCommit (chat-draw-clock.ts):
   // ChatDrawFirst, ChatDrawLast (its first and last children) and the layout effect before the
@@ -5040,6 +5042,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   useEffect(() => {
     if (shownContent !== null) onHistoryShownRef.current?.(shownContent);
   }, [shownContent]);
+
+  const answerShown = historyRows.some((m) => m.role === 'assistant') || blocks.some((b) => b.type === 'text' || b.type === 'tool_call' || b.type === 'thinking');
+  const onAnswerShownRef = useRef(onAnswerShown);
+  onAnswerShownRef.current = onAnswerShown;
+  useEffect(() => { onAnswerShownRef.current?.(answerShown); }, [answerShown]);
 
   // The page's own rows: the SAME parts, filtered by row identity.
   const visibleHistoryParts = stackMode
